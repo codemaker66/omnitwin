@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, render, screen } from "@testing-library/react";
-import { SpaceSchema } from "@omnitwin/types";
+import { SpaceSchema, TRADES_HALL_ROOMS } from "@omnitwin/types";
 import { RoomResolveCaption } from "../RoomResolveCaption.js";
 
 // The space's venue is Trades Hall here; reading it is the API's job.
@@ -10,15 +10,17 @@ import { useEditorStore } from "../../../../stores/editor-store.js";
 import { useHallViewStore } from "../../../../stores/hall-view-store.js";
 import { useSurveyedRoomStore } from "../../../../stores/surveyed-room-store.js";
 
+/** A room by this name; the Grand Hall stored as production stores it, the recorded row, which alone is modelled (T-773 R3). */
 function spaceNamed(name: string) {
+  const hall = name === "Grand Hall";
   return SpaceSchema.parse({
     id: "00000000-0000-4000-8000-000000000001",
     venueId: "00000000-0000-4000-8000-000000000002",
     name,
     slug: "caption-test-room",
     description: null,
-    widthM: "21", lengthM: "10.5", heightM: "6.7",
-    floorPlanOutline: [{ x: -10.5, y: -5.25 }, { x: 10.5, y: -5.25 }, { x: 10.5, y: 5.25 }, { x: -10.5, y: 5.25 }],
+    widthM: hall ? "21.14" : "21", lengthM: hall ? "10.59" : "10.5", heightM: "6.7",
+    floorPlanOutline: hall ? TRADES_HALL_ROOMS[0].floorPlanOutline : [{ x: -10.5, y: -5.25 }, { x: 10.5, y: -5.25 }, { x: 10.5, y: 5.25 }, { x: -10.5, y: 5.25 }],
     meshUrl: null, thumbnailUrl: null, sortOrder: 0,
     createdAt: "2026-10-09T00:00:00.000Z", updatedAt: "2026-10-09T00:00:00.000Z",
   });

@@ -1,5 +1,6 @@
 import {
   GangwayReviewItemSchema,
+  TRADES_HALL_ROOMS,
   TRADES_HALL_ROOM_FLOORS,
   gangwayLocationCentre,
   gangwayReviewId,
@@ -53,12 +54,13 @@ function wallsOf(name: string): Polygon {
 }
 
 /** A room as production stores it: a shaped room's row is its record's outline as the row's JSON gives it back
- *  (T-773's data release); the Grand Hall's is the measured hall rounded up to the centimetre. */
+ *  (T-773's data release); the Grand Hall's is the recorded hall (migration 0106), the measured hall rounded up to
+ *  the centimetre, likewise as its JSON gives it back. */
 function spaceNamed(name: string): Space {
   const slug = name.toLowerCase().replaceAll(" ", "-");
-  const outline = isTradesHallShapedRoomSlug(slug)
-    ? JSON.parse(JSON.stringify(TRADES_HALL_ROOM_FLOORS[slug].outline)) as FloorPlanPoint[]
-    : [{ x: -10.57, y: -5.295 }, { x: 10.57, y: -5.295 }, { x: 10.57, y: 5.295 }, { x: -10.57, y: 5.295 }];
+  const outline = JSON.parse(JSON.stringify(isTradesHallShapedRoomSlug(slug)
+    ? TRADES_HALL_ROOM_FLOORS[slug].outline
+    : TRADES_HALL_ROOMS[0].floorPlanOutline)) as FloorPlanPoint[];
   const box = polygonBoundingBox(outline);
   return {
     id: `s-${name}`, venueId: "v-th", name, slug,
@@ -423,12 +425,13 @@ describe("rooms drawn from their stored rows", () => {
 describe("the Grand Hall's walls: the scan's only on its recorded row", () => {
   afterEach(() => { venue.tradesHall = true; });
 
-  it("draws an edited Grand Hall row as stored, one corner moved 1 cm, with the hall's ceiling", () => {
+  it("draws an edited Grand Hall row as stored, one corner moved 1 cm, as a plain room at its own height", () => {
     const hall = spaceNamed("Grand Hall");
     const dims = openSpace({ ...hall, floorPlanOutline: firstCornerMoved(hall.floorPlanOutline) });
     expect(toRealWorld(dims.width)).toBeCloseTo(21.14, 9);
     expect(toRealWorld(dims.length)).toBeCloseTo(10.59, 9);
-    expect(dims.height).toBe(6.7);
+    // The hall's 6.7 m ceiling is the recorded hall's entry (ruling A on #544): this row has its own 3 m.
+    expect(dims.height).toBe(3);
     expect(toRealWorld(dims.floor?.outline[0]?.[0] ?? 0)).toBeCloseTo(-10.56, 9);
   });
 
@@ -449,8 +452,8 @@ describe("the Grand Hall's walls: the scan's only on its recorded row", () => {
       widthM: "30.00", lengthM: "12.00", heightM: "5.00",
       floorPlanOutline: [{ x: -15, y: -6 }, { x: 15, y: -6 }, { x: 15, y: 6 }, { x: -15, y: 6 }],
     });
-    // Its walls; the hall's presentation (6.7 m) until the read answers, the optimistic rule.
-    expect(dims).toStrictEqual({ width: toRenderSpace(30), length: toRenderSpace(12), height: 6.7 });
+    // Its walls at its own height: the hall's entry is the recorded hall's alone, whatever the read (ruling A on #544).
+    expect(dims).toStrictEqual({ width: toRenderSpace(30), length: toRenderSpace(12), height: 5 });
   });
 });
 

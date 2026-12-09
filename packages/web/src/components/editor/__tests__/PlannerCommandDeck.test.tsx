@@ -1,4 +1,5 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { TRADES_HALL_ROOMS } from "@omnitwin/types";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { resetAssemblyRecallForTests, useAssemblyRecallStore } from "../../../floor/assembly/recall.js";
 import { grandHallDinner180 } from "../../../floor/assembly/fixture.js";
@@ -267,7 +268,7 @@ describe("PlannerCommandDeck", () => {
   it("launches the actual staged hall path and withdraws it for stale or unknown capture frames", () => {
     useEditorStore.setState({ configId: "demo", space: {
       id: "hall", venueId: "venue", name: "Grand Hall", slug: "grand-hall",
-      widthM: "21", lengthM: "10.5", heightM: "7", floorPlanOutline: [],
+      widthM: "21.14", lengthM: "10.59", heightM: "7", floorPlanOutline: [...TRADES_HALL_ROOMS[0].floorPlanOutline],
     } });
     useRoomDimensionsStore.setState({ dimensions: { width: 21, length: 10.5, height: 7 } });
     const source = { configId: "demo", spaceId: "hall", layerMode: "splat" as const,
@@ -298,7 +299,7 @@ describe("PlannerCommandDeck", () => {
     beforeEach(() => {
       useEditorStore.setState({ configId: "demo", space: {
         id: "hall", venueId: "venue", name: "Grand Hall", slug: "grand-hall",
-        widthM: "21", lengthM: "10.5", heightM: "7", floorPlanOutline: [],
+        widthM: "21.14", lengthM: "10.59", heightM: "7", floorPlanOutline: [...TRADES_HALL_ROOMS[0].floorPlanOutline],
       } });
       act(() => { useAssemblyRecallStore.setState({ onStage: true }); });
     });

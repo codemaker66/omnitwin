@@ -357,10 +357,13 @@ export function PlannerScene({ inCanvas }: {
     () => (space !== null ? resolveRoomGeometry(space, tradesHallVenue) : null),
     [space, tradesHallVenue],
   );
+  // The procedural shell's styling (parquet, ornaments) by the name alone, a named limit (T-815); it decides no wall.
   const roomVariant = space?.name === "Grand Hall" ? "grand-hall" : "generic";
-  // The Grand Hall is drawn as the real room: generated architecture with its
-  // own light, moods and cutaway, instead of the generic procedural shell.
-  // Its capture, where one may be shown, appears only when asked for.
+  // The recorded Grand Hall (isRecordedGrandHall, the walls' own test) is drawn
+  // as the real room: generated architecture with its own light, moods and
+  // cutaway, instead of the generic procedural shell. Its capture, where one
+  // may be shown, appears only when asked for. Any other row named "Grand
+  // Hall" is the procedural shell on its own row, with none of these.
   const realHall = useModelledGrandHall();
   const hallMood = useHallViewStore((state) => state.mood);
   // A planner screen that shows the hall as a stage says so (hall-stage.ts).
@@ -444,9 +447,10 @@ export function PlannerScene({ inCanvas }: {
       plannerArrivalPolicy.choose(arrivalKey);
       return;
     }
-    if (!plannerArrivalPolicy.claim(arrivalKey, roomSlug === "grand-hall" && hasAsset && walkData !== null)) return;
+    // The walk into the capture is the recorded hall's arrival: its capture mounts for no other row (plannerCaptureRoom).
+    if (!plannerArrivalPolicy.claim(arrivalKey, realHall && hasAsset && walkData !== null)) return;
     useCockpitStore.setState({ layerMode: "splat", walkMode: true });
-  }, [arrivalKey, assemblyAsked, assemblyPlayMode, configId, hasAsset, layoutFurnished, layoutLoading, roomSlug, timelinePreviewActive, walkData]);
+  }, [arrivalKey, assemblyAsked, assemblyPlayMode, configId, hasAsset, layoutFurnished, layoutLoading, realHall, timelinePreviewActive, walkData]);
   // If the room changes to one with no walk data, the mode cannot stand.
   useEffect(() => {
     if (walkMode && walkData === null) useCockpitStore.getState().setWalkMode(false);
@@ -526,8 +530,8 @@ export function PlannerScene({ inCanvas }: {
       ? previous : new Set([...previous, arrivalKey]));
   }, [arrivalKey]);
   // Initial arrival only. A byte-decoded chunk is not yet a visible room.
-  // Once entered (or bypassed), later refinements never cover the workspace.
-  const showArrival = arrivalKey !== null && roomSlug === "grand-hall" && !timelinePreviewActive
+  // Once entered (or bypassed), later refinements never cover the workspace. The recorded hall's alone, as its capture is.
+  const showArrival = arrivalKey !== null && realHall && !timelinePreviewActive
     && sceneLayerMode !== "mesh"
     && !enteredRooms.has(arrivalKey) && !captureFailed && !canvasUnavailable
     && (splatStatus === "loading" || hasAsset);

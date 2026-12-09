@@ -2,7 +2,7 @@ vi.mock("../../scene/NativeCanvas.js", async () => ({ NativeCanvas: (await impor
 import { Children, Fragment, isValidElement, type ReactNode } from "react";
 import { act, cleanup, render } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { SpaceSchema } from "@omnitwin/types";
+import { SpaceSchema, TRADES_HALL_ROOMS } from "@omnitwin/types";
 
 const sceneState = vi.hoisted(() => ({ width: 1440, hasAsset: true, roomSlug: "grand-hall", source: "staged" }));
 // The device's finish is read from the live renderer, which this harness lacks.
@@ -75,15 +75,17 @@ const { useLayoutTimelinePreviewStore } = await import("../../../stores/layout-t
 const { resolveRoomGeometry } = await import("../../../data/room-geometries.js");
 const { HALL_CHANDELIERS } = await import("../../grand-hall/hall-spec.js");
 
+/** A room by this name; the Grand Hall stored as production stores it, the recorded row, which alone is modelled (T-773 R3). */
 function spaceNamed(name: string) {
+  const hall = name === "Grand Hall";
   return SpaceSchema.parse({
     id: "00000000-0000-4000-8000-000000000001",
     venueId: "00000000-0000-4000-8000-000000000002",
     name,
     slug: "lighting-test-room",
     description: null,
-    widthM: "12", lengthM: "8", heightM: "4",
-    floorPlanOutline: [{ x: -6, y: -4 }, { x: 6, y: -4 }, { x: 6, y: 4 }, { x: -6, y: 4 }],
+    widthM: hall ? "21.14" : "12", lengthM: hall ? "10.59" : "8", heightM: "4",
+    floorPlanOutline: hall ? TRADES_HALL_ROOMS[0].floorPlanOutline : [{ x: -6, y: -4 }, { x: 6, y: -4 }, { x: 6, y: 4 }, { x: -6, y: 4 }],
     meshUrl: null, thumbnailUrl: null, sortOrder: 0,
     createdAt: "2026-09-06T00:00:00.000Z", updatedAt: "2026-09-06T00:00:00.000Z",
   });

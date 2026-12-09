@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi, type Mock, type MockIn
 import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { SpaceSchema, type SpaceDimensions } from "@omnitwin/types";
+import { SpaceSchema, TRADES_HALL_ROOMS, type SpaceDimensions } from "@omnitwin/types";
 import { Children, isValidElement, type ReactElement, type ReactNode } from "react";
 import { PerspectiveCamera, Scene } from "three";
 import { encodeReliefFile, flatCeilingEntry, flatWallEntry } from "../../surveyed-room/__tests__/fixtures/relief-file.js";
@@ -107,13 +107,15 @@ function serveSaloon(missing: string | null = null): Mock<FetchFn> {
   return fake;
 }
 
-/** Sets the planner's room: a new space object each time, as the editor's store sets one on every load. */
+/** Sets the planner's room: a new space object each time, as the editor's store sets one on every load. The Grand
+ *  Hall is stored as production stores it, the recorded row, which alone is the modelled hall (T-773 R3). */
 function chooseRoom(name: string, slug: string): void {
   const id = "00000000-0000-4000-8000-000000000662";
+  const hall = name === "Grand Hall";
   useEditorStore.setState({ configId: id, space: SpaceSchema.parse({
     id, venueId: "00000000-0000-4000-8000-000000000099", name, slug,
-    description: null, widthM: "12", lengthM: "7", heightM: "5.4",
-    floorPlanOutline: [{ x: -6, y: -3.5 }, { x: 6, y: -3.5 }, { x: 6, y: 3.5 }, { x: -6, y: 3.5 }],
+    description: null, widthM: hall ? "21.14" : "12", lengthM: hall ? "10.59" : "7", heightM: "5.4",
+    floorPlanOutline: hall ? TRADES_HALL_ROOMS[0].floorPlanOutline : [{ x: -6, y: -3.5 }, { x: 6, y: -3.5 }, { x: 6, y: 3.5 }, { x: -6, y: 3.5 }],
     meshUrl: null, thumbnailUrl: null, sortOrder: 3,
     createdAt: "2026-09-06T00:00:00.000Z", updatedAt: "2026-09-06T00:00:00.000Z",
   }) });

@@ -64,6 +64,15 @@ const grandHallPolygon: readonly (readonly [number, number])[] = [
 
 const grandHallFeatures: readonly RoomFeature[] = [];
 
+/** The recorded Grand Hall as the planner draws it (resolveRoomGeometry, isRecordedGrandHall). */
+const grandHallGeometry: RoomGeometry = {
+  wallPolygon: grandHallPolygon,
+  ceilingHeight: 6.7, // hall-spec HALL_HEIGHT: the clear height to the coffered ceiling
+  features: grandHallFeatures,
+  hasDome: true,
+  domeRadius: 3.5,
+};
+
 // ---------------------------------------------------------------------------
 // 2-4. The shaped rooms: the Saloon (alcoves in its end walls), the Reception
 // Room (an L that steps in to a narrower lower section) and the Robert Adam
@@ -93,13 +102,7 @@ const robertAdamPolygon = drawnFloor("robert-adam-room");
 // ---------------------------------------------------------------------------
 
 export const roomGeometries: Readonly<Record<string, RoomGeometry>> = {
-  "Grand Hall": {
-    wallPolygon: grandHallPolygon,
-    ceilingHeight: 6.7, // hall-spec HALL_HEIGHT: the clear height to the coffered ceiling
-    features: grandHallFeatures,
-    hasDome: true,
-    domeRadius: 3.5,
-  },
+  "Grand Hall": grandHallGeometry,
   "Saloon": {
     wallPolygon: saloonPolygon,
     ceilingHeight: 5.4,
@@ -128,19 +131,23 @@ export const roomGeometries: Readonly<Record<string, RoomGeometry>> = {
 // row is its floor. Every room's walls come from its own floorPlanOutline,
 // the polygon the API's save check judges, so an admin's edit of an outline,
 // T-662's surveyed floors and another venue's room all draw as stored. A
-// named Trades Hall room keeps only its presentation here (ceiling, dome,
-// features), and only while the venue is not known to be another.
+// named Trades Hall room keeps only its presentation here (ceiling, features),
+// and only while the venue is not known to be another.
 //
-// One exception: the scan's walls above are drawn for a room named "Grand
-// Hall" only while the venue is not known to be another AND its stored row
-// is the recorded hall, the outline Trades Hall stores for it (migration
-// 0106, TRADES_HALL_ROOMS in @omnitwin/types), point for point and in the
-// same order. That row is the measured hall rounded up to the centimetre so
-// that it contains these walls (packages/api/src/db/grand-hall-e57.ts), so the
-// planner draws the hall where the scan measured it, 2.5 mm inside the row
-// at each end. Any other row named "Grand Hall" (an admin's edit, a second
-// space of that name, another venue's hall) is drawn from its row, with the
-// hall's presentation while the venue is not known to be another.
+// One exception: the Grand Hall's entry above, the scan's walls under the
+// coffered ceiling and the dome, is the recorded Grand Hall's alone
+// (isRecordedGrandHall): a room named "Grand Hall" while the venue is not
+// known to be another AND its stored row is the recorded hall, the outline
+// Trades Hall stores for it (migration 0106, TRADES_HALL_ROOMS in
+// @omnitwin/types), point for point and in the same order. That row is the
+// measured hall rounded up to the centimetre so that it contains these walls
+// (packages/api/src/db/grand-hall-e57.ts), so the planner draws the hall where
+// the scan measured it, 2.5 mm inside the row at each end. The same test
+// decides everything else the planner keeps for the hall alone: its model,
+// views, walk, captions, capture, arrival and surveyed doors. Any other row
+// named "Grand Hall" (an admin's edit, a second space of that name, another
+// venue's hall) is a plain room: its own walls at its own height, with no
+// dome and no model.
 //
 // A space's converted walls are kept by its id, name, stored height, whether
 // its named presentation applies and its outline's exact text, so a space read
@@ -175,8 +182,8 @@ const SAME_POINT_M = 1e-9;
  * Whether an outline is a recorded one: as many corners as the record, each
  * within SAME_POINT_M of the record's along both axes, in the record's order.
  * A rotated start, the reversed winding or a repeated closing point is another
- * outline. The one comparison for the Grand Hall's walls (below) and the pier
- * runs (lib/room-floor pierRunsFor).
+ * outline. The one comparison for the recorded Grand Hall (isRecordedGrandHall,
+ * below) and the pier runs (lib/room-floor pierRunsFor).
  */
 export function isRecordedOutline(
   record: readonly { readonly x: number; readonly y: number }[],
@@ -188,19 +195,45 @@ export function isRecordedOutline(
   });
 }
 
+/** What the Grand Hall's test reads of a space: its name and its stored outline. */
+export interface GrandHallCandidate {
+  readonly name: string;
+  readonly floorPlanOutline: readonly { readonly x: number; readonly y: number }[];
+}
+
 /** Trades Hall's Grand Hall as its row stores it (migration 0106): TRADES_HALL_ROOMS lists it first, and this type holds it to that. */
-const STORED_GRAND_HALL: { readonly name: "Grand Hall"; readonly floorPlanOutline: readonly { readonly x: number; readonly y: number }[] } = TRADES_HALL_ROOMS[0];
+const STORED_GRAND_HALL: GrandHallCandidate & { readonly name: "Grand Hall" } = TRADES_HALL_ROOMS[0];
+
+/**
+ * Whether a space is the recorded Grand Hall: named "Grand Hall", its venue
+ * read not false (true for Trades Hall, or null while unread), and its stored
+ * outline the recorded hall's (TRADES_HALL_ROOMS, migration 0106) point for
+ * point in the same order (isRecordedOutline). The one test for everything the
+ * planner keeps for the hall alone: the scan's walls (resolveRoomGeometry),
+ * the modelled hall with its views, walk, captions and controls
+ * (components/grand-hall/hall-space), its capture and arrival
+ * (hooks/use-room-runtime-splat) and its surveyed doors
+ * (hooks/use-planner-room-dimensions). The model is the recorded hall, so any
+ * other row named "Grand Hall" is drawn and judged as its row, with none of it.
+ */
+export function isRecordedGrandHall(space: GrandHallCandidate, tradesHallVenue: boolean | null): boolean {
+  return tradesHallVenue !== false
+    && space.name === STORED_GRAND_HALL.name
+    && isRecordedOutline(STORED_GRAND_HALL.floorPlanOutline, space.floorPlanOutline);
+}
 
 /**
  * The room the planner draws for a space. `tradesHallVenue` is the venue
  * read, which every caller passes: true for Trades Hall, false for another
- * venue, null while unread (named presentation, and the Grand Hall's walls
- * on its recorded row, apply unless it is false). Null only when the space
- * has no usable outline.
+ * venue, null while unread (named presentation, and the Grand Hall's entry on
+ * its recorded row, apply unless it is false). Null only when the space has
+ * no usable outline.
  */
 export function resolveRoomGeometry(space: SpaceLike, tradesHallVenue: boolean | null): RoomGeometry | null {
-  const named = tradesHallVenue === false ? undefined : roomGeometries[space.name];
-  if (space.name === STORED_GRAND_HALL.name && named !== undefined && isRecordedOutline(STORED_GRAND_HALL.floorPlanOutline, space.floorPlanOutline)) return named;
+  if (isRecordedGrandHall(space, tradesHallVenue)) return grandHallGeometry;
+  // The Grand Hall's entry is the recorded hall's (above): another row of that name takes nothing from it.
+  const entry = tradesHallVenue === false ? undefined : roomGeometries[space.name];
+  const named = entry === grandHallGeometry ? undefined : entry;
   if (space.floorPlanOutline.length < MIN_POLYGON_POINTS) return null;
 
   const height = parseFloat(space.heightM);

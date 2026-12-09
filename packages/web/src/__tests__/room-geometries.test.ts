@@ -5,7 +5,9 @@ import {
   roomGeometries,
   computeBoundingBox,
   isPointInPolygon,
+  isRecordedGrandHall,
   resolveRoomGeometry,
+  type GrandHallCandidate,
   type SpaceLike,
 } from "../data/room-geometries.js";
 import {
@@ -177,21 +179,38 @@ describe("isPointInPolygon", () => {
 describe("resolveRoomGeometry", () => {
   it("keeps a named Trades Hall room's presentation on the walls of its own row", () => {
     const space: SpaceLike = {
-      name: "Grand Hall",
+      name: "Saloon",
       heightM: "7",
-      // A row that is not the recorded hall is drawn as stored (T-773's third
-      // release); the hall's dome and ceiling, which the polygon alone can't
-      // express, come from its entry while the venue is not another.
+      // A row is drawn as stored (T-773's third release); the room's ceiling,
+      // which the polygon alone can't express, comes from its entry while the
+      // venue is not another.
       floorPlanOutline: [
-        { x: 0, y: 0 }, { x: 21, y: 0 }, { x: 21, y: 10 }, { x: 0, y: 10 },
+        { x: 0, y: 0 }, { x: 12, y: 0 }, { x: 12, y: 7 }, { x: 0, y: 7 },
       ],
     };
     const geom = resolveRoomGeometry(space, true);
     expect(geom).not.toBeNull();
-    expect(geom?.wallPolygon).toEqual([[0, 0], [21, 0], [21, 10], [0, 10]]);
-    expect(geom?.ceilingHeight).toBe(6.7);
-    expect(geom?.hasDome).toBe(true);
-    expect(geom?.domeRadius).toBe(3.5);
+    expect(geom?.wallPolygon).toEqual([[0, 0], [12, 0], [12, 7], [0, 7]]);
+    expect(geom?.ceilingHeight).toBe(5.4);
+    expect(geom?.hasDome).toBe(false);
+  });
+
+  it("gives a row named Grand Hall that is not the recorded hall nothing of the hall's entry: a plain room", () => {
+    // The Grand Hall's entry (the scan's walls, the coffered ceiling, the dome) is the recorded hall's alone
+    // (isRecordedGrandHall); any other row of the name is its own walls at its own height (the release lead's
+    // ruling A on #544).
+    const space: SpaceLike = {
+      name: "Grand Hall",
+      heightM: "7",
+      floorPlanOutline: [
+        { x: 0, y: 0 }, { x: 21, y: 0 }, { x: 21, y: 10 }, { x: 0, y: 10 },
+      ],
+    };
+    for (const venue of [true, null, false]) {
+      expect(resolveRoomGeometry(space, venue)).toEqual({
+        wallPolygon: [[0, 0], [21, 0], [21, 10], [0, 10]], ceilingHeight: 7, features: [], hasDome: false, domeRadius: 0,
+      });
+    }
   });
 
   it("asks every caller for the venue read: it has no default", () => {
@@ -309,12 +328,76 @@ describe("the Grand Hall's walls: the scan's only on the recorded row", () => {
     expect(computeBoundingBox(geom?.wallPolygon ?? []).width).toBeCloseTo(21.14, 9);
   });
 
-  it("draws an edited row as stored, one corner moved 1 cm, keeping the hall's ceiling and dome", () => {
+  it("draws an edited row as stored, one corner moved 1 cm, as a plain room: its own height and no dome", () => {
     const edited = recorded.floorPlanOutline.map((point, i) => (i === 0 ? { x: point.x + 0.01, y: point.y } : point));
-    const geom = resolveRoomGeometry(hallRow(edited), true);
+    const geom = resolveRoomGeometry({ ...hallRow(edited), heightM: "7.25" }, true);
     expect(geom?.wallPolygon[0]?.[0]).toBeCloseTo(-10.56, 9);
     expect(computeBoundingBox(geom?.wallPolygon ?? []).width).toBeCloseTo(21.14, 9);
-    expect([geom?.ceilingHeight, geom?.hasDome, geom?.domeRadius]).toEqual([6.7, true, 3.5]);
+    expect([geom?.ceilingHeight, geom?.hasDome, geom?.domeRadius]).toEqual([7.25, false, 0]);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// The one predicate (the release lead's ruling A on #544): the recorded Grand
+// Hall is a space named "Grand Hall" whose venue read is not false and whose
+// stored row is the recorded hall's, point for point in the record's order.
+// The scan's walls, the modelled hall, its views, walk, captions, capture,
+// arrival and surveyed doors all ask this one test.
+// ---------------------------------------------------------------------------
+
+describe("isRecordedGrandHall", () => {
+  const recorded = TRADES_HALL_ROOMS[0];
+  const hall = (floorPlanOutline: GrandHallCandidate["floorPlanOutline"], name = "Grand Hall"): GrandHallCandidate => ({ name, floorPlanOutline });
+  const moved = (i: number, dx: number): GrandHallCandidate["floorPlanOutline"] =>
+    recorded.floorPlanOutline.map((point, j) => (j === i ? { x: point.x + dx, y: point.y } : point));
+  const [first, ...rest] = recorded.floorPlanOutline;
+  if (first === undefined) throw new Error("no recorded corner");
+  const corner = (x: number, z: number): { readonly x: number; readonly y: number } => ({ x, y: z });
+
+  /** Rows named "Grand Hall" that are not the recorded hall: each is a room like any other. */
+  const OTHER_ROWS: readonly (readonly [string, GrandHallCandidate["floorPlanOutline"]])[] = [
+    ["an edit with one corner moved 1 cm", moved(0, 0.01)],
+    ["an edit with one corner moved 1 cm outward", moved(3, -0.01)],
+    ["a corner moved a micrometre, well past the JSON rounding the comparison allows", moved(2, 1e-6)],
+    ["the recorded corners from another start", [...rest, first]],
+    ["the recorded corners reversed", [...recorded.floorPlanOutline].reverse()],
+    ["the recorded corners with the first repeated at the end", [...recorded.floorPlanOutline, first]],
+    ["a second space's own outline, 12 x 8 m from the corner", [corner(0, 0), corner(12, 0), corner(12, 8), corner(0, 8)]],
+    ["another venue's hall, 21 x 10.5 m from the corner", [corner(0, 0), corner(21, 0), corner(21, 10.5), corner(0, 10.5)]],
+    ["the old hand-drawn hall, 21 x 10.5 m centred", [corner(-10.5, -5.25), corner(10.5, -5.25), corner(10.5, 5.25), corner(-10.5, 5.25)]],
+    ["no outline", []],
+  ];
+
+  it.each([true, null])("holds for the recorded row, and for its JSON copy, while the venue read is %s", (venue) => {
+    expect(isRecordedGrandHall(hall(recorded.floorPlanOutline), venue)).toBe(true);
+    const copy = JSON.parse(JSON.stringify(recorded.floorPlanOutline)) as GrandHallCandidate["floorPlanOutline"];
+    expect(isRecordedGrandHall(hall(copy), venue)).toBe(true);
+    // Within the comparison's 1e-9 m a corner is the record's: what a row's JSON gives back.
+    expect(isRecordedGrandHall(hall(moved(1, 1e-10)), venue)).toBe(true);
+  });
+
+  it("fails for the recorded row once the venue read says another venue", () => {
+    expect(isRecordedGrandHall(hall(recorded.floorPlanOutline), false)).toBe(false);
+  });
+
+  it.each(OTHER_ROWS)("fails for %s, whatever the venue read", (_what, outline) => {
+    for (const venue of [true, null, false]) expect(isRecordedGrandHall(hall(outline), venue)).toBe(false);
+  });
+
+  it.each(["Great Hall", "grand hall", "Grand Hall ", "Saloon"])("fails for the recorded row named %j: the name is part of the test", (name) => {
+    for (const venue of [true, null, false]) expect(isRecordedGrandHall(hall(recorded.floorPlanOutline, name), venue)).toBe(false);
+  });
+
+  it("is the test of the scan's walls: resolveRoomGeometry draws them exactly where it holds", () => {
+    const rows: readonly GrandHallCandidate["floorPlanOutline"][] = [recorded.floorPlanOutline, ...OTHER_ROWS.map(([, outline]) => outline)];
+    for (const outline of rows) {
+      for (const name of ["Grand Hall", "Great Hall"]) {
+        for (const venue of [true, null, false]) {
+          const walls = resolveRoomGeometry({ name, heightM: "6.70", floorPlanOutline: outline }, venue) === roomGeometries["Grand Hall"];
+          expect(walls, `${name} ${JSON.stringify(outline)} venue ${String(venue)}`).toBe(isRecordedGrandHall({ name, floorPlanOutline: outline }, venue));
+        }
+      }
+    }
   });
 });
 

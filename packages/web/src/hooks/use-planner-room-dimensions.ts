@@ -1,5 +1,5 @@
 import { useEffect, useMemo } from "react";
-import type { SpaceDimensions } from "@omnitwin/types";
+import { TRADES_HALL_ROOMS, type SpaceDimensions } from "@omnitwin/types";
 import { GRAND_HALL_RENDER_DIMENSIONS, scaleForRendering } from "../constants/scale.js";
 import { resolveRoomGeometry } from "../data/room-geometries.js";
 import { pierRunsFor, plannerRoomOf, type PlannerRoomDimensions } from "../lib/room-floor.js";
@@ -9,7 +9,6 @@ import { useEditorStore } from "../stores/editor-store.js";
 import { useRoomDimensionsStore } from "../stores/room-dimensions-store.js";
 import { useDoorClearSpaceStore } from "../stores/door-clear-space-store.js";
 import { useModelledGrandHall } from "../components/grand-hall/hall-space.js";
-import { roomDoorClearSpaces } from "../lib/door-clear-spaces.js";
 import { useTradesHallVenue } from "./use-trades-hall-venue.js";
 
 // ---------------------------------------------------------------------------
@@ -17,8 +16,8 @@ import { useTradesHallVenue } from "./use-trades-hall-venue.js";
 // chrome's room stage (T-671). Both read the loaded space, render at its
 // size, and tell the section, bookmark and room-size stores, and the door
 // store which doors keep a clear space: the Grand Hall's surveyed doors when
-// the room is drawn as the Grand Hall (the same test as its model), none in
-// a room whose doors are not recorded.
+// the room is the recorded Grand Hall (isRecordedGrandHall, the test of its
+// walls and its model), none in a room whose doors are not recorded.
 // ---------------------------------------------------------------------------
 
 // The Grand Hall until a space is loaded (runs once, at module load).
@@ -60,9 +59,11 @@ export function usePlannerRoomDimensions(): SpaceDimensions {
     useRoomDimensionsStore.getState().setDimensions(floor === undefined ? { width, length, height } : { width, length, height, floor });
   }, [width, length, height, floor]);
 
+  // The recorded Grand Hall (isRecordedGrandHall, the walls' own test) is the one room whose survey is recorded:
+  // its doors, the exits Lay out serves and its walls' names, all by the recorded hall's slug. No other row has them.
   const grandHall = useModelledGrandHall();
   useEffect(() => {
-    useDoorClearSpaceStore.getState().setRoomSpaces(roomDoorClearSpaces(grandHall ? "grand-hall" : null));
+    useDoorClearSpaceStore.getState().setRecordedRoom(grandHall ? TRADES_HALL_ROOMS[0].slug : null);
   }, [grandHall]);
 
   return dimensions;

@@ -595,13 +595,14 @@ describe("PlannerScene resolve phase wiring", () => {
 });
 
 let arrivalFixtureId = 0;
+/** The Grand Hall as production stores its row: the recorded hall, which alone is modelled (T-773 R3). */
 function chooseGrandHall(): void {
   arrivalFixtureId += 1;
   const id = `00000000-0000-4000-8000-${String(arrivalFixtureId).padStart(12, "0")}`;
   useEditorStore.setState({ configId: id, space: SpaceSchema.parse({
     id, venueId: "00000000-0000-4000-8000-000000000099", name: "Grand Hall", slug: "grand-hall",
-    description: null, widthM: "10", lengthM: "21", heightM: "7",
-    floorPlanOutline: [{ x: -5, y: -10.5 }, { x: 5, y: -10.5 }, { x: 5, y: 10.5 }, { x: -5, y: 10.5 }],
+    description: null, widthM: "21.14", lengthM: "10.59", heightM: "7",
+    floorPlanOutline: TRADES_HALL_ROOMS[0].floorPlanOutline,
     meshUrl: null, thumbnailUrl: null, sortOrder: 0,
     createdAt: "2026-09-06T00:00:00.000Z", updatedAt: "2026-09-06T00:00:00.000Z",
   }) });
