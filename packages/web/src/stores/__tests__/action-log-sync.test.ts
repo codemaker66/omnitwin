@@ -1,6 +1,6 @@
 import { describe, expect, it, beforeEach, vi } from "vitest";
 import type { Action } from "@omnitwin/types";
-import { ACTION_LOG_MAX_BATCH } from "@omnitwin/types";
+import { ACTION_LOG_MAX_BATCH, ACTION_LOG_MAX_REQUEST_BYTES, ActionLogBatchSchema } from "@omnitwin/types";
 import { flushActionLog, type ActionLogPost } from "../action-log-sync.js";
 import {
   ACTION_LOG_FOLD_COUNT,
@@ -33,6 +33,31 @@ function seedLog(count: number, sent = 0): void {
   useActionLogStore.getState().markSent(sent);
 }
 
+/** The API's own body limit (packages/api index.ts; the API's action-log
+ *  route test holds ACTION_LOG_MAX_REQUEST_BYTES under it). */
+const SERVER_BODY_LIMIT = 2_000_000;
+
+/** The API as the browser meets it: a body over the server's limit is
+ *  refused whole (413), a batch its schema refuses gets 400, and an accepted
+ *  batch is recorded. */
+function apiLikePost(recorded: string[]): ActionLogPost {
+  return vi.fn<ActionLogPost>((_configId, batch) => {
+    const body = JSON.stringify(batch);
+    if (new TextEncoder().encode(body).length > SERVER_BODY_LIMIT) {
+      return Promise.reject(new Error("Request body is too large"));
+    }
+    const parsed = ActionLogBatchSchema.safeParse(JSON.parse(body));
+    if (!parsed.success) return Promise.reject(new Error("Invalid action batch"));
+    recorded.push(...parsed.data.actions.map((action) => action.id));
+    return Promise.resolve({ accepted: parsed.data.actions.length, duplicates: 0 });
+  });
+}
+
+/** The action ids of every request a post was given, refused or not. */
+function posted(post: ActionLogPost): readonly (readonly string[])[] {
+  return vi.mocked(post).mock.calls.map(([, batch]) => batch.actions.map((action) => action.id));
+}
+
 beforeEach(() => {
   useActionLogStore.getState().reset();
 });
@@ -46,6 +71,17 @@ describe("action-log store sent cursor", () => {
     expect(useActionLogStore.getState().sentCount).toBe(2);
     useActionLogStore.getState().beginLog("cfg-other");
     expect(useActionLogStore.getState().sentCount).toBe(0);
+  });
+
+  it("keeps an entry set aside once, moves the cursor past it, and a new layout clears the list", () => {
+    seedLog(3);
+    const entry = testAction(1);
+    useActionLogStore.getState().setAsideAction(entry, "refused");
+    useActionLogStore.getState().setAsideAction(entry, "refused");
+    expect(useActionLogStore.getState().setAside).toEqual([{ action: entry, reason: "refused" }]);
+    expect(useActionLogStore.getState().sentCount).toBe(2);
+    useActionLogStore.getState().beginLog("cfg-other");
+    expect(useActionLogStore.getState().setAside).toEqual([]);
   });
 });
 
@@ -231,6 +267,59 @@ describe("flushActionLog", () => {
     // never had, so its cursor stays at 0 with that check or without it.
     expect(useActionLogStore.getState().sentCount).toBe(0);
     expect(useActionLogStore.getState().entries).toHaveLength(1);
+  });
+
+  it("sets aside an entry the API's schema refuses, keeps it, and still records every entry behind it", async () => {
+    seedLog(0);
+    const refused: Action = { ...testAction(1), intent: "Object Place" };
+    useActionLogStore.getState().append(testAction(0));
+    useActionLogStore.getState().append(refused);
+    useActionLogStore.getState().append(testAction(2));
+    const recorded: string[] = [];
+    const post = apiLikePost(recorded);
+
+    // Two save boundaries: the refused entry is never sent again.
+    await flushActionLog({ revision: 1, post });
+    await flushActionLog({ revision: 2, post });
+
+    expect(recorded).toEqual([testAction(0).id, testAction(2).id]);
+    expect(posted(post).flat()).not.toContain(refused.id);
+    const state = useActionLogStore.getState();
+    expect(state.sentCount).toBe(3);
+    expect(state.setAside).toEqual([{ action: refused, reason: "refused" }]);
+    expect(state.entries).toContain(refused);
+  });
+
+  it("packs large entries into requests the API's body limit takes, in order", async () => {
+    seedLog(0);
+    // A dozen gestures of about 300 kB each, as a long afternoon of layouts makes.
+    const big = Array.from({ length: 12 }, (_, n) => ({ ...testAction(n), payload: { pieces: "x".repeat(300_000), n } }));
+    for (const action of big) useActionLogStore.getState().append(action);
+    const recorded: string[] = [];
+    const post = apiLikePost(recorded);
+
+    await flushActionLog({ revision: 1, post });
+
+    expect(recorded).toEqual(big.map((action) => action.id));
+    expect(useActionLogStore.getState().sentCount).toBe(12);
+    expect(useActionLogStore.getState().setAside).toEqual([]);
+  });
+
+  it("sets aside an entry too large to travel even alone, and records the rest", async () => {
+    seedLog(0);
+    const huge: Action = { ...testAction(1), payload: { strokes: "x".repeat(ACTION_LOG_MAX_REQUEST_BYTES) } };
+    useActionLogStore.getState().append(testAction(0));
+    useActionLogStore.getState().append(huge);
+    useActionLogStore.getState().append(testAction(2));
+    const recorded: string[] = [];
+    const post = apiLikePost(recorded);
+
+    await flushActionLog({ revision: 1, post });
+
+    expect(recorded).toEqual([testAction(0).id, testAction(2).id]);
+    expect(posted(post).flat()).not.toContain(huge.id);
+    expect(useActionLogStore.getState().setAside.map((entry) => [entry.action.id, entry.reason])).toEqual([[huge.id, "too-large"]]);
+    expect(useActionLogStore.getState().sentCount).toBe(3);
   });
 
   it("skips silently with no open log or nothing unsent", async () => {

@@ -11,12 +11,29 @@ import { appendWithOverflow } from "../lib/action-log-overflow.js";
 export const MAX_ACTION_LOG_ENTRIES = 5000;
 export const ACTION_LOG_FOLD_COUNT = 1000;
 
+/** Why the flusher set an entry aside instead of sending it. */
+export type ActionSetAsideReason =
+  /** The API's own schema refuses it, so no retry could ever land it. */
+  | "refused"
+  /** It is larger than one request can carry, even alone. */
+  | "too-large";
+
+export interface SetAsideAction {
+  readonly action: Action;
+  readonly reason: ActionSetAsideReason;
+}
+
 interface ActionLogState {
   readonly configId: string | null;
   readonly entries: readonly Action[];
-  /** How many entries (from the head) have been confirmed persisted by the
-   *  API — the flusher's cursor. Config boundaries zero it. */
+  /** How many entries (from the head) are settled: confirmed persisted by
+   *  the API, or set aside below — the flusher's cursor. Config boundaries
+   *  zero it. */
   readonly sentCount: number;
+  /** Entries the API will never take, kept here for this layout's session
+   *  rather than retried for ever: retrying one held back every entry after
+   *  it. Never counted as recorded. Config boundaries clear it. */
+  readonly setAside: readonly SetAsideAction[];
 }
 
 interface ActionLogActions {
@@ -30,17 +47,20 @@ interface ActionLogActions {
   /** Advance the cursor through the entry with this action id, resolved
    *  against the CURRENT array — the only fold-safe ack for async flows. */
   readonly markSentThrough: (actionId: string) => void;
+  /** Keep an entry the API will never take in `setAside` and move the
+   *  cursor past it, resolved by id as markSentThrough is. */
+  readonly setAsideAction: (action: Action, reason: ActionSetAsideReason) => void;
   readonly reset: () => void;
 }
 
-const INITIAL_STATE: ActionLogState = { configId: null, entries: [], sentCount: 0 };
+const INITIAL_STATE: ActionLogState = { configId: null, entries: [], sentCount: 0, setAside: [] };
 
 export const useActionLogStore = create<ActionLogState & ActionLogActions>()((set, get) => ({
   ...INITIAL_STATE,
 
   beginLog: (configId) => {
     if (get().configId === configId) return;
-    set({ configId, entries: [], sentCount: 0 });
+    set({ configId, entries: [], sentCount: 0, setAside: [] });
   },
 
   append: (action) => {
@@ -78,6 +98,19 @@ export const useActionLogStore = create<ActionLogState & ActionLogActions>()((se
       const index = state.entries.findIndex((entry) => entry.id === actionId);
       if (index < 0) return state;
       return { sentCount: Math.max(state.sentCount, index + 1) };
+    });
+  },
+
+  setAsideAction: (action, reason) => {
+    set((state) => {
+      // Kept even when a fold has absorbed its place in the log since; kept
+      // once when a fold sends the cursor back over it.
+      const index = state.entries.findIndex((entry) => entry.id === action.id);
+      const kept = state.setAside.some((entry) => entry.action.id === action.id);
+      return {
+        setAside: kept ? state.setAside : [...state.setAside, { action, reason }],
+        sentCount: index < 0 ? state.sentCount : Math.max(state.sentCount, index + 1),
+      };
     });
   },
 
