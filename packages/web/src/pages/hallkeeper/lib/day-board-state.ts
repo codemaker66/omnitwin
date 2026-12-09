@@ -785,15 +785,18 @@ export function deriveDayBoard(
       // A booking that took the room after that one left and runs on past this
       // one (an exhibition that opened after the breakfast, with a talk inside
       // it) is what this slot finds: it sits inside that booking, with no
-      // changeover of its own. A 1st and 2nd option for the same hours are
-      // alternatives, neither inside the other, so each still runs from the
-      // booking before both.
+      // changeover of its own. Only a booking that will happen holds another
+      // inside it: a hold may not, so a hold is never one. Options are
+      // alternatives at any hours, neither inside the other, and a confirmed
+      // dinner under a longer option still has its own turn-round: each runs
+      // from the booking before them.
       // Every booking under way by this one's doors counts, not only those the
       // read happens to list before it.
       if (previous !== undefined) {
         const left = Date.parse(previous.endsAt);
         const endsMs = Date.parse(entry.endsAt);
         const holds = entries.some((candidate) => candidate !== entry
+          && candidate.kind !== "hold"
           && (entry.kind === "viewing" || candidate.kind !== "viewing")
           && Date.parse(candidate.startsAt) >= left && Date.parse(candidate.startsAt) <= startsAtMs
           && Date.parse(candidate.endsAt) > endsMs);
