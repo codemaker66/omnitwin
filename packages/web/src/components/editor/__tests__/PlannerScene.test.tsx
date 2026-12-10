@@ -1,5 +1,5 @@
 vi.mock("../../scene/NativeCanvas.js", async () => ({ NativeCanvas: (await import("@react-three/fiber")).Canvas }));
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { readFile } from "node:fs/promises";
 import { CANONICAL_LAYOUT_SNAPSHOT_V0_FIXTURE, SpaceSchema } from "@omnitwin/types";
@@ -821,6 +821,10 @@ describe("PlannerScene's camera bounds (T-724)", () => {
 // the HUD's room hands it in, and the scene mounts it with the canvas, from its first frame, whenever the HUD's scene
 // chunk (with the stage in it) arrives.
 describe("the HUD's watch on the hall's view (T-829)", () => {
+  // The HUD's scene code is fetched on demand, and its first load in a run is cold: on a busy machine that has taken
+  // longer than the second a waitFor allows. Loading it once here leaves each test waiting only for its scene to set
+  // its own copy, after it mounts; so the first frame, before that, is the same either way.
+  beforeAll(async () => { await import("../../planner-hud/hud-scene.js"); });
   afterEach(() => { useHallViewStore.setState({ stage: null }); });
 
   /** The scene's components by name, in the order they are mounted. */
