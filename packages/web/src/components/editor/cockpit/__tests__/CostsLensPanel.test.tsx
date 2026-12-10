@@ -593,6 +593,48 @@ describe("CostsLensPanel — venue staff keep the example scenario, marked as ex
     expect(field.getAttribute("aria-invalid")).toBeNull();
   });
 
+  it("names, for a change without focus, the rate the totals use once the change is made, and says nothing for one it reads", () => {
+    render(<CostsLensPanel />);
+    const field = screen.getByTestId<HTMLInputElement>("cost-room-hire");
+    const region = screen.getByTestId("cost-rate-announcement");
+    fireEvent.change(field, { target: { value: "5" } });
+    expect(useCostStore.getState().roomHireMinor).toBe(500);
+    expect(region.textContent, "a figure it reads says nothing").toBe("");
+    fireEvent.change(field, { target: { value: "5x" } });
+    expect(useCostStore.getState().roomHireMinor).toBe(75000);
+    expect(region.textContent).toBe("Room hire (£). Not read as pounds: the totals use £750.00. Type the amount, like 42.50 or 42.50/hr.");
+    expect(screen.getByTestId("cost-room-hire-unread").textContent).toBe("Not read as pounds: the totals use £750.00. Type the amount, like 42.50 or 42.50/hr.");
+  });
+
+  it("says nothing when Enter leaves a field whose text it reads, or an untouched field", () => {
+    render(<CostsLensPanel />);
+    const field = screen.getByTestId<HTMLInputElement>("cost-room-hire");
+    const region = screen.getByTestId("cost-rate-announcement");
+    act(() => { field.focus(); });
+    fireEvent.change(field, { target: { value: "2,800" } });
+    fireEvent.keyDown(field, { key: "Enter" });
+    expect(region.textContent, "after Enter on a figure it reads").toBe("");
+    act(() => { field.focus(); });
+    fireEvent.keyDown(field, { key: "Enter" });
+    expect(region.textContent, "after Enter on an untouched field").toBe("");
+  });
+
+  it("keeps the announcement while the person moves into the next rate field, and names each field it judges", () => {
+    render(<CostsLensPanel />);
+    const room = screen.getByTestId<HTMLInputElement>("cost-room-hire");
+    const catering = screen.getByTestId<HTMLInputElement>("cost-catering");
+    const furniture = screen.getByTestId<HTMLInputElement>("cost-furniture");
+    const region = screen.getByTestId("cost-rate-announcement");
+    act(() => { room.focus(); });
+    fireEvent.change(room, { target: { value: "2,80" } });
+    act(() => { catering.focus(); });
+    expect(region.textContent, "after moving into the next field").toBe("Room hire (£). Not read as pounds: the totals use £750.00. Type the amount, like 42.50 or 42.50/hr.");
+    fireEvent.change(catering, { target: { value: "45p" } });
+    expect(region.textContent, "typing in the next field").toBe("");
+    act(() => { furniture.focus(); });
+    expect(region.textContent).toBe("Catering (£/cover). Not read as pounds: the totals use £45.00. Type the amount, like 42.50 or 42.50/hr.");
+  });
+
   it("does not judge the text on an Enter that an input method is composing with", () => {
     render(<CostsLensPanel />);
     const field = screen.getByTestId<HTMLInputElement>("cost-room-hire");
