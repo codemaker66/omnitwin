@@ -1363,6 +1363,33 @@
   font-weight: 600;
 }
 
+.gl-ring-seg__btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.gl-ring-stepper {
+  align-items: center;
+}
+
+.gl-ring-stepper__btn {
+  min-width: 32px;
+  padding: 0 8px;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.gl-ring-stepper__value {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 9px;
+  border-left: 1px solid var(--ring-edge);
+  color: var(--ring-ink);
+  font: 500 13px/1 var(--house-sans);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
 .gl-ring-stage {
   position: relative;
   width: 100%;
@@ -1443,29 +1470,31 @@
 }
 
 .gl-ring-label {
+  --ring-tx: -50%;
+  --ring-ty: -50%;
   position: absolute;
   color: var(--ring-ink);
   font: 500 13px/1.15 var(--house-sans);
   letter-spacing: 0.02em;
   white-space: nowrap;
   pointer-events: none;
-  transform: translate(-50%, -50%);
+  transform: translate(var(--ring-tx), var(--ring-ty));
 }
 
 .gl-ring-label[data-align="start"] {
-  transform: translate(0, -50%);
+  --ring-tx: 0%;
 }
 
 .gl-ring-label[data-align="end"] {
-  transform: translate(-100%, -50%);
+  --ring-tx: -100%;
 }
 
 .gl-ring-label[data-valign="above"] {
-  transform: translate(-50%, -100%);
+  --ring-ty: -100%;
 }
 
 .gl-ring-label[data-valign="below"] {
-  transform: translate(-50%, 0);
+  --ring-ty: 0%;
 }
 
 .gl-ring-hint {

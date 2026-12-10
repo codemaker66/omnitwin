@@ -119,4 +119,42 @@ describe("TableRing", () => {
     fireEvent.click(screen.getByRole("button", { name: "One-sided" }));
     expect(onShapeChange).toHaveBeenCalledWith("top-table");
   });
+
+  it("caps inline seat stepper at 12 for round tables and allows up to 24 for long tables", () => {
+    const onSeatsChange = vi.fn();
+    const round12: KitTable = { id: uuid(1), number: 1, name: "", seats: 12, shape: "round" };
+    const { rerender } = render(
+      <TableRing
+        table={round12}
+        seated={new Map()}
+        photoUrls={new Map()}
+        moving={null}
+        onChoose={() => undefined}
+        onPlace={() => undefined}
+        onSeatsChange={onSeatsChange}
+      />,
+    );
+
+    expect(screen.getByText("12 / 12")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "More seats" }).hasAttribute("disabled")).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Fewer seats" }));
+    expect(onSeatsChange).toHaveBeenCalledWith(11);
+
+    const rect12: KitTable = { ...round12, shape: "rectangular" };
+    rerender(
+      <TableRing
+        table={rect12}
+        seated={new Map()}
+        photoUrls={new Map()}
+        moving={null}
+        onChoose={() => undefined}
+        onPlace={() => undefined}
+        onSeatsChange={onSeatsChange}
+      />,
+    );
+    expect(screen.getByText("12 / 24")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "More seats" }).hasAttribute("disabled")).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: "More seats" }));
+    expect(onSeatsChange).toHaveBeenCalledWith(13);
+  });
 });

@@ -1,5 +1,14 @@
 import { useEffect, useId, useState, type DragEvent, type KeyboardEvent, type ReactElement } from "react";
-import { GuestListSchema, SEATS_MAX, SEATS_MIN, type Guest, type GuestList, type KitTable, type TableShape } from "../../lib/guest-list/model.js";
+import {
+  GuestListSchema,
+  ROUND_SEATS_MAX,
+  SEATS_MIN,
+  maxSeatsForShape,
+  type Guest,
+  type GuestList,
+  type KitTable,
+  type TableShape,
+} from "../../lib/guest-list/model.js";
 import type { CropAdjust } from "../../lib/guest-list/photo-normalize.js";
 import { nameTable, removeTable, setTableSeats, setTableShape, summary } from "../../lib/guest-list/seating.js";
 import type { PhotoSaveOutcome } from "../../lib/guest-list/use-guest-photos.js";
@@ -108,6 +117,28 @@ function TableRow(props: TableRowProps): ReactElement {
     event.dataTransfer.effectAllowed = "move";
   };
 
+  const changeShape = (shape: TableShape): void => {
+    const next = setTableShape(props.list, table.id, shape);
+    if (next === props.list) return;
+    const sentBack = toSeat(next) - toSeat(props.list);
+    const nextSeats = next.tables.find((t) => t.id === table.id)?.seats ?? table.seats;
+    onChange((l) => setTableShape(l, table.id, shape));
+    if (shape === "round" && nextSeats < table.seats) {
+      onNotice(
+        `Table ${number} is now round with ${counted(nextSeats, "seat", "seats")}.${sentBack > 0 ? ` ${sentBackWords(sentBack)}` : ""}`,
+      );
+    }
+  };
+
+  const changeSeats = (asked: number): void => {
+    const next = setTableSeats(props.list, table.id, asked);
+    const now = next.tables.find((t) => t.id === table.id)?.seats;
+    if (next === props.list || now === undefined || now === table.seats) return;
+    const sentBack = toSeat(next) - toSeat(props.list);
+    onChange((l) => setTableSeats(l, table.id, asked));
+    if (sentBack > 0) onNotice(`Table ${number} now has ${counted(now, "seat", "seats")}. ${sentBackWords(sentBack)}`);
+  };
+
   return (
     <li className="gl-table" data-open={open ? "true" : undefined}>
       <span className="gl-tile" aria-hidden="true"><small>Table</small><b>{number}</b></span>
@@ -152,7 +183,8 @@ function TableRow(props: TableRowProps): ReactElement {
               onPlace={onPlace}
               onDropGuest={onDropGuest}
               onSwap={onSwap}
-              onShapeChange={(shape: TableShape) => { onChange((l) => setTableShape(l, table.id, shape)); }}
+              onShapeChange={changeShape}
+              onSeatsChange={changeSeats}
               onAttachPhoto={onAttachPhoto}
               onRemovePhoto={onRemovePhoto}
               onNotice={onNotice}
@@ -243,19 +275,27 @@ function TableEdit({ list, table, seatedCount, onChange, onNotice }: TableEditPr
     onChange((l) => nameTable(l, table.id, name));
   };
 
+  const maxSeats = maxSeatsForShape(table.shape);
+
   const keepSeats = (): void => {
     const asked = seats.trim() === "" ? Number.NaN : Number(seats);
     const next = setTableSeats(list, table.id, asked);
     const now = next.tables.find((t) => t.id === table.id)?.seats;
+    const hitRoundCap = table.shape === "round" && Number.isFinite(asked) && Math.trunc(asked) > ROUND_SEATS_MAX;
     // A blank or unreadable number changes nothing, and neither does the same number.
     if (next === list || now === undefined || now === table.seats) {
       setSeats(String(table.seats));
+      if (hitRoundCap) onNotice("Round tables seat up to 12. Switch to Long or One-sided for up to 24 seats.");
       return;
     }
     const sentBack = toSeat(next) - toSeat(list);
     onChange((l) => setTableSeats(l, table.id, asked));
     setSeats(String(now));
-    if (sentBack > 0) onNotice(`Table ${number} now has ${counted(now, "seat", "seats")}. ${sentBackWords(sentBack)}`);
+    if (hitRoundCap) {
+      onNotice("Round tables seat up to 12. Switch to Long or One-sided for up to 24 seats.");
+    } else if (sentBack > 0) {
+      onNotice(`Table ${number} now has ${counted(now, "seat", "seats")}. ${sentBackWords(sentBack)}`);
+    }
   };
 
   const remove = (): void => {
@@ -295,7 +335,7 @@ function TableEdit({ list, table, seatedCount, onChange, onNotice }: TableEditPr
           type="number"
           inputMode="numeric"
           min={SEATS_MIN}
-          max={SEATS_MAX}
+          max={maxSeats}
           value={seats}
           onChange={(event) => { setSeats(event.target.value); }}
           onBlur={keepSeats}

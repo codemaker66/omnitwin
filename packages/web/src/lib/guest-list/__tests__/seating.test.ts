@@ -5,6 +5,7 @@ import {
   GUESTS_MAX,
   TABLES_MAX,
   SEATS_MIN,
+  ROUND_SEATS_MAX,
   SEATS_MAX,
   emptyGuestList,
   repairGuestList,
@@ -716,5 +717,22 @@ describe("swapSeats, setGuestPhoto and setTableShape", () => {
     const shaped = setTableShape({ ...cleared, changedSincePrint: false }, uuid(5000), "top-table");
     expect(shaped.tables[0]?.shape).toBe("top-table");
     expect(shaped.changedSincePrint).toBe(true);
+  });
+
+  it("caps round tables at 12 seats while allowing long and one-sided tables up to 24", () => {
+    const round = setTableShape(setTables(listOf(people(16)), 1, 10, tableIds(1)), uuid(5000), "round");
+    expect(setTableSeats(round, uuid(5000), 12).tables[0]?.seats).toBe(12);
+    expect(setTableSeats(round, uuid(5000), 18).tables[0]?.seats).toBe(ROUND_SEATS_MAX);
+
+    const rect = setTableSeats(setTableShape(round, uuid(5000), "rectangular"), uuid(5000), 16);
+    expect(rect.tables[0]?.seats).toBe(16);
+
+    const seated16 = seatEveryone(rect);
+    expect(summary(seated16)).toMatchObject({ seated: 16, toSeat: 0 });
+
+    const backToRound = setTableShape(seated16, uuid(5000), "round");
+    expect(backToRound.tables[0]).toMatchObject({ shape: "round", seats: ROUND_SEATS_MAX });
+    expect(summary(backToRound)).toMatchObject({ seated: 12, toSeat: 4 });
+    expectInvariant(backToRound);
   });
 });

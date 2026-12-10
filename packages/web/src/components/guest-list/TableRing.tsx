@@ -10,7 +10,14 @@ import {
   type KeyboardEvent,
   type ReactElement,
 } from "react";
-import type { Guest, KitTable, TableShape } from "../../lib/guest-list/model.js";
+import {
+  SEATS_MIN,
+  effectiveTableShape,
+  maxSeatsForShape,
+  type Guest,
+  type KitTable,
+  type TableShape,
+} from "../../lib/guest-list/model.js";
 import type { CropAdjust, PhotoRefusalReason } from "../../lib/guest-list/photo-normalize.js";
 import {
   compactSeatLabel,
@@ -61,6 +68,7 @@ export interface TableRingProps {
   readonly onDropGuest?: (guestId: string, tableId: string, seat: number) => void;
   readonly onSwap?: (guestIdA: string, guestIdB: string) => void;
   readonly onShapeChange?: (shape: TableShape) => void;
+  readonly onSeatsChange?: (seats: number) => void;
   readonly onAttachPhoto?: (guestId: string, file: Blob, adjust?: CropAdjust) => Promise<PhotoSaveOutcome>;
   readonly onRemovePhoto?: (guestId: string) => Promise<void>;
   readonly onNotice?: (words: string) => void;
@@ -102,12 +110,14 @@ export function TableRing({
   onDropGuest,
   onSwap,
   onShapeChange,
+  onSeatsChange,
   onAttachPhoto,
   onRemovePhoto,
   onNotice,
 }: TableRingProps): ReactElement {
   const id = useId();
-  const shape: TableShape = table.shape ?? "round";
+  const shape: TableShape = effectiveTableShape(table);
+  const maxSeats = maxSeatsForShape(shape);
   const [labelMode, setLabelMode] = useState<SeatLabelMode>("initials");
   const [ground, setGround] = useState<RingGround>("dark");
   const [inspectedSeat, setInspectedSeat] = useState<number | null>(null);
@@ -138,7 +148,9 @@ export function TableRing({
     }
   }, [inspectedSeat, inspectedGuest]);
 
-  const tableHeading = table.name.trim() !== "" ? `Table ${String(table.number)} · ${table.name.trim()}` : `Table ${String(table.number)}`;
+  const tableHeading = table.name.trim() !== ""
+    ? `Table ${String(table.number)} · ${table.name.trim()} · ${String(seated.size)} of ${String(table.seats)} seats`
+    : `Table ${String(table.number)} · ${String(seated.size)} of ${String(table.seats)} seats`;
 
   const applyPhoto = async (guest: Guest, seat: number, file: Blob, adjust?: CropAdjust): Promise<void> => {
     if (onAttachPhoto === undefined) return;
@@ -312,6 +324,31 @@ export function TableRing({
                 onClick={() => { onShapeChange("top-table"); }}
               >
                 One-sided
+              </button>
+            </div>
+          )}
+          {onSeatsChange !== undefined && (
+            <div className="gl-ring-seg gl-ring-stepper" role="group" aria-label={`Seat count for Table ${String(table.number)}`}>
+              <button
+                type="button"
+                className="gl-ring-seg__btn gl-ring-stepper__btn"
+                aria-label="Fewer seats"
+                disabled={table.seats <= SEATS_MIN}
+                onClick={() => { onSeatsChange(Math.max(SEATS_MIN, table.seats - 1)); }}
+              >
+                −
+              </button>
+              <span className="gl-ring-stepper__value" aria-live="polite">
+                {`${String(table.seats)} / ${String(maxSeats)}`}
+              </span>
+              <button
+                type="button"
+                className="gl-ring-seg__btn gl-ring-stepper__btn"
+                aria-label="More seats"
+                disabled={table.seats >= maxSeats}
+                onClick={() => { onSeatsChange(Math.min(maxSeats, table.seats + 1)); }}
+              >
+                +
               </button>
             </div>
           )}

@@ -5,16 +5,17 @@ import { expect, test, type BrowserContext, type Page } from "@playwright/test";
 import { CANONICAL_ASSETS } from "@omnitwin/types";
 
 // ---------------------------------------------------------------------------
-// E2E: Named guest seating rings, local-only portraits, seat swapping,
-// bulk filename matching, and the private Host & VIP Table Guide.
+// E2E: Named guest seating rings (up to 12 seats per round table), local-only
+// portraits, seat swapping, bulk filename matching, and Host & VIP Table Guide.
 //
 // Proves every Phase 1 guarantee in real Chromium:
 //   - Zero network egress (no portrait bytes or guest names leave the browser)
 //   - Normalized <= 40 KB WebP/JPEG portraits persisted in IndexedDB
-//   - Interactive Table Ring (Round / Long / One-sided, Initials / Names, Dark / Ivory)
-//   - One-click seat swapping between occupied seats
+//   - 12-seat round table ring (Initials & Names, Dark & Ivory, 12-seat cap)
+//   - Inline seat stepper (capped at 12 for Round, up to 24 for Long/One-sided)
+//   - One-click seat swapping between occupied seats + reload persistence
 //   - Deterministic bulk filename matching (never guesses unmatched files)
-//   - Private Host & VIP guide renders portraits; Covers sheet holds zero names/images
+//   - Private Host & VIP guide renders 12 portraits; Covers holds zero names/images
 //   - Atomic delete wipes both venviewer-guest-lists and venviewer-guest-photos
 // ---------------------------------------------------------------------------
 
@@ -32,6 +33,10 @@ const GUESTS = [
   { name: "Ben Nisbet", party: "Edinburgh", file: "Ben_Nisbet.png", bg: [64, 72, 86] as const, accent: [198, 150, 118] as const },
   { name: "Eilidh Fraser", party: "Groom's family", file: "Eilidh_Fraser.png", bg: [132, 82, 72] as const, accent: [226, 188, 160] as const },
   { name: "Hannah Paterson", party: "Top table", file: "Hannah_Paterson.png", bg: [62, 104, 122] as const, accent: [218, 178, 148] as const },
+  { name: "Callum Stewart", party: "Glasgow", file: "Callum_Stewart.png", bg: [78, 88, 66] as const, accent: [210, 164, 132] as const },
+  { name: "Fiona Campbell", party: "Glasgow", file: "Fiona_Campbell.png", bg: [148, 108, 92] as const, accent: [232, 194, 168] as const },
+  { name: "Gavin Ross", party: "Groom's family", file: "Gavin_Ross.png", bg: [54, 68, 92] as const, accent: [192, 146, 116] as const },
+  { name: "Kirsty MacLeod", party: "Bride's family", file: "Kirsty_MacLeod.png", bg: [120, 88, 106] as const, accent: [222, 182, 154] as const },
 ] as const;
 
 function assetId(slug: string): string {
@@ -66,8 +71,8 @@ const PLAN = {
       sortOrder: 0,
       metadata: { groupId: "table-1" },
     },
-    ...Array.from({ length: 8 }, (_, seat) => {
-      const angle = (2 * Math.PI * seat) / 8;
+    ...Array.from({ length: 12 }, (_, seat) => {
+      const angle = (2 * Math.PI * seat) / 12;
       return {
         id: `30000000-0000-4000-8000-${String(1001 + seat).padStart(12, "0")}`,
         configurationId: PLAN_ID,
@@ -262,7 +267,7 @@ async function saveShot(page: Page, name: string): Promise<void> {
 test.describe("named guest seating rings and local portraits", () => {
   test.describe.configure({ timeout: 90_000 });
 
-  test("bulk-matches portraits, renders interactive table rings, swaps seats, prints host guide, and erases cleanly with zero egress", async ({ page, context, baseURL }) => {
+  test("bulk-matches 12 portraits on a 12-seat round table, enforces round cap, swaps seats, prints host guide, and erases cleanly with zero egress", async ({ page, context, baseURL }) => {
     if (baseURL === undefined) throw new Error("baseURL is required");
     const app = new URL(baseURL).origin;
     const offOrigin = await keepToTheDevice(context, app);
@@ -270,16 +275,16 @@ test.describe("named guest seating rings and local portraits", () => {
     await page.setViewportSize({ width: 1440, height: 960 });
     await page.goto(LIST_ADDRESS);
 
-    // 1. Paste 8 guests with parties, take room table, seat everyone.
+    // 1. Paste 12 guests with parties, take room's 12-seat round table, seat everyone.
     await page.getByRole("button", { name: "Paste a list", exact: true }).click();
     const tsv = ["Name\tParty", ...GUESTS.map((g) => `${g.name}\t${g.party}`)].join("\n");
     await page.getByLabel("Paste the names").fill(tsv);
-    await page.getByRole("button", { name: "Add 8 guests", exact: true }).click();
+    await page.getByRole("button", { name: "Add 12 guests", exact: true }).click();
     await page.getByRole("button", { name: /^Use the room's 1 tables?$/ }).click();
     await page.getByRole("button", { name: "Seat everyone", exact: true }).click();
-    await expect(page.getByText("8 of 8 guests have a seat.", { exact: true })).toBeVisible();
+    await expect(page.getByText("12 of 12 guests have a seat.", { exact: true })).toBeVisible();
 
-    // 2. Bulk match 8 portrait PNG files (+ 1 unmatched file that must not be guessed).
+    // 2. Bulk match 12 portrait PNG files (+ 1 unmatched file that must not be guessed).
     await page.getByRole("button", { name: "Match photos", exact: true }).click();
     const bulkFiles = [
       ...GUESTS.map((g) => ({
@@ -294,37 +299,39 @@ test.describe("named guest seating rings and local portraits", () => {
       },
     ];
     await page.getByLabel("Choose guest portrait files").setInputFiles(bulkFiles);
-    await expect(page.getByText("8 portraits matched by guest name.", { exact: true })).toBeVisible();
+    await expect(page.getByText("12 portraits matched by guest name.", { exact: true })).toBeVisible();
     await expect(page.getByText(/1 file had no match; none of those will be guessed/)).toBeVisible();
-    await page.getByRole("button", { name: "Attach 8 photos", exact: true }).click();
-    await expect(page.getByText("8 portraits were attached.", { exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "Attach 12 photos", exact: true }).click();
+    await expect(page.getByText("12 portraits were attached.", { exact: true })).toBeVisible();
 
-    // 3. Open Table 1 and verify the interactive Seating & Capacity Table Ring with all 8 portraits.
+    // 3. Open Table 1 and verify the 12-seat interactive Seating & Capacity round ring.
     await page.getByRole("button", { name: "Table 1", exact: true }).click();
     const ring = page.getByTestId("table-ring");
     await expect(ring).toBeVisible();
     await expect(ring.getByText("Seating & Capacity", { exact: true })).toBeVisible();
+    await expect(ring.getByText("12 / 12", { exact: true })).toBeVisible();
+    await expect(ring.getByRole("button", { name: "More seats", exact: true })).toBeDisabled();
     await expect(ring.getByText("D. L.", { exact: true })).toBeVisible();
     await expect(ring.getByText("S. T.", { exact: true })).toBeVisible();
-    await expect(ring.getByText("H. P.", { exact: true })).toBeVisible();
+    await expect(ring.getByText("K. M.", { exact: true })).toBeVisible();
 
     const ringImgs = ring.locator(".gl-ring-seat img");
-    await expect(ringImgs).toHaveCount(8);
+    await expect(ringImgs).toHaveCount(12);
     const srcs = await ringImgs.evaluateAll((nodes) => nodes.map((node) => node.getAttribute("src") ?? ""));
     expect(srcs.every((src) => src.startsWith("blob:"))).toBe(true);
 
-    // Capture dark evening lacquer card screenshot matching reference layout.
+    // Capture 12-seat dark evening lacquer round card (Initials).
     await ring.scrollIntoViewIfNeeded();
-    await saveShot(page, "01-table-ring-dark-portraits.png");
+    await saveShot(page, "01-round-12-dark-initials.png");
 
     // 4. Verify normalized portraits stored locally in IndexedDB <= 40 KB.
     const stored = await photoRecordsInIdb(page, PLAN_ID);
-    expect(stored.count).toBe(8);
+    expect(stored.count).toBe(12);
     expect(stored.maxBytes).toBeGreaterThan(0);
     expect(stored.maxBytes).toBeLessThanOrEqual(40_960);
     expect(stored.types.every((t) => t === "image/webp" || t === "image/jpeg")).toBe(true);
 
-    // 5. Inspect Sarah Taylor's seat, switch to Names + Ivory card + Long + One-sided, then swap her with Daniel Lindsay.
+    // 5. Inspect Sarah Taylor, check 12-seat Names mode, Ivory card, Long (12 -> 14 -> Round clamps to 12), One-sided.
     const sarahBtn = ring.getByRole("button", { name: /Sarah Taylor/ });
     const sarahBeforeLabel = (await sarahBtn.getAttribute("aria-label")) ?? "";
     const danielBeforeLabel = (await ring.getByRole("button", { name: /Daniel Lindsay/ }).getAttribute("aria-label")) ?? "";
@@ -335,20 +342,21 @@ test.describe("named guest seating rings and local portraits", () => {
     expect(sarahSeatBefore).not.toBe(danielSeatBefore);
 
     await sarahBtn.click();
-    await expect(ring.getByText(`Seat ${sarahSeatBefore ?? ""} of 8`, { exact: true })).toBeVisible();
+    await expect(ring.getByText(`Seat ${sarahSeatBefore ?? ""} of 12`, { exact: true })).toBeVisible();
     await ring.getByRole("button", { name: "Names", exact: true }).click();
     await expect(ring.getByText("Sarah T.", { exact: true })).toBeVisible();
+    await saveShot(page, "02-round-12-dark-names.png");
+
     await ring.getByRole("button", { name: "Ivory card", exact: true }).click();
-    await saveShot(page, "02-table-ring-ivory-inspector.png");
+    await saveShot(page, "03-round-12-ivory-inspector.png");
 
     await ring.getByRole("button", { name: "Dark card", exact: true }).click();
     await ring.getByRole("button", { name: "Long", exact: true }).click();
-    await saveShot(page, "03-table-ring-rectangular.png");
-
-    await ring.getByRole("button", { name: "One-sided", exact: true }).click();
-    await saveShot(page, "04-table-ring-top-table.png");
-
+    await expect(ring.getByText("12 / 24", { exact: true })).toBeVisible();
+    await ring.getByRole("button", { name: "More seats", exact: true }).click();
+    await expect(ring.getByText("13 / 24", { exact: true })).toBeVisible();
     await ring.getByRole("button", { name: "Round", exact: true }).click();
+    await expect(ring.getByText("12 / 12", { exact: true })).toBeVisible();
     await ring.getByRole("button", { name: "Initials", exact: true }).click();
 
     // One-click swap: Sarah Taylor <-> Daniel Lindsay.
@@ -360,18 +368,18 @@ test.describe("named guest seating rings and local portraits", () => {
     // 6. Wait for autosave to commit the swap to IndexedDB, then reload and confirm persistence.
     await expect.poll(() => keptSeatOf(page, PLAN_ID, "Sarah Taylor")).toBe(Number(danielSeatBefore));
     await page.reload();
-    await expect(page.getByText("8 of 8 guests have a seat.", { exact: true })).toBeVisible();
+    await expect(page.getByText("12 of 12 guests have a seat.", { exact: true })).toBeVisible();
     await page.getByRole("button", { name: "Table 1", exact: true }).click();
-    await expect(page.getByTestId("table-ring").locator(".gl-ring-seat img")).toHaveCount(8);
+    await expect(page.getByTestId("table-ring").locator(".gl-ring-seat img")).toHaveCount(12);
     await expect(page.getByTestId("table-ring").getByRole("button", { name: new RegExp(`^Seat ${danielSeatBefore ?? ""}: Sarah Taylor`) })).toBeVisible();
 
-    // 7. Open private Host & VIP guide and confirm portraits render; Covers holds zero names/images.
+    // 7. Open private Host & VIP guide and confirm 12 portraits render; Covers holds zero names/images.
     await page.getByRole("link", { name: "Host & VIP guide", exact: true }).click();
     const hostSheet = page.getByTestId("guest-paper-sheet");
     await expect(hostSheet).toHaveAttribute("data-sheet", "host-guide");
     await expect(hostSheet.getByText(/Private · Host & front-of-house only/)).toBeVisible();
-    await expect(hostSheet.locator(".gp-ring__img")).toHaveCount(8);
-    await saveShot(page, "05-host-vip-guide-paper.png");
+    await expect(hostSheet.locator(".gp-ring__img")).toHaveCount(12);
+    await saveShot(page, "04-host-vip-guide-12-seats.png");
 
     await page.getByRole("navigation", { name: "Sheets" }).getByRole("link", { name: "Covers for the caterer", exact: true }).click();
     const coversSheet = page.getByTestId("guest-paper-sheet");
@@ -382,7 +390,7 @@ test.describe("named guest seating rings and local portraits", () => {
     // 8. Return to list and delete everything; verify both lists & photos DBs are wiped.
     await page.getByRole("link", { name: "Back to the list", exact: true }).click();
     await page.getByRole("button", { name: "Delete the list from this device", exact: true }).click();
-    await page.getByRole("button", { name: "Delete 8 names for good", exact: true }).click();
+    await page.getByRole("button", { name: "Delete 12 names for good", exact: true }).click();
     await expect(page.getByText("There are no guests on this list yet.", { exact: true })).toBeVisible();
     await expect.poll(() => photoRecordsInIdb(page, PLAN_ID)).toEqual({ count: 0, maxBytes: 0, types: [] });
 

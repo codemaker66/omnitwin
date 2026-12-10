@@ -170,16 +170,18 @@ function clampSeatCount(seats: number): number {
   return Math.min(SEATS_MAX, Math.max(SEATS_MIN, Math.trunc(seats)));
 }
 
-function roundLayout(count: number, avatarSize: number, compact: boolean): TableRingLayout {
-  // Minimum arc length between adjacent seat centres so circular medallions never touch.
-  const minArc = avatarSize + (compact ? 10 : 14);
+function roundLayout(count: number, avatarSize: number, compact: boolean, wideLabels: boolean): TableRingLayout {
+  // Minimum arc length between adjacent seat centres so circular medallions never touch,
+  // with extra breathing room for 10–12 seat rounds in wide "Names" mode.
+  const extraArc = compact ? 10 : wideLabels && count >= 10 ? 18 : 14;
+  const minArc = avatarSize + extraArc;
   const neededRadius = count <= 1 ? 0 : (count * minArc) / (2 * Math.PI);
   const baseTableR = compact ? 52 : 68;
   const ringGap = avatarSize / 2 + (compact ? 10 : 14);
   const seatRingR = Math.max(baseTableR + ringGap, neededRadius);
   const tableR = Math.max(baseTableR, seatRingR - ringGap);
   const labelGap = avatarSize / 2 + (compact ? 12 : 16);
-  const labelMarginX = compact ? 58 : 74;
+  const labelMarginX = compact ? 58 : wideLabels ? 96 : 74;
   const labelMarginY = compact ? 34 : 42;
 
   const width = Math.ceil((seatRingR + labelGap + labelMarginX) * 2);
@@ -187,8 +189,8 @@ function roundLayout(count: number, avatarSize: number, compact: boolean): Table
   const cx = width / 2;
   const cy = height / 2;
 
-  // Even seat counts straddle 12 o'clock symmetrically (matching the 8-seat reference:
-  // top pair, right pair, bottom pair, left pair); odd counts place Seat 1 at 12 o'clock.
+  // Even seat counts straddle 12 o'clock symmetrically (matching the 8–12 seat reference:
+  // balanced top pair, sides, and bottom pair); odd counts place Seat 1 at 12 o'clock.
   const angleStep = (Math.PI * 2) / count;
   const startAngle = count % 2 === 0 ? -Math.PI / 2 - angleStep / 2 : -Math.PI / 2;
 
@@ -199,15 +201,22 @@ function roundLayout(count: number, avatarSize: number, compact: boolean): Table
     const sin = Math.sin(angle);
     const x = cx + cos * seatRingR;
     const y = cy + sin * seatRingR;
-    const lx = cx + cos * (seatRingR + labelGap);
+    let lx = cx + cos * (seatRingR + labelGap);
     const ly = cy + sin * (seatRingR + labelGap);
 
-    // Cartographic sector snapping: top/bottom caps centre vertically; sides radiate outward.
+    // Cartographic sector snapping: top/bottom caps sit above/below; sides radiate outward.
+    // On 10–12 seat rounds in "Names" mode, top/bottom symmetric pairs flow outward from each
+    // medallion so two wide first names above 12 o'clock (or below 6 o'clock) never collide.
     let labelHorizontal: LabelHorizontal = "middle";
     let labelVertical: LabelVertical = "middle";
     if (Math.abs(sin) > 0.78) {
-      labelHorizontal = "middle";
       labelVertical = sin < 0 ? "above" : "below";
+      if (wideLabels && count >= 10 && Math.abs(cos) > 0.1) {
+        labelHorizontal = cos < 0 ? "end" : "start";
+        lx = cos < 0 ? x + avatarSize * 0.3 : x - avatarSize * 0.3;
+      } else {
+        labelHorizontal = "middle";
+      }
     } else if (cos >= 0) {
       labelHorizontal = "start";
       labelVertical = "middle";
@@ -384,7 +393,7 @@ export function computeTableRingLayout(
   const avatarSize = options.avatarSize ?? (compact ? 34 : 44);
   switch (shape) {
     case "round":
-      return roundLayout(count, avatarSize, compact);
+      return roundLayout(count, avatarSize, compact, wideLabels);
     case "top-table":
       return topTableLayout(count, avatarSize, compact, wideLabels);
     case "rectangular":

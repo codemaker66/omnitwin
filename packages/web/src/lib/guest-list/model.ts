@@ -20,6 +20,9 @@ export const GUESTS_MAX = 600;
 export const TABLES_MAX = 80;
 
 export const SEATS_MIN = 1;
+/** Maximum seats for a round dining table (matches Trades Hall 6ft round truth). */
+export const ROUND_SEATS_MAX = 12;
+/** Maximum seats for long banquet / joined trestle and top tables. */
 export const SEATS_MAX = 24;
 export const SEATS_DEFAULT = 10;
 
@@ -47,6 +50,16 @@ const MS_PER_DAY = 86_400_000;
 export const TABLE_SHAPES = ["round", "rectangular", "top-table"] as const;
 export const TableShapeSchema = z.enum(TABLE_SHAPES);
 export type TableShape = z.infer<typeof TableShapeSchema>;
+
+/** Upper seat limit for a table shape: round tables hold up to 12; long and one-sided hold up to 24. */
+export function maxSeatsForShape(shape: TableShape | undefined): number {
+  return shape === "round" ? ROUND_SEATS_MAX : SEATS_MAX;
+}
+
+/** Visual shape for a kit table: explicit shape wins, else round up to 12 seats and rectangular above 12. */
+export function effectiveTableShape(table: Pick<KitTable, "shape" | "seats">): TableShape {
+  return table.shape ?? (table.seats > ROUND_SEATS_MAX ? "rectangular" : "round");
+}
 
 export const GuestSchema = z.strictObject({
   id: z.uuid(),

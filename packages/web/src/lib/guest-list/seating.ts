@@ -17,9 +17,12 @@ import {
   GUEST_NAME_MAX,
   GUESTS_MAX,
   PARTY_MAX,
+  ROUND_SEATS_MAX,
   SEATS_MAX,
   SEATS_MIN,
   TABLES_MAX,
+  effectiveTableShape,
+  maxSeatsForShape,
   repairGuestList,
   type Guest,
   type GuestList,
@@ -162,10 +165,11 @@ export function setTables(list: GuestList, count: number, seats: number, ids: re
   return changed(list, { tables, guests });
 }
 
-/** Set a table's seats (clamped; not a finite number changes nothing). Guests whose seat is now beyond the count go back to "to seat". */
+/** Set a table's seats (clamped to the table shape's ceiling; not a finite number changes nothing). Guests beyond the new count go back to "to seat". */
 export function setTableSeats(list: GuestList, tableId: string, seats: number): GuestList {
-  if (!Number.isFinite(seats) || !list.tables.some((t) => t.id === tableId)) return list;
-  const count = clampInt(seats, SEATS_MIN, SEATS_MAX);
+  const existing = list.tables.find((t) => t.id === tableId);
+  if (!Number.isFinite(seats) || existing === undefined) return list;
+  const count = clampInt(seats, SEATS_MIN, maxSeatsForShape(existing.shape));
   return changed(list, {
     tables: list.tables.map((t) => (t.id === tableId ? { ...t, seats: count } : t)),
     guests: list.guests.map((g) => (g.tableId === tableId && g.seat !== null && g.seat > count ? unseat(g) : g)),
@@ -187,12 +191,17 @@ export function removeTable(list: GuestList, tableId: string): GuestList {
   });
 }
 
-/** Change a table's visual seating shape ("round", "rectangular", "top-table"). Keeps its guests and seat numbers. */
+/** Change a table's visual seating shape ("round", "rectangular", "top-table"). Round tables clamp to 12 seats; guests beyond the new cap return to "to seat". */
 export function setTableShape(list: GuestList, tableId: string, shape: TableShape): GuestList {
   const existing = list.tables.find((t) => t.id === tableId);
-  if (existing === undefined || (existing.shape ?? "round") === shape) return list;
+  if (existing === undefined) return list;
+  const nextSeats = shape === "round" ? Math.min(existing.seats, ROUND_SEATS_MAX) : existing.seats;
+  if (effectiveTableShape(existing) === shape && existing.shape === shape && existing.seats === nextSeats) return list;
   return changed(list, {
-    tables: list.tables.map((t) => (t.id === tableId ? { ...t, shape } : t)),
+    tables: list.tables.map((t) => (t.id === tableId ? { ...t, shape, seats: nextSeats } : t)),
+    guests: nextSeats < existing.seats
+      ? list.guests.map((g) => (g.tableId === tableId && g.seat !== null && g.seat > nextSeats ? unseat(g) : g))
+      : list.guests,
   });
 }
 
@@ -203,9 +212,14 @@ export function linkTableToPlan(
   planTableId: string | null,
   shape: TableShape,
 ): GuestList {
-  if (!list.tables.some((t) => t.id === tableId)) return list;
+  const existing = list.tables.find((t) => t.id === tableId);
+  if (existing === undefined) return list;
+  const nextSeats = shape === "round" ? Math.min(existing.seats, ROUND_SEATS_MAX) : existing.seats;
   return changed(list, {
-    tables: list.tables.map((t) => (t.id === tableId ? { ...t, planTableId, shape } : t)),
+    tables: list.tables.map((t) => (t.id === tableId ? { ...t, planTableId, shape, seats: nextSeats } : t)),
+    guests: nextSeats < existing.seats
+      ? list.guests.map((g) => (g.tableId === tableId && g.seat !== null && g.seat > nextSeats ? unseat(g) : g))
+      : list.guests,
   });
 }
 

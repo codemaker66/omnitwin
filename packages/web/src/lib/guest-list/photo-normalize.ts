@@ -210,7 +210,7 @@ export async function normalizeGuestPhoto(
   try {
     const canvas = makeSquareCanvas(PORTRAIT_PX);
     if (canvas === null) return { ok: false, reason: "encode-failed" };
-    const ctx = canvas.getContext("2d");
+    const ctx = "convertToBlob" in canvas ? canvas.getContext("2d") : canvas.getContext("2d");
     if (ctx === null) return { ok: false, reason: "encode-failed" };
 
     const crop = computeSquareCrop(bitmap.width, bitmap.height, adjust);

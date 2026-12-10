@@ -2,7 +2,7 @@ import { seatsFor } from "@omnitwin/types";
 import type { PlacedObject } from "../../api/configurations.js";
 import { getCatalogueItem } from "../catalogue.js";
 import { isDiningTableItem } from "../furniture-semantics.js";
-import { SEATS_DEFAULT, SEATS_MAX, SEATS_MIN, type GuestList, type TableShape } from "./model.js";
+import { SEATS_DEFAULT, SEATS_MAX, SEATS_MIN, maxSeatsForShape, type GuestList, type TableShape } from "./model.js";
 
 // ---------------------------------------------------------------------------
 // The room's tables, counted from the planner's own plan
@@ -51,8 +51,8 @@ function distance(table: TableAt, chair: PlacedObject): number {
   return Number.isFinite(d) ? d : Number.POSITIVE_INFINITY;
 }
 
-function clampSeats(n: number): number {
-  return Math.min(SEATS_MAX, Math.max(SEATS_MIN, Math.round(n)));
+function clampSeats(n: number, max = SEATS_MAX): number {
+  return Math.min(max, Math.max(SEATS_MIN, Math.round(n)));
 }
 
 function groupOf(object: PlacedObject): string {
@@ -121,15 +121,21 @@ function scanTables(objects: readonly PlacedObject[]): readonly PlanTableSpec[] 
     }
   }
 
-  return tables.map((table) => ({
-    planTableId: table.id,
-    seats: clampSeats(table.chairs > 0 ? table.chairs : table.usual),
-    shape: resolveShape(table),
-  }));
+  return tables.map((table) => {
+    const shape = resolveShape(table);
+    return {
+      planTableId: table.id,
+      seats: clampSeats(table.chairs > 0 ? table.chairs : table.usual, SEATS_MAX),
+      shape,
+    };
+  });
 }
 
 export function planTableSpecs(objects: readonly PlacedObject[]): readonly PlanTableSpec[] {
-  return scanTables(objects);
+  return scanTables(objects).map((spec) => ({
+    ...spec,
+    seats: clampSeats(spec.seats, maxSeatsForShape(spec.shape)),
+  }));
 }
 
 export function planTables(objects: readonly PlacedObject[]): PlanTables {

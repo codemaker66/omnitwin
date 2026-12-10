@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import type { PlacedObject } from "../../../api/configurations.js";
 import { getCatalogueItemBySlug } from "../../catalogue.js";
-import { emptyGuestList, SEATS_MAX, SEATS_MIN, type GuestList, type KitTable } from "../model.js";
+import { emptyGuestList, ROUND_SEATS_MAX, SEATS_MAX, SEATS_MIN, type GuestList, type KitTable } from "../model.js";
 import { planTables, planTableSpecs, tablesDiffer } from "../plan-tables.js";
 
 // Fixtures use real catalogue pieces, found by slug, so the tests follow the catalogue.
@@ -214,10 +214,15 @@ describe("planTableSpecs", () => {
     ]);
   });
 
-  it("defaults ungrouped trestle tables without chairs to rectangular", () => {
+  it("defaults ungrouped trestle tables without chairs to rectangular and caps round tables at 12 seats", () => {
     const bare = piece(TRESTLE_6FT, undefined, 0, 0);
     expect(planTableSpecs([bare])).toEqual([
       { planTableId: bare.id, seats: 6, shape: "rectangular" },
+    ]);
+
+    const crowdedRound = piece(ROUND_TABLE, "g-crowded", 0, 0);
+    expect(planTableSpecs([crowdedRound, ...chairs(16, "g-crowded")])).toEqual([
+      { planTableId: crowdedRound.id, seats: ROUND_SEATS_MAX, shape: "round" },
     ]);
   });
 });

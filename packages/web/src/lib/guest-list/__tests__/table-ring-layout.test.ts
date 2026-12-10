@@ -92,4 +92,19 @@ describe("computeTableRingLayout", () => {
     expect(rectWide.seats[0]?.labelY).not.toBe(rectWide.seats[1]?.labelY);
     expect(rectWide.seats[0]?.labelY).toBe(rectWide.seats[2]?.labelY);
   });
+
+  it("handles up to 12 seats around a round table cleanly in both initials and wide names modes", () => {
+    const round12 = computeTableRingLayout("round", 12, { avatarSize: 44 });
+    expect(round12.seats).toHaveLength(12);
+    expect(round12.seats[0]?.labelHorizontal).toBe("middle");
+    expect(round12.seats[1]?.labelHorizontal).toBe("middle");
+
+    const round12Wide = computeTableRingLayout("round", 12, { avatarSize: 44, wideLabels: true });
+    expect(round12Wide.seats).toHaveLength(12);
+    // Symmetric top pair flows outward (left aligns end, right aligns start) so full names never collide.
+    expect(round12Wide.seats[0]?.labelHorizontal).toBe("end");
+    expect(round12Wide.seats[1]?.labelHorizontal).toBe("start");
+    expect(round12Wide.seats[0]?.labelVertical).toBe("above");
+    expect(round12Wide.seats[1]?.labelVertical).toBe("above");
+  });
 });

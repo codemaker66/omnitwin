@@ -10,7 +10,7 @@
  * the value it returns.
  */
 
-import type { Guest, GuestList, KitTable, TableShape } from "./model.js";
+import { effectiveTableShape, type Guest, type GuestList, type KitTable, type TableShape } from "./model.js";
 import { guestInitials } from "./table-ring-layout.js";
 
 export type Sheet = "table-plan" | "by-table" | "place-cards" | "covers" | "host-guide";
@@ -240,7 +240,7 @@ export function hostGuide(list: GuestList): readonly HostGuideTable[] {
     id: table.id,
     number: table.number,
     name: table.name,
-    shape: table.shape ?? "round",
+    shape: effectiveTableShape(table),
     seats: table.seats,
     guests: [...(seatedAt.get(table.id) ?? [])].sort((a, b) => a.seat - b.seat),
   }));
