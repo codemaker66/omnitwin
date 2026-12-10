@@ -40,6 +40,7 @@ import {
 import { pendingReviewFacts } from "../services/pending-review-facts.js";
 import { internalDemoReviewScope, InternalDemoReviewForbiddenError, recordSuppressedReviewNotifications } from "../services/internal-demo-review.js";
 import { incrementCounter } from "../observability/metrics.js";
+import { reportFailureAfterWrite } from "../observability/report-failure.js";
 import { lockConflictOf, RETRY_ANSWER } from "../utils/sql-state.js";
 import { emit as emitEvent } from "../observability/event-bus.js";
 import {
@@ -307,6 +308,14 @@ function formatEventDate(dateStr: string): string {
  * templates are async since @react-email/render v2 returns a Promise.
  * Taking both here lets call sites stay one-liners without awaiting
  * every template factory.
+ *
+ * The review move is recorded and answered before the email is ready, so an
+ * email that cannot be prepared changes nothing the route says. It is never
+ * left as a rejection nobody catches (by Node's default that ends the
+ * process, and every venue's requests with it): it is logged once by its
+ * key, and reported to error monitoring, as a template that fails renders no
+ * email for anyone. A template that fails is logged as email.render_failed;
+ * an email rendered but not handed on, as email.queue_failed.
  */
 function fireEmail(
   db: Database,
@@ -317,11 +326,37 @@ function fireEmail(
     | { subject: string; html: string }
     | Promise<{ subject: string; html: string }>,
 ): void {
-  void Promise.resolve(payload).then((resolved) => {
-    sendEmailAsync(
-      { to, subject: resolved.subject, html: resolved.html },
-      { db, idempotencyKey, logger },
-    );
+  Promise.resolve(payload)
+    .then(
+      (resolved) => {
+        sendEmailAsync(
+          { to, subject: resolved.subject, html: resolved.html },
+          { db, idempotencyKey, logger },
+        );
+      },
+      (err: unknown) => { reportEmailFailure(logger, "email.render_failed", idempotencyKey, err); },
+    )
+    .catch((err: unknown) => { reportEmailFailure(logger, "email.queue_failed", idempotencyKey, err); });
+}
+
+/**
+ * A review email that did not go: one report and one error line, named by
+ * the event and the email's key. The route adds no address and none of the
+ * email's words. Reported first, then logged under a guard
+ * (reportFailureAfterWrite): neither may throw, as a throw here would leave
+ * the very rejection the caller's handler prevents.
+ */
+function reportEmailFailure(
+  logger: FastifyBaseLogger,
+  event: "email.render_failed" | "email.queue_failed",
+  idempotencyKey: string,
+  err: unknown,
+): void {
+  reportFailureAfterWrite(logger, err, {
+    event,
+    message: event,
+    fields: { idempotencyKey },
+    tags: { "email.event": event, "email.key": idempotencyKey },
   });
 }
 
