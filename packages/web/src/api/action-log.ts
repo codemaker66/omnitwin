@@ -6,6 +6,7 @@ import {
   type ActionLogBatch,
 } from "@omnitwin/types";
 import { api } from "./client.js";
+import { ActionLogLimitsSchema } from "../lib/action-log-limits.js";
 
 // ---------------------------------------------------------------------------
 // Action-log API — G4 Slice 3. Write: the flusher's batch POST (idempotent
@@ -20,12 +21,13 @@ import { api } from "./client.js";
 const PostResponseSchema = z.object({
   accepted: z.number().int().nonnegative(),
   duplicates: z.number().int().nonnegative(),
+  limits: ActionLogLimitsSchema.optional(),
 });
 
 export async function postActionBatch(
   configId: string,
   batch: ActionLogBatch,
-): Promise<{ readonly accepted: number; readonly duplicates: number }> {
+): Promise<z.infer<typeof PostResponseSchema>> {
   return api.post(`/configurations/${configId}/actions`, batch, false, PostResponseSchema);
 }
 
@@ -55,6 +57,10 @@ export type AuditLogEntry = z.infer<typeof AuditEntrySchema>;
 const GetResponseSchema = z.object({
   entries: z.array(AuditEntrySchema),
   nextAfter: z.number().int().nonnegative(),
+  /** Whether more is stored after this page. A page ends at a byte budget
+   *  as well as at its row limit, so a short page is not always the last;
+   *  an older API does not send this, and there a short page is the end. */
+  hasMore: z.boolean().optional(),
 });
 
 /** Page the audit trail by server ordinal. Paging convention: when a page
@@ -64,7 +70,7 @@ export async function getActionLog(
   configId: string,
   after = 0,
   limit = 100,
-): Promise<{ readonly entries: readonly AuditLogEntry[]; readonly nextAfter: number }> {
+): Promise<{ readonly entries: readonly AuditLogEntry[]; readonly nextAfter: number; readonly hasMore?: boolean | undefined }> {
   return api.get(
     `/configurations/${configId}/actions?after=${String(after)}&limit=${String(limit)}`,
     GetResponseSchema,

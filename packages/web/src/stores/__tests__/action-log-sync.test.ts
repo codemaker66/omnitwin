@@ -1,7 +1,8 @@
 import { describe, expect, it, beforeEach, vi } from "vitest";
 import type { Action } from "@omnitwin/types";
-import { ACTION_LOG_MAX_BATCH, ACTION_LOG_MAX_REQUEST_BYTES, ActionLogBatchSchema } from "@omnitwin/types";
-import { flushActionLog, type ActionLogPost } from "../action-log-sync.js";
+import { ACTION_LOG_MAX_BATCH, ACTION_LOG_MAX_REQUEST_BYTES, ACTION_MAX_BYTES, ActionLogBatchSchema } from "@omnitwin/types";
+import { ApiError } from "../../api/client.js";
+import { flushActionLog, resetActionLogSyncForTests, type ActionLogPost } from "../action-log-sync.js";
 import {
   ACTION_LOG_FOLD_COUNT,
   MAX_ACTION_LOG_ENTRIES,
@@ -33,23 +34,25 @@ function seedLog(count: number, sent = 0): void {
   useActionLogStore.getState().markSent(sent);
 }
 
-/** The API's own body limit (packages/api index.ts; the API's action-log
- *  route test holds ACTION_LOG_MAX_REQUEST_BYTES under it). */
-const SERVER_BODY_LIMIT = 2_000_000;
+/** What the action-log route states about itself in its answers. */
+const LIMITS = { actionBytes: ACTION_MAX_BYTES, requestBytes: ACTION_LOG_MAX_REQUEST_BYTES, batchActions: ACTION_LOG_MAX_BATCH };
 
-/** The API as the browser meets it: a body over the server's limit is
- *  refused whole (413), a batch its schema refuses gets 400, and an accepted
- *  batch is recorded. */
+/** The API as the browser meets it: a body over its request limit is
+ *  refused whole (413), a batch its schema refuses gets 400 naming the
+ *  entries, an accepted batch is recorded, and every answer states its limits. */
 function apiLikePost(recorded: string[]): ActionLogPost {
   return vi.fn<ActionLogPost>((_configId, batch) => {
     const body = JSON.stringify(batch);
-    if (new TextEncoder().encode(body).length > SERVER_BODY_LIMIT) {
-      return Promise.reject(new Error("Request body is too large"));
+    if (new TextEncoder().encode(body).length > LIMITS.requestBytes) {
+      return Promise.reject(new ApiError(413, "Request body is too large", "PAYLOAD_TOO_LARGE", undefined, { limits: LIMITS }));
     }
     const parsed = ActionLogBatchSchema.safeParse(JSON.parse(body));
-    if (!parsed.success) return Promise.reject(new Error("Invalid action batch"));
+    if (!parsed.success) {
+      const details = parsed.error.issues.slice(0, 5);
+      return Promise.reject(new ApiError(400, "Invalid action batch", "VALIDATION_ERROR", details, { details, limits: LIMITS }));
+    }
     recorded.push(...parsed.data.actions.map((action) => action.id));
-    return Promise.resolve({ accepted: parsed.data.actions.length, duplicates: 0 });
+    return Promise.resolve({ accepted: parsed.data.actions.length, duplicates: 0, limits: LIMITS });
   });
 }
 
@@ -59,7 +62,9 @@ function posted(post: ActionLogPost): readonly (readonly string[])[] {
 }
 
 beforeEach(() => {
+  resetActionLogSyncForTests();
   useActionLogStore.getState().reset();
+  vi.spyOn(console, "warn").mockImplementation(() => undefined);
 });
 
 describe("action-log store sent cursor", () => {
@@ -73,15 +78,19 @@ describe("action-log store sent cursor", () => {
     expect(useActionLogStore.getState().sentCount).toBe(0);
   });
 
-  it("keeps an entry set aside once, moves the cursor past it, and a new layout clears the list", () => {
+  it("keeps an entry set aside once, never moves the cursor over an earlier unsent entry, and keeps the list across layouts", () => {
     seedLog(3);
     const entry = testAction(1);
-    useActionLogStore.getState().setAsideAction(entry, "refused");
-    useActionLogStore.getState().setAsideAction(entry, "refused");
-    expect(useActionLogStore.getState().setAside).toEqual([{ action: entry, reason: "refused" }]);
+    useActionLogStore.getState().setAsideAction("cfg-sync-test", entry, "refused", 120);
+    useActionLogStore.getState().setAsideAction("cfg-sync-test", entry, "refused", 120);
+    expect(useActionLogStore.getState().setAside).toEqual([{ configId: "cfg-sync-test", action: entry, reason: "refused", bytes: 120 }]);
+    // Entry 0 is still unsent, so the cursor stays before it.
+    expect(useActionLogStore.getState().sentCount).toBe(0);
+    // Once entry 0 is recorded the cursor passes it and the set-aside entry.
+    useActionLogStore.getState().markSentThrough(testAction(0).id);
     expect(useActionLogStore.getState().sentCount).toBe(2);
     useActionLogStore.getState().beginLog("cfg-other");
-    expect(useActionLogStore.getState().setAside).toEqual([]);
+    expect(useActionLogStore.getState().setAside).toHaveLength(1);
   });
 });
 
@@ -283,10 +292,11 @@ describe("flushActionLog", () => {
     await flushActionLog({ revision: 2, post });
 
     expect(recorded).toEqual([testAction(0).id, testAction(2).id]);
-    expect(posted(post).flat()).not.toContain(refused.id);
+    // Sent once, in the request the API refused naming it; never again.
+    expect(posted(post).filter((ids) => ids.includes(refused.id))).toHaveLength(1);
     const state = useActionLogStore.getState();
     expect(state.sentCount).toBe(3);
-    expect(state.setAside).toEqual([{ action: refused, reason: "refused" }]);
+    expect(state.setAside).toEqual([{ configId: "cfg-sync-test", action: refused, reason: "refused", bytes: new TextEncoder().encode(JSON.stringify(refused)).length }]);
     expect(state.entries).toContain(refused);
   });
 
