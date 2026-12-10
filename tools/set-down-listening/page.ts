@@ -16,12 +16,12 @@ import { toRealWorld } from "../../packages/web/src/constants/scale.js";
 import { computeBoundingBox, roomGeometries, type RoomGeometry } from "../../packages/web/src/data/room-geometries.js";
 import { getCatalogueItem, getCatalogueItemBySlug } from "../../packages/web/src/lib/catalogue.js";
 import type { PlacedItem } from "../../packages/web/src/lib/placement.js";
+import { PLANNER_ROOM_RELEASE_SECONDS } from "../../packages/web/src/lib/planner-reverb.js";
 import { dbToGain, gainToDb } from "../../packages/web/src/lib/planner-sound-render.js";
 import {
   PLANNER_LIMITER,
   PLANNER_LIMITER_WARMUP_SECONDS,
   PLANNER_ROOM_CROSSFADE_SECONDS,
-  PLANNER_ROOM_RELEASE_SECONDS,
   PLANNER_SOUND_DEFAULT_LEVEL,
   limiterMakeupDb,
 } from "../../packages/web/src/lib/sound-registry.js";
