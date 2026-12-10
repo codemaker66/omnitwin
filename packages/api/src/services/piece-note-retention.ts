@@ -27,8 +27,12 @@ import type { Database } from "../db/client.js";
 //   - configuration_sheet_snapshots.payload: floorPlan.objects[].note, marked
 //     on the printed plan, and phases[].zones[].rows[].notes, the setup rows'
 //     join of their pieces' notes;
-//   - action_log, the object deltas' added[], removed[] and updated[] entries
-//     (payload and inverse), each marked notesRedacted: true;
+//   - action_log, the payload and inverse of every action that moves pieces
+//     (the planner's object.* gestures and the time machine's
+//     layout.restore), wherever the note sits in them: a piece placed or
+//     deleted travels whole as { object, index }, an edit holds the changed
+//     fields in before and after. Each record that held a note is marked
+//     notesRedacted: true (LOGGED_NOTE below);
 //   - ops_tasks.detail of the layout's handoff packs, whose setup tasks end
 //     "Notes: <the rows' notes>".
 // Labels stay (displayLabel, a plan's "Table 5"); only notes go.
@@ -71,10 +75,31 @@ const pieceHasNote = sql`coalesce(${placedObjects.metadata} ->> 'notes', '') <> 
 const revisionHasNote = sql`jsonb_path_exists(${configurationLayoutRevisions.payload}, '$.objects[*].metadata.notes ? (@ != "" && @ != null)')`;
 const sheetHasPieceNote = sql`(jsonb_path_exists(${configurationSheetSnapshots.payload}, '$.floorPlan.objects[*].note')
   or jsonb_path_exists(${configurationSheetSnapshots.payload}, '$.phases[*].zones[*].rows[*].notes ? (@ != "")'))`;
-const logHasPieceNote = sql`${actionLog.intent} like 'object.%'
-  and (jsonb_path_exists(${actionLog.payload}, '$.**.notes ? (@ != "" && @ != null)')
-    or jsonb_path_exists(coalesce(${actionLog.inverse}, 'null'::jsonb), '$.**.notes ? (@ != "" && @ != null)'))`;
 const taskHasNotes = sql`${opsTasks.kind} = 'setup' and ${opsTasks.detail} like ${`%${SETUP_NOTES_MARK}%`}`;
+
+// LOGGED_NOTE: a piece's note in a logged action is a member named `notes`,
+// at any depth of the action's payload or inverse, holding anything but null
+// or "" (holdsText). The filter below finds rows by it and
+// loggedDeltaWithoutPieceNotes removes by it; neither names a shape. The
+// planner keeps a deleted or placed piece whole, as { object, index }, and
+// the two once disagreed on exactly that: a filter that looked everywhere and
+// a redactor that looked only at the entries' top level, so such a row was
+// found every night and never changed. In SQL a list counts when an item in
+// it would (lax mode reads into lists); the redactor takes any list, so it
+// removes at least what the filter finds. dietary-retention-postgres.test.ts
+// holds the two together on generated actions of every shape.
+//
+// Only actions that move pieces: object.* and layout.restore, the intents the
+// web app's replay applies as piece deltas (action-log-replay.ts). Another
+// action's `notes` is not a piece's: an Event details save holds the
+// accessibility notes.
+function holdsLoggedNote(value: SQL | AnyPgColumn): SQL {
+  return sql`jsonb_path_exists(${value}, '$.**.notes ? (@.type() != "null" && (@.type() != "string" || @ != ""))')`;
+}
+/** The log's rows holding a piece's note. Exported for the test that holds it
+ *  and the redactor together. */
+export const logHasPieceNote = sql`(${actionLog.intent} like 'object.%' or ${actionLog.intent} = 'layout.restore')
+  and (${holdsLoggedNote(actionLog.payload)} or ${holdsLoggedNote(sql`coalesce(${actionLog.inverse}, 'null'::jsonb)`)})`;
 
 /** Whether the layout in `configurationId` (an outer query's column) still
  *  holds a piece's note anywhere this pass clears it. */
@@ -163,30 +188,27 @@ export function sheetWithoutPieceNotes(payload: unknown): Record<string, unknown
   return found.note ? next : null;
 }
 
-/** An object action's payload or inverse with no piece's note, each entry
- *  that held one marked notesRedacted: true, or null when it has none. */
-export function loggedDeltaWithoutPieceNotes(value: unknown): Record<string, unknown> | null {
-  if (!isRecord(value)) return null;
+/** `value` without a piece's note anywhere in it (LOGGED_NOTE), each record
+ *  that held one marked notesRedacted: true. Records are rebuilt from their
+ *  entries, never assigned to, so every other member stays as it was, one
+ *  named __proto__ included. The depth is the log's own: the write route
+ *  refuses an action nested deeper than ACTION_MAX_DEPTH (@omnitwin/types). */
+function withoutLoggedNotes(value: unknown, found: { note: boolean }): unknown {
+  if (Array.isArray(value)) return value.map((item: unknown) => withoutLoggedNotes(item, found));
+  if (!isRecord(value)) return value;
+  const held = holdsText(value["notes"]);
+  if (held) found.note = true;
+  const kept = Object.entries(value)
+    .filter(([key]) => !held || (key !== "notes" && key !== "notesRedacted"))
+    .map(([key, item]) => [key, withoutLoggedNotes(item, found)] as const);
+  return Object.fromEntries(held ? [...kept, ["notesRedacted", true] as const] : kept);
+}
+
+/** A logged payload or inverse of an action that moves pieces with no
+ *  piece's note in it, wherever it sat, or null when it holds none. */
+export function loggedDeltaWithoutPieceNotes(value: unknown): unknown {
   const found = { note: false };
-  const withoutNote = (entry: unknown): unknown => {
-    if (!isRecord(entry) || !holdsText(entry["notes"])) return entry;
-    found.note = true;
-    return { ...omit(entry, "notes"), notesRedacted: true };
-  };
-  const next: Record<string, unknown> = { ...value };
-  for (const key of ["added", "removed"]) {
-    const entries = value[key];
-    if (Array.isArray(entries)) next[key] = entries.map(withoutNote);
-  }
-  const updated = value["updated"];
-  if (Array.isArray(updated)) {
-    next["updated"] = updated.map((patch: unknown) => {
-      if (!isRecord(patch)) return patch;
-      const before = withoutNote(patch["before"]);
-      const after = withoutNote(patch["after"]);
-      return { ...patch, ...(patch["before"] === undefined ? {} : { before }), ...(patch["after"] === undefined ? {} : { after }) };
-    });
-  }
+  const next = withoutLoggedNotes(value, found);
   return found.note ? next : null;
 }
 

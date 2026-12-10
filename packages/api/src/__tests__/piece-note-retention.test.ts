@@ -6,6 +6,7 @@ import {
   setupDetailWithoutNotes,
   sheetWithoutPieceNotes,
 } from "../services/piece-note-retention.js";
+import { marks, notesHeld, recordedObjectActions, table, withoutNotes } from "./helpers/planner-object-actions.js";
 
 // ---------------------------------------------------------------------------
 // A planner's note on one piece leaves every copy on the layout's retention
@@ -14,6 +15,8 @@ import {
 // ---------------------------------------------------------------------------
 
 const NOTE = "Table 5, seat 4: peanut";
+const RECORDED = recordedObjectActions(NOTE);
+const DELETED = RECORDED.deleted;
 
 describe("piece note redaction", () => {
   it("drops a piece's note and keeps its label and everything else", () => {
@@ -65,6 +68,8 @@ describe("piece note redaction", () => {
   });
 
   it("marks each logged piece that lost its note, in added, removed and both sides of an update", () => {
+    // Flat entries: the planner never records them (see the cases below), but
+    // the log's write route takes any JSON, so a row may hold them.
     const payload = {
       label: "Edit note",
       added: [{ id: "a", notes: NOTE }],
@@ -79,6 +84,35 @@ describe("piece note redaction", () => {
     });
     expect(loggedDeltaWithoutPieceNotes({ label: "Move", updated: [{ id: "d", before: { x: 0 }, after: { x: 1 } }] })).toBeNull();
     expect(loggedDeltaWithoutPieceNotes(null)).toBeNull();
+  });
+
+  it("takes the note off a piece the planner deleted or placed, which it records whole as { object, index }", () => {
+    expect(loggedDeltaWithoutPieceNotes(DELETED.payload)).toEqual({
+      ...DELETED.payload,
+      removed: [{ object: table("local-1", { label: "Table 5", notesRedacted: true }), index: 0 }],
+    });
+    expect(loggedDeltaWithoutPieceNotes(DELETED.inverse)).toEqual({
+      ...DELETED.inverse,
+      added: [{ object: table("local-1", { label: "Table 5", notesRedacted: true }), index: 0 }],
+    });
+  });
+
+  it("leaves no note in any kind of object action the planner records, and changes nothing else", () => {
+    for (const [kind, action] of Object.entries(RECORDED)) {
+      for (const side of [action.payload, action.inverse]) {
+        const redacted = loggedDeltaWithoutPieceNotes(side);
+        expect(redacted, kind).not.toBeNull();
+        expect(notesHeld(redacted), kind).toBe(0);
+        expect(JSON.stringify(redacted), kind).not.toContain(NOTE);
+        expect(marks(redacted), kind).toBe(notesHeld(side));
+        expect(withoutNotes(redacted), kind).toEqual(withoutNotes(side));
+      }
+    }
+    // A note held deeper than the planner puts it, or by a record in a list, goes too.
+    const nested = { label: "x", added: [{ object: { id: "a", extra: [{ notes: NOTE }] }, index: 0 }] };
+    expect(loggedDeltaWithoutPieceNotes(nested)).toEqual({ label: "x", added: [{ object: { id: "a", extra: [{ notesRedacted: true }] }, index: 0 }] });
+    expect(loggedDeltaWithoutPieceNotes([{ notes: NOTE }])).toEqual([{ notesRedacted: true }]);
+    expect(loggedDeltaWithoutPieceNotes({ notes: NOTE, chairs: [{ notes: NOTE }] })).toEqual({ chairs: [{ notesRedacted: true }], notesRedacted: true });
   });
 
   it("cuts a setup task's detail at the notes it ends with", () => {

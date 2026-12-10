@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { Pool } from "pg";
 import { drizzle } from "drizzle-orm/node-postgres";
-import { eq, inArray } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import Fastify, { type FastifyInstance } from "fastify";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import * as schema from "../db/schema.js";
@@ -11,6 +11,15 @@ import {
   DIETARY_NOTE_DAYS_WITHOUT_EVENT,
   removeLapsedDietaryNotes,
 } from "../services/dietary-retention.js";
+import { logHasPieceNote, pieceNotesHeld, removeLapsedPieceNotes } from "../services/piece-note-retention.js";
+import {
+  GENERATED_SECRET,
+  generatedObjectAction,
+  marks,
+  notesHeld,
+  recordedObjectActions,
+  withoutNotes,
+} from "./helpers/planner-object-actions.js";
 
 // ---------------------------------------------------------------------------
 // Retention for guests' allergy notes (fix-first item 18), on Goal 12's
@@ -414,6 +423,121 @@ describe.skipIf(target === undefined)("dietary note retention on migrated Postgr
     await removeLapsedDietaryNotes(db, { now: NOW });
     expect(await pieceCopies(lapsed, lapsedIds)).toEqual(after);
     expect(await db.select().from(schema.generalAuditLog).where(eq(schema.generalAuditLog.targetId, lapsed.configId))).toHaveLength(1);
+  });
+
+  /** A row of a layout's log as the write route stores it. */
+  function logRow(configurationId: string, action: { intent: string; payload: unknown; inverse: unknown }, tool = "planner") {
+    return {
+      id: randomUUID(), configurationId, batchId: randomUUID(), revision: 1, submittedBy: randomUUID(),
+      actor: { kind: "operator" }, intent: action.intent, payload: action.payload, inverse: action.inverse,
+      provenance: { surface: "planner", tool }, recordedTs: daysBefore(40),
+    };
+  }
+
+  async function loggedRows(ids: readonly string[]) {
+    return db.select().from(schema.actionLog).where(inArray(schema.actionLog.id, [...ids])).orderBy(schema.actionLog.ordinal);
+  }
+
+  async function auditRows(configurationId: string) {
+    return db.select().from(schema.generalAuditLog).where(eq(schema.generalAuditLog.targetId, configurationId));
+  }
+
+  it("removes the notes of pieces deleted, placed, rearranged and restored from the log as the planner records them", async () => {
+    const lapsed = await layout({ events: [daysBefore(DIETARY_NOTE_DAYS_AFTER_EVENT + 1)] });
+    const recorded = recordedObjectActions("SECRET-PIECE Table 5: nut allergy");
+    const pieceRows = Object.values(recorded).map((action) => logRow(lapsed.configId, action));
+    // Not a piece's note: an Event details save's accessibility notes; and an undo.
+    const details = logRow(lapsed.configId, {
+      intent: "event.details.update",
+      payload: { instructions: { accessibility: { notes: "KEEP step-free route by the side door" } } },
+      inverse: { instructions: { accessibility: { notes: "" } } },
+    }, "event-details");
+    const undo = logRow(lapsed.configId, { intent: "history.undo", payload: { label: "Delete 6ft Round Table" },
+      inverse: { intent: "history.redo", label: "Delete 6ft Round Table" } });
+    const ids = [...pieceRows, details, undo].map((row) => row.id);
+    await db.insert(schema.actionLog).values([...pieceRows, details, undo]);
+    const before = await loggedRows(ids);
+
+    await removeLapsedDietaryNotes(db, { now: NOW, dryRun: true });
+    expect(await loggedRows(ids)).toEqual(before);
+
+    await removeLapsedDietaryNotes(db, { now: NOW });
+    const after = await loggedRows(ids);
+    expect(JSON.stringify(after)).not.toContain("SECRET-PIECE");
+    const pieceIds = new Set(pieceRows.map((row) => row.id));
+    for (const [index, row] of after.entries()) {
+      const was = before[index];
+      if (!pieceIds.has(row.id)) {
+        expect(row).toEqual(was);
+        continue;
+      }
+      // Nothing else in an action changes: ids, indexes, positions, order, labels, the row itself.
+      expect(withoutNotes(row.payload)).toEqual(withoutNotes(was?.payload));
+      expect(withoutNotes(row.inverse)).toEqual(withoutNotes(was?.inverse));
+      expect({ ...row, payload: null, inverse: null }).toEqual({ ...was, payload: null, inverse: null });
+      // Each record that held a note is marked where the note was.
+      expect(marks(row.payload) + marks(row.inverse)).toBe(notesHeld(was?.payload) + notesHeld(was?.inverse));
+    }
+    // The first row is the deleted piece's (recordedObjectActions' order).
+    expect(after.find((row) => row.id === pieceRows[0]?.id)?.payload).toMatchObject({
+      removed: [{ object: { id: "local-1", label: "Table 5", notesRedacted: true }, index: 0 }],
+    });
+    // The Event details row keeps its accessibility notes.
+    expect(JSON.stringify(after)).toContain("KEEP step-free route");
+    // The pass's own filter no longer finds the layout.
+    expect(await db.select({ id: schema.configurations.id }).from(schema.configurations)
+      .where(and(eq(schema.configurations.id, lapsed.configId), pieceNotesHeld(schema.configurations.id)))).toEqual([]);
+    const audit = await auditRows(lapsed.configId);
+    expect(audit.map((row) => row.metadata)).toEqual([{ pieces: 0, revisions: 0, sheets: 0, actionLog: pieceRows.length, opsTasks: 0 }]);
+
+    // A second pass writes nothing.
+    await removeLapsedDietaryNotes(db, { now: NOW });
+    expect(await loggedRows(ids)).toEqual(after);
+    expect(await auditRows(lapsed.configId)).toEqual(audit);
+  });
+
+  it("leaves no row of a lapsed layout that its own filter finds, on generated object actions of any shape", async () => {
+    const lapsed = await layout({ events: [daysBefore(DIETARY_NOTE_DAYS_AFTER_EVENT + 1)] });
+    const generated = Array.from({ length: 240 }, (_, index) => ({ seed: index + 1, ...generatedObjectAction(index + 1) }));
+    const rows = generated.map((action) => logRow(lapsed.configId, action, `generated-${String(action.seed)}`));
+    const ids = rows.map((row) => row.id);
+    const seedOf = new Map(rows.map((row, index) => [row.id, generated[index]?.seed]));
+    await db.insert(schema.actionLog).values(rows);
+    const found = async () => (await db.select({ id: schema.actionLog.id }).from(schema.actionLog)
+      .where(and(eq(schema.actionLog.configurationId, lapsed.configId), logHasPieceNote))).map((row) => row.id);
+    const before = await loggedRows(ids);
+    const holding = new Set(await found());
+    // Not vacuous: the filter finds rows of every shape, and not every row.
+    for (const shape of ["planner", "flat", "tree"] as const) {
+      expect(rows.some((row, index) => generated[index]?.shape === shape && holding.has(row.id)), shape).toBe(true);
+    }
+    expect(holding.size).toBeLessThan(rows.length);
+
+    const pass = await removeLapsedPieceNotes(db, [lapsed.configId], false);
+    expect(pass).toEqual({ layouts: 1, pieces: 0, revisions: 0, sheets: 0, actionLog: holding.size, opsTasks: 0 });
+
+    // The invariant: after the pass the filter finds no row of the layout.
+    expect((await found()).map((id) => seedOf.get(id))).toEqual([]);
+    const after = await loggedRows(ids);
+    expect(JSON.stringify(after)).not.toContain(GENERATED_SECRET);
+    for (const [index, row] of after.entries()) {
+      const was = before[index];
+      const seed = `seed ${String(seedOf.get(row.id))}`;
+      if (!holding.has(row.id)) {
+        expect(row, seed).toEqual(was);
+        continue;
+      }
+      expect(withoutNotes(row.payload), seed).toEqual(withoutNotes(was?.payload));
+      expect(withoutNotes(row.inverse), seed).toEqual(withoutNotes(was?.inverse));
+      expect(notesHeld(row.payload) + notesHeld(row.inverse), seed).toBe(0);
+      expect(marks(row.payload) + marks(row.inverse), seed).toBe(notesHeld(was?.payload) + notesHeld(was?.inverse));
+    }
+
+    // Idempotent: a second pass finds nothing and writes nothing.
+    expect(await removeLapsedPieceNotes(db, [lapsed.configId], false))
+      .toEqual({ layouts: 0, pieces: 0, revisions: 0, sheets: 0, actionLog: 0, opsTasks: 0 });
+    expect(await loggedRows(ids)).toEqual(after);
+    expect(await auditRows(lapsed.configId)).toHaveLength(1);
   });
 
   it("changes nothing on a dry run, and nothing more on a second pass", async () => {
