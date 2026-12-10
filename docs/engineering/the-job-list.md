@@ -53,12 +53,14 @@ server's clock.
 
    Optional: `maxAttempts` (default 6, at most 20), `reads` (default `[version]`) and
    `onManualRetry(tx, payload, asked)`, which runs inside Try again's transaction, after
-   the job is back on the list. `asked` is what the person who pressed Try again
-   confirmed: `{ confirmedSecondSend }`, true when they were told the work may already
-   have happened once and went on. The function may refuse by throwing
+   the job is back on the list. `asked` is what the request says the person who pressed
+   Try again confirmed: `{ confirmedSecondSend }`, true when they were told the work may
+   already have happened once and went on. The server does not verify it, and the kind
+   decides again at the press. The function may refuse by throwing
    `ManualRetryRefused(code, message)`: the transaction rolls back, the job stays dead,
    and the route answers 409 with that code and those words, which reach the
-   administrator's browser as written, so they must hold no address, name or payload.
+   administrator's browser with any email address replaced and otherwise as written, so
+   they must hold no name or payload.
    Any other error it throws leaves the job dead too, with a fixed answer (see Read
    Stuck work). `defineJobKind` throws for a name, version, limit or attempt count
    outside these.
@@ -462,8 +464,9 @@ and the note box is named for its job ("Note for email.send, Test Hall").
   Your note is kept with it.", and its button is "Close the job". It works for any
   kind. Use it when the work is no longer wanted, or when the kind cannot be read.
   Abandoned jobs are deleted by the daily job 90 days after they were closed. The
-  note is stored with any email address in it replaced by "[email address]"; no other
-  part of it is changed.
+  note arrives trimmed of white space at either end, 1 to 500 characters, and is
+  stored with any email address in it replaced by "[email address]"; nothing else in
+  it is changed.
 - **Both are bounded and recorded.** Each runs in one transaction the server bounds
   (`inBoundedTransaction`, at `MANUAL_ACTION_LIMIT_MS` in `store.ts`, 10 seconds): a
   statement is ended after 10 seconds, a wait for a lock after 5, and a transaction
@@ -513,7 +516,7 @@ are for platform administrators only, and none returns a job's payload.
 | Route | Does |
 | --- | --- |
 | `GET /admin/jobs/stuck` | the dead jobs, the counts, the worker's status and the server's clock (`serverNowMs`) |
-| `POST /admin/jobs/:id/retry` | Try again; the body is optional (none is the same as `{}`) and has one member, `{ "confirmedSecondSend": true }`, what the person confirmed, which the kind's `onManualRetry` is given |
+| `POST /admin/jobs/:id/retry` | Try again; the body is optional (none is the same as `{}`) and has one member, `{ "confirmedSecondSend": true }`, what the request says the person confirmed (not verified by the server), which the kind's `onManualRetry` is given |
 | `POST /admin/jobs/:id/close` | Close; body `{ "note": "…" }` |
 | `POST /admin/jobs/selftest` | one `jobs.selftest` job; answers `{ data: { id, state } }` |
 
@@ -525,8 +528,8 @@ are for platform administrators only, and none returns a job's payload.
 | 409 `JOB_NOT_STUCK` | the job is done: it was put back and has run | "This job has already run." |
 | 409 `JOB_NOT_STUCK` | the job is abandoned: someone closed it | "Someone has already closed this job." |
 | 409 `JOB_KIND_UNREADABLE` | Try again, and no server of this release reads the job's kind and version | "This server can no longer run this kind of job. Close it with a note." |
-| 409 `JOB_BUSY` | Try again or Close, and something else holds the job (or a row the kind's `onManualRetry` changes) so that the lock wait is refused or the statement ended (see above); the job is unchanged, and pressing again may work | "Something else is changing this job. Try again in a moment." |
-| 409, the kind's own code | Try again, and the kind's `onManualRetry` refused with `ManualRetryRefused`; the job stays dead | the kind's own words, as it wrote them |
+| 409 `JOB_BUSY` | Try again or Close, and the server refused a lock wait (SQLSTATE 55P03), because something else holds the job or a row the kind's `onManualRetry` changes, or ended a statement that ran past the limit (57014), which can be a slow statement of the kind's own preparation with nothing holding the row (see above). The person sees the same words for both. The job is unchanged, and pressing again may work. Before the answer the route logs one warn line, "Try again or Close was refused: the job was busy", with ids and codes only: `jobId`, `action` (`retry` or `close`), `code`, and `preparation`, true when the code came from the kind's preparation, with its `kind` and `venueId` | "Something else is changing this job. Try again in a moment." |
+| 409, the kind's own code | Try again, and the kind's `onManualRetry` refused with `ManualRetryRefused`; the job stays dead | the kind's own words, with any email address replaced by "[email address]" |
 | 500 `JOB_RETRY_PREPARATION_FAILED` | the kind's `onManualRetry` threw any other error (not a lock or statement ended, which is `JOB_BUSY`) | "This job could not be made ready for another try. It is still stuck." |
 
 ## Read `/health/worker`
@@ -609,8 +612,10 @@ Each step that reads or changes production needs the owner's approval. In this o
    before the worker is switched on anywhere that matters: run a self-test through it;
    end, from a second session, the session of a transaction that a pooled client holds
    (`pg_terminate_backend`), and see the process live, the transaction reject and the
-   next call run on a new connection; and leave a bounded transaction idle past its
-   limit and see the server end it the same way.
+   next call run on a new connection; leave a bounded transaction idle past its limit
+   and see the server end it the same way; and hold a dead job's row from a second
+   session (`SELECT … FOR UPDATE` in an open transaction), press Try again and Close on
+   Stuck work, and see each answer 409 `JOB_BUSY` in about 5 seconds.
 2. With the switch still off, on the deployment that applied the migration:
    `/health/ready` answers, `/health/worker` answers 200 `{ "worker": "off" }`, and one
    read-only run of the invariant check (see The invariant) prints all four counts as 0.
@@ -659,6 +664,11 @@ migration).
   source, not run, and it is not known whether Neon's proxy passes the server's own
   message on before it closes the connection. The pooled rehearsal (Switch the worker
   on, step 1) runs it.
+- `JOB_BUSY` on production's driver. Try again and Close answer 409 only when the
+  driver's error carries the server's code with its severity (`serverCodeOf`); without
+  the severity, a held row would answer 500. That the Neon driver passes both was read
+  in the driver's source, not run against production's pooled connection. The pooled
+  rehearsal (Switch the worker on, step 1) holds a dead job's row to prove it.
 - Stuck work in a browser: the stage-1 walk (28 November, at 6039f3e9; run again on the
   merged head, 6 and 7 December) read the browser's
   accessibility tree;
