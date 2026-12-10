@@ -50,7 +50,7 @@ describe("limits", () => {
     expect(SEATS_MIN).toBe(1);
     expect(SEATS_MAX).toBe(24);
     expect(SEATS_DEFAULT).toBe(10);
-    expect(LIST_VERSION).toBe(1);
+    expect(LIST_VERSION).toBe(2);
     expect(KEEP_DAYS_AFTER_EVENT).toBe(30);
     expect(KEEP_DAYS_AFTER_CHANGE).toBe(90);
   });
@@ -126,8 +126,8 @@ describe("KitTableSchema", () => {
 });
 
 describe("emptyGuestList and GuestListSchema", () => {
-  it("makes a valid empty list at version 1", () => {
-    expect(list.version).toBe(1);
+  it("makes a valid empty list at version 2", () => {
+    expect(list.version).toBe(2);
     expect(list.planId).toBe(PLAN_ID);
     expect(list.guests).toEqual([]);
     expect(list.tables).toEqual([]);
@@ -156,9 +156,25 @@ describe("emptyGuestList and GuestListSchema", () => {
     expect(GuestListSchema.safeParse({ ...list, revision: null }).success).toBe(false);
   });
 
+  it("reads a list the earlier kit kept at version 1 as it stands, and holds it as version 2", () => {
+    const earlier = GuestListSchema.safeParse({ ...list, version: 1 });
+    expect(earlier.success).toBe(true);
+    expect(earlier.success ? earlier.data.version : null).toBe(LIST_VERSION);
+  });
+
+  it("keeps a list that can hold a portrait, a shape or a plan link above version 1, so the earlier kit leaves it alone", () => {
+    // The version-1 kit refuses these fields, and writes nothing over a list kept at a version above its own.
+    const shapedTable = { id: uuid(1), number: 1, name: "", seats: 12, shape: "round" as const, planTableId: uuid(2) };
+    const portraitGuest = { id: uuid(3), name: "Ada Canary", party: "", tableId: shapedTable.id, seat: 1, photoId: uuid(4) };
+    const kept = GuestListSchema.parse({ ...list, tables: [shapedTable], guests: [portraitGuest] });
+    expect(kept.version).toBeGreaterThan(1);
+  });
+
   it("refuses an extra field, a wrong version and a bad date", () => {
     expect(GuestListSchema.safeParse({ ...list, owner: "x" }).success).toBe(false);
-    expect(GuestListSchema.safeParse({ ...list, version: 2 }).success).toBe(false);
+    expect(GuestListSchema.safeParse({ ...list, version: LIST_VERSION + 1 }).success).toBe(false);
+    expect(GuestListSchema.safeParse({ ...list, version: 0 }).success).toBe(false);
+    expect(GuestListSchema.safeParse({ ...list, version: "2" }).success).toBe(false);
     expect(GuestListSchema.safeParse({ ...list, eventDate: "12/06/2027" }).success).toBe(false);
     expect(GuestListSchema.safeParse({ ...list, eventDate: "2027-02-30" }).success).toBe(false);
     expect(GuestListSchema.safeParse({ ...list, eventDate: "2027-06-12" }).success).toBe(true);

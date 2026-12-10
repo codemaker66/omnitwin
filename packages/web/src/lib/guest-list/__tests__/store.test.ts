@@ -1288,6 +1288,27 @@ describe("guest list store: a list kept by a later version of the kit", () => {
     expect((await raw.get(PLAN_A))?.value).toMatchObject({ version: LIST_VERSION });
   });
 
+  it("opens a list the earlier kit kept at version 1, and saves it back at this version with nothing lost", async () => {
+    const { raw, a } = twoTabs();
+    await raw.put(PLAN_A, { ...listFor(PLAN_A, { guests: [guestAt(1, null, null, "Ada Canary")], revision: 3 }), version: 1 });
+    const opened = await a.open(PLAN_A);
+    expect(opened.kind).toBe("ready");
+    if (opened.kind !== "ready") return;
+    expect(opened.list.guests.map((guest) => guest.name)).toEqual(["Ada Canary"]);
+    expect((await a.save(opened.list, stampOf(opened.list))).kind).toBe("saved");
+    expect((await raw.get(PLAN_A))?.value).toMatchObject({ version: LIST_VERSION, revision: 4, guests: [{ name: "Ada Canary" }] });
+  });
+
+  it("keeps a list holding a portrait, a shape and a plan link at a version the earlier kit leaves alone", async () => {
+    // The version-1 kit read such a list as a value it cannot read and wrote over it, unless its version was above 1.
+    const { raw, a } = twoTabs();
+    const table = { id: uuid(1), number: 1, name: "", seats: 12, shape: "round" as const, planTableId: uuid(2) };
+    await a.save(listFor(PLAN_A, { tables: [table], guests: [{ ...guestAt(1, table.id, 1, "Ada Canary"), photoId: uuid(3) }] }), null);
+    const stored: unknown = (await raw.get(PLAN_A))?.value;
+    const version: unknown = typeof stored === "object" && stored !== null && "version" in stored ? stored.version : null;
+    expect(typeof version === "number" && version > 1).toBe(true);
+  });
+
   it("opens as a value it cannot read, and is left in place", async () => {
     const { backend, raw, a } = twoTabs();
     await raw.put(PLAN_A, keptByALaterKit());

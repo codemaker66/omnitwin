@@ -28,10 +28,18 @@ export const SEATS_DEFAULT = 10;
 
 /**
  * The version of the list's stored shape. Every list this version keeps
- * carries it (the schema allows no other), so a later version of the kit can
- * tell an earlier list from its own, and this one a later (`keptByLaterKit`).
+ * carries it, so a later version of the kit can tell an earlier list from its
+ * own, and this one a later (`keptByLaterKit`).
+ *
+ * Version 2 added a guest's portrait id and a table's shape and plan link.
+ * The version-1 kit refuses those fields, so a list that can carry them is
+ * kept as version 2: a tab left open on version 1 then leaves it alone instead
+ * of writing over it as a value it cannot read. A version-1 list is read here
+ * as it stands and is kept as version 2 from its next save.
  */
-export const LIST_VERSION = 1;
+export const LIST_VERSION = 2;
+/** The stored version of the kit before portraits, shapes and plan links. */
+const EARLIER_LIST_VERSION = 1;
 
 /** A list is removed this many days after its event date. */
 export const KEEP_DAYS_AFTER_EVENT = 30;
@@ -92,7 +100,8 @@ const CalendarDateSchema = z
   });
 
 export const GuestListSchema = z.strictObject({
-  version: z.literal(LIST_VERSION),
+  // An earlier list reads as this version's: every field version 2 added is optional.
+  version: z.union([z.literal(EARLIER_LIST_VERSION), z.literal(LIST_VERSION)]).transform((): typeof LIST_VERSION => LIST_VERSION),
   planId: z.uuid(),
   title: z.string().max(TITLE_MAX),
   eventDate: CalendarDateSchema.nullable(),
