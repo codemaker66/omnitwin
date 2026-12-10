@@ -519,17 +519,32 @@ describe("CostsLensPanel — venue staff keep the example scenario, marked as ex
     expect(region.textContent).toBe(words);
     const first = region.firstElementChild;
 
-    // The same judgement again is announced again: new words in the region, not the old ones left standing.
+    // The same judged text met again is not announced again: coming back and leaving it untouched.
     fireEvent.focus(field);
     fireEvent.blur(field);
     expect(region.textContent).toBe(words);
-    expect(region.firstElementChild, "a fresh announcement").not.toBe(first);
+    expect(region.firstElementChild, "leaving judged text untouched says nothing new").toBe(first);
 
-    // Typing clears it; Enter on unread text announces.
+    // Typing clears it; Enter on unread text announces; a second Enter, and leaving after it, do not.
     typeOver(field, "2,80", hire);
     expect(region.textContent).toBe("");
     fireEvent.keyDown(field, { key: "Enter" });
     expect(region.textContent).toBe(words);
+    const onEnter = region.firstElementChild;
+    expect(onEnter, "a new judgement is a fresh announcement").not.toBe(first);
+    fireEvent.keyDown(field, { key: "Enter" });
+    expect(region.firstElementChild, "Enter twice says it once").toBe(onEnter);
+    fireEvent.blur(field);
+    expect(region.firstElementChild, "leaving after Enter says it once").toBe(onEnter);
+
+    // The same characters typed again (the last 0 deleted and typed back) and judged again are announced again.
+    fireEvent.focus(field);
+    fireEvent.change(field, { target: { value: "2,8" } });
+    fireEvent.change(field, { target: { value: "2,80" } });
+    expect(region.textContent).toBe("");
+    fireEvent.blur(field);
+    expect(region.textContent).toBe(words);
+    expect(region.firstElementChild, "retyped and judged again: a fresh announcement").not.toBe(onEnter);
 
     // Leaving with text it reads announces nothing.
     typeOver(field, "2,800", hire);

@@ -67,10 +67,13 @@ function unreadRateWords(minor: number): string {
  * nothing to fix, Enter leaves the field, as the planner's other fields do. Leaving the field judges it the same way: text the
  * field does not read stays in it, marked, with the line naming the rate the
  * totals use, until it is changed; it is the field's own state and is not
- * saved, so the lens opened again shows the stored rate. Each judgement that
- * finds text unread (leaving, Enter, a change without focus) is said once in
- * the panel's polite live region, as the field's label and the line; typing
- * clears it, and nothing is said while text is typed.
+ * saved, so the lens opened again shows the stored rate. When text becomes
+ * judged and unread (on leaving, on Enter, or by a change without focus) it
+ * is said once in the panel's polite live region, as the field's label and
+ * the line. The same judged text met again (a second Enter, leaving after
+ * Enter, coming back and leaving it untouched) is not said again; text
+ * changed and judged again is. Typing clears the region, and nothing is said
+ * while text is typed.
  */
 function RateField({
   label, minor, onMinor, testId, onAnnounce,
@@ -126,10 +129,11 @@ function RateField({
     edit.current = null;
     // Text the field does not read stays as typed, judged whole and so marked,
     // until it is changed: leaving must not drop it without a word. The rate is
-    // untouched. Text it reads gives way to the stored amount, as always.
+    // untouched. Text it reads gives way to the stored amount, as always. Text
+    // already judged since its last change is not announced again.
     if (typed !== null && rateFieldMinor(typed) === null) {
+      if (!judged) judgedUnread(minor);
       setJudged(true);
-      judgedUnread(minor);
       return;
     }
     setTyped(null);
@@ -141,8 +145,8 @@ function RateField({
     // Text it cannot read stays, judged and marked, so the person can fix it;
     // with nothing to fix, Enter leaves the field, as the planner's other fields do.
     if (typed !== null && rateFieldMinor(typed) === null) {
+      if (!judged) judgedUnread(minor);
       setJudged(true);
-      judgedUnread(minor);
       return;
     }
     event.currentTarget.blur();
