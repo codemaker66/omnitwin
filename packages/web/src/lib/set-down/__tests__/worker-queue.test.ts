@@ -506,14 +506,15 @@ describe("a task of its own for each job", () => {
     await vi.waitFor(() => { expect(order).toEqual(["now", "first", "second"]); });
   });
 
-  it("falls back to setTimeout where there is no MessageChannel", () => {
-    vi.useFakeTimers();
-    vi.stubGlobal("MessageChannel", undefined);
+  it("runs each task after the messages already waiting, as the Worker reads a job, a cancel or a deadline first, and after the current task's microtasks (R172)", async () => {
     const schedule = inTaskOfItsOwn();
     const order: string[] = [];
-    schedule(() => { order.push("first"); });
-    expect(order).toEqual([]);
-    vi.advanceTimersByTime(0);
-    expect(order).toEqual(["first"]);
+    const other = new MessageChannel();
+    other.port1.onmessage = () => { order.push("a message already waiting"); };
+    other.port2.postMessage(null);
+    schedule(() => { order.push("the task"); });
+    queueMicrotask(() => { order.push("a microtask"); });
+    await vi.waitFor(() => { expect(order).toEqual(["a microtask", "a message already waiting", "the task"]); });
+    other.port1.close();
   });
 });

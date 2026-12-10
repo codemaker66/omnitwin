@@ -78,14 +78,10 @@ export function epochNowMs(): number {
  * messages already waiting: a MessageChannel's message, which is queued behind
  * the messages the client posted meanwhile and is not held back like a chain
  * of setTimeout(0), which browsers clamp to 4 ms a link after the fifth.
- * Where there is no MessageChannel, setTimeout(0).
+ * Every browser that runs the set-down Worker, a module Worker, gives it a
+ * MessageChannel, so there is no fallback (R172).
  */
 export function inTaskOfItsOwn(): (task: () => void) => void {
-  if (typeof MessageChannel === "undefined") {
-    return (task) => {
-      setTimeout(task, 0);
-    };
-  }
   const channel = new MessageChannel();
   const tasks: (() => void)[] = [];
   channel.port1.onmessage = () => {
