@@ -95,6 +95,11 @@ jobs:
     outputs:
       record_only: ${{ steps.trust.outputs.trusted == 'true' && steps.scope.outputs.record_only == 'true' && steps.source.outputs.passed == 'true' }}
     steps:
+      # PROOF ONLY, NEVER MERGE: the scope job is made to fail, to show on a real run
+      # that Test and the browser release gate then fail and do not skip.
+      - name: Fail on purpose (proof only)
+        run: exit 1
+
       - name: Checkout the head commit
         if: github.event_name == 'pull_request'
         uses: actions/checkout@v5
