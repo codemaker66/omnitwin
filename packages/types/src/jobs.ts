@@ -69,6 +69,12 @@ export const CloseStuckJobSchema = z.object({
   note: z.string().trim().min(1).max(500).refine((note) => !note.includes("\u0000"), "The note holds a character that cannot be stored"),
 });
 
+/**
+ * What the person who pressed Try again had been shown and confirmed. A kind can refuse Try again until they
+ * have: an email, for instance, until they confirm it may arrive twice. No body is the same as `{}`.
+ */
+export const RetryStuckJobSchema = z.object({ confirmedSecondSend: z.boolean().optional() }).strict();
+
 /** The answer to Try again and Close: the job's id. */
 export const StuckJobActionSchema = z.object({ id: z.uuid() });
 
@@ -81,4 +87,5 @@ export type StuckJob = z.infer<typeof StuckJobSchema>;
 export type JobWorkerStatus = z.infer<typeof JobWorkerStatusSchema>;
 export type StuckWork = z.infer<typeof StuckWorkSchema>;
 export type CloseStuckJob = z.infer<typeof CloseStuckJobSchema>;
+export type RetryStuckJob = z.infer<typeof RetryStuckJobSchema>;
 export type StuckJobAction = z.infer<typeof StuckJobActionSchema>;

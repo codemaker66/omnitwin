@@ -58,6 +58,27 @@ export class RetryJobIn extends Error {
   }
 }
 
+/**
+ * What the person who pressed Try again had been shown and confirmed, given to the kind's `onManualRetry`.
+ * `confirmedSecondSend`: they were told the work may already have happened once (an email may arrive twice),
+ * and went on.
+ */
+export interface ManualRetryAsk {
+  readonly confirmedSecondSend: boolean;
+}
+
+/**
+ * Thrown by a kind's `onManualRetry` to refuse Try again, with a code and words for the person: the route answers
+ * 409 with them. The retry's transaction rolls back, so the job stays dead and nothing the preparation wrote stays.
+ * The words are shown as they are, so they hold no address, name or payload.
+ */
+export class ManualRetryRefused extends Error {
+  constructor(readonly code: string, message: string) {
+    super(message);
+    this.name = "ManualRetryRefused";
+  }
+}
+
 /** The claim passed to another taker. The worker stops quietly; the handler's transaction rolls back. */
 export class ClaimLostError extends Error {
   constructor(message?: string) {
@@ -75,7 +96,7 @@ export interface JobKind<P> {
   readonly maxAttempts: number;
   readonly parse: (payload: unknown) => P;
   readonly run: (ctx: JobContext<unknown>) => Promise<void>;
-  readonly onManualRetry?: (tx: JobTransaction, payload: unknown) => Promise<void>;
+  readonly onManualRetry?: (tx: JobTransaction, payload: unknown, asked: ManualRetryAsk) => Promise<void>;
 }
 
 const KIND_NAME = /^[a-z][a-z0-9]*(\.[a-z][a-z0-9-]*)+$/u;
@@ -102,7 +123,11 @@ export function defineJobKind<P>(definition: {
   readonly maxAttempts?: number;
   readonly payload: z.ZodType<P>;
   readonly handler: (ctx: JobContext<P>) => Promise<void>;
-  readonly onManualRetry?: (tx: JobTransaction, payload: P) => Promise<void>;
+  /**
+   * Runs in Try again's transaction, after the job is back on the list. Throwing rolls it all back and the job stays
+   * dead; `ManualRetryRefused` refuses in the kind's own words, to be answered with `asked` confirmed.
+   */
+  readonly onManualRetry?: (tx: JobTransaction, payload: P, asked: ManualRetryAsk) => Promise<void>;
 }): JobKind<P> {
   const { kind, version, scope, timeoutMs, payload: schema, handler, onManualRetry } = definition;
   if (!KIND_NAME.test(kind)) {
@@ -137,7 +162,9 @@ export function defineJobKind<P>(definition: {
     run: (ctx) => handler({ ...ctx, payload: parse(ctx.payload) }),
     ...(onManualRetry === undefined
       ? {}
-      : { onManualRetry: (tx: JobTransaction, raw: unknown) => onManualRetry(tx, parse(raw)) }),
+      : {
+          onManualRetry: (tx: JobTransaction, raw: unknown, asked: ManualRetryAsk) => onManualRetry(tx, parse(raw), asked),
+        }),
   };
 }
 
@@ -170,6 +197,11 @@ const EMAIL_ADDRESS = /[^\s@<>()[\]"',;:]+@[^\s@<>()[\]"',;:]+\.[^\s@<>()[\]"',;
 const UNKNOWN_ERROR = "unknown error";
 const MAX_ERROR_TEXT = 500;
 
+/** Every email address replaced with "[email address]". */
+export function withoutEmailAddresses(text: string): string {
+  return text.replace(EMAIL_ADDRESS, "[email address]");
+}
+
 function rawErrorText(error: unknown): string {
   if (error === null || error === undefined) return UNKNOWN_ERROR;
   if (error instanceof Error) return error.message;
@@ -190,7 +222,7 @@ function rawErrorText(error: unknown): string {
  */
 export function jobErrorText(error: unknown): string {
   try {
-    const text = scrubErrorMessage(rawErrorText(error)).replace(EMAIL_ADDRESS, "[email address]").trim();
+    const text = withoutEmailAddresses(scrubErrorMessage(rawErrorText(error))).trim();
     if (text === "") return UNKNOWN_ERROR;
     if (text.length <= MAX_ERROR_TEXT) return text;
     const cut = text.slice(0, MAX_ERROR_TEXT);
