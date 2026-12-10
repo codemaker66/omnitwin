@@ -28,6 +28,7 @@ import { jointlyPromoted, writePromotionNotices, type HoldExit, type PromotionNo
 import {
   bindBookingToEvent,
   followBookingToEvent,
+  lockEnquiryOfMovedBooking,
   movePhasesWithBooking,
   syncEventStatus,
   syncEventStatuses,
@@ -555,6 +556,12 @@ async function updateBookingLocked(
   // that a plain re-bind between the same two holds while it waits for the
   // higher (a deadlock, answered 500).
   if (next.eventId !== row.eventId) {
+    // Its enquiry before either event (lock order: bookings, the enquiry, the
+    // event), as every writer that takes an enquiry and then an event takes
+    // them: once the booking is written the move reads the enquiry's link
+    // (followBookingToEvent, below). Taken only then, the enquiry would be
+    // waited for with both events held, by a move such a writer waits for.
+    await lockEnquiryOfMovedBooking(conn, { enquiryId: row.enquiryId, fromEventId: row.eventId, toEventId: next.eventId });
     const touched = [row.eventId, next.eventId].filter((id): id is string => id !== null);
     await conn.select({ id: events.id }).from(events).where(inArray(events.id, touched)).orderBy(asc(events.id)).for("no key update");
   }
@@ -574,8 +581,9 @@ async function updateBookingLocked(
   }
   // A booking moved to the event its writer named takes its enquiry's link
   // with it when it was the enquiry's last booking in the old event. The
-  // booking is locked above; the enquiry is locked here, after it, and before
-  // the events below (lock order: bookings, the enquiry, the event).
+  // enquiry was locked above, after the booking and before the two events
+  // (lock order: bookings, the enquiry, the event); the link is read here
+  // under that lock, which this asks for again and already holds.
   if (updated.eventId !== null && updated.eventId !== row.eventId) {
     await followBookingToEvent(conn, { enquiryId: updated.enquiryId, fromEventId: row.eventId, toEventId: updated.eventId });
   }

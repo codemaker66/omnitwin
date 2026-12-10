@@ -68,7 +68,10 @@ import { bookings, enquiries, eventPhases, events, venues } from "../db/schema.j
 // FOR UPDATE waits on that share, then deadlocks when its holder wants the
 // same row. The enquiry is locked before any row referencing it is inserted
 // in the same transaction. updateEventCore locks the event and only reads
-// bookings, so the two never wait on each other in a cycle.
+// bookings, so the two never wait on each other in a cycle. A booking moved
+// to another event locks both events before it writes the booking, so it
+// takes its enquiry before them (lockEnquiryOfMovedBooking), ahead of the
+// read of the enquiry's link that follows the write (followBookingToEvent).
 // ---------------------------------------------------------------------------
 
 /** The database or a transaction on it (nesting makes a savepoint). */
@@ -229,16 +232,41 @@ export async function setEnquiryEvent(conn: BindConn, enquiryId: string, eventId
 }
 
 /**
+ * The enquiry's lock for a booking a person is moving to another event, taken
+ * before the move locks the two events (the lock order: bookings, the
+ * enquiry, the event). The move reads the enquiry's link only once the
+ * booking is written (followBookingToEvent), with both events already held:
+ * first taken there, the enquiry would be waited for by a move holding the
+ * events, while its holder waited for one of them. Every writer that takes
+ * an enquiry and then an event is such a holder: a hold made from the
+ * enquiry or bound through it (the status sync takes the event), an edit of
+ * its name (it follows onto the events the join made), an erasure. Locks
+ * exactly when followBookingToEvent will, for a booking with an enquiry
+ * moving from one event to another, and FOR NO KEY UPDATE as it does;
+ * otherwise nothing. Call with the booking locked and no event locked yet.
+ */
+export async function lockEnquiryOfMovedBooking(
+  conn: BindConn,
+  move: { readonly enquiryId: string | null; readonly fromEventId: string | null; readonly toEventId: string | null },
+): Promise<void> {
+  const { enquiryId, fromEventId, toEventId } = move;
+  if (enquiryId === null || fromEventId === null || toEventId === null || fromEventId === toEventId) return;
+  await conn.select({ id: enquiries.id }).from(enquiries).where(eq(enquiries.id, enquiryId)).for("no key update");
+}
+
+/**
  * A booking a person moved to another event takes its enquiry's link with
  * it: when the enquiry's link named the event the booking left, and no other
  * live (active, undeleted) booking of the enquiry is left there, the link
  * moves to the booking's new event. Otherwise nothing. A released or
  * cancelled booking can never be moved again and keeps its event, so it never
  * holds the link: the bind prefers live bookings the same way. Call after the
- * booking is written
- * to its new event, in the same transaction: the booking is already locked,
- * and the enquiry is locked here (FOR NO KEY UPDATE), after it, as the lock
- * order asks.
+ * booking is written to its new event, in the same transaction, with the
+ * booking locked. The enquiry is read under its lock (FOR NO KEY UPDATE),
+ * which comes after the booking and before any event in the lock order: a
+ * caller that locks events before it writes the booking (the Diary's move
+ * takes both) takes the enquiry first, with lockEnquiryOfMovedBooking, and
+ * the lock asked for here is then one its transaction already holds.
  */
 export async function followBookingToEvent(
   conn: BindConn,

@@ -32,7 +32,9 @@ import {
 // event (a released or cancelled one left there does not hold the link).
 // The enquiry row is locked FOR NO KEY UPDATE, so two holds pencilled at once
 // still share one event, and a writer holding a key share on the enquiry (a
-// viewing's insert, through its foreign key) never makes the bind wait.
+// viewing's insert, through its foreign key) never makes the bind wait. A
+// booking moved to another event takes its enquiry before either event, as
+// every writer that holds an enquiry and then takes an event does.
 //
 // The join files a lost deal on its enquiry's event beside an open one; a
 // platform admin reopening it (PATCH /opportunities/:id) is refused with a
@@ -290,6 +292,41 @@ describe.skipIf(target === undefined)("the spine: the bind joins the enquiry's o
     const moved = await datelessEvent(v.venueId, "Where the interest goes");
     expect(await updateBookingCore(spine.db, v.admin, prospect.id, { eventId: moved })).toMatchObject({ ok: true });
     expect(await enquiryEvent(enquiryId)).toBe(moved);
+  });
+
+  /** How another connection's lock of an event, asked for without waiting as its writers take it, is answered: granted, or the refusal's code. */
+  async function eventLockAnswer(eventId: string): Promise<string> {
+    return pool.query("SELECT id FROM events WHERE id = $1 FOR NO KEY UPDATE NOWAIT", [eventId])
+      .then(() => "granted", (error: unknown) => (typeof error === "object" && error !== null && "code" in error ? String(error.code) : "failed"));
+  }
+
+  it("a booking moved to another event takes its enquiry before either event, so it cannot deadlock a writer that holds the enquiry and then takes one of them", { timeout: 30_000 }, async () => {
+    // These hold an enquiry and then take an event: a hold made from the
+    // enquiry or bound through it (its status sync takes the event it joined),
+    // an edit of the enquiry's name (it follows onto the events the join made
+    // for it), an erasure. A move that held the two events while it waited for
+    // the enquiry would wait on such a writer while that writer waited on it.
+    const v = await venue("a move beside the enquiry's writer");
+    const enquiryId = await enquiryIn(pool, v.venueId);
+    const hold = await holdFromEnquiry(v.admin, holdBody(v, enquiryId));
+    const left = hold.eventId;
+    if (left === null) throw new Error("The hold was not bound to an event");
+    const joined = await datelessEvent(v.venueId, "Where it moves");
+    let moving: Promise<unknown> = Promise.resolve();
+    try {
+      await withLockedEnquiry(enquiryId, "NO KEY UPDATE", async (client) => {
+        moving = updateBookingCore(spine.db, v.admin, hold.id, { eventId: joined });
+        // The move waits for the enquiry, and holds neither event while it does.
+        await waitsOnLock(`%from "enquiries"%for no key update%`);
+        expect({ left: await eventLockAnswer(left), joined: await eventLockAnswer(joined) }).toEqual({ left: "granted", joined: "granted" });
+        await client.query("COMMIT");
+      });
+    } finally {
+      // Whatever was found, the move ends before the next case begins.
+      await moving.catch(() => undefined);
+    }
+    expect(await moving).toMatchObject({ ok: true });
+    expect(await enquiryEvent(enquiryId)).toBe(joined);
   });
 
   it("two holds pencilled at once from one enquiry still share one event, and the link names it", async () => {
