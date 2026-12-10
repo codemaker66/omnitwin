@@ -413,42 +413,61 @@ describe("a batch of set-downs", () => {
     expect(beginSetDownBatch(1), "46 ms after the first").not.toBeNull();
   });
 
-  it("counts a batch as its voices, so after a batch of eight nothing more plays within the second", () => {
+  it("counts a batch by the voices that start, each at its start: after eight have started, nothing more is admitted within the second (R148)", () => {
     armPlannerSound();
-    expect(beginSetDownBatch(8)).not.toBeNull();
+    const batch = beginSetDownBatch(8);
+    // Aimed 20 ms apart, 100-240 ms from now: each starts at its aim.
+    for (let k = 0; k < 8; k += 1) expect(batch?.play(voice({ startAt: 1.1 + k * 0.02 }))).toBe(true);
+    expect(context.started).toHaveLength(8);
     nowMs += 300;
     expect(beginSetDownBatch(1), "too many in a second").toBeNull();
-    nowMs += 701;
-    expect(beginSetDownBatch(1), "a second and a millisecond after the eight").not.toBeNull();
+    nowMs += 941;
+    expect(beginSetDownBatch(1), "a second and a millisecond after the eighth started").not.toBeNull();
   });
 
-  /** How many of `count` voices a batch admitted now will play. */
-  function admitted(count: number): number {
-    const batch = beginSetDownBatch(count);
-    let played = 0;
-    while (batch?.play(voice({ startAt: 1.1 + played * 0.1 })) === true) played += 1;
-    return played;
-  }
-
-  it("admits no more than eight plays in a second across batches: 2, then 8 at 46 ms, plays 6 of the 8", () => {
+  it("holds no later landing back for a batch's voices that never start: a batch of eight none of whose voices play admits the next 46 ms later (R148)", () => {
     armPlannerSound();
-    expect(admitted(2)).toBe(2);
+    expect(beginSetDownBatch(8)).not.toBeNull();
     nowMs += 46;
-    expect(admitted(8)).toBe(6);
+    const next = beginSetDownBatch(8);
+    expect(next, "nothing started, so nothing charged").not.toBeNull();
+    for (let k = 0; k < 8; k += 1) expect(next?.play(voice({ startAt: 1.1 + k * 0.02 }))).toBe(true);
     expect(context.started).toHaveLength(8);
   });
 
-  it("admits no more than eight plays in a second across batches: 7, then 8 at 251 ms, plays 1 of the 8", () => {
+  /** How many of `count` voices handed to a batch admitted now start. */
+  function startedOf(count: number): number {
+    const before = context.started.length;
+    const batch = beginSetDownBatch(count);
+    let handed = 0;
+    // Aimed 20 ms apart, from 100 ms on: each starts at its aim, all within the second.
+    while (batch?.play(voice({ startAt: 1.1 + handed * 0.02 })) === true) handed += 1;
+    return context.started.length - before;
+  }
+
+  it("starts no more than eight in a second across batches, charged as each starts: 2, then 8 at 46 ms, starts 6 of the 8 and logs 2 too many (R148)", () => {
+    window.history.replaceState(null, "", "/plan/stub?soundtap=1");
     armPlannerSound();
-    expect(admitted(7)).toBe(7);
-    nowMs += 251;
-    expect(admitted(8)).toBe(1);
+    expect(startedOf(2)).toBe(2);
+    nowMs += 46;
+    expect(startedOf(8)).toBe(6);
+    expect(context.started).toHaveLength(8);
+    expect((window.__venSoundTap?.log ?? []).filter((entry) => entry.miss !== undefined).map((entry) => entry.miss)).toEqual(["too-many", "too-many"]);
+  });
+
+  it("starts no more than eight in a second across batches, charged as each starts: 7 started 100-220 ms from now, then 8 at 471 ms, past the burst's 250 ms, starts 1 of the 8 (R148)", () => {
+    armPlannerSound();
+    const first = beginSetDownBatch(7);
+    for (let k = 0; k < 7; k += 1) expect(first?.play(voice({ startAt: 1.1 + k * 0.02 }))).toBe(true);
+    expect(context.started).toHaveLength(7);
+    nowMs += 471;
+    expect(startedOf(8)).toBe(1);
     expect(context.started).toHaveLength(8);
     nowMs += 100;
     expect(beginSetDownBatch(1), "eight in the last second").toBeNull();
   });
 
-  it("plays its own count, at most eight, for 1.5 s", () => {
+  it("plays its own count, at most eight, each voice judged by its own deadline however long after its first contact: no 1.5 s lapse (R148)", () => {
     armPlannerSound();
     const batch = beginSetDownBatch(12);
     const played = Array.from({ length: 9 }, (_, index) => batch?.play(voice({ startAt: 1.1 + index * 0.1 })));
@@ -457,7 +476,61 @@ describe("a batch of set-downs", () => {
     const later = beginSetDownBatch(2);
     expect(later?.play(voice())).toBe(true);
     nowMs += 1501;
-    expect(later?.play(voice()), "the batch has lapsed").toBe(false);
+    expect(later?.play(voice()), "1.5 s after its first contact, a voice that can start in step plays").toBe(true);
+    expect(context.started).toHaveLength(10);
+  });
+
+  it("starts each voice of a batch after a freeze within 45 ms of the end of the render that drew its piece, as far as the stagger allows, and drops those beyond it (R148)", () => {
+    window.history.replaceState(null, "", "/plan/stub?soundtap=1");
+    armPlannerSound();
+    const batch = beginSetDownBatch(8);
+    // The table, drawn at the batch's first contact.
+    expect(batch?.play(voice({ startAt: context.currentTime + 0.0047, frameLeadMs: 4.7, deadlinePerfMs: nowMs + 45 }))).toBe(true);
+    // A 2 s freeze, the page's clock and the context's running on; then one render draws six chairs, slotted 12 ms
+    // apart from its end, each with a 4.7 ms frame lead and that render's deadline.
+    nowMs += 2000;
+    context.currentTime += 2;
+    const drawnMs = nowMs;
+    for (let k = 0; k < 6; k += 1) {
+      expect(batch?.play(voice({ startAt: context.currentTime + 0.012 * k + 0.0047, frameLeadMs: 4.7, deadlinePerfMs: drawnMs + 45 })), `chair ${String(k)}`).toBe(true);
+    }
+    const log = window.__venSoundTap?.log ?? [];
+    expect(log.map((entry) => entry.miss)).toEqual([undefined, undefined, undefined, undefined, undefined, "expired", "expired"]);
+    const chairs = log.slice(1);
+    chairs.slice(0, 4).forEach((entry, k) => {
+      expect((entry.startPerfMs ?? Number.NaN) - drawnMs, `chair ${String(k)}`).toBeCloseTo(12 * k + 4.7, 6);
+    });
+    chairs.slice(4).forEach((entry) => { expect(entry.startPerfMs ?? Number.NaN).toBeGreaterThan(drawnMs + 45); });
+    expect(context.started).toHaveLength(5);
+  });
+
+  it("never starts more than eight in a second from two batches a freeze released together, though each is admitted: their voices are charged as they start (R148)", () => {
+    window.history.replaceState(null, "", "/plan/stub?soundtap=1");
+    armPlannerSound();
+    // Two sets let go 46 ms apart, the gap between landings: the second is admitted, since the first has started none.
+    const first = beginSetDownBatch(8);
+    nowMs += 46;
+    const second = beginSetDownBatch(8);
+    expect(first).not.toBeNull();
+    expect(second, "admitted: nothing of the first has started").not.toBeNull();
+    // After a freeze, renders 100 ms apart each draw four pieces of each set: the four of each the stagger lets
+    // start in step are handed over, as the driver hands them.
+    nowMs += 2000;
+    context.currentTime += 2.046;
+    for (let render = 0; render < 3; render += 1) {
+      const drawnMs = nowMs;
+      for (const batch of [first, second]) {
+        for (let k = 0; k < 4; k += 1) batch?.play(voice({ startAt: context.currentTime + 0.012 * k + 0.0047, frameLeadMs: 4.7, deadlinePerfMs: drawnMs + 45 }));
+      }
+      nowMs += 100;
+      context.currentTime += 0.1;
+    }
+    const log = window.__venSoundTap?.log ?? [];
+    const starts = log.filter((entry) => entry.miss === undefined).map((entry) => entry.startPerfMs ?? Number.NaN).sort((a, b) => a - b);
+    expect(starts, "the first render's eight").toHaveLength(8);
+    for (let i = 0; i + 8 < starts.length; i += 1) expect((starts[i + 8] ?? 0) - (starts[i] ?? 0)).toBeGreaterThanOrEqual(1000);
+    expect(log.filter((entry) => entry.miss !== undefined).map((entry) => entry.miss), "the second render's, too many in the second").toEqual(Array.from({ length: 8 }, () => "too-many"));
+    expect(context.started).toHaveLength(8);
   });
 
   it("is refused in a hidden tab, and a batch stops playing when the tab is hidden", () => {
@@ -1117,7 +1190,7 @@ describe("the rings when the context is suspended (R153)", () => {
     expect(context.state).toBe("suspended");
   });
 
-  it("is silent at its output once Off's 30 ms fade is over, while the room's tail still rings in the graph: the fade is after the convolvers, and only the suspension waits for the ring (R172 (b))", () => {
+  it("is silent at its output once Off's 30 ms fade is over, while the room's tail still rings in the graph: the fade is after the convolvers, and only the suspension waits for the ring (R171 limit (b))", () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     armPlannerSound();
     // A 0.5 s tail, ringing from a voice that has played.

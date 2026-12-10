@@ -86,8 +86,10 @@ const registry = vi.hoisted(() => ({
   armed: new Set<(sampleRate: number) => void>(),
   settings: new Set<() => void>(),
   batches: [] as BatchSeen[],
-  /** Page times of the plays admitted in the last second, as the registry's eight-a-second rule keeps them. */
+  /** Page times of the plays started, as the registry's eight-a-second rule charges them, at their starts (R148). */
   admitted: [] as number[],
+  /** Voices handed over but refused at their starts, eight having started in the second before (R148). */
+  tooMany: [] as Played[],
   tails: [] as string[],
   /** Tails played again from the registry's built ones, with no render (R147). */
   reused: [] as string[],
@@ -113,8 +115,9 @@ const registry = vi.hoisted(() => ({
   startMs: 1_000,
 }));
 
-// The registry, as the driver sees it. Its batches admit by eight a second
-// alone: the 45 ms gap and the burst of three between landings are left out,
+// The registry, as the driver sees it. Its batches admit while a play is left
+// in the second, and each voice is charged to the eight a second as it starts,
+// at its start (R148): the 45 ms gap and the burst of three between landings are left out,
 // so a scenario of several landings is not refused by them, unless a test sets
 // `registry.policy` to the registry's own PlannerSoundPolicy (Minor 7). Its
 // graph is its own tests' (planner-set-down-sound.test.ts).
@@ -135,27 +138,31 @@ vi.mock("../../../lib/sound-registry.js", async (importOriginal) => {
     beginSetDownBatch: (count: number): RegistryModule.SetDownBatch | null => {
       const nowMs = performance.now();
       if (registry.rate === null || registry.mode === "off" || hidden()) return null;
-      let allowed: number;
       const policy = registry.policy;
       if (policy === null) {
         registry.admitted = registry.admitted.filter((at) => nowMs - at < 1000);
-        allowed = Math.min(count, 8 - registry.admitted.length);
-        if (allowed < 1) return null;
-        for (let i = 0; i < allowed; i++) registry.admitted.push(nowMs);
+        if (registry.admitted.length >= 8) return null;
       } else {
         if (policy.decide("planner-set-down", { mode: registry.mode, armed: true, hidden: false, nowMs }) !== "play") return null;
-        allowed = Math.min(count, policy.playsLeftThisSecond(nowMs));
-        if (allowed < 1) return null;
-        policy.record("planner-set-down", nowMs, allowed);
+        policy.record("planner-set-down", nowMs, 0);
       }
       const seen: BatchSeen = { count, plays: [] };
       registry.batches.push(seen);
-      let left = allowed;
+      let left = Math.min(count, 8);
       return {
         play: (voice: SetDownVoice): boolean => {
           if (left <= 0 || registry.mode === "off" || hidden()) return false;
           left -= 1;
-          seen.plays.push({ voice, frame: registry.frame, atMs: performance.now(), clockAt: audioNow() });
+          const played: Played = { voice, frame: registry.frame, atMs: performance.now(), clockAt: audioNow() };
+          const startMs = played.atMs + (voice.startAt - played.clockAt) * 1000;
+          const free = policy === null ? 8 - registry.admitted.filter((at) => startMs - at < 1000).length : policy.playsLeftThisSecond(startMs);
+          if (free < 1) {
+            registry.tooMany.push(played);
+            return true;
+          }
+          if (policy === null) registry.admitted.push(startMs);
+          else policy.charge(startMs);
+          seen.plays.push(played);
           return true;
         },
       };
@@ -656,7 +663,7 @@ beforeEach(() => {
     dispatchEvent: () => false,
   }));
   Object.assign(registry, {
-    mode: "quiet", rate: null, outputLatency: 0.005, batches: [], admitted: [], tails: [], reused: [], halls: [], cleared: 0, audioStepMs: null, audioPause: null, suspended: false, policy: null, wakes: 0, drops: [], clockEpoch: 0, reanchors: [], frame: 0, startMs: 1_000,
+    mode: "quiet", rate: null, outputLatency: 0.005, batches: [], admitted: [], tooMany: [], tails: [], reused: [], halls: [], cleared: 0, audioStepMs: null, audioPause: null, suspended: false, policy: null, wakes: 0, drops: [], clockEpoch: 0, reanchors: [], frame: 0, startMs: 1_000,
   });
   registry.armed.clear();
   registry.settings.clear();
@@ -1546,7 +1553,7 @@ describe("a cascade's voices on a Worker running one job at a time (R105)", () =
     mounted = null;
     clearAllFurnitureSettles();
     usePlacementStore.setState({ placedItems: [] });
-    Object.assign(registry, { batches: [], admitted: [], drops: [], frame: 0 });
+    Object.assign(registry, { batches: [], admitted: [], tooMany: [], drops: [], frame: 0 });
     renderer = new FakeRenderer();
     __setSetDownRendererFactoryForTests(() => renderer);
   }
@@ -2568,6 +2575,95 @@ describe("a cascade's voices on a Worker running one job at a time (R105)", () =
     // The rate bound, at the voices' real starts: no 1000 ms holds more than 8, across the wave's renders and the set.
     const starts = plays().map(startPerfMs).sort((a, b) => a - b);
     for (let i = 0; i + 8 < starts.length; i++) expect((starts[i + 8] ?? 0) - (starts[i] ?? 0), "nine starts within a second").toBeGreaterThanOrEqual(1000);
+  });
+
+  it("starts each voice of a set a freeze holds back within 45 ms of the end of the render that drew its piece, as far as the stagger allows, and crowds out those beyond it (R148, R173)", async () => {
+    // A frame lead of 6.7 ms (a 60 Hz frame on a 10 ms output): four voices of one render start in step.
+    registry.outputLatency = 0.010;
+    await mountArmed();
+    const touched = touchdownsFrom();
+    // A set placed drops in a piece at a time, a frame or two apart, so one batch's pieces are drawn by several renders.
+    act(() => { usePlacementStore.getState().placeTableGroup(catalogueId("round-table-6ft"), 0, 0, 0, 10); });
+    await settle();
+    const voiced = voicedIds();
+    expect(voiced).toHaveLength(8);
+    await answerAll();
+    // Frames, each drawing what has touched down, until the batch's first voice is drawn and heard.
+    await framesUntil(() => plays().length > 0);
+    const firstMs = now;
+    const settledBefore = plays().length + registry.drops.length;
+    expect(voiced.filter((id) => !touched.at.has(id)).length, "the rest still to come down").toBeGreaterThan(4);
+    // A 2 s freeze: no frame runs while the page's clock does.
+    pass(2000);
+    await settle();
+    // The page runs again: the rest touch down over the next frames, and one render draws them all.
+    drawsEveryFrame = false;
+    await framesUntil(() => voiced.every((id) => touched.at.has(id)));
+    drawn();
+    const drawnMs = now;
+    await settle();
+    drawsEveryFrame = true;
+    await frames(10);
+    touched.stop();
+    expect(registry.batches, "one batch, admitted at its first voice").toHaveLength(1);
+    expect(drawnMs - firstMs, "past the 1.5 s a batch once lapsed after").toBeGreaterThan(1500);
+    const after = plays().filter((played) => played.voice.tap?.drawnPerfMs === drawnMs);
+    const crowded = registry.drops.filter((dropped) => dropped.drop === "crowded" && dropped.drawnPerfMs === drawnMs);
+    expect(inStepPerRender(after[0]?.voice.frameLeadMs ?? Number.NaN)).toBe(4);
+    expect(after, "the render after the freeze starts as many as the stagger lets start in step").toHaveLength(4);
+    expect(crowded.length, "and crowds out the rest of the set").toBe(voiced.length - settledBefore - 4);
+    for (const played of after) {
+      expect(played.voice.deadlinePerfMs, "its own render's end + 45 ms").toBe(drawnMs + 45);
+      expect(startPerfMs(played), "started within 45 ms of the render that drew it").toBeLessThanOrEqual(drawnMs + 45 + 1e-6);
+    }
+    expect(registry.drops.filter((dropped) => dropped.drop === "refused"), "none refused for its batch's age").toEqual([]);
+    expectCrowdedByRule();
+    expect(plays().length + registry.drops.length, "each voice of the set played or crowded, once").toBe(voiced.length);
+  });
+
+  it("never starts more than eight in a second from two sets a freeze holds back together: both are admitted, their voices charged as they start (R148)", async () => {
+    registry.outputLatency = 0.010;
+    drawsEveryFrame = false;
+    await mountArmed();
+    const touched = touchdownsFrom();
+    // Two sets placed a frame apart, each its own batch, dropping in a piece at a time; no render draws them yet.
+    act(() => { usePlacementStore.getState().placeTableGroup(catalogueId("round-table-6ft"), 0, 0, 0, 10); });
+    await settle();
+    const first = usePlacementStore.getState().placedItems.map((item) => item.id);
+    await frames(1);
+    act(() => { usePlacementStore.getState().placeTableGroup(catalogueId("round-table-6ft"), 0, 8, 0, 10); });
+    await settle();
+    const voiced = voicedIds();
+    expect(voiced).toHaveLength(16);
+    await answerAll();
+    const ofSecond = voiced.filter((id) => !first.includes(id));
+    expect(ofSecond).toHaveLength(8);
+    // A 2 s freeze; then one render draws what has touched down once four of the second set have, and a render three
+    // frames after the rest have touched down draws them: the second's in step, eight having started in the second.
+    pass(2000);
+    await settle();
+    await framesUntil(() => ofSecond.filter((id) => touched.at.has(id)).length >= 4);
+    drawn();
+    await settle();
+    await framesUntil(() => voiced.every((id) => touched.at.has(id)));
+    await frames(3);
+    drawn();
+    await settle();
+    drawsEveryFrame = true;
+    await frames(10);
+    touched.stop();
+    expect(registry.batches, "both sets admitted: none of the first's voices was charged before it started").toHaveLength(2);
+    expect(registry.batches.map((batch) => batch.plays.length > 0), "each set heard").toEqual([true, true]);
+    const starts = plays().map(startPerfMs).sort((a, b) => a - b);
+    expect(starts, "the first render's eight").toHaveLength(8);
+    for (let i = 0; i + 8 < starts.length; i++) expect((starts[i + 8] ?? 0) - (starts[i] ?? 0)).toBeGreaterThanOrEqual(1000);
+    expect(registry.tooMany.length, "voices in step past the eight, refused at their starts").toBeGreaterThan(0);
+    for (const refused of registry.tooMany) {
+      expect(startPerfMs(refused), "in step, refused only for the eight a second").toBeLessThanOrEqual(refused.voice.deadlinePerfMs + 1e-6);
+      expect(startPerfMs(refused) - (starts[0] ?? Number.NaN), "within the second of the first start").toBeLessThan(1000);
+    }
+    for (const played of plays()) expect(startPerfMs(played)).toBeLessThanOrEqual(played.voice.deadlinePerfMs + 1e-6);
+    expect(plays().length + registry.tooMany.length + registry.drops.length, "each voice played, refused or dropped, once").toBe(16);
   });
 
   it("starts the table first in the render that draws it with its chairs, though the chairs landed and were ready first (R173)", async () => {

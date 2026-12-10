@@ -601,8 +601,8 @@ export function startSetDownDriver(camera: () => Camera, venue: boolean | null):
         }),
       },
     };
-    // Refused here (the policy's gap, burst or eight a second, or its batch's count or time used up): on the tap,
-    // so Task 16 can tell it from a landing that never came (Minor 2).
+    // Refused here (the policy's gap, burst or eight a second at its batch's first contact, its batch's count used up,
+    // sound Off or the tab hidden): on the tap, so Task 16 can tell it from a landing that never came (Minor 2).
     if (flight.batch.admitted?.play(voice) !== true) logSetDownDrop({ drop: "refused", slug: flight.slug, contactMs: contact.contactMs, slotPerfMs: contact.slotMs });
   };
 

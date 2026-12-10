@@ -789,6 +789,11 @@ export class PlannerSoundPolicy {
     for (let i = 0; i < count; i += 1) this.played.push(nowMs);
   }
 
+  /** Charges one play to the eight a second at page time `atMs`, as a set-down voice really starts there (R148). */
+  charge(atMs: number): void {
+    this.played.push(atMs);
+  }
+
   /** How many more may play in the second up to `nowMs`: eight, less those already in it. */
   playsLeftThisSecond(nowMs: number): number {
     let recent = 0;
@@ -1382,28 +1387,24 @@ export interface SetDownVoiceTap {
 export interface SetDownBatch {
   /**
    * Plays one voice of the batch. False once sound is Off or the tab is
-   * hidden, after 1.5 s, or once the batch has played the count it was
-   * admitted for.
+   * hidden, or once the batch has played the count it was admitted for. A
+   * voice is judged by its own deadline, however long after the batch's first
+   * contact it comes (R148).
    */
   play(voice: SetDownVoice): boolean;
 }
 
-/** How long a batch, admitted at its first contact, goes on playing its voices. */
-const SET_DOWN_BATCH_MS = 1500;
-
 /**
- * Admits a landing's set-downs as one decision of the policy, counted as the
- * plays it admits: as many voices as asked, but no more than leave eight in
- * the last second across every batch (Review Focus 2). The 45 ms gap and the
- * burst of three hold between landings, and the cascade
- * (lib/set-down/cascade.ts) spaces the voices within one. Null when refused:
+ * Admits a landing's set-downs as one decision of the policy (Review Focus 2):
+ * the 45 ms gap and the burst of three hold between landings, and a play must
+ * be left in the last second. It plays as many voices as asked, eight at the
+ * most (the cascade's cap), each judged by its own deadline, its drawn
+ * render's end + 45 ms, however long after its first contact (R148). The
+ * eight a second across every batch is charged as each voice really starts,
+ * at its start: one that would start with eight already started in the second
+ * before it is dropped, logged "too-many", so a voice never started (crowded
+ * out, refused, dropped) holds no later landing back. Null when refused:
  * sound Off, nothing armed, a hidden tab, a rate rule, or no voices.
- *
- * The admitted count is recorded at once, so a slot the batch never plays
- * (sound turned Off, the tab hidden, the 1.5 s run out, fewer voices played
- * than asked for) still counts toward the shared eight a second until the
- * second has passed. That can only over-count, holding a later landing back,
- * never let more than eight play, so it is safe.
  */
 export function beginSetDownBatch(count: number): SetDownBatch | null {
   const wanted = Math.floor(count);
@@ -1417,17 +1418,15 @@ export function beginSetDownBatch(count: number): SetDownBatch | null {
     nowMs,
   });
   if (verdict !== "play" || live === null) return null;
-  const allowed = Math.min(wanted, plannerPolicy.playsLeftThisSecond(nowMs));
-  if (allowed < 1) return null;
-  plannerPolicy.record("planner-set-down", nowMs, allowed);
+  // The landing's own time, for the gap between landings; its voices are charged to the eight a second as they start.
+  plannerPolicy.record("planner-set-down", nowMs, 0);
   restartPlannerSilenceTimer();
-  const lapsesAtMs = nowMs + SET_DOWN_BATCH_MS;
   const starts: SetDownStarts = { held: [], free: [] };
-  let left = allowed;
+  let left = Math.min(wanted, PLANNER_SOUND_MAX_PER_SECOND);
   return {
     play(voice: SetDownVoice): boolean {
       const playMs = performance.now();
-      if (left <= 0 || playMs > lapsesAtMs || plannerLive !== live) return false;
+      if (left <= 0 || plannerLive !== live) return false;
       if (getPlannerSoundSettings().mode === "off" || plannerSoundHidden()) return false;
       left -= 1;
       playSetDownVoice(live, voice, starts, playMs);
@@ -1608,6 +1607,13 @@ function startOrDropSetDownVoice(live: PlannerLive, voice: SetDownVoice, starts:
     logSetDownMiss(voice, voice.startAt, miss, { atMs, at: start });
     return;
   }
+  // The eight a second across batches, charged as a voice really starts, at its start (R148).
+  const startMs = atMs + (start - context.currentTime) * 1000;
+  if (plannerPolicy.playsLeftThisSecond(startMs) < 1) {
+    logSetDownMiss(voice, voice.startAt, "too-many", { atMs, at: start });
+    return;
+  }
+  plannerPolicy.charge(startMs);
   starts.held.push(start);
   starts.free.push(free);
   plannerFatigue.record(playedMs, 1);
@@ -1884,9 +1890,10 @@ export function wakePlannerSound(): void {
  * could not start in step, its start on the page's clock, its frame's lead
  * counted, more than 45 ms after its drawn render's end ("expired", R118,
  * R164 (4)), or only because the limiter's warm-up would have held it
- * ("warm-up", R118, R142).
+ * ("warm-up", R118, R142); or it would have started with eight set-downs
+ * already started in the second before it ("too-many", R148).
  */
-export type SetDownMiss = "resume-rejected" | "off" | "hidden" | "expired" | "warm-up";
+export type SetDownMiss = "resume-rejected" | "off" | "hidden" | "expired" | "warm-up" | "too-many";
 
 /**
  * Why a set-down batch was anchored again: its context ran again after not
