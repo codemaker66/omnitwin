@@ -67,7 +67,8 @@ const MAX_PLAN_REQUESTS_PER_STAY = 2;
 /**
  * The plan a start-up opened, by the key of each history entry (an address that
  * names no layout) where the page showed it as its own: the entry the start-up
- * ran at, and any entry the address moved to in place while it showed it. The
+ * ran at, and every other such entry the page was at while it still showed it,
+ * by any route (a rewrite in place, the same address asked for again). The
  * page can be mounted again at that entry, or come back to it, before or after
  * it moved to the plan's own address: an access check stood in for it, or Back
  * and Forward. It then finds that plan still open, leaves it as it leaves any
@@ -77,7 +78,7 @@ const MAX_PLAN_REQUESTS_PER_STAY = 2;
  * did not write itself reads as "default". If the page goes away again while
  * that reopening still waits on the plan's claim, the next arrival has nothing
  * to leave and asks for a new plan; that takes two returns to the entry within
- * one claim's round trip. Kept for the document's life, one per plan started.
+ * one claim's round trip. Kept for the document's life, one per entry noted.
  */
 const planStartedAtEntry = new Map<string, string>();
 

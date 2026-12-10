@@ -693,8 +693,9 @@ describe("a layout still open in the page when the planner is asked for another"
   const readsClaimedCreated = (id: string): Promise<Configuration> => (id === "created" ? Promise.resolve(claimedPlan("created")) : notFound());
   /** The page has settled one way or the other: at the plan's address, or asking for one plan too many. */
   const settledAt = (router: PlannerRouter, at: string): boolean => address(router) === at || configApi.createPublicConfig.mock.calls.length > 1;
-  /** The router's address changes before the page renders it. A person cannot
-   *  move on inside that gap; a test can, so it lets the page render first. */
+  /** The router's address changes before the page renders it. A person moves
+   *  on inside that gap only if a Back or Forward lands within that one render;
+   *  a test does it at will, so it lets the page render first. */
   const pageRendered = async (): Promise<void> => {
     await act(async () => { await new Promise((resolve) => { setTimeout(resolve, 0); }); });
   };
