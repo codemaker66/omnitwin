@@ -605,6 +605,37 @@ describe("CostsLensPanel — venue staff keep the example scenario, marked as ex
     expect(useCostStore.getState().roomHireMinor).toBe(75000);
   });
 
+  it("does not judge the Enter that confirmed a composition when it arrives after the composition has ended", async () => {
+    // Safari ends the composition first, then sends the Enter that confirmed it, no longer composing.
+    render(<CostsLensPanel />);
+    const field = screen.getByTestId<HTMLInputElement>("cost-room-hire");
+    const region = screen.getByTestId("cost-rate-announcement");
+    const settle = async (): Promise<void> => { await act(async () => { await new Promise((resolve) => { setTimeout(resolve, 0); }); }); };
+
+    act(() => { field.focus(); });
+    fireEvent.compositionStart(field);
+    fireEvent.change(field, { target: { value: "2,800" } });
+    fireEvent.compositionEnd(field);
+    fireEvent.keyDown(field, { key: "Enter", isComposing: false });
+    expect(document.activeElement, "the confirming Enter keeps the person in the field").toBe(field);
+    expect(field.getAttribute("aria-invalid")).toBeNull();
+    expect(region.textContent).toBe("");
+    await settle();
+    fireEvent.keyDown(field, { key: "Enter" });
+    expect(document.activeElement, "a later plain Enter leaves it").not.toBe(field);
+
+    act(() => { field.focus(); });
+    fireEvent.compositionStart(field);
+    fireEvent.change(field, { target: { value: "2,80" } });
+    fireEvent.compositionEnd(field);
+    fireEvent.keyDown(field, { key: "Enter", isComposing: false });
+    expect(field.getAttribute("aria-invalid"), "unread text is not judged by the confirming Enter").toBeNull();
+    expect(region.textContent).toBe("");
+    await settle();
+    fireEvent.keyDown(field, { key: "Enter" });
+    expect(field.getAttribute("aria-invalid"), "a later plain Enter judges it").toBe("true");
+  });
+
   it("starts a new edit, in a field left with kept text, from the rate as it then is", () => {
     render(<CostsLensPanel />);
     const field = screen.getByTestId<HTMLInputElement>("cost-room-hire");

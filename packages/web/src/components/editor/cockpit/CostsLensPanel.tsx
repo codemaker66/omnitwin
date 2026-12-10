@@ -94,6 +94,10 @@ function RateField({
   const [judged, setJudged] = useState(false);
   /** Whether the field has focus: only then is text on its way left unmarked. */
   const focused = useRef(false);
+  /** Whether an input method's composition owns Enter. Safari ends the
+   *  composition before the Enter that confirmed it arrives, so the flag stays
+   *  up until that key has passed (as Find does). */
+  const composing = useRef(false);
   const unreadId = useId();
   /** The rate when this edit began, and the last rate the edit set. */
   const edit = useRef<{ readonly began: number; lastSet: number | null } | null>(null);
@@ -133,7 +137,7 @@ function RateField({
   };
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>): void => {
     // An Enter that an input method is composing with only ends the composition.
-    if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
+    if (event.key !== "Enter" || event.nativeEvent.isComposing || composing.current) return;
     // Text it cannot read stays, judged and marked, so the person can fix it;
     // with nothing to fix, Enter leaves the field, as the planner's other fields do.
     if (typed !== null && rateFieldMinor(typed) === null) {
@@ -159,6 +163,8 @@ function RateField({
           aria-describedby={unread ? unreadId : undefined}
           onChange={onChange}
           onKeyDown={onKeyDown}
+          onCompositionStart={() => { composing.current = true; }}
+          onCompositionEnd={() => { window.setTimeout(() => { composing.current = false; }, 0); }}
           onFocus={() => { focused.current = true; }}
           onBlur={leave}
           data-testid={testId}
