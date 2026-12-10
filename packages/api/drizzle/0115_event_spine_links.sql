@@ -83,7 +83,16 @@ SET LOCAL lock_timeout = '5s';
 -- while a proposal sent during the release holds the proposal and then writes
 -- its enquiry: the two could wait for each other. With the lock limit set
 -- above, a table that cannot be had within five seconds fails the release
--- cleanly, and nothing changes.
+-- cleanly, and nothing changes. The order does not rule out a deadlock. The
+-- statement takes the five one after another, and waits at each for every
+-- request that holds or is reading a row of it; a request already part-way
+-- through these tables in another order when the release begins (a hold
+-- bound through its enquiry goes enquiries, events, opportunities,
+-- proposals) can hold one the statement waits for and then ask for one it
+-- has taken. PostgreSQL ends that by stopping one of the two. If it stops
+-- the request, that request fails once. If it stops the release, its
+-- transaction has changed nothing, as when the lock limit stops it: run the
+-- release again (the engineering note says how to tell).
 --
 -- Later statements lock existing tables no more strongly, each to the end of
 -- the transaction:

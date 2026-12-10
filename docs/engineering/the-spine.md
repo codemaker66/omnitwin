@@ -637,7 +637,13 @@ The full order, combined with the Diary's, is kept in section 5.4 of the
 the status and the dates").
 
 - One order: a person, then a decision, then bookings, the proposal, the enquiry,
-  the deal, the event. A decision (`decideDecision`, `services/decisions.ts`) is
+  the deal, the event. It is the order in which the writers this piece adds, and the
+  locks it adds to writers that were already there, take these rows, and it is the
+  rule for later stages; it does not describe the whole API. Older writers elsewhere
+  in the API were not all written to it: a search of the tree by reading found some
+  that take two of these rows the other way round. PostgreSQL ends such a meeting by
+  rolling one side back whole, so nothing is written wrongly; they are with their
+  owners. A decision (`decideDecision`, `services/decisions.ts`) is
   taken `FOR UPDATE`, then the one booking it moves `FOR UPDATE`, then
   `updateBookingCore` takes that booking again and reaches its event. A decision
   moves only a booking's times, never its event, so its path never reaches an
@@ -655,7 +661,8 @@ the status and the dates").
   (migrations are released one at a time, each live before the next merges): run in
   one transaction behind another pending file, which has taken its own tables first,
   the order of its locks is no longer the writers' order. The four points (section 0
-  of the file; its comment says the same in the same words):
+  of the file; its comment says the same in the same words, and leaves to this note
+  how to tell that a stopped release changed nothing):
   - **On tables that existed before this migration, every lock stronger than ROW
     EXCLUSIVE is taken by these two statements, and no later statement takes a new
     one**: what a later statement takes on such a table is ROW EXCLUSIVE or weaker,
@@ -675,7 +682,24 @@ the status and the dates").
     that order, while a proposal sent during the release holds the proposal and then
     writes its enquiry: the two could wait for each other. With the lock limit set
     above, a table that cannot be had within five seconds fails the release cleanly,
-    and nothing changes.
+    and nothing changes. The order does not rule out a deadlock. The statement takes
+    the five one after another, and waits at each for every request that holds or is
+    reading a row of it; a request already part-way through these tables in another
+    order when the release begins (a hold bound through its enquiry goes enquiries,
+    events, opportunities, proposals) can hold one the statement waits for and then
+    ask for one it has taken. PostgreSQL ends that by stopping one of the two. If it
+    stops the request, that request fails once. If it stops the release, its
+    transaction has changed nothing, as when the lock limit stops it: run the release
+    again. How to tell that it changed nothing, either way: the pre-deploy command
+    prints `{"status":"failed","reason":"Migration before deployment failed"}` (it
+    prints no database error's text, so a deadlock and the lock limit read alike
+    there), with no `spine_join_old_records` notice line and no line of
+    `"status":"migrated"`, and Railway keeps the previous release serving; and,
+    the migrator running every pending migration in one transaction, the
+    migrations ledger holds no row for this migration (the operator's read-only
+    command, under "Where it runs", still lists it in `migrations.pending`) and
+    nothing the file adds is there (`enquiries` has no `event_id` column). One more
+    reason to release in a quiet hour.
   - Later statements lock existing tables no more strongly, each to the end of the
     transaction: the five, the modes their steps' keys, indexes, triggers and writes
     take (SHARE, SHARE ROW EXCLUSIVE, ROW EXCLUSIVE, ROW SHARE, ACCESS SHARE), and
