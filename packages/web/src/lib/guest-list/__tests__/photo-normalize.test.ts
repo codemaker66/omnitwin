@@ -177,7 +177,7 @@ describe("matchPhotoFilenames", () => {
 
     const res = matchPhotoFilenames(files, folded);
     expect(res.matched.map((m) => [m.file.name, m.guestId])).toEqual(
-      files.map((file, index) => [file.name, `f${index + 1}`]),
+      files.map((file, index) => [file.name, `f${String(index + 1)}`]),
     );
     expect(res.ambiguous).toEqual([]);
     expect(res.unmatched).toEqual([]);
