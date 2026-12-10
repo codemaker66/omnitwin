@@ -1,11 +1,11 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, createEvent, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { usePlacementStore } from "../../../stores/placement-store.js";
 import { usePlannerArrivalStore } from "../../../stores/planner-arrival-store.js";
 import { AssemblyReplay, REPLAY_SETTLE_MS } from "../AssemblyReplay.js";
-import { resetAssemblyRecallForTests, useAssemblyRecallStore } from "../recall.js";
+import { requestAssemblyReplay, resetAssemblyRecallForTests, useAssemblyRecallStore } from "../recall.js";
 import { grandHallDinner180 } from "../fixture.js";
 
 beforeEach(() => {
@@ -22,6 +22,16 @@ afterEach(() => {
   usePlannerArrivalStore.getState().reset();
   usePlacementStore.setState({ placedItems: [] });
 });
+
+/** A device that asks for reduced motion: Windows with Animation effects off, a phone with Reduce Motion on. */
+function asksForReducedMotion(): void {
+  vi.spyOn(window, "matchMedia").mockImplementation((query: string): MediaQueryList => ({
+    matches: query.includes("reduce"), media: query, onchange: null,
+    addListener: () => undefined, removeListener: () => undefined,
+    addEventListener: () => undefined, removeEventListener: () => undefined,
+    dispatchEvent: () => false,
+  }));
+}
 
 /** The show ends as GrandAssembly ends it: the room is given back now. */
 function giveTheRoomBack(at: number): void {
@@ -54,6 +64,38 @@ describe("the Grand Assembly's Skip", () => {
     const before = useAssemblyRecallStore.getState().skipNonce;
     fireEvent.click(toEnd);
     expect(useAssemblyRecallStore.getState().skipNonce).toBe(before + 1);
+  });
+
+  it("passes each press's own time on: a press still part of the one that asked for the show changes nothing", () => {
+    // The show was asked for by a press whose own time is far from the clock this test runs on.
+    const asked = 900_000_000;
+    act(() => { useAssemblyRecallStore.setState({ onStage: true }); });
+    expect(requestAssemblyReplay({ at: asked, fromKeys: true })).toBe(true);
+    act(() => { useAssemblyRecallStore.setState({ request: null, active: true }); });
+    render(<AssemblyReplay />);
+    const skip = screen.getByRole("button", { name: "Skip" });
+    const pressAt = (at: number): void => {
+      const event = createEvent.click(skip);
+      Object.defineProperty(event, "timeStamp", { value: at });
+      fireEvent(skip, event);
+    };
+    pressAt(asked + 150);
+    expect(useAssemblyRecallStore.getState().fast).toBe(false);
+    pressAt(asked + 500);
+    expect(useAssemblyRecallStore.getState().fast).toBe(true);
+  });
+
+  it("goes straight to the end on its first press where the device asks for reduced motion, and says so from the start", () => {
+    asksForReducedMotion();
+    act(() => { useAssemblyRecallStore.setState({ active: true }); });
+    render(<AssemblyReplay />);
+    expect(screen.queryByRole("button", { name: "Skip" })).toBeNull();
+    const toEnd = screen.getByRole("button", { name: "Skip to the end" });
+    // Not hurried: the show plays at its own pace until the press that ends it.
+    expect(toEnd.getAttribute("data-fast")).toBe("false");
+    const before = useAssemblyRecallStore.getState().skipNonce;
+    fireEvent.click(toEnd);
+    expect(useAssemblyRecallStore.getState()).toMatchObject({ fast: false, skipNonce: before + 1 });
   });
 
   it("stays as the show ends, fading and letting presses go, then is gone after the settle", () => {

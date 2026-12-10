@@ -41,6 +41,14 @@ interface Box {
   readonly height: number;
 }
 
+/** A control's box on the page, by its edges. */
+interface ScreenBox {
+  readonly left: number;
+  readonly top: number;
+  readonly right: number;
+  readonly bottom: number;
+}
+
 interface ViewportCase {
   readonly name: string;
   readonly width: number;
@@ -460,7 +468,10 @@ test.describe("Small phone canvas placement", () => {
     // Read actual floor triangles and project interior samples through the live
     // camera. This chooses a visible floor point without moving the camera,
     // seeding placed objects, forcing input or closing any planner panel.
-    const visibleFloorPoint = async (): Promise<{ x: number; y: number } | null> => page.evaluate(() => {
+    // `within` keeps the point to the inside of one of these boxes, sampled more finely: a floor point over which
+    // something else will stand.
+    const visibleFloorPoint = async (within: readonly ScreenBox[] | null = null): Promise<{ x: number; y: number } | null> => page.evaluate((boxes) => {
+      const steps = boxes === null ? 8 : 40;
       const runtime = window.__venPerf;
       if (runtime === undefined) return null;
       const floor = runtime.scene.getObjectByName("planner-interaction-floor") as Mesh | undefined;
@@ -475,9 +486,9 @@ test.describe("Small phone canvas placement", () => {
           return style.visibility !== "hidden" && style.display !== "none" && Number(style.opacity) > 0;
         }).map((element) => element.getBoundingClientRect());
       for (let offset = 0; offset + 2 < count; offset += 3) {
-        for (let a = 1; a < 8; a += 1) {
-          for (let b = 1; b < 8 - a; b += 1) {
-            const weights = [a / 8, b / 8, 1 - (a + b) / 8];
+        for (let a = 1; a < steps; a += 1) {
+          for (let b = 1; b < steps - a; b += 1) {
+            const weights = [a / steps, b / steps, 1 - (a + b) / steps];
             const point = runtime.camera.position.clone().set(0, 0, 0);
             for (let corner = 0; corner < 3; corner += 1) {
               const index = indices?.getX(offset + corner) ?? offset + corner;
@@ -497,12 +508,15 @@ test.describe("Small phone canvas placement", () => {
             const visuallyClear = obstructions.every((box) => (
               x + 22 <= box.left || x - 22 >= box.right || y + 22 <= box.top || y - 22 >= box.bottom
             ));
-            if (point.z >= -1 && point.z <= 1 && clearTouchArea && visuallyClear) return { x, y };
+            const inside = boxes === null || boxes.some((box) => (
+              x >= box.left + 8 && x <= box.right - 8 && y >= box.top + 8 && y <= box.bottom - 8
+            ));
+            if (point.z >= -1 && point.z <= 1 && clearTouchArea && visuallyClear && inside) return { x, y };
           }
         }
       }
       return null;
-    });
+    }, within);
     await testInfo.attach("small-phone-placement-geometry", {
       body: JSON.stringify(await page.evaluate(() => {
         const runtime = window.__venPerf;
@@ -533,6 +547,34 @@ test.describe("Small phone canvas placement", () => {
     await page.touchscreen.tap(point.x, point.y);
     const chairs = page.getByRole("dialog");
     await expect(chairs.getByRole("button", { name: "Table only", exact: true })).toBeVisible();
+
+    // The tap's own click must not answer the question it opens (T-823). A browser sends a tap's mouse events and
+    // click to whatever is under the finger once it has lifted, and by then that is the question. So the table is
+    // set down once more, on the floor exactly where one of the question's answers will stand.
+    const answers: readonly ScreenBox[] = await chairs
+      .getByRole("button", { name: /^(Place with \d+ seats?|Table only|Cancel)$/u })
+      .evaluateAll((buttons) => buttons.map((button) => {
+        const { left, top, right, bottom } = button.getBoundingClientRect();
+        return { left, top, right, bottom };
+      }));
+    expect(answers).toHaveLength(3);
+    // An answer is tapped only once the browser's double-tap window has passed. A second tap inside it, close to
+    // the first, is the second half of a double tap, and the question takes no answer from that either.
+    const pastTheDoubleTapWindow = 800;
+    await page.waitForTimeout(pastTheDoubleTapWindow);
+    await chairs.getByRole("button", { name: "Cancel", exact: true }).tap();
+    await expect(chairs).toBeHidden();
+    await expect(page.getByText("Tap to place 6ft Round Table")).toBeVisible();
+    const underAnAnswer = await visibleFloorPoint(answers);
+    if (underAnAnswer === null) throw new Error("No clear floor point lies under one of the seats question's answers");
+    await testInfo.attach("small-phone-floor-under-an-answer", { body: JSON.stringify({ underAnAnswer, answers }), contentType: "application/json" });
+    await page.touchscreen.tap(underAnAnswer.x, underAnAnswer.y);
+    await expect(chairs.getByRole("button", { name: "Table only", exact: true })).toBeVisible();
+    // Had the tap's click answered, the question would be gone by now: a placed table closes it at once, and a
+    // cancel fades it over 90 ms. The wait also takes the next tap out of the double-tap window.
+    await page.waitForTimeout(pastTheDoubleTapWindow);
+    await expect(chairs.getByRole("button", { name: "Table only", exact: true })).toBeVisible();
+
     await chairs.getByRole("button", { name: "Table only", exact: true }).tap();
     await expect(chairs).toBeHidden();
     await page.getByRole("button", { name: "Send to Events Team" }).tap();

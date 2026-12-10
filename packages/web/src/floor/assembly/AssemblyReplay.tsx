@@ -3,16 +3,19 @@
 //
 // While the Assembly plays it is the Skip (Blake: "a visible skip which speeds
 // it up"): a first press plays the show on at speed, a second goes straight to
-// the end. At rest it is gone: Present replays the Assembly (Blake: "There is a
-// present button which plays it also if we want to see it again";
-// components/editor/planner-present.ts). As the show ends it stays a moment,
-// fading, so a press already on its way to it lands on it and not the room.
+// the end. On a device that asks for reduced motion it says "Skip to the end"
+// from the start and its first press goes there: a show played on at speed is
+// more motion, not less. At rest it is gone: Present replays the Assembly on
+// request (components/editor/planner-present.ts). As the show ends it stays a
+// moment, fading, so a press already on its way to it lands on it and not the
+// room.
 // ---------------------------------------------------------------------------
 
 import { useEffect, useRef, useState, type ReactElement } from "react";
+import { useReducedMotion } from "../../pages/landing/useReducedMotion.js";
 import { usePlacementStore } from "../../stores/placement-store.js";
 import { isThresholdCovering, usePlannerArrivalStore } from "../../stores/planner-arrival-store.js";
-import { REPLAY_SETTLE_MS, hurryAssembly, useAssemblyRecallStore } from "./recall.js";
+import { REPLAY_SETTLE_MS, hurryAssembly, pressEndsAssembly, useAssemblyRecallStore } from "./recall.js";
 import "./assembly.css";
 
 // The Skip stays REPLAY_SETTLE_MS once the Assembly gives the room back, fading as it goes (assembly.css). A
@@ -20,14 +23,18 @@ import "./assembly.css";
 // deselect a piece, so it lands on the Skip, which lets it go.
 export { REPLAY_SETTLE_MS };
 
-function skipWords(fast: boolean): string {
-  return fast ? "Skip to the end" : "Skip";
+/** What the Skip says: what its next press does. */
+function skipWords(pressEnds: boolean): string {
+  return pressEnds ? "Skip to the end" : "Skip";
 }
 
 export function AssemblyReplay(): ReactElement | null {
   const playing = useAssemblyRecallStore((state) => state.active);
   const thresholdCovering = usePlannerArrivalStore((state) => isThresholdCovering(state.phase));
   const fast = useAssemblyRecallStore((state) => state.fast);
+  const reducedMotion = useReducedMotion();
+  /** The next press ends the show: it has been hurried, or the device asks for reduced motion (recall.ts). */
+  const pressEnds = pressEndsAssembly(fast, reducedMotion);
   const restedAt = useAssemblyRecallStore((state) => state.restedAt);
   const furnished = usePlacementStore((state) => state.placedItems.length > 0);
   /** What the Skip last said while the show played: it keeps its words as it fades. Null once it has gone. */
@@ -37,8 +44,8 @@ export function AssemblyReplay(): ReactElement | null {
   const cameFrom = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
-    if (playing) setLastWords(skipWords(fast));
-  }, [fast, playing]);
+    if (playing) setLastWords(skipWords(pressEnds));
+  }, [playing, pressEnds]);
 
   useEffect(() => {
     if (playing || lastWords === null) return undefined;
@@ -66,9 +73,9 @@ export function AssemblyReplay(): ReactElement | null {
         if (event.relatedTarget instanceof HTMLElement) cameFrom.current = event.relatedTarget;
       }}
       // At rest a press does nothing: hurryAssembly reads that the show is over.
-      onClick={hurryAssembly}
+      onClick={(event) => { hurryAssembly(event.timeStamp); }}
     >
-      {settling ? lastWords : skipWords(fast)}
+      {settling ? lastWords : skipWords(pressEnds)}
     </button>
   );
 }

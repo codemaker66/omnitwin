@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { assemblyMode } from "../flag.js";
+import { assemblyAskedByLink, assemblyMode } from "../flag.js";
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -25,6 +25,17 @@ describe("when the Grand Assembly plays", () => {
     expect(assemblyMode("")).toBe("first");
     expect(assemblyMode("?assembly=0")).toBe("off");
     expect(assemblyMode("?assembly=1")).toBe("first");
+  });
+
+  it("counts as asking for the show only the link that names it, never the choice remembered here", () => {
+    expect(assemblyAskedByLink("?assembly=accio")).toBe(true);
+    expect(assemblyAskedByLink("?sky=1&assembly=accio")).toBe(true);
+    // Remembered on this device from that link: later opens play every time, yet their own links ask for nothing.
+    expect(assemblyMode("?assembly=accio")).toBe("always");
+    expect(assemblyMode("")).toBe("always");
+    expect(assemblyAskedByLink("")).toBe(false);
+    expect(assemblyAskedByLink("?assembly=on")).toBe(false);
+    expect(assemblyAskedByLink("?assembly=off")).toBe(false);
   });
 
   it("still answers when the device's storage is unavailable", () => {
