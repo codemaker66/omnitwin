@@ -319,9 +319,11 @@ function runVitest(target: string, outputFile: string): Promise<{ code: number |
     });
     let timedOut = false;
     // A guard against a hung run, not a budget: it stops the process inside the ten minutes CI
-    // gives this step. It was five minutes when the list above was a fraction of its length;
-    // the files now take four to five and a half minutes on CI, one after another. Split the
-    // run into two processes before it nears six.
+    // gives this step. It was five minutes when the list above was a fraction of its length.
+    // Measured on CI, the files, one after another, took 339 s when the list held 75 of them
+    // and 364 s when it held 77: the run is past six minutes already, and the list is longer
+    // now. It is split into two processes next (T-807), and no database suite is added to
+    // this list until that lands.
     const timer = setTimeout(() => { timedOut = true; child.kill(); }, 8 * 60 * 1000);
     const interrupt = () => { child.kill("SIGINT"); };
     const terminate = () => { child.kill("SIGTERM"); };
