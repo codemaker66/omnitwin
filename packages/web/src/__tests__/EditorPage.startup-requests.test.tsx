@@ -451,6 +451,7 @@ describe("a layout still open in the page when the planner is asked for another"
       { path: "/home", element: <nav><Link to="/plan?new=1">Start a new plan</Link> <Link to="/plan">Plan a room</Link></nav> },
       { path: "/plan", element: <AccessCheck><EditorPage /></AccessCheck> },
       { path: "/plan/:code", element: <AccessCheck><EditorPage /></AccessCheck> },
+      { path: "/v/:venueSlug/plan", element: <AccessCheck><EditorPage /></AccessCheck> },
     ], { initialEntries: [...entries] });
   }
 
@@ -487,8 +488,10 @@ describe("a layout still open in the page when the planner is asked for another"
     configApi.getPublicConfig.mockReset().mockImplementation(notFound);
     configApi.getConfig.mockReset().mockImplementation(notFound);
     configApi.claimConfig.mockReset().mockResolvedValue(claimedPlan("created"));
-    configApi.publicBatchSave.mockImplementation(accepted);
-    configApi.authBatchSave.mockImplementation(accepted);
+    configApi.publicBatchSave.mockReset().mockImplementation(accepted);
+    configApi.authBatchSave.mockReset().mockImplementation(accepted);
+    // The network is the browser's, and the store keeps it across a reset.
+    useEditorStore.setState({ isOnline: true });
   });
 
   it.each(people)("Start a new plan opens a new plan for %s, and plan A stays as it was saved", async (_who, person) => {
@@ -1023,5 +1026,252 @@ describe("a layout still open in the page when the planner is asked for another"
     await act(async () => { await new Promise((resolve) => { setTimeout(resolve, 20); }); });
     expect(address(router)).toBe("/home");
     expect(configApi.createPublicConfig).toHaveBeenCalledTimes(1);
+  });
+
+  /** The signed-in reads: plan A, the client's own, and the new plan once claimed. */
+  const readsOwnPlanAndCreated = (id: string): Promise<Configuration> => (id === "plan-a"
+    ? Promise.resolve(draft("plan-a", grandHall, { isPublicPreview: false, userId: owner.id }))
+    : readsClaimedCreated(id));
+
+  it("opens the room's own new plan again, never the layout just left, when Forward returns to the room the slate switched to", async () => {
+    servePlanA(owner);
+    configApi.getConfig.mockImplementation(readsOwnPlanAndCreated);
+    // The room's new plan is still being claimed when the person goes Back.
+    configApi.claimConfig.mockReturnValueOnce(deferred<Configuration>().promise);
+    const router = plannerRouter();
+    await openPlanA(router);
+
+    await act(async () => { await router.navigate("/plan?space=reception-room", { state: roomSwitchState("plan-a") }); });
+    await waitFor(() => { expect(shownLayout()).toBe("created"); });
+    await act(async () => { await router.navigate(-1); });
+    await waitFor(() => { expect(shownLayout()).toBe("plan-a"); });
+    await act(async () => { await router.navigate(1); });
+
+    await waitFor(() => { expect(address(router)).not.toBe("/plan?space=reception-room"); });
+    expect(address(router)).toBe("/plan/created?space=reception-room");
+    expect(configApi.createPublicConfig).toHaveBeenCalledTimes(1);
+    await waitFor(() => { expect(shownLayout()).toBe("created"); });
+  });
+
+  it("opens the entry's own new plan again, asking for no other, when Back returns past a layout opened by its address after the address was rewritten in place", async () => {
+    servePlanA(owner);
+    configApi.getConfig.mockImplementation(readsOwnPlanAndCreated);
+    configApi.claimConfig.mockReturnValueOnce(deferred<Configuration>().promise);
+    const router = plannerRouter(["/home"]);
+    render(<RouterProvider router={router} />);
+    fireEvent.click(await screen.findByRole("link", { name: "Start a new plan" }));
+    await waitFor(() => { expect(shownLayout()).toBe("created"); });
+    await rewrittenInPlace(router);
+    await pageRendered();
+
+    // Plan A opened by its own address, then Back.
+    await act(async () => { await router.navigate("/plan/plan-a"); });
+    await waitFor(() => { expect(shownLayout()).toBe("plan-a"); });
+    await act(async () => { await router.navigate(-1); });
+
+    await waitFor(() => { expect(settledAt(router, `/plan/created${timelineQuery}`)).toBe(true); });
+    expect(configApi.createPublicConfig).toHaveBeenCalledTimes(1);
+    await waitFor(() => { expect(shownLayout()).toBe("created"); });
+  });
+
+  it("makes one plan when the access check stands in twice at Start a new plan while the plan is still being claimed", async () => {
+    useAuthStore.getState().setUser(owner);
+    configApi.claimConfig.mockReturnValueOnce(deferred<Configuration>().promise).mockReturnValueOnce(deferred<Configuration>().promise);
+    configApi.getConfig.mockImplementation(readsClaimedCreated);
+    const router = plannerRouter(["/home"]);
+    render(<RouterProvider router={router} />);
+    fireEvent.click(await screen.findByRole("link", { name: "Start a new plan" }));
+    await waitFor(() => { expect(shownLayout()).toBe("created"); });
+
+    fireEvent.click(screen.getByRole("button", { name: "Access check fails" }));
+    fireEvent.click(screen.getByRole("button", { name: "Check my access" }));
+    // The page mounted again leaves the plan and claims it to open it again; it is stood in for again meanwhile.
+    await waitFor(() => { expect(configApi.claimConfig).toHaveBeenCalledTimes(2); });
+    fireEvent.click(screen.getByRole("button", { name: "Access check fails" }));
+    fireEvent.click(screen.getByRole("button", { name: "Check my access" }));
+
+    await waitFor(() => { expect(settledAt(router, "/plan/created")).toBe(true); });
+    expect(configApi.createPublicConfig).toHaveBeenCalledTimes(1);
+    await waitFor(() => { expect(shownLayout()).toBe("created"); });
+  });
+
+  it("does not leave plan A a note about itself when Back cuts its leaving short while its save is slow", async () => {
+    servePlanA(null);
+    configApi.publicBatchSave.mockImplementation(() => new Promise<BatchSaveResponse>(() => undefined));
+    const router = plannerRouter();
+    await openPlanA(router);
+    act(() => { useEditorStore.getState().updateObject("plan-a-table", { positionX: 4 }); });
+
+    await goHomeAndPress(router);
+    await waitFor(() => { expect(savesTo("plan-a")).toHaveLength(1); });
+    // Back to the home page within the 2 s the leaving waits; the save stays slow past them.
+    await act(async () => { await router.navigate(-1); });
+    await act(async () => { await new Promise((resolve) => { setTimeout(resolve, 2300); }); });
+    expect(useEditorStore.getState()).toMatchObject({ configId: "plan-a", isDirty: true });
+    expect(useEditorStore.getState().leftBehind).toBeNull();
+
+    // Plan A, opened again by its address, says nothing about itself being left.
+    await act(async () => { await router.navigate(-1); });
+    await waitFor(() => { expect(shownLayout()).toBe("plan-a"); });
+    expect(screen.queryByTestId("planner-leaving-notes")).toBeNull();
+  });
+
+  it("keeps the note that plan A's changes are on the device when Start a new plan is pressed again while A's slow leaving still waits", async () => {
+    servePlanA(null);
+    configApi.publicBatchSave.mockImplementation(() => new Promise<BatchSaveResponse>(() => undefined));
+    const router = plannerRouter();
+    await openPlanA(router);
+    act(() => { useEditorStore.getState().updateObject("plan-a-table", { positionX: 4 }); });
+
+    await goHomeAndPress(router);
+    await waitFor(() => { expect(savesTo("plan-a")).toHaveLength(1); });
+    // Back to the home page within the 2 s, and the same link again: the second leaving waits on the same answer.
+    await act(async () => { await router.navigate(-1); });
+    fireEvent.click(await screen.findByRole("link", { name: "Start a new plan" }));
+    await waitFor(() => { expect(address(router)).toBe("/plan/created"); }, { timeout: 5000 });
+    expect(useEditorStore.getState().leftBehind).toMatchObject({ configId: "plan-a", kept: true });
+    expect(savesTo("plan-a")).toHaveLength(1);
+  });
+
+  it("asks for a new plan at an entry the router did not write, rather than open a plan noted under that recurring key for another entry", async () => {
+    answerDraftRequests(newPlan("created"), newPlan("created-2"));
+    // The document's first entry, which the router did not write, asks for a new plan.
+    const first = plannerRouter(["/plan?new=1"]);
+    render(<RouterProvider router={first} />);
+    await waitFor(() => { expect(address(first)).toBe("/plan/created"); });
+    cleanup();
+    useEditorStore.getState().reset();
+
+    // Another entry the router did not write, here another router's first, asks for a new plan too.
+    const second = plannerRouter(["/plan?new=1"]);
+    render(<RouterProvider router={second} />);
+    // Settled either way: a new plan of its own, or the plan noted under that key.
+    await waitFor(() => { expect(address(second).startsWith("/plan/created")).toBe(true); });
+    expect(address(second)).toBe("/plan/created-2");
+    expect(configApi.createPublicConfig).toHaveBeenCalledTimes(2);
+  });
+
+  it("asks for a new plan, rather than open the account's plan, when the person comes back to its entry signed out", async () => {
+    useAuthStore.getState().setUser(owner);
+    configApi.claimConfig.mockReturnValueOnce(deferred<Configuration>().promise);
+    answerDraftRequests(newPlan("created"), newPlan("created-2"));
+    const router = plannerRouter(["/home"]);
+    render(<RouterProvider router={router} />);
+    fireEvent.click(await screen.findByRole("link", { name: "Start a new plan" }));
+    await waitFor(() => { expect(shownLayout()).toBe("created"); });
+    await pageRendered();
+
+    // Home while the plan is still being claimed; another tab signs the person out; Forward.
+    await act(async () => { await router.navigate(-1); });
+    act(() => { useAuthStore.getState().setUser(null); });
+    await act(async () => { await router.navigate(1); });
+
+    await waitFor(() => { expect(address(router).startsWith("/plan/created")).toBe(true); });
+    expect(address(router)).toBe("/plan/created-2");
+    expect(configApi.createPublicConfig).toHaveBeenCalledTimes(2);
+  });
+
+  it("carries a refused clear's sentence into the new plan's note when Start a new plan is pressed", async () => {
+    servePlanA(null);
+    const router = plannerRouter();
+    await openPlanA(router);
+    // The API refused to clear the table's note, and that notice still stands.
+    act(() => { useEditorStore.setState({ noteClearsRefused: ["plan-a-table"] }); });
+
+    await goHomeAndPress(router);
+    await waitFor(() => { expect(address(router)).toBe("/plan/created"); });
+    expect(useEditorStore.getState().leftBehind).toMatchObject({ configId: "plan-a", kept: null });
+    expect(useEditorStore.getState().leftBehind?.notRemoved).toContain("note was not removed");
+    await waitFor(() => { expect(screen.getByTestId("planner-leaving-notes").textContent).toContain("note was not removed"); });
+    expect(savesTo("plan-a")).toEqual([]);
+  });
+
+  it("opens the new plan once 2 s have passed when plan A's save is slow, keeps A's changes on the device, and ignores the late answer", async () => {
+    servePlanA(null);
+    const late = deferred<BatchSaveResponse>();
+    configApi.publicBatchSave.mockReturnValue(late.promise);
+    const router = plannerRouter();
+    await openPlanA(router);
+    act(() => { useEditorStore.getState().updateObject("plan-a-table", { positionX: 4 }); });
+    const edited = useEditorStore.getState().objects.map(editorToBatch);
+
+    await goHomeAndPress(router);
+    await waitFor(() => { expect(address(router)).toBe("/plan/created"); }, { timeout: 5000 });
+    expect(useEditorStore.getState().leftBehind).toMatchObject({ configId: "plan-a", kept: true });
+
+    // The save lands now: the new plan is not touched by it.
+    const answer = await accepted("plan-a", edited, 3);
+    await act(async () => { late.resolve(answer); await late.promise; });
+    expect(useEditorStore.getState()).toMatchObject({ configId: "created", objects: [], isDirty: false });
+    expect(savesTo("plan-a")).toHaveLength(1);
+  });
+
+  it("keeps plan A's changes on the device when offline, and the screen saying the planner could not open carries that note", async () => {
+    servePlanA(null);
+    const router = plannerRouter();
+    await openPlanA(router);
+    act(() => { useEditorStore.getState().updateObject("plan-a-table", { positionX: 4 }); });
+    act(() => { useEditorStore.setState({ isOnline: false }); });
+    spacesApi.listVenues.mockRejectedValue(new ApiError(0, "Network error — check your connection", "NETWORK_ERROR"));
+
+    await goHomeAndPress(router);
+    expect(await screen.findByRole("heading", { name: "Couldn’t open the planner" })).toBeTruthy();
+    expect(useEditorStore.getState().leftBehind).toMatchObject({ configId: "plan-a", kept: true });
+    expect(screen.getByTestId("planner-leaving-notes").textContent).toContain("kept on this device");
+    expect(savesTo("plan-a")).toEqual([]);
+    expect(configApi.createPublicConfig).not.toHaveBeenCalled();
+  });
+
+  it("leaves plan A, and opens a plan of the venue's, at the venue's planner address", async () => {
+    servePlanA(null);
+    const router = plannerRouter();
+    await openPlanA(router);
+
+    await act(async () => { await router.navigate("/v/trades-hall/plan"); });
+    await waitFor(() => { expect(address(router)).toBe("/plan/created"); });
+    expect(configApi.createPublicConfig).toHaveBeenCalledTimes(1);
+    expect(useEditorStore.getState().configId).toBe("created");
+    expect(savesTo("plan-a")).toEqual([]);
+  });
+
+  it("keeps a signed-in client's unsaved changes to plan A on the device, says so on the new plan, and restores them when Back opens A", async () => {
+    servePlanA(owner);
+    configApi.authBatchSave.mockRejectedValue(new ApiError(0, "Network error — check your connection", "NETWORK_ERROR"));
+    const router = plannerRouter();
+    await openPlanA(router);
+    act(() => { useEditorStore.getState().updateObject("plan-a-table", { positionX: 4 }); });
+    expect(useEditorStore.getState().keptOnDevice).toBe(true);
+    const edited = useEditorStore.getState().objects.map((piece) => [piece.id, piece.positionX]);
+
+    await goHomeAndPress(router);
+    await waitFor(() => { expect(address(router)).toBe("/plan/created"); });
+    expect(useEditorStore.getState().leftBehind).toMatchObject({ configId: "plan-a", kept: true });
+    await waitFor(() => { expect(screen.getByTestId("planner-leaving-notes").textContent).toContain("kept on this device"); });
+
+    configApi.authBatchSave.mockImplementation(accepted);
+    await act(async () => { await router.navigate(-2); });
+    await waitFor(() => { expect(shownLayout()).toBe("plan-a"); });
+    expect(useEditorStore.getState().objects.map((piece) => [piece.id, piece.positionX])).toEqual(edited);
+    expect(useEditorStore.getState().isDirty).toBe(true);
+  });
+
+  it("says Opening the planner, not the room it opened before, while the plan it opened there is being left", async () => {
+    let land: () => void = () => undefined;
+    configApi.publicBatchSave.mockImplementation((configId, pieces, revision) => new Promise<BatchSaveResponse>((resolve) => {
+      land = () => { resolve(accepted(configId, pieces, revision)); };
+    }));
+    answerDraftRequests(newPlan("created"), newPlan("created-2"));
+    const router = plannerRouter(["/plan?space=reception-room"]);
+    render(<RouterProvider router={router} />);
+    await waitFor(() => { expect(address(router)).toBe("/plan/created?space=reception-room"); });
+    await waitFor(() => { expect(shownLayout()).toBe("created"); });
+    act(() => { useEditorStore.getState().addObject("round-table-6ft", 1, 0, 2); });
+    await pageRendered();
+
+    await act(async () => { await router.navigate("/plan?new=1"); });
+    await waitFor(() => { expect(shownLayout()).toBeNull(); });
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Opening the planner");
+    await act(async () => { land(); await Promise.resolve(); });
+    await waitFor(() => { expect(address(router)).toBe("/plan/created-2"); });
   });
 });

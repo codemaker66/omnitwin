@@ -58,11 +58,15 @@ const OWN_EMPTY_PLAN_REUSE_MS = 7 * 24 * 60 * 60_000;
  * The most plans the start-up asks for while one mounted page stays at one
  * history entry (an address that names no layout); a page mounted again, or an
  * entry given a new key in place, counts from nothing. Asking again there takes
- * the account changing while a plan's request is out (it signs in while a
- * guest's plan is being made): two. A start-up that would ask for a third shows
- * that the planner could not open.
+ * the account, its role or its venue changing in place while a plan's request
+ * is out (a sign-in itself mounts the page again): two. A start-up that would
+ * ask for a third shows that the planner could not open.
  */
 const MAX_PLAN_REQUESTS_PER_STAY = 2;
+
+/** The key of a history entry the router did not write itself (the document's
+ *  first entry, a move to a fragment). Unlike the keys it writes, it recurs. */
+const ROUTER_UNWRITTEN_KEY = "default";
 
 /**
  * The plan a start-up opened, by the key of each history entry (an address that
@@ -70,17 +74,41 @@ const MAX_PLAN_REQUESTS_PER_STAY = 2;
  * ran at, and every other such entry the page was at while it still showed it,
  * by any route (a rewrite in place, the same address asked for again). The
  * page can be mounted again at that entry, or come back to it, before or after
- * it moved to the plan's own address: an access check stood in for it, or Back
- * and Forward. It then finds that plan still open, leaves it as it leaves any
- * layout it did not open itself, and opens it again by its address instead of
- * asking for another. Only a page that has just left that very plan at that
- * entry does so, which is why a key recurring does no harm: an entry the router
- * did not write itself reads as "default". If the page goes away again while
- * that reopening still waits on the plan's claim, the next arrival has nothing
- * to leave and asks for a new plan; that takes two returns to the entry within
- * one claim's round trip. Kept for the document's life, one per entry noted.
+ * it moved to the plan's own address: an access check stood in for it, Back
+ * and Forward, a layout opened by its own address in between. It then leaves
+ * whatever layout is open there as it leaves any layout it did not open itself,
+ * and its start-up opens that plan again by its address instead of asking for
+ * another. At an entry the router did not write (ROUTER_UNWRITTEN_KEY), whose
+ * key recurs, it does so only when the page has just left that very plan at
+ * that entry, so a plan noted under the recurring key is never opened for a
+ * different entry. The plan is noted with the account it was opened for: one
+ * opened for a signed-in account opens again only for that account (signed
+ * out in another tab, the page asks for a plan of its own), and a guest's
+ * opens again for whoever is signed in by then, claimed first. Kept for the
+ * document's life, one per entry noted.
  */
-const planStartedAtEntry = new Map<string, string>();
+const planStartedAtEntry = new Map<string, { readonly configId: string; readonly account: string | null }>();
+
+/**
+ * The layout whose leaving was cut short before its answer came (the person
+ * went Back during the wait, or the page arrived somewhere else), until that
+ * answer comes or a newer leaving of the same layout starts. The answer can
+ * note the layout's work as kept on this device while the layout stays open; a
+ * cut-short leaving then takes that note back, unless a newer leaving waits on
+ * the same answer, which closes the layout and needs the note.
+ */
+let leavingCutShort: string | null = null;
+
+/** A cut-short leaving's answer has come: a note it left about a layout still
+ *  open goes, as when a load opens the layout a note names (a refused clear's
+ *  sentence stands until it is dismissed). */
+function forgetNoteOfCutShortLeaving(configId: string): void {
+  if (leavingCutShort !== configId) return;
+  leavingCutShort = null;
+  const { configId: open, leftBehind: note } = useEditorStore.getState();
+  if (open !== configId || note?.configId !== configId || note.kept === null) return;
+  useEditorStore.setState({ leftBehind: note.notRemoved === undefined ? null : { ...note, kept: null, savesOnReturn: false } });
+}
 
 interface TrackedPlannerConfig {
   readonly configId: string;
@@ -378,9 +406,18 @@ export function EditorPage(): React.ReactElement {
       leave();
       return;
     }
+    // A newer leaving of this layout waits on the same answer: it, not one cut
+    // short before it, decides what becomes of that answer's note.
+    if (leavingCutShort === leavingLayout) leavingCutShort = null;
     let cancelled = false;
+    let answered = false;
     void saveBeforeLayoutChange().then((outcome) => {
-      if (cancelled || useEditorStore.getState().configId !== leavingLayout) return;
+      answered = true;
+      if (cancelled) {
+        forgetNoteOfCutShortLeaving(leavingLayout);
+        return;
+      }
+      if (useEditorStore.getState().configId !== leavingLayout) return;
       switch (outcome) {
         // A refused clear's sentence, like kept work, goes in the note the next layout shows.
         case "saved":
@@ -400,7 +437,10 @@ export function EditorPage(): React.ReactElement {
         }
       }
     });
-    return () => { cancelled = true; };
+    return () => {
+      cancelled = true;
+      if (!answered) leavingCutShort = leavingLayout;
+    };
   }, [entryKey, leavingLayout, leftLayoutSearch, navigate, roomSwitchApproval, switchLeaves]);
 
   // While the page shows its own start-up's layout at such an address, that
@@ -411,9 +451,13 @@ export function EditorPage(): React.ReactElement {
   // open at such an address and not being left is the one the start-up opened
   // (openedHere), and only the start-up's own request, while it still owns the
   // page, writes that.
+  // A note already made for the plan keeps the account it was opened for.
   useEffect(() => {
-    if (opensLayout && storeConfigId !== null && leavingLayout === null) planStartedAtEntry.set(entryKey, storeConfigId);
-  }, [entryKey, leavingLayout, opensLayout, storeConfigId]);
+    if (!opensLayout || storeConfigId === null || leavingLayout !== null) return;
+    if (planStartedAtEntry.get(entryKey)?.configId !== storeConfigId) {
+      planStartedAtEntry.set(entryKey, { configId: storeConfigId, account: authUserId ?? null });
+    }
+  }, [authUserId, entryKey, leavingLayout, opensLayout, storeConfigId]);
 
   // DEV-only session-replay bridge (G4 slice 4, the __venPerf pattern):
   // window.__venReplay() replays the open config's audit trail and diffs
@@ -449,13 +493,15 @@ export function EditorPage(): React.ReactElement {
     // Draft lookups this bootstrap no longer needs are cancelled, not left running.
     const draftLookups = new AbortController();
     // The entry this start-up runs for, and the plan a start-up opened there
-    // when the page has just left that very plan at it (above).
+    // (planStartedAtEntry), which opens again instead of another: at an entry
+    // the router wrote, whatever layout the page has left there (above); at
+    // one it did not write, only when the page has just left that very plan.
     const startEntry = pageEntry.current;
     const left = leftAt.current;
-    const startedHere = planStartedAtEntry.get(startEntry);
-    const reopening = startedHere !== undefined && left?.entry === startEntry && left.configId === startedHere
-      ? startedHere
-      : null;
+    const noted = planStartedAtEntry.get(startEntry);
+    const startedHere = noted !== undefined && (noted.account === null || noted.account === (authUserId ?? null)) ? noted.configId : undefined;
+    const justLeftIt = left?.entry === startEntry && left.configId === startedHere;
+    const reopening = startedHere !== undefined && (startEntry !== ROUTER_UNWRITTEN_KEY || justLeftIt) ? startedHere : null;
     // Preserve generic planner options on the canonical draft route.
     // Event-linked entry is resolved separately above.
     const search = layoutAddressSearch(carriedSearch);
@@ -535,14 +581,17 @@ export function EditorPage(): React.ReactElement {
         // mounted, at the same address and for the same account) is therefore
         // this start-up's own: it may stay on screen here until the page moves
         // to its own address (the leaving above). It is noted as the store
-        // opens it, before that renders the page. The request can outlive its
+        // opens it, before that renders the page: the store calls its
+        // listeners in the write, and React (createRoot) only schedules the
+        // render from there, so a write inside flushSync would undo this
+        // order. The request can outlive its
         // start-up: a page that has gone (Back, an access check standing in),
         // or another address's start-up, sees layouts open meanwhile that are
         // not this start-up's, and none of those is noted.
         const noteOpenedHere = useEditorStore.subscribe((state, previous) => {
           if (state.configId === null || state.configId === previous.configId || !isCurrent()) return;
           openedHere.current = state.configId;
-          planStartedAtEntry.set(startEntry, state.configId);
+          planStartedAtEntry.set(startEntry, { configId: state.configId, account: authUserId ?? null });
         });
         let newConfigId: string;
         try {
@@ -629,6 +678,9 @@ export function EditorPage(): React.ReactElement {
             </button>
           </div>
         </section>
+        {/* A layout left on the way here, its work kept on this device: the
+            note the planner would have shown, as it is and where it docks. */}
+        <PlannerLeavingNotes />
       </div>
     );
   }
