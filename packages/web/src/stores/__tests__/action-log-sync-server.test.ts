@@ -178,6 +178,22 @@ describe("the server decides what can never be recorded", () => {
     expect(recorded).toEqual([entry(1).id, entry(2).id]);
   });
 
+  it("waits on a refusal that names the request rather than an entry, and sends the same entries at the next save", async () => {
+    // A revision that is no number reaches the API as null: the refusal names
+    // "revision", and sending the entries one by one would refuse every one.
+    open(LAYOUT, [entry(1), entry(2)]);
+    const recorded: string[] = [];
+    const post = newApi(recorded);
+    await flushActionLog({ revision: Number.NaN, post });
+    expect(requests(post)).toEqual([[entry(1).id, entry(2).id]]);
+    expect(aside()).toEqual([]);
+    expect(useActionLogStore.getState().sentCount).toBe(0);
+
+    await flushActionLog({ revision: 2, post });
+    expect(recorded).toEqual([entry(1).id, entry(2).id]);
+    expect(useActionLogStore.getState().sentCount).toBe(2);
+  });
+
   it("waits on a refusal from an API that states no limits (an older API), even one that names the entry", async () => {
     // Over the old cap of 64 KiB counted in UTF-16 units, far under the new one.
     const large = entry(2, { pieces: "é".repeat(70_000) });

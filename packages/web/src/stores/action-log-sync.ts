@@ -18,7 +18,8 @@ import { useActionLogStore, type ActionSetAsideReason } from "./action-log-store
 // What can never be recorded is the server's word, not this file's: an entry
 // a 400 names, or one refused when sent alone (400 or 413), is set aside in
 // the store and never sent again. Anything else (a network failure, 401, 403,
-// 404, 408, 429, any 5xx) waits for the next save. An API that states no
+// 404, 408, 429, any 5xx, or a refusal that names the request's revision or
+// batch id rather than an entry) waits for the next save. An API that states no
 // limits in its answers is older than this sender, so its refusals are waited
 // out too: during a deploy it may refuse a large entry the new API takes a few
 // minutes later. The one local refusal is for what no request could ever
@@ -171,16 +172,28 @@ const RefusalSchema = z.object({
 }).loose();
 
 /** What a failed request's error says: its status, the limits the answer
- *  stated (none from an older API, a proxy or the network), and the
- *  positions of the entries it named. */
-function readRefusal(error: unknown): { readonly status: number | null; readonly limits: ActionLogLimits | null; readonly named: readonly number[] } {
+ *  stated (none from an older API, a proxy or the network), the positions of
+ *  the entries it named, and whether it named the request itself (its
+ *  revision or batch id) rather than anything in its list of actions. */
+function readRefusal(error: unknown): {
+  readonly status: number | null;
+  readonly limits: ActionLogLimits | null;
+  readonly named: readonly number[];
+  readonly namesRequest: boolean;
+} {
   const parsed = RefusalSchema.safeParse(error);
-  if (!parsed.success) return { status: null, limits: null, named: [] };
-  const named = (parsed.data.details ?? []).flatMap((issue) => {
+  if (!parsed.success) return { status: null, limits: null, named: [], namesRequest: false };
+  const issues = parsed.data.details ?? [];
+  const named = issues.flatMap((issue) => {
     const [field, position] = issue.path;
     return field === "actions" && typeof position === "number" ? [position] : [];
   });
-  return { status: parsed.data.status, limits: parsed.data.body?.limits ?? null, named: [...new Set(named)] };
+  return {
+    status: parsed.data.status,
+    limits: parsed.data.body?.limits ?? null,
+    named: [...new Set(named)],
+    namesRequest: issues.some((issue) => issue.path[0] !== "actions"),
+  };
 }
 
 async function send(configId: string, revision: number, chunk: readonly Measured[], post: ActionLogPost): Promise<"sent" | "waiting"> {
@@ -198,7 +211,9 @@ async function send(configId: string, revision: number, chunk: readonly Measured
     if (refusal.limits !== null) statedLimits = refusal.limits;
     // Only an API that states its limits decides that an entry is refused for
     // good, and only by a 400 or a 413; everything else waits for a later save.
-    if (refusal.limits === null || (refusal.status !== 400 && refusal.status !== 413)) {
+    // A refusal that names the request itself says nothing about any entry:
+    // sent one by one, every entry would be refused and set aside for it.
+    if (refusal.limits === null || (refusal.status !== 400 && refusal.status !== 413) || refusal.namesRequest) {
       // eslint-disable-next-line no-console -- deliberate: the only trace of a swallowed audit-flush failure; the tail retries next boundary
       console.error("action log flush failed", configId, error);
       return "waiting";
