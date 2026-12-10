@@ -327,7 +327,7 @@ describe.skipIf(target === undefined)("dietary note retention on migrated Postgr
 
     // What the change history reads, as the owner and as the venue's staff.
     for (const reader of [owner, staff]) {
-      const read = await server.inject({ method: "GET", url: `/configurations/${f.configId}/actions?limit=500`, headers: authorization(reader) });
+      const read = await server.inject({ method: "GET", url: `/configurations/${f.configId}/actions?limit=100`, headers: authorization(reader) });
       expect(read.statusCode).toBe(200);
       expect(read.body).not.toContain("SECRET-");
       expect(read.json<{ data: { entries: unknown[] } }>().data.entries).toHaveLength(4);

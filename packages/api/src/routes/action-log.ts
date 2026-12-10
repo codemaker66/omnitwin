@@ -1,11 +1,18 @@
-import type { FastifyInstance } from "fastify";
+import type { FastifyError, FastifyInstance } from "fastify";
 import { z } from "zod";
-import { eq, and, gt, isNull } from "drizzle-orm";
-import { ActionLogBatchSchema, redactAllergyNote } from "@omnitwin/types";
+import { eq, and, isNull, sql } from "drizzle-orm";
+import {
+  ACTION_LOG_MAX_BATCH,
+  ACTION_LOG_MAX_REQUEST_BYTES,
+  ACTION_MAX_BYTES,
+  ActionLogBatchSchema,
+  redactAllergyNote,
+} from "@omnitwin/types";
 import { actionLog, configurations } from "../db/schema.js";
 import type { Database } from "../db/client.js";
 import { authenticate, type JwtUser } from "../middleware/auth.js";
 import { canAccessResource } from "../utils/query.js";
+import { sqlStateOf } from "../utils/sql-state.js";
 
 // ---------------------------------------------------------------------------
 // Action log — G4 Slice 3 (03 §2). The append-only audit trail's write and
@@ -13,15 +20,21 @@ import { canAccessResource } from "../utils/query.js";
 //
 // Write: the client flushes log batches on its save/config boundaries. The
 // bounded ingestion contract (ActionLogBatchSchema: batch cap, per-action
-// byte cap, iterative depth cap, pollution-hardened records) parses BEFORE
-// any database work; inserts land ON CONFLICT (id) DO NOTHING so a retried
-// batch is idempotent, never duplicated.
+// byte cap, iterative depth cap, pollution-hardened records, and the text and
+// column bounds PostgreSQL holds) parses BEFORE any database work; inserts
+// land ON CONFLICT (id) DO NOTHING so a retried batch is idempotent, never
+// duplicated. Every answer to a write states the route's limits, so a sender
+// can tell this route from an older one that stated none; and an entry this
+// route refuses is never answered 500: the schema answers 400 naming it, and
+// an insert PostgreSQL still refuses for the data's own shape answers 400.
 //
 // Read: the audit trail pages by the server-assigned `ordinal` — client
-// clocks never order the trail. Claim safety: `recordedTs` is the
-// operator's clock as reported, `receivedAt` is this server's; the two are
-// distinct fields and neither is ever presented as the other, and nothing
-// here labels client-supplied actor/provenance as verified.
+// clocks never order the trail. A page ends at a byte budget as well as at its
+// row limit, and its stored actions travel as the text PostgreSQL holds, never
+// parsed here. Claim safety: `recordedTs` is the operator's clock as reported,
+// `receivedAt` is this server's; the two are distinct fields and neither is
+// ever presented as the other, and nothing here labels client-supplied
+// actor/provenance as verified.
 //
 // Append-only by code contract: this file has no update or delete surface.
 // An allergy note never enters the log: an Event details save carried the
@@ -33,10 +46,71 @@ import { canAccessResource } from "../utils/query.js";
 
 const ConfigIdParam = z.object({ configId: z.uuid() });
 
+/** What the route states about itself in every answer to a write. */
+export const ACTION_LOG_LIMITS = {
+  actionBytes: ACTION_MAX_BYTES,
+  requestBytes: ACTION_LOG_MAX_REQUEST_BYTES,
+  batchActions: ACTION_LOG_MAX_BATCH,
+} as const;
+
+/** The most rows a read page may ask for: the web's own page size. */
+export const ACTION_LOG_READ_MAX_LIMIT = 100;
+
+/**
+ * The most a read page carries: the stored text of each row's payload plus
+ * its inverse, in bytes, as PostgreSQL writes jsonb out (with a space after
+ * each ':' and ','), counted by PostgreSQL so the route never loads a row it
+ * will not send. A page always holds at least one row. 6,553,600 is 100 times
+ * the 64 KiB cap that stood before 10 December 2026: a default page of history
+ * stored before then comes back whole, so a tab on an older planner, which
+ * takes fewer rows than it asked for as the end, is not cut short on old data;
+ * and the worst default page costs about what it could cost before. Old rows
+ * were capped in UTF-16 units of compact JSON, so 100 old rows each near that
+ * cap, in text with many separators or characters over one byte, can still
+ * weigh more than this and be cut.
+ */
+export const ACTION_LOG_READ_PAGE_BYTES = 6_553_600;
+
 const ReadQuery = z.object({
   after: z.coerce.number().int().nonnegative().default(0),
-  limit: z.coerce.number().int().min(1).max(500).default(100),
+  limit: z.coerce.number().int().min(1).max(ACTION_LOG_READ_MAX_LIMIT).default(ACTION_LOG_READ_MAX_LIMIT),
 });
+
+/** One read row: the stored JSON arrives as the text PostgreSQL holds, the
+ *  rest as plain values (bigint and boolean as the driver gives them). */
+const ReadRow = z.object({
+  ordinal: z.union([z.string(), z.number()]).transform(Number),
+  id: z.string(),
+  batch_id: z.string(),
+  revision: z.union([z.string(), z.number()]).transform(Number),
+  submitted_by: z.string(),
+  actor: z.string(),
+  intent: z.string(),
+  payload: z.string(),
+  inverse: z.string().nullable(),
+  provenance: z.string(),
+  recorded_ts: z.union([z.string(), z.date()]),
+  received_at: z.union([z.string(), z.date()]),
+  has_more: z.union([z.boolean(), z.string()]).transform((value) => value === true || value === "t" || value === "true"),
+});
+type ReadRow = z.infer<typeof ReadRow>;
+
+function isoOf(value: string | Date): string {
+  return (value instanceof Date ? value : new Date(value)).toISOString();
+}
+
+/** One entry of a read page as JSON text, field for field what the parsed
+ *  answer was: the stored actor, payload, inverse and provenance spliced in as
+ *  PostgreSQL wrote them (always well-formed JSON), every other field
+ *  serialized here. */
+function entryJson(row: ReadRow): string {
+  const text = (value: string): string => JSON.stringify(value);
+  return `{"ordinal":${String(row.ordinal)},"id":${text(row.id)},"batchId":${text(row.batch_id)},`
+    + `"revision":${String(row.revision)},"submittedBy":${text(row.submitted_by)},"actor":${row.actor},`
+    + `"intent":${text(row.intent)},"payload":${row.payload},"inverse":${row.inverse ?? "null"},`
+    + `"provenance":${row.provenance},"recordedTs":${text(isoOf(row.recorded_ts))},`
+    + `"receivedAt":${text(isoOf(row.received_at))}}`;
+}
 
 // Flushed at every save boundary: read the ownership pivot only, never the
 // row's thumbnail data URL.
@@ -67,8 +141,18 @@ export async function actionLogRoutes(
 ): Promise<void> {
   const { db } = opts;
 
+  // A body over the route's limit is refused before the handler runs; its
+  // answer states the limits too. Every other error goes on, unchanged, to
+  // the server's own handler.
+  server.setErrorHandler((error: FastifyError, _request, reply) => {
+    if (error.code === "FST_ERR_CTP_BODY_TOO_LARGE") {
+      return reply.status(413).send({ error: "Request body is too large", code: "PAYLOAD_TOO_LARGE", limits: ACTION_LOG_LIMITS });
+    }
+    throw error;
+  });
+
   // POST /configurations/:configId/actions — authenticated batch append.
-  server.post("/", { preHandler: [authenticate] }, async (request, reply) => {
+  server.post("/", { preHandler: [authenticate], bodyLimit: ACTION_LOG_MAX_REQUEST_BYTES }, async (request, reply) => {
     const params = ConfigIdParam.safeParse(request.params);
     if (!params.success) {
       return reply.status(400).send({ error: "Invalid configuration id", code: "VALIDATION_ERROR" });
@@ -82,6 +166,7 @@ export async function actionLogRoutes(
         error: "Invalid action batch",
         code: "VALIDATION_ERROR",
         details: body.error.issues.slice(0, 5),
+        limits: ACTION_LOG_LIMITS,
       });
     }
 
@@ -106,21 +191,33 @@ export async function actionLogRoutes(
       recordedTs: new Date(entry.ts),
     }));
 
-    const inserted = await db.insert(actionLog)
-      .values(rows)
-      .onConflictDoNothing({ target: actionLog.id })
-      .returning({ id: actionLog.id });
+    let inserted: { id: string }[];
+    try {
+      inserted = await db.insert(actionLog)
+        .values(rows)
+        .onConflictDoNothing({ target: actionLog.id })
+        .returning({ id: actionLog.id });
+    } catch (error) {
+      // SQLSTATE class 22 (data exception): PostgreSQL refused the data's own
+      // shape. It cannot say which entry; a sender finds it by sending them
+      // one at a time. Any other failure is this server's, and stays 500.
+      if (sqlStateOf(error)?.startsWith("22") === true) {
+        return reply.status(400).send({ error: "Invalid action batch", code: "VALIDATION_ERROR", limits: ACTION_LOG_LIMITS });
+      }
+      throw error;
+    }
 
     return {
       data: {
         accepted: inserted.length,
         duplicates: rows.length - inserted.length,
+        limits: ACTION_LOG_LIMITS,
       },
     };
   });
 
   // GET /configurations/:configId/actions — the audit read model, paged by
-  // the server-assigned ordinal.
+  // the server-assigned ordinal and bounded by bytes.
   server.get("/", { preHandler: [authenticate] }, async (request, reply) => {
     const params = ConfigIdParam.safeParse(request.params);
     if (!params.success) {
@@ -136,39 +233,43 @@ export async function actionLogRoutes(
       return reply.status(access.status).send({ error: access.error, code: access.code });
     }
 
-    const rows = await db.select()
-      .from(actionLog)
-      .where(and(
-        eq(actionLog.configurationId, params.data.configId),
-        gt(actionLog.ordinal, query.data.after),
-      ))
-      .orderBy(actionLog.ordinal)
-      .limit(query.data.limit);
+    const { after, limit } = query.data;
+    // The candidates are the next limit + 1 rows by ordinal. PostgreSQL weighs
+    // each, keeps the rows whose running total stays within the budget (the
+    // first always), and says whether a candidate was left out. Only the
+    // page's rows leave the database.
+    const result = await db.execute(sql`
+      WITH candidate AS (
+        SELECT a.ordinal,
+               octet_length(a.payload::text) + coalesce(octet_length(a.inverse::text), 0) AS weight
+          FROM action_log a
+         WHERE a.configuration_id = ${params.data.configId} AND a.ordinal > ${after}
+         ORDER BY a.ordinal
+         LIMIT ${limit + 1}
+      ), measured AS (
+        SELECT ordinal,
+               sum(weight) OVER (ORDER BY ordinal ROWS UNBOUNDED PRECEDING) AS running,
+               row_number() OVER (ORDER BY ordinal) AS position
+          FROM candidate
+      ), page AS (
+        SELECT ordinal FROM measured
+         WHERE position <= ${limit} AND (position = 1 OR running <= ${ACTION_LOG_READ_PAGE_BYTES})
+      )
+      SELECT a.ordinal, a.id, a.batch_id, a.revision, a.submitted_by,
+             a.actor::text AS actor, a.intent, a.payload::text AS payload, a.inverse::text AS inverse,
+             a.provenance::text AS provenance, a.recorded_ts, a.received_at,
+             (SELECT count(*) FROM measured) > (SELECT count(*) FROM page) AS has_more
+        FROM action_log a
+        JOIN page p ON p.ordinal = a.ordinal
+       WHERE a.configuration_id = ${params.data.configId}
+       ORDER BY a.ordinal
+    `);
+    const rows = result.rows.map((row) => ReadRow.parse(row));
 
-    const entries = rows.map((row) => ({
-      ordinal: row.ordinal,
-      id: row.id,
-      batchId: row.batchId,
-      revision: row.revision,
-      /** Server-observed authenticated principal at ingestion. */
-      submittedBy: row.submittedBy,
-      actor: row.actor,
-      intent: row.intent,
-      payload: row.payload,
-      inverse: row.inverse,
-      provenance: row.provenance,
-      /** Operator-reported clock, as recorded — not server-verified. */
-      recordedTs: row.recordedTs.toISOString(),
-      /** This server's clock at ingestion. */
-      receivedAt: row.receivedAt.toISOString(),
-    }));
-
-    const last = entries.length > 0 ? entries[entries.length - 1] : undefined;
-    return {
-      data: {
-        entries,
-        nextAfter: last?.ordinal ?? query.data.after,
-      },
-    };
+    const last = rows.at(-1);
+    const nextAfter = last?.ordinal ?? after;
+    const hasMore = last?.has_more ?? false;
+    const page = `{"data":{"entries":[${rows.map(entryJson).join(",")}],"nextAfter":${String(nextAfter)},"hasMore":${String(hasMore)}}}`;
+    return reply.type("application/json; charset=utf-8").send(page);
   });
 }

@@ -136,18 +136,37 @@ describe("action-log routes: ingestion bounds run before any db touch", () => {
     expect(polluted.statusCode).toBe(400);
   });
 
-  it("takes every batch the planner packs: its request budget sits under this server's body limit", () => {
-    // The planner packs its batches to ACTION_LOG_MAX_REQUEST_BYTES and the
-    // per-action cap is the same figure, so a body limit lowered below it
-    // would refuse whole batches the planner believes it may send.
-    expect(ACTION_MAX_BYTES).toBe(ACTION_LOG_MAX_REQUEST_BYTES);
-    const bodyLimit = server.initialConfig.bodyLimit;
-    expect(bodyLimit).toBeDefined();
-    expect(ACTION_LOG_MAX_REQUEST_BYTES).toBeLessThan(bodyLimit ?? 0);
+  it("takes a body of exactly its stated request limit in multi-byte text, refuses one byte more as too large, and states its limits either way", async () => {
+    // A batch the schema refuses at once (actions is a string), so the body
+    // limit is what is tested, before any database work.
+    const body = (bytes: number): string => {
+      const head = '{"batchId":"not-a-uuid","revision":3,"actions":"';
+      const room = bytes - Buffer.byteLength(`${head}"}`);
+      return `${head}${"é".repeat(Math.floor(room / 2))}${"a".repeat(room % 2)}"}`;
+    };
+    const post = (payload: string) => server.inject({
+      method: "POST",
+      url: `/configurations/${CONFIG_ID}/actions`,
+      headers: { authorization: `Bearer ${token()}`, "content-type": "application/json" },
+      payload,
+    });
+    const limits = { actionBytes: ACTION_MAX_BYTES, requestBytes: ACTION_LOG_MAX_REQUEST_BYTES, batchActions: ACTION_LOG_MAX_BATCH };
+
+    const atLimit = body(ACTION_LOG_MAX_REQUEST_BYTES);
+    expect(Buffer.byteLength(atLimit)).toBe(ACTION_LOG_MAX_REQUEST_BYTES);
+    const taken = await post(atLimit);
+    expect(taken.statusCode).toBe(400);
+    expect(taken.json<{ code: string; limits: unknown }>()).toMatchObject({ code: "VALIDATION_ERROR", limits });
+
+    const overLimit = body(ACTION_LOG_MAX_REQUEST_BYTES + 1);
+    expect(Buffer.byteLength(overLimit)).toBe(ACTION_LOG_MAX_REQUEST_BYTES + 1);
+    const refused = await post(overLimit);
+    expect(refused.statusCode).toBe(413);
+    expect(refused.json<{ limits: unknown }>().limits).toEqual(limits);
   });
 
   it("bounds the read query (limit and cursor)", async () => {
-    for (const query of ["?limit=0", "?limit=501", "?after=-1", "?after=NaN"]) {
+    for (const query of ["?limit=0", "?limit=101", "?limit=501", "?after=-1", "?after=NaN"]) {
       const res = await server.inject({
         method: "GET",
         url: `/configurations/${CONFIG_ID}/actions${query}`,
@@ -163,8 +182,10 @@ describe("action-log routes: source contract (db-dependent invariants)", () => {
     const source = await readFile(resolve("src/routes/action-log.ts"), "utf8");
     // Idempotent retries: client action id is the conflict target, silently skipped.
     expect(source).toContain("onConflictDoNothing({ target: actionLog.id })");
-    // The audit read pages by the server-assigned ordinal, never client time.
-    expect(source).toMatch(/orderBy\(\s*actionLog\.ordinal\s*\)/);
+    // The audit read pages by the server-assigned ordinal, never client time
+    // (its ordering and byte budget are proven on PostgreSQL in
+    // action-log-postgres.test.ts).
+    expect(source).toMatch(/ORDER BY a\.ordinal\s*\n\s*`\);/);
     // Append-only code contract: the route never updates or deletes.
     expect(source).not.toMatch(/\.update\(|\.delete\(/);
     // Access check runs in both handlers before touching the log.
