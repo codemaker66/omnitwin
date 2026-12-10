@@ -14,7 +14,7 @@ import { tailOnsetSeconds } from "../../lib/set-down/tail.js";
 import type { SetDownDirect } from "../../lib/set-down/respatialize.js";
 import type { SurfaceResponse } from "../../lib/set-down/surface-data.js";
 import { landingHeard, landingRender, voiceInput } from "../../lib/set-down/voice.js";
-import { clearPlannerRoomTail, reusePlannerRoomTail, setPlannerRoomTail } from "../../lib/sound-registry.js";
+import { clearPlannerRoomTail, reusePlannerRoomTail, setPlannerRoomTail } from "../../lib/planner-reverb.js";
 import { useCockpitStore } from "../../stores/cockpit-store.js";
 import { usePlacementStore } from "../../stores/placement-store.js";
 import type { Gathered } from "./set-down-ahead.js";

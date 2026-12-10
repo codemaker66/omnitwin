@@ -22,8 +22,6 @@ import {
   logSetDownDrop,
   logSetDownReanchor,
   plannerAudioClock,
-  plannerHallWanted,
-  setPlannerHallImpulse,
   subscribePlannerSound,
   subscribePlannerSoundArmed,
   plannerClockEpoch,
@@ -35,6 +33,7 @@ import {
   type SetDownReanchor,
   type SetDownVoice,
 } from "../../lib/sound-registry.js";
+import { plannerHallWanted, setPlannerHallImpulse } from "../../lib/planner-reverb.js";
 import { useCatalogueStore } from "../../stores/catalogue-store.js";
 import { editorHistoryTravels, editorLastSaveIdMap, useEditorStore } from "../../stores/editor-store.js";
 import { subscribeFurnitureSight, unwatchFurnitureSight, watchFurnitureSight, type FurnitureSight } from "../../lib/furniture-sight.js";

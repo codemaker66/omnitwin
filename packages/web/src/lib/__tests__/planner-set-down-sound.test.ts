@@ -6,21 +6,15 @@ import type { Stereo } from "../set-down/tail.js";
 import {
   PLANNER_LIMITER_WARMUP_SECONDS,
   PLANNER_ROOM_CROSSFADE_SECONDS,
-  PLANNER_ROOM_RELEASE_SECONDS,
   PLANNER_SOUND_MUTE_FADE_SECONDS,
   PLANNER_SOUND_SILENCE_SUSPEND_MS,
   __resetPlannerSoundForTests,
   armPlannerSound,
   beginSetDownBatch as beginRegistryBatch,
-  clearPlannerRoomTail,
-  plannerHallWanted,
   logSetDownDrop,
   logSetDownReanchor,
   plannerAudioClock,
   plannerClockEpoch,
-  reusePlannerRoomTail,
-  setPlannerHallImpulse,
-  setPlannerRoomTail,
   setPlannerSoundMode,
   subscribePlannerSoundArmed,
   usePlannerSoundArming,
@@ -28,6 +22,7 @@ import {
   type SetDownBatch,
   type SetDownVoice,
 } from "../sound-registry.js";
+import { PLANNER_ROOM_RELEASE_SECONDS, clearPlannerRoomTail, plannerHallWanted, reusePlannerRoomTail, setPlannerHallImpulse, setPlannerRoomTail } from "../planner-reverb.js";
 
 // ---------------------------------------------------------------------------
 // The registry plays set-downs through the room (T-700, Task 13). A landing's

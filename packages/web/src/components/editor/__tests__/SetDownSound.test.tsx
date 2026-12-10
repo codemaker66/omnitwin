@@ -167,21 +167,6 @@ vi.mock("../../../lib/sound-registry.js", async (importOriginal) => {
         },
       };
     },
-    setPlannerRoomTail: (_tail: unknown, key: string): boolean => {
-      registry.tails.push(key);
-      return true;
-    },
-    clearPlannerRoomTail: (): void => { registry.cleared += 1; },
-    reusePlannerRoomTail: (key: string): boolean => {
-      if (!registry.tails.includes(key)) return false;
-      registry.reused.push(key);
-      return true;
-    },
-    plannerHallWanted: (): number | null => (registry.rate === null || registry.halls.length > 0 ? null : registry.rate),
-    setPlannerHallImpulse: (_samples: Float32Array, sampleRate: number): boolean => {
-      registry.halls.push(sampleRate);
-      return true;
-    },
     plannerAudioClock: (): RegistryModule.PlannerAudioClock | null => registry.rate === null
       ? null
       : { currentTime: audioNow(), outputLatency: registry.outputLatency, sampleRate: registry.rate, running: !registry.suspended },
@@ -201,6 +186,25 @@ vi.mock("../../../lib/sound-registry.js", async (importOriginal) => {
     logSetDownReanchor: (entry: RegistryModule.VenSoundTapReanchor): void => { registry.reanchors.push(entry); },
   };
 });
+
+// The graph's reverbs, as the driver sets them (planner-reverb.ts, R172), on the registry's stand-in above.
+vi.mock("../../../lib/planner-reverb.js", () => ({
+  setPlannerRoomTail: (_tail: unknown, key: string): boolean => {
+    registry.tails.push(key);
+    return true;
+  },
+  clearPlannerRoomTail: (): void => { registry.cleared += 1; },
+  reusePlannerRoomTail: (key: string): boolean => {
+    if (!registry.tails.includes(key)) return false;
+    registry.reused.push(key);
+    return true;
+  },
+  plannerHallWanted: (): number | null => (registry.rate === null || registry.halls.length > 0 ? null : registry.rate),
+  setPlannerHallImpulse: (_samples: Float32Array, sampleRate: number): boolean => {
+    registry.halls.push(sampleRate);
+    return true;
+  },
+}));
 
 // The engine's renderers, watched: the main thread must never call them.
 vi.mock("../../../lib/set-down/render.js", async (importOriginal) => {
