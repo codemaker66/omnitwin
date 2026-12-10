@@ -84,23 +84,50 @@ const ENQUIRY_CHUNK_BUDGET_GZIP_BYTES = 2_560;
 //   R121, Trades Hall's surveyed rooms heard only in Trades Hall (the venue keying): +80 B;
 //   R123, a failed driver load tried once more: -4 B.
 // Fix round 8b, 33,871 -> 33,976 B (+105 B):
-//   R132, R135, N2 and N4, lateness judged at a voice's start less its frame's lead, and the frame lead on the tap: +21 B;
-//   R133, R136, N1, N5 and N6, scheduled sounds stopped before a suspension, and arming on a real key: +26 B;
-//   R134 and N8, one render ahead per class per carry gesture: +60 B;
+//   R132 and R135, lateness judged at a voice's start less its frame's lead, and the frame lead on the tap, with the
+//     ear's fatigue counting only the voices that start and no start logged for a refused resume: +21 B;
+//   R133 and R136, scheduled sounds stopped before a suspension, and arming on a real key, with a refused resume or
+//     suspension let go, the arming surfaces counted and a suspension still settling waited for: +26 B;
+//   R134, one render ahead per class per carry gesture, with a room change's cancels made once: +60 B;
 //   R140, each voice held to its own aim or 0.25 s (in the registry; a hashed name moved): -2 B.
 // Fix round 8c: R142, no two voices of a batch closer than R113's stagger, is in the registry alone: 33,971 B
 // (a hashed name moved: -5 B).
-// The ratchet (R141): when T-827 lands, this budget drops by T-827's measured saving.
 // The registry's own chunk, outside this budget, went from 7,689 B to 7,880 B over fix round 8, then to 8,013 B
 // over fix round 8b and 8,092 B with R142.
-// Growth past 34,048 B needs a new ruling with the same evidence.
+// Round 9 (R170, R172), from the pushed 2626161f at 33,977 B (Worker 11,773, driver 22,204), each commit built on its
+// own from its own source:
+//   T-827, Rollup's hoisting of bare imports into every chunk turned off: -1,389 B;
+//   R157, a room clamped by what it is, not its slug: +2 B;
+//   R146, the driver started in a task of its own: +1 B;
+//   R147, room tails kept and re-tailed only on a perceptible change, the hall rendered in the Worker: +899 B;
+//   R151 to R153, R155 and R156, the context held to what is wanted, rings let die before a suspension, a waiting
+//     voice dropped at its deadline (in the registry): +1 B;
+//   R154 part 1, the renders ahead asked again of a new Worker: +69 B;
+//   R144, R145 and R154 part 2, the queue kept in the Worker, ready renders answered together, a covered piece's
+//     exact render asked behind the rest: +2,365 B;
+//   R171 limit (c), every cancel settled however the Worker ends (tests alone): 0 B;
+//   R162 to R166, R171 and R173, a voice heard at the end of the render that drew its piece, a batch spaced by the
+//     motion's 12 ms stagger: +549 B;
+//   R148, each voice judged by its own drawn render, the eight a second charged at real starts: -3 B;
+//   R174, crowded whenever the stagger starts a voice past its gate, and the tap's mark of a voice stopped before it
+//     began: -28 B;
+//   R148 and R174, the charge of a voice stopped before it began given back: -2 B;
+//   R172 trim 1, the protocol's lists written out, so the driver drops the job-input validator: -743 B;
+//   R172 trim 2, one read path for every answer's audio: +24 B;
+//   R172 trim 4, the Worker's queue scheduled by a MessageChannel alone: -28 B;
+//   R172, the room tails and the hall setters moved out of the registry to load with the driver: +723 B.
+// That measures 36,417 B (Worker 13,174, driver 23,243). R172 sets the budget at it plus 72 B for
+// the second lander's flag, no more than the last ruling's headroom: 36,489 B.
+// The registry's own chunk went from 8,092 B to 8,795 B over round 9's fixes, and to 8,197 B with the move.
+// The ratchet (R141, R172): any later saving lowers this budget by its measured size. Growth past 36,489 B
+// needs a new ruling with the same evidence.
 const SET_DOWN_WORKER_CHUNK = /^set-down\.worker-[\w-]{8}\.js$/u;
 /**
  * Words found only in the set-down job-input validator (worker-protocol.ts's check of a foot's cap), so a built chunk
  * that holds them holds the validator; bundle-splitting.test.ts keeps them that validator's alone (R172).
  */
 const SET_DOWN_JOB_VALIDATOR_WORDS = "a foot cap";
-const SET_DOWN_TOTAL_BUDGET_GZIP_BYTES = 34_048;
+const SET_DOWN_TOTAL_BUDGET_GZIP_BYTES = 36_489;
 
 /**
  * The chunks a built chunk imports statically, in every form Rollup writes:
@@ -231,10 +258,10 @@ describe("twin chunk budgets", () => {
 
   // The set-down sound (T-700): the engine and its data load lazily with the
   // planner, in two chunks, which together stay within the plan's budget for
-  // "engine and data", 34,048 B gzip (R101, R103, R106, R141). The Worker's chunk renders
+  // "engine and data", 36,489 B gzip (R101, R103, R106, R141, R172). The Worker's chunk renders
   // every set-down and tail; the driver's is the scene's half, imported at the
   // planner's first idle (R78). Growth past the budget needs a new ruling.
-  it.skipIf(!hasTwinBuild)("keeps the set-down engine's Worker chunk and its driver's chunk within 34,048 B gzip together", async () => {
+  it.skipIf(!hasTwinBuild)("keeps the set-down engine's Worker chunk and its driver's chunk within 36,489 B gzip together", async () => {
     const workers = readdirSync(ASSETS_DIR).filter((name) => SET_DOWN_WORKER_CHUNK.test(name));
     const drivers = jsChunks("set-down-driver");
     // Exactly one of each: with none the module has moved, and this would measure nothing.
