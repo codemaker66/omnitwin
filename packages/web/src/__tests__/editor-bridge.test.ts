@@ -253,6 +253,95 @@ describe("EditorBridge component", () => {
     unmount();
     cleanup();
   });
+
+  // -------------------------------------------------------------------------
+  // Edits that only the store sees (T-817). The 2D plan moves pieces with the
+  // store's own actions, and so do the keys. The bridge copies such a change
+  // to the scene with its syncing guard set, so the scene's subscription never
+  // scheduled the save: the move stayed unsaved until a 3D gesture, a save
+  // button, or the page hiding or leaving.
+  // -------------------------------------------------------------------------
+  describe("an edit made through the store's own actions", () => {
+    /** The bridge mounted over an open layout that holds one piece and has nothing unsaved. */
+    async function bridgeOverSavedLayout(): Promise<{ readonly pieceId: string; readonly unmountBridge: () => void }> {
+      const React = await import("react");
+      const { render, cleanup } = await import("@testing-library/react");
+      const { EditorBridge, __resetEditorBridgeMountCountForTests } = await import("../components/editor/EditorBridge.js");
+      const configApi = await import("../api/configurations.js");
+      __resetEditorBridgeMountCountForTests();
+      useEditorStore.setState({ configId: "cfg-2d", configRevision: 1, isPublicPreview: true });
+      useEditorStore.getState().addObject("a1", 0, 0, 0);
+      const pieceId = useEditorStore.getState().objects[0]?.id ?? "";
+      useEditorStore.setState({ isDirty: false });
+      vi.mocked(configApi.publicBatchSave).mockResolvedValue({ objects: [], revision: 2 });
+      const { unmount } = render(React.createElement(EditorBridge));
+      return { pieceId, unmountBridge: () => { unmount(); cleanup(); } };
+    }
+
+    it.each([
+      ["a piece moved as the 2D plan moves one", (pieceId: string): void => { useEditorStore.getState().updateObject(pieceId, { positionX: 3, positionZ: 2 }); }],
+      ["a group moved as the 2D plan moves a table with its chairs", (pieceId: string): void => { useEditorStore.getState().moveObjectsByDelta(new Set([pieceId]), 1, 0.5); }],
+    ] as const)("saves %s", async (_what, edit) => {
+      const { act } = await import("@testing-library/react");
+      const configApi = await import("../api/configurations.js");
+      const { pieceId, unmountBridge } = await bridgeOverSavedLayout();
+
+      vi.useFakeTimers();
+      try {
+        act(() => { edit(pieceId); });
+        expect(useEditorStore.getState().isDirty).toBe(true);
+        expect(configApi.publicBatchSave).not.toHaveBeenCalled();
+        await vi.advanceTimersByTimeAsync(3000);
+        expect(configApi.publicBatchSave).toHaveBeenCalledTimes(1);
+      } finally {
+        vi.useRealTimers();
+      }
+
+      unmountBridge();
+    });
+
+    it("saves once, not once for the scene and once for the store, when the change came from the 3D scene", async () => {
+      const { act } = await import("@testing-library/react");
+      const configApi = await import("../api/configurations.js");
+      const { usePlacementStore } = await import("../stores/placement-store.js");
+      const { unmountBridge } = await bridgeOverSavedLayout();
+
+      vi.useFakeTimers();
+      try {
+        act(() => {
+          const moved = usePlacementStore.getState().placedItems.map((item) => ({ ...item, x: item.x + 1 }));
+          usePlacementStore.setState({ placedItems: moved });
+        });
+        expect(useEditorStore.getState().isDirty).toBe(true);
+        await vi.advanceTimersByTimeAsync(10000);
+        expect(configApi.publicBatchSave).toHaveBeenCalledTimes(1);
+      } finally {
+        vi.useRealTimers();
+      }
+
+      unmountBridge();
+    });
+
+    it("sends nothing when a layout's pieces arrive with nothing unsaved, as a load brings them", async () => {
+      const { act } = await import("@testing-library/react");
+      const configApi = await import("../api/configurations.js");
+      const { unmountBridge } = await bridgeOverSavedLayout();
+
+      vi.useFakeTimers();
+      try {
+        act(() => {
+          const loaded = useEditorStore.getState().objects.map((object) => ({ ...object, positionX: 4 }));
+          useEditorStore.setState({ objects: loaded, baseObjects: loaded, isDirty: false });
+        });
+        await vi.advanceTimersByTimeAsync(10000);
+        expect(configApi.publicBatchSave).not.toHaveBeenCalled();
+      } finally {
+        vi.useRealTimers();
+      }
+
+      unmountBridge();
+    });
+  });
 });
 
 describe("legacy table-dressing roundtrip", () => {

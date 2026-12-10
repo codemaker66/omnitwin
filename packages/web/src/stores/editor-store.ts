@@ -1556,6 +1556,12 @@ export const useEditorStore = create<EditorStore>()(withSaveFacts((set, get) => 
       history: recordedHistory(s.history, s.selectedObjectId, s.objects, after) ?? s.history,
     });
     notifyLocalChange(s.objects, after);
+    // The 2D plan moves a piece with this action. The bridge copies the change
+    // to the scene with its sync guard set, so its scene subscription never
+    // schedules the save: ask for it here, as the notes below do, or the move
+    // sits unsaved until a 3D gesture (T-856). A move made inside a pointer
+    // gesture is asked for once, when the gesture ends (endHistoryGesture).
+    if (!gestureOwnsCurrentDocument()) requestAutosave();
   },
 
   moveObjectsByDelta: (ids, dx, dz) => {
@@ -1574,6 +1580,8 @@ export const useEditorStore = create<EditorStore>()(withSaveFacts((set, get) => 
       history: recordedHistory(s.history, s.selectedObjectId, s.objects, after) ?? s.history,
     });
     notifyLocalChange(s.objects, after);
+    // The 2D plan moves a table with its chairs this way: the same ask (T-856).
+    if (!gestureOwnsCurrentDocument()) requestAutosave();
   },
 
   setObjectNotes: (objectId, notes) => {
