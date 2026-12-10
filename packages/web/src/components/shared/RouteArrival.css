@@ -125,6 +125,9 @@
 }
 
 .vv-arrival__brand {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
   color: #fbf5e9;
   font-family: var(--house-serif, "Newsreader", Georgia, serif);
   font-size: 15px;
