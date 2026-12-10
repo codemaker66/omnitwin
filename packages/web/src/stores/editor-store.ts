@@ -94,6 +94,7 @@ import { createOneShotHandoff } from "../lib/one-shot-handoff.js";
 import { changedBetween, locallyModifiedIds, rebaseOntoServer } from "../lib/layout-live/live-document.js";
 import { matchSavedLayout, serverHoldsLayout } from "../lib/saved-layout-content.js";
 import { openLayoutEventKind } from "../lib/event-kind-record.js";
+import { cutToLength } from "../lib/whole-characters.js";
 
 // ---------------------------------------------------------------------------
 // Editor object — local representation with numeric transforms
@@ -176,11 +177,11 @@ export function placedObjectToEditor(p: PlacedObject): EditorObject {
     tableSetting,
     chairStyle:
       typeof meta.chairStyle === "string" && meta.chairStyle.trim().length > 0
-        ? meta.chairStyle.trim().slice(0, 40)
+        ? cutToLength(meta.chairStyle.trim(), 40)
         : null,
     centerpiece:
       typeof meta.centerpiece === "string" && meta.centerpiece.trim().length > 0
-        ? meta.centerpiece.trim().slice(0, 80)
+        ? cutToLength(meta.centerpiece.trim(), 80)
         : null,
     groupId: typeof meta.groupId === "string" ? meta.groupId : null,
     notes: typeof meta.notes === "string" ? meta.notes : "",
