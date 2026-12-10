@@ -6,6 +6,7 @@ import type { RootState } from "@react-three/fiber";
 import type { ReactElement } from "react";
 import { sampleTransition, type CameraBookmark } from "../../lib/camera-animation.js";
 import { DAMPING_SETTLE_FRAMES, computeDistanceLimits, type FloorFootprint } from "../../lib/camera-rig.js";
+import { advanceCameraTour, buildShowcaseTour } from "../../lib/camera-tour.js";
 import { captureFallbackCameraGoal } from "../../lib/capture-fallback-camera.js";
 import { arrowHeldOnTheView, arrowKeyHeld } from "../../lib/planner-keys.js";
 import { useBookmarkStore } from "../../stores/bookmark-store.js";
@@ -1488,6 +1489,117 @@ describe("a capture that fails while someone has the camera (T-806)", () => {
     framesUntilRest(400);
     failNextRoomLater(rerender);
     expect(controls().target.distanceTo(NEXT_AIM), "the overview is placed").toBeLessThan(1e-9);
+  });
+
+  const RESTING: PointerInit = { pointerId: 9, pointerType: "touch", button: 0, buttons: 1 };
+
+  /** A saved viewpoint flown into: the person's-eye view takes the camera, and the orbit is off. */
+  function intoTheEyeView(id: string): void {
+    chooseSavedView({ ...hopFromHere(id), kind: "reference" });
+    for (let index = 0; index < 600 && useBookmarkStore.getState().transition !== null; index++) frame();
+    framesUntilRest(400);
+    expect(controls().enabled, "the person's-eye view has the camera: the orbit is off").toBe(false);
+  }
+
+  function pressEscape(): void {
+    act(() => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", code: "Escape", bubbles: true })); });
+    expect(useBookmarkStore.getState().activeReferenceId, "Escape left the person's-eye view").toBeNull();
+  }
+
+  /** A finger lands on the room and rests there: the touch arbiter holds it, as it may yet place, lift or tap. */
+  function fingerLands(): void {
+    act(() => { useTouchGestureStore.setState({ mode: "pending" }); });
+    act(() => { canvas().dispatchEvent(pointer("pointerdown", RESTING, 700, 500)); });
+  }
+
+  /** The finger turns out to be looking round, and lifts: the planner's scene lets its interaction flag go after. */
+  function handedTheOrbitAndLifted(): void {
+    act(() => { useTouchGestureStore.setState({ mode: "orbit" }); });
+    act(() => {
+      document.dispatchEvent(pointer("pointerup", { ...RESTING, buttons: 0 }, 700, 500));
+      window.dispatchEvent(pointer("pointerup", { ...RESTING, buttons: 0 }, 700, 500));
+    });
+    act(() => { useTouchGestureStore.setState({ mode: "idle" }); });
+    act(() => { useCockpitStore.getState().setCameraInteractionActive(false); });
+  }
+
+  /** The next room arrives while the person's-eye view holds the camera, and Escape then leaves that view. */
+  function nextRoomUnderTheEyeView(rerender: (ui: ReactElement) => void): void {
+    rerender(<CameraRig dimensions={NEXT} smoothControls />);
+    pressEscape();
+    framesUntilRest(400);
+  }
+
+  it("places the overview after a finger that landed in the person's-eye view is handed the orbit once Escape gave it back: the controls never took that finger", () => {
+    const rerender = mount(true);
+    framesUntilRest(400);
+    intoTheEyeView("eye");
+    fingerLands();
+    // Escape, on a keyboard beside the screen, gives the orbit back under the resting finger.
+    pressEscape();
+    expect(controls().enabled, "the orbit is back on").toBe(true);
+    handedTheOrbitAndLifted();
+    act(() => { vi.advanceTimersByTime(DAMPING_SETTLE_FRAMES * 16 + 1); });
+    framesUntilRest(400);
+    // Later, the person's-eye view again.
+    intoTheEyeView("eye-later");
+    nextRoomUnderTheEyeView(rerender);
+    failNextRoomLater(rerender);
+    expect(controls().target.distanceTo(NEXT_AIM), "the overview is placed").toBeLessThan(1e-9);
+  });
+
+  it("places the overview after a finger the controls never took is handed the orbit inside an earlier orbit's settle: that settle still ends the earlier gesture", () => {
+    const rerender = mount(true);
+    framesUntilRest(400);
+    pressAndLetGo();
+    // Inside the settle, a saved viewpoint is chosen, and a finger lands on its glide, which has the orbit off.
+    chooseSavedView({ ...hopFromHere("eye"), kind: "reference" });
+    frame();
+    expect(controls().enabled, "the glide has the orbit off").toBe(false);
+    fingerLands();
+    handedTheOrbitAndLifted();
+    act(() => { vi.advanceTimersByTime(DAMPING_SETTLE_FRAMES * 16 + 1); });
+    for (let index = 0; index < 600 && useBookmarkStore.getState().transition !== null; index++) frame();
+    framesUntilRest(400);
+    expect(useBookmarkStore.getState().activeReferenceId, "the glide landed in the person's-eye view").not.toBeNull();
+    nextRoomUnderTheEyeView(rerender);
+    failNextRoomLater(rerender);
+    expect(controls().target.distanceTo(NEXT_AIM), "the overview is placed").toBeLessThan(1e-9);
+  });
+
+  it("leaves a camera a finger turned after a tour gave the orbit back: the controls took that finger as it landed, so its hand-over during the tour is the orbit's gesture", () => {
+    const rerender = mount(true);
+    framesUntilRest(400);
+    arriveUnderWalk(rerender);
+    fingerLands();
+    try {
+      // Present, pressed with the other hand, plays a tour: the orbit is off, and the arbiter hands the finger over.
+      act(() => { useBookmarkStore.getState().startTour(buildShowcaseTour(NEXT)); });
+      frame();
+      expect(controls().enabled, "the tour has the orbit off").toBe(false);
+      act(() => { useTouchGestureStore.setState({ mode: "orbit" }); });
+      // The tour ends and gives the orbit back under the finger, which then turns the view.
+      const tour = useBookmarkStore.getState().tour;
+      if (tour === null) throw new Error("the tour is playing");
+      act(() => { useBookmarkStore.setState({ tour: advanceCameraTour(tour, tour.totalSec) }); });
+      frame();
+      expect(useBookmarkStore.getState().tour, "the tour ended").toBeNull();
+      expect(controls().enabled, "the orbit is back on").toBe(true);
+      for (let step = 1; step <= 6; step++) {
+        act(() => { document.dispatchEvent(pointer("pointermove", RESTING, 700 - step * 20, 500)); });
+        frame();
+      }
+    } finally {
+      act(() => {
+        document.dispatchEvent(pointer("pointerup", { ...RESTING, buttons: 0 }, 580, 500));
+        window.dispatchEvent(pointer("pointerup", { ...RESTING, buttons: 0 }, 580, 500));
+      });
+      act(() => { useTouchGestureStore.setState({ mode: "idle" }); });
+    }
+    coastOut();
+    const at = camera().position.clone();
+    failNextRoomLater(rerender);
+    expect(camera().position.distanceTo(at), "the finger turned it: it stays").toBeLessThan(1e-9);
   });
 
   it("after Walk's exit, places the overview though the view was moved before Walk began", () => {

@@ -69,8 +69,10 @@ room stands in for it and the rig recovers once:
   has taken: no hand on the view (`lib/view-hand.ts`: a pointer pressed on the
   canvas, a wheel turned in the last 0.3 s, the camera's interaction flag or a
   piece dragged in from the catalogue; in the planner the scene holds that flag
-  for up to 0.45 s after each wheel tick, less where another of its timers lets it
-  go first, so there a wheel may hold the view that long), no
+  for 0.45 s after each wheel tick, or for 0.42 s after the pointer then leaves
+  the scene or lets a button go, whichever came last, so there a wheel can hold
+  the view for up to about 0.87 s, less where the rig's own settle lets the flag
+  go first), no
   arrow key held that went to the view (`lib/planner-keys.ts` decides at each
   keydown by whether its target owns the arrows, `focusOwnsArrows`, and
   `arrowHeldOnTheView` reads it: a pan or a nudge of what is selected counts, and,
@@ -88,11 +90,14 @@ room stands in for it and the rig recovers once:
   interaction flag after Walk's last wheel tick or look, reads that as a hand on
   the view, so only the reach is given.
 - What counts as a person's move: a change of the controls only while the orbit's
-  own gesture or its settle is under way (from the controls' start, or the touch
-  arbiter's orbit or pinch while the controls are on, until the rig's settle timer
-  ends it, or Walk or a suspension takes the camera; an orbit handed over while
-  the person's-eye view, a tour or a glide has the controls off moves none of the
-  orbit, and no end would come to close it), never merely while the cockpit's
+  own gesture or its settle is under way (from the controls' start, or, for a
+  finger the touch arbiter held, from its hand-over of the orbit or pinch if the
+  controls took that finger as it landed, until the rig's settle timer ends it,
+  or Walk or a suspension takes the camera; a glide, a tour or the person's-eye
+  view does not end it. A finger that landed while the controls were off, in the
+  person's-eye view, a tour, a glide or a suspension, never starts them: alone it
+  turns nothing, and no end would come to close a gesture handed over for it),
+  never merely while the cockpit's
   interaction flag
   is on, which the scene also holds after a wheel tick or a button's release when
   the change may be the rig's own (Walk's restore, a room's opening); the wheel's

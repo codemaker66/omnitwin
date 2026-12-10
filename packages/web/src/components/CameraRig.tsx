@@ -256,15 +256,24 @@ export function CameraRig({ dimensions, footprint = null, smoothControls = true,
   useEffect(() => { movedSinceArrival.current = false; }, [stableDimensions]);
   /**
    * Whether the orbit's own gesture or its settle is under way: from the
-   * controls' start (or the touch arbiter's orbit or pinch, while the controls
-   * are on) until the settle timer ends it, or another owner takes the camera
-   * (Walk, a suspension). Only then is a change of the controls a person's move.
-   * The cockpit's
+   * controls' start (for a finger the touch arbiter held, from its hand-over of
+   * the orbit or pinch, if the controls took that finger) until the settle timer
+   * ends it, or Walk or a suspension takes the camera (a glide, a tour or the
+   * person's-eye view does not end it). Only then is a change of the controls a
+   * person's move. The cockpit's
    * cameraInteractionActive is no proof of that: PlannerScene also holds it for a
    * moment after a wheel tick or a button's release, Walk's look included, when
    * the change may be the rig's own (Walk's restore, a room's opening) (T-806).
    */
   const orbitGesture = useRef(false);
+  /**
+   * Whether the controls took the gesture now under way: their start was heard
+   * (a finger the touch arbiter holds included) and their end has not come. A
+   * finger that lands while the controls are off (the person's-eye view, a tour,
+   * a glide, a suspension) never starts them: alone, it turns nothing even once
+   * they are back on, and no end will come for it (T-806).
+   */
+  const controlsTookGesture = useRef(false);
   useEffect(() => {
     if (suspendedRef.current || previouslySuspended.current || captureUnavailableKey !== null) return;
     if (humanPovActiveRef.current || walkActiveRef.current || useBookmarkStore.getState().tour !== null) return;
@@ -585,29 +594,40 @@ export function CameraRig({ dimensions, footprint = null, smoothControls = true,
     cameraInteractionClearTimer.current = null;
   }, []);
 
+  /** The orbit's gesture is a person's from here: a settle still running from an earlier one is over. */
   const markCameraInteractionActive = useCallback((): void => {
     if (suspendedRef.current) return;
+    clearCameraInteractionTimer();
+    orbitGesture.current = true;
+    useCockpitStore.getState().setCameraInteractionActive(true);
+  }, [clearCameraInteractionTimer]);
+
+  const onControlsStart = useCallback((): void => {
+    controlsTookGesture.current = true;
     // A finger the touch arbiter holds may yet place, lift or tap: it is the
     // camera's only once the arbiter says orbit or pinch (below).
     if (touchOwnsFinger(useTouchGestureStore.getState().mode)) return;
-    clearCameraInteractionTimer();
-    // Only an orbit the controls carry out is a person's: with the controls off (the person's-eye view, a tour, a
-    // glide) the arbiter's orbit moves none of the orbit, and no end would come to close the gesture.
-    if (controlsRef.current?.enabled !== false) orbitGesture.current = true;
-    useCockpitStore.getState().setCameraInteractionActive(true);
-  }, [clearCameraInteractionTimer]);
+    markCameraInteractionActive();
+  }, [markCameraInteractionActive]);
 
   // The touch arbiter (SelectionSystem.tsx) holds the orbit while a finger may
   // yet place, lift or tap, and hands it over when the finger turns out to be
   // looking round. The orbit took the touch's start as usual, so once it may
-  // rotate again it catches up from where the finger landed.
+  // rotate again it catches up from where the finger landed. A finger the
+  // controls never took (it landed while they were off) is no gesture of the
+  // orbit's: no end would come to close it, and an earlier gesture's settle
+  // runs on.
   useEffect(() => useTouchGestureStore.subscribe((state, previous) => {
     const controls = controlsRef.current;
     if (controls !== null && state.cameraHeld !== previous.cameraHeld) controls.enableRotate = !state.cameraHeld;
-    if ((state.mode === "orbit" || state.mode === "two") && state.mode !== previous.mode) markCameraInteractionActive();
+    if ((state.mode === "orbit" || state.mode === "two") && state.mode !== previous.mode && controlsTookGesture.current) {
+      markCameraInteractionActive();
+    }
   }), [markCameraInteractionActive]);
 
   const markCameraInteractionSettling = useCallback((): void => {
+    // The controls' end: the gesture they took is over.
+    controlsTookGesture.current = false;
     if (suspendedRef.current) return;
     clearCameraInteractionTimer();
     cameraInteractionClearTimer.current = window.setTimeout(() => {
@@ -1137,7 +1157,7 @@ export function CameraRig({ dimensions, footprint = null, smoothControls = true,
         MIDDLE: 2, // THREE.MOUSE.PAN
         RIGHT: 0 as number, // THREE.MOUSE.ROTATE: a mouse's right-drag looks around at every width
       }}
-      onStart={markCameraInteractionActive}
+      onStart={onControlsStart}
       onChange={onControlsChange}
       onEnd={markCameraInteractionSettling}
     />
