@@ -515,6 +515,24 @@ describe("the set-down engine stays behind the scene's lazy import (T-700, R78)"
     expect(packageImports).toEqual([]);
   });
 
+  // twin-chunk-budget.test.ts tells the job-input validator is not in the built driver chunk by these words (R172):
+  // they must be found in that validator alone, or the guard would be looking for something else.
+  it("keeps the words the built driver chunk's guard looks for in the job-input validator alone (R172)", async () => {
+    const fs = await import("node:fs/promises");
+    const words = "a foot cap";
+    const files = (await fs.readdir("src", { recursive: true }))
+      .map((file) => file.split("\\").join("/"))
+      .filter((file) => /\.(?:ts|tsx)$/u.test(file) && !file.split("/").includes("__tests__"));
+    const holders: string[] = [];
+    for (const file of files) if ((await fs.readFile(`src/${file}`, "utf-8")).includes(words)) holders.push(file);
+    expect(holders).toEqual(["lib/set-down/worker-protocol.ts"]);
+    const { codeOnly } = await readSource("src/lib/set-down/worker-protocol.ts");
+    expect(codeOnly.split(words), "once").toHaveLength(2);
+    const at = codeOnly.indexOf(words);
+    expect(at, "inside the body's validator, part of the job input").toBeGreaterThan(codeOnly.indexOf("const body = shape<SetDownBody>("));
+    expect(at).toBeLessThan(codeOnly.indexOf("const reflection = shape<Reflection>("));
+  });
+
   it("loads the driver only by the shell's dynamic import", async () => {
     const { codeOnly } = await readSource("src/components/editor/SetDownSound.tsx");
     expect(codeOnly).toMatch(/\bimport\(["']\.\/set-down-driver\.js["']\)/);

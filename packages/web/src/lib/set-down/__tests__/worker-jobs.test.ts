@@ -23,6 +23,9 @@ import {
   setDownMessageProblem,
   setDownResultProblem,
   sharedClockMs,
+  type EveryOf,
+  type SetDownDropReason,
+  type SetDownPriority,
   type SetDownHallAnswer,
   type SetDownHallJob,
   type SetDownRenderAnswer,
@@ -453,6 +456,24 @@ describe("the queue's messages in the protocol (R144, A2)", () => {
   it("puts a page-clock time on the clock both threads share: performance.timeOrigin + the time", () => {
     expect(sharedClockMs(0)).toBe(performance.timeOrigin);
     expect(sharedClockMs(1234.5)).toBe(performance.timeOrigin + 1234.5);
+  });
+});
+
+// The protocol writes its lists of priorities and drop reasons out as literal arguments, so the bundler can drop the
+// job validators from the driver (R172). EveryOf ties each list to its type: tsc reads this file, so a list that leaves
+// a member out, or names one the type does not have, fails typecheck.
+describe("the protocol's written-out lists (R172)", () => {
+  it("name every priority and drop reason, and a list that leaves one out or adds one fails typecheck", () => {
+    const priorities: EveryOf<SetDownPriority, ["exact", "ahead"]> = ["exact", "ahead"];
+    const reasons: EveryOf<SetDownDropReason, ["cancelled", "replaced", "expired", "full"]> = ["cancelled", "replaced", "expired", "full"];
+    // @ts-expect-error "ahead" is left out: the list's type is never.
+    const short: EveryOf<SetDownPriority, ["exact"]> = ["exact"];
+    // @ts-expect-error "soon" is no priority: the list does not satisfy the type.
+    const long: EveryOf<SetDownPriority, ["exact", "ahead", "soon"]> = ["exact", "ahead", "soon"];
+    expect([short, long].map((list) => list.length)).toEqual([1, 3]);
+    for (const priority of priorities) expect(setDownJobProblem({ ...chiavariJob(), priority }), priority).toBeNull();
+    for (const reason of reasons) expect(isSetDownDrop({ kind: "drop", id: 1, reason }), reason).toBe(true);
+    expect(isSetDownDrop({ kind: "drop", id: 1, reason: "lost" })).toBe(false);
   });
 });
 

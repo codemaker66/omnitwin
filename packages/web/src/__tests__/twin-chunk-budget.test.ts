@@ -95,6 +95,11 @@ const ENQUIRY_CHUNK_BUDGET_GZIP_BYTES = 2_560;
 // over fix round 8b and 8,092 B with R142.
 // Growth past 34,048 B needs a new ruling with the same evidence.
 const SET_DOWN_WORKER_CHUNK = /^set-down\.worker-[\w-]{8}\.js$/u;
+/**
+ * Words found only in the set-down job-input validator (worker-protocol.ts's check of a foot's cap), so a built chunk
+ * that holds them holds the validator; bundle-splitting.test.ts keeps them that validator's alone (R172).
+ */
+const SET_DOWN_JOB_VALIDATOR_WORDS = "a foot cap";
 const SET_DOWN_TOTAL_BUDGET_GZIP_BYTES = 34_048;
 
 /**
@@ -253,6 +258,18 @@ describe("twin chunk budgets", () => {
     const editor = await staticChunkClosure(jsChunks("EditorPage"));
     const withDriver = await staticChunkClosure(drivers);
     expect([...withDriver].filter((chunk) => !editor.has(chunk))).toEqual(drivers);
+  });
+
+  // The driver never checks a job, so its chunk must not hold the job-input validator, which the protocol's literal
+  // lists let the bundler drop from it (R172). The Worker, which checks every job, holds it.
+  it.skipIf(!hasTwinBuild)("keeps the job-input validator out of the set-down driver's chunk (R172)", async () => {
+    const drivers = jsChunks("set-down-driver");
+    const workers = readdirSync(ASSETS_DIR).filter((name) => SET_DOWN_WORKER_CHUNK.test(name));
+    expect(drivers).toHaveLength(1);
+    expect(workers).toHaveLength(1);
+    const [driver = "", worker = ""] = [drivers[0], workers[0]];
+    expect(await readFile(resolve(ASSETS_DIR, worker), "utf-8"), "the Worker checks every job with it").toContain(SET_DOWN_JOB_VALIDATOR_WORDS);
+    expect(await readFile(resolve(ASSETS_DIR, driver), "utf-8"), "the driver never checks a job").not.toContain(SET_DOWN_JOB_VALIDATOR_WORDS);
   });
 
   it.skipIf(!hasTwinBuild)("keeps the set-down driver out of the planner's static chunks (R78)", async () => {

@@ -259,9 +259,29 @@ const rate: Check = (value, path) =>
 
 const buffer: Check = (value, path) => (value instanceof ArrayBuffer ? null : `${path} is not an ArrayBuffer: ${shown(value)}`);
 
-function exactly(...allowed: readonly (string | number | boolean)[]): Check {
+/**
+ * `Listed` when it names every member of `All`, else never: a list given to exactlyEvery() that leaves a member
+ * out, or names one `All` does not have, fails typecheck.
+ */
+export type EveryOf<All, Listed extends readonly All[]> = [Exclude<All, Listed[number]>] extends [never] ? Listed : never;
+
+/** One of the values `allowed` lists, each named in its error. */
+function inList(allowed: readonly (string | number | boolean)[]): Check {
   return (value, path) =>
     allowed.some((one) => one === value) ? null : `${path} is not ${allowed.map(shown).join(" or ")}: ${shown(value)}`;
+}
+
+function exactly(...allowed: readonly (string | number | boolean)[]): Check {
+  return inList(allowed);
+}
+
+/**
+ * exactly() for a list that must name every member of `All`, given again as `Listed`, so one that leaves a member
+ * out, or names one `All` does not have, fails typecheck. Lists are written out, never spread: a spread keeps a
+ * validator its side never uses in its bundle (R172).
+ */
+function exactlyEvery<All extends string, Listed extends readonly All[]>(...listed: EveryOf<All, Listed>): Check {
+  return inList(listed);
 }
 
 /** A string naming one of `names`' keys. */
@@ -392,13 +412,11 @@ const input: Check = (value, path) => {
   return `${path}.surfaces has ${String(surfaces.length)} surfaces for ${String(feet.length)} feet`;
 };
 
-const PRIORITIES: Readonly<Record<SetDownPriority, true>> = { exact: true, ahead: true };
-
 const renderJob = shape<SetDownRenderJob>({
   kind: exactly("render"),
   id: whole,
   key: text,
-  priority: exactly(...Object.keys(PRIORITIES)),
+  priority: exactlyEvery<SetDownPriority, ["exact", "ahead"]>("exact", "ahead"),
   cls: nullable(text),
   input,
 });
@@ -501,9 +519,11 @@ export function isSetDownAnswer(value: unknown): value is SetDownAnswer {
 
 // --- Batches -----------------------------------------------------------------------
 
-const DROP_REASONS: Readonly<Record<SetDownDropReason, true>> = { cancelled: true, replaced: true, expired: true, full: true };
-
-const drop = shape<SetDownDrop>({ kind: exactly("drop"), id: whole, reason: exactly(...Object.keys(DROP_REASONS)) });
+const drop = shape<SetDownDrop>({
+  kind: exactly("drop"),
+  id: whole,
+  reason: exactlyEvery<SetDownDropReason, ["cancelled", "replaced", "expired", "full"]>("cancelled", "replaced", "expired", "full"),
+});
 
 export function isSetDownDrop(value: unknown): value is SetDownDrop {
   return drop(value, "drop") === null;
