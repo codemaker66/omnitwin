@@ -105,7 +105,7 @@ export async function adminJobsRoutes(
 
   server.get("/stuck", { preHandler }, async (): Promise<{ data: StuckWork }> => {
     const listed = await listStuckWork(db);
-    // The same two shapes as GET /health/worker: its status, or "off" when no worker runs here.
+    // The worker's whole status, or "off" when no worker runs here (GET /health/worker tells the public less).
     const worker = installedJobWorker()?.status() ?? { worker: "off" as const };
     // This server's clock, the one the worker's lastPassAt is on: the page counts "last ran" from it.
     return { data: { ...listed, worker, serverNowMs: Date.now() } };

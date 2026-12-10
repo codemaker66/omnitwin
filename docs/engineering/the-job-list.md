@@ -371,8 +371,9 @@ is not taken for a SQLSTATE: only a code on the server's own error, which carrie
 severity, is), and the error's own text through `jobErrorText` for any other failure.
 When the worker stopped waiting before any answer came, the text is the worker's own:
 "<call> passed its time limit of N ms.". That text goes to the
-`job.worker-fault` alert and to the error log line; `/health/worker` and Stuck work show
-only which part failed (`database` or `loop`), never the text.
+`job.worker-fault` alert and to the error log line; Stuck work shows only which part
+failed (`database` or `loop`), never the text, and `/health/worker` shows only that the
+worker is not well.
 
 A pass that fails sets a fault (`database` or `loop`), raises one alert for the outage,
 and tries again after 60 seconds; the first pass that completes clears the fault and
@@ -499,10 +500,12 @@ are for platform administrators only, and none returns a job's payload.
 
 `GET /health/worker` answers from the worker's memory and never touches the database,
 so a probe does not wake a scale-to-zero database. With no worker installed it answers
-200 `{ "worker": "off" }`. Otherwise the body is the worker's status: `started`,
-`lastPassAt`, `nextWakeAt` (epoch ms), `currentJob` (`id`, `kind`, `since`),
-`abandonedHandlers` (handlers the worker has stopped waiting for since this server
-started), `fault` and `passRunning`. The status is 503 when:
+200 `{ "worker": "off" }`. Otherwise the body is three facts and no more:
+`{ "worker": "on", "started": <boolean>, "well": <boolean> }`, where `well` is true
+exactly when the answer is 200. The route is public, so the worker's whole status (`lastPassAt`,
+`nextWakeAt` in epoch ms, `currentJob` with its `id`, `kind` and `since`,
+`abandonedHandlers`, `fault` and `passRunning`) is not in it: a platform administrator
+reads that on Stuck work. The answer is 503 when:
 
 - `fault` is `database` or `loop`;
 - the next wake passed more than 2 minutes ago and no pass is running, which means the
@@ -571,7 +574,7 @@ Each step that reads or changes production needs the owner's approval. In this o
 2. With the switch still off, on the deployment that applied the migration:
    `/health/ready` answers, `/health/worker` answers 200 `{ "worker": "off" }`, and one
    read-only run of the invariant check (see The invariant) prints all four counts as 0.
-3. Set `JOBS_WORKER=on`. `/health/worker` then shows `started: true` and no `fault`; Run
+3. Set `JOBS_WORKER=on`. `/health/worker` then shows `started: true` and `well: true`; Run
    the self-test on Stuck work says "The self-test ran."; after the next 03:00 UTC the
    daily job has run once and checked in to the Sentry monitor `job-list-daily`. None of
    these raises or reads an alert in Sentry (a check-in is not an alert).

@@ -32,7 +32,7 @@ export const StuckJobSchema = z.object({
   gaveUpAt: z.iso.datetime(),
 });
 
-/** What one server's worker reports about itself (GET /health/worker, and Stuck work). */
+/** What one server's worker reports about itself (Stuck work; the public GET /health/worker says less). */
 export const JobWorkerStatusSchema = z.object({
   started: z.boolean(),
   /** Epoch ms of the last pass that finished. */
@@ -44,6 +44,15 @@ export const JobWorkerStatusSchema = z.object({
   /** A pass is running, or has been asked for and begins at once. */
   passRunning: z.boolean(),
 });
+
+/**
+ * What GET /health/worker tells anyone: whether a worker runs here, whether it has started, and whether it is
+ * well (the route answers 200). Nothing of what it is doing: no job id, kind, fault or time.
+ */
+export const PublicWorkerHealthSchema = z.union([
+  z.object({ worker: z.literal("off") }).strict(),
+  z.object({ worker: z.literal("on"), started: z.boolean(), well: z.boolean() }).strict(),
+]);
 
 export const StuckWorkSchema = z.object({
   /** The newest STUCK_JOBS_LIMIT dead jobs, newest first. */
@@ -85,6 +94,7 @@ export type JobState = z.infer<typeof JobStateSchema>;
 export type SelfTestResult = z.infer<typeof SelfTestResultSchema>;
 export type StuckJob = z.infer<typeof StuckJobSchema>;
 export type JobWorkerStatus = z.infer<typeof JobWorkerStatusSchema>;
+export type PublicWorkerHealth = z.infer<typeof PublicWorkerHealthSchema>;
 export type StuckWork = z.infer<typeof StuckWorkSchema>;
 export type CloseStuckJob = z.infer<typeof CloseStuckJobSchema>;
 export type RetryStuckJob = z.infer<typeof RetryStuckJobSchema>;

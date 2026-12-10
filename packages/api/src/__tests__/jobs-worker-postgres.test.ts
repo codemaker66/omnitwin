@@ -1111,7 +1111,7 @@ describe.skipIf(jobsTestUrl === undefined)("jobs: the worker", () => {
       expect(logs.find((entry) => entry.msg === "a job worker pass failed")?.obj).toEqual({
         fault: "database", error: "finishJob failed (SQLSTATE 55P03).",
       });
-      // The status, which /health/worker answers with to anyone, says only which part failed.
+      // The status, which Stuck work shows an administrator, says only which part failed.
       expect(JSON.stringify(worker.status())).not.toContain("finishJob");
       expect(await lockWaitersOf(bareName)).toBe(0);
       expect(await stateOfKey("blocked")).toBe("running");
