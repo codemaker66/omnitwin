@@ -36,7 +36,6 @@ function minorAsPoundsText(minor: number): string {
   return (minor / 100).toFixed(2).replace(/\.00$/u, "");
 }
 
-
 /** What the line under a rate field says while its text stands for no
  *  amount: the rate the totals use, and the form the field reads. */
 function unreadRateWords(minor: number): string {
@@ -64,8 +63,9 @@ function unreadRateWords(minor: number): string {
  * so the totals keep the rate the edit began with, as for any unread text.
  * Enter says the text is done: unread text is then judged whole and marked,
  * until the next change, and the field keeps focus so it can be fixed; with
- * nothing to fix, Enter leaves the field, as the planner's other fields do. Leaving the field judges it the same way: text the
- * field does not read stays in it, marked, with the line naming the rate the
+ * nothing to fix, Enter leaves the field, as the planner's other fields do.
+ * Leaving the field judges it the same way: text the field does not read
+ * stays in it, marked, with the line naming the rate the
  * totals use, until it is changed; it is the field's own state and is not
  * saved, so the lens opened again shows the stored rate. When text becomes
  * judged and unread (on leaving, on Enter, or by a change without focus) it

@@ -14,7 +14,7 @@ import { FIGURE_ENDINGS, isFigureInProgress, rateFieldMinor } from "../rate-fiel
 
 /** Digits, the figure's marks, the tail's marks, a letter, and marks the reader refuses. */
 const ALPHABET = ["0", "1", ",", ".", "£", " ", "p", "P", "/", "+", "h", "_", "#", "½"] as const;
-/** Every text of up to this many characters is walked: 14^6, about 7.5 million texts. */
+/** Every text of one to this many characters is walked: 14 + 14^2 + … + 14^6, 8,108,730 texts. */
 const DEPTH = 6;
 
 interface Step {
@@ -86,10 +86,12 @@ describe("the rate field's reader: text on its way to a figure", () => {
       if (text.length < 4) for (const c of ALPHABET) add(text + c);
     };
     add("");
-    for (const text of texts) {
+    const wrong = texts.filter((text) => {
       const expected = rateFieldMinor(text) === null && FIGURE_ENDINGS.some((ending) => rateFieldMinor(`${text}${ending}`) !== null);
-      expect(isFigureInProgress(text), JSON.stringify(text)).toBe(expected);
-    }
+      return isFigureInProgress(text) !== expected;
+    });
+    expect(texts.length, "every text of up to four characters, and the empty text").toBe(41_371);
+    expect(wrong).toEqual([]);
   });
 
   it("needs each ending: without it a beginning of a readable text is neither read nor on its way", () => {
