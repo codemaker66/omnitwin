@@ -1447,6 +1447,206 @@ describe("many pieces", () => {
   });
 });
 
+describe("the stagger decides first (R174)", () => {
+  /** Takes the set up, carries it three frames and lets it go; returns when it was let go. */
+  async function letGo(ids: readonly string[]): Promise<number> {
+    act(() => { carryFurniture(ids, 1, 0); });
+    await frames(3);
+    const at = now;
+    act(() => { releaseFurniture(ids); });
+    await settle();
+    return at;
+  }
+
+  /** A played voice's start on the page's clock, ms. */
+  function startPerfMs(played: Played): number {
+    return played.atMs + (played.voice.startAt - played.clockAt) * 1000;
+  }
+
+  /** The pieces that touch down from now on. */
+  function touchdownsFrom(): { readonly at: ReadonlySet<string>; readonly stop: () => void } {
+    const at = new Set<string>();
+    const stop = subscribeFurnitureLandings({
+      pickedUp: () => undefined,
+      dropStarted: () => undefined,
+      touchedDown: (id) => { at.add(id); },
+      landedInPlace: () => undefined,
+    });
+    return { at, stop };
+  }
+
+  /** A round and `chairs` chairs standing in the room before the scene mounts (nothing lands). */
+  function setOf(chairs: number): readonly string[] {
+    act(() => { usePlacementStore.getState().placeTableGroup(catalogueId("round-table-6ft"), 0, 0, 0, chairs); });
+    return usePlacementStore.getState().placedItems.map((item) => item.id);
+  }
+
+  it("crowds out voices 5 to 8 of a set of 8 drawn in one render on a Worker answering one job at a time, none of them too late, their renders ready by the gate or not (R174)", async () => {
+    // A frame lead of 4.7 ms (a 60 Hz frame, a 10 ms output, the render's 2 ms onset): four voices of one render start
+    // in step; a fifth would start 52.7 ms after the render's end, a sixth to eighth later still.
+    registry.outputLatency = 0.010;
+    drawsEveryFrame = false;
+    const ids = setOf(10);
+    await mountArmed();
+    const touched = touchdownsFrom();
+    await letGo(ids);
+    const exact = renderer.exactRenders();
+    expect(exact, "the cascade's cap").toHaveLength(8);
+    // The Worker has answered the first four, one at a time, when one render draws the whole set; the fifth's answers
+    // 25 ms after that render's end, by its end + 45 ms, the last three's after it.
+    for (const job of exact.slice(0, 4)) {
+      pass(8);
+      job.answer(8);
+      await settle();
+    }
+    await framesUntil(() => exact.every((job) => touched.at.has(job.key.split("|")[2] ?? "")));
+    drawn();
+    const drawnMs = now;
+    await settle();
+    for (const job of exact.slice(4)) {
+      pass(25);
+      if (job.state === "pending") job.answer(25);
+      await settle();
+    }
+    drawsEveryFrame = true;
+    await frames(10);
+    touched.stop();
+    expect(plays().map((played) => played.voice.tap?.played)).toEqual(["exact", "exact", "exact", "exact"]);
+    for (const played of plays()) expect(startPerfMs(played)).toBeLessThanOrEqual(drawnMs + 45 + 1e-6);
+    // Voices 5 to 8: the stagger starts each past the render's end + 45 ms, so each is crowded, ready by then or not.
+    expect(registry.drops.map((dropped) => dropped.drop)).toEqual(["crowded", "crowded", "crowded", "crowded"]);
+    for (const dropped of registry.drops) {
+      expect(dropped.drawnPerfMs).toBe(drawnMs);
+      expect(dropped.staggerStartPerfMs ?? Number.NaN, "its stagger would start it past the gate").toBeGreaterThan(drawnMs + 45);
+    }
+    expect(registry.drops.map((dropped) => (dropped.readyPerfMs ?? Number.POSITIVE_INFINITY) <= drawnMs + 45), "its render ready by the gate").toEqual([true, false, false, false]);
+  });
+
+  it("changes labels only, never which voices play: of a set of 8 drawn in one render on a Worker answering one job at a time, the same voices play, in the same order, at the same starts (R174)", async () => {
+    // A frame lead of 4.7 ms: four voices of one render start in step, at 0, 12, 24 and 36 ms after its end + 4.7 ms.
+    registry.outputLatency = 0.010;
+    const leadMs = 1000 / 60 - 10 - 2;
+    drawsEveryFrame = false;
+    const ids = setOf(10);
+    await mountArmed();
+    const touched = touchdownsFrom();
+    await letGo(ids);
+    const exact = renderer.exactRenders();
+    expect(exact, "the cascade's cap").toHaveLength(8);
+    const pieceOfJob = (job: FakeJob | undefined): string => job?.key.split("|")[2] ?? "";
+    // One job at a time: the first, third and fourth voices' renders are ready when one render draws the set; the
+    // second's, a voice in step, answers 60 ms after that render's end; the last four's after it.
+    for (const k of [0, 2, 3]) {
+      pass(8);
+      exact[k]?.answer(8);
+      await settle();
+    }
+    await framesUntil(() => exact.every((job) => touched.at.has(pieceOfJob(job))));
+    drawn();
+    const drawnMs = now;
+    await settle();
+    pass(60);
+    for (const k of [1, 4, 5, 6, 7]) {
+      const job = exact[k];
+      if (job?.state === "pending") job.answer(8);
+      await settle();
+    }
+    drawsEveryFrame = true;
+    await frames(10);
+    touched.stop();
+    // Which voices play, in order, and when: the same before and after R174.
+    const played = [...plays()].sort((a, b) => startPerfMs(a) - startPerfMs(b));
+    expect(played.map((voice) => pieceOfJob(renderedBy.get(voice.voice.render)))).toEqual([0, 2, 3].map((k) => pieceOfJob(exact[k])));
+    played.forEach((voice, i) => {
+      const slot = [0, 2, 3][i] ?? Number.NaN;
+      expect(startPerfMs(voice) - drawnMs, `voice ${String(slot)}`).toBeCloseTo(12 * slot + leadMs, 6);
+    });
+    // Only the labels moved: the second voice, in step, too late; the last four, past the gate, crowded, though none
+    // was ready.
+    expect(registry.drops.filter((dropped) => dropped.drop === "too-late").map((dropped) => (dropped.staggerStartPerfMs ?? Number.NaN) <= drawnMs + 45)).toEqual([true]);
+    expect(registry.drops.filter((dropped) => dropped.drop === "crowded")).toHaveLength(4);
+    expect(registry.drops).toHaveLength(5);
+  });
+
+  it("drops as too late a voice the stagger lets start in step whose render answers too late to start there (R174)", async () => {
+    registry.outputLatency = 0.010;
+    drawsEveryFrame = false;
+    const ids = setOf(3);
+    await mountArmed();
+    const touched = touchdownsFrom();
+    await letGo(ids);
+    const exact = renderer.exactRenders();
+    expect(exact).toHaveLength(4);
+    // Every render ready but one chair's, a voice in step with the render that draws the set.
+    for (const [k, job] of exact.entries()) if (k !== 1) job.answer(8);
+    await settle();
+    await framesUntil(() => ids.every((id) => touched.at.has(id)));
+    drawn();
+    const drawnMs = now;
+    await settle();
+    // Its render answers 60 ms after that render's end, past the end + 45 ms.
+    pass(60);
+    exact[1]?.answer(30);
+    await settle();
+    drawsEveryFrame = true;
+    await frames(10);
+    touched.stop();
+    expect(plays()).toHaveLength(3);
+    expect(registry.drops).toEqual([expect.objectContaining({ drop: "too-late", drawnPerfMs: drawnMs, readyPerfMs: null })]);
+    const [late] = registry.drops;
+    expect(late?.staggerStartPerfMs ?? Number.NaN, "the stagger let it start in step").toBeLessThanOrEqual(drawnMs + 45);
+  });
+
+  // How many voices of one render start in step (R164 (4), R173): the k-th (from 0) is slotted 12k ms after the
+  // render's end and starts its frame's lead L after its slot, by the end + 45 ms, so
+  //   n = min(4, floor((45 - L) / 12) + 1),   L = frameLeadFor = max(0, presentDelay - outputLatency - onset).
+  // A frame drawn 1/64 s after the last (presentDelay 15.625 ms, exact in binary), the render's 2 ms onset and an
+  // output latency of 4.625 ms give L = 9.00 ms exactly: four start, the fourth at the render's end + 45.00 ms. An
+  // output latency of 4.615 ms gives L = 9.01 ms: three start, and the fourth, whose stagger would start it at
+  // + 45.01 ms, is crowded.
+  it.each([
+    [0.004625, 9, 4],
+    [0.004615, 9.01, 3],
+  ])("starts the voices of a set of 4 drawn in one render as its frame's lead allows: an output latency of %f s, a lead of %f ms, %i in step (R174)", async (outputLatency, leadMs, inStep) => {
+    registry.outputLatency = outputLatency;
+    drawsEveryFrame = false;
+    const ids = setOf(3);
+    await mountArmed();
+    const touched = touchdownsFrom();
+    await letGo(ids);
+    await answerAll();
+    await framesUntil(() => ids.every((id) => touched.at.has(id)));
+    // Two frames R3F reads exactly 1/64 s apart, then a render ending on a whole millisecond draws the set.
+    const wholeSecond = Math.ceil(seconds) + 1;
+    seconds = wholeSecond;
+    frame();
+    seconds = wholeSecond + 1 / 64;
+    frame();
+    pass(Math.ceil(now) - now);
+    drawn();
+    const drawnMs = now;
+    await settle();
+    drawsEveryFrame = true;
+    await frames(10);
+    touched.stop();
+    const played = [...plays()].sort((a, b) => startPerfMs(a) - startPerfMs(b));
+    expect(played).toHaveLength(inStep);
+    played.forEach((voice, k) => {
+      expect(voice.voice.frameLeadMs, `voice ${String(k)}'s lead`).toBe(leadMs);
+      expect(startPerfMs(voice) - drawnMs, `voice ${String(k)}`).toBeCloseTo(12 * k + leadMs, 6);
+    });
+    if (inStep === 4) {
+      const fourth = played[3];
+      if (fourth === undefined) throw new Error("no fourth voice");
+      expect(startPerfMs(fourth) - drawnMs, "the fourth at the render's end + 45.00 ms").toBeCloseTo(45, 6);
+      expect(registry.drops).toEqual([]);
+    } else {
+      expect(registry.drops).toEqual([expect.objectContaining({ drop: "crowded", drawnPerfMs: drawnMs })]);
+      expect(registry.drops[0]?.staggerStartPerfMs ?? Number.NaN).toBeCloseTo(drawnMs + 45.01, 6);
+    }
+  });
+});
+
 // --- A voice finished before its exact render answers (R125) -----------------------------------
 
 describe("a voice finished before its exact render answers (R125)", () => {
@@ -1607,33 +1807,28 @@ describe("a cascade's voices on a Worker running one job at a time (R105)", () =
 
   /**
    * Every voice the driver dropped "crowded", as the rig re-derives its class
-   * from the tap's raw fields (R165): its render ready by its drawn render's
-   * end + 45 ms, and the start R113's stagger gave it after that.
+   * from the tap's raw fields (R165, R174): the start R113's stagger gave it
+   * after its drawn render's end + 45 ms, whatever its render's readiness.
    */
   function expectCrowdedByRule(): void {
     for (const dropped of registry.drops.filter((entry) => entry.drop === "crowded")) {
       const drawnMs = dropped.drawnPerfMs ?? Number.NaN;
-      expect(dropped.readyPerfMs ?? Number.POSITIVE_INFINITY, "ready by its drawn render's end + 45 ms").toBeLessThanOrEqual(drawnMs + 45);
       expect(dropped.staggerStartPerfMs ?? Number.NaN, "its stagger would start it after").toBeGreaterThan(drawnMs + 45);
     }
   }
 
   /**
    * The drops R113's stagger alone decided: voices it would start after their
-   * drawn render's end + 45 ms, each labelled as the rig re-derives it (R165):
-   * "crowded" if its render was ready by then, "too-late" if not.
+   * drawn render's end + 45 ms, each labelled "crowded", as the rig
+   * re-derives it, whatever its render's readiness (R165, R174).
    */
   function droppedByStagger(): readonly VenSoundTapDrop[] {
     const out = registry.drops.filter((dropped) => (dropped.staggerStartPerfMs ?? Number.NEGATIVE_INFINITY) > (dropped.drawnPerfMs ?? Number.POSITIVE_INFINITY) + 45);
-    for (const dropped of out) {
-      const drawnMs = dropped.drawnPerfMs ?? Number.NaN;
-      const ready = dropped.readyPerfMs !== null && dropped.readyPerfMs !== undefined && dropped.readyPerfMs <= drawnMs + 45;
-      expect(dropped.drop, "labelled by R165's rule").toBe(ready ? "crowded" : "too-late");
-    }
+    for (const dropped of out) expect(dropped.drop, "labelled by R174's rule").toBe("crowded");
     return out;
   }
 
-  it("plays the voices of a set let go its render lets start in step, renders answered one at a time 25 ms apart, drops the rest by R165's rule, and the class stays on exact renders (R105, R173)", async () => {
+  it("plays the voices of a set let go its render lets start in step, renders answered one at a time 25 ms apart, crowds out the rest by R174's rule, and the class stays on exact renders (R105, R173, R174)", async () => {
     const ids = setStanding();
     await mountArmed();
     const fromMs = await letGo(ids);
@@ -1643,10 +1838,10 @@ describe("a cascade's voices on a Worker running one job at a time (R105)", () =
     const played = byStart();
     expect(played).toHaveLength(inStepPerRender(played[0]?.voice.frameLeadMs ?? Number.NaN));
     expect(played.map((voice) => voice.voice.tap?.played)).toEqual(["exact", "exact", "exact"]);
-    // The other five the stagger would start past the render's end + 45 ms: the one whose render was ready by then
-    // crowded, the four whose renders were still to come too late.
+    // The other five the stagger would start past the render's end + 45 ms: each crowded, the one whose render was
+    // ready by then and the four whose renders were still to come alike (R174).
     expect(droppedByStagger()).toHaveLength(5);
-    expect(registry.drops.map((dropped) => dropped.drop)).toEqual(["crowded", "too-late", "too-late", "too-late", "too-late"]);
+    expect(registry.drops.map((dropped) => dropped.drop)).toEqual(["crowded", "crowded", "crowded", "crowded", "crowded"]);
     // The policy judges none of them: the class stays on exact renders. Each dropped voice's queued render is let go (R125).
     expect(localStorage.getItem(RENDER_MODE_STORAGE_KEY)).toBeNull();
     expect(renderer.pendingExact()).toEqual([]);
@@ -2401,7 +2596,7 @@ describe("a cascade's voices on a Worker running one job at a time (R105)", () =
       startsAfter(contactMs).forEach((start, k) => { expect(start, `voice ${String(k)} on time`).toBeCloseTo(planned[k] ?? Number.NaN, 9); });
     });
 
-    it("logs as failed, not too late, a voice in step whose render failed and whose drawn render's end + 45 ms passed, and as R165 has it each the stagger crowded out (fix-3 nit, R165)", async () => {
+    it("logs as failed, not too late, a voice in step whose render failed and whose drawn render's end + 45 ms passed, and as crowded each the stagger crowded out (fix-3 nit, R165, R174)", async () => {
       vi.stubGlobal("reportError", vi.fn());
       remount();
       localStorage.setItem(RENDER_MODE_STORAGE_KEY, JSON.stringify({ light: "exact", table: "exact" }));
@@ -2426,8 +2621,8 @@ describe("a cascade's voices on a Worker running one job at a time (R105)", () =
       const byStagger = droppedByStagger();
       const inStep = registry.drops.filter((dropped) => !byStagger.includes(dropped)).map((dropped) => dropped.drop);
       expect(inStep).toEqual(["failed", "failed", "failed"]);
-      // The four the stagger crowded out, never ready: too late by R165's rule.
-      expect(byStagger.map((dropped) => dropped.drop)).toEqual(["too-late", "too-late", "too-late", "too-late"]);
+      // The four the stagger crowded out, never ready: crowded by R174's rule, whatever their renders.
+      expect(byStagger.map((dropped) => dropped.drop)).toEqual(["crowded", "crowded", "crowded", "crowded"]);
     });
 
     it("finishes, as one voice, a voice whose exact render answers after its variant was scheduled but by its slot (R108, R173)", async () => {

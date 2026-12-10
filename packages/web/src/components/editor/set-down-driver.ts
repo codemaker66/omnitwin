@@ -15,7 +15,7 @@ import {
   type SetDownRenderer,
 } from "../../lib/set-down/renderer.js";
 import { playsAsRendered, respatializeSetDown, type SetDownDirect } from "../../lib/set-down/respatialize.js";
-import { HEARD_WINDOW_S, LATEST_PRESENT_S, crowdedOrLate, frameLeadFor, presentDelayFor, startsInStep } from "../../lib/set-down/timing.js";
+import { HEARD_WINDOW_S, LATEST_PRESENT_S, crowdedByStagger, frameLeadFor, presentDelayFor, startsInStep } from "../../lib/set-down/timing.js";
 import {
   beginSetDownBatch,
   getPlannerSoundSettings,
@@ -70,8 +70,9 @@ import { SetDownRoom, spaceKeyOf } from "./set-down-room.js";
 //   surfaces and room, scheduled 1/30 s before the slot to start exactly at it
 //   (R108); its exact render, if that arrives in time. Nothing starts more than
 //   45 ms after its drawn render's end, its deadline (R164 (4)): a voice the
-//   stagger would start later is dropped "crowded" if a render was ready for
-//   it by then, else "too-late" (R165), and one never drawn within 10 s is
+//   stagger would start later is dropped "crowded", whatever its render's
+//   readiness (R165, R174), one the stagger lets start in step but no render
+//   is ready to start is "too-late", and one never drawn within 10 s is
 //   dropped "undrawn" (R171 (4)); the tap logs why, with the times the rig
 //   re-derives the class from. The policy judges each voice against its slot.
 //   The surfaces under its feet are read again at its draw; a change takes a
@@ -226,7 +227,7 @@ interface Contact {
   dueRan: boolean;
   /** A variant was scheduled for the slot, so the exact render need not play. */
   covered: boolean;
-  /** Its stagger starts it past its deadline: it waits only to be labelled (R165). */
+  /** Its stagger starts it past its deadline: crowded, it waits for that deadline only to be dropped (R174). */
   crowded: boolean;
   timer: ReturnType<typeof setTimeout> | null;
 }
@@ -730,8 +731,9 @@ export function startSetDownDriver(camera: () => Camera, venue: boolean | null):
    * `drawnMs` (R162, R163): what plays now, or at its slot, and how the policy
    * hears it. Its slot is that render's end, spaced by the motion's 12 ms
    * stagger from the voice before it (R173); its deadline is the drawn time + 45 ms
-   * (R164 (4)). One whose stagger would start it past that is dropped:
-   * "crowded" when a render was ready for it in time, else "too-late" (R165).
+   * (R164 (4)). One whose stagger would start it past that is dropped
+   * "crowded", whatever its render's readiness: no render could start it in
+   * step (R165, R174).
    */
   const land = (flight: Flight, presentDelay: number, drawnMs: number): void => {
     if (flight.done) return;
@@ -774,7 +776,7 @@ export function startSetDownDriver(camera: () => Camera, venue: boolean | null):
     // A kept variant is a render ready for it by now (R165).
     if (ready !== null && flight.readyPerfMs === null) flight.readyPerfMs = nowMs();
     flight.staggerStartMs = shiftedSlotMs(flight, slotMs) + frameLeadFor(clock, presentDelay, ready?.onsetSeconds ?? 0) * 1000;
-    if (!startsInStep(flight.staggerStartMs, drawnMs)) {
+    if (crowdedByStagger(drawnMs, flight.staggerStartMs) !== null) {
       flight.batch.slotted = chain.slotted;
       flight.batch.lastSlotMs = chain.last;
       crowdedOut(flight, contact, ready !== null);
@@ -866,20 +868,21 @@ export function startSetDownDriver(camera: () => Camera, venue: boolean | null):
   };
 
   /**
-   * A voice its stagger would start past its deadline (R164 (5)): "crowded" if
-   * a render was ready for it by then, else "too-late" (R165), decided at its
-   * deadline when its exact render may still answer.
+   * A voice its stagger would start past its deadline (R164 (5)): "crowded",
+   * whatever its render's readiness (R174). One with a render ready is dropped
+   * at once; one whose render is still to come is dropped at its deadline, as
+   * before R174, its queued render left to the Worker until then, so R174
+   * moves the label alone.
    */
   const crowdedOut = (flight: Flight, contact: Contact, ready: boolean): void => {
-    const staggerStartMs = flight.staggerStartMs ?? contact.drawnMs;
     if (ready) {
-      drop(flight, crowdedOrLate(flight.readyPerfMs ?? nowMs(), contact.drawnMs, staggerStartMs) ?? "crowded");
+      drop(flight, "crowded");
       return;
     }
     contact.crowded = true;
     contact.timer = setTimeout(() => {
       contact.timer = null;
-      if (!flight.done) drop(flight, crowdedOrLate(flight.readyPerfMs, contact.drawnMs, staggerStartMs) ?? "too-late");
+      if (!flight.done) drop(flight, "crowded");
     }, Math.max(0, contact.deadlineMs - nowMs()));
   };
 

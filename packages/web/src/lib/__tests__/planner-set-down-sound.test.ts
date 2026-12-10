@@ -1318,6 +1318,29 @@ describe("sounds scheduled when the context is suspended (R133)", () => {
   });
 });
 
+describe("a set-down stopped before it began (R174)", () => {
+  it("marks on the tap a voice Off stopped before it began, and not one already started", () => {
+    // The timers alone: the page's clock stays the test's own.
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    window.history.replaceState(null, "", "/plan/stub?soundtap=1");
+    armPlannerSound();
+    const batch = beginSetDownBatch(2);
+    expect(batch?.play(voice({ startAt: context.currentTime }))).toBe(true);
+    nowMs += 50;
+    expect(batch?.play(voice({ startAt: context.currentTime + 0.5 }))).toBe(true);
+    // The first has begun; the second is still 0.45 s ahead when Off comes.
+    context.currentTime += 0.05;
+    nowMs += 10;
+    setPlannerSoundMode("off");
+    vi.advanceTimersByTime(100);
+    expect(context.started.map((source) => source.stopped)).toEqual([true, true]);
+    const log = window.__venSoundTap?.log ?? [];
+    expect(log).toHaveLength(2);
+    expect(log[0]?.stoppedBeforeStartPerfMs, "begun: it played").toBeUndefined();
+    expect(log[1]?.stoppedBeforeStartPerfMs, "stopped before it began").toBe(nowMs);
+  });
+});
+
 describe("a long session's fatigue (R26, N2)", () => {
   it("counts only the set-downs that start: 25 dropped ones leave the next at full level", () => {
     armPlannerSound();

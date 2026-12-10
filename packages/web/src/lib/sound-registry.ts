@@ -861,6 +861,8 @@ let plannerFatigue = new SetDownFatigue();
 let plannerResuming: Promise<void> | null = null;
 /** Every sound started on the context and not yet ended: stopped before any suspension (R133). */
 const plannerSources = new Set<AudioScheduledSourceNode>();
+/** Each set-down among them, while the tap is on: its start on the context's clock and its tap entry (R174). */
+const setDownTapEntries = new Map<AudioScheduledSourceNode, { readonly at: number; readonly entry: VenSoundTapEntry }>();
 /** A suspension still settling: Safari and Firefox keep the state "running" until it has (N6). */
 let plannerSuspending: Promise<void> | null = null;
 /** How many arming surfaces are mounted: the context is suspended when the last one goes (N5). */
@@ -995,9 +997,15 @@ function restartPlannerSilenceTimer(afterMs = PLANNER_SOUND_SILENCE_SUSPEND_MS, 
   }, afterMs);
 }
 
-/** Stops every sound started on the context and not yet ended (R133). */
+/**
+ * Stops every sound started on the context and not yet ended (R133). With the
+ * tap on, a set-down stopped before it began is marked on it (R174).
+ */
 function stopPlannerSources(): void {
+  const nowSeconds = plannerLive?.context.currentTime ?? Number.POSITIVE_INFINITY;
   for (const source of plannerSources) {
+    const tapped = setDownTapEntries.get(source);
+    if (tapped !== undefined && tapped.at > nowSeconds) tapped.entry.stoppedBeforeStartPerfMs = performance.now();
     try {
       source.stop();
     } catch {
@@ -1005,6 +1013,7 @@ function stopPlannerSources(): void {
     }
   }
   plannerSources.clear();
+  setDownTapEntries.clear();
 }
 
 /**
@@ -1680,6 +1689,7 @@ function startSetDownVoice(graph: PlannerGraph, voice: SetDownVoice, levelDb: nu
   send.connect(graph.room);
   source.onended = () => {
     plannerSources.delete(source);
+    setDownTapEntries.delete(source);
     source.disconnect();
     level.disconnect();
     dry.disconnect();
@@ -1687,7 +1697,8 @@ function startSetDownVoice(graph: PlannerGraph, voice: SetDownVoice, levelDb: nu
   };
   source.start(atSeconds);
   plannerSources.add(source);
-  plannerTap?.log.push({
+  if (plannerTap === null) return;
+  const entry: VenSoundTapEntry = {
     startAt: atSeconds,
     levelDb,
     directGain: voice.directGain,
@@ -1696,7 +1707,9 @@ function startSetDownVoice(graph: PlannerGraph, voice: SetDownVoice, levelDb: nu
     outputLatency,
     ...setDownTapTimes(voice, { atMs, at: atSeconds }, context),
     ...voice.tap,
-  });
+  };
+  plannerTap.log.push(entry);
+  setDownTapEntries.set(source, { at: atSeconds, entry });
 }
 
 /**
@@ -1957,6 +1970,12 @@ export interface VenSoundTapEntry {
   readonly workMs?: number;
   /** Set only when the voice was dropped rather than played. */
   readonly miss?: SetDownMiss;
+  /**
+   * Page time a voice scheduled ahead was stopped before it began (Off,
+   * leaving, a suspension; R133): it never played (R174). Set after the entry
+   * is logged.
+   */
+  stoppedBeforeStartPerfMs?: number;
 }
 
 /**
@@ -2088,6 +2107,7 @@ export function __resetPlannerSoundForTests(): void {
   plannerLastAudible = "quiet";
   plannerBufferCache.clear();
   plannerSources.clear();
+  setDownTapEntries.clear();
   plannerSuspending = null;
   for (const stop of [...plannerWaitingExpiries]) stop();
   plannerWaitingExpiries.clear();

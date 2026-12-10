@@ -43,14 +43,14 @@ export function startsInStep(startPerfMs: number, drawnPerfMs: number): boolean 
 }
 
 /**
- * Why a voice R113's and R142's stagger would start out of step is dropped
- * (R165): "crowded" only when its render was ready by its drawn render's end
- * + 45 ms, so the stagger alone kept it out; "too-late" when it was not. Null
- * when the stagger lets it start in step.
+ * The stagger decides first (R174, refining R165): a voice R113's and R142's
+ * stagger would start past its gate, its drawn render's end + 45 ms, is
+ * "crowded", a drop by rule, whatever its render's readiness, since no render
+ * could start it in step. Null when the stagger lets it start in step: there a
+ * render not ready to start it is the caller's "too-late".
  */
-export function crowdedOrLate(readyPerfMs: number | null, drawnPerfMs: number, staggerStartPerfMs: number): "crowded" | "too-late" | null {
-  if (startsInStep(staggerStartPerfMs, drawnPerfMs)) return null;
-  return readyPerfMs !== null && readyPerfMs <= drawnPerfMs + HEARD_WINDOW_S * 1000 ? "crowded" : "too-late";
+export function crowdedByStagger(drawnPerfMs: number, staggerStartPerfMs: number): "crowded" | null {
+  return startsInStep(staggerStartPerfMs, drawnPerfMs) ? null : "crowded";
 }
 
 /** A 240 Hz display's frame: the soonest a stepped frame is shown. */
