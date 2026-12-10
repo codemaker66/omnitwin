@@ -106,7 +106,12 @@ describe("KitTableSchema", () => {
   it("accepts a table and refuses extra fields", () => {
     const t = tableAt(1, 10);
     expect(KitTableSchema.safeParse(t).success).toBe(true);
-    expect(KitTableSchema.safeParse({ ...t, shape: "round" }).success).toBe(false);
+    expect(KitTableSchema.safeParse({ ...t, shape: "round" }).success).toBe(true);
+    expect(KitTableSchema.safeParse({ ...t, shape: "rectangular" }).success).toBe(true);
+    expect(KitTableSchema.safeParse({ ...t, shape: "top-table" }).success).toBe(true);
+    expect(KitTableSchema.safeParse({ ...t, shape: "oval" }).success).toBe(false);
+    expect(KitTableSchema.safeParse({ ...t, planTableId: uuid(99) }).success).toBe(true);
+    expect(KitTableSchema.safeParse({ ...t, color: "red" }).success).toBe(false);
   });
 
   it("bounds number 1 to 999, name 60 and seats 1 to 24", () => {

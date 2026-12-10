@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import { toCsv } from "../../lib/guest-list/export.js";
 import { SEATS_DEFAULT, SEATS_MAX, SEATS_MIN, TABLES_MAX, type GuestList } from "../../lib/guest-list/model.js";
 import type { Sheet } from "../../lib/guest-list/paper.js";
-import type { PlanTables } from "../../lib/guest-list/plan-tables.js";
+import type { PlanTableSpec, PlanTables } from "../../lib/guest-list/plan-tables.js";
 import { seatEveryone, summary } from "../../lib/guest-list/seating.js";
 import { ActivityIndicator, ActivityStatus } from "../shared/Activity.js";
 import { counted, keepingLine, NOT_YET_PRINTED, printedOn, shortDay, weekday } from "./words.js";
@@ -19,7 +19,7 @@ import { counted, keepingLine, NOT_YET_PRINTED, printedOn, shortDay, weekday } f
 /** What the one read of the plan found. */
 export type RoomState =
   | { readonly status: "waiting" }
-  | { readonly status: "ready"; readonly name: string; readonly tables: PlanTables }
+  | { readonly status: "ready"; readonly name: string; readonly tables: PlanTables; readonly tableSpecs?: readonly PlanTableSpec[] }
   | { readonly status: "failed" };
 
 export type NextStep =
@@ -113,6 +113,7 @@ export function GuestPanel(props: GuestPanelProps): ReactElement {
     { sheet: "table-plan", label: "Table plan for the door", aside: list.paperVersion > 0 ? `Version ${String(list.paperVersion)}` : NOT_YET_PRINTED },
     { sheet: "by-table", label: "Guests by table", aside: counted(counts.tables, "table", "tables") },
     { sheet: "place-cards", label: "Place cards", aside: counted(counts.seated, "card", "cards") },
+    { sheet: "host-guide", label: "Host & VIP guide", aside: "Private · portraits" },
     { sheet: "covers", label: "Covers by table, for the caterer", aside: "No names" },
   ];
 

@@ -44,12 +44,18 @@ const MS_PER_DAY = 86_400_000;
 // Schemas
 // ---------------------------------------------------------------------------
 
+export const TABLE_SHAPES = ["round", "rectangular", "top-table"] as const;
+export const TableShapeSchema = z.enum(TABLE_SHAPES);
+export type TableShape = z.infer<typeof TableShapeSchema>;
+
 export const GuestSchema = z.strictObject({
   id: z.uuid(),
   name: z.string().min(1).max(GUEST_NAME_MAX),
   party: z.string().max(PARTY_MAX),
   tableId: z.uuid().nullable(),
   seat: z.number().int().min(SEATS_MIN).max(SEATS_MAX).nullable(),
+  /** Optional local portrait id stored in the separate device photo store; never holds pixels or filenames. */
+  photoId: z.uuid().nullable().optional(),
 });
 
 export const KitTableSchema = z.strictObject({
@@ -57,6 +63,10 @@ export const KitTableSchema = z.strictObject({
   number: z.number().int().min(1).max(TABLE_NUMBER_MAX),
   name: z.string().max(TABLE_NAME_MAX),
   seats: z.number().int().min(SEATS_MIN).max(SEATS_MAX),
+  /** Visual table geometry for seating rings and paper diagrams. Defaults to "round" when omitted. */
+  shape: TableShapeSchema.optional(),
+  /** Optional link to the placed dining table UUID in the room plan. */
+  planTableId: z.uuid().nullable().optional(),
 });
 
 /** "YYYY-MM-DD" that names a real calendar day (2027-02-30 is refused). */

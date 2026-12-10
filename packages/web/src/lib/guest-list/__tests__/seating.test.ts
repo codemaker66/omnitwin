@@ -21,6 +21,9 @@ import {
   removeTable,
   seatEveryone,
   moveGuest,
+  swapSeats,
+  setGuestPhoto,
+  setTableShape,
   summary,
 } from "../seating.js";
 
@@ -682,5 +685,36 @@ describe("no function carries a guest's name in a refusal", () => {
     for (const r of results) {
       expect(JSON.stringify(r)).not.toContain("Secret");
     }
+  });
+});
+
+describe("swapSeats, setGuestPhoto and setTableShape", () => {
+  it("swaps two seated guests atomically and swaps an unseated guest into an occupied seat", () => {
+    const base = seatEveryone(setTables(listOf(people(3)), 1, 2, tableIds(1)));
+    const swapped = swapSeats(base, uuid(1000), uuid(1001));
+    expect(swapped.guests[0]).toMatchObject({ tableId: uuid(5000), seat: 2 });
+    expect(swapped.guests[1]).toMatchObject({ tableId: uuid(5000), seat: 1 });
+    expectInvariant(swapped);
+
+    const replaced = swapSeats(swapped, uuid(1002), uuid(1000));
+    expect(replaced.guests[2]).toMatchObject({ tableId: uuid(5000), seat: 2 });
+    expect(replaced.guests[0]).toMatchObject({ tableId: null, seat: null });
+    expectInvariant(replaced);
+  });
+
+  it("attaches and clears a guest portrait id and updates table shape while marking changedSincePrint", () => {
+    const base = { ...setTables(listOf(people(1)), 1, 8, tableIds(1)), changedSincePrint: false };
+    const photoId = uuid(9001);
+    const withPhoto = setGuestPhoto(base, uuid(1000), photoId);
+    expect(withPhoto.guests[0]?.photoId).toBe(photoId);
+    expect(withPhoto.changedSincePrint).toBe(true);
+
+    const cleared = setGuestPhoto({ ...withPhoto, changedSincePrint: false }, uuid(1000), null);
+    expect(cleared.guests[0]?.photoId).toBeUndefined();
+    expect(cleared.changedSincePrint).toBe(true);
+
+    const shaped = setTableShape({ ...cleared, changedSincePrint: false }, uuid(5000), "top-table");
+    expect(shaped.tables[0]?.shape).toBe("top-table");
+    expect(shaped.changedSincePrint).toBe(true);
   });
 });

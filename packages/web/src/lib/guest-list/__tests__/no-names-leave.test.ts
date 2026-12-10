@@ -8,10 +8,13 @@ import { NEVER_REPORTED_PAGES } from "../../../observability/web-vitals.js";
 import { useGuestListStore } from "../../../stores/guest-list-store.js";
 import { toCsv } from "../export.js";
 import { GUESTS_MAX, emptyGuestList, repairGuestList, type GuestList } from "../model.js";
-import { byTable, covers, markPrinted, placeCards, tablePlanAZ } from "../paper.js";
+import { byTable, covers, hostGuide, markPrinted, placeCards, tablePlanAZ } from "../paper.js";
+import { matchPhotoFilenames } from "../photo-normalize.js";
 import { parsePaste, takeNames, type ColumnPick } from "../parse-paste.js";
-import { addGuests, moveGuest, removeTable, renameGuest, seatEveryone, setTables, summary } from "../seating.js";
-import { createGuestListStore } from "../store.js";
+import { addGuests, moveGuest, removeTable, renameGuest, seatEveryone, setGuestPhoto, setTableShape, setTables, summary, swapSeats } from "../seating.js";
+import { createGuestListStore, createGuestPhotoStore } from "../store.js";
+import { compactSeatLabel, guestInitials, guestMonogram, partyTone } from "../table-ring-layout.js";
+import { isLocalPortraitUrl } from "../use-guest-photos.js";
 
 // ---------------------------------------------------------------------------
 // The kit's central promise: no guest's name leaves the device and none reaches
@@ -397,10 +400,12 @@ const ADDRESS_ATTRIBUTES: ReadonlySet<string> = new Set(["href", "src", "srcSet"
 
 /** The names every class, id, tag or pointer to an id is built from, as they stand. */
 const ID_FILES = [
+  "components/guest-list/BulkPhotoMatch.tsx",
   "components/guest-list/GuestPanel.tsx",
   "components/guest-list/GuestPaste.tsx",
   "components/guest-list/GuestRows.tsx",
   "components/guest-list/GuestTables.tsx",
+  "components/guest-list/TableRing.tsx",
   "pages/GuestListPage.tsx",
 ] as const;
 
@@ -429,6 +434,7 @@ const ALLOWED_IN_ADDRESSES: Allowed = new Map<string, Allowance>([
   ["KIT_PARAM", { why: "the fixed word kit", files: ["pages/GuestPaperPage.tsx"] }],
   ["SHEET_PARAM", { why: "the fixed word sheet", files: ["pages/GuestPaperPage.tsx"] }],
   ["search", { why: "the address's own query string, read from the router or the window: an address, not a guest", files: ["lib/guest-list/kit-switch.ts", "pages/GuestPaperPage.tsx"] }],
+  ["photoUrl", { why: "a local browser blob: URL made from normalized local IndexedDB image bytes via useGuestPhotos (gated by isLocalPortraitUrl); never a remote URL and never carries a guest's name", files: ["components/guest-list/GuestAvatar.tsx", "components/guest-list/TableRingPrint.tsx"] }],
 ]);
 
 /** Every name a class, id, tag or pointer to an id in the file is built from; a spread onto a DOM element counts as one. */
@@ -534,6 +540,8 @@ const INPUT_TYPES_WITH_NO_TEXT: ReadonlyMap<string, string> = new Map([
   ["date", "holds a calendar day, never a name; no browser spells a date or offers to keep one as text"],
   ["number", "holds a count (tables, seats); no browser spells a number"],
   ["checkbox", "holds a yes or no; there is no text in it"],
+  ["file", "picks local image bytes from the device; no browser sends a file picker to a spelling service or autofills names"],
+  ["range", "holds a numeric crop slider for framing a portrait; no text"],
 ]);
 
 /** Every text `<input>` and every `<textarea>` carries `spellCheck={false}` and `autoComplete="off"`. */
@@ -1265,5 +1273,45 @@ describe("a canary name through the kit", () => {
     await noReject(() => useGuestListStore.getState().eraseList());
     expect(carriesCanary(useGuestListStore.getState().list)).toBe(false);
     expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it("portraits stay local-only: only blob: URLs pass isLocalPortraitUrl and portrait helpers never leak the canary", async () => {
+    expect(isLocalPortraitUrl("blob:https://venviewer.com/abc-123")).toBe(true);
+    expect(isLocalPortraitUrl(`https://evil.example/${CANARY}.jpg`)).toBe(false);
+    expect(isLocalPortraitUrl(`http://evil.example/${CANARY}.jpg`)).toBe(false);
+    expect(isLocalPortraitUrl("data:image/png;base64,AAAA")).toBe(false);
+    expect(isLocalPortraitUrl("javascript:alert(1)")).toBe(false);
+
+    const parsed = parsePaste(PASTE);
+    const base = seatEveryone(
+      setTables(
+        addGuests(emptyGuestList(PLAN, NOW), takeNames(parsed, pickFrom(parsed), GUESTS_MAX).guests, [uuid(201), uuid(202), uuid(203)]),
+        2,
+        4,
+        [TABLE_A, TABLE_B],
+      ),
+    );
+    const withPhoto = setGuestPhoto(setTableShape(base, TABLE_A, "top-table"), uuid(201), uuid(701));
+    const swapped = swapSeats(withPhoto, uuid(201), uuid(202));
+    expect(canaryPaths(swapped)).toEqual(["guests[0].name"]);
+    expect(carriesCanary(partyTone(CANARY))).toBe(false);
+    expect(guestInitials(CANARY)).toBe("C.");
+    expect(guestMonogram(CANARY)).toBe("C");
+    expect(compactSeatLabel(CANARY, "initials")).toBe("C.");
+    const guide = hostGuide(swapped);
+    expect(canaryPaths(guide)).toHaveLength(1);
+    expect(canaryPaths(guide)[0]).toMatch(/^\[\d+\]\.guests\[\d+\]\.name$/);
+    const matched = matchPhotoFilenames([{ name: `${CANARY}.jpg` }], swapped.guests);
+    expect(matched.matched.map((m) => m.guestId)).toEqual([uuid(201)]);
+
+    // Deleting a list removes its portraits from the device photo store too.
+    const listBackend = memoryBackend();
+    const photoBackend = memoryBackend();
+    const photoStore = createGuestPhotoStore(withBackend<unknown>(photoBackend));
+    const listStore = createGuestListStore(withBackend<unknown>(listBackend), undefined, photoStore);
+    expect(await photoStore.put(PLAN, uuid(701), { bytes: new Uint8Array([1, 2, 3]), contentType: "image/webp" })).toBe(true);
+    expect((await listStore.save(swapped, null)).kind).toBe("saved");
+    await listStore.erase(PLAN);
+    expect(await photoStore.get(PLAN, uuid(701))).toBeNull();
   });
 });

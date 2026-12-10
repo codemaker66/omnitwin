@@ -10,9 +10,164 @@
 
 import { openCache, type CacheHandle } from "../idb-cache.js";
 import { GuestListSchema, deleteAfter, keptByLaterKit, removedFromWhenUnreadable, repairGuestList, type GuestList } from "./model.js";
+import type { NormalizedPhotoType } from "./photo-normalize.js";
 
 export const GUEST_LIST_DB = "venviewer-guest-lists";
 export const GUEST_LIST_STORE = "lists";
+export const GUEST_PHOTOS_DB = "venviewer-guest-photos";
+export const GUEST_PHOTOS_STORE = "photos";
+
+/** One normalized portrait kept strictly on this device, keyed by `${planId}:${photoId}`. */
+export interface GuestPhotoRecord {
+  readonly bytes: Uint8Array;
+  readonly contentType: NormalizedPhotoType;
+}
+
+export interface GuestPhotoStore {
+  put(planId: string, photoId: string, record: GuestPhotoRecord): Promise<boolean>;
+  get(planId: string, photoId: string): Promise<GuestPhotoRecord | null>;
+  remove(planId: string, photoId: string): Promise<void>;
+  /** Remove every portrait belonging to `planId` (called when a list is erased or swept). */
+  erasePlan(planId: string): Promise<void>;
+  /** Remove any portrait of `planId` whose id is no longer in `keepPhotoIds`. */
+  prunePlan(planId: string, keepPhotoIds: ReadonlySet<string>): Promise<void>;
+  /** Remove any portrait whose plan id is not in `keptPlanIds`. */
+  sweepOrphans(keptPlanIds: ReadonlySet<string>): Promise<void>;
+}
+
+export function photoRecordKey(planId: string, photoId: string): string {
+  return `${planId}:${photoId}`;
+}
+
+function isPhotoRecord(value: unknown): value is GuestPhotoRecord {
+  if (typeof value !== "object" || value === null) return false;
+  const candidate = value as { bytes?: unknown; contentType?: unknown };
+  const validBytes = candidate.bytes instanceof Uint8Array && candidate.bytes.byteLength > 0;
+  const validType = candidate.contentType === "image/webp" || candidate.contentType === "image/jpeg";
+  return validBytes && validType;
+}
+
+export function createGuestPhotoStore(handle: CacheHandle<unknown>): GuestPhotoStore {
+  return {
+    async put(planId, photoId, record) {
+      if (!isPhotoRecord(record)) return false;
+      try {
+        const key = photoRecordKey(planId, photoId);
+        await handle.put(key, record);
+        const back = await handle.get(key);
+        return back !== null && isPhotoRecord(back.value);
+      } catch {
+        return false;
+      }
+    },
+    async get(planId, photoId) {
+      try {
+        const stored = await handle.get(photoRecordKey(planId, photoId));
+        return stored !== null && isPhotoRecord(stored.value) ? stored.value : null;
+      } catch {
+        return null;
+      }
+    },
+    async remove(planId, photoId) {
+      try {
+        await handle.delete(photoRecordKey(planId, photoId));
+      } catch {
+        // Storage refused: nothing further to remove.
+      }
+    },
+    async erasePlan(planId) {
+      try {
+        const prefix = `${planId}:`;
+        const rows = await handle.list();
+        for (const row of rows) {
+          if (row.key.startsWith(prefix)) {
+            await handle.delete(row.key);
+          }
+        }
+      } catch {
+        // Storage refused: leave best-effort cleanup for the next sweep.
+      }
+    },
+    async prunePlan(planId, keepPhotoIds) {
+      try {
+        const prefix = `${planId}:`;
+        const rows = await handle.list();
+        for (const row of rows) {
+          if (!row.key.startsWith(prefix)) continue;
+          const photoId = row.key.slice(prefix.length);
+          if (!keepPhotoIds.has(photoId)) await handle.delete(row.key);
+        }
+      } catch {
+        // Best-effort tidy-up only.
+      }
+    },
+    async sweepOrphans(keptPlanIds) {
+      try {
+        const rows = await handle.list();
+        for (const row of rows) {
+          const colon = row.key.indexOf(":");
+          const planId = colon === -1 ? "" : row.key.slice(0, colon);
+          if (planId === "" || !keptPlanIds.has(planId)) {
+            await handle.delete(row.key);
+          }
+        }
+      } catch {
+        // Best-effort tidy-up only.
+      }
+    },
+  };
+}
+
+function noStoragePhotoStore(): GuestPhotoStore {
+  return {
+    put: () => Promise.resolve(false),
+    get: () => Promise.resolve(null),
+    remove: () => Promise.resolve(),
+    erasePlan: () => Promise.resolve(),
+    prunePlan: () => Promise.resolve(),
+    sweepOrphans: () => Promise.resolve(),
+  };
+}
+
+let cachedPhotoStore: GuestPhotoStore | null = null;
+
+async function photoDatabaseMayExist(): Promise<boolean> {
+  if (typeof indexedDB === "undefined") return false;
+  if (!("databases" in indexedDB)) return true;
+  try {
+    const known = await indexedDB.databases();
+    return known.some((database) => database.name === GUEST_PHOTOS_DB);
+  } catch {
+    return true;
+  }
+}
+
+/** The device portrait store, made once. Never opens a network connection or creates the DB until a photo is stored. */
+export function guestPhotoStore(): GuestPhotoStore {
+  if (cachedPhotoStore !== null) return cachedPhotoStore;
+  if (typeof indexedDB === "undefined") {
+    cachedPhotoStore = noStoragePhotoStore();
+    return cachedPhotoStore;
+  }
+  const inner = createGuestPhotoStore(openCache<unknown>({ dbName: GUEST_PHOTOS_DB, storeName: GUEST_PHOTOS_STORE }));
+  cachedPhotoStore = {
+    put: (planId, photoId, record) => inner.put(planId, photoId, record),
+    get: async (planId, photoId) => ((await photoDatabaseMayExist()) ? inner.get(planId, photoId) : null),
+    remove: async (planId, photoId) => {
+      if (await photoDatabaseMayExist()) await inner.remove(planId, photoId);
+    },
+    erasePlan: async (planId) => {
+      if (await photoDatabaseMayExist()) await inner.erasePlan(planId);
+    },
+    prunePlan: async (planId, keepPhotoIds) => {
+      if (await photoDatabaseMayExist()) await inner.prunePlan(planId, keepPhotoIds);
+    },
+    sweepOrphans: async (keptPlanIds) => {
+      if (await photoDatabaseMayExist()) await inner.sweepOrphans(keptPlanIds);
+    },
+  };
+  return cachedPhotoStore;
+}
 
 export type Opened =
   | { readonly kind: "ready"; readonly list: GuestList; readonly repaired: number }
@@ -211,7 +366,11 @@ const acrossTabs: Exclusive = async <T>(work: () => Promise<T>): Promise<Alone<T
   return { ran: true, value: await work() };
 };
 
-export function createGuestListStore(handle: CacheHandle<unknown>, exclusive: Exclusive = acrossTabs): GuestListStore {
+export function createGuestListStore(
+  handle: CacheHandle<unknown>,
+  exclusive: Exclusive = acrossTabs,
+  photos?: GuestPhotoStore,
+): GuestListStore {
   async function open(planId: string): Promise<Opened> {
     try {
       const stored = await handle.get(planId);
@@ -276,6 +435,7 @@ export function createGuestListStore(handle: CacheHandle<unknown>, exclusive: Ex
   async function erase(planId: string): Promise<void> {
     try {
       await handle.delete(planId);
+      if (photos !== undefined) await photos.erasePlan(planId);
     } catch {
       // Storage refused: there is nothing more to do for this plan here.
     }
@@ -315,10 +475,17 @@ export function createGuestListStore(handle: CacheHandle<unknown>, exclusive: Ex
             return again.success && sameStamp(stampOf(again.data), read);
           });
           // A list is kept under its plan's id. Only one seen to go is answered as removed.
-          if (gone) removed.push(row.key);
+          if (gone) {
+            removed.push(row.key);
+            if (photos !== undefined) await photos.erasePlan(row.key);
+          }
         } catch {
           // This one could not be worked out or removed; carry on with the rest.
         }
+      }
+      if (photos !== undefined) {
+        const remaining = await handle.list();
+        await photos.sweepOrphans(new Set(remaining.map((row) => row.key)));
       }
     } catch {
       // The lists could not be read: nothing was removed.
@@ -372,7 +539,11 @@ export function guestListStore(): GuestListStore {
   if (cachedStore !== null) return cachedStore;
   cachedStore = typeof indexedDB === "undefined"
     ? noStorageStore()
-    : createGuestListStore(openCache<unknown>({ dbName: GUEST_LIST_DB, storeName: GUEST_LIST_STORE }));
+    : createGuestListStore(
+      openCache<unknown>({ dbName: GUEST_LIST_DB, storeName: GUEST_LIST_STORE }),
+      acrossTabs,
+      guestPhotoStore(),
+    );
   return cachedStore;
 }
 
@@ -389,7 +560,7 @@ export async function guestListDatabaseMayExist(): Promise<boolean> {
   if (!("databases" in indexedDB)) return true;
   try {
     const known = await indexedDB.databases();
-    return known.some((database) => database.name === GUEST_LIST_DB);
+    return known.some((database) => database.name === GUEST_LIST_DB || database.name === GUEST_PHOTOS_DB);
   } catch {
     return true;
   }

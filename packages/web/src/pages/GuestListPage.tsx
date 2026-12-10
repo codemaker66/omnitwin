@@ -1,6 +1,7 @@
-import { useEffect, useId, useRef, useState, type ChangeEvent, type KeyboardEvent as KeyEvent, type ReactElement } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type ChangeEvent, type KeyboardEvent as KeyEvent, type ReactElement } from "react";
 import { flushSync } from "react-dom";
 import { getPublicConfig } from "../api/configurations.js";
+import { BulkPhotoMatch } from "../components/guest-list/BulkPhotoMatch.js";
 import { GuestPanel, type RoomState } from "../components/guest-list/GuestPanel.js";
 import { GuestPaste, type PastedGuest } from "../components/guest-list/GuestPaste.js";
 import { GuestRows, type GuestFilter } from "../components/guest-list/GuestRows.js";
@@ -25,9 +26,22 @@ import {
   TABLES_MAX,
   type GuestList,
 } from "../lib/guest-list/model.js";
-import { planTables, tablesDiffer } from "../lib/guest-list/plan-tables.js";
-import { addGuests, moveGuest, seatEveryone, setTables, setTableSeats, summary, type MoveRefusal } from "../lib/guest-list/seating.js";
-import { guestListStore, type GuestListStore } from "../lib/guest-list/store.js";
+import type { CropAdjust } from "../lib/guest-list/photo-normalize.js";
+import { planTables, planTableSpecs, tablesDiffer } from "../lib/guest-list/plan-tables.js";
+import {
+  addGuests,
+  linkTableToPlan,
+  moveGuest,
+  seatEveryone,
+  setGuestPhoto,
+  setTables,
+  setTableSeats,
+  summary,
+  swapSeats,
+  type MoveRefusal,
+} from "../lib/guest-list/seating.js";
+import { guestListStore, type GuestListStore, type GuestPhotoStore } from "../lib/guest-list/store.js";
+import { useGuestPhotos, type PhotoSaveOutcome } from "../lib/guest-list/use-guest-photos.js";
 import { useGuestListStore } from "../stores/guest-list-store.js";
 import "./GuestListPage.css";
 
@@ -52,10 +66,16 @@ const REFUSED: Readonly<Record<MoveRefusal["refused"], string>> = {
   "no-such-guest": "That guest is no longer on the list.",
 };
 
-export function GuestListPage({ store }: { readonly store?: GuestListStore }): ReactElement {
+export function GuestListPage({
+  store,
+  photoStore,
+}: {
+  readonly store?: GuestListStore;
+  readonly photoStore?: GuestPhotoStore;
+}): ReactElement {
   return (
     <KitGate title={PAGE_TITLE}>
-      {(planId) => <GuestDesk key={planId} planId={planId} store={store ?? guestListStore()} />}
+      {(planId) => <GuestDesk key={planId} planId={planId} store={store ?? guestListStore()} photoStore={photoStore} />}
     </KitGate>
   );
 }
@@ -112,7 +132,10 @@ function useRoom(planId: string): RoomState {
     void (async () => {
       try {
         const plan = await getPublicConfig(planId, controller.signal);
-        if (!controller.signal.aborted) setRoom({ status: "ready", name: plan.name, tables: planTables(plan.objects ?? []) });
+        const objects = plan.objects ?? [];
+        if (!controller.signal.aborted) {
+          setRoom({ status: "ready", name: plan.name, tables: planTables(objects), tableSpecs: planTableSpecs(objects) });
+        }
       } catch {
         if (!controller.signal.aborted) setRoom({ status: "failed" });
       }
@@ -159,7 +182,15 @@ function useKeepWhenHidden(): void {
   }, []);
 }
 
-function GuestDesk({ planId, store }: { readonly planId: string; readonly store: GuestListStore }): ReactElement {
+function GuestDesk({
+  planId,
+  store,
+  photoStore,
+}: {
+  readonly planId: string;
+  readonly store: GuestListStore;
+  readonly photoStore?: GuestPhotoStore;
+}): ReactElement {
   const openPlan = useGuestListStore((s) => s.planId);
   const phase = useGuestListStore((s) => s.phase);
   const list = useGuestListStore((s) => s.list);
@@ -188,7 +219,7 @@ function GuestDesk({ planId, store }: { readonly planId: string; readonly store:
   } else if (phase === "unreadable" || list === null) {
     body = <Unreadable />;
   } else {
-    body = <ReadyDesk key={erasures} planId={planId} list={list} room={room} onErase={erase} afterErase={erasures > 0} />;
+    body = <ReadyDesk key={erasures} planId={planId} list={list} room={room} photoStore={photoStore} onErase={erase} afterErase={erasures > 0} />;
   }
   return <div className="gl" data-register="ivory" data-testid="guest-list-page">{body}</div>;
 }
@@ -272,12 +303,13 @@ interface ReadyDeskProps {
   readonly planId: string;
   readonly list: GuestList;
   readonly room: RoomState;
+  readonly photoStore?: GuestPhotoStore;
   readonly onErase: () => Promise<void>;
   /** This desk was drawn after a delete: the focus starts on the sheet's heading. */
   readonly afterErase: boolean;
 }
 
-function ReadyDesk({ planId, list, room, onErase, afterErase }: ReadyDeskProps): ReactElement {
+function ReadyDesk({ planId, list, room, photoStore, onErase, afterErase }: ReadyDeskProps): ReactElement {
   const id = useId();
   const kept = useGuestListStore((s) => s.kept);
   const unread = useGuestListStore((s) => s.unread);
@@ -285,6 +317,11 @@ function ReadyDesk({ planId, list, room, onErase, afterErase }: ReadyDeskProps):
   const canUndo = useGuestListStore((s) => s.canUndo);
   const takeUps = useGuestListStore((s) => s.takeUps);
   const counts = summary(list);
+  const photoIds = useMemo(
+    () => list.guests.flatMap((guest) => (guest.photoId !== undefined && guest.photoId !== null ? [guest.photoId] : [])),
+    [list.guests],
+  );
+  const photos = useGuestPhotos(planId, photoIds, photoStore);
 
   const [view, setView] = useState<View>(() => (list.tables.length > 0 ? "tables" : "all"));
   const [openTableId, setOpenTableId] = useState<string | null>(null);
@@ -295,6 +332,7 @@ function ReadyDesk({ planId, list, room, onErase, afterErase }: ReadyDeskProps):
   const [tableNotice, setTableNotice] = useState<string | null>(null);
   const [roomNoticeClosed, setRoomNoticeClosed] = useState(false);
   const [pasteOpen, setPasteOpen] = useState(false);
+  const [bulkPhotosOpen, setBulkPhotosOpen] = useState(false);
   const [tablesFormOpen, setTablesFormOpen] = useState(false);
   /** The control that opened the tables form, for the focus to go back to on Cancel. */
   const [tablesFormFrom, setTablesFormFrom] = useState<"next" | "change-tables">("next");
@@ -432,6 +470,67 @@ function ReadyDesk({ planId, list, room, onErase, afterErase }: ReadyDeskProps):
     finishMoving();
   };
 
+  const dropGuestAtSeat = (guestId: string, tableId: string, seat: number): void => {
+    const guest = list.guests.find((g) => g.id === guestId);
+    if (guest === undefined) return;
+    const result = moveGuest(list, guestId, tableId, seat);
+    if ("refused" in result) {
+      setRefusal(REFUSED[result.refused]);
+      return;
+    }
+    apply((l) => {
+      const moved = moveGuest(l, guestId, tableId, seat);
+      return "refused" in moved ? l : moved;
+    });
+    const table = result.tables.find((t) => t.id === tableId);
+    if (table !== undefined) {
+      setSaid(`${guest.name} is at table ${String(table.number)}, seat ${String(seat)}.`);
+    }
+    if (movingId === guestId) finishMoving();
+  };
+
+  const swapTwoGuests = (guestIdA: string, guestIdB: string): void => {
+    const a = list.guests.find((g) => g.id === guestIdA);
+    const b = list.guests.find((g) => g.id === guestIdB);
+    if (a === undefined || b === undefined || a.id === b.id) return;
+    apply((l) => swapSeats(l, guestIdA, guestIdB));
+    setSaid(`Swapped ${a.name} and ${b.name}.`);
+    if (movingId !== null) finishMoving();
+  };
+
+  const attachGuestPhoto = async (guestId: string, file: Blob, adjust?: CropAdjust): Promise<PhotoSaveOutcome> => {
+    const outcome = await photos.attach(file, adjust);
+    if (outcome.ok) {
+      apply((l) => setGuestPhoto(l, guestId, outcome.photoId));
+    }
+    return outcome;
+  };
+
+  const removeGuestPhoto = async (guestId: string): Promise<void> => {
+    const guest = list.guests.find((g) => g.id === guestId);
+    const oldPhotoId = guest?.photoId ?? null;
+    apply((l) => setGuestPhoto(l, guestId, null));
+    if (oldPhotoId !== null) await photos.remove(oldPhotoId);
+    setSaid("Portrait removed.");
+  };
+
+  const applyBulkPhotos = async (
+    matches: readonly { readonly guestId: string; readonly file: File }[],
+  ): Promise<{ readonly attached: number; readonly failed: number }> => {
+    const updates: { readonly guestId: string; readonly photoId: string }[] = [];
+    let failed = 0;
+    for (const match of matches) {
+      const outcome = await photos.attach(match.file);
+      if (outcome.ok) updates.push({ guestId: match.guestId, photoId: outcome.photoId });
+      else failed += 1;
+    }
+    if (updates.length > 0) {
+      apply((l) => updates.reduce((acc, item) => setGuestPhoto(acc, item.guestId, item.photoId), l));
+      setSaid(`${counted(updates.length, "portrait was", "portraits were")} attached.`);
+    }
+    return { attached: updates.length, failed };
+  };
+
   const addPasted = (guests: readonly PastedGuest[]): void => {
     const ids = guests.map(() => crypto.randomUUID());
     const before = list.guests.length;
@@ -447,6 +546,7 @@ function ReadyDesk({ planId, list, room, onErase, afterErase }: ReadyDeskProps):
     if (room.status !== "ready") return;
     const count = Math.min(room.tables.tables, TABLES_MAX);
     const seatsEach = room.tables.seatsEach.slice(0, count);
+    const specs = room.tableSpecs?.slice(0, count);
     const ids: readonly string[] = Array.from({ length: count }, () => crypto.randomUUID());
     apply((l) => {
       let next = setTables(l, count, commonest(seatsEach), ids);
@@ -454,6 +554,8 @@ function ReadyDesk({ planId, list, room, onErase, afterErase }: ReadyDeskProps):
       made.forEach((table, at) => {
         const wanted = seatsEach[at];
         if (wanted !== undefined && wanted !== table.seats) next = setTableSeats(next, table.id, wanted);
+        const spec = specs?.[at];
+        if (spec !== undefined) next = linkTableToPlan(next, table.id, spec.planTableId, spec.shape);
       });
       return next;
     });
@@ -721,6 +823,14 @@ function ReadyDesk({ planId, list, room, onErase, afterErase }: ReadyDeskProps):
           />
         )}
 
+        {bulkPhotosOpen && counts.guests > 0 && (
+          <BulkPhotoMatch
+            guests={list.guests}
+            onApply={applyBulkPhotos}
+            onClose={() => { setBulkPhotosOpen(false); }}
+          />
+        )}
+
         {counts.guests > 0 && (
           <>
             <div className="gl-ledger-head">
@@ -728,6 +838,9 @@ function ReadyDesk({ planId, list, room, onErase, afterErase }: ReadyDeskProps):
               <div className="gl-actions">
                 {!pasteShown && (
                   <button ref={addGuestsRef} type="button" className="gl-button gl-button--quiet" onClick={askPaste}>Add guests</button>
+                )}
+                {!bulkPhotosOpen && (
+                  <button type="button" className="gl-button gl-button--quiet" onClick={() => { setBulkPhotosOpen(true); }}>Match photos</button>
                 )}
                 {view === "tables" && !tablesFormOpen && (
                   <button ref={changeTablesRef} type="button" className="gl-button gl-button--quiet" onClick={() => { openTablesForm("change-tables"); }}>
@@ -745,6 +858,11 @@ function ReadyDesk({ planId, list, room, onErase, afterErase }: ReadyDeskProps):
                   moving={movingId}
                   onChoose={choose}
                   onPlace={(tableId, seat) => { place(tableId, seat); }}
+                  onDropGuest={dropGuestAtSeat}
+                  onSwap={swapTwoGuests}
+                  photoUrls={photos.urls}
+                  onAttachPhoto={attachGuestPhoto}
+                  onRemovePhoto={removeGuestPhoto}
                   onChange={(change) => { apply(change); }}
                   onNotice={sayTables}
                 />
@@ -755,6 +873,9 @@ function ReadyDesk({ planId, list, room, onErase, afterErase }: ReadyDeskProps):
                   moving={movingId}
                   onChoose={choose}
                   onChange={(change) => { apply(change); }}
+                  photoUrls={photos.urls}
+                  onAttachPhoto={attachGuestPhoto}
+                  onRemovePhoto={removeGuestPhoto}
                   onFocusHead={() => { focusOn("showing"); }}
                 />
               )}

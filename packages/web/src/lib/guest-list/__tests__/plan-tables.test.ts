@@ -2,7 +2,7 @@ import { describe, it, expect } from "vitest";
 import type { PlacedObject } from "../../../api/configurations.js";
 import { getCatalogueItemBySlug } from "../../catalogue.js";
 import { emptyGuestList, SEATS_MAX, SEATS_MIN, type GuestList, type KitTable } from "../model.js";
-import { planTables, tablesDiffer } from "../plan-tables.js";
+import { planTables, planTableSpecs, tablesDiffer } from "../plan-tables.js";
 
 // Fixtures use real catalogue pieces, found by slug, so the tests follow the catalogue.
 function assetId(slug: string): string {
@@ -188,5 +188,36 @@ describe("tablesDiffer", () => {
 
   it("reports a room with none when the list has some", () => {
     expect(tablesDiffer({ tables: 0, seatsEach: [] }, list18)).toEqual({ room: 0, list: 18 });
+  });
+});
+
+describe("planTableSpecs", () => {
+  it("resolves round, rectangular, and one-sided top-table shapes with placed ids", () => {
+    const round = piece(ROUND_TABLE, "g-round", 0, 0);
+    const rect = piece(TRESTLE_6FT, "g-rect", 5, 0);
+    const top = piece(TRESTLE_6FT, "g-top", 10, 0);
+    const objects = [
+      round,
+      ...chairs(8, "g-round", 0, 1),
+      rect,
+      piece(CHAIR, "g-rect", 5, 1),
+      piece(CHAIR, "g-rect", 5, -1),
+      top,
+      piece(CHAIR, "g-top", 9, 1),
+      piece(CHAIR, "g-top", 10, 1),
+      piece(CHAIR, "g-top", 11, 1),
+    ];
+    expect(planTableSpecs(objects)).toEqual([
+      { planTableId: round.id, seats: 8, shape: "round" },
+      { planTableId: rect.id, seats: 2, shape: "rectangular" },
+      { planTableId: top.id, seats: 3, shape: "top-table" },
+    ]);
+  });
+
+  it("defaults ungrouped trestle tables without chairs to rectangular", () => {
+    const bare = piece(TRESTLE_6FT, undefined, 0, 0);
+    expect(planTableSpecs([bare])).toEqual([
+      { planTableId: bare.id, seats: 6, shape: "rectangular" },
+    ]);
   });
 });

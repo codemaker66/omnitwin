@@ -1,7 +1,15 @@
-import { useEffect, useId, useState, type KeyboardEvent, type ReactElement } from "react";
-import { GuestListSchema, SEATS_MAX, SEATS_MIN, type Guest, type GuestList, type KitTable } from "../../lib/guest-list/model.js";
-import { nameTable, removeTable, setTableSeats, summary } from "../../lib/guest-list/seating.js";
+import { useEffect, useId, useState, type DragEvent, type KeyboardEvent, type ReactElement } from "react";
+import { GuestListSchema, SEATS_MAX, SEATS_MIN, type Guest, type GuestList, type KitTable, type TableShape } from "../../lib/guest-list/model.js";
+import type { CropAdjust } from "../../lib/guest-list/photo-normalize.js";
+import { nameTable, removeTable, setTableSeats, setTableShape, summary } from "../../lib/guest-list/seating.js";
+import type { PhotoSaveOutcome } from "../../lib/guest-list/use-guest-photos.js";
+import { GuestAvatar } from "./GuestAvatar.js";
+import { TableRing } from "./TableRing.js";
 import { counted, sentBackWords } from "./words.js";
+
+const EMPTY_PHOTO_URLS: ReadonlyMap<string, string> = new Map();
+const GUEST_DRAG_MIME = "application/x-venviewer-seat-guest";
+const PREVIEW_AVATARS_MAX = 6;
 
 // ---------------------------------------------------------------------------
 // The ledger by table: a row a table (its number, the planner's own name for
@@ -22,6 +30,11 @@ export interface GuestTablesProps {
   readonly onChoose: (guestId: string) => void;
   /** Seat the chosen guest at this table: at this seat, or the lowest free one. */
   readonly onPlace: (tableId: string, seat?: number) => void;
+  readonly onDropGuest?: (guestId: string, tableId: string, seat: number) => void;
+  readonly onSwap?: (guestIdA: string, guestIdB: string) => void;
+  readonly photoUrls?: ReadonlyMap<string, string>;
+  readonly onAttachPhoto?: (guestId: string, file: Blob, adjust?: CropAdjust) => Promise<PhotoSaveOutcome>;
+  readonly onRemovePhoto?: (guestId: string) => Promise<void>;
   readonly onChange: (change: Change) => void;
   /** Words to show after a change, in numbers only. */
   readonly onNotice: (words: string) => void;
@@ -81,12 +94,19 @@ interface TableRowProps extends GuestTablesProps {
 }
 
 function TableRow(props: TableRowProps): ReactElement {
-  const { table, seated, unseated, open, movingHere, moving, onToggle, onChoose, onPlace } = props;
+  const { table, seated, unseated, open, movingHere, moving, onToggle, onChoose, onPlace, onDropGuest, onSwap, onAttachPhoto, onRemovePhoto, onChange, onNotice } = props;
+  const photoUrls = props.photoUrls ?? EMPTY_PHOTO_URLS;
   const id = useId();
   const number = String(table.number);
   const count = seated.size;
   const free = Math.max(0, table.seats - count);
-  const inLine = [...seated.entries()].sort(([a], [b]) => a - b).map(([, guest]) => guest.name).join(", ");
+  const seatedOrdered = [...seated.entries()].sort(([a], [b]) => a - b).map(([, guest]) => guest);
+  const inLine = seatedOrdered.map((guest) => guest.name).join(", ");
+
+  const dragUnseated = (event: DragEvent<HTMLButtonElement>, guestId: string): void => {
+    event.dataTransfer.setData(GUEST_DRAG_MIME, guestId);
+    event.dataTransfer.effectAllowed = "move";
+  };
 
   return (
     <li className="gl-table" data-open={open ? "true" : undefined}>
@@ -103,9 +123,40 @@ function TableRow(props: TableRowProps): ReactElement {
             {table.name === "" ? `Table ${number}` : <><span className="gl-sr-only">{`Table ${number}: `}</span>{table.name}</>}
           </button>
         </h3>
-        {!open && <p className="gl-table__names">{inLine === "" ? "No one yet" : inLine}</p>}
+        {!open && (
+          <div className="gl-table__summary">
+            {seatedOrdered.length > 0 && (
+              <span className="gl-avatar-stack" aria-hidden="true">
+                {seatedOrdered.slice(0, PREVIEW_AVATARS_MAX).map((guest) => (
+                  <GuestAvatar
+                    key={guest.id}
+                    guestName={guest.name}
+                    party={guest.party}
+                    photoUrl={guest.photoId !== undefined && guest.photoId !== null ? photoUrls.get(guest.photoId) : undefined}
+                    size="xs"
+                  />
+                ))}
+              </span>
+            )}
+            <p className="gl-table__names">{inLine === "" ? "No one yet" : inLine}</p>
+          </div>
+        )}
         {open && (
           <div className="gl-table__detail" id={`${id}-detail`}>
+            <TableRing
+              table={table}
+              seated={seated}
+              photoUrls={photoUrls}
+              moving={moving}
+              onChoose={onChoose}
+              onPlace={onPlace}
+              onDropGuest={onDropGuest}
+              onSwap={onSwap}
+              onShapeChange={(shape: TableShape) => { onChange((l) => setTableShape(l, table.id, shape)); }}
+              onAttachPhoto={onAttachPhoto}
+              onRemovePhoto={onRemovePhoto}
+              onNotice={onNotice}
+            />
             <ol className="gl-seats">
               {Array.from({ length: table.seats }, (_, at) => at + 1).map((seat) => {
                 const guest = seated.get(seat);
@@ -132,7 +183,15 @@ function TableRow(props: TableRowProps): ReactElement {
                 <p className="gl-to-seat__lead">Choose a name, then a free seat:</p>
                 <div className="gl-to-seat__names">
                   {unseated.slice(0, TO_SEAT_SHOWN).map((guest) => (
-                    <button key={guest.id} type="button" className="gl-chip-button" aria-pressed={moving === guest.id} onClick={() => { onChoose(guest.id); }}>
+                    <button
+                      key={guest.id}
+                      type="button"
+                      className="gl-chip-button"
+                      aria-pressed={moving === guest.id}
+                      draggable
+                      onDragStart={(event) => { dragUnseated(event, guest.id); }}
+                      onClick={() => { onChoose(guest.id); }}
+                    >
                       {guest.name}
                     </button>
                   ))}
