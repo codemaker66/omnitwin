@@ -443,9 +443,11 @@ describe("CostsLensPanel — venue staff keep the example scenario, marked as ex
     render(<CostsLensPanel />);
     const field = screen.getByTestId<HTMLInputElement>("cost-room-hire");
     const hire = (): number => useCostStore.getState().roomHireMinor;
+    act(() => { field.focus(); });
     typeOver(field, "2,80", hire);
     expect(field.getAttribute("aria-invalid")).toBeNull();
     fireEvent.keyDown(field, { key: "Enter" });
+    expect(document.activeElement, "Enter on text it cannot read keeps focus").toBe(field);
     expect(field.value).toBe("2,80");
     expect(field.getAttribute("aria-invalid")).toBe("true");
     expect(field.getAttribute("aria-describedby")).toBe(screen.getByTestId("cost-room-hire-unread").id);
@@ -459,13 +461,17 @@ describe("CostsLensPanel — venue staff keep the example scenario, marked as ex
     expect(hire()).toBe(280000);
     fireEvent.keyDown(field, { key: "Enter" });
     expect(field.getAttribute("aria-invalid"), "a figure it reads is never marked").toBeNull();
+    // Enter on a figure it reads leaves the field, so text typed next begins a new edit from that figure.
+    expect(document.activeElement, "Enter on a figure it reads leaves the field").not.toBe(field);
+    expect(field.value).toBe("2800");
 
+    act(() => { field.focus(); });
     for (const entered of ["45p", "12:30", "£"]) {
       fireEvent.change(field, { target: { value: entered } });
       fireEvent.keyDown(field, { key: "Enter" });
       expect(field.getAttribute("aria-invalid"), entered).toBe("true");
       expect(field.value, entered).toBe(entered);
-      expect(hire(), entered).toBe(75000);
+      expect(hire(), entered).toBe(280000);
     }
   });
 
