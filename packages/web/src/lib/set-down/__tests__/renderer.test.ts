@@ -714,6 +714,59 @@ describe("answers", () => {
   });
 });
 
+describe("one read path for every answer's audio (R172)", () => {
+  // Renders and tails carry two channels, a hall impulse one buffer: each is read by the same checks, in the same order,
+  // with the same messages, word for word. An answer wrong in two ways is named by the first check it fails.
+  it("rejects each malformed answer with the message it always had, render, tail and hall alike, the checks in their order", async () => {
+    const { renderer, worker } = made();
+    const cases: readonly (readonly [string, () => Promise<unknown>, string, (job: SetDownJob) => unknown, string])[] = [
+      ["render, unequal channels", () => renderer.render(INPUT, "exact", "chair"), "chair", (job) => ({ ...answerFor(job), right: new Float32Array(3).buffer }), 'The set-down Worker answered render "chair" with channels of unequal length (16 and 12 bytes)'],
+      ["render, not whole samples", () => renderer.render(INPUT, "exact", "chair-2"), "chair-2", (job) => ({ ...answerFor(job), left: new ArrayBuffer(10), right: new ArrayBuffer(10) }), 'The set-down Worker answered render "chair-2" with channels that are not whole 4-byte samples (10 bytes)'],
+      ["render, another rate", () => renderer.render(INPUT, "exact", "chair-3"), "chair-3", (job) => ({ ...answerFor(job), sampleRate: 44100 }), 'The set-down Worker answered render "chair-3" at 44100 Hz, not the 48000 Hz asked'],
+      ["render, unequal channels at another rate", () => renderer.render(INPUT, "exact", "chair-4"), "chair-4", (job) => ({ ...answerFor(job), right: new ArrayBuffer(6), sampleRate: 44100 }), 'The set-down Worker answered render "chair-4" with channels of unequal length (16 and 6 bytes)'],
+      ["render, not whole samples at another rate", () => renderer.render(INPUT, "exact", "chair-5"), "chair-5", (job) => ({ ...answerFor(job), left: new ArrayBuffer(6), right: new ArrayBuffer(6), sampleRate: 44100 }), 'The set-down Worker answered render "chair-5" with channels that are not whole 4-byte samples (6 bytes)'],
+      ["tail, unequal channels", () => renderer.tail(RT, TAIL, "room"), "room", (job) => ({ ...answerFor(job), left: new Float32Array(5).buffer }), 'The set-down Worker answered tail "room" with channels of unequal length (20 and 16 bytes)'],
+      ["tail, not whole samples", () => renderer.tail(RT, TAIL, "room-2"), "room-2", (job) => ({ ...answerFor(job), left: new ArrayBuffer(6), right: new ArrayBuffer(6) }), 'The set-down Worker answered tail "room-2" with channels that are not whole 4-byte samples (6 bytes)'],
+      ["tail, another rate", () => renderer.tail(RT, TAIL, "room-3"), "room-3", (job) => ({ ...answerFor(job), sampleRate: 96000 }), 'The set-down Worker answered tail "room-3" at 96000 Hz, not the 48000 Hz asked'],
+      ["hall, no samples", () => renderer.hall(48000, "hall"), "hall", (job) => ({ ...answerFor(job), samples: new ArrayBuffer(0) }), 'The set-down Worker answered hall "hall" with no samples'],
+      ["hall, not whole samples", () => renderer.hall(48000, "hall-2"), "hall-2", (job) => ({ ...answerFor(job), samples: new ArrayBuffer(10) }), 'The set-down Worker answered hall "hall-2" with samples that are not whole 4-byte samples (10 bytes)'],
+      ["hall, another rate", () => renderer.hall(48000, "hall-3"), "hall-3", (job) => ({ ...answerFor(job), sampleRate: 44100 }), 'The set-down Worker answered hall "hall-3" at 44100 Hz, not the 48000 Hz asked'],
+      ["hall, no samples at another rate", () => renderer.hall(48000, "hall-4"), "hall-4", (job) => ({ ...answerFor(job), samples: new ArrayBuffer(0), sampleRate: 44100 }), 'The set-down Worker answered hall "hall-4" with no samples'],
+      ["hall, not whole samples at another rate", () => renderer.hall(48000, "hall-5"), "hall-5", (job) => ({ ...answerFor(job), samples: new ArrayBuffer(6), sampleRate: 44100 }), 'The set-down Worker answered hall "hall-5" with samples that are not whole 4-byte samples (6 bytes)'],
+    ];
+    const outcomes = cases.map(([, ask]) => track(ask()));
+    worker.batch(...cases.map(([, , key, makeAnswer]) => makeAnswer(worker.job(key))));
+    await flush();
+    cases.forEach(([what, , , , message], i) => {
+      expect(outcomes[i]?.status, what).toBe("rejected");
+      expect(outcomes[i]?.reason, what).toBeInstanceOf(Error);
+      expect(String(outcomes[i]?.reason), what).toBe(`Error: ${message}`);
+    });
+    expect(renderer.broken).toBe(false);
+  });
+
+  it("resolves sound audio as views on the buffers sent, two channels or one, at the rate asked", async () => {
+    const { renderer, worker } = made();
+    const render = track(renderer.render(INPUT, "exact", "chair"));
+    const tail = track(renderer.tail(RT, TAIL, "room"));
+    const hall = track(renderer.hall(48000, "hall"));
+    const sent = [worker.job("chair"), worker.job("room"), worker.job("hall")].map((job) => answerFor(job, 5));
+    worker.batch(...sent);
+    await flush();
+    const [r, t, h] = sent;
+    if (r?.ok !== true || r.kind !== "render" || t?.ok !== true || t.kind !== "tail" || h?.ok !== true || h.kind !== "hall") throw new Error("not sound answers");
+    expect(render.value?.left.buffer).toBe(r.left);
+    expect(render.value?.right.buffer).toBe(r.right);
+    expect(render.value?.sampleRate).toBe(48000);
+    expect(tail.value?.left.buffer).toBe(t.left);
+    expect(tail.value?.right.buffer).toBe(t.right);
+    expect(tail.value?.left.length).toBe(5);
+    expect(hall.value?.samples.buffer).toBe(h.samples);
+    expect(hall.value?.samples.length).toBe(5);
+    expect(hall.value?.sampleRate).toBe(48000);
+  });
+});
+
 describe("a broken Worker fails fast", () => {
   it("an error from the Worker rejects every pending promise with its cause, terminates it, and later calls reject at once", async () => {
     const { renderer, worker } = made();

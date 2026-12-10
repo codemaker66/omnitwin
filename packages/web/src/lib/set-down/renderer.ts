@@ -542,18 +542,27 @@ function wrongRate(job: SetDownJob, answered: number, asked: number): Error | nu
   return answered === asked ? null : new Error(`The set-down Worker answered ${named(job)} at ${String(answered)} Hz, not the ${String(asked)} Hz asked`);
 }
 
-/** Views on the answer's own buffers, after checking they hold one whole sample per frame each, at the rate asked. */
+/**
+ * What is wrong with an answer's audio, or null: the one read path for every answer's audio (R172). A render's or a
+ * tail's two channels must be as long as each other, a hall impulse's samples at least one; then whole 4-byte samples,
+ * at the rate asked.
+ */
+function audioProblem(job: SetDownJob, buffers: readonly ArrayBuffer[], what: "channels" | "samples", answered: number, asked: number): Error | null {
+  const bytes = buffers[0]?.byteLength ?? 0;
+  if (buffers.some((buffer) => buffer.byteLength !== bytes)) {
+    return new Error(`The set-down Worker answered ${named(job)} with channels of unequal length (${buffers.map((buffer) => String(buffer.byteLength)).join(" and ")} bytes)`);
+  }
+  if (what === "samples" && bytes === 0) return new Error(`The set-down Worker answered ${named(job)} with no samples`);
+  if (bytes % Float32Array.BYTES_PER_ELEMENT !== 0) {
+    return new Error(`The set-down Worker answered ${named(job)} with ${what} that are not whole 4-byte samples (${String(bytes)} bytes)`);
+  }
+  return wrongRate(job, answered, asked);
+}
+
+/** Views on a render's or a tail's own two channels, once audioProblem finds nothing wrong. */
 function channelsOf(job: SetDownJob, answer: SetDownRenderAnswer | SetDownTailAnswer, sampleRate: number): Stereo | Error {
   const { left, right } = answer;
-  if (left.byteLength !== right.byteLength) {
-    return new Error(`The set-down Worker answered ${named(job)} with channels of unequal length (${String(left.byteLength)} and ${String(right.byteLength)} bytes)`);
-  }
-  if (left.byteLength % Float32Array.BYTES_PER_ELEMENT !== 0) {
-    return new Error(`The set-down Worker answered ${named(job)} with channels that are not whole 4-byte samples (${String(left.byteLength)} bytes)`);
-  }
-  const wrong = wrongRate(job, answer.sampleRate, sampleRate);
-  if (wrong !== null) return wrong;
-  return { left: new Float32Array(left), right: new Float32Array(right), sampleRate };
+  return audioProblem(job, [left, right], "channels", answer.sampleRate, sampleRate) ?? { left: new Float32Array(left), right: new Float32Array(right), sampleRate };
 }
 
 function readRender(job: SetDownRenderJob, data: unknown): SetDownRendered | Error {
@@ -574,17 +583,11 @@ function readTail(job: SetDownTailJob, data: unknown): SetDownTail | Error {
   return { ...stereo, workMs: answer.workMs };
 }
 
-/** A view on the answer's own buffer, after checking it holds whole samples, at least one, at the rate asked. */
+/** A view on the answer's own buffer, once audioProblem finds nothing wrong: whole samples, at least one, at the rate asked. */
 function readHall(job: SetDownHallJob, data: unknown): SetDownHall | Error {
   const answer = answerTo(job, data);
   if (answer instanceof Error) return answer;
   if (answer.kind !== "hall") return wrongKind(job, answer);
   const { samples } = answer;
-  if (samples.byteLength === 0) return new Error(`The set-down Worker answered ${named(job)} with no samples`);
-  if (samples.byteLength % Float32Array.BYTES_PER_ELEMENT !== 0) {
-    return new Error(`The set-down Worker answered ${named(job)} with samples that are not whole 4-byte samples (${String(samples.byteLength)} bytes)`);
-  }
-  const wrong = wrongRate(job, answer.sampleRate, job.sampleRate);
-  if (wrong !== null) return wrong;
-  return { samples: new Float32Array(samples), sampleRate: job.sampleRate, workMs: answer.workMs };
+  return audioProblem(job, [samples], "samples", answer.sampleRate, job.sampleRate) ?? { samples: new Float32Array(samples), sampleRate: job.sampleRate, workMs: answer.workMs };
 }
