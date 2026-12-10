@@ -21,23 +21,27 @@
 //     (`arrowHeldOnTheView`, lib/planner-keys.ts: not one a field, a slider or
 //     a menu took, wherever focus is now). The rig pans on the arrows only in
 //     its frames, so a held arrow is read at the frame. The first frame judges
-//     against the camera as the watch found it, so a hand that moved it before
-//     any frame is judged too. A move no hand made, such as the rig's recovery
-//     from a failed capture, leaves the view named; so does a move that lands
-//     exactly in the rig's Room view, where only the rig and the views'
-//     director put the camera. A walk, a glide, a tour and the stage (while it
-//     holds the camera) answer for their own moves, to the frame in which they
-//     hand the camera back.
+//     against the camera as the watch found it, by a hand heard since then, so
+//     a hand that moved the camera before any frame is judged too; one already
+//     on as the watch mounted was never seen moving this camera, and what
+//     moves it as the watch mounts (a frozen preview handing the live camera
+//     back, the rig's opening) is no hand's. A move no hand made, such as the
+//     rig's recovery from a failed capture, leaves the view named; so does a
+//     move that lands exactly in the rig's Room view, where only the rig and
+//     the views' director put the camera. A walk, a glide, a tour and the
+//     stage (while it holds the camera) answer for their own moves, to the
+//     frame in which they hand the camera back.
 //   - A glide stopped short of where it was going (by a press, a tap or
 //     Escape, which hand the camera back) ends the named view too.
 //   - Whether a hand is on the view now (`hallViewHandOn`), for the stage to
 //     ask as it is drawn: a press it never heard begin, or an arrow held. A
 //     hand already on as a walk, a glide or a tour gave the camera back is
-//     that owner's until it lifts (a look round in the walk), and does not
-//     count there, as the rig's recovery counts none after a walk. A move made
-//     under that hand once the camera is handed back still ends the named
-//     view: the orbit follows no gesture it did not see begin, so such a move
-//     is the rig's pan on an arrow still held, which a person made.
+//     that owner's until it lifts (a look round in the walk), and counts
+//     neither there nor for a move, as the rig's recovery counts none after a
+//     walk: the orbit follows no gesture it did not see begin, and a move made
+//     under that hand afterwards, such as the orbit drawing a tour's last pose
+//     back within its limits, is no person's. An arrow held through the
+//     hand-back still counts for a move: the rig pans on it, a person's move.
 // ---------------------------------------------------------------------------
 
 import { useLayoutEffect, useRef } from "react";
@@ -47,7 +51,6 @@ import { isCameraNavigationPointer } from "../../lib/camera-navigation-pointer.j
 import { arrowHeldOnTheView } from "../../lib/planner-keys.js";
 import { watchViewHand } from "../../lib/view-hand.js";
 import { useBookmarkStore } from "../../stores/bookmark-store.js";
-import { useCatalogueStore } from "../../stores/catalogue-store.js";
 import { useCockpitStore } from "../../stores/cockpit-store.js";
 import { useHallViewStore } from "../../stores/hall-view-store.js";
 import { HALL_VIEW_POSES } from "./HallViewDirector.js";
@@ -88,6 +91,8 @@ interface Seen {
   readonly position: Vector3;
   owned: boolean;
   glideTo: Vector3 | null;
+  /** Taken as the watch mounted, and not yet judged by a frame. */
+  fresh: boolean;
 }
 
 /** Whether something other than a hand has the camera: the stage while it holds it, a walk, a glide or a tour. */
@@ -97,10 +102,10 @@ function ownerHasCamera(): boolean {
     || bookmarks.transition !== null || bookmarks.tour !== null;
 }
 
-/** The camera as the watch finds it. */
-function seenNow(camera: Camera): Seen {
+/** The camera as the watch finds it: `fresh` as it mounts. */
+function seenNow(camera: Camera, fresh: boolean): Seen {
   const glide = useBookmarkStore.getState().transition;
-  return { position: camera.position.clone(), owned: ownerHasCamera(), glideTo: glide === null ? null : new Vector3(...glide.toPosition) };
+  return { position: camera.position.clone(), owned: ownerHasCamera(), glideTo: glide === null ? null : new Vector3(...glide.toPosition), fresh };
 }
 
 export function HallViewHand(): null {
@@ -122,7 +127,7 @@ export function HallViewHand(): null {
 
   // The camera as the watch mounts, for its first frame to judge against: a hand put on and the camera moved under it
   // before that frame (none is drawn while the canvas compiles) are judged there, not taken as where the camera began.
-  useLayoutEffect(() => { seen.current = seenNow(camera); }, [camera]);
+  useLayoutEffect(() => { seen.current = seenNow(camera, true); }, [camera]);
 
   // Listening from the commit that mounts the watch with the canvas, in its layout phase: before the room's first
   // paint, so a press in the first frame the room shows is heard (a passive effect would run after that paint).
@@ -145,9 +150,8 @@ export function HallViewHand(): null {
     const offBookmarks = useBookmarkStore.subscribe((state, previous) => {
       if ((previous.transition !== null && state.transition === null) || (previous.tour !== null && state.tour === null)) ownerLeft();
     });
-    const offCatalogue = useCatalogueStore.subscribe((state, previous) => {
-      if (state.dragActive && !previous.dragActive) touch();
-    });
+    // A piece dragged in from the catalogue is a hand on the view while it is carried (lib/view-hand.ts), but moves no
+    // camera: it is not kept for the next frame, as a press that selects is not.
     hands.set(canvas, on);
     return () => {
       if (hands.get(canvas) === on) hands.delete(canvas);
@@ -155,7 +159,6 @@ export function HallViewHand(): null {
       canvas.removeEventListener("wheel", touch);
       offCockpit();
       offBookmarks();
-      offCatalogue();
       hand.dispose();
       ownersHand.current = false;
     };
@@ -172,9 +175,12 @@ export function HallViewHand(): null {
     const last = seen.current;
     // Seen as the watch mounted; a frame before that (React runs the watch's layout work first) finds where it stands.
     if (last === null) {
-      seen.current = seenNow(camera);
+      seen.current = seenNow(camera, false);
       return;
     }
+    // The first frame since the mount counts only a hand heard since then (below).
+    const fresh = last.fresh;
+    last.fresh = false;
     const moved = last.position.distanceToSquared(camera.position) > STILL_M2;
     // What had the camera answers for its moves to the frame it hands it back in: a glide's last step, the place a
     // walk hands back, are taken in the frame that first sees neither under way.
@@ -200,9 +206,11 @@ export function HallViewHand(): null {
       }
     }
     if (!moved || ownedSince || hall.activePreset === null || inRoomView) return;
-    // Any hand, an owner's too: once the camera is handed back, a move under the owner's hand is the rig's pan on an
-    // arrow still held (the orbit follows no gesture it did not see begin), which a person made.
-    if (handSince || anyHand.current(now)) hall.setActivePreset(null);
+    // A hand that is no owner's, or an arrow held, an owner's too. Once the camera is handed back, an owner's pointer
+    // moves nothing (the orbit follows no gesture it did not see begin), and what moves the camera under it, such as the
+    // orbit drawing a tour's last pose back within its limits, is no person's; an arrow still held pans it. On the first
+    // frame since the mount only a hand heard since then counts: one already on was never seen moving this camera.
+    if (handSince || (!fresh && (hallViewHandOn(canvas, now) || arrowHeldOnTheView()))) hall.setActivePreset(null);
   });
 
   return null;

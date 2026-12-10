@@ -669,6 +669,24 @@ describe("a hand that took the camera while the capture showed, before the hall 
     expect(useHallViewStore.getState().stagePhase).toBe("held");
   });
 
+  it("keeps no catalogue drag for its next frame: a piece carried in and set down, then the rig's recovery, and the stage takes the camera", () => {
+    render(<HallViewHand />);
+    const { camera, controls } = scene();
+    frame();
+    // A piece is carried in from the catalogue and set down between two frames: a hand while carried, moving no camera.
+    act(() => { useCatalogueStore.setState({ dragActive: true }); });
+    act(() => { useCatalogueStore.setState({ dragActive: false }); });
+    // The rig's overview of the drawn hall, put there with no hand on the view.
+    camera.position.set(0, 16, 30);
+    controls.target.set(0, 3, 0);
+    controls.update();
+    frame();
+    expect(useHallViewStore.getState().activePreset).toBe("room");
+    render(<HallStage />);
+    expectAt(camera.position, stage().position);
+    expect(useHallViewStore.getState().stagePhase).toBe("held");
+  });
+
   it.each([
     ["a walk", () => { useCockpitStore.getState().setWalkMode(true); }],
     ["a glide", () => {
@@ -891,6 +909,22 @@ describe("a hand that took the camera while the capture showed, before the hall 
     expect(useHallViewStore.getState().stagePhase).toBe("off");
   });
 
+  it("judges its first frame only by a hand heard since it mounted: a place set by code as it mounts, the camera's gesture already on, keeps Room", () => {
+    // A wheel over the room as a frozen preview closed: the camera's gesture is marked before the watch mounts again.
+    act(() => { useCockpitStore.getState().setCameraInteractionActive(true); });
+    render(<HallViewHand />);
+    const { camera, controls } = scene();
+    // The preview hands the live camera back in the same commit, after the watch noted where the camera stood.
+    camera.position.set(0, 16, 30);
+    controls.target.set(0, 3, 0);
+    frame();
+    expect(useHallViewStore.getState().activePreset).toBe("room");
+    act(() => { useCockpitStore.getState().setCameraInteractionActive(false); });
+    render(<HallStage />);
+    expectAt(camera.position, stage().position);
+    expect(useHallViewStore.getState().stagePhase).toBe("held");
+  });
+
   it("knows no hand once it has gone: an arrow held and a press on the canvas after it unmounts", () => {
     const unlisten = registerKeyBindings([{ keys: [{ code: "KeyX" }], run: () => undefined }]);
     try {
@@ -957,6 +991,31 @@ describe("a hand that took the camera while the capture showed, before the hall 
     expectAt(camera.position, stage().position);
     expect(useHallViewStore.getState().stagePhase).toBe("held");
     expect(useHallViewStore.getState().activePreset).toBe("room");
+  });
+
+  it("keeps Room as the view as the orbit draws a tour's last pose back within its limits a frame after the tour, the tour's press still held", () => {
+    render(<HallViewHand />);
+    const { camera, controls } = scene();
+    act(() => { useBookmarkStore.setState({ tour: { legs: [], elapsedSec: 0, totalSec: 1 } }); });
+    frame();
+    pointer("pointerdown", { button: 0, buttons: 1, clientX: 400, clientY: 300 });
+    // The tour ends on a pose at eye level, looking a little up: past the orbit's own limit, which a tour sets aside.
+    act(() => {
+      camera.position.set(0, 1.7, 9);
+      controls.target.set(0, 2.3, 1);
+      useBookmarkStore.setState({ tour: null });
+    });
+    frame();
+    // The orbit's next update, a frame later, draws the camera back within its limits: no person's move.
+    const before = camera.position.clone();
+    controls.update();
+    expect(camera.position.distanceTo(before)).toBeGreaterThan(0.1);
+    frame();
+    expect(useHallViewStore.getState().activePreset).toBe("room");
+    pointer("pointerup", { button: 0, clientX: 400, clientY: 300 });
+    render(<HallStage />);
+    expectAt(camera.position, stage().position);
+    expect(useHallViewStore.getState().stagePhase).toBe("held");
   });
 
   it("counts a hand again once the walk's hand has lifted and a new one is put on", () => {
