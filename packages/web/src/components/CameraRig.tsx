@@ -595,20 +595,21 @@ export function CameraRig({ dimensions, footprint = null, smoothControls = true,
   }, []);
 
   /** The orbit's gesture is a person's from here: a settle still running from an earlier one is over. */
-  const markCameraInteractionActive = useCallback((): void => {
+  const beginOrbitGesture = useCallback((): void => {
     if (suspendedRef.current) return;
     clearCameraInteractionTimer();
     orbitGesture.current = true;
     useCockpitStore.getState().setCameraInteractionActive(true);
   }, [clearCameraInteractionTimer]);
 
-  const onControlsStart = useCallback((): void => {
+  /** The controls' start. */
+  const markCameraInteractionActive = useCallback((): void => {
     controlsTookGesture.current = true;
     // A finger the touch arbiter holds may yet place, lift or tap: it is the
     // camera's only once the arbiter says orbit or pinch (below).
     if (touchOwnsFinger(useTouchGestureStore.getState().mode)) return;
-    markCameraInteractionActive();
-  }, [markCameraInteractionActive]);
+    beginOrbitGesture();
+  }, [beginOrbitGesture]);
 
   // The touch arbiter (SelectionSystem.tsx) holds the orbit while a finger may
   // yet place, lift or tap, and hands it over when the finger turns out to be
@@ -621,9 +622,9 @@ export function CameraRig({ dimensions, footprint = null, smoothControls = true,
     const controls = controlsRef.current;
     if (controls !== null && state.cameraHeld !== previous.cameraHeld) controls.enableRotate = !state.cameraHeld;
     if ((state.mode === "orbit" || state.mode === "two") && state.mode !== previous.mode && controlsTookGesture.current) {
-      markCameraInteractionActive();
+      beginOrbitGesture();
     }
-  }), [markCameraInteractionActive]);
+  }), [beginOrbitGesture]);
 
   const markCameraInteractionSettling = useCallback((): void => {
     // The controls' end: the gesture they took is over.
@@ -1157,7 +1158,7 @@ export function CameraRig({ dimensions, footprint = null, smoothControls = true,
         MIDDLE: 2, // THREE.MOUSE.PAN
         RIGHT: 0 as number, // THREE.MOUSE.ROTATE: a mouse's right-drag looks around at every width
       }}
-      onStart={onControlsStart}
+      onStart={markCameraInteractionActive}
       onChange={onControlsChange}
       onEnd={markCameraInteractionSettling}
     />
