@@ -152,6 +152,11 @@ async function settle(): Promise<void> {
   await act(async () => { await new Promise<void>((resolve) => { setTimeout(resolve, 0); }); });
 }
 
+/** Under a clock that only the test moves (vi.useFakeTimers()): moves it on, and lets what is then due settle. */
+async function tick(ms = 0): Promise<void> {
+  await act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+}
+
 const FAILURE_SCREEN = ".vv-state-panel[role=alert]";
 
 /** From now on: whether something matching the selector was put on the page, even for a moment. */
@@ -382,6 +387,47 @@ describe("a plan that will not open (T-837)", () => {
       expect(screen.queryByRole("link", { name: "Sign in" })).toBeNull();
       press("Try again");
       await plannerOpenOn("plan-1");
+    });
+
+    it("gives the sign-in its eight seconds, and no less, before saying the link would not open", async () => {
+      vi.useFakeTimers();
+      useAuthStore.setState({ isLoading: true });
+      configApi.getPublicConfig.mockRejectedValue(NO_CONNECTION);
+      openAt("/plan/plan-1");
+      await tick();
+      expect(configApi.getPublicConfig).toHaveBeenCalledTimes(1);
+
+      await tick(7900);
+      expect(screen.queryByRole("alert")).toBeNull();
+      expect(screen.getByRole("status").textContent).toContain("Loading the saved layout");
+
+      await tick(100);
+      expect(screen.getByRole("heading", { name: "This plan would not open" })).toBeTruthy();
+    });
+
+    it("starts the wait afresh when the sign-in goes back to loading after it had settled", async () => {
+      vi.useFakeTimers();
+      useAuthStore.setState({ isLoading: true });
+      configApi.getPublicConfig.mockRejectedValue(NO_CONNECTION);
+      openAt("/plan/plan-1");
+      await tick();
+      // The first wait runs out, and the screen says the link would not open.
+      await tick(8000);
+      expect(screen.getByRole("heading", { name: "This plan would not open" })).toBeTruthy();
+      // The sign-in settles, signed out; then it is looked at again, as when the visitor starts to sign in.
+      act(() => { useAuthStore.setState({ isLoading: false }); });
+      await tick();
+      expect(screen.getByRole("heading", { name: "This plan would not open" })).toBeTruthy();
+      act(() => { useAuthStore.setState({ isLoading: true }); });
+      await tick();
+
+      // It has its eight seconds again: nothing is said to have failed before they are up.
+      expect(screen.queryByRole("alert")).toBeNull();
+      await tick(7900);
+      expect(screen.queryByRole("alert")).toBeNull();
+      await tick(100);
+      expect(screen.getByRole("heading", { name: "This plan would not open" })).toBeTruthy();
+      expect(configApi.getPublicConfig).toHaveBeenCalledTimes(1);
     });
 
     it("tells a device that is offline to try again once it is back online", async () => {
