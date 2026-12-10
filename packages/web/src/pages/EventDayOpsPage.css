@@ -167,6 +167,13 @@
   color: #4c554a;
 }
 
+/* The sign-in line's status region while it is empty and hidden: the pill
+   rule above outranks .vv-sr-only, so its padding and border come off here. */
+.event-day-sync span.vv-sr-only {
+  padding: 0;
+  border: 0;
+}
+
 .event-day-icon-button,
 .event-day-button {
   align-items: center;

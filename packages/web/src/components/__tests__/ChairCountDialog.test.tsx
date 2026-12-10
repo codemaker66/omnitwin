@@ -338,6 +338,165 @@ describe("ChairCountDialog scaled capacity", () => {
   });
 });
 
+describe("ChairCountDialog answers only to a press that began on it (T-823)", () => {
+  // The tap that sets a table down on a phone opens the question as the finger
+  // lifts. The browser then sends that same tap's mousedown, mouseup and click
+  // to whatever is now under the finger, with no pointerdown of their own.
+  function leftOverFromTheTap(target: Element): { readonly focusLeftAlone: boolean } {
+    const focusLeftAlone = !fireEvent.mouseDown(target, { detail: 1 });
+    fireEvent.mouseUp(target, { detail: 1 });
+    fireEvent.click(target, { detail: 1 });
+    return { focusLeftAlone };
+  }
+
+  /** A whole press on the question: the pointer goes down on it, then the click. `count` is the browser's click count. */
+  function pressOn(target: Element, count = 1): void {
+    fireEvent.pointerDown(target);
+    fireEvent.mouseDown(target, { detail: count });
+    fireEvent.pointerUp(target);
+    fireEvent.mouseUp(target, { detail: count });
+    fireEvent.click(target, { detail: count });
+  }
+
+  function ask(): { readonly onConfirm: ReturnType<typeof vi.fn<(count: number) => void>>; readonly onCancel: ReturnType<typeof vi.fn<() => void>> } {
+    const onConfirm = vi.fn<(count: number) => void>();
+    const onCancel = vi.fn<() => void>();
+    render(<ChairCountDialog request={round()} onConfirm={onConfirm} onCancel={onCancel} />);
+    return { onConfirm, onCancel };
+  }
+
+  it("places no bare table when the tap's own click lands on Table only", () => {
+    const { onConfirm, onCancel } = ask();
+    leftOverFromTheTap(screen.getByRole("button", { name: "Table only" }));
+    expect(onConfirm).not.toHaveBeenCalled();
+    expect(onCancel).not.toHaveBeenCalled();
+    expect(screen.getByRole("dialog").dataset["leaving"]).toBeUndefined();
+  });
+
+  it("seats nobody when it lands on the place button", () => {
+    const { onConfirm } = ask();
+    leftOverFromTheTap(screen.getByTestId("chair-count-confirm"));
+    expect(onConfirm).not.toHaveBeenCalled();
+  });
+
+  it("stays open when it lands on Cancel or on the backdrop", () => {
+    vi.useFakeTimers();
+    const { onCancel } = ask();
+    leftOverFromTheTap(screen.getByRole("button", { name: "Cancel" }));
+    leftOverFromTheTap(screen.getByRole("dialog"));
+    act(() => { vi.advanceTimersByTime(CHAIR_DIALOG_CANCEL_FADE_MS * 2); });
+    expect(onCancel).not.toHaveBeenCalled();
+    expect(screen.getByRole("dialog").dataset["leaving"]).toBeUndefined();
+  });
+
+  it("does not let it move focus into the count", () => {
+    ask();
+    expect(leftOverFromTheTap(seats()).focusLeftAlone).toBe(true);
+  });
+
+  it("takes a press that began on it: Table only, the place button, Cancel", () => {
+    const first = ask();
+    pressOn(screen.getByRole("button", { name: "Table only" }));
+    expect(first.onConfirm).toHaveBeenCalledExactlyOnceWith(0);
+    cleanup();
+
+    const second = ask();
+    pressOn(screen.getByTestId("chair-count-confirm"));
+    expect(second.onConfirm).toHaveBeenCalledExactlyOnceWith(10);
+    cleanup();
+
+    motion.reduced = true;
+    const third = ask();
+    pressOn(screen.getByRole("button", { name: "Cancel" }));
+    expect(third.onCancel).toHaveBeenCalledOnce();
+  });
+
+  it("takes a press on the backdrop as the cancel it always was", () => {
+    motion.reduced = true;
+    const { onCancel } = ask();
+    pressOn(screen.getByRole("dialog"));
+    expect(onCancel).toHaveBeenCalledOnce();
+  });
+
+  it("takes a key on a focused button, which arrives as a click with no pointer", () => {
+    const { onConfirm } = ask();
+    fireEvent.click(screen.getByRole("button", { name: "Table only" }), { detail: 0 });
+    expect(onConfirm).toHaveBeenCalledExactlyOnceWith(0);
+  });
+
+  it("counts a press for one click only", () => {
+    const { onConfirm } = ask();
+    // A press on the panel itself answers nothing; the click left over from another tap after it must not ride on it.
+    pressOn(screen.getByText("Round Table"));
+    leftOverFromTheTap(screen.getByRole("button", { name: "Table only" }));
+    expect(onConfirm).not.toHaveBeenCalled();
+  });
+
+  it("starts each question afresh: a pointer that went down on the last one does not count for the next", () => {
+    const onConfirm = vi.fn<(count: number) => void>();
+    const { rerender } = render(<ChairCountDialog request={round()} onConfirm={onConfirm} onCancel={vi.fn()} />);
+    // A finger goes down on the question and slides off it: no click follows.
+    fireEvent.pointerDown(screen.getByRole("button", { name: "Table only" }));
+    rerender(<ChairCountDialog request={round()} onConfirm={onConfirm} onCancel={vi.fn()} />);
+    leftOverFromTheTap(screen.getByRole("button", { name: "Table only" }));
+    expect(onConfirm).not.toHaveBeenCalled();
+  });
+
+  // A double press on the floor: its first press sets the table down and opens
+  // the question, and its second lands on the question as a whole press of its
+  // own, which the browser counts as the second of the pair (a count of 2).
+  it("takes the second press of a double press on the floor as no answer, wherever it lands", () => {
+    vi.useFakeTimers();
+    const landings: readonly (() => Element)[] = [
+      () => screen.getByTestId("chair-count-confirm"),
+      () => screen.getByRole("button", { name: "Table only" }),
+      () => screen.getByRole("button", { name: "Cancel" }),
+      () => screen.getByRole("dialog"),
+    ];
+    for (const landing of landings) {
+      const { onConfirm, onCancel } = ask();
+      pressOn(landing(), 2);
+      act(() => { vi.advanceTimersByTime(CHAIR_DIALOG_CANCEL_FADE_MS * 2); });
+      expect(onConfirm).not.toHaveBeenCalled();
+      expect(onCancel).not.toHaveBeenCalled();
+      expect(screen.getByRole("dialog").dataset["leaving"]).toBeUndefined();
+      cleanup();
+    }
+  });
+
+  it("does not let that second press move focus into the count", () => {
+    ask();
+    fireEvent.pointerDown(seats());
+    expect(fireEvent.mouseDown(seats(), { detail: 2 })).toBe(false);
+  });
+
+  it("takes the press after it, whatever its count: no button is left dead", () => {
+    const { onConfirm } = ask();
+    const place = screen.getByTestId("chair-count-confirm");
+    pressOn(place, 2);
+    expect(onConfirm).not.toHaveBeenCalled();
+    pressOn(place, 3);
+    expect(onConfirm).toHaveBeenCalledExactlyOnceWith(10);
+  });
+
+  it("takes a quick second press once the question has had a press of its own", () => {
+    const { onConfirm } = ask();
+    // A press on the panel answers nothing, and it is this question's first.
+    pressOn(screen.getByText("Round Table"));
+    pressOn(screen.getByRole("button", { name: "Table only" }), 2);
+    expect(onConfirm).toHaveBeenCalledExactlyOnceWith(0);
+  });
+
+  it("judges each question's first press afresh", () => {
+    const onConfirm = vi.fn<(count: number) => void>();
+    const { rerender } = render(<ChairCountDialog request={round()} onConfirm={onConfirm} onCancel={vi.fn()} />);
+    pressOn(screen.getByText("Round Table"));
+    rerender(<ChairCountDialog request={round()} onConfirm={onConfirm} onCancel={vi.fn()} />);
+    pressOn(screen.getByTestId("chair-count-confirm"), 2);
+    expect(onConfirm).not.toHaveBeenCalled();
+  });
+});
+
 it("offers an edit count that fits the saved scaled chairs without changing their assets", () => {
   const tableAsset = getCatalogueItemBySlug("round-table-6ft");
   const chairAsset = getCatalogueItemBySlug("banquet-chair");
