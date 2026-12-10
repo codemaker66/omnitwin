@@ -464,7 +464,7 @@ describe.skipIf(target === undefined)("dietary note retention on migrated Postgr
     await removeLapsedDietaryNotes(db, { now: NOW });
     const after = await loggedRows(ids);
     expect(JSON.stringify(after)).not.toContain("SECRET-PIECE");
-    const pieceIds = new Set(pieceRows.map((row) => row.id));
+    const pieceIds = new Set<string>(pieceRows.map((row) => row.id));
     for (const [index, row] of after.entries()) {
       const was = before[index];
       if (!pieceIds.has(row.id)) {
@@ -501,7 +501,7 @@ describe.skipIf(target === undefined)("dietary note retention on migrated Postgr
     const generated = Array.from({ length: 240 }, (_, index) => ({ seed: index + 1, ...generatedObjectAction(index + 1) }));
     const rows = generated.map((action) => logRow(lapsed.configId, action, `generated-${String(action.seed)}`));
     const ids = rows.map((row) => row.id);
-    const seedOf = new Map(rows.map((row, index) => [row.id, generated[index]?.seed]));
+    const seedOf = new Map<string, number | undefined>(rows.map((row, index) => [row.id, generated[index]?.seed]));
     await db.insert(schema.actionLog).values(rows);
     const found = async () => (await db.select({ id: schema.actionLog.id }).from(schema.actionLog)
       .where(and(eq(schema.actionLog.configurationId, lapsed.configId), logHasPieceNote))).map((row) => row.id);
