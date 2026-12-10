@@ -57,7 +57,7 @@ export function spaceKeyOf(space: { readonly slug: string; readonly id: string }
   return space === null ? "none" : `${space.slug}:${space.id}${venue === false && isRoomSlug(space.slug) ? ":plain" : ""}`.replace(/\|/gu, "/");
 }
 
-/** A landing as heard at its contact, short of its render input (Minor 3). */
+/** A landing as heard at its contact, short of its render input. */
 export interface AtContact {
   readonly surfacesKey: string;
   /** The surfaces' kinds, for the tap. */
@@ -277,7 +277,7 @@ export class SetDownRoom {
   /**
    * What `item` landing where it stands is heard as now, short of its render
    * input: the surfaces under its feet, its variant key and its direct sound,
-   * which is all a contact reads (Minor 3); null with no room or rate.
+   * which is all a contact reads; null with no room or rate.
    */
   contact(item: PlacedItem, landing: FurnitureLanding, handSpeed: number): AtContact | null {
     const { space, acoustics, sampleRate } = this;

@@ -92,7 +92,7 @@ export function reusePlannerRoomTail(key: string): boolean {
 /**
  * Takes the room's tail off the room bus, so a set-down sent there is dry
  * until the next tail is put on: at every change of room, as the set-down
- * driver asks (fix-1 Minor 4). A tail that may be ringing fades out over the
+ * driver asks. A tail that may be ringing fades out over the
  * cross-fade's 0.1 s from where it stands (R62, R147); while the context is
  * not running it goes at once. It stays built, to play again. Nothing before
  * the first gesture, or with no tail on the bus.

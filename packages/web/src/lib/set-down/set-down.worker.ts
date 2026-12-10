@@ -1,5 +1,5 @@
 // ---------------------------------------------------------------------------
-// The set-down Worker (T-700, rulings R48, R15 and R144 with A2): renders
+// The set-down Worker (T-700, rulings R48, R15 and R144): renders
 // set-downs, room tails and the palette's hall impulse off the main thread.
 // The client posts every job the moment it is asked; the queue
 // (worker-queue.ts) keeps them, runs one per task in priority order, and posts

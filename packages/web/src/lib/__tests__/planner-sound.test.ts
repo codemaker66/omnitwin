@@ -450,7 +450,7 @@ describe("the engine", () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
-  it("suspends the context only when the last arming surface unmounts, not the first of two (N5)", () => {
+  it("suspends the context only when the last arming surface unmounts, not the first of two", () => {
     vi.useFakeTimers();
     const first = renderHook(() => { usePlannerSoundArming(); });
     const second = renderHook(() => { usePlannerSoundArming(); });
@@ -470,7 +470,7 @@ describe("the engine", () => {
     unmount();
   });
 
-  it("resumes the context once a pending suspension settles when sound comes back on in the meantime (N6)", async () => {
+  it("resumes the context once a pending suspension settles when sound comes back on in the meantime", async () => {
     vi.useFakeTimers();
     // Safari and Firefox keep the state "running" until suspend() settles.
     let settleSuspend: () => void = () => undefined;
@@ -583,7 +583,7 @@ describe("the engine", () => {
     });
   });
 
-  it("handles a resume or a suspend the browser refuses, so no rejection goes unhandled (N1)", async () => {
+  it("handles a resume or a suspend the browser refuses, so no rejection goes unhandled", async () => {
     vi.useFakeTimers();
     const unhandled: unknown[] = [];
     const onUnhandled = (reason: unknown): void => { unhandled.push(reason); };

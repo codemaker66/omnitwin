@@ -1086,8 +1086,8 @@ export function createSetDownRenderer(options?: { readonly createWorker?: () => 
   - **Fix round 2 (25 Nov):**
     - A cascade voice is due at its own slot, its contact plus its cascade wait. Its render is on time if ready by the slot, late within 45 ms after it, and a miss past that, both for what plays and for the policy. A voice answered after its contact but by its slot starts exactly as an on-time voice (R105).
     - Variants come from any class rendering ahead (R100). Each plays as rendered only where its pan is the landing's; otherwise a copy moved to the landing plays (R104, R107, in the known limits).
-    - A contact reads only the supports and the direct sound, not the whole render input (whole-branch Minor 3).
-    - A landing the registry refuses is logged on the tap as "refused" (Minor 2).
+    - A contact reads only the supports and the direct sound, not the whole render input.
+    - A landing the registry refuses is logged on the tap as "refused".
   - **Fix round 3 (25 Nov):**
     - A cascade voice's slot is looked at 1/30 s before it, measured from now (R108). A kept variant is then scheduled to start exactly at the slot, though its timer fires late within that lead.
     - An exact render answered after that but by the slot is judged on time and only finishes the voice.
@@ -1112,7 +1112,7 @@ export function createSetDownRenderer(options?: { readonly createWorker?: () => 
     - A voice whose start is clamped to now, because it was computed after its slot's time, moves its batch's later voices as much later, so each keeps its exact gap from the voice that actually played (R116). A voice already scheduled is not moved.
       - In the run's Lay out, a chair that landed late was taken up a few ms after its touchdown. The voice after it kept its anchored time, so their gap was short by that clamp: 81.1 ms, under R75's 85 ms.
     - The registry's clock says whether its context is running (R117). While it is not, every play anchors its batch again at now, logged on the tap as "suspended", because the registry holds a waiting voice's lead from its play. The epoch's change when the clock runs again corrects the pair once more.
-      - This closes the re-review's M-1: a voice handed over 67 ms after its batch's first contact, with a resume still pending, had started 66.7 ms late. It now starts at its slot.
+      - This closes a finding of the re-review: a voice handed over 67 ms after its batch's first contact, with a resume still pending, had started 66.7 ms late. It now starts at its slot.
     - Each new context starts a new clock epoch, as its clock starts again at 0.
 - **Supports at contact.** They are re-read at contact for voiced ids. A changed `surfacesKey` takes a matching variant if there is one, or otherwise the drop-start render, logged as stale (Review Focus 5).
 - **Reduced motion.** A `landedInPlace` voice plays when its render answers, at `currentTime` (Q10, ruling R84).
@@ -1129,8 +1129,8 @@ export function createSetDownRenderer(options?: { readonly createWorker?: () => 
   - at each contact, whether the voice was on time, late within R80's 45 ms, or a miss.
 
   Fix round 2 (25 Nov) changed two things:
-  - The `workMs` record is gone: no decision read it, and the tap logs each voice's `workMs` (whole-branch Minor 5).
-  - A voice whose render was asked for before the Worker said it was ready is not judged. Its wait includes the Worker's one-off start-up (Minor 1).
+  - The `workMs` record is gone: no decision read it, and the tap logs each voice's `workMs`.
+  - A voice whose render was asked for before the Worker said it was ready is not judged. Its wait includes the Worker's one-off start-up.
 - **Render-ahead.** In render-ahead mode a class's pieces are rendered ahead:
   - at pickup, for carried pieces, as heavy pieces already are;
   - while the placement ghost shows, for new pieces.
@@ -1290,7 +1290,7 @@ This task does not wait on the gate.
 - **The Worker's start-up.** The Worker starts at arming and loads and evaluates its module. A first gesture that is itself a placement (the Lay out button, or a first drag) may find its renders late and its voices dropped.
   - The policy does not judge those contacts: their renders were asked for before the Worker said it was ready. So a one-off start-up never switches a class to render-ahead on the device.
   - Task 16 Step 0b records the time from arming to the ready message.
-- **The context's and the Worker's life (R119).** Arming starts the 20 s silence timer whenever it creates or resumes the context, so a context armed with no sound is suspended 20 s later. Turning sound Off suspends the context after its 30 ms fade, and leaving the planner suspends it. While sound is Off no Worker is made, and turning sound Off disposes it; it is made again when sound comes back on. With sound on, the Worker and the room's tail start at arming (R78), in the task after the arming gesture's, so Shift M as the first key turns sound Off first and makes no Worker; a modifier key alone does not arm (R136). Every sound not yet ended is stopped before any suspension, so nothing scheduled plays at the next resume (R133). The context is suspended when the last arming surface unmounts (N5), and a suspension still settling when sound comes back on is followed by a resume (N6).
+- **The context's and the Worker's life (R119).** Arming starts the 20 s silence timer whenever it creates or resumes the context, so a context armed with no sound is suspended 20 s later. Turning sound Off suspends the context after its 30 ms fade, and leaving the planner suspends it. While sound is Off no Worker is made, and turning sound Off disposes it; it is made again when sound comes back on. With sound on, the Worker and the room's tail start at arming (R78), in the task after the arming gesture's, so Shift M as the first key turns sound Off first and makes no Worker; a modifier key alone does not arm (R136). Every sound not yet ended is stopped before any suspension, so nothing scheduled plays at the next resume (R133). The context is suspended when the last arming surface unmounts, and a suspension still settling when sound comes back on is followed by a resume.
 - **A Worker that breaks (R122).** It is made again once, about 3 s later while the page is shown. If that one breaks too, set-downs stay silent for the rest of the page's life while the menus still show the mode, and the failure is reported.
 - **The tail** is made at arming, at the context's rate. On a slow phone the very first set-down may play before its tail is in, and so dry.
   - Every change of room takes the old room's tail off the bus at once, faded over the 0.1 s cross-fade if it rings. So a set-down in the new room is dry until the new tail answers, never sent into the old room. The same holds when sound comes back on in a room changed while it was off.

@@ -15,7 +15,7 @@ import {
 import { inputFor } from "./set-down-kit.js";
 
 // ---------------------------------------------------------------------------
-// The set-down Worker's queue (R144 with A2, R100 condition 2), run as the
+// The set-down Worker's queue (R144 and R100 condition 2), run as the
 // Worker runs it but with a stand-in engine, a fake clock, a fake post and a
 // task list the test turns by hand: priority and FIFO, a running job never
 // pre-empted, one render ahead per class, a tail's latest wins, a hall impulse
@@ -380,7 +380,7 @@ describe("deadlines on the shared clock", () => {
   });
 });
 
-describe("batches until acknowledged (A2)", () => {
+describe("batches until acknowledged (R144)", () => {
   it("posts every result finished since its last post together, buffers transferred, then nothing until that batch is acknowledged", () => {
     const q = rig();
     const [a, b, c] = [exact("a"), exact("b"), exact("c")];

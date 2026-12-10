@@ -31,7 +31,7 @@
 // - The Worker holds at most SET_DOWN_QUEUE_CAP jobs waiting: one asked when it
 //   is full displaces the most recently queued job of a lower priority, or is
 //   itself refused; either rejects as full.
-// - Answers come in batches (A2): everything the Worker finished since its
+// - Answers come in batches (R144): everything the Worker finished since its
 //   last batch, in one message, buffers transferred, so a busy main thread
 //   takes every render ready in one task. The client acknowledges each batch
 //   as it takes it, before settling its promises, and the Worker posts no
@@ -395,7 +395,7 @@ function rendererOn(worker: WorkerLike, onBreak?: (error: SetDownRendererBroken)
       breakDown(new SetDownRendererBroken(`The set-down Worker sent a message that is not a batch of answers: ${setDownBatchProblem(data) ?? "unreadable"}`));
       return;
     }
-    // Acknowledged on receipt, so the Worker may post what it finishes next while these settle (A2).
+    // Acknowledged on receipt, so the Worker may post what it finishes next while these settle.
     worker.postMessage({ kind: "ack", seq: data.seq });
     const { settled, nameless } = settle(data.results);
     // A result that names no job leaves a job that may never settle: the Worker and this client disagree.

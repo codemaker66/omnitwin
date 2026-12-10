@@ -234,7 +234,7 @@ export class AheadRenders {
     if (getCatalogueItem(catalogueItemId) === undefined) return;
     const cls = classOf(catalogueItemId);
     // Another piece in the ghost, of another class: the last one's render ahead goes with it if nothing was placed
-    // from it, whether or not the new class renders ahead, and the ghost names it no more (fix-1 Minor 1).
+    // from it, whether or not the new class renders ahead, and the ghost names it no more.
     const left = this.ghost;
     if (left !== null && left.cls !== cls) {
       if (!left.placed) this.cancel(left.cls);

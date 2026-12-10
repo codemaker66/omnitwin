@@ -1,5 +1,5 @@
 // ---------------------------------------------------------------------------
-// The set-down Worker's queue (T-700, ruling R144 with A2, and R100's
+// The set-down Worker's queue (T-700, ruling R144, and R100's
 // condition 2). The client posts every job the moment it is asked; this keeps
 // them, chooses which runs next, and sends the results back in batches.
 // set-down.worker.ts is only its shell, so this is tested in Node with a
@@ -30,7 +30,7 @@
 //   is dropped as "full".
 // - Every result (an answer, a refusal, a drop) goes into the next batch.
 //   A batch is posted when there is something to send and no earlier batch is
-//   waiting for the client's acknowledgement (A2), its buffers transferred,
+//   waiting for the client's acknowledgement, its buffers transferred,
 //   each named once; what finishes meanwhile waits for the next.
 // - A message it cannot read is refused by name, with the kind and id it has
 //   where it has them; a malformed job is never queued.
@@ -147,7 +147,7 @@ export function createSetDownQueue(host: SetDownQueueHost): SetDownQueue {
     result({ kind: "drop", id: job.id, reason });
   };
 
-  /** Posts every result since the last batch together, unless that batch is not yet acknowledged (A2). */
+  /** Posts every result since the last batch together, unless that batch is not yet acknowledged. */
   const post = (): void => {
     if (unacknowledged !== null || results.length === 0) return;
     lastSeq += 1;

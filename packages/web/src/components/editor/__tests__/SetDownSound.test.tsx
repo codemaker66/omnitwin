@@ -119,7 +119,7 @@ const registry = vi.hoisted(() => ({
 // in the second, and each voice is charged to the eight a second as it starts,
 // at its start (R148): the 45 ms gap and the burst of three between landings are left out,
 // so a scenario of several landings is not refused by them, unless a test sets
-// `registry.policy` to the registry's own PlannerSoundPolicy (Minor 7). Its
+// `registry.policy` to the registry's own PlannerSoundPolicy. Its
 // graph is its own tests' (planner-set-down-sound.test.ts).
 vi.mock("../../../lib/sound-registry.js", async (importOriginal) => {
   const actual = await importOriginal<typeof RegistryModule>();
@@ -1333,7 +1333,7 @@ describe("a piece set down", () => {
 // --- Many at once -----------------------------------------------------------------------------
 
 describe("many pieces", () => {
-  it("reads only the feet's supports and the direct sound as each voice's drawn render lands it, never the whole render input again (Minor 3, R173)", async () => {
+  it("reads only the feet's supports and the direct sound as each voice's drawn render lands it, never the whole render input again (R173)", async () => {
     act(() => { usePlacementStore.getState().placeTableGroup(catalogueId("round-table-6ft"), 0, 0, 0, 10); });
     await mountArmed();
     const ids = usePlacementStore.getState().placedItems.map((item) => item.id);
@@ -2600,7 +2600,7 @@ describe("a cascade's voices on a Worker running one job at a time (R105)", () =
       startsAfter(contactMs).forEach((start, k) => { expect(start, `voice ${String(k)} on time`).toBeCloseTo(planned[k] ?? Number.NaN, 9); });
     });
 
-    it("logs as failed, not too late, a voice in step whose render failed and whose drawn render's end + 45 ms passed, and as crowded each the stagger crowded out (fix-3 nit, R165, R174)", async () => {
+    it("logs as failed, not too late, a voice in step whose render failed and whose drawn render's end + 45 ms passed, and as crowded each the stagger crowded out (R165, R174)", async () => {
       vi.stubGlobal("reportError", vi.fn());
       remount();
       localStorage.setItem(RENDER_MODE_STORAGE_KEY, JSON.stringify({ light: "exact", table: "exact" }));
@@ -2950,7 +2950,7 @@ describe("a variant heard from where its piece lands (R104)", () => {
     return ghosted;
   }
 
-  it("plays a variant kept on the far side on the landing's side, at the landing's level (P4)", async () => {
+  it("plays a variant kept on the far side on the landing's side, at the landing's level", async () => {
     await mountArmed();
     const ghosted = await chairVariantAt([-6, 0, -3]);
     const chair = await place("chiavari-chair", 6, 3);
@@ -2981,7 +2981,7 @@ describe("a variant heard from where its piece lands (R104)", () => {
     expect(variant?.directGain).toBeCloseTo(plays()[1]?.voice.directGain ?? Number.NaN, 12);
   });
 
-  it("starts a single voice's variant with the frame's lead though the page's clock ticked between its touchdown and the sound's frame (I-1)", async () => {
+  it("starts a single voice's variant with the frame's lead though the page's clock ticked between its touchdown and the sound's frame", async () => {
     await mountArmed();
     await chairVariantAt([2, 0, 1]);
     // Heard after the shell's own listener: the clock ticks 0.1 ms in the motion's touchdown, before the shell's frame.
@@ -3348,7 +3348,7 @@ describe("the room's tail", () => {
     expect(registry.tails).toEqual([tail?.key]);
   });
 
-  it.each(["quiet", "off"] as const)("takes the old room's tail off the bus at every change of room, sound %s, so a set-down is dry until the new tail answers (fix-1 Minor 4)", async (mode) => {
+  it.each(["quiet", "off"] as const)("takes the old room's tail off the bus at every change of room, sound %s, so a set-down is dry until the new tail answers", async (mode) => {
     registry.mode = mode;
     await mountArmed();
     renderer.tails()[0]?.answer();
@@ -3504,7 +3504,7 @@ describe("the adaptive render policy (R100)", () => {
     expect(renderer.pending("ahead", "light")).toHaveLength(1);
   });
 
-  it("judges no contact whose render was asked for before the Worker said it was ready: its start-up is not the device's speed (Minor 1)", async () => {
+  it("judges no contact whose render was asked for before the Worker said it was ready: its start-up is not the device's speed", async () => {
     renderer.ready = false;
     await mountArmed();
     await chairLanding(-4, 60, 120);
@@ -3595,7 +3595,7 @@ describe("the adaptive render policy (R100)", () => {
     expect(renderedBy.get(heard?.voice.render ?? {}), "the running render, kept as a variant").toBe(running);
   });
 
-  it.each([["exact", 0], ["ahead", 1]] as const)("cancels a chair ghost's render ahead when the ghost changes to a round, whose class renders %s, and forgets the chair's ghost (fix-1 Minor 1)", async (tableMode, tableAsks) => {
+  it.each([["exact", 0], ["ahead", 1]] as const)("cancels a chair ghost's render ahead when the ghost changes to a round, whose class renders %s, and forgets the chair's ghost", async (tableMode, tableAsks) => {
     localStorage.setItem(RENDER_MODE_STORAGE_KEY, JSON.stringify({ light: "ahead", table: tableMode }));
     await mountArmed();
     act(() => { useCatalogueStore.getState().selectItem(catalogueId("chiavari-chair")); });
@@ -3886,7 +3886,7 @@ describe("with the timeline recording, and snap on (R87)", () => {
     };
   }
 
-  // What never sounds, with the bridge recording and snap on (M-8).
+  // What never sounds, with the bridge recording and snap on.
 
   it("posts and plays nothing for a load through the bridge", async () => {
     openLayout([createPlacedItem(catalogueId("chiavari-chair"), 2, 1)]);
@@ -3925,7 +3925,7 @@ describe("with the timeline recording, and snap on (R87)", () => {
     expect(plays()).toHaveLength(1);
   });
 
-  it("voices a chair the autosave's answer renames while it comes down (fix-1 Minor 5, P2)", async () => {
+  it("voices a chair the autosave's answer renames while it comes down", async () => {
     openLayout([]);
     await mountWithBridge();
     const chair = await place("chiavari-chair", 2, 1);
@@ -4001,7 +4001,7 @@ describe("with the timeline recording, and snap on (R87)", () => {
   });
 });
 
-// --- Renders ahead, as the piece moves (R102, M-1, M-3) -----------------------------------------
+// --- Renders ahead, as the piece moves (R102) ---------------------------------------------------
 
 describe("renders ahead as the piece moves (R102)", () => {
   beforeEach(() => {
@@ -4175,7 +4175,7 @@ describe("renders ahead as the piece moves (R102)", () => {
     expect(renderer.renders("ahead")[1]?.input?.kind).toBe("drop");
   });
 
-  it("asks a still ghost's again when its supports change under it: a deck placed beneath it (nit)", async () => {
+  it("asks a still ghost's again when its supports change under it: a deck placed beneath it", async () => {
     await mountArmed();
     act(() => { useCatalogueStore.getState().selectItem(catalogueId("chiavari-chair")); });
     act(() => { usePlacementStore.setState({ ghostPosition: [6, 0.4, 0] }); });
@@ -4193,7 +4193,7 @@ describe("renders ahead as the piece moves (R102)", () => {
     expect(onDeck[0]?.input?.surfaces.every((surface) => surface.kind === "stage-deck")).toBe(true);
   });
 
-  it("forgets an older render ahead waiting behind the running one when the newest asks for what is running (M-3)", async () => {
+  it("forgets an older render ahead waiting behind the running one when the newest asks for what is running", async () => {
     await mountArmed();
     stand("staging-deck-6x4", -1.2, 2);
     const chair = stand("chiavari-chair", 0, 2);
@@ -4213,7 +4213,7 @@ describe("renders ahead as the piece moves (R102)", () => {
     expect(renderer.renders("ahead")).toHaveLength(1);
   });
 
-  it("never lets a bare round's variant stand in for a clothed round's set-down (M-1, R81)", async () => {
+  it("never lets a bare round's variant stand in for a clothed round's set-down (R81)", async () => {
     localStorage.setItem(RENDER_MODE_STORAGE_KEY, JSON.stringify({ light: "exact", table: "ahead" }));
     await mountArmed();
     act(() => { useCatalogueStore.getState().selectItem(catalogueId("round-table-6ft")); });
@@ -4240,9 +4240,9 @@ describe("renders ahead as the piece moves (R102)", () => {
   });
 });
 
-// --- What fails in its listeners and frame (M-4, R86) -------------------------------------------
+// --- What fails in its listeners and frame (R86) ------------------------------------------------
 
-describe("what fails in its listeners and its frame (M-4)", () => {
+describe("what fails in its listeners and its frame (R86)", () => {
   let reported: ReturnType<typeof vi.fn>;
 
   beforeEach(() => {
@@ -4276,7 +4276,7 @@ describe("what fails in its listeners and its frame (M-4)", () => {
     expect(plays()).toHaveLength(2);
   });
 
-  it("finishes a landing whose contact throws, so its batch asks the registry only for the voices left (Minor 6)", async () => {
+  it("finishes a landing whose contact throws, so its batch asks the registry only for the voices left", async () => {
     await mountArmed();
     const chair = catalogueId("chiavari-chair");
     act(() => { usePlacementStore.getState().placeSetup([createPlacedItem(chair, -2, 1), createPlacedItem(chair, 2, 1)]); });
@@ -4310,9 +4310,9 @@ describe("what fails in its listeners and its frame (M-4)", () => {
   });
 });
 
-// --- The tail while sound cannot play (M-5) -----------------------------------------------------
+// --- The tail while sound cannot play -----------------------------------------------------------
 
-describe("the room's tail while sound cannot play (M-5)", () => {
+describe("the room's tail while sound cannot play", () => {
   function soundSettingChanged(): void {
     act(() => { for (const listener of [...registry.settings]) listener(); });
   }

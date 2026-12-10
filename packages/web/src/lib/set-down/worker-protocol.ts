@@ -1,5 +1,5 @@
 // ---------------------------------------------------------------------------
-// The set-down Worker's messages (T-700, rulings R48 and R144 with A2): what
+// The set-down Worker's messages (T-700, rulings R48 and R144): what
 // the main thread posts, what the Worker posts back, and a runtime check of
 // each.
 //
@@ -10,7 +10,7 @@
 // they have not started), a deadline (jobs to drop if they have not started by
 // then) and an acknowledgement of each batch it takes.
 //
-// The Worker posts one ready message, then batches (A2): every result finished
+// The Worker posts one ready message, then batches (R144): every result finished
 // since its last batch, together, then nothing more until that batch is
 // acknowledged. A result is an answer (the rendered channels, or the hall
 // impulse's one buffer, as the Worker's own buffers, transferred, never copied,
@@ -110,7 +110,7 @@ export interface SetDownDeadline {
   readonly atEpochMs: number;
 }
 
-/** The client has taken the batch `seq`: the Worker may post its next (A2). */
+/** The client has taken the batch `seq`: the Worker may post its next. */
 export interface SetDownAck {
   readonly kind: "ack";
   readonly seq: number;
@@ -186,7 +186,7 @@ export type SetDownResult = SetDownAnswer | SetDownDrop;
 
 /**
  * Every result the Worker finished since its last batch, in the order they
- * came, with their buffers transferred (A2). It posts no other batch until the
+ * came, with their buffers transferred. It posts no other batch until the
  * client acknowledges this one by its `seq`.
  */
 export interface SetDownBatch {

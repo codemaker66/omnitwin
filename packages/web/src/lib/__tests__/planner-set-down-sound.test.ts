@@ -798,7 +798,7 @@ describe("a suspended context", () => {
     await flushPromises();
     expect(context.started).toHaveLength(0);
     expect(window.__venSoundTap?.log.map((entry) => entry.miss)).toEqual(["resume-rejected", "resume-rejected"]);
-    // Nothing started, and a clock that never ran gives no start time to log (N4).
+    // Nothing started, and a clock that never ran gives no start time to log.
     expect(window.__venSoundTap?.log.map((entry) => entry.startPerfMs)).toEqual([undefined, undefined]);
   });
 });
@@ -1362,7 +1362,7 @@ describe("a set-down stopped before it began gives back its charge (R148, R174)"
   });
 });
 
-describe("a long session's fatigue (R26, N2)", () => {
+describe("a long session's fatigue (R26)", () => {
   it("counts only the set-downs that start: 25 dropped ones leave the next at full level", () => {
     armPlannerSound();
     for (let miss = 0; miss < 25; miss += 1) {

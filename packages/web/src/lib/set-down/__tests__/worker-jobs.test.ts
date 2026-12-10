@@ -368,7 +368,7 @@ describe("the hall job and its answer in the protocol", () => {
   });
 });
 
-describe("the queue's messages in the protocol (R144, A2)", () => {
+describe("the queue's messages in the protocol (R144)", () => {
   it("takes a render's priority and its class, a class only as a string or null, and names either at fault", () => {
     for (const fields of [{ priority: "exact", cls: null }, { priority: "ahead", cls: "chair" }, { priority: "ahead", cls: null }]) {
       expect(setDownJobProblem({ ...chiavariJob(), ...fields })).toBeNull();
@@ -614,7 +614,7 @@ describe("the Worker's shell (set-down.worker.ts)", () => {
     return { seq: batch.seq, results: batch.results, transfer: Reflect.get(Object(options), "transfer") };
   }
 
-  it("posts one ready message as it evaluates (ruling R99), then answers jobs in batches, buffers transferred, one batch per acknowledgement (A2)", async () => {
+  it("posts one ready message as it evaluates (ruling R99), then answers jobs in batches, buffers transferred, one batch per acknowledgement", async () => {
     const posted: unknown[][] = [];
     const post = vi.spyOn(self, "postMessage").mockImplementation((...args: unknown[]) => { posted.push(args); });
     try {

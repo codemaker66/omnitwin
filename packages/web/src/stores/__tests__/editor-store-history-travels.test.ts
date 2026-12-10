@@ -141,7 +141,7 @@ describe("the timeline's travels (R87)", () => {
   });
 });
 
-describe("a save's renames (T-700, fix-1 Minor 5)", () => {
+describe("a save's renames (T-700)", () => {
   it("publishes the latest save's local-to-server ids, so a piece renamed while it comes down is still found", async () => {
     useEditorStore.getState().addObject("chiavari-chair", 5, 0, 5);
     const local = useEditorStore.getState().objects.at(-1)?.id ?? "";

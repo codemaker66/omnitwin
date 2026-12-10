@@ -90,7 +90,7 @@ export interface LandingHeard {
  * feet and its direct sound, gathered as voiceInput gathers them, without the
  * early reflections or the render input. What the set-down driver reads at a
  * contact, where only the supports and the ear can have changed since the
- * drop started (Minor 3).
+ * drop started.
  */
 export function landingHeard(args: LandingHeardArgs): LandingHeard {
   const { item, placedItems, roomSlug, geometry } = args;

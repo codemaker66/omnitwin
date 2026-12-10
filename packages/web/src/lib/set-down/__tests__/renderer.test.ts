@@ -17,7 +17,7 @@ import { sharedClockMs, type SetDownAnswer, type SetDownJob, type SetDownMessage
 import { inputFor, sameSamples } from "./set-down-kit.js";
 
 // ---------------------------------------------------------------------------
-// The main thread's client of the set-down Worker (R144 with A2), against fake
+// The main thread's client of the set-down Worker (R144), against fake
 // Workers (happy-dom has none): every job posted the moment it is asked, the
 // Worker's queue deciding the order, answers taken in batches and each batch
 // acknowledged, every promise settled, answers checked, buffers handed out
@@ -81,7 +81,7 @@ class FakeSetDownWorker implements WorkerLike {
     this.send({ kind: "ready" });
   }
 
-  /** Posts `results` as the Worker's next batch (A2); returns its seq. */
+  /** Posts `results` as the Worker's next batch; returns its seq. */
   batch(...results: unknown[]): number {
     this.seq += 1;
     this.send({ kind: "batch", seq: this.seq, results });
@@ -334,7 +334,7 @@ describe("every job posted when asked (R144)", () => {
   });
 });
 
-describe("answers in batches (A2)", () => {
+describe("answers in batches (R144)", () => {
   it("resolves several jobs from one message, and acknowledges each batch as it takes it, before any promise settles", async () => {
     const { renderer, worker } = made();
     const jobs = ["a", "b", "c"].map((key) => track(renderer.render(INPUT, "exact", key)));

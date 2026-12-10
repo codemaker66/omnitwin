@@ -262,7 +262,7 @@ interface Flight {
   readyPerfMs: number | null;
   /** How the main view accounted for its piece (R171 (3)), once it has. */
   sight: FurnitureSight | null;
-  /** The id its piece is watched under: its own, or the one a save renamed it to (fix-1 Minor 5). */
+  /** The id its piece is watched under: its own, or the one a save renamed it to. */
   watchedId: string | null;
   /** The undrawn bound's timer while it waits for its draw (R171 (4)). */
   undrawn: ReturnType<typeof setTimeout> | null;
@@ -328,7 +328,7 @@ export function startSetDownDriver(camera: () => Camera, venue: boolean | null):
   /** The Worker's client, unless it is not made yet, refused or broken. */
   const working = (): SetDownRenderer | null => (renderer !== null && !renderer.broken ? renderer : null);
 
-  /** A piece by its id, or by the id the latest save gave it: a save's answer may rename it while it comes down (fix-1 Minor 5). */
+  /** A piece by its id, or by the id the latest save gave it: a save's answer may rename it while it comes down. */
   const placedItem = (id: string): PlacedItem | null => {
     const { placedItems } = usePlacementStore.getState();
     const found = placedItems.find((item) => item.id === id);
@@ -602,7 +602,7 @@ export function startSetDownDriver(camera: () => Camera, venue: boolean | null):
       },
     };
     // Refused here (the policy's gap, burst or eight a second at its batch's first contact, its batch's count used up,
-    // sound Off or the tab hidden): on the tap, so Task 16 can tell it from a landing that never came (Minor 2).
+    // sound Off or the tab hidden): on the tap, so Task 16 can tell it from a landing that never came.
     if (flight.batch.admitted?.play(voice) !== true) logSetDownDrop({ drop: "refused", slug: flight.slug, contactMs: contact.contactMs, slotPerfMs: contact.slotMs });
   };
 

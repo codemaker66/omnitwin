@@ -867,9 +867,9 @@ const plannerSources = new Set<AudioScheduledSourceNode>();
  * entry, kept only while the tap is on (R174).
  */
 const setDownSources = new Map<AudioScheduledSourceNode, { readonly at: number; readonly chargedMs: number; readonly entry: VenSoundTapEntry | null }>();
-/** A suspension still settling: Safari and Firefox keep the state "running" until it has (N6). */
+/** A suspension still settling: Safari and Firefox keep the state "running" until it has. */
 let plannerSuspending: Promise<void> | null = null;
-/** How many arming surfaces are mounted: the context is suspended when the last one goes (N5). */
+/** How many arming surfaces are mounted: the context is suspended when the last one goes. */
 let plannerArmingMounts = 0;
 /** The last arming surface has unmounted: the planner was left, and the context is to stay suspended (R151). */
 let plannerLeft = false;
@@ -1018,7 +1018,7 @@ function stopPlannerSources(): void {
  * whatever the state reads but closed: a resume or a start still settling
  * reads "suspended", and Safari's interruption "interrupted", and a
  * suspension asked then must hold once they settle (control messages run in
- * order; R151). A browser that refuses is let go (N1).
+ * order; R151). A browser that refuses is let go.
  */
 function suspendPlannerContext(): void {
   if (plannerSilenceTimer !== null) window.clearTimeout(plannerSilenceTimer);
@@ -1085,7 +1085,7 @@ function holdPlannerIntent(): void {
   }
 }
 
-/** A resume or a suspension the browser refuses: the context keeps the state it has, and the next gesture tries again (N1). */
+/** A resume or a suspension the browser refuses: the context keeps the state it has, and the next gesture tries again. */
 function letGo(): void {
   // Nothing to do.
 }
@@ -1093,7 +1093,7 @@ function letGo(): void {
 /**
  * Resumes the context if it is not running. One that still reads "running"
  * while a suspension settles (Safari and Firefox flip the state only then) is
- * resumed once it has, unless sound is Off by then (N6). True when it resumes.
+ * resumed once it has, unless sound is Off by then. True when it resumes.
  */
 function resumePlannerSoon(context: AudioContext): boolean {
   if (context.state === "running" && plannerSuspending === null) return false;
@@ -1204,7 +1204,7 @@ const PLANNER_MODIFIER_KEYS: ReadonlySet<string> = new Set(["Shift", "Control", 
  * While mounted, the first press, release or key anywhere arms the planner's
  * sound; a modifier key alone does not (R136). When the last arming surface
  * unmounts (the planner left), its context is suspended until the next
- * gesture (R119, N5).
+ * gesture (R119).
  */
 export function usePlannerSoundArming(): void {
   useEffect(() => {
@@ -1581,7 +1581,7 @@ function playSetDownVoice(live: PlannerLive, voice: SetDownVoice, starts: SetDow
     const at = context.currentTime + Math.max(0, leadSeconds - (settledMs - nowMs) / 1000);
     startOrDropSetDownVoice(live, given, starts, nowMs, at, waitingVoiceMiss(), settledMs);
   }, () => {
-    // The device would not resume, so nothing can play: the miss is logged where the voice was aimed, with no start (N4).
+    // The device would not resume, so nothing can play: the miss is logged where the voice was aimed, with no start.
     const given = stopWaiting();
     if (given !== null && plannerLive === live) logSetDownMiss(given, given.startAt, "resume-rejected", null);
   });
@@ -1598,8 +1598,8 @@ function playSetDownVoice(live: PlannerLive, voice: SetDownVoice, starts: SetDow
  * if only the warm-up's hold, of it or of a voice before it, makes it late; an
  * "expired" one if it is late anyway. This counts a voice handed over early by
  * the start it will have, never by its play, and replaces R115's 45 ms from
- * its aim. Only a voice that starts counts toward the session's fatigue (R26,
- * N2), at its play, `playedMs`.
+ * its aim. Only a voice that starts counts toward the session's fatigue (R26),
+ * at its play, `playedMs`.
  */
 function startOrDropSetDownVoice(live: PlannerLive, voice: SetDownVoice, starts: SetDownStarts, playedMs: number, at: number, refused: SetDownMiss | null, atMs: number): void {
   const { context } = live;
@@ -1813,7 +1813,7 @@ export interface VenSoundTapEntry {
    * Page time of its start, ms (R129): when it was scheduled plus (startAt -
    * currentTime) then; for a voice that waited for a stopped clock, scheduled
    * once the resume settled. For a miss, when it would have started; none for
-   * one whose clock never ran again (N4).
+   * one whose clock never ran again.
    */
   readonly startPerfMs?: number;
   readonly played?: SetDownPlayed;
@@ -1833,7 +1833,7 @@ export interface VenSoundTapEntry {
  * not loaded by its contact (R78); its render came more than 45 ms after its
  * slot (R80, R105); an undo or redo ended its gesture (R87); its piece was
  * gone (R89); its render failed; or the policy refused it here, its batch
- * refused or its count or time used up (Minor 2), so Task 16 can tell "the
+ * refused or its count or time used up, so Task 16 can tell "the
  * policy said no" from a landing that never came.
  */
 export type SetDownDrop = "not-loaded" | "too-late" | "undone" | "gone" | "failed" | "refused" | "crowded" | "undrawn" | "hidden";

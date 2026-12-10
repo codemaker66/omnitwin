@@ -685,7 +685,7 @@ export function editorHistoryTravels(): number {
 }
 
 /**
- * The latest save's renames that named any (T-700, fix-1 Minor 5): each new
+ * The latest save's renames that named any (T-700): each new
  * placement's local id to the id the server gave it, as onSaved hands the
  * live client. The set-down sound finds a piece renamed while it comes down
  * through it.
