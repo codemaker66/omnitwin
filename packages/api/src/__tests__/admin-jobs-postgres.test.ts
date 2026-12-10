@@ -20,14 +20,16 @@ import { ensureEffectsTable, jobsTestUrl, openJobsDatabase, resetJobs } from "./
 //
 // The plugin is mounted on its own small server against the explicit
 // throwaway database, with the real `authenticate` and `authorizePlatformAdmin`
-// and a registry that adds three test kinds (one for a venue, one with a
-// preparation for Try again, three whose preparation throws, one that records
-// what the person confirmed, one that refuses in its own words, and one whose
-// preparation updates a row a test holds). One test builds
-// the whole server to prove the plugin is registered there. Identities are the
-// test-mode tokens `admin.test.ts` uses (read only when NODE_ENV is "test").
-// Fixtures use example.org. The small server logs to a captured stream, so a
-// test can read what the route logged.
+// and a registry that adds test kinds: one for a venue, one with a preparation
+// for Try again, four whose preparation throws (its own error, a parse, an
+// address, a table that is not there), one that records what the person
+// confirmed, two that refuse in their own words, one whose preparation updates
+// a row a test holds, and one whose preparation runs past the server's limit.
+// One test builds the whole server to prove the plugin is registered there.
+// Identities are the test-mode tokens `admin.test.ts` uses (read only when
+// NODE_ENV is "test"). Fixtures use example.org. The small server logs at warn
+// to a captured stream, errors and warnings apart, so a test can read what the
+// route logged.
 process.env["NODE_ENV"] = "test";
 
 const JWT_SECRET = "test-jwt-secret-that-is-at-least-32-characters-long";
@@ -142,7 +144,57 @@ const lockingKind = defineJobKind({
   },
 });
 
+/** Its preparation runs one statement past the server's limit, which it lowers for its own transaction. */
+const slowKind = defineJobKind({
+  kind: "test.prep-slow",
+  version: 1,
+  scope: "platform",
+  timeoutMs: 1000,
+  payload: z.object({ nonce: z.string() }).strict(),
+  handler: (): Promise<void> => Promise.resolve(),
+  onManualRetry: async (tx) => {
+    await tx.execute(sql`SELECT set_config('statement_timeout', '50', true)`);
+    await tx.execute(sql`SELECT pg_sleep(1)`);
+  },
+});
+
+/** Its preparation's own statement fails: it reads a table that is not there. */
+const missingTableKind = defineJobKind({
+  kind: "test.prep-missing-table",
+  version: 1,
+  scope: "platform",
+  timeoutMs: 1000,
+  payload: z.object({ nonce: z.string() }).strict(),
+  handler: (): Promise<void> => Promise.resolve(),
+  onManualRetry: async (tx, payload) => {
+    await tx.execute(sql`SELECT 1 FROM a_table_that_is_not_there WHERE note = ${payload.nonce}`);
+  },
+});
+
+/** It refuses in words that hold an address. */
+const addressRefusingKind = defineJobKind({
+  kind: "test.prep-refuses-address",
+  version: 1,
+  scope: "platform",
+  timeoutMs: 1000,
+  payload: z.object({ nonce: z.string() }).strict(),
+  handler: (): Promise<void> => Promise.resolve(),
+  onManualRetry: () => Promise.reject(new ManualRetryRefused("TEST_REFUSED", "Not like this: someone@example.org asked first.")),
+});
+
 const JOB_BUSY = { error: "Something else is changing this job. Try again in a moment.", code: "JOB_BUSY" };
+
+/** The words of the warn line the routes write before each 409 JOB_BUSY. */
+const BUSY_LINE = "Try again or Close was refused: the job was busy";
+
+/** The fields every captured line carries whatever it says: pino's own and the request's id. */
+const EVERY_LINE: ReadonlySet<string> = new Set(["level", "time", "pid", "hostname", "reqId"]);
+
+/** One captured log line, as its fields. */
+function fieldsOf(line: string): Record<string, unknown> {
+  const parsed: unknown = JSON.parse(line);
+  return z.record(z.string(), z.unknown()).parse(parsed);
+}
 
 type JobState = "queued" | "running" | "done" | "dead" | "abandoned";
 
@@ -203,8 +255,10 @@ describe.skipIf(jobsTestUrl === undefined)("jobs: Stuck work, the routes", () =>
   let pool: Pool;
   let db: Database;
   let server: FastifyInstance;
-  /** What the small server logged, one JSON line each. */
+  /** What the small server logged at error, one JSON line each. */
   const logged: string[] = [];
+  /** What it logged at warn, kept apart so a warning is never counted as an error. */
+  const warned: string[] = [];
   const adminId = randomUUID();
   const venueId = randomUUID();
   const suffix = randomUUID().slice(0, 8);
@@ -219,6 +273,9 @@ describe.skipIf(jobsTestUrl === undefined)("jobs: Stuck work, the routes", () =>
     askedKind,
     refusingKind,
     lockingKind,
+    slowKind,
+    missingTableKind,
+    addressRefusingKind,
   ]);
 
   const platformAdmin = JSON.stringify({ id: adminId, email: `admin-${suffix}@example.org`, role: "admin", platformRole: "admin", venueId: null });
@@ -235,7 +292,10 @@ describe.skipIf(jobsTestUrl === undefined)("jobs: Stuck work, the routes", () =>
       "INSERT INTO venues (id, name, slug, address) VALUES ($1, 'Test Hall', $2, '1 Test Street')",
       [venueId, `test-hall-${suffix}`],
     );
-    server = Fastify({ logger: { level: "error", stream: { write: (line: string) => { logged.push(line); } } } });
+    // Pino's levels: 40 is warn, 50 error.
+    server = Fastify({ logger: { level: "warn", stream: { write: (line: string) => {
+      (z.number().parse(fieldsOf(line)["level"]) >= 50 ? logged : warned).push(line);
+    } } } });
     await server.register(adminJobsRoutes, { db, registry, prefix: "/admin/jobs" });
     await server.ready();
   }, 180_000);
@@ -245,6 +305,7 @@ describe.skipIf(jobsTestUrl === undefined)("jobs: Stuck work, the routes", () =>
     await ensureEffectsTable(pool);
     await pool.query("DELETE FROM email_sends");
     logged.length = 0;
+    warned.length = 0;
   });
 
   afterAll(async () => {
@@ -319,6 +380,15 @@ describe.skipIf(jobsTestUrl === undefined)("jobs: Stuck work, the routes", () =>
        WHERE target_type = 'job' AND target_id = $1 ORDER BY created_at, id`,
       [jobId],
     )).rows;
+  }
+
+  /** Every warn line, as its fields less those every line carries: what the route chose to say, and nothing else. */
+  function warnings(): Record<string, unknown>[] {
+    return warned.map((line) => {
+      const fields = fieldsOf(line);
+      expect(fields["level"]).toBe(40);
+      return Object.fromEntries(Object.entries(fields).filter(([key]) => !EVERY_LINE.has(key)));
+    });
   }
 
   async function seedSend(status: string, age: string): Promise<void> {
@@ -518,6 +588,8 @@ describe.skipIf(jobsTestUrl === undefined)("jobs: Stuck work, the routes", () =>
     expect(refused?.json()).toEqual({ error: "This job is already back on the list.", code: "JOB_NOT_STUCK" });
     expect(await effects()).toEqual(["only-once"]);
     expect((await rowOf(deadId)).state).toBe("queued");
+    // Only the press that changed the job is recorded.
+    expect(await auditOf(deadId)).toHaveLength(1);
   });
 
   it("Try again and Close at the same moment: one wins, the other is told in its own words what became of the job", async () => {
@@ -532,6 +604,8 @@ describe.skipIf(jobsTestUrl === undefined)("jobs: Stuck work, the routes", () =>
     expect(retry.statusCode === 200 ? close.json() : retry.json()).toEqual(retry.statusCode === 200
       ? { error: "This job is already back on the list.", code: "JOB_NOT_STUCK" }
       : { error: "Someone has already closed this job.", code: "JOB_NOT_STUCK" });
+    // Only the winner is recorded, as what it did.
+    expect((await auditOf(deadId)).map((row) => row.action)).toEqual([retry.statusCode === 200 ? "job.retried" : "job.closed"]);
   });
 
   it("does not put back a dead job no server of this release can run: it stays dead, to be closed with a note", async () => {
@@ -592,6 +666,8 @@ describe.skipIf(jobsTestUrl === undefined)("jobs: Stuck work, the routes", () =>
     // The one refused is told the job was closed, not that it is back on the list.
     expect(both.find((response) => response.statusCode === 409)?.json())
       .toEqual({ error: "Someone has already closed this job.", code: "JOB_NOT_STUCK" });
+    // Only the winner is recorded.
+    expect(await auditOf(deadId)).toHaveLength(1);
   });
 
   // ---- What is refused --------------------------------------------------------
@@ -697,6 +773,14 @@ describe.skipIf(jobsTestUrl === undefined)("jobs: Stuck work, the routes", () =>
       }
       expect(await rowOf(deadId)).toEqual(before);
       expect(await auditOf(deadId)).toEqual([]);
+      // Each refusal leaves one warn line of ids and codes, saying which action and that it was the job's own
+      // statement; nothing is logged as an error, and the note is in no line.
+      expect(warnings()).toEqual([
+        { msg: BUSY_LINE, jobId: deadId, action: "retry", code: "55P03", preparation: false },
+        { msg: BUSY_LINE, jobId: deadId, action: "close", code: "55P03", preparation: false },
+      ]);
+      expect(logged).toEqual([]);
+      expect(warned.join("\n")).not.toContain("Closed while held");
     } finally {
       await holder.query("ROLLBACK").catch(() => undefined);
       holder.release();
@@ -729,7 +813,49 @@ describe.skipIf(jobsTestUrl === undefined)("jobs: Stuck work, the routes", () =>
     expect(await auditOf(deadId)).toEqual([]);
     const [held] = (await pool.query<{ server: string }>("SELECT server FROM job_test_effects WHERE key = 'held-row'")).rows;
     expect(held?.server).toBe("held");
+    // The warn line says it was the kind's preparation, with the kind and the venue (none here), and no payload.
+    expect(warnings()).toEqual([{
+      msg: BUSY_LINE, jobId: deadId, action: "retry", code: "55P03", preparation: true, kind: "test.prep-locks", venueId: null,
+    }]);
+    expect(logged).toEqual([]);
+    expect(warned.join("\n")).not.toContain("held-row");
   }, 30_000);
+
+  it("answers 409 JOB_BUSY when the kind's own preparation runs past the server's statement limit (57014)", async () => {
+    const deadId = await seed({ kind: "test.prep-slow", state: "dead", attempts: 6, lastError: "no" });
+    const before = await rowOf(deadId);
+    const response = await asPlatformAdmin("POST", `/admin/jobs/${deadId}/retry`);
+    expect(response.statusCode).toBe(409);
+    expect(response.json()).toEqual(JOB_BUSY);
+    expect(await rowOf(deadId)).toEqual(before);
+    expect(await auditOf(deadId)).toEqual([]);
+    // The same words for the person; the line says it was a statement the server ended, in the preparation.
+    expect(warnings()).toEqual([{
+      msg: BUSY_LINE, jobId: deadId, action: "retry", code: "57014", preparation: true, kind: "test.prep-slow", venueId: null,
+    }]);
+    expect(logged).toEqual([]);
+  });
+
+  it("logs a preparation's failed statement by the rule: the server's code, never the statement", async () => {
+    const id = await seed({ kind: "test.prep-missing-table", state: "dead", attempts: 6, lastError: "no", nonce: "a-guest-note" });
+    const response = await asPlatformAdmin("POST", `/admin/jobs/${id}/retry`);
+    expect(response.statusCode).toBe(500);
+    expect(response.json()).toEqual(PREPARATION_FAILED);
+    expect(await rowOf(id)).toMatchObject({ state: "dead", attempts: 6, resolved_by: null, resolution: null, last_error: "no" });
+    expect(await auditOf(id)).toEqual([]);
+    expect(logged).toHaveLength(1);
+    expect(JSON.parse(logged[0] ?? "{}")).toMatchObject({
+      level: 50, kind: "test.prep-missing-table", jobId: id, venueId: null,
+      reason: "A statement of the handler's failed (SQLSTATE 42P01).",
+    });
+    // Not a busy job, so no warn line; and nothing of the statement anywhere in what was logged or answered.
+    expect(warned).toEqual([]);
+    for (const text of [logged.join("\n"), response.body]) {
+      expect(text).not.toContain("Failed query");
+      expect(text).not.toContain("a_table_that_is_not_there");
+      expect(text).not.toContain("a-guest-note");
+    }
+  });
 
   it("answers 409 with the kind's own code and words when it refuses", async () => {
     const deadId = await seed({ kind: "test.prep-refuses", state: "dead", attempts: 6, lastError: "no", nonce: "refused-first" });
@@ -751,6 +877,13 @@ describe.skipIf(jobsTestUrl === undefined)("jobs: Stuck work, the routes", () =>
     expect((await rowOf(deadId)).state).toBe("queued");
     expect(await effects()).toEqual(["refused-first"]);
     expect(await auditOf(deadId)).toHaveLength(1);
+  });
+
+  it("answers a kind's refusal with any address in its words replaced", async () => {
+    const deadId = await seed({ kind: "test.prep-refuses-address", state: "dead", attempts: 6, lastError: "no" });
+    const refused = await asPlatformAdmin("POST", `/admin/jobs/${deadId}/retry`);
+    expect(refused.statusCode).toBe(409);
+    expect(refused.json()).toEqual({ error: "Not like this: [email address] asked first.", code: "TEST_REFUSED" });
   });
 
   it("passes what the person confirmed to the kind's preparation", async () => {

@@ -65,10 +65,11 @@ import {
 // rows by then). When a call fails, its fault names the server's SQLSTATE, or
 // says in fixed words that the connection was ended, or, for an error that is
 // neither, gives the error's own text through `jobErrorText`; never the
-// statement (`databaseFailureText`). When a limit wins, the worker stops
-// waiting, aborts
-// the handler's signal, records the try as failed and moves on. Whatever the
-// loser does later is caught: the API has no last-resort handler for a stray
+// statement (`databaseFailureText`). A handler's error, thrown in time or after
+// the worker stopped waiting for it, is worded by `handlerFailureText`, whose
+// fixed words for a statement claim nothing of the cause. When a limit wins,
+// the worker stops waiting, aborts the handler's signal, records the try as
+// failed and moves on. Whatever the loser does later is caught: the API has no last-resort handler for a stray
 // rejection, so one left loose would end the server. A call of its own that
 // answers after the worker gave up on it is dealt with too: a job it claimed
 // is handed back, and the alerts for jobs it recovered are raised.

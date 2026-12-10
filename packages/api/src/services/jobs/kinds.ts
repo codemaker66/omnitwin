@@ -70,7 +70,8 @@ export interface ManualRetryAsk {
 /**
  * Thrown by a kind's `onManualRetry` to refuse Try again, with a code and words for the person: the route answers
  * 409 with them. The retry's transaction rolls back, so the job stays dead and nothing the preparation wrote stays.
- * The words are shown as they are, so they hold no address, name or payload.
+ * The words are shown to the person with any email address replaced and otherwise as they are, so they hold no
+ * name or payload.
  */
 export class ManualRetryRefused extends Error {
   constructor(readonly code: string, message: string) {

@@ -9,20 +9,43 @@ import { jobErrorText } from "./kinds.js";
 // statement, gives the error's own text through `jobErrorText`; it is never the
 // statement, which can hold a guest's words as its values. Every function here
 // reads the error's cause chain through the one walk below, so none can reach
-// a statement that another does not.
+// a statement that another does not. None of them throws, whatever it is given.
 // ---------------------------------------------------------------------------
 
 /** How far down an error's cause chain a SQLSTATE is looked for: drizzle wraps the driver's error once. */
 const MAX_CAUSE_DEPTH = 5;
 /** A SQLSTATE's shape: five digits or capitals. A code of this shape is taken only from the server's own error. */
 const SQLSTATE_SHAPE = /^[0-9A-Z]{5}$/u;
+/** The last resort, when not even the error's own text can be read. */
+const UNREADABLE_ERROR = "The error could not be read.";
 
-/** The error, then each `cause` below it, to a bounded depth: the one walk every function in this module makes. */
-function* causeChain(error: unknown): Generator {
+/**
+ * The error, then each `cause` below it, to a bounded depth: the one walk every function in this module makes.
+ * A level whose `cause` cannot be read (a getter that throws, a revoked proxy) ends the walk; it never throws.
+ */
+function* causeChain(error: unknown): Generator<unknown, void, undefined> {
   let level: unknown = error;
   for (let depth = 0; depth <= MAX_CAUSE_DEPTH && level !== undefined && level !== null; depth += 1) {
     yield level;
-    level = level instanceof Error ? level.cause : undefined;
+    level = causeOf(level);
+  }
+}
+
+/** One level's `cause`, or `undefined` when it has none or it cannot be read. Never throws. */
+function causeOf(level: unknown): unknown {
+  try {
+    return level instanceof Error ? level.cause : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** The error's own text through `jobErrorText`, or fixed words should even that throw. Never throws. */
+function ownTextOf(error: unknown): string {
+  try {
+    return jobErrorText(error);
+  } catch {
+    return UNREADABLE_ERROR;
   }
 }
 
@@ -43,7 +66,10 @@ function serverCodeOn(value: unknown): string | null {
   }
 }
 
-/** The server's SQLSTATE anywhere in the error's cause chain, by the worker's rule (a code with a severity). */
+/**
+ * The server's SQLSTATE anywhere in the error's cause chain, by the worker's rule (a code with a severity). Never
+ * throws: a level that cannot be read holds no code.
+ */
 export function serverCodeOf(error: unknown): string | null {
   for (const level of causeChain(error)) {
     const code = serverCodeOn(level);
@@ -52,17 +78,15 @@ export function serverCodeOf(error: unknown): string | null {
   return null;
 }
 
-/** True when the chain holds a drizzle `DrizzleQueryError`: the driver was given a statement, and it failed. */
+/**
+ * True when the chain holds a drizzle `DrizzleQueryError`: the driver was given a statement, and it failed. Throws
+ * on a level `instanceof` cannot read (a revoked proxy); its callers catch that.
+ */
 function holdsQueryError(error: unknown): boolean {
   for (const level of causeChain(error)) {
     if (level instanceof DrizzleQueryError) return true;
   }
   return false;
-}
-
-/** True when the chain holds a `DrizzleQueryError` or a server code: a statement ran and failed. */
-export function ranOwnStatement(error: unknown): boolean {
-  return serverCodeOf(error) !== null || holdsQueryError(error);
 }
 
 /**
@@ -79,12 +103,18 @@ export function ranOwnStatement(error: unknown): boolean {
  *   the pool's listener. The worker's own statements give the driver nothing it could refuse before sending them,
  *   so those words are true of its calls and are not claimed for a handler's.
  * - Otherwise the error's own text, through `jobErrorText`.
+ *
+ * Never throws: an error whose chain cannot be read is given its own text, or fixed words if even that cannot be.
  */
 export function databaseFailureText(what: string, error: unknown): string {
-  const code = serverCodeOf(error);
-  if (code !== null) return `${what} failed (SQLSTATE ${code}).`;
-  if (holdsQueryError(error)) return `${what} failed: the database connection was ended.`;
-  return `${what} failed: ${jobErrorText(error)}`;
+  try {
+    const code = serverCodeOf(error);
+    if (code !== null) return `${what} failed (SQLSTATE ${code}).`;
+    if (holdsQueryError(error)) return `${what} failed: the database connection was ended.`;
+  } catch {
+    // A level of the chain could not be read: what is left to say is the error's own text.
+  }
+  return `${what} failed: ${ownTextOf(error)}`;
 }
 
 /**
@@ -97,11 +127,16 @@ export function databaseFailureText(what: string, error: unknown): string {
  * - Otherwise the error's own text, through `jobErrorText`.
  *
  * Drizzle's message for a failed statement quotes the statement, so a chain that holds one is never given as its
- * own text.
+ * own text. Never throws: an error whose chain cannot be read past some level (a `cause` behind a getter that
+ * throws, a revoked proxy) is given its own text, or fixed words if even that cannot be read.
  */
 export function handlerFailureText(error: unknown): string {
-  const code = serverCodeOf(error);
-  if (code !== null) return `A statement of the handler's failed (SQLSTATE ${code}).`;
-  if (holdsQueryError(error)) return "A statement of the handler's failed without a code from the server.";
-  return jobErrorText(error);
+  try {
+    const code = serverCodeOf(error);
+    if (code !== null) return `A statement of the handler's failed (SQLSTATE ${code}).`;
+    if (holdsQueryError(error)) return "A statement of the handler's failed without a code from the server.";
+  } catch {
+    // A level of the chain could not be read: what is left to say is the error's own text.
+  }
+  return ownTextOf(error);
 }
