@@ -21,7 +21,8 @@ export interface ArrivalMediaPlate {
   /** Pixel-locked illuminated companion frame for smooth compositor awakening. */
   readonly endSrc: string | null;
   readonly endSrcSet: string | null;
-  /** Optional hardware-decoded MP4 clip (desktop & narrow) played over the poster. */
+  /** Optional hardware-decoded MP4 clip (4K UHD, desktop & narrow) played over the poster. */
+  readonly videoUhdSrc?: string | null;
   readonly videoDesktopSrc: string | null;
   readonly videoMobileSrc: string | null;
   readonly objectPosition: string;
@@ -33,50 +34,54 @@ export interface ArrivalMediaPlate {
 
 const GRAND_HALL_BASE: Omit<ArrivalMediaPlate, "venueEyebrow" | "identifiedRoom"> = {
   id: "grand-hall",
-  lqipDataUri: "data:image/webp;base64,UklGRrYAAABXRUJQVlA4IKoAAABQBgCdASogABIAPtFQpEuoJCOhsBgMAQAaCWUAuyuAl4H//AlTSHoTe8REZX4dFU+l4y9vwgVWT9p02AD++cRMbqhzENMqNB1BF4BEiN2b3lrL0/DqRxIuoaTsvejFALOtBjagVQ9/YZg1WtOuRceMFvW1kzkp0KvLqZdSVXWCO9BADq15LMvb9bjaOKYKej0zDErATFNj7vnkgXv3utV8ijWys/SwVuAcAA==",
+  lqipDataUri: "data:image/webp;base64,UklGRuIAAABXRUJQVlA4INYAAABQBQCdASogABIAPsFQoUqnpKMhsAgA8BgJQBYhi5hOHwRXVMIbg2gwJsaEKfRA7yqwKgAA/vGUQ+pvTF1qrQ1Bo1dZS8//81MQHikh8fvN6fjg0owBiHKKNTeUVRx8zsEfHjqKGmLUalbud+quixWmLp+eu7MHE7pp25MqXSM0/1Wqr8i4wBnyiEN4R8B293F3gD+G/F24toWUTCRtyKtlmp5KvE/+ENelBrpolyWYdfCM4O5GPyfScAwuyDuJiyJkAHUkgHjxmRWq2byaOtk3ORxdoAAA",
   startSrc: "/images/arrival/grand-hall-start-1280.webp",
-  startSrcSet: "/images/arrival/grand-hall-start-768.webp 768w, /images/arrival/grand-hall-start-1280.webp 1280w, /images/arrival/grand-hall-start-1920.webp 1920w",
+  startSrcSet: "/images/arrival/grand-hall-start-768.webp 768w, /images/arrival/grand-hall-start-1280.webp 1280w, /images/arrival/grand-hall-start-1920.webp 1920w, /images/arrival/grand-hall-start-2560.webp 2560w",
   endSrc: "/images/arrival/grand-hall-end-1280.webp",
-  endSrcSet: "/images/arrival/grand-hall-end-768.webp 768w, /images/arrival/grand-hall-end-1280.webp 1280w, /images/arrival/grand-hall-end-1920.webp 1920w",
+  endSrcSet: "/images/arrival/grand-hall-end-768.webp 768w, /images/arrival/grand-hall-end-1280.webp 1280w, /images/arrival/grand-hall-end-1920.webp 1920w, /images/arrival/grand-hall-end-2560.webp 2560w",
+  videoUhdSrc: "/media/arrival/grand-hall-awaken-4k.mp4",
   videoDesktopSrc: "/media/arrival/grand-hall-awaken-1080p.mp4",
   videoMobileSrc: "/media/arrival/grand-hall-awaken-720p.mp4",
-  objectPosition: "52% 44%",
+  objectPosition: "50% 46%",
 };
 
 const SALOON_BASE: Omit<ArrivalMediaPlate, "venueEyebrow" | "identifiedRoom"> = {
   id: "saloon",
-  lqipDataUri: "data:image/webp;base64,UklGRtoAAABXRUJQVlA4IM4AAACwBQCdASogABIAPtFUo0uoJKMhsAgBABoJZgCdMoMYORV6ACGbGMoXvopzwRuRGyZQMs8BmwAA/u9M5s17fyYMhJWxjvrX7OvkT9Wg25yMAe8maZR7qGtJiCULwHHP5uO2Ry9VnUkZLBPtJQh3LwNLKqOT4Sm4i/N7zIRgzxea9u4UEF3K28HOQwRC2oOQtdpMAsuShpjYXN+PEV+kRSnG/BZUh9q8e6Mx9WgoMkyyfukjX+hBQUjB1iiANJOpy0pxyTg8LceO8st/PigAAA==",
+  lqipDataUri: "data:image/webp;base64,UklGRvQAAABXRUJQVlA4IOgAAACwBQCdASogABIAPsFQo0wnpCMiMBgIAPAYCUATplBnQAN/+FwyQun2tiMNiJ9RpwinlCl5AgAA/omnDOHOZN+JbPmtHTLlWgQDasMyAp3ES8VXnE7SdbdgHFGDaJWscreeWkHwlju8cseo/FwvYnQMSY+Y3JImwPGzqspO/Vv/sfDz3eZ0NVEjNXc6oOqL1yveRBP4r5rWBrDVKGpbGJgxRmUWVdrBZAhwdjvMR/p3NPBqNnAdo7ovG/jLnWuiYrYMumfjCiVGBRttkP1QSZQ1gIw426on+OuEvVQOQa8BAHuQZLRyAAAA",
   startSrc: "/images/arrival/plate-saloon-1280.webp",
-  startSrcSet: "/images/arrival/plate-saloon-768.webp 768w, /images/arrival/plate-saloon-1280.webp 1280w",
+  startSrcSet: "/images/arrival/plate-saloon-768.webp 768w, /images/arrival/plate-saloon-1280.webp 1280w, /images/arrival/plate-saloon-1920.webp 1920w, /images/arrival/plate-saloon-2560.webp 2560w",
   endSrc: null,
   endSrcSet: null,
+  videoUhdSrc: null,
   videoDesktopSrc: null,
   videoMobileSrc: null,
-  objectPosition: "55% 44%",
+  objectPosition: "50% 48%",
 };
 
 const RECEPTION_BASE: Omit<ArrivalMediaPlate, "venueEyebrow" | "identifiedRoom"> = {
   id: "reception-room",
-  lqipDataUri: "data:image/webp;base64,UklGRsQAAABXRUJQVlA4ILgAAABQBQCdASogABIAPtFcpEyoJaOiMBgIAQAaCWMArAAQ8KZ2nkWZDN3m28VDTjuMJlTXnAAA/u9CzomT7I2FeTO+kyCvP7zIVr7DOg/dhHC/SjuhrX63X8RbCmZu5Dt4UcrJ83e69FqJN7wm6P0z9mXWpgSPXApnaoyeXgY4uaqOcfR79Hoe7f5ZsRpLWwFEVRS0WVKL1v5i78nb5Ss1zsMbE/Jt95RKq/z1jZ3efVqPhXAgTfRNAAAA",
+  lqipDataUri: "data:image/webp;base64,UklGRuIAAABXRUJQVlA4INYAAABQBQCdASogABIAPsFOoEqnpCMhsAgA8BgJYwCxHzRA2CxAhf+MvyG87B4ohvdDfa4OfpAA/sd3+EQtcXeg0lOmMh1xq3rh0qo0vCyh9Mk4Hr8bEJYUsqLLRWtj2lQWPOZQY1PMTXtope7OIPHL849F0Ny1z75KMilHMSh0h8yjrUmzqWn+wlY83o+WgmJQjJmtQbp0ZB7Mb4XN0vPiZ1zjoI96hoLLOtAAR0u94+jw3hTtxzNeEE5dRltjlwnTHAvBQu0Rgxa65+dsLNXXsrmQHpzxD/gA",
   startSrc: "/images/arrival/plate-reception-1280.webp",
-  startSrcSet: "/images/arrival/plate-reception-768.webp 768w, /images/arrival/plate-reception-1280.webp 1280w",
+  startSrcSet: "/images/arrival/plate-reception-768.webp 768w, /images/arrival/plate-reception-1280.webp 1280w, /images/arrival/plate-reception-1920.webp 1920w, /images/arrival/plate-reception-2560.webp 2560w",
   endSrc: null,
   endSrcSet: null,
+  videoUhdSrc: null,
   videoDesktopSrc: null,
   videoMobileSrc: null,
-  objectPosition: "50% 46%",
+  objectPosition: "50% 50%",
 };
 
 const ROBERT_ADAM_BASE: Omit<ArrivalMediaPlate, "venueEyebrow" | "identifiedRoom"> = {
   id: "robert-adam-room",
-  lqipDataUri: "data:image/webp;base64,UklGRsgAAABXRUJQVlA4ILwAAABQBQCdASogABIAPtFWpEuoJKOhsAgBABoJZACdMuOCxAAAdTDgcxeNPhGujcERlDuNZOAA/vLgshgp+gEB//BPllTVPIeAj5Nh4vTMZhHngqD6gY1uDgI96Iwe1bvPCgH+vEekwAPSX+0/LARa3wSr6Npzbw0BBQJR8CBIdKdR/OJZ6yXO2fus8UFHH0O9laLJGW5FPfcWcMpqMsWgVrZEO9UtqxOc6UMi96fMLsiPrENhtFZb8sgyJtcgAA==",
+  lqipDataUri: "data:image/webp;base64,UklGRuAAAABXRUJQVlA4INQAAACwBQCdASogABIAPsFWoUunpSMhsBgIAPAYCWMAd6EwAB8axPNgn2n+vOqindFE/RsB/uqzmfYA/pqsqvl5F7XXEnfp3OzN4ZmcC96m0KuV6AQjslTei89MsngkMkX8LDJ3utC1rZ1m2P1vfR/WTUOJ+AXxJa394//G9j1T6ozW4r3dXHZfDN998C7GarsvnMmuNA8xRf5enSMDBHMuO3VDHTCqNvH+hea3F5a52ZXVSMeM9PiBLscA+Te3Tu8iu/K/H1SanQfse7viwyiUSL0V2WyAAA==",
   startSrc: "/images/arrival/plate-robert-adam-1280.webp",
-  startSrcSet: "/images/arrival/plate-robert-adam-768.webp 768w, /images/arrival/plate-robert-adam-1280.webp 1280w",
+  startSrcSet: "/images/arrival/plate-robert-adam-768.webp 768w, /images/arrival/plate-robert-adam-1280.webp 1280w, /images/arrival/plate-robert-adam-1920.webp 1920w, /images/arrival/plate-robert-adam-2560.webp 2560w",
   endSrc: null,
   endSrcSet: null,
+  videoUhdSrc: null,
   videoDesktopSrc: null,
   videoMobileSrc: null,
-  objectPosition: "50% 44%",
+  objectPosition: "50% 46%",
 };
 
 export const ATELIER_PLATE: ArrivalMediaPlate = {
@@ -86,6 +91,7 @@ export const ATELIER_PLATE: ArrivalMediaPlate = {
   startSrcSet: "/images/arrival/plate-atelier-768.webp 768w, /images/arrival/plate-atelier-1280.webp 1280w",
   endSrc: null,
   endSrcSet: null,
+  videoUhdSrc: null,
   videoDesktopSrc: null,
   videoMobileSrc: null,
   objectPosition: "62% 48%",

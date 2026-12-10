@@ -124,10 +124,19 @@ export function ArrivalArtwork({
 
   const showStart = resolvedMedia !== null && !startFailed;
   const endSrc = showStart && !endFailed ? resolvedMedia.endSrc : null;
-  const isNarrow = typeof window !== "undefined" && window.innerWidth <= 768;
+  const viewportWidth = typeof window !== "undefined" ? window.innerWidth : 1024;
+  const dpr = typeof window !== "undefined" && Number.isFinite(window.devicePixelRatio) && window.devicePixelRatio > 0
+    ? window.devicePixelRatio
+    : 1;
+  const isNarrow = viewportWidth <= 768;
+  const isUhdDesktop = viewportWidth > 1024 && viewportWidth * dpr >= 2400;
   const videoSrc = resolvedMedia === null || reducedMotion || videoFailed || videoEndedAtMount
     ? null
-    : (isNarrow ? resolvedMedia.videoMobileSrc ?? resolvedMedia.videoDesktopSrc : resolvedMedia.videoDesktopSrc);
+    : isNarrow
+      ? (resolvedMedia.videoMobileSrc ?? resolvedMedia.videoDesktopSrc)
+      : isUhdDesktop && resolvedMedia.videoUhdSrc !== null && resolvedMedia.videoUhdSrc !== undefined
+        ? resolvedMedia.videoUhdSrc
+        : resolvedMedia.videoDesktopSrc;
 
   const displayEyebrow = eyebrow !== undefined
     ? eyebrow

@@ -73,6 +73,26 @@ describe("route arrival", () => {
     },
   );
 
+  it("serves the native 4K awakening clip on wide high-DPR displays and 720p on narrow viewports", () => {
+    const origWidth = window.innerWidth;
+    const origDpr = window.devicePixelRatio;
+    try {
+      Object.defineProperty(window, "innerWidth", { configurable: true, value: 1920 });
+      Object.defineProperty(window, "devicePixelRatio", { configurable: true, value: 2 });
+      const uhd = render(<MemoryRouter initialEntries={["/plan?space=grand-hall"]}><RouteArrival /></MemoryRouter>);
+      expect(uhd.container.querySelector("video")?.getAttribute("src")).toBe("/media/arrival/grand-hall-awaken-4k.mp4");
+      uhd.unmount();
+
+      Object.defineProperty(window, "innerWidth", { configurable: true, value: 390 });
+      Object.defineProperty(window, "devicePixelRatio", { configurable: true, value: 3 });
+      const narrow = render(<MemoryRouter initialEntries={["/plan?space=grand-hall"]}><RouteArrival /></MemoryRouter>);
+      expect(narrow.container.querySelector("video")?.getAttribute("src")).toBe("/media/arrival/grand-hall-awaken-720p.mp4");
+    } finally {
+      Object.defineProperty(window, "innerWidth", { configurable: true, value: origWidth });
+      Object.defineProperty(window, "devicePixelRatio", { configurable: true, value: origDpr });
+    }
+  });
+
   it("falls back cleanly to the still plates if the optional video fails to load", () => {
     const { container } = render(<MemoryRouter initialEntries={["/plan?space=grand-hall"]}><RouteArrival /></MemoryRouter>);
     const video = container.querySelector("video");

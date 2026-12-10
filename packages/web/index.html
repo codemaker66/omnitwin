@@ -55,9 +55,9 @@
         var posterPreload = document.createElement("link");
         posterPreload.rel = "preload";
         posterPreload.as = "image";
-        posterPreload.setAttribute("imagesrcset", posterBase === "/images/arrival/grand-hall-start"
-          ? posterBase + "-768.webp 768w, " + posterBase + "-1280.webp 1280w, " + posterBase + "-1920.webp 1920w"
-          : posterBase + "-768.webp 768w, " + posterBase + "-1280.webp 1280w");
+        posterPreload.setAttribute("imagesrcset", posterBase === "/images/arrival/plate-atelier"
+          ? posterBase + "-768.webp 768w, " + posterBase + "-1280.webp 1280w"
+          : posterBase + "-768.webp 768w, " + posterBase + "-1280.webp 1280w, " + posterBase + "-1920.webp 1920w, " + posterBase + "-2560.webp 2560w");
         posterPreload.setAttribute("imagesizes", "100vw");
         posterPreload.setAttribute("fetchpriority", "high");
         document.head.appendChild(posterPreload);
