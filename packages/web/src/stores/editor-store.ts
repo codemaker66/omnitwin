@@ -1665,13 +1665,43 @@ export const useEditorStore = create<EditorStore>()(withSaveFacts((set, get) => 
   saveToServer: (isAuthenticated, transport) => saveDocument(isAuthenticated, false, transport),
 
   reloadAfterConflict: async (isAuthenticated) => {
-    const configId = get().configId;
+    const before = get();
+    const configId = before.configId;
     if (configId === null) return;
     // The person chose the server's version: this device's copy of their
     // work would otherwise be restored over it by the load below.
     discardPlannerDraft(configId, draftOwner());
     conflictServerCopy = null;
-    set({ saveError: null, saveErrorCode: null, saveConflict: null });
+    if (before.isSaving) {
+      // A save still in flight (Keep mine, pressed a moment before) finishes
+      // with the document it sent: nothing is changed under it.
+      set({ saveError: null, saveErrorCode: null, saveConflict: null });
+    } else {
+      // Their unsaved work goes with that choice, now and not when the read
+      // lands. Left unsaved in the page meanwhile, it was sent once more as
+      // the planner gave way to the loading screen, and a read that failed
+      // left it to be sent again, to the plan that could not be read, by
+      // whatever next settled this layout's work, and noted as kept on a
+      // device whose copy is gone (T-837). So the document is the confirmed
+      // one again, with nothing unsaved and nothing to step back to. Others in
+      // the live room may hold the newer version, so this older document is
+      // not sent to them as a change: a plain set, as the load's own is. A
+      // drag still in progress ends, the gestures are sealed into the action
+      // log as the load's boundary seals them, and the timeline starts again.
+      // The note about another layout's work is not this one's to put away.
+      activeHistoryGesture = null;
+      actionEmitter.flush(before.history);
+      set({
+        saveError: null,
+        saveErrorCode: null,
+        saveConflict: null,
+        objects: before.baseObjects,
+        isDirty: false,
+        history: emptyHistory<EditorObject>(),
+        leftBehind: before.leftBehind,
+      });
+      actionEmitter.reset();
+    }
     await get().loadConfiguration(configId, isAuthenticated);
   },
 
