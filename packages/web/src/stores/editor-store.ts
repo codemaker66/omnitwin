@@ -272,6 +272,13 @@ interface EditorState {
   readonly isLoading: boolean;
   readonly error: string | null;
   /**
+   * The read that failed, beside `error`: which layout it was for, and whether
+   * it was made as someone signed in. Null when no read has failed, or when it
+   * was the making of a new plan that did. `error` outlives the address its
+   * read was for, so a page says a plan would not open only for this one (T-837).
+   */
+  readonly failedRead: { readonly configId: string; readonly signedIn: boolean } | null;
+  /**
    * Save-path error. Separated from `error` (which is load-path) because a
    * failed save must NOT swap the editor out to an error screen — that
    * unmounts the Canvas, loses the WebGL context, and drops whatever the
@@ -910,6 +917,7 @@ const INITIAL_STATE: EditorState = {
   lastSavedAt: null,
   isLoading: false,
   error: null,
+  failedRead: null,
   saveError: null,
   saveErrorCode: null,
   noteClearsRefused: [],
@@ -1243,7 +1251,7 @@ export const useEditorStore = create<EditorStore>()(withSaveFacts((set, get) => 
     const request = ++configurationLoadRequest;
     // Taken by every load, so a handoff never outlives the load it was for.
     const handedOff = publicConfigurationHandoff.take(configId);
-    set({ isLoading: true, error: null });
+    set({ isLoading: true, error: null, failedRead: null });
     // Another layout is opening in this page (QoL D-X3): the open one's
     // unsaved work goes first, beside the read, for up to 2 s. Its autosave
     // would otherwise wake to find this layout loaded and clean.
@@ -1422,7 +1430,7 @@ export const useEditorStore = create<EditorStore>()(withSaveFacts((set, get) => 
     } catch (err) {
       if (request !== configurationLoadRequest) return;
       const message = err instanceof Error ? err.message : "Failed to load configuration";
-      set({ isLoading: false, error: message });
+      set({ isLoading: false, error: message, failedRead: { configId, signedIn: isAuthenticated === true } });
     }
   },
 
@@ -1446,7 +1454,7 @@ export const useEditorStore = create<EditorStore>()(withSaveFacts((set, get) => 
 
   createPublicConfig: async (spaceId, shouldOpen) => {
     const request = ++configurationLoadRequest;
-    set({ isLoading: true, error: null });
+    set({ isLoading: true, error: null, failedRead: null });
     try {
       const config = await configApi.createPublicConfig(spaceId);
       // The server created this draft even if navigation superseded the request.
