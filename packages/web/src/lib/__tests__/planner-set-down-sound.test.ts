@@ -1341,6 +1341,32 @@ describe("a set-down stopped before it began (R174)", () => {
   });
 });
 
+describe("a set-down stopped before it began gives back its charge (R148, R174)", () => {
+  it("takes back the charge of a voice stopped before it began: eight scheduled ahead within a second, then Off and On, and a voice in the same second plays", async () => {
+    // The timers alone: the page's clock stays the test's own.
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    window.history.replaceState(null, "", "/plan/stub?soundtap=1");
+    armPlannerSound();
+    const batch = beginSetDownBatch(8);
+    for (let k = 0; k < 8; k += 1) expect(batch?.play(voice({ startAt: context.currentTime + 0.5 + k * 0.02 }))).toBe(true);
+    expect(context.started).toHaveLength(8);
+    setPlannerSoundMode("off");
+    vi.advanceTimersByTime(100);
+    expect(context.started.every((source) => source.stopped), "none of the eight began").toBe(true);
+    nowMs += 200;
+    setPlannerSoundMode("quiet");
+    context.finishResume();
+    await flushPromises();
+    const later = beginSetDownBatch(1);
+    expect(later, "admitted: the eight never started").not.toBeNull();
+    expect(later?.play(voice({ startAt: context.currentTime + 0.1 }))).toBe(true);
+    context.finishResume();
+    await flushPromises();
+    expect(context.started, "it started").toHaveLength(9);
+    expect((window.__venSoundTap?.log ?? []).filter((entry) => entry.miss !== undefined), "none too many").toEqual([]);
+  });
+});
+
 describe("a long session's fatigue (R26, N2)", () => {
   it("counts only the set-downs that start: 25 dropped ones leave the next at full level", () => {
     armPlannerSound();

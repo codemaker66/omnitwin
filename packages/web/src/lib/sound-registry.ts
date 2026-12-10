@@ -794,6 +794,12 @@ export class PlannerSoundPolicy {
     this.played.push(atMs);
   }
 
+  /** Takes back one charge made at page time `atMs`: a set-down stopped before it began never played (R148, R174). */
+  release(atMs: number): void {
+    const at = this.played.indexOf(atMs);
+    if (at >= 0) this.played.splice(at, 1);
+  }
+
   /** How many more may play in the second up to `nowMs`: eight, less those already in it. */
   playsLeftThisSecond(nowMs: number): number {
     let recent = 0;
@@ -861,8 +867,11 @@ let plannerFatigue = new SetDownFatigue();
 let plannerResuming: Promise<void> | null = null;
 /** Every sound started on the context and not yet ended: stopped before any suspension (R133). */
 const plannerSources = new Set<AudioScheduledSourceNode>();
-/** Each set-down among them, while the tap is on: its start on the context's clock and its tap entry (R174). */
-const setDownTapEntries = new Map<AudioScheduledSourceNode, { readonly at: number; readonly entry: VenSoundTapEntry }>();
+/**
+ * Each set-down among them: its start on the context's clock, its charge to the eight a second (R148), and its tap
+ * entry, kept only while the tap is on (R174).
+ */
+const setDownSources = new Map<AudioScheduledSourceNode, { readonly at: number; readonly chargedMs: number; readonly entry: VenSoundTapEntry | null }>();
 /** A suspension still settling: Safari and Firefox keep the state "running" until it has (N6). */
 let plannerSuspending: Promise<void> | null = null;
 /** How many arming surfaces are mounted: the context is suspended when the last one goes (N5). */
@@ -998,14 +1007,19 @@ function restartPlannerSilenceTimer(afterMs = PLANNER_SOUND_SILENCE_SUSPEND_MS, 
 }
 
 /**
- * Stops every sound started on the context and not yet ended (R133). With the
- * tap on, a set-down stopped before it began is marked on it (R174).
+ * Stops every sound started on the context and not yet ended (R133). A
+ * set-down stopped before it began gives back its charge to the eight a
+ * second, so it refuses no later voice (R148, R174), and with the tap on it
+ * is marked on it (R174).
  */
 function stopPlannerSources(): void {
   const nowSeconds = plannerLive?.context.currentTime ?? Number.POSITIVE_INFINITY;
   for (const source of plannerSources) {
-    const tapped = setDownTapEntries.get(source);
-    if (tapped !== undefined && tapped.at > nowSeconds) tapped.entry.stoppedBeforeStartPerfMs = performance.now();
+    const setDown = setDownSources.get(source);
+    if (setDown !== undefined && setDown.at > nowSeconds) {
+      plannerPolicy.release(setDown.chargedMs);
+      if (setDown.entry !== null) setDown.entry.stoppedBeforeStartPerfMs = performance.now();
+    }
     try {
       source.stop();
     } catch {
@@ -1013,7 +1027,7 @@ function stopPlannerSources(): void {
     }
   }
   plannerSources.clear();
-  setDownTapEntries.clear();
+  setDownSources.clear();
 }
 
 /**
@@ -1626,7 +1640,7 @@ function startOrDropSetDownVoice(live: PlannerLive, voice: SetDownVoice, starts:
   starts.held.push(start);
   starts.free.push(free);
   plannerFatigue.record(playedMs, 1);
-  startSetDownVoice(live.graph, voice, voice.levelDb + plannerFatigue.levelDb(playedMs), start, plannerOutputLatency(context), atMs);
+  startSetDownVoice(live.graph, voice, voice.levelDb + plannerFatigue.levelDb(playedMs), start, plannerOutputLatency(context), atMs, startMs);
 }
 
 /**
@@ -1666,9 +1680,10 @@ function logSetDownMiss(voice: SetDownVoice, aimedAt: number, miss: SetDownMiss,
 /**
  * One voice: its level, then a dry gain into the master and a send into the
  * room bus; `outputLatency` and `atMs`, the page time it is scheduled at, are
- * for the tap.
+ * for the tap, and `chargedMs` is its charge to the eight a second, given back
+ * if it is stopped before it begins (R148, R174).
  */
-function startSetDownVoice(graph: PlannerGraph, voice: SetDownVoice, levelDb: number, atSeconds: number, outputLatency: number, atMs: number): void {
+function startSetDownVoice(graph: PlannerGraph, voice: SetDownVoice, levelDb: number, atSeconds: number, outputLatency: number, atMs: number, chargedMs: number): void {
   const { context } = graph;
   const { render } = voice;
   const buffer = context.createBuffer(2, render.left.length, render.sampleRate);
@@ -1689,7 +1704,7 @@ function startSetDownVoice(graph: PlannerGraph, voice: SetDownVoice, levelDb: nu
   send.connect(graph.room);
   source.onended = () => {
     plannerSources.delete(source);
-    setDownTapEntries.delete(source);
+    setDownSources.delete(source);
     source.disconnect();
     level.disconnect();
     dry.disconnect();
@@ -1697,8 +1712,7 @@ function startSetDownVoice(graph: PlannerGraph, voice: SetDownVoice, levelDb: nu
   };
   source.start(atSeconds);
   plannerSources.add(source);
-  if (plannerTap === null) return;
-  const entry: VenSoundTapEntry = {
+  const entry: VenSoundTapEntry | null = plannerTap === null ? null : {
     startAt: atSeconds,
     levelDb,
     directGain: voice.directGain,
@@ -1708,8 +1722,8 @@ function startSetDownVoice(graph: PlannerGraph, voice: SetDownVoice, levelDb: nu
     ...setDownTapTimes(voice, { atMs, at: atSeconds }, context),
     ...voice.tap,
   };
-  plannerTap.log.push(entry);
-  setDownTapEntries.set(source, { at: atSeconds, entry });
+  if (entry !== null) plannerTap?.log.push(entry);
+  setDownSources.set(source, { at: atSeconds, chargedMs, entry });
 }
 
 /**
@@ -1972,8 +1986,8 @@ export interface VenSoundTapEntry {
   readonly miss?: SetDownMiss;
   /**
    * Page time a voice scheduled ahead was stopped before it began (Off,
-   * leaving, a suspension; R133): it never played (R174). Set after the entry
-   * is logged.
+   * leaving, a suspension; R133): it never played, and its charge to the
+   * eight a second was given back (R148, R174). Set after the entry is logged.
    */
   stoppedBeforeStartPerfMs?: number;
 }
@@ -2107,7 +2121,7 @@ export function __resetPlannerSoundForTests(): void {
   plannerLastAudible = "quiet";
   plannerBufferCache.clear();
   plannerSources.clear();
-  setDownTapEntries.clear();
+  setDownSources.clear();
   plannerSuspending = null;
   for (const stop of [...plannerWaitingExpiries]) stop();
   plannerWaitingExpiries.clear();
