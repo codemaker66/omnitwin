@@ -150,4 +150,36 @@ describe("matchPhotoFilenames", () => {
     expect(res.ambiguous.map((f) => f.name)).toEqual(["Alex_Smith.jpg"]);
     expect(res.unmatched.map((f) => f.name)).toEqual(["IMG_4921.jpg"]);
   });
+
+  it("folds every letter that NFD keeps whole, so a plain file name finds its guest", () => {
+    const folded = [
+      { id: "f1", name: "Michał Wróbel" },
+      { id: "f2", name: "Søren Brøndum" },
+      { id: "f3", name: "Đorđe Đukić" },
+      { id: "f4", name: "Guðrún Eðvaldsdóttir" },
+      { id: "f5", name: "Jörg Strauß" },
+      { id: "f6", name: "Æsa Lærke" },
+      { id: "f7", name: "Chloé Œuvray" },
+      { id: "f8", name: "Þóra Þorsteinsdóttir" },
+      { id: "f9", name: "Ayşe Yılmaz" },
+    ];
+    const files = [
+      { name: "Michal_Wrobel.jpg" },
+      { name: "soren-brondum.jpg" },
+      { name: "dorde_dukic.png" },
+      { name: "Gudrun_Edvaldsdottir.webp" },
+      { name: "jorg-strauss.jpg" },
+      { name: "Aesa Laerke.jpg" },
+      { name: "chloe-oeuvray.jpg" },
+      { name: "Thora_Thorsteinsdottir.jpg" },
+      { name: "ayse-yilmaz.jpg" },
+    ];
+
+    const res = matchPhotoFilenames(files, folded);
+    expect(res.matched.map((m) => [m.file.name, m.guestId])).toEqual(
+      files.map((file, index) => [file.name, `f${index + 1}`]),
+    );
+    expect(res.ambiguous).toEqual([]);
+    expect(res.unmatched).toEqual([]);
+  });
 });

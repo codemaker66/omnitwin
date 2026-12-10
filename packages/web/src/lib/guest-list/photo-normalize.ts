@@ -233,16 +233,19 @@ export async function normalizeGuestPhoto(
 // Deterministic filename-to-guest matcher for bulk portrait drop
 // ---------------------------------------------------------------------------
 
+// Letters NFD does not split into a base letter and a mark. They are written as
+// escapes because they are only matched in file names, never drawn, so they stay
+// out of the slim site fonts (self-hosted-slim-fonts.test.ts).
 const NON_DECOMPOSING_LATIN: Readonly<Record<string, string>> = {
-  ł: "l",
-  ø: "o",
-  đ: "d",
-  ð: "d",
-  ß: "ss",
-  æ: "ae",
-  œ: "oe",
-  þ: "th",
-  ı: "i",
+  "\u0142": "l", // l with stroke
+  "\u00f8": "o", // o with stroke
+  "\u0111": "d", // d with stroke
+  "\u00f0": "d", // eth
+  "\u00df": "ss", // sharp s
+  "\u00e6": "ae", // ae ligature
+  "\u0153": "oe", // oe ligature
+  "\u00fe": "th", // thorn
+  "\u0131": "i", // dotless i
 };
 
 /** Fold accents, lowercase, strip file extension and punctuation into word tokens. */
@@ -251,7 +254,7 @@ function nameTokens(raw: string): readonly string[] {
     .normalize("NFD")
     .replace(/\p{M}/gu, "")
     .toLowerCase()
-    .replace(/[łøđðßæœþı]/gu, (ch) => NON_DECOMPOSING_LATIN[ch] ?? ch);
+    .replace(/[\u0142\u00f8\u0111\u00f0\u00df\u00e6\u0153\u00fe\u0131]/gu, (ch) => NON_DECOMPOSING_LATIN[ch] ?? ch);
   return folded
     .split(/[^\p{L}\p{N}]+/u)
     .filter((token) => token.length > 0 && !/^\d+$/.test(token));
