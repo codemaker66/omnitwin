@@ -280,6 +280,34 @@ describe("a plan that will not open (T-837)", () => {
       expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
     });
 
+    it("puts the keyboard on the heading when trying again fails again, since the button it was on is gone", async () => {
+      configApi.getPublicConfig.mockRejectedValue(NO_CONNECTION);
+      openAt("/plan/plan-1");
+      await wouldNotOpen();
+      // On arrival nothing takes the keyboard: the person has not been anywhere on this screen yet.
+      expect(document.activeElement).toBe(document.body);
+      const tryAgain = screen.getByRole("button", { name: "Try again" });
+      tryAgain.focus();
+
+      fireEvent.click(tryAgain);
+
+      await waitFor(() => { expect(configApi.getPublicConfig).toHaveBeenCalledTimes(2); });
+      await waitFor(() => { expect(document.activeElement).toBe(screen.getByRole("heading", { name: "This plan would not open" })); });
+    });
+
+    it("leaves the keyboard alone when a later link fails on arrival, after a try again that worked", async () => {
+      configApi.getPublicConfig.mockRejectedValueOnce(NO_CONNECTION).mockResolvedValueOnce(plan("plan-1")).mockRejectedValue(NO_CONNECTION);
+      const router = openAt("/plan/plan-1");
+      await wouldNotOpen();
+      press("Try again");
+      await plannerOpenOn("plan-1");
+
+      await act(async () => { await router.navigate("/plan/plan-2"); });
+
+      await wouldNotOpen();
+      expect(document.activeElement).toBe(document.body);
+    });
+
     it("offers a signed-out visitor the sign-in, coming back to this plan", async () => {
       configApi.getPublicConfig.mockRejectedValue(NO_CONNECTION);
       openAt("/plan/plan-1?space=saloon");

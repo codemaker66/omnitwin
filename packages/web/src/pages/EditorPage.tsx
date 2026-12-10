@@ -295,6 +295,13 @@ export function EditorPage(): React.ReactElement {
   // A hand-over from the screen below that ended with the layout left open (its
   // work could be neither saved nor kept), by the approval its entry carries.
   const [leftOpenFor, setLeftOpenFor] = useState<string | null>(null);
+  // Try again was pressed on the screen below, which takes the screen away
+  // with the button the keyboard was on. If the screen comes back, the
+  // keyboard goes to its heading. Once anything else shows, the mark is spent.
+  const triedAgain = useRef(false);
+  useEffect(() => {
+    if (failedHere === null && !isLoading && !requestedConfigIsPending) triedAgain.current = false;
+  }, [failedHere, isLoading, requestedConfigIsPending]);
   const bootstrapContextKey = JSON.stringify([urlConfigId, routeVenueSlug, carriedSearch,
     authLoading, isAuthenticated, authUserId, authRole, authVenueId]);
   const bootstrapContext = useRef(bootstrapContextKey);
@@ -594,6 +601,7 @@ export function EditorPage(): React.ReactElement {
         planId={failedHere.configId}
         addressNamesPlan={urlConfigId !== undefined}
         venueSlug={routeVenueSlug}
+        triedAgain={triedAgain}
       />
     );
   }
@@ -641,12 +649,14 @@ function planLoadFailureWords({ online, signInKnown, signedIn, ownPlansOnly, was
  * it arrives, the room switch's way: closing it here would let the page read
  * the failing address once more before it had left it.
  */
-function PlanLoadFailure({ planId, addressNamesPlan, venueSlug }: {
+function PlanLoadFailure({ planId, addressNamesPlan, venueSlug, triedAgain }: {
   /** The plan whose read failed. */
   readonly planId: string;
   /** The address names that plan. Else the page is on a planner address of its own, with that layout still open. */
   readonly addressNamesPlan: boolean;
   readonly venueSlug: string | undefined;
+  /** Marked when Try again is pressed here; read when the screen is shown again. */
+  readonly triedAgain: { current: boolean };
 }): React.ReactElement {
   const navigate = useNavigate();
   const location = useLocation();
@@ -673,7 +683,17 @@ function PlanLoadFailure({ planId, addressNamesPlan, venueSlug }: {
     return () => { clearTimeout(timer); };
   }, [startingNew]);
 
+  // The screen is back after Try again, pressed here, failed again. The button
+  // the keyboard was on went with the screen, so the keyboard goes to the
+  // heading that says where things stand. On plain arrival nothing takes it.
+  const heading = useRef<HTMLHeadingElement | null>(null);
+  useEffect(() => {
+    if (triedAgain.current) heading.current?.focus();
+    triedAgain.current = false;
+  }, [triedAgain]);
+
   const tryAgain = (): void => {
+    triedAgain.current = true;
     void useEditorStore.getState().loadConfiguration(planId, useAuthStore.getState().isAuthenticated);
   };
 
@@ -718,7 +738,7 @@ function PlanLoadFailure({ planId, addressNamesPlan, venueSlug }: {
   return (
     <div className="vv-route-state">
       <section className="vv-state-panel" role="alert">
-        <h1>{wasOpen ? "This plan would not load again" : "This plan would not open"}</h1>
+        <h1 ref={heading} tabIndex={-1}>{wasOpen ? "This plan would not load again" : "This plan would not open"}</h1>
         <p>{planLoadFailureWords({ online, signInKnown, signedIn, ownPlansOnly, wasOpen })}</p>
         <div className="vv-state-actions">
           <button type="button" className="vv-button primary" onClick={tryAgain}>
