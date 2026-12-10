@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { PlacedObject } from "../../api/configurations.js";
-import { placedObjectToEditor } from "../editor-store.js";
+import { placedObjectToEditor, useEditorStore } from "../editor-store.js";
 
 // A piece's chair style and centerpiece ride in every recorded gesture that
 // adds or removes the piece, so a cut that splits an emoji would put half of
@@ -25,5 +25,20 @@ describe("a piece read from the server keeps whole characters", () => {
     }));
     expect(piece.chairStyle).toBe("c".repeat(39));
     expect(piece.centerpiece).toBe("f".repeat(79));
+  });
+});
+
+describe("a piece dressed in the planner keeps whole characters", () => {
+  it("cuts a typed chair style and centerpiece without leaving half of an emoji", () => {
+    useEditorStore.getState().reset();
+    const piece = placedObjectToEditor(wire({}));
+    useEditorStore.setState({ objects: [piece] });
+    useEditorStore.getState().setObjectDressing(piece.id, {
+      chairStyle: `${"c".repeat(39)}\u{1FA91} gold`,
+      centerpiece: `${"f".repeat(79)}\u{1F490} tall`,
+    });
+    const dressed = useEditorStore.getState().objects[0];
+    expect(dressed?.chairStyle).toBe("c".repeat(39));
+    expect(dressed?.centerpiece).toBe("f".repeat(79));
   });
 });

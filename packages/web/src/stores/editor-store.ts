@@ -1598,7 +1598,7 @@ export const useEditorStore = create<EditorStore>()(withSaveFacts((set, get) => 
     const s = get();
     const normalize = (value: string | null, max: number): string | null => {
       const trimmed = (value ?? "").trim();
-      return trimmed.length === 0 ? null : trimmed.slice(0, max);
+      return trimmed.length === 0 ? null : cutToLength(trimmed, max);
     };
     const after = s.objects.map((o) => {
       if (o.id !== objectId) return o;
