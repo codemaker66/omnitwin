@@ -71,7 +71,7 @@ const { grandHallExits } = await import("../lib/auto-fill.js");
 const { GRAND_HALL_RENDER_DIMENSIONS } = await import("../constants/scale.js");
 const { setPlannerFeaturesForTesting } = await import("../lib/planner-features.js");
 const { planRestore } = await import("../lib/time-machine.js");
-const { PLANNER_ACTION_INTENTS } = await import("../lib/action-log-intents.js");
+const { LAYOUT_RESTORE_INTENT, PLANNER_ACTION_INTENTS } = await import("../lib/action-log-intents.js");
 
 function tick(): Promise<void> {
   return new Promise((resolve) => { setTimeout(resolve, 0); });
@@ -158,100 +158,166 @@ describe("the action log's contract with the API", () => {
   });
 
   it("accepts one of every kind the planner writes, built by its own builders at the sizes a real plan reaches", async () => {
-    const configId = "00000000-0000-4000-8000-0000000000c1";
-    useEditorStore.setState({ configId, configRevision: 3, isPublicPreview: false });
-    beginActionLogForConfig(configId);
-    const { unmount } = render(React.createElement(EditorBridge));
-
-    // The undo timeline's kinds, from real layout work in the Grand Hall.
-    layOutRounds(90); // object.place: 9 rounds and 90 chairs
-    await tick();
-    const laidOut = useEditorStore.getState().objects.map((object) => ({ ...Object.fromEntries(Object.entries(object)), id: object.id }));
-    const firstTable = usePlacementStore.getState().placedItems[0];
-    if (firstTable === undefined) throw new Error("nothing laid out");
-    usePlacementStore.getState().moveItem(firstTable.id, firstTable.x + 0.75, firstTable.z - 0.5); // object.update
-    await tick();
-    const chair = getCatalogueItemBySlug(plannerChairSlug(null));
-    if (chair === undefined) throw new Error("no planner chair in the catalogue");
-    usePlacementStore.getState().autoArrangeTheatre(chair.id, 250); // object.batch: the rounds become rows
-    await tick();
-    layOutRounds(220); // object.batch: the rows become the room's most rounds
-    await tick();
-    usePlacementStore.getState().clearAll(); // object.remove: the whole floor
-    await tick();
-    useEditorStore.getState().undo(); // history.undo
-    await tick();
-    useEditorStore.getState().redo(); // history.redo
-    await tick();
-
-    // A restore the time machine builds: the room back to the first layout.
-    const current = useEditorStore.getState().objects.map((object) => ({ ...Object.fromEntries(Object.entries(object)), id: object.id }));
-    const restore = planRestore(current, laidOut, plannerActionContext(), { targetOrdinal: 1 });
-    if (restore === null) throw new Error("the restore planned nothing");
-    useActionLogStore.getState().append(restore); // layout.restore
-
-    // Markup: a long stroke at the store's longest, a drawing, its undo, a Clear and its undo.
-    useMarkupStore.getState().setActive(true);
-    drawStroke(900, 1); // markup.draw
-    for (let stroke = 2; stroke <= 24; stroke += 1) drawStroke(300, stroke);
-    useMarkupStore.getState().undoStroke(); // markup.erase
-    useMarkupStore.getState().clearStrokes(); // markup.clear: every stroke in its inverse
-    useMarkupStore.getState().undoStroke(); // markup.restore
-
-    // The lighting rig, every change it records.
-    const rig = useLightingRigStore.getState();
-    rig.setCount("profile", 12); // lighting.rig.set-count
-    const spot = { manufacturer: "Test Only Lights", name: "Spot 700", family: "spot" as const, channels: 24, weightKg: 18.5, modeName: "Standard 24ch" };
-    const wash = { manufacturer: "Test Only Lights", name: "Wash 400", family: "wash" as const, channels: 16, weightKg: 9.2, modeName: "Basic" };
-    rig.addImportedFixture(spot, 4); // lighting.rig.import-fixture
-    rig.addImportedFixture(spot, 2);
-    rig.addImportedFixture(wash, 6);
-    const [spotId, washId] = useLightingRigStore.getState().imported.map((fixture) => fixture.id);
-    if (spotId === undefined || washId === undefined) throw new Error("fixtures not imported");
-    useLightingRigStore.getState().setImportedCount(spotId, 8); // lighting.rig.set-imported-count
-    useLightingRigStore.getState().setImportedCount(washId, 0); // lighting.rig.remove-fixture
-    useLightingRigStore.getState().removeImportedFixture(spotId);
-    useLightingRigStore.getState().reset(); // lighting.rig.reset
-    useLightingRigStore.getState().setCount("wash", 20);
-    useLightingRigStore.getState().clear(); // lighting.rig.clear
-
-    // Event details at the instructions' longest, as the panel records a save.
-    const instructions = {
-      ...emptyEventInstructions(),
-      specialInstructions: LONG_NOTE.repeat(40).slice(0, 4000),
-      accessNotes: LONG_NOTE.repeat(16).slice(0, 1500),
-    };
-    logPlannerAction({
-      intent: "event.details.update",
-      tool: "event-details",
-      payload: { instructions },
-      inverse: { instructions: emptyEventInstructions() },
-    });
-
-    await flushOpenLog();
+    const run = await recordOneOfEveryKind("00000000-0000-4000-8000-0000000000c1");
     expect(refusals).toEqual([]);
-    const written = useActionLogStore.getState();
-    expect(written.sentCount).toBe(written.entries.length);
-    expect(written.setAside).toEqual([]);
-
-    // A full log folds its oldest entries into one summary (log.summarized).
-    const foldConfig = "00000000-0000-4000-8000-0000000000c2";
-    useActionLogStore.getState().beginLog(foldConfig);
-    for (let n = 0; n <= MAX_ACTION_LOG_ENTRIES; n += 1) {
-      useLightingRigStore.getState().setCount("par", n % 2 === 0 ? 4 : 6);
-    }
-    expect(useActionLogStore.getState().entries[0]?.intent).toBe("log.summarized");
-    await flushOpenLog();
-    expect(refusals).toEqual([]);
+    expect(run.sentCount).toBe(run.entries);
+    expect(run.setAside).toEqual([]);
+    expect(run.foldedFirst).toBe("log.summarized");
 
     // Every listed kind was made and sent: a kind added to the list without a
     // case here fails this line.
-    const intents = new Set(sent.flatMap((request) => (JSON.parse(request.body) as { readonly actions: readonly { readonly intent: string }[] }).actions.map((action) => action.intent)));
+    const intents = new Set(sentActions().map((action) => action.intent));
     expect([...PLANNER_ACTION_INTENTS].filter((intent) => !intents.has(intent))).toEqual([]);
     expect([...intents].filter((intent) => !(PLANNER_ACTION_INTENTS as readonly string[]).includes(intent))).toEqual([]);
     // Each request fits the body the API takes, and nothing was set aside.
     expect(sent.map((request) => bodyBytes(request.body)).filter((bytes) => bytes > ACTION_LOG_MAX_REQUEST_BYTES)).toEqual([]);
     expect(useActionLogStore.getState().setAside).toEqual([]);
-    unmount();
+  });
+
+  it("records a placed piece only under kinds the nightly note retention pass clears", async () => {
+    // A note on one piece ("Table 5, seat 4: severe peanut allergy") is health
+    // information with a removal date. The nightly retention pass removes it
+    // from every copy, the change record's included, and finds the record's
+    // copies by their kind: a kind starting "object." or "layout.restore"
+    // (the API's services/piece-note-retention.ts). A kind that can carry a
+    // piece and is not one of those would keep the note past its date, so a
+    // new kind that carries pieces fails here until someone decides how its
+    // copies are cleared.
+    await recordOneOfEveryKind("00000000-0000-4000-8000-0000000000c3");
+    const actions = sentActions();
+
+    // Every kind the planner lists was made, so every one is judged below.
+    const made = new Set(actions.map((action) => action.intent));
+    expect([...PLANNER_ACTION_INTENTS].filter((intent) => !made.has(intent))).toEqual([]);
+
+    const carrying = [...new Set(actions
+      .filter((action) => holdsPiece(action.payload) || holdsPiece(action.inverse))
+      .map((action) => action.intent))].sort();
+    expect(carrying.filter((intent) => !clearedByNoteRetention(intent))).toEqual([]);
+    // The test sees pieces where they are: every gesture kind and the restore.
+    expect(carrying).toEqual(expect.arrayContaining(["layout.restore", "object.batch", "object.place", "object.remove", "object.update"]));
+    expect(actions.some((action) => action.intent === LAYOUT_RESTORE_INTENT && JSON.stringify(action.payload).includes(PIECE_NOTE))).toBe(true);
   });
 });
+
+/** A piece's note, as a planner writes one. */
+const PIECE_NOTE = "Table 5, seat 4: severe peanut allergy";
+
+/** The kinds whose stored copies the nightly note retention pass clears, as
+ *  the server matches them: by these literal names, so renaming a kind on
+ *  this side takes it out of the pass. */
+function clearedByNoteRetention(intent: string): boolean {
+  return intent.startsWith("object.") || intent === "layout.restore";
+}
+
+/** Whether a stored payload or inverse holds a placed piece: a whole piece
+ *  (it names its asset) or a piece's note. */
+function holdsPiece(value: unknown): boolean {
+  const text = JSON.stringify(value) ?? "";
+  return text.includes("\"assetDefinitionId\"") || text.includes(PIECE_NOTE);
+}
+
+/** Every action the planner's sender sent, in order. */
+function sentActions(): readonly { readonly intent: string; readonly payload: unknown; readonly inverse: unknown }[] {
+  return sent.flatMap((request) => (JSON.parse(request.body) as { readonly actions: readonly { readonly intent: string; readonly payload: unknown; readonly inverse: unknown }[] }).actions);
+}
+
+/** One action of every kind the planner writes, made by its own builders at
+ *  the sizes a real plan reaches, with a note on one piece, and sent by its
+ *  own sender. Returns the open log as it stood after the first send, and
+ *  the first kind of the log that overflowed. */
+async function recordOneOfEveryKind(configId: string): Promise<{
+  readonly sentCount: number;
+  readonly entries: number;
+  readonly setAside: readonly unknown[];
+  readonly foldedFirst: string | undefined;
+}> {
+  useEditorStore.setState({ configId, configRevision: 3, isPublicPreview: false });
+  beginActionLogForConfig(configId);
+  const { unmount } = render(React.createElement(EditorBridge));
+
+  // The undo timeline's kinds, from real layout work in the Grand Hall.
+  layOutRounds(90); // object.place: 9 rounds and 90 chairs
+  await tick();
+  // A note on one piece (object.update), so the gestures and the restore below carry it.
+  const noted = useEditorStore.getState().objects[0];
+  if (noted === undefined) throw new Error("nothing laid out");
+  useEditorStore.getState().setObjectNotes(noted.id, PIECE_NOTE);
+  await tick();
+  const laidOut = useEditorStore.getState().objects.map((object) => ({ ...Object.fromEntries(Object.entries(object)), id: object.id }));
+  const firstTable = usePlacementStore.getState().placedItems[0];
+  if (firstTable === undefined) throw new Error("nothing laid out");
+  usePlacementStore.getState().moveItem(firstTable.id, firstTable.x + 0.75, firstTable.z - 0.5); // object.update
+  await tick();
+  const chair = getCatalogueItemBySlug(plannerChairSlug(null));
+  if (chair === undefined) throw new Error("no planner chair in the catalogue");
+  usePlacementStore.getState().autoArrangeTheatre(chair.id, 250); // object.batch: the rounds become rows
+  await tick();
+  layOutRounds(220); // object.batch: the rows become the room's most rounds
+  await tick();
+  usePlacementStore.getState().clearAll(); // object.remove: the whole floor
+  await tick();
+  useEditorStore.getState().undo(); // history.undo
+  await tick();
+  useEditorStore.getState().redo(); // history.redo
+  await tick();
+
+  // A restore the time machine builds: the room back to the first layout.
+  const current = useEditorStore.getState().objects.map((object) => ({ ...Object.fromEntries(Object.entries(object)), id: object.id }));
+  const restore = planRestore(current, laidOut, plannerActionContext(), { targetOrdinal: 1 });
+  if (restore === null) throw new Error("the restore planned nothing");
+  useActionLogStore.getState().append(restore); // layout.restore
+
+  // Markup: a long stroke at the store's longest, a drawing, its undo, a Clear and its undo.
+  useMarkupStore.getState().setActive(true);
+  drawStroke(900, 1); // markup.draw
+  for (let stroke = 2; stroke <= 24; stroke += 1) drawStroke(300, stroke);
+  useMarkupStore.getState().undoStroke(); // markup.erase
+  useMarkupStore.getState().clearStrokes(); // markup.clear: every stroke in its inverse
+  useMarkupStore.getState().undoStroke(); // markup.restore
+
+  // The lighting rig, every change it records.
+  const rig = useLightingRigStore.getState();
+  rig.setCount("profile", 12); // lighting.rig.set-count
+  const spot = { manufacturer: "Test Only Lights", name: "Spot 700", family: "spot" as const, channels: 24, weightKg: 18.5, modeName: "Standard 24ch" };
+  const wash = { manufacturer: "Test Only Lights", name: "Wash 400", family: "wash" as const, channels: 16, weightKg: 9.2, modeName: "Basic" };
+  rig.addImportedFixture(spot, 4); // lighting.rig.import-fixture
+  rig.addImportedFixture(spot, 2);
+  rig.addImportedFixture(wash, 6);
+  const [spotId, washId] = useLightingRigStore.getState().imported.map((fixture) => fixture.id);
+  if (spotId === undefined || washId === undefined) throw new Error("fixtures not imported");
+  useLightingRigStore.getState().setImportedCount(spotId, 8); // lighting.rig.set-imported-count
+  useLightingRigStore.getState().setImportedCount(washId, 0); // lighting.rig.remove-fixture
+  useLightingRigStore.getState().removeImportedFixture(spotId);
+  useLightingRigStore.getState().reset(); // lighting.rig.reset
+  useLightingRigStore.getState().setCount("wash", 20);
+  useLightingRigStore.getState().clear(); // lighting.rig.clear
+
+  // Event details at the instructions' longest, as the panel records a save.
+  const instructions = {
+    ...emptyEventInstructions(),
+    specialInstructions: LONG_NOTE.repeat(40).slice(0, 4000),
+    accessNotes: LONG_NOTE.repeat(16).slice(0, 1500),
+  };
+  logPlannerAction({
+    intent: "event.details.update",
+    tool: "event-details",
+    payload: { instructions },
+    inverse: { instructions: emptyEventInstructions() },
+  });
+
+  await flushOpenLog();
+  const written = useActionLogStore.getState();
+  const first = { sentCount: written.sentCount, entries: written.entries.length, setAside: written.setAside };
+
+  // A full log folds its oldest entries into one summary (log.summarized).
+  const foldConfig = "00000000-0000-4000-8000-0000000000c2";
+  useActionLogStore.getState().beginLog(foldConfig);
+  for (let n = 0; n <= MAX_ACTION_LOG_ENTRIES; n += 1) {
+    useLightingRigStore.getState().setCount("par", n % 2 === 0 ? 4 : 6);
+  }
+  const foldedFirst = useActionLogStore.getState().entries[0]?.intent;
+  await flushOpenLog();
+  unmount();
+  return { ...first, foldedFirst };
+}
