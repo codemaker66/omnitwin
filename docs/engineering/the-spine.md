@@ -310,9 +310,9 @@ ends as alone. Each is written with the neighbour's records all older and all
 younger, and each neighbour ends as it ends alone; that order is also written beside
 the order R, M, Q. Over those rows the case counts the links, deposit requests, join
 records, questions and questions' candidates of one venue that name a row of another:
-none. No other family is written in company. The suite's groups and rows are each in
-a venue of its own, which keeps their records and counts apart; they are settled by
-the same runs, so each is pinned as it ends in that company.
+none. No other family is written in such contrasting company. The suite's groups and
+rows are each in a venue of its own, which keeps their records and counts apart; they
+are settled by the same runs, so each is pinned as it ends in that company.
 
 **Written in parts.** The same records written in two parts with a run between can
 end otherwise than written at once. Two ways have been found. The first run had already settled a

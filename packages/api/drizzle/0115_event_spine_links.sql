@@ -519,7 +519,8 @@ ON CONFLICT DO NOTHING;
 -- the order R, M, Q. Over those rows the case counts the links, deposit
 -- requests, join records, questions and questions' candidates of one
 -- venue that name a row of another: none. No other family is written in
--- company.
+-- such contrasting company: every other row is pinned as it ends in the
+-- company of its own case.
 -- And the same records written in two parts with a run between can end
 -- otherwise than written at once: where that run settled a record
 -- otherwise, and in a ring, where it gave one or more members an event
