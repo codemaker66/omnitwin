@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { FIGURE_ENDINGS, isFigureInProgress, rateFieldMinor } from "../rate-field-text.js";
 
@@ -116,5 +117,19 @@ describe("the rate field's reader: text on its way to a figure", () => {
     for (const text of ["2,", "2,8", "2,80", "£", "£ ", ".", "£.", "45p", "45 p", "45 P", "1,234,56", "2,800,"]) {
       expect(isFigureInProgress(text), JSON.stringify(text)).toBe(true);
     }
+  });
+
+  // A tripwire. The walk above covers only ALPHABET, so a change to the reader
+  // that lets in a new character (the tail taking a word, say) would still pass
+  // it. When this case fails, first look at ALPHABET and FIGURE_ENDINGS: add
+  // every character the changed patterns care about to ALPHABET, see the walk
+  // pass (adding an ending if it finds a beginning off its way), and only then
+  // update the pinned text here.
+  it("is held to the two patterns the walk was built for", () => {
+    const source = readFileSync("src/lib/rate-field-text.ts", "utf8");
+    const pattern = (name: string): string | undefined =>
+      source.split(/\r?\n/u).find((line) => line.startsWith(`const ${name} = `));
+    expect(pattern("LEADING_FIGURE")).toBe(String.raw`const LEADING_FIGURE = /^(?:£\s*)?((?:[1-9]\d{0,2}(?:,\d{3})+|\d+)(?:\.\d{0,2})?|\.\d{1,2})(.*)$/su;`);
+    expect(pattern("TAIL_START")).toBe(String.raw`const TAIL_START = /^\s*(?:\/|\+|pp(?![\p{L}\p{N}_]))/iu;`);
   });
 });
