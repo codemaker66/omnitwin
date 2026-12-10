@@ -33,6 +33,26 @@ export interface AudioClock {
  */
 export const HEARD_WINDOW_S = 0.045;
 
+/**
+ * The gate (R164 (4)): a voice starts in step when its start on the page's
+ * clock is at most the end of the main-view render that drew its piece +
+ * 45 ms. One small function, so a ruling that moves the gate changes it here.
+ */
+export function startsInStep(startPerfMs: number, drawnPerfMs: number): boolean {
+  return startPerfMs <= drawnPerfMs + HEARD_WINDOW_S * 1000;
+}
+
+/**
+ * Why a voice R113's and R142's stagger would start out of step is dropped
+ * (R165): "crowded" only when its render was ready by its drawn render's end
+ * + 45 ms, so the stagger alone kept it out; "too-late" when it was not. Null
+ * when the stagger lets it start in step.
+ */
+export function crowdedOrLate(readyPerfMs: number | null, drawnPerfMs: number, staggerStartPerfMs: number): "crowded" | "too-late" | null {
+  if (startsInStep(staggerStartPerfMs, drawnPerfMs)) return null;
+  return readyPerfMs !== null && readyPerfMs <= drawnPerfMs + HEARD_WINDOW_S * 1000 ? "crowded" : "too-late";
+}
+
 /** A 240 Hz display's frame: the soonest a stepped frame is shown. */
 const SOONEST_PRESENT_S = 1 / 240;
 /** A 30 fps frame: the latest the scheduler waits for one. */
@@ -65,8 +85,9 @@ export function setDownStartTime(clock: AudioClock, presentDelaySeconds: number,
 /**
  * A voice's frame lead, s: max(0, presentDelay - outputLatency - onsetSeconds),
  * the wait that has its onset heard as its contact frame is shown, never more
- * than that frame's present delay. It is not lateness (R132); 0 when a latency
- * is not a number.
+ * than that frame's present delay; 0 when a latency is not a number. Since
+ * R164 (4) it counts toward the voice's deadline, its drawn render's end + 45 ms
+ * (R132 had excluded it).
  */
 export function frameLeadFor(clock: AudioClock, presentDelaySeconds: number, onsetSeconds: number): number {
   const lead = presentDelaySeconds - clock.outputLatency - onsetSeconds;

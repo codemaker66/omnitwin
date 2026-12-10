@@ -6,7 +6,7 @@ import { landingDelays } from "../../furniture-motion.js";
 import { createPlacedItem, type PlacedItem } from "../../placement.js";
 import { seededRandom } from "../../planner-sound-render.js";
 import { bodyFor, type BodyFamily, type SetDownBody } from "../bodies.js";
-import { planCascade, type CascadePiece, type CascadeVoice } from "../cascade.js";
+import { cascadeOrder, planCascade, type CascadePiece, type CascadeVoice } from "../cascade.js";
 import { SetDownFatigue } from "../fatigue.js";
 import { EAR_HEIGHT_M, REFERENCE_DISTANCE_M, clampEarToRoom, directPath, earFor, type Ear } from "../listener.js";
 import type { Vec3 } from "../reflections.js";
@@ -71,11 +71,11 @@ describe("timing a set-down to its frame", () => {
 // ---------------------------------------------------------------------------
 
 /**
- * The listening page's cascade as Blake approved it on 14 Nov (page.ts at
+ * The listening page's cascade as it stood on 14 Nov (page.ts at
  * cdf0734d, :516-541 and :558-579), kept here as the reference the engine is
  * held to: its selection, its spacing and its levels.
  */
-function approvedCascade(items: readonly PlacedItem[], seed: number): readonly CascadeVoice[] {
+function pageCascade(items: readonly PlacedItem[], seed: number): readonly CascadeVoice[] {
   const VOICES = 8;
   const GAP_S = 0.085;
   const SPREAD_S = 0.025;
@@ -111,14 +111,14 @@ function landingAtOnce(items: readonly PlacedItem[]): readonly CascadePiece[] {
 }
 
 describe("the cascade", () => {
-  it("is the approved page's cascade, byte for byte, when every piece lands at once", () => {
+  it("is the listening page's cascade, byte for byte, when every piece lands at once", () => {
     for (const slug of ROOM_SLUGS) {
       const dinner = referenceDinner(slug);
       for (let seed = 1; seed <= 20; seed += 1) {
-        const approved = approvedCascade(dinner, seed);
-        expect(approved).toHaveLength(8);
+        const page = pageCascade(dinner, seed);
+        expect(page).toHaveLength(8);
         // toStrictEqual compares numbers with Object.is: every offset and level to the bit, -0 included.
-        expect(planCascade(landingAtOnce(dinner), seed)).toStrictEqual(approved);
+        expect(planCascade(landingAtOnce(dinner), seed)).toStrictEqual(page);
       }
     }
   });
@@ -164,6 +164,20 @@ describe("the cascade", () => {
     expect(voices.map((voice) => voice.gapSeconds), "each at its own landing: no gap to keep").toEqual([0, 0]);
     expect(voices[0]!.levelDb).toBeCloseTo(0, 12);
     expect(voices[1]!.levelDb).toBeCloseTo(-1, 12);
+  });
+
+  it("gives the planner the page's selection in the page's order, without its timing, for every batch size and seed (R173)", () => {
+    const dinner = referenceDinner("grand-hall");
+    const delays = landingDelays(
+      dinner.map((item) => ({ id: item.id, x: item.x, z: item.z, groupId: item.groupId, isTable: familyOf(item) !== "chair" })),
+    );
+    const pieces: CascadePiece[] = dinner.map((item) => ({ id: item.id, family: familyOf(item), landsAfterSeconds: delays.get(item.id) ?? Number.NaN }));
+    for (const size of [1, 2, 3, 4, 7, 8, 9, 40, pieces.length]) {
+      const batch = pieces.slice(0, size);
+      for (let seed = 1; seed <= 5; seed += 1) {
+        expect(cascadeOrder(batch).map((piece) => piece.id), `${String(size)} pieces, seed ${String(seed)}`).toEqual(planCascade(batch, seed).map((voice) => voice.id));
+      }
+    }
   });
 });
 

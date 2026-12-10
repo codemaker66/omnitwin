@@ -205,6 +205,8 @@ import { NATIVE_CAPTURE_RETURN_WAIT_MS, NativeCanvas } from "../NativeCanvas.js"
 import { nativePrecompilePending, PRECOMPILE_JOB_LIMIT_MS, requestNativePrecompile } from "../../../lib/native-precompile.js";
 import { PlannerWorkContext } from "../planner-work.js";
 import { isNativeCanvasRender } from "../../../lib/native-renderer.js";
+import { isMainViewPass, onMainView } from "../../../lib/main-draw-clock.js";
+import { registerNativeFrameComposer } from "../../../lib/native-frame-composer.js";
 import { onGpuMemoryPressure } from "../../../lib/gpu-memory-pressure.js";
 import { NATIVE_GPU_ERROR_GRACE_MS } from "../../../lib/native-gpu-error-watch.js";
 
@@ -603,6 +605,109 @@ describe("NativeCanvas", () => {
     instance.render(scene, camera);
     expect(isNativeCanvasRender(instance, scene, camera)).toBe(false);
     internalTarget.dispose();
+  });
+
+  describe("brackets only its automatic main-view draw (lib/main-draw-clock.ts, R162, R163)", () => {
+    it("opens the view around the paced draw, its own pass inside, and closes it with the time the render returned", async () => {
+      let now = 5_000;
+      const clock = vi.spyOn(performance, "now").mockImplementation(() => now);
+      render(<NativeCanvas />);
+      const instance = await start(0);
+      const state = rootState();
+      const heard: string[] = [];
+      const stop = onMainView({
+        opened: () => { heard.push("opened"); },
+        passed: (scene, camera) => { heard.push(`passed ${String(scene === state.scene && camera === state.camera)}`); },
+        closed: (endedAt) => { heard.push(`closed ${String(endedAt)}`); },
+      });
+      instance.rawRender.mockImplementationOnce((scene, camera) => {
+        heard.push(`drawing ${String(isMainViewPass(instance, scene, camera))}`);
+        // A 2 s render (R149: a node build inside the first draw of a new pipeline).
+        now += 2_000;
+      });
+      try {
+        automaticFrame();
+        expect(isMainViewPass(instance, state.scene, state.camera)).toBe(false);
+      } finally {
+        stop();
+        clock.mockRestore();
+      }
+      expect(heard).toEqual(["opened", "drawing true", "passed true", "closed 7000"]);
+    });
+
+    it("opens no view on a frame the pacer does not draw, and closes a failed draw with no end", async () => {
+      render(<NativeCanvas />);
+      const instance = await start(0);
+      const closed: (number | null)[] = [];
+      let opened = 0;
+      const stop = onMainView({ opened: () => { opened += 1; }, closed: (endedAt) => { closed.push(endedAt); } });
+      try {
+        automaticFrame();
+        automaticFrame();
+        // Two frames are in flight: this update draws nothing.
+        automaticFrame();
+        expect(opened).toBe(2);
+        expect(instance.rawRender).toHaveBeenCalledTimes(2);
+        await act(() => { gpuCompletion.tickets[0]?.finish(); return Promise.resolve(); });
+        instance.rawRender.mockImplementationOnce(() => { throw new Error("Rejected automatic frame"); });
+        automaticFrame();
+      } finally {
+        stop();
+      }
+      expect(opened).toBe(3);
+      expect(closed.map((endedAt) => endedAt === null)).toEqual([false, false, true]);
+    });
+
+    it("leaves the render-target branch, captures and explicit draws outside the view", async () => {
+      render(<NativeCanvas />);
+      const instance = await start(0);
+      const state = rootState();
+      let opened = 0;
+      const seen: boolean[] = [];
+      const stop = onMainView({ opened: () => { opened += 1; }, closed: () => undefined });
+      instance.rawRender.mockImplementation((scene, camera) => { seen.push(isMainViewPass(instance, scene, camera)); });
+      const target = new RenderTarget(1, 1);
+      try {
+        instance.renderTarget = target;
+        automaticFrame();
+        instance.render(state.scene, state.camera);
+        instance.renderTarget = null;
+        instance.render(state.scene, state.camera);
+      } finally {
+        stop();
+        instance.renderTarget = null;
+        target.dispose();
+      }
+      expect(opened).toBe(0);
+      expect(seen).toEqual([false, false, false]);
+    });
+
+    it("counts a composed frame's scene pass as the view's own pass, and not the quad it draws to the canvas", async () => {
+      render(<NativeCanvas />);
+      const instance = await start(0);
+      const state = rootState();
+      const quad = new Scene(), quadCamera = new PerspectiveCamera();
+      const seen: string[] = [];
+      let passes = 0;
+      const stop = onMainView({ opened: () => undefined, passed: () => { passes += 1; }, closed: () => undefined });
+      instance.rawRender.mockImplementation((scene, camera) => {
+        seen.push(`${scene === quad ? "quad" : "scene"} ${String(isMainViewPass(instance, scene, camera))}`);
+        if (scene !== quad) return;
+        // The pipeline's scene pass (PassNode), into its own target, nested in the quad's draw.
+        const pass = new RenderTarget(1, 1);
+        instance.renderTarget = pass;
+        try { instance.render(state.scene, state.camera); } finally { instance.renderTarget = null; pass.dispose(); }
+      });
+      const release = registerNativeFrameComposer(instance, () => { instance.render(quad, quadCamera); });
+      try {
+        automaticFrame();
+      } finally {
+        release();
+        stop();
+      }
+      expect(seen).toEqual(["quad false", "scene true"]);
+      expect(passes).toBe(1);
+    });
   });
 
   describe("when the browser takes the graphics device away", () => {

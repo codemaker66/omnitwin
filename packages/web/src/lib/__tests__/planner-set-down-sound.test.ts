@@ -7,6 +7,7 @@ import {
   PLANNER_LIMITER_WARMUP_SECONDS,
   PLANNER_ROOM_CROSSFADE_SECONDS,
   PLANNER_ROOM_RELEASE_SECONDS,
+  PLANNER_SOUND_MUTE_FADE_SECONDS,
   PLANNER_SOUND_SILENCE_SUSPEND_MS,
   __resetPlannerSoundForTests,
   armPlannerSound,
@@ -157,12 +158,14 @@ function stereo(sampleRate: number, seed: number, length = 64): Stereo {
 }
 
 /**
- * A voice handed over at its slot, by default: its deadline is 45 ms on the page's clock from now (R118), and the
- * whole of its lead from the clock now is its frame's lead, unless the test says otherwise (R132).
+ * A voice handed over at the end of the render that drew its piece, by default, the whole of its lead from the clock
+ * now its frame's lead (R132). Since R164 (4) that lead counts toward its deadline, so a default voice's deadline is
+ * derived from its start: 45 ms on the page's clock after it (R118, R173), unless the test says otherwise.
  */
 function voice(overrides: Partial<SetDownVoice> = {}): SetDownVoice {
-  const given = { render: { ...stereo(48000, 1), onsetSeconds: 0 }, startAt: 1.1, levelDb: 0, directGain: 1, send: 0.8, deadlinePerfMs: nowMs + 45, ...overrides };
-  return { frameLeadMs: Math.max(0, (given.startAt - context.currentTime) * 1000), ...given };
+  const startAt = overrides.startAt ?? 1.1;
+  const leadMs = Math.max(0, (startAt - context.currentTime) * 1000);
+  return { render: { ...stereo(48000, 1), onsetSeconds: 0 }, startAt, levelDb: 0, directGain: 1, send: 0.8, frameLeadMs: leadMs, deadlinePerfMs: nowMs + leadMs + 45, ...overrides };
 }
 
 function levelDbOf(source: FakeSource): number {
@@ -624,23 +627,26 @@ describe("a suspended context", () => {
     }
   });
 
-  it.each([[6, "plays at its aim"], [15, "is dropped"]] as const)("does not count a voice's frame lead as lateness: a render 40 ms after its slot with a 9.7 ms frame lead, whose resume settles %i ms later, %s (R132)", async (resumeMs, outcome) => {
+  it.each([[30, 6, "plays at its aim"], [30, 16, "is dropped"], [40, 0, "is dropped"]] as const)("counts a voice's frame lead toward its deadline: a render %i ms after the end of the render that drew its piece, with a 9.7 ms frame lead, whose resume settles %i ms later, %s (R164 (4), which replaces R132)", async (renderMs, resumeMs, outcome) => {
     window.history.replaceState(null, "", "/plan/stub?soundtap=1");
     armPlannerSound();
     context.state = "suspended";
-    const slotMs = nowMs;
-    nowMs += 40;
-    expect(beginSetDownBatch(1)?.play(voice({ startAt: context.currentTime + 0.0097, frameLeadMs: 9.7, deadlinePerfMs: slotMs + 45 }))).toBe(true);
+    const drawnMs = nowMs;
+    nowMs += renderMs;
+    expect(beginSetDownBatch(1)?.play(voice({ startAt: context.currentTime + 0.0097, frameLeadMs: 9.7, deadlinePerfMs: drawnMs + 45 }))).toBe(true);
     nowMs += resumeMs;
     context.finishResume();
     await flushPromises();
     if (outcome === "plays at its aim") {
-      // The wait fell inside the frame's lead: it starts where it was aimed, 40 ms after its slot as its frame shows.
+      // The wait fell inside the frame's lead: it starts where it was aimed, 39.7 ms after the render's end, its lead
+      // counted, inside the 45 ms.
       expect(context.started.map((source) => source.startedAt)).toEqual([expect.closeTo(1.0037, 9)]);
+      expect(window.__venSoundTap?.log).toEqual([expect.objectContaining({ startPerfMs: expect.closeTo(drawnMs + 39.7, 6) })]);
     } else {
-      // 15 ms of waiting: it could start at its slot + 55 ms less its 9.7 ms frame lead, past the 45 ms.
+      // 16 ms of waiting starts it 46 ms after the render's end; a render 40 ms late, R132 played, would start 49.7 ms
+      // after it with its lead counted, though its resume settles at once: both past the 45 ms.
       expect(context.started).toHaveLength(0);
-      expect(window.__venSoundTap?.log).toEqual([expect.objectContaining({ miss: "expired" })]);
+      expect(window.__venSoundTap?.log).toEqual([expect.objectContaining({ miss: "expired", deadlinePerfMs: drawnMs + 45 })]);
     }
   });
 
@@ -908,7 +914,8 @@ describe("the limiter's warm-up, voice by voice (R140, R142)", () => {
         aims.forEach((aim, k) => {
           const label = `voice ${String(k + 1)} of ${gapsMs.join("/")} at clock ${clock0.toFixed(3)}`;
           const held = Math.max(aim, PLANNER_LIMITER_WARMUP_SECONDS);
-          if (held - aim > 0.045 + 1e-9) {
+          // Its start is held - aim + its lead after the end of its render (R164 (4)): past 45 ms, it is dropped.
+          if (held - aim > 0.045 - FRAME_LEAD_MS / 1000 + 1e-9) {
             expect(misses[k], label).toBe("warm-up");
           } else {
             expect(misses[k], label).toBeUndefined();
@@ -936,12 +943,15 @@ describe("the limiter's warm-up, voice by voice (R140, R142)", () => {
     });
   }
 
-  /** The voices that start are R113's stagger apart at the least, each within 45 ms of its slot, its frame's lead excluded; the rest are warm-up misses. */
+  /**
+   * The voices that start are R113's stagger apart at the least, each within 45 ms of the end of the render that
+   * drew its piece, its frame's lead counted (R164 (4)); the rest are warm-up misses.
+   */
   function expectSpacedInStep(label: string): void {
     const log = window.__venSoundTap?.log ?? [];
     const started = log.filter((entry) => entry.miss === undefined);
     for (const entry of started) {
-      expect((entry.startPerfMs ?? Number.NaN) - (entry.frameLeadMs ?? Number.NaN) - (entry.slotPerfMs ?? Number.NaN), label).toBeLessThanOrEqual(45 + 1e-6);
+      expect((entry.startPerfMs ?? Number.NaN) - (entry.slotPerfMs ?? Number.NaN), label).toBeLessThanOrEqual(45 + 1e-6);
     }
     const starts = started.map((entry) => entry.startAt).sort((a, b) => a - b);
     for (let k = 1; k < starts.length; k += 1) {
@@ -950,9 +960,10 @@ describe("the limiter's warm-up, voice by voice (R140, R142)", () => {
     expect(log.filter((entry) => entry.miss !== undefined).map((entry) => entry.miss), label).toEqual(log.filter((entry) => entry.miss !== undefined).map(() => "warm-up"));
   }
 
-  it("keeps a set's 12 ms gaps through the hold when its three voices are aimed in the 45 ms before 0.25 s: none start together (R142)", () => {
-    // Aimed at 0.2052-0.2252 s, 0.2172-0.2372 s and 0.2292-0.2492 s: each held as long as the first, 45 ms at the most.
-    for (let clock0 = 0.2005; clock0 < 0.2213; clock0 += 0.001) {
+  it("keeps a set's 12 ms gaps through the hold when its three voices are aimed in the 40.3 ms before 0.25 s, their 4.7 ms frame lead counted: none start together (R142, R164)", () => {
+    // Aimed at 0.2099-0.2307 s, 0.2219-0.2427 s and 0.2339-0.2547 s: each held as long as the first, 40.1 ms at the
+    // most, so each starts 44.8 ms at the most after the end of its render, its 4.7 ms lead counted (R164 (4)).
+    for (let clock0 = 0.2052; clock0 < 0.226; clock0 += 0.001) {
       freshPage();
       set(clock0, [4.7, 4.7, 4.7]);
       const label = `first contact at clock ${clock0.toFixed(4)}`;
@@ -968,12 +979,32 @@ describe("the limiter's warm-up, voice by voice (R140, R142)", () => {
       set(clock0, [10, 6, 2]);
       expectSpacedInStep(`first contact at clock ${clock0.toFixed(3)}`);
     }
-    // At clock 0.196 s: aimed 0.206, 0.214 and 0.222 s, 8 ms apart. The first is held 44 ms; the second, the
-    // stagger after it, would be 48 ms late and is dropped; the third starts the stagger after the first, 40 ms late.
+    // At clock 0.196 s: drawn at 0.196, 0.208 and 0.220 s on the context's clock, aimed 0.206, 0.214 and 0.222 s. The
+    // first, held to 0.25 s, would start 54 ms after the end of its render, its 10 ms lead counted (R164 (4)), and is
+    // dropped; the second starts at 0.25 s and the third the stagger after it, each 42 ms after its render's end.
     freshPage();
     set(0.196, [10, 6, 2]);
-    expect((window.__venSoundTap?.log ?? []).map((entry) => entry.miss)).toEqual([undefined, "warm-up", undefined]);
+    expect((window.__venSoundTap?.log ?? []).map((entry) => entry.miss)).toEqual(["warm-up", undefined, undefined]);
     expect(context.started.map((source) => source.startedAt)).toEqual([0.25, expect.closeTo(0.262, 9)]);
+  });
+
+  it("drops the voices of one render the stagger would start past their one deadline, held by the warm-up: of four drawn at clock 0.22 s, two start (R173, R142)", () => {
+    // One render drew four pieces at page time 10,000 ms: their voices are slotted 0, 12, 24 and 36 ms after its end,
+    // each with a 4.7 ms frame lead, and share its deadline, 10,045 ms (R173). Held to 0.25 s, the first starts 30 ms
+    // after the render's end and the second the stagger after it, 42 ms; the stagger would start the third and fourth
+    // at 0.274 s, 54 ms after, past the deadline: they are dropped, "warm-up" misses, never started together.
+    freshPage();
+    window.history.replaceState(null, "", "/plan/stub?soundtap=1");
+    context.currentTime = 0.22;
+    armPlannerSound();
+    const batch = beginSetDownBatch(4);
+    for (let k = 0; k < 4; k += 1) {
+      expect(batch?.play(voice({ startAt: 0.22 + SET_STAGGER * k + FRAME_LEAD_MS / 1000, frameLeadMs: FRAME_LEAD_MS, deadlinePerfMs: 10_045 }))).toBe(true);
+    }
+    const log = window.__venSoundTap?.log ?? [];
+    expect(log.map((entry) => entry.miss)).toEqual([undefined, undefined, "warm-up", "warm-up"]);
+    expect(context.started.map((source) => source.startedAt)).toEqual([0.25, expect.closeTo(0.262, 9)]);
+    expect(log.map((entry) => entry.startPerfMs)).toEqual([expect.closeTo(10_030, 6), expect.closeTo(10_042, 6), expect.closeTo(10_054, 6), expect.closeTo(10_054, 6)]);
   });
 
   it("starts the later voices of a Lay out pressed as the page's first gesture at their own aims, holding or dropping the early ones", () => {
@@ -1086,6 +1117,44 @@ describe("the rings when the context is suspended (R153)", () => {
     expect(context.state).toBe("suspended");
   });
 
+  it("is silent at its output once Off's 30 ms fade is over, while the room's tail still rings in the graph: the fade is after the convolvers, and only the suspension waits for the ring (R172 (b))", () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    armPlannerSound();
+    // A 0.5 s tail, ringing from a voice that has played.
+    expect(setPlannerRoomTail(stereo(48000, 5, 24_000), "grand-hall/empty")).toBe(true);
+    expect(beginSetDownBatch(1)?.play(voice())).toBe(true);
+    const ring = context.convolvers.find((convolver) => convolver.buffer?.length === 24_000);
+    if (ring === undefined) throw new Error("no room tail");
+    const output = context.gains.find((gain) => gain.connections.some((node) => node instanceof FakeCompressor));
+    if (output === undefined) throw new Error("no output gain before the limiter");
+    // Every way from the ring to the speakers passes the output gain: it is after the convolvers.
+    const paths = (node: unknown, seen: readonly unknown[]): unknown[][] => {
+      if (node === context.destination) return [[...seen, node]];
+      if (!(node instanceof FakeNode) || seen.includes(node)) return [];
+      return node.connections.flatMap((next) => paths(next, [...seen, node]));
+    };
+    const toSpeakers = paths(ring, []);
+    expect(toSpeakers.length, "the ring reaches the speakers").toBeGreaterThan(0);
+    for (const path of toSpeakers) expect(path, "through the output gain").toContain(output);
+    const offAt = context.currentTime;
+    setPlannerSoundMode("off");
+    const silentBy = offAt + PLANNER_SOUND_MUTE_FADE_SECONDS;
+    expect(PLANNER_SOUND_MUTE_FADE_SECONDS, "Off's fade is short").toBeCloseTo(0.03, 9);
+    // Through the ring, until the suspension: the output's last move is a ramp to 0, over by Off + 30 ms.
+    let elapsedMs = 0;
+    for (const ms of [0, 80, 579]) {
+      vi.advanceTimersByTime(ms - elapsedMs);
+      elapsedMs = ms;
+      const label = `${String(ms)} ms after Off`;
+      expect(output.gain.events[output.gain.events.length - 1], label).toEqual({ kind: "ramp", value: 0, at: expect.closeTo(silentBy, 9) });
+      expect(output.gain.events.filter((event) => event.at > silentBy + 1e-9), label).toEqual([]);
+      expect(context.state, `${label}: the ring is still in the graph`).toBe("running");
+      expect(ring.disconnections, label).toEqual([]);
+    }
+    vi.advanceTimersByTime(1);
+    expect(context.state, "the suspension waited for the ring").toBe("suspended");
+  });
+
   it("lets the rings die before the planner-leaving suspension, and a return before then keeps the context running", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     const first = renderHook(() => { usePlannerSoundArming(); });
@@ -1119,13 +1188,13 @@ describe("a voice waiting for its context (R155)", () => {
     context.state = "suspended";
     armPlannerSound();
     const batch = beginSetDownBatch(1);
-    expect(batch?.play(voice({ startAt: context.currentTime + 0.0047, frameLeadMs: 4.7 }))).toBe(true);
-    // Its deadline, 10,045 ms, plus its frame's lead: until then it could still be heard in time.
-    nowMs = 10_048;
-    vi.advanceTimersByTime(48);
+    expect(batch?.play(voice({ startAt: context.currentTime + 0.0047, frameLeadMs: 4.7, deadlinePerfMs: 10_045 }))).toBe(true);
+    // Its deadline, 10,045 ms, its frame's lead not added (R164 (4)): until then it could still be heard in time.
+    nowMs = 10_044;
+    vi.advanceTimersByTime(44);
     expect(window.__venSoundTap?.log ?? []).toEqual([]);
-    nowMs = 10_050;
-    vi.advanceTimersByTime(5);
+    nowMs = 10_046;
+    vi.advanceTimersByTime(2);
     const log = window.__venSoundTap?.log ?? [];
     expect(log.map((entry) => entry.miss)).toEqual(["expired"]);
     expect(log[0]?.startPerfMs, "it never had a start").toBeUndefined();

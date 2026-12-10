@@ -1323,18 +1323,19 @@ export interface SetDownVoice {
   /** RoomState.send, never scaled by distance (R58). */
   readonly send: number;
   /**
-   * Page time (performance.now()) by which it must start, ms: its slot + 45 ms
-   * (R80, R118). One that cannot start by then, because its clock has not run
-   * again or the limiter's warm-up would hold it past it, is dropped and
-   * logged, never played out of step.
+   * Page time (performance.now()) by which it must start, ms: the end of the
+   * main-view render that drew its piece + 45 ms (R80, R118, R164 (4)). One
+   * that cannot start by then, because its clock has not run again or the
+   * limiter's warm-up would hold it past it, is dropped and logged, never
+   * played out of step. The gate takes nothing off for its frame's lead: the
+   * drawn render's end comes before its frame is shown (R164).
    */
   readonly deadlinePerfMs: number;
   /**
-   * Its frame's lead, ms: the wait that has its onset heard as its contact
+   * Its frame's lead, ms: the wait that has its onset heard as its drawn
    * frame is shown (set-down/timing.ts frameLeadFor), never more than that
-   * frame's present delay, and never the wait to a later slot. It is not
-   * lateness: a voice is late by its committed start less this less its slot
-   * (R132).
+   * frame's present delay. Logged on the tap; since R164 it is no longer taken
+   * off the voice's lateness, which is its start against its deadline.
    */
   readonly frameLeadMs: number;
   /** What the tap logs about the voice (?soundtap=1). */
@@ -1361,11 +1362,21 @@ export interface SetDownVoiceTap {
    * anchor, before any shift a late voice before it gave the batch (R116, R129).
    */
   readonly slotMs: number;
-  /** Page time (performance.now()) of its contact frame, ms; for a piece already down (R84), of its announcement (R129). */
+  /** Page time (performance.now()) of its contact frame, ms; for a piece set down in place, of its announcement (R129). */
   readonly contactPerfMs: number;
   readonly played?: SetDownPlayed;
   /** The Worker's time for the render it played, ms. */
   readonly workMs?: number;
+  /** Page time of the end of the main-view render that accounted for its piece, ms: its moment (R162, R163). */
+  readonly drawnPerfMs?: number;
+  /** Page time it was committed (handed over to play), ms (R162). */
+  readonly committedPerfMs?: number;
+  /** How that render accounted for its piece: drawn, culled as outside the view, or hidden by the app (R171 (3)). */
+  readonly accountedAs?: "drawn" | "culled" | "hidden";
+  /** Dev tap: draw calls risen in its parts' windows, the nested renders' share, and its own (R171 (1)). */
+  readonly rawDraws?: number;
+  readonly nestedDraws?: number;
+  readonly ownDraws?: number;
 }
 
 export interface SetDownBatch {
@@ -1550,7 +1561,7 @@ function playSetDownVoice(live: PlannerLive, voice: SetDownVoice, starts: SetDow
   const expire = (): void => {
     expiry = null;
     if (waiting === null) return;
-    const leftMs = waiting.deadlinePerfMs + waiting.frameLeadMs - performance.now();
+    const leftMs = waiting.deadlinePerfMs - performance.now();
     if (leftMs > 0) {
       expiry = window.setTimeout(expire, leftMs);
       return;
@@ -1579,8 +1590,8 @@ function playSetDownVoice(live: PlannerLive, voice: SetDownVoice, starts: SetDow
  * limiter's warm-up, R63, R140) or R113's stagger after a voice of its batch
  * that started (R142), whichever is latest. It is dropped, and logged as aimed
  * at its startAt with the start it would have had, if `refused` says why (sound
- * Off, the tab hidden) or its lateness, its start on the page's clock less its
- * frame's lead less its slot, would pass 45 ms (R118, R132): a "warm-up" miss
+ * Off, the tab hidden) or its start on the page's clock would come after its
+ * deadline, its drawn render's end + 45 ms (R118, R164 (4)): a "warm-up" miss
  * if only the warm-up's hold, of it or of a voice before it, makes it late; an
  * "expired" one if it is late anyway. This counts a voice handed over early by
  * the start it will have, never by its play, and replaces R115's 45 ms from
@@ -1591,7 +1602,7 @@ function startOrDropSetDownVoice(live: PlannerLive, voice: SetDownVoice, starts:
   const { context } = live;
   const start = spacedSetDownStart(starts.held, Math.max(at, PLANNER_LIMITER_WARMUP_SECONDS));
   const free = spacedSetDownStart(starts.free, at);
-  const late = (seconds: number): boolean => atMs + (seconds - context.currentTime) * 1000 - voice.frameLeadMs > voice.deadlinePerfMs;
+  const late = (seconds: number): boolean => atMs + (seconds - context.currentTime) * 1000 > voice.deadlinePerfMs;
   const miss = refused ?? (!late(start) ? null : late(free) ? "expired" : "warm-up");
   if (miss !== null) {
     logSetDownMiss(voice, voice.startAt, miss, { atMs, at: start });
@@ -1870,9 +1881,10 @@ export function wakePlannerSound(): void {
 /**
  * Why an admitted voice was dropped rather than played: while it waited for
  * the context to resume, the device refused, sound went Off or the tab hid; it
- * could not start in step, its committed start less its frame's lead more
- * than 45 ms after its slot ("expired", R115, R118, R132), or only because the
- * limiter's warm-up would have held it ("warm-up", R118, R132).
+ * could not start in step, its start on the page's clock, its frame's lead
+ * counted, more than 45 ms after its drawn render's end ("expired", R118,
+ * R164 (4)), or only because the limiter's warm-up would have held it
+ * ("warm-up", R118, R142).
  */
 export type SetDownMiss = "resume-rejected" | "off" | "hidden" | "expired" | "warm-up";
 
@@ -1911,14 +1923,18 @@ export interface VenSoundTapEntry {
   readonly contactMs?: number;
   /** Its slot on the context's clock, ms (SetDownVoiceTap.slotMs; R129). */
   readonly slotMs?: number;
-  /** Its slot on the page's clock (performance.now()), ms (R129). */
+  /**
+   * Its deadline less 45 ms on the page's clock (performance.now()), ms
+   * (R129): since R164 the end of the render that drew its piece, which the
+   * voices of one render share; its stagger slot is slotMs (R173).
+   */
   readonly slotPerfMs?: number;
-  /** Its deadline on the page's clock, slotPerfMs + 45, ms (R118, R129). */
+  /** Its deadline on the page's clock, its drawn render's end + 45, ms (R118, R129, R164 (4)). */
   readonly deadlinePerfMs?: number;
   /**
-   * Its frame's lead, ms (SetDownVoice.frameLeadMs; R132, R135): not lateness.
-   * A voice is heard in step when startPerfMs - frameLeadMs - slotPerfMs is at
-   * most 45 ms; the registry drops one that would not be.
+   * Its frame's lead, ms (SetDownVoice.frameLeadMs; R132, R135). Since R164 a
+   * voice is in step when startPerfMs is at most deadlinePerfMs; the registry
+   * drops one that would not be.
    */
   readonly frameLeadMs?: number;
   /** Page time of its contact frame, ms; for a piece already down, of its announcement (R129). */
@@ -1944,7 +1960,7 @@ export interface VenSoundTapEntry {
  * refused or its count or time used up (Minor 2), so Task 16 can tell "the
  * policy said no" from a landing that never came.
  */
-export type SetDownDrop = "not-loaded" | "too-late" | "undone" | "gone" | "failed" | "refused";
+export type SetDownDrop = "not-loaded" | "too-late" | "undone" | "gone" | "failed" | "refused" | "crowded" | "undrawn" | "hidden";
 
 /** One landing the scene dropped, as the tap logs it. */
 export interface VenSoundTapDrop {
@@ -1952,9 +1968,21 @@ export interface VenSoundTapDrop {
   readonly slug?: string;
   /** When its contact frame is shown, on the context's clock, ms. */
   readonly contactMs?: number;
-  /** Its slot on the page's clock, ms, once it reached its contact (R135). */
+  /** Its stagger slot on the page's clock, ms, once drawn: its drawn render's end, or the stagger after (R135, R173). */
   readonly slotPerfMs?: number;
   readonly workMs?: number;
+  /** Page time of its touchdown, or of its ask for a piece set down in place, ms (R129, R166). */
+  readonly contactPerfMs?: number;
+  /** Page time its render became ready, or null if it never did (R165). */
+  readonly readyPerfMs?: number | null;
+  /** Page time of the end of the main-view render that accounted for its piece, or null if none did (R162, R165). */
+  readonly drawnPerfMs?: number | null;
+  /** The start R113's and R142's stagger gave it, page time, once it was slotted (R165). */
+  readonly staggerStartPerfMs?: number;
+  /** How the main view accounted for its piece (R171 (3)). */
+  readonly accountedAs?: "drawn" | "culled" | "hidden";
+  /** For an undo or a piece gone: page time the removal was applied (R166). */
+  readonly removedPerfMs?: number;
 }
 
 export interface VenSoundTap {

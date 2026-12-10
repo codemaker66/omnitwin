@@ -14,13 +14,12 @@ import {
   dropInFurniture,
   furnitureLandingListenerCount,
   releaseFurniture,
+  SET_STAGGER,
   subscribeFurnitureLandings,
 } from "../../../lib/furniture-motion.js";
 import { createPlacedItem, snapPositionToGrid, type PlacedItem } from "../../../lib/placement.js";
 import { renderSetDown, type SetDownInput } from "../../../lib/set-down/render.js";
 import { panGains } from "../../../lib/set-down/respatialize.js";
-import { bodyFor } from "../../../lib/set-down/bodies.js";
-import { planCascade, type CascadePiece } from "../../../lib/set-down/cascade.js";
 import { referenceDinner, roomState, roomAcousticsFor } from "../../../lib/set-down/room-acoustics.js";
 import { renderRoomTail, tailOnsetSeconds } from "../../../lib/set-down/tail.js";
 import { presentDelayFor, setDownStartTime, type AudioClock } from "../../../lib/set-down/timing.js";
@@ -44,6 +43,7 @@ import type * as TailModule from "../../../lib/set-down/tail.js";
 import type * as VoiceModule from "../../../lib/set-down/voice.js";
 import type * as VenueModule from "../../../hooks/use-trades-hall-venue.js";
 import { PlannerSoundPolicy, type SetDownVoice, type VenSoundTapDrop } from "../../../lib/sound-registry.js";
+import { __resetFurnitureSightForTests, __sightEveryWatchedPieceForTests, furnitureSightWatching } from "../../../lib/furniture-sight.js";
 import { useCatalogueStore } from "../../../stores/catalogue-store.js";
 import { useCockpitStore } from "../../../stores/cockpit-store.js";
 import { useEditorStore } from "../../../stores/editor-store.js";
@@ -513,12 +513,24 @@ function pass(ms: number): void {
   vi.advanceTimersByTime(ms);
 }
 
-/** One display frame at 60 Hz, through the scene's frame loop. */
+/**
+ * Whether each frame's main-view render accounts for every watched piece at its end, as a device that draws each piece
+ * the frame it is watched would (R162): true unless a test drives the draws itself.
+ */
+let drawsEveryFrame = true;
+
+/** The end of a main-view render that accounted for every watched piece: they land now, at this page time (R162). */
+function drawn(): void {
+  act(() => { __sightEveryWatchedPieceForTests(now); });
+}
+
+/** One display frame at 60 Hz, through the scene's frame loop, and its main-view render's end. */
 function frame(): void {
   pass(1000 / 60);
   registry.frame += 1;
   act(() => { advance(seconds, true); });
   seconds += 1 / 60;
+  if (drawsEveryFrame) drawn();
 }
 
 /** Frames, with each frame's microtasks run before the next, as a browser runs them between frames. */
@@ -624,6 +636,8 @@ function countSubscriptions(name: string, store: { subscribe: (listener: never) 
 beforeEach(() => {
   localStorage.clear();
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
+  __resetFurnitureSightForTests();
+  drawsEveryFrame = true;
   now = 1_000;
   seconds = 100;
   reduced = false;
@@ -1055,16 +1069,22 @@ describe("a piece set down", () => {
     expect(voice?.frameLeadMs).toBeCloseTo(1000 / 60 - 5 - 2, 6);
   });
 
-  it("under reduced motion, tells the tap the announcement as its contact, and gives it 45 ms from when its render answers (R118, R129)", async () => {
+  it("under reduced motion, tells the tap the announcement as its contact, and gives it 45 ms from the end of the render that drew it (R118, R129, R171 (6))", async () => {
     reduced = true;
+    drawsEveryFrame = false;
     await mountArmed();
     const announcedAt = now;
     await place("chiavari-chair", 2, 1);
     pass(30);
     await answerAll();
+    expect(plays(), "answered, not yet drawn").toEqual([]);
+    pass(10);
+    drawn();
+    await settle();
     const voice = plays()[0]?.voice;
     expect(voice?.tap?.contactPerfMs).toBe(announcedAt);
-    expect(voice?.deadlinePerfMs).toBe(announcedAt + 30 + 45);
+    expect(voice?.tap?.drawnPerfMs).toBe(announcedAt + 40);
+    expect(voice?.deadlinePerfMs).toBe(announcedAt + 40 + 45);
   });
 
   it.each([0.005, 0.06])("starts its voice at setDownStartTime with an output latency of %f s", async (latency) => {
@@ -1097,8 +1117,8 @@ describe("a piece set down", () => {
 
   it.each([
     [10, "late"],
-    [40, "late"],
-  ])("plays a chair's render answered %i ms after its contact at once, logged %s (R80)", async (afterMs) => {
+    [30, "late"],
+  ])("plays a chair's render answered %i ms after the end of the render that drew it at once, logged %s, starting by that end + 45 ms with its frame's lead (R80, R164 (4))", async (afterMs) => {
     await mountArmed();
     await place("chiavari-chair", 2, 1);
     await frames(5);
@@ -1106,18 +1126,24 @@ describe("a piece set down", () => {
     pass(afterMs);
     await answerAll(30);
     expect(plays()).toHaveLength(1);
-    const voice = plays()[0]?.voice;
-    expect(voice?.tap).toMatchObject({ played: "late", workMs: 30 });
+    const [played] = plays();
+    if (played === undefined) throw new Error("nothing played");
+    const { voice } = played;
+    expect(voice.tap).toMatchObject({ played: "late", workMs: 30 });
     // Heard (start + onset + latency) after the contact frame is shown by exactly its lateness (R109).
-    const heard = (voice?.startAt ?? Number.NaN) + 0.002 + registry.outputLatency;
-    expect(heard - (voice?.tap?.contactMs ?? Number.NaN) / 1000).toBeCloseTo(afterMs / 1000, 9);
+    const heard = voice.startAt + 0.002 + registry.outputLatency;
+    expect(heard - (voice.tap?.contactMs ?? Number.NaN) / 1000).toBeCloseTo(afterMs / 1000, 9);
+    // Its start, its frame's lead counted, within 45 ms of the render that drew it (R164 (4)).
+    const startMs = played.atMs + (voice.startAt - played.clockAt) * 1000;
+    expect(startMs - (voice.tap?.drawnPerfMs ?? Number.NaN)).toBeCloseTo(afterMs + voice.frameLeadMs, 6);
+    expect(startMs).toBeLessThanOrEqual(voice.deadlinePerfMs);
   });
 
-  it("plays nothing for a chair whose render answers past 45 ms after its contact, and logs the miss (R80)", async () => {
+  it.each([40, 50])("plays nothing for a chair whose render answers %i ms after the end of the render that drew it, too late to start by that end + 45 ms with its frame's lead, and logs the miss (R80, R164 (4))", async (afterMs) => {
     await mountArmed();
     await place("chiavari-chair", 2, 1);
     await frames(5);
-    pass(50);
+    pass(afterMs);
     await answerAll(60);
     await frames(5);
     expect(plays()).toEqual([]);
@@ -1205,17 +1231,25 @@ describe("a piece set down", () => {
     expect(registry.drops.map((drop) => drop.drop)).toEqual(["too-late"]);
   });
 
-  it("under reduced motion plays nothing until the render answers, then one voice at once (R84)", async () => {
+  it("under reduced motion plays nothing until its render answers and its piece is drawn, then one voice with that render's frame lead (R84 superseded by R171 (6))", async () => {
     reduced = true;
+    drawsEveryFrame = false;
     await mountArmed();
     await place("chiavari-chair", 2, 1);
     expect(renderer.exactRenders()).toHaveLength(1);
     await frames(20);
-    expect(plays()).toEqual([]);
+    expect(plays(), "not answered, not drawn").toEqual([]);
     pass(30);
     await answerAll();
+    expect(plays(), "answered, not drawn").toEqual([]);
+    drawn();
+    await settle();
     expect(plays()).toHaveLength(1);
-    expect(plays()[0]?.voice.startAt).toBeCloseTo(2 + (now - registry.startMs) / 1000, 9);
+    // Started at the drawn render's end with the last frame's lead: the 60 fps frame's wait less the output's latency and the onset.
+    const clock: AudioClock = { currentTime: 2 + (now - registry.startMs) / 1000, outputLatency: registry.outputLatency, sampleRate: 48000 };
+    expect(plays()[0]?.voice.startAt).toBeCloseTo(setDownStartTime(clock, presentDelayFor(1 / 60), 0.002), 9);
+    await frames(10);
+    expect(plays(), "one voice").toHaveLength(1);
   });
 
   it("plays a let-go chair as a settle at its contact (frame 4), and nothing more for a release after a resting hand set it down", async () => {
@@ -1288,7 +1322,7 @@ describe("a piece set down", () => {
 // --- Many at once -----------------------------------------------------------------------------
 
 describe("many pieces", () => {
-  it("reads only the feet's supports and the direct sound at each contact, never the whole render input again (Minor 3)", async () => {
+  it("reads only the feet's supports and the direct sound as each voice's drawn render lands it, never the whole render input again (Minor 3, R173)", async () => {
     act(() => { usePlacementStore.getState().placeTableGroup(catalogueId("round-table-6ft"), 0, 0, 0, 10); });
     await mountArmed();
     const ids = usePlacementStore.getState().placedItems.map((item) => item.id);
@@ -1300,12 +1334,14 @@ describe("many pieces", () => {
     const built = vi.mocked(voiceInput).mock.calls.length;
     await answerAll();
     await frames(60);
-    expect(plays()).toHaveLength(8);
-    expect(vi.mocked(voiceInput).mock.calls.length, "no render input built at the contacts").toBe(built);
-    expect(vi.mocked(landingHeard)).toHaveBeenCalledTimes(8);
+    // The set let go lands in one frame, drawn by one render: its first three voices start in step, the rest are crowded.
+    expect(plays()).toHaveLength(3);
+    expect(registry.drops.map((dropped) => dropped.drop)).toEqual(Array.from({ length: 5 }, () => "crowded"));
+    expect(vi.mocked(voiceInput).mock.calls.length, "no render input built as the voices land").toBe(built);
+    expect(vi.mocked(landingHeard), "each of the eight voices read once, where its render landed it").toHaveBeenCalledTimes(8);
   });
 
-  it("voices a Lay out of 80 chairs and 8 rounds with at most 8 renders and one batch, never before a piece's contact, at most 3 in 250 ms", async () => {
+  it("voices a Lay out of 80 chairs and 8 rounds with at most 8 renders and one batch, never before a piece's contact, each started by its drawn render's end + 45 ms, 12 ms apart at least, at most 4 to a render (R173)", async () => {
     await mountArmed();
     const contacts = new Map<string, number>();
     const stopHearing = subscribeFurnitureLandings({
@@ -1326,16 +1362,24 @@ describe("many pieces", () => {
     expect(registry.batches[0]?.count).toBeLessThanOrEqual(8);
     const played = plays();
     expect(played.length).toBeGreaterThan(3);
+    const perRender = new Map<number, number>();
     for (const play of played) {
       const job = renderedBy.get(play.voice.render);
       const id = job?.key.split("|")[2] ?? "";
       const contactMs = contacts.get(id);
       expect(contactMs, `voiced piece ${id} touched down`).toBeDefined();
       expect(play.atMs).toBeGreaterThanOrEqual(contactMs ?? Number.POSITIVE_INFINITY);
+      // In step with the render that drew it: started, on the page's clock, by that render's end + 45 ms (R164 (4)).
+      const drawnMs = play.voice.tap?.drawnPerfMs ?? Number.NaN;
+      expect(drawnMs).toBeGreaterThanOrEqual(contactMs ?? Number.POSITIVE_INFINITY);
+      expect(play.atMs + (play.voice.startAt - play.clockAt) * 1000, `voiced piece ${id} in step`).toBeLessThanOrEqual(drawnMs + 45);
+      perRender.set(drawnMs, (perRender.get(drawnMs) ?? 0) + 1);
     }
+    for (const count of perRender.values()) expect(count, "at most four voices to a render").toBeLessThanOrEqual(4);
+    // One quick cluster in step with sight, never two voices together (R113, R173).
     const starts = played.map((play) => play.voice.startAt).sort((a, b) => a - b);
-    for (let i = 0; i + 3 < starts.length; i++) {
-      expect((starts[i + 3] ?? 0) - (starts[i] ?? 0), "no four voices within 250 ms").toBeGreaterThanOrEqual(0.25);
+    for (let i = 1; i < starts.length; i++) {
+      expect((starts[i] ?? 0) - (starts[i - 1] ?? 0), "12 ms apart at least").toBeGreaterThanOrEqual(SET_STAGGER - 1e-9);
     }
   });
 
@@ -1507,30 +1551,144 @@ describe("a cascade's voices on a Worker running one job at a time (R105)", () =
     __setSetDownRendererFactoryForTests(() => renderer);
   }
 
-  it.each([25, 60])("plays every voice of a set let go, renders answered one at a time %i ms apart, and the class stays on exact renders", async (workMs) => {
+  /** A played voice's start on the page's clock, ms: when it was handed over, plus its wait on the context's clock. */
+  function startPerfMs(played: Played): number {
+    return played.atMs + (played.voice.startAt - played.clockAt) * 1000;
+  }
+
+  /** The voices played, earliest start first. */
+  function byStart(): readonly Played[] {
+    return [...plays()].sort((a, b) => a.voice.startAt - b.voice.startAt);
+  }
+
+  /** The pieces voiced, in the plan's order: the pieces whose exact renders were asked. */
+  function voicedIds(): readonly string[] {
+    return renderer.exactRenders().map((job) => job.key.split("|")[2] ?? "");
+  }
+
+  /** The piece of the voice heard first, or "" if none was. */
+  function firstHeardPiece(): string {
+    const [first] = byStart();
+    return first === undefined ? "" : pieceOf(first);
+  }
+
+  /** The piece a played voice was rendered for. */
+  function pieceOf(played: Played): string {
+    return renderedBy.get(played.voice.render)?.key.split("|")[2] ?? "";
+  }
+
+  /** The pieces that touch down from now on, each with when. */
+  function touchdownsFrom(): { readonly at: ReadonlyMap<string, number>; readonly stop: () => void } {
+    const at = new Map<string, number>();
+    const stop = subscribeFurnitureLandings({
+      pickedUp: () => undefined,
+      dropStarted: () => undefined,
+      touchedDown: (id) => { at.set(id, performance.now()); },
+      landedInPlace: () => undefined,
+    });
+    return { at, stop };
+  }
+
+  /**
+   * How many voices of one render start in step with it (R164 (4), R173):
+   * the k-th starts 12k ms after the render's end plus its frame's lead, and
+   * must start by the end + 45 ms.
+   */
+  function inStepPerRender(leadMs: number): number {
+    return Math.floor((45 - leadMs) / (SET_STAGGER * 1000)) + 1;
+  }
+
+  /**
+   * Every voice the driver dropped "crowded", as the rig re-derives its class
+   * from the tap's raw fields (R165): its render ready by its drawn render's
+   * end + 45 ms, and the start R113's stagger gave it after that.
+   */
+  function expectCrowdedByRule(): void {
+    for (const dropped of registry.drops.filter((entry) => entry.drop === "crowded")) {
+      const drawnMs = dropped.drawnPerfMs ?? Number.NaN;
+      expect(dropped.readyPerfMs ?? Number.POSITIVE_INFINITY, "ready by its drawn render's end + 45 ms").toBeLessThanOrEqual(drawnMs + 45);
+      expect(dropped.staggerStartPerfMs ?? Number.NaN, "its stagger would start it after").toBeGreaterThan(drawnMs + 45);
+    }
+  }
+
+  /**
+   * The drops R113's stagger alone decided: voices it would start after their
+   * drawn render's end + 45 ms, each labelled as the rig re-derives it (R165):
+   * "crowded" if its render was ready by then, "too-late" if not.
+   */
+  function droppedByStagger(): readonly VenSoundTapDrop[] {
+    const out = registry.drops.filter((dropped) => (dropped.staggerStartPerfMs ?? Number.NEGATIVE_INFINITY) > (dropped.drawnPerfMs ?? Number.POSITIVE_INFINITY) + 45);
+    for (const dropped of out) {
+      const drawnMs = dropped.drawnPerfMs ?? Number.NaN;
+      const ready = dropped.readyPerfMs !== null && dropped.readyPerfMs !== undefined && dropped.readyPerfMs <= drawnMs + 45;
+      expect(dropped.drop, "labelled by R165's rule").toBe(ready ? "crowded" : "too-late");
+    }
+    return out;
+  }
+
+  it("plays the voices of a set let go its render lets start in step, renders answered one at a time 25 ms apart, drops the rest by R165's rule, and the class stays on exact renders (R105, R173)", async () => {
     const ids = setStanding();
     await mountArmed();
     const fromMs = await letGo(ids);
     expect(renderer.exactRenders()).toHaveLength(8);
-    await framesAnsweringInTurn(fromMs, workMs, 90);
-    expect(plays()).toHaveLength(8);
-    expect(registry.drops).toEqual([]);
-    // The first voice is due at its own contact, which its render may just miss and play late; every later one was ready by its slot.
-    const later = [...plays()].sort((a, b) => a.voice.startAt - b.voice.startAt).slice(1);
-    expect(later.map((played) => played.voice.tap?.played)).toEqual(Array.from({ length: 7 }, () => "exact"));
+    await framesAnsweringInTurn(fromMs, 25, 90);
+    // The set lands in one frame and one render draws it: its first three voices start in step, every render ready by its slot.
+    const played = byStart();
+    expect(played).toHaveLength(inStepPerRender(played[0]?.voice.frameLeadMs ?? Number.NaN));
+    expect(played.map((voice) => voice.voice.tap?.played)).toEqual(["exact", "exact", "exact"]);
+    // The other five the stagger would start past the render's end + 45 ms: the one whose render was ready by then
+    // crowded, the four whose renders were still to come too late.
+    expect(droppedByStagger()).toHaveLength(5);
+    expect(registry.drops.map((dropped) => dropped.drop)).toEqual(["crowded", "too-late", "too-late", "too-late", "too-late"]);
+    // The policy judges none of them: the class stays on exact renders. Each dropped voice's queued render is let go (R125).
     expect(localStorage.getItem(RENDER_MODE_STORAGE_KEY)).toBeNull();
+    expect(renderer.pendingExact()).toEqual([]);
   });
 
-  it.each([25, 60])("plays every voice of a set placed, renders answered one at a time %i ms apart, and the class stays on exact renders", async (workMs) => {
+  it("switches chairs to render ahead when a Worker taking 60 ms a render, one at a time, cannot have a set let go ready by its drawn render's end + 45 ms: the two chairs in step miss (R100, R173)", async () => {
+    const ids = setStanding();
+    await mountArmed();
+    const fromMs = await letGo(ids);
+    expect(renderer.exactRenders()).toHaveLength(8);
+    await framesAnsweringInTurn(fromMs, 60, 90);
+    // The round's render, ready before the render that drew the set, plays; the two chairs in step with it miss.
+    expect(plays().map((played) => played.voice.tap?.slug)).toEqual(["round-table-6ft"]);
+    const byStagger = droppedByStagger();
+    expect(byStagger).toHaveLength(5);
+    expect(registry.drops.filter((dropped) => !byStagger.includes(dropped)).map((dropped) => dropped.drop)).toEqual(["too-late", "too-late"]);
+    // Two misses switch the chairs' class; the round's stays on exact renders. The cascade's gaps that once gave this
+    // Worker time are retired (R173).
+    expect(JSON.parse(localStorage.getItem(RENDER_MODE_STORAGE_KEY) ?? "{}")).toEqual({ light: "ahead", table: "exact" });
+  });
+
+  it("plays every voice of a set placed, renders answered one at a time 25 ms apart, each judged by the render that drew it, and the class stays on exact renders (R105, R173)", async () => {
     await mountArmed();
     const fromMs = now;
     act(() => { usePlacementStore.getState().placeTableGroup(catalogueId("round-table-6ft"), 0, 0, 0, 10); });
     await settle();
     expect(renderer.exactRenders()).toHaveLength(8);
-    await framesAnsweringInTurn(fromMs, workMs, 90);
+    await framesAnsweringInTurn(fromMs, 25, 90);
     expect(plays()).toHaveLength(8);
     expect(registry.drops).toEqual([]);
+    // The set lands 12 ms a chair, a frame or two apart: each voice its own render, its deadline that render's end + 45 ms.
+    const drawn = plays().map((played) => played.voice.tap?.drawnPerfMs ?? Number.NaN);
+    expect(new Set(drawn).size, "eight renders").toBe(8);
+    plays().forEach((played, k) => { expect(played.voice.deadlinePerfMs, `voice ${String(k)}`).toBe((drawn[k] ?? Number.NaN) + 45); });
     expect(localStorage.getItem(RENDER_MODE_STORAGE_KEY)).toBeNull();
+  });
+
+  it("switches chairs to render ahead when a Worker taking 60 ms a render, one at a time, falls behind a set placed: each chair judged by the render that drew it (R100, R173)", async () => {
+    await mountArmed();
+    const fromMs = now;
+    act(() => { usePlacementStore.getState().placeTableGroup(catalogueId("round-table-6ft"), 0, 0, 0, 10); });
+    await settle();
+    expect(renderer.exactRenders()).toHaveLength(8);
+    await framesAnsweringInTurn(fromMs, 60, 90);
+    // The round on time, the first chair late within its render's 45 ms; each chair after it drawn before its render.
+    expect(plays().map((played) => played.voice.tap?.played)).toEqual(["exact", "late"]);
+    expect(registry.drops.map((dropped) => dropped.drop)).toEqual(Array.from({ length: 6 }, () => "too-late"));
+    expect(droppedByStagger(), "every one in step with its own render: each a miss").toEqual([]);
+    expect(JSON.parse(localStorage.getItem(RENDER_MODE_STORAGE_KEY) ?? "{}")).toEqual({ light: "ahead", table: "exact" });
   });
 
   it("gives every voice of a set its own slot and its deadline 45 ms after it, the slot carried onto the context's clock by the batch's anchor (R118, R129)", async () => {
@@ -1554,19 +1712,26 @@ describe("a cascade's voices on a Worker running one job at a time (R105)", () =
     for (const [k, voice] of voices.entries()) expect(voice.frameLeadMs, `voice ${String(k)}`).toBeCloseTo(leadMs[0] ?? Number.NaN, 6);
   });
 
-  it("starts a voice answered after its contact but before its slot exactly as an on-time voice starts, with the frame's lead", async () => {
-    // Every render ready at once: each voice starts at its slot as planned.
+  it("starts a voice answered after its drawn render's end but before its slot exactly as an on-time voice starts, with the frame's lead (R105, R173)", async () => {
+    drawsEveryFrame = false;
+    // Every render ready before the render that draws the set: each voice starts at its slot as planned.
     let ids = setStanding();
     await mountArmed();
-    let contact = firstContact();
+    let touched = touchdownsFrom();
     await letGo(ids);
     await answerAll();
-    await frames(60);
-    contact.stop();
-    const planned = startsAfter(contact.atMs());
-    expect(planned).toHaveLength(8);
+    let voiced = voicedIds();
+    await framesUntil(() => voiced.every((id) => touched.at.has(id)));
+    touched.stop();
+    drawn();
+    let drawnMs = now;
+    await settle();
+    await frames(10);
+    const planned = startsAfter(drawnMs);
+    expect(planned).toHaveLength(3);
 
-    // The same set and gesture on a new scene, its renders answered 60 ms apart: the same starts.
+    // The same set and gesture on a new scene, the second and third voices' renders answered after the render's end,
+    // 5 and 15 ms on, each before its slot (12 and 24 ms on): the same starts.
     remount();
     ids = setStanding();
     mounted = mountInStubRoot(<><FurnitureMotion /><SetDownSound /></>);
@@ -1574,66 +1739,73 @@ describe("a cascade's voices on a Worker running one job at a time (R105)", () =
     frame();
     registry.frame = 0;
     await arm();
-    contact = firstContact();
-    const fromMs = await letGo(ids);
-    await framesAnsweringInTurn(fromMs, 60, 90);
-    contact.stop();
-    const slow = startsAfter(contact.atMs());
-    expect(slow).toHaveLength(8);
-    // The first voice is due at its contact, so its render, answered just after, plays late; the seven after it were
-    // each answered after the contact and before their own slots.
-    for (let k = 1; k < 8; k++) expect(slow[k], `voice ${String(k)}`).toBeCloseTo(planned[k] ?? Number.NaN, 9);
+    touched = touchdownsFrom();
+    await letGo(ids);
+    const exact = renderer.exactRenders();
+    exact[0]?.answer(8);
+    for (const job of exact.slice(3)) job.answer(8);
+    await settle();
+    voiced = voicedIds();
+    await framesUntil(() => voiced.every((id) => touched.at.has(id)));
+    touched.stop();
+    drawn();
+    drawnMs = now;
+    await settle();
+    pass(5);
+    exact[1]?.answer(8);
+    await settle();
+    pass(10);
+    exact[2]?.answer(8);
+    await settle();
+    await frames(10);
+    const answeredLater = startsAfter(drawnMs);
+    expect(answeredLater).toHaveLength(3);
+    expect(plays().map((played) => played.voice.tap?.played), "each on time").toEqual(["exact", "exact", "exact"]);
+    for (let k = 0; k < 3; k++) expect(answeredLater[k], `voice ${String(k)}`).toBeCloseTo(planned[k] ?? Number.NaN, 9);
   });
 
-  it("plays late a cascade voice answered within 45 ms after its own slot, and drops one answered later as a miss", async () => {
-    // The slot of the set's last voice, from a run with every render ready at once.
-    let ids = setStanding();
-    await mountArmed();
-    let contact = firstContact();
-    await letGo(ids);
-    await answerAll();
-    await frames(60);
-    contact.stop();
-    const starts = startsAfter(contact.atMs());
-    const lastSlotMs = ((starts.at(-1) ?? Number.NaN) - (starts[0] ?? Number.NaN)) * 1000;
-    expect(lastSlotMs).toBeGreaterThan(500);
-
-    for (const [afterSlotMs, heard] of [[30, true], [60, false]] as const) {
-      remount();
-      ids = setStanding();
-      mounted = mountInStubRoot(<><FurnitureMotion /><SetDownSound /></>);
-      frame();
-      frame();
-      registry.frame = 0;
-      await arm();
-      contact = firstContact();
+  it("plays late a voice answered after its slot in time to start by its drawn render's end + 45 ms, and drops one answered after that as a miss (R80, R164 (4))", async () => {
+    drawsEveryFrame = false;
+    // The third voice of the render that draws the set is due 24 ms after its end: answered 6 ms after that slot it
+    // starts, with its frame's lead, by the end + 45 ms; answered 50 ms after the end it is past that.
+    for (const [afterDrawnMs, heard] of [[30, true], [50, false]] as const) {
+      // A new scene on an empty room for each, as if the planner were opened again.
+      if (mounted !== null) remount();
+      const ids = setStanding();
+      await mountArmed();
+      const touched = touchdownsFrom();
       await letGo(ids);
       const exact = renderer.exactRenders();
       expect(exact).toHaveLength(8);
-      for (const job of exact.slice(0, -1)) job.answer(8);
+      for (const [k, job] of exact.entries()) if (k !== 2) job.answer(8);
       await settle();
-      await framesUntil(() => !Number.isNaN(contact.atMs()));
-      contact.stop();
-      const answerAtMs = contact.atMs() + lastSlotMs + afterSlotMs;
-      while (now < answerAtMs - 20) await frames(1);
-      pass(answerAtMs - now);
+      const voiced = voicedIds();
+      await framesUntil(() => voiced.every((id) => touched.at.has(id)));
+      touched.stop();
+      drawn();
+      const drawnMs = now;
       await settle();
-      exact.at(-1)?.answer(30);
+      pass(afterDrawnMs);
+      exact[2]?.answer(30);
       await settle();
       await frames(10);
-      const played = plays().map((voice) => voice.voice.tap?.played);
+      const played = byStart();
+      const crowded = registry.drops.filter((dropped) => dropped.drop === "crowded");
+      expect(crowded, `${String(afterDrawnMs)} ms after the render's end`).toHaveLength(5);
       if (heard) {
-        expect(played, `${String(afterSlotMs)} ms after its slot`).toHaveLength(8);
-        expect(played.filter((how) => how === "late")).toHaveLength(1);
-        expect(registry.drops).toEqual([]);
+        expect(played.map((voice) => voice.voice.tap?.played)).toEqual(["exact", "exact", "late"]);
+        const late = played[2];
+        if (late === undefined) throw new Error("the late voice did not play");
+        expect(startPerfMs(late), "started in step").toBeLessThanOrEqual(drawnMs + 45);
+        expect(registry.drops).toEqual(crowded);
       } else {
-        expect(played, `${String(afterSlotMs)} ms after its slot`).toHaveLength(7);
-        expect(registry.drops).toEqual([expect.objectContaining({ drop: "too-late" })]);
+        expect(played.map((voice) => voice.voice.tap?.played)).toEqual(["exact", "exact"]);
+        expect(registry.drops.filter((dropped) => dropped.drop !== "crowded")).toEqual([expect.objectContaining({ drop: "too-late", drawnPerfMs: drawnMs, readyPerfMs: null })]);
       }
     }
   });
 
-  it("judges a cascade voice answered more than 45 ms after its own slot a miss: two such gestures switch the class", async () => {
+  it("judges a voice in step whose render answers after its drawn render's end + 45 ms a miss, and no voice the stagger crowded out: two such gestures switch the class (R100, R165, R173)", async () => {
     const ids = setStanding();
     await mountArmed();
     for (let gesture = 0; gesture < 2; gesture++) {
@@ -1642,17 +1814,22 @@ describe("a cascade's voices on a Worker running one job at a time (R105)", () =
       await letGo(ids);
       const exact = renderer.pendingExact();
       expect(exact).toHaveLength(8);
-      for (const job of exact.slice(0, -1)) job.answer(8);
+      // Every render ready but the third voice's, a chair in step with the render that draws the set.
+      for (const [k, job] of exact.entries()) if (k !== 2) job.answer(8);
       await settle();
       await framesUntil(() => !Number.isNaN(contact.atMs()));
       contact.stop();
-      // Past any slot the cascade can give the eighth voice (7 gaps of at most 110 ms), and 45 ms more.
-      while (now < contact.atMs() + 7 * 110 + 60) await frames(1);
-      exact.at(-1)?.answer(30);
+      // Past that render's end (the contact frame's) + 45 ms.
+      while (now < contact.atMs() + 60) await frames(1);
+      exact[2]?.answer(30);
       await settle();
       await frames(5);
+      // The five voices crowded out are no misses: after one gesture the class still renders at the drop.
+      if (gesture === 0) expect(localStorage.getItem(RENDER_MODE_STORAGE_KEY), "one miss, five crowded").toBeNull();
     }
-    expect(registry.drops.map((drop) => drop.drop)).toEqual(["too-late", "too-late"]);
+    expect(registry.drops.filter((drop) => drop.drop !== "crowded").map((drop) => drop.drop)).toEqual(["too-late", "too-late"]);
+    expect(registry.drops.filter((drop) => drop.drop === "crowded")).toHaveLength(10);
+    expectCrowdedByRule();
     expect(JSON.parse(localStorage.getItem(RENDER_MODE_STORAGE_KEY) ?? "{}")).toMatchObject({ light: "ahead" });
   });
 
@@ -1684,7 +1861,10 @@ describe("a cascade's voices on a Worker running one job at a time (R105)", () =
     gaps().forEach((gap, k) => { expect(gap, `gap ${String(k)}`).toBeCloseTo(planned[k] ?? Number.NaN, 6); });
   });
 
-  it("spaces four chairs that touch down in one frame, late, by their own gaps: none together (R110)", async () => {
+  it("spaces four chairs that touch down in one frame, late, by the motion's 12 ms stagger from the end of the render that drew them: all four in step, none together (R110, R173)", async () => {
+    // A frame lead of 4.7 ms, as R173 read it (a 60 Hz frame, 10 ms of output latency, the 2 ms onset): four voices of
+    // one render start by its end + 45 ms.
+    registry.outputLatency = 0.010;
     const round = stand("round-table-6ft", 0, 0);
     const chairs = [-1.5, -0.5, 0.5, 1.5].map((x) => stand("chiavari-chair", x, 2));
     await mountArmed();
@@ -1709,12 +1889,20 @@ describe("a cascade's voices on a Worker running one job at a time (R105)", () =
     await frames(60);
     stop();
     expect(new Set(chairs.map((chair) => touchdowns.get(chair.id))).size, "the four chairs touched down in one frame").toBe(1);
-    const starts = plays().map((played) => played.voice.startAt).sort((a, b) => a - b);
-    expect(starts).toHaveLength(5);
+    const chairsDownMs = touchdowns.get(chairs[0]?.id ?? "") ?? Number.NaN;
+    const played = [...plays()].sort((a, b) => a.voice.startAt - b.voice.startAt);
+    expect(played).toHaveLength(5);
+    expect(registry.drops).toEqual([]);
+    const starts = played.map((voice) => voice.voice.startAt);
     const gaps = starts.slice(1).map((start, k) => start - (starts[k] ?? Number.NaN));
-    for (const gap of gaps) expect(gap, "never two together").toBeGreaterThanOrEqual(0.085 - 1e-9);
-    // The chairs, each the plan's 85-110 ms after the one before.
-    for (const gap of gaps.slice(1)) expect(gap).toBeLessThanOrEqual(0.110 + 1e-9);
+    for (const gap of gaps) expect(gap, "never two together").toBeGreaterThanOrEqual(SET_STAGGER - 1e-9);
+    // The chairs, drawn by the render of their touchdown frame, each 12 ms after the one before, every one by that
+    // render's end + 45 ms.
+    for (const gap of gaps.slice(1)) expect(gap).toBeCloseTo(SET_STAGGER, 9);
+    for (const voice of played.slice(1)) {
+      expect(voice.voice.tap?.drawnPerfMs).toBe(chairsDownMs);
+      expect(voice.atMs + (voice.voice.startAt - voice.clockAt) * 1000).toBeLessThanOrEqual(chairsDownMs + 45);
+    }
   });
 
   /** The voices as heard: start order, each with its level and the gap after the one before, s. */
@@ -1735,20 +1923,31 @@ describe("a cascade's voices on a Worker running one job at a time (R105)", () =
     await settle();
   }
 
-  it("spaces a set let go whose chairs touch down before their round in the same frame, and steps the levels in the order heard (R111)", async () => {
+  it("starts the round first of a set let go whose chairs touch down before it in the same frame, its chairs 12 ms apart, and steps the levels in the order heard (R111, R173)", async () => {
     const ids = setStanding();
     const roundId = usePlacementStore.getState().placedItems.find((item) => getCatalogueItemById(item.catalogueItemId) === "round-table-6ft")?.id ?? "";
     await mountArmed();
+    const touched: string[] = [];
+    const stop = subscribeFurnitureLandings({
+      pickedUp: () => undefined,
+      dropStarted: () => undefined,
+      touchedDown: (id) => { touched.push(id); },
+      landedInPlace: () => undefined,
+    });
     await letGoInOrder([...ids.filter((id) => id !== roundId), roundId]);
     await answerAll();
     await frames(60);
+    stop();
+    expect(touched.at(-1), "the round touched down after its chairs").toBe(roundId);
     const voices = heard();
-    expect(voices).toHaveLength(8);
-    for (const voice of voices.slice(1)) expect(voice.gap, "85-110 ms after the one before").toBeGreaterThanOrEqual(0.085 - 1e-9);
+    expect(voices).toHaveLength(3);
+    expect(firstHeardPiece(), "the table first").toBe(roundId);
+    for (const voice of voices.slice(1)) expect(voice.gap, "12 ms after the one before").toBeCloseTo(SET_STAGGER, 9);
     expect(voices.map((voice) => voice.levelDb), "-1 dB a voice, in the order heard").toEqual(voices.map((_, k) => -k));
+    expect(registry.drops.map((dropped) => dropped.drop), "the rest crowded").toEqual(Array.from({ length: 5 }, () => "crowded"));
   });
 
-  it("spaces a deck that lands a frame before its round and chairs from the round by the plan's gap (R111)", async () => {
+  it("spaces a deck that lands a frame before its round and chairs from them: the round first in its own render, its chairs 12 ms apart, the levels stepped in the order heard (R111, R173)", async () => {
     const round = stand("round-table-6ft", 0, 0);
     const chairs = [-1.5, -0.5, 0.5, 1.5].map((x) => stand("chiavari-chair", x, 2));
     const deck = stand("staging-deck-6x4", 6, 0);
@@ -1757,23 +1956,23 @@ describe("a cascade's voices on a Worker running one job at a time (R105)", () =
     await answerAll();
     await frames(60);
     const voices = heard();
-    expect(voices).toHaveLength(6);
-    for (const voice of voices.slice(1)) expect(voice.gap, "never a frame apart").toBeGreaterThanOrEqual(0.085 - 1e-9);
+    expect(byStart().map(pieceOf).slice(0, 2), "the deck, then the round").toEqual([deck.id, round.id]);
+    // The deck's render and the next frame's, which draws the round and its chairs: four voices, never together.
+    expect(voices).toHaveLength(4);
+    expect(voices[1]?.gap, "a frame apart").toBeCloseTo(1 / 60, 9);
+    for (const voice of voices.slice(2)) expect(voice.gap, "12 ms after the one before").toBeCloseTo(SET_STAGGER, 9);
     expect(voices.map((voice) => voice.levelDb)).toEqual(voices.map((_, k) => -k));
+    expect(registry.drops.map((dropped) => dropped.drop), "the round's render's other chairs crowded").toEqual(["crowded", "crowded"]);
   });
 
-  it("keeps the plan's first gap exactly when the page's clock ticks between the touchdown and the sound's frame (R112)", async () => {
+  it("keeps the first 12 ms gap exactly when the page's clock ticks between the touchdown and the end of the render that draws the set (R112, R173)", async () => {
     const ids = setStanding();
     await mountArmed();
-    const started: CascadePiece[] = [];
     let ticked = false;
     const stop = subscribeFurnitureLandings({
       pickedUp: () => undefined,
-      dropStarted: (id, _landing, _hand, delaySeconds) => {
-        const item = usePlacementStore.getState().placedItems.find((piece) => piece.id === id);
-        started.push({ id, family: bodyFor(getCatalogueItemById(item?.catalogueItemId ?? "") ?? "", item?.scale).family, landsAfterSeconds: delaySeconds });
-      },
-      // The browser's frame: the shell's frame runs about a millisecond after the touchdowns' frame time.
+      dropStarted: () => undefined,
+      // The browser's frame: the render ends about a millisecond after the touchdowns' frame time.
       touchedDown: () => {
         if (ticked) return;
         ticked = true;
@@ -1785,10 +1984,11 @@ describe("a cascade's voices on a Worker running one job at a time (R105)", () =
     await answerAll();
     await frames(60);
     stop();
-    const plannedGaps = planCascade(started, 1).map((voice) => voice.gapSeconds);
+    expect(ticked).toBe(true);
     const voices = heard();
-    expect(voices).toHaveLength(8);
-    expect(voices[1]?.gap, "the first gap").toBeCloseTo(plannedGaps[1] ?? Number.NaN, 9);
+    expect(voices).toHaveLength(3);
+    expect(voices[1]?.gap, "the first gap").toBeCloseTo(SET_STAGGER, 9);
+    expect(voices[2]?.gap, "the second").toBeCloseTo(SET_STAGGER, 9);
   });
 
   it("spaces three pieces of a small set touching down in one frame 12 ms apart though each touchdown is stamped 0.1 ms after the last (R113)", async () => {
@@ -1849,60 +2049,56 @@ describe("a cascade's voices on a Worker running one job at a time (R105)", () =
     expect(voices.map((voice) => voice.levelDb)).toEqual([0, 1, 2].map((k) => -k));
   });
 
-  it("keeps the plan's gap after a voice that landed late and was taken up 5 ms after its touchdown: its clamp moves the batch's anchor (R116)", async () => {
-    const round = stand("round-table-6ft", 0, 0);
-    const chairs = [-1.5, -0.5, 0.5, 1.5].map((x) => stand("chiavari-chair", x, 2));
+  it("keeps the 12 ms stagger after a voice that played late, its render answered 3 ms after its slot: its clamp moves the batch's anchor (R116, R173)", async () => {
+    const chairs = [-1, 0, 1].map((x) => stand("chiavari-chair", x, 2));
+    drawsEveryFrame = false;
     await mountArmed();
-    const started: CascadePiece[] = [];
-    const chairIds = new Set(chairs.map((chair) => chair.id));
-    let roundDown = false;
-    let chairsDown = 0;
-    const stop = subscribeFurnitureLandings({
-      pickedUp: () => undefined,
-      dropStarted: (id, _landing, _hand, delaySeconds) => {
-        const item = usePlacementStore.getState().placedItems.find((piece) => piece.id === id);
-        started.push({ id, family: bodyFor(getCatalogueItemById(item?.catalogueItemId ?? "") ?? "", item?.scale).family, landsAfterSeconds: delaySeconds });
-      },
-      // As in the browser's Lay out: the sound's frame takes the chairs up 5 ms after their touchdowns.
-      touchedDown: (id) => {
-        if (!chairIds.has(id)) {
-          roundDown = true;
-          return;
-        }
-        chairsDown += 1;
-        if (chairsDown === chairs.length) now += 5;
-      },
-      landedInPlace: () => undefined,
-    });
-    // The round lands first; its chairs well after the plan had them, all in one frame: the first chair at its own
-    // contact, so its start is clamped to now, the next at the plan's gap after it.
-    act(() => {
-      dropInFurniture(round.id, 0.05, 0);
-      for (const chair of chairs) dropInFurniture(chair.id, 0.05, 0.3);
-    });
+    const touched = touchdownsFrom();
+    await letGoInOrder(chairs.map((chair) => chair.id));
+    const exact = renderer.exactRenders();
+    expect(exact).toHaveLength(3);
+    exact[0]?.answer(8);
     await settle();
-    await answerAll();
-    await framesUntil(() => roundDown);
-    pass(200);
-    await frames(60);
-    stop();
-    expect(chairsDown).toBe(chairs.length);
-    const least = Math.min(...started.map((piece) => piece.landsAfterSeconds));
-    const plannedGaps = planCascade(started.map((piece) => ({ ...piece, landsAfterSeconds: piece.landsAfterSeconds - least })), 1).map((voice) => voice.gapSeconds);
+    await framesUntil(() => chairs.every((chair) => touched.at.has(chair.id)));
+    touched.stop();
+    // One render draws the three: slots at its end, 12 and 24 ms on. The second's render answers 15 ms on, 3 ms after
+    // its slot, so it starts late, at once; the third's 20 ms on, before its slot.
+    drawn();
+    const drawnMs = now;
+    await settle();
+    pass(15);
+    exact[1]?.answer(8);
+    await settle();
+    pass(5);
+    exact[2]?.answer(8);
+    await settle();
+    await frames(10);
+    expect(plays().map((played) => played.voice.tap?.played)).toEqual(["exact", "late", "exact"]);
     const voices = heard();
-    expect(voices).toHaveLength(5);
-    expect(voices[1]?.gap, "the first chair at its own contact, well after the plan's gap").toBeGreaterThan((plannedGaps[1] ?? Number.NaN) + 0.1);
-    expect(voices[2]?.gap, "the next chair the plan's gap after the one that played").toBeCloseTo(plannedGaps[2] ?? Number.NaN, 9);
+    expect(voices).toHaveLength(3);
+    expect(voices[1]?.gap, "the second 3 ms late").toBeCloseTo(SET_STAGGER + 0.003, 9);
+    expect(voices[2]?.gap, "the third the stagger after the one that played, not after its slot").toBeCloseTo(SET_STAGGER, 9);
+    // Each by the render's end + 45 ms.
+    for (const played of plays()) expect(played.atMs + (played.voice.startAt - played.clockAt) * 1000).toBeLessThanOrEqual(drawnMs + 45);
   });
 
   it.each([
     ["stood still while the context ran (a stall)", false, "behind"],
     ["stopped while the context was suspended, and ran again", true, "resumed"],
-  ] as const)("re-anchors a batch whose audio clock %s for 300 ms: passed slots dropped and logged, the rest at their slots, the re-anchor on the tap (R112, R114)", async (_name, resumed, reason) => {
-    /** The set let go, its renders held until 300 ms after its first contact, the clock maybe standing still meanwhile. */
-    async function heldRun(ids: readonly string[], pause: boolean): Promise<{ readonly ahead: readonly number[]; readonly drops: readonly string[] }> {
+  ] as const)("re-anchors a batch whose audio clock %s for 300 ms: voices whose drawn render's end + 45 ms passed dropped and logged, the rest at their slots, the re-anchor on the tap (R112, R114, R173)", async (_name, resumed, reason) => {
+    /** A round and three chairs, standing in the room before the scene mounts. */
+    function roundAndChairs(): readonly PlacedItem[] {
+      return [stand("round-table-6ft", 0, 0), ...[-1, 0, 1].map((x) => stand("chiavari-chair", x, 2))];
+    }
+    /**
+     * The round set down and its chairs 0.35 s after it, each drawn by the render of its touchdown frame; every render
+     * held until 300 ms after the round's contact, the clock maybe standing still meanwhile. The round's render's
+     * end + 45 ms passes while it is held; its chairs land after the 300 ms, in one render.
+     */
+    async function heldRun(pieces: readonly PlacedItem[], pause: boolean): Promise<{ readonly ahead: readonly number[]; readonly drops: readonly string[] }> {
       const contact = firstContact();
-      await letGo(ids);
+      act(() => { pieces.forEach((piece, k) => { dropInFurniture(piece.id, 0.05, k === 0 ? 0 : 0.35); }); });
+      await settle();
       await framesUntil(() => !Number.isNaN(contact.atMs()));
       contact.stop();
       if (pause) registry.audioPause = { atMs: now, forMs: 300 };
@@ -1923,20 +2119,20 @@ describe("a cascade's voices on a Worker running one job at a time (R105)", () =
       const ahead = [...plays()].sort((a, b) => a.voice.startAt - b.voice.startAt).map((played) => played.voice.startAt - played.clockAt);
       return { ahead, drops: registry.drops.map((drop) => drop.drop) };
     }
-    let ids = setStanding();
+    let pieces = roundAndChairs();
     await mountArmed();
-    const steady = await heldRun(ids, false);
-    expect(steady.drops.length, "some slots passed while the renders were held").toBeGreaterThan(0);
-    expect(steady.ahead.length, "and some were still to come").toBeGreaterThan(0);
+    const steady = await heldRun(pieces, false);
+    expect(steady.drops, "the round's passed while the renders were held").toEqual(["too-late"]);
+    expect(steady.ahead, "and its chairs were still to come").toHaveLength(3);
     expect(registry.reanchors, "a steady clock is never re-anchored").toEqual([]);
     remount();
-    ids = setStanding();
+    pieces = roundAndChairs();
     mounted = mountInStubRoot(<><FurnitureMotion /><SetDownSound /></>);
     frame();
     frame();
     registry.frame = 0;
     await arm();
-    const paused = await heldRun(ids, true);
+    const paused = await heldRun(pieces, true);
     expect(paused.drops).toEqual(steady.drops);
     expect(paused.drops.every((why) => why === "too-late")).toBe(true);
     expect(paused.ahead).toHaveLength(steady.ahead.length);
@@ -1944,79 +2140,90 @@ describe("a cascade's voices on a Worker running one job at a time (R105)", () =
     expect(registry.reanchors.map((entry) => entry.reanchor), "once, with its reason").toEqual([reason]);
   });
 
-  it("starts a voice handed over while a resume is pending, more than 45 ms after its batch's first contact, within 45 ms of its slot and at least its gap after the voice before (R117)", async () => {
+  it("starts a voice handed over while a resume is pending, more than 45 ms after its batch's first contact, by its drawn render's end + 45 ms, never before its aim, 12 ms at least from every voice started before it (R117, R142, R173)", async () => {
     interface Heard {
       readonly levelDb: number;
       /** Handed to the registry while its clock was stopped. */
       readonly waiting: boolean;
       /** When it was handed over, ms after the batch's first contact. */
       readonly handedMs: number;
-      /** When it starts, ms after the first contact, through the registry's wait; null if dropped there. */
+      /** When it starts, ms after the first contact, through the registry's wait and spacing; null if dropped there. */
       readonly heardMs: number | null;
+      /** Its deadline, its drawn render's end + 45 ms, ms after the first contact. */
+      readonly deadlineMs: number;
     }
     /**
-     * The set let go, its renders answered 40 ms apart; when `suspended`, its
-     * context stopped from the drop's start until a resume settles 150 ms
-     * after it, past its first contact (the review's probe).
+     * A set placed, every render answered at once, each voice handed over at
+     * the end of the render that drew its piece, the eight a frame or two
+     * apart; when `suspended`, its context stopped from the placement until a
+     * resume settles 150 ms after it, past its first contact (the review's
+     * probe).
      */
-    async function run(ids: readonly string[], suspended: boolean): Promise<readonly Heard[]> {
+    async function run(suspended: boolean): Promise<readonly Heard[]> {
       const contact = firstContact();
-      const fromMs = await letGo(ids);
+      const fromMs = now;
       // When the resume settled; a context never stopped has nothing to wait for.
       let resumedMs = suspended ? Number.POSITIVE_INFINITY : Number.NEGATIVE_INFINITY;
       if (suspended) {
         registry.audioPause = { atMs: fromMs, forMs: 150 };
         registry.suspended = true;
       }
-      for (let i = 0; i < 90; i++) {
+      act(() => { usePlacementStore.getState().placeTableGroup(catalogueId("round-table-6ft"), 0, 0, 0, 10); });
+      await settle();
+      await answerAll();
+      for (let i = 0; i < 60; i++) {
         // The resume settles: the context runs again and the registry's clock epoch moves on.
         if (registry.suspended && now >= fromMs + 150 - 1e-6) {
           registry.suspended = false;
           registry.clockEpoch += 1;
           resumedMs = now;
         }
-        renderer.exactRenders().forEach((job, k) => { if (job.state === "pending" && now - fromMs >= (k + 1) * 40) job.answer(40); });
-        await settle();
         frame();
         await settle();
       }
       contact.stop();
       const firstMs = contact.atMs();
-      // The registry's wait (playSetDownVoice): a voice handed over while the clock is stopped keeps what is left of
-      // its lead once the resume settles, and is dropped as a miss if that is more than 45 ms past its aim (R115).
-      return plays().map((played): Heard => {
+      // The registry's wait and start (playSetDownVoice, startOrDropSetDownVoice): a voice handed over while the clock
+      // is stopped keeps what is left of its lead once the resume settles; each starts 12 ms at least from every voice
+      // of its batch started before it (R142); one that would start after its deadline is dropped (R164 (4)).
+      const started: number[] = [];
+      return [...plays()].sort((a, b) => a.atMs - b.atMs).map((played): Heard => {
         const leadMs = (played.voice.startAt - played.clockAt) * 1000;
-        const handedMs = played.atMs - firstMs;
         const waiting = played.atMs < resumedMs;
-        if (!waiting) return { levelDb: played.voice.levelDb, waiting, handedMs, heardMs: handedMs + leadMs };
-        const waitedMs = resumedMs - played.atMs;
-        return { levelDb: played.voice.levelDb, waiting, handedMs, heardMs: waitedMs - leadMs > 45 ? null : resumedMs - firstMs + Math.max(0, leadMs - waitedMs) };
+        let startMs = waiting ? Math.max(resumedMs, played.atMs + leadMs) : played.atMs + leadMs;
+        for (const other of [...started].sort((a, b) => a - b)) if (Math.abs(startMs - other) < SET_STAGGER * 1000 - 1e-6) startMs = other + SET_STAGGER * 1000;
+        const heardMs = startMs > played.voice.deadlinePerfMs + 1e-6 ? null : startMs;
+        if (heardMs !== null) started.push(heardMs);
+        return {
+          levelDb: played.voice.levelDb,
+          waiting,
+          handedMs: played.atMs - firstMs,
+          heardMs: heardMs === null ? null : heardMs - firstMs,
+          deadlineMs: played.voice.deadlinePerfMs - firstMs,
+        };
       }).sort((a, b) => b.levelDb - a.levelDb);
     }
     const onTimeMs = (voices: readonly Heard[], levelDb: number): number => voices.find((voice) => voice.levelDb === levelDb)?.heardMs ?? Number.NaN;
-    let ids = setStanding();
     await mountArmed();
-    const steady = await run(ids, false);
-    expect(steady.every((voice) => voice.heardMs !== null)).toBe(true);
+    const steady = await run(false);
+    expect(steady).toHaveLength(8);
+    expect(steady.every((voice) => voice.heardMs !== null && !voice.waiting)).toBe(true);
     remount();
-    ids = setStanding();
     mounted = mountInStubRoot(<><FurnitureMotion /><SetDownSound /></>);
     frame();
     frame();
     registry.frame = 0;
     await arm();
-    const waited = await run(ids, true);
+    const waited = await run(true);
+    expect(waited).toHaveLength(8);
     const probed = waited.filter((voice) => voice.waiting && voice.handedMs > 45);
     expect(probed.length, "a voice handed over while the resume was pending, more than 45 ms after the first contact").toBeGreaterThan(0);
     for (const voice of probed) {
       const aimMs = onTimeMs(steady, voice.levelDb);
+      expect(voice.heardMs, `voice ${String(voice.levelDb)} heard`).not.toBeNull();
       const heardMs = voice.heardMs ?? Number.NaN;
-      expect(heardMs - aimMs, `voice ${String(voice.levelDb)} within 45 ms of its slot`).toBeLessThanOrEqual(45);
-      expect(heardMs - aimMs, "never before it").toBeGreaterThanOrEqual(-1e-6);
-      const before = waited.slice(0, waited.indexOf(voice)).reverse().find((other) => other.heardMs !== null);
-      if (before === undefined) continue;
-      const gapMs = aimMs - onTimeMs(steady, before.levelDb);
-      expect(heardMs - (before.heardMs ?? Number.NaN), "at least its gap after the voice before").toBeGreaterThanOrEqual(gapMs - 1e-6);
+      expect(heardMs, `voice ${String(voice.levelDb)} by its drawn render's end + 45 ms`).toBeLessThanOrEqual(voice.deadlineMs + 1e-6);
+      expect(heardMs - aimMs, "never before its aim").toBeGreaterThanOrEqual(-1e-6);
     }
     const reasons = registry.reanchors.map((entry) => entry.reanchor);
     expect(reasons, "anchored again at every use while the clock stood still").toContain("suspended");
@@ -2058,34 +2265,27 @@ describe("a cascade's voices on a Worker running one job at a time (R105)", () =
     });
   });
 
-  it("gives a set let go on the plan's schedule the plan's own starts, as before (R110)", async () => {
-    const ids = setStanding();
+  it("gives a set placed on the motion's schedule the starts sight gives it: each voice at the end of its touchdown frame's render plus that frame's lead, 12 ms after the voice before at least (R110, R173)", async () => {
     await mountArmed();
-    const started: CascadePiece[] = [];
-    const contact = firstContact();
-    const stop = subscribeFurnitureLandings({
-      pickedUp: () => undefined,
-      dropStarted: (id, _landing, _hand, delaySeconds) => {
-        const item = usePlacementStore.getState().placedItems.find((piece) => piece.id === id);
-        const slug = getCatalogueItemById(item?.catalogueItemId ?? "") ?? "";
-        started.push({ id, family: bodyFor(slug, item?.scale).family, landsAfterSeconds: delaySeconds });
-      },
-      touchedDown: () => undefined,
-      landedInPlace: () => undefined,
-    });
-    await letGo(ids);
-    stop();
+    const touched = touchdownsFrom();
+    act(() => { usePlacementStore.getState().placeTableGroup(catalogueId("round-table-6ft"), 0, 0, 0, 10); });
+    await settle();
     await answerAll();
     await frames(60);
-    contact.stop();
-    // The driver's first batch draws the cascade's seed 1.
-    const offsets = planCascade(started, 1).map((voice) => voice.offsetSeconds).sort((a, b) => a - b);
-    const starts = startsAfter(contact.atMs());
-    expect(starts).toHaveLength(8);
-    starts.forEach((start, k) => { expect(start - (starts[0] ?? Number.NaN), `voice ${String(k)}`).toBeCloseTo((offsets[k] ?? Number.NaN) - (offsets[0] ?? Number.NaN), 9); });
+    touched.stop();
+    const played = byStart();
+    expect(played).toHaveLength(8);
+    expect(registry.drops).toEqual([]);
+    for (const voice of played) {
+      const downMs = touched.at.get(pieceOf(voice)) ?? Number.NaN;
+      expect(voice.voice.tap?.drawnPerfMs, "drawn by the render of its touchdown frame").toBe(downMs);
+      expect(startPerfMs(voice) - downMs, "at that render's end, with its frame's lead").toBeCloseTo(voice.voice.frameLeadMs, 6);
+    }
+    const starts = played.map((voice) => voice.voice.startAt);
+    for (let k = 1; k < starts.length; k++) expect((starts[k] ?? 0) - (starts[k - 1] ?? 0), `voice ${String(k)}`).toBeGreaterThanOrEqual(SET_STAGGER - 1e-9);
   });
 
-  describe("a cascade voice's variant, scheduled at its slot (R108)", () => {
+  describe("a voice's variant, scheduled at its slot (R108)", () => {
     /** The slot timer is armed this long before the slot: presentDelayFor's ceiling. */
     const LEAD_MS = 1000 / 30;
 
@@ -2093,6 +2293,9 @@ describe("a cascade's voices on a Worker running one job at a time (R105)", () =
       localStorage.setItem(RENDER_MODE_STORAGE_KEY, JSON.stringify({ light: "ahead", table: "ahead" }));
       // A timer's lateness is what these measure: each fires at its own time, to the millisecond.
       timerStepMs = 1;
+      // A frame lead of 4.7 ms, as R173 read it (a 60 Hz frame, 10 ms of output latency, the 2 ms onset): four voices
+      // of the render that draws the set start in step, the fourth 36 ms after its end, its slot looked at 2.7 ms on.
+      registry.outputLatency = 0.010;
     });
 
     /** Takes the set up (the round's and one chair's renders ahead answered and kept), carries it and lets it go. */
@@ -2113,6 +2316,11 @@ describe("a cascade's voices on a Worker running one job at a time (R105)", () =
       return planned.filter((start) => start <= (planned[0] ?? Number.NaN) + LEAD_MS / 1000).length;
     }
 
+    /** The voices crowded out of the render that draws the set: every one but the four in step. */
+    function crowdedOut(): readonly string[] {
+      return registry.drops.filter((dropped) => dropped.drop === "crowded").map((dropped) => dropped.drop);
+    }
+
     /** Each voice's start after the first contact, from a run with every exact render ready at its contact. */
     async function plannedStarts(): Promise<readonly number[]> {
       const ids = setStanding();
@@ -2122,7 +2330,8 @@ describe("a cascade's voices on a Worker running one job at a time (R105)", () =
       await answerAll();
       await frames(60);
       contact.stop();
-      expect(plays().map((played) => played.voice.tap?.played)).toEqual(Array.from({ length: 8 }, () => "exact"));
+      expect(plays().map((played) => played.voice.tap?.played)).toEqual(["exact", "exact", "exact", "exact"]);
+      expect(crowdedOut()).toHaveLength(4);
       return startsAfter(contact.atMs());
     }
 
@@ -2130,7 +2339,7 @@ describe("a cascade's voices on a Worker running one job at a time (R105)", () =
      * The same set and gesture on a new scene, no exact render answered: after
      * the contacts the page's clock (and so the context's) runs `lateMs` ahead
      * of the timers, as a busy main thread makes each timer fire late. Returns
-     * the first contact.
+     * the first contact, the end of the render that drew the set.
      */
     async function withLateTimers(lateMs: number): Promise<number> {
       remount();
@@ -2150,37 +2359,42 @@ describe("a cascade's voices on a Worker running one job at a time (R105)", () =
       return contact.atMs();
     }
 
-    it("starts each variant exactly at its slot when its timer fires up to 30 ms late, still before the slot", async () => {
+    it("starts each variant exactly at its slot when its timer fires up to 30 ms late, still before the slot (R108, R173)", async () => {
       const planned = await plannedStarts();
+      expect(planned).toHaveLength(4);
       const contactMs = await withLateTimers(30);
-      expect(plays().map((played) => played.voice.tap?.played)).toEqual(Array.from({ length: 8 }, () => "variant"));
-      expect(registry.drops).toEqual([]);
+      expect(plays().map((played) => played.voice.tap?.played)).toEqual(["variant", "variant", "variant", "variant"]);
+      expect(registry.drops.map((dropped) => dropped.drop), "the four the stagger crowded out").toEqual(crowdedOut());
+      expect(crowdedOut()).toHaveLength(4);
       const starts = startsAfter(contactMs);
-      for (let k = 0; k < 8; k++) expect(starts[k], `voice ${String(k)}`).toBeCloseTo(planned[k] ?? Number.NaN, 9);
+      for (let k = 0; k < 4; k++) expect(starts[k], `voice ${String(k)}`).toBeCloseTo(planned[k] ?? Number.NaN, 9);
     });
 
-    it("plays a variant late when its timer fires 20 ms after its slot, within the 45 ms window", async () => {
+    it("plays a variant late when its timer fires 3 ms after its slot, in time to start by its drawn render's end + 45 ms (R108, R164 (4))", async () => {
       const planned = await plannedStarts();
-      const contactMs = await withLateTimers(LEAD_MS + 20);
-      expect(plays().map((played) => played.voice.tap?.played)).toEqual(Array.from({ length: 8 }, () => "variant"));
-      expect(registry.drops).toEqual([]);
+      // The fourth voice's slot is looked at 2-3 ms after the render's end (a timer's delay is whole milliseconds):
+      // firing 36 ms late, it fires 2-3 ms after its slot.
+      const contactMs = await withLateTimers(36);
+      expect(plays().map((played) => played.voice.tap?.played)).toEqual(["variant", "variant", "variant", "variant"]);
+      expect(registry.drops.map((dropped) => dropped.drop)).toEqual(crowdedOut());
       const late = startsAfter(contactMs).map((start, k) => start - (planned[k] ?? Number.NaN));
-      // Those due within the lead of their contact were scheduled there; each of the others started late, but well inside the window.
-      expect(late.filter((by) => by > 0.001)).toHaveLength(8 - dueAtContact(planned));
-      for (const by of late) expect(by).toBeLessThan(0.045);
+      // Those due within the lead of the render's end were scheduled there; the other started late, in step.
+      expect(late.filter((by) => by > 0.001)).toHaveLength(4 - dueAtContact(planned));
+      expect(late.at(-1), "the fourth late by its timer's lateness past its slot").toBeLessThanOrEqual(0.003 + 1e-9);
+      for (const played of plays()) expect(played.atMs + (played.voice.startAt - played.clockAt) * 1000, "in step").toBeLessThanOrEqual(contactMs + 45);
     });
 
-    it("drops as too late, variant or not, a voice whose timer fires 60 ms after its slot", async () => {
+    it("drops as too late, variant or not, a voice whose timer fires after its drawn render's end + 45 ms (R108, R164 (4))", async () => {
       const planned = await plannedStarts();
       const contactMs = await withLateTimers(LEAD_MS + 60);
       const played = plays().length;
-      expect(played, "only the voices due within the lead of their contact played").toBe(dueAtContact(planned));
-      expect(played).toBeLessThan(8);
-      expect(registry.drops.map((drop) => drop.drop)).toEqual(Array.from({ length: 8 - played }, () => "too-late"));
+      expect(played, "only the voices due within the lead of the render's end played").toBe(dueAtContact(planned));
+      expect(played).toBeLessThan(4);
+      expect(registry.drops.filter((dropped) => dropped.drop !== "crowded").map((dropped) => dropped.drop)).toEqual(Array.from({ length: 4 - played }, () => "too-late"));
       startsAfter(contactMs).forEach((start, k) => { expect(start, `voice ${String(k)} on time`).toBeCloseTo(planned[k] ?? Number.NaN, 9); });
     });
 
-    it("logs as failed, not too late, a voice whose render failed and whose slot passed 45 ms ago (fix-3 nit)", async () => {
+    it("logs as failed, not too late, a voice in step whose render failed and whose drawn render's end + 45 ms passed, and as R165 has it each the stagger crowded out (fix-3 nit, R165)", async () => {
       vi.stubGlobal("reportError", vi.fn());
       remount();
       localStorage.setItem(RENDER_MODE_STORAGE_KEY, JSON.stringify({ light: "exact", table: "exact" }));
@@ -2201,14 +2415,18 @@ describe("a cascade's voices on a Worker running one job at a time (R105)", () =
       contact.stop();
       now += LEAD_MS + 60;
       await frames(60);
-      const dropped = registry.drops.map((drop) => drop.drop);
-      expect(dropped.length).toBeGreaterThan(0);
-      expect(dropped.every((why) => why === "failed")).toBe(true);
+      // The three in step with the round, the fourth's slot looked at only after its window: failed.
+      const byStagger = droppedByStagger();
+      const inStep = registry.drops.filter((dropped) => !byStagger.includes(dropped)).map((dropped) => dropped.drop);
+      expect(inStep).toEqual(["failed", "failed", "failed"]);
+      // The four the stagger crowded out, never ready: too late by R165's rule.
+      expect(byStagger.map((dropped) => dropped.drop)).toEqual(["too-late", "too-late", "too-late", "too-late"]);
     });
 
-    it("finishes, as one voice, a voice whose exact render answers after its variant was scheduled but by its slot", async () => {
+    it("finishes, as one voice, a voice whose exact render answers after its variant was scheduled but by its slot (R108, R173)", async () => {
       const planned = await plannedStarts();
       const lastSlotMs = ((planned.at(-1) ?? Number.NaN) - (planned[0] ?? Number.NaN)) * 1000;
+      expect(lastSlotMs).toBeCloseTo(36, 6);
       remount();
       const ids = setStanding();
       mounted = mountInStubRoot(<><FurnitureMotion /><SetDownSound /></>);
@@ -2222,21 +2440,179 @@ describe("a cascade's voices on a Worker running one job at a time (R105)", () =
       expect(exact).toHaveLength(8);
       await framesUntil(() => !Number.isNaN(contact.atMs()));
       contact.stop();
-      // Past the last voice's early firing, before its slot.
+      // Past the fourth voice's early firing, 2.7 ms after the render's end, before its slot 36 ms after it.
       const answerAtMs = contact.atMs() + lastSlotMs - 15;
       while (now < answerAtMs - 20) await frames(1);
       pass(answerAtMs - now);
       await settle();
       const judged = vi.spyOn(AdaptiveRenderPolicy.prototype, "recordContact");
-      exact.at(-1)?.answer(8);
+      exact[3]?.answer(8);
       await settle();
       expect(judged.mock.calls.map(([, record]) => record.timing), "its render, answered by its slot, is judged on time").toEqual(["on-time"]);
       await frames(10);
       const voices = [...plays()].sort((a, b) => a.voice.startAt - b.voice.startAt);
-      expect(voices, "one voice each").toHaveLength(8);
+      expect(voices, "one voice each").toHaveLength(4);
       expect(voices.at(-1)?.voice.tap?.played, "the variant scheduled at the early firing").toBe("variant");
-      expect(registry.drops).toEqual([]);
+      expect(registry.drops.map((dropped) => dropped.drop)).toEqual(crowdedOut());
+      expect(crowdedOut()).toHaveLength(4);
     });
+  });
+
+  // R173 (B): every batch takes the motion's 12 ms stagger, each voice judged by the render that drew its piece. Up to
+  // four voices of one render start by its end + 45 ms, at 0, 12, 24 and 36 ms, the table first; the rest are crowded.
+
+  it("starts 4 voices of a set of 8 drawn in one render at 0, 12, 24 and 36 ms after its end, the table first, and crowds out the other 4, each logged with when it was ready, drawn and would have started (R173, R165)", async () => {
+    // A frame lead of 4.7 ms, as R173 read it (a 60 Hz frame, 10 ms of output latency, the render's 2 ms onset): the
+    // fourth voice starts 40.7 ms after the render's end, a fifth would start 52.7 ms after it.
+    registry.outputLatency = 0.010;
+    const leadMs = 1000 / 60 - 10 - 2;
+    drawsEveryFrame = false;
+    const ids = setStanding();
+    await mountArmed();
+    const touched = touchdownsFrom();
+    await letGo(ids);
+    const voiced = voicedIds();
+    expect(voiced, "the cascade's cap").toHaveLength(8);
+    pass(20);
+    await answerAll();
+    const readyMs = now;
+    await framesUntil(() => voiced.every((id) => touched.at.has(id)));
+    touched.stop();
+    expect(plays(), "touched down, not yet drawn").toEqual([]);
+    // One render draws the whole set.
+    drawn();
+    const drawnMs = now;
+    await settle();
+    await frames(10);
+    const played = byStart();
+    // The set's own chairs, as its group places them.
+    const chairSlug = getCatalogueItemById(usePlacementStore.getState().placedItems.find((item) => getCatalogueItemById(item.catalogueItemId) !== "round-table-6ft")?.catalogueItemId ?? "");
+    expect(played.map((voice) => voice.voice.tap?.slug)).toEqual(["round-table-6ft", chairSlug, chairSlug, chairSlug]);
+    played.forEach((voice, k) => {
+      expect(startPerfMs(voice) - drawnMs, `voice ${String(k)}`).toBeCloseTo(12 * k + leadMs, 6);
+      expect(startPerfMs(voice), `voice ${String(k)} in step`).toBeLessThanOrEqual(drawnMs + 45);
+      expect(voice.voice.levelDb).toBe(-k);
+      expect(voice.voice.deadlinePerfMs).toBe(drawnMs + 45);
+      expect(voice.voice.tap).toMatchObject({ played: "exact", drawnPerfMs: drawnMs });
+    });
+    expect(registry.drops.map((dropped) => dropped.drop)).toEqual(["crowded", "crowded", "crowded", "crowded"]);
+    // A crowded voice gives its place back (R142): each of the four would have started the stagger after the fourth.
+    registry.drops.forEach((dropped, k) => {
+      expect(dropped).toMatchObject({ slug: chairSlug, readyPerfMs: readyMs, drawnPerfMs: drawnMs });
+      expect(dropped.staggerStartPerfMs, `crowded voice ${String(k)}`).toBeCloseTo(drawnMs + 12 * 4 + leadMs, 6);
+    });
+    expectCrowdedByRule();
+    expect(new Set(played.map(pieceOf)).size + registry.drops.length, "each voice of the set played or crowded, once").toBe(8);
+  });
+
+  it("judges each render of a Lay out's wave by its own end: the first voices of each start in step, the rest crowded by render, and no second holds more than 8 starts across its renders (R173, R165)", async () => {
+    drawsEveryFrame = false;
+    await mountArmed();
+    const touched = touchdownsFrom();
+    act(() => { usePlacementStore.getState().autoArrangeBanquet(catalogueId("round-table-6ft"), 80, 10); });
+    await settle();
+    await answerAll();
+    const voiced = voicedIds();
+    expect(voiced.length, "the cascade's cap").toBeLessThanOrEqual(8);
+    // A slow device's main view: one render every 200 ms (twelve frames) draws every piece touched down since the last.
+    const rendersMs: number[] = [];
+    let drewAll = false;
+    for (let i = 1; i <= 120 && !drewAll; i++) {
+      frame();
+      await settle();
+      if (i % 12 !== 0) continue;
+      drewAll = voiced.every((id) => touched.at.has(id));
+      drawn();
+      rendersMs.push(now);
+      await settle();
+    }
+    expect(drewAll, "the whole wave touched down and drawn").toBe(true);
+    // Another set placed within the same second: the registry's eight a second holds across the wave's renders.
+    act(() => { usePlacementStore.getState().placeTableGroup(catalogueId("round-table-6ft"), 0, 8, 0, 6); });
+    await settle();
+    await answerAll();
+    drawsEveryFrame = true;
+    await frames(30);
+    touched.stop();
+    const wave = new Set(voiced);
+    const waveRenders = new Map<number, { played: Played[]; crowded: VenSoundTapDrop[] }>();
+    for (const played of plays()) {
+      if (!wave.has(pieceOf(played))) continue;
+      const drawnMs = played.voice.tap?.drawnPerfMs ?? Number.NaN;
+      const render = waveRenders.get(drawnMs) ?? { played: [], crowded: [] };
+      render.played.push(played);
+      waveRenders.set(drawnMs, render);
+    }
+    for (const dropped of registry.drops.filter((entry) => entry.drop === "crowded")) {
+      const drawnMs = dropped.drawnPerfMs ?? Number.NaN;
+      const render = waveRenders.get(drawnMs) ?? { played: [], crowded: [] };
+      render.crowded.push(dropped);
+      waveRenders.set(drawnMs, render);
+    }
+    expect(waveRenders.size, "the wave drawn over several renders").toBeGreaterThan(1);
+    expect([...waveRenders.keys()].every((drawnMs) => rendersMs.includes(drawnMs)), "each voice judged by a render that drew it").toBe(true);
+    let crowdedRenders = 0;
+    for (const [drawnMs, render] of waveRenders) {
+      const played = [...render.played].sort((a, b) => a.voice.startAt - b.voice.startAt);
+      const leadMs = played[0]?.voice.frameLeadMs ?? Number.NaN;
+      const voices = played.length + render.crowded.length;
+      expect(played, `the render at ${String(drawnMs)} starts its first voices`).toHaveLength(Math.min(voices, inStepPerRender(leadMs)));
+      played.forEach((voice, k) => {
+        expect(voice.voice.deadlinePerfMs, "its own render's end + 45 ms").toBe(drawnMs + 45);
+        expect(startPerfMs(voice) - drawnMs, `voice ${String(k)} of the render at ${String(drawnMs)}`).toBeCloseTo(12 * k + leadMs, 6);
+      });
+      if (render.crowded.length > 0) crowdedRenders += 1;
+    }
+    expect(crowdedRenders, "crowding counted render by render").toBeGreaterThan(0);
+    expectCrowdedByRule();
+    // The rate bound, at the voices' real starts: no 1000 ms holds more than 8, across the wave's renders and the set.
+    const starts = plays().map(startPerfMs).sort((a, b) => a - b);
+    for (let i = 0; i + 8 < starts.length; i++) expect((starts[i + 8] ?? 0) - (starts[i] ?? 0), "nine starts within a second").toBeGreaterThanOrEqual(1000);
+  });
+
+  it("starts the table first in the render that draws it with its chairs, though the chairs landed and were ready first (R173)", async () => {
+    const round = stand("round-table-6ft", 0, 0);
+    const chairs = [-1.5, -0.5, 0.5, 1.5].map((x) => stand("chiavari-chair", x, 2));
+    drawsEveryFrame = false;
+    await mountArmed();
+    const touched = touchdownsFrom();
+    // The chairs come down first and the round 50 ms after them, so the plan has the chairs before it.
+    act(() => {
+      for (const chair of chairs) dropInFurniture(chair.id, 0.05, 0);
+      dropInFurniture(round.id, 0.05, 0.05);
+    });
+    await settle();
+    const asked = renderer.exactRenders();
+    expect(asked.map((job) => job.key.split("|")[2]), "asked in the plan's order: the chairs first").toEqual([...chairs.map((chair) => chair.id), round.id]);
+    // Every chair's render is ready 20 ms before the round's.
+    for (const job of asked.slice(0, -1)) job.answer(8);
+    await settle();
+    const chairsReadyMs = now;
+    pass(20);
+    asked.at(-1)?.answer(8);
+    await settle();
+    await framesUntil(() => [round.id, ...chairs.map((chair) => chair.id)].every((id) => touched.at.has(id)));
+    touched.stop();
+    expect(touched.at.get(round.id), "the round touched down last").toBeGreaterThan(Math.max(...chairs.map((chair) => touched.at.get(chair.id) ?? Number.NaN)));
+    drawn();
+    const drawnMs = now;
+    await settle();
+    await frames(10);
+    const played = byStart();
+    const [first] = played;
+    if (first === undefined) throw new Error("nothing played");
+    const leadMs = first.voice.frameLeadMs;
+    expect(played).toHaveLength(inStepPerRender(leadMs));
+    expect(pieceOf(first), "the table first").toBe(round.id);
+    played.forEach((voice, k) => {
+      expect(startPerfMs(voice) - drawnMs, `voice ${String(k)}`).toBeCloseTo(12 * k + leadMs, 6);
+      expect(voice.voice.levelDb).toBe(-k);
+    });
+    expect(played.slice(1).every((voice) => chairs.some((chair) => chair.id === pieceOf(voice))), "its chairs after it").toBe(true);
+    // The chairs the render could not start are crowded, ready since before the round's render.
+    expect(registry.drops.map((dropped) => dropped.drop)).toEqual(Array.from({ length: 5 - played.length }, () => "crowded"));
+    for (const dropped of registry.drops) expect(dropped.readyPerfMs).toBe(chairsReadyMs);
+    expectCrowdedByRule();
   });
 });
 
@@ -2389,7 +2765,7 @@ describe("a variant heard from where its piece lands (R104)", () => {
     expect(plays()[0]?.voice.directGain).toBe(landingGain);
   });
 
-  it("moves each voice of a cascade to its own landing: chairs either side of the room, one variant kept (a batch of six)", async () => {
+  it("moves each voice of a batch of six to its own landing: chairs either side of the room drawn in one render, one variant kept, those the stagger crowds out dropped (R104, R173)", async () => {
     await mountArmed();
     const ghosted = await chairVariantAt([-6, 0, 0]);
     const chair = catalogueId("chiavari-chair");
@@ -2399,16 +2775,193 @@ describe("a variant heard from where its piece lands (R104)", () => {
     const exact = renderer.pendingExact();
     expect(exact).toHaveLength(6);
     await frames(90);
-    expect(plays()).toHaveLength(6);
+    // The six land in one frame: the render that draws them starts the first three of the plan, 12 ms apart.
+    expect(plays()).toHaveLength(3);
     expect(plays().every((played) => played.voice.tap?.played === "variant")).toBe(true);
-    const landings = exact.map((job) => Math.sin(job.input?.direct.azimuthRad ?? Number.NaN));
+    expect(registry.drops.map((dropped) => dropped.drop)).toEqual(["crowded", "crowded", "crowded"]);
+    const landings = exact.slice(0, 3).map((job) => Math.sin(job.input?.direct.azimuthRad ?? Number.NaN));
     const heard = plays().map((played) => heardSide(played.voice.render));
-    expect(landings.filter((side) => side > 0), "three land on the right").toHaveLength(3);
-    expect(heard.filter((side) => side > 0), "and three voices are heard there").toHaveLength(3);
-    // Each is heard where one of them lands: moved exactly, or as rendered within 0.2 rad (a sine within 0.2).
-    for (const side of heard) expect(landings.some((at) => Math.abs(at - side) <= 0.2 + 1e-9), `heard at ${String(side)}`).toBe(true);
-    // The one landing where the variant was rendered plays it as rendered.
+    expect(new Set(landings.map((side) => Math.sign(side))).size, "the three land either side of the room").toBe(2);
+    // Each is heard where its own piece lands: moved exactly, or as rendered within 0.2 rad (a sine within 0.2).
+    heard.forEach((side, k) => { expect(Math.abs((landings[k] ?? Number.NaN) - side), `voice ${String(k)} heard at ${String(side)}`).toBeLessThanOrEqual(0.2 + 1e-9); });
+    // A landing where the variant was rendered plays it as rendered.
     expect(plays().some((played) => renderedBy.get(played.voice.render) === ghosted)).toBe(true);
+  });
+});
+
+// --- The drawn frame (R162, R163, R171) --------------------------------------------------------
+
+describe("a voice's moment is the end of the render that drew its piece (R162, R163, R171)", () => {
+  /** Page times of every touchdown from now on. */
+  function touchdowns(): { readonly at: () => readonly number[]; readonly stop: () => void } {
+    const at: number[] = [];
+    const stop = subscribeFurnitureLandings({
+      pickedUp: () => undefined,
+      dropStarted: () => undefined,
+      touchedDown: () => { at.push(performance.now()); },
+      landedInPlace: () => undefined,
+    });
+    return { at: () => at, stop };
+  }
+
+  it.each([2_000, 5_000])("plays with the render that first draws the piece, though the frame that reported its touchdown drew nothing: a %i ms render (R149's sequence)", async (renderMs) => {
+    drawsEveryFrame = false;
+    await mountArmed();
+    const seen = touchdowns();
+    await place("chiavari-chair", 2, 1);
+    await answerAll();
+    await framesUntil(() => seen.at().length > 0);
+    await frames(2);
+    expect(plays(), "not drawn yet: nothing plays").toEqual([]);
+    expect(registry.drops).toEqual([]);
+    // The next render takes `renderMs` (a shader build) and draws the chair: the voice is committed at its end.
+    pass(renderMs);
+    drawn();
+    await settle();
+    expect(plays()).toHaveLength(1);
+    const [played] = plays();
+    expect(played?.voice.deadlinePerfMs).toBe(now + 45);
+    expect(played?.voice.tap).toMatchObject({ drawnPerfMs: now, contactPerfMs: seen.at()[0], accountedAs: "drawn", rawDraws: 1, nestedDraws: 0, ownDraws: 1 });
+    expect(played?.voice.tap?.committedPerfMs).toBeGreaterThanOrEqual(now);
+    seen.stop();
+  });
+
+  it("drops as too late a voice whose render is not ready by its drawn render's end + 45 ms, and logs its times", async () => {
+    drawsEveryFrame = false;
+    await mountArmed();
+    const seen = touchdowns();
+    await place("chiavari-chair", 2, 1);
+    await framesUntil(() => seen.at().length > 0);
+    pass(2_000);
+    drawn();
+    const drawnMs = now;
+    pass(46);
+    await answerAll();
+    await frames(3);
+    expect(plays()).toEqual([]);
+    expect(registry.drops).toEqual([expect.objectContaining({ drop: "too-late", drawnPerfMs: drawnMs, readyPerfMs: null, contactPerfMs: seen.at()[0] })]);
+    seen.stop();
+  });
+
+  it("drops a piece no render accounts for 10 s after its touchdown as undrawn, letting go of its job and its watch", async () => {
+    drawsEveryFrame = false;
+    await mountArmed();
+    const seen = touchdowns();
+    await place("chiavari-chair", 2, 1);
+    const [job] = renderer.exactRenders();
+    await framesUntil(() => seen.at().length > 0);
+    const touchdown = seen.at()[0] ?? Number.NaN;
+    pass(touchdown + 10_000 - now - 1);
+    expect(registry.drops, "until the bound it waits").toEqual([]);
+    expect(furnitureSightWatching()).toBe(true);
+    pass(1);
+    expect(registry.drops).toEqual([expect.objectContaining({ drop: "undrawn", drawnPerfMs: null, contactPerfMs: touchdown })]);
+    expect(furnitureSightWatching(), "nothing is watched after the bound").toBe(false);
+    expect(renderer.cancelled, "its job let go").toContain(job?.key);
+    await answerAll();
+    drawn();
+    await frames(3);
+    expect(plays()).toEqual([]);
+    seen.stop();
+  });
+
+  it("drops a voice waiting for its draw at once when the page is hidden", async () => {
+    drawsEveryFrame = false;
+    await mountArmed();
+    const seen = touchdowns();
+    await place("chiavari-chair", 2, 1);
+    await framesUntil(() => seen.at().length > 0);
+    hiddenState.hidden = true;
+    act(() => { document.dispatchEvent(new Event("visibilitychange")); });
+    expect(registry.drops.map((drop) => drop.drop)).toEqual(["hidden"]);
+    seen.stop();
+  });
+
+  it("drops a voice waiting for its draw as gone when its piece is removed, with when the removal was applied (R166)", async () => {
+    drawsEveryFrame = false;
+    await mountArmed();
+    const seen = touchdowns();
+    await place("chiavari-chair", 2, 1);
+    await framesUntil(() => seen.at().length > 0);
+    pass(100);
+    const removedAt = now;
+    act(() => { usePlacementStore.setState({ placedItems: [] }); });
+    expect(registry.drops).toEqual([expect.objectContaining({ drop: "gone", removedPerfMs: removedAt, drawnPerfMs: null })]);
+    seen.stop();
+  });
+
+  it("finds a voice already played when its piece is removed after its deadline: nothing more is logged (R166)", async () => {
+    await mountArmed();
+    await place("chiavari-chair", 2, 1);
+    await answerAll();
+    await frames(8);
+    expect(plays()).toHaveLength(1);
+    pass(1_000);
+    act(() => { usePlacementStore.setState({ placedItems: [] }); });
+    await frames(3);
+    expect(registry.drops).toEqual([]);
+  });
+
+  it("drops as crowded the voices of a set drawn in one render whose 12 ms stagger would start them past its end + 45 ms, their renders ready (R164 (5), R165, R173)", async () => {
+    drawsEveryFrame = false;
+    await mountArmed();
+    const seen = touchdowns();
+    const chairs = [-4, -2, 0, 2, 4].map((x) => stand("chiavari-chair", x, 1));
+    const ids = chairs.map((chair) => chair.id);
+    act(() => { carryFurniture(ids, 1, 0); });
+    await settle();
+    await answerAll();
+    await frames(3);
+    act(() => { releaseFurniture(ids); });
+    await settle();
+    await answerAll();
+    await framesUntil(() => seen.at().length === 5);
+    drawn();
+    const drawnMs = now;
+    await settle();
+    // With a 9.7 ms frame lead the first three start at 0, 12 and 24 ms after the render's end; the fourth would at 36 + 9.7.
+    expect(plays(), "the first three play").toHaveLength(3);
+    expect(registry.drops.map((drop) => drop.drop)).toEqual(["crowded", "crowded"]);
+    for (const dropped of registry.drops) {
+      expect(dropped.drawnPerfMs).toBe(drawnMs);
+      expect(dropped.staggerStartPerfMs).toBeGreaterThan(drawnMs + 45);
+      expect(dropped.readyPerfMs).toBeLessThanOrEqual(drawnMs + 45);
+    }
+    seen.stop();
+  });
+
+  it("under reduced motion, waits for the render that draws the piece set down in place, and plays at its end (R84 superseded)", async () => {
+    reduced = true;
+    drawsEveryFrame = false;
+    await mountArmed();
+    const askedMs = now;
+    await place("chiavari-chair", 2, 1);
+    await answerAll();
+    await frames(3);
+    expect(plays(), "answered, not drawn: nothing plays").toEqual([]);
+    pass(30);
+    drawn();
+    await settle();
+    expect(plays()).toHaveLength(1);
+    expect(plays()[0]?.voice.tap).toMatchObject({ drawnPerfMs: now, contactPerfMs: askedMs });
+  });
+
+  it("plays a kept variant for a voice set down in place whose exact render is not ready by its draw, reported as a variant (R171 (6))", async () => {
+    localStorage.setItem(RENDER_MODE_STORAGE_KEY, JSON.stringify({ light: "ahead", table: "exact" }));
+    await mountArmed();
+    act(() => { useCatalogueStore.getState().selectItem(catalogueId("chiavari-chair")); });
+    act(() => { usePlacementStore.setState({ ghostPosition: [2, 0, 1] }); });
+    await settle();
+    renderer.pending("ahead", "light")[0]?.answer(15);
+    await settle();
+    reduced = true;
+    drawsEveryFrame = false;
+    await place("chiavari-chair", 2, 1);
+    pass(20);
+    drawn();
+    await settle();
+    await frames(3);
+    expect(plays().map((played) => played.voice.tap?.played)).toEqual(["variant"]);
   });
 });
 

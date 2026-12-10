@@ -5,7 +5,7 @@ import { SET_STAGGER, type FurnitureLanding, type FurnitureLandingListener } fro
 import type { PlacedItem } from "../../lib/placement.js";
 import { reportAsync, shielded } from "../../lib/report-async.js";
 import { bodyFor } from "../../lib/set-down/bodies.js";
-import { CASCADE_STEP_DB, planCascade, type CascadePiece } from "../../lib/set-down/cascade.js";
+import { CASCADE_STEP_DB, cascadeOrder, type CascadePiece } from "../../lib/set-down/cascade.js";
 import {
   SetDownCancelled,
   SetDownRendererBroken,
@@ -15,7 +15,7 @@ import {
   type SetDownRenderer,
 } from "../../lib/set-down/renderer.js";
 import { playsAsRendered, respatializeSetDown, type SetDownDirect } from "../../lib/set-down/respatialize.js";
-import { HEARD_WINDOW_S, LATEST_PRESENT_S, frameLeadFor, presentDelayFor, setDownStartTime } from "../../lib/set-down/timing.js";
+import { HEARD_WINDOW_S, LATEST_PRESENT_S, crowdedOrLate, frameLeadFor, presentDelayFor, startsInStep } from "../../lib/set-down/timing.js";
 import {
   beginSetDownBatch,
   getPlannerSoundSettings,
@@ -37,6 +37,7 @@ import {
 } from "../../lib/sound-registry.js";
 import { useCatalogueStore } from "../../stores/catalogue-store.js";
 import { editorHistoryTravels, editorLastSaveIdMap, useEditorStore } from "../../stores/editor-store.js";
+import { subscribeFurnitureSight, unwatchFurnitureSight, watchFurnitureSight, type FurnitureSight } from "../../lib/furniture-sight.js";
 import { usePlacementStore } from "../../stores/placement-store.js";
 import { AheadRenders, classOf } from "./set-down-ahead.js";
 import { AdaptiveRenderPolicy, type ContactTiming, type RenderClass } from "./set-down-policy.js";
@@ -52,26 +53,30 @@ import { SetDownRoom, spaceKeyOf } from "./set-down-room.js";
 //
 // - A batch. The pieces that start down in one task (a placement's, a
 //   release's, a Lay out's) are gathered on a microtask: up to three are each
-//   voiced, four or more go through the listening page's cascade (R75).
+//   voiced, four or more take the listening page's selection of eight and its
+//   -1 dB step (R75); its 85-110 ms gaps are retired (R173).
 // - At drop start each voice's exact render is asked for (R76's kind and
 //   speed, the ear 2-6 m from the landing, R61), and a sleeping context woken.
-// - A voice is due at its slot. A batch's voices are slotted in the order they
-//   land, ties in one frame in the plan's order: the k-th takes its contact, or
-//   the plan's k-th gap after the slot before it, whichever is later, and plays
-//   at -1 dB x k (R111, R75); a set under four keeps its 12 ms stagger for ties.
-//   Every voice starts at its slot carried onto the context's clock through its
-//   batch's anchor (the clock at its first contact), never before now, with
-//   the contact frame's lead (R109, R112). It plays the first of: its exact
+// - A voice's moment is the end of the main-view render that drew its piece
+//   (R162, R163): it is watched from its touchdown (from its ask, set down in
+//   place) and lands only then. A batch's voices are slotted in the order they
+//   are drawn, one render's tables first, then in the plan's order: the k-th
+//   takes its drawn time, or the motion's 12 ms stagger after the slot before
+//   it, whichever is later, and plays at -1 dB x k (R113, R75); the audio
+//   cascade's 85-110 ms gaps are retired (R173). Every voice starts at its slot
+//   carried onto the context's clock through its batch's anchor, never before
+//   now, with its frame's lead (R109, R112). It plays the first of: its exact
 //   render, if ready by its slot; a variant rendered ahead for the same piece,
 //   surfaces and room, scheduled 1/30 s before the slot to start exactly at it
-//   (R108); its exact render, if that arrives within 45 ms after its slot
-//   (R80). Nothing starts more than 45 ms after its slot: a voice whose slot
-//   comes and goes by more than that with nothing played is dropped, and the
-//   tap logs why. The policy judges each voice against its slot in the same
-//   way. The surfaces under its feet are read again at contact; a change takes
-//   a matching variant or the drop's render, logged stale (Review Focus 5).
-//   Each voice carries its deadline, its slot + 45 ms on the page's clock, and
-//   the registry drops one that cannot start by it (R118).
+//   (R108); its exact render, if that arrives in time. Nothing starts more than
+//   45 ms after its drawn render's end, its deadline (R164 (4)): a voice the
+//   stagger would start later is dropped "crowded" if a render was ready for
+//   it by then, else "too-late" (R165), and one never drawn within 10 s is
+//   dropped "undrawn" (R171 (4)); the tap logs why, with the times the rig
+//   re-derives the class from. The policy judges each voice against its slot.
+//   The surfaces under its feet are read again at its draw; a change takes a
+//   matching variant or the drop's render, logged stale (Review Focus 5). The
+//   registry drops a voice that cannot start by its deadline (R118, R164).
 // - Whatever finishes a voice before its exact render answers cancels that
 //   render if it is still queued (R125).
 // - Silence: a landing whose gesture an undo, a redo, a reset or a load left
@@ -88,19 +93,27 @@ import { SetDownRoom, spaceKeyOf } from "./set-down-room.js";
 // - The room is heard as Trades Hall's surveyed room only while its venue is
 //   not known to be another (R121): the shell tells the driver the venue's read.
 // - Under reduced motion a piece is down at once: its render is asked for at
-//   the announcement and it plays when the render answers (R84).
+//   the announcement, and it plays at the end of the first render that draws
+//   it, as every piece does (R162; R84 superseded).
 // - Every store listener and the frame are shielded: what throws in them is
 //   reported, never thrown into the store or the scene's loop (R86).
 // ---------------------------------------------------------------------------
 
 const HEARD_WINDOW_MS = HEARD_WINDOW_S * 1000;
 /**
- * A cascade voice's slot is looked at this long before it comes: the longest
+ * A piece no main-view render has accounted for this long after its
+ * touchdown (or its ask, set down in place) is dropped as "undrawn", a miss,
+ * its job and render let go (R171 (4)). Above the precompile hold's 8 s, so a
+ * voice outlives a slow device's first shader build and plays with its draw.
+ */
+const UNDRAWN_AFTER_MS = 10_000;
+/**
+ * A later voice's slot is looked at this long before it comes: the longest
  * a frame waits to be shown (presentDelayFor), so a variant can be scheduled
  * to start exactly at the slot though the timer fires late (R108).
  */
 const SLOT_LEAD_MS = LATEST_PRESENT_S * 1000;
-/** A set under four spaces each later voice at least the set's own stagger after the one before, ms (R113). */
+/** Every batch spaces each later voice at least the motion's own stagger after the one before, ms (R113, R173). */
 const SET_STAGGER_MS = SET_STAGGER * 1000;
 /**
  * Short of a new clock epoch, a batch is anchored again only when its audio
@@ -170,8 +183,6 @@ interface Batch {
    * later one by its lateness (R116). Null until its first contact.
    */
   anchor: { readonly audio: number; readonly page: number; readonly epoch: number; readonly shift: number } | null;
-  /** The plan's gaps by position, ms: the k-th voice slotted keeps the k-th after the one before (R111). */
-  readonly gapsMs: readonly number[];
   /** How many of its voices have been slotted. */
   slotted: number;
   /** The slot of its voice slotted last, page time. Null until its first. */
@@ -182,11 +193,20 @@ interface Contact {
   /** The page time of the contact frame. */
   readonly atMs: number;
   /**
-   * When its voice is due, page time: its contact, or for a cascade voice its
-   * own slot after it (R105). Its exact render is on time if ready by then,
-   * late within 45 ms after, and missed past that.
+   * When its voice is due, page time: the end of the render that drew its
+   * piece, or for a later voice of that render its own slot, the stagger after
+   * (R105, R173). Its exact render is on time if ready by then, late while it
+   * can still start by the drawn render's end + 45 ms, and missed past that.
    */
   readonly slotMs: number;
+  /**
+   * The end of the main-view render that accounted for every part of its
+   * piece, page time: its moment (R162, R163). Pieces accounted for in one
+   * render share it.
+   */
+  readonly drawnMs: number;
+  /** Its deadline: nothing of it starts later than its drawn time + 45 ms (R164 (4)). */
+  readonly deadlineMs: number;
   /** When that frame is shown, on the context's clock, ms (for the tap). */
   readonly contactMs: number;
   /** The contact frame's wait until it is shown, s: the lead an on-time voice keeps. */
@@ -206,6 +226,8 @@ interface Contact {
   dueRan: boolean;
   /** A variant was scheduled for the slot, so the exact render need not play. */
   covered: boolean;
+  /** Its stagger starts it past its deadline: it waits only to be labelled (R165). */
+  crowded: boolean;
   timer: ReturnType<typeof setTimeout> | null;
 }
 
@@ -236,6 +258,23 @@ interface Flight {
   contactAtMs: number | null;
   contact: Contact | null;
   done: boolean;
+  /** Page time its exact render became ready, or null (R165). */
+  readyPerfMs: number | null;
+  /** How the main view accounted for its piece (R171 (3)), once it has. */
+  sight: FurnitureSight | null;
+  /** The id its piece is watched under: its own, or the one a save renamed it to (fix-1 Minor 5). */
+  watchedId: string | null;
+  /** The undrawn bound's timer while it waits for its draw (R171 (4)). */
+  undrawn: ReturnType<typeof setTimeout> | null;
+  /** Page time its piece's removal (an undo, or the piece gone) was applied, once seen (R166). */
+  removedPerfMs: number | null;
+  /** The start R113's and R142's stagger gives it, page time, once slotted (R165). */
+  staggerStartMs: number | null;
+}
+
+/** One render's pieces: tables first, then in their plan's order (R173). */
+function tablesFirst(a: { readonly cls: RenderClass; readonly planIndex: number }, b: { readonly cls: RenderClass; readonly planIndex: number }): number {
+  return Number(a.cls !== "table") - Number(b.cls !== "table") || byPlan(a, b);
 }
 
 /** Ties in one frame, in their plan's order (R111). */
@@ -277,9 +316,12 @@ export function startSetDownDriver(camera: () => Camera, venue: boolean | null):
   const gathering = new Map<string, Landing>();
   let flushQueued = false;
   const flights = new Map<string, Flight>();
-  const contacts: Flight[] = [];
-  /** The contacts a frame lands, taken off `contacts` first: kept, so a frame makes no array. */
+  /** Flights waiting for the main view to account for their piece, by the id it is watched under (R162). */
+  const awaiting = new Map<string, Flight>();
+  /** The flights a render accounted for, landed in their plan's order: kept, so a render makes no array. */
   const landing: Flight[] = [];
+  /** The last frame's wait to be shown, s: the lead a voice committed at a render's end keeps. */
+  let lastPresentDelay = presentDelayFor(1 / 60);
 
   const nowMs = (): number => performance.now();
 
@@ -364,19 +406,90 @@ export function startSetDownDriver(camera: () => Camera, venue: boolean | null):
       contact.timer = null;
     }
     if (flights.get(flight.id) === flight) flights.delete(flight.id);
+    stopAwaiting(flight);
     flight.batch.live -= 1;
     // Its exact render is not wanted now: cancelled if it is still queued, whatever finished the voice (R125).
     if (flight.exact === null && !flight.failed) working()?.cancel((key) => key === flight.key);
   };
 
+  /** No longer waits for its draw: unwatched, its undrawn bound cleared. */
+  const stopAwaiting = (flight: Flight): void => {
+    if (flight.undrawn !== null) clearTimeout(flight.undrawn);
+    flight.undrawn = null;
+    const watched = flight.watchedId;
+    if (watched === null) return;
+    flight.watchedId = null;
+    if (awaiting.get(watched) === flight) awaiting.delete(watched);
+    unwatchFurnitureSight(watched);
+  };
+
+  /**
+   * Logs a dropped landing on the tap with what the rig re-derives its class
+   * from (R165, R166): when its render was ready, when its piece was drawn and
+   * the start its stagger gave, and for an undo or a piece gone, when that
+   * removal was applied.
+   */
   const drop = (flight: Flight, why: SetDownDrop): void => {
     logSetDownDrop({
       drop: why,
       slug: flight.slug,
       ...(flight.contact === null ? {} : { contactMs: flight.contact.contactMs, slotPerfMs: flight.contact.slotMs }),
       ...(flight.exact === null ? {} : { workMs: flight.exact.workMs }),
+      ...(flight.contactAtMs === null ? {} : { contactPerfMs: flight.inPlace ? flight.askedMs : flight.contactAtMs }),
+      readyPerfMs: flight.readyPerfMs,
+      drawnPerfMs: flight.contact?.drawnMs ?? null,
+      ...(flight.staggerStartMs === null ? {} : { staggerStartPerfMs: flight.staggerStartMs }),
+      ...(flight.sight === null ? {} : { accountedAs: flight.sight.accountedAs }),
+      ...((why === "undone" || why === "gone") ? { removedPerfMs: flight.removedPerfMs ?? nowMs() } : {}),
     });
     finish(flight);
+  };
+
+  /**
+   * Waits for the main view to account for every part of its piece: from its
+   * touchdown, or its ask when it was set down in place (R162, R171 (3)). One
+   * not accounted for within UNDRAWN_AFTER_MS is dropped as "undrawn".
+   */
+  const awaitSight = (flight: Flight, fromMs: number): void => {
+    const watched = placedItem(flight.id)?.id ?? flight.id;
+    flight.watchedId = watched;
+    awaiting.set(watched, flight);
+    watchFurnitureSight(watched);
+    flight.undrawn = setTimeout(() => {
+      flight.undrawn = null;
+      if (!flight.done && flight.watchedId !== null) drop(flight, "undrawn");
+    }, Math.max(0, fromMs + UNDRAWN_AFTER_MS - nowMs()));
+  };
+
+  /**
+   * After a placement or an editor change: a piece waiting for its draw that
+   * was undone or is gone is dropped at once, with when (R166); one a save
+   * renamed is watched under its new id. A landed piece's removal is noted for
+   * when its voice is next looked at.
+   */
+  const sweepFlights = (): void => {
+    if (flights.size === 0) return;
+    const epoch = editorHistoryTravels();
+    for (const flight of [...flights.values()]) {
+      if (flight.done) continue;
+      const item = placedItem(flight.id);
+      const removed = flight.epoch !== epoch || item === null;
+      if (removed && flight.removedPerfMs === null) flight.removedPerfMs = nowMs();
+      if (flight.watchedId === null) continue;
+      if (removed) {
+        drop(flight, flight.epoch !== epoch ? "undone" : "gone");
+        continue;
+      }
+      // Not removed, so the piece is there: a rename (a save's id map) is watched under its new id.
+      if (item.id !== flight.watchedId) {
+        const before = flight.watchedId;
+        if (awaiting.get(before) === flight) awaiting.delete(before);
+        unwatchFurnitureSight(before);
+        flight.watchedId = item.id;
+        awaiting.set(item.id, flight);
+        watchFurnitureSight(item.id);
+      }
+    }
   };
 
   /**
@@ -416,16 +529,16 @@ export function startSetDownDriver(camera: () => Camera, venue: boolean | null):
   };
 
   /**
-   * A voice's slot, page time, decided at its contact. Its batch's voices are
-   * slotted in the order they land, ties in one frame in the plan's order (the
-   * frame sorts them): the k-th takes its contact, or the plan's k-th gap (by
-   * position, not by which voice it is) after the slot before it, whichever is
-   * later, and plays at -1 dB x k (R111, R75). A set under four has no gaps:
-   * each later voice takes its contact, or the set's 12 ms stagger after the
-   * slot before it, whichever is later, however close its touchdown's stamp
-   * (R113). So no two voices of a batch start together, and landings that
-   * follow the plan keep its spacing. A voice dropped after its contact still
-   * spaces the next from its slot.
+   * A voice's slot, page time, decided at the end of the render that drew its
+   * piece. Its batch's voices are slotted in the order they are drawn, those of
+   * one render tables first, then in the plan's order: the k-th takes its drawn
+   * time, or the motion's 12 ms stagger after the slot before it, whichever is
+   * later, and plays at -1 dB x k (R113, R75). The audio cascade's 85-110 ms
+   * gaps are retired (R173): up to four voices of one render start by its end +
+   * 45 ms, at 0, 12, 24 and 36 ms, and the rest are crowded out (R164 (5)). No
+   * two voices of a batch start together. A voice crowded out at its draw
+   * gives its place and its level step back (R142); one dropped after its slot
+   * still spaces the next from it.
    */
   const slotFor = (flight: Flight, atMs: number): number => {
     const { batch } = flight;
@@ -433,9 +546,8 @@ export function startSetDownDriver(camera: () => Camera, venue: boolean | null):
     batch.slotted += 1;
     flight.levelDb = CASCADE_STEP_DB * k;
     const last = batch.lastSlotMs;
-    const gapMs = batch.gapsMs[k] ?? 0;
     let slotMs = atMs;
-    if (last !== null) slotMs = Math.max(atMs, last + (gapMs > 0 ? gapMs : SET_STAGGER_MS));
+    if (last !== null) slotMs = Math.max(atMs, last + SET_STAGGER_MS);
     batch.lastSlotMs = slotMs;
     return slotMs;
   };
@@ -468,7 +580,7 @@ export function startSetDownDriver(camera: () => Camera, venue: boolean | null):
       levelDb: flight.levelDb,
       directGain: contact.direct.gain,
       send: state.send,
-      deadlinePerfMs: contact.slotMs + HEARD_WINDOW_MS,
+      deadlinePerfMs: contact.deadlineMs,
       frameLeadMs: frameLeadFor(clock, contact.presentDelay, render.onsetSeconds) * 1000,
       tap: {
         slug: flight.slug,
@@ -476,9 +588,17 @@ export function startSetDownDriver(camera: () => Camera, venue: boolean | null):
         rtMid: state.rt[3],
         contactMs: contact.contactMs,
         slotMs: contact.slotAudio * 1000,
-        contactPerfMs: flight.inPlace ? flight.askedMs : contact.atMs,
+        contactPerfMs: flight.inPlace ? flight.askedMs : flight.contactAtMs ?? contact.atMs,
         played,
         workMs: render.workMs,
+        drawnPerfMs: contact.drawnMs,
+        committedPerfMs: nowMs(),
+        ...(flight.sight === null ? {} : {
+          accountedAs: flight.sight.accountedAs,
+          rawDraws: flight.sight.rawDraws,
+          nestedDraws: flight.sight.nestedDraws,
+          ownDraws: flight.sight.ownDraws,
+        }),
       },
     };
     // Refused here (the policy's gap, burst or eight a second, or its batch's count or time used up): on the tap,
@@ -499,12 +619,12 @@ export function startSetDownDriver(camera: () => Camera, venue: boolean | null):
    * slot carried onto that clock through its batch's anchor, or now if that
    * has passed, plus the contact frame's lead, max(0, presentDelay - output
    * latency - onset), so it is heard as its slot is shown, never before. A
-   * voice computed before its slot starts exactly there, so a cascade's gaps
-   * are exact however coarsely the clock is read; a later one starts late by
-   * exactly its lateness, and the batch's later voices as much later, so each
-   * keeps its exact gap from the voice that actually played (R116); a voice
-   * already scheduled is not moved. A single voice's slot is its contact: it
-   * starts at now plus the lead, as setDownStartTime gives.
+   * voice computed before its slot starts exactly there, so a batch's 12 ms
+   * gaps are exact however coarsely the clock is read; a later one starts late
+   * by exactly its lateness on the page's clock, and the batch's later voices
+   * as much later, so each keeps its exact gap from the voice that actually
+   * played (R116); a voice already scheduled is not moved. A render's first
+   * voice is slotted at that render's end: it starts at now plus the lead.
    */
   const startFor = (flight: Flight, contact: Contact, clock: PlannerAudioClock, render: SetDownRendered): number => {
     const { batch } = flight;
@@ -521,15 +641,30 @@ export function startSetDownDriver(camera: () => Camera, venue: boolean | null):
     const reason = anchor === null ? null : reanchorReason(clock, anchor.epoch, epoch, behindS);
     if (reason !== null) logSetDownReanchor({ reanchor: reason, behindMs: behindS * 1000 });
     if (anchor === null || reason !== null) anchor = { audio: clock.currentTime, page: atMs, epoch, shift: 0 };
-    // A voice computed after its slot's time starts now, late by `lateS`: the batch's later voices start as much
-    // later, so each keeps its exact gap from this one, the voice that actually played (R116). The tap reads the
-    // slot as the anchor carries it, before that shift (R129).
+    // A voice computed after its slot, as the batch's shift carries it, starts now, late by `lateS`: the batch's later
+    // voices start as much later, so each keeps its exact gap from this one, the voice that actually played (R116).
+    // Lateness is read on the page's clock, where its slot and its gate are (R164), and now on the context's clock is
+    // the anchor's projection: a render's first voice is slotted at its drawn time, now (R173), and a coarsely read
+    // audio clock is neither lateness nor a start (R114). The tap reads the slot as the anchor carries it, before
+    // that shift (R129).
     contact.slotAudio = anchor.audio + (contact.slotMs - anchor.page) / 1000;
-    const lateS = clock.currentTime - (anchor.audio + anchor.shift + (contact.slotMs - anchor.page) / 1000);
+    const lateS = (atMs - contact.slotMs) / 1000 - anchor.shift;
     if (lateS > 0) anchor = { ...anchor, shift: anchor.shift + lateS };
     batch.anchor = anchor;
-    return setDownStartTime(clock, contact.presentDelay, render.onsetSeconds) + Math.max(0, -lateS);
+    return contact.slotAudio + anchor.shift + frameLeadFor(clock, contact.presentDelay, render.onsetSeconds);
   };
+
+  /** A voice's slot, page time, as its batch's shift carries it (R116). */
+  const shiftedSlotMs = (flight: Flight, slotMs: number): number => slotMs + (flight.batch.anchor?.shift ?? 0) * 1000;
+
+  /**
+   * Whether `render` started now, or at its slot as the batch's shift carries
+   * it if that is later, with its frame's lead, would start by its drawn
+   * render's end + 45 ms (R164 (4)): a render answered or a variant looked at
+   * late is checked before it plays.
+   */
+  const startsInStepNow = (flight: Flight, contact: Contact, clock: PlannerAudioClock, render: SetDownRendered): boolean =>
+    startsInStep(Math.max(nowMs(), shiftedSlotMs(flight, contact.slotMs)) + frameLeadFor(clock, contact.presentDelay, render.onsetSeconds) * 1000, contact.drawnMs);
 
   /**
    * A variant rendered ahead for `cacheKey`, heard as this landing is (R104,
@@ -564,13 +699,17 @@ export function startSetDownDriver(camera: () => Camera, venue: boolean | null):
    * render failed is dropped as failed unless a variant stands in.
    */
   const due = (flight: Flight, contact: Contact, clock: PlannerAudioClock): void => {
-    if (nowMs() > contact.slotMs + HEARD_WINDOW_MS) {
+    if (nowMs() > contact.deadlineMs) {
       if (flight.failed) drop(flight, flight.failedDrop);
       else missed(flight);
       return;
     }
     contact.dueRan = true;
     const variant = variantHeard(contact, contact.stale ? contact.cacheKey : flight.cacheKey);
+    if (variant !== null && !startsInStepNow(flight, contact, clock, variant)) {
+      missed(flight);
+      return;
+    }
     if (variant !== null) {
       play(flight, contact, clock, variant, "variant");
       contact.covered = true;
@@ -583,15 +722,25 @@ export function startSetDownDriver(camera: () => Camera, venue: boolean | null):
     contact.timer = setTimeout(() => {
       contact.timer = null;
       missed(flight);
-    }, Math.max(0, contact.slotMs + HEARD_WINDOW_MS - nowMs()));
+    }, Math.max(0, contact.deadlineMs - nowMs()));
   };
 
-  /** A piece seen to land: what plays now, or at its slot, and how the policy hears it. */
-  const land = (flight: Flight, presentDelay: number): void => {
+  /**
+   * A piece the main view has accounted for, at the end of that render,
+   * `drawnMs` (R162, R163): what plays now, or at its slot, and how the policy
+   * hears it. Its slot is that render's end, spaced by the motion's 12 ms
+   * stagger from the voice before it (R173); its deadline is the drawn time + 45 ms
+   * (R164 (4)). One whose stagger would start it past that is dropped:
+   * "crowded" when a render was ready for it in time, else "too-late" (R165).
+   */
+  const land = (flight: Flight, presentDelay: number, drawnMs: number): void => {
     if (flight.done) return;
-    const atMs = flight.contactAtMs ?? nowMs();
+    const atMs = drawnMs;
+    // Only a voice that starts holds a place in the stagger and a step of the level (R142): one crowded out gives its
+    // place back.
+    const chain = { slotted: flight.batch.slotted, last: flight.batch.lastSlotMs };
     const slotMs = slotFor(flight, atMs);
-    sendDeadline(flight, slotMs);
+    sendDeadline(flight, drawnMs);
     const heard = stillHeard(flight);
     if (heard === null) return;
     const { clock } = heard;
@@ -605,6 +754,8 @@ export function startSetDownDriver(camera: () => Camera, venue: boolean | null):
     const contact: Contact = {
       atMs,
       slotMs,
+      drawnMs,
+      deadlineMs: drawnMs + HEARD_WINDOW_MS,
       contactMs: (clock.currentTime + presentDelay) * 1000,
       presentDelay,
       windowMs: slotMs - flight.askedMs,
@@ -615,14 +766,25 @@ export function startSetDownDriver(camera: () => Camera, venue: boolean | null):
       slotAudio: 0,
       dueRan: false,
       covered: false,
+      crowded: false,
       timer: null,
     };
     flight.contact = contact;
+    const ready = flight.exact ?? variantHeard(contact, contact.stale ? contact.cacheKey : flight.cacheKey);
+    // A kept variant is a render ready for it by now (R165).
+    if (ready !== null && flight.readyPerfMs === null) flight.readyPerfMs = nowMs();
+    flight.staggerStartMs = shiftedSlotMs(flight, slotMs) + frameLeadFor(clock, presentDelay, ready?.onsetSeconds ?? 0) * 1000;
+    if (!startsInStep(flight.staggerStartMs, drawnMs)) {
+      flight.batch.slotted = chain.slotted;
+      flight.batch.lastSlotMs = chain.last;
+      crowdedOut(flight, contact, ready !== null);
+      return;
+    }
     if (flight.exact !== null) {
       playOnTime(flight, contact, clock, flight.exact);
       return;
     }
-    // A cascade voice is due at its own slot (R105), looked at 1/30 s before it, measured from now, so a variant
+    // A voice is due at its own slot (R105), looked at 1/30 s before it, measured from now, so a variant
     // is scheduled to start exactly at the slot however late the timer fires within that lead (R108).
     const leadMs = slotMs - SLOT_LEAD_MS - nowMs();
     if (leadMs <= 0) {
@@ -637,54 +799,20 @@ export function startSetDownDriver(camera: () => Camera, venue: boolean | null):
     }, leadMs);
   };
 
-  /** Reduced motion: the piece is down already, so its render plays as it answers (R84). */
-  const playInPlace = (flight: Flight, render: SetDownRendered): void => {
-    const heard = stillHeard(flight);
-    if (heard === null) return;
-    const { clock } = heard;
-    const now = room.contact(heard.item, flight.landing, flight.handSpeed);
-    if (now === null) {
-      finish(flight);
-      return;
-    }
-    const atMs = nowMs();
-    beginBatch(flight, clock, atMs);
-    const contact: Contact = {
-      atMs,
-      slotMs: slotFor(flight, atMs),
-      contactMs: clock.currentTime * 1000,
-      presentDelay: 0,
-      windowMs: 0,
-      direct: now.direct,
-      surface: now.surface,
-      cacheKey: now.cacheKey,
-      stale: false,
-      slotAudio: 0,
-      dueRan: true,
-      covered: false,
-      timer: null,
-    };
-    flight.contact = contact;
-    play(flight, contact, clock, render, "exact");
-    finish(flight);
-  };
-
   const answered = (flight: Flight, render: SetDownRendered): void => {
     if (flight.done || disposed) return;
     flight.exact = render;
-    if (flight.inPlace) {
-      playInPlace(flight, render);
-      return;
-    }
+    flight.readyPerfMs = nowMs();
     const contact = flight.contact;
-    // Ready before its contact: the contact plays it.
-    if (contact === null) return;
+    // Ready before its piece was drawn: the render that draws it plays it. A piece set down in place waits for its
+    // draw too (R162; R84 superseded).
+    if (contact === null || contact.crowded) return;
     const atMs = nowMs();
-    if (atMs > contact.slotMs + HEARD_WINDOW_MS) {
+    if (atMs > contact.deadlineMs) {
       missed(flight);
       return;
     }
-    // After its contact but by its slot (a cascade voice): on time (R105). A variant already scheduled for the slot
+    // After its draw but by its slot (a later voice of its render): on time (R105). A variant already scheduled for the slot
     // plays it, so this render only finishes the voice (R108); otherwise it plays as if ready at the contact.
     if (atMs <= contact.slotMs) {
       if (contact.covered) {
@@ -703,6 +831,10 @@ export function startSetDownDriver(camera: () => Camera, venue: boolean | null):
     }
     const heard = stillHeard(flight);
     if (heard === null) return;
+    if (!startsInStepNow(flight, contact, heard.clock, render)) {
+      missed(flight);
+      return;
+    }
     play(flight, contact, heard.clock, render, "late");
     finish(flight);
   };
@@ -725,13 +857,30 @@ export function startSetDownDriver(camera: () => Camera, venue: boolean | null):
   };
 
   /**
-   * Tells the Worker the latest a flight's exact render may start and still be
-   * heard in step: its slot + 45 ms + the longest a frame waits to be shown,
-   * an upper bound on its frame's lead. One not started by then is dropped in
-   * the Worker unrendered (R144).
+   * Tells the Worker the latest a flight's exact render may start: its drawn
+   * time + 45 ms, by which it must start playing (R164 (4)); not started by
+   * then, it can only be late, and is dropped in the Worker unrendered (R144).
    */
-  const sendDeadline = (flight: Flight, slotMs: number): void => {
-    if (flight.exact === null && !flight.failed) working()?.deadline(flight.key, slotMs + HEARD_WINDOW_MS + SLOT_LEAD_MS);
+  const sendDeadline = (flight: Flight, drawnMs: number): void => {
+    if (flight.exact === null && !flight.failed) working()?.deadline(flight.key, drawnMs + HEARD_WINDOW_MS);
+  };
+
+  /**
+   * A voice its stagger would start past its deadline (R164 (5)): "crowded" if
+   * a render was ready for it by then, else "too-late" (R165), decided at its
+   * deadline when its exact render may still answer.
+   */
+  const crowdedOut = (flight: Flight, contact: Contact, ready: boolean): void => {
+    const staggerStartMs = flight.staggerStartMs ?? contact.drawnMs;
+    if (ready) {
+      drop(flight, crowdedOrLate(flight.readyPerfMs ?? nowMs(), contact.drawnMs, staggerStartMs) ?? "crowded");
+      return;
+    }
+    contact.crowded = true;
+    contact.timer = setTimeout(() => {
+      contact.timer = null;
+      if (!flight.done) drop(flight, crowdedOrLate(flight.readyPerfMs, contact.drawnMs, staggerStartMs) ?? "too-late");
+    }, Math.max(0, contact.deadlineMs - nowMs()));
   };
 
   // --- Landings ------------------------------------------------------------------------------
@@ -764,9 +913,9 @@ export function startSetDownDriver(camera: () => Camera, venue: boolean | null):
       family: bodyFor(getCatalogueItem(item.catalogueItemId)?.slug ?? item.catalogueItemId, item.scale).family,
       landsAfterSeconds: landing.delaySeconds - least,
     }));
-    seed += 1;
-    const voices = planCascade(pieces, seed);
-    const batch: Batch = { live: 0, admitted: undefined, anchor: null, gapsMs: voices.map((voice) => voice.gapSeconds * 1000), slotted: 0, lastSlotMs: null };
+    // The page's selection, order and level step; its gaps are retired (R173).
+    const voices = cascadeOrder(pieces);
+    const batch: Batch = { live: 0, admitted: undefined, anchor: null, slotted: 0, lastSlotMs: null };
     const askedMs = nowMs();
     for (const [planIndex, voice] of voices.entries()) {
       const entry = byId.get(voice.id);
@@ -785,7 +934,7 @@ export function startSetDownDriver(camera: () => Camera, venue: boolean | null):
         cacheKey: gathered.cacheKey,
         surfacesKey: gathered.surfacesKey,
         planIndex,
-        levelDb: voice.levelDb,
+        levelDb: CASCADE_STEP_DB * planIndex,
         epoch: entry.landing.epoch,
         inPlace: entry.landing.inPlace,
         askedMs,
@@ -793,12 +942,22 @@ export function startSetDownDriver(camera: () => Camera, venue: boolean | null):
         exact: null,
         failed: false,
         failedDrop: "failed",
+        readyPerfMs: null,
+        sight: null,
+        watchedId: null,
+        undrawn: null,
+        removedPerfMs: null,
+        staggerStartMs: null,
         contactAtMs: null,
         contact: null,
         done: false,
       };
       batch.live += 1;
       flights.set(flight.id, flight);
+      if (flight.inPlace) {
+        flight.contactAtMs = askedMs;
+        awaitSight(flight, askedMs);
+      }
       // A piece its variant covers asks for its exact render behind every uncovered piece's: at ahead priority,
       // outside its class's one render ahead (R145).
       worker.render(gathered.input, ahead.variantFor(gathered.cacheKey) === null ? "exact" : "ahead", flight.key)
@@ -837,7 +996,6 @@ export function startSetDownDriver(camera: () => Camera, venue: boolean | null):
         for (const flight of [...flights.values()]) finish(flight);
         working()?.cancel(() => true);
         gathering.clear();
-        contacts.length = 0;
         takenUpIn.clear();
         ahead.changeRoom();
       }
@@ -849,6 +1007,11 @@ export function startSetDownDriver(camera: () => Camera, venue: boolean | null):
 
   // Every editor change comes here, each drag frame among them: the room is looked at only when its space changed.
   const stopEditor = useEditorStore.subscribe((state) => {
+    try {
+      sweepFlights();
+    } catch (error: unknown) {
+      reportAsync(error);
+    }
     if (state.space === space) return;
     space = state.space;
     followRoom();
@@ -858,6 +1021,7 @@ export function startSetDownDriver(camera: () => Camera, venue: boolean | null):
       if (state.placedItems !== placedItems) {
         placedItems = state.placedItems;
         room.placementChanged();
+        sweepFlights();
       }
       if (state.ghostPosition !== ghostPosition || state.ghostRotation !== ghostRotation) {
         ghostPosition = state.ghostPosition;
@@ -907,6 +1071,8 @@ export function startSetDownDriver(camera: () => Camera, venue: boolean | null):
         askHall();
         return;
       }
+      // A hidden page draws nothing: every voice waiting for its draw is dropped at once (R171 (4)).
+      if (pageHidden()) for (const flight of [...awaiting.values()]) drop(flight, "hidden");
       room.quiet();
       if (getPlannerSoundSettings().mode !== "off") return;
       renderer?.dispose();
@@ -916,6 +1082,35 @@ export function startSetDownDriver(camera: () => Camera, venue: boolean | null):
     }
   }
   const stopSettings = subscribePlannerSound(soundChanged);
+
+  // The end of each main-view render that accounted for watched pieces: they land, in their plan's order, sharing
+  // that render's end as their moment (R162, R163). Each is shielded: one that throws is reported and finished.
+  const stopSight = subscribeFurnitureSight((sights, drawnPerfMs) => {
+    if (disposed) return;
+    for (const sight of sights) {
+      const flight = awaiting.get(sight.id);
+      if (flight === undefined || flight.done) continue;
+      awaiting.delete(sight.id);
+      if (flight.undrawn !== null) clearTimeout(flight.undrawn);
+      flight.undrawn = null;
+      flight.watchedId = null;
+      flight.sight = sight;
+      landing.push(flight);
+    }
+    // One render's pieces: tables first, then in the plan's order (R173).
+    if (landing.length > 1) landing.sort(tablesFirst);
+    for (let i = 0; i < landing.length; i++) {
+      const flight = landing[i];
+      if (flight === undefined) continue;
+      try {
+        land(flight, lastPresentDelay, drawnPerfMs);
+      } catch (error: unknown) {
+        reportAsync(error);
+        finish(flight);
+      }
+    }
+    landing.length = 0;
+  });
   document.addEventListener("visibilitychange", soundChanged);
 
   // The first gesture makes the context; the Worker starts with it while sound is on (R78, R119), and the room's
@@ -950,7 +1145,7 @@ export function startSetDownDriver(camera: () => Camera, venue: boolean | null):
       const flight = flights.get(id);
       if (flight === undefined || flight.done || flight.inPlace || flight.contactAtMs !== null) return;
       flight.contactAtMs = nowMs();
-      contacts.push(flight);
+      awaitSight(flight, flight.contactAtMs);
     },
 
     landedInPlace(id, landing, handSpeed) {
@@ -960,29 +1155,9 @@ export function startSetDownDriver(camera: () => Camera, venue: boolean | null):
 
     frame(deltaSeconds) {
       if (disposed) return;
-      if (contacts.length > 0) {
-        const presentDelay = presentDelayFor(deltaSeconds);
-        // Taken off the list first: one landing that throws leaves the others, and none is landed twice. One that
-        // throws is reported and finished, so it holds no place in its batch (Minor 6).
-        for (let i = 0; i < contacts.length; i++) {
-          const flight = contacts[i];
-          if (flight !== undefined) landing.push(flight);
-        }
-        contacts.length = 0;
-        // Pieces that touched down in this frame are slotted in their plan's order (R111).
-        if (landing.length > 1) landing.sort(byPlan);
-        for (let i = 0; i < landing.length; i++) {
-          const flight = landing[i];
-          if (flight === undefined) continue;
-          try {
-            land(flight, presentDelay);
-          } catch (error: unknown) {
-            reportAsync(error);
-            finish(flight);
-          }
-        }
-        landing.length = 0;
-      }
+      // Nothing lands here: a piece lands at the end of the render that accounts for it (R162). The frame's wait to
+      // be shown is the lead a voice committed then keeps.
+      lastPresentDelay = presentDelayFor(deltaSeconds);
       ahead.frame();
     },
 
@@ -1008,8 +1183,8 @@ export function startSetDownDriver(camera: () => Camera, venue: boolean | null):
       ahead.dispose();
       for (const flight of [...flights.values()]) finish(flight);
       gathering.clear();
-      contacts.length = 0;
       landing.length = 0;
+      stopSight();
       takenUpIn.clear();
       renderer?.dispose();
       renderer = null;
