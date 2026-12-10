@@ -42,7 +42,10 @@ export function useChangeHistory(configId: string | null, enabled: boolean): Cha
         if (generationRef.current !== generation) return; // superseded run
         cursorRef.current = page.nextAfter;
         setEntries((previous) => (append ? [...previous, ...page.entries] : page.entries));
-        setHasMore(page.entries.length === PAGE_LIMIT);
+        // A page ends at a byte budget as well as at its row limit, so the
+        // API says whether more is stored; an older API does not, and there
+        // a full page is the only sign of more.
+        setHasMore(page.hasMore ?? page.entries.length === PAGE_LIMIT);
         setLoading(false);
       })
       .catch(() => {
