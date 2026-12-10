@@ -48,8 +48,11 @@ import type { PeopleTx } from "./people-records.js";
 // everything of theirs, the records merged into them included (lastInTouch,
 // keptRecord): it can still keep a few the reading took up (what keeps them
 // is on a merged record, or the reading counts as another person's an event
-// the step counts as theirs). The reading chooses who is looked at; the step
-// alone decides what is kept and what is removed.
+// the step counts as theirs). The other way, the reading can read as kept an
+// enquiry the step would remove: such a person is not looked at, and that
+// enquiry stays until the two are made to agree in every case (T-763). The
+// reading chooses who is looked at; the step alone decides what is kept and
+// what is removed.
 //
 // One person or enquiry failing is counted (its SQLSTATE only) and the rest
 // go on; the next night tries it again. A night acts on at most
@@ -408,9 +411,11 @@ function lapsedPeople(cutoff: Date): SQL {
         -- the API never writes, keeps nothing here because it keeps nothing there.
         -- A linked event is counted only
         -- when no near deal's event, no near layout's event and no event another
-        -- live person's record points at: the step leaves out at least those. It
-        -- may still read as spare an enquiry the step keeps: such a person is
-        -- looked at and nothing of theirs is removed.
+        -- live person's record points at: the reading leaves out at least what the
+        -- step leaves out. So it may still read as spare an enquiry the step keeps:
+        -- such a person is looked at and nothing of theirs is removed. It can also
+        -- read as kept an enquiry the step would remove (the header above says what
+        -- follows); making the two agree in every case is its own task (T-763).
         exists (
           select 1 from unnest(linked."ids") as se("id")
           cross join lateral (

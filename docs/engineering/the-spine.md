@@ -608,8 +608,9 @@ join has no name to copy back.
   reads the reworded text; an erasure that meets rows the join holds waits for the
   join's run to commit (at most the run's 60 s statement limit), then finds the
   new event through the record's link and answers RETRY, and tried again rewords it.
-- The pass reads the same links with the same expression, so what it reads as kept
-  or near agrees with what its step finds. An enquiry it reads as one that never
+- The pass reads the same links with the same expression. Its reading and its step
+  can still disagree, in both directions; making the two agree in every case is its
+  own task (T-763). An enquiry it reads as one that never
   became a booking is read through that enquiry's own links too (its own, its deals'
   and proposals' and the join's records of them, its deals and proposals and the
   events of its deals and plans taken at the person's venue only, as the step takes
@@ -617,8 +618,10 @@ join has no name to copy back.
   person's record points at, any near deal's event and any event laid out from a
   near deal's proposal (more than the step leaves out), so a kept person whose spare
   enquiry the step
-  keeps through a link is not looked at night after night; the pass may still look
-  at someone the step then keeps.
+  keeps through a link is not looked at night after night. One way, the pass may
+  still look at someone the step then keeps: nothing of theirs is removed. The other
+  way, it can read as kept an enquiry its step would remove: such a person is not
+  looked at, and that enquiry stays until T-763.
 - **Whoever adds a new way to tie a record to an event** (another column that names
   an event, or a writer that makes events from a person's record) teaches `around()`
   and `lapsedPeople` the same day, with a case in
