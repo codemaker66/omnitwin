@@ -300,6 +300,29 @@ describe("EditorBridge component", () => {
       unmountBridge();
     });
 
+    it("asks once, when the gesture ends, for a group moved inside a pointer gesture", async () => {
+      const { setEditorAutosaveRequester } = await import("../stores/editor-store.js");
+      useEditorStore.setState({ configId: "cfg-2d", configRevision: 1, isPublicPreview: true });
+      useEditorStore.getState().addObject("a1", 0, 0, 0);
+      const pieceId = useEditorStore.getState().objects[0]?.id ?? "";
+      const asked = vi.fn();
+      setEditorAutosaveRequester(asked);
+      try {
+        const gesture = useEditorStore.getState().beginHistoryGesture();
+        if (gesture === null) throw new Error("the gesture did not begin");
+        useEditorStore.getState().moveObjectsByDelta(new Set([pieceId]), 1, 0);
+        useEditorStore.getState().moveObjectsByDelta(new Set([pieceId]), 1, 0.5);
+        // A save in the middle of a drag would record half a move.
+        expect(asked).not.toHaveBeenCalled();
+
+        useEditorStore.getState().endHistoryGesture(gesture);
+
+        expect(asked).toHaveBeenCalledTimes(1);
+      } finally {
+        setEditorAutosaveRequester(null);
+      }
+    });
+
     it("saves once, not once for the scene and once for the store, when the change came from the 3D scene", async () => {
       const { act } = await import("@testing-library/react");
       const configApi = await import("../api/configurations.js");
