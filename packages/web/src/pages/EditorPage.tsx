@@ -679,8 +679,9 @@ export function EditorPage(): React.ReactElement {
           </div>
         </section>
         {/* A layout left on the way here, its work kept on this device: the
-            note the planner would have shown, as it is and where it docks. */}
-        <PlannerLeavingNotes />
+            note today's chrome would have shown, as it is and where it docks.
+            The other chromes say it on their slate, which this screen lacks. */}
+        {plannerChromeRequested(location.search) === "v1" ? <PlannerLeavingNotes /> : null}
       </div>
     );
   }

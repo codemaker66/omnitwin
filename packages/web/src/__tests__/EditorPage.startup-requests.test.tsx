@@ -1222,6 +1222,20 @@ describe("a layout still open in the page when the planner is asked for another"
     expect(configApi.createPublicConfig).not.toHaveBeenCalled();
   });
 
+  it("leaves today's note off the screen saying the planner could not open when the device asks for another chrome, which says it on its slate", async () => {
+    servePlanA(null);
+    const router = plannerRouter();
+    await openPlanA(router);
+    act(() => { useEditorStore.getState().updateObject("plan-a-table", { positionX: 4 }); });
+    act(() => { useEditorStore.setState({ isOnline: false }); });
+    spacesApi.listVenues.mockRejectedValue(new ApiError(0, "Network error — check your connection", "NETWORK_ERROR"));
+
+    await act(async () => { await router.navigate("/plan?new=1&chrome=v2"); });
+    expect(await screen.findByRole("heading", { name: "Couldn’t open the planner" })).toBeTruthy();
+    expect(useEditorStore.getState().leftBehind).toMatchObject({ configId: "plan-a", kept: true });
+    expect(screen.queryByTestId("planner-leaving-notes")).toBeNull();
+  });
+
   it("leaves plan A, and opens a plan of the venue's, at the venue's planner address", async () => {
     servePlanA(null);
     const router = plannerRouter();
