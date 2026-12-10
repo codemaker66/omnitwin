@@ -1390,10 +1390,19 @@
   white-space: nowrap;
 }
 
+/* A table wider than the card scrolls sideways once its seats reach three quarters of their size. */
+.gl-ring-scroll {
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+}
+
+/* Seats and labels are sized in container units over the layout's own width (--ring-w, set by
+   TableRing), so they keep the layout's spacing at any stage width and never overlap. */
 .gl-ring-stage {
   position: relative;
   width: 100%;
   margin: 6px auto 10px;
+  container-type: inline-size;
 }
 
 .gl-ring-svg {
@@ -1425,8 +1434,8 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 44px;
-  height: 44px;
+  width: calc(4400cqw / var(--ring-w));
+  height: calc(4400cqw / var(--ring-w));
   padding: 0;
   border: 2px solid transparent;
   border-radius: 50%;
@@ -1459,13 +1468,14 @@
 }
 
 .gl-ring-seat .gl-avatar {
-  width: 40px;
-  height: 40px;
+  width: calc(4000cqw / var(--ring-w));
+  height: calc(4000cqw / var(--ring-w));
+  font-size: calc(1400cqw / var(--ring-w));
 }
 
 .gl-ring-seat__num {
   color: var(--ring-muted);
-  font: 500 13px/1 var(--house-sans);
+  font: 500 calc(1300cqw / var(--ring-w))/1 var(--house-sans);
   font-variant-numeric: tabular-nums;
 }
 
@@ -1474,7 +1484,7 @@
   --ring-ty: -50%;
   position: absolute;
   color: var(--ring-ink);
-  font: 500 13px/1.15 var(--house-sans);
+  font: 500 calc(1300cqw / var(--ring-w))/1.15 var(--house-sans);
   letter-spacing: 0.02em;
   white-space: nowrap;
   pointer-events: none;

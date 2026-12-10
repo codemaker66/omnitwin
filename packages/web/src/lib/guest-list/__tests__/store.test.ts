@@ -1375,6 +1375,37 @@ describe("GuestPhotoStore and atomic retention sweep", () => {
     expect(await photoStore.get(PLAN_B, uuid(3))).not.toBeNull();
   });
 
+  it("a tidy-up with a cutoff keeps portraits the list uses and any stored since the cutoff, and removes the rest", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      const photoStore = createGuestPhotoStore(withBackend<unknown>(memoryBackend()));
+      const bytes = new Uint8Array([10, 20, 30]);
+      vi.setSystemTime(new Date("2026-12-10T08:00:00.000Z"));
+      await photoStore.put(PLAN_A, uuid(21), { bytes, contentType: "image/webp" });
+      await photoStore.put(PLAN_A, uuid(22), { bytes, contentType: "image/webp" });
+      // Stored a moment ago by another tab that has not yet saved the list naming it.
+      vi.setSystemTime(new Date("2026-12-10T09:40:00.000Z"));
+      await photoStore.put(PLAN_A, uuid(23), { bytes, contentType: "image/webp" });
+
+      await photoStore.prunePlan(PLAN_A, new Set([uuid(22)]), Date.parse("2026-12-10T09:00:00.000Z"));
+      expect(await photoStore.get(PLAN_A, uuid(21))).toBeNull();
+      expect(await photoStore.get(PLAN_A, uuid(22))).not.toBeNull();
+      expect(await photoStore.get(PLAN_A, uuid(23))).not.toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("erasing a list takes its portraits with it", async () => {
+    const photoStore = createGuestPhotoStore(withBackend<unknown>(memoryBackend()));
+    const listStore = createGuestListStore(withBackend<unknown>(memoryBackend()), undefined, photoStore);
+    await listStore.save(listFor(PLAN_A), null);
+    await photoStore.put(PLAN_A, uuid(31), { bytes: new Uint8Array([1, 2, 3]), contentType: "image/jpeg" });
+    await listStore.erase(PLAN_A);
+    expect(await listStore.open(PLAN_A)).toEqual({ kind: "new" });
+    expect(await photoStore.get(PLAN_A, uuid(31))).toBeNull();
+  });
+
   it("sweeping an expired list erases its portraits and orphan portraits while leaving live plans intact", async () => {
     const listBackend = memoryBackend();
     const photoBackend = memoryBackend();

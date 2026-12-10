@@ -6,6 +6,7 @@ import {
   useState,
   type ChangeEvent,
   type ClipboardEvent,
+  type CSSProperties,
   type DragEvent,
   type KeyboardEvent,
   type ReactElement,
@@ -25,7 +26,7 @@ import {
   type SeatLabelMode,
 } from "../../lib/guest-list/table-ring-layout.js";
 import type { PhotoSaveOutcome } from "../../lib/guest-list/use-guest-photos.js";
-import { ActivityIndicator } from "../shared/Activity.js";
+import { ActivityIndicator, ActivityStatus } from "../shared/Activity.js";
 import { GuestAvatar } from "./GuestAvatar.js";
 
 // ---------------------------------------------------------------------------
@@ -80,6 +81,23 @@ function pct(value: number, total: number): string {
   return `${((value / Math.max(1, total)) * 100).toFixed(3)}%`;
 }
 
+/** Below this share of its layout's width the stage scrolls sideways instead of shrinking further. */
+const RING_MIN_SCALE = 0.75;
+
+/**
+ * The stage keeps its layout's proportions. Seats and labels are sized against the stage in
+ * GuestListPage.css (container units over `--ring-w`), so they shrink with it and never meet:
+ * the layout keeps them apart in its own units.
+ */
+function ringStageStyle(width: number, height: number): CSSProperties {
+  return {
+    aspectRatio: `${String(width)} / ${String(height)}`,
+    maxWidth: `${String(width)}px`,
+    minWidth: `${String(Math.round(width * RING_MIN_SCALE))}px`,
+    "--ring-w": String(width),
+  } as CSSProperties;
+}
+
 function firstImageFile(files: FileList | null | undefined): File | null {
   if (files === null || files === undefined || files.length === 0) return null;
   for (let i = 0; i < files.length; i += 1) {
@@ -126,9 +144,11 @@ export function TableRing({
   const [photoError, setPhotoError] = useState<string | null>(null);
   const [reframeOpen, setReframeOpen] = useState(false);
   const [panX, setPanX] = useState(0);
-  const [panY, setPanY] = useState(0);
+  /** Null until the planner moves the slider: the default crop keeps a tall portrait's upper third. */
+  const [panY, setPanY] = useState<number | null>(null);
   const [zoom, setZoom] = useState(1);
-  const [lastRawFile, setLastRawFile] = useState<Blob | null>(null);
+  /** The file a portrait was last made from, and whose portrait it is: framing applies only to that guest. */
+  const [lastRaw, setLastRaw] = useState<{ readonly guestId: string; readonly file: Blob } | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const seatRefs = useRef<Map<number, HTMLButtonElement>>(new Map());
@@ -144,9 +164,24 @@ export function TableRing({
     if (inspectedSeat !== null && inspectedGuest === undefined) {
       setInspectedSeat(null);
       setReframeOpen(false);
-      setLastRawFile(null);
+      setLastRaw(null);
     }
   }, [inspectedSeat, inspectedGuest]);
+
+  // Another guest in the inspected seat (a swap, a drag, a placement): the framing tools close and start again.
+  const inspectedGuestId = inspectedGuest?.id ?? null;
+  const framedGuestRef = useRef<string | null>(inspectedGuestId);
+  useEffect(() => {
+    if (framedGuestRef.current === inspectedGuestId) return;
+    framedGuestRef.current = inspectedGuestId;
+    setReframeOpen(false);
+    setPanX(0);
+    setPanY(null);
+    setZoom(1);
+  }, [inspectedGuestId]);
+  const rawForInspected = lastRaw !== null && inspectedGuest !== undefined && lastRaw.guestId === inspectedGuest.id
+    ? lastRaw.file
+    : null;
 
   const tableHeading = table.name.trim() !== ""
     ? `Table ${String(table.number)} · ${table.name.trim()} · ${String(seated.size)} of ${String(table.seats)} seats`
@@ -162,7 +197,7 @@ export function TableRing({
         setPhotoError(PHOTO_REFUSAL_WORDS[outcome.reason]);
         return;
       }
-      setLastRawFile(file);
+      setLastRaw({ guestId: guest.id, file });
       onNotice?.(outcome.kept
         ? "Portrait saved on this device."
         : "Portrait added for this visit. This browser is not keeping files after you leave.");
@@ -196,9 +231,9 @@ export function TableRing({
     setInspectedSeat((was) => (was === seat ? null : seat));
     setReframeOpen(false);
     setPanX(0);
-    setPanY(0);
+    setPanY(null);
     setZoom(1);
-    setLastRawFile(null);
+    setLastRaw(null);
   };
 
   const handleSeatKeyDown = (event: KeyboardEvent<HTMLButtonElement>, seat: number): void => {
@@ -226,6 +261,8 @@ export function TableRing({
     const file = clipboardImage(event);
     if (file === null) return;
     event.preventDefault();
+    // The card listens for a paste too: one paste attaches one portrait, to this seat's guest.
+    event.stopPropagation();
     setInspectedSeat(seat);
     void applyPhoto(guest, seat, file);
   };
@@ -274,8 +311,8 @@ export function TableRing({
   };
 
   const applyReframe = (): void => {
-    if (inspectedGuest === undefined || inspectedSeat === null || lastRawFile === null) return;
-    void applyPhoto(inspectedGuest, inspectedSeat, lastRawFile, { panX, panY, zoom });
+    if (inspectedGuest === undefined || inspectedSeat === null || rawForInspected === null) return;
+    void applyPhoto(inspectedGuest, inspectedSeat, rawForInspected, panY === null ? { panX, zoom } : { panX, panY, zoom });
   };
 
   const inspectedPhotoUrl = inspectedGuest?.photoId !== undefined && inspectedGuest.photoId !== null
@@ -373,7 +410,6 @@ export function TableRing({
           <button
             type="button"
             className="gl-ring-seg__btn gl-ring-seg__btn--single"
-            aria-pressed={ground === "ivory"}
             onClick={() => { setGround((was) => (was === "dark" ? "ivory" : "dark")); }}
           >
             {ground === "dark" ? "Ivory card" : "Dark card"}
@@ -381,114 +417,120 @@ export function TableRing({
         </div>
       </div>
 
-      <div
-        className="gl-ring-stage"
-        style={{ aspectRatio: `${String(layout.width)} / ${String(layout.height)}`, maxWidth: `${String(Math.min(580, layout.width))}px` }}
-        role="group"
-        aria-label={`Seating diagram for Table ${String(table.number)}`}
-      >
-        <svg
-          className="gl-ring-svg"
-          viewBox={`0 0 ${String(layout.width)} ${String(layout.height)}`}
-          aria-hidden="true"
+      <div className="gl-ring-scroll">
+        <div
+          className="gl-ring-stage"
+          style={ringStageStyle(layout.width, layout.height)}
+          role="group"
+          aria-label={`Seating diagram for Table ${String(table.number)}`}
         >
-          {layout.table.shape === "round" ? (
-            <circle
-              className="gl-ring-table"
-              cx={layout.table.cx}
-              cy={layout.table.cy}
-              r={layout.table.rx}
-            />
-          ) : (
-            <rect
-              className="gl-ring-table"
-              x={layout.table.cx - layout.table.rx}
-              y={layout.table.cy - layout.table.ry}
-              width={layout.table.rx * 2}
-              height={layout.table.ry * 2}
-              rx={10}
-            />
-          )}
-          {layout.table.shape === "top-table" && (
-            <line
-              className="gl-ring-facing"
-              x1={layout.table.cx - layout.table.rx * 0.45}
-              y1={layout.table.cy + layout.table.ry + 12}
-              x2={layout.table.cx + layout.table.rx * 0.45}
-              y2={layout.table.cy + layout.table.ry + 12}
-            />
-          )}
-        </svg>
+          <svg
+            className="gl-ring-svg"
+            viewBox={`0 0 ${String(layout.width)} ${String(layout.height)}`}
+            aria-hidden="true"
+          >
+            {layout.table.shape === "round" ? (
+              <circle
+                className="gl-ring-table"
+                cx={layout.table.cx}
+                cy={layout.table.cy}
+                r={layout.table.rx}
+              />
+            ) : (
+              <rect
+                className="gl-ring-table"
+                x={layout.table.cx - layout.table.rx}
+                y={layout.table.cy - layout.table.ry}
+                width={layout.table.rx * 2}
+                height={layout.table.ry * 2}
+                rx={10}
+              />
+            )}
+            {layout.table.shape === "top-table" && (
+              <line
+                className="gl-ring-facing"
+                x1={layout.table.cx - layout.table.rx * 0.45}
+                y1={layout.table.cy + layout.table.ry + 12}
+                x2={layout.table.cx + layout.table.rx * 0.45}
+                y2={layout.table.cy + layout.table.ry + 12}
+              />
+            )}
+          </svg>
 
-        {layout.seats.map((spot) => {
-          const guest = seated.get(spot.seat);
-          const photoUrl = guest?.photoId !== undefined && guest.photoId !== null
-            ? photoUrls.get(guest.photoId)
-            : undefined;
-          const isMovingThis = guest !== undefined && moving === guest.id;
-          const isInspected = inspectedSeat === spot.seat && guest !== undefined;
-          const isDropTarget = dragOverSeat === spot.seat;
-          const isBusy = workingSeat === spot.seat;
-          const seatAria = guest === undefined
-            ? moving !== null
-              ? `Seat ${String(spot.seat)}, empty — place guest here`
-              : `Seat ${String(spot.seat)}, empty`
-            : moving !== null && moving !== guest.id
-              ? `Seat ${String(spot.seat)}: ${guest.name} — swap seats`
-              : `Seat ${String(spot.seat)}: ${guest.name}${guest.party !== "" ? `, ${guest.party}` : ""}`;
+          {layout.seats.map((spot) => {
+            const guest = seated.get(spot.seat);
+            const photoUrl = guest?.photoId !== undefined && guest.photoId !== null
+              ? photoUrls.get(guest.photoId)
+              : undefined;
+            const isMovingThis = guest !== undefined && moving === guest.id;
+            const isInspected = inspectedSeat === spot.seat && guest !== undefined;
+            const isDropTarget = dragOverSeat === spot.seat;
+            const isBusy = workingSeat === spot.seat;
+            const seatAria = guest === undefined
+              ? moving !== null
+                ? `Seat ${String(spot.seat)}, empty — place guest here`
+                : `Seat ${String(spot.seat)}, empty`
+              : moving !== null && moving !== guest.id
+                ? `Seat ${String(spot.seat)}: ${guest.name} — swap seats`
+                : `Seat ${String(spot.seat)}: ${guest.name}${guest.party !== "" ? `, ${guest.party}` : ""}`;
 
-          return (
-            <div key={spot.seat} className="gl-ring-slot">
-              <button
-                ref={(node) => {
-                  if (node === null) seatRefs.current.delete(spot.seat);
-                  else seatRefs.current.set(spot.seat, node);
-                }}
-                type="button"
-                className="gl-ring-seat"
-                style={{ left: pct(spot.x, layout.width), top: pct(spot.y, layout.height) }}
-                data-empty={guest === undefined ? "true" : undefined}
-                data-selected={isInspected ? "true" : undefined}
-                data-drop={isDropTarget ? "true" : undefined}
-                data-eager={moving !== null && guest === undefined ? "true" : undefined}
-                aria-label={seatAria}
-                aria-pressed={isMovingThis || isInspected}
-                draggable={guest !== undefined}
-                onClick={() => { handleSeatClick(spot.seat, guest); }}
-                onKeyDown={(event) => { handleSeatKeyDown(event, spot.seat); }}
-                onPaste={(event) => { handleSeatPaste(event, spot.seat, guest); }}
-                onDragStart={(event) => { if (guest !== undefined) handleDragStart(event, guest); }}
-                onDragOver={(event) => { handleDragOver(event, spot.seat); }}
-                onDragLeave={() => { if (dragOverSeat === spot.seat) setDragOverSeat(null); }}
-                onDrop={(event) => { handleDrop(event, spot.seat, guest); }}
-              >
-                {isBusy ? (
-                  <ActivityIndicator size={20} />
-                ) : guest !== undefined ? (
-                  <GuestAvatar guestName={guest.name} party={guest.party} photoUrl={photoUrl} size="md" />
-                ) : (
-                  <span className="gl-ring-seat__num" aria-hidden="true">{String(spot.seat)}</span>
-                )}
-              </button>
-              {guest !== undefined && (
-                <span
-                  className="gl-ring-label"
-                  style={{ left: pct(spot.labelX, layout.width), top: pct(spot.labelY, layout.height) }}
-                  data-align={spot.labelHorizontal === "start" ? "start" : spot.labelHorizontal === "end" ? "end" : "middle"}
-                  data-valign={spot.labelVertical === "above" ? "above" : spot.labelVertical === "below" ? "below" : "middle"}
-                  aria-hidden="true"
+            return (
+              <div key={spot.seat} className="gl-ring-slot">
+                <button
+                  ref={(node) => {
+                    if (node === null) seatRefs.current.delete(spot.seat);
+                    else seatRefs.current.set(spot.seat, node);
+                  }}
+                  type="button"
+                  className="gl-ring-seat"
+                  style={{ left: pct(spot.x, layout.width), top: pct(spot.y, layout.height) }}
+                  data-empty={guest === undefined ? "true" : undefined}
+                  data-selected={isInspected ? "true" : undefined}
+                  data-drop={isDropTarget ? "true" : undefined}
+                  data-eager={moving !== null && guest === undefined ? "true" : undefined}
+                  aria-label={seatAria}
+                  aria-pressed={isMovingThis || isInspected}
+                  draggable={guest !== undefined}
+                  onClick={() => { handleSeatClick(spot.seat, guest); }}
+                  onKeyDown={(event) => { handleSeatKeyDown(event, spot.seat); }}
+                  onPaste={(event) => { handleSeatPaste(event, spot.seat, guest); }}
+                  onDragStart={(event) => { if (guest !== undefined) handleDragStart(event, guest); }}
+                  onDragOver={(event) => { handleDragOver(event, spot.seat); }}
+                  onDragLeave={() => { if (dragOverSeat === spot.seat) setDragOverSeat(null); }}
+                  onDrop={(event) => { handleDrop(event, spot.seat, guest); }}
                 >
-                  {compactSeatLabel(guest.name, labelMode)}
-                </span>
-              )}
-            </div>
-          );
-        })}
+                  {isBusy ? (
+                    <ActivityIndicator size={20} />
+                  ) : guest !== undefined ? (
+                    <GuestAvatar guestName={guest.name} party={guest.party} photoUrl={photoUrl} size="md" />
+                  ) : (
+                    <span className="gl-ring-seat__num" aria-hidden="true">{String(spot.seat)}</span>
+                  )}
+                </button>
+                {guest !== undefined && (
+                  <span
+                    className="gl-ring-label"
+                    style={{ left: pct(spot.labelX, layout.width), top: pct(spot.labelY, layout.height) }}
+                    data-align={spot.labelHorizontal === "start" ? "start" : spot.labelHorizontal === "end" ? "end" : "middle"}
+                    data-valign={spot.labelVertical === "above" ? "above" : spot.labelVertical === "below" ? "below" : "middle"}
+                    aria-hidden="true"
+                  >
+                    {compactSeatLabel(guest.name, labelMode)}
+                  </span>
+                )}
+              </div>
+            );
+          })}
+        </div>
       </div>
 
       <p className="gl-ring-hint">
         Click any guest to add a photo or swap seats. You can also drop a photo directly onto a seat, or press Ctrl+V with a seat selected.
       </p>
+
+      {workingSeat !== null && (
+        <ActivityStatus className="gl-ring-status">Preparing portrait…</ActivityStatus>
+      )}
 
       {photoError !== null && (
         <p className="gl-ring-error" role="alert">{photoError}</p>
@@ -528,7 +570,7 @@ export function TableRing({
                 </button>
               </>
             )}
-            {inspectedPhotoUrl !== undefined && lastRawFile !== null && (
+            {inspectedPhotoUrl !== undefined && rawForInspected !== null && (
               <button
                 type="button"
                 className="gl-ring-action"
@@ -546,7 +588,7 @@ export function TableRing({
                 onClick={() => {
                   void onRemovePhoto(inspectedGuest.id);
                   setReframeOpen(false);
-                  setLastRawFile(null);
+                  setLastRaw(null);
                 }}
               >
                 Remove photo
@@ -568,7 +610,7 @@ export function TableRing({
             </button>
           </div>
 
-          {reframeOpen && lastRawFile !== null && (
+          {reframeOpen && rawForInspected !== null && (
             <div className="gl-ring-reframe" role="group" aria-label="Portrait framing">
               <label className="gl-ring-reframe__slider">
                 <span>Zoom</span>
@@ -599,7 +641,7 @@ export function TableRing({
                   min={-1}
                   max={1}
                   step={0.05}
-                  value={panY}
+                  value={panY ?? 0}
                   onChange={(event) => { setPanY(Number(event.target.value)); }}
                 />
               </label>

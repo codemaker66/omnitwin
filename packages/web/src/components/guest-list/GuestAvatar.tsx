@@ -53,7 +53,7 @@ export function GuestAvatar({
       aria-hidden={decorative ? "true" : undefined}
     >
       {photoUrl !== undefined ? (
-        <img className="gl-avatar__img" src={photoUrl} alt={decorative ? "" : guestName} decoding="async" />
+        <img className="gl-avatar__img" src={photoUrl} alt={decorative ? "" : guestName} decoding="async" draggable={false} />
       ) : (
         <span className="gl-avatar__monogram">{monogram}</span>
       )}

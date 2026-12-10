@@ -25,6 +25,8 @@ export interface GuestPhotosHandle {
   readonly reframe: (photoId: string, adjust: CropAdjust) => Promise<PhotoSaveOutcome>;
   /** Remove a portrait from the device store and revoke its local URL. */
   readonly remove: (photoId: string) => Promise<void>;
+  /** Resolves once every portrait the list refers to has been read from the device (or found missing). */
+  readonly settled: () => Promise<void>;
 }
 
 /** Strict guard: only local browser blob URLs may be exposed to <img src>. */
@@ -63,7 +65,16 @@ export function useGuestPhotos(
   /** In-memory cache of raw normalized bytes so reframing and no-storage tabs work seamlessly. */
   const recordsRef = useRef<Map<string, GuestPhotoRecord>>(new Map());
   const urlsRef = useRef<Map<string, string>>(new Map());
+  /** The latest read of referenced portraits, for `settled`. */
+  const loadingRef = useRef<Promise<void>>(Promise.resolve());
+  /** False once the component has gone: a portrait finished after that gets no local URL to leak. */
+  const mountedRef = useRef(true);
   const idsKey = useMemo(() => [...new Set(photoIds)].sort().join(","), [photoIds]);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => { mountedRef.current = false; };
+  }, []);
 
   // Revoke every object URL when unmounting or switching plans.
   useEffect(() => {
@@ -96,7 +107,7 @@ export function useGuestPhotos(
 
     const controller = new AbortController();
     const gone = (): boolean => controller.signal.aborted;
-    void (async () => {
+    loadingRef.current = (async () => {
       let loadedAny = false;
       for (const id of missing) {
         if (gone()) return;
@@ -126,6 +137,7 @@ export function useGuestPhotos(
       contentType: normalized.photo.contentType,
     };
     const kept = await resolvedStore.put(planId, photoId, record);
+    if (!mountedRef.current) return { ok: true, photoId, kept };
     recordsRef.current.set(photoId, record);
     const url = makeBlobUrl(record);
     if (url !== null) {
@@ -154,5 +166,14 @@ export function useGuestPhotos(
     await resolvedStore.remove(planId, photoId);
   }, [planId, resolvedStore]);
 
-  return { urls, attach, reframe, remove };
+  const settled = useCallback(async (): Promise<void> => {
+    // A new read can start while one is awaited (the list changed): wait until none is newer.
+    let pending: Promise<void>;
+    do {
+      pending = loadingRef.current;
+      await pending;
+    } while (pending !== loadingRef.current);
+  }, []);
+
+  return { urls, attach, reframe, remove, settled };
 }

@@ -4,6 +4,7 @@ import { groupAZ, planLabel, sortKey } from "../../lib/guest-list/paper.js";
 import type { CropAdjust, PhotoRefusalReason } from "../../lib/guest-list/photo-normalize.js";
 import { removeGuest, renameGuest } from "../../lib/guest-list/seating.js";
 import type { PhotoSaveOutcome } from "../../lib/guest-list/use-guest-photos.js";
+import { ActivityStatus } from "../shared/Activity.js";
 import { GuestAvatar } from "./GuestAvatar.js";
 
 const EMPTY_PHOTO_URLS: ReadonlyMap<string, string> = new Map();
@@ -191,6 +192,8 @@ function GuestEdit({ list, guest, photoUrl, onAttachPhoto, onRemovePhoto, onChan
   const [party, setParty] = useState(guest.party);
   const [refused, setRefused] = useState(false);
   const [photoError, setPhotoError] = useState<string | null>(null);
+  /** Said once a portrait is attached that this browser will not keep after the visit. */
+  const [photoNote, setPhotoNote] = useState<string | null>(null);
   const [workingPhoto, setWorkingPhoto] = useState(false);
 
   const onPhotoPick = async (event: ChangeEvent<HTMLInputElement>): Promise<void> => {
@@ -199,9 +202,11 @@ function GuestEdit({ list, guest, photoUrl, onAttachPhoto, onRemovePhoto, onChan
     if (file === null || onAttachPhoto === undefined) return;
     setWorkingPhoto(true);
     setPhotoError(null);
+    setPhotoNote(null);
     try {
       const outcome = await onAttachPhoto(guest.id, file);
       if (!outcome.ok) setPhotoError(PHOTO_REFUSAL_WORDS[outcome.reason]);
+      else if (!outcome.kept) setPhotoNote("Portrait added for this visit. This browser is not keeping files after you leave.");
     } finally {
       setWorkingPhoto(false);
     }
@@ -249,6 +254,8 @@ function GuestEdit({ list, guest, photoUrl, onAttachPhoto, onRemovePhoto, onChan
       </div>
       {refused && <p className="gl-field__error" id={`${id}-refused`} role="alert">A name needs 1 to 80 characters.</p>}
       {photoError !== null && <p className="gl-field__error" role="alert">{photoError}</p>}
+      {workingPhoto && <ActivityStatus>Preparing portrait…</ActivityStatus>}
+      {photoNote !== null && <p className="gl-field__hint" role="status">{photoNote}</p>}
       {onAttachPhoto !== undefined && (
         <div className="gl-guest__photo-edit">
           <GuestAvatar guestName={guest.name} party={guest.party} photoUrl={photoUrl} size="md" />

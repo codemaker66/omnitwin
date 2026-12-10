@@ -1,7 +1,7 @@
 import { useId, useRef, useState, type ChangeEvent, type DragEvent, type ReactElement } from "react";
 import type { Guest } from "../../lib/guest-list/model.js";
 import { matchPhotoFilenames, type BulkPhotoMatchResult } from "../../lib/guest-list/photo-normalize.js";
-import { ActivityIndicator } from "../shared/Activity.js";
+import { ActivityStatus } from "../shared/Activity.js";
 import { counted } from "./words.js";
 
 // ---------------------------------------------------------------------------
@@ -11,9 +11,27 @@ import { counted } from "./words.js";
 // Everything runs locally in this browser; nothing is uploaded anywhere.
 // ---------------------------------------------------------------------------
 
+/** What the page tells the panel as it works, and asks before each file. */
+export interface BulkProgress {
+  /** How many files have been prepared so far. */
+  readonly done: (count: number) => void;
+  /** True once the planner pressed Stop: no further file is started. */
+  readonly stopped: () => boolean;
+}
+
+export interface BulkOutcome {
+  readonly attached: number;
+  /** Files that could not be read as a picture. */
+  readonly failed: number;
+  /** Portraits attached for this visit only: this browser keeps no files. */
+  readonly notKept: number;
+  /** How many files were done when the planner pressed Stop, or null when every file was tried. */
+  readonly stoppedAt: number | null;
+}
+
 export interface BulkPhotoMatchProps {
   readonly guests: readonly Guest[];
-  readonly onApply: (matches: readonly { readonly guestId: string; readonly file: File }[]) => Promise<{ readonly attached: number; readonly failed: number }>;
+  readonly onApply: (matches: readonly { readonly guestId: string; readonly file: File }[], progress: BulkProgress) => Promise<BulkOutcome>;
   readonly onClose: () => void;
 }
 
@@ -23,6 +41,9 @@ export function BulkPhotoMatch({ guests, onApply, onClose }: BulkPhotoMatchProps
   const [result, setResult] = useState<BulkPhotoMatchResult<File> | null>(null);
   const [working, setWorking] = useState(false);
   const [dragging, setDragging] = useState(false);
+  const [done, setDone] = useState(0);
+  const [outcome, setOutcome] = useState<BulkOutcome | null>(null);
+  const stopRef = useRef(false);
 
   const guestNameById = new Map(guests.map((g) => [g.id, g.name]));
 
@@ -33,6 +54,7 @@ export function BulkPhotoMatch({ guests, onApply, onClose }: BulkPhotoMatchProps
       const f = fileList.item(i);
       if (f !== null) files.push(f);
     }
+    setOutcome(null);
     setResult(matchPhotoFilenames(files, guests));
   };
 
@@ -49,10 +71,22 @@ export function BulkPhotoMatch({ guests, onApply, onClose }: BulkPhotoMatchProps
 
   const applyAll = async (): Promise<void> => {
     if (result === null || result.matched.length === 0 || working) return;
+    stopRef.current = false;
+    setDone(0);
+    setOutcome(null);
     setWorking(true);
     try {
-      await onApply(result.matched);
-      onClose();
+      const finished = await onApply(result.matched, {
+        done: (count) => { setDone(count); },
+        stopped: () => stopRef.current,
+      });
+      // Every portrait attached and kept: the page says so, and the panel goes.
+      if (finished.failed === 0 && finished.notKept === 0 && finished.stoppedAt === null) {
+        onClose();
+        return;
+      }
+      setOutcome(finished);
+      setResult(null);
     } finally {
       setWorking(false);
     }
@@ -62,7 +96,7 @@ export function BulkPhotoMatch({ guests, onApply, onClose }: BulkPhotoMatchProps
     <section className="gl-bulk-photos" aria-labelledby={`${id}-title`}>
       <div className="gl-paste__head">
         <h2 className="gl-section-title" id={`${id}-title`}>Match guest photos</h2>
-        <button type="button" className="gl-button gl-button--quiet" onClick={onClose}>Close</button>
+        <button type="button" className="gl-button gl-button--quiet" disabled={working} onClick={onClose}>Close</button>
       </div>
       <p className="gl-field__hint">
         Drop portrait files named after your guests (such as Sarah_Taylor.jpg). Photos are resized on this device, GPS and camera details are removed, and nothing is sent to Venviewer.
@@ -117,22 +151,48 @@ export function BulkPhotoMatch({ guests, onApply, onClose }: BulkPhotoMatchProps
               )}
             </ul>
           )}
+          {working && (
+            <ActivityStatus progress={(done / result.matched.length) * 100}>
+              {`Preparing portraits: ${String(done)} of ${String(result.matched.length)}`}
+            </ActivityStatus>
+          )}
           <div className="gl-actions">
-            {result.matched.length > 0 && (
+            {result.matched.length > 0 && !working && (
               <button
                 type="button"
                 className="gl-button gl-button--primary"
-                aria-busy={working}
-                aria-disabled={working}
                 onClick={() => { void applyAll(); }}
               >
-                {working && <ActivityIndicator size={16} />}
-                {working ? "Preparing portraits…" : `Attach ${counted(result.matched.length, "photo", "photos")}`}
+                {`Attach ${counted(result.matched.length, "photo", "photos")}`}
               </button>
             )}
-            <button type="button" className="gl-button gl-button--quiet" disabled={working} onClick={onClose}>
-              Cancel
-            </button>
+            {working ? (
+              <button type="button" className="gl-button gl-button--quiet" onClick={() => { stopRef.current = true; }}>
+                Stop
+              </button>
+            ) : (
+              <button type="button" className="gl-button gl-button--quiet" onClick={onClose}>
+                Cancel
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
+      {outcome !== null && (
+        <div className="gl-bulk-photos__summary" role="status">
+          <p className="gl-paste__words">{`${counted(outcome.attached, "portrait was", "portraits were")} attached.`}</p>
+          {outcome.stoppedAt !== null && (
+            <p className="gl-field__hint">{`Stopped after ${counted(outcome.stoppedAt, "file", "files")}; the rest were not attached.`}</p>
+          )}
+          {outcome.failed > 0 && (
+            <p className="gl-field__hint">{`${counted(outcome.failed, "file", "files")} could not be read as a picture and ${outcome.failed === 1 ? "was" : "were"} left out. A JPEG, PNG or WebP copy will work.`}</p>
+          )}
+          {outcome.notKept > 0 && (
+            <p className="gl-field__hint">This browser is not keeping files after you leave, so these portraits last only for this visit.</p>
+          )}
+          <div className="gl-actions">
+            <button type="button" className="gl-button gl-button--quiet" onClick={onClose}>Done</button>
           </div>
         </div>
       )}

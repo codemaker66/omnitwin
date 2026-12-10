@@ -1,6 +1,8 @@
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Guest, KitTable } from "../../../lib/guest-list/model.js";
+import type { CropAdjust } from "../../../lib/guest-list/photo-normalize.js";
+import type { PhotoSaveOutcome } from "../../../lib/guest-list/use-guest-photos.js";
 import { TableRing } from "../TableRing.js";
 
 function uuid(n: number): string {
@@ -156,5 +158,67 @@ describe("TableRing", () => {
     expect(screen.getByRole("button", { name: "More seats" }).hasAttribute("disabled")).toBe(false);
     fireEvent.click(screen.getByRole("button", { name: "More seats" }));
     expect(onSeatsChange).toHaveBeenCalledWith(13);
+  });
+
+  it("closes the framing tools when another guest takes the inspected seat, so the earlier guest's file never frames them", async () => {
+    const sarah: Guest = { id: uuid(102), name: "Sarah Taylor", party: "", tableId: TABLE_1.id, seat: 2, photoId: uuid(502) };
+    const daniel: Guest = { id: uuid(101), name: "Daniel Lindsay", party: "", tableId: TABLE_1.id, seat: 1, photoId: uuid(501) };
+    const photoUrls = new Map([
+      [uuid(501), "blob:https://venviewer.com/local-portrait-501"],
+      [uuid(502), "blob:https://venviewer.com/local-portrait-502"],
+    ]);
+    const onAttachPhoto = vi.fn<(guestId: string, file: Blob, adjust?: CropAdjust) => Promise<PhotoSaveOutcome>>()
+      .mockResolvedValue({ ok: true, photoId: uuid(900), kept: true });
+    const ring = (seated: ReadonlyMap<number, Guest>) => (
+      <TableRing
+        table={TABLE_1}
+        seated={seated}
+        photoUrls={photoUrls}
+        moving={null}
+        onChoose={() => undefined}
+        onPlace={() => undefined}
+        onAttachPhoto={onAttachPhoto}
+      />
+    );
+    const { rerender } = render(ring(new Map([[1, daniel], [2, sarah]])));
+    const card = screen.getByTestId("table-ring");
+    fireEvent.click(within(card).getByRole("button", { name: /^Seat 2: Sarah Taylor/ }));
+    const input = within(card).getByLabelText("Choose portrait for Sarah Taylor");
+    const sarahsFile = new File([new Uint8Array([0xff, 0xd8, 0xff])], "sarah.jpg", { type: "image/jpeg" });
+    Object.defineProperty(input, "files", { value: { length: 1, item: () => sarahsFile, 0: sarahsFile }, configurable: true });
+    fireEvent.change(input);
+    await waitFor(() => { expect(onAttachPhoto).toHaveBeenCalledTimes(1); });
+    expect(await within(card).findByRole("button", { name: "Adjust framing" })).toBeTruthy();
+
+    // A swap made elsewhere brings Daniel into seat 2 while it is inspected.
+    rerender(ring(new Map([[1, { ...sarah, seat: 1 }], [2, { ...daniel, seat: 2 }]])));
+    expect(within(card).getByText("Daniel Lindsay")).toBeTruthy();
+    expect(within(card).queryByRole("button", { name: "Adjust framing" })).toBeNull();
+    expect(onAttachPhoto).toHaveBeenCalledTimes(1);
+  });
+
+  it("attaches a pasted portrait once, to the guest of the seat the paste reached", async () => {
+    const onAttachPhoto = vi.fn<(guestId: string, file: Blob, adjust?: CropAdjust) => Promise<PhotoSaveOutcome>>()
+      .mockResolvedValue({ ok: true, photoId: uuid(901), kept: true });
+    render(
+      <TableRing
+        table={TABLE_1}
+        seated={new Map(EIGHT_GUESTS)}
+        photoUrls={new Map()}
+        moving={null}
+        onChoose={() => undefined}
+        onPlace={() => undefined}
+        onAttachPhoto={onAttachPhoto}
+      />,
+    );
+    const card = screen.getByTestId("table-ring");
+    // Mark is inspected; the paste reaches Alice's seat, which has the focus.
+    fireEvent.click(within(card).getByRole("button", { name: /^Seat 3: Mark Khan/ }));
+    const picture = new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47])], "clip.png", { type: "image/png" });
+    fireEvent.paste(within(card).getByRole("button", { name: /^Seat 5: Alice Wallace/ }), {
+      clipboardData: { items: { length: 1, 0: { kind: "file", type: "image/png", getAsFile: () => picture } } },
+    });
+    await waitFor(() => { expect(onAttachPhoto).toHaveBeenCalledTimes(1); });
+    expect(onAttachPhoto).toHaveBeenCalledWith(uuid(105), picture, undefined);
   });
 });

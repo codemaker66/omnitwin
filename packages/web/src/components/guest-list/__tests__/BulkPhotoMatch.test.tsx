@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Guest } from "../../../lib/guest-list/model.js";
-import { BulkPhotoMatch } from "../BulkPhotoMatch.js";
+import { BulkPhotoMatch, type BulkOutcome, type BulkPhotoMatchProps, type BulkProgress } from "../BulkPhotoMatch.js";
 
 function uuid(n: number): string {
   return `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
@@ -13,11 +13,29 @@ const GUESTS: readonly Guest[] = [
   { id: uuid(3), name: "Alex Smith", party: "", tableId: null, seat: null },
 ];
 
+const TWO_GUESTS: readonly Guest[] = [
+  { id: uuid(11), name: "Sarah Taylor", party: "", tableId: null, seat: null },
+  { id: uuid(12), name: "Mark Khan", party: "", tableId: null, seat: null },
+];
+
+function picture(name: string): File {
+  return new File([new Uint8Array([0xff, 0xd8, 0xff])], name, { type: "image/jpeg" });
+}
+
+/** Chooses these files in the panel's file field. */
+function choose(files: readonly File[]): void {
+  const input = screen.getByLabelText("Choose guest portrait files");
+  const list: Record<number | "length" | "item", unknown> = { length: files.length, item: (i: number) => files[i] ?? null };
+  files.forEach((file, i) => { list[i] = file; });
+  Object.defineProperty(input, "files", { value: list, configurable: true });
+  fireEvent.change(input);
+}
+
 afterEach(cleanup);
 
 describe("BulkPhotoMatch", () => {
   it("matches exact filenames, reports ambiguous/unmatched counts without guessing, and applies only exact matches", async () => {
-    const onApply = vi.fn().mockResolvedValue({ attached: 1, failed: 0 });
+    const onApply = vi.fn<BulkPhotoMatchProps["onApply"]>().mockResolvedValue({ attached: 1, failed: 0, notKept: 0, stoppedAt: null });
     const onClose = vi.fn();
 
     render(<BulkPhotoMatch guests={GUESTS} onApply={onApply} onClose={onClose} />);
@@ -44,7 +62,47 @@ describe("BulkPhotoMatch", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Attach 1 photo" }));
     await waitFor(() => { expect(onApply).toHaveBeenCalledTimes(1); });
-    expect(onApply).toHaveBeenCalledWith([{ file: sarah, guestId: uuid(1) }]);
+    const [matches, progress] = onApply.mock.calls[0] ?? [];
+    expect(matches).toEqual([{ file: sarah, guestId: uuid(1) }]);
+    expect(typeof progress?.done).toBe("function");
+    expect(typeof progress?.stopped).toBe("function");
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("says which files were left out and that a browser keeping no files keeps the portraits only for this visit, and stays open until Done", async () => {
+    const onApply = vi.fn<BulkPhotoMatchProps["onApply"]>().mockResolvedValue({ attached: 1, failed: 1, notKept: 1, stoppedAt: null });
+    const onClose = vi.fn();
+    render(<BulkPhotoMatch guests={TWO_GUESTS} onApply={onApply} onClose={onClose} />);
+    choose([picture("Sarah_Taylor.jpg"), picture("Mark_Khan.heic")]);
+    fireEvent.click(screen.getByRole("button", { name: "Attach 2 photos" }));
+
+    expect(await screen.findByText("1 portrait was attached.")).toBeTruthy();
+    expect(screen.getByText("1 file could not be read as a picture and was left out. A JPEG, PNG or WebP copy will work.")).toBeTruthy();
+    expect(screen.getByText("This browser is not keeping files after you leave, so these portraits last only for this visit.")).toBeTruthy();
+    expect(onClose).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Done" }));
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("counts the files as they are prepared, and Stop asks the page to start no further file", async () => {
+    let given: BulkProgress | undefined;
+    let finish: (outcome: BulkOutcome) => void = () => undefined;
+    const onApply = vi.fn<BulkPhotoMatchProps["onApply"]>((_matches, progress) => {
+      given = progress;
+      progress.done(1);
+      return new Promise<BulkOutcome>((resolve) => { finish = resolve; });
+    });
+    render(<BulkPhotoMatch guests={TWO_GUESTS} onApply={onApply} onClose={vi.fn()} />);
+    choose([picture("Sarah_Taylor.jpg"), picture("Mark_Khan.jpg")]);
+    fireEvent.click(screen.getByRole("button", { name: "Attach 2 photos" }));
+
+    expect(await screen.findByText("Preparing portraits: 1 of 2")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Close" }).hasAttribute("disabled")).toBe(true);
+    expect(given?.stopped()).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: "Stop" }));
+    expect(given?.stopped()).toBe(true);
+
+    finish({ attached: 1, failed: 0, notKept: 0, stoppedAt: 1 });
+    expect(await screen.findByText("Stopped after 1 file; the rest were not attached.")).toBeTruthy();
   });
 });

@@ -16,6 +16,11 @@ export const GUEST_LIST_DB = "venviewer-guest-lists";
 export const GUEST_LIST_STORE = "lists";
 export const GUEST_PHOTOS_DB = "venviewer-guest-photos";
 export const GUEST_PHOTOS_STORE = "photos";
+/**
+ * A portrait stored this recently is kept by a tidy-up even when no stored list uses it: another tab may
+ * have attached it a moment ago and not yet saved the list that names it.
+ */
+export const PORTRAIT_PRUNE_GRACE_MS = 60 * 60 * 1000;
 
 /** One normalized portrait kept strictly on this device, keyed by `${planId}:${photoId}`. */
 export interface GuestPhotoRecord {
@@ -29,8 +34,11 @@ export interface GuestPhotoStore {
   remove(planId: string, photoId: string): Promise<void>;
   /** Remove every portrait belonging to `planId` (called when a list is erased or swept). */
   erasePlan(planId: string): Promise<void>;
-  /** Remove any portrait of `planId` whose id is no longer in `keepPhotoIds`. */
-  prunePlan(planId: string, keepPhotoIds: ReadonlySet<string>): Promise<void>;
+  /**
+   * Remove any portrait of `planId` whose id is no longer in `keepPhotoIds`. With `keepStoredSinceMs`,
+   * one stored at or after that moment (or at a moment that cannot be read) is kept as well.
+   */
+  prunePlan(planId: string, keepPhotoIds: ReadonlySet<string>, keepStoredSinceMs?: number): Promise<void>;
   /** Remove any portrait whose plan id is not in `keptPlanIds`. */
   sweepOrphans(keptPlanIds: ReadonlySet<string>): Promise<void>;
 }
@@ -88,14 +96,17 @@ export function createGuestPhotoStore(handle: CacheHandle<unknown>): GuestPhotoS
         // Storage refused: leave best-effort cleanup for the next sweep.
       }
     },
-    async prunePlan(planId, keepPhotoIds) {
+    async prunePlan(planId, keepPhotoIds, keepStoredSinceMs) {
       try {
         const prefix = `${planId}:`;
         const rows = await handle.list();
         for (const row of rows) {
           if (!row.key.startsWith(prefix)) continue;
           const photoId = row.key.slice(prefix.length);
-          if (!keepPhotoIds.has(photoId)) await handle.delete(row.key);
+          if (keepPhotoIds.has(photoId)) continue;
+          // Fails safe: a recent portrait, or one whose moment cannot be read, stays.
+          if (keepStoredSinceMs !== undefined && !(Date.parse(row.stored.storedAt) < keepStoredSinceMs)) continue;
+          await handle.delete(row.key);
         }
       } catch {
         // Best-effort tidy-up only.
@@ -159,8 +170,8 @@ export function guestPhotoStore(): GuestPhotoStore {
     erasePlan: async (planId) => {
       if (await photoDatabaseMayExist()) await inner.erasePlan(planId);
     },
-    prunePlan: async (planId, keepPhotoIds) => {
-      if (await photoDatabaseMayExist()) await inner.prunePlan(planId, keepPhotoIds);
+    prunePlan: async (planId, keepPhotoIds, keepStoredSinceMs) => {
+      if (await photoDatabaseMayExist()) await inner.prunePlan(planId, keepPhotoIds, keepStoredSinceMs);
     },
     sweepOrphans: async (keptPlanIds) => {
       if (await photoDatabaseMayExist()) await inner.sweepOrphans(keptPlanIds);
@@ -434,8 +445,9 @@ export function createGuestListStore(
 
   async function erase(planId: string): Promise<void> {
     try {
-      await handle.delete(planId);
+      // The portraits first, so a list never goes while its pictures stay behind.
       if (photos !== undefined) await photos.erasePlan(planId);
+      await handle.delete(planId);
     } catch {
       // Storage refused: there is nothing more to do for this plan here.
     }

@@ -1,7 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState, type ChangeEvent, type KeyboardEvent as KeyEvent, type ReactElement } from "react";
 import { flushSync } from "react-dom";
 import { getPublicConfig } from "../api/configurations.js";
-import { BulkPhotoMatch } from "../components/guest-list/BulkPhotoMatch.js";
+import { BulkPhotoMatch, type BulkOutcome, type BulkProgress } from "../components/guest-list/BulkPhotoMatch.js";
 import { GuestPanel, type RoomState } from "../components/guest-list/GuestPanel.js";
 import { GuestPaste, type PastedGuest } from "../components/guest-list/GuestPaste.js";
 import { GuestRows, type GuestFilter } from "../components/guest-list/GuestRows.js";
@@ -40,7 +40,7 @@ import {
   swapSeats,
   type MoveRefusal,
 } from "../lib/guest-list/seating.js";
-import { guestListStore, type GuestListStore, type GuestPhotoStore } from "../lib/guest-list/store.js";
+import { PORTRAIT_PRUNE_GRACE_MS, guestListStore, guestPhotoStore, type GuestListStore, type GuestPhotoStore } from "../lib/guest-list/store.js";
 import { useGuestPhotos, type PhotoSaveOutcome } from "../lib/guest-list/use-guest-photos.js";
 import { useGuestListStore } from "../stores/guest-list-store.js";
 import "./GuestListPage.css";
@@ -94,7 +94,7 @@ export default GuestListPage;
  * page stays in its opening state till then, so nothing can be typed over a
  * list the page has not yet seen.
  */
-function useOpenedList(planId: string, store: GuestListStore): boolean {
+function useOpenedList(planId: string, store: GuestListStore, photoStore: GuestPhotoStore): boolean {
   const [read, setRead] = useState(false);
   /** A sweep of this mount removed this plan's list. Kept through React's second run of the effect in development. */
   const sweptHere = useRef(false);
@@ -114,13 +114,24 @@ function useOpenedList(planId: string, store: GuestListStore): boolean {
       if (gone()) return;
       const page = useGuestListStore.getState();
       const mount = { sweptHere: sweptHere.current };
-      if (page.planId !== planId) await page.open(planId, store, undefined, mount);
-      else await page.refresh(mount);
+      if (page.planId !== planId) {
+        await page.open(planId, store, undefined, mount);
+        // A fresh open has no undo to bring a portrait back: one that no stored guest uses (a deleted
+        // guest's, or a portrait replaced, re-framed or removed) leaves the device now. Only when the
+        // stored list was read: a list that could not be read may use any of them.
+        const opened = useGuestListStore.getState();
+        if (!gone() && opened.planId === planId && opened.phase === "ready" && opened.kept && !opened.unread && opened.list !== null) {
+          const inUse = new Set(opened.list.guests.flatMap((guest) => (guest.photoId !== undefined && guest.photoId !== null ? [guest.photoId] : [])));
+          void photoStore.prunePlan(planId, inUse, Date.now() - PORTRAIT_PRUNE_GRACE_MS);
+        }
+      } else {
+        await page.refresh(mount);
+      }
       // In one step with its effects, as when the page state itself changes: the desk is never on the page half set up.
       if (!gone()) flushSync(() => { setRead(true); });
     })();
     return () => { left.abort(); };
-  }, [planId, store]);
+  }, [planId, store, photoStore]);
   return read;
 }
 
@@ -195,7 +206,7 @@ function GuestDesk({
   const phase = useGuestListStore((s) => s.phase);
   const list = useGuestListStore((s) => s.list);
   const room = useRoom(planId);
-  const read = useOpenedList(planId, store);
+  const read = useOpenedList(planId, store, photoStore ?? guestPhotoStore());
   // While this page is here, a save another tab was busy over is tried again; once it has gone, nothing is.
   useEffect(() => {
     useGuestListStore.getState().pageHere();
@@ -506,29 +517,40 @@ function ReadyDesk({ planId, list, room, photoStore, onErase, afterErase }: Read
     return outcome;
   };
 
-  const removeGuestPhoto = async (guestId: string): Promise<void> => {
+  const removeGuestPhoto = (guestId: string): Promise<void> => {
     const guest = list.guests.find((g) => g.id === guestId);
-    const oldPhotoId = guest?.photoId ?? null;
+    if (guest?.photoId === undefined || guest.photoId === null) return Promise.resolve();
+    // The picture leaves the list now, and the device when the list is next opened: Undo can still bring it back until then.
     apply((l) => setGuestPhoto(l, guestId, null));
-    if (oldPhotoId !== null) await photos.remove(oldPhotoId);
     setSaid("Portrait removed.");
+    return Promise.resolve();
   };
 
   const applyBulkPhotos = async (
     matches: readonly { readonly guestId: string; readonly file: File }[],
-  ): Promise<{ readonly attached: number; readonly failed: number }> => {
+    progress: BulkProgress,
+  ): Promise<BulkOutcome> => {
     const updates: { readonly guestId: string; readonly photoId: string }[] = [];
     let failed = 0;
+    let notKept = 0;
+    let done = 0;
     for (const match of matches) {
+      if (progress.stopped()) break;
       const outcome = await photos.attach(match.file);
-      if (outcome.ok) updates.push({ guestId: match.guestId, photoId: outcome.photoId });
-      else failed += 1;
+      if (outcome.ok) {
+        updates.push({ guestId: match.guestId, photoId: outcome.photoId });
+        if (!outcome.kept) notKept += 1;
+      } else {
+        failed += 1;
+      }
+      done += 1;
+      progress.done(done);
     }
     if (updates.length > 0) {
       apply((l) => updates.reduce((acc, item) => setGuestPhoto(acc, item.guestId, item.photoId), l));
       setSaid(`${counted(updates.length, "portrait was", "portraits were")} attached.`);
     }
-    return { attached: updates.length, failed };
+    return { attached: updates.length, failed, notKept, stoppedAt: done < matches.length ? done : null };
   };
 
   const addPasted = (guests: readonly PastedGuest[]): void => {

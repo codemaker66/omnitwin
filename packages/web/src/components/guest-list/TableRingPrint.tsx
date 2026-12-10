@@ -1,4 +1,4 @@
-import { useMemo, type ReactElement } from "react";
+import { useMemo, type CSSProperties, type ReactElement } from "react";
 import type { HostGuideTable } from "../../lib/guest-list/paper.js";
 import { computeTableRingLayout, guestMonogram } from "../../lib/guest-list/table-ring-layout.js";
 
@@ -33,7 +33,12 @@ export function TableRingPrint({ table, photoUrls }: TableRingPrintProps): React
   return (
     <div
       className="gp-ring"
-      style={{ aspectRatio: `${String(layout.width)} / ${String(layout.height)}`, maxWidth: `${String(Math.min(360, layout.width))}px` }}
+      style={{
+        aspectRatio: `${String(layout.width)} / ${String(layout.height)}`,
+        maxWidth: `${String(Math.min(360, layout.width))}px`,
+        // Seats and initials are sized against the ring (GuestPaperPage.css), so a long table prints smaller, never overlapping.
+        "--ring-w": String(layout.width),
+      } as CSSProperties}
       aria-hidden="true"
     >
       <svg
@@ -74,7 +79,7 @@ export function TableRingPrint({ table, photoUrls }: TableRingPrintProps): React
               {guest === undefined ? (
                 <span className="gp-ring__num">{String(spot.seat)}</span>
               ) : photoUrl !== undefined ? (
-                <img className="gp-ring__img" src={photoUrl} alt="" />
+                <img className="gp-ring__img" src={photoUrl} alt="" draggable={false} />
               ) : (
                 <span className="gp-ring__monogram">{guestMonogram(guest.name)}</span>
               )}

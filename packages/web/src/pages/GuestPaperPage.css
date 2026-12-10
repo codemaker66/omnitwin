@@ -587,10 +587,13 @@
   font-size: 14px;
 }
 
+/* Seats and initials are sized in container units over the layout's own width (--ring-w, set by
+   TableRingPrint), so a long table prints smaller rather than overlapping. */
 .gp-ring {
   position: relative;
   width: 100%;
   margin: 4px auto;
+  container-type: inline-size;
 }
 
 .gp-ring__svg {
@@ -615,14 +618,14 @@
   align-items: center;
   justify-content: center;
   box-sizing: border-box;
-  width: 34px;
-  height: 34px;
+  width: calc(3400cqw / var(--ring-w));
+  height: calc(3400cqw / var(--ring-w));
   overflow: hidden;
   border: 1.5px solid var(--house-ink-1);
   border-radius: 50%;
   background: var(--house-paper);
   color: var(--reg-text-1);
-  font: 600 14px/1 var(--house-sans);
+  font: 600 calc(1400cqw / var(--ring-w))/1 var(--house-sans);
   transform: translate(-50%, -50%);
 }
 
@@ -641,7 +644,7 @@
 
 .gp-ring__monogram,
 .gp-ring__num {
-  font-size: 14px;
+  font-size: calc(1400cqw / var(--ring-w));
   line-height: 1;
 }
 
@@ -650,7 +653,7 @@
   --ring-ty: -50%;
   position: absolute;
   color: var(--reg-text-1);
-  font: 500 14px/1.15 var(--house-sans);
+  font: 500 calc(1400cqw / var(--ring-w))/1.15 var(--house-sans);
   white-space: nowrap;
   transform: translate(var(--ring-tx), var(--ring-ty));
 }
@@ -813,8 +816,5 @@
   .gp-host-table { padding: 4mm; border: 1px solid #8c8c8c; background: none; break-inside: avoid; }
   .gp-host-party { font-size: 10.5pt; }
   .gp-ring__table { fill: #f4f4f4; stroke: #111111; }
-  .gp-ring__seat { border-color: #111111; background: #ffffff; font-size: 10.5pt; }
-  .gp-ring__monogram,
-  .gp-ring__num,
-  .gp-ring__label { font-size: 10.5pt; }
+  .gp-ring__seat { border-color: #111111; background: #ffffff; }
 }

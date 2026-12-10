@@ -286,8 +286,38 @@ function recordPrint(): void {
 /** How many times one press records its print: the first, and twice more when a record's save met another tab's copy. */
 const RECORDS_A_PRESS = 3;
 
+/** At most this long a press of Print waits for the Host & VIP guide's portraits. */
+const PORTRAITS_WAIT_MS = 4000;
+
+/** One portrait decoded; one that cannot be prints as its monogram. */
+async function decoded(picture: HTMLImageElement): Promise<void> {
+  if (typeof picture.decode !== "function") return;
+  try {
+    await picture.decode();
+  } catch {
+    // Printed as its monogram.
+  }
+}
+
+/** The portraits read from the device, drawn on the next frames and decoded, or the wait's bound, whichever comes first. Never throws. */
+async function portraitsDrawn(settled: () => Promise<void>): Promise<void> {
+  const drawn = async (): Promise<void> => {
+    await settled();
+    if (typeof requestAnimationFrame === "function") {
+      await new Promise<void>((resolve) => { requestAnimationFrame(() => { requestAnimationFrame(() => { resolve(); }); }); });
+    }
+    const pictures = [...document.querySelectorAll<HTMLImageElement>(".gp-ring__img")];
+    await Promise.all(pictures.map(decoded));
+  };
+  try {
+    await Promise.race([drawn(), new Promise<void>((resolve) => { setTimeout(resolve, PORTRAITS_WAIT_MS); })]);
+  } catch {
+    // A picture that cannot be drawn prints as its monogram.
+  }
+}
+
 /** Print: the fonts, then the version recorded and kept on the device, then the browser's print. */
-function usePrint(): { readonly printing: boolean; readonly print: () => void } {
+function usePrint(beforePrint?: () => Promise<void>): { readonly printing: boolean; readonly print: () => void } {
   const busy = useRef(false);
   /** True only while the button's own call of the browser's print runs: the print it fires is already recorded. */
   const ours = useRef(false);
@@ -383,6 +413,8 @@ function usePrint(): { readonly printing: boolean; readonly print: () => void } 
       // The word that an earlier press was held is put away: this press answers it.
       if (page().notice?.kind === "print-held") page().dismissNotice();
       await fontsLoaded();
+      if (!stillHere()) return;
+      if (beforePrint !== undefined) await beforePrint();
       if (!stillHere()) return;
       const takenUp = page().takeUps;
       // A change still waiting here is kept first. The read below reads nothing while one waits;
@@ -494,7 +526,6 @@ function ReadyPaper({
   const kept = useGuestListStore((s) => s.kept);
   const unread = useGuestListStore((s) => s.unread);
   const notice = useGuestListStore((s) => s.notice);
-  const { printing, print } = usePrint();
   const headingRef = useRef<HTMLHeadingElement>(null);
   const sheet = sheetFrom(search);
   const label = SHEETS.find((entry) => entry.sheet === sheet)?.label ?? "Table plan";
@@ -507,6 +538,8 @@ function ReadyPaper({
     [sheet, list.guests],
   );
   const photos = useGuestPhotos(planId, photoIds, photoStore);
+  // The Host & VIP guide goes to the printer with its portraits read, drawn and decoded.
+  const { printing, print } = usePrint(sheet === "host-guide" ? () => portraitsDrawn(photos.settled) : undefined);
 
   /** Its Close goes with the notice, so the focus goes to the tools' heading. */
   const closeNotice = (): void => {
