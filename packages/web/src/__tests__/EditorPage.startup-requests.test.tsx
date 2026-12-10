@@ -1255,23 +1255,29 @@ describe("a layout still open in the page when the planner is asked for another"
     expect(useEditorStore.getState().isDirty).toBe(true);
   });
 
-  it("says Opening the planner, not the room it opened before, while the plan it opened there is being left", async () => {
+  it("says Opening the planner, not the room it opened before, while the same page leaves the plan it opened there", async () => {
+    useAuthStore.getState().setUser(owner);
+    answerDraftRequests(newPlan("created-1"), newPlan("created-2"));
+    // The plan is still being claimed, so the page stays at the address that names no layout.
+    configApi.claimConfig.mockReturnValueOnce(deferred<Configuration>().promise);
     let land: () => void = () => undefined;
     configApi.publicBatchSave.mockImplementation((configId, pieces, revision) => new Promise<BatchSaveResponse>((resolve) => {
       land = () => { resolve(accepted(configId, pieces, revision)); };
     }));
-    answerDraftRequests(newPlan("created"), newPlan("created-2"));
-    const router = plannerRouter(["/plan?space=reception-room"]);
+    configApi.authBatchSave.mockImplementation((configId, pieces, revision) => new Promise<BatchSaveResponse>((resolve) => {
+      land = () => { resolve(accepted(configId, pieces, revision)); };
+    }));
+    const router = plannerRouter(["/home"]);
     render(<RouterProvider router={router} />);
-    await waitFor(() => { expect(address(router)).toBe("/plan/created?space=reception-room"); });
-    await waitFor(() => { expect(shownLayout()).toBe("created"); });
+    fireEvent.click(await screen.findByRole("link", { name: "Start a new plan" }));
+    await waitFor(() => { expect(shownLayout()).toBe("created-1"); });
     act(() => { useEditorStore.getState().addObject("round-table-6ft", 1, 0, 2); });
-    await pageRendered();
 
-    await act(async () => { await router.navigate("/plan?new=1"); });
+    // The slate's switch to another room, its approval already spent (as on Forward): the plan's work gets its wait.
+    await act(async () => { await router.navigate("/plan?space=reception-room", { state: { leavingLayout: "created-1", approval: "" } }); });
     await waitFor(() => { expect(shownLayout()).toBeNull(); });
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Opening the planner");
     await act(async () => { land(); await Promise.resolve(); });
-    await waitFor(() => { expect(address(router)).toBe("/plan/created-2"); });
+    await waitFor(() => { expect(address(router)).toBe("/plan/created-2?space=reception-room"); });
   });
 });
