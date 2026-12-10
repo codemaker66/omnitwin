@@ -19,6 +19,8 @@ import { counted, sentBackWords } from "./words.js";
 const EMPTY_PHOTO_URLS: ReadonlyMap<string, string> = new Map();
 const GUEST_DRAG_MIME = "application/x-venviewer-seat-guest";
 const PREVIEW_AVATARS_MAX = 6;
+/** Said when a round table is asked for more seats than a round table takes. */
+const ROUND_CAP_WORDS = `A round table takes ${String(ROUND_SEATS_MAX)} seats at most. For more, make it Long or One-sided.`;
 
 // ---------------------------------------------------------------------------
 // The ledger by table: a row a table (its number, the planner's own name for
@@ -285,14 +287,14 @@ function TableEdit({ list, table, seatedCount, onChange, onNotice }: TableEditPr
     // A blank or unreadable number changes nothing, and neither does the same number.
     if (next === list || now === undefined || now === table.seats) {
       setSeats(String(table.seats));
-      if (hitRoundCap) onNotice("Round tables seat up to 12. Switch to Long or One-sided for up to 24 seats.");
+      if (hitRoundCap) onNotice(ROUND_CAP_WORDS);
       return;
     }
     const sentBack = toSeat(next) - toSeat(list);
     onChange((l) => setTableSeats(l, table.id, asked));
     setSeats(String(now));
     if (hitRoundCap) {
-      onNotice("Round tables seat up to 12. Switch to Long or One-sided for up to 24 seats.");
+      onNotice(ROUND_CAP_WORDS);
     } else if (sentBack > 0) {
       onNotice(`Table ${number} now has ${counted(now, "seat", "seats")}. ${sentBackWords(sentBack)}`);
     }

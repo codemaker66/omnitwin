@@ -64,7 +64,7 @@ export function maxSeatsForShape(shape: TableShape | undefined): number {
   return shape === "round" ? ROUND_SEATS_MAX : SEATS_MAX;
 }
 
-/** Visual shape for a kit table: explicit shape wins, else round up to 12 seats and rectangular above 12. */
+/** Visual shape for a kit table: an explicit shape wins; otherwise round for ROUND_SEATS_MAX seats or fewer, rectangular above. */
 export function effectiveTableShape(table: Pick<KitTable, "shape" | "seats">): TableShape {
   return table.shape ?? (table.seats > ROUND_SEATS_MAX ? "rectangular" : "round");
 }
