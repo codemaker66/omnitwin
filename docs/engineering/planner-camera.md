@@ -115,6 +115,11 @@ room stands in for it and the rig recovers once:
   as this recovery counts no hand after a walk. A press or a wheel that stops a glide
   is heard after the glide has ended, so it is a hand. Room, the stage's picture, is
   one press away.
+  The watch is the HUD's own because this recovery's record answers another
+  question: its gesture flag says whether a person or a glide moved the camera
+  since the room arrived, and naming a view does not reset it, while the stage
+  needs whether a person moved it since Room was last named. T-844 is to serve
+  both from one record.
 - One limit remains under the HUD. A touch whose release never reaches the page (an
   app switch mid-touch) keeps the hand on until the room is left, and the stage then
   passes over its arrival; a mouse clears it at its next move over the page.
