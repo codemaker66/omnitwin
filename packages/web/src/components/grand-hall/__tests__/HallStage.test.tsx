@@ -651,6 +651,24 @@ describe("a hand that took the camera while the capture showed, before the hall 
     expect(useHallViewStore.getState().stagePhase).toBe("held");
   });
 
+  it("keeps no press that only selects for its next frame: a click, then the rig's recovery, and the stage takes the camera", () => {
+    render(<HallViewHand />);
+    const { camera, controls } = scene();
+    frame();
+    // A left click selects (the rig's camera buttons are the middle and the right), and is let go before the next frame.
+    pointer("pointerdown", { button: 0, buttons: 1, clientX: 400, clientY: 300 });
+    pointer("pointerup", { button: 0, clientX: 400, clientY: 300 });
+    // The rig's overview of the drawn hall, put there with no hand on the view.
+    camera.position.set(0, 16, 30);
+    controls.target.set(0, 3, 0);
+    controls.update();
+    frame();
+    expect(useHallViewStore.getState().activePreset).toBe("room");
+    render(<HallStage />);
+    expectAt(camera.position, stage().position);
+    expect(useHallViewStore.getState().stagePhase).toBe("held");
+  });
+
   it.each([
     ["a walk", () => { useCockpitStore.getState().setWalkMode(true); }],
     ["a glide", () => {
@@ -856,6 +874,23 @@ describe("a hand that took the camera while the capture showed, before the hall 
     expect(useHallViewStore.getState().activePreset).toBeNull();
   });
 
+  it("judges its first frame against the camera as it mounted: a turn made and let go before any frame ends Room, and the stage leaves the camera", () => {
+    render(<HallViewHand />);
+    const { camera } = scene();
+    // No frame is drawn yet (the canvas is compiling): a right drag turns the camera, and is let go, before the first.
+    pointer("pointerdown", { button: 2, buttons: 2, clientX: 400, clientY: 300 });
+    pointer("pointermove", { buttons: 2, clientX: 460, clientY: 300 });
+    pointer("pointerup", { button: 2, clientX: 460, clientY: 300 });
+    const left = camera.position.clone();
+    expect(left.distanceTo(new Vector3(...HALL_VIEW_POSES.room.position))).toBeGreaterThan(0.1);
+    frame();
+    frame();
+    expect(useHallViewStore.getState().activePreset).toBeNull();
+    render(<HallStage />);
+    expectAt(camera.position, [left.x, left.y, left.z]);
+    expect(useHallViewStore.getState().stagePhase).toBe("off");
+  });
+
   it("knows no hand once it has gone: an arrow held and a press on the canvas after it unmounts", () => {
     const unlisten = registerKeyBindings([{ keys: [{ code: "KeyX" }], run: () => undefined }]);
     try {
@@ -956,6 +991,41 @@ describe("a hand that took the camera while the capture showed, before the hall 
       expectAt(scene().camera.position, HALL_VIEW_POSES.room.position);
       expect(useHallViewStore.getState().stagePhase).toBe("off");
       act(() => { window.dispatchEvent(new KeyboardEvent("keyup", { code: "ArrowLeft", key: "ArrowLeft", bubbles: true })); });
+    } finally {
+      unlisten();
+    }
+  });
+
+  it("ends Room as the view when an arrow held through the walk's end pans the camera after it, and the stage then leaves the camera", () => {
+    const unlisten = registerKeyBindings([{ keys: [{ code: "KeyX" }], run: () => undefined }]);
+    try {
+      render(<HallViewHand />);
+      const { camera, controls } = scene();
+      act(() => { useCockpitStore.getState().setWalkMode(true); });
+      frame();
+      // Walking forward on the arrow as every chunk fails: the walk ends, and the rig puts its overview in its place.
+      act(() => { window.dispatchEvent(new KeyboardEvent("keydown", { code: "ArrowUp", key: "ArrowUp", bubbles: true })); });
+      act(() => {
+        useCockpitStore.getState().setWalkMode(false);
+        camera.position.set(0, 16, 30);
+        controls.target.set(0, 3, 0);
+        controls.update();
+      });
+      frame();
+      // The arrow, still held, now pans the orbit: the rig slides the camera and what it looks at together, two frames.
+      for (let step = 0; step < 2; step += 1) {
+        camera.position.z -= 0.5;
+        controls.target.z -= 0.5;
+        frame();
+      }
+      act(() => { window.dispatchEvent(new KeyboardEvent("keyup", { code: "ArrowUp", key: "ArrowUp", bubbles: true })); });
+      frame();
+      // The HUD's scene code arrives after the pan: the stage leaves the camera where the person panned it.
+      const left = camera.position.clone();
+      render(<HallStage />);
+      expectAt(camera.position, [left.x, left.y, left.z]);
+      expect(useHallViewStore.getState().stagePhase).toBe("off");
+      expect(useHallViewStore.getState().activePreset).toBeNull();
     } finally {
       unlisten();
     }

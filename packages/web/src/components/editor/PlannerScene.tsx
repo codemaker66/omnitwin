@@ -61,6 +61,7 @@ import { useSelectionStore } from "../../stores/selection-store.js";
 import { useToolStore } from "../../stores/tool-store.js";
 import { useCatalogueStore } from "../../stores/catalogue-store.js";
 import { plannerFeatureEnabled } from "../../lib/planner-features.js";
+import { isCameraNavigationPointer } from "../../lib/camera-navigation-pointer.js";
 import { useMarkupStore } from "../../stores/markup-store.js";
 import { useMeasurementStore } from "../../stores/measurement-store.js";
 import { useGuidelineStore } from "../../stores/guideline-store.js";
@@ -172,13 +173,6 @@ declare global {
       activeTool: () => string;
     };
   }
-}
-
-function isCameraNavigationPointer(event: PointerEvent<HTMLDivElement>): boolean {
-  // With the touch arbiter a finger is the camera's only once it orbits or
-  // pinches, which CameraRig marks; a finger placing or lifting is not.
-  if (event.pointerType === "touch") return !plannerFeatureEnabled("touchArbiter");
-  return event.button === 1 || event.button === 2;
 }
 
 function plannerTouchLookEnabled(): boolean {
