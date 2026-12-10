@@ -819,7 +819,9 @@ describe("PlannerScene's camera bounds (T-724)", () => {
 // T-829: under the HUD the stage is drawn only with the modelled hall, so after a capture fails. The HUD's watch on the
 // view (HallViewHand) must already be there while the capture shows, to know whether a hand took the camera meanwhile:
 // the HUD's room hands it in, and the scene mounts it with the canvas, from its first frame, whenever the HUD's scene
-// chunk (with the stage in it) arrives.
+// chunk (with the stage in it) arrives. The canvas here is a stand-in that keeps what it is handed: these cases check
+// which elements the scene hands the canvas, from its first render, and in what order. That the renderer commits them
+// before the first drawn frame and runs their frames in that order is left to the production browser run.
 describe("the HUD's watch on the hall's view (T-829)", () => {
   // The HUD's scene code is fetched on demand, and its first load in a run is cold: on a busy machine that has taken
   // longer than the second a waitFor allows. Loading it once here leaves each test waiting only for its scene to set
@@ -882,5 +884,30 @@ describe("the HUD's watch on the hall's view (T-829)", () => {
     expect(sceneComponent("HallViewHand")).toBeDefined();
     act(() => { useLayoutTimelinePreviewStore.getState().showScheduleGap("Room flip"); });
     expect(sceneComponent("HallViewHand")).toBeUndefined();
+  });
+
+  it("puts the watch away while the Grand Assembly has the camera, and has it back once the Assembly hands the camera back", () => {
+    // A furnished layout the Assembly plays on, in the hall drawn from the opening (no capture here).
+    window.history.replaceState(null, "", "/plan/layout?assembly=accio");
+    try {
+      useHallViewStore.setState({ stage: { skyPx: 48 } });
+      chooseGrandHall();
+      useEditorStore.setState({
+        objects: grandHallDinner180().slice(0, 11).map((item) => placedItemToEditor(item, undefined)), isLoading: false, error: null,
+      });
+      render(underTheHud());
+      expect(sceneComponent("HallViewHand")).toBeDefined();
+      const onCamera = sceneElements().find((child) => typeof child.props.onCamera === "function")?.props.onCamera;
+      if (typeof onCamera !== "function") throw new Error("Missing the Grand Assembly");
+      const assemblyHasCamera = onCamera as (owned: boolean) => void;
+      act(() => { assemblyHasCamera(true); });
+      expect(sceneComponent("HallViewHand")).toBeUndefined();
+      act(() => { assemblyHasCamera(false); });
+      expect(sceneComponent("HallViewHand")).toBeDefined();
+    } finally {
+      recall.resetAssemblyRecallForTests();
+      useEditorStore.setState({ objects: [] });
+      window.history.replaceState(null, "", "/");
+    }
   });
 });

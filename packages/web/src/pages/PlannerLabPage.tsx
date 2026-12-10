@@ -408,6 +408,7 @@ export function PlannerLabPage(): ReactElement {
     const slate = new URLSearchParams(window.location.search).get("plaque") === "slate";
     return (
       <HudFrame
+        // The lab renders its own scene rather than the HUD's room, so it hands the watch in as HudRoom.tsx does (T-829).
         room={ready ? <div className="venviewer-planner-shell hud-lab-room"><PlannerScene viewWatch={<HallViewHand />} /></div> : null}
         plaque={slate ? (
           <div className="pc-root hud-plaque">
