@@ -63,9 +63,10 @@ async function verifyLoadoutAccess(
 }
 
 /**
- * A loadout's photos as the loadout's detail read returns them (GET
+ * A loadout's photos with the detail read's photo fields (GET
  * /venues/:venueId/spaces/:spaceId/loadouts/:id): each with its file's key,
- * name and type, which the web draws the picture from. Every write below
+ * name and type, but without the detail read's signed readUrl; the web reads
+ * the detail again after every write to draw the pictures. Every write below
  * answers in this shape. They used to answer with the bare reference_photos
  * row, which the web could not read, so a photo that had been linked,
  * captioned or moved was reported as a failure and a retry linked it twice.

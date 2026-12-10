@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, createEvent, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { resetAssemblyRecallForTests, useAssemblyRecallStore } from "../../../floor/assembly/recall.js";
 import { grandHallDinner180 } from "../../../floor/assembly/fixture.js";
@@ -23,6 +23,20 @@ import { PlannerCommandDeck } from "../PlannerCommandDeck.js";
 import { GRAND_HALL_ARRIVAL } from "../../../lib/planner-room-arrival.js";
 import { sampleCameraTour } from "../../../lib/camera-tour.js";
 import { setPlannerFeaturesForTesting } from "../../../lib/planner-features.js";
+
+/** A press from the keys (a click with no pointer behind it) whose own time is `at`. */
+function pressFromKeysAt(target: HTMLElement, at: number): void {
+  const event = createEvent.click(target, { detail: 0 });
+  Object.defineProperty(event, "timeStamp", { value: at });
+  fireEvent(target, event);
+}
+
+/** A key held down, repeating. Answers false when the repeat's default (for Enter, another click) was prevented. */
+function heldKey(target: HTMLElement, key: string): boolean {
+  const event = createEvent.keyDown(target, { key });
+  Object.defineProperty(event, "repeat", { value: true });
+  return fireEvent(target, event);
+}
 
 function resetPlannerStores(): void {
   resetAssemblyRecallForTests();
@@ -338,6 +352,36 @@ describe("PlannerCommandDeck", () => {
       expect(present().getAttribute("aria-label")).toBe("Present is hurrying: press to go to the end");
       fireEvent.click(present(), { detail: 0 });
       expect(useAssemblyRecallStore.getState()).toMatchObject({ skipNonce: before + 1, request: null });
+    });
+
+    it("passes each press's own time on: a doubled press is told from a new one by the events' times, not by when they are handled", () => {
+      usePlacementStore.setState({ placedItems: grandHallDinner180().slice(0, 11) });
+      render(<PlannerCommandDeck />);
+      const present = (): HTMLElement => screen.getByTestId("planner-command-action-showcase");
+      // Times far from the clock this test runs on: only the events' own times can decide what follows.
+      const first = 900_000_000;
+      pressFromKeysAt(present(), first);
+      expect(useAssemblyRecallStore.getState().request).toMatchObject({ reason: "replay" });
+      // The Assembly takes the request up and is on.
+      act(() => { useAssemblyRecallStore.setState({ request: null, active: true }); });
+      const before = useAssemblyRecallStore.getState().skipNonce;
+      pressFromKeysAt(present(), first + 150);
+      expect(useAssemblyRecallStore.getState()).toMatchObject({ fast: false, skipNonce: before });
+      pressFromKeysAt(present(), first + 500);
+      expect(useAssemblyRecallStore.getState().fast).toBe(true);
+    });
+
+    it("takes a held Enter as one press: its repeats are stopped before they can become clicks", () => {
+      usePlacementStore.setState({ placedItems: grandHallDinner180().slice(0, 11) });
+      act(() => { useAssemblyRecallStore.setState({ active: true }); });
+      render(<PlannerCommandDeck />);
+      const present = screen.getByTestId("planner-command-action-showcase");
+      const before = useAssemblyRecallStore.getState().skipNonce;
+      expect(heldKey(present, "Enter")).toBe(false);
+      expect(useAssemblyRecallStore.getState()).toMatchObject({ fast: false, skipNonce: before });
+      // The first Enter is a press, and Space acts as it is let go: both are left alone.
+      expect(fireEvent.keyDown(present, { key: "Enter" })).toBe(true);
+      expect(heldKey(present, " ")).toBe(true);
     });
   });
 

@@ -16,7 +16,9 @@
 //
 // The placement store is never written. Skip (a click, a tap or Escape) and
 // cancel (the layout changes, another opens, the planner leaves) both snap
-// every piece to its saved transform at once; reduced motion skips the show.
+// every piece to its saved transform at once; reduced motion skips a show
+// nobody asked for (Present, or a link that names it, still plays: recall.ts),
+// and the show it does play ends on the first press, never played on at speed.
 // ---------------------------------------------------------------------------
 
 import { useCallback, useEffect, useMemo, useRef, type ReactElement } from "react";
@@ -38,7 +40,11 @@ import { presentedPiece, publishFurniturePresentation, type PresentationFrame } 
 import { ACCIO_CAMERA_LANDSCAPE, ACCIO_CAMERA_PORTRAIT, accioWindows, type AccioWindow } from "./accio.js";
 import { assemblySeed, createAssemblyShow, sameLayout, type AssemblyShow } from "./show.js";
 import type { CameraPose } from "./engine.js";
-import { EMPTY_ROOM, consumeAssemblyRequest, markLayoutSeen, releaseHold, speedUpAssembly, takeHold, useAssemblyRecallStore, type AssemblyRequest } from "./recall.js";
+import {
+  EMPTY_ROOM, consumeAssemblyRequest, markLayoutSeen, notePressOverShow, pressBelongsToTheAsking, pressEndsAssembly, releaseHold,
+  speedUpAssembly, takeHold, useAssemblyRecallStore,
+  type AssemblyRequest,
+} from "./recall.js";
 
 /** A beat of the empty hall before the first piece comes, ms. */
 const EMPTY_BEAT_MS = 450;
@@ -361,8 +367,8 @@ export function GrandAssembly({ onCamera }: GrandAssemblyProps): ReactElement {
   useEffect(() => {
     if (request === null) return;
     takeHold();
-    if (prefersReducedMotion()) {
-      // Reduced motion: the layout is simply there.
+    if (prefersReducedMotion() && !request.asked) {
+      // Reduced motion: the layout is simply there, unless someone asked to see it set itself.
       consumeAssemblyRequest(request);
       releaseHold();
       return;
@@ -398,6 +404,13 @@ export function GrandAssembly({ onCamera }: GrandAssemblyProps): ReactElement {
       event.preventDefault();
     };
     const down = (event: PointerEvent): void => {
+      // A new press starts clean. A drag on the room ends with its pointerup and no click, and the click that was
+      // to be kept from the planner would otherwise be the person's next tap, wherever it lands.
+      swallowing = null;
+      swallowClick = false;
+      // Present asks about the press behind its click: one that went down over the show starts no replay as it
+      // lets go (recall.ts, requestAssemblyReplay).
+      notePressOverShow(stage.current.kind !== "idle" || ending.current !== null);
       // The Skip control answers its own presses, in the held ending too: taken here first, a press on it
       // brought the planner back and left the control, now at rest, to read its click as a replay.
       if (event.target instanceof Element && event.target.closest(".assembly-replay") !== null) return;
@@ -406,9 +419,13 @@ export function GrandAssembly({ onCamera }: GrandAssemblyProps): ReactElement {
         if (ending.current !== null) returnPlanner();
         return;
       }
-      // A press is a skip: the first plays the show on at speed, a second goes straight to the end.
-      if (useAssemblyRecallStore.getState().fast) skip();
-      else speedUpAssembly();
+      // A press is a skip: the first plays the show on at speed, a second goes straight to the end. Where the
+      // device asks for reduced motion the first press ends it (recall.ts, pressEndsAssembly). The second click of
+      // the double-click that asked for the show is not a skip: it is still that press, and changes nothing.
+      if (!pressBelongsToTheAsking(event.timeStamp)) {
+        if (pressEndsAssembly(useAssemblyRecallStore.getState().fast, prefersReducedMotion())) skip();
+        else speedUpAssembly();
+      }
       // A press on the room only skips: it does not also select or start a drag.
       const host = canvasHost();
       if (host !== null && event.target instanceof Node && host.contains(event.target)) {
@@ -422,20 +439,34 @@ export function GrandAssembly({ onCamera }: GrandAssemblyProps): ReactElement {
       swallowing = null;
       swallowClick = true;
     };
+    const cancelled = (event: PointerEvent): void => {
+      // The browser took the gesture over (a scroll, a pinch): no release of this press is the show's to keep.
+      if (swallowing === event.pointerId) swallowing = null;
+    };
     const click = (event: MouseEvent): void => {
       if (!swallowClick) return;
       swallowClick = false;
       swallow(event);
+      notePressOverShow(false);
     };
+    // After the click has been answered (Present's own handler runs before this one), the press is over.
+    const pressOver = (): void => { notePressOverShow(false); };
     window.addEventListener("pointerdown", down, true);
     window.addEventListener("pointerup", up, true);
+    window.addEventListener("pointercancel", cancelled, true);
     window.addEventListener("click", click, true);
+    window.addEventListener("click", pressOver);
     return () => {
       window.removeEventListener("pointerdown", down, true);
       window.removeEventListener("pointerup", up, true);
+      window.removeEventListener("pointercancel", cancelled, true);
       window.removeEventListener("click", click, true);
+      window.removeEventListener("click", pressOver);
     };
   }, [get, returnPlanner, skip]);
+  // The press under way is forgotten only as the Assembly leaves: the listeners above are set again whenever one of
+  // their callbacks changes, which can be between a press going down and letting go.
+  useEffect(() => () => { notePressOverShow(false); }, []);
 
   // Leaving (another room, walking, the timeline, a route change): the true state at once.
   const cancelOnLeave = useRef(cancel);

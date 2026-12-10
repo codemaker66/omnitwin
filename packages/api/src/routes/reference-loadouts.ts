@@ -6,6 +6,8 @@ import type { Database } from "../db/client.js";
 import { authenticate } from "../middleware/auth.js";
 import { canManageVenue } from "../utils/query.js";
 import { outerColumn } from "../utils/outer-column.js";
+import type { Env } from "../env.js";
+import { readUrlForUpload } from "./uploads.js";
 
 // ---------------------------------------------------------------------------
 // Zod schemas
@@ -26,13 +28,17 @@ const UpdateLoadoutBody = z.object({
 
 // ---------------------------------------------------------------------------
 // Plugin — loadout CRUD
+//
+// Loadout photos are private venue uploads, so every read is for the venue's
+// own staff: anonymous callers and other venues get 401/403 before any row
+// is read, and each photo is served through a short-lived signed URL.
 // ---------------------------------------------------------------------------
 
 export async function referenceLoadoutRoutes(
   server: FastifyInstance,
-  opts: { db: Database },
+  opts: { db: Database; env: Env },
 ): Promise<void> {
-  const { db } = opts;
+  const { db, env } = opts;
 
   // GET / — venue staff, list loadouts for a space with photo count + cover.
   // Loadout photos are private venue uploads, so their keys are read only by
@@ -61,13 +67,19 @@ export async function referenceLoadoutRoutes(
       return reply.status(404).send({ error: "Space not found", code: "NOT_FOUND" });
     }
 
+    // Count and cover only the photos the detail read will show: files
+    // uploaded into this loadout's own scope. The outer row is named in full
+    // because Drizzle renders ${referenceLoadouts.id} in a select list as a
+    // bare "id", which inside these subqueries means rp.id or f.id instead.
     const rows = await db.select({
       id: referenceLoadouts.id,
       name: referenceLoadouts.name,
       description: referenceLoadouts.description,
       createdAt: referenceLoadouts.createdAt,
-      photoCount: sql<number>`(SELECT count(*)::int FROM reference_photos WHERE loadout_id = ${outerColumn(referenceLoadouts.id)})`,
-      coverFileKey: sql<string | null>`(SELECT f.file_key FROM reference_photos rp JOIN files f ON f.id = rp.file_id WHERE rp.loadout_id = ${outerColumn(referenceLoadouts.id)} ORDER BY rp.sort_order LIMIT 1)`,
+      // Only photos uploaded into this loadout's own scope count or cover it;
+      // the outer row is named in full (outerColumn) inside each subquery.
+      photoCount: sql<number>`(SELECT count(*)::int FROM reference_photos rp JOIN files f ON f.id = rp.file_id AND f.context = 'loadout' AND f.context_id = ${outerColumn(referenceLoadouts.id)} WHERE rp.loadout_id = ${outerColumn(referenceLoadouts.id)})`,
+      coverFileKey: sql<string | null>`(SELECT f.file_key FROM reference_photos rp JOIN files f ON f.id = rp.file_id AND f.context = 'loadout' AND f.context_id = ${outerColumn(referenceLoadouts.id)} WHERE rp.loadout_id = ${outerColumn(referenceLoadouts.id)} ORDER BY rp.sort_order LIMIT 1)`,
     })
       .from(referenceLoadouts)
       .where(and(
@@ -121,7 +133,9 @@ export async function referenceLoadoutRoutes(
       return reply.status(404).send({ error: "Loadout not found", code: "NOT_FOUND" });
     }
 
-    const photos = await db.select({
+    // Only files uploaded to this loadout's own scope are signed, whatever a
+    // reference_photos row points at.
+    const rows = await db.select({
       id: referencePhotos.id,
       fileId: referencePhotos.fileId,
       caption: referencePhotos.caption,
@@ -129,12 +143,23 @@ export async function referenceLoadoutRoutes(
       fileKey: files.fileKey,
       filename: files.filename,
       contentType: files.contentType,
+      visibility: files.visibility,
     })
       .from(referencePhotos)
-      .innerJoin(files, eq(referencePhotos.fileId, files.id))
+      .innerJoin(files, and(
+        eq(referencePhotos.fileId, files.id),
+        eq(files.context, "loadout"),
+        eq(files.contextId, params.data.id),
+      ))
       .where(eq(referencePhotos.loadoutId, params.data.id))
       .orderBy(referencePhotos.sortOrder);
 
+    const photos = await Promise.all(rows.map(async ({ visibility, ...photo }) => ({
+      ...photo,
+      readUrl: await readUrlForUpload(env, photo.fileKey, visibility === "public" ? "public" : "private"),
+    })));
+
+    // The body carries live signed URLs: no shared or browser cache may keep it.
     reply.header("Cache-Control", "private, no-store");
     return { data: { ...loadout, photos } };
   });

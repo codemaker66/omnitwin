@@ -9,13 +9,16 @@
 // seen before it is summoned. The Assembly (GrandAssembly.tsx) takes the hold
 // over once the drawn Grand Hall is there to play in. If the room turns out
 // to be another one, or nothing takes the hold over in time, the furniture is
-// let go as placed: a hold can never hide a layout for good. A replay
+// let go as placed: a hold can never hide a layout for good. On a device that
+// asks for reduced motion nothing is held for an opening nobody asked to see
+// play: the layout is there at once. A replay
 // (Present) is asked for only while the Assembly is on its stage, at rest,
 // over a furnished floor: nothing else would take it up.
 // ---------------------------------------------------------------------------
 
 import { useEffect } from "react";
 import { create } from "zustand";
+import { prefersReducedMotion } from "../../lib/reduced-motion.js";
 import { useEditorStore } from "../../stores/editor-store.js";
 import { usePlacementStore } from "../../stores/placement-store.js";
 import {
@@ -29,6 +32,13 @@ export interface AssemblyRequest {
   /** The layout that opened, or null for a replay of whatever is open. */
   readonly configId: string | null;
   readonly reason: "open" | "replay";
+  /**
+   * Someone asked to see this show: a press on Present, or an opening whose own
+   * link names it (`?assembly=accio`). A show asked for plays even on a device
+   * that asks for reduced motion; one that only came with its layout does not
+   * (Blake, 8 December 2026).
+   */
+  readonly asked: boolean;
 }
 
 interface RecallState {
@@ -101,8 +111,17 @@ let nonce = 0;
 let asked = false;
 /** Whether a layout plays on every open here, seen or not (`?assembly=accio`; set by the planner). */
 let playsEveryOpen = false;
-/** The layout last announced, so a reload of the same layout (a save conflict) does not replay it. */
+/** Whether this open's own link asks for the show (set by the planner): its openings are asked for. */
+let linkAsks = false;
+/** The layout last announced, so a reload of the same layout while the planner stays up does not replay it. */
 let announced: string | null = null;
+/**
+ * The layout that was open, and loading again, when the planner last gave way to the page's loading screen (a save
+ * conflict's reload): the planner coming back over that same layout is not an opening. It is forgotten once the
+ * planner is back, or when a later load begins with the planner still away.
+ */
+let reloading: string | null = null;
+let forgetReloading: ReturnType<typeof setTimeout> | null = null;
 /** A layout that finished loading before the planner said whether it asks for the Assembly. */
 let unannounced: string | null = null;
 
@@ -159,8 +178,11 @@ function announce(configId: string): void {
   unannounced = null;
   // The first-open rule: a layout this device has already seen opens as placed.
   if (!playsEveryOpen && hasSeenLayout(configId)) return;
+  // A device that asks for reduced motion is shown the layout as placed at once, unless this opening's own link
+  // asks for the show: nothing is held for a show that will not play.
+  if (prefersReducedMotion() && !linkAsks) return;
   nonce += 1;
-  useAssemblyRecallStore.setState({ request: { nonce, configId, reason: "open" } });
+  useAssemblyRecallStore.setState({ request: { nonce, configId, reason: "open", asked: linkAsks } });
   holdRoomEmpty();
 }
 
@@ -174,6 +196,9 @@ function layoutOpened(state: EditorState, previous: EditorState): string | null 
 }
 
 useEditorStore.subscribe((state, previous) => {
+  // A load beginning: whatever reload the planner gave way to, it did not come back to it (its own reload began
+  // before it gave way), so the layout this load brings is an opening.
+  if (!previous.isLoading && state.isLoading) reloading = null;
   // This device furnished the layout itself (a save of this same layout went through with pieces in it).
   if (previous.isDirty && !state.isDirty && !previous.isLoading && !state.isLoading
     && state.configId !== null && state.configId === previous.configId && state.objects.length > 0) {
@@ -193,17 +218,53 @@ useEditorStore.subscribe((state, previous) => {
 export const REPLAY_SETTLE_MS = 600;
 
 /**
+ * How long after the press that asked for the show another press is still that press, ms: the second click of a
+ * double-click on Present, or a doubled Enter. Taken as the Skip it would end the show it had just asked for (on
+ * a device that asks for reduced motion) or hurry it (anywhere else). It is measured between the presses' own
+ * times, not the moments they were handled: the page is at its busiest just then, starting the show.
+ */
+export const SAME_PRESS_MS = 500;
+
+/** A press on Present as the planner saw it. */
+export interface AskingPress {
+  /** The press's own time (its event's timeStamp). */
+  readonly at: number;
+  /** From the keys (Enter or Space): no pointer went down for it. */
+  readonly fromKeys: boolean;
+}
+
+/** When the press that last asked for the show happened. */
+let replayAskedAt = Number.NEGATIVE_INFINITY;
+/** Whether the pointer press now under way went down while the show had the room (GrandAssembly's listener). */
+let pressOverShow = false;
+
+/** The Assembly's listener says, as each pointer press begins, whether the show has the room; false once it is over. */
+export function notePressOverShow(over: boolean): void {
+  pressOverShow = over;
+}
+
+/** Whether a press at `at` is still the press that asked for the show. */
+export function pressBelongsToTheAsking(at: number): boolean {
+  return at - replayAskedAt < SAME_PRESS_MS;
+}
+
+/**
  * Ask for the Assembly again over the layout that is open (Present). Only the Assembly on its stage takes a
  * request up, so it is asked for only while the Assembly is there and at rest (a request mid-show starts the show
  * over, and one within REPLAY_SETTLE_MS of its end came with a press meant for the show) and the floor has
- * furniture (an empty floor would hold the room for a show with nothing in it). Returns whether it asked.
+ * furniture (an empty floor would hold the room for a show with nothing in it). A pointer's press is also judged
+ * by when it went down: one that went down while the show had the room ended the show, or brought the planner
+ * back, on its way down, and does not start the show again on its way up, however long it was held. Returns
+ * whether it asked.
  */
-export function requestAssemblyReplay(): boolean {
+export function requestAssemblyReplay(press: AskingPress = { at: performance.now(), fromKeys: true }): boolean {
   const { onStage, active, request, restedAt } = useAssemblyRecallStore.getState();
   if (!onStage || active || request !== null || performance.now() - restedAt < REPLAY_SETTLE_MS) return false;
+  if (!press.fromKeys && pressOverShow) return false;
   if (usePlacementStore.getState().placedItems.length === 0) return false;
   nonce += 1;
-  useAssemblyRecallStore.setState({ request: { nonce, configId: useEditorStore.getState().configId, reason: "replay" } });
+  replayAskedAt = press.at;
+  useAssemblyRecallStore.setState({ request: { nonce, configId: useEditorStore.getState().configId, reason: "replay", asked: true } });
   return true;
 }
 
@@ -218,13 +279,25 @@ export function skipAssemblyToEnd(): void {
 }
 
 /**
- * A press on the Skip, or on Present while the show plays: the first plays it on at speed, a second goes straight
- * to the end. It reads what the Assembly is doing now, not what the last frame drew: the show can end in between.
+ * Whether the next press on the Skip ends the show. It does once the show has been hurried. On a device that asks
+ * for reduced motion it does from the start: a show played on at speed is more motion, so there the Skip is only
+ * ever the way out.
  */
-export function hurryAssembly(): void {
+export function pressEndsAssembly(fast: boolean, reducedMotion: boolean): boolean {
+  return fast || reducedMotion;
+}
+
+/**
+ * A press on the Skip, or on Present while the show plays: the first plays it on at speed, a second goes straight
+ * to the end (on a device that asks for reduced motion the first does: pressEndsAssembly). It reads what the
+ * Assembly is doing now, not what the last frame drew: the show can end in between. A press still within
+ * SAME_PRESS_MS of the one that asked for the show is that same press, and leaves the show alone. `at` is the
+ * press's own time.
+ */
+export function hurryAssembly(at: number = performance.now()): void {
   const { active, fast } = useAssemblyRecallStore.getState();
-  if (!active) return;
-  if (fast) skipAssemblyToEnd();
+  if (!active || pressBelongsToTheAsking(at)) return;
+  if (pressEndsAssembly(fast, prefersReducedMotion())) skipAssemblyToEnd();
   else speedUpAssembly();
 }
 
@@ -239,36 +312,58 @@ export function consumeAssemblyRequest(request: AssemblyRequest): void {
  * mounts there. `elsewhere`: the open room is known not to be one it plays in.
  * `coming`: the Assembly may still play here, but the room is not yet known,
  * so a hold waits for it (up to HOLD_CAP_MS). `always`: a layout plays on
- * every open here, seen or not.
+ * every open here, seen or not. `askedByLink`: this open's own link asks for
+ * the show, so its openings count as asked for and play even on a device that
+ * asks for reduced motion.
  *
  * A stage the Assembly is not yet on is on its way too: the Assembly mounts
  * only once its code is in and the 3D view has built the hall, and that first
  * build can hold the page for seconds (T-742). A hold waits for it until the
  * Assembly is on its stage (`onStage`), up to HOLD_CAP_MS.
  */
-export function useAssemblyRecall(wanted: boolean, stage: boolean, elsewhere: boolean, coming = false, always = false): void {
+export function useAssemblyRecall(
+  wanted: boolean, stage: boolean, elsewhere: boolean, coming = false, always = false, askedByLink = false,
+): void {
   const onStage = useAssemblyRecallStore((state) => state.onStage);
   useEffect(() => {
     if (!wanted) return undefined;
     asked = true;
     playsEveryOpen = always;
+    // Set before any layout is announced below: one already open is announced as asked for, or not, by this.
+    linkAsks = askedByLink;
     // A layout that finished loading before the planner was told, or before
     // this module was even loaded (the planner's code arrives after the layout).
     const open = useEditorStore.getState();
     const loaded = open.configId !== null && !open.isLoading && open.error === null && open.objects.length > 0;
-    if (loaded && open.configId !== announced) announce(open.configId);
+    // Back from a reload of the layout the planner was showing: not an opening. The reload is forgotten after
+    // this mount, not within it, since development mounts the planner twice.
+    if (reloading !== null && forgetReloading === null) {
+      forgetReloading = setTimeout(() => {
+        reloading = null;
+        forgetReloading = null;
+      }, 0);
+    }
+    if (loaded && open.configId === reloading) {
+      announced = reloading;
+      unannounced = null;
+    } else if (loaded && open.configId !== announced) announce(open.configId);
     else if (unannounced !== null && unannounced === open.configId) announce(unannounced);
     return () => {
       asked = false;
       playsEveryOpen = false;
+      linkAsks = false;
       stageComing = false;
-      // Leaving the planner: the next time it opens a layout, that is an opening again.
+      // Leaving the planner: the next time it opens a layout, that is an opening again. Unless the open layout
+      // is loading again (a save conflict's reload), which only has the page show its loading screen in the
+      // planner's place: the planner coming back over that layout is not an opening (`reloading`).
       announced = null;
       unannounced = null;
+      const editor = useEditorStore.getState();
+      if (editor.isLoading) reloading = editor.configId;
       releaseHold();
       useAssemblyRecallStore.setState({ request: null, active: false, fast: false });
     };
-  }, [always, wanted]);
+  }, [always, askedByLink, wanted]);
 
   useEffect(() => {
     if (!wanted || stage || !elsewhere) return;
@@ -289,8 +384,14 @@ export function resetAssemblyRecallForTests(): void {
   stageComing = false;
   asked = false;
   playsEveryOpen = false;
+  linkAsks = false;
   announced = null;
   unannounced = null;
+  reloading = null;
+  if (forgetReloading !== null) clearTimeout(forgetReloading);
+  forgetReloading = null;
+  replayAskedAt = Number.NEGATIVE_INFINITY;
+  pressOverShow = false;
   nonce = 0;
   try { window.localStorage.removeItem(SEEN_KEY); } catch { /* none to forget */ }
   publishFurniturePresentation(null);

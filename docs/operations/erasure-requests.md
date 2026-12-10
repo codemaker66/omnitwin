@@ -206,7 +206,13 @@ Then erase by hand what the booking or the contract does not need (section 3).
 **Still by hand after the route:** an account (step 3's last item); email receipts sent to their address that are
 not about one of their enquiries (`email_sends` by recipient: a planner account's review emails, for example);
 `quotes` and `follow_up_tasks` text; a phone number of theirs typed into free text, such as a supplier arrival's
-contact or note (the route takes out names and addresses, not numbers); any staff text that names them in words other than their full name or address
+contact or note (the route takes out names and addresses, not numbers); their name typed into an arrival on their
+bookings as the supplier, what they do or the door (the bride's mother, who is the client, bringing the favours in
+herself, entered as "Morag Smith (bride's family)"): the route takes names out of an arrival's contact and note only.
+The supplier's name and the door stay as the venue's record of who was in the building (Blake, 12 November 2026), and
+so does the door history's copy of the supplier's name, written with every mark, mark taken back and removal
+(`booking_supplier_arrival_events.supplier_name`): count them among what is kept when you reply (section 4). What
+they do is the office's own words: take their name out of it by hand, or with the office's Change; any staff text that names them in words other than their full name or address
 (their first name on its own, which the route leaves because "Will", "May" or "Rose" are words in other sentences
 too; a full name another live person at the venue also goes by; a name typed differently, a nickname; "the bride");
 an enquiry's in-app notice another enquiry kept here could equally have written (the same name within the same

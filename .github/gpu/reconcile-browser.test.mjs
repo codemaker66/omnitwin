@@ -64,7 +64,7 @@ test('full448 union requires443 CPU and all5 GPU with original54 skips and4 exec
   const result = reconcileBrowser(fixture());
   assert.equal(result.verdict, 'complete-browser-gate-passed');
   assert.deepEqual(result.gpuScope, { required: true, cases: 5, executed: 5 });
-  assert.deepEqual(result.totals, { inventory: 449, cpu: 444, gpu: 5, ordinaryPasses: 391,
+  assert.deepEqual(result.totals, { inventory: 450, cpu: 445, gpu: 5, ordinaryPasses: 392,
     expectedFailures: 4, originalSkips: 54, failed: 0, flaky: 0, retries: 0,
     missing: 0, duplicated: 0, interrupted: 0, unrun: 0 });
 });
@@ -74,9 +74,9 @@ test('outside the GPU scope the complete CPU partition passes and the five GPU c
   const result = reconcileBrowser({ ...input, gpuReport: null, gpuRequired: false });
   assert.equal(result.verdict, 'cpu-browser-gate-passed-gpu-not-in-scope');
   assert.deepEqual(result.gpuScope, { required: false, cases: 5, executed: 0 });
-  assert.equal(result.totals.cpu, 444);
+  assert.equal(result.totals.cpu, 445);
   assert.equal(result.totals.gpu, 0);
-  assert.equal(result.totals.ordinaryPasses, 386);
+  assert.equal(result.totals.ordinaryPasses, 387);
   assert.match(result.limits.at(-1), /not in scope, not passed/);
 });
 rejected('outside the GPU scope a missing CPU case still fails', (input) => {
@@ -103,7 +103,7 @@ const approvedSheetAdditions = [
   'd04ac5b0eb52f15c1dda-3381bf636d92993e3b62',
 ];
 test('the approved-sheet inventory admission adds exactly three ordinary Hallkeeper cases', () => {
-  assert.equal(baseline.inventoryAdmissions.length, 61);
+  assert.equal(baseline.inventoryAdmissions.length, 62);
   assert.deepEqual(baseline.inventoryAdmissions[0].caseIds, [...approvedSheetAdditions].sort());
   for (const id of approvedSheetAdditions) {
     const row = baseline.cases.find((entry) => entry.id === id);
@@ -1256,7 +1256,7 @@ test('the Grand Assembly admission adds three ordinary cases', () => {
     assert.deepEqual(row?.suitePath, ['grand-assembly.spec.ts', 'Grand Assembly behind ?assembly=accio']);
     assert.equal(row?.expectedStatus, 'passed');
   }
-  assert.equal(baseline.cases.filter((entry) => entry.file === 'grand-assembly.spec.ts').length, 3);
+  assert.equal(baseline.cases.filter((entry) => entry.file === 'grand-assembly.spec.ts').length, 4);
   assert.equal(baseline.cases.filter((entry) => entry.expectedStatus === 'passed').length,
     BROWSER_POLICY.total - BROWSER_POLICY.skipped - BROWSER_POLICY.expectedFailures);
   assert.equal(baseline.cases.length, BROWSER_POLICY.total);
@@ -1640,6 +1640,26 @@ test('the Day Board what-changed admission adds one ordinary case to its spec', 
   const row = baseline.cases.find((entry) => entry.id === whatChangedCase);
   assert.equal(row?.file, 'day-board.spec.ts');
   assert.deepEqual(row?.suitePath, ['day-board.spec.ts', 'Day Board']);
+  assert.equal(row?.project, 'chromium');
+  assert.equal(row?.expectedStatus, 'passed');
+  assert.equal(baseline.cases.filter((entry) => entry.expectedStatus === 'passed').length,
+    BROWSER_POLICY.total - BROWSER_POLICY.skipped - BROWSER_POLICY.expectedFailures);
+  assert.equal(baseline.cases.length, BROWSER_POLICY.total);
+});
+
+const askedAssemblyCase = 'f1c17e56d03862f173b0-905d80a7c6ed8583f235';
+test('the asked-for Grand Assembly admission adds one ordinary case to its spec', () => {
+  const admission = baseline.inventoryAdmissions[61];
+  assert.equal(admission.date, '2026-12-09');
+  assert.equal(admission.sourceFile, 'packages/web/e2e/grand-assembly.spec.ts');
+  assert.match(admission.sourceCommit, /^[0-9a-f]{40}$/u);
+  assert.match(admission.sourceFileGitBlobSha256, /^[0-9a-f]{64}$/u);
+  assert.match(admission.inventorySha256, /^[0-9a-f]{64}$/u);
+  assert.equal(admission.expectedStatus, 'passed');
+  assert.deepEqual(admission.caseIds, [askedAssemblyCase]);
+  const row = baseline.cases.find((entry) => entry.id === askedAssemblyCase);
+  assert.equal(row?.file, 'grand-assembly.spec.ts');
+  assert.deepEqual(row?.suitePath, ['grand-assembly.spec.ts', 'Grand Assembly behind ?assembly=accio']);
   assert.equal(row?.project, 'chromium');
   assert.equal(row?.expectedStatus, 'passed');
   assert.equal(baseline.cases.filter((entry) => entry.expectedStatus === 'passed').length,

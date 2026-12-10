@@ -771,6 +771,21 @@ describe("PlannerScene and the Grand Assembly's hold", () => {
     await act(async () => { await import("../../../floor/assembly/GrandAssembly.js"); });
   }
 
+  it("marks an opening as asked for when its own link names the show, and not when the device only remembers it", async () => {
+    const first = render(<PlannerScene />);
+    await act(async () => { await import("../../../floor/assembly/GrandAssembly.js"); });
+    expect(recall.useAssemblyRecallStore.getState().request).toMatchObject({ reason: "open", asked: true });
+    first.unmount();
+    // The same device later, on a plain link: it still plays every open (remembered), but nobody asked this time.
+    // The layout counts as seen by now, so only the remembered choice can announce this opening.
+    const opened = useEditorStore.getState().configId;
+    if (opened === null) throw new Error("no layout is open");
+    recall.markLayoutSeen(opened);
+    window.history.replaceState(null, "", "/plan/layout");
+    await openWithAssemblyCode();
+    expect(recall.useAssemblyRecallStore.getState().request).toMatchObject({ reason: "open", asked: false });
+  });
+
   it("holds the layout while the 3D view is still building the hall, past the hold's limit, and never for good", async () => {
     await openWithAssemblyCode();
     expect(recall.useAssemblyRecallStore.getState().request).toMatchObject({ reason: "open" });
