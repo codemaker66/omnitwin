@@ -1,7 +1,7 @@
 # Browser release verification
 
-The reviewed browser inventory has 450 cases. Four hosted CPU shards execute
-445 cases; the five Twin performance cases execute on the existing RTX 4090
+The reviewed browser inventory has 451 cases. Four hosted CPU shards execute
+446 cases; the five Twin performance cases execute on the existing RTX 4090
 through WSL D3D12. The final hosted job reconciles every case against the
 reviewed inventory, including the original skips and expected failures.
 
@@ -266,6 +266,17 @@ opens as placed and no Skip appears, a double-click on Present plays the
 show, the Skip's first press ends it, and a link that names the show plays it
 as the layout opens (`grand-assembly.spec.ts`); this changes the inventory
 from 449 to 450 and the CPU partition from 444 to 445.
+
+On 10 December 2026 one ordinary case is admitted in a new spec for named
+guest seating and portraits on the guest list, placed after the
+asked-for Grand Assembly's admission: twelve guests are seated at a 12-seat
+round table, their portrait files are matched by name while a file that names
+no guest is never guessed, the table's ring shows the portraits kept on the
+device on both card grounds and in both label modes, a round table stops at 12
+seats, one click swaps two seats and the swap survives a reload, the Host &
+VIP guide prints the ring while Covers holds no name or picture, and deleting
+the list empties both device stores (`guest-list-portraits.spec.ts`); this
+changes the inventory from 450 to 451 and the CPU partition from 445 to 446.
 
 The 30 September admission follows Blake's replacement of the Craft quiz with
 The Amissing Book (T-641). The old quiz's 26 threshold, questionnaire and result
