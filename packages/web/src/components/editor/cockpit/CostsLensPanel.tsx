@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type ChangeEvent, type KeyboardEvent, type ReactElement } from "react";
+import { useCallback, useId, useMemo, useRef, useState, type ChangeEvent, type KeyboardEvent, type ReactElement } from "react";
 import { CircleDollarSign } from "lucide-react";
 import { LensPanel, LensPanelSection, LensPanelMetric } from "./LensPanel.js";
 import { usePlacementStore } from "../../../stores/placement-store.js";
@@ -35,6 +35,9 @@ import { isFigureInProgress, rateFieldMinor } from "../../../lib/rate-field-text
 function minorAsPoundsText(minor: number): string {
   return (minor / 100).toFixed(2).replace(/\.00$/u, "");
 }
+
+/** How long after a composition ends an Enter is taken as the one that confirmed it, in milliseconds. */
+const CONFIRMING_ENTER_MS = 100;
 
 /** What the line under a rate field says while its text stands for no
  *  amount: the rate the totals use, and the form the field reads. */
@@ -97,24 +100,15 @@ function RateField({
   const [judged, setJudged] = useState(false);
   /** Whether the field has focus: only then is text on its way left unmarked. */
   const focused = useRef(false);
-  /** Whether the Enter now arriving may be the one that confirmed a composition.
+  /** The time stamp of the last composition end not yet answered by an Enter.
    *  An Enter during a composition carries the event's own composing mark, but
-   *  Safari ends the composition before the Enter that confirmed it arrives. So
-   *  the flag is raised when a composition ends and lowered once that key has
-   *  passed. Each end replaces any timer still pending, so a composition begun
-   *  as another ends keeps the flag up for its own Enter, and a composition that
-   *  never ends raises nothing. */
-  const composing = useRef(false);
-  const composingTimer = useRef<number | null>(null);
-  const compositionEnded = (): void => {
-    if (composingTimer.current !== null) window.clearTimeout(composingTimer.current);
-    composing.current = true;
-    composingTimer.current = window.setTimeout(() => { composing.current = false; composingTimer.current = null; }, 0);
-  };
-  useEffect(() => {
-    const timer = composingTimer;
-    return () => { if (timer.current !== null) window.clearTimeout(timer.current); };
-  }, []);
+   *  Safari ends the composition first and sends the Enter that confirmed it
+   *  afterwards, no longer composing. So the first Enter after a composition
+   *  ends uses this record up: it is held when its time stamp is within
+   *  CONFIRMING_ENTER_MS of the end, and acts when it comes later. A second
+   *  composition's end replaces the first's; a composition that never ends
+   *  holds nothing. */
+  const compositionEndedAt = useRef<number | null>(null);
   const unreadId = useId();
   /** The rate when this edit began, and the last rate the edit set. */
   const edit = useRef<{ readonly began: number; lastSet: number | null } | null>(null);
@@ -155,7 +149,11 @@ function RateField({
   };
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>): void => {
     // An Enter that an input method is composing with only ends the composition.
-    if (event.key !== "Enter" || event.nativeEvent.isComposing || composing.current) return;
+    if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
+    // So does the first Enter just after a composition ended (Safari's order).
+    const endedAt = compositionEndedAt.current;
+    compositionEndedAt.current = null;
+    if (endedAt !== null && event.nativeEvent.timeStamp - endedAt <= CONFIRMING_ENTER_MS) return;
     // Text it cannot read stays, judged and marked, so the person can fix it;
     // with nothing to fix, Enter leaves the field, as the planner's other fields do.
     if (typed !== null && rateFieldMinor(typed) === null) {
@@ -181,7 +179,7 @@ function RateField({
           aria-describedby={unread ? unreadId : undefined}
           onChange={onChange}
           onKeyDown={onKeyDown}
-          onCompositionEnd={compositionEnded}
+          onCompositionEnd={(event) => { compositionEndedAt.current = event.nativeEvent.timeStamp; }}
           onFocus={() => { focused.current = true; }}
           onBlur={leave}
           data-testid={testId}

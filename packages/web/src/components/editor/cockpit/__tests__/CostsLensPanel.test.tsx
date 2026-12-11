@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, createEvent, fireEvent, render, screen } from "@testing-library/react";
 import type { TradesHallVenueStatus } from "../../../../hooks/use-trades-hall-venue.js";
 
 const venue = vi.hoisted(() => ({ status: "trades-hall" as TradesHallVenueStatus }));
@@ -791,6 +791,77 @@ describe("CostsLensPanel — venue staff keep the example scenario, marked as ex
     fireEvent.change(catering, { target: { value: "46" } });
     fireEvent.keyDown(catering, { key: "Enter" });
     expect(document.activeElement, "Enter in the next field, in the same moment").not.toBe(catering);
+  });
+
+  /** Fires an event carrying the time stamp a browser would give it, so a case needs no real wait. */
+  const fireAt = (target: HTMLElement, event: Event, timeStamp: number): void => {
+    Object.defineProperty(event, "timeStamp", { value: timeStamp });
+    fireEvent(target, event);
+  };
+  const nextTask = async (): Promise<void> => { await act(async () => { await new Promise((resolve) => { setTimeout(resolve, 0); }); }); };
+
+  it("holds the Enter that confirms a composition when it arrives a task later, within the window after the composition ended", async () => {
+    render(<CostsLensPanel />);
+    const field = screen.getByTestId<HTMLInputElement>("cost-room-hire");
+    const region = screen.getByTestId("cost-rate-announcement");
+    act(() => { field.focus(); });
+    fireEvent.compositionStart(field);
+    fireEvent.change(field, { target: { value: "2,800" } });
+    fireAt(field, createEvent.compositionEnd(field), 10_000);
+    await nextTask();
+    fireAt(field, createEvent.keyDown(field, { key: "Enter" }), 10_040);
+    expect(document.activeElement, "an Enter 40 ms after the composition ended, a task later").toBe(field);
+    expect(region.textContent).toBe("");
+  });
+
+  it("acts on an Enter that comes well after the composition ended", () => {
+    render(<CostsLensPanel />);
+    const field = screen.getByTestId<HTMLInputElement>("cost-room-hire");
+    act(() => { field.focus(); });
+    fireEvent.compositionStart(field);
+    fireEvent.change(field, { target: { value: "2,800" } });
+    fireAt(field, createEvent.compositionEnd(field), 10_000);
+    fireAt(field, createEvent.keyDown(field, { key: "Enter" }), 10_200);
+    expect(document.activeElement, "an Enter 200 ms after the composition ended").not.toBe(field);
+  });
+
+  it("holds only one Enter in the window after a composition ends", () => {
+    render(<CostsLensPanel />);
+    const field = screen.getByTestId<HTMLInputElement>("cost-room-hire");
+    act(() => { field.focus(); });
+    fireEvent.compositionStart(field);
+    fireEvent.change(field, { target: { value: "2,80" } });
+    fireAt(field, createEvent.compositionEnd(field), 10_000);
+    fireAt(field, createEvent.keyDown(field, { key: "Enter" }), 10_010);
+    expect(field.getAttribute("aria-invalid"), "the confirming Enter").toBeNull();
+    fireAt(field, createEvent.keyDown(field, { key: "Enter" }), 10_020);
+    expect(field.getAttribute("aria-invalid"), "a second Enter inside the window").toBe("true");
+  });
+
+  it("holds the confirming Enter of a second composition begun as the first ends, when it arrives a task later", async () => {
+    render(<CostsLensPanel />);
+    const field = screen.getByTestId<HTMLInputElement>("cost-room-hire");
+    act(() => { field.focus(); });
+    fireEvent.compositionStart(field);
+    fireEvent.change(field, { target: { value: "2" } });
+    fireAt(field, createEvent.compositionEnd(field), 10_000);
+    fireEvent.compositionStart(field);
+    fireEvent.change(field, { target: { value: "2,800" } });
+    fireAt(field, createEvent.compositionEnd(field), 10_300);
+    await nextTask();
+    fireAt(field, createEvent.keyDown(field, { key: "Enter" }), 10_320);
+    expect(document.activeElement, "the Enter that confirmed the second composition").toBe(field);
+    fireAt(field, createEvent.keyDown(field, { key: "Enter" }), 10_330);
+    expect(document.activeElement, "the next Enter leaves").not.toBe(field);
+  });
+
+  it("acts on an Enter when no composition has happened", () => {
+    render(<CostsLensPanel />);
+    const field = screen.getByTestId<HTMLInputElement>("cost-room-hire");
+    act(() => { field.focus(); });
+    fireEvent.change(field, { target: { value: "2,800" } });
+    fireAt(field, createEvent.keyDown(field, { key: "Enter" }), 10_000);
+    expect(document.activeElement).not.toBe(field);
   });
 
   it("starts a new edit, in a field left with kept text, from the rate as it then is", () => {
