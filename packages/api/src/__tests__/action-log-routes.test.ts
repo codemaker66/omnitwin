@@ -208,3 +208,31 @@ describe("action-log routes: source contract (db-dependent invariants)", () => {
     expect(index).toContain('prefix: "/configurations/:configId/actions"');
   });
 });
+
+describe("action-log routes: the server's rate limit", () => {
+  it("answers 429 once a quick run of requests reaches the limit, to a read and to a write", async () => {
+    // A server of its own, so the limit counts from nothing.
+    const limited = await buildServer();
+    try {
+      const answers: { readonly status: number; readonly limited: boolean }[] = [];
+      for (let n = 0; n < 110 && !answers.some((answer) => answer.limited); n += 1) {
+        const answer = await limited.inject({ method: "GET", url: `/configurations/${CONFIG_ID}/actions` });
+        answers.push({ status: answer.statusCode, limited: answer.body.includes("RATE_LIMITED") });
+      }
+      const first = answers.find((answer) => answer.limited);
+      expect(first?.status).toBe(429);
+      expect(answers.filter((answer) => !answer.limited).every((answer) => answer.status === 401)).toBe(true);
+
+      const write = await limited.inject({
+        method: "POST",
+        url: `/configurations/${CONFIG_ID}/actions`,
+        headers: { authorization: `Bearer ${token()}` },
+        payload: batchBody([action("6f9619ff-8b86-4d01-b42d-00cf4fc964ff")]),
+      });
+      expect(write.statusCode).toBe(429);
+      expect(write.json<{ code: string }>().code).toBe("RATE_LIMITED");
+    } finally {
+      await limited.close();
+    }
+  });
+});

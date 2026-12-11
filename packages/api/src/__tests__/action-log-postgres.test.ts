@@ -2,9 +2,9 @@ import Fastify, { type FastifyInstance } from "fastify";
 import { randomUUID } from "node:crypto";
 import { Pool } from "pg";
 import { drizzle } from "drizzle-orm/node-postgres";
-import { eq } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { ACTION_LOG_MAX_BATCH, ACTION_LOG_MAX_REQUEST_BYTES, ACTION_MAX_BYTES, utf8ByteLength } from "@omnitwin/types";
+import { ACTION_LOG_MAX_BATCH, ACTION_LOG_MAX_REQUEST_BYTES, ACTION_MAX_BYTES, storedJsonBytes, utf8ByteLength } from "@omnitwin/types";
 import * as schema from "../db/schema.js";
 import { ACTION_LOG_READ_PAGE_BYTES, actionLogRoutes } from "../routes/action-log.js";
 
@@ -111,23 +111,45 @@ describe.skipIf(target === undefined)("the action log on migrated PostgreSQL: wh
     await server.register(actionLogRoutes, { db, prefix: "/configurations/:configId/actions" });
     await server.ready();
   });
-  afterAll(async () => { await server?.close(); await pool?.end(); });
+  /** Every fixture row this suite makes, removed when it ends: the database
+   *  is shared with other suites and people. */
+  const made = { venues: [] as string[], spaces: [] as string[], users: [] as string[], configurations: [] as string[] };
+
+  afterAll(async () => {
+    await server?.close();
+    if (made.venues.length > 0) {
+      await db.transaction(async (tx) => {
+        if (made.configurations.length > 0) {
+          await tx.delete(schema.actionLog).where(inArray(schema.actionLog.configurationId, made.configurations));
+          await tx.delete(schema.configurations).where(inArray(schema.configurations.id, made.configurations));
+        }
+        if (made.spaces.length > 0) await tx.delete(schema.spaces).where(inArray(schema.spaces.id, made.spaces));
+        await tx.delete(schema.venues).where(inArray(schema.venues.id, made.venues));
+        if (made.users.length > 0) await tx.delete(schema.users).where(inArray(schema.users.id, made.users));
+      });
+    }
+    await pool?.end();
+  });
 
   /** A planner's own layout at a venue of its own. */
   async function plannersLayout(): Promise<{ readonly planner: Actor; readonly configId: string }> {
     const venueId = randomUUID();
+    made.venues.push(venueId);
     await db.insert(schema.venues).values({ id: venueId, name: "TEST ONLY action log", slug: `action-log-${venueId}`, address: "Disposable fixture" });
     const spaceId = randomUUID();
+    made.spaces.push(spaceId);
     await db.insert(schema.spaces).values({
       id: spaceId, venueId, name: "Grand Hall", slug: `room-${spaceId}`, widthM: "21", lengthM: "10.5", heightM: "7",
       floorPlanOutline: OUTLINE, sortOrder: 0,
     });
     const plannerId = randomUUID();
+    made.users.push(plannerId);
     await db.insert(schema.users).values({ id: plannerId, email: `${plannerId}@action-log.invalid`, name: "Fixture planner", role: "planner", venueId: null });
     const [config] = await db.insert(schema.configurations).values({
       venueId, spaceId, userId: plannerId, name: "TEST ONLY dinner", layoutStyle: "custom", isPublicPreview: false, visibility: "private",
     }).returning({ id: schema.configurations.id });
     if (config === undefined) throw new Error("Configuration fixture missing");
+    made.configurations.push(config.id);
     return { planner: { id: plannerId, role: "planner", venueId: null, platformRole: "none" }, configId: config.id };
   }
 
@@ -245,23 +267,67 @@ describe.skipIf(target === undefined)("the action log on migrated PostgreSQL: wh
     }
   });
 
+  it("answers 500 without limits when PostgreSQL fails for any other reason, so the planner waits rather than gives up", async () => {
+    for (const code of ["23503", "40001"]) {
+      const failing = new Proxy(db, {
+        get(target, property, receiver) {
+          if (property !== "insert") return Reflect.get(target, property, receiver) as unknown;
+          const failure = Object.assign(new Error("Failed query: insert into action_log"), { cause: { code } });
+          return () => ({ values: () => ({ onConflictDoNothing: () => ({ returning: () => Promise.reject(failure) }) }) });
+        },
+      });
+      const app = Fastify();
+      await app.register(actionLogRoutes, { db: failing, prefix: "/configurations/:configId/actions" });
+      await app.ready();
+      try {
+        const { planner, configId } = await plannersLayout();
+        const answer = await app.inject({
+          method: "POST", url: `/configurations/${configId}/actions`, headers: bearer(planner),
+          payload: { batchId: randomUUID(), revision: 5, actions: [gesture(planner.id, "Edit note", [piece(1, 0)], [])] },
+        });
+        expect(answer.statusCode, code).toBe(500);
+        expect(answer.json<{ limits?: unknown }>().limits, code).toBeUndefined();
+      } finally {
+        await app.close();
+      }
+    }
+  });
+
+  it("refuses by name an action of numbers under the cap by its JSON and over it as stored, and a null payload", async () => {
+    const { planner, configId } = await plannersLayout();
+    const numbers = { ...gesture(planner.id, "Edit note", [], []), payload: Array.from({ length: 10_000 }, () => 1e308) };
+    expect(utf8ByteLength(JSON.stringify(numbers))).toBeLessThan(ACTION_MAX_BYTES);
+    const refused = await post(planner, configId, [numbers]);
+    expect(refused.statusCode, refused.body.slice(0, 300)).toBe(400);
+    expect(refused.json<{ details: readonly { readonly path: readonly unknown[] }[]; limits: unknown }>())
+      .toMatchObject({ details: [{ path: ["actions", 0] }], limits: LIMITS });
+
+    const empty = await post(planner, configId, [{ ...gesture(planner.id, "Edit note", [], []), payload: null }]);
+    expect(empty.statusCode, empty.body.slice(0, 300)).toBe(400);
+    expect(empty.json<{ details: readonly { readonly path: readonly unknown[] }[] }>().details.map((issue) => issue.path))
+      .toEqual([["actions", 0, "payload"]]);
+    expect(await storedIds(configId)).toEqual([]);
+  });
+
   it("stores an action exactly at the cap in multi-byte text, refuses one byte over by name, and states its limits", async () => {
     const { planner, configId } = await plannersLayout();
+    // Sized by the JSON as PostgreSQL stores it, the cap's own measure.
     const ofBytes = (bytes: number) => {
       const base = gesture(planner.id, "Edit note", [], []);
-      const room = bytes - utf8ByteLength(JSON.stringify({ ...base, payload: "" }));
+      const room = bytes - storedJsonBytes({ ...base, payload: "" });
       const emoji = Math.floor(room / 4);
       const twoByte = Math.floor((room - emoji * 4) / 2);
       return { ...base, payload: "\u{1F95C}".repeat(emoji) + "é".repeat(twoByte) + "a".repeat(room - emoji * 4 - twoByte * 2) };
     };
     const atCap = ofBytes(ACTION_MAX_BYTES);
-    expect(utf8ByteLength(JSON.stringify(atCap))).toBe(ACTION_MAX_BYTES);
+    expect(storedJsonBytes(atCap)).toBe(ACTION_MAX_BYTES);
+    expect(utf8ByteLength(JSON.stringify(atCap))).toBeLessThan(ACTION_MAX_BYTES);
     const taken = await post(planner, configId, [atCap]);
     expect(taken.statusCode, taken.body.slice(0, 300)).toBe(200);
     expect(taken.json()).toEqual({ data: { accepted: 1, duplicates: 0, limits: LIMITS } });
 
     const over = ofBytes(ACTION_MAX_BYTES + 1);
-    expect(utf8ByteLength(JSON.stringify(over))).toBe(ACTION_MAX_BYTES + 1);
+    expect(storedJsonBytes(over)).toBe(ACTION_MAX_BYTES + 1);
     const refused = await post(planner, configId, [over]);
     expect(refused.statusCode).toBe(400);
     expect(refused.json<{ details: readonly { readonly path: readonly unknown[] }[]; limits: unknown }>())
@@ -364,5 +430,141 @@ describe.skipIf(target === undefined)("the action log on migrated PostgreSQL: wh
     expect(typeof entry?.["ordinal"]).toBe("number");
     expect(typeof entry?.["batchId"]).toBe("string");
     expect(Number.isNaN(Date.parse(String(entry?.["receivedAt"])))).toBe(false);
+  });
+
+  it("sends a read as JSON, and an entry with no inverse with its inverse as null", async () => {
+    const { planner, configId } = await plannersLayout();
+    const action = { ...gesture(planner.id, "Summarise", [], []), inverse: null };
+    expect((await post(planner, configId, [action])).statusCode).toBe(200);
+    const answer = await server.inject({ method: "GET", url: `/configurations/${configId}/actions`, headers: bearer(planner) });
+    expect(answer.headers["content-type"]).toBe("application/json; charset=utf-8");
+    const [entry] = answer.json<{ data: Page }>().data.entries as readonly Record<string, unknown>[];
+    expect(entry?.["inverse"]).toBeNull();
+  });
+
+  it("ends a page at its row limit: three small rows at a limit of two, and 101 rows at the default of 100", async () => {
+    const three = await plannersLayout();
+    const small: string[] = [];
+    for (let n = 0; n < 3; n += 1) small.push(await storeEntry(three.configId, three.planner.id, 10, null));
+    const two = await server.inject({ method: "GET", url: `/configurations/${three.configId}/actions?limit=2`, headers: bearer(three.planner) });
+    const twoPage = two.json<{ data: Page }>().data;
+    expect(twoPage.entries.map((entry) => entry.id)).toEqual(small.slice(0, 2));
+    expect(twoPage.hasMore).toBe(true);
+
+    const many = await plannersLayout();
+    const ids: string[] = [];
+    for (let n = 0; n < 101; n += 1) ids.push(await storeEntry(many.configId, many.planner.id, 10, null));
+    const first = await readPage(many.planner, many.configId);
+    expect(first.entries.map((entry) => entry.id)).toEqual(ids.slice(0, 100));
+    expect(first.hasMore).toBe(true);
+    const rest = await readPage(many.planner, many.configId, first.nextAfter);
+    expect(rest.entries.map((entry) => entry.id)).toEqual(ids.slice(100));
+    expect(rest.hasMore).toBe(false);
+  });
+
+  it("counts every number at exactly the length PostgreSQL writes for it, never less", async () => {
+    // A fixed stream of numbers: the extremes, negative zero, integers past
+    // 2^53, long fractions, and exponents of both signs.
+    const numbers: number[] = [
+      1e308, -1e308, Number.MAX_VALUE, -Number.MAX_VALUE, 5e-324, -5e-324, Number.MIN_VALUE, 0, -0,
+      2 ** 53, 2 ** 53 + 2, -(2 ** 60), 2 ** 64, 1e21, 1e20 + 1, 123456789012345680000, 0.1 + 0.2, 1 / 3,
+      6.123233995736766e-17, -1.8369701987210297e-16, 1e-7, -1.5e-7, 1e-6, 123.456, 1.7976931348623157e308,
+    ];
+    let seed = 20_261_212;
+    const next = (): number => { seed = (seed * 16_807) % 2_147_483_647; return seed / 2_147_483_647; };
+    for (let n = 0; n < 4_000; n += 1) {
+      const sign = next() < 0.5 ? -1 : 1;
+      const value = n % 4 === 0 ? sign * next() * 10 ** Math.floor(next() * 616 - 308)
+        : n % 4 === 1 ? sign * Math.floor(next() * 2 ** 63)
+        : n % 4 === 2 ? sign * (next() / 3) * 10 ** Math.floor(next() * 40 - 20)
+        : sign * Number.parseFloat(`${(next() * 9 + 1).toFixed(Math.floor(next() * 17))}e${String(Math.floor(next() * 640 - 320))}`);
+      numbers.push(Number.isFinite(value) ? value : sign);
+    }
+    const written = await pool.query<{ bytes: number }>(
+      "SELECT octet_length(element::text) AS bytes FROM jsonb_array_elements($1::jsonb) WITH ORDINALITY AS t(element, position) ORDER BY position",
+      [JSON.stringify(numbers)],
+    );
+    const actual = written.rows.map((row) => row.bytes);
+    expect(actual).toHaveLength(numbers.length);
+    const counted = numbers.map((value) => storedJsonBytes(value));
+    expect(numbers.filter((_, index) => (counted[index] ?? 0) < (actual[index] ?? 0))).toEqual([]);
+    expect(counted).toEqual(actual);
+
+    // Whole values: separators, escapes, multi-byte text and nesting.
+    const values: readonly unknown[] = [
+      numbers.slice(0, 500),
+      { label: "Place \"Round\" \\ table\n\u0001", notes: "Café \u{1F95C}", nested: { a: [1e21, 5e-324, null, true, {}, []] } },
+      { added: [{ object: { positionX: -8.12345678901234, rotationY: 6.123233995736766e-17 }, index: 0 }] },
+    ];
+    for (const value of values) {
+      const result = await pool.query<{ bytes: number }>("SELECT octet_length($1::jsonb::text) AS bytes", [JSON.stringify(value)]);
+      expect(storedJsonBytes(value)).toBe(result.rows[0]?.bytes);
+    }
+  });
+
+  it("stops weighing at the first row past the budget: a page behind many heavy rows costs what it costs behind two", async () => {
+    // Rows as heavy as numbers made them before the cap counted the stored
+    // form: each about 3.3 MB of text as stored, so two pass the budget.
+    const heavyPayload = Array.from({ length: 10_600 }, () => 1e308);
+    async function heavyRows(configId: string, plannerId: string, count: number): Promise<void> {
+      await db.insert(schema.actionLog).values(Array.from({ length: count }, () => ({
+        id: randomUUID(), configurationId: configId, batchId: randomUUID(), revision: 1, submittedBy: plannerId,
+        actor: { kind: "operator" }, intent: "object.place", payload: heavyPayload, inverse: null,
+        provenance: { surface: "planner" }, recordedTs: new Date(),
+      })));
+    }
+    const two = await plannersLayout();
+    await heavyRows(two.configId, two.planner.id, 2);
+    const many = await plannersLayout();
+    await heavyRows(many.configId, many.planner.id, 62);
+
+    async function quickestRead(planner: Actor, configId: string): Promise<{ readonly ms: number; readonly page: Page }> {
+      let quickest = Number.POSITIVE_INFINITY;
+      let page: Page | null = null;
+      for (let run = 0; run < 3; run += 1) {
+        const started = performance.now();
+        page = await readPage(planner, configId);
+        quickest = Math.min(quickest, performance.now() - started);
+      }
+      if (page === null) throw new Error("no read");
+      return { ms: quickest, page };
+    }
+    const behindTwo = await quickestRead(two.planner, two.configId);
+    const behindMany = await quickestRead(many.planner, many.configId);
+    expect(behindTwo.page.entries).toHaveLength(1);
+    expect(behindMany.page.entries).toHaveLength(1);
+    expect(behindMany.page.hasMore).toBe(true);
+    // Weighing all sixty-two rows costs many times weighing two; within
+    // three times and a fifth of a second, it weighed no more than two.
+    expect(behindMany.ms).toBeLessThan(behindTwo.ms * 3 + 200);
+  });
+
+  it("never sends a page heavier than the budget plus one stored row at the cap", async () => {
+    const { planner, configId } = await plannersLayout();
+    // Actions of numbers taken at the cap as stored: each row's text, as the read
+    // weighs and sends it, is the cap's worth, not 44 times it.
+    const base = { ...gesture(planner.id, "Edit note", [], []), payload: [] as number[] };
+    const each = storedJsonBytes(1.2345678901234567e300) + 2;
+    const count = Math.floor((ACTION_MAX_BYTES - storedJsonBytes(base)) / each);
+    const atCap = () => ({ ...gesture(planner.id, "Edit note", [], []), payload: Array.from({ length: count }, () => 1.2345678901234567e300) });
+    for (let n = 0; n < 5; n += 1) {
+      const answer = await post(planner, configId, [atCap()]);
+      expect(answer.statusCode, answer.body.slice(0, 300)).toBe(200);
+    }
+    const stored = await weights(configId);
+    expect(stored.every((bytes) => bytes <= ACTION_MAX_BYTES)).toBe(true);
+
+    let after = 0;
+    const seen: string[] = [];
+    for (;;) {
+      const page = await readPage(planner, configId, after);
+      const weight = page.entries.reduce((sum, entry) => sum + (stored[seen.length + page.entries.indexOf(entry)] ?? 0), 0);
+      expect(weight).toBeLessThanOrEqual(ACTION_LOG_READ_PAGE_BYTES + ACTION_MAX_BYTES);
+      expect(page.entries.length === 1 || weight <= ACTION_LOG_READ_PAGE_BYTES).toBe(true);
+      seen.push(...page.entries.map((entry) => entry.id));
+      if (!page.hasMore) break;
+      after = page.nextAfter;
+    }
+    expect(seen).toEqual(await storedIds(configId));
   });
 });

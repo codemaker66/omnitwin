@@ -1,4 +1,4 @@
-import type { FastifyError, FastifyInstance } from "fastify";
+import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { eq, and, isNull, sql } from "drizzle-orm";
 import {
@@ -59,15 +59,18 @@ export const ACTION_LOG_READ_MAX_LIMIT = 100;
 /**
  * The most a read page carries: the stored text of each row's payload plus
  * its inverse, in bytes, as PostgreSQL writes jsonb out (with a space after
- * each ':' and ','), counted by PostgreSQL so the route never loads a row it
- * will not send. A page always holds at least one row. 6,553,600 is 100 times
- * the 64 KiB cap that stood before 10 December 2026: a default page of history
- * stored before then comes back whole, so a tab on an older planner, which
- * takes fewer rows than it asked for as the end, is not cut short on old data;
- * and the worst default page costs about what it could cost before. Old rows
- * were capped in UTF-16 units of compact JSON, so 100 old rows each near that
- * cap, in text with many separators or characters over one byte, can still
- * weigh more than this and be cut.
+ * each ':' and ',', and each number in full decimal), counted by PostgreSQL
+ * so the route never loads a row it will not send. A page always holds at
+ * least one row. A row stored since the cap counted the stored form weighs at
+ * most ACTION_MAX_BYTES, so a page weighs at most this budget, or one such
+ * row. 6,553,600 is 100 times the 64 KiB cap that stood before 10 December
+ * 2026: most default pages of history stored before then come back whole, so
+ * a tab on an older planner, which takes fewer rows than it asked for as the
+ * end, is rarely cut short on old data. Old rows were capped in UTF-16 units
+ * of compact JSON, so 100 old rows near that cap can still weigh more than
+ * this and be cut: text with many separators or characters over one byte, and
+ * above all numbers, which jsonb writes out in full (1e308 is 309 digits), so
+ * one old row of numbers can weigh up to about 3.4 MB.
  */
 export const ACTION_LOG_READ_PAGE_BYTES = 6_553_600;
 
@@ -141,14 +144,19 @@ export async function actionLogRoutes(
 ): Promise<void> {
   const { db } = opts;
 
-  // A body over the route's limit is refused before the handler runs; its
-  // answer states the limits too. Every other error goes on, unchanged, to
-  // the server's own handler.
-  server.setErrorHandler((error: FastifyError, _request, reply) => {
-    if (error.code === "FST_ERR_CTP_BODY_TOO_LARGE") {
-      return reply.status(413).send({ error: "Request body is too large", code: "PAYLOAD_TOO_LARGE", limits: ACTION_LOG_LIMITS });
+  // A body over the route's limit is refused before the handler runs, by the
+  // server's own error handler like every other error (a rate-limited request
+  // keeps its 429). Its answer is given the limits too, so a sender can tell
+  // this route from an older one.
+  server.addHook("onSend", async (_request, reply, payload: unknown) => {
+    if (reply.statusCode !== 413 || typeof payload !== "string") return payload;
+    try {
+      const body: unknown = JSON.parse(payload);
+      if (body === null || typeof body !== "object" || Array.isArray(body)) return payload;
+      return JSON.stringify({ ...body, limits: ACTION_LOG_LIMITS });
+    } catch {
+      return payload;
     }
-    throw error;
   });
 
   // POST /configurations/:configId/actions — authenticated batch append.
@@ -234,31 +242,45 @@ export async function actionLogRoutes(
     }
 
     const { after, limit } = query.data;
-    // The candidates are the next limit + 1 rows by ordinal. PostgreSQL weighs
-    // each, keeps the rows whose running total stays within the budget (the
-    // first always), and says whether a candidate was left out. Only the
-    // page's rows leave the database.
+    // PostgreSQL walks the layout's rows in ordinal order, one index step at a
+    // time, weighing each as it comes, and stops at the row limit or at the
+    // first row whose weight takes the running total past the budget: no row
+    // after that one is ever written out to be weighed. The page is the rows
+    // within the budget, and the first row always. Whether more is stored is
+    // an index probe past the page, which weighs nothing. Only the page's
+    // rows leave the database.
     const result = await db.execute(sql`
-      WITH candidate AS (
-        SELECT a.ordinal,
-               octet_length(a.payload::text) + coalesce(octet_length(a.inverse::text), 0) AS weight
-          FROM action_log a
-         WHERE a.configuration_id = ${params.data.configId} AND a.ordinal > ${after}
-         ORDER BY a.ordinal
-         LIMIT ${limit + 1}
-      ), measured AS (
-        SELECT ordinal,
-               sum(weight) OVER (ORDER BY ordinal ROWS UNBOUNDED PRECEDING) AS running,
-               row_number() OVER (ORDER BY ordinal) AS position
-          FROM candidate
+      WITH RECURSIVE walk AS (
+        (SELECT a.ordinal,
+                (octet_length(a.payload::text) + coalesce(octet_length(a.inverse::text), 0))::bigint AS running,
+                1 AS position
+           FROM action_log a
+          WHERE a.configuration_id = ${params.data.configId} AND a.ordinal > ${after}
+          ORDER BY a.ordinal
+          LIMIT 1)
+        UNION ALL
+        (SELECT n.ordinal, w.running + n.weight, w.position + 1
+           FROM walk w
+           CROSS JOIN LATERAL (
+             SELECT a.ordinal,
+                    (octet_length(a.payload::text) + coalesce(octet_length(a.inverse::text), 0))::bigint AS weight
+               FROM action_log a
+              WHERE a.configuration_id = ${params.data.configId} AND a.ordinal > w.ordinal
+              ORDER BY a.ordinal
+              LIMIT 1
+           ) n
+          WHERE w.position < ${limit} AND w.running <= ${ACTION_LOG_READ_PAGE_BYTES})
       ), page AS (
-        SELECT ordinal FROM measured
-         WHERE position <= ${limit} AND (position = 1 OR running <= ${ACTION_LOG_READ_PAGE_BYTES})
+        SELECT ordinal FROM walk WHERE position = 1 OR running <= ${ACTION_LOG_READ_PAGE_BYTES}
       )
       SELECT a.ordinal, a.id, a.batch_id, a.revision, a.submitted_by,
              a.actor::text AS actor, a.intent, a.payload::text AS payload, a.inverse::text AS inverse,
              a.provenance::text AS provenance, a.recorded_ts, a.received_at,
-             (SELECT count(*) FROM measured) > (SELECT count(*) FROM page) AS has_more
+             EXISTS (
+               SELECT 1 FROM action_log b
+                WHERE b.configuration_id = ${params.data.configId}
+                  AND b.ordinal > (SELECT max(ordinal) FROM page)
+             ) AS has_more
         FROM action_log a
         JOIN page p ON p.ordinal = a.ordinal
        WHERE a.configuration_id = ${params.data.configId}
