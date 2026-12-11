@@ -1034,14 +1034,37 @@ without requesting the same authorization again. Record the deployed source and
 evidence when marking it done; record an actual unresolved obstacle when blocked.
 Research, design and documentation tasks retain their explicitly requested scope.
 
+### One record file per task (from December 2026)
+
+A task keeps its record in a file of its own,
+`docs/state/tasks/T-NNN-short-name.md`, so that no two tasks edit the same file.
+Before this, every task added a row to this list and an entry to the day's file
+under `docs/sessions/`, so most pull requests edited the same two files.
+
+- The file opens with what a row held: title, status, impact, effort,
+  dependencies and source.
+- Dated notes follow, oldest first: decisions, blockers, what was verified and
+  how, and where the evidence is.
+- A task that already has a row here keeps it. Its new notes go in a file of
+  its own that names the row; correct the row only where it is wrong.
+- This list and the existing day files remain the record of earlier work. Add
+  no new tasks and no new entries to them.
+- The record travels in the same pull request as the work. The deployed source
+  and the live check are noted on the merged pull request. Bring the file up to
+  date in the next change that touches the task, or in a pull request of records
+  alone, whose own CI run skips the heavy jobs.
+
 ### Before starting work
 
-- Read the latest task notes, relevant rows and their dependencies. Search the
+- Read the task's record, the latest notes and its dependencies. Search the
   rest of the ledger when needed; a full read is appropriate for a backlog review,
   not a prerequisite for every change.
-- Map substantive work to an existing T-NNN. If none fits, check current IDs and
-  add a clearly scoped row with the user request/source; mark it `in-progress`.
-  A question or trivial correction does not need a new project task.
+- Map substantive work to an existing T-NNN. If none fits, ask the release owner
+  for the task's number, which it hands out one at a time, and start the task's
+  record file with the user request/source; mark it `in-progress`. Never pick a
+  number yourself: two tasks that took the same one would make two differently
+  named files, and git would report no conflict. A question or trivial
+  correction does not need a new project task.
 - Check concurrent ownership before changing another task's status or files.
   Current user instructions take precedence over a stale queue.
 
@@ -1066,8 +1089,8 @@ Research, design and documentation tasks retain their explicitly requested scope
   declaring the entire programme done.
 - Update directly affected dependents when their readiness changes. Update
   `docs/diagrams/task-graph.md` only when the view it depicts is affected.
-- Add a concise entry for meaningful work, decisions and blockers to
-  `docs/sessions/YYYY-MM-DD.md`. Preserve other sessions' entries.
+- Add meaningful work, decisions and blockers to the task's record file as
+  dated notes.
 - Do not repeat already-passing checks solely to update a task record.
 
 ### Backlog reviews
