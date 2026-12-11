@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { createMemoryRouter, MemoryRouter, RouterProvider, useLocation } from "react-router-dom";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { useAuthStore, type AuthUser } from "../../../stores/auth-store.js";
+import { useActionLogStore } from "../../../stores/action-log-store.js";
 import { DashboardLayout, forgetKnownVenueNames, type DashboardView } from "../DashboardLayout.js";
 import { InventoryNavigationGuard } from "../inventory/InventoryNavigationGuard.js";
 import { ProtectedRoute } from "../../auth/ProtectedRoute.js";
@@ -230,6 +231,23 @@ describe("DashboardLayout navigation", () => {
     fireEvent.click(screen.getByRole("button", { name: "Sign Out" }));
     expect(mocks.signOut).toHaveBeenCalledOnce();
     expect(useAuthStore.getState().user).toBeNull();
+  });
+
+  it("lets go of the change record's set-aside entries, which can hold a person's note, when that person signs out", async () => {
+    useActionLogStore.getState().reset();
+    useActionLogStore.getState().beginLog("cfg-signed-out");
+    const kept = {
+      id: "00000000-0000-4000-8000-000000000123", actor: { kind: "operator" as const }, intent: "object.update",
+      payload: { notes: "Table 5, seat 4: severe peanut allergy" }, inverse: { notes: "" },
+      provenance: { surface: "planner" }, ts: "2026-12-11T10:00:00.000Z",
+    };
+    useActionLogStore.getState().setAsideAction("cfg-signed-out", kept, "refused", 120);
+    renderShell();
+    await screen.findByText("Trades Hall");
+    fireEvent.click(screen.getByRole("button", { name: "Account: Elaine Campbell" }));
+    fireEvent.click(screen.getByRole("button", { name: "Sign Out" }));
+    expect(mocks.signOut).toHaveBeenCalledOnce();
+    expect(useActionLogStore.getState().setAside).toEqual([]);
   });
 
   it("keeps local fixture sign-out independent from Clerk", async () => {
