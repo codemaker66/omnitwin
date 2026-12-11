@@ -1,4 +1,4 @@
-import { useCallback, useId, useMemo, useRef, useState, type ChangeEvent, type KeyboardEvent, type ReactElement } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type ChangeEvent, type KeyboardEvent, type ReactElement } from "react";
 import { CircleDollarSign } from "lucide-react";
 import { LensPanel, LensPanelSection, LensPanelMetric } from "./LensPanel.js";
 import { usePlacementStore } from "../../../stores/placement-store.js";
@@ -97,10 +97,24 @@ function RateField({
   const [judged, setJudged] = useState(false);
   /** Whether the field has focus: only then is text on its way left unmarked. */
   const focused = useRef(false);
-  /** Whether an input method's composition owns Enter. Safari ends the
-   *  composition before the Enter that confirmed it arrives, so the flag stays
-   *  up until that key has passed (as Find does). */
+  /** Whether the Enter now arriving may be the one that confirmed a composition.
+   *  An Enter during a composition carries the event's own composing mark, but
+   *  Safari ends the composition before the Enter that confirmed it arrives. So
+   *  the flag is raised when a composition ends and lowered once that key has
+   *  passed. Each end replaces any timer still pending, so a composition begun
+   *  as another ends keeps the flag up for its own Enter, and a composition that
+   *  never ends raises nothing. */
   const composing = useRef(false);
+  const composingTimer = useRef<number | null>(null);
+  const compositionEnded = (): void => {
+    if (composingTimer.current !== null) window.clearTimeout(composingTimer.current);
+    composing.current = true;
+    composingTimer.current = window.setTimeout(() => { composing.current = false; composingTimer.current = null; }, 0);
+  };
+  useEffect(() => {
+    const timer = composingTimer;
+    return () => { if (timer.current !== null) window.clearTimeout(timer.current); };
+  }, []);
   const unreadId = useId();
   /** The rate when this edit began, and the last rate the edit set. */
   const edit = useRef<{ readonly began: number; lastSet: number | null } | null>(null);
@@ -167,8 +181,7 @@ function RateField({
           aria-describedby={unread ? unreadId : undefined}
           onChange={onChange}
           onKeyDown={onKeyDown}
-          onCompositionStart={() => { composing.current = true; }}
-          onCompositionEnd={() => { window.setTimeout(() => { composing.current = false; }, 0); }}
+          onCompositionEnd={compositionEnded}
           onFocus={() => { focused.current = true; }}
           onBlur={leave}
           data-testid={testId}

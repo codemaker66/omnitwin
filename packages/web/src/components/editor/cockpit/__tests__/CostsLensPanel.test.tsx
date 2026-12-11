@@ -699,6 +699,53 @@ describe("CostsLensPanel — venue staff keep the example scenario, marked as ex
     expect(field.getAttribute("aria-invalid"), "a later plain Enter judges it").toBe("true");
   });
 
+  it("keeps the composition guard through a second composition begun as the first ends", async () => {
+    render(<CostsLensPanel />);
+    const field = screen.getByTestId<HTMLInputElement>("cost-room-hire");
+    const settle = async (): Promise<void> => { await act(async () => { await new Promise((resolve) => { setTimeout(resolve, 0); }); }); };
+    act(() => { field.focus(); });
+    // One composition ends and the next begins at once, as an input method does between syllables.
+    fireEvent.compositionStart(field);
+    fireEvent.change(field, { target: { value: "2" } });
+    fireEvent.compositionEnd(field);
+    fireEvent.compositionStart(field);
+    fireEvent.change(field, { target: { value: "2,800" } });
+    await settle();
+    // The second composition ends and its confirming Enter arrives after it, no longer composing.
+    fireEvent.compositionEnd(field);
+    fireEvent.keyDown(field, { key: "Enter", isComposing: false });
+    expect(document.activeElement, "the Enter that confirmed the second composition").toBe(field);
+    await settle();
+    fireEvent.keyDown(field, { key: "Enter" });
+    expect(document.activeElement, "a later plain Enter leaves it").not.toBe(field);
+  });
+
+  it("does not leave Enter dead in a field whose composition never ended", () => {
+    render(<CostsLensPanel />);
+    const field = screen.getByTestId<HTMLInputElement>("cost-room-hire");
+    act(() => { field.focus(); });
+    fireEvent.compositionStart(field);
+    fireEvent.change(field, { target: { value: "2,800" } });
+    act(() => { field.blur(); });
+    act(() => { field.focus(); });
+    fireEvent.keyDown(field, { key: "Enter" });
+    expect(document.activeElement, "Enter after a composition that never ended").not.toBe(field);
+  });
+
+  it("keeps a composition in one rate field from holding back Enter in another", () => {
+    render(<CostsLensPanel />);
+    const room = screen.getByTestId<HTMLInputElement>("cost-room-hire");
+    const catering = screen.getByTestId<HTMLInputElement>("cost-catering");
+    act(() => { room.focus(); });
+    fireEvent.compositionStart(room);
+    fireEvent.change(room, { target: { value: "2,800" } });
+    fireEvent.compositionEnd(room);
+    act(() => { catering.focus(); });
+    fireEvent.change(catering, { target: { value: "46" } });
+    fireEvent.keyDown(catering, { key: "Enter" });
+    expect(document.activeElement, "Enter in the next field, in the same moment").not.toBe(catering);
+  });
+
   it("starts a new edit, in a field left with kept text, from the rate as it then is", () => {
     render(<CostsLensPanel />);
     const field = screen.getByTestId<HTMLInputElement>("cost-room-hire");
