@@ -211,9 +211,10 @@ function clearedByNoteRetention(intent: string): boolean {
 }
 
 /** Whether a stored payload or inverse holds a placed piece: a whole piece
- *  (it names its asset) or a piece's note. */
+ *  (it names its asset) or a piece's note. Both come from a parsed request
+ *  body, so each is JSON (an inverse may be null) and serializes to text. */
 function holdsPiece(value: unknown): boolean {
-  const text = JSON.stringify(value) ?? "";
+  const text = JSON.stringify(value);
   return text.includes("\"assetDefinitionId\"") || text.includes(PIECE_NOTE);
 }
 
