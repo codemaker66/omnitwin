@@ -93,6 +93,13 @@ describe("the Day Board on a crowded day, at its busiest moment (14:20)", () => 
     const unowned = open.filter((request) => isUnownedRequest({ state: request.state, ownerUserId: request.ownerUserId }));
     expect(unowned.length).toBeGreaterThanOrEqual(10);
     expect(new Set(busiest.unowned.map((request) => request.id))).toEqual(new Set(unowned.map((request) => request.id)));
+    // The panel lists them urgent first, then the longest wait, so its first
+    // after the urgent is the oldest of all: the wait the day's sentence
+    // names (the book launch's microphone, asked for at 12:30), never a newer
+    // one asked for soon.
+    const firstAfterUrgent = busiest.unowned.find((request) => request.urgency !== "now");
+    expect(firstAfterUrgent?.createdAtMs).toBe(Math.min(...busiest.unowned.map((request) => request.createdAtMs)));
+    expect(firstAfterUrgent?.line).toMatch(/waiting 1\sh\s50$/u);
     const urgent = open.find((request) => request.urgency === "now" && request.ownerUserId === null);
     expect(busiest.nextAction).toMatchObject({ kind: "request", requestId: urgent?.id, label: "URGENT", urgent: true });
     expect(busiest.nextAction.words).toBe("Chairs × 6 · Saloon · waiting 8\u00a0min");

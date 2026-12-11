@@ -607,6 +607,23 @@ describe("the UNOWNED rail and the next action", () => {
     expect(routine.line).toBe(`Take now: ${routine.words}`);
   });
 
+  it("keeps no tier for a request asked for soon: after the urgent, the longest wait leads, as the day's sentence counts it", () => {
+    const response = baseResponse();
+    response.entries = [booking(60, 240)];
+    const asked = [
+      request({ id: "soon-new", urgency: "soon", createdAt: new Date(NOW - 20 * MIN).toISOString() }),
+      request({ id: "routine-old", urgency: "routine", createdAt: new Date(NOW - 50 * MIN).toISOString() }),
+    ];
+    const board = deriveDayBoard(response, NOW, "Europe/London", [
+      ...asked,
+      request({ id: "urgent", urgency: "now", createdAt: new Date(NOW - 2 * MIN).toISOString() }),
+    ]);
+    expect(board.unowned.map((item) => item.id)).toEqual(["urgent", "routine-old", "soon-new"]);
+    // With nothing urgent, the one to take now is the one that has waited longest.
+    expect(deriveDayBoard(response, NOW, "Europe/London", asked).nextAction)
+      .toMatchObject({ kind: "request", label: "Take now", requestId: "routine-old" });
+  });
+
   it("names the nearest moment when nothing is waiting, and quiet when nothing is on", () => {
     const response = baseResponse();
     response.entries = [booking(200, 400), booking(9, 100, { id: BOOKING_2, spaceId: SALOON })];

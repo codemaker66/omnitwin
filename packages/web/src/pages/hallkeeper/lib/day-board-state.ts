@@ -1009,9 +1009,12 @@ export function deriveDayBoard(
         line: unownedLine(request, roomName, nowMs),
       };
     })
+    // Urgent first, then the longest wait: the order the panel says it keeps
+    // and the one the day's sentence counts its longest wait by. "Soon" is not
+    // a tier of its own, or a routine request asked for at 12:30 would sit
+    // under one asked for "soon" at 13:40 while the sentence names its wait.
     .sort((a, b) => {
-      const urgency = (value: RequestUrgency): number => (value === "now" ? 0 : value === "soon" ? 1 : 2);
-      const byUrgency = urgency(a.urgency) - urgency(b.urgency);
+      const byUrgency = (a.urgency === "now" ? 0 : 1) - (b.urgency === "now" ? 0 : 1);
       return byUrgency !== 0 ? byUrgency : a.createdAtMs - b.createdAtMs;
     });
 
