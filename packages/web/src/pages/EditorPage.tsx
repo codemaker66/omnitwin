@@ -1,7 +1,7 @@
 import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useParams, useNavigate, useSearchParams } from "react-router-dom";
 import { ActivityIndicator } from "../components/shared/Activity.js";
-import { closeLayout, handOffPublicConfiguration, prefetchPlannerSpace, saveBeforeLayoutChange, useEditorStore } from "../stores/editor-store.js";
+import { closeLayout, forgetLayoutChangeAttempt, handOffPublicConfiguration, prefetchPlannerSpace, saveBeforeLayoutChange, useEditorStore } from "../stores/editor-store.js";
 import { useAuthStore } from "../stores/auth-store.js";
 import { useCockpitStore } from "../stores/cockpit-store.js";
 import { useLayoutTimelinePreviewStore } from "../stores/layout-timeline-preview-store.js";
@@ -104,12 +104,15 @@ let leavingCutShort: string | null = null;
 /** A cut-short leaving's answer has come: a note it left about a layout still
  *  open goes, as when a load opens the layout a note names (a refused clear's
  *  sentence stands until it is dismissed). It stays while a load is in flight:
- *  that load is leaving the layout, and the note is for the layout it opens. */
+ *  that load is leaving the layout, and the note is for the layout it opens.
+ *  The store forgets the answer with the note: the next leaving of the layout
+ *  tries the save again and makes the note afresh. */
 function forgetNoteOfCutShortLeaving(configId: string): void {
   if (leavingCutShort !== configId) return;
   leavingCutShort = null;
   const { configId: open, leftBehind: note } = useEditorStore.getState();
   if (open !== configId || note?.configId !== configId || note.kept === null || useEditorStore.getState().isLoading) return;
+  forgetLayoutChangeAttempt();
   useEditorStore.setState({ leftBehind: note.notRemoved === undefined ? null : { ...note, kept: null, savesOnReturn: false } });
 }
 

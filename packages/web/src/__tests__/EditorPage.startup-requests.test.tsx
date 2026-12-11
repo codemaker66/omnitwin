@@ -1151,6 +1151,69 @@ describe("a layout still open in the page when the planner is asked for another"
     expect(screen.getByTestId("planner-leaving-notes").textContent).toContain("kept on this device");
   });
 
+  it("says on the next plan that plan A's changes are kept on this device when another plan is opened by its address after A's cut-short leaving has had its answer", async () => {
+    servePlanA(null);
+    configApi.getPublicConfig.mockImplementation((id) => (id === "plan-a" || id === "plan-b" ? Promise.resolve(draft(id, grandHall)) : notFound()));
+    configApi.publicBatchSave.mockImplementation(() => new Promise<BatchSaveResponse>(() => undefined));
+    const router = plannerRouter();
+    await openPlanA(router);
+    act(() => { useEditorStore.getState().updateObject("plan-a-table", { positionX: 4 }); });
+
+    await goHomeAndPress(router);
+    await waitFor(() => { expect(savesTo("plan-a")).toHaveLength(1); });
+    // Back to the home page within the 2 s the leaving waits; its answer comes and takes its note back, plan A still open.
+    await act(async () => { await router.navigate(-1); });
+    await act(async () => { await new Promise((resolve) => { setTimeout(resolve, 2300); }); });
+    expect(useEditorStore.getState()).toMatchObject({ configId: "plan-a", isDirty: true, leftBehind: null });
+
+    // Another plan by its address, after that answer: this leaving tries the save again and notes afresh.
+    await act(async () => { await router.navigate("/plan/plan-b"); });
+    await waitFor(() => { expect(shownLayout()).toBe("plan-b"); }, { timeout: 5000 });
+    expect(useEditorStore.getState().leftBehind).toMatchObject({ configId: "plan-a", kept: true });
+    expect(screen.getByTestId("planner-leaving-notes").textContent).toContain("kept on this device");
+  });
+
+  it("keeps the note that plan A's changes are on the device when Start a new plan is pressed again after A's cut-short leaving has had its answer", async () => {
+    servePlanA(null);
+    configApi.publicBatchSave.mockImplementation(() => new Promise<BatchSaveResponse>(() => undefined));
+    const router = plannerRouter();
+    await openPlanA(router);
+    act(() => { useEditorStore.getState().updateObject("plan-a-table", { positionX: 4 }); });
+
+    await goHomeAndPress(router);
+    await waitFor(() => { expect(savesTo("plan-a")).toHaveLength(1); });
+    // Back to the home page within the 2 s the leaving waits; its answer comes and takes its note back, plan A still open.
+    await act(async () => { await router.navigate(-1); });
+    await act(async () => { await new Promise((resolve) => { setTimeout(resolve, 2300); }); });
+    expect(useEditorStore.getState()).toMatchObject({ configId: "plan-a", isDirty: true, leftBehind: null });
+
+    // The same link again, after that answer: this leaving tries the save again and notes afresh.
+    fireEvent.click(await screen.findByRole("link", { name: "Start a new plan" }));
+    await waitFor(() => { expect(address(router)).toBe("/plan/created"); }, { timeout: 5000 });
+    expect(useEditorStore.getState().leftBehind).toMatchObject({ configId: "plan-a", kept: true });
+    await waitFor(() => { expect(screen.getByTestId("planner-leaving-notes").textContent).toContain("kept on this device"); });
+    expect(savesTo("plan-a")).toHaveLength(1);
+  });
+
+  it("keeps a refused clear's sentence, and takes back only the word that plan A's changes are kept, when Back cuts A's leaving short while its save is slow", async () => {
+    servePlanA(null);
+    configApi.publicBatchSave.mockImplementation(() => new Promise<BatchSaveResponse>(() => undefined));
+    const router = plannerRouter();
+    await openPlanA(router);
+    act(() => { useEditorStore.getState().updateObject("plan-a-table", { positionX: 4 }); });
+    // The API refused to clear the table's note, and that notice still stands.
+    act(() => { useEditorStore.setState({ noteClearsRefused: ["plan-a-table"] }); });
+
+    await goHomeAndPress(router);
+    await waitFor(() => { expect(savesTo("plan-a")).toHaveLength(1); });
+    // Back to the home page within the 2 s the leaving waits; the save stays slow past them.
+    await act(async () => { await router.navigate(-1); });
+    await act(async () => { await new Promise((resolve) => { setTimeout(resolve, 2300); }); });
+    expect(useEditorStore.getState()).toMatchObject({ configId: "plan-a", isDirty: true });
+    expect(useEditorStore.getState().leftBehind).toMatchObject({ configId: "plan-a", kept: null });
+    expect(useEditorStore.getState().leftBehind?.notRemoved).toContain("note was not removed");
+  });
+
   it("asks for a new plan at an entry the router did not write, rather than open a plan noted under that recurring key for another entry", async () => {
     answerDraftRequests(newPlan("created"), newPlan("created-2"));
     // The document's first entry, which the router did not write, asks for a new plan.
