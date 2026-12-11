@@ -23,6 +23,24 @@ other task and preserve its work. An ownership label, stale freeze or unanswered
 coordination message alone is not a missing user permission. Never race a known
 active deployment, overwrite another task's changes or force-push shared history.
 
+## A quick or local-only change stays local
+
+When the founder asks for a quick change, or says "local only", he wants to
+see the result on his own machine straight away. This is the one case where the work
+stops at "implemented locally". Until he says to ship it:
+
+- edit in place, in the checkout the chat is already working in, touching only
+  the files the change needs and leaving every other change in that tree as
+  it is;
+- run only the tests and the typecheck that those files call for;
+- make no worktree, branch, commit, pull request or deployment, and send no
+  message to another chat about it;
+- say in the reply that the change is local and not shipped, and name the
+  files that hold it.
+
+When he says to ship it, it takes the short path below if it is small, and the
+full path if it is not.
+
 ## Small changes take the short path
 
 Most requests are small, and a small change should not wait hours between
@@ -42,10 +60,17 @@ once it is live. It skips the waits between them:
   effort that has not seen the work, fixes what the review finds, and says in
   the pull request what was reviewed and at which commit;
 - the release owner merges that commit as soon as its CI run is green, in the
-  usual one-at-a-time order, without a second review first;
+  usual one-at-a-time order, without waiting for a second review by the
+  release lead's chat; if the release owner is not running, the rule for an
+  unavailable owner, in the section above, applies;
 - the task's record travels in the same pull request, and the deployed source
   and the live check are noted on the merged pull request, not in a second
   pull request.
+
+The work around a small change stays small too. Its implementation runs at
+high effort, not max: the review is where the depth goes. It reuses a clean
+worktree that already has its dependencies installed when one is available,
+and installs afresh only when the lockfile has changed.
 
 Anything larger, anything on the list above, and any doubt about which path
 applies takes the full review before it merges. The release owner may review a
