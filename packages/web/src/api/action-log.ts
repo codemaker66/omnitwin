@@ -18,17 +18,20 @@ import { ActionLogLimitsSchema } from "../lib/action-log-limits.js";
 // ---------------------------------------------------------------------------
 
 // api/client.ts unwraps the server's { data } envelope before validation.
+// Stated limits this bundle cannot read are taken as none, as on a refusal:
+// the counts acknowledge the batch whatever else the answer holds.
 const PostResponseSchema = z.object({
   accepted: z.number().int().nonnegative(),
   duplicates: z.number().int().nonnegative(),
-  limits: ActionLogLimitsSchema.optional(),
+  limits: ActionLogLimitsSchema.optional().catch(undefined),
 });
 
 export async function postActionBatch(
   configId: string,
   batch: ActionLogBatch,
+  signal?: AbortSignal,
 ): Promise<z.infer<typeof PostResponseSchema>> {
-  return api.post(`/configurations/${configId}/actions`, batch, false, PostResponseSchema);
+  return api.post(`/configurations/${configId}/actions`, batch, false, PostResponseSchema, signal === undefined ? undefined : { signal });
 }
 
 /** Read-side entries parse with the DEPTH-CAPPED JsonValue (reviewer HIGH):

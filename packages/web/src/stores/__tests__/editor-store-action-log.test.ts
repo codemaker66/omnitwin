@@ -1,6 +1,8 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
-import { beginActionLogForConfig, useEditorStore } from "../editor-store.js";
+import { beginActionLogForConfig, closeLayout, useEditorStore } from "../editor-store.js";
 import { useActionLogStore } from "../action-log-store.js";
+import { flushActionLog, resetActionLogSyncForTests } from "../action-log-sync.js";
+import { postActionBatch } from "../../api/action-log.js";
 import { useSelectionStore } from "../selection-store.js";
 
 // ---------------------------------------------------------------------------
@@ -155,5 +157,39 @@ describe("editor-store action log emission", () => {
     expect(store().objects).toHaveLength(0);
     store().redo();
     expect(store().objects).toHaveLength(1);
+  });
+
+  it("still sends every gesture recorded during an upload when the layout is closed and another opened", async () => {
+    postActionBatchMock.mockClear();
+    resetActionLogSyncForTests();
+    let answer: (() => void) | undefined;
+    postActionBatchMock.mockImplementationOnce((_configId, batch) => new Promise((resolve) => {
+      answer = () => { resolve({ accepted: batch.actions.length, duplicates: 0 }); };
+    }));
+    useEditorStore.setState({ configRevision: 3, isPublicPreview: false });
+
+    // One gesture recorded, and its upload in flight.
+    store().addObject(TABLE_ID, 1, 0, 2);
+    store().bumpHistoryEpoch();
+    const placed = store().objects[0];
+    if (placed === undefined) throw new Error("expected a placed object");
+    store().updateObject(placed.id, { positionX: 5 });
+    const uploading = flushActionLog({ revision: 3, post: postActionBatch });
+    expect(postActionBatchMock).toHaveBeenCalledTimes(1);
+
+    // Two more while it is in flight; then the layout closes and another opens.
+    store().bumpHistoryEpoch();
+    store().removeObject(placed.id);
+    closeLayout();
+    beginActionLogForConfig("cfg-log-next");
+    expect(loggedIntents()).toEqual([]);
+
+    answer?.();
+    await uploading;
+    const sent = postActionBatchMock.mock.calls.map(([configId, batch]) => [configId, batch.actions.map((action) => action.intent)]);
+    expect(sent).toEqual([
+      ["cfg-log-test", ["object.place"]],
+      ["cfg-log-test", ["object.update", "object.remove"]],
+    ]);
   });
 });

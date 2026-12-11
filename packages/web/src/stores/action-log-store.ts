@@ -41,8 +41,12 @@ interface ActionLogState {
   readonly sentCount: number;
   /** Entries the server will never take, every layout's, kept for the whole
    *  session rather than retried for ever: retrying one held back every entry
-   *  after it. Never counted as recorded; a new layout does not clear them. */
+   *  after it. Never counted as recorded; a new layout does not clear them,
+   *  signing out does (forgetSetAside). */
   readonly setAside: readonly SetAsideAction[];
+  /** Counts the logs opened: a new one each time another layout opens, so a
+   *  log replaced by a later one is told from the log still open. */
+  readonly generation: number;
 }
 
 interface ActionLogActions {
@@ -60,10 +64,13 @@ interface ActionLogActions {
    *  open layout's log the cursor moves past it only when every entry before
    *  it is settled, so an earlier entry still unsent is never skipped. */
   readonly setAsideAction: (configId: string, action: Action, reason: ActionSetAsideReason, bytes: number | null) => void;
+  /** Let go of every entry set aside: they hold whole actions, which can hold
+   *  a person's note, and the person is signing out. */
+  readonly forgetSetAside: () => void;
   readonly reset: () => void;
 }
 
-const INITIAL_STATE: ActionLogState = { configId: null, entries: [], sentCount: 0, setAside: [] };
+const INITIAL_STATE: ActionLogState = { configId: null, entries: [], sentCount: 0, setAside: [], generation: 0 };
 
 /** The cursor moved on over set-aside entries that sit right at it. */
 function pastSetAside(state: ActionLogState, sentCount: number): number {
@@ -78,7 +85,7 @@ export const useActionLogStore = create<ActionLogState & ActionLogActions>()((se
 
   beginLog: (configId) => {
     if (get().configId === configId) return;
-    set({ configId, entries: [], sentCount: 0 });
+    set((state) => ({ configId, entries: [], sentCount: 0, generation: state.generation + 1 }));
   },
 
   append: (action) => {
@@ -129,6 +136,8 @@ export const useActionLogStore = create<ActionLogState & ActionLogActions>()((se
       return { setAside: next.setAside, sentCount: pastSetAside(next, state.sentCount) };
     });
   },
+
+  forgetSetAside: () => { set({ setAside: [] }); },
 
   reset: () => { set(INITIAL_STATE); },
 }));

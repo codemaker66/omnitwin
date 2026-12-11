@@ -4,6 +4,7 @@ import {
   ACTION_LOG_MAX_REQUEST_BYTES,
   ACTION_MAX_BYTES,
   ActionLogBatchSchema,
+  storedJsonBytes,
   utf8ByteLength,
   type Action,
   type ActionLogBatch,
@@ -11,6 +12,7 @@ import {
 import { ApiError } from "../../api/client.js";
 import {
   ACTION_LOG_PACK_BYTES,
+  ACTION_LOG_UPLOAD_TIMEOUT_MS,
   flushActionLog,
   resetActionLogSyncForTests,
   type ActionLogLimits,
@@ -258,10 +260,12 @@ describe("the sender's own bound is the one the server states", () => {
   });
 
   it("sends an entry exactly at the action cap alone and has it recorded: the schema takes nothing a request cannot carry", async () => {
-    const base = utf8ByteLength(JSON.stringify(entry(1, "")));
+    // At the cap by its own measure, the JSON as PostgreSQL stores it; the JSON that travels is smaller.
+    const base = storedJsonBytes(entry(1, ""));
     const room = ACTION_MAX_BYTES - base;
     const atCap = entry(1, "\u{1F95C}".repeat(Math.floor(room / 4)) + "a".repeat(room % 4));
-    expect(utf8ByteLength(JSON.stringify(atCap))).toBe(ACTION_MAX_BYTES);
+    expect(storedJsonBytes(atCap)).toBe(ACTION_MAX_BYTES);
+    expect(utf8ByteLength(JSON.stringify(atCap))).toBeLessThan(ACTION_MAX_BYTES);
     open(LAYOUT, [entry(2), atCap]);
     const recorded: string[] = [];
     await flushActionLog({ revision: 1, post: newApi(recorded) });
@@ -450,5 +454,142 @@ describe("an entry set aside is never silent", () => {
       { configId: LAYOUT, id: later.id, reason: "refused" },
     ]);
     expect(recorded).toEqual([entry(3).id]);
+  });
+});
+
+describe("an upload in flight loses nothing, and never holds the layout for ever", () => {
+  /** Uploads that wait for the test to answer them, in order. */
+  function heldUploads(): { readonly post: ActionLogPost; readonly answer: () => void } {
+    const waiting: (() => void)[] = [];
+    const post = vi.fn<ActionLogPost>((_configId, batch) => new Promise((resolve) => {
+      waiting.push(() => { resolve({ accepted: batch.actions.length, duplicates: 0, limits: LIMITS }); });
+    }));
+    return { post, answer: () => { waiting.shift()?.(); } };
+  }
+
+  it("keeps what a save absorbed during an upload, and sends it after another layout opens", async () => {
+    const { post, answer } = heldUploads();
+    open(LAYOUT, [entry(1)]);
+    const flushing = flushActionLog({ revision: 1, post });
+    useActionLogStore.getState().append(entry(2));
+    useActionLogStore.getState().append(entry(3));
+    void flushActionLog({ revision: 2, post });
+    open(OTHER_LAYOUT, []);
+
+    answer();
+    await vi.waitFor(() => { expect(requests(post)).toHaveLength(2); });
+    expect(vi.mocked(post).mock.calls[1]?.[0]).toBe(LAYOUT);
+    expect(requests(post)[1]).toEqual([entry(2).id, entry(3).id]);
+    answer();
+    await flushing;
+    expect(useActionLogStore.getState().configId).toBe(OTHER_LAYOUT);
+    expect(useActionLogStore.getState().sentCount).toBe(0);
+  });
+
+  it("bounds an upload at 30 seconds, aborts it, and treats it as a network failure: the next save sends the same entries", async () => {
+    expect(ACTION_LOG_UPLOAD_TIMEOUT_MS).toBe(30_000);
+    vi.useFakeTimers();
+    try {
+      open(LAYOUT, [entry(1), entry(2)]);
+      const never = vi.fn<ActionLogPost>(() => new Promise(() => undefined));
+      void flushActionLog({ revision: 1, post: never });
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(never.mock.calls[0]?.[2]?.aborted).toBe(true);
+      expect(aside()).toEqual([]);
+
+      const recorded: string[] = [];
+      void flushActionLog({ revision: 2, post: newApi(recorded) });
+      await vi.waitFor(() => {
+        expect(recorded).toEqual([entry(1).id, entry(2).id]);
+        expect(useActionLogStore.getState().sentCount).toBe(2);
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("repeats an upload that timed out after it landed, and the server's answer for ids it holds settles it", async () => {
+    vi.useFakeTimers();
+    try {
+      // The server keeps ids, as ON CONFLICT (id) DO NOTHING does: a repeat is a duplicate.
+      const held = new Set<string>();
+      const server = vi.fn<ActionLogPost>((_configId, batch) => {
+        const fresh = batch.actions.filter((action) => !held.has(action.id));
+        for (const action of batch.actions) held.add(action.id);
+        return Promise.resolve({ accepted: fresh.length, duplicates: batch.actions.length - fresh.length, limits: LIMITS });
+      });
+      const landedThenSilent = vi.fn<ActionLogPost>((configId, batch) => {
+        void server(configId, batch);
+        return new Promise(() => undefined);
+      });
+      open(LAYOUT, [entry(1), entry(2)]);
+      void flushActionLog({ revision: 1, post: landedThenSilent });
+      await vi.advanceTimersByTimeAsync(30_000);
+
+      void flushActionLog({ revision: 2, post: server });
+      await vi.waitFor(() => { expect(useActionLogStore.getState().sentCount).toBe(2); });
+      await expect(server.mock.results[1]?.value).resolves.toEqual({ accepted: 0, duplicates: 2, limits: LIMITS });
+      expect([...held]).toEqual([entry(1).id, entry(2).id]);
+      expect(aside()).toEqual([]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("stops sending one at a time at the first failure, and leaves the rest unsent", async () => {
+    open(LAYOUT, [entry(1), entry(2), entry(3)]);
+    const post = vi.fn<ActionLogPost>((_configId, batch) => {
+      if (batch.actions.length > 1) {
+        return Promise.reject(new ApiError(400, "Invalid action batch", "VALIDATION_ERROR", undefined, { limits: LIMITS }));
+      }
+      if (batch.actions[0]?.id === entry(2).id) return Promise.reject(new ApiError(503, "Unavailable", "UNAVAILABLE", undefined, {}));
+      return Promise.resolve({ accepted: 1, duplicates: 0, limits: LIMITS });
+    });
+    await flushActionLog({ revision: 1, post });
+    expect(requests(post)).toEqual([[entry(1).id, entry(2).id, entry(3).id], [entry(1).id], [entry(2).id]]);
+    expect(aside()).toEqual([]);
+    expect(useActionLogStore.getState().sentCount).toBe(1);
+  });
+
+  it("leaves an entry it set aside out of the next request when the rest failed once", async () => {
+    const nul = entry(2, { notes: "\u0000" });
+    open(LAYOUT, [entry(1), nul, entry(3)]);
+    const api = newApi([]);
+    let calls = 0;
+    const flaky = vi.fn<ActionLogPost>((configId, batch) => {
+      calls += 1;
+      return calls === 2 ? Promise.reject(new ApiError(503, "Unavailable", "UNAVAILABLE", undefined, {})) : api(configId, batch);
+    });
+    await flushActionLog({ revision: 1, post: flaky });
+    expect(requests(flaky)).toEqual([[entry(1).id, nul.id, entry(3).id], [entry(1).id, entry(3).id]]);
+    const recorded: string[] = [];
+    const next = newApi(recorded);
+    await flushActionLog({ revision: 2, post: next });
+    expect(requests(next)).toEqual([[entry(1).id, entry(3).id]]);
+  });
+
+  it.each([0.5, -1, 3])("waits on a refusal naming position %s, which is no entry of the request", async (position) => {
+    open(LAYOUT, [entry(1), entry(2), entry(3)]);
+    let refusals = 0;
+    const post = vi.fn<ActionLogPost>(() => {
+      refusals += 1;
+      if (refusals > 5) return Promise.resolve({ accepted: 1, duplicates: 0, limits: LIMITS });
+      const details = [{ code: "custom", message: "refused", path: ["actions", position] }];
+      return Promise.reject(new ApiError(400, "Invalid action batch", "VALIDATION_ERROR", details, { details, limits: LIMITS }));
+    });
+    await flushActionLog({ revision: 1, post });
+    expect(requests(post)).toHaveLength(1);
+    expect(aside()).toEqual([]);
+    expect(useActionLogStore.getState().sentCount).toBe(0);
+  });
+
+  it("never puts one id written in two letter cases into one request", async () => {
+    const lower = { ...entry(1), id: "0000000a-0000-4000-8000-00000000000b" };
+    const upper = { ...entry(1), id: lower.id.toUpperCase(), intent: "object.remove" };
+    open(LAYOUT, [lower, upper]);
+    const post = newApi([]);
+    await flushActionLog({ revision: 1, post });
+    expect(requests(post)).toEqual([[lower.id], [upper.id]]);
+    expect(aside()).toEqual([]);
   });
 });
