@@ -78,7 +78,7 @@ that the target is safe for destructive fixtures. The end-to-end suite
 `venviewer_integration_test` database on 127.0.0.1:55477, the only target its
 guard accepts. Unset, it skips; any other value fails the run.
 `pnpm --filter @omnitwin/api test:integration-db` is its required gate, run by
-CI's Test job on a fresh database: it migrates that database to the checkout's
+CI's Test (database gates) job on a fresh database: it migrates that database to the checkout's
 journal (refusing a drifted one), seeds it once (`src/db/seed.ts`, only while
 it has no Trades Hall venue), runs the suite and fails unless the report shows
 every test ran and passed. Its receipts are in `.test-results/integration-db/`.
@@ -88,7 +88,15 @@ every test ran and passed. Its receipts are in `.test-results/integration-db/`.
 `packages/api/src/__tests__/route-atomicity-postgres.test.ts` exercises actual
 PostgreSQL row locks, competing requests and rollback through the route handlers.
 It intentionally accepts only its loopback test database and never reads
-`DATABASE_URL`. The CI Test job provisions the same disposable PostgreSQL 16 target.
+`DATABASE_URL`. CI's Test (API) job provisions the same disposable PostgreSQL 16 target.
+
+CI's required Test check is five jobs. Four run side by side: the database gates
+above, Vitest for the smaller packages, the web app's Vitest in two shards, and
+the API's Vitest with its PostgreSQL suites. The fifth, named Test, passes only
+when all four did. A pull request that changes nothing but the task list and the
+session logs skips them all; a push to master is always run in full. The
+`changes` job in `.github/workflows/ci.yml` states the three conditions, and
+`.github/scripts/record-only-scope.mjs` holds the rule for which files count.
 
 For local Docker verification (development-only credentials):
 

@@ -74,7 +74,7 @@ pnpm --filter @omnitwin/web exec playwright test e2e/proposal-deposit.spec.ts e2
 ```
 
 The Postgres suites accept only the loopback `venviewer_payments_test` database, which they migrate with the whole
-set. CI creates it in the Test job.
+set. CI creates it in the Test (API) job.
 
 ## Open
 
