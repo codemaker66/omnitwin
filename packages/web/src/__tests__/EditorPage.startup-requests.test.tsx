@@ -1169,6 +1169,27 @@ describe("a layout still open in the page when the planner is asked for another"
     expect(configApi.createPublicConfig).toHaveBeenCalledTimes(2);
   });
 
+  it("asks for a new plan at an entry the router did not write after leaving plan A there, rather than open a plan noted under that recurring key for another entry", async () => {
+    servePlanA(null);
+    answerDraftRequests(newPlan("created"), newPlan("created-2"));
+    // The document's first entry, which the router did not write, asks for a new plan; plan A is then opened by its address.
+    const first = plannerRouter(["/plan?new=1"]);
+    render(<RouterProvider router={first} />);
+    await waitFor(() => { expect(address(first)).toBe("/plan/created"); });
+    await pageRendered();
+    await act(async () => { await first.navigate("/plan/plan-a"); });
+    await waitFor(() => { expect(shownLayout()).toBe("plan-a"); });
+    cleanup();
+
+    // Another entry the router did not write, here another router's first, asks for a new plan while plan A is still open in the page.
+    const second = plannerRouter(["/plan?new=1"]);
+    render(<RouterProvider router={second} />);
+    // Settled either way: a new plan of its own, or the plan noted under that key.
+    await waitFor(() => { expect(address(second).startsWith("/plan/created")).toBe(true); });
+    expect(address(second)).toBe("/plan/created-2");
+    expect(configApi.createPublicConfig).toHaveBeenCalledTimes(2);
+  });
+
   it("asks for a new plan, rather than open the account's plan, when the person comes back to its entry signed out", async () => {
     useAuthStore.getState().setUser(owner);
     configApi.claimConfig.mockReturnValueOnce(deferred<Configuration>().promise);
@@ -1187,6 +1208,51 @@ describe("a layout still open in the page when the planner is asked for another"
     await waitFor(() => { expect(address(router).startsWith("/plan/created")).toBe(true); });
     expect(address(router)).toBe("/plan/created-2");
     expect(configApi.createPublicConfig).toHaveBeenCalledTimes(2);
+  });
+
+  it("asks for a new plan, rather than open the account's plan, when the person is signed out while that plan is on screen at its entry and then comes back to it", async () => {
+    useAuthStore.getState().setUser(owner);
+    configApi.claimConfig.mockReturnValueOnce(deferred<Configuration>().promise);
+    answerDraftRequests(newPlan("created"), newPlan("created-2"));
+    const router = plannerRouter(["/home"]);
+    render(<RouterProvider router={router} />);
+    fireEvent.click(await screen.findByRole("link", { name: "Start a new plan" }));
+    await waitFor(() => { expect(shownLayout()).toBe("created"); });
+    await pageRendered();
+
+    // Another tab signs the person out while the plan, still being claimed, is on screen at its entry; then home, and Forward.
+    act(() => { useAuthStore.getState().setUser(null); });
+    await act(async () => { await router.navigate(-1); });
+    await act(async () => { await router.navigate(1); });
+
+    await waitFor(() => { expect(address(router).startsWith("/plan/created")).toBe(true); });
+    expect(address(router)).toBe("/plan/created-2");
+    expect(configApi.createPublicConfig).toHaveBeenCalledTimes(2);
+  });
+
+  it("opens a guest's new plan again, claimed first, for the person who has signed in since, when they come back to the entry it was made for", async () => {
+    configApi.getConfig.mockImplementation(readsClaimedCreated);
+    const venues = deferred<Venue[]>();
+    spacesApi.listVenues.mockReturnValue(venues.promise);
+    const router = plannerRouter(["/home"]);
+    render(<RouterProvider router={router} />);
+    // Asked for twice before the first opens, so the entry the plan was made for stays in the tab's history.
+    await act(async () => { await router.navigate("/plan?new=1"); });
+    await act(async () => { await router.navigate("/plan?new=1"); });
+    await act(async () => { venues.resolve([venue]); await venues.promise; });
+    await waitFor(() => { expect(address(router)).toBe("/plan/created"); });
+    await pageRendered();
+
+    // Home, a sign-in there, then Forward to the entry the guest's plan was made for.
+    await act(async () => { await router.navigate(-2); });
+    act(() => { useAuthStore.getState().setUser(owner); });
+    await act(async () => { await router.navigate(1); });
+
+    // Settled either way: the guest's plan at its own address, or a second plan asked for.
+    await waitFor(() => { expect(settledAt(router, "/plan/created")).toBe(true); });
+    expect(configApi.createPublicConfig).toHaveBeenCalledTimes(1);
+    expect(configApi.claimConfig).toHaveBeenCalledWith("created", secretFor("created"));
+    await waitFor(() => { expect(shownLayout()).toBe("created"); });
   });
 
   it("carries a refused clear's sentence into the new plan's note when Start a new plan is pressed", async () => {
