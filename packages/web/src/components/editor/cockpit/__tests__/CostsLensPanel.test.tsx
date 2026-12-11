@@ -583,6 +583,21 @@ describe("CostsLensPanel — venue staff keep the example scenario, marked as ex
     expect(hire()).toBe(280000);
   });
 
+  it("ends the edit with a change that reaches the field without focus, so the next edit begins from the rate it set", () => {
+    render(<CostsLensPanel />);
+    const field = screen.getByTestId<HTMLInputElement>("cost-room-hire");
+    const hire = (): number => useCostStore.getState().roomHireMinor;
+    fireEvent.change(field, { target: { value: "500" } });
+    expect(hire()).toBe(50000);
+    act(() => { field.focus(); });
+    fireEvent.change(field, { target: { value: "2" } });
+    expect(hire()).toBe(200);
+    fireEvent.change(field, { target: { value: "2," } });
+    expect(hire(), "unread text goes back to the rate the change without focus set").toBe(50000);
+    act(() => { field.blur(); });
+    expect(screen.getByTestId("cost-room-hire-unread").textContent).toBe("Not read as pounds: the totals use £500.00. Type the amount, like 42.50 or 42.50/hr.");
+  });
+
   it("leaves the field on Enter when there is nothing to fix, as the planner's other fields do, and stays to mark text it cannot read", () => {
     render(<CostsLensPanel />);
     const field = screen.getByTestId<HTMLInputElement>("cost-room-hire");
@@ -621,10 +636,11 @@ describe("CostsLensPanel — venue staff keep the example scenario, marked as ex
     fireEvent.change(field, { target: { value: "5" } });
     expect(useCostStore.getState().roomHireMinor).toBe(500);
     expect(region.textContent, "a figure it reads says nothing").toBe("");
+    // Each change without focus is a whole edit, so unread text after it keeps the rate that change set.
     fireEvent.change(field, { target: { value: "5x" } });
-    expect(useCostStore.getState().roomHireMinor).toBe(75000);
-    expect(region.textContent).toBe("Room hire (£). Not read as pounds: the totals use £750.00. Type the amount, like 42.50 or 42.50/hr.");
-    expect(screen.getByTestId("cost-room-hire-unread").textContent).toBe("Not read as pounds: the totals use £750.00. Type the amount, like 42.50 or 42.50/hr.");
+    expect(useCostStore.getState().roomHireMinor).toBe(500);
+    expect(region.textContent).toBe("Room hire (£). Not read as pounds: the totals use £5.00. Type the amount, like 42.50 or 42.50/hr.");
+    expect(screen.getByTestId("cost-room-hire-unread").textContent).toBe("Not read as pounds: the totals use £5.00. Type the amount, like 42.50 or 42.50/hr.");
   });
 
   it("says nothing when Enter leaves a field whose text it reads, or an untouched field", () => {

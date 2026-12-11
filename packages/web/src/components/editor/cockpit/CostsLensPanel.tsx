@@ -131,6 +131,9 @@ function RateField({
     }
     if (next === null && !focused.current) judgedUnread(rate);
     else onAnnounce(null);
+    // A change without focus is a whole edit of its own: the next one begins
+    // from the rate as it now stands.
+    if (!focused.current) edit.current = null;
   };
   const leave = (): void => {
     focused.current = false;
