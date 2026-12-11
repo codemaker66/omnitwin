@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { Pool } from "pg";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { and, eq, inArray } from "drizzle-orm";
+import { BoundedActionSchema } from "@omnitwin/types";
 import Fastify, { type FastifyInstance } from "fastify";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import * as schema from "../db/schema.js";
@@ -13,11 +14,15 @@ import {
 } from "../services/dietary-retention.js";
 import { logHasPieceNote, pieceNotesHeld, removeLapsedPieceNotes } from "../services/piece-note-retention.js";
 import {
+  DEEPEST_LEVELS,
   GENERATED_SECRET,
   generatedObjectAction,
   marks,
+  marksAfterRemoval,
+  noteBelow,
   notesHeld,
   recordedObjectActions,
+  table,
   withoutNotes,
 } from "./helpers/planner-object-actions.js";
 
@@ -445,7 +450,23 @@ describe.skipIf(target === undefined)("dietary note retention on migrated Postgr
   it("removes the notes of pieces deleted, placed, rearranged and restored from the log as the planner records them", async () => {
     const lapsed = await layout({ events: [daysBefore(DIETARY_NOTE_DAYS_AFTER_EVENT + 1)] });
     const recorded = recordedObjectActions("SECRET-PIECE Table 5: nut allergy");
-    const pieceRows = Object.values(recorded).map((action) => logRow(lapsed.configId, action));
+    // The first night meets rows the old pass half did: an edit it marked
+    // beside a removed piece whose note it could not reach, and a record it
+    // marked above a note.
+    const halfMarkedEdit = { id: "local-8", before: { notesRedacted: true }, after: { notesRedacted: true } };
+    const removedPiece = { object: table("local-7", { notes: "SECRET-PIECE Table 7: vegan", label: "Table 7" }), index: 0 };
+    const halfDone = logRow(lapsed.configId, {
+      intent: "object.batch",
+      payload: { label: "Rearrange items", added: [], removed: [removedPiece], updated: [halfMarkedEdit], selectionBefore: [], selectionAfter: [] },
+      inverse: { label: "Rearrange items", added: [removedPiece], removed: [], updated: [halfMarkedEdit], selectionBefore: [], selectionAfter: [] },
+    });
+    const markedAbove = logRow(lapsed.configId, {
+      intent: "object.update", payload: { notesRedacted: true, object: { id: "local-9", notes: "SECRET-PIECE seat 2" } }, inverse: null,
+    });
+    const pieceRows = [...Object.values(recorded).map((action) => logRow(lapsed.configId, action)), halfDone, markedAbove];
+    // Another layout kind than the time machine's restore: its notes are not a piece's.
+    const layoutRow = logRow(lapsed.configId, { intent: "layout.rename", payload: { label: "Rename layout", notes: "KEEP the layout's own notes" },
+      inverse: { label: "Rename layout", notes: "" } });
     // Not a piece's note: an Event details save's accessibility notes; and an undo.
     const details = logRow(lapsed.configId, {
       intent: "event.details.update",
@@ -454,8 +475,8 @@ describe.skipIf(target === undefined)("dietary note retention on migrated Postgr
     }, "event-details");
     const undo = logRow(lapsed.configId, { intent: "history.undo", payload: { label: "Delete 6ft Round Table" },
       inverse: { intent: "history.redo", label: "Delete 6ft Round Table" } });
-    const ids = [...pieceRows, details, undo].map((row) => row.id);
-    await db.insert(schema.actionLog).values([...pieceRows, details, undo]);
+    const ids = [...pieceRows, layoutRow, details, undo].map((row) => row.id);
+    await db.insert(schema.actionLog).values([...pieceRows, layoutRow, details, undo]);
     const before = await loggedRows(ids);
 
     await removeLapsedDietaryNotes(db, { now: NOW, dryRun: true });
@@ -475,15 +496,24 @@ describe.skipIf(target === undefined)("dietary note retention on migrated Postgr
       expect(withoutNotes(row.payload)).toEqual(withoutNotes(was?.payload));
       expect(withoutNotes(row.inverse)).toEqual(withoutNotes(was?.inverse));
       expect({ ...row, payload: null, inverse: null }).toEqual({ ...was, payload: null, inverse: null });
-      // Each record that held a note is marked where the note was.
-      expect(marks(row.payload) + marks(row.inverse)).toBe(notesHeld(was?.payload) + notesHeld(was?.inverse));
+      // Each record that held a note is marked where the note was, and an
+      // earlier pass's marks stay.
+      expect(marks(row.payload) + marks(row.inverse)).toBe(marksAfterRemoval(was?.payload) + marksAfterRemoval(was?.inverse));
     }
     // The first row is the deleted piece's (recordedObjectActions' order).
     expect(after.find((row) => row.id === pieceRows[0]?.id)?.payload).toMatchObject({
       removed: [{ object: { id: "local-1", label: "Table 5", notesRedacted: true }, index: 0 }],
     });
-    // The Event details row keeps its accessibility notes.
+    // The half-done row: the piece is marked now, the edit as the old pass left it.
+    const halfDoneAfter = after.find((row) => row.id === halfDone.id);
+    expect(halfDoneAfter?.payload).toMatchObject({
+      removed: [{ object: { id: "local-7", label: "Table 7", notesRedacted: true }, index: 0 }], updated: [halfMarkedEdit],
+    });
+    expect(halfDoneAfter?.inverse).toMatchObject({ updated: [halfMarkedEdit] });
+    expect(after.find((row) => row.id === markedAbove.id)?.payload).toEqual({ notesRedacted: true, object: { id: "local-9", notesRedacted: true } });
+    // The Event details row keeps its accessibility notes, the other layout kind its notes.
     expect(JSON.stringify(after)).toContain("KEEP step-free route");
+    expect(JSON.stringify(after)).toContain("KEEP the layout's own notes");
     // The pass's own filter no longer finds the layout.
     expect(await db.select({ id: schema.configurations.id }).from(schema.configurations)
       .where(and(eq(schema.configurations.id, lapsed.configId), pieceNotesHeld(schema.configurations.id)))).toEqual([]);
@@ -498,31 +528,48 @@ describe.skipIf(target === undefined)("dietary note retention on migrated Postgr
 
   it("leaves no row of a lapsed layout that its own filter finds, on generated object actions of any shape", async () => {
     const lapsed = await layout({ events: [daysBefore(DIETARY_NOTE_DAYS_AFTER_EVENT + 1)] });
-    const generated = Array.from({ length: 240 }, (_, index) => ({ seed: index + 1, ...generatedObjectAction(index + 1) }));
-    const rows = generated.map((action) => logRow(lapsed.configId, action, `generated-${String(action.seed)}`));
+    const generated = Array.from({ length: 320 }, (_, index) => ({ name: `seed ${String(index + 1)}`, ...generatedObjectAction(index + 1) }));
+    // And a note as deep as the write route takes one: its own schema takes
+    // these and refuses one level more.
+    const deepNote = `${GENERATED_SECRET} as deep as the route takes`;
+    const envelope = (payload: unknown) => ({ id: randomUUID(), actor: { kind: "operator", ref: "test-only" }, intent: "object.batch",
+      payload, inverse: null, provenance: { surface: "planner" }, ts: "2031-02-27T10:00:00.000Z" });
+    for (const through of ["records", "lists"] as const) {
+      expect(BoundedActionSchema.safeParse(envelope(noteBelow(deepNote, DEEPEST_LEVELS, through))).success, through).toBe(true);
+      expect(BoundedActionSchema.safeParse(envelope(noteBelow(deepNote, DEEPEST_LEVELS + 1, through))).success, through).toBe(false);
+    }
+    const deep = [
+      { name: "deep through records", shape: "deep", intent: "object.batch", payload: noteBelow(deepNote, DEEPEST_LEVELS, "records"), inverse: null },
+      { name: "deep through lists", shape: "deep", intent: "object.remove", payload: noteBelow(deepNote, DEEPEST_LEVELS, "lists"), inverse: null },
+      { name: "deep in the inverse only", shape: "deep", intent: "object.place", payload: { label: "Place 6ft Round Table" },
+        inverse: noteBelow(deepNote, DEEPEST_LEVELS, "records") },
+    ] as const;
+    const cases = [...generated, ...deep];
+    const rows = cases.map((item) => logRow(lapsed.configId, item, item.name));
     const ids = rows.map((row) => row.id);
-    const seedOf = new Map<string, number | undefined>(rows.map((row, index) => [row.id, generated[index]?.seed]));
+    const nameOf = new Map<string, string>(rows.map((row, index) => [row.id, cases[index]?.name ?? "unnamed"]));
     await db.insert(schema.actionLog).values(rows);
     const found = async () => (await db.select({ id: schema.actionLog.id }).from(schema.actionLog)
       .where(and(eq(schema.actionLog.configurationId, lapsed.configId), logHasPieceNote))).map((row) => row.id);
     const before = await loggedRows(ids);
     const holding = new Set(await found());
-    // Not vacuous: the filter finds rows of every shape, and not every row.
+    // Not vacuous: the filter finds rows of every shape, each deep one, and not every row.
     for (const shape of ["planner", "flat", "tree"] as const) {
-      expect(rows.some((row, index) => generated[index]?.shape === shape && holding.has(row.id)), shape).toBe(true);
+      expect(rows.some((row, index) => cases[index]?.shape === shape && holding.has(row.id)), shape).toBe(true);
     }
+    expect(rows.filter((row, index) => cases[index]?.shape === "deep" && !holding.has(row.id)).map((row) => nameOf.get(row.id))).toEqual([]);
     expect(holding.size).toBeLessThan(rows.length);
 
     const pass = await removeLapsedPieceNotes(db, [lapsed.configId], false);
     expect(pass).toEqual({ layouts: 1, pieces: 0, revisions: 0, sheets: 0, actionLog: holding.size, opsTasks: 0 });
 
     // The invariant: after the pass the filter finds no row of the layout.
-    expect((await found()).map((id) => seedOf.get(id))).toEqual([]);
+    expect((await found()).map((id) => nameOf.get(id))).toEqual([]);
     const after = await loggedRows(ids);
     expect(JSON.stringify(after)).not.toContain(GENERATED_SECRET);
     for (const [index, row] of after.entries()) {
       const was = before[index];
-      const seed = `seed ${String(seedOf.get(row.id))}`;
+      const seed = nameOf.get(row.id) ?? "unnamed";
       if (!holding.has(row.id)) {
         expect(row, seed).toEqual(was);
         continue;
@@ -530,7 +577,7 @@ describe.skipIf(target === undefined)("dietary note retention on migrated Postgr
       expect(withoutNotes(row.payload), seed).toEqual(withoutNotes(was?.payload));
       expect(withoutNotes(row.inverse), seed).toEqual(withoutNotes(was?.inverse));
       expect(notesHeld(row.payload) + notesHeld(row.inverse), seed).toBe(0);
-      expect(marks(row.payload) + marks(row.inverse), seed).toBe(notesHeld(was?.payload) + notesHeld(was?.inverse));
+      expect(marks(row.payload) + marks(row.inverse), seed).toBe(marksAfterRemoval(was?.payload) + marksAfterRemoval(was?.inverse));
     }
 
     // Idempotent: a second pass finds nothing and writes nothing.

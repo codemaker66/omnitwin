@@ -51,8 +51,10 @@ import type { Database } from "../db/client.js";
 // for, and is an open item.
 //
 // One transaction per layout, so a layout's copies go together or not at all,
-// and one general_audit_log row per layout with the counts (never the text).
-// Idempotent: a copy already gone is not found again.
+// and one general_audit_log row with the counts (never the text) for each
+// pass that removes something from a layout: a layout a later pass finds
+// more in gets another row. Idempotent: a copy already gone is not found
+// again.
 // ---------------------------------------------------------------------------
 
 export interface PieceNoteCounts {
@@ -84,10 +86,12 @@ const taskHasNotes = sql`${opsTasks.kind} = 'setup' and ${opsTasks.detail} like 
 // planner keeps a deleted or placed piece whole, as { object, index }, and
 // the two once disagreed on exactly that: a filter that looked everywhere and
 // a redactor that looked only at the entries' top level, so such a row was
-// found every night and never changed. In SQL a list counts when an item in
-// it would (lax mode reads into lists); the redactor takes any list, so it
-// removes at least what the filter finds. dietary-retention-postgres.test.ts
-// holds the two together on generated actions of every shape.
+// found every night and never changed. In SQL a list in `notes` counts when
+// one of its items is anything but null or "" (lax mode reads one level into
+// it): {"notes":[[]]} is found, {"notes":[]} and {"notes":[""]} are not. The
+// redactor takes any list, so it removes at least what the filter finds.
+// dietary-retention-postgres.test.ts holds the two together on generated
+// actions of every shape.
 //
 // Only actions that move pieces: object.* and layout.restore, the intents the
 // web app's replay applies as piece deltas (action-log-replay.ts). Another

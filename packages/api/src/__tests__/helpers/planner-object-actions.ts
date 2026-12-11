@@ -13,6 +13,8 @@
 // times; markup, lighting and event-details actions hold no pieces.
 // ---------------------------------------------------------------------------
 
+import { ACTION_MAX_DEPTH } from "@omnitwin/types";
+
 export interface RecordedAction {
   readonly intent: string;
   readonly payload: Record<string, unknown>;
@@ -84,14 +86,41 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-/** How many members named `notes` hold anything but null or "", at any
- *  depth. A note held inside another counts once. */
+/** Whether a record holds a note: anything but null or "" in its `notes`. */
+function holdsNote(record: Record<string, unknown>): boolean {
+  const notes = record["notes"];
+  return notes !== undefined && notes !== null && notes !== "";
+}
+
+/** What the removal walks into below a record: every member, except that
+ *  of a record holding a note it takes `notes` and `notesRedacted` whole and
+ *  looks inside neither. */
+function membersWalked(record: Record<string, unknown>): unknown[] {
+  const held = holdsNote(record);
+  return Object.entries(record)
+    .filter(([key]) => !held || (key !== "notes" && key !== "notesRedacted"))
+    .map(([, item]) => item);
+}
+
+function sumOver(values: readonly unknown[], count: (value: unknown) => number): number {
+  return values.reduce<number>((sum, item) => sum + count(item), 0);
+}
+
+/** How many records hold a note, at any depth. */
 export function notesHeld(value: unknown): number {
-  if (Array.isArray(value)) return value.reduce<number>((sum, item) => sum + notesHeld(item), 0);
+  if (Array.isArray(value)) return sumOver(value, notesHeld);
   if (!isRecord(value)) return 0;
-  return Object.entries(value).reduce<number>((sum, [key, item]) => (
-    sum + (key === "notes" && item !== null && item !== "" ? 1 : notesHeld(item))
-  ), 0);
+  return (holdsNote(value) ? 1 : 0) + sumOver(membersWalked(value), notesHeld);
+}
+
+/** How many records must carry notesRedacted: true once every note is
+ *  removed: each record that held a note, and each already marked that held
+ *  none (an earlier pass's mark stays). */
+export function marksAfterRemoval(value: unknown): number {
+  if (Array.isArray(value)) return sumOver(value, marksAfterRemoval);
+  if (!isRecord(value)) return 0;
+  const marked = holdsNote(value) || value["notesRedacted"] === true;
+  return (marked ? 1 : 0) + sumOver(membersWalked(value), marksAfterRemoval);
 }
 
 /** How many records carry notesRedacted: true. */
@@ -109,6 +138,21 @@ export function withoutNotes(value: unknown): unknown {
   return Object.fromEntries(Object.entries(value)
     .filter(([key]) => key !== "notes" && key !== "notesRedacted")
     .map(([key, item]) => [key, withoutNotes(item)]));
+}
+
+/** How many levels noteBelow can wrap a noted record in and the write route
+ *  still take it as an action's payload: the envelope is one level, the
+ *  payload a second, and the note one below its record, so the note sits at
+ *  ACTION_MAX_DEPTH (@omnitwin/types). Thirty records counting the
+ *  payload's own; the PostgreSQL suite checks the route's schema agrees. */
+export const DEEPEST_LEVELS = ACTION_MAX_DEPTH - 3;
+
+/** A record holding `note`, wrapped `levels` times in a record of one
+ *  member, or in a list of one item. */
+export function noteBelow(note: string, levels: number, through: "records" | "lists"): unknown {
+  let value: unknown = { id: "deep", notes: note };
+  for (let level = 0; level < levels; level += 1) value = through === "records" ? { child: value } : [value];
+  return value;
 }
 
 // ---------------------------------------------------------------------------
@@ -165,7 +209,15 @@ export function generatedObjectAction(seed: number): GeneratedAction {
     const kind = container ? 1 + int(2) : depth <= 0 ? 0 : int(3);
     if (kind === 1) return list(() => tree(depth - 1), 3);
     if (kind === 2) {
-      return Object.fromEntries(list(() => pick(KEYS), 4).map((key) => [key, key === "notes" ? pick(NOTE_VALUES) : tree(depth - 1)]));
+      return Object.fromEntries(list(() => pick(KEYS), 4).map((key) => {
+        if (key === "notes") return [key, pick(NOTE_VALUES)];
+        const value = tree(depth - 1);
+        // A mark holds true where it would hold a plain value, so records an
+        // earlier pass marked appear; no number is drawn for it, so nothing
+        // else in any seed changes. A mark holding a list or a record stays.
+        const plain = value === null || typeof value !== "object";
+        return [key, key === "notesRedacted" && plain ? true : value];
+      }));
     }
     return pick(KEPT_TEXT);
   };

@@ -6,7 +6,16 @@ import {
   setupDetailWithoutNotes,
   sheetWithoutPieceNotes,
 } from "../services/piece-note-retention.js";
-import { marks, notesHeld, recordedObjectActions, table, withoutNotes } from "./helpers/planner-object-actions.js";
+import {
+  DEEPEST_LEVELS,
+  marks,
+  marksAfterRemoval,
+  noteBelow,
+  notesHeld,
+  recordedObjectActions,
+  table,
+  withoutNotes,
+} from "./helpers/planner-object-actions.js";
 
 // ---------------------------------------------------------------------------
 // A planner's note on one piece leaves every copy on the layout's retention
@@ -104,7 +113,7 @@ describe("piece note redaction", () => {
         expect(redacted, kind).not.toBeNull();
         expect(notesHeld(redacted), kind).toBe(0);
         expect(JSON.stringify(redacted), kind).not.toContain(NOTE);
-        expect(marks(redacted), kind).toBe(notesHeld(side));
+        expect(marks(redacted), kind).toBe(marksAfterRemoval(side));
         expect(withoutNotes(redacted), kind).toEqual(withoutNotes(side));
       }
     }
@@ -113,6 +122,44 @@ describe("piece note redaction", () => {
     expect(loggedDeltaWithoutPieceNotes(nested)).toEqual({ label: "x", added: [{ object: { id: "a", extra: [{ notesRedacted: true }] }, index: 0 }] });
     expect(loggedDeltaWithoutPieceNotes([{ notes: NOTE }])).toEqual([{ notesRedacted: true }]);
     expect(loggedDeltaWithoutPieceNotes({ notes: NOTE, chairs: [{ notes: NOTE }] })).toEqual({ chairs: [{ notesRedacted: true }], notesRedacted: true });
+  });
+
+  it("takes a note as deep as the log's write route takes one, through records and through lists", () => {
+    for (const through of ["records", "lists"] as const) {
+      const deep = noteBelow(NOTE, DEEPEST_LEVELS, through);
+      const redacted = loggedDeltaWithoutPieceNotes(deep);
+      expect(JSON.stringify(redacted), through).not.toContain(NOTE);
+      expect(marks(redacted), through).toBe(1);
+      expect(withoutNotes(redacted), through).toEqual(withoutNotes(deep));
+    }
+  });
+
+  it("keeps an earlier pass's marks and still takes a note beside or below a marked record", () => {
+    // The first night meets rows the old pass half did: an edit it marked,
+    // beside a removed piece whose note it could not reach.
+    const halfDone = {
+      label: "Rearrange items",
+      added: [],
+      removed: [{ object: table("local-7", { notes: NOTE, label: "Table 7" }), index: 0 }],
+      updated: [{ id: "local-8", before: { notesRedacted: true }, after: { notesRedacted: true } }],
+    };
+    expect(loggedDeltaWithoutPieceNotes(halfDone)).toEqual({
+      ...halfDone,
+      removed: [{ object: table("local-7", { label: "Table 7", notesRedacted: true }), index: 0 }],
+    });
+    const markedAbove = { notesRedacted: true, object: { id: "local-9", notes: NOTE } };
+    expect(loggedDeltaWithoutPieceNotes(markedAbove)).toEqual({ notesRedacted: true, object: { id: "local-9", notesRedacted: true } });
+    // Already done: nothing to take.
+    expect(loggedDeltaWithoutPieceNotes({ ...halfDone, removed: [] })).toBeNull();
+  });
+
+  it("counts, in the test's own oracle, one mark for a record whose note and mark members both go", () => {
+    // A client can send a mark member that holds a note of its own; the
+    // removal takes that member whole with the note beside it.
+    const value = { id: "a", notes: NOTE, notesRedacted: { notes: NOTE } };
+    expect(loggedDeltaWithoutPieceNotes(value)).toEqual({ id: "a", notesRedacted: true });
+    expect(notesHeld(value)).toBe(1);
+    expect(marksAfterRemoval(value)).toBe(1);
   });
 
   it("cuts a setup task's detail at the notes it ends with", () => {
