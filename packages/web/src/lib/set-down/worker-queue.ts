@@ -8,9 +8,19 @@
 // - Order: exact renders, then renders ahead, then tails and hall impulses,
 //   each lane first come first served. A running job is never pre-empted.
 // - One job runs in each task, and the next is chosen in a task of its own
-//   (inTaskOfItsOwn), so every message that reached the Worker while a job ran
-//   (a new job, a cancel, a deadline, an acknowledgement) is read before the
-//   next job is chosen, never a loop that holds them back.
+//   (inTaskOfItsOwn), never in a loop that holds the client's messages back.
+//   The messages that reached the Worker while a job ran (a new job, a
+//   cancel, a deadline, an acknowledgement) are read before the next job is
+//   chosen only because the browser serves the Worker's own port before a
+//   tick posted after them. That is an engine property, not a spec
+//   guarantee: each port is a task source of its own, and the browser
+//   chooses between them. Without it, at most one job would wait, so the
+//   order and the cap would have no effect; no cancel or deadline would be
+//   honoured; and acknowledgements would wait behind jobs. Every job would
+//   still be answered or dropped once. The timer that races the tick (R177)
+//   keeps the order: it runs a turn only when the tick has not come in 4 ms,
+//   and WebKit, where that happens, reads every message waiting before it
+//   fires a timer.
 // - Latest wins where only the newest is wanted: a tail takes a queued older
 //   tail's place (a room has one tail), and a render ahead takes the place of
 //   its class's queued render ahead (R100 condition 2: one render ahead per
@@ -57,7 +67,7 @@ export interface SetDownQueueHost {
   run(job: SetDownJob): SetDownJobResult;
   /** Posts a batch to the client with `transfer`'s buffers moved, not copied. */
   post(batch: SetDownBatch, transfer: ArrayBuffer[]): void;
-  /** Runs `task` in a task of its own, after the messages already waiting (inTaskOfItsOwn). */
+  /** Runs `task` in a task of its own: after the current task and its microtasks, and after the task asked for before it (inTaskOfItsOwn). */
   schedule(task: () => void): void;
   /** Now on the shared clock, ms since the epoch: epochNowMs unless given. */
   nowEpochMs?: () => number;
@@ -73,22 +83,49 @@ export function epochNowMs(): number {
   return sharedClockMs(performance.now());
 }
 
+/** How long a task waits for its channel's message before a Worker timer runs it instead (R177). */
+const TIMER_TICK_MS = 4;
+
 /**
- * Runs each task in a task of its own, in the order given, after the
- * messages already waiting: a MessageChannel's message, which is queued behind
- * the messages the client posted meanwhile and is not held back like a chain
- * of setTimeout(0), which browsers clamp to 4 ms a link after the fifth.
- * Every browser that runs the set-down Worker, a module Worker, gives it a
+ * Runs each task in a task of its own, in the order given: after the task
+ * that asked for it and its microtasks, and after the task asked for before
+ * it. It promises no order against messages on any other port.
+ *
+ * Each task is asked for twice, and the first to come runs it; the other
+ * finds it gone. One is a message on a MessageChannel of the Worker's own,
+ * which is not clamped like a chain of setTimeout(0) (4 ms a link after the
+ * fifth). The other is a 4 ms Worker timer. On WebKit builds before
+ * 315709@main (23 June 2026), the channel's message goes through the page's
+ * main thread, so a long frame there would hold it back and starve the Worker
+ * (R144); the timer runs the task instead (R177). Where the channel stays on
+ * the Worker's thread, its message comes first, within microseconds, and
+ * clears the timer, so a timer is kept only while its task waits. Every
+ * browser that runs the set-down Worker, a module Worker, gives it a
  * MessageChannel, so there is no fallback (R172).
  */
 export function inTaskOfItsOwn(): (task: () => void) => void {
   const channel = new MessageChannel();
-  const tasks: (() => void)[] = [];
+  /** The tasks asked for and not yet run, oldest first, each with its number and its timer. */
+  const pending: { readonly n: number; readonly task: () => void; readonly timer: ReturnType<typeof setTimeout> }[] = [];
+  let asked = 0;
+  let heard = 0;
+  /** The nth task's tick: runs the oldest task left if it is the nth or older, so the first of its two ticks runs it. */
+  const tick = (n: number): void => {
+    const next = pending[0];
+    if (next === undefined || next.n > n) return;
+    pending.shift();
+    clearTimeout(next.timer);
+    next.task();
+  };
+  // A port delivers its messages in the order posted, so its nth message is the nth task's.
   channel.port1.onmessage = () => {
-    tasks.shift()?.();
+    heard += 1;
+    tick(heard);
   };
   return (task) => {
-    tasks.push(task);
+    asked += 1;
+    const n = asked;
+    pending.push({ n, task, timer: setTimeout(() => { tick(n); }, TIMER_TICK_MS) });
     channel.port2.postMessage(null);
   };
 }
@@ -234,7 +271,7 @@ export function createSetDownQueue(host: SetDownQueueHost): SetDownQueue {
     }
   };
 
-  /** One job, chosen now from what waits: every message that came meanwhile has been read. */
+  /** One job, chosen now from what waits: the messages read so far (the header says which those are, and why). */
   const turn = (): void => {
     turnAsked = false;
     expire();

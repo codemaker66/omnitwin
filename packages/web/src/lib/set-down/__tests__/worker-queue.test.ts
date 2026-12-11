@@ -20,7 +20,8 @@ import { inputFor } from "./set-down-kit.js";
 // task list the test turns by hand: priority and FIFO, a running job never
 // pre-empted, one render ahead per class, a tail's latest wins, a hall impulse
 // never replaced, the cap, expiry on the shared clock, every message read
-// between jobs, and batches held until acknowledged.
+// between jobs, and batches held until acknowledged. Then the task of its own
+// each job runs in, including when its channel's message is held back.
 // ---------------------------------------------------------------------------
 
 const INPUT = inputFor("chiavari-chair", "oak-boards-joists", { seed: 7 });
@@ -520,5 +521,102 @@ describe("a task of its own for each job", () => {
     schedule(() => { order.push("the second task"); });
     queueMicrotask(() => { order.push("a microtask"); });
     await vi.waitFor(() => { expect(order).toEqual(["a microtask", "the first task", "the first task's microtask", "the second task"]); });
+  });
+});
+
+/**
+ * Puts a stand-in MessageChannel in place whose messages wait until the test lets them through, oldest first, as a
+ * Worker's own channel waits for the page's main thread on WebKit builds before 315709@main.
+ */
+function holdChannel(): { release: (count?: number) => void } {
+  let reader: { onmessage: (() => void) | null } | null = null;
+  let waiting = 0;
+  vi.stubGlobal("MessageChannel", class {
+    readonly port1: { onmessage: (() => void) | null } = { onmessage: null };
+    readonly port2 = { postMessage: (): void => { waiting += 1; } };
+    constructor() { reader = this.port1; }
+  });
+  return {
+    release(count = waiting) {
+      for (let left = Math.min(count, waiting); left > 0; left -= 1) {
+        waiting -= 1;
+        reader?.onmessage?.();
+      }
+    },
+  };
+}
+
+describe("a task of its own when its channel is held back (R177)", () => {
+  // On WebKit builds before 315709@main (23 June 2026), a Worker's own MessageChannel goes through the page's main
+  // thread, so a long frame there holds its message back. A Worker timer races it: the first of the two runs the task
+  // (R177), so a busy main thread cannot starve the Worker there (R144).
+  it("still runs the task by a Worker timer 4 ms after it is asked, and only once", () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const channel = holdChannel();
+    const schedule = inTaskOfItsOwn();
+    expect(vi.getTimerCount()).toBe(0);
+    const ran: string[] = [];
+    schedule(() => { ran.push("the task"); });
+    vi.advanceTimersByTime(3);
+    expect(ran).toEqual([]);
+    vi.advanceTimersByTime(1);
+    expect(ran).toEqual(["the task"]);
+    // The channel's message comes at last, when the page's main thread is free: it finds its task gone.
+    channel.release();
+    vi.advanceTimersByTime(100);
+    expect(ran).toEqual(["the task"]);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("runs tasks in the order asked, each once, whichever comes first, and keeps a timer only while a task waits", () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const channel = holdChannel();
+    const schedule = inTaskOfItsOwn();
+    const ran: string[] = [];
+    schedule(() => { ran.push("first"); });
+    schedule(() => {
+      ran.push("second");
+      schedule(() => { ran.push("third, asked while the second ran"); });
+    });
+    expect(vi.getTimerCount()).toBe(2);
+    // The first's message comes in time: the channel runs it, and its timer is cleared.
+    channel.release(1);
+    expect(ran).toEqual(["first"]);
+    expect(vi.getTimerCount()).toBe(1);
+    // The second's message is held: its timer runs it.
+    vi.advanceTimersByTime(4);
+    expect(ran).toEqual(["first", "second"]);
+    // The second's message, late, runs nothing: not the third, which waits for its own message or timer.
+    channel.release(1);
+    expect(ran).toEqual(["first", "second"]);
+    channel.release(1);
+    expect(ran).toEqual(["first", "second", "third, asked while the second ran"]);
+    expect(vi.getTimerCount()).toBe(0);
+    vi.advanceTimersByTime(100);
+    expect(ran).toHaveLength(3);
+  });
+
+  it("keeps the queue running one job per task while its channel is held back, as a long frame on the page holds it", () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    holdChannel();
+    const ran: string[] = [];
+    const queue = createSetDownQueue({
+      run: (job) => {
+        ran.push(job.key);
+        return answerFor(job);
+      },
+      post: () => undefined,
+      schedule: inTaskOfItsOwn(),
+      nowEpochMs: () => 0,
+    });
+    for (const job of [exact("a"), exact("b"), exact("c")]) queue.receive(job);
+    expect(ran).toEqual([]);
+    vi.advanceTimersByTime(4);
+    expect(ran).toEqual(["a"]);
+    vi.advanceTimersByTime(4);
+    expect(ran).toEqual(["a", "b"]);
+    vi.advanceTimersByTime(4);
+    expect(ran).toEqual(["a", "b", "c"]);
+    expect(vi.getTimerCount()).toBe(0);
   });
 });
