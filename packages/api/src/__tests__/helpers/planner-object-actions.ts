@@ -130,14 +130,19 @@ export function marks(value: unknown): number {
   return Object.entries(value).reduce<number>((sum, [key, item]) => sum + (key === "notesRedacted" && item === true ? 1 : marks(item)), 0);
 }
 
-/** The value with every `notes` and `notesRedacted` member taken out: what
- *  the removal must leave exactly as it was. */
-export function withoutNotes(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(withoutNotes);
+/** The value without what the removal takes or writes, and nothing else:
+ *  from a record holding a note, its `notes` and `notesRedacted` members;
+ *  from any other record, a `notesRedacted` that is true (the removal's own
+ *  mark, or an earlier pass's). Everything left must come through the
+ *  removal exactly as it was, a `notes` holding null or "" (every planner
+ *  piece without a note) and a mark holding anything but true included. */
+export function withoutWhatTheRemovalTakes(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(withoutWhatTheRemovalTakes);
   if (!isRecord(value)) return value;
+  const held = holdsNote(value);
   return Object.fromEntries(Object.entries(value)
-    .filter(([key]) => key !== "notes" && key !== "notesRedacted")
-    .map(([key, item]) => [key, withoutNotes(item)]));
+    .filter(([key, item]) => (held ? key !== "notes" && key !== "notesRedacted" : !(key === "notesRedacted" && item === true)))
+    .map(([key, item]) => [key, withoutWhatTheRemovalTakes(item)]));
 }
 
 /** How many levels noteBelow can wrap a noted record in and the write route

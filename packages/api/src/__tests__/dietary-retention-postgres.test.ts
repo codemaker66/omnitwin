@@ -23,7 +23,7 @@ import {
   notesHeld,
   recordedObjectActions,
   table,
-  withoutNotes,
+  withoutWhatTheRemovalTakes,
 } from "./helpers/planner-object-actions.js";
 
 // ---------------------------------------------------------------------------
@@ -493,8 +493,8 @@ describe.skipIf(target === undefined)("dietary note retention on migrated Postgr
         continue;
       }
       // Nothing else in an action changes: ids, indexes, positions, order, labels, the row itself.
-      expect(withoutNotes(row.payload)).toEqual(withoutNotes(was?.payload));
-      expect(withoutNotes(row.inverse)).toEqual(withoutNotes(was?.inverse));
+      expect(withoutWhatTheRemovalTakes(row.payload)).toEqual(withoutWhatTheRemovalTakes(was?.payload));
+      expect(withoutWhatTheRemovalTakes(row.inverse)).toEqual(withoutWhatTheRemovalTakes(was?.inverse));
       expect({ ...row, payload: null, inverse: null }).toEqual({ ...was, payload: null, inverse: null });
       // Each record that held a note is marked where the note was, and an
       // earlier pass's marks stay.
@@ -574,8 +574,8 @@ describe.skipIf(target === undefined)("dietary note retention on migrated Postgr
         expect(row, seed).toEqual(was);
         continue;
       }
-      expect(withoutNotes(row.payload), seed).toEqual(withoutNotes(was?.payload));
-      expect(withoutNotes(row.inverse), seed).toEqual(withoutNotes(was?.inverse));
+      expect(withoutWhatTheRemovalTakes(row.payload), seed).toEqual(withoutWhatTheRemovalTakes(was?.payload));
+      expect(withoutWhatTheRemovalTakes(row.inverse), seed).toEqual(withoutWhatTheRemovalTakes(was?.inverse));
       expect(notesHeld(row.payload) + notesHeld(row.inverse), seed).toBe(0);
       expect(marks(row.payload) + marks(row.inverse), seed).toBe(marksAfterRemoval(was?.payload) + marksAfterRemoval(was?.inverse));
     }

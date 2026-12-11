@@ -14,7 +14,7 @@ import {
   notesHeld,
   recordedObjectActions,
   table,
-  withoutNotes,
+  withoutWhatTheRemovalTakes,
 } from "./helpers/planner-object-actions.js";
 
 // ---------------------------------------------------------------------------
@@ -114,7 +114,7 @@ describe("piece note redaction", () => {
         expect(notesHeld(redacted), kind).toBe(0);
         expect(JSON.stringify(redacted), kind).not.toContain(NOTE);
         expect(marks(redacted), kind).toBe(marksAfterRemoval(side));
-        expect(withoutNotes(redacted), kind).toEqual(withoutNotes(side));
+        expect(withoutWhatTheRemovalTakes(redacted), kind).toEqual(withoutWhatTheRemovalTakes(side));
       }
     }
     // A note held deeper than the planner puts it, or by a record in a list, goes too.
@@ -130,7 +130,7 @@ describe("piece note redaction", () => {
       const redacted = loggedDeltaWithoutPieceNotes(deep);
       expect(JSON.stringify(redacted), through).not.toContain(NOTE);
       expect(marks(redacted), through).toBe(1);
-      expect(withoutNotes(redacted), through).toEqual(withoutNotes(deep));
+      expect(withoutWhatTheRemovalTakes(redacted), through).toEqual(withoutWhatTheRemovalTakes(deep));
     }
   });
 
@@ -149,6 +149,9 @@ describe("piece note redaction", () => {
     });
     const markedAbove = { notesRedacted: true, object: { id: "local-9", notes: NOTE } };
     expect(loggedDeltaWithoutPieceNotes(markedAbove)).toEqual({ notesRedacted: true, object: { id: "local-9", notesRedacted: true } });
+    // A mark member that is not true is not a pass's mark: it stays exactly as sent.
+    const otherMark = { notesRedacted: "as sent", object: { id: "local-10", notes: NOTE } };
+    expect(loggedDeltaWithoutPieceNotes(otherMark)).toEqual({ notesRedacted: "as sent", object: { id: "local-10", notesRedacted: true } });
     // Already done: nothing to take.
     expect(loggedDeltaWithoutPieceNotes({ ...halfDone, removed: [] })).toBeNull();
   });
