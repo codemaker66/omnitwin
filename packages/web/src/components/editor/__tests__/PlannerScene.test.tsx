@@ -1,5 +1,5 @@
 vi.mock("../../scene/NativeCanvas.js", async () => ({ NativeCanvas: (await import("@react-three/fiber")).Canvas }));
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { readFile } from "node:fs/promises";
 import { CANONICAL_LAYOUT_SNAPSHOT_V0_FIXTURE, SpaceSchema } from "@omnitwin/types";
@@ -116,6 +116,8 @@ const { useEditorStore } = await import("../../../stores/editor-store.js");
 const { useBookmarkStore } = await import("../../../stores/bookmark-store.js");
 const { recordPlannerArrivalChoice } = await import("../../../lib/planner-room-arrival.js");
 const { useLayoutTimelinePreviewStore } = await import("../../../stores/layout-timeline-preview-store.js");
+const { useHallViewStore } = await import("../../../stores/hall-view-store.js");
+const { HallViewHand } = await import("../../grand-hall/HallViewHand.js");
 const { frozenLayoutRoomModel } = await import("../../../lib/frozen-layout-room.js");
 const recall = await import("../../../floor/assembly/recall.js");
 const { currentFurniturePresentation } = await import("../../../floor/presentation-channel.js");
@@ -811,5 +813,101 @@ describe("PlannerScene's camera bounds (T-724)", () => {
   it("gives no box when no room is chosen: the camera bounds the hall drawn about its origin", () => {
     render(<PlannerScene />);
     expect(sceneComponent("CameraRig")?.props.footprint).toBeNull();
+  });
+});
+
+// T-829: under the HUD the stage is drawn only with the modelled hall, so after a capture fails. The HUD's watch on the
+// view (HallViewHand) must already be there while the capture shows, to know whether a hand took the camera meanwhile:
+// the HUD's room hands it in, and the scene mounts it with the canvas, from its first frame, whenever the HUD's scene
+// chunk (with the stage in it) arrives. The canvas here is a stand-in that keeps what it is handed: these cases check
+// which elements the scene hands the canvas, from its first render, and in what order. That the renderer commits them
+// before the first drawn frame and runs their frames in that order is left to the production browser run.
+describe("the HUD's watch on the hall's view (T-829)", () => {
+  // The HUD's scene code is fetched on demand, and its first load in a run is cold: on a busy machine that has taken
+  // longer than the second a waitFor allows. Loading it once here leaves each test waiting only for its scene to set
+  // its own copy, after it mounts; so the first frame, before that, is the same either way.
+  beforeAll(async () => { await import("../../planner-hud/hud-scene.js"); });
+  afterEach(() => { useHallViewStore.setState({ stage: null }); });
+
+  /** The scene's components by name, in the order they are mounted. */
+  const mountOrder = (): string[] => sceneElements().map((child) => (typeof child.type === "function" ? child.type.name : ""));
+  /** The scene as the HUD's room mounts it. */
+  const underTheHud = (): ReactElement => <PlannerScene viewWatch={<HallViewHand />} />;
+
+  it("mounts the watch it is handed with the canvas, from its first frame, after the rig, and keeps it as the drawn hall and the stage arrive", async () => {
+    // A screen that asks for the stage is open (the HUD's frame asks as it mounts).
+    useHallViewStore.setState({ stage: { skyPx: 48 } });
+    chooseGrandHall(); readyGrandHall();
+    const { rerender } = render(underTheHud());
+    // At once, with nothing awaited: the watch is there, after the rig, whose frame must run first.
+    let order = mountOrder();
+    expect(order.indexOf("CameraRig")).toBeGreaterThan(-1);
+    expect(order.indexOf("HallViewHand")).toBeGreaterThan(order.indexOf("CameraRig"));
+    // The capture shows: the stage is not there.
+    expect(useCockpitStore.getState().layerMode).toBe("splat");
+    expect(sceneComponent("HallStage")).toBeUndefined();
+    // Every chunk fails: the drawn hall appears, and the stage once the HUD's scene code is in, after the watch, which stays.
+    arrivals.failedCount = 1;
+    rerender(underTheHud());
+    expect(sceneComponent("GrandHallModel")).toBeDefined();
+    await waitFor(() => { expect(sceneComponent("HallStage")).toBeDefined(); });
+    order = mountOrder();
+    expect(order.indexOf("HallStage")).toBeGreaterThan(order.indexOf("HallViewHand"));
+  });
+
+  it("has the watch mounted with the canvas before the HUD's scene chunk (the stage's code) arrives, though the drawn hall is there from the first frame", async () => {
+    useHallViewStore.setState({ stage: { skyPx: 48 } });
+    chooseGrandHall(); readyGrandHall();
+    arrivals.failedCount = 1;
+    render(underTheHud());
+    // The stage waits for the HUD's scene code, fetched on demand; the watch does not.
+    expect(sceneComponent("GrandHallModel")).toBeDefined();
+    expect(sceneComponent("HallViewHand")).toBeDefined();
+    expect(sceneComponent("HallStage")).toBeUndefined();
+    await waitFor(() => { expect(sceneComponent("HallStage")).toBeDefined(); });
+  });
+
+  it("mounts no watch where none is handed in, as for the planner without the HUD, the HUD's scene code in or not", async () => {
+    useHallViewStore.setState({ stage: { skyPx: 48 } });
+    chooseGrandHall(); readyGrandHall();
+    arrivals.failedCount = 1;
+    render(<PlannerScene />);
+    // Once the HUD's scene code is in (the stage is mounted from it), still no watch.
+    await waitFor(() => { expect(sceneComponent("HallStage")).toBeDefined(); });
+    expect(sceneComponent("HallViewHand")).toBeUndefined();
+  });
+
+  it("puts the watch away while a frozen layout preview has the camera", () => {
+    useHallViewStore.setState({ stage: { skyPx: 48 } });
+    chooseGrandHall(); readyGrandHall();
+    render(underTheHud());
+    expect(sceneComponent("HallViewHand")).toBeDefined();
+    act(() => { useLayoutTimelinePreviewStore.getState().showScheduleGap("Room flip"); });
+    expect(sceneComponent("HallViewHand")).toBeUndefined();
+  });
+
+  it("puts the watch away while the Grand Assembly has the camera, and has it back once the Assembly hands the camera back", () => {
+    // A furnished layout the Assembly plays on, in the hall drawn from the opening (no capture here).
+    window.history.replaceState(null, "", "/plan/layout?assembly=accio");
+    try {
+      useHallViewStore.setState({ stage: { skyPx: 48 } });
+      chooseGrandHall();
+      useEditorStore.setState({
+        objects: grandHallDinner180().slice(0, 11).map((item) => placedItemToEditor(item, undefined)), isLoading: false, error: null,
+      });
+      render(underTheHud());
+      expect(sceneComponent("HallViewHand")).toBeDefined();
+      const onCamera = sceneElements().find((child) => typeof child.props.onCamera === "function")?.props.onCamera;
+      if (typeof onCamera !== "function") throw new Error("Missing the Grand Assembly");
+      const assemblyHasCamera = onCamera as (owned: boolean) => void;
+      act(() => { assemblyHasCamera(true); });
+      expect(sceneComponent("HallViewHand")).toBeUndefined();
+      act(() => { assemblyHasCamera(false); });
+      expect(sceneComponent("HallViewHand")).toBeDefined();
+    } finally {
+      recall.resetAssemblyRecallForTests();
+      useEditorStore.setState({ objects: [] });
+      window.history.replaceState(null, "", "/");
+    }
   });
 });

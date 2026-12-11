@@ -1,7 +1,9 @@
 import { cleanup, render, screen } from "@testing-library/react";
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
+import { isValidElement } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { HallViewHand } from "../../grand-hall/HallViewHand.js";
 import { SlateCrest } from "../../planner-chrome/SlateCrest.js";
 import { HudRoom } from "../HudRoom.js";
 
@@ -55,8 +57,13 @@ describe("the room under the HUD", () => {
     expect(frame.classList.contains("venviewer-planner-shell")).toBe(true);
     // The scene and the keeper of the drawn strokes, and no caption over a chosen piece.
     expect(Array.from(frame.children, (child) => child.getAttribute("data-testid"))).toEqual(["the-scene", "the-strokes"]);
-    // Nothing is handed into the canvas either (the second chrome hands in the anchors its caption follows).
-    expect(mocks.handedToTheScene).toEqual([{}]);
+    // Nothing is handed in beside the editing systems either (the second chrome hands in the anchors its caption
+    // follows): only the watch on the hall's view, which the scene mounts after its rig (T-829). The HUD's code is
+    // here before there is a canvas to touch, so the watch is there from the room's first frame.
+    expect(mocks.handedToTheScene).toHaveLength(1);
+    const handed = mocks.handedToTheScene[0] ?? {};
+    expect(Object.keys(handed)).toEqual(["viewWatch"]);
+    expect(isValidElement(handed["viewWatch"]) && handed["viewWatch"].type).toBe(HallViewHand);
     // And the room's size is kept in step with the loaded space, as the editor keeps it.
     expect(mocks.keepRoomSize).toHaveBeenCalled();
   });

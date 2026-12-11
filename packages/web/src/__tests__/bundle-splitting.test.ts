@@ -495,6 +495,7 @@ describe("the planner HUD stays behind its flag (T-723)", () => {
     /^lib\/hud\//,
     /^stores\/planner-hud-store\.js$/,
     /^components\/grand-hall\/HallStage\.js$/,
+    /^components\/grand-hall\/HallViewHand\.js$/,
     /^components\/grand-hall\/hall-stage\.js$/,
     /^lib\/lens-shift\.js$/,
     /^components\/editor\/ChosenMarks\.js$/,

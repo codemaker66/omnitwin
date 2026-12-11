@@ -19,6 +19,7 @@ import { plannerChromeRequested, setMountedPlannerChrome } from "../lib/planner-
 import { ChromeShell } from "../components/planner-chrome/ChromeShell.js";
 import { HudFrame } from "../components/planner-hud/HudFrame.js";
 import { HudSheets } from "../components/planner-hud/HudSheets.js";
+import { HallViewHand } from "../components/grand-hall/HallViewHand.js";
 import { Slate } from "../components/planner-chrome/Slate.js";
 import { TooltipHost } from "../components/planner-chrome/Tooltip.js";
 import { useSelectionStore } from "../stores/selection-store.js";
@@ -407,7 +408,8 @@ export function PlannerLabPage(): ReactElement {
     const slate = new URLSearchParams(window.location.search).get("plaque") === "slate";
     return (
       <HudFrame
-        room={ready ? <div className="venviewer-planner-shell hud-lab-room"><PlannerScene /></div> : null}
+        // The lab renders its own scene rather than the HUD's room, so it hands the watch in as HudRoom.tsx does (T-829).
+        room={ready ? <div className="venviewer-planner-shell hud-lab-room"><PlannerScene viewWatch={<HallViewHand />} /></div> : null}
         plaque={slate ? (
           <div className="pc-root hud-plaque">
             <Slate />
