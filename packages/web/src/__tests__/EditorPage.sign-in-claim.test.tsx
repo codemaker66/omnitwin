@@ -212,7 +212,7 @@ describe("a signed-in person opening a public preview by its address", () => {
     renderPlanner("/plan/shared-plan");
     await plannerOpenOn("shared-plan");
 
-    expect(screen.queryByRole("heading", { name: "Layout could not be loaded" })).toBeNull();
+    expect(screen.queryByRole("heading", { name: /^This plan would not/u })).toBeNull();
     expect(configApi.claimConfig).not.toHaveBeenCalled();
     expect(useEditorStore.getState().isPublicPreview).toBe(true);
 
