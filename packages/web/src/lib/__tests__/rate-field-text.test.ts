@@ -1,4 +1,6 @@
 import { readFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { FIGURE_ENDINGS, isFigureInProgress, rateFieldMinor } from "../rate-field-text.js";
 
@@ -126,12 +128,17 @@ describe("the rate field's reader: text on its way to a figure", () => {
   // it. When this case fails, first look at ALPHABET and FIGURE_ENDINGS: add
   // every character the changed patterns care about to ALPHABET, see the walk
   // pass (adding an ending if it finds a beginning off its way), and only then
-  // update the pinned text here.
+  // update the pinned text here. Exporting a pattern changes nothing it reads,
+  // so a leading "export" is set aside.
   it("is held to the two patterns the walk was built for", () => {
-    const source = readFileSync("src/lib/rate-field-text.ts", "utf8");
-    const pattern = (name: string): string | undefined =>
-      source.split(/\r?\n/u).find((line) => line.startsWith(`const ${name} = `));
+    // Found from this file, not from the directory the tests run in.
+    const source = readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), "../rate-field-text.ts"), "utf8");
+    const lines = source.split(/\r?\n/u).map((line) => line.replace(/^export /u, ""));
+    const pattern = (name: string): string | undefined => lines.find((line) => line.startsWith(`const ${name} = `));
     expect(pattern("LEADING_FIGURE")).toBe(String.raw`const LEADING_FIGURE = /^(?:£\s*)?((?:[1-9]\d{0,2}(?:,\d{3})+|\d+)(?:\.\d{0,2})?|\.\d{1,2})(.*)$/su;`);
     expect(pattern("TAIL_START")).toBe(String.raw`const TAIL_START = /^\s*(?:\/|\+|pp(?![\p{L}\p{N}_]))/iu;`);
+    // The tail rule holds a third pattern of its own.
+    const tailRule = lines.find((line) => line.includes("TAIL_START.test(tail)"));
+    expect(tailRule).toBe(String.raw`  return tail === "" || (TAIL_START.test(tail) && !/\p{N}/u.test(tail));`);
   });
 });
