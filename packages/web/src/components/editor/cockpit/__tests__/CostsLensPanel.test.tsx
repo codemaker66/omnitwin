@@ -656,6 +656,53 @@ describe("CostsLensPanel — venue staff keep the example scenario, marked as ex
     expect(region.textContent).toBe("Catering (£/cover). Not read as pounds: the totals use £45.00. Type the amount, like 42.50 or 42.50/hr.");
   });
 
+  it("does not announce again text that is already judged, whichever way it is met again", () => {
+    render(<CostsLensPanel />);
+    const field = screen.getByTestId<HTMLInputElement>("cost-room-hire");
+    const region = screen.getByTestId("cost-rate-announcement");
+    // A change that reaches the field without focus judges the text and says so.
+    fireEvent.change(field, { target: { value: "2,80" } });
+    expect(region.textContent).toBe("Room hire (£). Not read as pounds: the totals use £750.00. Type the amount, like 42.50 or 42.50/hr.");
+    const said = region.firstElementChild;
+    // Coming into the field and pressing Enter, or leaving it, meets the same judged text: nothing new is said.
+    act(() => { field.focus(); });
+    fireEvent.keyDown(field, { key: "Enter" });
+    expect(document.activeElement, "Enter on text it cannot read keeps focus").toBe(field);
+    expect(region.firstElementChild, "Enter on text a change without focus judged").toBe(said);
+    act(() => { field.blur(); });
+    expect(region.firstElementChild, "leaving text a change without focus judged").toBe(said);
+    expect(field.getAttribute("aria-invalid")).toBe("true");
+    // Text judged by leaving, met again by Enter on coming back.
+    act(() => { field.focus(); });
+    fireEvent.change(field, { target: { value: "2,8" } });
+    fireEvent.change(field, { target: { value: "2,80" } });
+    act(() => { field.blur(); });
+    const onLeaving = region.firstElementChild;
+    expect(onLeaving, "typed again and left: said again").not.toBe(said);
+    act(() => { field.focus(); });
+    fireEvent.keyDown(field, { key: "Enter" });
+    expect(region.firstElementChild, "Enter on text judged by leaving").toBe(onLeaving);
+    expect(field.getAttribute("aria-invalid")).toBe("true");
+  });
+
+  it("says each judgement afresh when one follows another with nothing typed between", () => {
+    render(<CostsLensPanel />);
+    const room = screen.getByTestId<HTMLInputElement>("cost-room-hire");
+    const catering = screen.getByTestId<HTMLInputElement>("cost-catering");
+    const region = screen.getByTestId("cost-rate-announcement");
+    const words = "Room hire (£). Not read as pounds: the totals use £750.00. Type the amount, like 42.50 or 42.50/hr.";
+    // Two changes that reach the field without focus, one after the other: the same words, said twice.
+    fireEvent.change(room, { target: { value: "5x" } });
+    expect(region.textContent).toBe(words);
+    const first = region.firstElementChild;
+    fireEvent.change(room, { target: { value: "5y" } });
+    expect(region.textContent).toBe(words);
+    expect(region.firstElementChild, "the same words a second time are a fresh announcement").not.toBe(first);
+    // Another field judged while those words still stand takes their place.
+    fireEvent.change(catering, { target: { value: "45p" } });
+    expect(region.textContent).toBe("Catering (£/cover). Not read as pounds: the totals use £45.00. Type the amount, like 42.50 or 42.50/hr.");
+  });
+
   it("does not judge the text on an Enter that an input method is composing with", () => {
     render(<CostsLensPanel />);
     const field = screen.getByTestId<HTMLInputElement>("cost-room-hire");
