@@ -50,19 +50,24 @@ finished code and its merge. A change is small when all of these hold:
   its tests and its task record;
 - it adds no migration and changes no stored data;
 - it does not touch sign-in, access control, venue tenancy, payments, data
-  retention, secrets, or the CI and release tooling.
+  retention, secrets, what is collected, kept, shown or sent about people
+  (personal data), or the CI and release tooling.
 
 A small change gets the same checks as any other: the tests its files call
 for, one independent review, a green CI run and a look at the changed flow
 once it is live. It skips the waits between them:
 
 - the task that wrote the change starts its own reviewer, a subagent at high
-  effort that has not seen the work, fixes what the review finds, and says in
-  the pull request what was reviewed and at which commit;
-- the release owner merges that commit as soon as its CI run is green, in the
-  usual one-at-a-time order, without waiting for a second review by the
-  release lead's chat; if the release owner is not running, the rule for an
-  unavailable owner, in the section above, applies;
+  effort that has not seen the work, and fixes what the review finds. The
+  reviewer's last pass covers the head with those fixes in it, and the pull
+  request names that head;
+- the review also checks that nothing private reaches the public repository:
+  no personal or account details, machine folders or private notes in the
+  diff, the commit messages or the pull request's text;
+- the release owner merges exactly that commit as soon as its CI run is green,
+  in the usual one-at-a-time order, without waiting for a second review by
+  the release lead's chat; if the release owner is not running, the rule for
+  an unavailable owner, in the section above, applies;
 - the task's record travels in the same pull request, and the deployed source
   and the live check are noted on the merged pull request, not in a second
   pull request.
@@ -73,7 +78,7 @@ worktree that already has its dependencies installed when one is available,
 and installs afresh only when the lockfile has changed.
 
 Anything larger, anything on the list above, and any doubt about which path
-applies takes the full review before it merges. The release owner may review a
+applies takes the full review before it merges. The release lead may review a
 small change after it has merged; a defect found then is fixed forward as a
 change of its own.
 

@@ -1059,9 +1059,12 @@ under `docs/sessions/`, so most pull requests edited the same two files.
 - Read the task's record, the latest notes and its dependencies. Search the
   rest of the ledger when needed; a full read is appropriate for a backlog review,
   not a prerequisite for every change.
-- Map substantive work to an existing T-NNN. If none fits, take the next free ID
-  and start the task's record file with the user request/source; mark it
-  `in-progress`. A question or trivial correction does not need a new project task.
+- Map substantive work to an existing T-NNN. If none fits, ask the release owner
+  for the task's number, which it hands out one at a time, and start the task's
+  record file with the user request/source; mark it `in-progress`. Never pick a
+  number yourself: two tasks that took the same one would make two differently
+  named files, and git would report no conflict. A question or trivial
+  correction does not need a new project task.
 - Check concurrent ownership before changing another task's status or files.
   Current user instructions take precedence over a stale queue.
 
