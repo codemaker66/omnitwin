@@ -6,6 +6,7 @@ import {
   ACTION_MAX_DEPTH,
   ActionLogBatchSchema,
   jsonDepth,
+  storedJsonBytes,
   utf8ByteLength,
 } from "../action-log-batch.js";
 import { ACTION_INTENT_MAX_LENGTH } from "../action.js";
@@ -112,10 +113,11 @@ function takes(action: unknown): boolean {
   return ActionLogBatchSchema.safeParse(batch([action])).success;
 }
 
-/** An action whose JSON text is exactly `bytes` long in UTF-8, padded with
- *  four-, two- and one-byte characters so its UTF-16 length is about half. */
+/** An action whose JSON, as PostgreSQL stores it, is exactly `bytes` long in
+ *  UTF-8, padded with four-, two- and one-byte characters so its UTF-16
+ *  length is about half. */
 function actionOfBytes(bytes: number): unknown {
-  const base = utf8ByteLength(JSON.stringify({ ...ACTION, payload: { text: "" } }));
+  const base = storedJsonBytes({ ...ACTION, payload: { text: "" } });
   const room = bytes - base;
   const emoji = Math.max(0, Math.floor(room / 4) - 1);
   let rest = room - emoji * 4;
@@ -153,10 +155,75 @@ describe("what PostgreSQL cannot store is refused here, so the route answers 400
     expect(takes({ ...ACTION, ts: "2026-12-10Tlater" })).toBe(false);
     expect(takes({ ...ACTION, ts: "0000-01-01T00:00:00.000Z" })).toBe(false);
     expect(takes({ ...ACTION, ts: "0001-01-01T00:00:00.000Z" })).toBe(true);
+    // The last moment of the year 9999 is taken; an hour west of it is the year 10000.
+    expect(takes({ ...ACTION, ts: "9999-12-31T23:59:59.999Z" })).toBe(true);
+    expect(takes({ ...ACTION, ts: "9999-12-31T23:59:59-01:00" })).toBe(false);
+  });
+
+  it("refuses a null payload by name: the column holds every action's payload", () => {
+    const result = ActionLogBatchSchema.safeParse(batch([{ ...ACTION, payload: null }]));
+    expect(result.success).toBe(false);
+    expect(result.error?.issues.map((issue) => issue.path)).toEqual([["actions", 0, "payload"]]);
+    expect(takes({ ...ACTION, payload: 0 })).toBe(true);
+    expect(takes({ ...ACTION, inverse: null })).toBe(true);
+  });
+
+  it("refuses one id written in two letter cases in one batch, as the database holds them as one", () => {
+    const upper = { ...ACTION, id: ACTION.id.toUpperCase(), intent: "object.remove" };
+    const result = ActionLogBatchSchema.safeParse(batch([ACTION, upper]));
+    expect(result.success).toBe(false);
+    expect(result.error?.issues.map((issue) => issue.path)).toEqual([["actions", 1, "id"]]);
   });
 });
 
-describe("the cap, measured in UTF-8 bytes of the action's JSON text", () => {
+describe("a number weighs what PostgreSQL writes for it", () => {
+  it("counts the JSON PostgreSQL writes out: a space after each colon and comma, each number in full decimal", () => {
+    const cases: readonly (readonly [unknown, string])[] = [
+      [null, "null"],
+      [true, "true"],
+      [0, "0"],
+      [-0, "0"],
+      [123.456, "123.456"],
+      [0.1 + 0.2, "0.30000000000000004"],
+      [2 ** 60, "1152921504606846976"],
+      [1e21, `1${"0".repeat(21)}`],
+      [1e308, `1${"0".repeat(308)}`],
+      [-1.5e-7, "-0.00000015"],
+      [6.123233995736766e-17, `0.${"0".repeat(16)}6123233995736766`],
+      [5e-324, `0.${"0".repeat(323)}5`],
+      [Number.NaN, "null"],
+      ["é \"quoted\" \\ \n\u0001", JSON.stringify("é \"quoted\" \\ \n\u0001")],
+      [[], "[]"],
+      [{}, "{}"],
+      [{ a: 1, b: [1, 2, { c: null }] }, "{\"a\": 1, \"b\": [1, 2, {\"c\": null}]}"],
+      [[1e21, "x"], `[1${"0".repeat(21)}, "x"]`],
+    ];
+    for (const [value, stored] of cases) {
+      expect(storedJsonBytes(value)).toBe(utf8ByteLength(stored));
+    }
+  });
+
+  it("never counts less than the JSON that travels", () => {
+    for (const value of [ACTION, [1e308, 5e-324, -0, 2 ** 53 + 2], { text: "\u{1F600}é" }, actionOfBytes(4096)]) {
+      expect(storedJsonBytes(value)).toBeGreaterThanOrEqual(utf8ByteLength(JSON.stringify(value)));
+    }
+  });
+
+  it("refuses by name an action of numbers under the cap by its JSON and over it as stored", () => {
+    const numbers = { ...ACTION, payload: Array.from({ length: 10_000 }, () => 1e308) };
+    expect(utf8ByteLength(JSON.stringify(numbers))).toBeLessThan(ACTION_MAX_BYTES);
+    expect(storedJsonBytes(numbers)).toBeGreaterThan(ACTION_MAX_BYTES);
+    const result = ActionLogBatchSchema.safeParse(batch([numbers]));
+    expect(result.success).toBe(false);
+    expect(result.error?.issues.map((issue) => issue.path)).toEqual([["actions", 0]]);
+  });
+
+  it("takes the small values the planner's own trigonometry leaves", () => {
+    expect(takes({ ...ACTION, payload: { rotationY: 6.123233995736766e-17, x: -1.8369701987210297e-16 } })).toBe(true);
+  });
+});
+
+describe("the cap, measured in UTF-8 bytes of the action's JSON as PostgreSQL stores it", () => {
   it("pins the cap and the request limit", () => {
     expect(ACTION_MAX_BYTES).toBe(1_900_000);
     expect(ACTION_LOG_MAX_REQUEST_BYTES).toBe(2_000_000);
@@ -170,11 +237,11 @@ describe("the cap, measured in UTF-8 bytes of the action's JSON text", () => {
 
   it("takes an action exactly at the cap in multi-byte text and refuses one byte over", () => {
     const atCap = actionOfBytes(ACTION_MAX_BYTES);
-    expect(utf8ByteLength(JSON.stringify(atCap))).toBe(ACTION_MAX_BYTES);
+    expect(storedJsonBytes(atCap)).toBe(ACTION_MAX_BYTES);
     expect(JSON.stringify(atCap).length).toBeLessThan(ACTION_MAX_BYTES);
     expect(takes(atCap)).toBe(true);
     const over = actionOfBytes(ACTION_MAX_BYTES + 1);
-    expect(utf8ByteLength(JSON.stringify(over))).toBe(ACTION_MAX_BYTES + 1);
+    expect(storedJsonBytes(over)).toBe(ACTION_MAX_BYTES + 1);
     expect(takes(over)).toBe(false);
   });
 

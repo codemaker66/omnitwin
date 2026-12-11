@@ -95,7 +95,8 @@ export const ActionSchema = z
       .string()
       .max(ACTION_INTENT_MAX_LENGTH)
       .regex(ACTION_INTENT_PATTERN, "intent must be a namespaced lowercase verb, e.g. object.place"),
-    payload: JsonValueSchema,
+    /** Never null: the log's payload column holds a value for every action. */
+    payload: JsonValueSchema.refine((value) => value !== null, "payload must not be null."),
     /** Intent-specific inverse; null only for log-management records
      *  (e.g. `log.summarized`) that do not represent a document mutation. */
     inverse: JsonValueSchema.nullable(),

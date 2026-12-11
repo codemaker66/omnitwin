@@ -17,13 +17,17 @@ export const ACTION_LOG_MAX_BATCH = 500;
  *  bytes of its raw UTF-8 body. The route sets it as its own bodyLimit and
  *  states it in its answers, so a sender knows what can never travel. */
 export const ACTION_LOG_MAX_REQUEST_BYTES = 2_000_000;
-/** Per action, the UTF-8 bytes of its JSON text. One gesture records every
- *  piece it touched, both ways: Lay out for 90 guests is one action of about
- *  89 kB (9 rounds and 90 chairs), a fill over the room's most rounds about
- *  340 kB. The rule that ties it to the request limit: an action at this cap,
- *  in the largest batch envelope a request can have, still fits one request,
- *  so the schema never takes an action no request can carry. What one request
- *  can store stays bounded by the body limit however it is split. */
+/** Per action, the UTF-8 bytes of its JSON as PostgreSQL stores it
+ *  (storedJsonBytes): what the log's read weighs and sends, so a stored row's
+ *  payload and inverse never weigh more than this, numbers written out in
+ *  full included. One gesture records every piece it touched, both ways: Lay
+ *  out for 90 guests is one action of about 89 kB (9 rounds and 90 chairs), a
+ *  fill over the room's most rounds about 340 kB. The rule that ties it to the
+ *  request limit: the JSON that travels is never more than the stored form,
+ *  and an action at this cap, in the largest batch envelope a request can
+ *  have, still fits one request, so the schema never takes an action no
+ *  request can carry. What one request can store stays bounded by the body
+ *  limit however it is split. */
 export const ACTION_MAX_BYTES = 1_900_000;
 /** The action_log.revision column is a PostgreSQL integer. */
 const REVISION_MAX = 2_147_483_647;
@@ -49,6 +53,74 @@ export function utf8ByteLength(text: string): number {
 
 function isLowSurrogate(unit: number): boolean {
   return unit >= 0xdc00 && unit <= 0xdfff;
+}
+
+/** How many characters PostgreSQL writes for a number that JSON.stringify
+ *  wrote as `text`. jsonb keeps a number as numeric, and numeric writes it in
+ *  full decimal, never with an exponent: as many places after the point as the
+ *  text's own fraction digits less its exponent (none when that is negative),
+ *  every digit before the point, and no minus sign on zero. So 1e308 is 309
+ *  characters and 5e-324 is 326. */
+function numericTextLength(text: string): number {
+  const negative = text.startsWith("-");
+  const unsigned = negative ? text.slice(1) : text;
+  const [mantissa = "", exponentText] = unsigned.split(/[eE]/u);
+  const exponent = exponentText === undefined ? 0 : Number(exponentText);
+  const [whole = "", fraction = ""] = mantissa.split(".");
+  const digits = whole + fraction;
+  const point = whole.length + exponent;
+  const scale = Math.max(0, fraction.length - exponent);
+  let leadingZeros = 0;
+  while (leadingZeros < Math.min(point, digits.length) && digits[leadingZeros] === "0") leadingZeros += 1;
+  const integerLength = point <= leadingZeros ? 1 : point - leadingZeros;
+  const zero = !/[1-9]/u.test(digits);
+  return (negative && !zero ? 1 : 0) + integerLength + (scale > 0 ? scale + 1 : 0);
+}
+
+/** A value JSON.stringify leaves out of an object, or writes as null in an array. */
+function isUnwritten(value: unknown): boolean {
+  return value === undefined || typeof value === "function" || typeof value === "symbol";
+}
+
+/**
+ * How many bytes a JSON value takes as PostgreSQL writes it out of a jsonb
+ * column, in UTF-8: what the action log's read weighs and sends. That is the
+ * JSON JSON.stringify writes, with a space after each ':' and ',', and each
+ * number in full decimal (numericTextLength). It is never less than the JSON
+ * that travels in a request. Walked with an explicit stack.
+ */
+export function storedJsonBytes(value: unknown): number {
+  let bytes = 0;
+  const stack: unknown[] = [value];
+  while (stack.length > 0) {
+    let node = stack.pop();
+    if (node !== null && typeof node === "object" && typeof (node as { toJSON?: unknown }).toJSON === "function") {
+      node = (node as { toJSON: () => unknown }).toJSON();
+    }
+    if (node === null || isUnwritten(node)) {
+      bytes += 4;
+    } else if (typeof node === "string") {
+      bytes += utf8ByteLength(JSON.stringify(node));
+    } else if (typeof node === "number") {
+      bytes += Number.isFinite(node) ? numericTextLength(JSON.stringify(node)) : 4;
+    } else if (typeof node === "boolean") {
+      bytes += node ? 4 : 5;
+    } else if (Array.isArray(node)) {
+      bytes += 2 + Math.max(0, node.length - 1) * 2;
+      for (const child of node as unknown[]) stack.push(child);
+    } else if (typeof node === "object") {
+      const members = Object.entries(node).filter(([, child]) => !isUnwritten(child));
+      bytes += 2 + Math.max(0, members.length - 1) * 2;
+      for (const [key, child] of members) {
+        bytes += utf8ByteLength(JSON.stringify(key)) + 2;
+        stack.push(child);
+      }
+    } else {
+      // A bigint: JSON.stringify refuses it, and so does the schema.
+      bytes += utf8ByteLength(String(node));
+    }
+  }
+  return bytes;
 }
 
 /** Why PostgreSQL cannot store this text in a jsonb or text column, or null:
@@ -132,10 +204,10 @@ export const BoundedActionSchema = z.preprocess((input, ctx) => {
   } catch {
     serialized = undefined;
   }
-  if (serialized === undefined || utf8ByteLength(serialized) > ACTION_MAX_BYTES) {
+  if (serialized === undefined || storedJsonBytes(input) > ACTION_MAX_BYTES) {
     ctx.addIssue({
       code: "custom",
-      message: `action exceeds ${String(ACTION_MAX_BYTES)} bytes of UTF-8 JSON`,
+      message: `action exceeds ${String(ACTION_MAX_BYTES)} bytes of UTF-8 JSON as PostgreSQL stores it`,
     });
     return z.NEVER;
   }
@@ -156,16 +228,18 @@ export const ActionLogBatchSchema = z
       // WITHIN one batch would leave the accepted/duplicates accounting to
       // Postgres's intra-statement conflict semantics. Forbidden outright.
       .superRefine((actions, ctx) => {
+        // A uuid column holds one id however its letters are cased.
         const seen = new Set<string>();
         for (const [index, action] of actions.entries()) {
-          if (seen.has(action.id)) {
+          const id = action.id.toLowerCase();
+          if (seen.has(id)) {
             ctx.addIssue({
               code: "custom",
               message: `duplicate action id in batch: ${action.id}`,
               path: [index, "id"],
             });
           }
-          seen.add(action.id);
+          seen.add(id);
         }
       }),
   })
