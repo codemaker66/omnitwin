@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ActionSchema } from "@omnitwin/types";
-import type { AuditLogEntry } from "../../api/action-log.js";
+import { AuditEntrySchema, type AuditLogEntry } from "../../api/action-log.js";
 import type { ReplayObject } from "../action-log-replay.js";
 import { deriveBaseFromLive, documentAtOrdinal, planRestore, timelineMarkers } from "../time-machine.js";
 
@@ -307,5 +307,68 @@ describe("planRestore", () => {
     const action = planRestore(documentAtOrdinal(long, 250).objects, deep.objects, CTX, { targetOrdinal: 5 });
     if (action === null) throw new Error("expected a restore action");
     expect((action.payload as { updated: { after: { positionX: number } }[] }).updated[0]?.after.positionX).toBe(5);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// A trail the retention pass has been through. On a layout's allergy-note
+// date the API takes each piece's note out of every logged action and marks
+// the record that held it notesRedacted: true (api
+// services/piece-note-retention.ts). The planner records a piece whole, so
+// the mark travels as one of the piece's fields.
+// ---------------------------------------------------------------------------
+
+type RecordedPiece = {
+  readonly id: string;
+  readonly assetDefinitionId: string;
+  readonly positionX: number;
+  readonly positionY: number;
+  readonly positionZ: number;
+  readonly rotationY: number;
+  readonly scale: number;
+  readonly groupId: null;
+  readonly label: string;
+  readonly notesRedacted: boolean;
+};
+
+describe("a trail the retention pass has been through", () => {
+  const MARKED: RecordedPiece = {
+    id: "local-1", assetDefinitionId: "round-table-6ft", positionX: 1, positionY: 0, positionZ: 2, rotationY: 0, scale: 1,
+    groupId: null, label: "Table 5", notesRedacted: true,
+  };
+  const REDACTED_TRAIL: readonly AuditLogEntry[] = [
+    entry(10, {
+      intent: "object.place",
+      payload: { label: "Place 6ft Round Table", added: [{ object: MARKED, index: 0 }], removed: [], updated: [], selectionBefore: [], selectionAfter: [] },
+      inverse: { label: "Place 6ft Round Table", added: [], removed: [{ object: MARKED, index: 0 }], updated: [], selectionBefore: [], selectionAfter: [] },
+    }),
+    entry(20, {
+      intent: "object.update",
+      payload: { label: "Edit note", added: [], removed: [], updated: [{ id: "local-1", before: { notes: "" }, after: { notesRedacted: true } }] },
+      inverse: { label: "Edit note", added: [], removed: [], updated: [{ id: "local-1", before: { notesRedacted: true }, after: { notes: "" } }] },
+    }),
+    move(30, "local-1", 1, 6),
+  ];
+
+  it("still reads, travels, anchors and plans a restore", () => {
+    for (const item of REDACTED_TRAIL) {
+      expect(AuditEntrySchema.safeParse(item).success, String(item.ordinal)).toBe(true);
+    }
+    // The piece stands where it stood, without a note.
+    const atNoteEdit = documentAtOrdinal(REDACTED_TRAIL, 20);
+    expect(atNoteEdit.issues).toEqual([]);
+    expect(atNoteEdit.objects).toEqual([MARKED]);
+    // The live room (the editor holds an empty note, not the mark) walks back exactly.
+    const { notesRedacted: _mark, ...unmarked } = MARKED;
+    const live: readonly ReplayObject[] = [{ ...unmarked, positionX: 6, notes: "" }];
+    expect(deriveBaseFromLive(live, REDACTED_TRAIL)).toEqual({ base: [], exact: true });
+    // A restore across it is a valid action, and replays.
+    const restore = planRestore(documentAtOrdinal(REDACTED_TRAIL, 30).objects, atNoteEdit.objects, CTX, { targetOrdinal: 20 });
+    if (restore === null) throw new Error("expected a restore action");
+    expect(ActionSchema.safeParse(restore).success).toBe(true);
+    expect(restore.payload).toMatchObject({ added: [], removed: [], updated: [{ id: "local-1", before: { positionX: 6 }, after: { positionX: 1 } }] });
+    const replayed = documentAtOrdinal([...REDACTED_TRAIL, entry(40, { intent: restore.intent, payload: restore.payload, inverse: restore.inverse })], 40);
+    expect(replayed.issues).toEqual([]);
+    expect(replayed.objects).toEqual([MARKED]);
   });
 });
