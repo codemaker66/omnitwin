@@ -96,7 +96,7 @@ function RateField({
   /** Whether the text is judged whole: set by Enter (not one that ends an input
    *  method's composition), by leaving the field with text it does not read, and
    *  by a change that reaches the field without focus; cleared by a change made
-   *  with focus. */
+   *  with focus, and by leaving the field with text it reads. */
   const [judged, setJudged] = useState(false);
   /** Whether the field has focus: only then is text on its way left unmarked. */
   const focused = useRef(false);
