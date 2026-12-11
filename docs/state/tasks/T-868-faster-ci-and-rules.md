@@ -17,7 +17,8 @@
 
 ## Notes
 
-- 11 December 2026: this file is the first pull request of records alone. What its run showed is written below once the run has finished.
+- 11 December 2026: this file is the first pull request of records alone (#579).
+- 11 December 2026, the fast path's first live run: run 48846922034 on that pull request finished in 35 seconds. The scope job found `.github` unchanged from its base, the rule found one changed file and called it records only, and the committed-source policy accepted the head. `Test` passed on that decision. Every other job was skipped, the GPU check among them, and all six required checks were satisfied.
 
 ## Open
 
