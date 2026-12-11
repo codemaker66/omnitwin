@@ -506,15 +506,19 @@ describe("a task of its own for each job", () => {
     await vi.waitFor(() => { expect(order).toEqual(["now", "first", "second"]); });
   });
 
-  it("runs each task after the messages already waiting, as the Worker reads a job, a cancel or a deadline first, and after the current task's microtasks (R172)", async () => {
+  // Node orders the messages of two different ports by platform (libuv runs its async handles in the order they were
+  // made on Linux, in the order they were posted on Windows), so a message on another port is not ordered against these
+  // tasks here. What holds everywhere, and what a task of its own means: each task runs after the microtasks of the task
+  // that asked for it, and after those of the task before it.
+  it("runs each task after the current task's microtasks, and after the microtasks of the task before it (R172)", async () => {
     const schedule = inTaskOfItsOwn();
     const order: string[] = [];
-    const other = new MessageChannel();
-    other.port1.onmessage = () => { order.push("a message already waiting"); };
-    other.port2.postMessage(null);
-    schedule(() => { order.push("the task"); });
+    schedule(() => {
+      order.push("the first task");
+      queueMicrotask(() => { order.push("the first task's microtask"); });
+    });
+    schedule(() => { order.push("the second task"); });
     queueMicrotask(() => { order.push("a microtask"); });
-    await vi.waitFor(() => { expect(order).toEqual(["a microtask", "a message already waiting", "the task"]); });
-    other.port1.close();
+    await vi.waitFor(() => { expect(order).toEqual(["a microtask", "the first task", "the first task's microtask", "the second task"]); });
   });
 });
