@@ -1133,6 +1133,24 @@ describe("a layout still open in the page when the planner is asked for another"
     expect(savesTo("plan-a")).toHaveLength(1);
   });
 
+  it("says on the next plan that plan A's changes are kept on this device when another plan is opened by its address while A's cut-short leaving still waits", async () => {
+    servePlanA(null);
+    configApi.getPublicConfig.mockImplementation((id) => (id === "plan-a" || id === "plan-b" ? Promise.resolve(draft(id, grandHall)) : notFound()));
+    configApi.publicBatchSave.mockImplementation(() => new Promise<BatchSaveResponse>(() => undefined));
+    const router = plannerRouter();
+    await openPlanA(router);
+    act(() => { useEditorStore.getState().updateObject("plan-a-table", { positionX: 4 }); });
+
+    await goHomeAndPress(router);
+    await waitFor(() => { expect(savesTo("plan-a")).toHaveLength(1); });
+    // Back to the home page within the 2 s the leaving waits, then another plan by its address, still within them.
+    await act(async () => { await router.navigate(-1); });
+    await act(async () => { await router.navigate("/plan/plan-b"); });
+    await waitFor(() => { expect(shownLayout()).toBe("plan-b"); }, { timeout: 5000 });
+    expect(useEditorStore.getState().leftBehind).toMatchObject({ configId: "plan-a", kept: true });
+    expect(screen.getByTestId("planner-leaving-notes").textContent).toContain("kept on this device");
+  });
+
   it("asks for a new plan at an entry the router did not write, rather than open a plan noted under that recurring key for another entry", async () => {
     answerDraftRequests(newPlan("created"), newPlan("created-2"));
     // The document's first entry, which the router did not write, asks for a new plan.

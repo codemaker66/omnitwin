@@ -95,18 +95,21 @@ const planStartedAtEntry = new Map<string, { readonly configId: string; readonly
  * answer comes or a newer leaving of the same layout starts. The answer can
  * note the layout's work as kept on this device while the layout stays open; a
  * cut-short leaving then takes that note back, unless a newer leaving waits on
- * the same answer, which closes the layout and needs the note.
+ * the same answer, which closes the layout and needs the note. A load of
+ * another layout is a newer leaving too: it waits on the same answer and
+ * carries the note onto the layout it opens.
  */
 let leavingCutShort: string | null = null;
 
 /** A cut-short leaving's answer has come: a note it left about a layout still
  *  open goes, as when a load opens the layout a note names (a refused clear's
- *  sentence stands until it is dismissed). */
+ *  sentence stands until it is dismissed). It stays while a load is in flight:
+ *  that load is leaving the layout, and the note is for the layout it opens. */
 function forgetNoteOfCutShortLeaving(configId: string): void {
   if (leavingCutShort !== configId) return;
   leavingCutShort = null;
   const { configId: open, leftBehind: note } = useEditorStore.getState();
-  if (open !== configId || note?.configId !== configId || note.kept === null) return;
+  if (open !== configId || note?.configId !== configId || note.kept === null || useEditorStore.getState().isLoading) return;
   useEditorStore.setState({ leftBehind: note.notRemoved === undefined ? null : { ...note, kept: null, savesOnReturn: false } });
 }
 
