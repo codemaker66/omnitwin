@@ -99,22 +99,31 @@ room stands in for it and the rig recovers once:
   a late HUD scene chunk (which carries the stage) delays only the stage. It is
   absent during a frozen layout preview and the Grand Assembly, which have the
   camera. It ends Room as the view when the camera moves while a hand is on the
-  view, or one was put on since the last frame (a press, a wheel or the camera's
-  gesture, between two frames), or while an arrow key is held that went to the view
-  (`arrowHeldOnTheView`, as above). A move no hand made, this recovery's overview
-  among them, leaves Room the view; so does a move that lands exactly in the rig's
-  Room view, where only the rig and the views' director put the camera; a walk, a
-  glide, a tour and the stage answer for their own moves. A glide stopped short of
-  where it was going (by a press, a tap or Escape, which hand the camera back) ends
-  the named view too. With a hand on the view as the stage mounts, the stage passes
-  over its arrival: Room is no longer the view, and a camera standing in the rig's
-  Room view is left there once the hand has gone, until the camera leaves that view
-  or Room is named again with no hand on. A hand already on as a walk, a glide or a
-  tour gave the camera back (a look round in the walk, a press during a tour, a piece
-  picked up from the catalogue) is that owner's until it lifts, and does not count,
-  as this recovery counts no hand after a walk. A press or a wheel that stops a glide
-  is heard after the glide has ended, so it is a hand. Room, the stage's picture, is
-  one press away.
+  view, or one was put on since the last frame (a press that can move the camera,
+  by `lib/camera-navigation-pointer.ts`, a wheel or the camera's gesture, between
+  two frames), or while an arrow key is held that went to the view
+  (`arrowHeldOnTheView`, as above). Its first frame judges against the camera as it
+  mounted, by a hand heard since then: a hand that moved the camera before any
+  frame (none is drawn while the canvas compiles) is judged, and what moves the
+  camera as it mounts (a frozen preview handing the live camera back, the rig's
+  opening) is no hand's. A move no hand made, this recovery's overview among them,
+  leaves Room the view; so does a move that lands exactly in the rig's Room view,
+  where only the rig and the views' director put the camera; a walk, a glide, a
+  tour and the stage answer for their own moves. A glide stopped short of where it
+  was going (by a press, a tap or Escape, which hand the camera back) ends the named
+  view too. With a hand on the view as the stage mounts, the stage passes over its
+  arrival: Room is no longer the view, and a camera standing in the rig's Room view
+  is left there once the hand has gone, until the camera leaves that view or Room
+  is named again with no hand on. A hand already on as a walk, a glide or a tour
+  gave the camera back (a look round in the walk, a press during a tour, a piece
+  picked up from the catalogue) is that owner's until it lifts, and counts neither
+  for the stage nor for a move, as this recovery counts no hand after a walk: the
+  orbit follows no gesture it did not see begin, and what moves the camera under
+  that hand afterwards (the orbit drawing a tour's last pose back within its
+  limits) is no person's. An arrow held through the hand-back still counts for a
+  move: this rig pans on it. A press or a wheel that stops a glide is heard after
+  the glide has ended, so it is a hand. Room, the stage's picture, is one press
+  away.
   The watch is the HUD's own because this recovery's record answers another
   question: its gesture flag says whether a person or a glide moved the camera
   since the room arrived, and naming a view does not reset it, while the stage
