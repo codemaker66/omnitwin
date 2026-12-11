@@ -31,7 +31,8 @@ function isTailAfterAFigure(tail: string): boolean {
  * LEADING_FIGURE) followed only by a tail isTailAfterAFigure takes; anything
  * else stands for no amount, so a time ("12:30", "7.30 pm"), a date
  * ("12/6/27", "12 June"), a range ("40-50"), pence ("50p", "50 pence"), a
- * sign ("-42"), brackets, another currency ("€45", "45 euros"), an exponent
+ * sign ("-42"), brackets, another currency ("45 euros", or a euro or dollar
+ * sign before the figure), an exponent
  * ("1e3"), a stray key ("2800#"), a second figure ("42 50") or any word after
  * a space is not read as some number of pounds. The figure is the pounds
  * parser's to read, so its limits (seven digits of pounds) hold here too.
