@@ -12,7 +12,7 @@
 - #343, measured on 10 December 2026 (#575):
   - "What are you planning?" appeared 0.53 s sooner and the room was ready 0.59 s sooner;
   - the Sentry SDK arrived 6.2 s later on that link, queued behind the planner's files.
-- This pull request: the planner's files at low priority in Chromium. Chromium ignores `fetchpriority` on `<link rel=modulepreload>`, which is why #343's files went out at High.
+- #584: the planner's files at low priority in Chromium. Chromium ignores `fetchpriority` on `<link rel=modulepreload>`, which is why #343's files went out at High.
   - In Blink the files become script preloads at Low priority, which the module loader uses.
   - Firefox and Safari keep modulepreload.
   - Its effect on timing is not measured: #575's lab delivers in request order whatever the priority.
