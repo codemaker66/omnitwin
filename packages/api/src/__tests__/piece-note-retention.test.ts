@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
   loggedDeltaWithoutPieceNotes,
@@ -12,6 +14,7 @@ import {
   marksAfterRemoval,
   noteBelow,
   notesHeld,
+  recordedDeleteUndoRedoRestore,
   recordedObjectActions,
   table,
   withoutWhatTheRemovalTakes,
@@ -26,6 +29,20 @@ import {
 const NOTE = "Table 5, seat 4: peanut";
 const RECORDED = recordedObjectActions(NOTE);
 const DELETED = RECORDED.deleted;
+
+/** The trail the web's time-machine case replays, and its checksum. */
+const TRAIL_NOTE = "Table 5: nut allergy";
+const REDACTED_TRAIL_SHA256 = "f738865ce3ad318139a2aa847e49777697378f65541d94371a59ff9f6e0c6ec7";
+
+/** sha256 of the value's JSON with every record's keys in order. */
+function trailChecksum(value: unknown): string {
+  const canonical = (item: unknown): unknown => {
+    if (Array.isArray(item)) return item.map(canonical);
+    if (typeof item !== "object" || item === null) return item;
+    return Object.fromEntries(Object.entries(item).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([key, inner]) => [key, canonical(inner)]));
+  };
+  return createHash("sha256").update(JSON.stringify(canonical(value))).digest("hex");
+}
 
 describe("piece note redaction", () => {
   it("drops a piece's note and keeps its label and everything else", () => {
@@ -163,6 +180,23 @@ describe("piece note redaction", () => {
     expect(loggedDeltaWithoutPieceNotes(value)).toEqual({ id: "a", notesRedacted: true });
     expect(notesHeld(value)).toBe(1);
     expect(marksAfterRemoval(value)).toBe(1);
+  });
+
+  it("redacts a deleted, undone, redone and restored noted piece into the trail the web's time machine replays", () => {
+    const unredacted = recordedDeleteUndoRedoRestore(TRAIL_NOTE);
+    const redacted = unredacted.map((action) => ({
+      ...action,
+      payload: loggedDeltaWithoutPieceNotes(action.payload) ?? action.payload,
+      inverse: loggedDeltaWithoutPieceNotes(action.inverse) ?? action.inverse,
+    }));
+    expect(JSON.stringify(redacted)).not.toContain(TRAIL_NOTE);
+    expect(redacted[0]?.payload).toMatchObject({ removed: [{ object: { id: "local-1", label: "Table 5", notesRedacted: true }, index: 0 }] });
+    expect(redacted[3]?.inverse).toMatchObject({ removed: [{ object: { id: "local-1", label: "Table 5", notesRedacted: true }, index: 0 }] });
+    // The tie to the web: one checksum of both trails, which the web case
+    // asserts of its own copies and declares under the same name.
+    expect(trailChecksum({ unredacted, redacted })).toBe(REDACTED_TRAIL_SHA256);
+    const webCase = readFileSync(new URL("../../../web/src/lib/__tests__/time-machine.test.ts", import.meta.url), "utf8");
+    expect(webCase).toContain(`const REDACTED_TRAIL_SHA256 = "${REDACTED_TRAIL_SHA256}";`);
   });
 
   it("cuts a setup task's detail at the notes it ends with", () => {

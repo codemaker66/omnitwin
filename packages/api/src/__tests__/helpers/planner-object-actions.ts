@@ -82,6 +82,29 @@ export function recordedObjectActions(note: string) {
   } satisfies Readonly<Record<string, RecordedAction>>;
 }
 
+/** A noted piece deleted, the deletion undone and redone, then the layout
+ *  restored to the moment the piece stood again, each as its builder records
+ *  it: actionFromHistoryEntry for the deletion, metaAction's history.undo and
+ *  history.redo (packages/web/src/lib/action-log.ts), and planRestore
+ *  (packages/web/src/lib/time-machine.ts), whose piece is the one the log
+ *  recorded. The web's time-machine tests replay this trail. */
+export function recordedDeleteUndoRedoRestore(note: string): readonly RecordedAction[] {
+  const { deleted } = recordedObjectActions(note);
+  const noted = table("local-1", { notes: note, label: "Table 5" });
+  const label = "Delete 6ft Round Table";
+  const restore = { label: "Restore to change 2", targetOrdinal: 2 };
+  return [
+    deleted,
+    { intent: "history.undo", payload: { label }, inverse: { intent: "history.redo", label } },
+    { intent: "history.redo", payload: { label }, inverse: { intent: "history.undo", label } },
+    {
+      intent: "layout.restore",
+      payload: { ...restore, added: [{ object: noted, index: 0 }], removed: [], updated: [] },
+      inverse: { ...restore, added: [], removed: [{ object: noted, index: 0 }], updated: [] },
+    },
+  ];
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
