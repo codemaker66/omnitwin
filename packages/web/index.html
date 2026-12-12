@@ -39,6 +39,55 @@
         heroPreload.setAttribute("imagesizes", "100vw");
         heroPreload.setAttribute("fetchpriority", "high");
         document.head.appendChild(heroPreload);
+      } else if (/^\/(?:plan(?:\/[^/]+)?|v\/[^/]+\/plan)\/?$/.test(location.pathname)) {
+        // Planner routes enter on the dark Living Threshold (#120e0b) so there
+        // is no bright ivory flash before React mounts; preload the Frame-0
+        // poster and speculatively fetch Grand Hall survey surfaces in parallel.
+        document.documentElement.dataset.routeBoot = "planner";
+        var params = new URLSearchParams(location.search);
+        var querySpace = (params.get("space") || "").toLowerCase();
+        var isBarePlan = /^\/plan\/?$/.test(location.pathname);
+        var posterBase = querySpace === "saloon" ? "/images/arrival/plate-saloon"
+          : querySpace === "reception-room" ? "/images/arrival/plate-reception"
+          : querySpace === "robert-adam-room" ? "/images/arrival/plate-robert-adam"
+          : (querySpace === "grand-hall" || (isBarePlan && querySpace === "")) ? "/images/arrival/grand-hall-start"
+          : "/images/arrival/plate-atelier";
+        var posterPreload = document.createElement("link");
+        posterPreload.rel = "preload";
+        posterPreload.as = "image";
+        posterPreload.setAttribute("imagesrcset", posterBase === "/images/arrival/plate-atelier"
+          ? posterBase + "-768.webp 768w, " + posterBase + "-1280.webp 1280w"
+          : posterBase + "-768.webp 768w, " + posterBase + "-1280.webp 1280w, " + posterBase + "-1920.webp 1920w, " + posterBase + "-2560.webp 2560w");
+        posterPreload.setAttribute("imagesizes", "100vw");
+        posterPreload.setAttribute("fetchpriority", "high");
+        document.head.appendChild(posterPreload);
+        if (posterBase === "/images/arrival/grand-hall-start") {
+          // Defer heavy 3D survey prefetches until the Frame-0 arrival plate
+          // finishes loading (or 350 ms max) so HTTP/1.1 sockets never queue
+          // the immediate arrival poster behind 4K room textures.
+          var surveyQueued = false;
+          var queueSurveyPrefetch = function () {
+            if (surveyQueued) return;
+            surveyQueued = true;
+            var narrow = window.innerWidth <= 768;
+            var survey = [
+              "/rooms/grand-hall/survey-2026-07-11/walls-" + (narrow ? "2048" : "4096") + ".webp?r=7",
+              "/rooms/grand-hall/survey-2026-07-11/ceiling-" + (narrow ? "1536" : "3072") + ".webp?r=7",
+              "/rooms/grand-hall/survey-2026-07-11/dome-" + (narrow ? "2048" : "4096") + ".webp?r=7",
+              "/rooms/grand-hall/survey-2026-07-11/walls-relief.bin?r=7",
+            ];
+            for (var si = 0; si < survey.length; si++) {
+              var assetLink = document.createElement("link");
+              assetLink.rel = "prefetch";
+              assetLink.href = survey[si];
+              assetLink.setAttribute("fetchpriority", "low");
+              document.head.appendChild(assetLink);
+            }
+          };
+          posterPreload.addEventListener("load", queueSurveyPrefetch, { once: true });
+          posterPreload.addEventListener("error", queueSurveyPrefetch, { once: true });
+          window.setTimeout(queueSurveyPrefetch, 350);
+        }
       }
     </script>
     <!-- The build writes the home route's chunk preloads here, before the page's
@@ -98,6 +147,14 @@
       html, body {
         background: #f2edda;
         color: #1b3a2f;
+      }
+
+      /* First-paint dark ground on planner entry routes before external CSS arrives. */
+      html[data-route-boot="planner"],
+      html[data-route-boot="planner"] body,
+      html[data-route-boot="planner"] .vv-activity-boot {
+        background: #120e0b;
+        color: #fbf5e9;
       }
 
       /* Scrollbar: register furniture, not decoration — a sage thumb that

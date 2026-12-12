@@ -11,6 +11,7 @@ import {
 } from "../../../../lib/event-kind-record.js";
 import { registerKeyBindings } from "../../../../lib/planner-keys.js";
 import { usePlannerEventStore } from "../../../../stores/planner-event-store.js";
+import { usePlannerArrivalStore } from "../../../../stores/planner-arrival-store.js";
 import { useEditorStore, type EditorObject } from "../../../../stores/editor-store.js";
 
 // ---------------------------------------------------------------------------
@@ -95,6 +96,7 @@ afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
   resetEventKindQuestionForTesting();
+  usePlannerArrivalStore.getState().reset();
   useEditorStore.setState({ configId: null, isPublicPreview: false, objects: [], reviewStatus: null });
 });
 
@@ -472,5 +474,26 @@ describe("the planner's keys while it asks", () => {
     fireEvent.keyDown(document.body, { key: "Escape", code: "Escape" });
     expect(useEventKindQuestion.getState().answer).toBeUndefined();
     welcome.remove();
+  });
+});
+
+describe("with the Living Threshold", () => {
+  it("holds the automatic prompt while a mounted 3D scene is covered, then opens on reveal", () => {
+    openDraft();
+    const releaseScene = usePlannerArrivalStore.getState().registerSceneMount();
+    const session = usePlannerArrivalStore.getState().beginArrival({ stage: "gpu" });
+    renderPlanner();
+    expect(screen.queryByRole("dialog", { name: "What are you planning?" })).toBeNull();
+
+    act(() => { usePlannerArrivalStore.getState().markRevealing(session); });
+    expect(question()).toBeTruthy();
+    releaseScene();
+  });
+
+  it("still opens immediately when no 3D scene is mounted", () => {
+    openDraft();
+    usePlannerArrivalStore.getState().beginArrival({ stage: "bootstrap" });
+    renderPlanner();
+    expect(question()).toBeTruthy();
   });
 });

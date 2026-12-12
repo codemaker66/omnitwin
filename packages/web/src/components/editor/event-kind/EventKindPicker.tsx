@@ -4,6 +4,7 @@ import { PencilLine } from "lucide-react";
 import { useShallow } from "zustand/react/shallow";
 import { useEditorStore } from "../../../stores/editor-store.js";
 import { useLayoutTimelinePreviewStore } from "../../../stores/layout-timeline-preview-store.js";
+import { isThresholdCovering, usePlannerArrivalStore } from "../../../stores/planner-arrival-store.js";
 import type { PlannerEventKind } from "../../../stores/planner-event-store.js";
 import type { SpringConfig } from "../../../lib/springs.js";
 import { useSpringCssVariable } from "../../../lib/use-spring-value.js";
@@ -187,6 +188,11 @@ function EventKindDialog({ changing, current, leaving, onPick, onSkip }: DialogP
   useLayoutEffect(() => {
     const dialog = dialogRef.current;
     if (dialog === null) return;
+    // PlannerScene sits earlier in the commit tree and registers itself before
+    // this effect runs; avoid opening or stealing focus during the one commit
+    // before React flushes the held state.
+    const arrival = usePlannerArrivalStore.getState();
+    if (!openedToChange.current && arrival.sceneMounted && isThresholdCovering(arrival.phase)) return;
     opener.current = document.activeElement;
     if (!dialog.open) dialog.showModal();
     panels.current[firstFocus.current]?.focus({ preventScroll: true });
@@ -452,6 +458,9 @@ export function EventKindPicker({ eventLinked }: { readonly eventLinked?: boolea
   const floorEmpty = useEditorStore((state) => state.objects.length === 0);
   const unlocked = useEditorStore((state) => state.lockReason === null);
   const previewing = useLayoutTimelinePreviewStore((state) => state.mode !== "inactive");
+  const holdAutoAsk = usePlannerArrivalStore(
+    (state) => state.sceneMounted && isThresholdCovering(state.phase),
+  );
   const [address] = useState(() => (typeof window === "undefined" ? "" : window.location.search));
   const fromEvent = eventLinked ?? (new URLSearchParams(address).get("eventId")?.trim() ?? "") !== "";
   const [deviceAsks] = useState(() => deviceAsksEventKind(address));
@@ -502,7 +511,7 @@ export function EventKindPicker({ eventLinked }: { readonly eventLinked?: boolea
     answer: question.answer,
     deviceAsks,
   });
-  const open = asking || question.changing || leaving !== null;
+  const open = (!holdAutoAsk && asking) || question.changing || leaving !== null;
   const current = question.answer === undefined ? null : question.answer;
 
   return (

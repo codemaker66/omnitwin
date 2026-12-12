@@ -1,6 +1,9 @@
 import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useParams, useNavigate, useSearchParams } from "react-router-dom";
-import { ActivityIndicator } from "../components/shared/Activity.js";
+import { ArrivalArtwork } from "../components/shared/RouteArrival.js";
+import { resolveArrivalMedia } from "../components/shared/arrival-media.js";
+import { PlannerThreshold } from "../components/editor/PlannerThreshold.js";
+import { usePlannerArrivalStore } from "../stores/planner-arrival-store.js";
 import { closeLayout, forgetLayoutChangeAttempt, handOffPublicConfiguration, prefetchPlannerSpace, saveBeforeLayoutChange, useEditorStore } from "../stores/editor-store.js";
 import { useAuthStore } from "../stores/auth-store.js";
 import { useCockpitStore } from "../stores/cockpit-store.js";
@@ -307,7 +310,23 @@ export function EditorPage(): React.ReactElement {
   // own space list). The loading heading stays generic until this is known —
   // it must never claim a room the fallback chain might not open.
   const [openingRoomName, setOpeningRoomName] = useState<string | null>(null);
+  const [openingSpaceSlug, setOpeningSpaceSlug] = useState<string | null>(null);
+  const [openingIsTradesHall, setOpeningIsTradesHall] = useState<boolean | null>(null);
   const autoCreateAttemptedFor = useRef<string | null>(null);
+  // Keep one continuous Living Threshold across route load, bootstrap and 3D init.
+  useLayoutEffect(() => {
+    usePlannerArrivalStore.getState().beginArrival({
+      stage: urlConfigId !== undefined ? "layout" : "bootstrap",
+      roomSlug: searchParams.get("space"),
+    });
+    return () => {
+      usePlannerArrivalStore.getState().reset();
+      if (typeof document !== "undefined") {
+        delete document.documentElement.dataset["routeBoot"];
+      }
+    };
+    // Start one session per EditorPage mount; route query changes update in place.
+  }, []);
   const venueAccessUser = useMemo<PlannerVenueAccessUser | null>(() => {
     if (!isAuthenticated || authRole === null) return null;
     return { role: authRole, venueId: authVenueId };
@@ -513,6 +532,8 @@ export function EditorPage(): React.ReactElement {
     const search = layoutAddressSearch(carriedSearch);
     setAutoCreateBlocker(null);
     setOpeningRoomName(null);
+    setOpeningSpaceSlug(null);
+    setOpeningIsTradesHall(null);
     void (async () => {
       try {
         if (reopening !== null) {
@@ -554,7 +575,16 @@ export function EditorPage(): React.ReactElement {
           ?? spaces.find((s) => s.slug === FALLBACK_SPACE_SLUG)
           ?? spaces[0];
         if (space === undefined) { setAutoCreateBlocker({ kind: "empty" }); return; }
+        const resolvedTradesHall = venueResolution.venue.slug.toLowerCase().includes("trades-hall");
         setOpeningRoomName(space.name);
+        setOpeningSpaceSlug(space.slug);
+        setOpeningIsTradesHall(resolvedTradesHall);
+        usePlannerArrivalStore.getState().updateArrival({
+          roomSlug: space.slug,
+          roomName: space.name,
+          venueName: venueResolution.venue.name,
+          isTradesHall: resolvedTradesHall,
+        });
         // Whichever draft opens, it opens in this room; start the room read now.
         prefetchPlannerSpace(space.venueId, space.id);
         const reusable = await findReusableDraft(reusableDrafts, space.id, isAuthenticated ? authUserId : null, isCurrent);
@@ -651,6 +681,12 @@ export function EditorPage(): React.ReactElement {
     wantedSpaceSlug,
   ]);
 
+  useEffect(() => {
+    if (autoCreateBlocker !== null || error !== null) {
+      usePlannerArrivalStore.getState().dismissImmediately();
+    }
+  }, [autoCreateBlocker, error]);
+
   if (urlConfigId === undefined && requestedEventId !== null) {
     return <EventLinkedPlannerBootstrap eventId={requestedEventId} venueSlug={routeVenueSlug}
       spaceSlug={searchParams.get("space")} carriedSearch={carriedSearch} />;
@@ -693,31 +729,45 @@ export function EditorPage(): React.ReactElement {
   }
 
   // Auto-create in flight (or about to start, once a layout still open from
-  // before has been left) — show a neutral loading screen, not the
-  // SpacePicker splash, and never the layout being left. The heading upgrades
-  // from generic to named only once the bootstrap has resolved the room from
-  // the venue's own space list, so it can never claim a room the fallback
-  // chain didn't open.
+  // before has been left) — keep the unified dark Living Threshold rather than
+  // flashing an ivory card, and never show the layout being left. The heading
+  // upgrades from generic to named only once the bootstrap has resolved the
+  // room from the venue's own space list.
   if (urlConfigId === undefined && (storeConfigId === null || leavingLayout !== null)) {
+    const media = resolveArrivalMedia({
+      pathname: location.pathname,
+      search: location.search,
+      resolvedSpaceSlug: leavingLayout === null ? openingSpaceSlug : null,
+      isTradesHall: leavingLayout === null ? openingIsTradesHall : null,
+    });
+    const namedOpening = leavingLayout === null ? openingRoomName : null;
     return (
-      <div className="vv-route-state">
-        <section className="vv-state-panel" role="status" aria-live="polite">
-          <ActivityIndicator size={64} />
-          <h1>{openingRoomName !== null && leavingLayout === null ? `Opening the ${openingRoomName} planner` : "Opening the planner"}</h1>
-        </section>
-      </div>
+      <ArrivalArtwork
+        isGrandHall={media.identifiedRoom && media.id === "grand-hall"}
+        media={media}
+        heading={namedOpening !== null ? `Opening the ${namedOpening} planner` : "Opening the planner"}
+        working={namedOpening !== null ? `Preparing ${namedOpening}…` : "Opening…"}
+        showPhotoNote={false}
+      />
     );
   }
 
   // Loading config
   if (isLoading || requestedConfigIsPending) {
+    const media = resolveArrivalMedia({
+      pathname: location.pathname,
+      search: location.search,
+      resolvedSpaceSlug: openingSpaceSlug,
+      isTradesHall: openingIsTradesHall,
+    });
     return (
-      <div className="vv-route-state">
-        <section className="vv-state-panel" role="status" aria-live="polite">
-          <ActivityIndicator size={64} />
-          <h1>Loading the saved layout</h1>
-        </section>
-      </div>
+      <ArrivalArtwork
+        isGrandHall={media.identifiedRoom && media.id === "grand-hall"}
+        media={media}
+        heading="Loading the saved layout"
+        working="Loading the saved layout…"
+        showPhotoNote={false}
+      />
     );
   }
 
@@ -743,7 +793,10 @@ export function EditorPage(): React.ReactElement {
   }
 
   return (
-    <PlannerChrome />
+    <>
+      <PlannerChrome />
+      <PlannerThreshold />
+    </>
   );
 }
 
@@ -764,15 +817,17 @@ function PlannerChrome(): React.ReactElement {
     return () => { setMountedPlannerChrome(null); };
   }, [chrome]);
   if (chrome === "v1") return <PlannerCommsLayer />;
+  const media = resolveArrivalMedia({ pathname: location.pathname, search: location.search });
   return (
     <Suspense
       fallback={(
-        <div className="vv-route-state">
-          <section className="vv-state-panel" role="status" aria-live="polite">
-            <ActivityIndicator size={64} />
-            <h1>Opening the planner</h1>
-          </section>
-        </div>
+        <ArrivalArtwork
+          isGrandHall={media.identifiedRoom && media.id === "grand-hall"}
+          media={media}
+          heading="Opening the planner"
+          working="Opening the planner…"
+          showPhotoNote={false}
+        />
       )}
     >
       <PlannerWorkContext.Provider value={NO_2D_VIEW}>
@@ -856,6 +911,7 @@ function PlannerCommsLayer(): React.ReactElement {
   const changeViewMode = useCallback((nextMode: "3d" | "2d"): void => {
     if (timelinePreviewActive && nextMode === "2d") return;
     recordPlannerArrivalChoice();
+    if (nextMode === "2d") usePlannerArrivalStore.getState().dismissImmediately();
     setViewMode(nextMode);
   }, [timelinePreviewActive]);
   // A 3D view that cannot draw continues in this layout's 2D view, in place.

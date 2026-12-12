@@ -14,6 +14,7 @@
 import { useEffect, useRef, useState, type ReactElement } from "react";
 import { useReducedMotion } from "../../pages/landing/useReducedMotion.js";
 import { usePlacementStore } from "../../stores/placement-store.js";
+import { isThresholdCovering, usePlannerArrivalStore } from "../../stores/planner-arrival-store.js";
 import { REPLAY_SETTLE_MS, hurryAssembly, pressEndsAssembly, useAssemblyRecallStore } from "./recall.js";
 import "./assembly.css";
 
@@ -29,6 +30,7 @@ function skipWords(pressEnds: boolean): string {
 
 export function AssemblyReplay(): ReactElement | null {
   const playing = useAssemblyRecallStore((state) => state.active);
+  const thresholdCovering = usePlannerArrivalStore((state) => isThresholdCovering(state.phase));
   const fast = useAssemblyRecallStore((state) => state.fast);
   const reducedMotion = useReducedMotion();
   /** The next press ends the show: it has been hurried, or the device asks for reduced motion (recall.ts). */
@@ -56,7 +58,7 @@ export function AssemblyReplay(): ReactElement | null {
     return () => { window.clearTimeout(timer); };
   }, [lastWords, playing, restedAt]);
 
-  if (!furnished || (!playing && lastWords === null)) return null;
+  if (thresholdCovering || !furnished || (!playing && lastWords === null)) return null;
   const settling = !playing;
   return (
     <button

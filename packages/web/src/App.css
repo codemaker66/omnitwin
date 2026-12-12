@@ -74,8 +74,7 @@
   touch-action: none;
   overscroll-behavior: contain;
   background:
-    radial-gradient(120% 92% at 58% 44%, rgba(255, 241, 208, 0.24), rgba(255, 241, 208, 0.04) 36%, transparent 62%),
-    linear-gradient(180deg, rgba(246, 241, 231, 0.98), rgba(221, 208, 184, 0.86) 58%, rgba(18, 13, 9, 0.24));
+    radial-gradient(120% 90% at 50% 42%, #1d1712, #120e0b 74%);
 }
 
 .planner-canvas-stage::before,
