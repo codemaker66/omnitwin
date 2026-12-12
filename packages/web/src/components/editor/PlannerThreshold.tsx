@@ -1,11 +1,11 @@
 // ---------------------------------------------------------------------------
-// PlannerThreshold — persistent full-bleed curtain over the mounted planner
-// chrome and 3D canvas while WebGPU initializes, shaders precompile, room
-// textures/relief settle, and the first GPU-acknowledged frames render.
+// PlannerThreshold — the ONE persistent full-bleed curtain over the planner
+// across route chunk download, bootstrap, `/plan` -> `/plan/:code` handoff,
+// config fetch, WebGPU init, shader precompile, and first GPU frames.
 //
-// Shares the exact ArrivalArtwork surface used by RouteArrival and EditorPage
-// bootstrap so the transition from byte 0 to interactive 3D has zero colour
-// flashes, zero blank beige frames, and zero layout jumps.
+// Mounted once in PlannerArrivalShell (or standalone EditorPage in isolated
+// tests) so the DOM, room plate, and hardware-decoded awakening film stay
+// uninterrupted from millisecond 0 through the final dissolve into live 3D.
 // ---------------------------------------------------------------------------
 
 import { useEffect, type ReactElement } from "react";
@@ -28,6 +28,8 @@ export function PlannerThreshold(): ReactElement | null {
   const roomSlug = usePlannerArrivalStore((s) => s.roomSlug);
   const roomName = usePlannerArrivalStore((s) => s.roomName);
   const isTradesHall = usePlannerArrivalStore((s) => s.isTradesHall);
+  const headingOverride = usePlannerArrivalStore((s) => s.headingOverride);
+  const workingOverride = usePlannerArrivalStore((s) => s.workingOverride);
 
   useEffect(() => {
     if (phase === "revealed" || phase === "inactive") resetThresholdAnimationClock();
@@ -52,20 +54,26 @@ export function PlannerThreshold(): ReactElement | null {
     isTradesHall,
   });
 
-  const heading = roomName !== null
-    ? roomName
-    : stage === "layout"
-      ? "Loading the saved layout"
-      : "Opening the planner";
+  const heading = headingOverride !== null
+    ? headingOverride
+    : roomName !== null
+      ? roomName
+      : stage === "layout"
+        ? "Loading the saved layout"
+        : "Opening the planner";
+
+  const working = workingOverride !== null
+    ? workingOverride
+    : arrivalStageCopy(stage, roomName);
 
   return (
     <ArrivalArtwork
       overlay
       revealing={phase === "revealing"}
-      isGrandHall={media.identifiedRoom && media.id === "grand-hall"}
+      isGrandHall={media !== null && media.identifiedRoom && media.id === "grand-hall"}
       media={media}
       heading={heading}
-      working={arrivalStageCopy(stage, roomName)}
+      working={working}
       showPhotoNote={false}
     />
   );

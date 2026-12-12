@@ -1,7 +1,9 @@
 import { act, cleanup, render, screen } from "@testing-library/react";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, Route, Routes, useNavigate } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PlannerThreshold } from "../PlannerThreshold.js";
+import { PlannerArrivalShell } from "../PlannerArrivalShell.js";
+import { clearRememberedArrivalRoomsForTests, rememberArrivalRoom } from "../../shared/arrival-media.js";
 import {
   THRESHOLD_REVEAL_MS,
   usePlannerArrivalStore,
@@ -9,12 +11,14 @@ import {
 
 beforeEach(() => {
   usePlannerArrivalStore.getState().reset();
+  clearRememberedArrivalRoomsForTests();
 });
 
 afterEach(() => {
   cleanup();
   vi.useRealTimers();
   usePlannerArrivalStore.getState().reset();
+  clearRememberedArrivalRoomsForTests();
 });
 
 describe("PlannerThreshold", () => {
@@ -67,5 +71,48 @@ describe("PlannerThreshold", () => {
     expect(screen.getByTestId("planner-threshold")).toBeTruthy();
     act(() => { usePlannerArrivalStore.getState().dismissImmediately(); });
     expect(screen.queryByTestId("planner-threshold")).toBeNull();
+  });
+
+  it("keeps the exact same threshold and video DOM nodes mounted across /plan -> /plan/:code redirect", () => {
+    let navToSaved: (() => void) | null = null;
+    function BarePlanStub() {
+      const navigate = useNavigate();
+      navToSaved = () => {
+        rememberArrivalRoom("cfg-grand-42", {
+          roomSlug: "grand-hall",
+          roomName: "Grand Hall",
+          venueName: "Trades Hall of Glasgow",
+          isTradesHall: true,
+        });
+        usePlannerArrivalStore.getState().updateArrival({
+          roomSlug: "grand-hall",
+          roomName: "Grand Hall",
+          isTradesHall: true,
+        });
+        void navigate("/plan/cfg-grand-42", { replace: true });
+      };
+      return <div data-testid="bare-route" />;
+    }
+    const { container } = render(
+      <MemoryRouter initialEntries={["/plan"]}>
+        <Routes>
+          <Route element={<PlannerArrivalShell />}>
+            <Route path="/plan" element={<BarePlanStub />} />
+            <Route path="/plan/:code" element={<div data-testid="saved-route" />} />
+          </Route>
+        </Routes>
+      </MemoryRouter>,
+    );
+    const initialThreshold = screen.getByTestId("planner-threshold");
+    const initialVideo = container.querySelector("video");
+    expect(initialVideo).not.toBeNull();
+
+    act(() => { navToSaved?.(); });
+
+    expect(screen.getByTestId("saved-route")).toBeTruthy();
+    // Exact same DOM references: zero unmount/remount, zero video restart.
+    expect(screen.getByTestId("planner-threshold")).toBe(initialThreshold);
+    expect(container.querySelector("video")).toBe(initialVideo);
+    expect(initialThreshold.getAttribute("data-venue-image")).toBe("grand-hall");
   });
 });
