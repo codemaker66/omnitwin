@@ -32,7 +32,7 @@ import { useEditorStore } from "../../stores/editor-store.js";
 import { useSelectionStore } from "../../stores/selection-store.js";
 import { useCockpitStore } from "../../stores/cockpit-store.js";
 import { useHallViewStore } from "../../stores/hall-view-store.js";
-import { isThresholdCovering, usePlannerArrivalStore } from "../../stores/planner-arrival-store.js";
+import { isThresholdActive, usePlannerArrivalStore } from "../../stores/planner-arrival-store.js";
 import { useBookmarkStore } from "../../stores/bookmark-store.js";
 import { publishFurnitureSettleFrame } from "../../lib/furniture-motion.js";
 import { prefersReducedMotion } from "../../lib/reduced-motion.js";
@@ -378,7 +378,7 @@ export function GrandAssembly({ onCamera }: GrandAssemblyProps): ReactElement {
     if (current.kind === "holding" && current.request.nonce === request.nonce) return;
     if (current.kind === "playing") current.show.cancel();
     const portrait = isPortrait();
-    const covering = isThresholdCovering(usePlannerArrivalStore.getState().phase);
+    const covering = isThresholdActive(usePlannerArrivalStore.getState().phase);
     if (current.kind === "idle") begin(!covering);
     stage.current = {
       kind: "holding", since: performance.now(), configId: request.configId ?? useEditorStore.getState().configId, portrait, request,
@@ -573,7 +573,7 @@ export function GrandAssembly({ onCamera }: GrandAssemblyProps): ReactElement {
       // While the Living Threshold curtain covers shader/surface setup, keep
       // holding the empty hall at the opening camera without surfacing Skip or
       // spending the empty-beat timer prematurely.
-      if (isThresholdCovering(usePlannerArrivalStore.getState().phase)) {
+      if (isThresholdActive(usePlannerArrivalStore.getState().phase)) {
         stage.current = { ...current, since: started };
         invalidate();
         return;

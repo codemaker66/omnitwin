@@ -81,6 +81,8 @@ import { CockpitCameraFocus } from "./CockpitCameraFocus.js";
 import { CockpitPlanningCamera } from "./CockpitPlanningCamera.js";
 import { readNativePlannerPixelRatio, serverPlannerPixelRatio, subscribeNativePlannerPixelRatio } from "../../lib/planner-resolution-policy.js";
 import { GrandHallModel } from "../grand-hall/GrandHallModel.js";
+import { prepareHallInitialGeometry } from "../grand-hall/hall-arrival.js";
+import { yieldToFrame } from "../grand-hall/hall-slices.js";
 import { HallViewDirector, HALL_VIEW_POSES, HALL_WALK } from "../grand-hall/HallViewDirector.js";
 import { HALL_HEIGHT } from "../grand-hall/hall-spec.js";
 import { HallLightRig } from "../grand-hall/HallLightRig.js";
@@ -209,6 +211,14 @@ function PlannerMotionOverlayLayers(): ReactElement | null {
       <DiagramLabels />
     </>
   );
+}
+
+function ThresholdFrameNudge({ active }: { readonly active: boolean }): null {
+  const invalidate = useThree((state) => state.invalidate);
+  useEffect(() => {
+    if (active) invalidate();
+  }, [active, invalidate]);
+  return null;
 }
 
 function PlannerScenePrecompiler({
@@ -516,6 +526,7 @@ export function PlannerScene({ inCanvas }: {
     setCanvasUnavailable(true);
     usePlannerArrivalStore.getState().dismissImmediately();
   }, []);
+  const hallReadyForFramesRef = useRef(true);
   const handleCanvasCreated = useCallback(() => {
     setRendererGeneration((generation) => generation + 1);
     liveFramesRef.current = 0;
@@ -523,6 +534,7 @@ export function PlannerScene({ inCanvas }: {
     setCanvasUnavailable(false);
   }, []);
   const handleLiveFrame = useCallback((): boolean => {
+    if (!hallReadyForFramesRef.current) return false;
     const next = Math.min(2, liveFramesRef.current + 1);
     liveFramesRef.current = next;
     setLiveFrames(next);
@@ -587,6 +599,26 @@ export function PlannerScene({ inCanvas }: {
     const timer = window.setTimeout(() => { setReflectionGraceElapsed(true); }, 1_800);
     return () => { window.clearTimeout(timer); };
   }, [hallDrawn, hallReflectionCaptured, hallSurfacesSettled, thresholdCovering]);
+
+  const hallReadyForFrames = !hallDrawn || (hallSurfacesSettled && (hallReflectionCaptured || reflectionGraceElapsed));
+  hallReadyForFramesRef.current = hallReadyForFrames;
+
+  // Pre-build static Grand Hall geometry in 6ms frame-yielding slices as soon
+  // as the planner mounts (overlapping WebGPU adapter negotiation) so mounting
+  // GrandHallModel never stalls the arrival video or bespoke SVG animation.
+  useEffect(() => {
+    if (!realHall || !thresholdCovering) return;
+    void prepareHallInitialGeometry({ budgetMs: 6, yieldNow: yieldToFrame }).catch(() => undefined);
+  }, [realHall, thresholdCovering]);
+
+  // Require 2 GPU-acknowledged frames AFTER the hall's 4K surfaces and reflection
+  // capture finish, so the dissolve never starts mid-upload or mid-capture.
+  useEffect(() => {
+    if (!hallReadyForFrames) {
+      liveFramesRef.current = 0;
+      setLiveFrames(0);
+    }
+  }, [hallReadyForFrames]);
 
   // Keep the Living Threshold informed of honest stage progress and room identity,
   // without wiping already-resolved room identity while space data settles.
@@ -850,7 +882,7 @@ export function PlannerScene({ inCanvas }: {
             surveyedRoom.model
           ) : roomGeometry !== null ? (
             <RoomMesh geometry={roomGeometry} variant={roomVariant} includeLighting={false} />
-          ) : (
+          ) : thresholdCovering && space === null ? null : (
             <>
               <AutoWallSelector />
               <GrandHallRoom includeLighting={false} />
@@ -945,6 +977,7 @@ export function PlannerScene({ inCanvas }: {
           {import.meta.env.DEV && <PerfMonitor />}
           {!timelinePreviewActive && <PlannerWarmup />}
           {/* Re-register last when a camera owner mounts or the room shell changes. */}
+          <ThresholdFrameNudge active={thresholdCovering && hallReadyForFrames && liveFrames < 2} />
           <PlannerScenePrecompiler key={`${sceneWarmupSignature}:${String(walkMode)}`} signature={sceneWarmupSignature} />
         </Canvas>
         {assemblyStage && <AssemblyReplay />}

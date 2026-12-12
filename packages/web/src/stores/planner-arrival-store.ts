@@ -23,7 +23,7 @@ export type PlannerArrivalStage =
   | "surfaces";
 
 /** How long the quintic ease-out compositor dissolve takes before unmounting, ms. */
-export const THRESHOLD_REVEAL_MS = 760;
+export const THRESHOLD_REVEAL_MS = 820;
 
 /** Shorter dissolve under prefers-reduced-motion, ms. */
 export const THRESHOLD_REDUCED_REVEAL_MS = 160;
@@ -169,6 +169,16 @@ export const usePlannerArrivalStore = create<PlannerArrivalState>()((set, get) =
 /** True while the opaque threshold curtain is still holding the stage. */
 export function isThresholdCovering(phase: PlannerArrivalPhase): boolean {
   return phase === "covering";
+}
+
+/**
+ * True while the threshold is still visible on screen — both while opaque
+ * ("covering") and during its aperture dissolve ("revealing"). Top-layer
+ * dialogs (EventKindPicker) and show choreography (GrandAssembly) wait until
+ * this clears so nothing ever slams over the dissolving threshold.
+ */
+export function isThresholdActive(phase: PlannerArrivalPhase): boolean {
+  return phase === "covering" || phase === "revealing";
 }
 
 /** Honest, plain work copy for each real arrival phase. */

@@ -1,6 +1,7 @@
 /* Living Threshold — one continuous architectural arrival stage from first
-   paint through route load, bootstrap, shader precompile and first GPU frame.
-   All motion stays strictly on the GPU compositor thread (transform & opacity). */
+   paint through route load, bootstrap, shader precompile and first GPU frames.
+   All motion stays strictly on the GPU compositor thread (transform, opacity,
+   and SVG stroke-dashoffset — zero CSS filters, zero layout thrash). */
 
 .vv-arrival {
   position: relative;
@@ -10,15 +11,15 @@
   justify-content: space-between;
   box-sizing: border-box;
   min-height: 100svh;
-  padding: clamp(22px, 3.6vw, 48px);
+  padding: clamp(24px, 3.6vw, 48px);
   overflow: hidden;
   color: #fbf5e9;
-  background: #0e0b09;
+  background: #0c0907;
   opacity: 1;
   transform: scale(1);
   transition:
-    opacity 760ms cubic-bezier(0.16, 1, 0.3, 1),
-    transform 760ms cubic-bezier(0.16, 1, 0.3, 1);
+    opacity 720ms cubic-bezier(0.22, 1, 0.36, 1) 100ms,
+    transform 720ms cubic-bezier(0.22, 1, 0.36, 1) 100ms;
   will-change: opacity, transform;
 }
 
@@ -33,30 +34,31 @@
 
 .vv-arrival[data-revealing="true"] {
   opacity: 0;
-  transform: scale(1.022);
+  transform: scale(1.028);
   pointer-events: none;
 }
 
-/* Silent dark underlay rendered beneath the persistent PlannerThreshold while
-   lazy route chunks or bootstrap state settle. */
+/* Silent obsidian underlay rendered beneath the persistent PlannerThreshold
+   while lazy route chunks or bootstrap state settle. */
 .vv-arrival-underlay {
   position: fixed;
   inset: 0;
-  background: #0e0b09;
+  background: #0c0907;
 }
 
+/* Full-bleed verified architectural photograph & 4K awakening film. */
 .vv-arrival__media {
   position: absolute;
   inset: 0;
-  z-index: -2;
+  z-index: -3;
   overflow: hidden;
-  background-color: #0e0b09;
+  background-color: #0c0907;
   background-size: cover;
   background-repeat: no-repeat;
-  transform-origin: 50% 48%;
+  transform-origin: 50% 47%;
   opacity: 0;
   transition: opacity 560ms cubic-bezier(0.22, 1, 0.36, 1);
-  animation: vv-threshold-drift 18s cubic-bezier(0.22, 0.61, 0.36, 1) forwards;
+  animation: vv-threshold-drift 20s cubic-bezier(0.22, 0.61, 0.36, 1) forwards;
   will-change: transform, opacity;
 }
 
@@ -87,7 +89,7 @@
   will-change: opacity;
 }
 
-/* Hardware-decoded awakening film pixel-locked to Frame 0 of the poster. */
+/* Hardware-decoded 4K awakening film pixel-locked to Frame 0 of the poster. */
 .vv-arrival__video {
   opacity: 0;
   transition: opacity 180ms ease;
@@ -98,12 +100,12 @@
   opacity: 1;
 }
 
-/* Subtle warm atmospheric shimmer for photographic still rooms (Saloon, etc.). */
+/* Subtle warm atmospheric light bloom for photographic still rooms. */
 .vv-arrival__sheen {
   pointer-events: none;
   background: radial-gradient(
     75% 65% at 62% 28%,
-    rgb(240 189 124 / 14%),
+    rgb(240 189 124 / 15%),
     rgb(201 138 91 / 4%) 42%,
     transparent 72%
   );
@@ -112,24 +114,238 @@
   will-change: opacity;
 }
 
-/* Edge framing keeps the dome, chandeliers and arched windows crystal clear
-   while guaranteeing high-contrast legibility in the top bar and lower-left. */
+/* Cinema-graded gallery scrim: keeps the dome, gilt frieze, chandeliers and
+   arched windows crystal clear while guaranteeing AAA contrast on type. */
 .vv-arrival__shade {
+  position: absolute;
+  inset: 0;
+  z-index: -2;
+  pointer-events: none;
+  background:
+    radial-gradient(ellipse 64% 52% at 14% 92%, rgb(10 8 6 / 84%) 0%, rgb(10 8 6 / 46%) 46%, transparent 78%),
+    linear-gradient(180deg, rgb(10 8 6 / 54%) 0%, transparent 18%, transparent 62%, rgb(10 8 6 / 82%) 100%);
+}
+
+/* Pure Architectural Obsidian Velvet when no real room is known yet — luxury
+   chiaroscuro stillness without ever fabricating another building. */
+.vv-arrival:not(.vv-arrival--photographed) {
+  background:
+    radial-gradient(ellipse 56% 48% at 50% 44%, rgb(206 154 102 / 14%) 0%, rgb(146 98 58 / 4%) 44%, transparent 72%),
+    radial-gradient(ellipse 92% 78% at 50% 42%, #19130e 0%, #0c0907 74%);
+}
+
+/* ---------------------------------------------------------------------------
+   Bespoke Architectural Drafting Filigree & Optical Aperture (ArrivalFiligree)
+   --------------------------------------------------------------------------- */
+
+.vv-filigree {
   position: absolute;
   inset: 0;
   z-index: -1;
   pointer-events: none;
-  background:
-    linear-gradient(180deg, rgb(12 9 7 / 56%) 0%, transparent 22%, transparent 58%, rgb(12 9 7 / 86%) 100%),
-    linear-gradient(90deg, rgb(12 9 7 / 70%) 0%, rgb(12 9 7 / 24%) 36%, transparent 66%);
+  overflow: hidden;
+  transform: scale(1);
+  opacity: 1;
+  transition:
+    opacity 440ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 460ms cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: opacity, transform;
 }
 
-/* Pure Architectural Obsidian Velvet when no real room is known yet — luxury
-   stillness without ever fabricating another building. */
-.vv-arrival:not(.vv-arrival--photographed) {
-  background:
-    radial-gradient(ellipse 72% 54% at 60% 24%, rgb(201 138 91 / 12%) 0%, transparent 64%),
-    radial-gradient(ellipse 88% 72% at 50% 40%, #1c1510 0%, #0e0b09 72%);
+.vv-filigree[data-revealing="true"] {
+  opacity: 0;
+  transform: scale(1.06);
+}
+
+.vv-filigree__corner {
+  position: absolute;
+  width: clamp(18px, 2vw, 28px);
+  height: clamp(18px, 2vw, 28px);
+  border-color: rgb(236 198 146 / 52%);
+  border-style: solid;
+  border-width: 0;
+  opacity: 0;
+  animation: vv-corner-enter 760ms cubic-bezier(0.16, 1, 0.3, 1) calc(60ms + var(--filigree-offset, 0ms)) forwards;
+  will-change: opacity, transform;
+}
+
+.vv-filigree__corner--tl {
+  top: clamp(10px, 1.3vw, 18px);
+  left: clamp(10px, 1.3vw, 18px);
+  border-top-width: 1px;
+  border-left-width: 1px;
+  transform-origin: top left;
+}
+
+.vv-filigree__corner--tr {
+  top: clamp(10px, 1.3vw, 18px);
+  right: clamp(10px, 1.3vw, 18px);
+  border-top-width: 1px;
+  border-right-width: 1px;
+  transform-origin: top right;
+}
+
+.vv-filigree__corner--bl {
+  bottom: clamp(10px, 1.3vw, 18px);
+  left: clamp(10px, 1.3vw, 18px);
+  border-bottom-width: 1px;
+  border-left-width: 1px;
+  transform-origin: bottom left;
+}
+
+.vv-filigree__corner--br {
+  bottom: clamp(10px, 1.3vw, 18px);
+  right: clamp(10px, 1.3vw, 18px);
+  border-bottom-width: 1px;
+  border-right-width: 1px;
+  transform-origin: bottom right;
+}
+
+.vv-filigree__svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+/* On photographed rooms, the central architectural drawing arrives crisply
+   over dusk and then recedes gracefully as the 4K chandeliers awaken so the
+   real room stands completely unobstructed. */
+.vv-filigree--photographed .vv-filigree__elevation {
+  transform-box: view-box;
+  transform-origin: 800px 408px;
+  animation: vv-filigree-yield 5.8s cubic-bezier(0.22, 1, 0.36, 1) var(--filigree-offset, 0ms) forwards;
+  will-change: opacity, transform;
+}
+
+.vv-filigree--obsidian .vv-filigree__elevation {
+  transform-box: view-box;
+  transform-origin: 800px 408px;
+  animation: vv-filigree-presence 7.2s cubic-bezier(0.37, 0, 0.63, 1) var(--filigree-offset, 0ms) infinite alternate;
+  will-change: opacity, transform;
+}
+
+.vv-filigree__line,
+.vv-filigree__glow {
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-dasharray: 1 1;
+  stroke-dashoffset: 1;
+}
+
+.vv-filigree__line {
+  stroke: rgb(242 208 158 / 60%);
+  stroke-width: 0.95;
+}
+
+.vv-filigree__glow {
+  stroke: rgb(228 178 118 / 18%);
+  stroke-width: 5;
+}
+
+.vv-filigree--obsidian .vv-filigree__line {
+  stroke: rgb(242 208 158 / 66%);
+}
+
+.vv-filigree--obsidian .vv-filigree__glow {
+  stroke: rgb(228 178 118 / 22%);
+}
+
+.vv-filigree__line--ray {
+  stroke: rgb(240 204 152 / 36%);
+  stroke-width: 0.7;
+  animation: vv-stroke-draw 1120ms cubic-bezier(0.16, 1, 0.3, 1) calc(380ms + var(--filigree-offset, 0ms)) forwards;
+}
+
+.vv-filigree__line--hair {
+  stroke: rgb(236 198 146 / 34%);
+  stroke-width: 0.75;
+  animation: vv-stroke-draw 920ms cubic-bezier(0.16, 1, 0.3, 1) calc(200ms + var(--filigree-offset, 0ms)) forwards;
+}
+
+.vv-filigree__line--datum {
+  stroke: rgb(232 194 142 / 26%);
+  stroke-width: 0.7;
+  animation: vv-stroke-draw 1180ms cubic-bezier(0.16, 1, 0.3, 1) calc(320ms + var(--filigree-offset, 0ms)) forwards;
+}
+
+.vv-filigree__line--arch {
+  animation: vv-stroke-draw 1680ms cubic-bezier(0.16, 1, 0.3, 1) calc(160ms + var(--filigree-offset, 0ms)) forwards;
+}
+
+.vv-filigree__line--arch-inner {
+  stroke: rgb(232 194 142 / 24%);
+  stroke-width: 0.65;
+  animation: vv-stroke-draw 1620ms cubic-bezier(0.16, 1, 0.3, 1) calc(340ms + var(--filigree-offset, 0ms)) forwards;
+}
+
+.vv-filigree__ring--outer {
+  animation: vv-stroke-draw 1420ms cubic-bezier(0.16, 1, 0.3, 1) calc(100ms + var(--filigree-offset, 0ms)) forwards;
+}
+
+.vv-filigree__ring--mid {
+  stroke: rgb(232 194 142 / 26%);
+  stroke-width: 0.7;
+  animation: vv-stroke-draw 1380ms cubic-bezier(0.16, 1, 0.3, 1) calc(260ms + var(--filigree-offset, 0ms)) forwards;
+}
+
+.vv-filigree__ring--inner {
+  animation: vv-stroke-draw 1320ms cubic-bezier(0.16, 1, 0.3, 1) calc(400ms + var(--filigree-offset, 0ms)) forwards;
+}
+
+.vv-filigree__diamond {
+  stroke: rgb(242 206 156 / 64%);
+  stroke-width: 0.95;
+  animation: vv-stroke-draw 920ms cubic-bezier(0.16, 1, 0.3, 1) calc(560ms + var(--filigree-offset, 0ms)) forwards;
+}
+
+.vv-filigree__core-dot {
+  fill: rgb(242 206 156 / 74%);
+  opacity: 0;
+  animation: vv-soft-appear 640ms cubic-bezier(0.16, 1, 0.3, 1) calc(680ms + var(--filigree-offset, 0ms)) forwards;
+}
+
+.vv-filigree__compass {
+  transform-box: view-box;
+  transform-origin: 800px 408px;
+  opacity: 0;
+  animation:
+    vv-soft-appear 900ms cubic-bezier(0.16, 1, 0.3, 1) calc(520ms + var(--filigree-offset, 0ms)) forwards,
+    vv-filigree-turn 48s linear var(--filigree-offset, 0ms) infinite;
+  will-change: transform, opacity;
+}
+
+.vv-filigree__tick {
+  stroke: rgb(232 194 142 / 34%);
+  stroke-width: 0.75;
+}
+
+.vv-filigree__tick--major {
+  stroke: rgb(240 202 150 / 62%);
+  stroke-width: 1.05;
+}
+
+/* ---------------------------------------------------------------------------
+   Top Header & Editorial Monolith Chrome
+   --------------------------------------------------------------------------- */
+
+.vv-arrival__header,
+.vv-arrival__bottom {
+  transition:
+    opacity 320ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 340ms cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: opacity, transform;
+}
+
+.vv-arrival[data-revealing="true"] .vv-arrival__header {
+  opacity: 0;
+  transform: translateY(-8px);
+}
+
+.vv-arrival[data-revealing="true"] .vv-arrival__bottom {
+  opacity: 0;
+  transform: translateY(10px);
 }
 
 .vv-arrival__header {
@@ -139,26 +355,47 @@
   gap: 24px;
   font-family: var(--house-sans, "Inter", system-ui, sans-serif);
   font-size: 11px;
-  letter-spacing: 0.18em;
+  letter-spacing: 0.2em;
   text-transform: uppercase;
 }
 
 .vv-arrival__brand {
   display: inline-flex;
   align-items: center;
+  gap: 11px;
   min-height: 44px;
   color: #fbf5e9;
   font-family: var(--house-serif, "Newsreader", Georgia, serif);
   font-size: 15px;
   font-weight: 500;
-  letter-spacing: 0.24em;
+  letter-spacing: 0.26em;
   text-decoration: none;
 }
 
+.vv-arrival__crest {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  border: 1px solid #d9a46c;
+  transform: rotate(45deg);
+  flex-shrink: 0;
+}
+
 .vv-arrival__eyebrow-mark {
-  color: rgb(235 211 166 / 86%);
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  color: rgb(240 214 172 / 90%);
   font-weight: 500;
-  animation: vv-eyebrow-enter 420ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: vv-eyebrow-enter 520ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.vv-arrival__eyebrow-dot {
+  width: 4px;
+  height: 4px;
+  border-radius: 999px;
+  background: #d9a46c;
+  opacity: 0.85;
 }
 
 .vv-arrival a {
@@ -168,86 +405,130 @@
 
 .vv-arrival a:hover {
   text-decoration: underline;
-  text-underline-offset: 5px;
+  text-underline-offset: 6px;
+  text-decoration-color: rgb(224 178 124 / 65%);
 }
 
 .vv-arrival__bottom {
   display: flex;
   align-items: flex-end;
   justify-content: space-between;
-  gap: 24px;
+  gap: 28px;
 }
 
-/* Wide single-line editorial measure keeps the heading, hairline rule, and
-   activity pill locked on a steady baseline as room identity confirms. */
+/* Wide single-line editorial measure keeps the heading, copper drafting rule,
+   and status rail locked on a serene baseline as room identity confirms. */
 .vv-arrival__welcome {
   max-width: 780px;
 }
 
 .vv-arrival__rule {
+  position: relative;
   display: block;
-  width: 36px;
+  width: 52px;
   height: 1px;
-  margin-bottom: 14px;
-  background: #c98a5b;
-  opacity: 0.88;
+  margin-bottom: 18px;
+  overflow: hidden;
+  background: rgb(217 164 108 / 72%);
+  transform-origin: left center;
+  animation: vv-rule-unfold 720ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
+.vv-arrival__rule-glint {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, transparent 0%, #fff3dc 50%, transparent 100%);
+  transform: translateX(-100%);
+  animation: vv-rule-glint 3.6s cubic-bezier(0.22, 1, 0.36, 1) 420ms infinite;
+}
+
+.vv-arrival__title,
 .vv-arrival h1 {
   margin: 0;
+  overflow: hidden;
   color: #fbf5e9;
   font-family: var(--house-serif, "Newsreader", Georgia, serif);
-  font-size: clamp(26px, 3vw, 42px);
-  font-weight: 400;
+  font-size: clamp(32px, 4vw, 54px);
+  font-weight: 300;
   line-height: 1.08;
-  letter-spacing: -0.02em;
+  letter-spacing: -0.024em;
   text-wrap: balance;
 }
 
+.vv-arrival__title-line {
+  display: block;
+  animation: vv-title-rise 340ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  will-change: transform, opacity;
+}
+
+/* Bespoke luxury status rail — airy architectural typography paired with the
+   mandatory shared particle indicator, replacing heavy pill chrome. */
 .vv-arrival__working {
   display: inline-flex;
   align-items: center;
-  gap: 10px;
+  gap: 12px;
   min-height: 44px;
   margin-top: 18px;
-  padding: 7px 16px 7px 10px;
-  border: 1px solid rgb(220 164 117 / 28%);
-  border-radius: 999px;
-  background: rgb(16 12 10 / 82%);
-  color: #f4ead9;
+  padding: 6px 2px;
+  color: rgb(246 236 220 / 92%);
   font-family: var(--house-sans, "Inter", system-ui, sans-serif);
   font-size: 13px;
-  font-weight: 450;
-  line-height: 1.3;
-  --vv-activity-accent: #dca475;
+  font-weight: 400;
+  letter-spacing: 0.02em;
+  line-height: 1.35;
+  --vv-activity-accent: #e5b37e;
+}
+
+.vv-arrival__working-sep {
+  display: inline-block;
+  width: 1px;
+  height: 13px;
+  background: rgb(224 178 124 / 36%);
+  flex-shrink: 0;
+}
+
+.vv-arrival__working-text {
+  display: inline-block;
+  animation: vv-stage-glide 360ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  will-change: transform, opacity;
 }
 
 .vv-arrival__footer {
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  gap: 20px;
-  color: rgb(230 222 206 / 84%);
+  gap: 22px;
+  color: rgb(236 226 208 / 78%);
   font-family: var(--house-sans, "Inter", system-ui, sans-serif);
   font-size: 12px;
+  letter-spacing: 0.04em;
   line-height: 1.4;
 }
 
 .vv-arrival__footer a {
   display: inline-flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   min-height: 44px;
   flex-shrink: 0;
+  transition: color 180ms ease;
+}
+
+.vv-arrival__footer a:hover {
+  color: #fbf5e9;
 }
 
 .vv-arrival__footer a span {
-  font-size: 18px;
+  font-size: 16px;
 }
+
+/* ---------------------------------------------------------------------------
+   Compositor Keyframes (no "spin" names — Activity.css owns loading loops)
+   --------------------------------------------------------------------------- */
 
 @keyframes vv-threshold-drift {
   from { transform: scale(1); }
-  to { transform: scale(1.032); }
+  to { transform: scale(1.036); }
 }
 
 @keyframes vv-threshold-awaken {
@@ -261,14 +542,67 @@
   100% { opacity: 0.32; }
 }
 
-@keyframes vv-eyebrow-enter {
+@keyframes vv-stroke-draw {
+  from { stroke-dashoffset: 1; }
+  to { stroke-dashoffset: 0; }
+}
+
+@keyframes vv-soft-appear {
   from { opacity: 0; }
   to { opacity: 1; }
 }
 
+@keyframes vv-filigree-turn {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+@keyframes vv-filigree-yield {
+  0% { opacity: 0.96; transform: scale(0.985); }
+  48% { opacity: 0.98; transform: scale(1); }
+  100% { opacity: 0.22; transform: scale(1.045); }
+}
+
+@keyframes vv-corner-enter {
+  from { opacity: 0; transform: scale(0.86); }
+  to { opacity: 1; transform: scale(1); }
+}
+
+@keyframes vv-filigree-presence {
+  0% { opacity: 0.72; transform: scale(0.992); }
+  100% { opacity: 0.96; transform: scale(1.012); }
+}
+
+@keyframes vv-eyebrow-enter {
+  from { opacity: 0; transform: translateY(-5px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes vv-rule-unfold {
+  from { transform: scaleX(0); opacity: 0.3; }
+  to { transform: scaleX(1); opacity: 1; }
+}
+
+@keyframes vv-rule-glint {
+  0% { transform: translateX(-110%); opacity: 0; }
+  25% { opacity: 0.9; }
+  55% { transform: translateX(120%); opacity: 0; }
+  100% { transform: translateX(120%); opacity: 0; }
+}
+
+@keyframes vv-title-rise {
+  from { opacity: 0.15; transform: translateY(10px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes vv-stage-glide {
+  from { opacity: 0; transform: translateY(5px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
 @media (max-width: 720px) {
   .vv-arrival__header { align-items: flex-start; }
-  .vv-arrival__eyebrow-mark { max-width: 140px; text-align: right; line-height: 1.5; }
+  .vv-arrival__eyebrow-mark { max-width: 156px; text-align: right; line-height: 1.5; }
   .vv-arrival__bottom { flex-direction: column; align-items: flex-start; gap: 14px; }
   .vv-arrival__footer { width: 100%; justify-content: space-between; }
 }
@@ -283,18 +617,18 @@
   height: 100svh;
   max-height: none;
   overflow: auto;
-  background: #0e0b09;
+  background: #0c0907;
 }
-.planner-arrival::backdrop { background: #0e0b09; }
+.planner-arrival::backdrop { background: #0c0907; }
 
 .vv-arrival__enter {
   display: inline-flex;
   align-items: center;
   gap: 16px;
   min-height: 44px;
-  margin-top: 18px;
-  padding: 10px 18px;
-  border: 1px solid #dca475;
+  margin-top: 20px;
+  padding: 10px 20px;
+  border: 1px solid #d9a46c;
   border-radius: 4px;
   background: #f4e7d0;
   color: #292219;
@@ -326,7 +660,46 @@
     animation: none;
     opacity: 0.2;
   }
-  .vv-arrival__eyebrow-mark {
+  .vv-filigree,
+  .vv-arrival__header,
+  .vv-arrival__bottom {
+    transition: opacity 140ms ease;
+    transform: none;
+  }
+  .vv-filigree[data-revealing="true"],
+  .vv-arrival[data-revealing="true"] .vv-arrival__header,
+  .vv-arrival[data-revealing="true"] .vv-arrival__bottom {
+    transform: none;
+  }
+  .vv-filigree__corner,
+  .vv-filigree__elevation,
+  .vv-filigree__compass,
+  .vv-filigree__line,
+  .vv-filigree__glow,
+  .vv-filigree__core-dot,
+  .vv-arrival__eyebrow-mark,
+  .vv-arrival__rule,
+  .vv-arrival__rule-glint,
+  .vv-arrival__title-line,
+  .vv-arrival__working-text {
     animation: none;
+  }
+  .vv-filigree__line,
+  .vv-filigree__glow {
+    stroke-dashoffset: 0;
+  }
+  .vv-filigree__corner {
+    opacity: 0.6;
+    transform: none;
+  }
+  .vv-filigree__compass,
+  .vv-filigree__core-dot {
+    opacity: 0.45;
+  }
+  .vv-filigree--photographed .vv-filigree__elevation {
+    opacity: 0.2;
+  }
+  .vv-arrival__rule-glint {
+    display: none;
   }
 }

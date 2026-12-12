@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import {
   arrivalStageCopy,
+  isThresholdActive,
   isThresholdCovering,
   usePlannerArrivalStore,
 } from "../planner-arrival-store.js";
@@ -43,6 +44,7 @@ describe("planner arrival store", () => {
     usePlannerArrivalStore.getState().markRevealing(sessionId);
     expect(usePlannerArrivalStore.getState().phase).toBe("revealing");
     expect(isThresholdCovering(usePlannerArrivalStore.getState().phase)).toBe(false);
+    expect(isThresholdActive(usePlannerArrivalStore.getState().phase)).toBe(true);
 
     // Late stage updates once revealing are ignored.
     usePlannerArrivalStore.getState().updateArrival({ stage: "gpu" });
@@ -50,6 +52,7 @@ describe("planner arrival store", () => {
 
     usePlannerArrivalStore.getState().finishReveal(sessionId);
     expect(usePlannerArrivalStore.getState().phase).toBe("revealed");
+    expect(isThresholdActive(usePlannerArrivalStore.getState().phase)).toBe(false);
   });
 
   it("ignores stale session IDs from superseded mounts", () => {

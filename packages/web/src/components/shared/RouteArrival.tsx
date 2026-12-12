@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactElement } from "react";
 import { useLocation } from "react-router-dom";
 import { ActivityIndicator } from "./Activity.js";
+import { ArrivalFiligree } from "./ArrivalFiligree.js";
 import {
   isPlannerArrivalPath,
   readThresholdElapsedMs,
@@ -164,6 +165,7 @@ export function ArrivalArtwork({
 
   const venueImageAttr = !showStart ? "none" : resolvedMedia.id;
   const showLegacyNote = showPhotoNote && showStart && isGrandHall && resolvedMedia.id === "grand-hall";
+  const displayHeading = heading ?? (isGrandHall ? "Grand Hall" : "Workspace");
 
   const handlePrimaryLoad = (): void => {
     const el = startImgRef.current;
@@ -254,17 +256,31 @@ export function ArrivalArtwork({
         </div>
       )}
       <div className="vv-arrival__shade" aria-hidden="true" />
+      <ArrivalFiligree photographed={showStart} revealing={revealing} elapsedMs={animationElapsedMs} />
       <header className="vv-arrival__header">
-        <a href="/" className="vv-arrival__brand" aria-label="Venviewer home">VENVIEWER</a>
-        {displayEyebrow !== null && <span className="vv-arrival__eyebrow-mark">{displayEyebrow}</span>}
+        <a href="/" className="vv-arrival__brand" aria-label="Venviewer home">
+          <span className="vv-arrival__crest" aria-hidden="true" />
+          <span>VENVIEWER</span>
+        </a>
+        {displayEyebrow !== null && (
+          <span key={displayEyebrow} className="vv-arrival__eyebrow-mark">
+            <span className="vv-arrival__eyebrow-dot" aria-hidden="true" />
+            {displayEyebrow}
+          </span>
+        )}
       </header>
       <div className="vv-arrival__bottom">
         <section className="vv-arrival__welcome" role="status" aria-live="polite" aria-atomic="true">
-          <span className="vv-arrival__rule" aria-hidden="true" />
-          <h1>{heading ?? (isGrandHall ? "Grand Hall" : "Workspace")}</h1>
+          <span className="vv-arrival__rule" aria-hidden="true">
+            <span className="vv-arrival__rule-glint" />
+          </span>
+          <h1 className="vv-arrival__title">
+            <span key={displayHeading} className="vv-arrival__title-line">{displayHeading}</span>
+          </h1>
           <div className="vv-arrival__working">
             <ActivityIndicator size={28} />
-            <span>{working}</span>
+            <span className="vv-arrival__working-sep" aria-hidden="true" />
+            <span key={working} className="vv-arrival__working-text">{working}</span>
           </div>
           {onEnter !== undefined && (
             <button type="button" className="vv-arrival__enter" onClick={onEnter}>

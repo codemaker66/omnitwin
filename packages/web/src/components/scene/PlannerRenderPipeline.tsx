@@ -55,6 +55,7 @@ import { isSoftwareRenderer } from "../grand-hall/hall-finish.js";
 import { CameraPoseWatch, MotionBloom } from "../../lib/motion-bloom.js";
 import { registerNativeFrameComposer } from "../../lib/native-frame-composer.js";
 import { compileEach, compileWithin, drawAhead, requestNativePrecompile, withoutShadowMapDraws } from "../../lib/native-precompile.js";
+import { yieldToFrame } from "../grand-hall/hall-slices.js";
 import type { RenderProfile } from "../../lib/render-quality.js";
 import { cameraEye, sceneGrade, vignetteShade, withPipelineOutput } from "../../lib/scene-grade.js";
 import { watchViewHand } from "../../lib/view-hand.js";
@@ -281,6 +282,7 @@ export function PlannerRenderPipeline({ enabled, profile, sceneNormals = profile
     // Read after each await: the pipeline may have been replaced meanwhile.
     const isLive = (): boolean => live;
     const precompile = async (signal: AbortSignal): Promise<void> => {
+      const isAborted = (): boolean => signal.aborted;
       if (!isLive() || isSoftwareRenderer(nativeRendererGpuString(native))) return;
       // Under temporal anti-aliasing the scene is drawn with the projection TRAA
       // hands the velocity node on every frame it draws (TRAANode.setViewOffset),
@@ -290,11 +292,14 @@ export function PlannerRenderPipeline({ enabled, profile, sceneNormals = profile
       if (temporal) velocity.setProjectionMatrix(camera.projectionMatrix);
       try {
         await compileWithin(native, built.scenePass.renderTarget, built.scenePass.getMRT(), signal,
-          () => compileEach(native, scene, camera, scene, signal));
+          () => compileEach(native, scene, camera, scene, signal, null, 8));
       } finally {
         if (temporal) velocity.setProjectionMatrix(null);
       }
-      if (signal.aborted || !isLive()) return;
+      if (isAborted() || !isLive()) return;
+      // Yield one frame so the compositor paints smoothly before post-pass compilation.
+      await yieldToFrame(signal);
+      if (isAborted() || !isLive()) return;
       const scratch = new RenderTarget(1, 1, { depthBuffer: false });
       try {
         await compileWithin(native, scratch, null, signal, () => drawAhead(native, () => {

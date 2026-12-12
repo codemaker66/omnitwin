@@ -28,7 +28,7 @@ import { useBookmarkStore } from "../../stores/bookmark-store.js";
 import { useCockpitStore } from "../../stores/cockpit-store.js";
 import { useEditorStore } from "../../stores/editor-store.js";
 import { usePlacementStore } from "../../stores/placement-store.js";
-import { isThresholdCovering, usePlannerArrivalStore } from "../../stores/planner-arrival-store.js";
+import { isThresholdActive, usePlannerArrivalStore } from "../../stores/planner-arrival-store.js";
 import { useRoomDimensionsStore } from "../../stores/room-dimensions-store.js";
 
 export type PlannerPresent =
@@ -116,7 +116,7 @@ export function currentPlannerPresent(): PlannerPresent {
     assemblyActive: recall.active,
     assemblyFast: recall.fast,
     furnished: usePlacementStore.getState().placedItems.length > 0,
-    thresholdCovering: arrival.sceneMounted && isThresholdCovering(arrival.phase),
+    thresholdCovering: arrival.sceneMounted && isThresholdActive(arrival.phase),
     tour: buildPlannerShowcaseTour({
       dimensions: useRoomDimensionsStore.getState().dimensions,
       configId: editor.configId,
@@ -163,7 +163,7 @@ export function usePlannerPresent(): PlannerPresent {
   const assemblyActive = useAssemblyRecallStore((state) => state.active);
   const assemblyFast = useAssemblyRecallStore((state) => state.fast);
   const thresholdCovering = usePlannerArrivalStore(
-    (state) => state.sceneMounted && isThresholdCovering(state.phase),
+    (state) => state.sceneMounted && isThresholdActive(state.phase),
   );
   const furnished = usePlacementStore((state) => state.placedItems.length > 0);
   const dimensions = useRoomDimensionsStore((state) => state.dimensions);
