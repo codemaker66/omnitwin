@@ -303,14 +303,16 @@ test('every job waits for the scope decision, and the two gates that must never 
     else if (key === 'e2e') assert.deepEqual(tie, { needs: '[changes, gate-tooling]', condition: NOT_API_ONLY }, key);
     // The API's side: its database gates, its Vitest shards and its image.
     else if (['native-image', 'test-db-gates', 'test-api'].includes(key)) assert.deepEqual(tie, { needs: 'changes', condition: NOT_WEB_ONLY }, key);
-    // The web app's side: its Vitest shards (the browser shards and the release gate are above).
-    else if (key === 'test-web') assert.deepEqual(tie, { needs: 'changes', condition: NOT_API_ONLY }, key);
+    // The web app's side: its Vitest shards (the browser shards and the release gate are above),
+    // and the GPU scope job, which has nothing to decide once the package rule has asked the
+    // GPU scope rule itself. The GPU run needs that job, so it is skipped with it.
+    else if (['test-web', 'gpu-scope'].includes(key)) assert.deepEqual(tie, { needs: 'changes', condition: NOT_API_ONLY }, key);
     // Every other job runs on both paths: lint, typecheck and build, the smaller packages with
-    // the claim guard, the audit, the gate tooling, the survey tools and the GPU scope.
+    // the claim guard, the audit, the gate tooling and the survey tools.
     else assert.deepEqual(tie, { needs: 'changes', condition: PLAIN }, key);
   }
   // The two package answers are read nowhere but in those conditions, the scope job's own outputs and Test's step.
-  for (const [answer, readers] of [['web_only', 4], ['api_only', 3]]) {
+  for (const [answer, readers] of [['web_only', 4], ['api_only', 4]]) {
     assert.equal(WORKFLOW.split('\n').filter((line) => /^ {4}if: /u.test(line) && line.includes(`needs.changes.outputs.${answer}`)).length, readers, answer);
     assert.equal(WORKFLOW.split(`needs.changes.outputs.${answer}`).length - 1, readers + 1, `${answer}: the conditions and Test`);
   }

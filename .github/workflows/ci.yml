@@ -14,8 +14,8 @@
 #                job is skipped except Test, which passes on that decision. It
 #                also decides whether such a pull request changes only the web
 #                app, or only the API: the other side's jobs are then skipped,
-#                and Test passes on that decision too. A push is always run in
-#                full
+#                and Test passes on that decision too. A
+#                push is always run in full
 #   test       — five parts that run side by side, and one job named Test that
 #                passes only when all of them did:
 #                  database gates — required migrated PostgreSQL regressions and
@@ -128,15 +128,16 @@ jobs:
     #   packages, and the web app's tests, the browser shards and the browser
     #   release gate check the change itself.
     #
-    #   API only: the web app's Vitest shards, the browser shards and the
-    #   browser release gate are skipped. The browser cases answer every API
-    #   call themselves and start no backend, and of the API they and the web
-    #   app's tests read only what the rule names. What the release gate would
-    #   have held is held elsewhere. This job runs the committed-source policy
-    #   on the head, as it does for records. The rule takes this path only
-    #   when the GPU scope rule asks for no GPU run, whose evidence the gate
-    #   alone reads. And Test requires the gate tooling job, which on every
-    #   other run the gate requires as well. Every other job runs.
+    #   API only: the web app's Vitest shards, the browser shards, the GPU
+    #   scope job and the browser release gate are skipped. The browser cases
+    #   answer every API call themselves and start no backend, and of the API
+    #   they and the web app's tests read only what the rule names. What the
+    #   release gate would have held is held elsewhere. This job runs the
+    #   committed-source policy on the head, as it does for records. The rule
+    #   takes this path only when the GPU scope rule asks for no GPU run,
+    #   whose evidence the gate alone reads, so no GPU job has anything to
+    #   decide or to run. And Test requires the gate tooling job, which on
+    #   every other run the gate requires as well. Every other job runs.
     #
     # API Native Image and Browser release gate are required checks, and a job
     # skipped by its own condition counts as passed. Each skip above therefore
@@ -353,8 +354,8 @@ jobs:
 
   native-image:
     name: API Native Image
-    # An API-side job: skipped for a web-only change (see the scope job).
     needs: changes
+    # An API-side job: skipped for a web-only change (see the scope job).
     if: needs.changes.outputs.record_only != 'true' && needs.changes.outputs.web_only != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -411,8 +412,8 @@ jobs:
   #     shard for the suites in that shard, and then once across the shards.
   test-db-gates:
     name: Test (database gates)
-    # An API-side job: skipped for a web-only change (see the scope job).
     needs: changes
+    # An API-side job: skipped for a web-only change (see the scope job).
     if: needs.changes.outputs.record_only != 'true' && needs.changes.outputs.web_only != 'true'
     runs-on: ubuntu-latest
     # Only checkout uses the token, read-only, and keeps no copy of it (below),
@@ -603,8 +604,8 @@ jobs:
 
   test-web:
     name: Test (web ${{ matrix.shard }}/2)
-    # A web-side job: skipped for an API-only change (see the scope job).
     needs: changes
+    # A web-side job: skipped for an API-only change (see the scope job).
     if: needs.changes.outputs.record_only != 'true' && needs.changes.outputs.api_only != 'true'
     runs-on: ubuntu-latest
     # The web app's suite is three quarters of the non-API test time. Vitest
@@ -655,8 +656,8 @@ jobs:
 
   test-api:
     name: Test (API ${{ matrix.shard }}/4)
-    # An API-side job: skipped for a web-only change (see the scope job).
     needs: changes
+    # An API-side job: skipped for a web-only change (see the scope job).
     if: needs.changes.outputs.record_only != 'true' && needs.changes.outputs.web_only != 'true'
     runs-on: ubuntu-latest
     # Vitest runs the API's test files one after another (the package's
@@ -886,9 +887,9 @@ jobs:
     # named in REQUIRED_POSTGRES_TEST_FILES ran every test in exactly one of
     # them (.github/scripts/api-required-suites.mjs). It runs only when all four
     # shards succeeded. When one did not, this job is skipped, and Test fails
-    # on the shard and on this job alike. An API-side job: skipped with the
-    # shards for a web-only change (see the scope job).
+    # on the shard and on this job alike.
     needs: [changes, test-api]
+    # An API-side job: skipped for a web-only change (see the scope job).
     if: needs.changes.outputs.record_only != 'true' && needs.changes.outputs.web_only != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -1017,9 +1018,9 @@ jobs:
     # leaves the first half minute's runners to the short jobs, which are done
     # before these start: a full run by itself uses every runner that may run
     # at once, and these eight are its longest jobs. While another run is in
-    # flight they wait for a runner, as any job does. A web-side job: skipped
-    # for an API-only change (see the scope job).
+    # flight they wait for a runner, as any job does.
     needs: [changes, gate-tooling]
+    # A web-side job: skipped for an API-only change (see the scope job).
     if: needs.changes.outputs.record_only != 'true' && needs.changes.outputs.api_only != 'true'
     # Pinned: ubuntu-latest became Ubuntu 26.04 (from 19 Oct 2026), where Playwright 1.59.1 refuses to
     # install Chromium ("does not support chromium on ubuntu26.04-x64"). Unpin with a Playwright that supports it.
@@ -1340,7 +1341,9 @@ jobs:
   gpu-scope:
     name: GPU scope
     needs: changes
-    if: needs.changes.outputs.record_only != 'true'
+    # Skipped for an API-only change: the package rule has already asked the
+    # GPU scope rule, and takes that path only when it asks for no GPU run.
+    if: needs.changes.outputs.record_only != 'true' && needs.changes.outputs.api_only != 'true'
     # The operator-run GPU benchmark is required only when a change can reach
     # what it measures: the renderer, the tour, the benchmark and the toolchain
     # that serves them, or the gate's own tooling under .github/gpu/ (all but its
