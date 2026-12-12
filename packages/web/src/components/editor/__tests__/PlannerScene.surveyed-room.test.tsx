@@ -1,6 +1,7 @@
 vi.mock("../../scene/NativeCanvas.js", async () => ({ NativeCanvas: (await import("@react-three/fiber")).Canvas }));
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock, type MockInstance } from "vitest";
 import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { SpaceSchema, type SpaceDimensions } from "@omnitwin/types";
@@ -106,9 +107,12 @@ function serveSaloon(missing: string | null = null, revision: number | null = nu
   if (revision !== null) record.revision = revision;
   const walls = encodeReliefFile(record.walls.map((wall) => flatWallEntry(wall.reliefId, wall.length, wall.height)));
   const ceiling = encodeReliefFile([flatCeilingEntry("ceiling", record.ceiling.extent.x, record.ceiling.extent.z)]);
-  const zero = "0".repeat(64);
-  record.files["walls-relief.bin"] = { bytes: walls.byteLength, sha256: zero };
-  record.files["ceiling-relief.bin"] = { bytes: ceiling.byteLength, sha256: zero };
+  // Listed as the survey tools list a file, by its real size and SHA-256: the load holds each relief to both.
+  const listed = (file: ArrayBuffer): { bytes: number; sha256: string } => (
+    { bytes: file.byteLength, sha256: createHash("sha256").update(new Uint8Array(file)).digest("hex") }
+  );
+  record.files["walls-relief.bin"] = listed(walls);
+  record.files["ceiling-relief.bin"] = listed(ceiling);
   const bodies: Readonly<Record<string, () => BodyInit>> = {
     "survey.json": () => JSON.stringify(record), "walls-relief.bin": () => walls.slice(0), "ceiling-relief.bin": () => ceiling.slice(0),
   };
@@ -303,10 +307,10 @@ describe("PlannerScene with a surveyed room", () => {
     expect(useCockpitStore.getState().sceneSource?.proceduralGeometryVisible).toBe(true);
 
     // The drawn room's photograph reports reach the planner's caption.
-    const report = model?.onPhotoProgress as (progress: { expected: number; settled: number; failed: string[] }) => void;
-    act(() => { report({ expected: 3, settled: 1, failed: [] }); });
+    const report = model?.onPhotoProgress as (progress: { expected: number; settled: number; failed: string[]; failures: { file: string; detail: string }[] }) => void;
+    act(() => { report({ expected: 3, settled: 1, failed: [], failures: [] }); });
     expect(surveyedRoomCaption(useSurveyedRoomStore.getState().status)).toBe("Loading the Saloon's photographs · 1 of 3");
-    act(() => { report({ expected: 3, settled: 3, failed: [] }); });
+    act(() => { report({ expected: 3, settled: 3, failed: [], failures: [] }); });
     expect(surveyedRoomCaption(useSurveyedRoomStore.getState().status)).toBeNull();
     // The pose is the same object through those renders: a new one would open the camera afresh (CameraRig).
     expect(sceneComponent("CameraRig")?.props.defaultPose).toBe(opening);

@@ -23,13 +23,13 @@ import { loadedThing, recordWithThings, SALOON_PIANO, SALOON_THINGS, type Fixtur
 // photograph loader (photo-loader.ts, which has its own tests); a fake one
 // stands in for it here and records what it was asked to do.
 const recorded = vi.hoisted(() => ({
-  loads: [] as { url: string; onLoad: (bitmap: ImageBitmap) => void; onError: () => void }[],
+  loads: [] as { url: string; onLoad: (bitmap: ImageBitmap) => void; onError: (error?: unknown) => void }[],
   aborts: 0,
 }));
 
 vi.mock("../photo-loader.js", () => {
   class FakePhotographLoader {
-    load(request: { readonly url: string }, onLoad: (bitmap: ImageBitmap) => void, onError: () => void): void {
+    load(request: { readonly url: string }, onLoad: (bitmap: ImageBitmap) => void, onError: (error?: unknown) => void): void {
       recorded.loads.push({ url: request.url, onLoad, onError });
     }
     abort(): void {
@@ -97,7 +97,7 @@ function bitmap(): { readonly image: ImageBitmap; readonly close: ReturnType<typ
   return { image: { width: 4, height: 4, close }, close };
 }
 
-function loadFor(name: string): { onLoad: (bitmap: ImageBitmap) => void; onError: () => void } {
+function loadFor(name: string): { onLoad: (bitmap: ImageBitmap) => void; onError: (error?: unknown) => void } {
   const entry = recorded.loads.find((load) => load.url.includes(name));
   if (entry === undefined) throw new Error(`no load for ${name}`);
   return entry;
@@ -280,19 +280,21 @@ describe("SurveyedRoomModel", () => {
       "/rooms/saloon/survey-2026-07-11/ceiling-1829.webp?r=1",
       "/rooms/saloon/survey-2026-07-11/floor-1463.webp?r=1",
     ]);
-    expect(progress).toEqual([{ expected: 3, settled: 0, failed: [] }]);
+    expect(progress).toEqual([{ expected: 3, settled: 0, failed: [], failures: [] }]);
     const placeholder = sampled(scene, "walls");
 
     const walls = bitmap();
     act(() => { loadFor("walls-4096").onLoad(walls.image); });
-    expect(progress.at(-1)).toEqual({ expected: 3, settled: 1, failed: [] });
+    expect(progress.at(-1)).toEqual({ expected: 3, settled: 1, failed: [], failures: [] });
     expect(sampled(scene, "walls").image).toBe(walls.image);
     expect(sampled(scene, "walls")).not.toBe(placeholder);
 
-    act(() => { loadFor("floor-1463").onError(); });
-    expect(progress.at(-1)).toEqual({ expected: 3, settled: 2, failed: ["floor-1463.webp"] });
+    // Why it failed is kept with its name, in the loader's own words.
+    const missing = { file: "floor-1463.webp", detail: "floor-1463.webp: HTTP 404 from /rooms/saloon/survey-2026-07-11/floor-1463.webp?r=1" };
+    act(() => { loadFor("floor-1463").onError(new Error(missing.detail)); });
+    expect(progress.at(-1)).toEqual({ expected: 3, settled: 2, failed: ["floor-1463.webp"], failures: [missing] });
     act(() => { loadFor("ceiling-1829").onLoad(bitmap().image); });
-    expect(progress.at(-1)).toEqual({ expected: 3, settled: 3, failed: ["floor-1463.webp"] });
+    expect(progress.at(-1)).toEqual({ expected: 3, settled: 3, failed: ["floor-1463.webp"], failures: [missing] });
     expect(progress).toHaveLength(4);
   });
 
@@ -314,8 +316,8 @@ describe("SurveyedRoomModel", () => {
     act(() => { setProps({ room, photoQuality: 1, onPhotoProgress: (step) => { second.push(step); } }); });
     expect(recorded.loads).toHaveLength(3);
     act(() => { loadFor("walls-4096").onLoad(bitmap().image); });
-    expect(first).toEqual([{ expected: 3, settled: 0, failed: [] }]);
-    expect(second).toEqual([{ expected: 3, settled: 1, failed: [] }]);
+    expect(first).toEqual([{ expected: 3, settled: 0, failed: [], failures: [] }]);
+    expect(second).toEqual([{ expected: 3, settled: 1, failed: [], failures: [] }]);
   });
 
   it("grades the room through its materials' uniforms, as photographed until told otherwise", () => {
@@ -378,7 +380,7 @@ describe("SurveyedRoomModel", () => {
     act(() => { kept.onLoad(walls.image); });
     expect(walls.close).not.toHaveBeenCalled();
     expect(sampled(scene, "walls").image).toBe(walls.image);
-    expect(progress.at(-1)).toEqual({ expected: 3, settled: 1, failed: [] });
+    expect(progress.at(-1)).toEqual({ expected: 3, settled: 1, failed: [], failures: [] });
   });
 
   /** The view's camera and store setter, for a test that moves the camera and draws frames. */
@@ -671,7 +673,7 @@ describe("SurveyedRoomModel, with things standing in the room", () => {
       `${FOLDER}/thing-piano.webp?r=1`,
       `${FOLDER}/thing-counter.webp?r=1`,
     ]);
-    expect(progress).toEqual([{ expected: 5, settled: 0, failed: [] }]);
+    expect(progress).toEqual([{ expected: 5, settled: 0, failed: [], failures: [] }]);
     const piano = drawnThing(scene, "piano").material;
     const counter = drawnThing(scene, "counter").material;
     const resting = { piano: sampledBy(piano, "piano"), counter: sampledBy(counter, "counter") };
@@ -680,20 +682,20 @@ describe("SurveyedRoomModel, with things standing in the room", () => {
 
     const picture = bitmap();
     act(() => { loadFor("thing-piano").onLoad(picture.image); });
-    expect(progress.at(-1)).toEqual({ expected: 5, settled: 1, failed: [] });
+    expect(progress.at(-1)).toEqual({ expected: 5, settled: 1, failed: [], failures: [] });
     expect(sampledBy(piano, "piano").image).toBe(picture.image);
     expect(sampledBy(piano, "piano")).not.toBe(resting.piano);
 
     act(() => { loadFor("thing-counter").onError(); });
-    expect(progress.at(-1)).toEqual({ expected: 5, settled: 2, failed: ["thing-counter.webp"] });
+    expect(progress.at(-1)).toEqual({ expected: 5, settled: 2, failed: ["thing-counter.webp"], failures: [{ file: "thing-counter.webp", detail: "it could not be loaded, and its loader did not say why" }] });
     expect(sampledBy(counter, "counter")).toBe(resting.counter);
 
     // The room's own three: only with the last of them is everything in, the counter's picture still named.
     act(() => { loadFor("walls-4096").onLoad(bitmap().image); });
     act(() => { loadFor("ceiling-1829").onLoad(bitmap().image); });
-    expect(progress.at(-1)).toEqual({ expected: 5, settled: 4, failed: ["thing-counter.webp"] });
+    expect(progress.at(-1)).toEqual({ expected: 5, settled: 4, failed: ["thing-counter.webp"], failures: [{ file: "thing-counter.webp", detail: "it could not be loaded, and its loader did not say why" }] });
     act(() => { loadFor("floor-1463").onLoad(bitmap().image); });
-    expect(progress.at(-1)).toEqual({ expected: 5, settled: 5, failed: ["thing-counter.webp"] });
+    expect(progress.at(-1)).toEqual({ expected: 5, settled: 5, failed: ["thing-counter.webp"], failures: [{ file: "thing-counter.webp", detail: "it could not be loaded, and its loader did not say why" }] });
     expect(progress).toHaveLength(6);
   });
 

@@ -141,10 +141,10 @@ class Plans(unittest.TestCase):
                                          "B23": 1, "B24": 1, "B25": 1, "B26": 2, "B28": 3}))
         # What stands in the room and stays in its picture, cut from the scan's mesh: the piano with its small holes closed, the
         # counter mirrored too and its legs rebuilt (the three its config lists, and their reflections), and the loudspeaker
-        # under the counter as the scan has it (no mirror, no hole closed).
+        # under the counter with its rear drawn behind a cut (no mirror, no hole closed).
         self.assertRegex(r.stdout, r"B28 +thing piano .*\(before rear, fireplace-rear-end; holes to 0\.9 m round closed\)")
         self.assertRegex(r.stdout, r"B28 +thing counter .*\(before front; mirrored about u 3\.55 on front; holes to 0\.75 m round closed; 6 legs rebuilt below 0\.52 m\)")
-        self.assertRegex(r.stdout, r"B28 +thing loudspeaker .*\(before front\)")
+        self.assertRegex(r.stdout, r"B28 +thing loudspeaker .*\(before front; rear drawn from 0\.57 to 0\.11 m before front\)")
         self.assertEqual(re.findall(r"^    B28 +thing (\S+) ", r.stdout, re.M), ["piano", "counter", "loudspeaker"])
         self.assertRegex(r.stdout, r"outputs: .*ceiling-relief\.bin, thing-piano\.bin, thing-piano\.webp, thing-counter\.bin, thing-counter\.webp, "
                                    r"thing-loudspeaker\.bin, thing-loudspeaker\.webp, detail/")
@@ -733,7 +733,8 @@ class CheckRoom(unittest.TestCase):
     def test_the_saloons_loudspeaker_is_a_thing_of_its_own_under_its_counter(self):
         """A loudspeaker stood under the Saloon's sideboard when it was scanned, and it is kept in the room (the founder's
         answer of 3 December 2026). The counter is mirrored and the loudspeaker stands across its mirror's plane, so the
-        loudspeaker is a third thing with a box of its own, as scanned: no mirror, and no hole closed. The counter's first
+        loudspeaker is a third thing with a box of its own: no mirror, and no hole closed. Its front is as scanned, and its
+        unseen back and sides are drawn behind a cut (the founder's choice of 6 December 2026: its `rear`). The counter's first
         drop box leaves the loudspeaker's triangles out of the counter by their centres, and the loudspeaker's box lies
         inside that drop box: a cut takes a triangle whose three corners lie in its box, so the triangle's centre lies
         there too, and no triangle of any scan can be in both things. And the floor's photograph is as scanned where it
@@ -747,7 +748,9 @@ class CheckRoom(unittest.TestCase):
         for axis, inner in (("u", own["u"]), ("d", own["d"]), ("y", speaker["y"])):
             self.assertTrue(away[axis][0] <= inner[0] < inner[1] <= away[axis][1], f"{axis}: {inner} is not inside the counter's first drop box {away[axis]}")
         self.assertTrue(own["u"][0] < counter["mirror"]["about"] < own["u"][1])
-        self.assertTrue("mirror" not in speaker and "closeHoles" not in speaker)
+        self.assertTrue("mirror" not in speaker and "closeHoles" not in speaker and "legs" not in speaker)
+        self.assertEqual({key: value for key, value in speaker["rear"].items() if key != "note"}, dict(wall="front", cut=0.57, back=0.11))
+        self.assertGreater(len(speaker["rear"]["note"]), 80)                         # where it is cut, how far back it is drawn, and what is not known
         wmap = roomlib.wall_map(room)
         plan = roomlib.planes_polygon(roomlib.thing_regions(room, speaker, wmap)[0][1])
         x0, x1, z0, z1 = (f(p[k] for p in plan) for k in (0, 1) for f in (min, max))
@@ -756,7 +759,8 @@ class CheckRoom(unittest.TestCase):
         for e in patches:
             (a0, a1), (b0, b1) = sorted(e["x"]), sorted(e["z"])
             self.assertFalse(max(x0, a0) < min(x1, a1) and max(z0, b0) < min(z1, b1), f"a floor patch (x {e['x']}, z {e['z']}) lies over the loudspeaker's plan")
-        self.assertEqual(room["survey"]["publish"]["revision"], 2)                   # raised by one with the counter's legs, whose files change in place (README)
+        # raised by one with the counter's legs, and by one more with the loudspeaker's rear: each time files change in place (README)
+        self.assertEqual(room["survey"]["publish"]["revision"], 3)
 
     def test_a_things_legs_are_held_to_the_thing(self):
         """A thing's `legs` (thin legs the things step rebuilds below the thing's body): the schema closes the entry
@@ -877,6 +881,72 @@ class CheckRoom(unittest.TestCase):
         # a thing that is not mirrored: the legs listed are all there are
         _, single = variant(SALOON, "saloon-legs-no-mirror.room.json", lambda r: r["things"][1].pop("mirror"))
         self.assertIn("thing counter: legs: 3 to rebuild from the floor to 0.52 on wall front", "\n".join(check(single, manifest=False).facts))
+
+    def test_a_things_rear_is_held_to_the_thing(self):
+        """A thing's `rear` (the thing drawn behind a cut, as its own outline there carried back): the schema
+        closes the entry, and the checker holds its two planes to each other and to the thing. Thing 2 is the
+        Saloon's loudspeaker, before the front wall in a box from 0.07 to 0.72 m; thing 1 its counter, which has
+        legs."""
+        def rear(index=2, **entry):
+            return lambda r: r["things"][index].__setitem__("rear", {**dict(wall="front", cut=0.57, back=0.11), **entry})
+
+        def both(*changes):
+            return lambda r: [change(r) for change in changes]
+
+        for change, want in (
+                (rear(wall="rear"), "thing loudspeaker: its rear names wall rear, which is not one of its walls (front)"),
+                (rear(wall="nowhere"), "thing loudspeaker: its rear names wall nowhere, which is not one of its walls (front)"),
+                (rear(back=0.57), "thing loudspeaker: rear: back 0.57 is not behind cut 0.57: the thing is drawn from the cut back towards the wall"),
+                (rear(back=0.6), "thing loudspeaker: rear: back 0.6 is not behind cut 0.57"),
+                # the cut at the far end of the thing's box, beyond it, and at its near end
+                (rear(cut=0.72), "thing loudspeaker: rear: cut 0.72 is not inside the thing's own box on wall front (d 0.07..0.72): at the box's far end or beyond it the cut "
+                                 "would meet nothing of the thing, and at its near end nothing would lie behind it"),
+                (rear(cut=0.9), "thing loudspeaker: rear: cut 0.9 is not inside the thing's own box on wall front (d 0.07..0.72)"),
+                (rear(cut=0.07, back=0.0), "thing loudspeaker: rear: cut 0.07 is not inside the thing's own box on wall front (d 0.07..0.72)"),
+                # the back nearer the wall than the thing's box begins
+                (rear(cut=0.07, back=0.0), "thing loudspeaker: rear: back 0.0 lies behind the thing's own box on wall front (d 0.07..0.72): what is drawn is a part of the thing"),
+                (rear(back=0.05), "thing loudspeaker: rear: back 0.05 lies behind the thing's own box on wall front (d 0.07..0.72)"),
+                # a thing whose own heights begin above the floor
+                (both(rear(), lambda r: r["things"][2].__setitem__("y", [0.1, 0.67])),
+                 "thing loudspeaker: rear: the drawn sides stand on the floor, which is not inside the thing's own y 0.1..0.67"),
+                # a thing on legs has no rear: the counter, given one
+                (rear(index=1, cut=0.6, back=0.2), "thing counter: it has both `rear` and `legs`: a thing on legs has an underside, and a rear's sides stand on the floor"),
+                # a number that is none, by its place
+                (rear(cut=float("nan")), "$.things[2].rear.cut: nan is not a finite number"),
+                (rear(back=float("inf")), "$.things[2].rear.back: inf is not a finite number"),
+                # the schema's own refusals
+                (rear(cut=0), "schema $.things[2].rear.cut: 0 must exceed 0"),
+                (rear(back=-0.1), "schema $.things[2].rear.back: -0.1 < minimum 0"),
+                (rear(top=0.645), "schema $.things[2].rear: unexpected property top"),
+                (rear(wall="Front Wall"), "schema $.things[2].rear.wall: 'Front Wall' does not match"),
+                (lambda r: r["things"][2].__setitem__("rear", dict(wall="front", cut=0.57)), "schema $.things[2].rear: missing back"),
+                (lambda r: r["things"][2].__setitem__("rear", dict(cut=0.57, back=0.11)), "schema $.things[2].rear: missing wall"),
+                (lambda r: r["things"][2].__setitem__("rear", [0.57, 0.11]), "schema $.things[2].rear: expected object")):
+            self.assertIn(want, self.errors(change))
+        # each of these is the one thing wrong: the wall, the back before the cut, the cut at the box's far end, the back
+        # behind the box, the legs beside it
+        for change in (rear(wall="rear"), rear(back=0.6), rear(cut=0.72), rear(back=0.05), rear(index=1, cut=0.6, back=0.2)):
+            self.assertEqual(self.errors(change).count("\n"), 0, self.errors(change))
+        # ... and these are nothing wrong: an entry of the three numbers, one with a note, a back where the thing's box
+        # begins, and a cut a millimetre inside the box's far end
+        for change in (rear(), rear(note="Where its back stands is read off the foot of its sides."), rear(back=0.07), rear(cut=0.719)):
+            self.assertEqual(self.errors(change), "")
+        # a thing whose own box is out of order is told so, and its rear is not held to that box
+        said = self.errors(both(rear(), lambda r: r["things"][2]["walls"][0].__setitem__("d", [0.72, 0.07])))
+        self.assertIn("thing loudspeaker: on wall front, d 0.72..0.07 is not in order", said)
+        self.assertNotIn("rear:", said)
+        # what the checker says of one, and the plan's row for it (B28); of a thing without, no such line
+        path, drawn = variant(SALOON, "saloon-rear.room.json", rear())
+        rep = check(drawn, manifest=False)
+        self.assertEqual((rep.errors, [f for f in rep.facts if ": rear: " in f]),
+                         ([], ["thing loudspeaker: rear: its outline at d 0.57 on wall front drawn back to d 0.11, the scan's own behind 0.57 cut away"]))
+        self.assertEqual([r["note"] for r in Room(path, work=ROOMS).ledger() if r["where"] == "thing loudspeaker"], ["before front; rear drawn from 0.57 to 0.11 m before front"])
+        # the Saloon's own entry is the one this test writes, with its note, and the checker says the same of it
+        own = check(roomlib.load(SALOON), manifest=False)
+        self.assertEqual((own.errors, [f for f in own.facts if ": rear: " in f]), ([], [f for f in rep.facts if ": rear: " in f]))
+        path, plain = variant(SALOON, "saloon-no-rear.room.json", lambda r: r["things"][2].pop("rear", None))
+        self.assertEqual([f for f in check(plain, manifest=False).facts if ": rear: " in f], [])
+        self.assertEqual([r["note"] for r in Room(path, work=ROOMS).ledger() if r["where"] == "thing loudspeaker"], ["before front"])
 
     def test_legs_before_one_wall_of_a_thing_before_two_are_held_to_both_its_boxes_and_to_its_mirror(self):
         """A thing in a corner, before two walls, its legs given in the SECOND wall's frame and its mirror on the
@@ -1172,7 +1242,10 @@ class SurveyRecord(unittest.TestCase):
         run on a made-up scan (data/mesh, one small texture page) that holds a box open underneath, 0.6 m square
         and 0.3 m high, in the middle of each thing's plan and 0.2 m under the top of its height range. A thing
         whose plan is narrower than 0.75 m either way (the Saloon's loudspeaker: 0.43 m along its wall) gets a box
-        0.8 of that across, so that the box lies in the thing's own. For a thing
+        0.8 of that across, so that the box lies in the thing's own. For a thing with `rear` the box is a cabinet
+        instead, as wide, that stands across the thing's cut from 0.1 m behind it to 5 cm before it, with a front,
+        two sides and a top and no back: the cut meets its skin in one line from the floor to the floor. Its feet
+        lie 2 mm under the floor's plane, as a scan's do, and the step lays them on it. For a thing
         with `legs` it also holds the face they take their picture from: a board that looks into the room in the
         plane of the template leg's front, as wide as that leg's clear box, from the floor to the box's top. The
         boxes have every corner on one texel; the board wears the middle of the page laid flat over it, since a
@@ -1191,8 +1264,14 @@ class SurveyRecord(unittest.TestCase):
             spans = [[(p[0] - wall["origin"][0]) * wall[axis][0] + (p[1] - wall["origin"][1]) * wall[axis][1] for p in polygon] for axis in ("u", "normal")]
             h = min(0.3, 0.4 * min(max(span) - min(span) for span in spans))
             corners = [(u + a, d + b, y) for y in (top - 0.3, top) for a, b in ((-h, -h), (h, -h), (h, h), (-h, h))]
+            faces = ((4, 5, 6), (4, 6, 7), (0, 1, 5), (0, 5, 4), (2, 3, 7), (2, 7, 6), (0, 4, 7), (0, 7, 3), (1, 2, 6), (1, 6, 5))
+            if "rear" in thing:
+                rear = thing["rear"]
+                assert rear["wall"] == thing["walls"][0]["wall"]                   # the frame the corners are given in
+                corners = [(u + a, b, y) for y in (-0.002, top) for a, b in ((-h, rear["cut"] - 0.1), (h, rear["cut"] - 0.1), (h, rear["cut"] + 0.05), (-h, rear["cut"] + 0.05))]
+                faces = faces[:2] + faces[4:]                                      # no face towards the wall
             (cX, cY), (uX, uY), (nX, nY) = wall["cornerE57"], wall["uE57"], wall["normalE57"]
-            tris += [[len(P) + k for k in t] for t in ((4, 5, 6), (4, 6, 7), (0, 1, 5), (0, 5, 4), (2, 3, 7), (2, 7, 6), (0, 4, 7), (0, 7, 3), (1, 2, 6), (1, 6, 5))]
+            tris += [[len(P) + k for k in t] for t in faces]
             P += [(cX + a * uX + b * nX, cY + a * uY + b * nY, room.cfg["transform"]["floorZ"] + y) for a, b, y in corners]
             UV += [(0.5, 0.5)] * len(corners)
             if "legs" in thing:
@@ -1305,17 +1384,25 @@ class SurveyRecord(unittest.TestCase):
         reach = max(leg["u"][1] + legs["width"][1] / 2 for leg in legs["at"])
         self.assertGreater(reach, 3.805 + 0.3)
         self.assertAlmostEqual(counter["bounds"]["max"][2] - counter["bounds"]["min"][2], 2 * (reach - 3.55), places=5)
-        # The loudspeaker stands under the counter, across the plane the counter is mirrored about: its stand-in box (0.344 m
-        # square, from 0.17 to 0.47 m up) lies in the counter's own box, and the counter's first drop box leaves it to the
-        # thing it is. So the counter's lowest corner but its rebuilt legs' (the file's last six times 56) is its own
-        # stand-in board's, cut at 0.52 m for the legs, and not the loudspeaker's; and the loudspeaker is its whole box,
-        # as the scan has it: ten triangles on eight corners, not mirrored, no hole closed, no legs.
+        # The loudspeaker stands under the counter, across the plane the counter is mirrored about: its stand-in (0.344 m
+        # along the wall, from the floor to 0.47 m) lies in the counter's own box, and the counter's first drop box leaves
+        # it to the thing it is. So the counter's lowest corner but its rebuilt legs' (the file's last six times 56) is
+        # its own stand-in board's, cut at 0.52 m for the legs, and not the loudspeaker's.
         with open(os.path.join(work, "proj", counter["mesh"]), "rb") as f:
             own = things.read_mesh(f.read())[0]
         self.assertAlmostEqual(float(own[:-6 * 56, 1].min()), legs["top"], places=5)
-        self.assertEqual((speaker["name"], speaker["vertices"], speaker["triangles"], speaker["repair"]), ("Loudspeaker", 8, 10, dict(mirror=None, holes=None)))
-        self.assertTrue(all(abs(a - b) < 1e-5 for a, b in zip([speaker["bounds"]["min"][1], speaker["bounds"]["max"][1]], [0.67 - 0.2 - 0.3, 0.67 - 0.2])))
+        # The loudspeaker's rear is drawn, and the record says so. Its stand-in is a cabinet that stands on the floor
+        # across its cut, 0.57 m before the wall: a front, two sides and a top, from 0.47 to 0.62 m out. The cut crosses
+        # the six triangles of its sides and its top (their parts before it stay: nine, with the front's two); the outline
+        # there has six sides, two a face, on seven corners, both ends on the floor, and is carried back to 0.11 m: of
+        # the file's 29 triangles on 31 corners, 18 and 20 are drawn. Not mirrored, no hole closed, no legs.
+        self.assertEqual((speaker["name"], speaker["vertices"], speaker["triangles"]), ("Loudspeaker", 31, 29))
+        self.assertEqual(speaker["repair"], dict(mirror=None, holes=None, rear=dict(wall="front", cut=0.57, back=0.11, trianglesCleared=6, trianglesCut=6, sides=6, feet=0,
+                                                                                    joins=0, kink=0.0, u=[3.393, 3.737], top=0.47, trianglesAdded=18, cornersAdded=20)))
+        self.assertTrue(all(abs(a - b) < 1e-5 for a, b in zip([speaker["bounds"]["min"][1], speaker["bounds"]["max"][1]], [0.0, 0.67 - 0.2])))
         self.assertAlmostEqual(speaker["bounds"]["max"][2] - speaker["bounds"]["min"][2], 0.8 * (3.78 - 3.35), places=5)
+        # in depth: from its back, 0.11 m before the front wall's plane, to its front, 5 cm before the cut
+        self.assertAlmostEqual(speaker["bounds"]["max"][0] - speaker["bounds"]["min"][0], (0.57 + 0.05) - 0.11, places=5)
         self.assertEqual(publish.record_faults(json.loads(json.dumps(record))), [])
         self.assertEqual(self.inside(work, lambda: publish.things_problems(room)), [])
         # a room without things: no key, no files of theirs, and nothing for a publish to ask

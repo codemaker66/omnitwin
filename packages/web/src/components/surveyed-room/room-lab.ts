@@ -48,7 +48,7 @@ export function parseRoomLabQuery(search: string): RoomLabQuery {
   const photoQuality = photos === "half" ? 0.5 : photos === "full" ? 1 : null;
   const none = (problem: string): RoomLabQuery => ({ entry: null, problem, photoQuality });
   const asked = params.get("base");
-  if (asked === null || asked === "") return none("Add ?base=<public folder>&r=<revision>, for example ?base=/rooms/saloon/survey-2026-07-11&r=2.");
+  if (asked === null || asked === "") return none("Add ?base=<public folder>&r=<revision>, for example ?base=/rooms/saloon/survey-2026-07-11&r=3.");
   const base = publicSurveyFolder(asked);
   if (base === null) return none(`"${asked}" is not a public folder: give a path on this site, such as /rooms/saloon/survey-2026-07-11.`);
   const slug = params.get("slug") ?? ROOM_FOLDER.exec(base)?.[1] ?? null;

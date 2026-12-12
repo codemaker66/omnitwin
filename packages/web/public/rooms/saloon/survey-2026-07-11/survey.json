@@ -1,12 +1,12 @@
 {
  "schemaVersion": 2,
  "slug": "saloon",
- "revision": 2,
+ "revision": 3,
  "captured": "2026-07-11",
- "configSha256": "fa5c6d034341b69785bfd1471748708794eff885b9a9eb71c3117aa11f1c8306",
+ "configSha256": "a9d4d027ddb88aa782fa54e33c6beb5f6cb78a9b3980e5b591863410a16dee11",
  "methodRevision": 2,
  "tools": {
-  "commit": "62a128858f9f024e147312ab6534e4a9eee4ae06",
+  "commit": "7add268563d9f47a8a9db14ae9b773852e8fd948",
   "dirty": false,
   "relief": {
    "walls": {
@@ -1330,8 +1330,8 @@
    "name": "Loudspeaker",
    "mesh": "thing-loudspeaker.bin",
    "picture": "thing-loudspeaker.webp",
-   "vertices": 291,
-   "triangles": 222,
+   "vertices": 125,
+   "triangles": 107,
    "bounds": {
     "min": [
      5.445706367492676,
@@ -1339,15 +1339,33 @@
      -0.09546977281570435
     ],
     "max": [
-     6.019827365875244,
-     0.6508051156997681,
-     0.2284451127052307
+     5.985000133514404,
+     0.6464802622795105,
+     0.22301316261291504
     ]
    },
    "source": "scan-mesh",
    "repair": {
     "mirror": null,
-    "holes": null
+    "holes": null,
+    "rear": {
+     "wall": "front",
+     "cut": 0.57,
+     "back": 0.11,
+     "trianglesCleared": 212,
+     "trianglesCut": 21,
+     "sides": 23,
+     "feet": 1,
+     "joins": 1,
+     "kink": 0.0003,
+     "u": [
+      3.402,
+      3.717
+     ],
+     "top": 0.646,
+     "trianglesAdded": 69,
+     "cornersAdded": 79
+    }
    }
   }
  ],
@@ -1401,12 +1419,12 @@
    "sha256": "281599d5b0e52efe618a9894ba380c7878af9ac65aa7a4180391a4eddddf7a98"
   },
   "thing-loudspeaker.bin": {
-   "bytes": 7168,
-   "sha256": "c6807ceaebe96cc45e4f7545bbbe182d3d34f446f98c88dcb0dc0eee965d68b0"
+   "bytes": 3160,
+   "sha256": "0ace3e1accc7929d896a1c160ac553d9ff48a2384b53b667a5b4c76a5e2afa23"
   },
   "thing-loudspeaker.webp": {
-   "bytes": 22302,
-   "sha256": "476fa21128ba310649ded3f665dd10892cf37d5dea1a30e72160430ce90e501b"
+   "bytes": 4876,
+   "sha256": "26dbf06972e3289f4f757aabb320cef624452795ba8ebd050ac30b8572a04fbe"
   }
  }
 }

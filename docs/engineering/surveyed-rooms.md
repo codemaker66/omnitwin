@@ -34,6 +34,7 @@ in the planner; every other visitor sees the plain room as before.
 | `use-surveyed-room.ts` | Loads record, reliefs and things' meshes, builds the surfaces, one typed state | no |
 | `room-lab.ts` | The development page's query and camera poses | no |
 | `photo-loader.ts` | One photograph: fetched, held to the size and the SHA-256 its record lists, decoded off the main thread | no |
+| `file-hash.ts` | A file's SHA-256 where the page can work one out, and the report of a served file that is not the recorded one | no |
 | `room-buffers.ts` | The arrays as geometries (three surfaces, one a thing), and which walls are drawn | yes |
 | `room-sight.ts` | Keeps what is drawn in step with the camera's side | yes |
 | `room-photos.ts` | The photographs and the things' pictures: placeholders, off-thread decode, swap, disposal | yes |
@@ -125,15 +126,22 @@ whatever order the frame's subscribers run in.
 space's slug `saloon` (the slug the API's seed gives the space, `packages/api/src/db/seed.ts`, and
 the web's own room data, `TRADES_HALL_RUNTIME_ROOMS` in `@omnitwin/types`; its record's `slug` is the
 same, and the load refuses a record whose slug is not the entry's). Its entry is the folder
-`/rooms/saloon/survey-2026-07-11`, the record's own revision, 2, and its own opening view (below).
-The revision was 1 until the counter's legs were rebuilt: the record and the counter's two files
-changed in place, and the revision goes up with any file that does, so that every file is asked
-for under the new number and no browser pairs the new record with a file it kept.
+`/rooms/saloon/survey-2026-07-11`, the record's own revision, 3, and its own opening view (below).
+The revision was 1 until the counter's legs were rebuilt, and 2 until the loudspeaker's rear was
+drawn: each time the record and one thing's two files changed in place, and the revision goes up
+with any file that does, so that every file is asked for under the new number and no browser pairs
+the new record with a file it kept. That rule is kept across merges to production. Within one
+pull request a set can change under its number: revision 2 went out in two forms on its own pull
+request's previews (the counter as first pushed, and as pushed again after review), and a browser
+that kept a preview of the first can show that set whole, or a mix the loader refuses. Production
+never served the first. So a look is judged from frames or from a fresh browser profile, not from
+a preview a browser has seen before.
 A page that still lists the older number (a tab left open across the deploy) asks for every file
 under that number and is sent what the folder now holds. The record is then refused by its
-revision, and a relief or a mesh that is not the size the page's own record lists is refused by
-that (`use-surveyed-room.ts`). A photograph, or a thing's picture, is held to that size and then
-to the SHA-256 the record lists (`photo-loader.ts`, added with revision 2, the first change in
+revision, and a relief or a mesh that is not the size the page's own record lists, or has not the
+SHA-256 it lists, is refused by that (`use-surveyed-room.ts`). A photograph, or a thing's picture,
+is held to that size and then to the SHA-256 the record lists (`photo-loader.ts`, added with
+revision 2, the first change in
 place of a picture already served). So a tab that kept an older record and an older mesh cannot
 draw that mesh in a newer picture, whose texture pages may lie elsewhere: the picture is refused
 as one that failed, the thing stays in the plain tone and the caption says so, until the page is
@@ -141,10 +149,11 @@ loaded again. That holds for a page whose own code has the loader, so from the r
 revision 2 on. A tab opened before revision 2 was deployed runs the code from before it, which
 held a picture to nothing: for that one raise it could still draw the older counter mesh in the
 newer picture (surveyed rooms asked for on that device, the tab left open across the deploy, and
-a cache that kept the older record and mesh but not the picture). Two limits remain. A relief
-and a mesh are held to their size alone: one changed in place at exactly its older size would
-pass. And a page can work out a SHA-256 only in a secure context (https, or localhost): a
-development server reached by another name over plain http holds a picture to its size alone.
+a cache that kept the older record and mesh but not the picture). The reliefs' and the meshes'
+SHA-256 came later still, with the change that drew the loudspeaker's rear: a tab opened before
+that change was deployed holds them to their size alone. One limit remains. A page can work out a
+SHA-256 only in a secure context (https, or localhost): a development server reached by another
+name over plain http holds every file to its size alone.
 To see it, open the planner on the Saloon with `?rooms=surveyed` added to the address: the device
 remembers the choice. To go back to the plain room, open it once with `?rooms=plain`.
 `room-registry-files.test.ts` holds every listed entry to its files: the folder is under
@@ -172,7 +181,14 @@ checkout holds each of its files as the record lists it.
 - **Its things from close by.** The scan saw little of the piano's keyboard end and of the piano's
   and the counter's undersides. The grey shapes at the piano's feet are the steel trolley it stands
   on, as the scan has it. Of the loudspeaker under the counter the scan has the front, the room's
-  half of each side and the top; it has no back and no underside, and none is made up. Of the
+  half of each side and, at a slant, the top; by the wall it has only faces that cave in. So from
+  0.57 m before the wall back to 0.11 m it is not the scan's: its own outline there, where the scan
+  last has it whole, is carried straight back and closed (the record's `repair.rear`;
+  [the things](#things-what-stands-in-a-room), below). The drawn faces wear the picture its skin
+  has along the cut, drawn out: near black, as its own faces are. Where its back stands is chosen,
+  not measured: no photograph shows it. Its top is where the scan closes it at the cut: the stations
+  saw it only at a slant, under the sideboard, and it may stand up to 4 cm higher. It has no
+  underside. Of the
   counter's thin legs the scan has two sides of each inner front leg and ragged ends at the front
   feet, so from the floor to 0.52 m its six legs are not the scan's: each is rebuilt there as a
   plain square taper, every face of it wearing the scan's own picture of one leg's front, and the
@@ -181,8 +197,11 @@ checkout holds each of its files as the record lists it.
   and the spade foot of the real legs are not drawn. Where the body's own foot dips under 0.50 m
   beside a leg it is cut at 0.52 m with the leg: beside each outer front leg the body ends up to
   2.6 cm above where the scan has it, and the end panel's lower edge steps there, a few
-  centimetres behind the leg. At each back leg two triangles of the underside reach 1.2 cm into
-  the rebuilt leg. From the front, obliquely and from across the
+  centimetres behind the leg. At each back leg three triangles of the underside pass into the
+  rebuilt leg, about 4 cm2 of them inside it (two through its inner side at 0.445 to 0.465 m, one
+  through its front in its top centimetre), and beside each inner front leg the scan's underside
+  begins at 0.500 m and stays, about 28 cm2 of it below the legs' top (both as the release review
+  of the legs measured them). From the front, obliquely and from across the
   room all three read as what they are. From below knee height the piano and the loudspeaker are
   open or rough, and so is the counter's underside.
 
@@ -382,7 +401,7 @@ that space Trades Hall's Saloon (`pages/planner-lab-rooms.ts`), so:
 
 is the planner's scene with the listed Saloon, opening on its own view, and
 
-    /dev/planner-lab?space=saloon&rooms=surveyed&roomsBase=/rooms/saloon/survey-2026-07-11&roomsRev=2
+    /dev/planner-lab?space=saloon&rooms=surveyed&roomsBase=/rooms/saloon/survey-2026-07-11&roomsRev=3
 
 the same folder staged, opening on the planner's own composition.
 `window.__plannerLab.ready()` is true once the survey is drawn with every photograph in or failed,
@@ -395,7 +414,10 @@ camera. `scripts/planner-lab.mjs` captures it:
 
 writes the planner's opening view, a plan view and a view in from beyond each of the four sides,
 and `summary-<profile>-<space>.json` beside them (the Grand Hall's is named by its mood; a room has
-none applied). It exits 1 if the page threw an uncaught error. The script asks for surveyed rooms
+none applied). A room's summary says which survey was drawn: `roomsBase` and `roomsRev` as given
+(null where one was left to the page), and `recordAskedFrom` and `recordAskedAt`, the folder and
+the revision the page asked its record at, read from its request (the room page's script records
+`recordAskedAt` the same way). It exits 1 if the page threw an uncaught error. The script asks for surveyed rooms
 only with `--roomsBase`, so it captures a staged survey: its opening view is the planner's own
 composition, not a listed room's chosen view.
 
@@ -488,7 +510,13 @@ with the rest of the set, by size and SHA-256; no test decodes one.
 A thing's entry may carry `repair`: the tools' own account of what the step did to the scan's cut.
 For the Saloon's counter that is a half mirrored, small holes closed and `legs`: how many thin legs
 were rebuilt below its body, how many of the cut's triangles were taken for them (and how many of
-those were cut at the legs' top and kept above it), and how many triangles and corners were added. The web reads none of it and drops it with the record's other
+those were cut at the legs' top and kept above it), and how many triangles and corners were added.
+For its loudspeaker it is `rear`: the wall, the cut and the back; how many of its triangles
+were cleared behind the cut, and how many of those were cut on it and kept before it; how many
+sides its outline has there, how many of its ends were taken down to the floor, and how many joins
+were made where the scan has two corners for one; how far the outline's corner that stands
+furthest back does, seen from the middle of its foot (`kink`); where the outline stands; and how
+many triangles and corners were added. The web reads none of it and drops it with the record's other
 tool keys. A thing is drawn from its mesh and its picture, whatever made them. `repair` is in the
 record so that anyone holding the set can tell what in a thing is the scan's and what is drawn.
 
@@ -527,7 +555,7 @@ is counted in `SurveyedRoomModel`'s photograph progress. Whatever waits for a ro
 (the planner's caption, `window.__plannerLab.ready()`, `window.__roomLab.ready()`) therefore
 waits for its things' pictures too. A picture that fails, or is not the file its record lists
 (by its size, then by its SHA-256), leaves its thing in the plain tone and is named among the
-failed photographs.
+failed photographs, with why.
 
 **Its files are its own.** A thing's `mesh` and `picture` are each a file no other part of the
 record names: not an image of the atlas, the ceiling or the floor, not a relief, not another
@@ -545,8 +573,9 @@ of any axis: a `geometry` failure naming the mesh file, each axis that differs a
 The two are the same values, so a sound build needs none of the millimetre; it is far more than
 writing a number as text moves one, and far less than a mesh that stands somewhere else in the
 room differs by. It is a check of where the mesh stands and no more: a mesh that fills the same
-box (the right one mirrored within it, another of the same extent) passes it, and the file's
-SHA-256, which the record lists, is not worked out in the browser.
+box (the right one mirrored within it, another of the same extent) passes it. That such a mesh
+is not the published one is the SHA-256's to tell: the file is held to it before it is read
+([Loading, and failing](#loading-and-failing)).
 
 **Not held.** A thing is not held to the room's outline or its height: one published outside its
 room, with bounds that say so, would be drawn there. And a thing is not in the opening view's
@@ -572,29 +601,46 @@ left: its room is let go, and the same entry coming back loads afresh. Its secon
 | `room` | the record is of another room than the entry names, or of a venue that is not Trades Hall |
 | `revision` | the record's revision is not the one asked for |
 | `format` | a relief file is not a GHR1 container, or holds other entries than the record names; a thing's mesh is not a VTH1 file, or not the mesh the record describes (`parseThingMesh`'s refusals) |
-| `integrity` | a relief file's size, or a thing's mesh's, is not the one the record lists |
+| `integrity` | a relief file, or a thing's mesh, is not the size the record lists for it, or has not the SHA-256 it lists |
 | `geometry` | a surface cannot be built: a relief wound inside out, with no triangles, or reaching more than 5 mm (`RELIEF_BOUNDS_TOLERANCE`, the error the tools simplify to) outside what its record gives it (a wall's length and its strip's heights; a ceiling's extent and `heightRange`); or a flat ceiling more than 5 mm from the walls' tops. Also a thing's mesh, read whole, whose own box is more than 1 mm (`THING_BOUNDS_TOLERANCE`) from the record's `bounds` |
 | `unexpected` | anything else, with its message |
 
-A thing's mesh is held to its listed size before it is read, so one cut short on its way, or a
-page served in a missing file's place, is told as `integrity`: not the file that was published. A
-relief is read first and held to its size after, as it was before things. A thing's mesh is held
-to the record's `bounds` last, once it has parsed
+A thing's mesh is held to its listed size, and then to its listed SHA-256, before it is read. So
+one cut short on its way, a page served in a missing file's place, or a mesh of another build of
+the set that kept its size is told as `integrity`: not the file that was published. A relief is
+held the same way, before it is read: one of another build is told as that, and reported, whether
+or not it would parse. Where the page cannot work out a SHA-256
+(it has no SubtleCrypto, as outside a secure context) the size alone is held (`file-hash.ts`). A
+load stopped while a hash is worked out ends in the abort, never in a failure. A thing's mesh is
+held to the record's `bounds` last, once it has parsed
 ([Things](#things-what-stands-in-a-room)).
 
-A relief's and a mesh's SHA-256 are recorded but not verified in the browser; a photograph's is
-(below). The photographs, and the things' pictures with them, are loaded by the
+The photographs, and the things' pictures with them, are loaded by the
 component, not the hook: the room has its shape at once in a plain mid-grey (the record carries no
 average colours) and takes each photograph as it arrives. Each is fetched and held to the size
 and then to the SHA-256 its record lists before it is decoded (`photo-loader.ts`): one that is
 not the picture that record was published with fails as a missing one does. Where the page
 cannot work out a SHA-256 (it has no SubtleCrypto, as outside a secure context) the size alone
 is held. `SurveyedRoomModel` reports photographs
-settled of photographs expected, and names the ones that failed; a failed photograph leaves its
+settled of photographs expected, and names the ones that failed, each with why in its loader's own
+words (`failures`: for a log or a developer, never shown to a planner; the planner's store keeps
+them and the development page prints them); a failed photograph leaves its
 surface, or its thing, in the plain tone and is never counted as loaded. Photographs still in flight when the room
 or the size changes are stopped, not left to download and decode for nothing. A device takes the first image of each
 list at full quality and the second otherwise (`roomPhotoFile`; phones and software rasterisers
 take the second, as `hall-finish.ts` decides for the hall).
+
+**A refusal is also reported.** A relief, a mesh or a picture that was served and is not the size,
+or has not the SHA-256, its record lists is the reader working, and a fault somewhere else: the
+deployed set and its record disagree, or a cache paired a file of one build with the record of
+another. The planner draws the room without the file, or plain, and says so in its caption, which
+reaches only the person at the page. So each such refusal is also sent as a warning through the
+app's failure reports (`reportRefusedFile` in `file-hash.ts`; the kind `survey-file-refused` in
+`observability/failure-reports.ts`): once per address per page load, tagged with the file's name,
+which of the two it failed (`size` or `hash`), what was found, what the record lists and the
+address asked. All of it is the published set's own, and nothing of the person at the page. A file
+that could not be fetched, was not found or could not be decoded is not reported: on a phone that
+is the network.
 
 ## Shared with the Grand Hall, and not
 
@@ -638,7 +684,7 @@ Rules the room's materials keep for the planner's pipeline:
 ## What version 1 leaves out
 
 On purpose: the walls' 2 mm detail tiles, relighting by baked light channels (so no moods beyond
-the grade), wall bodies and section cut lines, light fittings, doors, the sun and sky and walk mode. Also not done: verifying the reliefs' and the meshes' SHA-256 (the photographs' are held, `photo-loader.ts`), average-colour placeholders
+the grade), wall bodies and section cut lines, light fittings, doors, the sun and sky and walk mode. Also not done: average-colour placeholders
 (the record would need to carry them), and removing ambient occlusion from glowing glass (the
 pass's occlusion weight is 1 on every room surface, as on the hall's photographed glazing).
 
@@ -647,7 +693,7 @@ pass's occlusion weight is 1 on every room surface, as on the hall's photographe
 `/dev/surveyed-room` (development builds only) draws one room from a public folder, through the
 planner's own pipeline for the device:
 
-    /dev/surveyed-room?base=/rooms/saloon/survey-2026-07-11&r=2
+    /dev/surveyed-room?base=/rooms/saloon/survey-2026-07-11&r=3
 
 - `base` is the survey's folder under `packages/web/public`, `r` its revision (left out: the
   registry's where the folder is a listed room's, else 1).
@@ -660,7 +706,7 @@ planner's own pipeline for the device:
   wall square on from inside (the way to check a strip's place and orientation). Sliders set the
   exposure and the glass's glow.
 - While files load, the shared Activity status counts them. A room that cannot be loaded says so
-  with the file and the reason; a photograph that fails is named at the foot of the page.
+  with the file and the reason; a photograph that fails is named at the foot of the page, with why.
 - `window.__roomLab` is the bridge for captures: `ready()`, `status()`, `setPose(wall id | name | wall index |
   { position, target, fov })` (a wall's exact id wins over a name or digits), `exposure()`, `setExposure(n)`, `setGlow(n)`.
 - `status().drawnBy` (and `window.__plannerLab.drawnBy()` on the planner's lab) is what draws the
@@ -720,12 +766,19 @@ not of it, and the scripts cannot tell.
   each mesh fetched after the reliefs at the entry's revision and counted in (5 files for the
   fixture's two), the things handed over in the record's order, an empty list asking for
   nothing more, and a mesh's failures by its name: missing, never answered, cut short or a page
-  in its place or another listed size (`integrity`), another file of the same size, a vertex
+  in its place or another listed size, another file of the listed size or another SHA-256 listed
+  (`integrity`), the file the record lists being no mesh, a vertex
   that is not a number or other counts than the record's (`format`), its own box 5 mm from the
   record's `bounds` at the high end of an axis or at the low end, or 1.1 mm from them, or another
   mesh of the same counts standing elsewhere (`geometry`, each axis named with how far apart);
   bounds 0.1 mm and 0.9 mm off loading; a missing mesh failing the load whole and stopping the
   files still on their way; and the hook holding the room back until the last mesh has come.
+  Also: a page served in a relief's place refused by its size before any parser reads it, and a
+  relief of another build, with every entry and the listed size, refused by its SHA-256;
+  on a page that cannot hash, a file held to its size alone and told by its parser, and the room
+  loading; a load stopped while a hash is worked out ending in the abort; and what is reported: a
+  mesh or a relief refused for its size or its SHA-256, with both values and the address asked,
+  and no failure of another kind (not found, never answered, no mesh).
 - `__tests__/room-photos.test.ts`, `__tests__/SurveyedRoomModel.test.tsx`: the size a device takes,
   the size and the SHA-256 each photograph is held to (the record's own, or none where it lists
   none), the decode's options, the swap, progress, the selection marker, and that every geometry,
@@ -737,7 +790,7 @@ not of it, and the scripts cannot tell.
   the index's width at its boundary (`thingBufferGeometry` called on its own: 16 bits for a mesh
   of 65,535 vertices, the mesh's own 32-bit array for one of 65,536, whose last is 0xFFFF),
   out of the selection pick while a ray meets it from either side, its picture counted with the
-  photographs and named when it fails with the thing left in the plain tone, graded by exposure
+  photographs and named when it fails, with why, the thing left in the plain tone, graded by exposure
   and tint and never by the glow, everything of it freed once on unmount and when the room
   changes (down to a room with no things), and the compile asked for again when the materials
   are made again.
@@ -747,10 +800,16 @@ not of it, and the scripts cannot tell.
   counter's newer picture sent to a page that holds revision 1's record among them; no size held
   where the record lists none, and a picture listed as empty taken only when it is; other bytes
   of the listed size refused by their SHA-256, undecoded; a hash held where no size is listed and
-  none worked out where none is listed; the size alone held on a page that cannot hash; a load
-  stopped while its hash is worked out never decoded; what a server
+  none worked out where none is listed; the size alone held on a page that cannot hash, its bytes
+  not read out of its blob; a load stopped while its hash is worked out never decoded, and where
+  its bytes are not the listed ones neither refused nor reported; what is reported (a picture refused for its
+  size or its SHA-256, with both values and the address asked) and what is not (one that could not
+  be fetched, was not found or could not be decoded); what a server
   sends in place of a picture it does not have refused; a fetch or a decode that fails said so;
   and the requests in flight stopped by `abort`, with a new one taken afterwards.
+- `observability/__tests__/failure-reports.test.ts`: a kind of report that is told apart by
+  something (a refused file, by its address) is sent once per page for each, and what tells them
+  apart is not sent.
 - `__tests__/room-materials.test.ts`: three r186's own WGSL builder run on each material without a
   device, for the canvas, the planner's scene pass (colour, normal with weight 1, motion), a
   tablet's pass and a snapshot's unnamed target; the same text for two rooms; the same text before

@@ -19,6 +19,8 @@ export interface SurveyedRoomPhotosStatus {
   readonly settled: number;
   /** Those that failed: their surfaces, or the things whose pictures they are, stay in a plain tone. */
   readonly failed: number;
+  /** Which failed and why, in their loader's own words: for a log or a developer, never shown to a planner. */
+  readonly failures: readonly { readonly file: string; readonly detail: string }[];
 }
 
 export interface SurveyedRoomStatus {

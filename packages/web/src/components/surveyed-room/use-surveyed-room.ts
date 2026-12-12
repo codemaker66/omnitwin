@@ -26,7 +26,9 @@
 //              than the record names; a thing's mesh is not a VTH1 file, or
 //              not the mesh the record describes
 //   integrity  a relief file, or a thing's mesh, is not the size the record
-//              lists for it
+//              lists for it, or has not the SHA-256 it lists (held wherever
+//              the page can work one out: file-hash.ts); the refusal is
+//              also reported there, as no other failure here is
 //   geometry   the surfaces cannot be built (a relief wound inside out, a flat
 //              ceiling that does not stand at the walls' tops); or a thing's
 //              mesh, read whole, does not stand where the record says: its
@@ -48,6 +50,7 @@
 
 import { useEffect, useState } from "react";
 import { isTradesHallVenueSlug } from "../../hooks/use-trades-hall-venue.js";
+import { reportRefusedFile, sha256Hex, type RefusedFile } from "./file-hash.js";
 import { fetchSurveyRecord, SurveyLoadError, type SurveyLoadFailure } from "./load-survey.js";
 import { assertReliefIds, parseReliefContainer, type ReliefMesh } from "./relief-container.js";
 import { buildRoomFrame, type RoomFrame } from "./room-frame.js";
@@ -149,22 +152,49 @@ async function fetchRoomFile(entry: SurveyedRoomEntry, file: string, signal: Abo
   }
 }
 
-/** Refuses a file that is not the size the record lists for it: an "integrity" failure naming the file. */
-function holdToListedSize(entry: SurveyedRoomEntry, record: SurveyRecord, file: string, buffer: ArrayBuffer): void {
-  const listed = record.files[file]?.bytes;
-  if (listed === undefined || listed === buffer.byteLength) return;
-  throw new SurveyedRoomLoadError({
-    file, url: surveyFileUrl(entry, file), reason: "integrity", status: null,
-    detail: `is ${String(buffer.byteLength)} bytes but the record lists ${String(listed)}: it is not the file this record was published with`,
-  });
+/**
+ * Refuses a file that is not the one the record lists: an "integrity" failure
+ * naming the file. Its size is held first, then its SHA-256 wherever this page
+ * can work one out (file-hash.ts). A file of the listed size from another
+ * build of the set (one a browser kept under the same revision) would
+ * otherwise be read: a mesh of that build drawn in a picture of this one.
+ * The refusal is reported as well as thrown (file-hash.ts): the served file
+ * is not the recorded one, which is a deploy's fault or a cache's.
+ */
+async function holdToListed(entry: SurveyedRoomEntry, record: SurveyRecord, file: string, buffer: ArrayBuffer, signal: AbortSignal): Promise<void> {
+  const listed = record.files[file];
+  if (listed === undefined) return;
+  const url = surveyFileUrl(entry, file);
+  const refuse = (refused: Pick<RefusedFile, "reason" | "found" | "listed">, detail: string): never => {
+    reportRefusedFile({ file, url, ...refused });
+    throw new SurveyedRoomLoadError({ file, url, reason: "integrity", status: null, detail });
+  };
+  if (listed.bytes !== buffer.byteLength) {
+    refuse(
+      { reason: "size", found: buffer.byteLength, listed: listed.bytes },
+      `is ${String(buffer.byteLength)} bytes but the record lists ${String(listed.bytes)}: it is not the file this record was published with`,
+    );
+  }
+  const found = await sha256Hex(buffer);
+  // Nothing stops a hash once it is being worked out: a load stopped meanwhile ends here.
+  signal.throwIfAborted();
+  if (found !== null && found !== listed.sha256) {
+    refuse(
+      { reason: "hash", found, listed: listed.sha256 },
+      `has the SHA-256 ${found} but the record lists ${listed.sha256}: it is not the file this record was published with`,
+    );
+  }
 }
 
-/** A relief file read, parsed and held to what the record says of it. */
+/** A relief file read, held to what the record lists for it, and parsed. */
 async function loadRelief(
   entry: SurveyedRoomEntry, record: SurveyRecord, file: string, ids: readonly string[], signal: AbortSignal,
 ): Promise<ReadonlyMap<string, ReliefMesh>> {
   const buffer = await fetchRoomFile(entry, file, signal);
   signal.throwIfAborted();
+  // Held before it is read, as a thing's mesh is: a file that is not the published one is told as that, and
+  // reported, whatever a parser would make of it (a relief of another build may well not parse).
+  await holdToListed(entry, record, file, buffer, signal);
   let relief: Map<string, ReliefMesh>;
   try {
     relief = parseReliefContainer(buffer, { maxEntries: ids.length, label: file });
@@ -172,7 +202,6 @@ async function loadRelief(
   } catch (error) {
     throw new SurveyedRoomLoadError({ file, url: surveyFileUrl(entry, file), reason: "format", status: null, detail: messageOf(error) }, error);
   }
-  holdToListedSize(entry, record, file, buffer);
   return relief;
 }
 
@@ -230,9 +259,10 @@ function holdToRecordedBounds(entry: SurveyedRoomEntry, thing: SurveyThing, mesh
 }
 
 /**
- * A thing's mesh read, held to the size the record lists, parsed and held to
- * the record's `bounds`. The size comes first: a file cut short on its way,
- * or a page served in a missing file's place, is told as not being the file
+ * A thing's mesh read, held to the size and the SHA-256 the record lists,
+ * parsed and held to the record's `bounds`. The size and the SHA-256 come
+ * first: a file cut short on its way, a page served in a missing file's
+ * place, or a mesh of another build of the set is told as not being the file
  * that was published, which is what is wrong with it, before anything is said
  * of what it holds. The bounds come last: they are asked of a mesh that is
  * whole and is the one the record counts.
@@ -241,7 +271,7 @@ async function loadThing(entry: SurveyedRoomEntry, record: SurveyRecord, thing: 
   const file = thing.mesh;
   const buffer = await fetchRoomFile(entry, file, signal);
   signal.throwIfAborted();
-  holdToListedSize(entry, record, file, buffer);
+  await holdToListed(entry, record, file, buffer, signal);
   let mesh: ThingMesh;
   try {
     mesh = parseThingMesh(buffer, { vertices: thing.vertices, triangles: thing.triangles, label: file });
