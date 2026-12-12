@@ -7,6 +7,7 @@ import { useBookmarkStore } from "../../../stores/bookmark-store.js";
 import { useCockpitStore } from "../../../stores/cockpit-store.js";
 import { useEditorStore } from "../../../stores/editor-store.js";
 import { usePlacementStore } from "../../../stores/placement-store.js";
+import { usePlannerArrivalStore } from "../../../stores/planner-arrival-store.js";
 import { useRoomDimensionsStore } from "../../../stores/room-dimensions-store.js";
 import {
   PRESENT_KEPT_STILL,
@@ -50,6 +51,7 @@ function assemblyOnStageOverFurniture(): void {
 
 beforeEach(() => {
   resetAssemblyRecallForTests();
+  usePlannerArrivalStore.getState().reset();
   useEditorStore.getState().reset();
   useEditorStore.setState({ configId: "config-a" });
   useCockpitStore.getState().reset();
@@ -61,6 +63,7 @@ beforeEach(() => {
 afterEach(() => {
   vi.restoreAllMocks();
   resetAssemblyRecallForTests();
+  usePlannerArrivalStore.getState().reset();
   usePlacementStore.setState({ placedItems: [] });
   useBookmarkStore.setState({ tour: null });
 });
@@ -240,5 +243,27 @@ describe("Present, kept current", () => {
     // While it plays there, the next press ends it.
     act(() => { useAssemblyRecallStore.setState({ active: true }); });
     expect(result.current).toEqual({ kind: "playing", fast: false, pressEnds: true });
+  });
+
+  it("stays unavailable while the Living Threshold covers a mounted 3D scene and enables once reveal begins", () => {
+    asksForReducedMotion();
+    assemblyOnStageOverFurniture();
+    let releaseScene: (() => void) | null = null;
+    let session = 0;
+    act(() => {
+      releaseScene = usePlannerArrivalStore.getState().registerSceneMount();
+      session = usePlannerArrivalStore.getState().beginArrival({ stage: "surfaces" });
+    });
+    const { result } = renderHook(() => usePlannerPresent());
+    expect(result.current).toEqual({ kind: "unavailable", reason: PRESENT_NOT_READY });
+    expect(pressPlannerPresent(false)).toBeNull();
+    expect(useAssemblyRecallStore.getState().request).toBeNull();
+
+    act(() => { usePlannerArrivalStore.getState().markRevealing(session); });
+    expect(result.current).toEqual({ kind: "assembly" });
+    expect(pressPlannerPresent(false)).toBe("assembly");
+    expect(useAssemblyRecallStore.getState().request).toMatchObject({ configId: "config-a", reason: "replay", asked: true });
+
+    act(() => { releaseScene?.(); });
   });
 });

@@ -28,6 +28,7 @@ import { useBookmarkStore } from "../../stores/bookmark-store.js";
 import { useCockpitStore } from "../../stores/cockpit-store.js";
 import { useEditorStore } from "../../stores/editor-store.js";
 import { usePlacementStore } from "../../stores/placement-store.js";
+import { isThresholdCovering, usePlannerArrivalStore } from "../../stores/planner-arrival-store.js";
 import { useRoomDimensionsStore } from "../../stores/room-dimensions-store.js";
 
 export type PlannerPresent =
@@ -53,6 +54,8 @@ export interface PlannerPresentFacts {
   readonly furnished: boolean;
   /** The room's showcase tour, where this view has one. */
   readonly tour: CameraTour | null;
+  /** The Living Threshold curtain is still covering the mounted 3D stage. */
+  readonly thresholdCovering?: boolean;
 }
 
 /**
@@ -65,6 +68,9 @@ export const PRESENT_NEEDS_A_LAYOUT = "Present plays your layout: lay out or add
 export const PRESENT_NOT_READY = "Present is not ready for this view of the room yet";
 
 export function plannerPresent(facts: PlannerPresentFacts): PlannerPresent {
+  if (facts.thresholdCovering === true) {
+    return { kind: "unavailable", reason: PRESENT_NOT_READY };
+  }
   if (facts.assemblyActive) {
     return { kind: "playing", fast: facts.assemblyFast, pressEnds: pressEndsAssembly(facts.assemblyFast, facts.reducedMotion) };
   }
@@ -103,12 +109,14 @@ export function currentPlannerPresent(): PlannerPresent {
   const recall = useAssemblyRecallStore.getState();
   const editor = useEditorStore.getState();
   const cockpit = useCockpitStore.getState();
+  const arrival = usePlannerArrivalStore.getState();
   return plannerPresent({
     reducedMotion: prefersReducedMotion(),
     assemblyOnStage: recall.onStage,
     assemblyActive: recall.active,
     assemblyFast: recall.fast,
     furnished: usePlacementStore.getState().placedItems.length > 0,
+    thresholdCovering: arrival.sceneMounted && isThresholdCovering(arrival.phase),
     tour: buildPlannerShowcaseTour({
       dimensions: useRoomDimensionsStore.getState().dimensions,
       configId: editor.configId,
@@ -154,6 +162,9 @@ export function usePlannerPresent(): PlannerPresent {
   const assemblyOnStage = useAssemblyRecallStore((state) => state.onStage);
   const assemblyActive = useAssemblyRecallStore((state) => state.active);
   const assemblyFast = useAssemblyRecallStore((state) => state.fast);
+  const thresholdCovering = usePlannerArrivalStore(
+    (state) => state.sceneMounted && isThresholdCovering(state.phase),
+  );
   const furnished = usePlacementStore((state) => state.placedItems.length > 0);
   const dimensions = useRoomDimensionsStore((state) => state.dimensions);
   const configId = useEditorStore((state) => state.configId);
@@ -166,7 +177,7 @@ export function usePlannerPresent(): PlannerPresent {
     [configId, dimensions, layerMode, roomSlug, sceneSource, spaceId],
   );
   return useMemo(
-    () => plannerPresent({ reducedMotion, assemblyOnStage, assemblyActive, assemblyFast, furnished, tour }),
-    [assemblyActive, assemblyFast, assemblyOnStage, furnished, reducedMotion, tour],
+    () => plannerPresent({ reducedMotion, assemblyOnStage, assemblyActive, assemblyFast, furnished, tour, thresholdCovering }),
+    [assemblyActive, assemblyFast, assemblyOnStage, furnished, reducedMotion, thresholdCovering, tour],
   );
 }
