@@ -490,13 +490,13 @@ export function ObjectNotePanel({ embedded = false, mobile = false, viewMode = "
   );
   if (mobile) {
     const disclosure = <details className="mobile-object-notes"><summary>Notes and styling details{waiting ? " · saving" : ""}</summary>{content}</details>;
-    // The component remains mounted through view changes, preserving its
-    // draft. The 2D view has no 3D action sheet, so it owns a compact fallback.
-    if (viewMode === "2d") return <div className="mobile-object-notes-fallback">{disclosure}</div>;
+    // Keep the draft mounted across view changes. In the drawing the
+    // disclosure belongs to Details, leaving the action shelf accessible.
+    if (viewMode === "2d" && !embedded) return <div className="mobile-object-notes-fallback">{disclosure}</div>;
     return dockHost === null ? null : createPortal(disclosure, dockHost);
   }
   if (!embedded) return content;
-  return dockHost === null || activeMode !== "design" ? null : createPortal(
+  return dockHost === null || (viewMode === "3d" && activeMode !== "design") ? null : createPortal(
     <details className="reference-model-provenance"><summary>Notes and styling details</summary>{content}</details>,
     dockHost,
   );

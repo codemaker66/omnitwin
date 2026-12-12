@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { ActivityIndicator } from "../shared/Activity.js";
 import { captureEditorSession, isCurrentEditorSession, useEditorStore } from "../../stores/editor-store.js";
 import { GuestEnquiryModal } from "./GuestEnquiryModal.js";
@@ -15,6 +16,7 @@ const COCKPIT_DOCK_CLEARANCE_PX = 24;
 interface SaveSendPanelProps {
   readonly avoidRightDock?: boolean;
   readonly embedded?: boolean;
+  readonly inDrawing?: boolean;
 }
 
 export function saveSendPanelPlacement(avoidRightDock: boolean): FloatingWidgetPlacement {
@@ -64,6 +66,7 @@ const sendBtn: React.CSSProperties = {
 export function SaveSendPanel({
   avoidRightDock = false,
   embedded = false,
+  inDrawing = false,
 }: SaveSendPanelProps = {}): React.ReactElement | null {
   const hasObjects = useEditorStore((s) => s.objects.length > 0);
   const configId = useEditorStore((s) => s.configId);
@@ -75,6 +78,10 @@ export function SaveSendPanel({
   const [showEnquiry, setShowEnquiry] = useState(false);
   const [flushing, setFlushing] = useState(false);
   const mountedRef = useRef(true);
+  const [drawingHost, setDrawingHost] = useState<HTMLElement | null>(null);
+  useLayoutEffect(() => {
+    setDrawingHost(inDrawing ? document.getElementById("plan-desk-send") : null);
+  }, [inDrawing, configId]);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -111,7 +118,7 @@ export function SaveSendPanel({
   };
 
   const sendAction = <button type="button" aria-label="Send to Events Team"
-    style={{ ...sendBtn, opacity: flushing || timelinePreviewActive ? 0.6 : 1 }}
+    style={inDrawing ? undefined : { ...sendBtn, opacity: flushing || timelinePreviewActive ? 0.6 : 1 }}
     onClick={handleSend} disabled={flushing || timelinePreviewActive} aria-busy={flushing}
     title={timelinePreviewActive ? "Exit the room timeline preview before sending this saved plan." : undefined}>
     {flushing && <ActivityIndicator size={18} />}
@@ -119,7 +126,8 @@ export function SaveSendPanel({
   </button>;
   return (
     <>
-      {embedded ? <div className="reference-handoff-action" data-testid="save-send-panel">{sendAction}</div> : <FloatingWidgetFrame
+      {inDrawing ? drawingHost !== null && createPortal(sendAction, drawingHost)
+        : embedded ? <div className="reference-handoff-action" data-testid="save-send-panel">{sendAction}</div> : <FloatingWidgetFrame
         id="save-send-panel"
         title="Client handoff"
         compactLabel="Send"

@@ -34,6 +34,7 @@ vi.mock("../hooks/use-media-query.js", () => ({
 const { EditorPage } = await import("../pages/EditorPage.js");
 const { useEditorStore } = await import("../stores/editor-store.js");
 const { useCockpitStore } = await import("../stores/cockpit-store.js");
+const { usePlannerArrivalStore } = await import("../stores/planner-arrival-store.js");
 const originalLoadConfiguration = useEditorStore.getState().loadConfiguration;
 
 beforeEach(() => {
@@ -52,6 +53,22 @@ afterEach(() => {
 });
 
 describe("EditorPage cockpit", () => {
+  it("opens a room directly in 2D without waiting for a 3D frame or changing the device preference", async () => {
+    const key = "venviewer.planner-chrome";
+    const original = localStorage.getItem(key);
+    localStorage.setItem(key, "hud");
+    try {
+      render(<MemoryRouter initialEntries={["/plan/cfg-1?view=2d"]}>
+        <Routes><Route path="/plan/:code" element={<EditorPage />} /></Routes>
+      </MemoryRouter>);
+      expect(await screen.findByTestId("mock-blueprint")).toBeTruthy();
+      expect(usePlannerArrivalStore.getState().phase).toBe("revealed");
+      expect(localStorage.getItem(key)).toBe("hud");
+    } finally {
+      if (original === null) localStorage.removeItem(key);
+      else localStorage.setItem(key, original);
+    }
+  });
   it("consumes only the current displayed capture and withdraws it for another config, hidden layer and 2D", async () => {
     media.mobile = true;
     useEditorStore.setState({ space: null });

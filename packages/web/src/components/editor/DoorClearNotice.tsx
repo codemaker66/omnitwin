@@ -29,7 +29,11 @@ const NO_BLOCKERS: readonly DoorBlocker[] = [];
 // dock (`zoned`), apart from the slate's own notice.
 // ---------------------------------------------------------------------------
 
-export function DoorClearNotice({ mobile = false, zoned = false }: { readonly mobile?: boolean; readonly zoned?: boolean }): ReactElement {
+export function DoorClearNotice({ mobile = false, zoned = false, readOnly = false }: {
+  readonly mobile?: boolean;
+  readonly zoned?: boolean;
+  readonly readOnly?: boolean;
+}): ReactElement {
   const placedItems = usePlacementStore((state) => state.placedItems);
   const spaces = useDoorClearSpaceStore((state) => state.spaces);
   const carrying = useDoorClearSpaceStore((state) => state.carrying);
@@ -80,7 +84,7 @@ export function DoorClearNotice({ mobile = false, zoned = false }: { readonly mo
             <p className="door-clear-notice__line" id={lineId} data-testid="door-clear-notice-line">{line}</p>
             {stuck && <p className="door-clear-notice__stuck" data-testid="door-clear-notice-stuck">{stuckLine}</p>}
           </div>
-          {!stuck && (
+          {!readOnly && !stuck && (
             <button
               type="button"
               className="door-clear-notice__move"

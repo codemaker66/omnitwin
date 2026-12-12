@@ -6,6 +6,9 @@ import { GuestPaste, type PastedGuest } from "../components/guest-list/GuestPast
 import { GuestRows, type GuestFilter } from "../components/guest-list/GuestRows.js";
 import { GuestTables } from "../components/guest-list/GuestTables.js";
 import { KitGate } from "../components/guest-list/KitGate.js";
+import { PartyDesk } from "../components/guest-list/PartyDesk.js";
+import { useLocation } from "react-router-dom";
+import { partyEntry, takePartySnapshot, type DeskTable } from "../lib/blueprint/party-handoff.js";
 import {
   counted,
   DATE_REFUSED,
@@ -105,11 +108,27 @@ function useOpenedList(planId: string, store: GuestListStore): boolean {
 }
 
 /** The one read of the plan, to count its tables. Any failure leaves the list as it is. */
-function useRoom(planId: string): RoomState {
-  const [room, setRoom] = useState<RoomState>({ status: "waiting" });
+type DeskRoom = RoomState & { readonly snapshot?: readonly DeskTable[] | null };
+
+function useRoom(planId: string): DeskRoom {
+  const [room, setRoom] = useState<DeskRoom>({ status: "waiting" });
+  const { hash } = useLocation();
+  const pending = useRef<{ hash: string; read: ReturnType<typeof takePartySnapshot> } | null>(null);
   useEffect(() => {
     const controller = new AbortController();
     void (async () => {
+      if (hash.startsWith("#desk=")) {
+        // StrictMode repeats the effect. Both callers must use the same one-use read.
+        if (pending.current?.hash !== hash) pending.current = { hash, read: takePartySnapshot(planId, hash) };
+        const snapshot = await pending.current.read;
+        if (!controller.signal.aborted) {
+          setRoom(snapshot === null ? { status: "failed", snapshot } : {
+            status: "ready", name: "", snapshot,
+            tables: { tables: snapshot.length, seatsEach: snapshot.map((row) => row.seats) },
+          });
+        }
+        return;
+      }
       try {
         const plan = await getPublicConfig(planId, controller.signal);
         if (!controller.signal.aborted) setRoom({ status: "ready", name: plan.name, tables: planTables(plan.objects ?? []) });
@@ -118,7 +137,7 @@ function useRoom(planId: string): RoomState {
       }
     })();
     return () => { controller.abort(); };
-  }, [planId]);
+  }, [planId, hash]);
   return room;
 }
 
@@ -287,6 +306,10 @@ function ReadyDesk({ planId, list, room, onErase, afterErase }: ReadyDeskProps):
   const counts = summary(list);
 
   const [view, setView] = useState<View>(() => (list.tables.length > 0 ? "tables" : "all"));
+  const { requested, number: requestedTable } = partyEntry(useLocation().search);
+  const { snapshot }: DeskRoom = room;
+  const [partyOpen, setPartyOpen] = useState(!afterErase && requested);
+  const [useList, setUseList] = useState(false);
   const [openTableId, setOpenTableId] = useState<string | null>(null);
   const [moving, setMoving] = useState<string | null>(null);
   const [returnView, setReturnView] = useState<View | null>(null);
@@ -445,6 +468,13 @@ function ReadyDesk({ planId, list, room, onErase, afterErase }: ReadyDeskProps):
 
   const takeRoomTables = (): void => {
     if (room.status !== "ready") return;
+    if (snapshot !== undefined && snapshot !== null) {
+      const tables = snapshot.map(({ number, seats }) => ({ id: crypto.randomUUID(), name: "", number, seats }));
+      apply((current) => current.tables.length === 0 ? { ...current, tables, changedSincePrint: true } : current);
+      showView("tables");
+      focusOn("next");
+      return;
+    }
     const count = Math.min(room.tables.tables, TABLES_MAX);
     const seatsEach = room.tables.seatsEach.slice(0, count);
     const ids: readonly string[] = Array.from({ length: count }, () => crypto.randomUUID());
@@ -589,6 +619,78 @@ function ReadyDesk({ planId, list, room, onErase, afterErase }: ReadyDeskProps):
     { view: "tables", label: "Tables", value: counts.tables },
   ];
 
+  const preferredTable = list.tables.find((table) => table.number === requestedTable);
+  const partyTable = openTable ?? preferredTable ?? list.tables[0];
+  const stale = snapshot === null || (snapshot !== undefined && (snapshot.length !== list.tables.length ||
+    snapshot.some((row) => list.tables.find((t) => t.number === row.number)?.seats !== row.seats)));
+  const needsChoice = !useList && stale && list.tables.length > 0;
+  const notices = (
+    <div className="gl-notices" role="status">
+      {snapshot !== undefined && (
+        <div className="gl-notice" data-tone="attention">
+          <p>{snapshot === null ? "Plan snapshot unavailable. Reopen Seat a party from the 2D plan to refresh it."
+            : needsChoice ? "The current 2D snapshot and this guest list have different table numbers or seat counts."
+            : useList && stale ? "Using your guest list independently of the 2D plan."
+            : "2D snapshot at opening. Only tables with grouped chairs are included. Reopen from the plan after changes."}</p>
+        </div>
+      )}
+      {unread ? (
+        <div className="gl-notice" data-notice="unread" data-tone="alert" role="alert">
+          <p>{NOT_OPENED}</p>
+        </div>
+      ) : !kept && (
+        <div className="gl-notice" data-notice="not-kept" data-tone="alert" role="alert">
+          <p>{NOT_KEPT}</p>
+        </div>
+      )}
+      {notice !== null && (
+        <div className="gl-notice" data-notice={notice.kind} data-tone="attention">
+          <p>{noticeWords(notice)}</p>
+          <button type="button" className="gl-link" onClick={() => { closeAndRefocus(closeNotice, null); }}>Close</button>
+        </div>
+      )}
+      {room.status === "failed" && snapshot === undefined && !roomNoticeClosed && (
+        <div className="gl-notice" data-notice="room" data-tone="attention">
+          <p>The room for this plan could not be opened, so its tables were not counted. Your list is unaffected.</p>
+          <button type="button" className="gl-link" onClick={() => { closeAndRefocus(() => { setRoomNoticeClosed(true); }, null); }}>Close</button>
+        </div>
+      )}
+      {differ !== null && (
+        <div className="gl-notice" data-notice="differ" data-tone="attention">
+          <p>{`The room has ${counted(differ.room, "table", "tables")}; your list has ${String(differ.list)}.`}</p>
+        </div>
+      )}
+      {tableNotice !== null && (
+        <div className="gl-notice" data-notice="tables" data-tone="settled">
+          <p>{tableNotice}</p>
+          <button type="button" className="gl-link" onClick={() => { closeAndRefocus(() => { setTableNotice(null); }, tableNoticeFrom.current); }}>Close</button>
+        </div>
+      )}
+    </div>
+  );
+
+  if (partyOpen && !pasteShown && partyTable !== undefined && !needsChoice && room.status !== "waiting") {
+    return (
+      <PartyDesk
+        key={takeUps}
+        title={title}
+        list={list}
+        initialTable={partyTable}
+        snapshot={stale ? undefined : snapshot ?? undefined}
+        missingTable={requestedTable !== null && preferredTable === undefined ? requestedTable : null}
+        onApply={(next) => {
+          apply((current) => current === list ? next : current);
+          return useGuestListStore.getState().list?.guests === next.guests;
+        }}
+        onClose={() => { setPartyOpen(false); focusOn("showing"); }}
+        onAdd={askPaste}
+        canUndo={canUndo}
+        onUndo={undoLast}
+        notices={notices}
+      />
+    );
+  }
+
   return (
     <div className="gl-desk" data-testid="guest-list-desk">
       <main className="gl-sheet">
@@ -657,41 +759,29 @@ function ReadyDesk({ planId, list, room, onErase, afterErase }: ReadyDeskProps):
           ))}
         </dl>
 
-        {/* Always on the page, so a notice that appears in it is announced; the two that warn of losing work are alerts. */}
-        <div className="gl-notices" role="status">
-          {unread ? (
-            <div className="gl-notice" data-notice="unread" data-tone="alert" role="alert">
-              <p>{NOT_OPENED}</p>
-            </div>
-          ) : !kept && (
-            <div className="gl-notice" data-notice="not-kept" data-tone="alert" role="alert">
-              <p>{NOT_KEPT}</p>
-            </div>
-          )}
-          {notice !== null && (
-            <div className="gl-notice" data-notice={notice.kind} data-tone="attention">
-              <p>{noticeWords(notice)}</p>
-              <button type="button" className="gl-link" onClick={() => { closeAndRefocus(closeNotice, null); }}>Close</button>
-            </div>
-          )}
-          {room.status === "failed" && !roomNoticeClosed && (
-            <div className="gl-notice" data-notice="room" data-tone="attention">
-              <p>The room for this plan could not be opened, so its tables were not counted. Your list is unaffected.</p>
-              <button type="button" className="gl-link" onClick={() => { closeAndRefocus(() => { setRoomNoticeClosed(true); }, null); }}>Close</button>
-            </div>
-          )}
-          {differ !== null && (
-            <div className="gl-notice" data-notice="differ" data-tone="attention">
-              <p>{`The room has ${counted(differ.room, "table", "tables")}; your list has ${String(differ.list)}.`}</p>
-            </div>
-          )}
-          {tableNotice !== null && (
-            <div className="gl-notice" data-notice="tables" data-tone="settled">
-              <p>{tableNotice}</p>
-              <button type="button" className="gl-link" onClick={() => { closeAndRefocus(() => { setTableNotice(null); }, tableNoticeFrom.current); }}>Close</button>
-            </div>
-          )}
-        </div>
+        {notices}
+
+        {partyOpen && (
+          <div className="gp-invite">
+            <h2 className="gl-section-title">Seat a party</h2>
+            <p>{needsChoice ? "Check your table numbers and seats before continuing. The list has not been changed." : pasteShown
+              ? "Paste one guest per line. Include a party column to select a group in one go, or pick names separately."
+              : "Choose the tables for this list to start seating guests together."}</p>
+            <p>Anyone using this browser with the plan address can see this list.</p>
+            {needsChoice && <button type="button" className="gl-button" onClick={() => { setUseList(true); }}>Use guest list numbers only</button>}
+            {!needsChoice && !pasteShown && !tablesFormOpen && (
+              room.status === "waiting" ? <ActivityStatus>Checking the room…</ActivityStatus> :
+              room.status === "ready" && room.tables.tables > 0 ? (
+                <button className="gl-button gl-button--primary" type="button" onClick={takeRoomTables}>
+                  {`Use ${counted(Math.min(room.tables.tables, TABLES_MAX), "table", "tables")} from the room`}
+                </button>
+              ) : (
+                <button className="gl-button gl-button--primary" type="button" onClick={() => { openTablesForm("next"); }}>Choose tables</button>
+              )
+            )}
+            <button type="button" className="gl-link" onClick={() => { setPartyOpen(false); }}>Stay on the guest list</button>
+          </div>
+        )}
 
         {chosen !== undefined && (
           <div className="gl-moving" role="group" aria-labelledby={`${id}-moving`}>
@@ -711,6 +801,14 @@ function ReadyDesk({ planId, list, room, onErase, afterErase }: ReadyDeskProps):
         )}
 
         <p className="gl-said" role="status" translate="no">{said}</p>
+        {!partyOpen && !pasteShown && chosen === undefined && !tablesFormOpen && (
+          <div className="gp-shortcut">
+            <button type="button" className="gl-button gl-button--primary"
+              onClick={() => { setSaid(""); setPartyOpen(true); }}>
+              Seat a party
+            </button>
+          </div>
+        )}
 
         {pasteShown && (
           <GuestPaste
