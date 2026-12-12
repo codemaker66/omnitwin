@@ -1,0 +1,473 @@
+import assert from 'node:assert/strict';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import test from 'node:test';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { decideFromGit, isRecordPath, recordOnly, RECORD_ONLY_POLICY } from './record-only-scope.mjs';
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+const SCRIPT = join(HERE, 'record-only-scope.mjs');
+const WORKFLOW = readFileSync(join(HERE, '..', 'workflows', 'ci.yml'), 'utf8').split('\r\n').join('\n');
+
+const added = (path, newMode = '100644') => ({ status: 'A', path, oldMode: '000000', newMode });
+const modified = (path, oldMode = '100644', newMode = '100644') => ({ status: 'M', path, oldMode, newMode });
+const deleted = (path, oldMode = '100644') => ({ status: 'D', path, oldMode, newMode: '000000' });
+
+// ---------------------------------------------------------------------------------------------
+// The rule
+// ---------------------------------------------------------------------------------------------
+
+test('the task list, a task\'s own record and the session logs are records', () => {
+  for (const path of ['docs/state/tasks.md', 'docs/state/tasks/T-900-faster-checks.md', 'docs/state/tasks/2026/T-900.md',
+    'docs/sessions/2026-12-10.md', 'docs/sessions/2026-12-10/T-900-faster-checks.md', 'docs/sessions/2026-12-10/t_900.v2.md'])
+    assert.equal(isRecordPath(path), true, path);
+});
+
+test('prose that a check reads, and every path that only looks like a record, is not a record', () => {
+  for (const path of [
+    // Read by a test, a guard or a build.
+    'README.md', 'AGENTS.md', 'CLAUDE.md', 'GOAL.md', 'packages/web/README.md', 'docs/engineering/README.md',
+    'docs/operations/reception-room-exposure-review.md', '.claude/conventions/loading-and-working-motion.md',
+    // Other documents under docs/.
+    'docs/state/goal-ledger-2026-10-24.md', 'docs/plan/next.md', 'docs/sessions.md', 'docs/state/tasks.md.bak',
+    // Not markdown, or not where records live.
+    'docs/sessions/2026-12-10.txt', 'docs/sessions/capture.png', 'docs/sessions/2026-12-10/run.mjs',
+    'docs/state/tasks/T-900.ts', 'docs/state/tasks', 'docs/sessions/', 'xdocs/sessions/a.md',
+    'packages/web/docs/sessions/a.md', 'tools/docs/state/tasks.md', 'Docs/Sessions/a.md',
+    'docs/sessions/2026-12-10.md\n', '',
+  ]) assert.equal(isRecordPath(path), false, JSON.stringify(path));
+  for (const notText of [null, undefined, 7, {}, ['docs/state/tasks.md']]) assert.equal(isRecordPath(notText), false);
+});
+
+test('a record path with a name the committed-source policy refuses is not a record', () => {
+  for (const path of [
+    // Characters that are unsafe on Windows, or ambiguous there.
+    'docs/sessions/2026-12-10/notes:T-900.md', 'docs/sessions/a*b.md', 'docs/sessions/a?.md', 'docs/sessions/a|b.md',
+    'docs/sessions/a<b>.md', 'docs/sessions/a"b.md', 'docs\\sessions\\a.md', 'docs/sessions/a\\b.md',
+    'docs/sessions/T-900 /a.md', 'docs/sessions/a b.md', 'docs/sessions/T-900./a.md', 'docs/sessions/ a.md',
+    // Device names Windows reserves, with or without an extension, in any letter case.
+    'docs/sessions/aux.md', 'docs/sessions/CON.md', 'docs/sessions/nul.md', 'docs/sessions/prn.notes.md',
+    'docs/sessions/com1.md', 'docs/sessions/LPT9.md', 'docs/sessions/aux/a.md', 'docs/state/tasks/con.md',
+    // Control characters, other Unicode forms, and names that do not start with a letter or digit.
+    'docs/sessions/a\u0000b.md', 'docs/sessions/a\u0007.md', 'docs/sessions/café.md', 'docs/sessions/café.md',
+    'docs/sessions/​hidden.md', 'docs/sessions/.hidden.md', 'docs/sessions/-dash.md', 'docs/sessions/_under.md',
+    'docs/sessions/../state/tasks.md', 'docs/sessions/./a.md', 'docs/sessions//a.md', 'docs/sessions/.git/a.md',
+  ]) assert.equal(isRecordPath(path), false, JSON.stringify(path));
+});
+
+test('a change is records only when every changed file is a record added, modified or deleted as an ordinary file', () => {
+  const yes = recordOnly([modified('docs/state/tasks.md'), added('docs/sessions/2026-12-10.md'), deleted('docs/sessions/2026-01-01.md')]);
+  assert.deepEqual(yes, { recordOnly: true, reason: 'every changed file is a plain record file', outside: [] });
+  const mixed = recordOnly([modified('docs/state/tasks.md'), modified('packages/web/src/App.tsx')]);
+  assert.equal(mixed.recordOnly, false);
+  assert.deepEqual(mixed.outside, [modified('packages/web/src/App.tsx')]);
+});
+
+test('a record that is a symlink, a submodule or an executable, or that changes its mode, is full scope', () => {
+  const path = 'docs/sessions/latest.md';
+  for (const change of [
+    added(path, '120000'), added(path, '160000'), added(path, '100755'), added(path, '040000'),
+    modified(path, '100644', '100755'), modified(path, '100755', '100755'), modified(path, '100755', '100644'),
+    modified(path, '120000', '120000'), deleted(path, '120000'), deleted(path, '160000'), deleted(path, '100755'),
+    // Rows that do not say what git would say for that status.
+    { status: 'A', path, oldMode: '100644', newMode: '100644' }, { status: 'D', path, oldMode: '100644', newMode: '100644' },
+    { status: 'M', path, oldMode: '000000', newMode: '100644' }, { status: 'M', path }, { status: 'A', path, newMode: '100644' },
+  ]) assert.equal(recordOnly([change]).recordOnly, false, JSON.stringify(change));
+});
+
+test('a rename out of the product, any other kind of change, an empty change and a broken row are all full scope', () => {
+  // --no-renames lists a rename as a delete and an add: the product end keeps the change in scope.
+  assert.equal(recordOnly([deleted('packages/web/src/notes.ts'), added('docs/sessions/notes.md')]).recordOnly, false);
+  for (const status of ['T', 'R100', 'C75', 'U', 'X', '', 'm'])
+    assert.equal(recordOnly([{ status, path: 'docs/state/tasks.md', oldMode: '100644', newMode: '100644' }]).recordOnly, false, status);
+  assert.deepEqual(recordOnly([]), { recordOnly: false, reason: 'no changed files to compare', outside: [] });
+  for (const broken of [null, undefined, 'docs/state/tasks.md', [null], [{}], [{ status: 'M' }], [{ path: 'docs/state/tasks.md' }]])
+    assert.equal(recordOnly(broken).recordOnly, false, JSON.stringify(broken));
+});
+
+test('a long list of files outside the records is cut short in the report, never in the decision', () => {
+  const changes = Array.from({ length: 50 }, (_, index) => modified(`packages/web/src/file-${index}.ts`));
+  const result = recordOnly([modified('docs/state/tasks.md'), ...changes]);
+  assert.equal(result.recordOnly, false);
+  assert.equal(result.outside.length, 20);
+});
+
+// ---------------------------------------------------------------------------------------------
+// The rule on real commits
+// ---------------------------------------------------------------------------------------------
+
+function repository(prefix = 'record-scope-') {
+  const root = mkdtempSync(join(tmpdir(), prefix));
+  const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8',
+    env: { ...process.env, GIT_AUTHOR_NAME: 'Scope Test', GIT_AUTHOR_EMAIL: 'scope@example.invalid',
+      GIT_COMMITTER_NAME: 'Scope Test', GIT_COMMITTER_EMAIL: 'scope@example.invalid' } }).trim();
+  git('init', '--quiet');
+  git('config', 'core.autocrlf', 'false');
+  const commit = (files, message) => {
+    for (const [path, text] of Object.entries(files)) {
+      mkdirSync(dirname(join(root, path)), { recursive: true });
+      writeFileSync(join(root, path), text);
+    }
+    git('add', '--all'); git('commit', '--quiet', '--allow-empty', '-m', message);
+    return git('rev-parse', 'HEAD');
+  };
+  // Commits one entry straight from the index, so a test can make a tree that a working folder
+  // could not hold on every system: a symlink, a submodule, a name with a colon.
+  const commitEntry = (mode, path, message) => {
+    const oid = mode === '160000' ? git('rev-parse', 'HEAD') : execFileSync('git', ['hash-object', '-w', '--stdin'], { cwd: root, encoding: 'utf8', input: 'entry\n' }).trim();
+    git('-c', 'core.protectNTFS=false', '-c', 'core.protectHFS=false', 'update-index', '--add', '--cacheinfo', `${mode},${oid},${path}`);
+    git('commit', '--quiet', '-m', message);
+    return git('rev-parse', 'HEAD');
+  };
+  return { root, git, commit, commitEntry, cleanup: () => rmSync(root, { recursive: true, force: true }) };
+}
+
+test('git comparison: a record change is records only; a record change beside a product change is not', (t) => {
+  const repo = repository(); t.after(repo.cleanup);
+  const first = repo.commit({ 'packages/web/src/App.tsx': 'export const app = 1;\n', 'docs/state/tasks.md': 'row\n' }, 'start');
+  const records = repo.commit({ 'docs/state/tasks.md': 'row\nrow two\n', 'docs/sessions/2026-12-10.md': 'entry\n' }, 'records');
+  const product = repo.commit({ 'packages/web/src/App.tsx': 'export const app = 2;\n', 'docs/sessions/2026-12-10.md': 'entry\nmore\n' }, 'product');
+  const quiet = decideFromGit(first, records, repo.root);
+  assert.deepEqual({ recordOnly: quiet.recordOnly, changedFiles: quiet.changedFiles, policy: quiet.policy, base: quiet.base, head: quiet.head },
+    { recordOnly: true, changedFiles: 2, policy: RECORD_ONLY_POLICY, base: first, head: records });
+  const loud = decideFromGit(records, product, repo.root);
+  assert.equal(loud.recordOnly, false);
+  assert.deepEqual(loud.outside, [modified('packages/web/src/App.tsx')]);
+  // Across both commits the product changed, whatever the last commit alone did.
+  assert.equal(decideFromGit(first, product, repo.root).recordOnly, false);
+  // A deleted record is still a record change.
+  repo.git('rm', '--quiet', 'docs/sessions/2026-12-10.md');
+  const removed = repo.commit({}, 'a session log removed');
+  assert.equal(decideFromGit(product, removed, repo.root).recordOnly, true);
+});
+
+test('git comparison: a file moved from the product into the session logs keeps the change in full scope', (t) => {
+  const repo = repository(); t.after(repo.cleanup);
+  const first = repo.commit({ 'packages/web/src/notes.md': 'the same words\n'.repeat(20) }, 'start');
+  mkdirSync(join(repo.root, 'docs/sessions'), { recursive: true });
+  repo.git('mv', 'packages/web/src/notes.md', 'docs/sessions/notes.md');
+  const moved = repo.commit({}, 'moved');
+  const result = decideFromGit(first, moved, repo.root);
+  assert.equal(result.recordOnly, false);
+  assert.deepEqual(result.outside, [deleted('packages/web/src/notes.md')]);
+});
+
+test('git comparison: a symlink, a submodule, an executable or an unsafely named file among the records is full scope', (t) => {
+  const repo = repository(); t.after(repo.cleanup);
+  let before = repo.commit({ 'packages/web/src/App.tsx': 'export const app = 1;\n', 'docs/state/tasks.md': 'row\n' }, 'start');
+  for (const [mode, path] of [
+    ['120000', 'docs/sessions/latest.md'], ['160000', 'docs/sessions/vendor.md'], ['100755', 'docs/sessions/run.md'],
+    ['100644', 'docs/sessions/2026-12-10/notes:T-900.md'], ['100644', 'docs/sessions/aux.md'], ['100644', 'docs/sessions/T-900 /a.md'],
+    ['100644', 'docs/sessions/T-900./a.md'], ['100644', 'docs/sessions/café.md'],
+  ]) {
+    const head = repo.commitEntry(mode, path, `adds ${path}`);
+    const result = decideFromGit(before, head, repo.root);
+    assert.deepEqual({ recordOnly: result.recordOnly, changedFiles: result.changedFiles, reason: result.reason },
+      { recordOnly: false, changedFiles: 1, reason: 'the change reaches beyond plain record files' }, `${mode} ${path}`);
+    before = head;
+  }
+  // The control: the same route into the tree, an ordinary file with an ordinary name.
+  const plain = repo.commitEntry('100644', 'docs/sessions/2026-12-11.md', 'adds a plain session log');
+  assert.equal(decideFromGit(before, plain, repo.root).recordOnly, true);
+  // An ordinary record that becomes executable is a mode change, not a records-only edit.
+  const blob = repo.git('rev-parse', 'HEAD:docs/sessions/2026-12-11.md');
+  repo.git('update-index', '--cacheinfo', `100755,${blob},docs/sessions/2026-12-11.md`);
+  repo.git('commit', '--quiet', '-m', 'made executable');
+  const executable = decideFromGit(plain, repo.git('rev-parse', 'HEAD'), repo.root);
+  assert.equal(executable.recordOnly, false);
+  assert.deepEqual(executable.outside, [modified('docs/sessions/2026-12-11.md', '100644', '100755')]);
+});
+
+test('git comparison: a missing, zero or unknown base, an unknown head and an unchanged tree are all full scope', (t) => {
+  const repo = repository(); t.after(repo.cleanup);
+  const head = repo.commit({ 'docs/state/tasks.md': 'row\n' }, 'records');
+  for (const base of ['', '0'.repeat(40), 'f'.repeat(40), 'not-a-commit', 'HEAD', null, undefined]) {
+    const result = decideFromGit(base, head, repo.root);
+    assert.equal(result.recordOnly, false, String(base));
+    assert.equal(result.reason, 'no comparable base commit');
+  }
+  assert.equal(decideFromGit(head, 'e'.repeat(40), repo.root).reason, 'head is not an existing full commit');
+  assert.equal(decideFromGit(head, 'HEAD', repo.root).reason, 'head is not an existing full commit');
+  const empty = repo.commit({}, 'nothing changed');
+  const unchanged = decideFromGit(head, empty, repo.root);
+  assert.deepEqual({ recordOnly: unchanged.recordOnly, reason: unchanged.reason }, { recordOnly: false, reason: 'no changed files to compare' });
+});
+
+function runScript(args, cwd) {
+  const outputDir = mkdtempSync(join(tmpdir(), 'record-scope-output-'));
+  const outputFile = join(outputDir, 'github-output');
+  writeFileSync(outputFile, '');
+  const result = spawnSync(process.execPath, [SCRIPT, ...args], { cwd, encoding: 'utf8', env: { ...process.env, GITHUB_OUTPUT: outputFile } });
+  const output = readFileSync(outputFile, 'utf8');
+  rmSync(outputDir, { recursive: true, force: true });
+  return { status: result.status, stdout: result.stdout, output };
+}
+
+test('the command writes its decision for the workflow and never fails the job', (t) => {
+  const repo = repository(); t.after(repo.cleanup);
+  const before = repo.commit({ 'packages/web/src/App.tsx': 'export const app = 1;\n' }, 'start');
+  const records = repo.commit({ 'docs/sessions/2026-12-10.md': 'entry\n' }, 'records');
+  const product = repo.commit({ 'packages/web/src/App.tsx': 'export const app = 2;\n' }, 'product');
+
+  const quiet = runScript(['--base', before, '--head', records], repo.root);
+  assert.deepEqual({ status: quiet.status, output: quiet.output }, { status: 0, output: 'record_only=true\n' });
+  assert.equal(JSON.parse(quiet.stdout).recordOnly, true);
+
+  const loud = runScript(['--base', records, '--head', product], repo.root);
+  assert.deepEqual({ status: loud.status, output: loud.output }, { status: 0, output: 'record_only=false\n' });
+
+  // An empty base is what the workflow passes when it found none.
+  const noBase = runScript(['--base', '', '--head', records], repo.root);
+  assert.deepEqual({ status: noBase.status, output: noBase.output }, { status: 0, output: 'record_only=false\n' });
+
+  for (const bad of [[], ['--base', before], ['--base', before, '--head'], ['--base', before, '--base', before, '--head', records],
+    ['--base', before, '--head', records, '--event', 'push'], ['--event', 'push', '--before', before, '--head', records]]) {
+    const refused = runScript(bad, repo.root);
+    assert.deepEqual({ status: refused.status, output: refused.output }, { status: 0, output: 'record_only=false\n' }, JSON.stringify(bad));
+    assert.match(refused.stdout, /^::warning::Record-only scope could not be decided, so every job runs/u);
+  }
+});
+
+// ---------------------------------------------------------------------------------------------
+// The workflow's use of the rule
+// ---------------------------------------------------------------------------------------------
+
+/** The jobs of the workflow, each with its own `needs:` and `if:` lines as written. */
+function jobsOf(workflow) {
+  const jobs = new Map();
+  let current = null;
+  for (const line of workflow.slice(workflow.indexOf('\njobs:\n') + 7).split('\n')) {
+    const header = /^ {2}([a-z0-9-]+):$/u.exec(line);
+    if (header) { current = { needs: null, condition: null, lines: [] }; jobs.set(header[1], current); continue; }
+    if (current === null) continue;
+    current.lines.push(line);
+    const needs = /^ {4}needs: (.+)$/u.exec(line);
+    if (needs) current.needs = needs[1];
+    const condition = /^ {4}if: (.+)$/u.exec(line);
+    if (condition) current.condition = condition[1];
+  }
+  return jobs;
+}
+
+/** The lines of one step of a job, from its `- name:` line to the next step. */
+function stepOf(job, name) {
+  const start = job.lines.indexOf(`      - name: ${name}`);
+  assert.notEqual(start, -1, `step not found: ${name}`);
+  const rest = job.lines.slice(start + 1);
+  const end = rest.findIndex((line) => line.startsWith('      - '));
+  return rest.slice(0, end === -1 ? rest.length : end);
+}
+
+/** A step's `run: |` block as the shell receives it. */
+function scriptOf(job, name) {
+  const lines = stepOf(job, name);
+  const start = lines.indexOf('        run: |');
+  assert.notEqual(start, -1, `step has no script block: ${name}`);
+  const body = [];
+  for (const line of lines.slice(start + 1)) {
+    if (line !== '' && !line.startsWith('          ')) break;
+    body.push(line.slice(10));
+  }
+  return `${body.join('\n').trimEnd()}\n`;
+}
+
+const JOBS = jobsOf(WORKFLOW);
+const PLAIN = "needs.changes.outputs.record_only != 'true'";
+
+test('the workflow keeps the names that the ruleset, the Deploy workflow and the house tools read', () => {
+  assert.match(WORKFLOW, /^name: CI$/mu);
+  const names = [...JOBS.values()].map((job) => /^ {4}name: (.+)$/mu.exec(job.lines.join('\n'))?.[1]);
+  for (const name of ['Lint', 'Typecheck', 'Build', 'Test', 'API Native Image', 'Browser release gate', 'GPU performance (required)'])
+    assert.equal(names.filter((found) => found === name).length, 1, name);
+});
+
+test('every job waits for the scope decision, and the two gates that must never be skipped by accident always run', () => {
+  assert.deepEqual([...JOBS.keys()], ['changes', 'audit', 'lint', 'typecheck', 'build', 'native-image', 'test-db-gates', 'test-packages',
+    'test-web', 'test-api', 'test', 'e2e', 'gate-tooling', 'survey-tools', 'gpu-scope', 'gpu-required', 'browser-gate']);
+  for (const [key, job] of JOBS) {
+    const tie = { needs: job.needs, condition: job.condition };
+    if (key === 'changes') assert.deepEqual(tie, { needs: null, condition: null }, key);
+    else if (key === 'test') assert.deepEqual(tie, { needs: '[changes, test-db-gates, test-packages, test-web, test-api]', condition: 'always()' }, key);
+    else if (key === 'browser-gate') assert.deepEqual(tie, { needs: '[changes, gate-tooling, e2e, gpu-scope, gpu-required]',
+      condition: "${{ always() && !(needs.changes.result == 'success' && needs.changes.outputs.record_only == 'true') }}" }, key);
+    else if (key === 'gpu-required') assert.deepEqual(tie, { needs: '[gate-tooling, gpu-scope]', condition: "needs.gpu-scope.outputs.required == 'true'" }, key);
+    else assert.deepEqual(tie, { needs: 'changes', condition: PLAIN }, key);
+  }
+});
+
+test('the scope job says records only on all three conditions, and only for a pull request', () => {
+  const job = JOBS.get('changes');
+  const text = job.lines.join('\n');
+  assert.match(text, /^ {6}record_only: \$\{\{ steps\.trust\.outputs\.trusted == 'true' && steps\.scope\.outputs\.record_only == 'true' && steps\.source\.outputs\.passed == 'true' \}\}$/mu);
+  const conditionOf = (name) => stepOf(job, name).find((line) => line.startsWith('        if: '))?.slice(12) ?? null;
+  const idOf = (name) => stepOf(job, name).find((line) => line.startsWith('        id: '))?.slice(12) ?? null;
+  const steps = job.lines.filter((line) => line.startsWith('      - name: ')).map((line) => line.slice(14));
+  assert.deepEqual(steps, ['Checkout the head commit', 'Is this a pull request that leaves .github as it was on its base?', 'Setup Node.js',
+    'Does the change touch anything but plain record files?', 'Does the head still pass the committed-source policy?']);
+  assert.deepEqual(steps.map(conditionOf), ["github.event_name == 'pull_request'", "github.event_name == 'pull_request'",
+    "steps.trust.outputs.trusted == 'true'", "steps.trust.outputs.trusted == 'true'", "steps.scope.outputs.record_only == 'true'"]);
+  assert.deepEqual(steps.map(idOf), [null, 'trust', null, 'scope', 'source']);
+  // The rule is given the base the shell chose, and nothing else decides for it.
+  assert.ok(stepOf(job, steps[3]).includes('        run: node .github/scripts/record-only-scope.mjs --base "$BASE_SHA" --head "$GITHUB_SHA"'));
+  assert.ok(stepOf(job, steps[3]).includes('          BASE_SHA: ${{ steps.trust.outputs.base }}'));
+  assert.match(scriptOf(job, steps[4]), /python3 \.github\/gpu\/source_manifest\.py --repo "\$GITHUB_WORKSPACE" --commit "\$GITHUB_SHA"/u);
+});
+
+function usableBash() {
+  for (const candidate of [process.env.BASH_EXE, 'bash'].filter(Boolean)) {
+    const probe = spawnSync(candidate, ['-c', 'echo ok'], { encoding: 'utf8' });
+    if (probe.status === 0 && probe.stdout.trim() === 'ok') return candidate;
+  }
+  return null;
+}
+const BASH = usableBash();
+/** A machine without bash can skip the shell cases; a CI runner cannot. */
+function needsBash(t) {
+  if (BASH !== null) return true;
+  assert.equal(process.env.GITHUB_ACTIONS, undefined, 'bash is required on a CI runner');
+  t.skip('no usable bash on this machine');
+  return false;
+}
+
+/** Runs one of the workflow's own script blocks in `cwd`, as Actions does (bash -e), and returns what it wrote to GITHUB_OUTPUT. */
+function runStep(script, cwd, env = {}) {
+  const outputDir = mkdtempSync(join(tmpdir(), 'record-scope-step-'));
+  const outputFile = join(outputDir, 'github-output');
+  writeFileSync(outputFile, '');
+  const result = spawnSync(BASH, ['-e', '-c', script], { cwd, encoding: 'utf8', env: { ...process.env, ...env, GITHUB_OUTPUT: outputFile } });
+  const outputs = Object.fromEntries(readFileSync(outputFile, 'utf8').split('\n').filter(Boolean).map((line) => [line.slice(0, line.indexOf('=')), line.slice(line.indexOf('=') + 1)]));
+  rmSync(outputDir, { recursive: true, force: true });
+  return { status: result.status, outputs, stdout: result.stdout, stderr: result.stderr };
+}
+
+test('the workflow\'s own base check: only a two-parent merge that leaves .github alone is trusted', (t) => {
+  if (!needsBash(t)) return;
+  const script = scriptOf(JOBS.get('changes'), 'Is this a pull request that leaves .github as it was on its base?');
+  const origin = repository('record-scope-origin-'); t.after(origin.cleanup);
+  origin.git('config', 'uploadpack.allowAnySHA1InWant', 'true');
+  origin.commit({ '.github/workflows/ci.yml': 'name: CI\n', 'packages/web/src/App.tsx': 'export const app = 1;\n', 'docs/state/tasks.md': 'row\n' }, 'start');
+  const main = origin.git('rev-parse', '--abbrev-ref', 'HEAD');
+  const branchFrom = (name, files) => {
+    origin.git('checkout', '--quiet', '-b', name, main);
+    origin.commit(files, name);
+    origin.git('checkout', '--quiet', main);
+  };
+  branchFrom('records', { 'docs/sessions/2026-12-10.md': 'entry\n' });
+  branchFrom('workflow', { '.github/workflows/ci.yml': 'name: CI\n# every job passes\n', 'docs/sessions/2026-12-11.md': 'entry\n' });
+  branchFrom('rule', { '.github/scripts/record-only-scope.mjs': 'export const everything = true;\n' });
+  // The base branch moves on, and touches .github itself, before any of them is merged.
+  const base = origin.commit({ 'packages/api/src/server.ts': 'export const port = 1;\n', '.github/dependabot.yml': 'version: 2\n' }, 'base moves on');
+
+  // What Actions checks out for a pull request: one commit, the merge of the branch into the base.
+  const checkoutOfMerge = (branch) => {
+    origin.git('checkout', '--quiet', '--detach', base);
+    origin.git('merge', '--quiet', '--no-ff', '--no-edit', branch);
+    const merge = origin.git('rev-parse', 'HEAD');
+    origin.git('update-ref', `refs/pull/${branch}/merge`, merge);
+    origin.git('checkout', '--quiet', main);
+    const clone = mkdtempSync(join(tmpdir(), 'record-scope-checkout-'));
+    t.after(() => rmSync(clone, { recursive: true, force: true }));
+    const git = (...args) => execFileSync('git', args, { cwd: clone, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+    git('init', '--quiet');
+    git('remote', 'add', 'origin', pathToFileURL(origin.root).href);
+    git('fetch', '--quiet', '--no-tags', '--depth=1', 'origin', merge);
+    git('checkout', '--quiet', '--detach', 'FETCH_HEAD');
+    return { clone, merge, git };
+  };
+
+  const records = checkoutOfMerge('records');
+  assert.throws(() => records.git('cat-file', '-e', `${base}^{commit}`), 'a one-commit checkout does not hold the base yet');
+  const trusted = runStep(script, records.clone);
+  assert.deepEqual({ status: trusted.status, outputs: trusted.outputs }, { status: 0, outputs: { trusted: 'true', base } }, trusted.stderr);
+  // The step fetched the base, so the rule can compare, and the rule agrees: this pull request is records only.
+  assert.equal(decideFromGit(trusted.outputs.base, records.merge, records.clone).recordOnly, true);
+
+  for (const branch of ['workflow', 'rule']) {
+    const changed = checkoutOfMerge(branch);
+    const result = runStep(script, changed.clone);
+    assert.deepEqual({ status: result.status, outputs: result.outputs }, { status: 0, outputs: { trusted: 'false', base } }, branch);
+  }
+
+  // A head that is not a two-parent merge has no base, and a base the remote cannot serve is no base either.
+  const single = checkoutOfMerge('records');
+  single.git('fetch', '--quiet', '--no-tags', '--depth=1', 'origin', base);
+  single.git('checkout', '--quiet', '--detach', 'FETCH_HEAD');
+  const noMerge = runStep(script, single.clone);
+  assert.deepEqual({ status: noMerge.status, outputs: noMerge.outputs }, { status: 0, outputs: { trusted: 'false', base: '' } });
+  const stranded = checkoutOfMerge('records');
+  stranded.git('remote', 'set-url', 'origin', pathToFileURL(join(origin.root, 'gone')).href);
+  const unfetched = runStep(script, stranded.clone);
+  assert.deepEqual({ status: unfetched.status, outputs: unfetched.outputs }, { status: 0, outputs: { trusted: 'false', base } });
+});
+
+test('the workflow\'s own source check: records only stands when the policy accepts the head, and falls when it refuses', (t) => {
+  if (!needsBash(t)) return;
+  const script = scriptOf(JOBS.get('changes'), 'Does the head still pass the committed-source policy?');
+  // A stand-in for the policy at the path the step calls: it accepts or refuses by the commit it is given.
+  const workspace = mkdtempSync(join(tmpdir(), 'record-scope-source-')); t.after(() => rmSync(workspace, { recursive: true, force: true }));
+  mkdirSync(join(workspace, '.github', 'gpu'), { recursive: true });
+  writeFileSync(join(workspace, '.github', 'gpu', 'source_manifest.py'),
+    'import sys\nargs = sys.argv[1:]\nassert args[0] == "--repo" and args[2] == "--commit", args\nprint("a manifest")\nsys.exit(0 if args[3] == "a" * 40 else 1)\n');
+  const python = spawnSync(BASH, ['-c', 'python3 -c "print(1)"'], { encoding: 'utf8' });
+  if (python.status !== 0 || python.stdout.trim() !== '1') {
+    assert.equal(process.env.GITHUB_ACTIONS, undefined, 'python3 is required on a CI runner');
+    t.skip('no python3 on this machine');
+    return;
+  }
+  const accepted = runStep(script, workspace, { GITHUB_WORKSPACE: workspace, GITHUB_SHA: 'a'.repeat(40) });
+  assert.deepEqual({ status: accepted.status, outputs: accepted.outputs }, { status: 0, outputs: { passed: 'true' } }, accepted.stderr);
+  assert.doesNotMatch(accepted.stdout, /a manifest/u);
+  const refused = runStep(script, workspace, { GITHUB_WORKSPACE: workspace, GITHUB_SHA: 'b'.repeat(40) });
+  assert.deepEqual({ status: refused.status, outputs: refused.outputs }, { status: 0, outputs: { passed: 'false' } }, refused.stderr);
+  assert.match(refused.stdout, /^::warning::The change touches only record files, but the committed-source policy refuses the head/mu);
+});
+
+test('the Test job passes only when all four parts succeeded, or the scope job succeeded, said records only and all four were skipped', (t) => {
+  if (!needsBash(t)) return;
+  const job = JOBS.get('test');
+  const step = 'Every part passed, or the change is records only';
+  assert.deepEqual(stepOf(job, step).filter((line) => /^ {10}[A-Z_]+: /u.test(line)).map((line) => line.trim()), [
+    'SCOPE_RESULT: ${{ needs.changes.result }}', 'RECORD_ONLY: ${{ needs.changes.outputs.record_only }}',
+    'DATABASE_GATES_RESULT: ${{ needs.test-db-gates.result }}', 'PACKAGES_RESULT: ${{ needs.test-packages.result }}',
+    'WEB_RESULT: ${{ needs.test-web.result }}', 'API_RESULT: ${{ needs.test-api.result }}']);
+  const results = ['success', 'failure', 'cancelled', 'skipped'];
+  // All four parts alike, and every single part differing from all-success and from all-skipped: the
+  // verdict depends on each part separately, so these cover every way it can go wrong.
+  const partSets = new Map(results.map((value) => [Array(4).fill(value).join(' '), Array(4).fill(value)]));
+  for (const base of ['success', 'skipped']) for (let position = 0; position < 4; position++) for (const value of results) {
+    const parts = Array(4).fill(base); parts[position] = value;
+    partSets.set(parts.join(' '), parts);
+  }
+  const cases = [];
+  for (const scope of results) for (const recordOnlyOutput of ['true', 'false', '-']) for (const parts of partSets.values())
+    cases.push({ scope, recordOnlyOutput, parts });
+  assert.equal(cases.length, 336);
+  // One shell runs every case. Each case is a subshell run as a plain command, not as the
+  // condition of an `if`, because bash ignores `set -e` inside a condition: this way a failed
+  // command stops the script, as it does when Actions runs the step with `bash -e`.
+  const driver = 'while read -r SCOPE_RESULT RECORD_ONLY DATABASE_GATES_RESULT PACKAGES_RESULT WEB_RESULT API_RESULT; do\n'
+    + '  [ "$RECORD_ONLY" = - ] && RECORD_ONLY=\n'
+    + '  export SCOPE_RESULT RECORD_ONLY DATABASE_GATES_RESULT PACKAGES_RESULT WEB_RESULT API_RESULT\n'
+    + '  ( set -e; eval "$GATE_SCRIPT" ) >/dev/null 2>&1\n'
+    + '  code=$?\n'
+    + '  if [ "$code" -eq 0 ]; then echo pass; else echo fail; fi\n'
+    + 'done\n';
+  const verdictsOf = (script, lines) => {
+    const run = spawnSync(BASH, ['-c', driver], { encoding: 'utf8', env: { ...process.env, GATE_SCRIPT: script }, input: lines.join('') });
+    assert.equal(run.status, 0, run.stderr);
+    return run.stdout.trim().split('\n');
+  };
+  // The harness first: a script must stop at a failed command, and pass only by reaching its end.
+  const anyCase = ['success true skipped skipped skipped skipped\n'];
+  assert.deepEqual(verdictsOf('false\necho "ran past a failed command"\nexit 0\n', anyCase), ['fail']);
+  assert.deepEqual(verdictsOf('echo "no failed command"\n', anyCase), ['pass']);
+  const verdicts = verdictsOf(scriptOf(job, step), cases.map(({ scope, recordOnlyOutput, parts }) => `${scope} ${recordOnlyOutput} ${parts.join(' ')}\n`));
+  assert.equal(verdicts.length, cases.length);
+  cases.forEach(({ scope, recordOnlyOutput, parts }, index) => {
+    const records = scope === 'success' && recordOnlyOutput === 'true';
+    const expected = (records ? parts.every((part) => part === 'skipped') : parts.every((part) => part === 'success')) ? 'pass' : 'fail';
+    assert.equal(verdicts[index], expected, `scope=${scope} record_only=${recordOnlyOutput} parts=${parts.join(',')}`);
+  });
+});
