@@ -852,6 +852,26 @@ describe("DayBoardPage", () => {
     expect(typed.container.querySelector(".dayboard-slot-meta")?.textContent).toContain(" · Burns supper");
   });
 
+  it("leaves a guest count nobody has stated off a slot and its detail, and says a stated one", async () => {
+    // An event holds 0 until someone gives a count: 0 is not a count of guests.
+    const counted = (guestCount: number): CalendarResponse["entries"][number] => ({ ...liveBooking(), eventType: "corporate", guestCount } as CalendarResponse["entries"][number]);
+    getCalendarMock.mockResolvedValue(calendarFixture([counted(0)]));
+    const unstated = render(<MemoryRouter initialEntries={["/hallkeeper/today"]}><DayBoardPage /></MemoryRouter>);
+    const slab = await screen.findByRole("button", { name: /^Chamber dinner,/u });
+    expect(slab.getAttribute("aria-label")).not.toMatch(/guests/u);
+    expect(slab.textContent).not.toMatch(/guests/u);
+    fireEvent.click(slab);
+    expect(unstated.container.querySelector(".dayboard-slot-meta")?.textContent).toMatch(/ \u00b7 Corporate event$/u);
+    unstated.unmount();
+
+    getCalendarMock.mockResolvedValue(calendarFixture([counted(120)]));
+    const stated = render(<MemoryRouter initialEntries={["/hallkeeper/today"]}><DayBoardPage /></MemoryRouter>);
+    const statedSlab = await screen.findByRole("button", { name: /^Chamber dinner,/u });
+    expect(statedSlab.getAttribute("aria-label")).toMatch(/^Chamber dinner, \d\d:\d\d \u2013 \d\d:\d\d \u00b7 120 guests, /u);
+    fireEvent.click(statedSlab);
+    expect(stated.container.querySelector(".dayboard-slot-meta")?.textContent).toMatch(/ \u00b7 Corporate event \u00b7 120 guests$/u);
+  });
+
   it("keeps a free room's lane when the room is chosen", async () => {
     getCalendarMock.mockResolvedValue(calendarFixture([liveBooking()]));
     const { container } = render(<MemoryRouter initialEntries={["/hallkeeper/today"]}><DayBoardPage /></MemoryRouter>);

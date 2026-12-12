@@ -20,6 +20,7 @@ import {
 import { VENUE_TIME_ZONE, formatWallDay, formatWallTime, msToWallInput } from "../../diary/lib/board-time.js";
 import { boardDate } from "./board-day-date.js";
 import { bookingStateLabel } from "../../diary/lib/board-overview.js";
+import { statedGuestCount } from "../../../lib/stated-guest-count.js";
 
 // ---------------------------------------------------------------------------
 // The Day Board state machine (Day Board S1; goal 19 S3 under D1, D3, D9).
@@ -124,6 +125,7 @@ export interface DayBoardSlot {
   readonly bookingId: string;
   readonly roomId: string;
   readonly eventId: string | null;
+  /** The event's guest count as stated, or null while nobody has given one. */
   readonly guestCount: number | null;
   readonly clientName: string | null;
   readonly phases: readonly CalendarPhaseEntry[];
@@ -843,7 +845,7 @@ export function deriveDayBoard(
         bookingId: entry.id,
         roomId: room.id,
         eventId: entry.eventId,
-        guestCount: entry.guestCount ?? null,
+        guestCount: statedGuestCount(entry.guestCount),
         clientName: entry.clientName ?? null,
         phases: bookingPhases,
         title: entry.title,
