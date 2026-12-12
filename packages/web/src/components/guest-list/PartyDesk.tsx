@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState, type ReactElement, type ReactNode } from "react";
-import { ChevronLeft } from "lucide-react";
 import { SEATS_MAX, type Guest, type GuestList, type KitTable } from "../../lib/guest-list/model.js";
 import { partyStarts, roundChart, seatNumbers, seatParty } from "../../lib/guest-list/party-seating.js";
 import { PartyChart } from "./PartyChart.js";
@@ -132,7 +131,12 @@ export function PartyDesk({ list, title, initialTable, snapshot, missingTable, o
   return (
     <main className="gp-desk" data-testid="guest-list-desk">
       <header className="gp-header">
-        <button className="gl-button" type="button" onClick={onClose}><ChevronLeft size={16} aria-hidden="true" /> Guest list</button>
+        <button className="gl-button" type="button" onClick={onClose}>
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" aria-hidden="true">
+            <path d="M10 3.5 5.5 8l4.5 4.5" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+          Guest list
+        </button>
         <h1 tabIndex={-1} ref={heading}>Seat a party</h1>
         <span translate="no">{title}</span>
         <button className="gl-button" type="button" disabled={!canUndo} onClick={() => { reset(); onUndo(); }}>Undo</button>
