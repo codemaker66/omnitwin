@@ -160,7 +160,7 @@
   .vv-co { padding: 0; --co-gutter: 13px; }
   .vv-co__sheet { height: 100dvh; max-height: none; border: 0; border-radius: 0; }
   .vv-co__top { padding-top: max(8px, env(safe-area-inset-top)); padding-bottom: 7px; }
-  .vv-co__top p { font-size: 10px; }
+  .vv-co__top p { font-size: 11px; }
   .vv-co__top h2 { font-size: 26px; }
   .vv-co__workspace { grid-template-columns: 1fr; grid-template-rows: min(41dvh, 400px) minmax(0, 1fr); }
   .vv-co__drawing { padding-top: 9px; border: 0; }

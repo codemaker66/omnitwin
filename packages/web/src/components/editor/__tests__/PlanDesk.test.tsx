@@ -65,6 +65,23 @@ describe("the editable 2D desk", () => {
     expect(useEditorStore.getState().objects).toEqual(next);
   });
 
+  it("steps back from the current operation before the panel and the selection", () => {
+    const key = screen.getByRole("button", { name: "Furniture" });
+    const id = useEditorStore.getState().selectedObjectId;
+    expect(id).toBeTruthy();
+    fireEvent.click(key);
+    fireEvent.click(screen.getByRole("button", { name: "Round table" }));
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(key.getAttribute("aria-expanded")).toBe("true");
+    expect(screen.getByRole("button", { name: "Round table" }).getAttribute("aria-pressed")).toBe("false");
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(key.getAttribute("aria-expanded")).toBe("false");
+    expect(document.activeElement).toBe(key);
+    expect(useEditorStore.getState().selectedObjectId).toBe(id);
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(useEditorStore.getState().selectedObjectId).toBeNull();
+  });
+
   it("keeps geometry unchanged for unparseable distances and refused wall crossings", () => {
     const { objects } = useEditorStore.getState();
     const input = screen.getByLabelText("Right edge gap");

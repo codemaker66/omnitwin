@@ -75,11 +75,11 @@ afterEach(() => {
 });
 
 describe("the event question in the planner's page", () => {
-  it("opens from the phone's event name in the 2D plan, and never on its own as the view changes", () => {
+  it("opens from the phone's event name in the 2D plan, and never on its own as the view changes", async () => {
     openDraft("wedding");
     renderPlanner();
     fireEvent.click(screen.getByRole("button", { name: "Switch view" }));
-    expect(screen.getByTestId("mock-blueprint")).toBeTruthy();
+    expect(await screen.findByTestId("mock-blueprint")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "The event: Wedding. Change it" }));
     expect(asking()).not.toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Keep it as it is" }));
@@ -89,12 +89,12 @@ describe("the event question in the planner's page", () => {
     expect(asking()).toBeNull();
   });
 
-  it("asks a new layout in the 3D view, and keeps asking if the view changes under it (a 3D view that cannot draw goes on in 2D)", () => {
+  it("asks a new layout in the 3D view, and keeps asking if the view changes under it (a 3D view that cannot draw goes on in 2D)", async () => {
     openDraft();
     renderPlanner();
     expect(asking()).not.toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Switch view" }));
-    expect(screen.getByTestId("mock-blueprint")).toBeTruthy();
+    expect(await screen.findByTestId("mock-blueprint")).toBeTruthy();
     expect(asking()).not.toBeNull();
   });
 

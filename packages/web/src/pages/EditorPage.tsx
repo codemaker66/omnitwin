@@ -23,7 +23,7 @@ import { ObjectNotePanel } from "../components/editor/ObjectNotePanel.js";
 import { EventDetailsPanel } from "../components/editor/EventDetailsPanel.js";
 import { TruthModeIndicator } from "../components/truth/TruthModeIndicator.js";
 import { FloatingWidgetFrame } from "../components/shared/FloatingWidgetFrame.js";
-import { BlueprintPage } from "./BlueprintPage.js";
+import { ActivityStatus } from "../components/shared/Activity.js";
 import {
   buildPlannerTruthSummary,
   isTruthModeUiEnabled,
@@ -819,7 +819,14 @@ function PlannerChrome(): React.ReactElement {
     setMountedPlannerChrome(chrome);
     return () => { setMountedPlannerChrome(null); };
   }, [chrome]);
-  if (chrome === "v1") return <PlannerCommsLayer />;
+  // Keep the drawing's stock and room controls off the 3D startup path.
+  // Suspend the desk and its toolbars together so their portal hosts exist
+  // when the notes and handoff controls look for them.
+  if (chrome === "v1") return (
+    <Suspense fallback={<ActivityStatus>Opening the drawing…</ActivityStatus>}>
+      <PlannerCommsLayer />
+    </Suspense>
+  );
   const media = resolveArrivalMedia({ pathname: location.pathname, search: location.search });
   return (
     <Suspense
@@ -846,6 +853,11 @@ function PlannerChrome(): React.ReactElement {
  * (PlanDrawingSwitch) here so the cards offer "Continue in the drawing".
  */
 const NO_2D_VIEW: PlannerWork = { continueIn2d: null };
+
+const BlueprintPage = lazy(async () => {
+  const module = await import("./BlueprintPage.js");
+  return { default: module.BlueprintPage };
+});
 
 /** The HUD (13 Nov 2026: the hall as one picture, and one shelf), loaded only behind `?chrome=hud`. */
 const PlannerHud = lazy(async () => {
@@ -1011,7 +1023,7 @@ function PlannerCommsLayer(): React.ReactElement {
       </div>
       <EventDetailsPanel open={eventDetailsOpen} onClose={() => { setEventDetailsOpen(false); }} />
       <ObjectNotePanel embedded={viewMode === "2d" || !mobile} mobile={mobile} viewMode={viewMode} />
-      <SaveSendPanel inDrawing={viewMode === "2d" && !mobile} avoidRightDock={viewMode === "3d" && !mobile} embedded={viewMode === "3d" && !mobile} />
+      <SaveSendPanel avoidRightDock={viewMode === "3d" && !mobile} inDrawing={viewMode === "2d" && !mobile} embedded={viewMode === "3d" && !mobile} />
       <SubmitForReviewPanel />
       {!mobile && showStandaloneTruthIndicator && <TruthModeIndicator summary={truthSummary} />}
       {saveError !== null ? (

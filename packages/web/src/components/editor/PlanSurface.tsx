@@ -3,6 +3,7 @@ import type { EditorObject } from "../../stores/editor-store.js";
 import { assetForObject, editorPositionToBlueprintPoint } from "../../lib/blueprint/adapt.js";
 import type { BlueprintItem, BlueprintScene, Point } from "../../lib/blueprint/types.js";
 import { normalizeFurnitureScale } from "../../lib/furniture-scale.js";
+import { useEscapeLayer } from "../../lib/planner-keys.js";
 import { PlanArchitecture } from "./PlanArchitecture.js";
 
 export interface PieceLabels {
@@ -47,10 +48,24 @@ export function PlanSurface({ scene, objects, tableNumbers, selection, zoom, set
   const pinch = useRef<{ distance: number; zoom: number } | null>(null);
   const [delta, setDelta] = useState(zero);
   const [pan, setPan] = useState(zero);
+  const [drawingScale, setDrawingScale] = useState(0);
   const { widthM: width, lengthM: height } = scene.room;
   const vbW = width + 2 * pad, vbH = height + 2 * pad;
   const panX = Math.sign(pan.x) * Math.min(Math.abs(pan.x), Math.max(0, (zoom - 1) * vbW / 2));
   const panY = Math.sign(pan.y) * Math.min(Math.abs(pan.y), Math.max(0, (zoom - 1) * vbH / 2));
+  // Distances are drawn in metres. Keep the annotation at the same readable
+  // screen size through zoom and resize, including on a narrow phone.
+  useEffect(() => {
+    const el = svg.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(([entry]) => {
+      if (!entry) return;
+      setDrawingScale(Math.min(entry.contentRect.width / vbW, entry.contentRect.height / vbH));
+    });
+    observer.observe(el);
+    return () => { observer.disconnect(); };
+  }, [vbW, vbH]);
+  const pixelsPerMetre = drawingScale * zoom;
   const live = delta !== zero && drag.current?.source === objects;
   function cancel(): void {
     drag.current = null;
@@ -58,6 +73,10 @@ export function PlanSurface({ scene, objects, tableNumbers, selection, zoom, set
     pinch.current = null;
     setDelta(zero);
   }
+  useEscapeLayer("operation", {
+    open: () => drag.current !== null || pinch.current !== null,
+    onEscape: cancel,
+  });
   useEffect(() => {
     window.addEventListener("blur", cancel);
     return () => { window.removeEventListener("blur", cancel); };
@@ -180,7 +199,6 @@ export function PlanSurface({ scene, objects, tableNumbers, selection, zoom, set
     onPointerDown={down} onPointerUp={up} onPointerMove={travel} onPointerCancel={cancel}
     onLostPointerCapture={e => { if (drag.current?.pointer === e.pointerId) cancel(); }}
     onKeyDown={e => {
-      if (e.key === "Escape") { cancel(); select(null); return; }
       if (e.key === " " || e.key === "Enter") {
         const id = e.target instanceof Element ? e.target.closest("[data-piece]")?.getAttribute("data-piece") ?? null : null;
         if (id !== null) { e.preventDefault(); select(id); }
@@ -201,7 +219,11 @@ export function PlanSurface({ scene, objects, tableNumbers, selection, zoom, set
       {gap && !live && gap.right >= 0 && <g className="pd-gap" pointerEvents="none">
         <path d={`M${String(gap.to.x)} ${String(gap.from.y)}V-1.06H${String(width)}V-.15`} />
         <path d={`M${String(gap.to.x)} -1.17v.22M${String(width)} -1.17v.22`} />
-        <text x={Math.min(width-.4,(gap.to.x+width)/2)} y="-1.19">{gap.right.toFixed(3)} m</text>
+        {pixelsPerMetre >= 12 && width * pixelsPerMetre >= 80 && (
+          <text transform={`translate(${String(Math.min(width - 31 / pixelsPerMetre, (gap.to.x + width) / 2))} ${String(Math.max(-1.2, -pad + 13 / pixelsPerMetre))}) scale(${String(1 / pixelsPerMetre)})`}>
+            {gap.right.toFixed(3)} m
+          </text>
+        )}
       </g>}
     </g>
   </svg>;

@@ -62,7 +62,7 @@ describe("EditorPage cockpit", () => {
         <Routes><Route path="/plan/:code" element={<EditorPage />} /></Routes>
       </MemoryRouter>);
       expect(await screen.findByTestId("mock-blueprint")).toBeTruthy();
-      expect(usePlannerArrivalStore.getState().phase).toBe("revealed");
+      await waitFor(() => { expect(usePlannerArrivalStore.getState().phase).toBe("revealed"); });
       expect(localStorage.getItem(key)).toBe("hud");
     } finally {
       if (original === null) localStorage.removeItem(key);
@@ -85,6 +85,7 @@ describe("EditorPage cockpit", () => {
     act(() => { useCockpitStore.getState().setLayerMode("splat"); });
     expect(screen.getByTestId("consumer-truth").getAttribute("data-capture")).toBe("staged");
     fireEvent.click(screen.getByRole("button", { name: "Show test plan" }));
+    expect(await screen.findByTestId("mock-blueprint")).toBeTruthy();
     expect(screen.getByTestId("consumer-truth").getAttribute("data-capture")).toBe("none");
     expect(screen.getByTestId("consumer-truth").textContent).toBe("2D planning geometry");
   });
@@ -103,7 +104,7 @@ describe("EditorPage cockpit", () => {
     );
     await waitFor(() => { expect(screen.getByTestId("planner-cockpit")).toBeTruthy(); });
     fireEvent.click(screen.getByRole("button", { name: "Continue in 2D" }));
-    expect(screen.getByTestId("mock-blueprint")).toBeTruthy();
+    expect(await screen.findByTestId("mock-blueprint")).toBeTruthy();
     expect(screen.queryByTestId("planner-cockpit")).toBeNull();
     expect(pathname).toBe("/plan/cfg-1");
     expect(useEditorStore.getState().objects).toBe(objects);

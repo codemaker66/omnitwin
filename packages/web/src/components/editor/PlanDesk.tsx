@@ -17,6 +17,7 @@ import { useAuthStore } from "../../stores/auth-store.js";
 import { useLayoutLiveStore } from "../../stores/layout-live-store.js";
 import { useSelectionStore } from "../../stores/selection-store.js";
 import { useRoomDimensionsStore } from "../../stores/room-dimensions-store.js";
+import { useEscapeLayer } from "../../lib/planner-keys.js";
 import { useStoreStock } from "../planner-chrome/store-figures.js";
 import { ActivityIndicator } from "../shared/Activity.js";
 import { editorToPlacedItem, scheduleAutoSave } from "./EditorBridge.js";
@@ -84,6 +85,7 @@ export function PlanDesk({ scene, mobile, onRoom, plannedGuests, onGuestsDelta, 
   const [changing, setChanging] = useState(false);
   const [targeting, setTargeting] = useState(false);
   const details = useRef<HTMLDetailsElement>(null);
+  const furnitureKey = useRef<HTMLButtonElement>(null);
   const sets = useMemo(() => changeoverSets(objects), [objects]);
   const numbers = useMemo(() => {
     const map = new Map<string, number>();
@@ -108,6 +110,17 @@ export function PlanDesk({ scene, mobile, onRoom, plannedGuests, onGuestsDelta, 
     cancel();
     selectDeskPiece(next);
   }
+  useEscapeLayer("selection", { open: !changing && id !== null, onEscape: () => { selectDeskPiece(null); } });
+  useEscapeLayer("panel", { open: !changing && adding, onEscape: cancel, returnFocusTo: furnitureKey });
+  useEscapeLayer("popover", {
+    open: () => !changing && details.current?.open === true,
+    onEscape: () => { if (details.current) details.current.open = false; },
+    returnFocusTo: () => details.current?.querySelector("summary") ?? null,
+  });
+  useEscapeLayer("operation", {
+    open: !changing && (targeting || piece !== null),
+    onEscape: () => { setTargeting(false); setPiece(null); setError(""); },
+  });
   function move(key: string, delta: Point, source: readonly EditorObject[]): void {
     const s = useEditorStore.getState();
     if (deskLocked(s) || useLayoutLiveStore.getState().overlay.size > 0 || isEditorGestureActive()
@@ -133,9 +146,7 @@ export function PlanDesk({ scene, mobile, onRoom, plannedGuests, onGuestsDelta, 
   const currentPiece = catalogue.find(row => row[0] === piece);
   const max = piece === "round-table-6ft" ? 12 : piece === "trestle-6ft" ? 8 : 0;
   return (
-    <div className={mobile ? "bp-root pd pd-phone" : "bp-root pd"} data-register="ivory" onKeyDown={e => {
-      if (e.key === "Escape" && !changing && !e.defaultPrevented) cancel();
-    }}>
+    <div className={mobile ? "bp-root pd pd-phone" : "bp-root pd"} data-register="ivory">
       <header className="bp-chrome pd-head">
         <div className="pd-brand"><span>Venviewer</span><PlanRooms /></div>
         {onRoom && <div role="group" aria-label="View mode" className="pd-views">
@@ -147,7 +158,7 @@ export function PlanDesk({ scene, mobile, onRoom, plannedGuests, onGuestsDelta, 
             onClick={() => { cancel(); useEditorStore.getState().undo(); }}><Undo2 size={18}/></button>
           <button type="button" title="Redo (⌘⇧Z)" aria-label="Redo" disabled={readOnly || !canRedo(history)}
             onClick={() => { cancel(); useEditorStore.getState().redo(); }}><Redo2 size={18}/></button>
-          <button className="pd-add" type="button" aria-expanded={adding} disabled={readOnly}
+          <button ref={furnitureKey} className="pd-add" type="button" aria-expanded={adding} disabled={readOnly}
             onClick={() => { cancel(); setAdding(!adding); }}><Plus size={19}/> Furniture</button>
         </div>
       </header>
