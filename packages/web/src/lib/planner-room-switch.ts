@@ -2,10 +2,12 @@
 // The slate's room switch (QoL D-X3). Opening another room keeps the same
 // planner page: /plan/<layout> becomes /plan?space=<room>. The page's
 // bootstrap only opens a room's layout when no layout is open, so on its own
-// the switch changed the address and nothing else. The switch therefore says,
-// in the navigation's state, which layout it is leaving, and the page closes
-// that one (the bootstrap then opens the room). Only that layout is closed:
-// the one the bootstrap opens at the same address stays.
+// the switch changed the address and nothing else. The page now leaves any
+// layout open at such an address that its own bootstrap did not open there
+// (pages/EditorPage.tsx); the bootstrap then opens the room. The switch also
+// says, in the navigation's state, which layout it is leaving: the page leaves
+// that one even when its own bootstrap opened it, and the layout the bootstrap
+// opens for the room stays.
 //
 // The slate settles the leaving layout's work before it navigates (saved,
 // kept on this device, or the person chose to go without it), and approves

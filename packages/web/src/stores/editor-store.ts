@@ -2849,6 +2849,16 @@ export function saveBeforeLayoutChange(timeoutMs: number = LAYOUT_CHANGE_SAVE_MS
 }
 
 /**
+ * A leaving cut short has taken back the note its answer left about the layout
+ * still open. That answer is forgotten with the note, so the next leaving of
+ * the layout tries the save again and notes afresh: a remembered "kept" would
+ * close the layout with nothing said about work that is only on this device.
+ */
+export function forgetLayoutChangeAttempt(): void {
+  layoutChangeAttempt = null;
+}
+
+/**
  * Close the open layout at a boundary in this page (the slate's room switch),
  * as a load of another layout would: the open gesture is sealed into the
  * action log and the log's unsent tail is sent against the last saved
