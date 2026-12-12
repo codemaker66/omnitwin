@@ -3,6 +3,8 @@ import { beginActionLogForConfig, closeLayout, useEditorStore } from "../editor-
 import { useActionLogStore } from "../action-log-store.js";
 import { flushActionLog, resetActionLogSyncForTests } from "../action-log-sync.js";
 import { postActionBatch } from "../../api/action-log.js";
+import type { Configuration, PlacedObject } from "../../api/configurations.js";
+import { useAuthStore, type AuthUser } from "../auth-store.js";
 import { useSelectionStore } from "../selection-store.js";
 
 // ---------------------------------------------------------------------------
@@ -15,7 +17,8 @@ import { useSelectionStore } from "../selection-store.js";
 // ---------------------------------------------------------------------------
 
 vi.mock("../../api/configuration-conflict.js", () => ({ parseRevisionConflict: vi.fn(() => null) }));
-vi.mock("../../api/configurations.js", () => ({
+vi.mock("../../api/configurations.js", async (importOriginal) => ({
+  ...await importOriginal<typeof import("../../api/configurations.js")>(),
   getConfig: vi.fn(),
   getPublicConfig: vi.fn(),
   createPublicConfig: vi.fn(),
@@ -191,5 +194,67 @@ describe("editor-store action log emission", () => {
       ["cfg-log-test", ["object.place"]],
       ["cfg-log-test", ["object.update", "object.remove"]],
     ]);
+  });
+});
+
+describe("the change record when another layout is loaded during an upload", () => {
+  const GRAND_HALL_LAYOUT = "00000000-0000-4000-8000-00000000c0f1";
+  const SALOON_LAYOUT = "00000000-0000-4000-8000-00000000c0f2";
+  const VENUE = "00000000-0000-4000-8000-0000000000a1";
+  const ASSET = "9a6c1f3e-0000-4000-8000-0000000000aa";
+  const [T1, T2, T3] = ["00000000-0000-4000-8000-000000000001", "00000000-0000-4000-8000-000000000002", "00000000-0000-4000-8000-000000000003"];
+  const ME: AuthUser = { id: "user-fiona", email: "planner@example.test", role: "planner", platformRole: "none", venueId: VENUE, name: "Fiona" };
+  function wire(id: string, positionX: number, configurationId = GRAND_HALL_LAYOUT): PlacedObject {
+    return { id, configurationId, assetDefinitionId: ASSET, positionX: positionX.toFixed(3), positionY: "0.000", positionZ: "1.000",
+      rotationX: "0.00000", rotationY: "0.00000", rotationZ: "0.00000", scale: "1.000", sortOrder: 0, metadata: null };
+  }
+  function layout(id: string, spaceId: string, revision: number, objects: readonly PlacedObject[]): Configuration {
+    return { id, spaceId, venueId: VENUE, userId: ME.id, name: "Dinner", isPublicPreview: false, revision, objects: [...objects], updatedAt: "2026-10-27T20:00:00.000Z" };
+  }
+  const turns = async (): Promise<void> => { for (let n = 0; n < 8; n += 1) await new Promise((resolve) => { setTimeout(resolve, 0); }); };
+
+  it("still delivers every change of the first layout when the upload in flight fails after the next layout loads", async () => {
+    const configurations = await import("../../api/configurations.js");
+    useAuthStore.getState().setUser(ME);
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    resetActionLogSyncForTests();
+    store().reset();
+    useActionLogStore.getState().reset();
+    postActionBatchMock.mockReset();
+    const held = new Set<string>();
+    let failFirst: (() => void) | undefined;
+    postActionBatchMock.mockImplementation((_configId, batch) => {
+      if (postActionBatchMock.mock.calls.length === 1) {
+        return new Promise((_resolve, reject) => { failFirst = () => { reject(new Error("Network error")); }; });
+      }
+      for (const action of batch.actions as readonly { readonly id: string }[]) held.add(action.id);
+      return Promise.resolve({ accepted: batch.actions.length, duplicates: 0 });
+    });
+    try {
+      // The Grand Hall opened, one table moved and saved (its upload begins), two more changes not yet saved.
+      vi.mocked(configurations.getConfig).mockResolvedValueOnce(layout(GRAND_HALL_LAYOUT, "00000000-0000-4000-8000-000000000051", 2, [wire(T1, 1), wire(T2, 2), wire(T3, 3)]));
+      await store().loadConfiguration(GRAND_HALL_LAYOUT, true);
+      store().updateObject(T1, { positionX: 10 });
+      vi.mocked(configurations.authBatchSave).mockResolvedValueOnce({ objects: [wire(T1, 10), wire(T2, 2), wire(T3, 3)], revision: 3 });
+      await store().saveToServer(true);
+      store().bumpHistoryEpoch();
+      store().updateObject(T2, { positionX: 20 });
+      store().bumpHistoryEpoch();
+      store().removeObject(T3);
+
+      // The Saloon is loaded while the Grand Hall's upload is in flight; then that upload fails.
+      vi.mocked(configurations.authBatchSave).mockResolvedValueOnce({ objects: [wire(T1, 10), wire(T2, 20)], revision: 4 });
+      vi.mocked(configurations.getConfig).mockResolvedValueOnce(layout(SALOON_LAYOUT, "00000000-0000-4000-8000-000000000052", 4, [wire("00000000-0000-4000-8000-0000000000b1", 2, SALOON_LAYOUT)]));
+      await store().loadConfiguration(SALOON_LAYOUT, true);
+      failFirst?.();
+      await turns();
+
+      expect(postActionBatchMock.mock.calls.map(([configId]) => configId)).toEqual([GRAND_HALL_LAYOUT, GRAND_HALL_LAYOUT]);
+      expect(held.size).toBe(3);
+    } finally {
+      useAuthStore.getState().setUser(null);
+      postActionBatchMock.mockReset();
+      postActionBatchMock.mockImplementation((_configId, batch) => Promise.resolve({ accepted: batch.actions.length, duplicates: 0 }));
+    }
   });
 });

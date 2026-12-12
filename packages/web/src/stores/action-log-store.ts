@@ -44,8 +44,9 @@ interface ActionLogState {
    *  after it. Never counted as recorded; a new layout does not clear them,
    *  signing out does (forgetSetAside). */
   readonly setAside: readonly SetAsideAction[];
-  /** Counts the logs opened: a new one each time another layout opens, so a
-   *  log replaced by a later one is told from the log still open. */
+  /** Which log is open, by the count of logs opened in this page (0 before
+   *  the first): a new one each time another layout opens, so a log replaced
+   *  by a later one is told from the log still open. */
   readonly generation: number;
 }
 
@@ -72,6 +73,10 @@ interface ActionLogActions {
 
 const INITIAL_STATE: ActionLogState = { configId: null, entries: [], sentCount: 0, setAside: [], generation: 0 };
 
+/** Logs opened in this page, never counted back, a reset included: a log
+ *  opened after a reset is never taken for one opened before it. */
+let logsOpened = 0;
+
 /** The cursor moved on over set-aside entries that sit right at it. */
 function pastSetAside(state: ActionLogState, sentCount: number): number {
   const aside = new Set(state.setAside.filter((item) => item.configId === state.configId).map((item) => item.action.id));
@@ -85,7 +90,8 @@ export const useActionLogStore = create<ActionLogState & ActionLogActions>()((se
 
   beginLog: (configId) => {
     if (get().configId === configId) return;
-    set((state) => ({ configId, entries: [], sentCount: 0, generation: state.generation + 1 }));
+    logsOpened += 1;
+    set({ configId, entries: [], sentCount: 0, generation: logsOpened });
   },
 
   append: (action) => {

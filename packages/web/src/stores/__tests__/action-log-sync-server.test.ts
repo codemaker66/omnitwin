@@ -505,6 +505,135 @@ describe("an upload in flight loses nothing, and never holds the layout for ever
     await flushing;
   });
 
+  it("gives what a save handed over one attempt of its own when the upload in flight fails after another layout opened", async () => {
+    open(LAYOUT, [entry(1)]);
+    const recorded: string[] = [];
+    const api = newApi(recorded);
+    let failFirst: (() => void) | undefined;
+    const post = vi.fn<ActionLogPost>((configId, batch) => (post.mock.calls.length === 1
+      ? new Promise((_resolve, reject) => { failFirst = () => { reject(new ApiError(0, "Network error", "NETWORK_ERROR")); }; })
+      : api(configId, batch)));
+    const flushing = flushActionLog({ revision: 1, post });
+    useActionLogStore.getState().append(entry(2));
+    useActionLogStore.getState().append(entry(3));
+    void flushActionLog({ revision: 2, post });
+    open(OTHER_LAYOUT, []);
+
+    failFirst?.();
+    await flushing;
+    expect(vi.mocked(post).mock.calls.map(([configId]) => configId)).toEqual([LAYOUT, LAYOUT]);
+    expect(requests(post)).toEqual([[entry(1).id], [entry(1).id, entry(2).id, entry(3).id]]);
+    expect(recorded).toEqual([entry(1).id, entry(2).id, entry(3).id]);
+  });
+
+  it("gives it that attempt when the upload in flight never answers and the 30 seconds pass after another layout opened", async () => {
+    vi.useFakeTimers();
+    try {
+      open(LAYOUT, [entry(1)]);
+      const recorded: string[] = [];
+      const api = newApi(recorded);
+      const post = vi.fn<ActionLogPost>((configId, batch) => (post.mock.calls.length === 1 ? new Promise(() => undefined) : api(configId, batch)));
+      void flushActionLog({ revision: 1, post });
+      useActionLogStore.getState().append(entry(2));
+      useActionLogStore.getState().append(entry(3));
+      void flushActionLog({ revision: 2, post });
+      open(OTHER_LAYOUT, []);
+
+      await vi.advanceTimersByTimeAsync(30_000);
+      await vi.waitFor(() => { expect(recorded).toEqual([entry(1).id, entry(2).id, entry(3).id]); });
+      expect(vi.mocked(post).mock.calls.map(([configId]) => configId)).toEqual([LAYOUT, LAYOUT]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("makes that attempt once: when every request fails, exactly two are sent", async () => {
+    open(LAYOUT, [entry(1)]);
+    let failFirst: (() => void) | undefined;
+    const post = vi.fn<ActionLogPost>(() => (post.mock.calls.length === 1
+      ? new Promise((_resolve, reject) => { failFirst = () => { reject(new ApiError(0, "Network error", "NETWORK_ERROR")); }; })
+      : Promise.reject(new ApiError(0, "Network error", "NETWORK_ERROR"))));
+    const flushing = flushActionLog({ revision: 1, post });
+    useActionLogStore.getState().append(entry(2));
+    void flushActionLog({ revision: 2, post });
+    open(OTHER_LAYOUT, []);
+
+    failFirst?.();
+    await flushing;
+    expect(post).toHaveBeenCalledTimes(2);
+  });
+
+  it("sends what a save kept from a layout's first log after that layout was reopened as a new log", async () => {
+    const { post, answer } = heldUploads();
+    open(LAYOUT, [entry(1)]);
+    const flushing = flushActionLog({ revision: 1, post });
+    useActionLogStore.getState().append(entry(2));
+    useActionLogStore.getState().append(entry(3));
+    void flushActionLog({ revision: 2, post });
+    open(OTHER_LAYOUT, [entry(10)]);
+    open(LAYOUT, [entry(4)]);
+    void flushActionLog({ revision: 3, post });
+
+    answer();
+    await vi.waitFor(() => { expect(requests(post)).toHaveLength(2); });
+    expect(vi.mocked(post).mock.calls[1]?.[0]).toBe(LAYOUT);
+    expect(requests(post)[1]).toEqual([entry(2).id, entry(3).id, entry(4).id]);
+    answer();
+    await flushing;
+  });
+
+  it("sends what the latest of two saves during one upload found, after another layout opened", async () => {
+    const { post, answer } = heldUploads();
+    open(LAYOUT, [entry(1)]);
+    const flushing = flushActionLog({ revision: 1, post });
+    useActionLogStore.getState().append(entry(2));
+    void flushActionLog({ revision: 2, post });
+    useActionLogStore.getState().append(entry(3));
+    void flushActionLog({ revision: 3, post });
+    open(OTHER_LAYOUT, []);
+
+    answer();
+    await vi.waitFor(() => { expect(requests(post)).toHaveLength(2); });
+    expect(requests(post)[1]).toEqual([entry(2).id, entry(3).id]);
+    answer();
+    await flushing;
+  });
+
+  it("keeps what a save absorbed when the log store was reset and the same layout reopened", async () => {
+    const { post, answer } = heldUploads();
+    open(LAYOUT, [entry(1)]);
+    const flushing = flushActionLog({ revision: 1, post });
+    useActionLogStore.getState().append(entry(2));
+    void flushActionLog({ revision: 2, post });
+    useActionLogStore.getState().reset();
+    open(LAYOUT, []);
+
+    answer();
+    await vi.waitFor(() => { expect(requests(post)).toHaveLength(2); });
+    expect(requests(post)[1]).toEqual([entry(2).id]);
+    answer();
+    await flushing;
+  });
+
+  it("leaves no timer behind after an answer, a failure, the 30 seconds, or a post that throws at once", async () => {
+    vi.useFakeTimers();
+    try {
+      open(LAYOUT, [entry(1)]);
+      await flushActionLog({ revision: 1, post: newApi([]) });
+      expect(vi.getTimerCount()).toBe(0);
+      useActionLogStore.getState().append(entry(2));
+      await flushActionLog({ revision: 2, post: vi.fn<ActionLogPost>(() => Promise.reject(new ApiError(503, "Unavailable", "UNAVAILABLE"))) });
+      expect(vi.getTimerCount()).toBe(0);
+      void flushActionLog({ revision: 3, post: vi.fn<ActionLogPost>(() => new Promise(() => undefined)) });
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(vi.getTimerCount()).toBe(0);
+      await flushActionLog({ revision: 4, post: vi.fn<ActionLogPost>(() => { throw new Error("thrown at once"); }) });
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("bounds an upload at 30 seconds, aborts it, and treats it as a network failure: the next save sends the same entries", async () => {
     expect(ACTION_LOG_UPLOAD_TIMEOUT_MS).toBe(30_000);
     vi.useFakeTimers();

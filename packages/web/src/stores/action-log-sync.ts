@@ -109,8 +109,15 @@ async function fly(
       const outcome = await flushUnsent(configId, revision, options.post, entries, flight.settled);
       const again = flight.again;
       flight.again = null;
-      // A failed upload ends the flight; the next save tries again.
-      if (outcome === "waiting" || again === null) break;
+      if (again === null) break;
+      // A failed upload ends the flight while its log is still the open one:
+      // the entries wait in the store for the next save. Once another log has
+      // opened, what a save handed over has no other way out, so it gets one
+      // request of its own, as it would have without this upload in the air.
+      // Only an absorbed save sets `again`, so this is never a loop.
+      const now = useActionLogStore.getState();
+      const orphaned = [...flight.kept.keys()].some((generation) => now.configId !== configId || generation !== now.generation);
+      if (outcome === "waiting" && !orphaned) break;
       entries = followUp(configId, flight);
       if (entries.length === 0) break;
       revision = again;
