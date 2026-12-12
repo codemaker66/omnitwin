@@ -59,7 +59,7 @@ on:
   push:
     branches: [master, 'release/**']
   pull_request:
-    branches: [master, 'release/**']
+    branches: [master, 'release/**', 'claude/ci-fast-paths-proof-base-scope-fails']
 
 # Cancel any in-flight runs for the same ref when a new commit lands —
 # saves CI minutes when force-pushing or rapid-iterating on a PR.
@@ -165,7 +165,7 @@ jobs:
         id: trust
         if: github.event_name == 'pull_request'
         env:
-          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          DEFAULT_BRANCH: claude/ci-fast-paths-proof-base-scope-fails
         run: |
           # The first parent of the merge commit, only when it has exactly two.
           BASE_SHA=$(git cat-file -p HEAD | awk 'BEGIN { header = 1 } header && $0 == "" { header = 0 } header && $1 == "parent" { count++; if (count == 1) first = $2 } END { if (count == 2) print first }')
@@ -217,6 +217,9 @@ jobs:
             echo "::warning::The committed-source policy refuses the head, so every job runs and the browser release gate refuses."
             echo "passed=false" >> "$GITHUB_OUTPUT"
           fi
+
+      - name: Proof only, the scope job fails after it has decided
+        run: exit 1
 
   audit:
     name: Security Audit

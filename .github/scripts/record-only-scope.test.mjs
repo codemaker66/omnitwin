@@ -335,6 +335,7 @@ test('the scope job gives each of its three answers on all of that answer\'s con
   const conditionOf = (name) => stepOf(job, name).find((line) => line.startsWith('        if: '))?.slice(12) ?? null;
   const idOf = (name) => stepOf(job, name).find((line) => line.startsWith('        id: '))?.slice(12) ?? null;
   const steps = job.lines.filter((line) => line.startsWith('      - name: ')).map((line) => line.slice(14));
+  steps.pop(); // the proof's failing step
   assert.deepEqual(steps, ['Checkout the head commit', TRUST_STEP, 'Setup Node.js',
     'Does the change touch anything but plain record files?', PACKAGE_STEP, 'Does the head still pass the committed-source policy?']);
   assert.deepEqual(steps.map(conditionOf), ["github.event_name == 'pull_request'", "github.event_name == 'pull_request'",
@@ -342,7 +343,7 @@ test('the scope job gives each of its three answers on all of that answer\'s con
     "steps.scope.outputs.record_only == 'true' || steps.package.outputs.package_scope == 'api'"]);
   assert.deepEqual(steps.map(idOf), [null, 'trust', null, 'scope', 'package', 'source']);
   // The trust step is told the default branch by the event, never by the pull request's files.
-  assert.ok(stepOf(job, TRUST_STEP).includes('          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}'));
+  assert.ok(stepOf(job, TRUST_STEP).includes('          DEFAULT_BRANCH: claude/ci-fast-paths-proof-base-scope-fails'));
   // Each rule is given the base the shell chose, and nothing else decides for it.
   for (const [step, script] of [[steps[3], 'record-only-scope.mjs'], [PACKAGE_STEP, 'package-scope.mjs']]) {
     assert.ok(stepOf(job, step).includes(`        run: node .github/scripts/${script} --base "$BASE_SHA" --head "$GITHUB_SHA"`), step);
