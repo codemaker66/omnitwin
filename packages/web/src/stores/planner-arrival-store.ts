@@ -1,12 +1,14 @@
 // ---------------------------------------------------------------------------
-// Planner arrival store — coordinates one continuous, zero-flash threshold
-// across route chunk load, bootstrap API resolution, WebGPU init, shader
-// precompile, room textures/relief, and the first GPU-acknowledged frames.
+// Planner arrival store — coordinates ONE continuous, zero-flash threshold
+// across route chunk load, bootstrap API resolution, `/plan` -> `/plan/:code`
+// handoff, WebGPU init, shader precompile, room textures/relief, and the
+// first GPU-acknowledged frames.
 //
 // Default phase is "inactive" so standalone scene tests and dev labs mount
-// without waiting on a curtain. EditorPage begins an arrival session on mount;
-// PlannerScene promotes it from "covering" to "revealing" only once real
-// rendered pixels are verified on the GPU (or immediately on error/2D switch).
+// without waiting on a curtain. PlannerArrivalShell (or standalone EditorPage
+// in unit tests) begins one arrival session on entry; PlannerScene promotes
+// it from "covering" to "revealing" only once real rendered pixels are
+// verified on the GPU (or immediately on error/2D switch).
 // ---------------------------------------------------------------------------
 
 import { create } from "zustand";
@@ -20,8 +22,8 @@ export type PlannerArrivalStage =
   | "gpu"
   | "surfaces";
 
-/** How long the compositor dissolve takes before unmounting the curtain, ms. */
-export const THRESHOLD_REVEAL_MS = 620;
+/** How long the quintic ease-out compositor dissolve takes before unmounting, ms. */
+export const THRESHOLD_REVEAL_MS = 760;
 
 /** Shorter dissolve under prefers-reduced-motion, ms. */
 export const THRESHOLD_REDUCED_REVEAL_MS = 160;
@@ -34,6 +36,16 @@ export const THRESHOLD_REDUCED_REVEAL_MS = 160;
  */
 export const THRESHOLD_SAFETY_CAP_MS = 16_000;
 
+export interface PlannerArrivalPatch {
+  readonly stage?: PlannerArrivalStage;
+  readonly roomSlug?: string | null;
+  readonly roomName?: string | null;
+  readonly venueName?: string | null;
+  readonly isTradesHall?: boolean | null;
+  readonly headingOverride?: string | null;
+  readonly workingOverride?: string | null;
+}
+
 export interface PlannerArrivalState {
   readonly phase: PlannerArrivalPhase;
   readonly stage: PlannerArrivalStage;
@@ -42,22 +54,12 @@ export interface PlannerArrivalState {
   readonly roomName: string | null;
   readonly venueName: string | null;
   readonly isTradesHall: boolean | null;
+  readonly headingOverride: string | null;
+  readonly workingOverride: string | null;
   readonly mountedScenes: number;
   readonly sceneMounted: boolean;
-  readonly beginArrival: (initial?: {
-    readonly stage?: PlannerArrivalStage;
-    readonly roomSlug?: string | null;
-    readonly roomName?: string | null;
-    readonly venueName?: string | null;
-    readonly isTradesHall?: boolean | null;
-  }) => number;
-  readonly updateArrival: (patch: {
-    readonly stage?: PlannerArrivalStage;
-    readonly roomSlug?: string | null;
-    readonly roomName?: string | null;
-    readonly venueName?: string | null;
-    readonly isTradesHall?: boolean | null;
-  }) => void;
+  readonly beginArrival: (initial?: PlannerArrivalPatch) => number;
+  readonly updateArrival: (patch: PlannerArrivalPatch) => void;
   readonly registerSceneMount: () => () => void;
   readonly markRevealing: (sessionId?: number) => void;
   readonly finishReveal: (sessionId?: number) => void;
@@ -73,6 +75,8 @@ const INITIAL_STATE = {
   roomName: null as string | null,
   venueName: null as string | null,
   isTradesHall: null as boolean | null,
+  headingOverride: null as string | null,
+  workingOverride: null as string | null,
   mountedScenes: 0,
   sceneMounted: false,
 };
@@ -89,6 +93,8 @@ export const usePlannerArrivalStore = create<PlannerArrivalState>()((set, get) =
       roomName: initial.roomName ?? null,
       venueName: initial.venueName ?? null,
       isTradesHall: initial.isTradesHall ?? null,
+      headingOverride: initial.headingOverride ?? null,
+      workingOverride: initial.workingOverride ?? null,
     });
     return nextSession;
   },
@@ -100,12 +106,16 @@ export const usePlannerArrivalStore = create<PlannerArrivalState>()((set, get) =
     const nextName = patch.roomName !== undefined ? patch.roomName : current.roomName;
     const nextVenue = patch.venueName !== undefined ? patch.venueName : current.venueName;
     const nextTradesHall = patch.isTradesHall !== undefined ? patch.isTradesHall : current.isTradesHall;
+    const nextHeading = patch.headingOverride !== undefined ? patch.headingOverride : current.headingOverride;
+    const nextWorking = patch.workingOverride !== undefined ? patch.workingOverride : current.workingOverride;
     if (
       nextStage === current.stage
       && nextSlug === current.roomSlug
       && nextName === current.roomName
       && nextVenue === current.venueName
       && nextTradesHall === current.isTradesHall
+      && nextHeading === current.headingOverride
+      && nextWorking === current.workingOverride
     ) {
       return;
     }
@@ -115,6 +125,8 @@ export const usePlannerArrivalStore = create<PlannerArrivalState>()((set, get) =
       roomName: nextName,
       venueName: nextVenue,
       isTradesHall: nextTradesHall,
+      headingOverride: nextHeading,
+      workingOverride: nextWorking,
     });
   },
   registerSceneMount: () => {
