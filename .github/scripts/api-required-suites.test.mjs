@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { readShardReceipts, RECEIPT_FILE, requiredSuitesAcrossShards } from './api-required-suites.mjs';
+import { readShardReceipts, RECEIPT_FILE, requiredSuitesAcrossShards, verdictLine } from './api-required-suites.mjs';
 
 const SCRIPT = join(dirname(fileURLToPath(import.meta.url)), 'api-required-suites.mjs');
 const expected = { runId: '48903715857', runAttempt: '2', commitSha: 'a'.repeat(40) };
@@ -109,8 +109,8 @@ test('an artifact that is missing, foreign, unreadable or mislabelled is refused
   assert.throws(() => readShardReceipts(artifacts(t, firstAttempt()), 4, { ...expected, runId: undefined }), /the hosted run is not known/u);
 });
 
-function run(args, env) {
-  const result = spawnSync(process.execPath, [SCRIPT, ...args], { encoding: 'utf8',
+function run(args, env, script = SCRIPT) {
+  const result = spawnSync(process.execPath, [script, ...args], { encoding: 'utf8',
     env: { ...process.env, GITHUB_RUN_ID: expected.runId, GITHUB_RUN_ATTEMPT: expected.runAttempt, GITHUB_SHA: expected.commitSha, ...env } });
   return { status: result.status, stdout: result.stdout, stderr: result.stderr };
 }
@@ -119,6 +119,7 @@ test('the command passes on a complete set of receipts and fails on anything els
   const root = artifacts(t, firstAttempt());
   assert.deepEqual(run(['--artifacts-root', root, '--shards', '4']),
     { status: 0, stdout: 'All 11 required PostgreSQL suites ran every test, each in exactly one of 4 shards (3, 3, 3, 2).\n', stderr: '' });
+  assert.equal(verdictLine({ required: 11, shards: [3, 3, 3, 2] }), 'All 11 required PostgreSQL suites ran every test, each in exactly one of 4 shards (3, 3, 3, 2).');
   // The same receipts read as five shards, or as three, are not a complete set.
   assert.equal(run(['--artifacts-root', root, '--shards', '5']).status, 1);
   const three = run(['--artifacts-root', root, '--shards', '3']);
@@ -133,4 +134,19 @@ test('the command passes on a complete set of receipts and fails on anything els
     const refusedRun = run(bad);
     assert.deepEqual({ status: refusedRun.status, stdout: refusedRun.stdout }, { status: 1, stdout: '' }, JSON.stringify(bad));
   }
+});
+
+test('started through a linked folder, the command still checks: it never exits 0 having checked nothing', (t) => {
+  const root = artifacts(t, firstAttempt());
+  const links = mkdtempSync(join(tmpdir(), 'api-required-suites-link-'));
+  t.after(() => rmSync(links, { recursive: true, force: true }));
+  // A junction needs no privilege on Windows; elsewhere the type is ignored and this is a symlink.
+  const linked = join(links, 'scripts');
+  symlinkSync(dirname(SCRIPT), linked, 'junction');
+  const throughLink = join(linked, basename(SCRIPT));
+  assert.deepEqual(run(['--artifacts-root', root, '--shards', '4'], {}, throughLink),
+    { status: 0, stdout: 'All 11 required PostgreSQL suites ran every test, each in exactly one of 4 shards (3, 3, 3, 2).\n', stderr: '' });
+  const nothingToRead = run(['--artifacts-root', join(root, 'absent'), '--shards', '4'], {}, throughLink);
+  assert.deepEqual({ status: nothingToRead.status, stdout: nothingToRead.stdout }, { status: 1, stdout: '' });
+  assert.match(nothingToRead.stderr, /^Required PostgreSQL suites across the API shards: /u);
 });

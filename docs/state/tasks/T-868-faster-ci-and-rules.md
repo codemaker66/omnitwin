@@ -10,7 +10,7 @@
 - #577, merged 11 December 2026 as 6d823731c. A quick or local-only change stays local. Small changes take a short path. Each task keeps one record file. Routine work runs at high effort.
 - #579, merged 11 December 2026 as e96a81e2b. This file: the first pull request of records alone.
 
-## The second part: the review's follow-ups and a shorter full run (in review)
+## The second part: the review's follow-ups and a shorter full run (#583, in review)
 
 Where the time went, measured on master's run 48903715857 (17.6 minutes):
 
@@ -20,23 +20,28 @@ Where the time went, measured on master's run 48903715857 (17.6 minutes):
 What the pull request changes:
 
 - The API's Vitest runs in four shards, each a job with its own PostgreSQL service. Each shard checks the required PostgreSQL suites in its own report, and a new job requires every one of them to have run every test in exactly one shard.
-- The browser cases run in eight shards, each given a share of the cases that makes the eight take about the same time. The browser release gate still requires every case that needs no GPU from the shards, each once. On the measured times the slowest shard holds 289 seconds of cases, where the slowest of four held 784.
-- The browser shards start once the gate tooling has passed, and the dependency audit no longer installs packages it does not read. With those two a full run fits the hosted runners that may run at once.
-- The release review's follow-ups on #574: the records-only path is taken only for a pull request into the default branch; a tooling test fails when code or config outside `docs/` starts to name the record files; and the comments it asked to be reworded are reworded.
+- The browser cases run in eight shards. Each is given a share of the cases, chosen from measured times so that no shard holds far more than the rest. The browser release gate still requires every case that needs no GPU from the shards, each once.
+- The browser shards start once the gate tooling has passed, and the dependency audit no longer installs packages it does not read. A full run by itself then uses every hosted runner that may run at once.
+- The release review's follow-ups on #574: the records-only path is taken only for a pull request into the default branch; a tooling test fails on a line of code or config outside `docs/` that could be a check reading the record files and has not been looked at; and the comments it asked to be reworded are reworded.
 
 ## Checked
 
 - A failed scope job fails Test and the browser release gate: #576 (closed without merging), run 48643507232.
 - The release review of #574 found no blocker. It tried 33 adversarial commits and 13 planted faults against the fast path, and each failed closed.
 - #574's own run: 48642458705.
-- The second part, before its first run: master's report of the whole API suite, cut as Vitest would cut it into four, passes the shard check in each part and the check across them (95 suites: 20, 23, 23 and 29), and the check across them refuses when one part's receipt is missing. Playwright's own listing of the eight weighted shards holds all 445 cases, each once.
+- The second part's first run, 48988061450, was green in 13.6 minutes against 17.6. Another pull request's run was in flight, and five of the eight browser shards waited one to three minutes for a runner.
+  - The four API shards took 3.7 to 4.6 minutes and the check across them 9 seconds, where the single job took 17.4 minutes. The check across them reported all 95 required suites, each in one shard (20, 23, 23 and 29).
+  - The browser release gate passed on 445 cases, each once, in shards of 117, 26, 37, 85, 11, 53, 89 and 27 cases.
+  - Runner time rose from 94 minutes to 109: the seven added jobs each pay for their own setup.
+- That run's shares came from one earlier run, and by its own times its slowest shard held 423 seconds of cases. The same case took up to half as long again as it had the night before. The shares now in the pull request come from the mean of both runs: on either run's times the slowest shard holds about 350 seconds.
+- An independent review of the first commit found no way for an untested change to read as passed. Its three minor points are fixed in the second commit: the search for readers of the record files is wider and compares each line's words, the web app's shard count is held by a test, and the check across the API shards can no longer exit having checked nothing. Twelve faults planted in a copy of the workflow are each noticed by a tooling test.
 
 ## Notes
 
 - 11 December 2026: this file is the first pull request of records alone (#579).
 - 11 December 2026, the fast path's first live run: run 48846922034 on that pull request finished in 35 seconds. The scope job found `.github` unchanged from its base, the rule found one changed file and called it records only, and the committed-source policy accepted the head. `Test` passed on that decision. Every other job was skipped, the GPU check among them, and all six required checks were satisfied.
-- 12 December 2026: a full run uses every hosted runner that may run at once, so the number of shards is the limit on a shorter run, not the tests. More API or browser shards than this make other jobs wait for a runner.
+- 12 December 2026: a full run by itself uses every hosted runner that may run at once. The number of runners, not the tests, now limits a shorter run: more API or browser shards than this make other jobs wait, and two runs in flight make each other's jobs wait.
 
 ## Open
 
-- Whether a pull request that touches only the web app, or only the API, should skip the other's jobs. It needs a second scope decision that both Test and the browser release gate would have to honour, so it is left for a pull request of its own.
+- Whether a pull request that touches only the web app, or only the API, should skip the other's jobs. It would not shorten one run, since the browser path sets its length, but it would free runners while several runs are in flight. It needs a second scope decision that both Test and the browser release gate would have to honour, so it is left for a pull request of its own.

@@ -110,7 +110,7 @@ test('what cannot be cut is refused', () => {
     assert.throws(() => balancedShares([group], 1), /every group needs a count of tests and a cost/u, JSON.stringify(group));
 });
 
-test('measured times are read from every shard\'s results, one per case, retries added together', (t) => {
+test('measured times are read from every shard\'s results: retries added together, and the mean over runs', (t) => {
   const folder = mkdtempSync(join(tmpdir(), 'e2e-shard-weights-'));
   t.after(() => rmSync(folder, { recursive: true, force: true }));
   const results = (specs) => JSON.stringify({ suites: [{ title: 'a.spec.ts', specs: specs.slice(0, 1), suites: [{ title: 'inner', specs: specs.slice(1) }] }] });
@@ -122,4 +122,8 @@ test('measured times are read from every shard\'s results, one per case, retries
   // A listing has no results, and other files are not read.
   writeFileSync(join(folder, 'playwright-results-1-1-shard-2', 'playwright-report', 'inventory.json'), results([spec('d', [99])]));
   assert.deepEqual([...measuredTimes(folder)].sort(), [['a', 1200], ['b', 750], ['c', 0]]);
+  // A second run of the same cases: each case's time is the mean of the two, and a case only one run holds keeps its own.
+  mkdirSync(join(folder, 'later-run', 'playwright-results-2-1-shard-1', 'playwright-report'), { recursive: true });
+  writeFileSync(join(folder, 'later-run', 'playwright-results-2-1-shard-1', 'playwright-report', 'results.json'), results([spec('a', [1800]), spec('b', [250]), spec('e', [40])]));
+  assert.deepEqual([...measuredTimes(folder)].sort(), [['a', 1500], ['b', 500], ['c', 0], ['e', 40]]);
 });

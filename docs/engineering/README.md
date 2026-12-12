@@ -105,23 +105,31 @@ the task record files and the session logs skips every job but Test, which
 passes on that decision; a push to master is always run in full. The `changes`
 job in `.github/workflows/ci.yml` states the three conditions, and
 `.github/scripts/record-only-scope.mjs` holds the rule for which files count.
-The skip is safe only while no skipped check reads those files. A tooling test
-(`.github/scripts/record-only-scope.test.mjs`) fails when code or config outside
-`docs/` starts to name them: a check that reads them must take them out of
-`RECORD_PATHS` in the same change.
+The skip is safe only while no skipped check reads those files, and a check
+that does must take them out of `RECORD_PATHS` in the same change. A tooling
+test (`.github/scripts/record-only-scope.test.mjs`) searches the tracked code
+and config outside `docs/` for a line that names them, names `docs` as a folder
+by itself, or globs `docs/` or markdown files, and fails on any such line that
+is not listed, by its own words and with a reason, in
+`.github/scripts/record-only-scope.known-mentions.json`. A search cannot find a
+walk that names nothing, such as a tool handed the whole repository: review
+holds those.
 
 The browser cases that need no GPU run in eight shards. The number is
 `BROWSER_POLICY.cpuShards` in `.github/gpu/reconcile-browser.mjs`, and the same
 tooling test holds the workflow's matrix to it. Playwright cuts the ordered
 cases into shards by count, so the workflow gives each shard a share of the
-count (`PWTEST_SHARD_WEIGHTS`) that makes the eight take about the same time.
-To rebalance them after the suite has changed, download a run's shard results
-and run the reporter `.github/scripts/e2e-shard-weights.mjs` (its header gives
-the command), then put the line it prints into the E2E job. The shares never
+count (`PWTEST_SHARD_WEIGHTS`), chosen from measured times so that no shard
+holds far more than the rest. They cannot be made equal: the same case takes
+up to half as long again on one runner as on the next. To rebalance them after
+the suite has changed, download the shard results of two or three runs and run
+the reporter `.github/scripts/e2e-shard-weights.mjs` (its header gives the
+command), then put the line it prints into the E2E job. The shares never
 decide what runs: the browser release gate requires every such case from the
 eight shards, each once. The shards start once the gate tooling has passed. A
-full run then uses every runner that may run at once, so one more shard
-anywhere makes another job wait for a runner.
+full run by itself then uses every runner that may run at once, so one more
+shard anywhere makes another job wait for a runner, and while another run is
+in flight the jobs of both wait.
 
 For local Docker verification (development-only credentials):
 

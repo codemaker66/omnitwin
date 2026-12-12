@@ -1,3 +1,4 @@
+import { realpathSync } from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -392,8 +393,22 @@ export async function runFromArguments(argv: readonly string[]): Promise<number>
   return checkRequiredPostgresSuitesInShard(resolve(reportPath), shard, resolve(receiptPath));
 }
 
-const entry = process.argv[1];
-if (entry !== undefined && import.meta.url === pathToFileURL(resolve(entry)).href) {
+/**
+ * Whether node was started with this file. Node names the main module by its
+ * real path, so a start through a linked folder is compared by real path too:
+ * taken for an import, the file would check nothing and still exit 0.
+ */
+export function startedWithThisFile(entry: string | undefined, moduleUrl: string): boolean {
+  if (entry === undefined) return false;
+  if (moduleUrl === pathToFileURL(resolve(entry)).href) return true;
+  try {
+    return moduleUrl === pathToFileURL(realpathSync(resolve(entry))).href;
+  } catch {
+    return false;
+  }
+}
+
+if (startedWithThisFile(process.argv[1], import.meta.url)) {
   void runFromArguments(process.argv.slice(2)).then(
     (code) => { process.exitCode = code; },
     (error: unknown) => {

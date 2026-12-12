@@ -25,9 +25,9 @@
 #                                   in four shards
 #                  API required suites — every required PostgreSQL suite ran
 #                                   every test, in exactly one of those shards
-#   e2e        — eight CPU shards of about equal running time, with the exact
-#                GPU file excluded before sharding; they start once the gate
-#                tooling has passed
+#   e2e        — eight CPU shards sized by measured running time, with the
+#                exact GPU file excluded before sharding; they start once the
+#                gate tooling has passed
 #   gate-tooling — receipt, inventory, source and worker boundary regressions,
 #                  the scope rule, the shard checks and this workflow's use of
 #                  them, and the Railway watch list's shape (compared with
@@ -187,8 +187,8 @@ jobs:
         # pnpm audit reads pnpm-lock.yaml and asks the registry about it; it
         # needs no installed packages, so this job installs none. It is then
         # done, like the other short jobs, before the browser shards start, and
-        # its runner is free for one of them: a full run uses every runner that
-        # may run at once.
+        # its runner is free for one of them: a full run by itself uses every
+        # runner that may run at once.
         run: pnpm audit --audit-level=moderate
 
   lint:
@@ -612,6 +612,9 @@ jobs:
       fail-fast: false
       matrix:
         shard: [1, 2, 3, 4]
+    # A shard takes about five minutes. One that hangs would otherwise hold its
+    # runner for six hours.
+    timeout-minutes: 20
     # Only checkout uses the token, read-only, and keeps no copy of it (below),
     # so the pull request's own code the tests run cannot read it. No step
     # uses a secret.
@@ -847,15 +850,24 @@ jobs:
           package-manager-cache: false
 
       - name: Download the receipt of every API shard
-        # From every attempt of this run: a shard that passed in an earlier
-        # attempt is not run again when a failed job is, and its receipt stands.
+        # From every attempt of this run. When a failed job is run again by
+        # itself the shards that passed are not run again, and where their
+        # receipts are found they stand. Where they are not (they are kept seven
+        # days, and an earlier attempt's artifacts are not promised to a later
+        # one), the check below refuses, and "Re-run all jobs" makes each anew.
         uses: actions/download-artifact@v4
         with:
           pattern: api-vitest-report-${{ github.run_id }}-*-shard-*
           path: api-shard-artifacts
 
       - name: Every required PostgreSQL suite ran in exactly one shard
-        run: node .github/scripts/api-required-suites.mjs --artifacts-root api-shard-artifacts --shards 4
+        # The check must print its verdict as well as succeed: a start that
+        # checked nothing prints none and exits 0. Under `shell: bash` a failed
+        # check fails the step through the pipe.
+        shell: bash
+        run: |
+          node .github/scripts/api-required-suites.mjs --artifacts-root api-shard-artifacts --shards 4 | tee api-required-suites.txt
+          grep -Eq '^All [1-9][0-9]* required PostgreSQL suites ran every test, each in exactly one of 4 shards \(' api-required-suites.txt
 
   test:
     name: Test
@@ -911,8 +923,9 @@ jobs:
     # only reader of what they produce, and it refuses when its own tooling
     # tests fail, so nothing is lost by not starting them then. The wait also
     # leaves the first half minute's runners to the short jobs, which are done
-    # before these start: a full run uses every runner that may run at once,
-    # and these eight are its longest jobs.
+    # before these start: a full run by itself uses every runner that may run
+    # at once, and these eight are its longest jobs. While another run is in
+    # flight they wait for a runner, as any job does.
     needs: [changes, gate-tooling]
     if: needs.changes.outputs.record_only != 'true'
     # Pinned: ubuntu-latest became Ubuntu 26.04 (from 19 Oct 2026), where Playwright 1.59.1 refuses to
@@ -934,12 +947,14 @@ jobs:
       E2E_CAPTURE_CACHE_DIR: /tmp/venviewer-e2e-captures-v1
       # Playwright cuts the ordered cases into shards by count, and four shards
       # of equal count took from 3.5 to 13 minutes. These are each shard's
-      # share of the count, chosen so that the eight take about the same time;
-      # .github/scripts/e2e-shard-weights.mjs works them out from a run's
-      # measured times. The listing and the run both read them. The shares only
-      # move the cuts between shards: the browser release gate requires every
-      # CPU case from the eight shards, each once, whatever the shares are.
-      PWTEST_SHARD_WEIGHTS: "117:26:37:85:11:53:89:27"
+      # share of the count, chosen from measured times so that no shard holds
+      # far more than the rest; .github/scripts/e2e-shard-weights.mjs works
+      # them out. They cannot be made equal: the same case takes up to half as
+      # long again on one runner as on the next. The listing and the run both
+      # read them. The shares only move the cuts between shards: the browser
+      # release gate requires every CPU case from the eight shards, each once,
+      # whatever the shares are.
+      PWTEST_SHARD_WEIGHTS: "117:20:37:67:31:49:97:27"
     steps:
       - name: Checkout
         uses: actions/checkout@v5

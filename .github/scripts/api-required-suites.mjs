@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync } from 'node:fs';
+import { readdirSync, readFileSync, realpathSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
@@ -13,8 +13,11 @@ import { pathToFileURL } from 'node:url';
 // required is refused, and so is a required suite that no shard ran or that two shards ran.
 //
 // The receipts are taken from the newest attempt of each shard's job in this run. GitHub
-// lets a failed job be run again by itself; the shards that passed keep the receipts of the
-// attempt they ran in, and those stand, as their job results do.
+// lets a failed job be run again by itself, and the shards that passed are not run again.
+// Where the later attempt is handed their receipts, those stand, as their job results do.
+// Where it is not (the receipts are kept seven days, and GitHub does not promise an earlier
+// attempt's artifacts to a later one), this check refuses, and running every job again makes
+// each receipt anew.
 export const RECEIPT_FILE = 'required-suites.json';
 const ARTIFACT = /^api-vitest-report-([1-9]\d*)-([1-9]\d*)-shard-([1-9]\d*)$/u;
 const WHOLE_NUMBER = /^[1-9]\d*$/u;
@@ -67,6 +70,14 @@ export function requiredSuitesAcrossShards({ receipts, shards, expected }) {
 }
 
 /**
+ * The one line a passing check prints. The workflow step requires this line as well as the
+ * exit code, so that a start which checked nothing cannot read as a pass.
+ */
+export function verdictLine({ required, shards }) {
+  return `All ${required} required PostgreSQL suites ran every test, each in exactly one of ${shards.length} shards (${shards.join(', ')}).`;
+}
+
+/**
  * Reads the receipt of each shard from the folders `actions/download-artifact` leaves under
  * `root`, one per artifact, named api-vitest-report-<run>-<attempt>-shard-<n>. For a shard
  * with folders from several attempts, the newest attempt is the one read.
@@ -116,11 +127,22 @@ function main() {
   const shards = Number(shardsText);
   const expected = { runId: process.env.GITHUB_RUN_ID, runAttempt: process.env.GITHUB_RUN_ATTEMPT, commitSha: process.env.GITHUB_SHA };
   const result = requiredSuitesAcrossShards({ receipts: readShardReceipts(resolve(root), shards, expected), shards, expected });
-  process.stdout.write(`All ${result.required} required PostgreSQL suites ran every test, each in exactly one of ${shards} shards `
-    + `(${result.shards.join(', ')}).\n`);
+  process.stdout.write(`${verdictLine(result)}\n`);
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+/**
+ * Whether node was started with this file. Node names the main module by its real path, so
+ * a start through a linked folder must be compared by real path too: taken for an import, the
+ * file would check nothing and still exit 0.
+ */
+function startedWithThisFile() {
+  const entry = process.argv[1];
+  if (!entry) return false;
+  if (import.meta.url === pathToFileURL(resolve(entry)).href) return true;
+  try { return import.meta.url === pathToFileURL(realpathSync(resolve(entry))).href; } catch { return false; }
+}
+
+if (startedWithThisFile()) {
   try { main(); } catch (error) {
     process.stderr.write(`Required PostgreSQL suites across the API shards: ${error.message}\n`);
     process.exitCode = 1;

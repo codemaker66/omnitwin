@@ -28,8 +28,9 @@ import { pathToFileURL } from 'node:url';
 //
 // Skipping every other check for these files is safe only while none of those checks reads
 // them. A test, script or config that starts to read a record file must take its path out of
-// RECORD_PATHS in the same change; record-only-scope.test.mjs fails when code or config
-// outside docs/ names the record files and has not been looked at.
+// RECORD_PATHS in the same change. record-only-scope.test.mjs searches the code and config
+// outside docs/ for a line that could be such a read, and fails on one that has not been
+// looked at. It cannot find a walk that names nothing; review holds those.
 export const RECORD_ONLY_POLICY = 'venviewer-record-only-scope-v2';
 
 // docs/state/tasks/ is where a task keeps a record file of its own, so that tasks no longer

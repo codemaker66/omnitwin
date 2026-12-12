@@ -18,10 +18,12 @@ import { BROWSER_POLICY } from '../gpu/reconcile-browser.mjs';
 //     --test-list-invert=../../.github/gpu/gpu-tests.txt \
 //     --reporter=../../.github/scripts/e2e-shard-weights.mjs
 //
-// <folder> holds the shard results of one CI run, as
-// `gh run download <run> --pattern 'playwright-results-*' --dir <folder>` leaves them: a
-// results.json for each shard. A case with no measured time, such as a new one, counts as
-// the median case. The number of shards is the browser gate's own (BROWSER_POLICY.cpuShards).
+// <folder> holds the shard results of one CI run or of several, as
+// `gh run download <run> --pattern 'playwright-results-*' --dir <folder>/<run>` leaves them:
+// a results.json for each shard. A case's time is its mean over the runs that hold it, since
+// one runner is slower than the next and a single run's times mislead by a third or more. A
+// case with no measured time, such as a new one, counts as the median case. The number of
+// shards is the browser gate's own (BROWSER_POLICY.cpuShards).
 //
 // Nothing here decides what runs. The browser release gate requires every CPU case from the
 // shards, each once, whatever the shares are; shares that have gone stale only make the
@@ -85,9 +87,12 @@ export function costOfShares(groups, shares) {
   return costs;
 }
 
-/** Every case's measured time in milliseconds, by its id, from each results.json under `folder`. */
+/**
+ * Every case's measured time in milliseconds, by its id, from each results.json under
+ * `folder`: the mean over the files that hold the case, one file being one shard of one run.
+ */
 export function measuredTimes(folder) {
-  const times = new Map();
+  const measured = new Map();
   const visit = (directory, depth) => {
     for (const entry of readdirSync(directory, { withFileTypes: true })) {
       const path = join(directory, entry.name);
@@ -99,13 +104,17 @@ export function measuredTimes(folder) {
     for (const suite of suites) {
       for (const spec of suite.specs ?? []) {
         const results = spec.tests?.[0]?.results ?? [];
-        if (results.length > 0) times.set(spec.id, results.reduce((sum, result) => sum + (result.duration ?? 0), 0));
+        if (results.length === 0) continue;
+        const known = measured.get(spec.id) ?? { total: 0, runs: 0 };
+        known.total += results.reduce((sum, result) => sum + (result.duration ?? 0), 0);
+        known.runs++;
+        measured.set(spec.id, known);
       }
       collect(suite.suites ?? []);
     }
   };
   visit(folder, 0);
-  return times;
+  return new Map([...measured].map(([id, { total, runs }]) => [id, total / runs]));
 }
 
 function median(values) {
