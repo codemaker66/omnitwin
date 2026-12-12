@@ -36,10 +36,10 @@ function fixture() {
   const cpu = baseline.cases.filter((row) => row.file !== BROWSER_POLICY.gpuFile);
   const gpu = baseline.cases.filter((row) => row.file === BROWSER_POLICY.gpuFile);
   return { inventory: report(baseline.cases, null), baseline: structuredClone(baseline), expected: structuredClone(expected),
-    gpuReport: report(gpu, null, true), cpuShards: [1, 2, 3, 4].map((shard) => {
-      const rows = cpu.filter((_, index) => index % 4 === shard - 1);
-      return { inventory: report(rows, { current: shard, total: 4 }),
-        results: report(rows, { current: shard, total: 4 }, true), inventorySha256: 'c'.repeat(64), resultsSha256: 'd'.repeat(64),
+    gpuReport: report(gpu, null, true), cpuShards: Array.from({ length: BROWSER_POLICY.cpuShards }, (_, index) => index + 1).map((shard) => {
+      const rows = cpu.filter((_, index) => index % BROWSER_POLICY.cpuShards === shard - 1);
+      return { inventory: report(rows, { current: shard, total: BROWSER_POLICY.cpuShards }),
+        results: report(rows, { current: shard, total: BROWSER_POLICY.cpuShards }, true), inventorySha256: 'c'.repeat(64), resultsSha256: 'd'.repeat(64),
         identity: { schemaVersion: 1, ...expected, shard, inventorySha256: 'c'.repeat(64), resultsSha256: 'd'.repeat(64) } };
     }) };
 }
@@ -1030,7 +1030,7 @@ for (const id of livingTimetableAdditions.filter((candidate) => candidate !== ro
     spec.tests[0].status = 'skipped';
   }, /policy changed/);
 }
-rejected('missing CPU shard cannot pass', (input) => input.cpuShards.pop(), /four CPU/);
+rejected('missing CPU shard cannot pass', (input) => input.cpuShards.pop(), new RegExp(`: ${BROWSER_POLICY.cpuShards} CPU shard artifacts required$`, 'u'));
 rejected('full inventory cannot silently omit a case', (input) => input.inventory.suites.shift(), /missing or extra/);
 rejected('new test identity requires reviewed baseline update', (input) => specs(input.inventory)[0].id = 'new-case', /missing or extra/);
 rejected('same ID cannot hide changed test title', (input) => specs(input.inventory)[0].title = 'different assertion', /identity changed/);

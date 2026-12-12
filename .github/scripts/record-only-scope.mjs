@@ -10,10 +10,12 @@ import { pathToFileURL } from 'node:url';
 // It is one of three conditions, and the workflow holds the other two (see the `changes` job
 // in .github/workflows/ci.yml). All three must hold before CI skips its heavy jobs:
 //
-//   1. The run is for a pull request, and nothing under .github/ differs between the pull
-//      request's base and its head. The workflow checks that in plain shell before it runs
-//      this file, so the copy that runs is always the reviewed one. It also chooses the base
-//      (the merge commit's first parent) and passes it in.
+//   1. The run is for a pull request into the default branch, and nothing under .github/
+//      differs between the pull request's base and its head. The workflow checks both in
+//      plain shell before it runs this file, so the copy that runs is always the base's
+//      reviewed one. It also chooses the base (the merge commit's first parent) and passes
+//      it in. The workflow itself is the pull request's own copy: review holds it, and so
+//      does this condition, since a pull request that changes it changes .github.
 //   2. This file: every changed path is a record file that was added, modified or deleted as
 //      an ordinary file, under a name that is safe on every system.
 //   3. The head still passes the committed-source policy (.github/gpu/source_manifest.py).
@@ -23,6 +25,11 @@ import { pathToFileURL } from 'node:url';
 // comparison, any other path, any mode but an ordinary file, any other kind of change (a
 // rename is listed as a delete and an add, so both ends must be records), or any error while
 // deciding leaves the change in full scope and every job runs.
+//
+// Skipping every other check for these files is safe only while none of those checks reads
+// them. A test, script or config that starts to read a record file must take its path out of
+// RECORD_PATHS in the same change; record-only-scope.test.mjs fails when code or config
+// outside docs/ names the record files and has not been looked at.
 export const RECORD_ONLY_POLICY = 'venviewer-record-only-scope-v2';
 
 // docs/state/tasks/ is where a task keeps a record file of its own, so that tasks no longer

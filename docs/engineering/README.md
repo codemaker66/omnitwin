@@ -88,15 +88,40 @@ every test ran and passed. Its receipts are in `.test-results/integration-db/`.
 `packages/api/src/__tests__/route-atomicity-postgres.test.ts` exercises actual
 PostgreSQL row locks, competing requests and rollback through the route handlers.
 It intentionally accepts only its loopback test database and never reads
-`DATABASE_URL`. CI's Test (API) job provisions the same disposable PostgreSQL 16 target.
+`DATABASE_URL`. Each of CI's Test (API) jobs provisions the same disposable PostgreSQL 16 target.
 
-CI's required Test check is five jobs. Four run side by side: the database gates
-above, Vitest for the smaller packages, the web app's Vitest in two shards, and
-the API's Vitest with its PostgreSQL suites. The fifth, named Test, passes only
-when all four did. A pull request that changes nothing but the task list and the
-session logs skips them all; a push to master is always run in full. The
-`changes` job in `.github/workflows/ci.yml` states the three conditions, and
+CI's required Test check is six job definitions and ten runs. Side by side run
+the database gates above, Vitest for the smaller packages (with the web app's
+claim guard), the web app's Vitest in two shards, and the API's Vitest with its
+PostgreSQL suites in four shards. Vitest's `--shard` gives every API test file
+to exactly one shard, so no one report holds every required PostgreSQL suite:
+each shard checks the suites in its own report and writes a receipt, and a job
+then requires every suite named in `REQUIRED_POSTGRES_TEST_FILES` to have run
+every test in exactly one shard (`.github/scripts/api-required-suites.mjs`). The
+last job, named Test, passes only when all of those did.
+
+A pull request into the default branch that changes nothing but the task list,
+the task record files and the session logs skips every job but Test, which
+passes on that decision; a push to master is always run in full. The `changes`
+job in `.github/workflows/ci.yml` states the three conditions, and
 `.github/scripts/record-only-scope.mjs` holds the rule for which files count.
+The skip is safe only while no skipped check reads those files. A tooling test
+(`.github/scripts/record-only-scope.test.mjs`) fails when code or config outside
+`docs/` starts to name them: a check that reads them must take them out of
+`RECORD_PATHS` in the same change.
+
+The browser cases that need no GPU run in eight shards. The number is
+`BROWSER_POLICY.cpuShards` in `.github/gpu/reconcile-browser.mjs`, and the same
+tooling test holds the workflow's matrix to it. Playwright cuts the ordered
+cases into shards by count, so the workflow gives each shard a share of the
+count (`PWTEST_SHARD_WEIGHTS`) that makes the eight take about the same time.
+To rebalance them after the suite has changed, download a run's shard results
+and run the reporter `.github/scripts/e2e-shard-weights.mjs` (its header gives
+the command), then put the line it prints into the E2E job. The shares never
+decide what runs: the browser release gate requires every such case from the
+eight shards, each once. The shards start once the gate tooling has passed. A
+full run then uses every runner that may run at once, so one more shard
+anywhere makes another job wait for a runner.
 
 For local Docker verification (development-only credentials):
 

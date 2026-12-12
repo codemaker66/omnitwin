@@ -1,11 +1,15 @@
-import { access, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { access, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   REQUIRED_POSTGRES_TEST_FILES,
   checkRequiredPostgresSuites,
+  checkRequiredPostgresSuitesInShard,
+  parseShard,
   requiredSuiteShortfalls,
+  requiredSuitesInShard,
+  runFromArguments,
 } from "../scripts/check-required-postgres-suites.js";
 import { EVENT_ACCESS_POSTGRES_TEST_FILES } from "../scripts/run-event-access-postgres-tests.js";
 import { PLATFORM_POSTGRES_TEST_FILES } from "../scripts/run-platform-postgres-tests.js";
@@ -138,5 +142,127 @@ describe("checkRequiredPostgresSuites", () => {
 
     expect(await checkRequiredPostgresSuites(join(directory, "absent.json"))).toBe(1);
     expect(stderr.mock.calls.some(([text]) => String(text).startsWith(`No readable Vitest JSON report at ${join(directory ?? "", "absent.json")}`))).toBe(true);
+  });
+});
+
+describe("requiredSuitesInShard", () => {
+  const elsewhere = "src/__tests__/elsewhere-postgres.test.ts";
+
+  it("counts the required suites in its own report, and leaves the rest to their own shards", () => {
+    // `elsewhere` is required but another shard runs it: it is neither counted here nor a shortfall.
+    expect(requiredSuitesInShard(report([fileResult(kept, ["passed", "failed"]), fileResult("src/__tests__/unit.test.ts", ["skipped"])]),
+      apiRoot, [kept, elsewhere])).toEqual({ ranInFull: [kept], shortfalls: [] });
+    expect(requiredSuitesInShard(report([]), apiRoot, [kept, elsewhere])).toEqual({ ranInFull: [], shortfalls: [] });
+  });
+
+  it("names a suite in its report that skipped, kept only todos or loaded no tests", () => {
+    const skipped = "src/__tests__/skipped-postgres.test.ts";
+    const onlyTodos = "src/__tests__/only-todos-postgres.test.ts";
+    const found = requiredSuitesInShard(report([
+      fileResult(kept, ["passed"]), fileResult(skipped, ["passed", "skipped"]),
+      fileResult(onlyTodos, ["todo"]), fileResult(broken, [], "Error: no database"),
+    ]), apiRoot, [kept, skipped, onlyTodos, broken, elsewhere]);
+    expect(found.ranInFull).toEqual([kept]);
+    expect(found.shortfalls).toEqual([
+      { file: skipped, reason: 'did not run 1 of 2 tests (skipped), the first being "a suite case 2"' },
+      { file: onlyTodos, reason: "ran no tests: every test in it is a todo" },
+      { file: broken, reason: "ran no tests: Error: no database" },
+    ]);
+  });
+
+  it("agrees with the whole-run check on every suite that is in the report", () => {
+    const results = required.map((file, index) => fileResult(file, index % 7 === 0 ? ["passed", "skipped"] : ["passed"]));
+    const whole = requiredSuiteShortfalls(report(results));
+    const shard = requiredSuitesInShard(report(results));
+    expect(shard.shortfalls).toEqual(whole);
+    expect([...shard.ranInFull, ...shard.shortfalls.map((shortfall) => shortfall.file)].sort()).toEqual([...required].sort());
+  });
+
+  it("refuses anything that is not a Vitest JSON report", () => {
+    for (const notAReport of [null, "report", {}, { testResults: "none" }]) {
+      expect(requiredSuitesInShard(notAReport, apiRoot, [kept]))
+        .toEqual({ ranInFull: [], shortfalls: [{ file: "(report)", reason: "is not a Vitest JSON report" }] });
+    }
+  });
+});
+
+describe("parseShard", () => {
+  it("reads an index and a count as Vitest's --shard writes them", () => {
+    expect(parseShard("1/4")).toEqual({ index: 1, count: 4 });
+    expect(parseShard("4/4")).toEqual({ index: 4, count: 4 });
+    expect(parseShard("12/16")).toEqual({ index: 12, count: 16 });
+  });
+
+  it("refuses an index outside its count and anything that is not two whole numbers", () => {
+    for (const text of ["", "0/4", "5/4", "1/0", "1", "1/", "/4", "1/4/2", "01/4", "1/04", " 1/4", "1/4 ", "a/4", "1.5/4", "-1/4", "1-4"]) {
+      expect(parseShard(text), text).toBeNull();
+    }
+  });
+});
+
+describe("checkRequiredPostgresSuitesInShard", () => {
+  let directory: string | undefined;
+  afterEach(async () => {
+    vi.restoreAllMocks();
+    if (directory !== undefined) await rm(directory, { recursive: true, force: true });
+    directory = undefined;
+  });
+
+  const run = { GITHUB_RUN_ID: "48903715857", GITHUB_RUN_ATTEMPT: "2", GITHUB_SHA: "a".repeat(40) };
+
+  it("writes a receipt for the union check and answers 0 when its own required suites ran", async () => {
+    const stdout = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
+    directory = await mkdtemp(join(tmpdir(), "required-postgres-shard-"));
+    const reportPath = join(directory, "report.json");
+    const receiptPath = join(directory, "required-suites.json");
+    const mine = required.filter((_, index) => index % 4 === 1);
+    await writeFile(reportPath, JSON.stringify(report([...mine.map((file) => fileResult(file, ["passed"])),
+      fileResult("src/__tests__/unit.test.ts", ["passed"])])));
+
+    expect(await checkRequiredPostgresSuitesInShard(reportPath, { index: 2, count: 4 }, receiptPath, run)).toBe(0);
+    expect(JSON.parse(await readFile(receiptPath, "utf8"))).toEqual({
+      schemaVersion: 1, shard: { index: 2, count: 4 }, runId: "48903715857", runAttempt: "2", commitSha: "a".repeat(40),
+      required: [...required], ranInFull: mine, shortfalls: [],
+    });
+    expect(stdout).toHaveBeenCalledWith(`Shard 2 of 4: ${String(mine.length)} of the ${String(required.length)} required PostgreSQL `
+      + "suites are in this shard's report, and each ran every test.\n");
+  });
+
+  it("answers 1 and still writes the receipt when a required suite in its report skipped", async () => {
+    const stderr = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+    directory = await mkdtemp(join(tmpdir(), "required-postgres-shard-"));
+    const reportPath = join(directory, "report.json");
+    const receiptPath = join(directory, "required-suites.json");
+    const readiness = "src/__tests__/health-readiness-postgres.test.ts";
+    await writeFile(reportPath, JSON.stringify(report([fileResult(readiness, ["skipped", "skipped"])])));
+
+    expect(await checkRequiredPostgresSuitesInShard(reportPath, { index: 1, count: 4 }, receiptPath, {})).toBe(1);
+    const receipt: unknown = JSON.parse(await readFile(receiptPath, "utf8"));
+    expect(receipt).toMatchObject({ runId: null, runAttempt: null, commitSha: null, ranInFull: [],
+      shortfalls: [{ file: readiness, reason: 'did not run 2 of 2 tests (skipped), the first being "a suite case 1"' }] });
+    expect(stderr).toHaveBeenCalledWith("1 required PostgreSQL suite(s) did not run in full:\n");
+  });
+
+  it("answers 1 and writes no receipt when there is no report to read", async () => {
+    vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+    directory = await mkdtemp(join(tmpdir(), "required-postgres-shard-"));
+    const receiptPath = join(directory, "required-suites.json");
+    expect(await checkRequiredPostgresSuitesInShard(join(directory, "absent.json"), { index: 1, count: 4 }, receiptPath, run)).toBe(1);
+    await expect(access(receiptPath)).rejects.toThrow();
+  });
+});
+
+describe("runFromArguments", () => {
+  afterEach(() => { vi.restoreAllMocks(); });
+
+  it("answers 2 for a command line that is neither form, and reads no file for it", async () => {
+    const stderr = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+    for (const argv of [[], ["--shard", "1/4", "report.json"], ["--shard", "5/4", "--receipt", "r.json", "report.json"],
+      ["--shard", "1/4", "--receipt", "r.json"], ["--receipt", "r.json", "--shard", "1/4", "report.json"],
+      ["--shard", "1/4", "--receipt", "r.json", "report.json", "extra"], ["--shard", "1/4", "--receipt", "r.json", "--report"],
+      ["--report"], ["a.json", "b.json"]]) {
+      expect(await runFromArguments(argv), argv.join(" ")).toBe(2);
+    }
+    expect(stderr.mock.calls.every(([text]) => String(text).startsWith("Usage: "))).toBe(true);
   });
 });
