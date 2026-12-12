@@ -690,3 +690,5 @@ export function snapToFloorWalls(
   }
   return { x, z };
 }
+
+// Proof only, not for merge: one line in the web app alone.
