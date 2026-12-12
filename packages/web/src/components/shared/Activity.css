@@ -30,17 +30,6 @@ html[data-route-boot="planner"] .vv-activity-boot {
   color: #fbf5e9;
   --vv-activity-accent: #dca475;
 }
-html[data-route-boot="planner"] .vv-activity-boot .vv-activity-status--panel {
-  padding: 7px 16px 7px 10px;
-  gap: 10px;
-  border-color: rgb(220 164 117 / 28%);
-  background: rgb(16 12 10 / 82%);
-  font-size: 13px;
-}
-html[data-route-boot="planner"] .vv-activity-boot .vv-activity-indicator {
-  width: 28px;
-  height: 28px;
-}
 .vv-activity-indicator {
   display: inline-block;
   flex: 0 0 auto;
@@ -90,6 +79,17 @@ html[data-route-boot="planner"] .vv-activity-boot .vv-activity-indicator {
   border: 1px solid color-mix(in srgb, currentColor 8%, transparent);
   border-radius: 999px;
   background: color-mix(in srgb, currentColor 5%, transparent);
+}
+html[data-route-boot="planner"] .vv-activity-boot .vv-activity-status--panel {
+  padding: 7px 16px 7px 10px;
+  gap: 10px;
+  border-color: rgb(220 164 117 / 28%);
+  background: rgb(16 12 10 / 82%);
+  font-size: 13px;
+}
+html[data-route-boot="planner"] .vv-activity-boot .vv-activity-indicator {
+  width: 28px;
+  height: 28px;
 }
 .vv-activity-progress {
   display: block;

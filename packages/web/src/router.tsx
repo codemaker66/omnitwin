@@ -494,42 +494,23 @@ export const router = createBrowserRouter(underRouteErrorBoundary([
     element: <Navigate to="/" replace />,
   },
   {
-    // Persistent arrival shell shared by `/plan`, `/plan/:code`, and
-    // `/v/:venueSlug/plan` so one continuous Living Threshold spans lazy chunk
-    // download, draft bootstrap, `/plan` -> `/plan/:code` replacement, config
-    // load, and WebGPU shader compilation without ever remounting its video.
-    element: <PlannerArrivalShell />,
-    children: [
-      {
-        // `/plan` is the new home of the planner app. `/editor` used to live
-        // here; it now redirects to the front door. Takes optional configId for
-        // deep-link.
-        path: "/plan",
-        element: withPlannerAuth(<EditorPage />, EditorPage, <PlannerSuspenseUnderlay />),
-      },
-      {
-        // The `:code` param matches either a legacy UUID or a guest shortcode.
-        // No loader here — EditorPage reads `params.code` directly and treats
-        // it as the configId. UUID→canonical redirect is not applied at load
-        // time (user stays on whatever URL they visited); the resolver still
-        // runs server-side for /api/layouts/resolve calls if anything else
-        // needs canonical lookups. Dropping the loader keeps E2E tests fast
-        // (they don't mock /api/layouts/resolve) and removes a single point
-        // of failure when the API is unreachable.
-        path: "/plan/:code",
-        element: withPlannerAuth(<EditorPage />, EditorPage, <PlannerSuspenseUnderlay />),
-      },
-      {
-        // Venue-scoped planner entry (B2). Opt-in multi-venue routing — when a
-        // known slug is present, EditorPage opens that venue's spaces instead of
-        // defaulting to the first venue. Unknown or unauthorized slugs show an
-        // explicit safe state. When a SaaS onboarding flow lands, this becomes
-        // the primary URL; `/plan` stays as the single-tenant shortcut for the
-        // flagship customer.
-        path: "/v/:venueSlug/plan",
-        element: withPlannerAuth(<EditorPage />, EditorPage, <PlannerSuspenseUnderlay />),
-      },
-    ],
+    // `/plan` is the new home of the planner app. `/editor` used to live
+    // here; it now redirects to the front door. Takes optional configId for
+    // deep-link.
+    path: "/plan",
+    element: withPlannerAuth(<EditorPage />, EditorPage, <PlannerSuspenseUnderlay />),
+  },
+  {
+    // The `:code` param matches either a legacy UUID or a guest shortcode.
+    // No loader here — EditorPage reads `params.code` directly and treats
+    // it as the configId. UUID→canonical redirect is not applied at load
+    // time (user stays on whatever URL they visited); the resolver still
+    // runs server-side for /api/layouts/resolve calls if anything else
+    // needs canonical lookups. Dropping the loader keeps E2E tests fast
+    // (they don't mock /api/layouts/resolve) and removes a single point
+    // of failure when the API is unreachable.
+    path: "/plan/:code",
+    element: withPlannerAuth(<EditorPage />, EditorPage, <PlannerSuspenseUnderlay />),
   },
   {
     // 2D top-down blueprint editor. Mounted alongside the 3D planner — both
@@ -542,6 +523,16 @@ export const router = createBrowserRouter(underRouteErrorBoundary([
   {
     path: "/blueprint/:configId",
     element: withSuspense(<BlueprintPage />),
+  },
+  {
+    // Venue-scoped planner entry (B2). Opt-in multi-venue routing — when a
+    // known slug is present, EditorPage opens that venue's spaces instead of
+    // defaulting to the first venue. Unknown or unauthorized slugs show an
+    // explicit safe state. When a SaaS onboarding flow lands, this becomes
+    // the primary URL; `/plan` stays as the single-tenant shortcut for the
+    // flagship customer.
+    path: "/v/:venueSlug/plan",
+    element: withPlannerAuth(<EditorPage />, EditorPage, <PlannerSuspenseUnderlay />),
   },
   {
     // The staff pages share one shell (roadmap N2): the header is drawn once
@@ -838,4 +829,4 @@ export const router = createBrowserRouter(underRouteErrorBoundary([
     path: "*",
     element: withSuspense(<NotFoundPage />),
   },
-]));
+], <PlannerArrivalShell />));

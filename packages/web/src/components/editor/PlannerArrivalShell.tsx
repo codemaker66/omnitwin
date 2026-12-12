@@ -1,18 +1,23 @@
 // ---------------------------------------------------------------------------
-// PlannerArrivalShell — lightweight route layout wrapping `/plan`,
-// `/plan/:code`, and `/v/:venueSlug/plan` in router.tsx.
+// PlannerArrivalShell — lightweight root layout element mounted on the single
+// router root in router.tsx.
 //
-// Keeps ONE single `<PlannerThreshold />` DOM node (and ONE `<video>` element)
-// mounted uninterrupted from lazy chunk download through bootstrap, canonical
-// `/plan` -> `/plan/:code` replacement, config load, WebGPU shader compile,
-// and final compositor dissolve. Imports zero Three.js/R3F code so non-planner
-// routes keep their small initial bundle.
+// Activates ONE persistent `<PlannerThreshold />` DOM node (and ONE `<video>`
+// element) when entering `/plan`, `/plan/:code`, or `/v/:venueSlug/plan`, and
+// keeps it mounted uninterrupted across lazy chunk download, bootstrap,
+// `/plan` -> `/plan/:code` replacement, config load, and WebGPU shader compile.
+// Leaves all planner routes as direct children of the root error boundary and
+// imports zero Three.js/R3F code so non-planner routes pay zero bundle cost.
 // ---------------------------------------------------------------------------
 
-import { createContext, useContext, useLayoutEffect, type ReactElement } from "react";
+import { createContext, useContext, useLayoutEffect, useRef, type ReactElement } from "react";
 import { Outlet, useLocation } from "react-router-dom";
 import { PlannerThreshold } from "./PlannerThreshold.js";
-import { extractPlanConfigId, readRememberedArrivalRoom } from "../shared/arrival-media.js";
+import {
+  extractPlanConfigId,
+  isPlannerArrivalPath,
+  readRememberedArrivalRoom,
+} from "../shared/arrival-media.js";
 import { usePlannerArrivalStore } from "../../stores/planner-arrival-store.js";
 
 const PlannerArrivalHostContext = createContext(false);
@@ -28,33 +33,46 @@ export function PlannerSuspenseUnderlay(): ReactElement {
 
 export function PlannerArrivalShell(): ReactElement {
   const location = useLocation();
+  const inPlanner = isPlannerArrivalPath(location.pathname);
+  const wasInPlanner = useRef(false);
 
   useLayoutEffect(() => {
-    const configId = extractPlanConfigId(location.pathname);
-    const params = new URLSearchParams(location.search);
-    const querySpace = params.get("space");
-    const remembered = configId !== null ? readRememberedArrivalRoom(configId) : null;
-    usePlannerArrivalStore.getState().beginArrival({
-      stage: configId !== null ? "layout" : "route",
-      roomSlug: querySpace ?? remembered?.roomSlug ?? null,
-      roomName: remembered?.roomName ?? null,
-      venueName: remembered?.venueName ?? null,
-      isTradesHall: remembered?.isTradesHall ?? null,
-    });
-    return () => {
+    if (inPlanner && !wasInPlanner.current) {
+      wasInPlanner.current = true;
+      const configId = extractPlanConfigId(location.pathname);
+      const params = new URLSearchParams(location.search);
+      const querySpace = params.get("space");
+      const remembered = configId !== null ? readRememberedArrivalRoom(configId) : null;
+      usePlannerArrivalStore.getState().beginArrival({
+        stage: configId !== null ? "layout" : "route",
+        roomSlug: querySpace ?? remembered?.roomSlug ?? null,
+        roomName: remembered?.roomName ?? null,
+        venueName: remembered?.venueName ?? null,
+        isTradesHall: remembered?.isTradesHall ?? null,
+      });
+    } else if (!inPlanner && wasInPlanner.current) {
+      wasInPlanner.current = false;
       usePlannerArrivalStore.getState().reset();
       if (typeof document !== "undefined") {
         delete document.documentElement.dataset["routeBoot"];
       }
-    };
-    // Run once when entering/leaving the planner route group; in-group redirects
-    // such as `/plan` -> `/plan/:code` must never reset or remount the threshold.
+    }
+  }, [inPlanner, location.pathname, location.search]);
+
+  useLayoutEffect(() => () => {
+    if (wasInPlanner.current) {
+      wasInPlanner.current = false;
+      usePlannerArrivalStore.getState().reset();
+      if (typeof document !== "undefined") {
+        delete document.documentElement.dataset["routeBoot"];
+      }
+    }
   }, []);
 
   return (
     <PlannerArrivalHostContext.Provider value={true}>
       <Outlet />
-      <PlannerThreshold />
+      {inPlanner ? <PlannerThreshold /> : null}
     </PlannerArrivalHostContext.Provider>
   );
 }
