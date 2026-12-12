@@ -4,17 +4,22 @@ import { PerspectiveCamera, Vector3 } from "three";
 import type { OrbitControls as OrbitControlsImpl } from "three-stdlib";
 import type { RootState } from "@react-three/fiber";
 import type { ReactElement } from "react";
-import type { CameraBookmark } from "../../lib/camera-animation.js";
-import type { FloorFootprint } from "../../lib/camera-rig.js";
+import { sampleTransition, type CameraBookmark } from "../../lib/camera-animation.js";
+import { DAMPING_SETTLE_FRAMES, computeDistanceLimits, type FloorFootprint } from "../../lib/camera-rig.js";
+import { captureFallbackCameraGoal } from "../../lib/capture-fallback-camera.js";
+import { arrowHeldOnTheView, arrowKeyHeld } from "../../lib/planner-keys.js";
 import { useBookmarkStore } from "../../stores/bookmark-store.js";
 import { useCockpitStore } from "../../stores/cockpit-store.js";
+import { useSelectionStore } from "../../stores/selection-store.js";
 
 // ---------------------------------------------------------------------------
 // T-724: every pan holds the orbit target inside the room's bounds and moves
 // the camera by the same correction, so the view keeps its offset and angle;
 // what code places is never held. The real three-stdlib controls receive real
 // pointer events, and frames run as drei and R3F run them: the controls' own
-// update at priority -1, then the rig's frames.
+// update at priority -1, then the rig's frames. T-806: a glide or a room's
+// opening that takes the camera from a coast starts clean, and a capture that
+// fails while someone has the camera leaves it where they put it.
 // ---------------------------------------------------------------------------
 
 interface FrameSubscriber {
@@ -649,5 +654,628 @@ describe("the rig's hold on the controls' update", () => {
     const held = orbit.update;
     cleanup();
     expect(orbit.update, "the controls' own update is back").not.toBe(held);
+  });
+});
+
+/** Runs a glide frame by frame until it lands, returning how far any frame drew the camera or its aim off the glide's path. */
+function glideOffPath(): number {
+  let worst = 0;
+  for (let index = 0; index < 600; index++) {
+    const glide = useBookmarkStore.getState().transition;
+    if (glide === null) break;
+    const sample = sampleTransition(glide);
+    frame();
+    // The frame that completes the glide lands it on its end; every other draws its sample.
+    const landed = useBookmarkStore.getState().transition === null;
+    const position = new Vector3(...(landed ? glide.toPosition : sample.position));
+    const target = new Vector3(...(landed ? glide.toTarget : sample.target));
+    worst = Math.max(worst, camera().position.distanceTo(position), controls().target.distanceTo(target));
+  }
+  expect(useBookmarkStore.getState().transition, "the glide landed").toBeNull();
+  return worst;
+}
+
+/** A short hop across the room with the view's angle kept, so no pose on the way meets the orbit's limits. */
+function hopFromHere(id = "hop", dx = 3, dz = -2): CameraBookmark {
+  const at = camera().position;
+  const aim = controls().target;
+  return { id, name: id, position: [at.x + dx, at.y, at.z + dz], target: [aim.x + dx, aim.y, aim.z + dz] };
+}
+
+/**
+ * Runs frames until the damped orbit has stopped altogether. framesUntilRest stops at the first frame that asks for no
+ * other, and the controls ask only for a move over a millimetre, so a coast's last fraction of one carries on later.
+ */
+function coastOut(limit = 600): void {
+  let last = camera().position.clone();
+  for (let index = 0; index < limit; index++) {
+    frame();
+    const moved = camera().position.distanceTo(last);
+    last = camera().position.clone();
+    if (index > 2 && moved < 1e-12) return;
+  }
+  throw new Error("the orbit never stopped");
+}
+
+/** A saved view chosen as the planner's views are (requestNavigation): the rig begins its glide inside its next frame. */
+function chooseSavedView(bookmark: CameraBookmark): void {
+  act(() => {
+    useBookmarkStore.setState({ bookmarks: [bookmark] });
+    useBookmarkStore.getState().requestNavigation(bookmark.id);
+  });
+}
+
+describe("a glide that starts while the orbit still coasts (T-806)", () => {
+  /** Lets go of a quick drag while it still moves, and checks that the damped orbit coasts on. */
+  function releaseMoving(init: PointerInit): void {
+    mouseDrag(init, 240, 0, 6);
+    const released = camera().position.clone();
+    frame();
+    expect(camera().position.distanceTo(released), "the orbit was coasting as the glide began").toBeGreaterThan(1e-3);
+  }
+
+  it.each([["a pan", MIDDLE], ["a turn", RIGHT]] as const)("from a view button after %s, keeps to its path and lands where it was sent", (_gesture, init) => {
+    mount(true);
+    releaseMoving(init);
+    const at = camera().position.clone();
+    const aim = controls().target.clone();
+    const hop = hopFromHere();
+    act(() => { useBookmarkStore.getState().startTransition(hop, [at.x, at.y, at.z], [aim.x, aim.y, aim.z]); });
+    expect(glideOffPath(), "no frame of the glide carried any of the coast").toBeLessThan(1e-9);
+    framesUntilRest(400);
+    expect(camera().position.distanceTo(new Vector3(...hop.position)), "the camera stands where the glide sent it").toBeLessThan(1e-9);
+    expect(controls().target.distanceTo(new Vector3(...hop.target)), "and looks where it was aimed: no coast after the landing").toBeLessThan(1e-9);
+    expect(controls().enableDamping, "the drain gave damping back").toBe(true);
+  });
+
+  it.each([["a pan", MIDDLE], ["a turn", RIGHT]] as const)("to a saved view after %s, draws its start on the frame that takes the choice, then keeps to its path", (_gesture, init) => {
+    mount(true);
+    releaseMoving(init);
+    const hop = hopFromHere();
+    chooseSavedView(hop);
+    frame();
+    const glide = useBookmarkStore.getState().transition;
+    expect(glide, "the frame took the choice and began the glide").not.toBeNull();
+    if (glide === null) throw new Error("No glide");
+    expect(camera().position.distanceTo(new Vector3(...glide.fromPosition)), "that frame draws the glide's start, no step of the coast past it").toBeLessThan(1e-9);
+    expect(controls().target.distanceTo(new Vector3(...glide.fromTarget)), "and aims at its start").toBeLessThan(1e-9);
+    expect(glideOffPath(), "no later frame carried any of the coast").toBeLessThan(1e-9);
+    framesUntilRest(400);
+    expect(camera().position.distanceTo(new Vector3(...hop.position)), "the camera stands on the saved view").toBeLessThan(1e-9);
+    expect(controls().target.distanceTo(new Vector3(...hop.target)), "and looks where it looks").toBeLessThan(1e-9);
+  });
+
+  it("under reduced motion, lands a saved view on the frame that takes the choice and leaves it there: the wheel's coast is dropped", () => {
+    vi.stubGlobal("matchMedia", (query: string) => ({ matches: query === "(prefers-reduced-motion: reduce)" }));
+    try {
+      mount(true);
+      for (let tick = 0; tick < 3; tick++) act(() => { canvas().dispatchEvent(new WheelEvent("wheel", { deltaY: 120, bubbles: true, cancelable: true })); });
+      frame();
+      const zooming = camera().position.clone();
+      frame();
+      expect(camera().position.distanceTo(zooming), "the wheel's zoom was coasting").toBeGreaterThan(1e-3);
+      const hop = hopFromHere();
+      chooseSavedView(hop);
+      frame();
+      expect(useBookmarkStore.getState().transition, "under reduced motion the glide landed on the frame that took the choice").toBeNull();
+      coastOut();
+      expect(camera().position.distanceTo(new Vector3(...hop.position)), "the camera stays on the saved view").toBeLessThan(1e-9);
+      expect(controls().target.distanceTo(new Vector3(...hop.target)), "looking where it looks").toBeLessThan(1e-9);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("under reduced motion, takes a person's-eye view chosen on the frame that takes the choice: it reads the glide just begun", () => {
+    vi.stubGlobal("matchMedia", (query: string) => ({ matches: query === "(prefers-reduced-motion: reduce)" }));
+    try {
+      mount(true);
+      framesUntilRest(400);
+      const eye: CameraBookmark = { ...hopFromHere("eye"), kind: "reference" };
+      chooseSavedView(eye);
+      frame();
+      expect(useBookmarkStore.getState().transition, "the glide landed on the frame that took the choice").toBeNull();
+      expect(useBookmarkStore.getState().activeReferenceId, "the person's-eye view is chosen").toBe("eye");
+      expect(controls().enabled, "and has the camera: the orbit is off").toBe(false);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("to a saved view chosen while another glide flies, takes over from where that glide stands and lands on the saved view", () => {
+    mount(true);
+    const at = camera().position.clone();
+    const aim = controls().target.clone();
+    act(() => { useBookmarkStore.getState().startTransition(hopFromHere("first", 4, -3), [at.x, at.y, at.z], [aim.x, aim.y, aim.z]); });
+    for (let index = 0; index < 6; index++) frame();
+    const midway = camera().position.clone();
+    const midAim = controls().target.clone();
+    const saved = hopFromHere("saved", -2, 1);
+    chooseSavedView(saved);
+    frame();
+    const glide = useBookmarkStore.getState().transition;
+    expect(glide?.toPosition, "the saved view's glide has taken over").toEqual(saved.position);
+    expect(camera().position.distanceTo(midway), "the frame that takes the choice draws where the first glide stood: no step on along it").toBeLessThan(1e-9);
+    expect(controls().target.distanceTo(midAim), "nor of its aim").toBeLessThan(1e-9);
+    expect(glideOffPath(), "the saved view's glide keeps to its path").toBeLessThan(1e-9);
+    framesUntilRest(400);
+    expect(camera().position.distanceTo(new Vector3(...saved.position)), "and lands on the saved view, not the first glide's end").toBeLessThan(1e-9);
+  });
+});
+
+describe("Walk over a coasting orbit (T-806)", () => {
+  it("gives back the planner's view exactly where Walk began, with nothing coasting on after it", () => {
+    mount(true);
+    mouseDrag(RIGHT, 240, 0, 6);
+    frame();
+    const at = camera().position.clone();
+    const aim = controls().target.clone();
+    act(() => { useCockpitStore.getState().setWalkMode(true); });
+    // Walk's own camera stands somewhere else in the room meanwhile.
+    camera().position.set(1, 1.6, 2);
+    frame();
+    act(() => { useCockpitStore.getState().setWalkMode(false); });
+    framesUntilRest(400);
+    expect(camera().position.distanceTo(at), "the camera is back where Walk began").toBeLessThan(1e-9);
+    expect(controls().target.distanceTo(aim), "looking where it looked").toBeLessThan(1e-9);
+    expect(controls().enableDamping, "the drain gave damping back").toBe(true);
+  });
+});
+
+describe("a room's opening over the wheel's coast (T-806)", () => {
+  it("opens where it opens: the wheel's zoom still coasting ends there", () => {
+    const rerender = mount(true);
+    for (let tick = 0; tick < 3; tick++) act(() => { canvas().dispatchEvent(new WheelEvent("wheel", { deltaY: 120, bubbles: true, cancelable: true })); });
+    frame();
+    const zooming = camera().position.clone();
+    frame();
+    expect(camera().position.distanceTo(zooming), "the wheel's zoom was coasting").toBeGreaterThan(1e-3);
+    const next = { width: 12, length: 9, height: 4 };
+    rerender(<CameraRig dimensions={next} smoothControls />);
+    const opening = camera().position.clone();
+    coastOut();
+    expect(camera().position.distanceTo(opening), "nothing carries on past the opening").toBeLessThan(1e-9);
+  });
+});
+
+describe("a capture that fails in a wide window (T-806)", () => {
+  it("leaves a taken camera's reach as it was where the ordinary reach already takes in the overview", () => {
+    const rerender = mount(true);
+    const goal = captureFallbackCameraGoal(dimensions, camera().position.toArray() as [number, number, number],
+      controls().target.toArray() as [number, number, number], 1600 / 1000, camera().getEffectiveFOV());
+    const ordinary = computeDistanceLimits(dimensions).maxDistance;
+    expect(goal.distance * 1.05, "in this window the ordinary reach is the longer").toBeLessThan(ordinary);
+    const LEFT_PRESS: PointerInit = { pointerId: 3, pointerType: "mouse", button: 0, buttons: 1 };
+    const at = camera().position.clone();
+    act(() => { canvas().dispatchEvent(pointer("pointerdown", LEFT_PRESS, 800, 500)); });
+    try {
+      rerender(<CameraRig dimensions={dimensions} smoothControls captureUnavailableKey="room:failed" />);
+      expect(camera().position.distanceTo(at), "a hand is on it: the camera stays").toBeLessThan(1e-9);
+      expect(controls().maxDistance, "the ordinary reach stands").toBe(ordinary);
+      expect(camera().far, "and the planner's far plane, which already takes the overview in").toBe(200);
+    } finally {
+      act(() => { window.dispatchEvent(pointer("pointerup", { ...LEFT_PRESS, buttons: 0 }, 800, 500)); });
+    }
+  });
+});
+
+describe("a capture that fails while someone has the camera (T-806)", () => {
+  /** A phone held upright: there the overview stands far beyond the orbit's ordinary reach, so the reach given shows. */
+  const PORTRAIT = { width: 390, height: 844 };
+  /** A near far plane, so the plane the overview needs shows too. */
+  const NEAR_FAR = 50;
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    harness.size = { ...PORTRAIT };
+    camera().aspect = PORTRAIT.width / PORTRAIT.height;
+    camera().far = NEAR_FAR;
+    camera().updateProjectionMatrix();
+    Object.defineProperty(canvas(), "clientHeight", { configurable: true, value: PORTRAIT.height });
+    Object.defineProperty(canvas(), "clientWidth", { configurable: true, value: PORTRAIT.width });
+  });
+  afterEach(() => { vi.useRealTimers(); });
+
+  /** What the recovery's overview looks at (captureFallbackCameraGoal): the room's centre, a quarter of its height up. */
+  const OVERVIEW_AIM = new Vector3(0, dimensions.height * 0.25, 0);
+
+  /** The reach and far plane the recovery gives from this pose: the overview's distance and a twentieth, or the ordinary reach if more. */
+  function overviewReach(): { readonly reach: number; readonly far: number; readonly at: Vector3 } {
+    const goal = captureFallbackCameraGoal(dimensions, camera().position.toArray() as [number, number, number],
+      controls().target.toArray() as [number, number, number], PORTRAIT.width / PORTRAIT.height, camera().getEffectiveFOV());
+    const ordinary = computeDistanceLimits(dimensions).maxDistance;
+    expect(goal.distance * 1.05, "in this window the overview stands beyond the ordinary reach").toBeGreaterThan(ordinary);
+    return { reach: goal.distance * 1.05, far: Math.max(NEAR_FAR, goal.distance + Math.hypot(dimensions.width, dimensions.length, dimensions.height)),
+      at: new Vector3(...goal.position) };
+  }
+
+  function failCapture(rerender: (ui: ReactElement) => void): void {
+    rerender(<CameraRig dimensions={dimensions} smoothControls captureUnavailableKey="room:failed" />);
+  }
+
+  function expectReachGiven(given: { readonly reach: number; readonly far: number; readonly at: Vector3 }): void {
+    expect(controls().maxDistance, "the overview's reach is given").toBe(given.reach);
+    expect(camera().far, "and the far plane that takes it in").toBe(given.far);
+    const fresh = camera().clone();
+    fresh.updateProjectionMatrix();
+    expect(camera().projectionMatrix.equals(fresh.projectionMatrix), "and the projection drawn with it").toBe(true);
+  }
+
+  it.each([["as the button goes down", 0], ["partway through the drag", 3]] as const)("leaves a held drag its view when it fails %s: the drag pans on, nothing jumps, and only the overview's reach is given", (_when, before) => {
+    const rerender = mount(true);
+    const [x0, y0] = [200, 420];
+    act(() => { canvas().dispatchEvent(pointer("pointerdown", MIDDLE, x0, y0)); });
+    for (let step = 1; step <= before; step++) {
+      act(() => { document.dispatchEvent(pointer("pointermove", MIDDLE, x0 - step * 10, y0)); });
+      frame();
+    }
+    const given = overviewReach();
+    const view = offset();
+    failCapture(rerender);
+    expectReachGiven(given);
+    let last = controls().target.clone();
+    for (let step = before + 1; step <= before + 5; step++) {
+      act(() => { document.dispatchEvent(pointer("pointermove", MIDDLE, x0 - step * 10, y0)); });
+      frame();
+      expect(controls().target.distanceTo(last), `move ${String(step)}: the drag still pans`).toBeGreaterThan(1e-3);
+      expect(offset().distanceTo(view), `move ${String(step)}: the view it had`).toBeLessThan(1e-9);
+      last = controls().target.clone();
+    }
+    act(() => {
+      document.dispatchEvent(pointer("pointerup", { ...MIDDLE, buttons: 0 }, x0 - 100, y0));
+      window.dispatchEvent(pointer("pointerup", { ...MIDDLE, buttons: 0 }, x0 - 100, y0));
+    });
+    coastOut();
+    const left = camera().position.clone();
+    const leftAim = controls().target.clone();
+    act(() => { vi.advanceTimersByTime(DAMPING_SETTLE_FRAMES * 16 + 1); });
+    coastOut();
+    expect(useBookmarkStore.getState().transition, "nothing glides after the release").toBeNull();
+    expect(camera().position.distanceTo(left), "the camera stays where the hand left it").toBeLessThan(1e-9);
+    expect(controls().target.distanceTo(leftAim), "looking where the hand left it").toBeLessThan(1e-9);
+    expect(camera().position.distanceTo(given.at), "far from the overview's own place").toBeGreaterThan(1);
+    expectReachGiven(given);
+  });
+
+  it.each([["as the key goes down", 0], ["after it has panned", 2]] as const)("leaves a held arrow key its view when it fails %s, and gives only the overview's reach", (_when, before) => {
+    const rerender = mount(true);
+    act(() => { window.dispatchEvent(new KeyboardEvent("keydown", { code: "ArrowRight", key: "ArrowRight", bubbles: true })); });
+    for (let index = 0; index < before; index++) frame();
+    const given = overviewReach();
+    const view = offset();
+    failCapture(rerender);
+    expectReachGiven(given);
+    let last = controls().target.clone();
+    for (let index = 0; index < 10; index++) {
+      frame();
+      expect(controls().target.distanceTo(last), `frame ${String(index)}: the arrow still pans`).toBeGreaterThan(1e-4);
+      expect(offset().distanceTo(view), `frame ${String(index)}: the view it had`).toBeLessThan(1e-9);
+      last = controls().target.clone();
+    }
+    act(() => { window.dispatchEvent(new KeyboardEvent("keyup", { code: "ArrowRight", key: "ArrowRight", bubbles: true })); });
+    framesUntilRest(400);
+    const left = camera().position.clone();
+    framesUntilRest(400);
+    expect(useBookmarkStore.getState().transition, "nothing glides after the key is let go").toBeNull();
+    expect(camera().position.distanceTo(left), "the camera stays where the key left it").toBeLessThan(1e-9);
+    expect(camera().position.distanceTo(given.at), "far from the overview's own place").toBeGreaterThan(1);
+    expectReachGiven(given);
+  });
+
+  it("leaves the view to a press that carries a piece or draws a box: the left button, no camera gesture", () => {
+    const rerender = mount(true);
+    const LEFT_PRESS: PointerInit = { pointerId: 3, pointerType: "mouse", button: 0, buttons: 1 };
+    act(() => { canvas().dispatchEvent(pointer("pointerdown", LEFT_PRESS, 200, 420)); });
+    expect(useCockpitStore.getState().cameraInteractionActive, "the left button is no camera gesture").toBe(false);
+    const at = camera().position.clone();
+    const aim = controls().target.clone();
+    const given = overviewReach();
+    failCapture(rerender);
+    frame();
+    expect(camera().position.distanceTo(at), "the camera stays").toBeLessThan(1e-9);
+    expect(controls().target.distanceTo(aim), "looking where it looked").toBeLessThan(1e-9);
+    expectReachGiven(given);
+    act(() => { window.dispatchEvent(pointer("pointerup", { ...LEFT_PRESS, buttons: 0 }, 200, 420)); });
+  });
+
+  it("leaves a view the person has moved to, once the hand has gone, and gives only the overview's reach", () => {
+    const rerender = mount(true);
+    mouseDrag(MIDDLE, -120, 0, 6);
+    act(() => { window.dispatchEvent(pointer("pointerup", { ...MIDDLE, buttons: 0 }, 680, 500)); });
+    coastOut();
+    act(() => { vi.advanceTimersByTime(DAMPING_SETTLE_FRAMES * 16 + 1); });
+    expect(useCockpitStore.getState().cameraInteractionActive, "the drag has settled").toBe(false);
+    const at = camera().position.clone();
+    const aim = controls().target.clone();
+    const given = overviewReach();
+    failCapture(rerender);
+    coastOut();
+    expect(useBookmarkStore.getState().transition, "no glide").toBeNull();
+    expect(camera().position.distanceTo(at), "the camera stays where they left it").toBeLessThan(1e-9);
+    expect(controls().target.distanceTo(aim), "looking where they left it").toBeLessThan(1e-9);
+    expectReachGiven(given);
+    // The rig's own wheel (the only pull back on a desktop) reaches past the orbit's ordinary limit now.
+    for (let tick = 0; tick < 40; tick++) {
+      act(() => { canvas().dispatchEvent(new WheelEvent("wheel", { deltaY: 150, bubbles: true, cancelable: true })); });
+      frame();
+    }
+    coastOut();
+    expect(camera().position.distanceTo(controls().target), "a pull back goes past the ordinary reach")
+      .toBeGreaterThan(computeDistanceLimits(dimensions).maxDistance + 1);
+  });
+
+  it("with no hand on the camera and the room's opening view unmoved, places the overview at once, as before", () => {
+    const rerender = mount(true);
+    framesUntilRest(400);
+    const given = overviewReach();
+    failCapture(rerender);
+    expect(useBookmarkStore.getState().transition, "no glide").toBeNull();
+    expect(controls().target.distanceTo(OVERVIEW_AIM), "the camera looks at the overview's aim at once").toBeLessThan(1e-9);
+    expectReachGiven(given);
+  });
+
+  it("leaves the view to an arrow key that nudges a selected piece: no camera pan, still a hand on the view", () => {
+    const rerender = mount(true);
+    try {
+      act(() => { useSelectionStore.setState({ selectedIds: new Set(["piece"]) }); });
+      act(() => { window.dispatchEvent(new KeyboardEvent("keydown", { code: "ArrowRight", key: "ArrowRight", bubbles: true })); });
+      frame();
+      const at = camera().position.clone();
+      const aim = controls().target.clone();
+      const given = overviewReach();
+      failCapture(rerender);
+      frame();
+      expect(camera().position.distanceTo(at), "the camera stays").toBeLessThan(1e-9);
+      expect(controls().target.distanceTo(aim), "looking where it looked").toBeLessThan(1e-9);
+      expectReachGiven(given);
+    } finally {
+      act(() => { window.dispatchEvent(new KeyboardEvent("keyup", { code: "ArrowRight", key: "ArrowRight", bubbles: true })); });
+      act(() => { useSelectionStore.setState({ selectedIds: new Set() }); });
+    }
+  });
+
+  /** A key pressed or let go on the window, as a person's keys arrive. */
+  function key(type: "keydown" | "keyup", code: string, init: KeyboardEventInit = {}): void {
+    act(() => { window.dispatchEvent(new KeyboardEvent(type, { code, key: code, bubbles: true, ...init })); });
+  }
+
+  /** With a piece selected the arrows nudge it, so the camera stays where the room opened it. */
+  function withAPieceSelected(steps: () => void): void {
+    act(() => { useSelectionStore.setState({ selectedIds: new Set(["piece"]) }); });
+    try {
+      steps();
+    } finally {
+      act(() => { useSelectionStore.setState({ selectedIds: new Set() }); });
+    }
+  }
+
+  /** The recovery on a camera nobody has taken: the overview at once, and its reach. */
+  function expectOverviewPlaced(rerender: (ui: ReactElement) => void): void {
+    const given = overviewReach();
+    failCapture(rerender);
+    expect(controls().target.distanceTo(OVERVIEW_AIM), "the overview is placed").toBeLessThan(1e-9);
+    expectReachGiven(given);
+  }
+
+  it("places the overview once the arrow key is let go: a key no longer held is no hand", () => {
+    const rerender = mount(true);
+    framesUntilRest(400);
+    withAPieceSelected(() => {
+      key("keydown", "ArrowRight");
+      expect(arrowHeldOnTheView(), "held, on the view, it counts").toBe(true);
+      key("keyup", "ArrowRight");
+      expectOverviewPlaced(rerender);
+    });
+  });
+
+  it("places the overview once the window loses focus with an arrow down: its keyup goes with the focus", () => {
+    const rerender = mount(true);
+    framesUntilRest(400);
+    withAPieceSelected(() => {
+      key("keydown", "ArrowRight");
+      expect(arrowHeldOnTheView(), "held, on the view, it counts").toBe(true);
+      act(() => { window.dispatchEvent(new Event("blur")); });
+      expectOverviewPlaced(rerender);
+    });
+  });
+
+  it.each([["Command, then the arrow", ["MetaLeft", "ArrowLeft"]], ["the arrow, then Command", ["ArrowLeft", "MetaLeft"]]] as const)(
+    "places the overview after %s, the arrow let go under Command: macOS sends only Command's keyup", (_order, presses) => {
+      const rerender = mount(true);
+      framesUntilRest(400);
+      withAPieceSelected(() => {
+        let command = false;
+        for (const code of presses) {
+          if (code === "MetaLeft") command = true;
+          key("keydown", code, { key: code === "MetaLeft" ? "Meta" : code, metaKey: command });
+        }
+        expect(arrowHeldOnTheView(), "the arrow counts, on the view, while it is down").toBe(true);
+        key("keyup", "MetaLeft", { key: "Meta" });
+        expectOverviewPlaced(rerender);
+      });
+    });
+
+  /** A text field on the page, focused, as the planner's own fields are. */
+  function focusedField(): HTMLInputElement {
+    const field = document.createElement("input");
+    document.body.append(field);
+    act(() => { field.focus(); });
+    return field;
+  }
+
+  it("places the overview while a caret's arrow is held in a focused field: the field owns its arrows, the view is untouched", () => {
+    const rerender = mount(true);
+    framesUntilRest(400);
+    const field = focusedField();
+    try {
+      act(() => { field.dispatchEvent(new KeyboardEvent("keydown", { code: "ArrowRight", key: "ArrowRight", bubbles: true })); });
+      expect(arrowKeyHeld(), "the arrow is held").toBe(true);
+      expectOverviewPlaced(rerender);
+    } finally {
+      act(() => { field.dispatchEvent(new KeyboardEvent("keyup", { code: "ArrowRight", key: "ArrowRight", bubbles: true })); });
+      field.remove();
+    }
+  });
+
+  it("places the overview when an arrow held in a field outlasts the field's focus: no keydown of it has reached the view", () => {
+    const rerender = mount(true);
+    framesUntilRest(400);
+    const field = focusedField();
+    try {
+      act(() => { field.dispatchEvent(new KeyboardEvent("keydown", { code: "ArrowRight", key: "ArrowRight", bubbles: true })); });
+      act(() => { field.blur(); });
+      expect(arrowKeyHeld(), "still held").toBe(true);
+      expectOverviewPlaced(rerender);
+    } finally {
+      act(() => { window.dispatchEvent(new KeyboardEvent("keyup", { code: "ArrowRight", key: "ArrowRight", bubbles: true })); });
+      field.remove();
+    }
+  });
+
+  it("places the overview after a nudge's arrow went into a select's popup: the press that opened it let the arrow go", () => {
+    const rerender = mount(true);
+    framesUntilRest(400);
+    withAPieceSelected(() => {
+      key("keydown", "ArrowRight");
+      expect(arrowHeldOnTheView(), "the nudge's arrow is on the view").toBe(true);
+      const linen = document.createElement("select");
+      document.body.append(linen);
+      try {
+        // The press opens the select's own popup; the arrow is let go in there, its keyup never reaching the page.
+        act(() => { linen.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true })); });
+        expectOverviewPlaced(rerender);
+      } finally {
+        linen.remove();
+      }
+    });
+  });
+
+  /** What can move the camera after a room arrives: a person (a drag, the wheel, an arrow's pan) or a glide. */
+  const MOVERS: readonly (readonly [string, () => void])[] = [
+    ["a drag", () => {
+      mouseDrag(MIDDLE, -120, 0, 6);
+      act(() => { window.dispatchEvent(pointer("pointerup", { ...MIDDLE, buttons: 0 }, 680, 500)); });
+      coastOut();
+    }],
+    ["the wheel", () => {
+      for (let tick = 0; tick < 3; tick++) act(() => { canvas().dispatchEvent(new WheelEvent("wheel", { deltaY: 120, bubbles: true, cancelable: true })); });
+      coastOut();
+    }],
+    ["an arrow's pan", () => {
+      pressArrow("ArrowRight", 12);
+      coastOut();
+    }],
+    ["a glide", () => { glideTo(hopFromHere()); }],
+  ];
+
+  it.each(MOVERS)("leaves a camera moved by %s after a room arrived while Walk held the camera: the skipped opening does not make it unmoved", (_mover, move) => {
+    const rerender = mount(true);
+    framesUntilRest(400);
+    act(() => { useCockpitStore.getState().setWalkMode(true); });
+    const next = { width: 12, length: 9, height: 4 };
+    // The next room arrives while Walk holds the camera: its opening is skipped.
+    rerender(<CameraRig dimensions={next} smoothControls />);
+    act(() => { useCockpitStore.getState().setWalkMode(false); });
+    move();
+    act(() => { vi.advanceTimersByTime(DAMPING_SETTLE_FRAMES * 16 + 1); });
+    // Well past a wheel's 0.3 s hold: only the move itself can count.
+    const later = performance.now() + 1_000;
+    const clock = vi.spyOn(performance, "now").mockImplementation(() => later);
+    try {
+      const at = camera().position.clone();
+      const aim = controls().target.clone();
+      rerender(<CameraRig dimensions={next} smoothControls captureUnavailableKey="next-room:failed" />);
+      expect(camera().position.distanceTo(at), "it was moved: it stays").toBeLessThan(1e-9);
+      expect(controls().target.distanceTo(aim), "looking where it looked").toBeLessThan(1e-9);
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  it.each([[100, true], [400, false]] as const)("reads a wheel turned %i ms before the failure, moving nothing, as a hand: %s (a wheel holds the view 0.3 s)", (ago, held) => {
+    const rerender = mount(true);
+    framesUntilRest(400);
+    let now = 10_000;
+    const clock = vi.spyOn(performance, "now").mockImplementation(() => now);
+    try {
+      // A sideways turn: the wheel's zoom reads only deltaY, so the camera does not move; the wheel itself is a hand.
+      act(() => { canvas().dispatchEvent(new WheelEvent("wheel", { deltaX: 120, deltaY: 0, bubbles: true, cancelable: true })); });
+      now += ago;
+      if (held) {
+        const at = camera().position.clone();
+        const given = overviewReach();
+        failCapture(rerender);
+        expect(camera().position.distanceTo(at), "the wheel's hold: the camera stays").toBeLessThan(1e-9);
+        expectReachGiven(given);
+      } else {
+        expectOverviewPlaced(rerender);
+      }
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  it("leaves the view to a finger held on the canvas: a touch is a hand on the view", () => {
+    const rerender = mount(true);
+    framesUntilRest(400);
+    const FINGER: PointerInit = { pointerId: 7, pointerType: "touch", button: 0, buttons: 1 };
+    act(() => { canvas().dispatchEvent(pointer("pointerdown", FINGER, 200, 420)); });
+    try {
+      const at = camera().position.clone();
+      const given = overviewReach();
+      failCapture(rerender);
+      expect(camera().position.distanceTo(at), "the finger's: the camera stays").toBeLessThan(1e-9);
+      expectReachGiven(given);
+    } finally {
+      act(() => { window.dispatchEvent(pointer("pointerup", { ...FINGER, buttons: 0 }, 200, 420)); });
+    }
+  });
+
+  it("after Walk's exit, places the overview though the view was moved before Walk began", () => {
+    const rerender = mount(true);
+    mouseDrag(MIDDLE, -120, 0, 6);
+    act(() => { window.dispatchEvent(pointer("pointerup", { ...MIDDLE, buttons: 0 }, 680, 500)); });
+    coastOut();
+    act(() => { vi.advanceTimersByTime(DAMPING_SETTLE_FRAMES * 16 + 1); });
+    act(() => { useCockpitStore.getState().setWalkMode(true); });
+    failCapture(rerender);
+    expect(useCockpitStore.getState().walkMode, "the failure ends Walk").toBe(false);
+    expect(controls().target.distanceTo(OVERVIEW_AIM), "and the camera is on the overview").toBeLessThan(1e-9);
+  });
+
+  it("for a room opened while the last room's coast still ran, places the overview: the opening ends that coast", () => {
+    const rerender = mount(true);
+    mouseDrag(MIDDLE, -120, 0, 6);
+    act(() => { window.dispatchEvent(pointer("pointerup", { ...MIDDLE, buttons: 0 }, 680, 500)); });
+    // framesUntilRest stops at the controls' 1 mm report: the coast's last fraction is still to come.
+    framesUntilRest(400);
+    act(() => { vi.advanceTimersByTime(DAMPING_SETTLE_FRAMES * 16 + 1); });
+    const next = { width: 12, length: 9, height: 4 };
+    rerender(<CameraRig dimensions={next} smoothControls />);
+    framesUntilRest(400);
+    coastOut();
+    rerender(<CameraRig dimensions={next} smoothControls captureUnavailableKey="next-room:failed" />);
+    expect(controls().target.distanceTo(new Vector3(0, next.height * 0.25, 0)), "the new room's overview").toBeLessThan(1e-9);
+  });
+
+  it("for a room whose capture fails as it opens, places the overview though the last room's view was moved", () => {
+    const rerender = mount(true);
+    mouseDrag(MIDDLE, -120, 0, 6);
+    act(() => { window.dispatchEvent(pointer("pointerup", { ...MIDDLE, buttons: 0 }, 680, 500)); });
+    framesUntilRest(400);
+    act(() => { vi.advanceTimersByTime(DAMPING_SETTLE_FRAMES * 16 + 1); });
+    const next = { width: 12, length: 9, height: 4 };
+    rerender(<CameraRig dimensions={next} smoothControls captureUnavailableKey="next-room:failed" />);
+    expect(useBookmarkStore.getState().transition, "no glide").toBeNull();
+    expect(controls().target.distanceTo(new Vector3(0, next.height * 0.25, 0)), "the new room's overview").toBeLessThan(1e-9);
+  });
+
+  it("after Walk's exit, places the overview even with a hand on the view: the exit has already cut the view", () => {
+    const rerender = mount(true);
+    act(() => { useCockpitStore.getState().setWalkMode(true); });
+    act(() => { canvas().dispatchEvent(pointer("pointerdown", MIDDLE, 200, 420)); });
+    failCapture(rerender);
+    expect(useCockpitStore.getState().walkMode, "the failure ends Walk").toBe(false);
+    expect(controls().target.distanceTo(OVERVIEW_AIM), "and the camera is on the overview").toBeLessThan(1e-9);
+    act(() => { window.dispatchEvent(pointer("pointerup", { ...MIDDLE, buttons: 0 }, 200, 420)); });
   });
 });

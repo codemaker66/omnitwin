@@ -26,6 +26,19 @@ import { isLayoutTimelineMutationLocked } from "./layout-timeline-preview-lock.j
 // has already claimed (a slider's arrows, a field's own Enter), and it only
 // listens while something is registered, so a page outside the planner that
 // borrows a layer (the sign-in dialog) gets the same order for free.
+//
+// It also keeps which arrow keys are held down (arrowKeyHeld), and for each
+// whether it went to the view (arrowHeldOnTheView): decided at each keydown by
+// whether the keydown's target owns the arrows (focusOwnsArrows), so a pan or
+// a nudge of what is selected counts and a caret, a slider or a menu does not.
+// A select or a picker's own popup may take an arrow's keyup: a keydown on one
+// lets that arrow go, and a press that opens one lets every arrow go.
+// That record is kept in the capture phase, so a widget that stops a keyup
+// cannot hide the release; it is let go when the window loses focus and when
+// the listener goes, and Command's keyup lets go of every arrow, as macOS
+// sends no keyup for a key let go while Command is down. The price: an arrow
+// still held through a tap of Command reads as let go until its next
+// auto-repeat (T-806).
 // ---------------------------------------------------------------------------
 
 /**
@@ -155,6 +168,65 @@ let lastInputKeys = false;
  */
 export function lastInputWasKeys(): boolean {
   return lastInputKeys;
+}
+
+/**
+ * The arrow keys held down now, by code (see the header: kept in the capture
+ * phase), each with whether it went to the view: true where the keydown's
+ * target does not own the arrows (a pan, a nudge of what is selected), false
+ * where it does (a caret, a slider, a menu: focusOwnsArrows). Decided at each
+ * keydown that reaches the page, auto-repeat included, a select's or picker's
+ * keydown letting the arrow go; never by where focus is later.
+ */
+const arrowsHeld = new Map<string, boolean>();
+
+/** Whether an arrow key is held down now, whatever it drives. */
+export function arrowKeyHeld(): boolean {
+  return arrowsHeld.size > 0;
+}
+
+/**
+ * Whether an arrow key held down now went to the view (see arrowsHeld): a hand
+ * on the view to CameraRig's capture recovery (and, once T-829 lands, to the
+ * hall's stage).
+ */
+export function arrowHeldOnTheView(): boolean {
+  for (const onTheView of arrowsHeld.values()) if (onTheView) return true;
+  return false;
+}
+
+/**
+ * Whether a key event carries its key and code. Chrome's autofill sends plain
+ * events named keydown and keyup with neither, which a reader must pass over.
+ */
+function isKeyEvent(event: Event): event is KeyboardEvent {
+  return "code" in event && typeof event.code === "string" && "key" in event && typeof event.key === "string";
+}
+
+/**
+ * Fields whose own popup may open on an arrow and take its keyup: a select, a
+ * date or time picker. (No arrow opens a colour picker, whose arrows the room
+ * receives.)
+ */
+const POPUP_INPUT_TYPES = new Set(["date", "datetime-local", "month", "time", "week"]);
+
+function opensItsOwnPopup(target: EventTarget | null): boolean {
+  if (target instanceof HTMLSelectElement) return true;
+  return target instanceof HTMLInputElement && POPUP_INPUT_TYPES.has(target.type);
+}
+
+function onArrowDown(event: Event): void {
+  if (!isKeyEvent(event) || !event.code.startsWith("Arrow")) return;
+  // An arrow on a field that opens its own popup may never send its keyup here: it is let go.
+  if (opensItsOwnPopup(event.target)) arrowsHeld.delete(event.code);
+  else arrowsHeld.set(event.code, !focusOwnsArrows(event.target));
+}
+
+function onArrowUp(event: Event): void {
+  if (!isKeyEvent(event)) return;
+  // macOS sends no keyup for a key let go while Command is down: Command's own keyup lets go of them all.
+  if (event.key === "Meta") arrowsHeld.clear();
+  else arrowsHeld.delete(event.code);
 }
 
 /**
@@ -303,6 +375,8 @@ function onKeyDown(event: KeyboardEvent): void {
 function onPointerDown(event: PointerEvent): void {
   lastInputKeys = false;
   lastPointerPress = event.target instanceof Node ? event.target : null;
+  // A press that opens a field's own popup takes the keys from here on: no arrow's keyup may reach the page.
+  if (opensItsOwnPopup(event.target)) arrowsHeld.clear();
 }
 
 /** Whether a keyup lets go of this chord's key (Shift may have changed the character since). */
@@ -311,7 +385,9 @@ function releases(chord: KeyChord, event: KeyboardEvent): boolean {
   return chord.key !== undefined && chord.key.toLowerCase() === event.key.toLowerCase();
 }
 
-function onKeyUp(event: KeyboardEvent): void {
+function onKeyUp(event: Event): void {
+  // A keyup without its key (Chrome's autofill) lets go of nothing: releases() reads the key's name.
+  if (!isKeyEvent(event)) return;
   for (const { value: binding } of bindings) {
     if (binding.release === undefined) continue;
     if (binding.keys.some((chord) => releases(chord, event))) binding.release(event);
@@ -319,6 +395,7 @@ function onKeyUp(event: KeyboardEvent): void {
 }
 
 function onBlur(): void {
+  arrowsHeld.clear();
   for (const { value: binding } of bindings) binding.release?.(null);
 }
 
@@ -328,15 +405,22 @@ function syncListener(): void {
   if (wanted === listening) return;
   listening = wanted;
   if (wanted) {
+    // Nothing held is known yet: a key that went down while nothing listened is kept once its next keydown arrives.
+    arrowsHeld.clear();
+    window.addEventListener("keydown", onArrowDown, true);
+    window.addEventListener("keyup", onArrowUp, true);
     window.addEventListener("keydown", onKeyDown);
     window.addEventListener("keyup", onKeyUp);
     window.addEventListener("blur", onBlur);
     window.addEventListener("pointerdown", onPointerDown, true);
   } else {
+    window.removeEventListener("keydown", onArrowDown, true);
+    window.removeEventListener("keyup", onArrowUp, true);
     window.removeEventListener("keydown", onKeyDown);
     window.removeEventListener("keyup", onKeyUp);
     window.removeEventListener("blur", onBlur);
     window.removeEventListener("pointerdown", onPointerDown, true);
+    arrowsHeld.clear();
     lastPointerPress = null;
     lastInputKeys = false;
   }
