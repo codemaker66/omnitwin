@@ -94,3 +94,29 @@ describe("the slate's day, for venue staff", () => {
     expect(named).toEqual({ eyebrow: "Mon 15 Mar 2027 · Grand Hall", diary: "/diary?date=2027-03-15" });
   });
 });
+
+describe("the slate's guests, for venue staff", () => {
+  /** The plane's first figure and its words, for an event holding `guestCount`. */
+  async function guestsFigure(guestCount: number): Promise<{ readonly figure: string; readonly label: string }> {
+    const graph = graphNamed("TEST ONLY Fraser wedding");
+    api.getEventPhaseGraph.mockResolvedValue({ ...graph, event: { ...graph.event, guestCount } });
+    api.getVenue.mockResolvedValue(venueIn("Europe/London"));
+    api.getCalendar.mockRejectedValue(new Error("TEST ONLY no Diary read"));
+    useEditorStore.setState({
+      venueId: VENUE, configId: CONFIG, configName: "TEST ONLY layout",
+      space: { id: "00000000-0000-4000-8000-0000000000a1", venueId: VENUE, name: "Grand Hall", slug: "grand-hall" } as never,
+    });
+    useAuthStore.getState().setUser({ id: "staff-1", role: "staff", platformRole: "none", venueId: VENUE, name: "Isla Staff", email: "isla@example.test" });
+    render(<MemoryRouter initialEntries={[`/plan/${CONFIG}?eventId=${EVENT}`]}><Slate /></MemoryRouter>);
+    await screen.findByRole("region", { name: "TEST ONLY Fraser wedding" });
+    const cell = screen.getByRole("group", { name: "The figures" }).querySelector(".pc-plane__cell");
+    return { figure: cell?.querySelector(".pc-plane__figure")?.textContent ?? "", label: cell?.querySelector(".pc-plane__label")?.textContent ?? "" };
+  }
+
+  it("gives no count of guests for an event nobody has given one, and the count for one given", async () => {
+    // An event holds 0 until someone gives a count: 0 is not a count of guests.
+    expect((await guestsFigure(0)).label).toBe("no guests yet");
+    cleanup();
+    expect(await guestsFigure(80)).toEqual({ figure: "80", label: "guests" });
+  });
+});
