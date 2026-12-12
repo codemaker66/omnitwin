@@ -486,6 +486,25 @@ describe("an upload in flight loses nothing, and never holds the layout for ever
     expect(useActionLogStore.getState().sentCount).toBe(0);
   });
 
+  it("keeps what a save absorbed even when the log store was reset before another layout opened", async () => {
+    const { post, answer } = heldUploads();
+    open(LAYOUT, [entry(1)]);
+    const flushing = flushActionLog({ revision: 1, post });
+    useActionLogStore.getState().append(entry(2));
+    void flushActionLog({ revision: 2, post });
+    // A reset counts the store's logs from nothing again, so the next log can
+    // carry the count the kept copy was taken under.
+    useActionLogStore.getState().reset();
+    open(OTHER_LAYOUT, []);
+
+    answer();
+    await vi.waitFor(() => { expect(requests(post)).toHaveLength(2); });
+    expect(vi.mocked(post).mock.calls[1]?.[0]).toBe(LAYOUT);
+    expect(requests(post)[1]).toEqual([entry(2).id]);
+    answer();
+    await flushing;
+  });
+
   it("bounds an upload at 30 seconds, aborts it, and treats it as a network failure: the next save sends the same entries", async () => {
     expect(ACTION_LOG_UPLOAD_TIMEOUT_MS).toBe(30_000);
     vi.useFakeTimers();
