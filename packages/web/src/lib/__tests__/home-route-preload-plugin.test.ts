@@ -164,28 +164,38 @@ describe("plannerRoutePreload", () => {
 describe("plannerRoutePreloadScript", () => {
   const planner = { modules: ["assets/EditorPage-g.js", "assets/three-k.js"], styles: ["assets/EditorPage-l.css"] };
   const script = plannerRoutePreloadScript(planner, "/");
+  const fetchMock = vi.fn<(input: string, init?: RequestInit) => Promise<Response>>(() => Promise.resolve(new Response()));
 
-  /** Runs the inline script as the browser does, at an address, and returns the links it added. */
-  function run(path: string): HTMLLinkElement[] {
+  /**
+   * Runs the inline script as the browser does, at an address, in a browser
+   * whose links support the `supported` rels, and returns the links it added.
+   */
+  function run(path: string, supported: ReadonlySet<string> = new Set(["modulepreload", "prefetch"])): HTMLLinkElement[] {
     window.history.replaceState({}, "", path);
     document.head.innerHTML = "";
     Reflect.deleteProperty(window, "__vvPlannerPrefetch");
+    const createElement = document.createElement.bind(document);
+    vi.spyOn(document, "createElement").mockImplementation((tag: string) => {
+      const element = createElement(tag);
+      if (tag === "link") Object.defineProperty(element, "relList", { value: { supports: (rel: string) => supported.has(rel) } });
+      return element;
+    });
+    vi.stubGlobal("fetch", fetchMock);
     // eslint-disable-next-line @typescript-eslint/no-implied-eval, no-new-func -- the inline script, as index.html runs it
     new Function(script)();
     return [...document.head.querySelectorAll("link")];
   }
 
   /**
-   * What the script reads to tell engines apart: modulepreload support, and the
-   * brands in navigator.userAgentData (null: no userAgentData, as outside Blink).
+   * The brands in navigator.userAgentData, which the script reads to tell Blink
+   * apart (null: no userAgentData, as in Firefox and Safari). Modulepreload
+   * support comes from run()'s `supported` rels.
    */
-  function asEngine(engine: { readonly modulepreload: boolean; readonly brands: readonly string[] | null }): void {
-    const tokenList = Object.getPrototypeOf(document.createElement("link").relList) as DOMTokenList;
-    vi.spyOn(tokenList, "supports").mockImplementation((token: string) => engine.modulepreload && token === "modulepreload");
-    if (engine.brands === null) Reflect.deleteProperty(navigator, "userAgentData");
+  function withBrands(brands: readonly string[] | null): void {
+    if (brands === null) Reflect.deleteProperty(navigator, "userAgentData");
     else {
-      const brands = engine.brands.map((brand) => ({ brand, version: "147" }));
-      Object.defineProperty(navigator, "userAgentData", { value: { brands, mobile: true, platform: "Android" }, configurable: true });
+      const list = brands.map((brand) => ({ brand, version: "147" }));
+      Object.defineProperty(navigator, "userAgentData", { value: { brands: list, mobile: true, platform: "Android" }, configurable: true });
     }
   }
 
@@ -202,12 +212,18 @@ describe("plannerRoutePreloadScript", () => {
     }
   }
 
+  /** A file's address as the prefetch writes it: absolute, against the page. */
+  const absolute = (path: string): string => new URL(path, document.baseURI).href;
+
   afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+    fetchMock.mockReset();
+    Reflect.deleteProperty(navigator, "connection");
+    Reflect.deleteProperty(navigator, "userAgentData");
     window.history.replaceState({}, "", "/");
     document.head.innerHTML = "";
     Reflect.deleteProperty(window, "__vvPlannerPrefetch");
-    Reflect.deleteProperty(navigator, "userAgentData");
-    vi.restoreAllMocks();
   });
 
   // Chromium fetches every modulepreload at High whatever fetchpriority says
@@ -216,7 +232,7 @@ describe("plannerRoutePreloadScript", () => {
   it.each(["/plan", "/plan/", "/plan/TH-4K2Q", "/plan/0b9a6a52-61f4-4a0e-9f0c-0d6a2f1c6e11", "/v/trades-hall-glasgow/plan"])(
     "starts the planner's files on %s in Chromium as script and style preloads at fetchpriority low",
     (path) => {
-      asEngine({ modulepreload: true, brands: CHROME_BRANDS });
+      withBrands(CHROME_BRANDS);
       expectPlannerLinks(run(path), [["preload", "script"], ["preload", "script"], ["preload", "style"]]);
     },
   );
@@ -224,23 +240,23 @@ describe("plannerRoutePreloadScript", () => {
   // Firefox's module loader does not take a script preload (each chunk was
   // fetched twice), and it honours fetchpriority on modulepreload.
   it("keeps low-priority modulepreloads in Firefox and Safari", () => {
-    asEngine({ modulepreload: true, brands: null });
+    withBrands(null);
     expectPlannerLinks(run("/plan"), [["modulepreload", null], ["modulepreload", null], ["preload", "style"]]);
   });
 
   it("treats other Blink browsers by their Chromium brand, as Edge reports it", () => {
-    asEngine({ modulepreload: true, brands: ["Not=A?Brand", "Microsoft Edge", "Chromium"] });
+    withBrands(["Not=A?Brand", "Microsoft Edge", "Chromium"]);
     expectPlannerLinks(run("/plan"), [["preload", "script"], ["preload", "script"], ["preload", "style"]]);
   });
 
   it("keeps modulepreloads where userAgentData names no Chromium brand", () => {
-    asEngine({ modulepreload: true, brands: ["Not=A?Brand"] });
+    withBrands(["Not=A?Brand"]);
     expectPlannerLinks(run("/plan"), [["modulepreload", null], ["modulepreload", null], ["preload", "style"]]);
   });
 
   it("falls back to script preloads where modulepreload is unsupported, as Vite's helper does", () => {
-    asEngine({ modulepreload: false, brands: null });
-    expectPlannerLinks(run("/plan"), [["preload", "script"], ["preload", "script"], ["preload", "style"]]);
+    withBrands(null);
+    expectPlannerLinks(run("/plan", new Set(["prefetch"])), [["preload", "script"], ["preload", "script"], ["preload", "style"]]);
   });
 
   it.each(["/", "/planner", "/plan/TH-4K2Q/extra", "/plan-view/abc", "/v/trades-hall-glasgow", "/room/grand-hall"])(
@@ -251,13 +267,75 @@ describe("plannerRoutePreloadScript", () => {
     },
   );
 
-  it("fetches the planner's files for the next page when the front door asks, once", () => {
+  it("fetches the planner's files for the next page when the front door asks, once, by absolute address", () => {
     run("/");
     window.__vvPlannerPrefetch?.();
     window.__vvPlannerPrefetch?.();
     const links = [...document.head.querySelectorAll("link")];
     expect(links.map((link) => link.rel)).toEqual(["prefetch", "prefetch", "prefetch"]);
-    expect(links.map((link) => link.getAttribute("href"))).toEqual(["/assets/EditorPage-g.js", "/assets/three-k.js", "/assets/EditorPage-l.css"]);
+    expect(links.map((link) => link.getAttribute("href"))).toEqual(
+      ["/assets/EditorPage-g.js", "/assets/three-k.js", "/assets/EditorPage-l.css"].map(absolute));
+    // Vite's preload helper looks for link[href="<written path>"]. It must find
+    // none, so a later in-page route (the tour) still preloads the files it
+    // shares with the planner (T-685 review F3).
+    expect(document.querySelector('link[href="/assets/three-k.js"]')).toBeNull();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("asks for the files instead where the browser has no rel=prefetch, as Safari ships: two at a time, each read whole", async () => {
+    let bodiesRead = 0;
+    fetchMock.mockImplementation(() => {
+      const response = new Response("planner bytes");
+      const read = response.arrayBuffer.bind(response);
+      // An unread body can stall once the browser's buffer fills and leave its cache with part of a file.
+      response.arrayBuffer = () => { bodiesRead += 1; return read(); };
+      return Promise.resolve(response);
+    });
+    expect(run("/", new Set(["modulepreload"]))).toHaveLength(0);
+    window.__vvPlannerPrefetch?.();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    await vi.waitFor(() => { expect(bodiesRead).toBe(3); });
+    expect(document.head.querySelectorAll("link")).toHaveLength(0);
+    expect(fetchMock.mock.calls).toEqual(["/assets/EditorPage-g.js", "/assets/three-k.js", "/assets/EditorPage-l.css"]
+      .map((path) => [absolute(path), { credentials: "same-origin", priority: "low" }]));
+  });
+
+  it("keeps asking for the rest when one file fails or its body breaks off, leaving nothing unhandled", async () => {
+    let bodiesRead = 0;
+    fetchMock
+      .mockImplementationOnce(() => Promise.reject(new TypeError("Load failed")))
+      .mockImplementationOnce(() => {
+        const response = new Response("planner bytes");
+        response.arrayBuffer = () => Promise.reject(new TypeError("body stream broke off"));
+        return Promise.resolve(response);
+      })
+      .mockImplementation(() => {
+        const response = new Response("planner bytes");
+        const read = response.arrayBuffer.bind(response);
+        response.arrayBuffer = () => { bodiesRead += 1; return read(); };
+        return Promise.resolve(response);
+      });
+    const unhandled = vi.fn();
+    process.on("unhandledRejection", unhandled);
+    try {
+      run("/", new Set(["modulepreload"]));
+      window.__vvPlannerPrefetch?.();
+      await vi.waitFor(() => { expect(bodiesRead).toBe(1); });
+      expect(fetchMock.mock.calls.map(([input]) => input)).toEqual(
+        ["/assets/EditorPage-g.js", "/assets/three-k.js", "/assets/EditorPage-l.css"].map(absolute));
+      await new Promise((resolve) => { setTimeout(resolve, 0); });
+      expect(unhandled).not.toHaveBeenCalled();
+    } finally {
+      process.off("unhandledRejection", unhandled);
+    }
+  });
+
+  it("fetches nothing with Data Saver on", () => {
+    Object.defineProperty(navigator, "connection", { configurable: true, value: { saveData: true } });
+    run("/");
+    window.__vvPlannerPrefetch?.();
+    expect(document.head.querySelectorAll("link")).toHaveLength(0);
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it("is written after the home route's script, at the same marker", () => {
