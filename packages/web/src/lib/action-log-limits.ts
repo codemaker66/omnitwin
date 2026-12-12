@@ -10,7 +10,9 @@ import { z } from "zod";
 // ---------------------------------------------------------------------------
 
 export const ActionLogLimitsSchema = z.object({
-  /** The most one action may weigh, in UTF-8 bytes of its JSON. */
+  /** The most one action may weigh, in UTF-8 bytes of its JSON as PostgreSQL
+   *  stores it (a space after each ':' and ',', each number in full decimal),
+   *  never less than the JSON a request carries. */
   actionBytes: z.number().int().positive(),
   /** The most one request body may weigh, in bytes. */
   requestBytes: z.number().int().positive(),

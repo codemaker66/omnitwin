@@ -132,6 +132,19 @@ describe("action-log API response boundary", () => {
     expect(useActionLogStore.getState().sentCount).toBe(1);
   });
 
+  it("hands its abort signal to the request itself, so aborting ends the request", async () => {
+    fetchMock.mockImplementation((_url, init) => new Promise((_resolve, reject) => {
+      init?.signal?.addEventListener("abort", () => { reject(new DOMException("The request was aborted", "AbortError")); });
+    }));
+    const controller = new AbortController();
+    const posting = postActionBatch(configId, batch, controller.signal);
+    // The client reads the session's token before it calls fetch.
+    await vi.waitFor(() => { expect(fetchMock).toHaveBeenCalledTimes(1); });
+    expect(fetchMock.mock.calls[0]?.[1]?.signal).toBe(controller.signal);
+    controller.abort();
+    await expect(posting).rejects.toBeDefined();
+  });
+
   it("still rejects invalid acknowledgement counts and malformed audit entries", async () => {
     fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ data: { accepted: "1", duplicates: 0 } })));
     await expect(postActionBatch(configId, batch)).rejects.toMatchObject({ code: "RESPONSE_VALIDATION_ERROR" });

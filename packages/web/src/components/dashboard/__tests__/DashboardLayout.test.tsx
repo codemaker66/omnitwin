@@ -250,6 +250,29 @@ describe("DashboardLayout navigation", () => {
     expect(useActionLogStore.getState().setAside).toEqual([]);
   });
 
+  it("lets go of the set-aside entries too when the person discards kept layout changes to sign out", async () => {
+    const mine = "venviewer:planner-draft:admin-1:cfg-1";
+    localStorage.setItem(mine, JSON.stringify({ version: 1, updatedAtMs: Date.now(), hasUnsavedLocalChanges: true }));
+    useActionLogStore.getState().reset();
+    useActionLogStore.getState().beginLog("cfg-signed-out");
+    useActionLogStore.getState().setAsideAction("cfg-signed-out", {
+      id: "00000000-0000-4000-8000-000000000124", actor: { kind: "operator" as const }, intent: "object.update",
+      payload: { notes: "Table 5, seat 4: severe peanut allergy" }, inverse: { notes: "" },
+      provenance: { surface: "planner" }, ts: "2026-12-11T10:00:00.000Z",
+    }, "refused", 120);
+    try {
+      renderShell();
+      await screen.findByText("Trades Hall");
+      fireEvent.click(screen.getByRole("button", { name: "Account: Elaine Campbell" }));
+      fireEvent.click(screen.getByRole("button", { name: "Sign Out" }));
+      fireEvent.click(await screen.findByRole("button", { name: "Discard and sign out" }));
+      await waitFor(() => { expect(mocks.signOut).toHaveBeenCalledOnce(); });
+      expect(useActionLogStore.getState().setAside).toEqual([]);
+    } finally {
+      localStorage.removeItem(mine);
+    }
+  });
+
   it("keeps local fixture sign-out independent from Clerk", async () => {
     mocks.bypass.mockReturnValue(true);
     renderShell();
