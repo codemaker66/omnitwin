@@ -1,7 +1,8 @@
 # =============================================================================
 # OMNITWIN — Continuous Integration
 # =============================================================================
-# Checks run against every push to master and every pull request targeting master:
+# Checks run against every push to master or a release branch, and every pull
+# request into either:
 #
 #   audit      - pnpm audit at moderate severity and above
 #   lint       — ESLint v9 across all packages, zero errors required
@@ -13,7 +14,8 @@
 #                files and the session logs); when it does not, every other
 #                job is skipped except Test, which passes on that decision. A
 #                push is always run in full
-#   test       — five parts that run side by side, and one job named Test that
+#   test       — four parts that run side by side, a check across the API
+#                shards once they have finished, and one job named Test that
 #                passes only when all of them did:
 #                  database gates — required migrated PostgreSQL regressions and
 #                                   the API integration suite on a migrated and
@@ -606,8 +608,9 @@ jobs:
     # tests: one job spent 16 minutes on 458 files that test for four and a
     # half. Vitest's own --shard gives each of four jobs a quarter of the
     # files, and every file to exactly one of them. Each job has its own
-    # PostgreSQL service and makes every database, so a suite meets what it met
-    # in the single job, whichever shard it falls in.
+    # PostgreSQL service and makes every database, so every suite finds every
+    # database it needs, whichever shard it falls in. A database that several
+    # suites share holds only what the shard's earlier files left in it.
     strategy:
       fail-fast: false
       matrix:
@@ -819,7 +822,9 @@ jobs:
         with:
           name: api-vitest-report-${{ github.run_id }}-${{ github.run_attempt }}-shard-${{ matrix.shard }}
           path: packages/api/.test-results/api-vitest/
-          if-no-files-found: warn
+          # A shard that succeeds has written its receipt, so it always leaves
+          # an artifact for its own attempt.
+          if-no-files-found: error
           retention-days: 7
 
   test-api-suites:
@@ -919,12 +924,13 @@ jobs:
 
   e2e:
     name: E2E CPU (${{ matrix.shard }}/8)
-    # The shards wait for the gate tooling. The browser release gate is the
-    # only reader of what they produce, and it refuses when its own tooling
-    # tests fail, so nothing is lost by not starting them then. The wait also
-    # leaves the first half minute's runners to the short jobs, which are done
-    # before these start: a full run by itself uses every runner that may run
-    # at once, and these eight are its longest jobs. While another run is in
+    # The shards wait for the gate tooling job, all of whose tests must pass
+    # first: the browser gate's own, the scope rule's and the shard checks'.
+    # When one fails the shards do not run and the release gate refuses, so no
+    # pass is lost, only that attempt's browser results. The wait also leaves
+    # the first half minute's runners to the short jobs, which are done before
+    # these start: a full run by itself uses every runner that may run at
+    # once, and these eight are its longest jobs. While another run is in
     # flight they wait for a runner, as any job does.
     needs: [changes, gate-tooling]
     if: needs.changes.outputs.record_only != 'true'
@@ -951,9 +957,9 @@ jobs:
       # far more than the rest; .github/scripts/e2e-shard-weights.mjs works
       # them out. They cannot be made equal: a shard's cases together take up
       # to half as long again on one runner as on the next. The listing and the
-      # run both read them. The shares only move the cuts between shards: the browser
-      # release gate requires every CPU case from the eight shards, each once,
-      # whatever the shares are.
+      # run both read them. The shares only move the cuts between shards: the
+      # browser release gate requires every CPU case from the eight shards,
+      # each once, whatever the shares are.
       PWTEST_SHARD_WEIGHTS: "117:20:37:67:31:49:97:27"
     steps:
       - name: Checkout
