@@ -115,9 +115,9 @@ export function storedJsonBytes(value: unknown): number {
         bytes += utf8ByteLength(JSON.stringify(key)) + 2;
         stack.push(child);
       }
-    } else {
-      // A bigint: JSON.stringify refuses it, and so does the schema.
-      bytes += utf8ByteLength(String(node));
+    } else if (typeof node === "bigint") {
+      // JSON.stringify refuses a bigint, and so does the schema.
+      bytes += node.toString().length;
     }
   }
   return bytes;

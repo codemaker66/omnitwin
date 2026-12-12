@@ -212,7 +212,7 @@ describe("action-log routes: source contract (db-dependent invariants)", () => {
 describe("action-log routes: the server's rate limit", () => {
   it("answers 429 once a quick run of requests reaches the limit, to a read and to a write", async () => {
     // A server of its own, so the limit counts from nothing.
-    const limited = await buildServer();
+    const limited: FastifyInstance = await buildServer();
     try {
       const answers: { readonly status: number; readonly limited: boolean }[] = [];
       for (let n = 0; n < 110 && !answers.some((answer) => answer.limited); n += 1) {
