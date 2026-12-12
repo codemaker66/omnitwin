@@ -56,3 +56,5 @@ export function siteAgreement(
     ? { agrees: true, distanceM }
     : { agrees: false, distanceM, reason: "too_far" };
 }
+
+// Proof only, not for merge: one line in the API alone.
