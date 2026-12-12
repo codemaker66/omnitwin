@@ -172,12 +172,14 @@ describe("the Grand Assembly's Skip", () => {
     expect(document.activeElement).toBe(add);
   });
 
-  it("stays hidden while the Living Threshold curtain is covering, and appears as it reveals", () => {
+  it("stays hidden while the Living Threshold curtain is covering or revealing, and appears once revealed", () => {
     const session = usePlannerArrivalStore.getState().beginArrival({ stage: "gpu" });
     act(() => { useAssemblyRecallStore.setState({ active: true }); });
     render(<AssemblyReplay />);
     expect(screen.queryByRole("button", { name: /^Skip/u })).toBeNull();
     act(() => { usePlannerArrivalStore.getState().markRevealing(session); });
+    expect(screen.queryByRole("button", { name: /^Skip/u })).toBeNull();
+    act(() => { usePlannerArrivalStore.getState().finishReveal(session); });
     expect(screen.getByRole("button", { name: "Skip" })).toBeTruthy();
   });
 

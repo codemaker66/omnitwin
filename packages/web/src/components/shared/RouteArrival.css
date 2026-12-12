@@ -165,7 +165,7 @@
   border-style: solid;
   border-width: 0;
   opacity: 0;
-  animation: vv-corner-enter 760ms cubic-bezier(0.16, 1, 0.3, 1) calc(60ms + var(--vv-filigree-offset, 0ms)) forwards;
+  animation: vv-corner-enter 760ms cubic-bezier(0.16, 1, 0.3, 1) calc(60ms + var(--filigree-offset, 0ms)) forwards;
   will-change: opacity, transform;
 }
 
@@ -214,14 +214,14 @@
 .vv-filigree--photographed .vv-filigree__elevation {
   transform-box: view-box;
   transform-origin: 800px 408px;
-  animation: vv-filigree-yield 5.8s cubic-bezier(0.22, 1, 0.36, 1) var(--vv-filigree-offset, 0ms) forwards;
+  animation: vv-filigree-yield 5.8s cubic-bezier(0.22, 1, 0.36, 1) var(--filigree-offset, 0ms) forwards;
   will-change: opacity, transform;
 }
 
 .vv-filigree--obsidian .vv-filigree__elevation {
   transform-box: view-box;
   transform-origin: 800px 408px;
-  animation: vv-filigree-presence 7.2s cubic-bezier(0.37, 0, 0.63, 1) var(--vv-filigree-offset, 0ms) infinite alternate;
+  animation: vv-filigree-presence 7.2s cubic-bezier(0.37, 0, 0.63, 1) var(--filigree-offset, 0ms) infinite alternate;
   will-change: opacity, transform;
 }
 
@@ -255,55 +255,55 @@
 .vv-filigree__line--ray {
   stroke: rgb(240 204 152 / 36%);
   stroke-width: 0.7;
-  animation: vv-stroke-draw 1120ms cubic-bezier(0.16, 1, 0.3, 1) calc(380ms + var(--vv-filigree-offset, 0ms)) forwards;
+  animation: vv-stroke-draw 1120ms cubic-bezier(0.16, 1, 0.3, 1) calc(380ms + var(--filigree-offset, 0ms)) forwards;
 }
 
 .vv-filigree__line--hair {
   stroke: rgb(236 198 146 / 34%);
   stroke-width: 0.75;
-  animation: vv-stroke-draw 920ms cubic-bezier(0.16, 1, 0.3, 1) calc(200ms + var(--vv-filigree-offset, 0ms)) forwards;
+  animation: vv-stroke-draw 920ms cubic-bezier(0.16, 1, 0.3, 1) calc(200ms + var(--filigree-offset, 0ms)) forwards;
 }
 
 .vv-filigree__line--datum {
   stroke: rgb(232 194 142 / 26%);
   stroke-width: 0.7;
-  animation: vv-stroke-draw 1180ms cubic-bezier(0.16, 1, 0.3, 1) calc(320ms + var(--vv-filigree-offset, 0ms)) forwards;
+  animation: vv-stroke-draw 1180ms cubic-bezier(0.16, 1, 0.3, 1) calc(320ms + var(--filigree-offset, 0ms)) forwards;
 }
 
 .vv-filigree__line--arch {
-  animation: vv-stroke-draw 1680ms cubic-bezier(0.16, 1, 0.3, 1) calc(160ms + var(--vv-filigree-offset, 0ms)) forwards;
+  animation: vv-stroke-draw 1680ms cubic-bezier(0.16, 1, 0.3, 1) calc(160ms + var(--filigree-offset, 0ms)) forwards;
 }
 
 .vv-filigree__line--arch-inner {
   stroke: rgb(232 194 142 / 24%);
   stroke-width: 0.65;
-  animation: vv-stroke-draw 1620ms cubic-bezier(0.16, 1, 0.3, 1) calc(340ms + var(--vv-filigree-offset, 0ms)) forwards;
+  animation: vv-stroke-draw 1620ms cubic-bezier(0.16, 1, 0.3, 1) calc(340ms + var(--filigree-offset, 0ms)) forwards;
 }
 
 .vv-filigree__ring--outer {
-  animation: vv-stroke-draw 1420ms cubic-bezier(0.16, 1, 0.3, 1) calc(100ms + var(--vv-filigree-offset, 0ms)) forwards;
+  animation: vv-stroke-draw 1420ms cubic-bezier(0.16, 1, 0.3, 1) calc(100ms + var(--filigree-offset, 0ms)) forwards;
 }
 
 .vv-filigree__ring--mid {
   stroke: rgb(232 194 142 / 26%);
   stroke-width: 0.7;
-  animation: vv-stroke-draw 1380ms cubic-bezier(0.16, 1, 0.3, 1) calc(260ms + var(--vv-filigree-offset, 0ms)) forwards;
+  animation: vv-stroke-draw 1380ms cubic-bezier(0.16, 1, 0.3, 1) calc(260ms + var(--filigree-offset, 0ms)) forwards;
 }
 
 .vv-filigree__ring--inner {
-  animation: vv-stroke-draw 1320ms cubic-bezier(0.16, 1, 0.3, 1) calc(400ms + var(--vv-filigree-offset, 0ms)) forwards;
+  animation: vv-stroke-draw 1320ms cubic-bezier(0.16, 1, 0.3, 1) calc(400ms + var(--filigree-offset, 0ms)) forwards;
 }
 
 .vv-filigree__diamond {
   stroke: rgb(242 206 156 / 64%);
   stroke-width: 0.95;
-  animation: vv-stroke-draw 920ms cubic-bezier(0.16, 1, 0.3, 1) calc(560ms + var(--vv-filigree-offset, 0ms)) forwards;
+  animation: vv-stroke-draw 920ms cubic-bezier(0.16, 1, 0.3, 1) calc(560ms + var(--filigree-offset, 0ms)) forwards;
 }
 
 .vv-filigree__core-dot {
   fill: rgb(242 206 156 / 74%);
   opacity: 0;
-  animation: vv-soft-appear 640ms cubic-bezier(0.16, 1, 0.3, 1) calc(680ms + var(--vv-filigree-offset, 0ms)) forwards;
+  animation: vv-soft-appear 640ms cubic-bezier(0.16, 1, 0.3, 1) calc(680ms + var(--filigree-offset, 0ms)) forwards;
 }
 
 .vv-filigree__compass {
@@ -311,8 +311,8 @@
   transform-origin: 800px 408px;
   opacity: 0;
   animation:
-    vv-soft-appear 900ms cubic-bezier(0.16, 1, 0.3, 1) calc(520ms + var(--vv-filigree-offset, 0ms)) forwards,
-    vv-filigree-turn 48s linear var(--vv-filigree-offset, 0ms) infinite;
+    vv-soft-appear 900ms cubic-bezier(0.16, 1, 0.3, 1) calc(520ms + var(--filigree-offset, 0ms)) forwards,
+    vv-filigree-turn 48s linear var(--filigree-offset, 0ms) infinite;
   will-change: transform, opacity;
 }
 

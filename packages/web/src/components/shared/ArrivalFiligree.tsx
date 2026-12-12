@@ -55,7 +55,7 @@ export const ArrivalFiligree = memo(function ArrivalFiligree({
   elapsedMs,
 }: ArrivalFiligreeProps): ReactElement {
   const delayStyle = {
-    "--vv-filigree-offset": `${String(-Math.round(elapsedMs))}ms`,
+    "--filigree-offset": `${String(-Math.round(elapsedMs))}ms`,
   } as CSSProperties;
 
   return (
