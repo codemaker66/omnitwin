@@ -6,9 +6,14 @@ import {
   varyRecipe,
   type PlannerSoundId,
   type PlannerSoundRecipe,
+  type PlannerSoundSet,
   type PlannerSoundVariation,
 } from "./planner-sound-recipes.js";
 import { dbToGain, renderHallImpulse, renderPlannerSound } from "./planner-sound-render.js";
+import { reportAsync } from "./report-async.js";
+import { SetDownFatigue } from "./set-down/fatigue.js";
+import type { Stereo } from "./set-down/tail.js";
+import type { AudioClock } from "./set-down/timing.js";
 
 // ---------------------------------------------------------------------------
 // The sound registry: every sound Venviewer can make, in one place.
@@ -24,8 +29,10 @@ import { dbToGain, renderHallImpulse, renderPlannerSound } from "./planner-sound
 // replaces lib/toolbar-sounds.ts, components/requests/arrival-chime.ts,
 // components/editor/cockpit/when-ribbon-tick.ts and pages/landing/useRoomTone.ts.
 //
-// Sound is opt-in everywhere (goal 01 section 5). Each entry below names one
-// sound, says how a person turns it on, and where that choice is kept. Every
+// Sound is opt-in (goal 01 section 5), but for the planner's Quiet set, which
+// Blake's decision D1 turns on by default; even that waits for the first
+// deliberate gesture. Each entry below names one sound, says how a person
+// turns it on, and where that choice is kept. Every
 // sound is played through `admit`, which refuses an id that is not listed
 // here, so a new sound cannot slip in without being registered and without
 // the opt-in being stated. Audio off loses nothing: no sound here is the only
@@ -35,7 +42,10 @@ import { dbToGain, renderHallImpulse, renderPlannerSound } from "./planner-sound
 export type SoundOptIn =
   /** Muted when the page loads; a control unmutes it for this page only. */
   | "session-toggle"
-  /** Off until the person turns it on; the choice is kept on this device. */
+  /**
+   * A choice kept on this device: off until the person turns it on, except the
+   * planner's palette, which starts at Quiet (PLANNER_SOUND_DEFAULT_MODE, D1).
+   */
   | "device-toggle";
 
 export interface SoundDefinition {
@@ -58,8 +68,7 @@ export const SOUND_REGISTRY = {
   "snap-tick": { label: "When ribbon quarter-hour tick", optIn: "device-toggle", storageKey: TICK_PREFERENCE_KEY },
   "room-tone": { label: "Room tone on the landing page", optIn: "session-toggle", storageKey: null },
   // The planner's palette: every one chosen together, Off · Quiet · Full, on this device.
-  "planner-set-table": { label: "Planner: a table set down", optIn: "device-toggle", storageKey: PLANNER_SOUND_STORAGE_KEY },
-  "planner-set-chair": { label: "Planner: a chair set down", optIn: "device-toggle", storageKey: PLANNER_SOUND_STORAGE_KEY },
+  "planner-set-down": { label: "Planner: a piece set down in the room", optIn: "device-toggle", storageKey: PLANNER_SOUND_STORAGE_KEY },
   "planner-refuse": { label: "Planner: a placement refused", optIn: "device-toggle", storageKey: PLANNER_SOUND_STORAGE_KEY },
   "planner-cue": { label: "Planner: the hour crossing an act", optIn: "device-toggle", storageKey: PLANNER_SOUND_STORAGE_KEY },
   "planner-horizon": { label: "Planner: the sun crossing the horizon", optIn: "device-toggle", storageKey: PLANNER_SOUND_STORAGE_KEY },
@@ -70,7 +79,6 @@ export const SOUND_REGISTRY = {
   "planner-snap": { label: "Planner: a piece locking to a guide", optIn: "device-toggle", storageKey: PLANNER_SOUND_STORAGE_KEY },
   "planner-measure": { label: "Planner: a measurement pinned", optIn: "device-toggle", storageKey: PLANNER_SOUND_STORAGE_KEY },
   "planner-hour": { label: "Planner: the dragged hour crossing a whole hour", optIn: "device-toggle", storageKey: PLANNER_SOUND_STORAGE_KEY },
-  "planner-brush": { label: "Planner: Lay out placing several pieces", optIn: "device-toggle", storageKey: PLANNER_SOUND_STORAGE_KEY },
 } as const satisfies Readonly<Record<string, SoundDefinition>>;
 
 export type SoundId = keyof typeof SOUND_REGISTRY;
@@ -583,15 +591,16 @@ export function useRoomTone(): RoomTone {
 
 // --- The planner's palette (T-671, spec section 9; per device) ---------------
 //
-// Thirteen short sounds for the planner, in two sets (lib/planner-sound-recipes.ts):
+// Ten short sounds for the planner, in two sets (lib/planner-sound-recipes.ts), and the set-down:
 // Quiet plays the set-downs, the refusal, the cue and the four rare moments
 // (the horizon, Send, Present, an act); Full adds the small sounds of the hand.
 // The speaker in the chrome's utilities chooses Off, Quiet or Full and a level,
 // kept on this device; Shift M mutes and unmutes, the master falling away over
 // 30 ms. Quiet by default (Blake's decision D1, 25 Oct 2026, held in
 // PLANNER_SOUND_DEFAULT_MODE alone), armed only by the first deliberate gesture,
-// and Off once someone chooses it. No production surface mounts the speaker
-// yet, so nothing arms the engine and the planner stays silent until one does.
+// and Off once someone chooses it. The planner scene's PlannerSoundReceipt arms
+// the engine at the first press, release or key anywhere in the planner, and
+// nothing does before that.
 //
 // Each sound is rendered from its recipe by lib/planner-sound-render.ts and
 // played as exactly those samples (the bus's 6 kHz low-pass is in the render):
@@ -601,10 +610,37 @@ export function useRoomTone(): RoomTone {
 // Chromium), so the palette's levels are what plays and the limiter only
 // limits. The rare moments also pass through a synthesised hall,
 // 14 dB under the dry sound before their own send level. One context, made
-// inside the first deliberate gesture and suspended after 20 s of silence.
+// inside the first deliberate gesture. It runs only while it may sound: 20 s
+// after it was made or last resumed (by a gesture, a play or a drop's wake)
+// with no sound, it is suspended; turning sound Off suspends it once the
+// master's 30 ms fade is done, and the planner leaving suspends it (R119). A
+// gesture, a play, a wake or sound turned back on resumes it.
 // Nothing plays when Off, before a gesture or in a hidden tab; a sound waits at
 // least 45 ms after itself (longer where its recipe says), no more than eight
 // play in a second, and a burst keeps only its first three within 250 ms.
+//
+// A piece set down is not a recipe. The set-down engine (lib/set-down/) renders
+// each landing at unit gain (R57) for its piece, the surfaces under its feet,
+// the ear and the room, and beginSetDownBatch admits a landing's voices as one
+// decision of the policy, counted as up to eight plays. Each voice is a stereo
+// source through its level (the cascade's step, eased by up to 3 dB after a
+// long session, R26), a dry gain for its distance into the master, and a send
+// into the room bus that distance never scales (R58). The room bus feeds the
+// room's own tail on a convolver of its own (setPlannerRoomTail), cross-faded
+// over 0.1 s when the room or its dressing changes (R62); the palette's hall is
+// untouched. No voice starts before the limiter has run 0.25 s (R63): each
+// is held to its own aim or 0.25 s on the context's clock, whichever is later
+// (R140), or R113's stagger after a voice of its batch that started, so no two
+// start together (R142); one that finds the context suspended waits for it to
+// resume and starts on the resumed clock. Every voice carries its deadline, its slot + 45 ms on the
+// page's clock, and its frame's lead (R118, R132): one whose committed start,
+// less that lead, would come after its deadline, for the resume, the
+// limiter's warm-up or a late voice before it, is dropped and logged, never
+// played out of step. A suspension stops every sound not yet ended (R133). Arming
+// asks for the "ambient" audio session where the browser has one, and
+// ?soundtap=1 keeps window.__venSoundTap: a log of every voice played or
+// missed, with its slot, deadline, contact and start (R129), and a recorder
+// on the master.
 
 export type PlannerSoundMode = "off" | "quiet" | "full";
 
@@ -636,12 +672,12 @@ export function limiterMakeupDb(thresholdDb: number, ratio: number): number {
 /**
  * A new compressor's detector starts from nothing, so for its first 125 ms it
  * holds a sound down (−6.8 dB at the start, measured). Offline renders start
- * each sound this long after the context, as a live one would play.
+ * each sound this long after the context, as a live one would play, and no
+ * set-down starts before it (R63).
  */
-const PLANNER_LIMITER_WARMUP_SECONDS = 0.25;
-/** In Quiet, Lay out's brush is a cascade of at most three set-downs this far apart, each 4 dB down. */
-const PLANNER_CASCADE_GAP_SECONDS = 0.055;
-const PLANNER_CASCADE_LEVEL_DB = -4;
+export const PLANNER_LIMITER_WARMUP_SECONDS = 0.25;
+/** A new room tail fades in over this while the one before it fades out (R62). */
+export const PLANNER_ROOM_CROSSFADE_SECONDS = 0.1;
 
 export interface PlannerSoundSettings {
   readonly mode: PlannerSoundMode;
@@ -711,18 +747,34 @@ export interface PlannerSoundGate {
   readonly nowMs: number;
 }
 
+/** Everything the policy rules on: the palette's recipes, and the set-down the engine renders. */
+export type PlannerPolicyId = PlannerSoundId | "planner-set-down";
+
+interface PlannerSoundRule {
+  readonly set: PlannerSoundSet;
+  /** The least time between two plays of it. */
+  readonly gapMs: number;
+}
+
+/** A set-down is in the quiet set and waits the palette's least gap after itself. */
+const SET_DOWN_RULE: PlannerSoundRule = { set: "quiet", gapMs: PLANNER_SOUND_MIN_GAP_MS };
+
+function ruleFor(id: PlannerPolicyId): PlannerSoundRule {
+  return id === "planner-set-down" ? SET_DOWN_RULE : PLANNER_SOUND_RECIPES[id];
+}
+
 export class PlannerSoundPolicy {
-  private readonly lastPlayed = new Map<PlannerSoundId, number>();
+  private readonly lastPlayed = new Map<PlannerPolicyId, number>();
   private played: number[] = [];
 
-  decide(id: PlannerSoundId, gate: PlannerSoundGate): PlannerSoundRefusal | "play" {
-    const recipe = PLANNER_SOUND_RECIPES[id];
+  decide(id: PlannerPolicyId, gate: PlannerSoundGate): PlannerSoundRefusal | "play" {
+    const rule = ruleFor(id);
     if (gate.mode === "off") return "off";
-    if (gate.mode === "quiet" && recipe.set === "full") return "not-in-set";
+    if (gate.mode === "quiet" && rule.set === "full") return "not-in-set";
     if (!gate.armed) return "not-armed";
     if (gate.hidden) return "hidden";
     const last = this.lastPlayed.get(id);
-    if (last !== undefined && gate.nowMs - last < Math.max(recipe.gapMs, PLANNER_SOUND_MIN_GAP_MS)) return "too-soon";
+    if (last !== undefined && gate.nowMs - last < Math.max(rule.gapMs, PLANNER_SOUND_MIN_GAP_MS)) return "too-soon";
     this.played = this.played.filter((at) => gate.nowMs - at < 1000);
     if (this.played.length >= PLANNER_SOUND_MAX_PER_SECOND) return "too-many";
     const inBurst = this.played.filter((at) => gate.nowMs - at < PLANNER_SOUND_BURST_WINDOW_MS).length;
@@ -730,20 +782,57 @@ export class PlannerSoundPolicy {
     return "play";
   }
 
-  record(id: PlannerSoundId, nowMs: number, count = 1): void {
+  record(id: PlannerPolicyId, nowMs: number, count = 1): void {
     this.lastPlayed.set(id, nowMs);
     for (let i = 0; i < count; i += 1) this.played.push(nowMs);
+  }
+
+  /** Charges one play to the eight a second at page time `atMs`, as a set-down voice really starts there (R148). */
+  charge(atMs: number): void {
+    this.played.push(atMs);
+  }
+
+  /** Takes back one charge made at page time `atMs`: a set-down stopped before it began never played (R148, R174). */
+  release(atMs: number): void {
+    const at = this.played.indexOf(atMs);
+    if (at >= 0) this.played.splice(at, 1);
+  }
+
+  /** How many more may play in the second up to `nowMs`: eight, less those already in it. */
+  playsLeftThisSecond(nowMs: number): number {
+    let recent = 0;
+    for (const at of this.played) if (nowMs - at < 1000) recent += 1;
+    return Math.max(0, PLANNER_SOUND_MAX_PER_SECOND - recent);
   }
 }
 
 // The audio itself. The context and its graph exist only once someone has
 // chosen sound and made a deliberate gesture.
 
-interface PlannerGraph {
+/** A room's tail built on the context: its convolver and the fade after it. */
+export interface PlannerRoomWet {
+  readonly convolver: ConvolverNode;
+  readonly fade: GainNode;
+  readonly key: string;
+  /** The fade's last ramp, so its level can be read at any moment of the context's clock (R147). */
+  ramp: { readonly from: number; readonly to: number; readonly start: number; readonly end: number };
+  /** The room bus feeds it: only the tail playing, and one still fading out. */
+  fed: boolean;
+}
+
+export interface PlannerGraph {
   readonly context: BaseAudioContext;
   readonly master: GainNode;
   readonly dry: GainNode;
   readonly hall: GainNode;
+  /** The hall's convolver, once its impulse has come from the set-down Worker (R147); null until then. */
+  hallConvolver: ConvolverNode | null;
+  /** The room bus: every set-down's send, into the current room tail. */
+  readonly room: GainNode;
+  /** The room tail now playing, null until the first arrives. */
+  wet: PlannerRoomWet | null;
+  /** The room tails built on this context, by key, the most recently played last: kept to play again (R147). */
+  readonly tails: Map<string, PlannerRoomWet>;
 }
 
 type PlannerContextFactory = () => AudioContext | null;
@@ -757,13 +846,45 @@ const defaultPlannerContextFactory: PlannerContextFactory = () => {
   }
 };
 
+export interface PlannerLive {
+  readonly context: AudioContext;
+  readonly graph: PlannerGraph;
+}
+
 let plannerContextFactory: PlannerContextFactory = defaultPlannerContextFactory;
-let plannerLive: { readonly context: AudioContext; readonly graph: PlannerGraph } | null = null;
+let plannerLive: PlannerLive | null = null;
 let plannerPolicy = new PlannerSoundPolicy();
 let plannerSilenceTimer: number | null = null;
 const plannerBufferCache = new Map<string, AudioBuffer>();
+/** Set-downs heard in the last five minutes, for the ear's fatigue (R26). */
+let plannerFatigue = new SetDownFatigue();
+/** The resume under way, so every wake and play waits on the same one. */
+let plannerResuming: Promise<void> | null = null;
+/** Every sound started on the context and not yet ended: stopped before any suspension (R133). */
+const plannerSources = new Set<AudioScheduledSourceNode>();
+/**
+ * Each set-down among them: its start on the context's clock, its charge to the eight a second (R148), and its tap
+ * entry, kept only while the tap is on (R174).
+ */
+const setDownSources = new Map<AudioScheduledSourceNode, { readonly at: number; readonly chargedMs: number; readonly entry: VenSoundTapEntry | null }>();
+/** A suspension still settling: Safari and Firefox keep the state "running" until it has. */
+let plannerSuspending: Promise<void> | null = null;
+/** How many arming surfaces are mounted: the context is suspended when the last one goes. */
+let plannerArmingMounts = 0;
+/** The last arming surface has unmounted: the planner was left, and the context is to stay suspended (R151). */
+let plannerLeft = false;
+/** Each voice waiting for the context to run, by the cancel of its expiry (R155). */
+const plannerWaitingExpiries = new Set<() => void>();
+const plannerArmedListeners = new Set<(sampleRate: number) => void>();
 
-function buildPlannerGraph(context: BaseAudioContext, level: number): PlannerGraph {
+/**
+ * The graph: the master through the limiter, a dry bus, the hall bus and the
+ * room bus. The hall's convolver is built from `hallImpulse` when one is given
+ * (an offline render); a live graph gets its impulse from the set-down Worker
+ * later (setPlannerHallImpulse), so arming renders none on the main thread
+ * (R147).
+ */
+function buildPlannerGraph(context: BaseAudioContext, level: number, hallImpulse: Float32Array | null): PlannerGraph {
   const limiter = context.createDynamicsCompressor();
   limiter.threshold.value = PLANNER_LIMITER.thresholdDb;
   limiter.ratio.value = PLANNER_LIMITER.ratio;
@@ -780,19 +901,44 @@ function buildPlannerGraph(context: BaseAudioContext, level: number): PlannerGra
   master.connect(limiter);
   const dry = context.createGain();
   dry.connect(master);
-  const impulse = renderHallImpulse(context.sampleRate);
-  const impulseBuffer = context.createBuffer(1, impulse.length, context.sampleRate);
-  impulseBuffer.getChannelData(0).set(impulse);
+  const hall = context.createGain();
+  // The room bus feeds nothing until a room's tail arrives (setPlannerRoomTail).
+  const room = context.createGain();
+  const graph: PlannerGraph = { context, master, dry, hall, hallConvolver: null, room, wet: null, tails: new Map() };
+  if (hallImpulse !== null) putHallImpulse(graph, hallImpulse, false);
+  return graph;
+}
+
+/** Puts the hall's impulse behind the hall bus, faded in over the cross-fade when the clock runs, so nothing steps (R147). */
+export function putHallImpulse(graph: PlannerGraph, impulse: Float32Array, fadeIn: boolean): void {
+  const { context } = graph;
+  const buffer = context.createBuffer(1, impulse.length, context.sampleRate);
+  buffer.getChannelData(0).set(impulse);
   const convolver = context.createConvolver();
   convolver.normalize = false;
-  convolver.buffer = impulseBuffer;
+  convolver.buffer = buffer;
   const wet = context.createGain();
-  wet.gain.value = dbToGain(PLANNER_HALL_WET_DB);
+  const level = dbToGain(PLANNER_HALL_WET_DB);
+  if (fadeIn) {
+    const now = context.currentTime;
+    wet.gain.setValueAtTime(0, now);
+    wet.gain.linearRampToValueAtTime(level, now + PLANNER_ROOM_CROSSFADE_SECONDS);
+  } else {
+    wet.gain.value = level;
+  }
   convolver.connect(wet);
-  wet.connect(master);
-  const hall = context.createGain();
-  hall.connect(convolver);
-  return { context, master, dry, hall };
+  wet.connect(graph.master);
+  graph.hall.connect(convolver);
+  graph.hallConvolver = convolver;
+}
+
+/**
+ * The live context and its graph, null before the first gesture: for the
+ * reverbs the set-down driver sets (planner-reverb.ts), which load with it
+ * rather than with every planner (R172).
+ */
+export function plannerLiveGraph(): PlannerLive | null {
+  return plannerLive;
 }
 
 function plannerBuffer(context: BaseAudioContext, recipe: PlannerSoundRecipe, cacheKey: string | null, seed: number): AudioBuffer {
@@ -823,24 +969,173 @@ function startPlannerSound(graph: PlannerGraph, recipe: PlannerSoundRecipe, atSe
     send.connect(graph.hall);
   }
   source.onended = () => {
+    plannerSources.delete(source);
     source.disconnect();
     gain.disconnect();
     send?.disconnect();
   };
   source.start(atSeconds);
+  if (plannerLive?.graph === graph) plannerSources.add(source);
 }
 
-function restartPlannerSilenceTimer(): void {
+/** Suspends the context `afterMs` from now if it is running then: 20 s of silence by default (R119). */
+function restartPlannerSilenceTimer(afterMs = PLANNER_SOUND_SILENCE_SUSPEND_MS, then: () => void = suspendPlannerContext): void {
   if (plannerSilenceTimer !== null) window.clearTimeout(plannerSilenceTimer);
   plannerSilenceTimer = window.setTimeout(() => {
     plannerSilenceTimer = null;
-    if (plannerLive !== null && plannerLive.context.state === "running") void plannerLive.context.suspend();
-  }, PLANNER_SOUND_SILENCE_SUSPEND_MS);
+    then();
+  }, afterMs);
 }
 
 /**
- * Called inside a deliberate gesture (a press or a key): makes the context, so
- * later sounds may play. Nothing is made while sound is Off.
+ * Stops every sound started on the context and not yet ended (R133). A
+ * set-down stopped before it began gives back its charge to the eight a
+ * second, so it refuses no later voice (R148, R174), and with the tap on it
+ * is marked on it (R174).
+ */
+function stopPlannerSources(): void {
+  const nowSeconds = plannerLive?.context.currentTime ?? Number.POSITIVE_INFINITY;
+  for (const source of plannerSources) {
+    const setDown = setDownSources.get(source);
+    if (setDown !== undefined && setDown.at > nowSeconds) {
+      plannerPolicy.release(setDown.chargedMs);
+      if (setDown.entry !== null) setDown.entry.stoppedBeforeStartPerfMs = performance.now();
+    }
+    try {
+      source.stop();
+    } catch {
+      // Ended already: nothing to stop.
+    }
+  }
+  plannerSources.clear();
+  setDownSources.clear();
+}
+
+/**
+ * Suspends the context, and lets go of the silence timer. Every sound not yet
+ * ended is stopped first: a clock suspended with a voice still scheduled would
+ * play its rest at the next resume, in step with nothing (R133). It suspends
+ * whatever the state reads but closed: a resume or a start still settling
+ * reads "suspended", and Safari's interruption "interrupted", and a
+ * suspension asked then must hold once they settle (control messages run in
+ * order; R151). A browser that refuses is let go.
+ */
+function suspendPlannerContext(): void {
+  if (plannerSilenceTimer !== null) window.clearTimeout(plannerSilenceTimer);
+  plannerSilenceTimer = null;
+  if (plannerLive === null || plannerLive.context.state === "closed") return;
+  stopPlannerSources();
+  const suspending: Promise<void> = plannerLive.context.suspend().catch(letGo).finally(() => {
+    if (plannerSuspending !== suspending) return;
+    plannerSuspending = null;
+    // A resume that landed after it leaves the context running: held to what is wanted again (R151).
+    holdPlannerIntent();
+  });
+  plannerSuspending = suspending;
+}
+
+/** The convolvers that may ring: the hall, and each room tail fed or fading out (R153). */
+function plannerRingingConvolvers(graph: PlannerGraph): ConvolverNode[] {
+  const ringing = [...graph.tails.values()].filter((wet) => wet.fed).map((wet) => wet.convolver);
+  return graph.hallConvolver === null ? ringing : [...ringing, graph.hallConvolver];
+}
+
+/**
+ * How long the room's tail and the hall ring after their last sound, ms: the
+ * longest impulse on the graph's convolvers, 0 with none.
+ */
+function plannerRingMs(): number {
+  if (plannerLive === null) return 0;
+  let seconds = 0;
+  for (const convolver of plannerRingingConvolvers(plannerLive.graph)) {
+    const { buffer } = convolver;
+    if (buffer !== null) seconds = Math.max(seconds, buffer.length / buffer.sampleRate);
+  }
+  return Math.ceil(seconds * 1000);
+}
+
+/**
+ * Off's and the planner-leaving suspension (R119): every sound is stopped now,
+ * and the context suspended once the room's tail and the hall have rung out
+ * under it, so no ring frozen by the suspension plays at the next resume
+ * (R153). With nothing ringing it is suspended at once.
+ */
+function suspendPlannerAfterRing(): void {
+  if (plannerLive === null) return;
+  stopPlannerSources();
+  const ringMs = plannerRingMs();
+  if (ringMs > 0) restartPlannerSilenceTimer(ringMs);
+  else suspendPlannerContext();
+}
+
+/**
+ * Holds a context that runs to what is wanted (R151): suspended while sound is
+ * Off or the planner is left, unless that suspension is already on its way;
+ * otherwise under the 20 s silence rule. Heard when a resume or a start
+ * settles and whenever the context is seen running (a state change, a read of
+ * its clock), as when an interruption ends by itself; never while a
+ * suspension is still on its way.
+ */
+function holdPlannerIntent(): void {
+  if (plannerLive?.context.state !== "running" || plannerSuspending !== null) return;
+  if (getPlannerSoundSettings().mode === "off" || plannerLeft) {
+    if (plannerSilenceTimer === null) suspendPlannerAfterRing();
+  } else if (plannerSilenceTimer === null) {
+    restartPlannerSilenceTimer();
+  }
+}
+
+/** A resume or a suspension the browser refuses: the context keeps the state it has, and the next gesture tries again. */
+function letGo(): void {
+  // Nothing to do.
+}
+
+/**
+ * Resumes the context if it is not running. One that still reads "running"
+ * while a suspension settles (Safari and Firefox flip the state only then) is
+ * resumed once it has, unless sound is Off by then. True when it resumes.
+ */
+function resumePlannerSoon(context: AudioContext): boolean {
+  if (context.state === "running" && plannerSuspending === null) return false;
+  void resumePlannerContext(context, true).catch(letGo);
+  return true;
+}
+
+/** Off's suspension waits this long after the mode changes: the master's 30 ms fade, and a margin for it to land. */
+const PLANNER_OFF_SUSPEND_MS = PLANNER_SOUND_MUTE_FADE_SECONDS * 1000 + 50;
+
+/** The one piece of the Audio Session API the planner uses (Safari 16.4+). */
+interface AudioSessionLike {
+  type: string;
+}
+
+function isAudioSession(value: unknown): value is AudioSessionLike {
+  return typeof value === "object" && value !== null && "type" in value;
+}
+
+/**
+ * Asks for the "ambient" audio session where the browser has one: the
+ * planner's sounds then follow the phone's silent switch and mix with what
+ * else is playing, rather than taking over the device's audio.
+ */
+function askForAmbientAudioSession(): void {
+  if (typeof navigator === "undefined" || !("audioSession" in navigator)) return;
+  const session: unknown = navigator.audioSession;
+  if (!isAudioSession(session)) return;
+  try {
+    session.type = "ambient";
+  } catch {
+    // A browser that refuses the type keeps its own; the sounds still play.
+  }
+}
+
+/**
+ * Called inside a deliberate gesture (a press, a release or a key): makes the
+ * context, so later sounds may play, or resumes it. Nothing is made or resumed
+ * while sound is Off. When the context is made, its listeners hear its rate (a
+ * room's tail is rendered at it). A context made or resumed here is suspended
+ * again after 20 s with no sound (R119); a gesture on a running context leaves
+ * its timer as it is.
  */
 export function armPlannerSound(): boolean {
   const { mode, level } = getPlannerSoundSettings();
@@ -848,21 +1143,88 @@ export function armPlannerSound(): boolean {
   if (plannerLive === null) {
     const context = plannerContextFactory();
     if (context === null) return false;
-    plannerLive = { context, graph: buildPlannerGraph(context, level) };
+    const graph = buildPlannerGraph(context, level, null);
+    plannerLive = { context, graph };
+    // A new context's clock starts again at 0: a new epoch, so no batch keeps an anchor from an earlier context.
+    plannerEpoch += 1;
+    plannerContextRan = context.state === "running";
+    context.onstatechange = observePlannerContext;
+    askForAmbientAudioSession();
+    if (soundTapWanted()) installSoundTap(context, graph.master);
+    restartPlannerSilenceTimer();
+    for (const listener of [...plannerArmedListeners]) tellArmedListener(listener, context.sampleRate);
   }
-  if (plannerLive.context.state === "suspended") void plannerLive.context.resume();
+  // Suspended, or Safari's "interrupted" (a call took the audio): the gesture resumes it. A touch's press is not yet
+  // the page's activation, so a context made there may wait for the release, which arms again (R118); the context
+  // runs, and the limiter's 0.25 s warm-up passes, from the first gesture the browser lets it start on.
+  if (resumePlannerSoon(plannerLive.context)) restartPlannerSilenceTimer();
   return true;
 }
 
-/** While mounted, the first press or key anywhere arms the planner's sound. */
+/**
+ * Hears the context's sample rate once: when the first gesture makes the
+ * context, or, when it is made already, at once and synchronously, inside this
+ * call, so a listener added after arming still learns the rate. A listener
+ * that throws is reported and stays subscribed, and the unsubscribe is always
+ * returned.
+ */
+export function subscribePlannerSoundArmed(listener: (sampleRate: number) => void): () => void {
+  plannerArmedListeners.add(listener);
+  if (plannerLive !== null) tellArmedListener(listener, plannerLive.context.sampleRate);
+  return () => { plannerArmedListeners.delete(listener); };
+}
+
+/**
+ * Tells one armed listener the rate. One that throws is reported, never
+ * swallowed, and stops neither arming nor the other listeners nor its own
+ * subscribe call, as the landings' listeners are shielded (R86): the error goes
+ * to the page's error reporting, or is thrown again on a microtask where there
+ * is none.
+ */
+function tellArmedListener(listener: (sampleRate: number) => void, sampleRate: number): void {
+  try {
+    listener(sampleRate);
+  } catch (error: unknown) {
+    reportAsync(error);
+  }
+}
+
+/**
+ * The gestures that arm the planner's sound. A touch's pointerdown is not the
+ * page's activation, so a context made there starts suspended; its release
+ * (pointerup, or touchend where there are no pointer events) is, and arms it
+ * again, so the context runs from the first touch's release (R118).
+ */
+const PLANNER_ARMING_EVENTS = ["pointerdown", "pointerup", "touchend", "keydown"] as const;
+
+/** Keys that do nothing alone: Shift M's Shift must not arm before M, which may turn sound Off (R136). */
+const PLANNER_MODIFIER_KEYS: ReadonlySet<string> = new Set(["Shift", "Control", "Alt", "Meta"]);
+
+/**
+ * While mounted, the first press, release or key anywhere arms the planner's
+ * sound; a modifier key alone does not (R136). When the last arming surface
+ * unmounts (the planner left), its context is suspended until the next
+ * gesture (R119).
+ */
 export function usePlannerSoundArming(): void {
   useEffect(() => {
-    const arm = (): void => { armPlannerSound(); };
-    window.addEventListener("pointerdown", arm, { capture: true });
-    window.addEventListener("keydown", arm, { capture: true });
+    const arm = (event: Event): void => {
+      if (event instanceof KeyboardEvent && PLANNER_MODIFIER_KEYS.has(event.key)) return;
+      armPlannerSound();
+    };
+    for (const type of PLANNER_ARMING_EVENTS) window.addEventListener(type, arm, { capture: true });
+    plannerArmingMounts += 1;
+    if (plannerLeft) {
+      plannerLeft = false;
+      // Back before the leave's suspension: the context runs on under the silence rule, unless sound is Off.
+      if (plannerSilenceTimer !== null && getPlannerSoundSettings().mode !== "off") restartPlannerSilenceTimer();
+    }
     return () => {
-      window.removeEventListener("pointerdown", arm, { capture: true });
-      window.removeEventListener("keydown", arm, { capture: true });
+      for (const type of PLANNER_ARMING_EVENTS) window.removeEventListener(type, arm, { capture: true });
+      plannerArmingMounts -= 1;
+      if (plannerArmingMounts > 0) return;
+      plannerLeft = true;
+      suspendPlannerAfterRing();
     };
   }, []);
 }
@@ -876,12 +1238,24 @@ function fadeMasterTo(target: number): void {
   graph.master.gain.linearRampToValueAtTime(target, now + PLANNER_SOUND_MUTE_FADE_SECONDS);
 }
 
+/**
+ * Chooses Off, Quiet or Full. Off fades the master out over 30 ms and then
+ * suspends the context; a mode back on fades it in and resumes the context, to
+ * be suspended again after 20 s with no sound (R119).
+ */
 export function setPlannerSoundMode(mode: PlannerSoundMode): void {
   const current = getPlannerSoundSettings();
   if (current.mode === mode) return;
   if (mode !== "off") plannerLastAudible = mode;
   keepPlannerSoundSettings({ ...current, mode });
   fadeMasterTo(mode === "off" ? 0 : current.level);
+  if (plannerLive === null) return;
+  if (mode === "off") {
+    restartPlannerSilenceTimer(PLANNER_OFF_SUSPEND_MS, suspendPlannerAfterRing);
+    return;
+  }
+  resumePlannerSoon(plannerLive.context);
+  restartPlannerSilenceTimer();
 }
 
 export function setPlannerSoundLevel(level: number): void {
@@ -917,41 +1291,637 @@ export function playPlannerSound(id: PlannerSoundId, variation: PlannerSoundVari
   const { mode } = getPlannerSoundSettings();
   const graph = plannerLive?.graph ?? null;
   const nowMs = performance.now();
-  // In Quiet, Lay out's brush is a cascade of at most three set-downs.
-  const cascade = id === "planner-brush" && mode === "quiet";
-  const deciding: PlannerSoundId = cascade ? "planner-set-table" : id;
-  const verdict = plannerPolicy.decide(deciding, { mode, armed: graph !== null, hidden: plannerSoundHidden(), nowMs });
+  const verdict = plannerPolicy.decide(id, { mode, armed: graph !== null, hidden: plannerSoundHidden(), nowMs });
   if (verdict !== "play" || graph === null || plannerLive === null) return false;
   const { context } = plannerLive;
-  if (context.state === "suspended") void context.resume();
+  // Suspended, or Safari's "interrupted" (a call took the audio): the play resumes it.
+  resumePlannerSoon(context);
   const at = context.currentTime;
-  if (cascade) {
-    const setDown = PLANNER_SOUND_RECIPES["planner-set-table"];
-    for (let i = 0; i < PLANNER_SOUND_BURST_LIMIT; i += 1) {
-      startPlannerSound(graph, setDown, at + i * PLANNER_CASCADE_GAP_SECONDS, PLANNER_CASCADE_LEVEL_DB, "planner-set-table", 0x5eed);
-    }
-    plannerPolicy.record(deciding, nowMs, PLANNER_SOUND_BURST_LIMIT);
-  } else {
-    const recipe = PLANNER_SOUND_RECIPES[id];
-    let played = recipe;
-    let levelDb = 0;
-    let cacheKey: string | null = id;
-    if (recipe.vary !== null) {
-      // Each set-down is a little different: ±3 % in pitch, ±1 dB in level.
-      played = varyRecipe(recipe, { pitchScale: 1 + (Math.random() * 2 - 1) * recipe.vary.pitch });
-      levelDb = (Math.random() * 2 - 1) * recipe.vary.levelDb;
-      cacheKey = null;
-    }
-    if (variation.pitchScale !== undefined || variation.glide !== undefined) {
-      played = varyRecipe(played, variation);
-      cacheKey = null;
-    }
-    levelDb += variation.levelDb ?? 0;
-    startPlannerSound(graph, played, at, levelDb, cacheKey, Math.floor(Math.random() * 0xffffffff));
-    plannerPolicy.record(id, nowMs);
+  const recipe = PLANNER_SOUND_RECIPES[id];
+  let played = recipe;
+  let cacheKey: string | null = id;
+  if (variation.pitchScale !== undefined || variation.glide !== undefined) {
+    played = varyRecipe(recipe, variation);
+    cacheKey = null;
   }
+  startPlannerSound(graph, played, at, variation.levelDb ?? 0, cacheKey, Math.floor(Math.random() * 0xffffffff));
+  plannerPolicy.record(id, nowMs);
   restartPlannerSilenceTimer();
   return true;
+}
+
+// --- Set-downs, through the room (T-700) ------------------------------------
+//
+// The set-down engine renders each landing; the driver in the scene (Task 14b)
+// hands the renders over here, so this file stays the one that makes sound.
+
+/** One set-down to play: the engine's render and where it sits in the room. */
+export interface SetDownVoice {
+  /** A unit-gain SetDownRender (R57): the distance is directGain's alone. */
+  readonly render: Stereo & { readonly onsetSeconds: number };
+  /**
+   * Context seconds (setDownStartTime). A voice aimed inside the limiter's
+   * first 0.25 s is held to 0.25 s, on its own (R63, R140), and no voice starts
+   * within R113's stagger of another of its batch (R142).
+   */
+  readonly startAt: number;
+  /** The cascade's step, dB; the registry adds the session's fatigue (R26). */
+  readonly levelDb: number;
+  /** directPath's gain, on the voice's dry gain only (R57, R11). */
+  readonly directGain: number;
+  /** RoomState.send, never scaled by distance (R58). */
+  readonly send: number;
+  /**
+   * Page time (performance.now()) by which it must start, ms: the end of the
+   * main-view render that drew its piece + 45 ms (R80, R118, R164 (4)). One
+   * that cannot start by then, because its clock has not run again or the
+   * limiter's warm-up would hold it past it, is dropped and logged, never
+   * played out of step. The gate takes nothing off for its frame's lead: the
+   * drawn render's end comes before its frame is shown (R164).
+   */
+  readonly deadlinePerfMs: number;
+  /**
+   * Its frame's lead, ms: the wait that has its onset heard as its drawn
+   * frame is shown (set-down/timing.ts frameLeadFor), never more than that
+   * frame's present delay. Logged on the tap; since R164 it is no longer taken
+   * off the voice's lateness, which is its start against its deadline.
+   */
+  readonly frameLeadMs: number;
+  /** What the tap logs about the voice (?soundtap=1). */
+  readonly tap?: SetDownVoiceTap;
+}
+
+/**
+ * Which render a voice played (Task 14b): its exact render, ready at its
+ * contact; that render arriving within 45 ms after it (R80); a variant
+ * rendered ahead of its landing (R100); or its drop's render after the
+ * surfaces under it changed (Review Focus 5).
+ */
+export type SetDownPlayed = "exact" | "late" | "variant" | "stale";
+
+/** What the tap logs about a voice. */
+export interface SetDownVoiceTap {
+  readonly slug: string;
+  readonly surface: string;
+  readonly rtMid: number;
+  /** When its contact frame is shown, on the context's clock, ms. */
+  readonly contactMs: number;
+  /**
+   * Its slot on the context's clock, ms: its slot carried through its batch's
+   * anchor, before any shift a late voice before it gave the batch (R116, R129).
+   */
+  readonly slotMs: number;
+  /** Page time (performance.now()) of its contact frame, ms; for a piece set down in place, of its announcement (R129). */
+  readonly contactPerfMs: number;
+  readonly played?: SetDownPlayed;
+  /** The Worker's time for the render it played, ms. */
+  readonly workMs?: number;
+  /** Page time of the end of the main-view render that accounted for its piece, ms: its moment (R162, R163). */
+  readonly drawnPerfMs?: number;
+  /** Page time it was committed (handed over to play), ms (R162). */
+  readonly committedPerfMs?: number;
+  /** How that render accounted for its piece: drawn, culled as outside the view, or hidden by the app (R171 (3)). */
+  readonly accountedAs?: "drawn" | "culled" | "hidden";
+  /** Dev tap: draw calls risen in its parts' windows, the nested renders' share, and its own (R171 (1)). */
+  readonly rawDraws?: number;
+  readonly nestedDraws?: number;
+  readonly ownDraws?: number;
+}
+
+export interface SetDownBatch {
+  /**
+   * Plays one voice of the batch. False once sound is Off or the tab is
+   * hidden, or once the batch has played the count it was admitted for. A
+   * voice is judged by its own deadline, however long after the batch's first
+   * contact it comes (R148).
+   */
+  play(voice: SetDownVoice): boolean;
+}
+
+/**
+ * Admits a landing's set-downs as one decision of the policy (Review Focus 2):
+ * the 45 ms gap and the burst of three hold between landings, and a play must
+ * be left in the last second. It plays as many voices as asked, eight at the
+ * most (the cascade's cap), each judged by its own deadline, its drawn
+ * render's end + 45 ms, however long after its first contact (R148). The
+ * eight a second across every batch is charged as each voice really starts,
+ * at its start: one that would start with eight already started in the second
+ * before it is dropped, logged "too-many", so a voice never started (crowded
+ * out, refused, dropped) holds no later landing back. Null when refused:
+ * sound Off, nothing armed, a hidden tab, a rate rule, or no voices.
+ */
+export function beginSetDownBatch(count: number): SetDownBatch | null {
+  const wanted = Math.floor(count);
+  if (!(wanted >= 1) || !admit("planner-set-down")) return null;
+  const live = plannerLive;
+  const nowMs = performance.now();
+  const verdict = plannerPolicy.decide("planner-set-down", {
+    mode: getPlannerSoundSettings().mode,
+    armed: live !== null,
+    hidden: plannerSoundHidden(),
+    nowMs,
+  });
+  if (verdict !== "play" || live === null) return null;
+  // The landing's own time, for the gap between landings; its voices are charged to the eight a second as they start.
+  plannerPolicy.record("planner-set-down", nowMs, 0);
+  restartPlannerSilenceTimer();
+  const starts: SetDownStarts = { held: [], free: [] };
+  let left = Math.min(wanted, PLANNER_SOUND_MAX_PER_SECOND);
+  return {
+    play(voice: SetDownVoice): boolean {
+      const playMs = performance.now();
+      if (left <= 0 || plannerLive !== live) return false;
+      if (getPlannerSoundSettings().mode === "off" || plannerSoundHidden()) return false;
+      left -= 1;
+      playSetDownVoice(live, voice, starts, playMs);
+      return true;
+    },
+  };
+}
+
+/**
+ * Every wake and waiting play share one resume; a gesture (`fresh`) sends one
+ * of its own. One asked while a suspension is still settling, the state still
+ * reading "running" as Safari and Firefox keep it until then, is sent once the
+ * suspension has settled (R152): a voice must not be scheduled on a clock
+ * about to stop. Once it settles the context is held to what is wanted: a
+ * suspension asked meanwhile, by Off or by leaving the planner, is not lost
+ * (R151).
+ */
+function resumePlannerContext(context: AudioContext, fresh = false): Promise<void> {
+  if (plannerResuming === null || fresh) {
+    const pending = plannerSuspending;
+    const asked = pending !== null && context.state === "running" ? pending.then(() => context.resume()) : context.resume();
+    const resuming = asked.finally(() => {
+      observePlannerContext();
+      if (plannerResuming === resuming) plannerResuming = null;
+      if (plannerLive?.context === context) holdPlannerIntent();
+    });
+    plannerResuming = resuming;
+  }
+  return plannerResuming;
+}
+
+/** R80's heard window, ms (as set-down/timing.ts's HEARD_WINDOW_S): a voice's deadline is its slot + this (R118). */
+const SET_DOWN_HEARD_WINDOW_MS = 45;
+
+/** Why a voice that waited for the context may not play now that it runs: sound Off, or the tab hidden or the planner left. */
+function waitingVoiceMiss(): SetDownMiss | null {
+  if (getPlannerSoundSettings().mode === "off") return "off";
+  if (plannerSoundHidden() || plannerLeft) return "hidden";
+  return null;
+}
+
+/** R113's stagger in a set, s (as furniture-motion.ts's SET_STAGGER): no two voices of a batch start closer (R142). */
+const SET_DOWN_STAGGER_S = 0.012;
+
+/**
+ * A batch's voices that started (R142): where each started, and where it would
+ * have started without the limiter's warm-up, to tell a "warm-up" miss.
+ */
+interface SetDownStarts {
+  readonly held: number[];
+  readonly free: number[];
+}
+
+/**
+ * The earliest start from `from`, context seconds, at least R113's stagger
+ * from every start in `starts` (R113, R142; a microsecond's grace for the
+ * clock's rounding). Behind a voice the warm-up held to 0.25 s, a voice starts
+ * the stagger after it, so none start together. A voice dropped never sounds,
+ * so it holds none back, and one handed over after a later voice (a late
+ * render, R116) keeps its own aim if no start is near it.
+ */
+function spacedSetDownStart(starts: readonly number[], from: number): number {
+  let at = from;
+  for (const start of [...starts].sort((a, b) => a - b)) {
+    if (Math.abs(at - start) < SET_DOWN_STAGGER_S - 1e-6) at = start + SET_DOWN_STAGGER_S;
+  }
+  return at;
+}
+
+/** The context's clock epoch: one more for each context made, and each time it runs again after not running (R114). */
+let plannerEpoch = 0;
+/** Whether the context was running when last looked at. */
+let plannerContextRan = false;
+
+/** Looks at the context: running again after not running starts a new clock epoch (R114). */
+function observePlannerContext(): void {
+  if (plannerLive === null) return;
+  const running = plannerLive.context.state === "running";
+  if (running && !plannerContextRan) plannerEpoch += 1;
+  plannerContextRan = running;
+  if (running) holdPlannerIntent();
+}
+
+/**
+ * The context's clock epoch (R114): one more each time the context runs again
+ * after not running (a resume after the silence's suspension, an interruption
+ * ending), when its clock, stopped meanwhile, no longer keeps time with the
+ * page's; and one more for each context made, whose clock starts again at 0.
+ * A set-down batch anchored in an earlier epoch is anchored again. 0 before
+ * the first gesture.
+ */
+export function plannerClockEpoch(): number {
+  observePlannerContext();
+  return plannerEpoch;
+}
+
+/**
+ * Plays one admitted voice of the batch whose starts are `starts` at its
+ * startAt, or drops it if it cannot start in step (startOrDropSetDownVoice);
+ * `nowMs` is when it was played. Each voice is held alone: one whose aim
+ * falls after the warm-up plays at it, though a voice before it in its batch
+ * was held or dropped. A cascade's 85-110 ms gaps let at most one of its
+ * voices fall in the 45 ms the hold may take, so the stagger never moves one.
+ */
+function playSetDownVoice(live: PlannerLive, voice: SetDownVoice, starts: SetDownStarts, nowMs: number): void {
+  restartPlannerSilenceTimer();
+  const { context } = live;
+  if (context.state === "running" && plannerSuspending === null) {
+    startOrDropSetDownVoice(live, voice, starts, nowMs, voice.startAt, null, nowMs);
+    return;
+  }
+  // A stopped clock (the 20 s silence rule, or a context made suspended), or
+  // one about to stop (a suspension still settling, R152): wait for it to run
+  // again, then keep what is left of the voice's lead on the resumed clock
+  // (Review Focus 1). A voice the answer comes too late for, or finds Off or
+  // hidden, is dropped and logged on the tap as a miss. Its drop is certain
+  // once it could no longer be heard by its deadline, its deadline and frame's
+  // lead passed: it is dropped then, though the resume never settles, and its
+  // render let go (R155).
+  const leadSeconds = voice.startAt - context.currentTime;
+  let waiting: SetDownVoice | null = voice;
+  let expiry: number | null = null;
+  const stopWaiting = (): SetDownVoice | null => {
+    if (expiry !== null) window.clearTimeout(expiry);
+    expiry = null;
+    plannerWaitingExpiries.delete(stopWaiting);
+    const given = waiting;
+    waiting = null;
+    return given;
+  };
+  const expire = (): void => {
+    expiry = null;
+    if (waiting === null) return;
+    const leftMs = waiting.deadlinePerfMs - performance.now();
+    if (leftMs > 0) {
+      expiry = window.setTimeout(expire, leftMs);
+      return;
+    }
+    const given = stopWaiting();
+    if (given !== null && plannerLive === live) logSetDownMiss(given, given.startAt, "expired", null);
+  };
+  plannerWaitingExpiries.add(stopWaiting);
+  expire();
+  resumePlannerContext(context).then(() => {
+    const given = stopWaiting();
+    if (given === null || plannerLive !== live) return;
+    const settledMs = performance.now();
+    const at = context.currentTime + Math.max(0, leadSeconds - (settledMs - nowMs) / 1000);
+    startOrDropSetDownVoice(live, given, starts, nowMs, at, waitingVoiceMiss(), settledMs);
+  }, () => {
+    // The device would not resume, so nothing can play: the miss is logged where the voice was aimed, with no start.
+    const given = stopWaiting();
+    if (given !== null && plannerLive === live) logSetDownMiss(given, given.startAt, "resume-rejected", null);
+  });
+}
+
+/**
+ * Starts a voice of the batch whose starts are `starts`, aimed at `at` on the
+ * context's clock as read at page time `atMs`, at its aim, 0.25 s (the
+ * limiter's warm-up, R63, R140) or R113's stagger after a voice of its batch
+ * that started (R142), whichever is latest. It is dropped, and logged as aimed
+ * at its startAt with the start it would have had, if `refused` says why (sound
+ * Off, the tab hidden) or its start on the page's clock would come after its
+ * deadline, its drawn render's end + 45 ms (R118, R164 (4)): a "warm-up" miss
+ * if only the warm-up's hold, of it or of a voice before it, makes it late; an
+ * "expired" one if it is late anyway. This counts a voice handed over early by
+ * the start it will have, never by its play, and replaces R115's 45 ms from
+ * its aim. Only a voice that starts counts toward the session's fatigue (R26),
+ * at its play, `playedMs`.
+ */
+function startOrDropSetDownVoice(live: PlannerLive, voice: SetDownVoice, starts: SetDownStarts, playedMs: number, at: number, refused: SetDownMiss | null, atMs: number): void {
+  const { context } = live;
+  const start = spacedSetDownStart(starts.held, Math.max(at, PLANNER_LIMITER_WARMUP_SECONDS));
+  const free = spacedSetDownStart(starts.free, at);
+  const late = (seconds: number): boolean => atMs + (seconds - context.currentTime) * 1000 > voice.deadlinePerfMs;
+  const miss = refused ?? (!late(start) ? null : late(free) ? "expired" : "warm-up");
+  if (miss !== null) {
+    logSetDownMiss(voice, voice.startAt, miss, { atMs, at: start });
+    return;
+  }
+  // The eight a second across batches, charged as a voice really starts, at its start (R148).
+  const startMs = atMs + (start - context.currentTime) * 1000;
+  if (plannerPolicy.playsLeftThisSecond(startMs) < 1) {
+    logSetDownMiss(voice, voice.startAt, "too-many", { atMs, at: start });
+    return;
+  }
+  plannerPolicy.charge(startMs);
+  starts.held.push(start);
+  starts.free.push(free);
+  plannerFatigue.record(playedMs, 1);
+  startSetDownVoice(live.graph, voice, voice.levelDb + plannerFatigue.levelDb(playedMs), start, plannerOutputLatency(context), atMs, startMs);
+}
+
+/**
+ * The tap's page-clock times for a voice (R129, R135): its slot, deadline and
+ * frame lead, and the page time of its start, `at` on the context's clock as
+ * read at page time `atMs`, which for a voice dropped is when it would have
+ * started; none for a voice whose clock never ran.
+ */
+function setDownTapTimes(voice: SetDownVoice, start: { readonly atMs: number; readonly at: number } | null, context: BaseAudioContext): Pick<VenSoundTapEntry, "slotPerfMs" | "deadlinePerfMs" | "frameLeadMs" | "startPerfMs"> {
+  return {
+    slotPerfMs: voice.deadlinePerfMs - SET_DOWN_HEARD_WINDOW_MS,
+    deadlinePerfMs: voice.deadlinePerfMs,
+    frameLeadMs: voice.frameLeadMs,
+    ...(start === null ? {} : { startPerfMs: start.atMs + (start.at - context.currentTime) * 1000 }),
+  };
+}
+
+/**
+ * Logs a voice dropped rather than played on the tap: aimed at `aimedAt`, it
+ * would have started at `start.at` as read at `start.atMs`. Its level is its
+ * cascade step alone: a dropped voice takes no fatigue.
+ */
+function logSetDownMiss(voice: SetDownVoice, aimedAt: number, miss: SetDownMiss, start: { readonly atMs: number; readonly at: number } | null): void {
+  const context = plannerLive?.context;
+  plannerTap?.log.push({
+    startAt: aimedAt,
+    levelDb: voice.levelDb,
+    directGain: voice.directGain,
+    send: voice.send,
+    onsetSeconds: voice.render.onsetSeconds,
+    ...(context === undefined ? {} : { outputLatency: plannerOutputLatency(context), ...setDownTapTimes(voice, start, context) }),
+    ...voice.tap,
+    miss,
+  });
+}
+
+/**
+ * One voice: its level, then a dry gain into the master and a send into the
+ * room bus; `outputLatency` and `atMs`, the page time it is scheduled at, are
+ * for the tap, and `chargedMs` is its charge to the eight a second, given back
+ * if it is stopped before it begins (R148, R174).
+ */
+function startSetDownVoice(graph: PlannerGraph, voice: SetDownVoice, levelDb: number, atSeconds: number, outputLatency: number, atMs: number, chargedMs: number): void {
+  const { context } = graph;
+  const { render } = voice;
+  const buffer = context.createBuffer(2, render.left.length, render.sampleRate);
+  buffer.getChannelData(0).set(render.left);
+  buffer.getChannelData(1).set(render.right);
+  const source = context.createBufferSource();
+  source.buffer = buffer;
+  const level = context.createGain();
+  level.gain.value = dbToGain(levelDb);
+  const dry = context.createGain();
+  dry.gain.value = voice.directGain;
+  const send = context.createGain();
+  send.gain.value = voice.send;
+  source.connect(level);
+  level.connect(dry);
+  dry.connect(graph.master);
+  level.connect(send);
+  send.connect(graph.room);
+  source.onended = () => {
+    plannerSources.delete(source);
+    setDownSources.delete(source);
+    source.disconnect();
+    level.disconnect();
+    dry.disconnect();
+    send.disconnect();
+  };
+  source.start(atSeconds);
+  plannerSources.add(source);
+  const entry: VenSoundTapEntry | null = plannerTap === null ? null : {
+    startAt: atSeconds,
+    levelDb,
+    directGain: voice.directGain,
+    send: voice.send,
+    onsetSeconds: render.onsetSeconds,
+    outputLatency,
+    ...setDownTapTimes(voice, { atMs, at: atSeconds }, context),
+    ...voice.tap,
+  };
+  if (entry !== null) plannerTap?.log.push(entry);
+  setDownSources.set(source, { at: atSeconds, chargedMs, entry });
+}
+
+/** The context's clock for timing a set-down to its frame, and whether it runs (R117). */
+export interface PlannerAudioClock extends AudioClock {
+  /** The context is running; while it is not (suspended, or Safari's interrupted), its clock stands still. */
+  readonly running: boolean;
+}
+
+/** The context's clock for timing a set-down to its frame; null before the first gesture. */
+export function plannerAudioClock(): PlannerAudioClock | null {
+  if (plannerLive === null) return null;
+  const { context } = plannerLive;
+  return {
+    currentTime: context.currentTime,
+    outputLatency: plannerOutputLatency(context),
+    sampleRate: context.sampleRate,
+    running: context.state === "running",
+  };
+}
+
+/** The output's latency; else the base latency (a browser without outputLatency); else 0. */
+function plannerOutputLatency(context: AudioContext): number {
+  const output = context.outputLatency;
+  if (Number.isFinite(output) && output > 0) return output;
+  const base = context.baseLatency;
+  return Number.isFinite(base) && base > 0 ? base : 0;
+}
+
+/**
+ * At a drop's start: resumes the context if the silence rule suspended it, and
+ * restarts the 20 s timer, so the landing finds it running. Plays nothing, and
+ * wakes nothing before the first gesture or while sound is Off.
+ */
+export function wakePlannerSound(): void {
+  if (plannerLive === null || getPlannerSoundSettings().mode === "off") return;
+  const { context } = plannerLive;
+  if (context.state !== "running" || plannerSuspending !== null) void resumePlannerContext(context).catch(() => undefined);
+  restartPlannerSilenceTimer();
+}
+
+// --- The sound tap (?soundtap=1), for the browser evidence ----------------------
+
+/**
+ * Why an admitted voice was dropped rather than played: while it waited for
+ * the context to resume, the device refused, sound went Off or the tab hid; it
+ * could not start in step, its start on the page's clock, its frame's lead
+ * counted, more than 45 ms after its drawn render's end ("expired", R118,
+ * R164 (4)), or only because the limiter's warm-up would have held it
+ * ("warm-up", R118, R142); or it would have started with eight set-downs
+ * already started in the second before it ("too-many", R148).
+ */
+export type SetDownMiss = "resume-rejected" | "off" | "hidden" | "expired" | "warm-up" | "too-many";
+
+/**
+ * Why a set-down batch was anchored again: its context ran again after not
+ * running, or its clock fell 150 ms behind (R114); or its context is not
+ * running, so it is anchored at every use (R117).
+ */
+export type SetDownReanchor = "resumed" | "behind" | "suspended";
+
+/** One batch anchored again, as the tap logs it. */
+export interface VenSoundTapReanchor {
+  readonly reanchor: SetDownReanchor;
+  /** How far the context's clock was behind the old anchor's projection, ms. */
+  readonly behindMs: number;
+}
+
+/** One voice as the tap logs it. */
+export interface VenSoundTapEntry {
+  /** Context seconds it started at; for a miss, where it was aimed. */
+  readonly startAt: number;
+  /** Its level as played: the cascade's step and the session's fatigue, dB; for a miss, the step alone. */
+  readonly levelDb: number;
+  readonly directGain: number;
+  readonly send: number;
+  /**
+   * Its render's onset, s: from its start to the moment it is heard (Task 16
+   * reads it, with the latency, against R80's window).
+   */
+  readonly onsetSeconds?: number;
+  /** The output's latency when it was started, s, as the clock reads it (plannerAudioClock). */
+  readonly outputLatency?: number;
+  readonly slug?: string;
+  readonly surface?: string;
+  readonly rtMid?: number;
+  readonly contactMs?: number;
+  /** Its slot on the context's clock, ms (SetDownVoiceTap.slotMs; R129). */
+  readonly slotMs?: number;
+  /**
+   * Its deadline less 45 ms on the page's clock (performance.now()), ms
+   * (R129): since R164 the end of the render that drew its piece, which the
+   * voices of one render share; its stagger slot is slotMs (R173).
+   */
+  readonly slotPerfMs?: number;
+  /** Its deadline on the page's clock, its drawn render's end + 45, ms (R118, R129, R164 (4)). */
+  readonly deadlinePerfMs?: number;
+  /**
+   * Its frame's lead, ms (SetDownVoice.frameLeadMs; R132, R135). Since R164 a
+   * voice is in step when startPerfMs is at most deadlinePerfMs; the registry
+   * drops one that would not be.
+   */
+  readonly frameLeadMs?: number;
+  /** Page time of its contact frame, ms; for a piece already down, of its announcement (R129). */
+  readonly contactPerfMs?: number;
+  /**
+   * Page time of its start, ms (R129): when it was scheduled plus (startAt -
+   * currentTime) then; for a voice that waited for a stopped clock, scheduled
+   * once the resume settled. For a miss, when it would have started; none for
+   * one whose clock never ran again.
+   */
+  readonly startPerfMs?: number;
+  readonly played?: SetDownPlayed;
+  readonly workMs?: number;
+  /** Set only when the voice was dropped rather than played. */
+  readonly miss?: SetDownMiss;
+  /**
+   * Page time a voice scheduled ahead was stopped before it began (Off,
+   * leaving, a suspension; R133): it never played, and its charge to the
+   * eight a second was given back (R148, R174). Set after the entry is logged.
+   */
+  stoppedBeforeStartPerfMs?: number;
+}
+
+/**
+ * Why the scene dropped a landing before it played (Task 14b): its driver had
+ * not loaded by its contact (R78); its render came more than 45 ms after its
+ * slot (R80, R105); an undo or redo ended its gesture (R87); its piece was
+ * gone (R89); its render failed; or the policy refused it here, its batch
+ * refused or its count or time used up, so Task 16 can tell "the
+ * policy said no" from a landing that never came.
+ */
+export type SetDownDrop = "not-loaded" | "too-late" | "undone" | "gone" | "failed" | "refused" | "crowded" | "undrawn" | "hidden";
+
+/** One landing the scene dropped, as the tap logs it. */
+export interface VenSoundTapDrop {
+  readonly drop: SetDownDrop;
+  readonly slug?: string;
+  /** When its contact frame is shown, on the context's clock, ms. */
+  readonly contactMs?: number;
+  /** Its stagger slot on the page's clock, ms, once drawn: its drawn render's end, or the stagger after (R135, R173). */
+  readonly slotPerfMs?: number;
+  readonly workMs?: number;
+  /** Page time of its touchdown, or of its ask for a piece set down in place, ms (R129, R166). */
+  readonly contactPerfMs?: number;
+  /** Page time its render became ready, or null if it never did (R165). */
+  readonly readyPerfMs?: number | null;
+  /** Page time of the end of the main-view render that accounted for its piece, or null if none did (R162, R165). */
+  readonly drawnPerfMs?: number | null;
+  /** The start R113's and R142's stagger gave it, page time, once it was slotted (R165). */
+  readonly staggerStartPerfMs?: number;
+  /** How the main view accounted for its piece (R171 (3)). */
+  readonly accountedAs?: "drawn" | "culled" | "hidden";
+  /** For an undo or a piece gone: page time the removal was applied (R166). */
+  readonly removedPerfMs?: number;
+}
+
+export interface VenSoundTap {
+  readonly log: VenSoundTapEntry[];
+  /** Every landing the scene dropped before it could play (Task 14b). */
+  readonly drops: VenSoundTapDrop[];
+  /** Every set-down batch anchored again, with why (R114). */
+  readonly reanchors: VenSoundTapReanchor[];
+  /** Records `seconds` of the master into a Blob. */
+  record(seconds: number): Promise<Blob>;
+}
+
+declare global {
+  interface Window {
+    /** Kept only with ?soundtap=1: every set-down played, and a recorder on the master. */
+    __venSoundTap?: VenSoundTap;
+  }
+}
+
+let plannerTap: VenSoundTap | null = null;
+
+function soundTapWanted(): boolean {
+  return typeof window !== "undefined" && new URLSearchParams(window.location.search).get("soundtap") === "1";
+}
+
+function installSoundTap(context: AudioContext, master: GainNode): void {
+  let destination: MediaStreamAudioDestinationNode;
+  try {
+    destination = context.createMediaStreamDestination();
+  } catch {
+    return; // No stream destination in this browser: it plays without a tap.
+  }
+  master.connect(destination);
+  const tap: VenSoundTap = { log: [], drops: [], reanchors: [], record: (seconds) => recordStream(destination.stream, seconds) };
+  plannerTap = tap;
+  window.__venSoundTap = tap;
+}
+
+/** Logs a set-down batch anchored again, on the tap; nothing without ?soundtap=1 or before the first gesture. */
+export function logSetDownReanchor(entry: VenSoundTapReanchor): void {
+  plannerTap?.reanchors.push(entry);
+}
+
+/** Logs a landing the scene dropped, on the tap; nothing without ?soundtap=1 or before the first gesture. */
+export function logSetDownDrop(drop: VenSoundTapDrop): void {
+  plannerTap?.drops.push(drop);
+}
+
+function recordStream(stream: MediaStream, seconds: number): Promise<Blob> {
+  if (typeof MediaRecorder === "undefined") return Promise.reject(new Error("This browser cannot record the sound tap"));
+  return new Promise((resolve, reject) => {
+    const recorder = new MediaRecorder(stream);
+    const chunks: Blob[] = [];
+    recorder.ondataavailable = (event) => {
+      if (event.data.size > 0) chunks.push(event.data);
+    };
+    recorder.onstop = () => { resolve(new Blob(chunks, { type: recorder.mimeType })); };
+    recorder.onerror = () => { reject(new Error("The sound tap's recorder failed")); };
+    recorder.start();
+    window.setTimeout(() => {
+      if (recorder.state !== "inactive") recorder.stop();
+    }, Math.max(0, seconds) * 1000);
+  });
 }
 
 /**
@@ -967,7 +1937,7 @@ export async function renderPlannerSoundOffline(id: PlannerSoundId, sampleRate =
   const tailSeconds = recipe.hallSendDb === null ? 0.05 : 1.3;
   const seconds = PLANNER_LIMITER_WARMUP_SECONDS + recipe.lengthMs / 1000 + tailSeconds;
   const context = new OfflineAudioContext(1, Math.ceil(seconds * sampleRate), sampleRate);
-  const graph = buildPlannerGraph(context, 1);
+  const graph = buildPlannerGraph(context, 1, renderHallImpulse(sampleRate));
   startPlannerSound(graph, recipe, PLANNER_LIMITER_WARMUP_SECONDS, 0, null, 0x5eed);
   const rendered = await context.startRendering();
   return rendered.getChannelData(0).slice(Math.round(PLANNER_LIMITER_WARMUP_SECONDS * sampleRate));
@@ -986,4 +1956,17 @@ export function __resetPlannerSoundForTests(): void {
   plannerSettings = null;
   plannerLastAudible = "quiet";
   plannerBufferCache.clear();
+  plannerSources.clear();
+  setDownSources.clear();
+  plannerSuspending = null;
+  for (const stop of [...plannerWaitingExpiries]) stop();
+  plannerWaitingExpiries.clear();
+  plannerLeft = false;
+  plannerFatigue = new SetDownFatigue();
+  plannerResuming = null;
+  plannerArmedListeners.clear();
+  plannerTap = null;
+  plannerEpoch = 0;
+  plannerContextRan = false;
+  if (typeof window !== "undefined") delete window.__venSoundTap;
 }

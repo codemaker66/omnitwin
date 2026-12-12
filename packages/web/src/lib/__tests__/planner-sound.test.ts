@@ -14,11 +14,13 @@ import {
   seededRandom,
   soundingLengthMs,
 } from "../planner-sound-render.js";
+import { SET_DOWN_TOUCH_DB } from "../set-down/render.js";
 import {
   PLANNER_LIMITER,
   PLANNER_SOUND_DEFAULT_LEVEL,
   PLANNER_SOUND_DEFAULT_MODE,
   PLANNER_SOUND_LEVEL_KEY,
+  PLANNER_SOUND_SILENCE_SUSPEND_MS,
   PLANNER_SOUND_STORAGE_KEY,
   PlannerSoundPolicy,
   SOUND_REGISTRY,
@@ -29,15 +31,18 @@ import {
   playPlannerSound,
   setPlannerSoundMode,
   togglePlannerSoundMute,
+  usePlannerSoundArming,
   type PlannerSoundGate,
 } from "../sound-registry.js";
+import { renderHook } from "@testing-library/react";
 
 // ---------------------------------------------------------------------------
 // The planner's sound palette (T-671, slice 3; spec section 9). The renders
 // are the samples that play, so their peak, length and silence above 5 kHz are
 // measured here; then the rules (Off, Quiet, Full, the gesture, a hidden tab,
 // the 45 ms gap, eight a second, a burst of three), and the engine on a
-// stand-in context: what it starts, the mute's 30 ms fade, Lay out's cascade.
+// stand-in context: what it starts and the mute's 30 ms fade. A piece set down
+// is the set-down engine's own render (planner-set-down-sound.test.ts).
 // ---------------------------------------------------------------------------
 
 /** The transform as it was before its twiddle factors were cached, working each one out in its butterfly. */
@@ -108,18 +113,18 @@ describe("each planner sound, rendered", () => {
   });
 
   it("renders the same samples from the same seed", () => {
-    const recipe = PLANNER_SOUND_RECIPES["planner-set-table"];
+    // The cue's contact is a breath of noise, so its samples depend on the seed.
+    const recipe = PLANNER_SOUND_RECIPES["planner-cue"];
     expect(renderPlannerSound(recipe, { seed: 7 })).toEqual(renderPlannerSound(recipe, { seed: 7 }));
   });
 
-  // Peaks only. The ear's balance (spec 9: touch sounds within 6 dB of each other, the rare
-  // moments at most 6 dB above) is measured on Chromium's renders, A- and K-weighted, in the
-  // slice's evidence and settled by the ear test; peaks alone do not show it.
-  it("holds the set-downs' peaks within 6 dB of each other and the rare moments' peaks no more than 6 dB above them", () => {
-    const setDowns = (["planner-set-table", "planner-set-chair"] as const).map((id) => PLANNER_SOUND_RECIPES[id].peakDb);
-    expect(Math.max(...setDowns) - Math.min(...setDowns)).toBeLessThanOrEqual(6);
+  // Peaks only. The ear's balance (spec 9: the rare moments at most 6 dB above the set-downs)
+  // is measured on Chromium's renders, A- and K-weighted, in the slice's evidence and settled
+  // by the ear test; peaks alone do not show it. The set-downs are the engine's, anchored at
+  // its touch level (lib/set-down/render.ts).
+  it("holds the rare moments' peaks no more than 6 dB above the set-downs' touch level", () => {
     for (const hero of ["planner-horizon", "planner-send", "planner-present", "planner-act"] as const) {
-      expect(PLANNER_SOUND_RECIPES[hero].peakDb - Math.max(...setDowns), hero).toBeLessThanOrEqual(6);
+      expect(PLANNER_SOUND_RECIPES[hero].peakDb, hero).toBeLessThanOrEqual(SET_DOWN_TOUCH_DB + 6);
     }
   });
 
@@ -141,7 +146,7 @@ describe("each planner sound, rendered", () => {
 
 describe("the planner palette in the registry", () => {
   it("registers every planner sound as a choice kept on this device", () => {
-    for (const id of PLANNER_SOUND_IDS) {
+    for (const id of [...PLANNER_SOUND_IDS, "planner-set-down"] as const) {
       const definition = SOUND_REGISTRY[id];
       expect(definition.optIn).toBe("device-toggle");
       expect(definition.storageKey).toBe(PLANNER_SOUND_STORAGE_KEY);
@@ -159,19 +164,19 @@ describe("the rules a sound must pass", () => {
 
   it("plays nothing when off, nothing from the full set in Quiet, nothing before a gesture and nothing in a hidden tab", () => {
     const policy = new PlannerSoundPolicy();
-    expect(policy.decide("planner-set-table", gate({ mode: "off" }))).toBe("off");
+    expect(policy.decide("planner-set-down", gate({ mode: "off" }))).toBe("off");
     expect(policy.decide("planner-lift", gate({ mode: "quiet" }))).toBe("not-in-set");
-    expect(policy.decide("planner-set-table", gate({ mode: "quiet" }))).toBe("play");
-    expect(policy.decide("planner-set-table", gate({ armed: false }))).toBe("not-armed");
-    expect(policy.decide("planner-set-table", gate({ hidden: true }))).toBe("hidden");
+    expect(policy.decide("planner-set-down", gate({ mode: "quiet" })), "a set-down is in the quiet set").toBe("play");
+    expect(policy.decide("planner-set-down", gate({ armed: false }))).toBe("not-armed");
+    expect(policy.decide("planner-set-down", gate({ hidden: true }))).toBe("hidden");
   });
 
   it("keeps a sound at least 45 ms from itself, a refusal 600 ms and a snap to eight a second", () => {
     const policy = new PlannerSoundPolicy();
-    const at = (ms: number, id: PlannerSoundId): string => policy.decide(id, gate({ nowMs: ms }));
-    policy.record("planner-set-table", 0);
-    expect(at(30, "planner-set-table")).toBe("too-soon");
-    expect(at(46, "planner-set-table")).toBe("play");
+    const at = (ms: number, id: PlannerSoundId | "planner-set-down"): string => policy.decide(id, gate({ nowMs: ms }));
+    policy.record("planner-set-down", 0);
+    expect(at(30, "planner-set-down")).toBe("too-soon");
+    expect(at(46, "planner-set-down")).toBe("play");
     policy.record("planner-refuse", 0);
     expect(at(400, "planner-refuse")).toBe("too-soon");
     expect(at(601, "planner-refuse")).toBe("play");
@@ -182,7 +187,7 @@ describe("the rules a sound must pass", () => {
 
   it("lets no more than eight play in a second", () => {
     const policy = new PlannerSoundPolicy();
-    const ids = ["planner-set-table", "planner-set-chair", "planner-cue", "planner-lift", "planner-snap", "planner-measure", "planner-hour", "planner-brush", "planner-act"] as const;
+    const ids = ["planner-set-down", "planner-refuse", "planner-cue", "planner-lift", "planner-snap", "planner-measure", "planner-hour", "planner-horizon", "planner-act"] as const;
     ids.forEach((id, index) => {
       const nowMs = index * 100;
       if (index < 8) {
@@ -196,7 +201,7 @@ describe("the rules a sound must pass", () => {
 
   it("keeps only the first three of a burst within 250 ms", () => {
     const policy = new PlannerSoundPolicy();
-    const ids = ["planner-set-table", "planner-set-chair", "planner-cue", "planner-lift"] as const;
+    const ids = ["planner-set-down", "planner-refuse", "planner-cue", "planner-lift"] as const;
     ids.forEach((id, index) => {
       const nowMs = index * 50;
       const verdict = policy.decide(id, gate({ nowMs }));
@@ -234,8 +239,10 @@ class FakeSource extends FakeNode {
   buffer: FakeBuffer | null = null;
   onended: (() => void) | null = null;
   startedAt: number | null = null;
+  stopped = false;
   constructor(private readonly owner: FakeContext) { super(); }
   start(at = 0): void { this.startedAt = at; this.owner.started.push(this); }
+  stop(): void { this.stopped = true; }
 }
 class FakeConvolver extends FakeNode { buffer: FakeBuffer | null = null; normalize = true; }
 class FakeCompressor extends FakeNode {
@@ -246,7 +253,10 @@ class FakeCompressor extends FakeNode {
   readonly knee = new FakeParam();
 }
 class FakeContext {
-  state: "running" | "suspended" = "running";
+  /** "interrupted" is Safari's: a call or another app took the audio. */
+  state: "running" | "suspended" | "interrupted" = "running";
+  /** Set by the registry: it hears the state change. */
+  onstatechange: ((event: Event) => void) | null = null;
   currentTime = 2;
   readonly sampleRate = 48000;
   readonly destination = new FakeNode();
@@ -291,16 +301,16 @@ describe("the engine", () => {
   it("makes nothing and plays nothing while sound is off, even after a gesture", () => {
     setPlannerSoundMode("off");
     expect(armPlannerSound()).toBe(false);
-    expect(playPlannerSound("planner-set-table")).toBe(false);
+    expect(playPlannerSound("planner-refuse")).toBe(false);
     expect(made).toBe(0);
   });
 
   it("plays nothing before the first gesture, then plays the quiet set", () => {
     setPlannerSoundMode("quiet");
-    expect(playPlannerSound("planner-set-table")).toBe(false);
+    expect(playPlannerSound("planner-refuse")).toBe(false);
     expect(armPlannerSound()).toBe(true);
     expect(options, "one context, made for interaction (spec 9)").toEqual([{ latencyHint: "interactive" }]);
-    expect(playPlannerSound("planner-set-table")).toBe(true);
+    expect(playPlannerSound("planner-refuse"), "Quiet includes the refusal (R82)").toBe(true);
     expect(context.started).toHaveLength(1);
     expect(context.started[0]?.startedAt).toBe(2);
     expect(playPlannerSound("planner-lift"), "the lift is in the full set only").toBe(false);
@@ -335,18 +345,6 @@ describe("the engine", () => {
     expect(master?.gain.events.at(-1)).toBe(`ramp ${String(PLANNER_SOUND_DEFAULT_LEVEL)} @2.03`);
   });
 
-  it("plays Lay out's brush in Quiet as three set-downs 55 ms apart, each 4 dB down", () => {
-    setPlannerSoundMode("quiet");
-    armPlannerSound();
-    expect(playPlannerSound("planner-brush")).toBe(true);
-    expect(context.started.map((source) => source.startedAt)).toEqual([2, 2.055, 2.11]);
-    const levels = context.started.map((source) => {
-      const gain = source.connections[0];
-      return gain instanceof FakeGain ? Math.round(20 * Math.log10(gain.gain.value) * 10) / 10 : null;
-    });
-    expect(levels).toEqual([-4, -4, -4]);
-  });
-
   it("sends the rare moments through the hall and keeps the touch sounds dry", () => {
     setPlannerSoundMode("quiet");
     armPlannerSound();
@@ -359,6 +357,18 @@ describe("the engine", () => {
     expect(cueGain instanceof FakeGain ? cueGain.connections.length : 0, "dry only").toBe(1);
   });
 
+  it("resumes the context on a play in any state but running, Safari's interrupted too", () => {
+    setPlannerSoundMode("quiet");
+    armPlannerSound();
+    const resume = vi.spyOn(context, "resume");
+    context.state = "interrupted";
+    expect(playPlannerSound("planner-refuse")).toBe(true);
+    expect(resume).toHaveBeenCalledOnce();
+    vi.spyOn(performance, "now").mockReturnValue(performance.now() + 1000);
+    expect(playPlannerSound("planner-cue")).toBe(true);
+    expect(resume, "running: nothing to resume").toHaveBeenCalledOnce();
+  });
+
   it("suspends the context after 20 s of silence", () => {
     vi.useFakeTimers();
     setPlannerSoundMode("quiet");
@@ -368,6 +378,244 @@ describe("the engine", () => {
     expect(context.state).toBe("running");
     vi.advanceTimersByTime(2);
     expect(context.state).toBe("suspended");
+  });
+
+  // The context's life (R119): it runs only while it may sound, so a visitor who never sets anything down, or
+  // who turns sound Off, keeps no audio running all day.
+
+  it("suspends a context armed with no sound 20 s after arming, not 20 s after each later press (R119)", () => {
+    vi.useFakeTimers();
+    armPlannerSound();
+    vi.advanceTimersByTime(10_000);
+    armPlannerSound();
+    vi.advanceTimersByTime(PLANNER_SOUND_SILENCE_SUSPEND_MS - 10_001);
+    expect(context.state).toBe("running");
+    vi.advanceTimersByTime(1);
+    expect(context.state).toBe("suspended");
+  });
+
+  it("suspends it again 20 s after a press resumes it, with no sound between (R119)", () => {
+    vi.useFakeTimers();
+    armPlannerSound();
+    vi.advanceTimersByTime(PLANNER_SOUND_SILENCE_SUSPEND_MS);
+    expect(context.state).toBe("suspended");
+    vi.advanceTimersByTime(60_000);
+    armPlannerSound();
+    expect(context.state, "a later press resumes it").toBe("running");
+    vi.advanceTimersByTime(PLANNER_SOUND_SILENCE_SUSPEND_MS - 1);
+    expect(context.state).toBe("running");
+    vi.advanceTimersByTime(1);
+    expect(context.state).toBe("suspended");
+  });
+
+  it("suspends the context once Shift M, the first key, has faded the master out, and a press while Off wakes nothing (R119)", () => {
+    vi.useFakeTimers();
+    // The key's capture listener arms before the shortcut reads it.
+    armPlannerSound();
+    expect(togglePlannerSoundMute()).toBe("off");
+    vi.advanceTimersByTime(30);
+    expect(context.state, "the 30 ms fade is still landing").toBe("running");
+    vi.advanceTimersByTime(70);
+    expect(context.state).toBe("suspended");
+    expect(armPlannerSound()).toBe(false);
+    expect(context.state).toBe("suspended");
+  });
+
+  it("suspends the context after Off's fade, and resumes it when sound comes back on, for 20 s with no sound (R119)", () => {
+    vi.useFakeTimers();
+    setPlannerSoundMode("full");
+    armPlannerSound();
+    playPlannerSound("planner-cue");
+    setPlannerSoundMode("off");
+    vi.advanceTimersByTime(100);
+    expect(context.state).toBe("suspended");
+    vi.advanceTimersByTime(60_000);
+    expect(context.state).toBe("suspended");
+    setPlannerSoundMode("quiet");
+    expect(context.state).toBe("running");
+    vi.advanceTimersByTime(PLANNER_SOUND_SILENCE_SUSPEND_MS - 1);
+    expect(context.state).toBe("running");
+    vi.advanceTimersByTime(1);
+    expect(context.state).toBe("suspended");
+  });
+
+  it("suspends the context, and leaves no timer, when the planner that armed it unmounts (R119)", () => {
+    vi.useFakeTimers();
+    const { unmount } = renderHook(() => { usePlannerSoundArming(); });
+    window.dispatchEvent(new Event("pointerdown"));
+    expect(made).toBe(1);
+    expect(context.state).toBe("running");
+    unmount();
+    expect(context.state).toBe("suspended");
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("suspends the context only when the last arming surface unmounts, not the first of two", () => {
+    vi.useFakeTimers();
+    const first = renderHook(() => { usePlannerSoundArming(); });
+    const second = renderHook(() => { usePlannerSoundArming(); });
+    window.dispatchEvent(new Event("pointerdown"));
+    first.unmount();
+    expect(context.state, "the planner still arms it").toBe("running");
+    second.unmount();
+    expect(context.state).toBe("suspended");
+  });
+
+  it("does not arm on a modifier key alone: Shift, Control, Alt or Meta, as Shift M begins (R136)", () => {
+    const { unmount } = renderHook(() => { usePlannerSoundArming(); });
+    for (const key of ["Shift", "Control", "Alt", "Meta"]) window.dispatchEvent(new KeyboardEvent("keydown", { key }));
+    expect(made).toBe(0);
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "M", shiftKey: true }));
+    expect(made).toBe(1);
+    unmount();
+  });
+
+  it("resumes the context once a pending suspension settles when sound comes back on in the meantime", async () => {
+    vi.useFakeTimers();
+    // Safari and Firefox keep the state "running" until suspend() settles.
+    let settleSuspend: () => void = () => undefined;
+    context.suspend = (): Promise<void> => new Promise((resolve) => {
+      settleSuspend = () => { context.state = "suspended"; resolve(); };
+    });
+    armPlannerSound();
+    setPlannerSoundMode("off");
+    vi.advanceTimersByTime(100);
+    expect(context.state, "the suspension is still pending").toBe("running");
+    setPlannerSoundMode("quiet");
+    settleSuspend();
+    for (let i = 0; i < 10; i += 1) await Promise.resolve();
+    expect(context.state, "sound is on: the context runs").toBe("running");
+  });
+
+  describe("a suspension asked while a resume or a start is still settling (R151)", () => {
+    /** The context's resume settles only when the test says: its state reads "suspended" until then. */
+    function slowResume(): () => void {
+      let settle: () => void = () => undefined;
+      context.resume = (): Promise<void> => new Promise((resolve) => {
+        settle = () => {
+          context.state = "running";
+          resolve();
+        };
+      });
+      return () => { settle(); };
+    }
+
+    async function flush(): Promise<void> {
+      for (let i = 0; i < 10; i += 1) await Promise.resolve();
+    }
+
+    it("keeps Off's suspension when Shift M's key woke the context after the 20 s rule, its resume settling 150 ms later", async () => {
+      vi.useFakeTimers();
+      armPlannerSound();
+      vi.advanceTimersByTime(PLANNER_SOUND_SILENCE_SUSPEND_MS);
+      expect(context.state).toBe("suspended");
+      const settle = slowResume();
+      // M's keydown arms first, then the shortcut turns sound Off in the same task.
+      armPlannerSound();
+      expect(togglePlannerSoundMute()).toBe("off");
+      vi.advanceTimersByTime(100);
+      settle();
+      await flush();
+      vi.runOnlyPendingTimers();
+      await flush();
+      expect(context.state).toBe("suspended");
+      expect(vi.getTimerCount(), "no timer left behind").toBe(0);
+    });
+
+    it("keeps Off's suspension chosen from the menu while a new context's start is settling", async () => {
+      vi.useFakeTimers();
+      context.state = "suspended";
+      const settle = slowResume();
+      armPlannerSound();
+      setPlannerSoundMode("off");
+      vi.advanceTimersByTime(100);
+      settle();
+      await flush();
+      vi.runOnlyPendingTimers();
+      await flush();
+      expect(context.state).toBe("suspended");
+      expect(vi.getTimerCount()).toBe(0);
+    });
+
+    it("keeps the planner-leaving suspension when the planner unmounts as a press's resume is settling", async () => {
+      vi.useFakeTimers();
+      const { unmount } = renderHook(() => { usePlannerSoundArming(); });
+      window.dispatchEvent(new Event("pointerdown"));
+      vi.advanceTimersByTime(PLANNER_SOUND_SILENCE_SUSPEND_MS);
+      expect(context.state).toBe("suspended");
+      const settle = slowResume();
+      window.dispatchEvent(new Event("pointerdown"));
+      unmount();
+      settle();
+      await flush();
+      vi.runOnlyPendingTimers();
+      await flush();
+      expect(context.state).toBe("suspended");
+      expect(vi.getTimerCount()).toBe(0);
+    });
+
+    it("suspends a context whose interruption ends while sound is Off", async () => {
+      vi.useFakeTimers();
+      armPlannerSound();
+      context.state = "interrupted";
+      setPlannerSoundMode("off");
+      vi.advanceTimersByTime(100);
+      // The browser ends the interruption by itself: the context runs again.
+      context.state = "running";
+      context.onstatechange?.(new Event("statechange"));
+      await flush();
+      vi.runOnlyPendingTimers();
+      await flush();
+      expect(context.state).toBe("suspended");
+    });
+
+    it("restarts the 20 s timer when a resume settles with sound on, so the context is suspended again after silence", async () => {
+      vi.useFakeTimers();
+      armPlannerSound();
+      vi.advanceTimersByTime(PLANNER_SOUND_SILENCE_SUSPEND_MS);
+      const settle = slowResume();
+      armPlannerSound();
+      settle();
+      await flush();
+      expect(context.state).toBe("running");
+      vi.advanceTimersByTime(PLANNER_SOUND_SILENCE_SUSPEND_MS);
+      expect(context.state).toBe("suspended");
+    });
+  });
+
+  it("handles a resume or a suspend the browser refuses, so no rejection goes unhandled", async () => {
+    vi.useFakeTimers();
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown): void => { unhandled.push(reason); };
+    process.on("unhandledRejection", onUnhandled);
+    try {
+      context.resume = (): Promise<void> => Promise.reject(new Error("the context was closed"));
+      context.suspend = (): Promise<void> => Promise.reject(new Error("the document is not active"));
+      context.state = "suspended";
+      armPlannerSound();
+      context.state = "running";
+      setPlannerSoundMode("off");
+      vi.advanceTimersByTime(100);
+      context.state = "suspended";
+      setPlannerSoundMode("quiet");
+      vi.useRealTimers();
+      await new Promise((resolve) => { setTimeout(resolve, 20); });
+      expect(unhandled).toEqual([]);
+    } finally {
+      process.off("unhandledRejection", onUnhandled);
+    }
+  });
+
+  it("stops a palette sound still sounding when Off suspends the context, so its rest never plays at the next resume (R133)", () => {
+    vi.useFakeTimers();
+    setPlannerSoundMode("full");
+    armPlannerSound();
+    expect(playPlannerSound("planner-send")).toBe(true);
+    const [sounding] = context.started;
+    setPlannerSoundMode("off");
+    vi.advanceTimersByTime(100);
+    expect(context.state).toBe("suspended");
+    expect(sounding?.stopped).toBe(true);
   });
 
   it("keeps the choice on this device, and works when the device keeps nothing", () => {

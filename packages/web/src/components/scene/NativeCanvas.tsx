@@ -16,7 +16,7 @@ import {
 } from "../../lib/native-renderer.js";
 import { createNativeFramePacer, type NativeFramePacer } from "../../lib/native-frame-pacer.js";
 import { isGpuOutOfMemory, reportGpuMemoryPressure } from "../../lib/gpu-memory-pressure.js";
-import { noteMainDraw } from "../../lib/main-draw-clock.js";
+import { noteMainDraw, renderMainView } from "../../lib/main-draw-clock.js";
 import { nativeFrameComposer } from "../../lib/native-frame-composer.js";
 import { createNativeGpuWorkTicket } from "../../lib/native-gpu-completion.js";
 import { nativeSceneCapturePending, nativeSceneDrawnSplats, nativeScenePerfStats } from "../../lib/native-splat-scene.js";
@@ -829,11 +829,16 @@ export function NativeCanvas({
       // the final output) through the same render wrapper; its scene pass is
       // this frame's main draw of the scene (withNativeComposedFrame).
       const composer = nativeFrameComposer(native);
-      if (composer !== null) withNativeComposedFrame(native, state.scene, state.camera, composer);
-      else native.render(state.scene, state.camera);
-      // The render wrapper reports main-frame errors through fail() and returns.
-      // Never fence that failed draw or a renderer replaced during a callback.
-      const drawn = mounted.current && renderer.current === native && failedRenderer.current !== native;
+      // The main view, bracketed: a piece's render callbacks can tell its own
+      // pass, and the furniture's sight hears it end (main-draw-clock.ts, R162).
+      const endedAt = renderMainView(native, state.scene, state.camera, () => {
+        if (composer !== null) withNativeComposedFrame(native, state.scene, state.camera, composer);
+        else native.render(state.scene, state.camera);
+        // The render wrapper reports main-frame errors through fail() and returns.
+        // Never fence that failed draw or a renderer replaced during a callback.
+        return mounted.current && renderer.current === native && failedRenderer.current !== native;
+      });
+      const drawn = endedAt !== null;
       // The frames a viewer sees, for the frame-rate governor (main-draw-clock.ts).
       if (drawn) {
         noteMainDraw(startedAt);

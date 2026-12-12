@@ -1,11 +1,12 @@
 import { useState, type ReactElement } from "react";
-import { ChevronDown, Layers3, Map, ScanLine, ShieldQuestion } from "lucide-react";
+import { ChevronDown, Layers3, Map, ScanLine, ShieldQuestion, Volume2 } from "lucide-react";
 import { COCKPIT_OVERLAY_KEYS, type CockpitOverlayKey } from "../../../lib/cockpit-modes.js";
 import { useCockpitStore } from "../../../stores/cockpit-store.js";
 import { useLayoutTimelinePreviewStore } from "../../../stores/layout-timeline-preview-store.js";
 import { SectionSlider } from "../../SectionSlider.js";
 import { CockpitTruthRail } from "./CockpitTruthRail.js";
 import { CockpitMinimap } from "./CockpitMinimap.js";
+import { MenuSoundSettings } from "../MenuSoundSettings.js";
 import "./ReferenceSceneSettings.css";
 
 const OVERLAY_LABELS: Readonly<Record<CockpitOverlayKey, string>> = {
@@ -17,7 +18,17 @@ const OVERLAY_LABELS: Readonly<Record<CockpitOverlayKey, string>> = {
   agentReplay: "Agents replay",
 };
 
-/** Existing scene settings, disclosed within the reference viewer's More menu. */
+/**
+ * Existing scene settings, disclosed within the reference viewer's More menu,
+ * and Sound, the planner's one device setting: Off, Quiet or Full, with the
+ * level. Sound is a setting and never a button on the screen (T-700, D1), so
+ * it lives here. During a frozen timeline preview the app withdraws the whole
+ * toolbox, this menu with it (App.tsx): a frozen preview takes no placement
+ * and plays no set-down, so nothing needs silencing there, and Shift M still
+ * mutes. The preview branch below guards the scene's settings should this
+ * component stand on its own; it does not keep Sound reachable in the app, as
+ * App.timeline-preview-sound.test.tsx shows.
+ */
 export function ReferenceSceneSettings({ className = "" }: { readonly className?: string }): ReactElement {
   const overlays = useCockpitStore((state) => state.overlayVisibility);
   const previewLocked = useLayoutTimelinePreviewStore((state) => state.mode !== "inactive");
@@ -55,5 +66,9 @@ export function ReferenceSceneSettings({ className = "" }: { readonly className?
         {evidenceOpen && <CockpitTruthRail />}
       </details>
     </>}
+    <details>
+      <summary><Volume2 size={15} aria-hidden />Sound<ChevronDown size={13} aria-hidden /></summary>
+      <div className="reference-scene-settings__body"><MenuSoundSettings /></div>
+    </details>
   </section>;
 }

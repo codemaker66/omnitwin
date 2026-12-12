@@ -36,6 +36,15 @@ import {
   type ExtractedPart,
   type MergedMaterialGroup,
 } from "../../lib/furniture-instancing.js";
+import {
+  addSightSource,
+  partLeftOut,
+  probeSightPart,
+  watchedFurnitureIds,
+  type SightAccount,
+  type SightPartDraws,
+} from "../../lib/furniture-sight.js";
+import { HALL_SUN_CASTER_LAYER } from "../grand-hall/hall-sun.js";
 
 // ---------------------------------------------------------------------------
 // InstancedFurnitureLayer — draws every placed furniture *model* with instanced
@@ -108,6 +117,19 @@ function isMesh(object: Object3D): object is Mesh {
 /** Type guard via the flag used by Three.js's renderer. */
 function isInstancedMesh(object: Mesh): object is InstancedMesh {
   return (object as Mesh & { readonly isInstancedMesh?: boolean }).isInstancedMesh === true;
+}
+
+/** A shadow stand-in's layers: the casters' alone, which only the sun's shadow cameras see (hall-sun.ts). */
+const SHADOW_STAND_IN_LAYERS = 1 << HALL_SUN_CASTER_LAYER;
+
+/**
+ * Whether a mesh is a part a piece is seen by in the planner's main view
+ * (lib/furniture-sight.ts, R171 (2)): not a shade drawn on the floor under its
+ * feet, and not a shadow stand-in, which the view never draws.
+ */
+export function isFurnitureSightPart(object: Object3D): boolean {
+  if (!isMesh(object) || object.layers.mask === SHADOW_STAND_IN_LAYERS) return false;
+  return Array.isArray(object.material) || !isFloorShadeMaterial(object.material);
 }
 
 export interface HarvestMeshInstance {
@@ -412,13 +434,8 @@ export function writeEditableInstancePool(
  * are drawn exactly where their item groups (linen, covers, labels) are
  * drawn, and items whose settle ended return to their placed transform.
  */
-export function drawEditableSettleFrame(
-  pool: EditableInstancePool,
-  items: readonly PlacedItem[],
-  itemScale: number,
-  live: readonly string[],
-): void {
-  if (live.length === 0 && pool.settling.size === 0) return;
+/** The slot of each item id in the pool, rebuilt when the items it was built from change. */
+function editableSlots(pool: EditableInstancePool, items: readonly PlacedItem[]): ReadonlyMap<string, number> {
   if (pool.slots.items !== items) {
     pool.slots.byId.clear();
     const count = Math.min(items.length, pool.capacity);
@@ -428,10 +445,21 @@ export function drawEditableSettleFrame(
     }
     pool.slots.items = items;
   }
+  return pool.slots.byId;
+}
+
+export function drawEditableSettleFrame(
+  pool: EditableInstancePool,
+  items: readonly PlacedItem[],
+  itemScale: number,
+  live: readonly string[],
+): void {
+  if (live.length === 0 && pool.settling.size === 0) return;
+  const slots = editableSlots(pool, items);
   let first = pool.capacity;
   let last = -1;
   const draw = (id: string, pose: FurnitureMotionPose | null): void => {
-    const slot = pool.slots.byId.get(id);
+    const slot = slots.get(id);
     const item = slot === undefined ? undefined : items[slot];
     if (slot === undefined || item === undefined) return;
     composeEditableSlot(pool, slot, item, editableInstanceScale(item, itemScale), pose);
@@ -446,7 +474,7 @@ export function drawEditableSettleFrame(
   }
   for (const id of live) {
     const pose = furnitureMotionPose(id);
-    if (pose === null || !pool.slots.byId.has(id)) continue;
+    if (pose === null || !slots.has(id)) continue;
     pool.settling.add(id);
     draw(id, pose);
   }
@@ -516,6 +544,76 @@ export function disposeEditableInstancePool(pool: EditableInstancePool): void {
 }
 
 /**
+ * How a slot's matrix shows its piece at a draw: the reveal's hidden-instance
+ * matrix (presentation-channel.ts) is the app hiding it; any other pose with a
+ * finite, non-zero 3x3 basis and a finite position shows it; anything else (a
+ * degenerate or broken pose) shows nothing, and accounts for nothing.
+ */
+function slotShown(matrices: ArrayLike<number>, slot: number): SightAccount | null {
+  const at = slot * 16;
+  const hidden = HIDDEN_MATRIX.elements;
+  let isHidden = true;
+  for (let index = 0; index < 16 && isHidden; index += 1) isHidden = matrices[at + index] === hidden[index];
+  if (isHidden) return "hidden";
+  const e = (index: number): number => matrices[at + index] ?? Number.NaN;
+  const basis = e(0) * (e(5) * e(10) - e(6) * e(9)) - e(4) * (e(1) * e(10) - e(2) * e(9)) + e(8) * (e(1) * e(6) - e(2) * e(5));
+  const placed = Number.isFinite(e(12)) && Number.isFinite(e(13)) && Number.isFinite(e(14));
+  return Number.isFinite(basis) && basis !== 0 && placed ? "drawn" : null;
+}
+
+/**
+ * The sight ledger's probes on a pool's parts (lib/furniture-sight.ts, R162,
+ * R171): every mesh of the pool but its floor shades and shadow stand-ins is a
+ * part of every piece it holds. In the main view's own pass a part accounts for
+ * a watched piece when it made draws of its own with the piece's slot inside
+ * the drawn count, read at that draw: "drawn" with a real pose, "hidden" under
+ * the reveal's hidden-instance matrix. A part three left out of the pass
+ * entirely is hidden by the app's own state; a pool is never culled
+ * (frustumCulled is false). Only the layer's own pools carry probes, never the
+ * warm-up's (WarmPlacedVariants.tsx builds its pools with the same factory).
+ */
+function probeEditablePool(pool: EditableInstancePool, items: () => readonly PlacedItem[]): () => void {
+  const parts = pool.meshes.filter((mesh) => !pool.floorShades.includes(mesh) && isFurnitureSightPart(mesh)).map((mesh) => {
+    // What each watched piece's slot showed at this part's draws in one pass.
+    const seen = { pass: -1, slots: new Map<string, SightAccount>() };
+    const atDraw = (draws: SightPartDraws, own: number): void => {
+      if (seen.pass !== draws.pass) {
+        seen.pass = draws.pass;
+        seen.slots.clear();
+      }
+      if (own <= 0) return;
+      const slots = editableSlots(pool, items());
+      for (const id of watchedFurnitureIds()) {
+        const slot = slots.get(id);
+        if (slot === undefined || slot >= mesh.count) continue;
+        const shown = slotShown(pool.matrices.array, slot);
+        // A second draw in one pass (a transparent material's two sides) never takes a proof back.
+        if (shown !== null && seen.slots.get(id) !== "drawn") seen.slots.set(id, shown);
+      }
+    };
+    return { mesh, probe: probeSightPart(mesh, atDraw), seen };
+  });
+  const release = addSightSource({
+    account: (at, note) => {
+      const slots = editableSlots(pool, items());
+      for (const id of watchedFurnitureIds()) {
+        if (!slots.has(id)) continue;
+        for (const { mesh, probe, seen } of parts) {
+          const draws = probe.part;
+          const attempted = draws.pass === at.pass && draws.attempted;
+          const shown = seen.pass === at.pass ? seen.slots.get(id) ?? null : null;
+          note(id, attempted ? shown : partLeftOut(mesh, at), draws);
+        }
+      }
+    },
+  });
+  return () => {
+    release();
+    for (const { probe } of parts) probe.release();
+  };
+}
+
+/**
  * Editable planner furniture of one variant. A drag re-renders this component
  * once, not a React child per item, and frames that change nothing do no
  * instance work. The pool never shrinks while mounted and grows by doubling,
@@ -539,6 +637,9 @@ function EditableVariantBatch({
   const drawn = useRef({ items, itemScale });
 
   useLayoutEffect(() => () => { disposeEditableInstancePool(pool); }, [pool]);
+
+  // The sight ledger's probes, on the parts in the commit that mounts them (R162).
+  useLayoutEffect(() => probeEditablePool(pool, () => drawn.current.items), [pool]);
 
   useLayoutEffect(() => {
     drawn.current = { items, itemScale };
