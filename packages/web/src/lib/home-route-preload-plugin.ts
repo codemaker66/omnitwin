@@ -163,7 +163,29 @@ export const PLANNER_PATH_PATTERN = "^\\/(?:plan(?:\\/[^/]+)?|v\\/[^/]+\\/plan)\
  *
  * On a planner address its chunks start with the entry's instead of after the
  * entry has run and the router has asked for the page, at low priority so the
- * entry itself still arrives first. Everywhere else it only defines
+ * entry and anything urgent asked for later still go first. Engines need
+ * different links for that (measured 8 Nov 2026 on one build, counting each
+ * chunk's requests at the server with caching off):
+ * - Chromium 147 fetches a modulepreload at High whatever fetchpriority says,
+ *   so later requests queue behind the 1.3 MB of chunks: on an emulated slow
+ *   phone the Sentry SDK arrived 6.2 s later (10 Dec 2026). A script preload
+ *   honours fetchpriority (Low), and with crossorigin="" its module loader
+ *   takes it: each chunk was fetched once. When the router's import asks for
+ *   a preloaded chunk, Chromium raises that request to the import's priority,
+ *   but a chunk's deeper imports stay Low until the module loader reaches
+ *   them, so a request made meanwhile at a higher priority can go first. That
+ *   trade, and the early parse given up, are not timed.
+ * - Firefox 159 honours fetchpriority on modulepreload (urgency 4, behind the
+ *   entry), but its module loader does not take a script preload: each chunk
+ *   was fetched twice.
+ * - WebKit 26.4 takes either link (each chunk fetched once), but its
+ *   priorities could not be observed, so there is no evidence Safari needs
+ *   the change.
+ * So only Blink, recognised by the Chromium brand in navigator.userAgentData,
+ * gets script preloads (a Firefox extension that fakes that brand would make
+ * it fetch twice). Firefox and Safari keep modulepreload, and a browser
+ * without modulepreload falls back to script preloads, as Vite's own preload
+ * helper does. Everywhere else it only defines
  * `__vvPlannerPrefetch`, which the front door's Plan links call when someone
  * reaches for one (a resting pointer, focus or a press): the same files are
  * then fetched for the next page, so the planner opens from the cache.
@@ -187,7 +209,10 @@ export function plannerRoutePreloadScript(preload: HomeRoutePreload, base: strin
     `  if (!new RegExp(${JSON.stringify(PLANNER_PATH_PATTERN)}).test(location.pathname)) return;`,
     '  var relList = document.createElement("link").relList;',
     '  var modulepreload = !!(relList && relList.supports && relList.supports("modulepreload"));',
-    '  for (var k = 0; k < modules.length; k++) add(modulepreload ? "modulepreload" : "preload", modules[k], modulepreload ? "" : "script");',
+    "  var ua = navigator.userAgentData;",
+    '  var blink = !!(ua && ua.brands && ua.brands.some(function (b) { return b.brand === "Chromium"; }));',
+    "  var asScript = !modulepreload || blink;",
+    '  for (var k = 0; k < modules.length; k++) add(asScript ? "preload" : "modulepreload", modules[k], asScript ? "script" : "");',
     '  for (var m = 0; m < styles.length; m++) add("preload", styles[m], "style");',
     "})();",
   ].join("\n");
