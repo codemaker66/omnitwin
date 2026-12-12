@@ -267,9 +267,17 @@ export async function removeLapsedPieceNotes(
         return payload === null ? [] : [{ id: row.id, payload }];
       });
 
-      const loggedRows = await tx.select({ id: actionLog.id, payload: actionLog.payload, inverse: actionLog.inverse })
+      // A real run takes the log's rows FOR UPDATE. Another pass of this code
+      // on the same rows then waits until this one commits, and PostgreSQL
+      // checks the filter again on the rows as they are then: they hold no
+      // note, so that pass skips them, and each row is rewritten and counted
+      // once. It does not stop a pass that reads the rows without this lock
+      // from writing back the value it read. The pieces, revisions, sheets and
+      // tasks above and below are read without a row lock.
+      const loggedQuery = tx.select({ id: actionLog.id, payload: actionLog.payload, inverse: actionLog.inverse })
         .from(actionLog)
         .where(and(eq(actionLog.configurationId, configurationId), logHasPieceNote));
+      const loggedRows = dryRun ? await loggedQuery : await loggedQuery.for("update");
       const logged = loggedRows.flatMap((row) => {
         const payload = loggedDeltaWithoutPieceNotes(row.payload);
         const inverse = loggedDeltaWithoutPieceNotes(row.inverse);

@@ -62,6 +62,7 @@ function metadataWith(note: string): Record<string, unknown> {
 }
 
 describe.skipIf(target === undefined)("dietary note retention on migrated PostgreSQL", () => {
+  const APP_NAME = `dietary_retention_${randomUUID()}`;
   let pool: Pool;
   let db: ReturnType<typeof drizzle<typeof schema>>;
   let venueId: string;
@@ -70,7 +71,7 @@ describe.skipIf(target === undefined)("dietary note retention on migrated Postgr
 
   beforeAll(async () => {
     if (target === undefined) throw new Error("Explicit test database required");
-    pool = new Pool({ connectionString: target, application_name: `dietary_retention_${randomUUID()}`, max: 4,
+    pool = new Pool({ connectionString: target, application_name: APP_NAME, max: 4,
       options: "-c statement_timeout=10000 -c lock_timeout=8000" });
     expect((await pool.query<{ name: string }>("SELECT current_database() AS name")).rows[0]?.name)
       .toBe("venviewer_platform_test");
@@ -585,6 +586,55 @@ describe.skipIf(target === undefined)("dietary note retention on migrated Postgr
       .toEqual({ layouts: 0, pieces: 0, revisions: 0, sheets: 0, actionLog: 0, opsTasks: 0 });
     expect(await loggedRows(ids)).toEqual(after);
     expect(await auditRows(lapsed.configId)).toHaveLength(1);
+  });
+
+  /** Wait until `count` connections of this suite are waiting on a lock. */
+  async function lockWaits(count: number): Promise<void> {
+    for (let attempt = 0; attempt < 200; attempt += 1) {
+      const waiting = await pool.query<{ n: number }>(
+        "select count(*)::int as n from pg_stat_activity where application_name = $1 and wait_event_type = 'Lock'", [APP_NAME]);
+      if ((waiting.rows[0]?.n ?? 0) >= count) return;
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+    throw new Error(`fewer than ${String(count)} connections ever waited on a lock`);
+  }
+
+  it("rewrites and counts a layout's logged notes once when two passes run at once", async () => {
+    const lapsed = await layout({ events: [daysBefore(DIETARY_NOTE_DAYS_AFTER_EVENT + 1)] });
+    // The notes are only in the change history.
+    const rows = Object.values(recordedObjectActions("SECRET-TWICE Table 5: nut allergy")).map((action) => logRow(lapsed.configId, action));
+    const ids = rows.map((row) => row.id);
+    await db.insert(schema.actionLog).values(rows);
+    const before = await loggedRows(ids);
+
+    // A third connection holds the rows, so both passes are under way and
+    // waiting on them before either can finish: they overlap.
+    const gate = await pool.connect();
+    const passes: Promise<unknown>[] = [];
+    try {
+      await gate.query("begin");
+      await gate.query("select id from action_log where configuration_id = $1 for update", [lapsed.configId]);
+      const both = Promise.all([removeLapsedPieceNotes(db, [lapsed.configId], false), removeLapsedPieceNotes(db, [lapsed.configId], false)]);
+      passes.push(both);
+      await lockWaits(2);
+      await gate.query("commit");
+      const [first, second] = await both;
+      expect(first.actionLog + second.actionLog).toBe(rows.length);
+      expect(first.layouts + second.layouts).toBe(1);
+    } finally {
+      await gate.query("rollback").catch(() => undefined);
+      gate.release();
+      await Promise.allSettled(passes);
+    }
+
+    const audit = await auditRows(lapsed.configId);
+    expect(audit.map((row) => row.metadata)).toEqual([{ pieces: 0, revisions: 0, sheets: 0, actionLog: rows.length, opsTasks: 0 }]);
+    const after = await loggedRows(ids);
+    expect(JSON.stringify(after)).not.toContain("SECRET-TWICE");
+    for (const [index, row] of after.entries()) {
+      const was = before[index];
+      expect(marks(row.payload) + marks(row.inverse)).toBe(marksAfterRemoval(was?.payload) + marksAfterRemoval(was?.inverse));
+    }
   });
 
   it("changes nothing on a dry run, and nothing more on a second pass", async () => {
