@@ -23,8 +23,17 @@ export const WINDOW_COPY = {
 const CLOCK_TIME = /^([01]\d|2[0-3]):[0-5]\d$/u;
 const CLOCK_TIME_WITH_SECONDS = /^([01]\d|2[0-3]):[0-5]\d:[0-5]\d(\.\d+)?$/u;
 
+/** A rate's validity dates as the form says them; the Pricing desk's own
+ *  check and the API's refusal both say this. */
+export const DATES_COPY = {
+  outOfOrder: "The first date comes on or before the last.",
+} as const;
+
 /** The API's own sentence for one side alone (routes/pricing-rules.ts). */
 const API_PAIR_MESSAGE = "appliesFrom and appliesUntil go together: both, or neither";
+/** The API's own sentence for dates that would run backwards as stored
+ *  (routes/pricing-rules.ts), which a change sending one date can meet. */
+const API_DATE_ORDER_MESSAGE = "validFrom comes on or before validTo";
 const WINDOW_FIELDS = new Set(["appliesFrom", "appliesUntil"]);
 
 /** "09:00:00" as Postgres sends a time, or "09:00" as the form does: the
@@ -85,10 +94,12 @@ function readable(value: unknown): string | undefined {
   return typeof value === "string" && value.trim().length > 0 ? value : undefined;
 }
 
-/** A refusal in the office's words: the API's pair sentence, or any issue
- *  on a window field, says what the form says; anything else as it came. */
+/** A refusal in the office's words: the API's pair or date-order sentence,
+ *  or any issue on a window field, says what the form says; anything else as
+ *  it came. */
 function houseWords(message: string | undefined, path: unknown): string | undefined {
   if (message === API_PAIR_MESSAGE) return WINDOW_COPY.pairNeeded;
+  if (message === API_DATE_ORDER_MESSAGE) return DATES_COPY.outOfOrder;
   const onWindow = Array.isArray(path) && path.some((step) => typeof step === "string" && WINDOW_FIELDS.has(step));
   return onWindow ? WINDOW_COPY.clockNeeded : message;
 }

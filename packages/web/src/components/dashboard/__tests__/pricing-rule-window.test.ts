@@ -87,6 +87,18 @@ describe("pricing rule window", () => {
       expect(ruleSaveError(error, "fallback")).toBe(WINDOW_COPY.pairNeeded);
     });
 
+    it("says the date order in the form's words when the patch route refuses dates as they would be stored", () => {
+      const error = Object.assign(new Error("validFrom comes on or before validTo"), { status: 400, code: "VALIDATION_ERROR" });
+      expect(ruleSaveError(error, "fallback")).toBe("The first date comes on or before the last.");
+    });
+
+    it("says the date order in the form's words when a 400 keeps it in its details", () => {
+      const error = Object.assign(new Error("Validation failed"), {
+        status: 400, code: "VALIDATION_ERROR", details: [{ path: ["validTo"], message: "validFrom comes on or before validTo" }],
+      });
+      expect(ruleSaveError(error, "fallback")).toBe("The first date comes on or before the last.");
+    });
+
     it("says what a clock time is when a window field is refused for its shape", () => {
       const error = Object.assign(new Error("Validation failed"), {
         status: 400, code: "VALIDATION_ERROR", details: [{ path: ["appliesFrom"], message: "Invalid" }],
