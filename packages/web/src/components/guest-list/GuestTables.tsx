@@ -1,7 +1,26 @@
-import { useEffect, useId, useState, type KeyboardEvent, type ReactElement } from "react";
-import { GuestListSchema, SEATS_MAX, SEATS_MIN, type Guest, type GuestList, type KitTable } from "../../lib/guest-list/model.js";
-import { nameTable, removeTable, setTableSeats, summary } from "../../lib/guest-list/seating.js";
+import { useEffect, useId, useState, type DragEvent, type KeyboardEvent, type ReactElement } from "react";
+import {
+  GuestListSchema,
+  ROUND_SEATS_MAX,
+  SEATS_MIN,
+  maxSeatsForShape,
+  type Guest,
+  type GuestList,
+  type KitTable,
+  type TableShape,
+} from "../../lib/guest-list/model.js";
+import type { CropAdjust } from "../../lib/guest-list/photo-normalize.js";
+import { nameTable, removeTable, setTableSeats, setTableShape, summary } from "../../lib/guest-list/seating.js";
+import type { PhotoSaveOutcome } from "../../lib/guest-list/use-guest-photos.js";
+import { GuestAvatar } from "./GuestAvatar.js";
+import { TableRing } from "./TableRing.js";
 import { counted, sentBackWords } from "./words.js";
+
+const EMPTY_PHOTO_URLS: ReadonlyMap<string, string> = new Map();
+const GUEST_DRAG_MIME = "application/x-venviewer-seat-guest";
+const PREVIEW_AVATARS_MAX = 6;
+/** Said when a round table is asked for more seats than a round table takes. */
+const ROUND_CAP_WORDS = `A round table takes ${String(ROUND_SEATS_MAX)} seats at most. For more, make it Long or One-sided.`;
 
 // ---------------------------------------------------------------------------
 // The ledger by table: a row a table (its number, the planner's own name for
@@ -22,6 +41,11 @@ export interface GuestTablesProps {
   readonly onChoose: (guestId: string) => void;
   /** Seat the chosen guest at this table: at this seat, or the lowest free one. */
   readonly onPlace: (tableId: string, seat?: number) => void;
+  readonly onDropGuest?: (guestId: string, tableId: string, seat: number) => void;
+  readonly onSwap?: (guestIdA: string, guestIdB: string) => void;
+  readonly photoUrls?: ReadonlyMap<string, string>;
+  readonly onAttachPhoto?: (guestId: string, file: Blob, adjust?: CropAdjust) => Promise<PhotoSaveOutcome>;
+  readonly onRemovePhoto?: (guestId: string) => Promise<void>;
   readonly onChange: (change: Change) => void;
   /** Words to show after a change, in numbers only. */
   readonly onNotice: (words: string) => void;
@@ -81,12 +105,41 @@ interface TableRowProps extends GuestTablesProps {
 }
 
 function TableRow(props: TableRowProps): ReactElement {
-  const { table, seated, unseated, open, movingHere, moving, onToggle, onChoose, onPlace } = props;
+  const { table, seated, unseated, open, movingHere, moving, onToggle, onChoose, onPlace, onDropGuest, onSwap, onAttachPhoto, onRemovePhoto, onChange, onNotice } = props;
+  const photoUrls = props.photoUrls ?? EMPTY_PHOTO_URLS;
   const id = useId();
   const number = String(table.number);
   const count = seated.size;
   const free = Math.max(0, table.seats - count);
-  const inLine = [...seated.entries()].sort(([a], [b]) => a - b).map(([, guest]) => guest.name).join(", ");
+  const seatedOrdered = [...seated.entries()].sort(([a], [b]) => a - b).map(([, guest]) => guest);
+  const inLine = seatedOrdered.map((guest) => guest.name).join(", ");
+
+  const dragUnseated = (event: DragEvent<HTMLButtonElement>, guestId: string): void => {
+    event.dataTransfer.setData(GUEST_DRAG_MIME, guestId);
+    event.dataTransfer.effectAllowed = "move";
+  };
+
+  const changeShape = (shape: TableShape): void => {
+    const next = setTableShape(props.list, table.id, shape);
+    if (next === props.list) return;
+    const sentBack = toSeat(next) - toSeat(props.list);
+    const nextSeats = next.tables.find((t) => t.id === table.id)?.seats ?? table.seats;
+    onChange((l) => setTableShape(l, table.id, shape));
+    if (shape === "round" && nextSeats < table.seats) {
+      onNotice(
+        `Table ${number} is now round with ${counted(nextSeats, "seat", "seats")}.${sentBack > 0 ? ` ${sentBackWords(sentBack)}` : ""}`,
+      );
+    }
+  };
+
+  const changeSeats = (asked: number): void => {
+    const next = setTableSeats(props.list, table.id, asked);
+    const now = next.tables.find((t) => t.id === table.id)?.seats;
+    if (next === props.list || now === undefined || now === table.seats) return;
+    const sentBack = toSeat(next) - toSeat(props.list);
+    onChange((l) => setTableSeats(l, table.id, asked));
+    if (sentBack > 0) onNotice(`Table ${number} now has ${counted(now, "seat", "seats")}. ${sentBackWords(sentBack)}`);
+  };
 
   return (
     <li className="gl-table" data-open={open ? "true" : undefined}>
@@ -103,9 +156,41 @@ function TableRow(props: TableRowProps): ReactElement {
             {table.name === "" ? `Table ${number}` : <><span className="gl-sr-only">{`Table ${number}: `}</span>{table.name}</>}
           </button>
         </h3>
-        {!open && <p className="gl-table__names">{inLine === "" ? "No one yet" : inLine}</p>}
+        {!open && (
+          <div className="gl-table__summary">
+            {seatedOrdered.length > 0 && (
+              <span className="gl-avatar-stack" aria-hidden="true">
+                {seatedOrdered.slice(0, PREVIEW_AVATARS_MAX).map((guest) => (
+                  <GuestAvatar
+                    key={guest.id}
+                    guestName={guest.name}
+                    party={guest.party}
+                    photoUrl={guest.photoId !== undefined && guest.photoId !== null ? photoUrls.get(guest.photoId) : undefined}
+                    size="xs"
+                  />
+                ))}
+              </span>
+            )}
+            <p className="gl-table__names">{inLine === "" ? "No one yet" : inLine}</p>
+          </div>
+        )}
         {open && (
           <div className="gl-table__detail" id={`${id}-detail`}>
+            <TableRing
+              table={table}
+              seated={seated}
+              photoUrls={photoUrls}
+              moving={moving}
+              onChoose={onChoose}
+              onPlace={onPlace}
+              onDropGuest={onDropGuest}
+              onSwap={onSwap}
+              onShapeChange={changeShape}
+              onSeatsChange={changeSeats}
+              onAttachPhoto={onAttachPhoto}
+              onRemovePhoto={onRemovePhoto}
+              onNotice={onNotice}
+            />
             <ol className="gl-seats">
               {Array.from({ length: table.seats }, (_, at) => at + 1).map((seat) => {
                 const guest = seated.get(seat);
@@ -132,7 +217,15 @@ function TableRow(props: TableRowProps): ReactElement {
                 <p className="gl-to-seat__lead">Choose a name, then a free seat:</p>
                 <div className="gl-to-seat__names">
                   {unseated.slice(0, TO_SEAT_SHOWN).map((guest) => (
-                    <button key={guest.id} type="button" className="gl-chip-button" aria-pressed={moving === guest.id} onClick={() => { onChoose(guest.id); }}>
+                    <button
+                      key={guest.id}
+                      type="button"
+                      className="gl-chip-button"
+                      aria-pressed={moving === guest.id}
+                      draggable
+                      onDragStart={(event) => { dragUnseated(event, guest.id); }}
+                      onClick={() => { onChoose(guest.id); }}
+                    >
                       {guest.name}
                     </button>
                   ))}
@@ -184,19 +277,27 @@ function TableEdit({ list, table, seatedCount, onChange, onNotice }: TableEditPr
     onChange((l) => nameTable(l, table.id, name));
   };
 
+  const maxSeats = maxSeatsForShape(table.shape);
+
   const keepSeats = (): void => {
     const asked = seats.trim() === "" ? Number.NaN : Number(seats);
     const next = setTableSeats(list, table.id, asked);
     const now = next.tables.find((t) => t.id === table.id)?.seats;
+    const hitRoundCap = table.shape === "round" && Number.isFinite(asked) && Math.trunc(asked) > ROUND_SEATS_MAX;
     // A blank or unreadable number changes nothing, and neither does the same number.
     if (next === list || now === undefined || now === table.seats) {
       setSeats(String(table.seats));
+      if (hitRoundCap) onNotice(ROUND_CAP_WORDS);
       return;
     }
     const sentBack = toSeat(next) - toSeat(list);
     onChange((l) => setTableSeats(l, table.id, asked));
     setSeats(String(now));
-    if (sentBack > 0) onNotice(`Table ${number} now has ${counted(now, "seat", "seats")}. ${sentBackWords(sentBack)}`);
+    if (hitRoundCap) {
+      onNotice(ROUND_CAP_WORDS);
+    } else if (sentBack > 0) {
+      onNotice(`Table ${number} now has ${counted(now, "seat", "seats")}. ${sentBackWords(sentBack)}`);
+    }
   };
 
   const remove = (): void => {
@@ -236,7 +337,7 @@ function TableEdit({ list, table, seatedCount, onChange, onNotice }: TableEditPr
           type="number"
           inputMode="numeric"
           min={SEATS_MIN}
-          max={SEATS_MAX}
+          max={maxSeats}
           value={seats}
           onChange={(event) => { setSeats(event.target.value); }}
           onBlur={keepSeats}

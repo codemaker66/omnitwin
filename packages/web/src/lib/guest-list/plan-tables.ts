@@ -2,7 +2,7 @@ import { seatsFor } from "@omnitwin/types";
 import type { PlacedObject } from "../../api/configurations.js";
 import { getCatalogueItem } from "../catalogue.js";
 import { isDiningTableItem } from "../furniture-semantics.js";
-import { SEATS_DEFAULT, SEATS_MAX, SEATS_MIN, type GuestList } from "./model.js";
+import { SEATS_DEFAULT, SEATS_MAX, SEATS_MIN, maxSeatsForShape, type GuestList, type TableShape } from "./model.js";
 
 // ---------------------------------------------------------------------------
 // The room's tables, counted from the planner's own plan
@@ -13,6 +13,12 @@ import { SEATS_DEFAULT, SEATS_MAX, SEATS_MIN, type GuestList } from "./model.js"
 // belongs to a table when both carry the same non-empty metadata.groupId.
 // ---------------------------------------------------------------------------
 
+export interface PlanTableSpec {
+  readonly planTableId: string;
+  readonly seats: number;
+  readonly shape: TableShape;
+}
+
 export interface PlanTables {
   readonly tables: number;
   /** One figure a table, in the order the tables appear in the plan. */
@@ -20,11 +26,16 @@ export interface PlanTables {
 }
 
 interface TableAt {
+  readonly id: string;
   readonly groupId: string;
   readonly x: number;
   readonly z: number;
+  readonly rotationY: number;
+  readonly isRound: boolean;
+  readonly slugIsTop: boolean;
   readonly usual: number;
   chairs: number;
+  backSideOnly: boolean;
 }
 
 /** A position held as a string in metres. Anything that is not a number is NaN. */
@@ -40,15 +51,21 @@ function distance(table: TableAt, chair: PlacedObject): number {
   return Number.isFinite(d) ? d : Number.POSITIVE_INFINITY;
 }
 
-function clampSeats(n: number): number {
-  return Math.min(SEATS_MAX, Math.max(SEATS_MIN, Math.round(n)));
+function clampSeats(n: number, max = SEATS_MAX): number {
+  return Math.min(max, Math.max(SEATS_MIN, Math.round(n)));
 }
 
 function groupOf(object: PlacedObject): string {
   return object.metadata?.groupId ?? "";
 }
 
-export function planTables(objects: readonly PlacedObject[]): PlanTables {
+function resolveShape(table: TableAt): TableShape {
+  if (table.isRound) return "round";
+  if (table.slugIsTop || (table.chairs > 0 && table.backSideOnly)) return "top-table";
+  return "rectangular";
+}
+
+function scanTables(objects: readonly PlacedObject[]): readonly PlanTableSpec[] {
   const tables: TableAt[] = [];
   const chairs: PlacedObject[] = [];
 
@@ -56,12 +73,18 @@ export function planTables(objects: readonly PlacedObject[]): PlanTables {
     const item = getCatalogueItem(object.assetDefinitionId);
     if (item === undefined) continue;
     if (isDiningTableItem(item)) {
+      const slug = item.slug;
       tables.push({
+        id: object.id,
         groupId: groupOf(object),
         x: metres(object.positionX),
         z: metres(object.positionZ),
+        rotationY: Number.isFinite(Number(object.rotationY)) ? Number(object.rotationY) : 0,
+        isRound: item.tableShape === "round",
+        slugIsTop: slug.startsWith("top-") || slug.includes("head-table"),
         usual: seatsFor(item)?.default ?? SEATS_DEFAULT,
         chairs: 0,
+        backSideOnly: true,
       });
     } else if (item.category === "chair" && groupOf(object) !== "") {
       chairs.push(object);
@@ -81,12 +104,45 @@ export function planTables(objects: readonly PlacedObject[]): PlanTables {
         nearestDistance = d;
       }
     }
-    if (nearest !== null) nearest.chairs += 1;
+    if (nearest !== null) {
+      nearest.chairs += 1;
+      if (!nearest.isRound) {
+        const cx = metres(chair.positionX);
+        const cz = metres(chair.positionZ);
+        if (Number.isFinite(cx) && Number.isFinite(cz) && Number.isFinite(nearest.x) && Number.isFinite(nearest.z)) {
+          const sin = Math.sin(nearest.rotationY);
+          const cos = Math.cos(nearest.rotationY);
+          // Same local +Z back-side test as table-group.ts tableChairSide.
+          if ((cx - nearest.x) * sin + (cz - nearest.z) * cos <= 0) {
+            nearest.backSideOnly = false;
+          }
+        }
+      }
+    }
   }
 
+  return tables.map((table) => {
+    const shape = resolveShape(table);
+    return {
+      planTableId: table.id,
+      seats: clampSeats(table.chairs > 0 ? table.chairs : table.usual, SEATS_MAX),
+      shape,
+    };
+  });
+}
+
+export function planTableSpecs(objects: readonly PlacedObject[]): readonly PlanTableSpec[] {
+  return scanTables(objects).map((spec) => ({
+    ...spec,
+    seats: clampSeats(spec.seats, maxSeatsForShape(spec.shape)),
+  }));
+}
+
+export function planTables(objects: readonly PlacedObject[]): PlanTables {
+  const specs = scanTables(objects);
   return {
-    tables: tables.length,
-    seatsEach: tables.map((table) => clampSeats(table.chairs > 0 ? table.chairs : table.usual)),
+    tables: specs.length,
+    seatsEach: specs.map((spec) => spec.seats),
   };
 }
 

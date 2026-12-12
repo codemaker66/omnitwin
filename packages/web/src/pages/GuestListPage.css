@@ -1170,6 +1170,500 @@
 }
 
 /* ---------------------------------------------------------------------------
+   Guest portraits, monogram medallions, interactive table ring & bulk match
+   --------------------------------------------------------------------------- */
+
+.gl-table__summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin-top: 4px;
+}
+
+.gl-avatar-stack {
+  display: inline-flex;
+  align-items: center;
+}
+
+.gl-avatar-stack > .gl-avatar + .gl-avatar {
+  margin-left: -6px;
+}
+
+.gl-avatar {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  overflow: hidden;
+  border-radius: 50%;
+  border: 2px solid var(--house-rule-strong);
+  background: var(--house-sheet-selected);
+  color: var(--house-ink-1);
+  font-family: var(--house-sans);
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  user-select: none;
+}
+
+.gl-avatar[data-size="xs"] {
+  width: 26px;
+  height: 26px;
+  font-size: 12px;
+}
+
+.gl-avatar[data-size="sm"] {
+  width: 32px;
+  height: 32px;
+  font-size: 12px;
+}
+
+.gl-avatar[data-size="md"] {
+  width: 44px;
+  height: 44px;
+  font-size: 14px;
+}
+
+.gl-avatar[data-size="lg"] {
+  width: 60px;
+  height: 60px;
+  font-size: 18px;
+}
+
+/* Party cohesion rings — muted House tones, always paired with party text. */
+.gl-avatar[data-party-tone="forest"] { border-color: var(--house-forest); }
+.gl-avatar[data-party-tone="copper"] { border-color: var(--house-copper-dot); }
+.gl-avatar[data-party-tone="sage"] { border-color: var(--house-sage-dot); }
+.gl-avatar[data-party-tone="slate"] { border-color: var(--house-slate-dot); }
+.gl-avatar[data-party-tone="heather"] { border-color: var(--house-heather-dot); }
+.gl-avatar[data-party-tone="brick"] { border-color: var(--house-brick-dot); }
+
+.gl-avatar__img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.gl-avatar__monogram {
+  line-height: 1;
+}
+
+.gl-guest__photo-edit {
+  display: flex;
+  flex-wrap: wrap;
+  flex-basis: 100%;
+  align-items: center;
+  gap: 10px 12px;
+}
+
+/* Interactive Table Ring card (Seating & Capacity) — deep evening lacquer by default, ivory option */
+.gl-ring-card {
+  --ring-bg: linear-gradient(180deg, var(--house-lacquer-top), var(--house-lacquer-bottom));
+  --ring-surface: var(--house-forest-deep);
+  --ring-ink: var(--house-forest-ink-1);
+  --ring-muted: var(--house-forest-ink-2);
+  --ring-edge: var(--house-forest-rule);
+  --ring-table-fill: color-mix(in srgb, var(--house-accent-copper-bright) 18%, var(--house-forest-deep));
+  --ring-table-stroke: var(--house-accent-copper-bright);
+  --ring-empty-bg: color-mix(in srgb, var(--house-forest-ink-1) 8%, transparent);
+  --ring-empty-edge: var(--house-forest-edge);
+  --ring-active-edge: var(--house-cream);
+  margin: 14px 0 18px;
+  padding: 20px 22px 18px;
+  border: 1px solid var(--ring-edge);
+  border-radius: var(--house-radius-surface);
+  background: var(--ring-bg);
+  color: var(--ring-ink);
+  box-shadow: var(--house-shadow-e1);
+}
+
+.gl-ring-card[data-ring-ground="ivory"] {
+  --ring-bg: var(--reg-raised);
+  --ring-surface: var(--house-sheet);
+  --ring-ink: var(--house-ink-1);
+  --ring-muted: var(--house-ink-2);
+  --ring-edge: var(--house-rule-strong);
+  --ring-table-fill: var(--house-sheet-selected);
+  --ring-table-stroke: var(--house-copper-dot);
+  --ring-empty-bg: var(--house-paper);
+  --ring-empty-edge: var(--house-edge);
+  --ring-active-edge: var(--house-forest);
+  box-shadow: none;
+}
+
+.gl-ring-card__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+  margin-bottom: 12px;
+}
+
+.gl-ring-card__titles {
+  display: grid;
+  gap: 2px;
+}
+
+.gl-ring-card__eyebrow {
+  margin: 0;
+  color: var(--ring-ink);
+  font: 600 15px/1.25 var(--house-sans);
+  letter-spacing: -0.01em;
+}
+
+.gl-ring-card__title {
+  margin: 0;
+  color: var(--ring-muted);
+  font: 500 13px/1.3 var(--house-sans);
+}
+
+.gl-ring-card__controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.gl-ring-seg {
+  display: inline-flex;
+  border: 1px solid var(--ring-edge);
+  border-radius: var(--house-radius-control);
+  overflow: hidden;
+}
+
+.gl-ring-seg__btn {
+  appearance: none;
+  min-height: 36px;
+  padding: 0 10px;
+  border: 0;
+  border-left: 1px solid var(--ring-edge);
+  background: transparent;
+  color: var(--ring-muted);
+  font: 500 13px/1 var(--house-sans);
+  cursor: pointer;
+  transition: background-color var(--house-motion-hover) var(--house-ease-out), color var(--house-motion-hover) var(--house-ease-out);
+}
+
+.gl-ring-seg__btn:first-child {
+  border-left: 0;
+}
+
+.gl-ring-seg__btn--single {
+  border: 1px solid var(--ring-edge);
+  border-radius: var(--house-radius-control);
+}
+
+.gl-ring-seg__btn[aria-pressed="true"] {
+  background: var(--ring-surface);
+  color: var(--ring-ink);
+  font-weight: 600;
+}
+
+.gl-ring-seg__btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.gl-ring-stepper {
+  align-items: center;
+}
+
+.gl-ring-stepper__btn {
+  min-width: 32px;
+  padding: 0 8px;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.gl-ring-stepper__value {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 9px;
+  border-left: 1px solid var(--ring-edge);
+  color: var(--ring-ink);
+  font: 500 13px/1 var(--house-sans);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* A table wider than the card scrolls sideways once its seats reach three quarters of their size. */
+.gl-ring-scroll {
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+}
+
+/* Seats and labels are sized in container units over the layout's own width (--ring-w, set by
+   TableRing), so they keep the layout's spacing at any stage width and never overlap. */
+.gl-ring-stage {
+  position: relative;
+  width: 100%;
+  margin: 6px auto 10px;
+  container-type: inline-size;
+}
+
+.gl-ring-svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.gl-ring-table {
+  fill: var(--ring-table-fill);
+  stroke: var(--ring-table-stroke);
+  stroke-width: 1.75;
+}
+
+.gl-ring-facing {
+  stroke: var(--ring-muted);
+  stroke-width: 1.25;
+  stroke-dasharray: 4 4;
+}
+
+.gl-ring-slot {
+  position: static;
+}
+
+.gl-ring-seat {
+  appearance: none;
+  position: absolute;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: calc(4400cqw / var(--ring-w));
+  height: calc(4400cqw / var(--ring-w));
+  padding: 0;
+  border: 2px solid transparent;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--ring-ink);
+  transform: translate(-50%, -50%);
+  cursor: pointer;
+  transition: border-color var(--house-motion-hover) var(--house-ease-out), background-color var(--house-motion-hover) var(--house-ease-out);
+}
+
+.gl-ring-seat[data-empty="true"] {
+  border: 1.5px dashed var(--ring-empty-edge);
+  background: var(--ring-empty-bg);
+}
+
+.gl-ring-seat[data-eager="true"] {
+  border: 2px solid var(--ring-table-stroke);
+  background: color-mix(in srgb, var(--ring-table-stroke) 18%, var(--ring-surface));
+}
+
+.gl-ring-seat[data-selected="true"],
+.gl-ring-seat[aria-pressed="true"] {
+  border-color: var(--ring-active-edge);
+  box-shadow: 0 0 0 2px var(--ring-active-edge);
+}
+
+.gl-ring-seat[data-drop="true"] {
+  border-color: var(--ring-active-edge);
+  background: color-mix(in srgb, var(--ring-active-edge) 24%, var(--ring-surface));
+}
+
+.gl-ring-seat .gl-avatar {
+  width: calc(4000cqw / var(--ring-w));
+  height: calc(4000cqw / var(--ring-w));
+  font-size: calc(1400cqw / var(--ring-w));
+}
+
+.gl-ring-seat__num {
+  color: var(--ring-muted);
+  font: 500 calc(1300cqw / var(--ring-w))/1 var(--house-sans);
+  font-variant-numeric: tabular-nums;
+}
+
+.gl-ring-label {
+  --ring-tx: -50%;
+  --ring-ty: -50%;
+  position: absolute;
+  color: var(--ring-ink);
+  font: 500 calc(1300cqw / var(--ring-w))/1.15 var(--house-sans);
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  pointer-events: none;
+  transform: translate(var(--ring-tx), var(--ring-ty));
+}
+
+.gl-ring-label[data-align="start"] {
+  --ring-tx: 0%;
+}
+
+.gl-ring-label[data-align="end"] {
+  --ring-tx: -100%;
+}
+
+.gl-ring-label[data-valign="above"] {
+  --ring-ty: -100%;
+}
+
+.gl-ring-label[data-valign="below"] {
+  --ring-ty: 0%;
+}
+
+.gl-ring-hint {
+  margin: 4px 0 0;
+  color: var(--ring-muted);
+  font-size: 13px;
+  text-align: center;
+}
+
+.gl-ring-error {
+  margin: 10px 0 0;
+  padding: 8px 12px;
+  border-left: 3px solid var(--reg-alert);
+  background: color-mix(in srgb, var(--reg-alert) 14%, var(--ring-surface));
+  color: var(--ring-ink);
+  font: 600 14px/1.4 var(--house-sans);
+}
+
+.gl-ring-inspector {
+  display: grid;
+  gap: 14px;
+  margin-top: 14px;
+  padding: 14px 16px;
+  border: 1px solid var(--ring-edge);
+  border-radius: var(--house-radius-control);
+  background: var(--ring-surface);
+}
+
+.gl-ring-inspector__who {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.gl-ring-inspector__meta {
+  min-width: 0;
+}
+
+.gl-ring-inspector__seat {
+  margin: 0;
+  color: var(--ring-muted);
+  font: 600 12px/1.2 var(--house-sans);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.gl-ring-inspector__name {
+  margin: 2px 0 0;
+  color: var(--ring-ink);
+  font: 400 20px/1.25 var(--house-serif);
+  overflow-wrap: anywhere;
+}
+
+.gl-ring-inspector__party {
+  margin: 2px 0 0;
+  color: var(--ring-muted);
+  font-size: 14px;
+}
+
+.gl-ring-inspector__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.gl-ring-action {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 40px;
+  padding: 0 14px;
+  border: 1px solid var(--ring-edge);
+  border-radius: var(--house-radius-control);
+  background: transparent;
+  color: var(--ring-ink);
+  font: 500 14px/1 var(--house-sans);
+  cursor: pointer;
+  transition: background-color var(--house-motion-hover) var(--house-ease-out);
+}
+
+.gl-ring-action--primary {
+  border-color: var(--reg-primary);
+  background: var(--reg-primary);
+  color: var(--reg-primary-ink);
+  font-weight: 600;
+}
+
+.gl-ring-reframe {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px 16px;
+  padding-top: 10px;
+  border-top: 1px solid var(--ring-edge);
+}
+
+.gl-ring-reframe__slider {
+  display: grid;
+  gap: 4px;
+  color: var(--ring-muted);
+  font-size: 13px;
+}
+
+.gl-ring-reframe__slider input {
+  width: 120px;
+  accent-color: var(--ring-table-stroke);
+}
+
+/* Bulk portrait matcher panel */
+.gl-bulk-photos {
+  display: grid;
+  gap: 14px;
+  margin-top: 24px;
+  padding: 20px 22px 22px;
+  border: 1px solid var(--house-rule-strong);
+  background: var(--reg-raised);
+}
+
+.gl-dropzone {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 18px 20px;
+  border: 1.5px dashed var(--reg-edge);
+  border-radius: var(--house-radius-control);
+  background: var(--reg-surface);
+}
+
+.gl-dropzone[data-dragging="true"] {
+  border-color: var(--reg-primary);
+  background: var(--house-sheet-selected);
+}
+
+.gl-dropzone__lead {
+  margin: 0;
+  color: var(--reg-text-1);
+  font-size: 15px;
+}
+
+.gl-bulk-photos__summary {
+  display: grid;
+  gap: 10px;
+}
+
+.gl-bulk-photos__list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: var(--reg-text-2);
+  font-size: 14px;
+}
+
+/* ---------------------------------------------------------------------------
    One column under 900px; a phone is flush
    --------------------------------------------------------------------------- */
 
@@ -1253,7 +1747,10 @@
 
 @media (prefers-reduced-motion: reduce) {
   .gl-button,
-  .gl-chip-button {
+  .gl-chip-button,
+  .gl-ring-seg__btn,
+  .gl-ring-seat,
+  .gl-ring-action {
     transition: none;
   }
 

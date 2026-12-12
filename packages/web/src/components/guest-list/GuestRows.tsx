@@ -1,7 +1,19 @@
-import { useEffect, useId, useRef, useState, type FormEvent, type ReactElement } from "react";
+import { useEffect, useId, useRef, useState, type ChangeEvent, type FormEvent, type ReactElement } from "react";
 import { GuestListSchema, type Guest, type GuestList } from "../../lib/guest-list/model.js";
 import { groupAZ, planLabel, sortKey } from "../../lib/guest-list/paper.js";
+import type { CropAdjust, PhotoRefusalReason } from "../../lib/guest-list/photo-normalize.js";
 import { removeGuest, renameGuest } from "../../lib/guest-list/seating.js";
+import type { PhotoSaveOutcome } from "../../lib/guest-list/use-guest-photos.js";
+import { ActivityStatus } from "../shared/Activity.js";
+import { GuestAvatar } from "./GuestAvatar.js";
+
+const EMPTY_PHOTO_URLS: ReadonlyMap<string, string> = new Map();
+const PHOTO_REFUSAL_WORDS: Readonly<Record<PhotoRefusalReason, string>> = {
+  "too-large": "That photo is over 15 MB. Choose a smaller image.",
+  "not-an-image": "Choose a JPEG, PNG, WebP or AVIF photograph.",
+  "decode-failed": "That image could not be opened on this device.",
+  "encode-failed": "That photograph could not be prepared. Try another image.",
+};
 
 // ---------------------------------------------------------------------------
 // The ledger by guest, A to Z under their letters: every guest, the seated or
@@ -20,6 +32,9 @@ export interface GuestRowsProps {
   readonly moving: string | null;
   readonly onChoose: (guestId: string) => void;
   readonly onChange: (change: Change) => void;
+  readonly photoUrls?: ReadonlyMap<string, string>;
+  readonly onAttachPhoto?: (guestId: string, file: Blob, adjust?: CropAdjust) => Promise<PhotoSaveOutcome>;
+  readonly onRemovePhoto?: (guestId: string) => Promise<void>;
   /** A removal left no row in this view to take the focus. */
   readonly onFocusHead: () => void;
 }
@@ -62,7 +77,7 @@ function keep(into: Map<string, HTMLButtonElement>, guestId: string) {
   };
 }
 
-export function GuestRows({ list, filter, moving, onChoose, onChange, onFocusHead }: GuestRowsProps): ReactElement {
+export function GuestRows({ list, filter, moving, onChoose, onChange, photoUrls = EMPTY_PHOTO_URLS, onAttachPhoto, onRemovePhoto, onFocusHead }: GuestRowsProps): ReactElement {
   const id = useId();
   const [editing, setEditing] = useState<string | null>(null);
   const names = useRef(new Map<string, HTMLButtonElement>());
@@ -107,6 +122,9 @@ export function GuestRows({ list, filter, moving, onChoose, onChange, onFocusHea
                   <GuestEdit
                     list={list}
                     guest={entry.guest}
+                    photoUrl={entry.guest.photoId !== undefined && entry.guest.photoId !== null ? photoUrls.get(entry.guest.photoId) : undefined}
+                    onAttachPhoto={onAttachPhoto}
+                    onRemovePhoto={onRemovePhoto}
                     onChange={onChange}
                     onDone={() => {
                       setEditing(null);
@@ -116,6 +134,12 @@ export function GuestRows({ list, filter, moving, onChoose, onChange, onFocusHea
                 ) : (
                   <>
                     <div className="gl-guest__main">
+                      <GuestAvatar
+                        guestName={entry.guest.name}
+                        party={entry.guest.party}
+                        photoUrl={entry.guest.photoId !== undefined && entry.guest.photoId !== null ? photoUrls.get(entry.guest.photoId) : undefined}
+                        size="sm"
+                      />
                       <button
                         ref={keep(names.current, entry.guest.id)}
                         type="button"
@@ -153,16 +177,40 @@ export function GuestRows({ list, filter, moving, onChoose, onChange, onFocusHea
 interface GuestEditProps {
   readonly list: GuestList;
   readonly guest: Guest;
+  readonly photoUrl?: string | undefined;
+  readonly onAttachPhoto?: (guestId: string, file: Blob, adjust?: CropAdjust) => Promise<PhotoSaveOutcome>;
+  readonly onRemovePhoto?: (guestId: string) => Promise<void>;
   readonly onChange: (change: Change) => void;
   readonly onDone: () => void;
 }
 
-/** A guest's name and party, edited in place. A refused name is said in fixed words, never with the name in them. */
-function GuestEdit({ list, guest, onChange, onDone }: GuestEditProps): ReactElement {
+/** A guest's name, party and optional portrait, edited in place. A refused name is said in fixed words, never with the name in them. */
+function GuestEdit({ list, guest, photoUrl, onAttachPhoto, onRemovePhoto, onChange, onDone }: GuestEditProps): ReactElement {
   const id = useId();
+  const fileRef = useRef<HTMLInputElement>(null);
   const [name, setName] = useState(guest.name);
   const [party, setParty] = useState(guest.party);
   const [refused, setRefused] = useState(false);
+  const [photoError, setPhotoError] = useState<string | null>(null);
+  /** Said once a portrait is attached that this browser will not keep after the visit. */
+  const [photoNote, setPhotoNote] = useState<string | null>(null);
+  const [workingPhoto, setWorkingPhoto] = useState(false);
+
+  const onPhotoPick = async (event: ChangeEvent<HTMLInputElement>): Promise<void> => {
+    const file = event.target.files?.item(0) ?? null;
+    event.target.value = "";
+    if (file === null || onAttachPhoto === undefined) return;
+    setWorkingPhoto(true);
+    setPhotoError(null);
+    setPhotoNote(null);
+    try {
+      const outcome = await onAttachPhoto(guest.id, file);
+      if (!outcome.ok) setPhotoError(PHOTO_REFUSAL_WORDS[outcome.reason]);
+      else if (!outcome.kept) setPhotoNote("Portrait added for this visit. This browser is not keeping files after you leave.");
+    } finally {
+      setWorkingPhoto(false);
+    }
+  };
 
   const save = (event: FormEvent<HTMLFormElement>): void => {
     event.preventDefault();
@@ -205,6 +253,40 @@ function GuestEdit({ list, guest, onChange, onDone }: GuestEditProps): ReactElem
         />
       </div>
       {refused && <p className="gl-field__error" id={`${id}-refused`} role="alert">A name needs 1 to 80 characters.</p>}
+      {photoError !== null && <p className="gl-field__error" role="alert">{photoError}</p>}
+      {workingPhoto && <ActivityStatus>Preparing portrait…</ActivityStatus>}
+      {photoNote !== null && <p className="gl-field__hint" role="status">{photoNote}</p>}
+      {onAttachPhoto !== undefined && (
+        <div className="gl-guest__photo-edit">
+          <GuestAvatar guestName={guest.name} party={guest.party} photoUrl={photoUrl} size="md" />
+          <input
+            ref={fileRef}
+            type="file"
+            accept="image/jpeg,image/png,image/webp,image/avif,image/gif"
+            className="gl-sr-only"
+            aria-label={`Choose portrait for ${guest.name}`}
+            onChange={(event) => { void onPhotoPick(event); }}
+          />
+          <button
+            type="button"
+            className="gl-button gl-button--quiet"
+            disabled={workingPhoto}
+            onClick={() => { fileRef.current?.click(); }}
+          >
+            {photoUrl !== undefined ? "Change photo" : "Add photo"}
+          </button>
+          {photoUrl !== undefined && onRemovePhoto !== undefined && (
+            <button
+              type="button"
+              className="gl-button gl-button--quiet"
+              disabled={workingPhoto}
+              onClick={() => { void onRemovePhoto(guest.id); }}
+            >
+              Remove photo
+            </button>
+          )}
+        </div>
+      )}
       <div className="gl-guest__edit-actions">
         <button type="submit" className="gl-button gl-button--primary">Save</button>
         <button type="button" className="gl-button" onClick={onDone}>Cancel</button>

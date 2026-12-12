@@ -17,13 +17,17 @@ import {
   GUEST_NAME_MAX,
   GUESTS_MAX,
   PARTY_MAX,
+  ROUND_SEATS_MAX,
   SEATS_MAX,
   SEATS_MIN,
   TABLES_MAX,
+  effectiveTableShape,
+  maxSeatsForShape,
   repairGuestList,
   type Guest,
   type GuestList,
   type KitTable,
+  type TableShape,
 } from "./model.js";
 
 const TABLE_NAME_MAX = 60;
@@ -161,10 +165,11 @@ export function setTables(list: GuestList, count: number, seats: number, ids: re
   return changed(list, { tables, guests });
 }
 
-/** Set a table's seats (clamped; not a finite number changes nothing). Guests whose seat is now beyond the count go back to "to seat". */
+/** Set a table's seats (clamped to the table shape's ceiling; not a finite number changes nothing). Guests beyond the new count go back to "to seat". */
 export function setTableSeats(list: GuestList, tableId: string, seats: number): GuestList {
-  if (!Number.isFinite(seats) || !list.tables.some((t) => t.id === tableId)) return list;
-  const count = clampInt(seats, SEATS_MIN, SEATS_MAX);
+  const existing = list.tables.find((t) => t.id === tableId);
+  if (!Number.isFinite(seats) || existing === undefined) return list;
+  const count = clampInt(seats, SEATS_MIN, maxSeatsForShape(existing.shape));
   return changed(list, {
     tables: list.tables.map((t) => (t.id === tableId ? { ...t, seats: count } : t)),
     guests: list.guests.map((g) => (g.tableId === tableId && g.seat !== null && g.seat > count ? unseat(g) : g)),
@@ -183,6 +188,59 @@ export function removeTable(list: GuestList, tableId: string): GuestList {
   return changed(list, {
     tables: list.tables.filter((t) => t.id !== tableId),
     guests: list.guests.map((g) => (g.tableId === tableId ? unseat(g) : g)),
+  });
+}
+
+/** Change a table's visual seating shape ("round", "rectangular", "top-table"). Round tables clamp to 12 seats; guests beyond the new cap return to "to seat". */
+export function setTableShape(list: GuestList, tableId: string, shape: TableShape): GuestList {
+  const existing = list.tables.find((t) => t.id === tableId);
+  if (existing === undefined) return list;
+  const nextSeats = shape === "round" ? Math.min(existing.seats, ROUND_SEATS_MAX) : existing.seats;
+  if (effectiveTableShape(existing) === shape && existing.shape === shape && existing.seats === nextSeats) return list;
+  return changed(list, {
+    tables: list.tables.map((t) => (t.id === tableId ? { ...t, shape, seats: nextSeats } : t)),
+    guests: nextSeats < existing.seats
+      ? list.guests.map((g) => (g.tableId === tableId && g.seat !== null && g.seat > nextSeats ? unseat(g) : g))
+      : list.guests,
+  });
+}
+
+/** Bind a kit table to its placed table UUID and shape from the room plan. */
+export function linkTableToPlan(
+  list: GuestList,
+  tableId: string,
+  planTableId: string | null,
+  shape: TableShape,
+): GuestList {
+  const existing = list.tables.find((t) => t.id === tableId);
+  if (existing === undefined) return list;
+  const nextSeats = shape === "round" ? Math.min(existing.seats, ROUND_SEATS_MAX) : existing.seats;
+  return changed(list, {
+    tables: list.tables.map((t) => (t.id === tableId ? { ...t, planTableId, shape, seats: nextSeats } : t)),
+    guests: nextSeats < existing.seats
+      ? list.guests.map((g) => (g.tableId === tableId && g.seat !== null && g.seat > nextSeats ? unseat(g) : g))
+      : list.guests,
+  });
+}
+
+/**
+ * Attach or clear a guest's local portrait id. Passing null clears the portrait.
+ * An unknown guest id returns the list unchanged.
+ */
+export function setGuestPhoto(list: GuestList, guestId: string, photoId: string | null): GuestList {
+  const existing = list.guests.find((g) => g.id === guestId);
+  if (existing === undefined) return list;
+  const current = existing.photoId ?? null;
+  if (current === photoId) return list;
+  return changed(list, {
+    guests: list.guests.map((g) => {
+      if (g.id !== guestId) return g;
+      if (photoId === null) {
+        const next: Guest = { id: g.id, name: g.name, party: g.party, tableId: g.tableId, seat: g.seat };
+        return next;
+      }
+      return { ...g, photoId };
+    }),
   });
 }
 
@@ -330,6 +388,27 @@ export function moveGuest(
     if (!heldByOthers.has(candidate)) return place(tableId, candidate);
   }
   return { refused: "table-full" };
+}
+
+/**
+ * Swap the seats of two guests atomically in one undoable step.
+ * - Both seated: exchanges their (tableId, seat).
+ * - One unseated, one seated: seats the unseated guest into the occupied seat and unseats the other.
+ * - Same guest or both unseated or unknown id: returns the list unchanged.
+ */
+export function swapSeats(list: GuestList, guestIdA: string, guestIdB: string): GuestList {
+  if (guestIdA === guestIdB) return list;
+  const a = list.guests.find((g) => g.id === guestIdA);
+  const b = list.guests.find((g) => g.id === guestIdB);
+  if (a === undefined || b === undefined) return list;
+  if (a.tableId === null && b.tableId === null) return list;
+  return changed(list, {
+    guests: list.guests.map((g) => {
+      if (g.id === guestIdA) return { ...g, tableId: b.tableId, seat: b.seat };
+      if (g.id === guestIdB) return { ...g, tableId: a.tableId, seat: a.seat };
+      return g;
+    }),
+  });
 }
 
 // ---------------------------------------------------------------------------

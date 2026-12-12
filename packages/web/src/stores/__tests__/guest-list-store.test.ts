@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, it, expect, vi } from "vitest";
 import { memoryBackend, withBackend, type CacheBackend } from "../../lib/idb-cache.js";
-import { emptyGuestList, printedFromOlderCopy, type Guest, type GuestList } from "../../lib/guest-list/model.js";
+import { emptyGuestList, LIST_VERSION, printedFromOlderCopy, type Guest, type GuestList } from "../../lib/guest-list/model.js";
 import { markPrinted } from "../../lib/guest-list/paper.js";
 import {
   createGuestListStore,
@@ -2963,7 +2963,7 @@ describe("guest list page state: a list kept by a later version of the kit", () 
   function keptByALaterKit(): { readonly storedAt: string; readonly value: Record<string, unknown> } {
     return {
       storedAt: "2026-11-14T09:00:00.000Z",
-      value: { ...emptyGuestList(PLAN_A, "2026-11-14T09:00:00.000Z"), version: 2, revision: 9, guests: [guest(1), guest(2)], courses: ["soup"] },
+      value: { ...emptyGuestList(PLAN_A, "2026-11-14T09:00:00.000Z"), version: LIST_VERSION + 1, revision: 9, guests: [guest(1), guest(2)], courses: ["soup"] },
     };
   }
 

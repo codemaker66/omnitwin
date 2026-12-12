@@ -1005,6 +1005,20 @@
       ],
       "expectedStatus": "passed",
       "limits": "This is reviewed inventory admission, not execution evidence. This case was absent from sourceRunId, sourceReports and the earlier admissions. It emulates the device's reduced-motion answer in hosted Chromium and answers the API by route mocks (house pattern), so it proves which openings play and which stay still, not how the show looks, and not a real device's own setting."
+    },
+    {
+      "date": "2026-12-10",
+      "reason": "Named guest seating and portraits on the guest list, in a browser: twelve pasted guests are seated at the room's 12-seat round table; twelve portrait files are matched to guests by file name, and a thirteenth file that names no guest is left unmatched, never guessed; the table's ring then shows twelve portraits kept on the device (each re-encoded to WebP or JPEG of at most 40 KB in IndexedDB), in Initials and Names on a dark card and an ivory card; a round table stops at 12 seats while a long table goes to 13 of 24; one click swaps two guests' seats and the swap survives a reload; the private Host & VIP guide prints the ring with its twelve portraits while Covers holds no guest name and no picture; and deleting the list from the device empties both stores. No request but the plan's own read leaves the page.",
+      "sourceCommit": "5a3eb8411c8ed6d9f2368d2b31f6d8274e37338e",
+      "sourceFile": "packages/web/e2e/guest-list-portraits.spec.ts",
+      "sourceFileGitBlobSha256": "d28d2a678d16a78a184dd9796fde0e943df7f74e246fce4f9a2057544c3caade",
+      "inventoryCommand": "pnpm --filter @omnitwin/web exec playwright test --list --project=chromium --update-snapshots=none --reporter=json",
+      "inventorySha256": "c4c7631a3a62b174f6ce27ff5dcfa191c1098f3eab7232f36fe8eac49c167972",
+      "caseIds": [
+        "d93e3c383c6d89c7f27e-7e89bd1713825fe84d61"
+      ],
+      "expectedStatus": "passed",
+      "limits": "This is reviewed inventory admission, not execution evidence. This case was absent from sourceRunId, sourceReports and the earlier admissions. It answers the plan read by a route mock and records every other off-origin request (house pattern), and its portraits are synthetic PNGs the test draws, so it proves the guest list's seating, portrait storage, printing and erasure in hosted Chromium, not a real photograph's decode on a phone, nor what the production error reporter would send. The listing bytes carry the checkout's absolute paths and the listing's start time, so a re-listing reproduces this identity, not this hash."
     }
   ],
   "cases": [
@@ -5804,6 +5818,17 @@
       "suitePath": [
         "grand-assembly.spec.ts",
         "Grand Assembly behind ?assembly=accio"
+      ],
+      "project": "chromium",
+      "expectedStatus": "passed"
+    },
+    {
+      "id": "d93e3c383c6d89c7f27e-7e89bd1713825fe84d61",
+      "file": "guest-list-portraits.spec.ts",
+      "title": "bulk-matches 12 portraits on a 12-seat round table, enforces round cap, swaps seats, prints host guide, and erases cleanly with zero egress",
+      "suitePath": [
+        "guest-list-portraits.spec.ts",
+        "named guest seating rings and local portraits"
       ],
       "project": "chromium",
       "expectedStatus": "passed"

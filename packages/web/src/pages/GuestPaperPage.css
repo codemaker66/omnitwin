@@ -564,6 +564,116 @@
   font-size: 15px;
 }
 
+/* Private Host & VIP table guide with circular portraits and table rings. */
+.gp-host-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 24px 28px;
+  margin-top: 20px;
+}
+
+.gp-host-table {
+  display: grid;
+  gap: 12px;
+  align-content: start;
+  padding: 18px;
+  border: 1px solid var(--house-rule-strong);
+  background: var(--reg-raised);
+  break-inside: avoid;
+}
+
+.gp-host-party {
+  color: var(--reg-text-2);
+  font-size: 14px;
+}
+
+/* Seats and initials are sized in container units over the layout's own width (--ring-w, set by
+   TableRingPrint), so a long table prints smaller rather than overlapping. */
+.gp-ring {
+  position: relative;
+  width: 100%;
+  margin: 4px auto;
+  container-type: inline-size;
+}
+
+.gp-ring__svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.gp-ring__table {
+  fill: var(--house-sheet-selected);
+  stroke: var(--house-ink-1);
+  stroke-width: 1.5;
+}
+
+.gp-ring__slot {
+  position: static;
+}
+
+.gp-ring__seat {
+  position: absolute;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  width: calc(3400cqw / var(--ring-w));
+  height: calc(3400cqw / var(--ring-w));
+  overflow: hidden;
+  border: 1.5px solid var(--house-ink-1);
+  border-radius: 50%;
+  background: var(--house-paper);
+  color: var(--reg-text-1);
+  font: 600 calc(1400cqw / var(--ring-w))/1 var(--house-sans);
+  transform: translate(-50%, -50%);
+}
+
+.gp-ring__seat[data-empty="true"] {
+  border-style: dashed;
+  border-color: var(--house-edge);
+  color: var(--reg-text-2);
+}
+
+.gp-ring__img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.gp-ring__monogram,
+.gp-ring__num {
+  font-size: calc(1400cqw / var(--ring-w));
+  line-height: 1;
+}
+
+.gp-ring__label {
+  --ring-tx: -50%;
+  --ring-ty: -50%;
+  position: absolute;
+  color: var(--reg-text-1);
+  font: 500 calc(1400cqw / var(--ring-w))/1.15 var(--house-sans);
+  white-space: nowrap;
+  transform: translate(var(--ring-tx), var(--ring-ty));
+}
+
+.gp-ring__label[data-align="start"] {
+  --ring-tx: 0%;
+}
+
+.gp-ring__label[data-align="end"] {
+  --ring-tx: -100%;
+}
+
+.gp-ring__label[data-valign="above"] {
+  --ring-ty: -100%;
+}
+
+.gp-ring__label[data-valign="below"] {
+  --ring-ty: 0%;
+}
+
 @media (max-width: 760px) {
   .gp {
     padding: 0;
@@ -595,6 +705,10 @@
 
   .gp-covers {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .gp-host-grid {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 
@@ -696,4 +810,11 @@
   .gp-covers { gap: 0 8mm; margin-top: 5mm; font-size: 12pt; }
   .gp-covers__line { border-bottom-color: #8c8c8c; break-inside: avoid; }
   .gp-covers__note { max-width: none; margin-top: 5mm; font-size: 11pt; }
+
+  /* Host & VIP guide: two columns of visual table cards, never split across pages. */
+  .gp-host-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6mm; margin-top: 5mm; }
+  .gp-host-table { padding: 4mm; border: 1px solid #8c8c8c; background: none; break-inside: avoid; }
+  .gp-host-party { font-size: 10.5pt; }
+  .gp-ring__table { fill: #f4f4f4; stroke: #111111; }
+  .gp-ring__seat { border-color: #111111; background: #ffffff; }
 }

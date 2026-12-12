@@ -42,6 +42,7 @@ const SHEET_LINKS = [
   ["Table plan", "table-plan"],
   ["Guests by table", "by-table"],
   ["Place cards", "place-cards"],
+  ["Host & VIP guide", "host-guide"],
   ["Covers for the caterer", "covers"],
 ] as const;
 
@@ -530,7 +531,18 @@ describe("the guest paper page: the other sheets", () => {
     expect(page).not.toContain(TABLE_CANARY);
     expect(page).not.toContain("Top table");
     expect(page).not.toContain(TITLE);
+    expect(sheet.querySelectorAll("img")).toHaveLength(0);
     expect(within(tools()).getByText("172 covers")).toBeTruthy();
+  });
+
+  it("the host and VIP guide renders private table rings and names without touching covers", async () => {
+    open(`${PAPER}?kit=on&sheet=host-guide`, await storeHolding(list180()));
+    const sheet = await paper("host-guide");
+    expect(within(sheet).getByRole("heading", { level: 2 }).textContent).toBe("Host & VIP table guide");
+    expect(within(sheet).getByText(/Private · Host & front-of-house only/)).toBeTruthy();
+    expect(sheet.querySelectorAll(".gp-ring")).toHaveLength(18);
+    expect(within(sheet).getByText("Top table")).toBeTruthy();
+    expect(within(tools()).getByText("172 names")).toBeTruthy();
   });
 
   it("the four sheet links change only the sheet, and every link carries the switch", async () => {

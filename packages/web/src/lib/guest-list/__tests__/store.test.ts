@@ -2,7 +2,7 @@ import { afterEach, describe, it, expect, vi } from "vitest";
 import { memoryBackend, withBackend, type CacheBackend } from "../../idb-cache.js";
 import { emptyGuestList, LIST_VERSION, type Guest, type GuestList } from "../model.js";
 import { markPrinted } from "../paper.js";
-import { anotherSheet, createGuestListStore, GUEST_LIST_DB, GUEST_LIST_STORE, LOCK_WAIT_MS, stampOf, type Exclusive, type GuestListStore, type Stamp } from "../store.js";
+import { anotherSheet, createGuestListStore, createGuestPhotoStore, GUEST_LIST_DB, GUEST_LIST_STORE, LOCK_WAIT_MS, stampOf, type Exclusive, type GuestListStore, type Stamp } from "../store.js";
 
 const PLAN_A = "5b0a6f0e-7f0b-4d7e-9c3a-2f6f6f0a1b11";
 const PLAN_B = "6c1b7a1f-8a1c-4e8f-8d4b-3a7a7a1b2c22";
@@ -1288,6 +1288,27 @@ describe("guest list store: a list kept by a later version of the kit", () => {
     expect((await raw.get(PLAN_A))?.value).toMatchObject({ version: LIST_VERSION });
   });
 
+  it("opens a list the earlier kit kept at version 1, and saves it back at this version with nothing lost", async () => {
+    const { raw, a } = twoTabs();
+    await raw.put(PLAN_A, { ...listFor(PLAN_A, { guests: [guestAt(1, null, null, "Ada Canary")], revision: 3 }), version: 1 });
+    const opened = await a.open(PLAN_A);
+    expect(opened.kind).toBe("ready");
+    if (opened.kind !== "ready") return;
+    expect(opened.list.guests.map((guest) => guest.name)).toEqual(["Ada Canary"]);
+    expect((await a.save(opened.list, stampOf(opened.list))).kind).toBe("saved");
+    expect((await raw.get(PLAN_A))?.value).toMatchObject({ version: LIST_VERSION, revision: 4, guests: [{ name: "Ada Canary" }] });
+  });
+
+  it("keeps a list holding a portrait, a shape and a plan link at a version the earlier kit leaves alone", async () => {
+    // The version-1 kit read such a list as a value it cannot read and wrote over it, unless its version was above 1.
+    const { raw, a } = twoTabs();
+    const table = { id: uuid(1), number: 1, name: "", seats: 12, shape: "round" as const, planTableId: uuid(2) };
+    await a.save(listFor(PLAN_A, { tables: [table], guests: [{ ...guestAt(1, table.id, 1, "Ada Canary"), photoId: uuid(3) }] }), null);
+    const stored: unknown = (await raw.get(PLAN_A))?.value;
+    const version: unknown = typeof stored === "object" && stored !== null && "version" in stored ? stored.version : null;
+    expect(typeof version === "number" && version > 1).toBe(true);
+  });
+
   it("opens as a value it cannot read, and is left in place", async () => {
     const { backend, raw, a } = twoTabs();
     await raw.put(PLAN_A, keptByALaterKit());
@@ -1335,5 +1356,74 @@ describe("guest list store: a list kept by a later version of the kit", () => {
       expect((await a.save(listFor(PLAN_A), null)).kind).toBe("saved-over-other");
       await a.erase(PLAN_A);
     }
+  });
+});
+
+describe("GuestPhotoStore and atomic retention sweep", () => {
+  it("stores, reads, prunes and removes portraits only for the target plan", async () => {
+    const photoStore = createGuestPhotoStore(withBackend<unknown>(memoryBackend()));
+    const bytes = new Uint8Array([10, 20, 30, 40]);
+
+    expect(await photoStore.put(PLAN_A, uuid(1), { bytes, contentType: "image/webp" })).toBe(true);
+    expect(await photoStore.put(PLAN_A, uuid(2), { bytes, contentType: "image/jpeg" })).toBe(true);
+    expect(await photoStore.put(PLAN_B, uuid(3), { bytes, contentType: "image/webp" })).toBe(true);
+
+    expect((await photoStore.get(PLAN_A, uuid(1)))?.contentType).toBe("image/webp");
+    await photoStore.prunePlan(PLAN_A, new Set([uuid(1)]));
+    expect(await photoStore.get(PLAN_A, uuid(1))).not.toBeNull();
+    expect(await photoStore.get(PLAN_A, uuid(2))).toBeNull();
+    expect(await photoStore.get(PLAN_B, uuid(3))).not.toBeNull();
+  });
+
+  it("a tidy-up with a cutoff keeps portraits the list uses and any stored since the cutoff, and removes the rest", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      const photoStore = createGuestPhotoStore(withBackend<unknown>(memoryBackend()));
+      const bytes = new Uint8Array([10, 20, 30]);
+      vi.setSystemTime(new Date("2026-12-10T08:00:00.000Z"));
+      await photoStore.put(PLAN_A, uuid(21), { bytes, contentType: "image/webp" });
+      await photoStore.put(PLAN_A, uuid(22), { bytes, contentType: "image/webp" });
+      // Stored a moment ago by another tab that has not yet saved the list naming it.
+      vi.setSystemTime(new Date("2026-12-10T09:40:00.000Z"));
+      await photoStore.put(PLAN_A, uuid(23), { bytes, contentType: "image/webp" });
+
+      await photoStore.prunePlan(PLAN_A, new Set([uuid(22)]), Date.parse("2026-12-10T09:00:00.000Z"));
+      expect(await photoStore.get(PLAN_A, uuid(21))).toBeNull();
+      expect(await photoStore.get(PLAN_A, uuid(22))).not.toBeNull();
+      expect(await photoStore.get(PLAN_A, uuid(23))).not.toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("erasing a list takes its portraits with it", async () => {
+    const photoStore = createGuestPhotoStore(withBackend<unknown>(memoryBackend()));
+    const listStore = createGuestListStore(withBackend<unknown>(memoryBackend()), undefined, photoStore);
+    await listStore.save(listFor(PLAN_A), null);
+    await photoStore.put(PLAN_A, uuid(31), { bytes: new Uint8Array([1, 2, 3]), contentType: "image/jpeg" });
+    await listStore.erase(PLAN_A);
+    expect(await listStore.open(PLAN_A)).toEqual({ kind: "new" });
+    expect(await photoStore.get(PLAN_A, uuid(31))).toBeNull();
+  });
+
+  it("sweeping an expired list erases its portraits and orphan portraits while leaving live plans intact", async () => {
+    const listBackend = memoryBackend();
+    const photoBackend = memoryBackend();
+    const photoStore = createGuestPhotoStore(withBackend<unknown>(photoBackend));
+    const listStore = createGuestListStore(withBackend<unknown>(listBackend), undefined, photoStore);
+    const bytes = new Uint8Array([1, 2, 3]);
+
+    // PLAN_A expires 30 days after 2026-10-01 (2026-10-31); PLAN_B stays live.
+    await listStore.save(listFor(PLAN_A, { eventDate: "2026-10-01" }), null);
+    await listStore.save(listFor(PLAN_B, { eventDate: "2027-06-01" }), null);
+    await photoStore.put(PLAN_A, uuid(11), { bytes, contentType: "image/webp" });
+    await photoStore.put(PLAN_B, uuid(12), { bytes, contentType: "image/webp" });
+    await photoStore.put(uuid(99), uuid(13), { bytes, contentType: "image/webp" }); // orphan plan
+
+    const removed = await listStore.sweep(Date.parse("2026-11-15T00:00:00.000Z"));
+    expect(removed).toEqual([PLAN_A]);
+    expect(await photoStore.get(PLAN_A, uuid(11))).toBeNull();
+    expect(await photoStore.get(uuid(99), uuid(13))).toBeNull();
+    expect(await photoStore.get(PLAN_B, uuid(12))).not.toBeNull();
   });
 });
