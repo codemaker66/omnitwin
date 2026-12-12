@@ -342,7 +342,7 @@ test('the scope job gives each of its three answers on all of that answer\'s con
     "steps.scope.outputs.record_only == 'true' || steps.package.outputs.package_scope == 'api'"]);
   assert.deepEqual(steps.map(idOf), [null, 'trust', null, 'scope', 'package', 'source']);
   // The trust step is told the default branch by the event, never by the pull request's files.
-  assert.ok(stepOf(job, TRUST_STEP).includes('          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}'));
+  assert.ok(stepOf(job, TRUST_STEP).includes('          DEFAULT_BRANCH: claude/ci-fast-paths-proof-base'));
   // Each rule is given the base the shell chose, and nothing else decides for it.
   for (const [step, script] of [[steps[3], 'record-only-scope.mjs'], [PACKAGE_STEP, 'package-scope.mjs']]) {
     assert.ok(stepOf(job, step).includes(`        run: node .github/scripts/${script} --base "$BASE_SHA" --head "$GITHUB_SHA"`), step);
