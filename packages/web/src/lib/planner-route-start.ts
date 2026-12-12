@@ -1,4 +1,12 @@
 import { listSpaces, listVenues } from "../api/spaces.js";
+import { earlyHallPhotoQuality } from "../components/grand-hall/hall-device-finish.js";
+import { isModelledGrandHall } from "../components/grand-hall/hall-identity.js";
+import { startHallSurveyFiles } from "../components/grand-hall/hall-survey-early.js";
+import { hallSurveyStartFiles } from "../components/grand-hall/hall-survey-files.js";
+import { isTradesHallVenueSlug } from "../hooks/use-trades-hall-venue.js";
+import { currentDeviceContext, deviceFormFactor } from "./device-tier.js";
+import { probeGpu, type GpuReading } from "./gpu-class.js";
+import { choosePlannerRoom, PLANNER_DEFAULT_SPACE_SLUG } from "./planner-default-room.js";
 import { resolvePlannerVenue } from "./planner-venue-resolution.js";
 
 // ---------------------------------------------------------------------------
@@ -10,10 +18,14 @@ import { resolvePlannerVenue } from "./planner-venue-resolution.js";
 // planner's own code (1.3 MB) had arrived and run. The address already says
 // what the bootstrap will read, so the router starts the two public reads as
 // the route matches, beside the page's code, and the bootstrap joins them
-// through the shared lists (api/spaces.ts). Only the fetches move: deciding
-// a signed-in person's venue, the draft and its claim stay in the bootstrap.
-// The router loads this module as a small chunk of its own, so the front
-// door's entry does not carry it.
+// through the shared lists (api/spaces.ts). When the room the bootstrap will
+// open is Trades Hall's drawn Grand Hall, the hall's photographs and the
+// walls' relief start then too (hall-survey-early.ts), in the size the hall
+// will choose: the largest downloads on the way to a lit room, which used to
+// wait for the 3D scene to mount. Only fetches move: deciding a signed-in
+// person's venue, the draft and its claim stay in the bootstrap. The router
+// loads this module as a small chunk of its own, free of three.js, so the
+// front door's entry does not carry it.
 // ---------------------------------------------------------------------------
 
 export interface PlannerRouteAddress {
@@ -30,18 +42,32 @@ export function plannerBootstrapAddress(address: PlannerRouteAddress): boolean {
   return address.code === undefined && !new URLSearchParams(address.search).has("eventId");
 }
 
+/** Starts the drawn hall's first files, when the size it will take is already certain. */
+function startGrandHallFiles(reading: GpuReading): void {
+  const quality = earlyHallPhotoQuality(deviceFormFactor(currentDeviceContext()), reading);
+  if (quality !== null) startHallSurveyFiles(hallSurveyStartFiles(quality));
+}
+
 /**
- * Starts the reads the bootstrap will make for this address. Never throws: a
- * read that fails here is not shared, so the bootstrap makes it again.
+ * Starts what the bootstrap and the hall will ask for at this address. Never
+ * throws: a read that fails here is not shared, so the bootstrap makes it
+ * again, and the hall fetches any file not started here.
  */
 export function startPlannerRoute(address: PlannerRouteAddress): void {
   if (!plannerBootstrapAddress(address)) return;
+  // A computer's photographs depend on its graphics adapter, so ask now,
+  // beside the reads; PlannerScene later finds the same probe answered.
+  const reading = probeGpu();
   void listVenues({ shared: true })
-    .then((venues) => {
+    .then(async (venues) => {
       // The venue a guest's bootstrap opens. A signed-in person's may differ;
       // their bootstrap then reads its own rooms.
       const resolution = resolvePlannerVenue(venues, address.venueSlug, null);
-      return resolution.status === "resolved" ? listSpaces(resolution.venue.id, { shared: true }) : undefined;
+      if (resolution.status !== "resolved") return;
+      const rooms = await listSpaces(resolution.venue.id, { shared: true });
+      const wanted = new URLSearchParams(address.search).get("space") ?? PLANNER_DEFAULT_SPACE_SLUG;
+      const room = choosePlannerRoom(rooms, wanted);
+      if (isModelledGrandHall(room, isTradesHallVenueSlug(resolution.venue.slug))) startGrandHallFiles(await reading);
     })
     .catch(() => undefined);
 }

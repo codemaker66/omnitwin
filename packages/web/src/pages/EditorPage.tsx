@@ -52,15 +52,9 @@ import {
 import * as spacesApi from "../api/spaces.js";
 import { recordPlannerArrivalChoice } from "../lib/planner-room-arrival.js";
 import { roomSwitchFrom, takeRoomSwitchApproval } from "../lib/planner-room-switch.js";
+import { choosePlannerRoom, PLANNER_DEFAULT_SPACE_SLUG } from "../lib/planner-default-room.js";
 import { PlannerWorkContext, type PlannerWork } from "../components/scene/planner-work.js";
 import "../components/editor/MobilePlannerChrome.css";
-
-// The Grand Hall owns the default /plan experience (Blake, 26 Oct 2026,
-// superseding CARD A1's Reception Room): the drawn hall, the Grand Assembly and
-// the card dock live there. Venues seeded without it fall back to the Reception
-// Room, then the first space.
-const DEFAULT_SPACE_SLUG = "grand-hall";
-const FALLBACK_SPACE_SLUG = "reception-room";
 const TRACKED_CONFIGS_KEY = "omnitwin_my_configs";
 const MAX_REUSABLE_CONFIG_PROBES = 5;
 /** How long an empty plan of one's own is offered again before a fresh one. */
@@ -349,7 +343,7 @@ export function EditorPage(): React.ReactElement {
     if (!isAuthenticated || authRole === null) return null;
     return { role: authRole, venueId: authVenueId };
   }, [authRole, authVenueId, isAuthenticated]);
-  const wantedSpaceSlug = searchParams.get("space") ?? DEFAULT_SPACE_SLUG;
+  const wantedSpaceSlug = searchParams.get("space") ?? PLANNER_DEFAULT_SPACE_SLUG;
   const requestedConfigIsPending = urlConfigId !== undefined
     && urlConfigId !== storeConfigId
     && error === null;
@@ -588,11 +582,7 @@ export function EditorPage(): React.ReactElement {
         prefetchPlannerVenue(venueResolution.venue.id);
         const spaces = await spacesApi.listSpaces(venueResolution.venue.id, { shared: true });
         if (!isCurrent()) return;
-        const space =
-          spaces.find((s) => s.slug === wantedSpaceSlug)
-          ?? spaces.find((s) => s.slug === DEFAULT_SPACE_SLUG)
-          ?? spaces.find((s) => s.slug === FALLBACK_SPACE_SLUG)
-          ?? spaces[0];
+        const space = choosePlannerRoom(spaces, wantedSpaceSlug);
         if (space === undefined) { setAutoCreateBlocker({ kind: "empty" }); return; }
         const resolvedTradesHall = venueResolution.venue.slug.toLowerCase().includes("trades-hall");
         setOpeningRoomName(space.name);

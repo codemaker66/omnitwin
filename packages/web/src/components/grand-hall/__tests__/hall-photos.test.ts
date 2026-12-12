@@ -22,7 +22,13 @@ vi.mock("three", async (importOriginal) => {
   return { ...actual, ImageBitmapLoader: FakeImageBitmapLoader };
 });
 
-const { HallPhotos, HALL_SURVEY_REVISION } = await import("../hall-photos.js");
+// T-685: the planner may have started a photograph early; by default it has not.
+vi.mock("../hall-survey-early.js", () => ({ takeHallSurveyFile: vi.fn(() => null) }));
+const createImageBitmapMock = vi.fn<(image: ImageBitmapSource, options?: ImageBitmapOptions) => Promise<ImageBitmap>>();
+vi.stubGlobal("createImageBitmap", createImageBitmapMock);
+
+const { HallPhotos, HALL_SURVEY_REVISION, HALL_PHOTO_BITMAP_OPTIONS, hallPhotoFiles } = await import("../hall-photos.js");
+const { takeHallSurveyFile } = vi.mocked(await import("../hall-survey-early.js"));
 
 /** A decoded image, with its close() kept apart for assertions. */
 function bitmap(): { readonly image: ImageBitmap; readonly close: ReturnType<typeof vi.fn> } {
@@ -39,6 +45,9 @@ function loadFor(name: string): { onLoad: (bitmap: ImageBitmap) => void; onError
 afterEach(() => {
   recorded.options.length = 0;
   recorded.loads.length = 0;
+  takeHallSurveyFile.mockReset();
+  takeHallSurveyFile.mockReturnValue(null);
+  createImageBitmapMock.mockReset();
 });
 
 describe("HallPhotos", () => {
@@ -101,5 +110,69 @@ describe("HallPhotos", () => {
     expect(ceiling.value).toBe(placeholder);
     expect(settled).toEqual([["ceiling", false]]);
     photos.dispose();
+  });
+});
+
+// T-685: the planner may have started a photograph's download as its route
+// matched; the hall takes it by its URL instead of fetching it again.
+describe("HallPhotos and the planner's early downloads", () => {
+  const settle = (): Promise<void> => new Promise((done) => { setTimeout(done, 0); });
+
+  function early(urls: readonly string[], body: (url: string) => Promise<Blob>): void {
+    takeHallSurveyFile.mockImplementation((url) => (urls.includes(url) ? body(url) : null));
+  }
+
+  it("decodes each early download as the loader would, and fetches none of them again", async () => {
+    const files = hallPhotoFiles(0.5);
+    early(Object.values(files), (url) => Promise.resolve(new Blob([url])));
+    createImageBitmapMock.mockImplementation(() => Promise.resolve(bitmap().image));
+    const settled: [string, boolean][] = [];
+    const photos = new HallPhotos();
+    photos.load(0.5, (kind, loaded) => { settled.push([kind, loaded]); });
+    await settle();
+    expect(recorded.loads).toEqual([]);
+    expect(createImageBitmapMock).toHaveBeenCalledTimes(3);
+    for (const [, options] of createImageBitmapMock.mock.calls) expect(options).toEqual(HALL_PHOTO_BITMAP_OPTIONS);
+    // three r186's ImageBitmapLoader adds colour-space conversion "none" to the options it is given.
+    expect(HALL_PHOTO_BITMAP_OPTIONS).toEqual({ imageOrientation: "flipY", premultiplyAlpha: "none", colorSpaceConversion: "none" });
+    expect([...settled].sort()).toEqual([["ceiling", true], ["dome", true], ["walls", true]]);
+    photos.dispose();
+  });
+
+  it("fetches a photograph whose early download failed, once", async () => {
+    const files = hallPhotoFiles(0.5);
+    early(Object.values(files), (url) => (url === files.walls ? Promise.reject(new Error("offline")) : Promise.resolve(new Blob([url]))));
+    createImageBitmapMock.mockImplementation(() => Promise.resolve(bitmap().image));
+    const photos = new HallPhotos();
+    photos.load(0.5, () => { /* settled */ });
+    await settle();
+    expect(recorded.loads.map((load) => load.url)).toEqual([files.walls]);
+    photos.dispose();
+  });
+
+  it("never decodes another size's early download", async () => {
+    early(Object.values(hallPhotoFiles(1)), (url) => Promise.resolve(new Blob([url])));
+    const photos = new HallPhotos();
+    photos.load(0.5, () => { /* settled */ });
+    await settle();
+    expect(createImageBitmapMock).not.toHaveBeenCalled();
+    expect(recorded.loads.map((load) => load.url)).toEqual(Object.values(hallPhotoFiles(0.5)));
+    photos.dispose();
+  });
+
+  it("closes an early photograph that arrives after disposal", async () => {
+    const files = hallPhotoFiles(0.5);
+    let arrive: (blob: Blob) => void = () => undefined;
+    early([files.walls], () => new Promise<Blob>((done) => { arrive = done; }));
+    const late = bitmap();
+    createImageBitmapMock.mockResolvedValue(late.image);
+    const settled: [string, boolean][] = [];
+    const photos = new HallPhotos();
+    photos.load(0.5, (kind, loaded) => { settled.push([kind, loaded]); });
+    photos.dispose();
+    arrive(new Blob(["walls"]));
+    await settle();
+    expect(late.close).toHaveBeenCalledTimes(1);
+    expect(settled).toEqual([]);
   });
 });
