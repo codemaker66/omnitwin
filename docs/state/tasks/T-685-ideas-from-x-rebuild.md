@@ -23,7 +23,7 @@
   - Chromium 147 fetched each of the 75 planner files once, at Low.
   - Firefox 159, given script preloads, fetched every file twice. That is why the change is Blink-only. With modulepreload it fetched each once, at urgency 4, behind the entry.
   - WebKit 26.4 fetched each once with either link.
-- On a link modelled on a slow phone and run against production, the edge sent the planner's main file first. Its median arrival was 1.19 s, against the front door's 1.28 s. An earlier figure of 3.8 s came from DevTools throttling, which shares bandwidth between requests whatever their priority.
+- On 8 November 2026, production (then serving #343, with modulepreload) was loaded six times each on the planner address and on the front door, over a link modelled on a slow phone at the TCP level. On the planner address the edge sent the app's entry script first: it finished at a median of 1.19 s, against 1.28 s for the same file on the front door. An earlier figure of 3.8 s for that file came from DevTools throttling, which shares bandwidth between requests whatever their priority.
 
 ## Open
 
