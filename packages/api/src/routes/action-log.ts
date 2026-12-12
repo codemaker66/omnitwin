@@ -1,6 +1,6 @@
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
-import { eq, and, isNull, sql } from "drizzle-orm";
+import { eq, and, isNull, sql, type SQL } from "drizzle-orm";
 import {
   ACTION_LOG_MAX_BATCH,
   ACTION_LOG_MAX_REQUEST_BYTES,
@@ -242,20 +242,39 @@ export async function actionLogRoutes(
     }
 
     const { after, limit } = query.data;
-    // PostgreSQL walks the layout's rows in ordinal order, one index step at a
-    // time, weighing each as it comes, and stops at the row limit or at the
-    // first row whose weight takes the running total past the budget: no row
-    // after that one is ever written out to be weighed. The page is the rows
-    // within the budget, and the first row always. Whether more is stored is
-    // an index probe past the page, which weighs nothing. Only the page's
-    // rows leave the database.
-    const result = await db.execute(sql`
+    const result = await db.execute(readPageStatement(params.data.configId, after, limit));
+    const rows = result.rows.map((row) => ReadRow.parse(row));
+
+    const last = rows.at(-1);
+    const nextAfter = last?.ordinal ?? after;
+    const hasMore = last?.has_more ?? false;
+    const page = `{"data":{"entries":[${rows.map(entryJson).join(",")}],"nextAfter":${String(nextAfter)},"hasMore":${String(hasMore)}}}`;
+    return reply.type("application/json; charset=utf-8").send(page);
+  });
+}
+
+/**
+ * One read page of a layout's log, as one statement. PostgreSQL walks the
+ * layout's rows in ordinal order, one index step at a time, weighing each as
+ * it comes, and stops at the row limit or at the first row whose weight takes
+ * the running total past the budget: no row after that one is ever written
+ * out to be weighed. The page is the rows within the budget, and the first
+ * row always. Whether more is stored is an index probe past the page, which
+ * weighs nothing. The running weight never falls, so the page is a prefix of
+ * the walk: its rows are read back as one index range, the layout's rows
+ * after `after` up to the page's last ordinal, never by joining the walk back
+ * to the table (PostgreSQL cannot know the walk holds at most `limit` rows,
+ * and would read every row of the layout to make that join). Only the page's
+ * rows leave the database. Exported so its plan can be held to that in tests.
+ */
+export function readPageStatement(configId: string, after: number, limit: number): SQL {
+  return sql`
       WITH RECURSIVE walk AS (
         (SELECT a.ordinal,
                 (octet_length(a.payload::text) + coalesce(octet_length(a.inverse::text), 0))::bigint AS running,
                 1 AS position
            FROM action_log a
-          WHERE a.configuration_id = ${params.data.configId} AND a.ordinal > ${after}
+          WHERE a.configuration_id = ${configId} AND a.ordinal > ${after}
           ORDER BY a.ordinal
           LIMIT 1)
         UNION ALL
@@ -265,7 +284,7 @@ export async function actionLogRoutes(
              SELECT a.ordinal,
                     (octet_length(a.payload::text) + coalesce(octet_length(a.inverse::text), 0))::bigint AS weight
                FROM action_log a
-              WHERE a.configuration_id = ${params.data.configId} AND a.ordinal > w.ordinal
+              WHERE a.configuration_id = ${configId} AND a.ordinal > w.ordinal
               ORDER BY a.ordinal
               LIMIT 1
            ) n
@@ -278,20 +297,13 @@ export async function actionLogRoutes(
              a.provenance::text AS provenance, a.recorded_ts, a.received_at,
              EXISTS (
                SELECT 1 FROM action_log b
-                WHERE b.configuration_id = ${params.data.configId}
+                WHERE b.configuration_id = ${configId}
                   AND b.ordinal > (SELECT max(ordinal) FROM page)
              ) AS has_more
         FROM action_log a
-        JOIN page p ON p.ordinal = a.ordinal
-       WHERE a.configuration_id = ${params.data.configId}
+       WHERE a.configuration_id = ${configId}
+         AND a.ordinal > ${after}
+         AND a.ordinal <= (SELECT max(ordinal) FROM page)
        ORDER BY a.ordinal
-    `);
-    const rows = result.rows.map((row) => ReadRow.parse(row));
-
-    const last = rows.at(-1);
-    const nextAfter = last?.ordinal ?? after;
-    const hasMore = last?.has_more ?? false;
-    const page = `{"data":{"entries":[${rows.map(entryJson).join(",")}],"nextAfter":${String(nextAfter)},"hasMore":${String(hasMore)}}}`;
-    return reply.type("application/json; charset=utf-8").send(page);
-  });
+  `;
 }

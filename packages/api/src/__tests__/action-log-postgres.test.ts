@@ -2,11 +2,20 @@ import Fastify, { type FastifyInstance } from "fastify";
 import { randomUUID } from "node:crypto";
 import { Pool } from "pg";
 import { drizzle } from "drizzle-orm/node-postgres";
-import { eq, inArray } from "drizzle-orm";
+import { eq, inArray, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { ACTION_LOG_MAX_BATCH, ACTION_LOG_MAX_REQUEST_BYTES, ACTION_MAX_BYTES, storedJsonBytes, utf8ByteLength } from "@omnitwin/types";
 import * as schema from "../db/schema.js";
-import { ACTION_LOG_READ_PAGE_BYTES, actionLogRoutes } from "../routes/action-log.js";
+import { ACTION_LOG_READ_PAGE_BYTES, actionLogRoutes, readPageStatement } from "../routes/action-log.js";
+
+/** One node of a plan from EXPLAIN (ANALYZE, FORMAT JSON). */
+interface PlanNode {
+  readonly "Node Type": string;
+  readonly "Relation Name"?: string;
+  readonly "Actual Rows": number;
+  readonly "Rows Removed by Join Filter"?: number;
+  readonly Plans?: readonly PlanNode[];
+}
 
 /** What the route states about itself in its answers. */
 const LIMITS = { actionBytes: ACTION_MAX_BYTES, requestBytes: ACTION_LOG_MAX_REQUEST_BYTES, batchActions: ACTION_LOG_MAX_BATCH };
@@ -494,6 +503,7 @@ describe.skipIf(target === undefined)("the action log on migrated PostgreSQL: wh
     const values: readonly unknown[] = [
       numbers.slice(0, 500),
       { label: "Place \"Round\" \\ table\n\u0001", notes: "Café \u{1F95C}", nested: { a: [1e21, 5e-324, null, true, {}, []] } },
+      { "é\"\n": 1, "\u{1F95C} table": { "tab\there": [1.5e21] } },
       { added: [{ object: { positionX: -8.12345678901234, rotationY: 6.123233995736766e-17 }, index: 0 }] },
     ];
     for (const value of values) {
@@ -502,41 +512,55 @@ describe.skipIf(target === undefined)("the action log on migrated PostgreSQL: wh
     }
   });
 
-  it("stops weighing at the first row past the budget: a page behind many heavy rows costs what it costs behind two", async () => {
+  /** The nodes of the route's own page statement as PostgreSQL ran it. */
+  async function planOf(configId: string, after: number, limit: number): Promise<readonly PlanNode[]> {
+    const result = await db.execute(sql`EXPLAIN (ANALYZE, FORMAT JSON) ${readPageStatement(configId, after, limit)}`);
+    const plan = (result.rows[0] as { "QUERY PLAN": readonly { readonly Plan: PlanNode }[] } | undefined)?.["QUERY PLAN"][0]?.Plan;
+    if (plan === undefined) throw new Error("no plan");
+    const nodes: PlanNode[] = [];
+    const stack: PlanNode[] = [plan];
+    for (let node = stack.pop(); node !== undefined; node = stack.pop()) {
+      nodes.push(node);
+      stack.push(...(node.Plans ?? []));
+    }
+    return nodes;
+  }
+
+  it("reads a page of a long layout's log by its own rows: no step on the log returns more than the limit and one", async () => {
+    const { planner, configId } = await plannersLayout();
+    await pool.query(
+      `INSERT INTO action_log (id, configuration_id, batch_id, revision, submitted_by, actor, intent, payload, inverse, provenance, recorded_ts)
+       SELECT gen_random_uuid(), $1, gen_random_uuid(), 1, $2, '{"kind":"operator"}', 'object.place', '{"n":1}', NULL, '{"surface":"planner"}', now()
+         FROM generate_series(1, 3000)`,
+      [configId, planner.id],
+    );
+    const nodes = await planOf(configId, 0, 100);
+    const onTheLog = nodes.filter((node) => node["Relation Name"] === "action_log");
+    expect(onTheLog.length).toBeGreaterThan(0);
+    expect(onTheLog.filter((node) => node["Actual Rows"] > 101).map((node) => `${node["Node Type"]}: ${String(node["Actual Rows"])}`)).toEqual([]);
+    expect(nodes.filter((node) => node["Rows Removed by Join Filter"] !== undefined).map((node) => node["Node Type"])).toEqual([]);
+    const page = await readPage(planner, configId);
+    expect(page.entries).toHaveLength(100);
+    expect(page.hasMore).toBe(true);
+  });
+
+  it("stops weighing at the first row past the budget: behind 62 heavy rows the walk visits two", async () => {
     // Rows as heavy as numbers made them before the cap counted the stored
     // form: each about 3.3 MB of text as stored, so two pass the budget.
     const heavyPayload = Array.from({ length: 10_600 }, () => 1e308);
-    async function heavyRows(configId: string, plannerId: string, count: number): Promise<void> {
-      await db.insert(schema.actionLog).values(Array.from({ length: count }, () => ({
-        id: randomUUID(), configurationId: configId, batchId: randomUUID(), revision: 1, submittedBy: plannerId,
-        actor: { kind: "operator" }, intent: "object.place", payload: heavyPayload, inverse: null,
-        provenance: { surface: "planner" }, recordedTs: new Date(),
-      })));
-    }
-    const two = await plannersLayout();
-    await heavyRows(two.configId, two.planner.id, 2);
-    const many = await plannersLayout();
-    await heavyRows(many.configId, many.planner.id, 62);
-
-    async function quickestRead(planner: Actor, configId: string): Promise<{ readonly ms: number; readonly page: Page }> {
-      let quickest = Number.POSITIVE_INFINITY;
-      let page: Page | null = null;
-      for (let run = 0; run < 3; run += 1) {
-        const started = performance.now();
-        page = await readPage(planner, configId);
-        quickest = Math.min(quickest, performance.now() - started);
-      }
-      if (page === null) throw new Error("no read");
-      return { ms: quickest, page };
-    }
-    const behindTwo = await quickestRead(two.planner, two.configId);
-    const behindMany = await quickestRead(many.planner, many.configId);
-    expect(behindTwo.page.entries).toHaveLength(1);
-    expect(behindMany.page.entries).toHaveLength(1);
-    expect(behindMany.page.hasMore).toBe(true);
-    // Weighing all sixty-two rows costs many times weighing two; within
-    // three times and a fifth of a second, it weighed no more than two.
-    expect(behindMany.ms).toBeLessThan(behindTwo.ms * 3 + 200);
+    const { planner, configId } = await plannersLayout();
+    await db.insert(schema.actionLog).values(Array.from({ length: 62 }, () => ({
+      id: randomUUID(), configurationId: configId, batchId: randomUUID(), revision: 1, submittedBy: planner.id,
+      actor: { kind: "operator" }, intent: "object.place", payload: heavyPayload, inverse: null,
+      provenance: { surface: "planner" }, recordedTs: new Date(),
+    })));
+    const page = await readPage(planner, configId);
+    expect(page.entries).toHaveLength(1);
+    expect(page.hasMore).toBe(true);
+    // The walk is the recursive union: the page's one row, and the row whose
+    // weight passed the budget. Weighing all 62 would make it 62.
+    const walk = (await planOf(configId, 0, 100)).filter((node) => node["Node Type"] === "Recursive Union");
+    expect(walk.map((node) => node["Actual Rows"])).toEqual([2]);
   });
 
   it("never sends a page heavier than the budget plus one stored row at the cap", async () => {

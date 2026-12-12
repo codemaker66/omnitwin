@@ -185,7 +185,7 @@ describe("action-log routes: source contract (db-dependent invariants)", () => {
     // The audit read pages by the server-assigned ordinal, never client time
     // (its ordering and byte budget are proven on PostgreSQL in
     // action-log-postgres.test.ts).
-    expect(source).toMatch(/ORDER BY a\.ordinal\s*\n\s*`\);/);
+    expect(source).toMatch(/ORDER BY a\.ordinal\s*\n\s*`;/);
     // Append-only code contract: the route never updates or deletes.
     expect(source).not.toMatch(/\.update\(|\.delete\(/);
     // Access check runs in both handlers before touching the log.
@@ -231,6 +231,8 @@ describe("action-log routes: the server's rate limit", () => {
       });
       expect(write.statusCode).toBe(429);
       expect(write.json<{ code: string }>().code).toBe("RATE_LIMITED");
+      // Only a 413 states the route's limits; a rate-limited answer does not.
+      expect(write.json<{ limits?: unknown }>().limits).toBeUndefined();
     } finally {
       await limited.close();
     }
