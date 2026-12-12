@@ -820,14 +820,15 @@ test('no step is skipped by a condition that nobody has looked at', () => {
     changes: [['Checkout the head commit', "github.event_name == 'pull_request'"], [TRUST_STEP, "github.event_name == 'pull_request'"],
       ['Setup Node.js', "steps.trust.outputs.trusted == 'true'"], ['Does the change touch anything but plain record files?', "steps.trust.outputs.trusted == 'true'"],
       ['Does the head still pass the committed-source policy?', "steps.scope.outputs.record_only == 'true'"]],
-    'native-image': [['Upload native image receipts', 'always()']],
+    'native-image': [['Upload native image receipts', 'always()'], ['Probe, what any process opened in the other package', 'always()'], ['Probe, keep the list', 'always()']],
+    'test-web': [['Probe, what any process opened in the other package', 'always()'], ['Probe, keep the list', 'always()']],
     'test-db-gates': [['Upload platform PostgreSQL receipts', 'always()'], ['Upload event access PostgreSQL receipts', 'always()'],
-      ['Upload API integration suite receipts', 'always()']],
+      ['Upload API integration suite receipts', 'always()'], ['Probe, what any process opened in the other package', 'always()'], ['Probe, keep the list', 'always()']],
     // These three run after a failed step, never less often than without a condition.
     'test-api': [['Test (Vitest, API with its PostgreSQL suites, shard ${{ matrix.shard }} of 4)', '${{ !cancelled() }}'],
-      ['Required PostgreSQL suites in this shard ran', '${{ !cancelled() }}'], ['Upload API Vitest report and required-suite receipt', '${{ !cancelled() }}']],
+      ['Required PostgreSQL suites in this shard ran', '${{ !cancelled() }}'], ['Upload API Vitest report and required-suite receipt', '${{ !cancelled() }}'], ['Probe, what any process opened in the other package', 'always()'], ['Probe, keep the list', 'always()']],
     e2e: [['Stage capture fixtures (cache miss only)', NO_FIXTURES], ['Save staged capture fixtures', NO_FIXTURES],
-      ['Bind CPU artifacts to this checkout and run attempt', 'always()'], ['Upload Playwright results and evidence', 'always()']],
+      ['Bind CPU artifacts to this checkout and run attempt', 'always()'], ['Upload Playwright results and evidence', 'always()'], ['Probe, what any process opened in the other package', 'always()'], ['Probe, keep the list', 'always()']],
     // The survey tools job decides by itself whether its tests are needed.
     'survey-tools': [['Install pnpm', SCOPE_RAN], ['Setup Node.js', SCOPE_RAN], ['Install dependencies', SCOPE_RAN], ['Setup Python', SCOPE_RAN],
       ['Python deps', SCOPE_RAN], ['Static, unit and gate tests (T0, T1, T4)', SCOPE_RAN]],
@@ -835,7 +836,7 @@ test('no step is skipped by a condition that nobody has looked at', () => {
     'gpu-required': [['Preserve GPU request and received evidence', 'always()']],
     // The gate downloads GPU evidence only inside the GPU scope, and then requires it.
     'browser-gate': [['Download required GPU evidence from this run attempt', "steps.scope.outputs.required == 'true'"],
-      ['Preserve complete browser gate evidence', 'always()']],
+      ['Preserve complete browser gate evidence', 'always()'], ['Probe, what any process opened in the other package', 'always()'], ['Probe, keep the list', 'always()']],
   };
   const conditions = {};
   for (const [key, job] of JOBS) {

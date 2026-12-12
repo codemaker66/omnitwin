@@ -307,6 +307,12 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v5
 
+      - name: Probe, watch the other package
+        run: |
+          nohup python3 .github/scripts/cross-read-watch.py packages/web "$RUNNER_TEMP/cross-read.log" > "$RUNNER_TEMP/cross-read.err" 2>&1 &
+          for _ in $(seq 1 100); do grep -q "^READY" "$RUNNER_TEMP/cross-read.log" 2>/dev/null && break; sleep 0.2; done
+          cat "$RUNNER_TEMP/cross-read.log"
+
       - name: Build the production Linux API image
         env:
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
@@ -354,6 +360,23 @@ jobs:
   #   - the API run is four jobs, each a shard of the API's Vitest (--shard);
   #   - the check that the required PostgreSQL suites ran is made in each API
   #     shard for the suites in that shard, and then once across the shards.
+
+      - name: Probe, what any process opened in the other package
+        if: always()
+        run: |
+          echo "---- opened or read under packages/web ----"
+          cat "$RUNNER_TEMP/cross-read.log" || true
+          echo "---- watcher errors ----"
+          cat "$RUNNER_TEMP/cross-read.err" || true
+
+      - name: Probe, keep the list
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: cross-read-native-image-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/cross-read.*
+          if-no-files-found: warn
+          retention-days: 14
   test-db-gates:
     name: Test (database gates)
     needs: changes
@@ -407,6 +430,12 @@ jobs:
         # "Failed to resolve entry for package @omnitwin/types". Source
         # lives in src/ but runtime consumers need the compiled bundle.
         run: pnpm --filter @omnitwin/types build
+
+      - name: Probe, watch the other package
+        run: |
+          nohup python3 .github/scripts/cross-read-watch.py packages/web "$RUNNER_TEMP/cross-read.log" > "$RUNNER_TEMP/cross-read.err" 2>&1 &
+          for _ in $(seq 1 100); do grep -q "^READY" "$RUNNER_TEMP/cross-read.log" 2>/dev/null && break; sleep 0.2; done
+          cat "$RUNNER_TEMP/cross-read.log"
 
       - name: Required platform PostgreSQL migrations and regressions
         timeout-minutes: 10
@@ -476,6 +505,23 @@ jobs:
           path: packages/api/.test-results/integration-db/
           if-no-files-found: warn
           retention-days: 7
+
+      - name: Probe, what any process opened in the other package
+        if: always()
+        run: |
+          echo "---- opened or read under packages/web ----"
+          cat "$RUNNER_TEMP/cross-read.log" || true
+          echo "---- watcher errors ----"
+          cat "$RUNNER_TEMP/cross-read.err" || true
+
+      - name: Probe, keep the list
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: cross-read-test-db-gates-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/cross-read.*
+          if-no-files-found: warn
+          retention-days: 14
 
   test-packages:
     name: Test (packages)
@@ -593,8 +639,31 @@ jobs:
         # lives in src/ but runtime consumers need the compiled bundle.
         run: pnpm --filter @omnitwin/types build
 
+      - name: Probe, watch the other package
+        run: |
+          nohup python3 .github/scripts/cross-read-watch.py packages/api "$RUNNER_TEMP/cross-read.log" > "$RUNNER_TEMP/cross-read.err" 2>&1 &
+          for _ in $(seq 1 100); do grep -q "^READY" "$RUNNER_TEMP/cross-read.log" 2>/dev/null && break; sleep 0.2; done
+          cat "$RUNNER_TEMP/cross-read.log"
+
       - name: Test (Vitest, the web app, shard ${{ matrix.shard }} of 2)
         run: pnpm --filter @omnitwin/web run test --shard=${{ matrix.shard }}/2
+
+      - name: Probe, what any process opened in the other package
+        if: always()
+        run: |
+          echo "---- opened or read under packages/api ----"
+          cat "$RUNNER_TEMP/cross-read.log" || true
+          echo "---- watcher errors ----"
+          cat "$RUNNER_TEMP/cross-read.err" || true
+
+      - name: Probe, keep the list
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: cross-read-test-web-${{ github.run_id }}-${{ github.run_attempt }}-shard-${{ matrix.shard }}
+          path: ${{ runner.temp }}/cross-read.*
+          if-no-files-found: warn
+          retention-days: 14
 
   test-api:
     name: Test (API ${{ matrix.shard }}/4)
@@ -663,6 +732,12 @@ jobs:
         # "Failed to resolve entry for package @omnitwin/types". Source
         # lives in src/ but runtime consumers need the compiled bundle.
         run: pnpm --filter @omnitwin/types build
+
+      - name: Probe, watch the other package
+        run: |
+          nohup python3 .github/scripts/cross-read-watch.py packages/web "$RUNNER_TEMP/cross-read.log" > "$RUNNER_TEMP/cross-read.err" 2>&1 &
+          for _ in $(seq 1 100); do grep -q "^READY" "$RUNNER_TEMP/cross-read.log" 2>/dev/null && break; sleep 0.2; done
+          cat "$RUNNER_TEMP/cross-read.log"
 
       - name: Create dedicated saved-plan review test database
         env:
@@ -822,6 +897,23 @@ jobs:
           if-no-files-found: warn
           retention-days: 7
 
+      - name: Probe, what any process opened in the other package
+        if: always()
+        run: |
+          echo "---- opened or read under packages/web ----"
+          cat "$RUNNER_TEMP/cross-read.log" || true
+          echo "---- watcher errors ----"
+          cat "$RUNNER_TEMP/cross-read.err" || true
+
+      - name: Probe, keep the list
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: cross-read-test-api-${{ github.run_id }}-${{ github.run_attempt }}-shard-${{ matrix.shard }}
+          path: ${{ runner.temp }}/cross-read.*
+          if-no-files-found: warn
+          retention-days: 14
+
   test-api-suites:
     name: Test (API required suites)
     # Reads the receipt of each API shard and passes only when every suite
@@ -973,6 +1065,12 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      - name: Probe, watch the other package
+        run: |
+          nohup python3 .github/scripts/cross-read-watch.py packages/api "$RUNNER_TEMP/cross-read.log" > "$RUNNER_TEMP/cross-read.err" 2>&1 &
+          for _ in $(seq 1 100); do grep -q "^READY" "$RUNNER_TEMP/cross-read.log" 2>/dev/null && break; sleep 0.2; done
+          cat "$RUNNER_TEMP/cross-read.log"
+
       - name: Restore staged capture fixtures
         # Downloading these from the rate-limited public bucket inside the
         # planner fixture timed out or lost its socket mid-body and failed four
@@ -1063,6 +1161,23 @@ jobs:
             packages/web/playwright-report/
           if-no-files-found: error
           retention-days: 7
+
+      - name: Probe, what any process opened in the other package
+        if: always()
+        run: |
+          echo "---- opened or read under packages/api ----"
+          cat "$RUNNER_TEMP/cross-read.log" || true
+          echo "---- watcher errors ----"
+          cat "$RUNNER_TEMP/cross-read.err" || true
+
+      - name: Probe, keep the list
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: cross-read-e2e-${{ github.run_id }}-${{ github.run_attempt }}-shard-${{ matrix.shard }}
+          path: ${{ runner.temp }}/cross-read.*
+          if-no-files-found: warn
+          retention-days: 14
 
   gate-tooling:
     name: Browser gate tooling
@@ -1393,6 +1508,12 @@ jobs:
       - name: Build shared runtime for test discovery
         run: pnpm --filter @omnitwin/types build
 
+      - name: Probe, watch the other package
+        run: |
+          nohup python3 .github/scripts/cross-read-watch.py packages/api "$RUNNER_TEMP/cross-read.log" > "$RUNNER_TEMP/cross-read.err" 2>&1 &
+          for _ in $(seq 1 100); do grep -q "^READY" "$RUNNER_TEMP/cross-read.log" 2>/dev/null && break; sleep 0.2; done
+          cat "$RUNNER_TEMP/cross-read.log"
+
       - name: Independently collect every browser case and committed source
         run: |
           mkdir -p browser-gate-evidence
@@ -1444,4 +1565,21 @@ jobs:
           name: browser-release-gate-${{ github.run_id }}-${{ github.run_attempt }}
           path: browser-gate-evidence/
           if-no-files-found: error
+          retention-days: 14
+
+      - name: Probe, what any process opened in the other package
+        if: always()
+        run: |
+          echo "---- opened or read under packages/api ----"
+          cat "$RUNNER_TEMP/cross-read.log" || true
+          echo "---- watcher errors ----"
+          cat "$RUNNER_TEMP/cross-read.err" || true
+
+      - name: Probe, keep the list
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: cross-read-browser-gate-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/cross-read.*
+          if-no-files-found: warn
           retention-days: 14
