@@ -527,8 +527,9 @@ test('the Test job passes only when all five parts succeeded, or the scope job s
 //
 // record-only-scope.known-mentions.json lists the lines that have been looked at, by their own
 // words, each file with the reason its lines are not a check reading the records. A line that is
-// new, or whose words have changed, is not on the list. Comment lines are not searched, and nor
-// is markdown: prose is not a check.
+// new, or whose words have changed, is not on the list, and nor is a second line with the words
+// of a listed one. A listed line that has gone must come off the list. Comment lines are not
+// searched, and nor is markdown: prose is not a check.
 //
 // A search cannot find a walk that names nothing: a tool handed the whole repository, or every
 // tracked file. Review holds those.
@@ -545,7 +546,17 @@ const RECORD_MENTION = [
 const NAMES_THEM_THROUGHOUT = new Set(['.github/scripts/record-only-scope.mjs', '.github/scripts/record-only-scope.test.mjs',
   '.github/scripts/record-only-scope.known-mentions.json']);
 const KNOWN_MENTIONS = JSON.parse(readFileSync(join(HERE, 'record-only-scope.known-mentions.json'), 'utf8')).files;
-const COMMENT_LINE = /^(?:\/\/|#|\*|\/\*|<!--|--\s)/u;
+
+/**
+ * A line that is a comment from its first character. A star counts only where it opens or
+ * carries on a block comment, so that a glob such as `*.md` at the start of a line is searched.
+ * Two dashes count only in SQL: elsewhere they continue a command.
+ */
+function isCommentLine(path, text) {
+  if (/^(?:\/\/|#|\/\*|<!--)/u.test(text)) return true;
+  if (/^\*(?:[\s/]|$)/u.test(text)) return true;
+  return path.endsWith('.sql') && /^--(?:\s|$)/u.test(text);
+}
 
 /**
  * Every tracked file outside docs/ that is not markdown, with the lines of it that the search
@@ -562,21 +573,42 @@ function recordMentions(cwd) {
     const [path, number, ...rest] = row.split('\u0000');
     assert.ok(path && /^[1-9]\d*$/u.test(number ?? ''), `unexpected git grep line: ${JSON.stringify(row)}`);
     const text = rest.join('\u0000').trim();
-    if (COMMENT_LINE.test(text)) continue;
+    if (isCommentLine(path, text)) continue;
     found.set(path, [...(found.get(path) ?? []), { line: Number(number), text }]);
   }
   return found;
 }
 
-/** The found lines that nobody has looked at, as `path:line: text`. */
+/**
+ * The found lines that nobody has looked at, as `path:line: text`. A listed line passes one
+ * found line with its words: where the words stand twice, the list must hold them twice.
+ */
 function unreviewedRecordMentions(found, known = KNOWN_MENTIONS, throughout = NAMES_THEM_THROUGHOUT) {
   const unreviewed = [];
   for (const [path, lines] of found) {
     if (throughout.has(path)) continue;
-    const looked = new Set(known[path]?.lines ?? []);
-    for (const { line, text } of lines) if (!looked.has(text)) unreviewed.push(`${path}:${line}: ${text}`);
+    const looked = [...(known[path]?.lines ?? [])];
+    for (const { line, text } of lines) {
+      const at = looked.indexOf(text);
+      if (at === -1) unreviewed.push(`${path}:${line}: ${text}`);
+      else looked.splice(at, 1);
+    }
   }
   return unreviewed;
+}
+
+/** The listed lines that are no longer found in their files, as `path: text`. */
+function goneRecordMentions(found, known = KNOWN_MENTIONS) {
+  const gone = [];
+  for (const [path, entry] of Object.entries(known)) {
+    const present = (found.get(path) ?? []).map(({ text }) => text);
+    for (const text of entry.lines) {
+      const at = present.indexOf(text);
+      if (at === -1) gone.push(`${path}: ${text}`);
+      else present.splice(at, 1);
+    }
+  }
+  return gone;
 }
 
 test('the search finds the ways a check could read the record files, and leaves out comments, markdown and docs/', (t) => {
@@ -592,9 +624,11 @@ test('the search finds the ways a check could read the record files, and leaves 
     'tools/lint/walk.py': '# reads docs/sessions\nfor path in glob("docs/**/*.md"):\n    check(path)\n',
     'tools/lint/tracked.mjs': 'const files = execFileSync("git", ["ls-files", "--", "docs"], { encoding: "utf8" });\nconst prose = execFileSync("git", ["ls-files", "*.md"]);\n',
     '.github/workflows/links.yml': 'steps:\n  - run: lychee docs/state/tasks/*.md # every task record\n  - run: find docs -name notes\n  - run: markdownlint-cli2 "**/*.md"\n',
+    // A command carried on to a line that starts with two dashes, and a glob that starts its line.
+    '.github/workflows/lint.yml': 'steps:\n  - run: >-\n      git ls-files\n      -- docs/sessions | xargs check\n  - uses: lint-action\n    with:\n      globs: |\n        **/*.md\n        *.md\n',
     // Prose: a comment line is left out; a word after code on the same line is found, to be looked at.
-    'packages/web/src/quiet.ts': '/**\n * See docs/sessions/2026-12-10.md.\n */\nexport const quiet = 1; // the docs explain\n',
-    'packages/api/drizzle/0001.sql': '-- the docs that name this file\nSELECT 1;\n',
+    'packages/web/src/quiet.ts': '/**\n * See docs/sessions/2026-12-10.md.\n */\nexport const quiet = 1; // the docs explain\n/*\n* docs/sessions again\n*/\n',
+    'packages/api/drizzle/0001.sql': '-- the docs that name this file\n--\nSELECT 1;\n',
     // Markdown, and docs/ itself, are not searched.
     'packages/web/README.md': 'Decisions are in docs/sessions/ and docs/state/tasks.md.\n',
     'docs/engineering/README.md': 'The records are docs/sessions/ and docs/state/tasks.md.\n',
@@ -605,6 +639,7 @@ test('the search finds the ways a check could read the record files, and leaves 
   const found = recordMentions(repo.root);
   assert.deepEqual(Object.fromEntries([...found].sort().map(([path, lines]) => [path, lines.map(({ line }) => line)])), {
     '.github/workflows/links.yml': [2, 3, 4],
+    '.github/workflows/lint.yml': [4, 8, 9],
     'packages/api/src/__tests__/task-rows.test.ts': [1],
     'packages/web/scripts/sessions.mjs': [1, 2],
     'packages/web/src/quiet.ts': [4],
@@ -620,19 +655,32 @@ test('the search finds the ways a check could read the record files, and leaves 
     'tools/lint/walk.py': { why: 'looked at before it changed', lines: ['for path in glob("docs/*.md"):'] },
     'tools/lint/build.py': { why: 'one of its two lines looked at', lines: ['other = Path(\'docs/\')'] },
   };
-  const unreviewed = unreviewedRecordMentions(found, known, new Set(['.github/workflows/links.yml']));
+  const unreviewed = unreviewedRecordMentions(found, known, new Set(['.github/workflows/links.yml', '.github/workflows/lint.yml']));
   assert.deepEqual(unreviewed.map((row) => row.slice(0, row.indexOf(': '))).sort(), ['packages/api/src/__tests__/task-rows.test.ts:1',
     'packages/web/scripts/sessions.mjs:1', 'packages/web/scripts/sessions.mjs:2', 'packages/web/src/quiet.ts:4', 'tools/lint/build.py:1',
     'tools/lint/tracked.mjs:1', 'tools/lint/tracked.mjs:2', 'tools/lint/walk.py:2']);
   assert.ok(unreviewed.includes('tools/lint/walk.py:2: for path in glob("docs/**/*.md"):'));
+  // The listed line that changed its words is gone from its file, and must come off the list.
+  assert.deepEqual(goneRecordMentions(found, known), ['tools/lint/walk.py: for path in glob("docs/*.md"):']);
+
+  // A listed line passes one line with its words. A second line with the same words is a new line:
+  // a read written over several lines can have a line that is word for word a listed one.
+  const twice = repository('record-readers-twice-'); t.after(twice.cleanup);
+  twice.commit({ 'tools/night/units.test.ts': 'const changed = [\n  "docs/state/tasks.md",\n];\nconst rows = readFileSync(\n  "docs/state/tasks.md",\n  "utf8");\n' }, 'the same words twice');
+  const both = recordMentions(twice.root);
+  const once = { 'tools/night/units.test.ts': { why: 'a made-up changed path', lines: ['"docs/state/tasks.md",'] } };
+  assert.deepEqual(unreviewedRecordMentions(both, once), ['tools/night/units.test.ts:5: "docs/state/tasks.md",']);
+  const listedTwice = { 'tools/night/units.test.ts': { why: 'both looked at', lines: ['"docs/state/tasks.md",', '"docs/state/tasks.md",'] } };
+  assert.deepEqual(unreviewedRecordMentions(both, listedTwice), []);
+  assert.deepEqual(goneRecordMentions(both, listedTwice), []);
+  assert.deepEqual(goneRecordMentions(new Map(), listedTwice).length, 2);
 });
 
-test('the list of lines that have been looked at gives a reason for every file, and names each line once', () => {
+test('the list of lines that have been looked at gives a reason for every file', () => {
   for (const [path, entry] of Object.entries(KNOWN_MENTIONS)) {
     assert.ok(!NAMES_THEM_THROUGHOUT.has(path), `${path} needs no entry`);
     assert.ok(typeof entry.why === 'string' && entry.why.length >= 20, `${path}: a reason`);
     assert.ok(Array.isArray(entry.lines) && entry.lines.length > 0 && entry.lines.every((line) => typeof line === 'string' && line === line.trim() && line !== ''), `${path}: its lines`);
-    assert.equal(new Set(entry.lines).size, entry.lines.length, `${path}: a line listed twice`);
   }
 });
 
@@ -640,7 +688,12 @@ test('no check outside the record rule reads the record files: no line that coul
   const root = join(HERE, '..', '..');
   const inside = spawnSync('git', ['rev-parse', '--is-inside-work-tree'], { cwd: root, encoding: 'utf8' });
   assert.equal(inside.stdout.trim(), 'true', 'this test reads the tracked files, so it needs the git checkout');
-  const unreviewed = unreviewedRecordMentions(recordMentions(root));
+  const found = recordMentions(root);
+  const gone = goneRecordMentions(found);
+  assert.deepEqual(gone, [], `These listed lines are no longer in their files:\n  ${gone.join('\n  ')}\n`
+    + 'Take them off the list in .github/scripts/record-only-scope.known-mentions.json. A line that is listed and gone would be '
+    + 'passed unseen if its words came back as a read.');
+  const unreviewed = unreviewedRecordMentions(found);
   assert.deepEqual(unreviewed, [], 'These lines could be a check reading the record files: they name docs/sessions or docs/state/tasks, '
     + `name docs as a folder, or glob docs/ or markdown files. Nobody has looked at them yet:\n  ${unreviewed.join('\n  ')}\n`
     + 'A pull request that changes only record files skips every check, so no check may read them.\n'
@@ -755,4 +808,46 @@ test('the web app\'s shards are one number in the job and its run', () => {
     `        run: pnpm --filter @omnitwin/web run test --shard=\${{ matrix.shard }}/${count}`));
   // One command is sharded, and nothing else in the job names a shard total.
   assert.equal([...text.matchAll(/--shard[= ]/gu)].length, 1);
+});
+
+test('no step is skipped by a condition that nobody has looked at', () => {
+  // A step with its own `if:` that answers false is skipped, and its job still succeeds. A
+  // condition on a step that checks something would leave a green job that checked nothing, so
+  // every step-level condition in the workflow is listed here, by job and step.
+  const SCOPE_RAN = "steps.scope.outputs.run == 'true'";
+  const NO_FIXTURES = "steps.capture-fixtures.outputs.cache-hit != 'true'";
+  const expected = {
+    changes: [['Checkout the head commit', "github.event_name == 'pull_request'"], [TRUST_STEP, "github.event_name == 'pull_request'"],
+      ['Setup Node.js', "steps.trust.outputs.trusted == 'true'"], ['Does the change touch anything but plain record files?', "steps.trust.outputs.trusted == 'true'"],
+      ['Does the head still pass the committed-source policy?', "steps.scope.outputs.record_only == 'true'"]],
+    'native-image': [['Upload native image receipts', 'always()']],
+    'test-db-gates': [['Upload platform PostgreSQL receipts', 'always()'], ['Upload event access PostgreSQL receipts', 'always()'],
+      ['Upload API integration suite receipts', 'always()']],
+    // These three run after a failed step, never less often than without a condition.
+    'test-api': [['Test (Vitest, API with its PostgreSQL suites, shard ${{ matrix.shard }} of 4)', '${{ !cancelled() }}'],
+      ['Required PostgreSQL suites in this shard ran', '${{ !cancelled() }}'], ['Upload API Vitest report and required-suite receipt', '${{ !cancelled() }}']],
+    e2e: [['Stage capture fixtures (cache miss only)', NO_FIXTURES], ['Save staged capture fixtures', NO_FIXTURES],
+      ['Bind CPU artifacts to this checkout and run attempt', 'always()'], ['Upload Playwright results and evidence', 'always()']],
+    // The survey tools job decides by itself whether its tests are needed.
+    'survey-tools': [['Install pnpm', SCOPE_RAN], ['Setup Node.js', SCOPE_RAN], ['Install dependencies', SCOPE_RAN], ['Setup Python', SCOPE_RAN],
+      ['Python deps', SCOPE_RAN], ['Static, unit and gate tests (T0, T1, T4)', SCOPE_RAN]],
+    'gpu-scope': [['Preserve the scope decision', 'always()']],
+    'gpu-required': [['Preserve GPU request and received evidence', 'always()']],
+    // The gate downloads GPU evidence only inside the GPU scope, and then requires it.
+    'browser-gate': [['Download required GPU evidence from this run attempt', "steps.scope.outputs.required == 'true'"],
+      ['Preserve complete browser gate evidence', 'always()']],
+  };
+  const conditions = {};
+  for (const [key, job] of JOBS) {
+    let step = null;
+    for (const line of job.lines) {
+      if (line.startsWith('      - ')) step = /^ {6}- name: (.+)$/u.exec(line)?.[1] ?? '(a step with no name)';
+      const condition = /^ {8}if: (.+)$/u.exec(line)?.[1];
+      if (condition !== undefined) (conditions[key] ??= []).push([step, condition]);
+    }
+  }
+  assert.deepEqual(conditions, expected);
+  // No condition is written any other way: every `if:` in the workflow is a job's or one of these.
+  const jobLevel = [...JOBS.values()].filter((job) => job.condition !== null).length;
+  assert.equal(WORKFLOW.split('\n').filter((line) => /^\s*(?:- )?if:/u.test(line)).length, jobLevel + Object.values(expected).flat().length);
 });

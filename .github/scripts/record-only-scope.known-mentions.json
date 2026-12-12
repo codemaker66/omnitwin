@@ -2,9 +2,10 @@
   "about": "Lines of code and config outside docs/ that name the record files, name docs as a folder, or glob docs/ or markdown files, and that have been looked at: none is a check that reads the record files. .github/scripts/record-only-scope.test.mjs refuses any such line that is not here, by its own words. Add a line only with the reason it is not a check reading the records.",
   "files": {
     ".dockerignore": {
-      "why": "Keeps the docs folder out of what the API image is built from. It reads nothing.",
+      "why": "Keeps the docs folder and markdown files out of what the API image is built from. It reads nothing.",
       "lines": [
-        "docs"
+        "docs",
+        "*.md"
       ]
     },
     ".gitattributes": {

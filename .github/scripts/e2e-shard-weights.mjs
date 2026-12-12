@@ -21,7 +21,8 @@ import { BROWSER_POLICY } from '../gpu/reconcile-browser.mjs';
 // <folder> holds the shard results of one CI run or of several, as
 // `gh run download <run> --pattern 'playwright-results-*' --dir <folder>/<run>` leaves them:
 // a results.json for each shard. A case's time is its mean over the runs that hold it, since
-// one runner is slower than the next and a single run's times mislead by a third or more. A
+// one runner is slower than the next and a shard cut on a single run's times took half as
+// long again on the next. A
 // case with no measured time, such as a new one, counts as the median case. The number of
 // shards is the browser gate's own (BROWSER_POLICY.cpuShards).
 //

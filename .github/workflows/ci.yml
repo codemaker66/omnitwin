@@ -949,9 +949,9 @@ jobs:
       # of equal count took from 3.5 to 13 minutes. These are each shard's
       # share of the count, chosen from measured times so that no shard holds
       # far more than the rest; .github/scripts/e2e-shard-weights.mjs works
-      # them out. They cannot be made equal: the same case takes up to half as
-      # long again on one runner as on the next. The listing and the run both
-      # read them. The shares only move the cuts between shards: the browser
+      # them out. They cannot be made equal: a shard's cases together take up
+      # to half as long again on one runner as on the next. The listing and the
+      # run both read them. The shares only move the cuts between shards: the browser
       # release gate requires every CPU case from the eight shards, each once,
       # whatever the shares are.
       PWTEST_SHARD_WEIGHTS: "117:20:37:67:31:49:97:27"

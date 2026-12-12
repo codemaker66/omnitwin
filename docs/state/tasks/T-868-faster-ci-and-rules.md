@@ -32,9 +32,13 @@ What the pull request changes:
 - The second part's first run, 48988061450, was green in 13.6 minutes against 17.6. Another pull request's run was in flight, and five of the eight browser shards waited one to three minutes for a runner.
   - The four API shards took 3.7 to 4.6 minutes and the check across them 9 seconds, where the single job took 17.4 minutes. The check across them reported all 95 required suites, each in one shard (20, 23, 23 and 29).
   - The browser release gate passed on 445 cases, each once, in shards of 117, 26, 37, 85, 11, 53, 89 and 27 cases.
-  - Runner time rose from 94 minutes to 109: the seven added jobs each pay for their own setup.
-- That run's shares came from one earlier run, and by its own times its slowest shard held 423 seconds of cases. The same case took up to half as long again as it had the night before. The shares now in the pull request come from the mean of both runs: on either run's times the slowest shard holds about 350 seconds.
-- An independent review of the first commit found no way for an untested change to read as passed. Its three minor points are fixed in the second commit: the search for readers of the record files is wider and compares each line's words, the web app's shard count is held by a test, and the check across the API shards can no longer exit having checked nothing. Twelve faults planted in a copy of the workflow are each noticed by a tooling test.
+  - Runner time rose from 94 minutes to 109: the eight added jobs each pay for their own setup.
+- That run's shares came from one earlier run, and by its own times its slowest shard held 423 seconds of cases: a shard's cases together took up to half as long again as they had the night before. The shares now in the pull request come from the mean of both runs: on either run's times the slowest shard holds about 350 seconds.
+- The second run, 49003534701, had the runners to itself and was green in 8.7 minutes. No job waited more than six seconds for a runner.
+  - The browser shards took 5.3 to 6.8 minutes and the release gate one more; their test steps took 244 to 326 seconds, against 231 to 434 in the first run.
+  - The API shards took 3.1 to 6.5 minutes. Lint, one job, took 7.6.
+  - Runner time was 108.5 minutes.
+- An independent review of the first commit found no way for an untested change to read as passed, and its check of the second found none either. Its smaller points are fixed in the second and third commits: the search for readers of the record files is wider and passes a line by its own words; the web app's shard count and every step-level condition are held by tests; and the check across the API shards can no longer exit having checked nothing. Twelve faults planted in a copy of the workflow are each noticed by a tooling test.
 
 ## Notes
 

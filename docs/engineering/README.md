@@ -111,7 +111,8 @@ test (`.github/scripts/record-only-scope.test.mjs`) searches the tracked code
 and config outside `docs/` for a line that names them, names `docs` as a folder
 by itself, or globs `docs/` or markdown files, and fails on any such line that
 is not listed, by its own words and with a reason, in
-`.github/scripts/record-only-scope.known-mentions.json`. A search cannot find a
+`.github/scripts/record-only-scope.known-mentions.json`, and on a listed line
+that has gone from its file. A search cannot find a
 walk that names nothing, such as a tool handed the whole repository: review
 holds those.
 
@@ -120,8 +121,8 @@ The browser cases that need no GPU run in eight shards. The number is
 tooling test holds the workflow's matrix to it. Playwright cuts the ordered
 cases into shards by count, so the workflow gives each shard a share of the
 count (`PWTEST_SHARD_WEIGHTS`), chosen from measured times so that no shard
-holds far more than the rest. They cannot be made equal: the same case takes
-up to half as long again on one runner as on the next. To rebalance them after
+holds far more than the rest. They cannot be made equal: a shard's cases
+together take up to half as long again on one runner as on the next. To rebalance them after
 the suite has changed, download the shard results of two or three runs and run
 the reporter `.github/scripts/e2e-shard-weights.mjs` (its header gives the
 command), then put the line it prints into the E2E job. The shares never
