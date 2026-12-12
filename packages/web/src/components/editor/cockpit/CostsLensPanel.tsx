@@ -104,8 +104,9 @@ function RateField({
    *  An Enter during a composition carries the event's own composing mark, but
    *  Safari ends the composition first and sends the Enter that confirmed it
    *  afterwards, no longer composing. So the first Enter after a composition
-   *  ends uses this record up: it is held when its time stamp is within
-   *  CONFIRMING_ENTER_MS of the end, and acts when it comes later. A second
+   *  ends uses this record up: it is held when its time stamp is no more than
+   *  CONFIRMING_ENTER_MS after the end, or before it (a browser may stamp the
+   *  key with the moment it was pressed), and acts when it comes later. A second
    *  composition's end replaces the first's; a composition that never ends
    *  holds nothing. */
   const compositionEndedAt = useRef<number | null>(null);

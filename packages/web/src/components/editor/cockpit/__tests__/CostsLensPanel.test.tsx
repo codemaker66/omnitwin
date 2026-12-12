@@ -871,6 +871,33 @@ describe("CostsLensPanel — venue staff keep the example scenario, marked as ex
     expect(document.activeElement, "the next Enter leaves").not.toBe(field);
   });
 
+  it("holds the confirming Enter when its time stamp is just before the composition's end", () => {
+    // A browser may stamp the key with the moment it was pressed, a little before the composition's end it reports first.
+    render(<CostsLensPanel />);
+    const field = screen.getByTestId<HTMLInputElement>("cost-room-hire");
+    act(() => { field.focus(); });
+    fireEvent.compositionStart(field);
+    fireEvent.change(field, { target: { value: "2,800" } });
+    fireAt(field, createEvent.compositionEnd(field), 10_000);
+    fireAt(field, createEvent.keyDown(field, { key: "Enter" }), 9_992);
+    expect(document.activeElement, "an Enter stamped 8 ms before the composition ended").toBe(field);
+    fireAt(field, createEvent.keyDown(field, { key: "Enter" }), 10_200);
+    expect(document.activeElement, "the next Enter leaves").not.toBe(field);
+  });
+
+  it("holds an Enter 100 ms after a composition ended, and acts on one a millisecond later", () => {
+    render(<CostsLensPanel />);
+    const field = screen.getByTestId<HTMLInputElement>("cost-room-hire");
+    act(() => { field.focus(); });
+    fireEvent.change(field, { target: { value: "2,80" } });
+    fireAt(field, createEvent.compositionEnd(field), 10_000);
+    fireAt(field, createEvent.keyDown(field, { key: "Enter" }), 10_100);
+    expect(field.getAttribute("aria-invalid"), "an Enter 100 ms after the composition ended").toBeNull();
+    fireAt(field, createEvent.compositionEnd(field), 20_000);
+    fireAt(field, createEvent.keyDown(field, { key: "Enter" }), 20_101);
+    expect(field.getAttribute("aria-invalid"), "an Enter 101 ms after the composition ended").toBe("true");
+  });
+
   it("acts on an Enter when no composition has happened", () => {
     render(<CostsLensPanel />);
     const field = screen.getByTestId<HTMLInputElement>("cost-room-hire");
