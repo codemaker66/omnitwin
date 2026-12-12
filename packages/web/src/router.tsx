@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, type ReactElement } from "react";
 import { useAuthStore } from "./stores/auth-store.js";
-import { createBrowserRouter, Navigate, Outlet, useLocation, useMatches, type RouteObject } from "react-router-dom";
+import { createBrowserRouter, Navigate, Outlet, useLocation, useMatches, useParams, type RouteObject } from "react-router-dom";
 import { hasLikelyClerkSession } from "./lib/clerk-session-hint.js";
 import {
   CLIENT_SIDE_ROLES, COMMERCIAL_ROLES, hasRole, opensDiary, VENUE_DAY_ROLES, VENUE_ROOM_ROLES, WORKSPACE_ROLES,
@@ -13,6 +13,7 @@ import { RouteArrival } from "./components/shared/RouteArrival.js";
 import { PlannerArrivalShell, PlannerSuspenseUnderlay } from "./components/editor/PlannerArrivalShell.js";
 import { gaussianSplatsAvailable } from "./lib/splat-access.js";
 import { lazyWithPreload, type Preloadable } from "./lib/lazy-with-preload.js";
+import type { PlannerRouteAddress } from "./lib/planner-route-start.js";
 import { fontBuildFor, fontStylesheetHrefs, type FontStylesheets } from "./lib/self-hosted-fonts.js";
 import { SplatsWorkInProgressPage } from "./pages/SplatsWorkInProgressPage.js";
 import { AmissingBookRedirect } from "./pages/AmissingBookRedirect.js";
@@ -299,8 +300,32 @@ export function PlannerAuthBoundary({ children, page }: {
   return <ClerkRouteProvider>{children}</ClerkRouteProvider>;
 }
 
+/** Starts the planner's first reads from its address (T-685). The module is a
+ *  small chunk of its own, so the front door's entry does not carry it. */
+function requestPlannerStart(address: PlannerRouteAddress): void {
+  void import("./lib/planner-route-start.js")
+    .then((start) => { start.startPlannerRoute(address); })
+    .catch(() => undefined);
+}
+
+/**
+ * A planner route. As it matches, the bootstrap's public reads start beside
+ * the page's code (PlannerAuthBoundary) instead of after that code has
+ * arrived and run. Called in render, as page.preload() is: the page suspends
+ * the first render, so an effect would wait for the very code this overlaps.
+ */
+export function PlannerRoute({ page, children }: {
+  readonly page: Preloadable;
+  readonly children: ReactElement;
+}): ReactElement {
+  const { code, venueSlug } = useParams();
+  const { search } = useLocation();
+  requestPlannerStart({ code, venueSlug, search });
+  return <PlannerAuthBoundary page={page}>{children}</PlannerAuthBoundary>;
+}
+
 function withPlannerAuth(node: ReactElement, page: Preloadable, fallback?: ReactElement): ReactElement {
-  const boundary = <PlannerAuthBoundary page={page}>{node}</PlannerAuthBoundary>;
+  const boundary = <PlannerRoute page={page}>{node}</PlannerRoute>;
   return fallback !== undefined
     ? <Suspense fallback={fallback}>{boundary}</Suspense>
     : withSuspense(boundary);
