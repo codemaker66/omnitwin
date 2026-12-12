@@ -1,6 +1,6 @@
 import { type ChildProcess, execFileSync, spawn, spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
-import { cp, mkdir, mkdtemp, readdir, readFile, rm, rmdir, symlink, unlink, writeFile } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, readdir, readFile, rename, rm, rmdir, symlink, unlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -19,10 +19,11 @@ import { ensureSandbox, readState } from "../sandbox/setup.js";
 import { MAX_BUDGET_USD, MAX_TIMEOUT_MINUTES, parseTask } from "../task.js";
 import { FakeApi, PROJECT_RULES } from "./fake-api.js";
 
-// Every file write goes through this spy (the real writeFile unless a test says otherwise), so a test can cut one off part way.
+// Every file write and rename goes through these spies (the real ones unless a test says otherwise), so a test can
+// cut a write off part way, or have a rename refused for a moment as a scanner holding the file makes it on Windows.
 vi.mock("node:fs/promises", async (importOriginal) => {
   const actual = await importOriginal<typeof import("node:fs/promises")>();
-  return { ...actual, writeFile: vi.fn(actual.writeFile) };
+  return { ...actual, writeFile: vi.fn(actual.writeFile), rename: vi.fn(actual.rename) };
 });
 
 const PACKAGE_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -35,13 +36,23 @@ describe("the example config", () => {
     expect(config.lane).toBe("sandbox");
     expect(config.laneCapUsd).toBeLessThanOrEqual(config.orgCapUsd);
   });
+
+  it("refuses the night shift's lane in any letter case or spacing, so a launcher never counts the shift's sessions as its own nor has its own stopped by the shift's sweep", () => {
+    const config = { workRoot: "work", ledgerFile: "ledger.jsonl", keyDir: "keys", keyFile: "pot-1.key", laneCapUsd: 1, orgCapUsd: 2 };
+    for (const lane of ["shift", "Shift", " SHIFT "]) {
+      const parsed = sandboxConfigSchema.safeParse({ ...config, lane });
+      expect(parsed.success, lane).toBe(false);
+      expect(parsed.error?.issues.map((issue) => [issue.path.join("."), issue.message]), lane).toEqual([["lane", expect.stringMatching(/^lane 'shift' is the night shift's/u)]]);
+    }
+    for (const lane of ["sandbox", "shifts", "night-shift"]) expect(sandboxConfigSchema.safeParse({ ...config, lane }).success, lane).toBe(true);
+  });
 });
 
 describe("the CLI's own words", () => {
   it("says in its usage that the launcher is run by hand and attended, with a neutral job label", () => {
     // The words as printed, whatever the line breaks.
     const said = ATTENDED.replace(/\s+/gu, " ");
-    expect(said).toContain("Run it by hand and attended until the night-shift conveyor's ledger v2 lands");
+    expect(said).toContain("Run it by hand and attended, never on a schedule. The conveyor's `shift tick` reserves its budget before a session starts; a run books its session once, after stopping it and reading its cost.");
     expect(said).toContain("Do not schedule or loop `sandbox run`");
     // What a stop does: the platform's figure once the session has stopped, the whole budget when it had to be archived.
     expect(said).toContain(
@@ -50,10 +61,11 @@ describe("the CLI's own words", () => {
     // The same-press rule covers one press delivered twice, and nothing else.
     expect(said).toContain("One press that reaches the launcher twice (from the terminal and from pnpm, on Linux and macOS) counts once.");
     expect(said).not.toContain("A repeat of the same key within 2 s is the same press.");
-    // The at-once path books first, then interrupts the session once, then exits.
+    // The at-once path books first, then interrupts the session (its own interrupt and the deadline path's), then exits.
     expect(said).toContain(
-      "A second press, or closing the window, books the session at once at its whole budget as unknown, sends it one interrupt and exits within 2 s; a session the interrupt does not reach runs on until it stops or reaches its budget.",
+      "A second press, or closing the window, books the session at once at its whole budget as unknown, then interrupts the session (the at-once interrupt, and the deadline path's) and exits within 2 s; a session the interrupts do not reach runs on until it stops or reaches its budget.",
     );
+    expect(said).not.toContain("sends it one interrupt");
     // pnpm 9's second Ctrl-C sends the launcher SIGTERM on Linux and macOS (its procKill), another stop signal.
     expect(said).toContain("On Linux and macOS a second Ctrl-C makes pnpm send the launcher a SIGTERM, so a quick double press books at once there.");
     // On Windows pnpm gives the prompt back at once on Ctrl-C, while the launcher is still stopping the session.
@@ -376,6 +388,20 @@ describe("the sandbox state file", () => {
       expect(await readState(stateFile)).toEqual(first);
       // A write that completes replaces it, and leaves nothing beside it.
       expect(await ensureSandbox(api, stateFile, system, () => undefined)).toEqual(first);
+      expect(await readdir(path.dirname(stateFile))).toEqual(["state.json"]);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it("is still written when the rename into place is refused for a moment, as a scanner or an indexer holding a file makes it on Windows", async () => {
+    const root = await mkdtemp(path.join(tmpdir(), "credit-runner-state-"));
+    try {
+      const stateFile = path.join(root, "work", "state.json");
+      const busy = Object.assign(new Error("EPERM: operation not permitted, rename"), { code: "EPERM" });
+      vi.mocked(rename).mockRejectedValueOnce(busy).mockRejectedValueOnce(busy);
+      const state = await ensureSandbox(new FakeApi([]), stateFile, sandboxSystemPrompt(PROJECT_RULES), () => undefined);
+      expect(await readState(stateFile)).toEqual(state);
       expect(await readdir(path.dirname(stateFile))).toEqual(["state.json"]);
     } finally {
       await rm(root, { recursive: true, force: true });

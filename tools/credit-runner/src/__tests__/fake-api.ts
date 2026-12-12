@@ -141,6 +141,39 @@ export const DEFAULT_FILES: Record<string, string | null> = {
 /** What a send attempt does: arrive, fail before arriving, or arrive and still report a failure. */
 export type SendOutcome = "ok" | "fail" | "fail-after-delivery";
 
+/**
+ * A session the night shift made, still running: by default every listing holds it first, so the launcher's checks
+ * must pass it by (its lane is not theirs), and a lookup must match the metadata, not take the first.
+ */
+export const SHIFT_SESSION: SessionListing = { id: "sesn_other", status: "running", metadata: { lane: "shift", job: "other" } };
+
+/**
+ * A session the launcher's lane made: the night shift's tests have every listing hold it first instead
+ * (FakeOptions.otherLaneSession), so the shift's looks and its sweep must pass it by. A shift session listed in a
+ * shift test is one the sweep stops.
+ */
+export const LAUNCHER_SESSION: SessionListing = { id: "sesn_other", status: "idle", metadata: { lane: "sandbox", job: "other" } };
+
+/**
+ * Starting values for the public fields below, for tests that build the fake in
+ * one expression (the night shift's). The launcher's tests pass none and set
+ * the fields directly.
+ */
+export interface FakeOptions {
+  /** Sessions the platform already holds, as listSessions returns them (after any this fake creates). */
+  readonly sessions?: readonly SessionListing[];
+  /** createSession records the call, then rejects with this; no session is made. */
+  readonly createFails?: Error;
+  /** retrieveSession's list cost in cents; null leaves the figure out. Default 287. */
+  readonly listCostCents?: number | null;
+  /** Output files laid over the constructor's `files`: text, or bytes (a PNG frame). */
+  readonly outputs?: Record<string, string | Buffer | null>;
+  /** The platform's clock, which stamps each session createSession makes: a test on a fixed clock passes its own. Default: real time. */
+  readonly clock?: () => Date;
+  /** Another lane's session, which every listing holds first. Default SHIFT_SESSION; the night shift's tests pass LAUNCHER_SESSION. */
+  readonly otherLaneSession?: SessionListing;
+}
+
 export class FakeApi implements SandboxApi {
   readonly sessions: SessionCreateParams[] = [];
   /** Events that reached the session. */
@@ -149,6 +182,16 @@ export class FakeApi implements SandboxApi {
   readonly sendAttempts: BetaManagedAgentsEventParams[] = [];
   readonly uploads: { name: string; data: string }[] = [];
   readonly archived: string[] = [];
+  /**
+   * The sessions listSessions returns after another lane's (otherLaneSession, always listed first, so a lookup that
+   * took the first listing would find the wrong session): every session this fake made, newest first, then the
+   * given ones (then earlierSessions).
+   */
+  readonly platformSessions: SessionListing[];
+  /** Another lane's session, listed first by every listing (FakeOptions.otherLaneSession). */
+  readonly otherLaneSession: SessionListing;
+  /** Sessions createSession actually made, numbered sesn_1, sesn_2, ... */
+  created = 0;
   agentUpdates = 0;
   agentCreates = 0;
   environmentCreates = 0;
@@ -165,7 +208,7 @@ export class FakeApi implements SandboxApi {
   private readonly agentVersions = new Map<number, AgentRef>();
   failOutputs = false;
   /** Thrown by createSession; with `createdAnyway` the session exists all the same, as after a reset connection. */
-  createError: Error | null = null;
+  createError: Error | null;
   createdAnyway = false;
   /** listSessions fails this many times before it answers. */
   listFailures = 0;
@@ -197,23 +240,41 @@ export class FakeApi implements SandboxApi {
   /** The status each retrieveSession call reports, in turn; the last repeats. */
   statuses: string[] = ["idle"];
   /** The platform's list cost in cents; null when the platform does not report one. */
-  listCostCents: string | null = "287";
+  listCostCents: string | null;
   /** The currency the platform names with that cost. */
   listCostCurrency = "USD";
   /** retrieveSession fails this many times before it answers. */
   retrieveFailures = 0;
   /** The budget retrieveSession reports; by default the last create's, or none. */
   sessionBudget: SessionTotals["budget"] | undefined = undefined;
+  /** Every retrieveSession call, failed or not: how often the platform's status was read. */
+  statusReads = 0;
   sendOutcome: (event: BetaManagedAgentsEventParams, attempt: number) => SendOutcome = () => "ok";
-  private readonly created: (SessionListing & { readonly createdAt: string })[] = [];
+  private readonly files: Record<string, string | Buffer | null>;
+  private readonly clock: () => Date;
+  /** When each session this fake created was made, as an ISO time: listSessions filters on it. */
+  private readonly createdAt = new Map<string, string>();
   private connection = 0;
   private listed = 0;
   private retrieved = 0;
 
   constructor(
     private readonly connections: readonly Connection[],
-    private readonly files: Record<string, string | null> = DEFAULT_FILES,
-  ) {}
+    files: Record<string, string | Buffer | null> = DEFAULT_FILES,
+    options: FakeOptions = {},
+  ) {
+    this.files = { ...files, ...options.outputs };
+    this.platformSessions = [...(options.sessions ?? [])];
+    this.otherLaneSession = options.otherLaneSession ?? SHIFT_SESSION;
+    this.createError = options.createFails ?? null;
+    this.listCostCents = options.listCostCents === undefined ? "287" : options.listCostCents === null ? null : String(options.listCostCents);
+    this.clock = options.clock ?? (() => new Date());
+  }
+
+  /** How many `user.interrupt` events reached the session. */
+  get interrupts(): number {
+    return this.sent.filter((event) => event.type === "user.interrupt").length;
+  }
 
   createEnvironment = (params: EnvironmentCreateParams): Promise<EnvironmentRef> => {
     this.environmentCreates += 1;
@@ -255,19 +316,24 @@ export class FakeApi implements SandboxApi {
   };
   createSession = (params: SessionCreateParams): Promise<SessionRef> => {
     this.sessions.push(params);
-    const createdAt = new Date().toISOString();
+    const createdAt = this.clock().toISOString();
     this.createTimes.push(createdAt);
+    let id = "";
     if (this.createError === null || this.createdAnyway) {
-      this.created.push({ id: "sesn_1", status: "running", metadata: { ...params.metadata }, createdAt });
+      this.created += 1;
+      id = `sesn_${String(this.created)}`;
+      this.createdAt.set(id, createdAt);
+      this.platformSessions.unshift({ id, status: "running", metadata: { ...params.metadata } });
       if (this.persistFile !== null) {
-        const persisted = { id: "sesn_1", status: "running", metadata: { ...params.metadata }, createdAt, budgetCents: params.budget?.max_list_cost.amount ?? null };
+        const persisted = { id, status: "running", metadata: { ...params.metadata }, createdAt, budgetCents: params.budget?.max_list_cost.amount ?? null };
         appendFileSync(this.persistFile, `${JSON.stringify(persistedSessionSchema.parse(persisted))}\n`, "utf8");
       }
     }
-    return this.createError === null ? Promise.resolve({ id: "sesn_1", status: "running" }) : Promise.reject(this.createError);
+    return this.createError === null ? Promise.resolve({ id, status: "running" }) : Promise.reject(this.createError);
   };
   /** The session asked for (sesn_1 by default), with the metadata it was created or listed with and its budget. */
   retrieveSession = (id = "sesn_1"): Promise<SessionTotals> => {
+    this.statusReads += 1;
     if (this.retrieveFailures > 0) {
       this.retrieveFailures -= 1;
       return Promise.reject(new Error("status unavailable"));
@@ -275,7 +341,7 @@ export class FakeApi implements SandboxApi {
     const status = this.statuses[Math.min(this.retrieved, this.statuses.length - 1)] ?? "idle";
     this.retrieved += 1;
     const persisted = persistedSessions(this.persistFile).find((session) => session.id === id);
-    const known = [...this.created, ...this.earlierSessions].find((session) => session.id === id) ?? persisted;
+    const known = [...this.platformSessions, ...this.earlierSessions].find((session) => session.id === id) ?? persisted;
     return Promise.resolve({
       id,
       status: status as SessionTotals["status"],
@@ -291,19 +357,20 @@ export class FakeApi implements SandboxApi {
       },
     });
   };
-  /** As the API filters: a session this run created is listed only from `createdSince` on (ISO times compare as text). */
+  /** As the API filters: a session this fake created is listed only from `createdSince` on (ISO times compare as text). */
   listSessions = (createdSince: string): AsyncIterable<SessionListing> => {
     this.listCalls += 1;
     this.listedSince.push(createdSince);
     const fail = this.listFailures > 0;
     if (fail) this.listFailures -= 1;
-    const made = new Set(this.created.map((session) => session.id));
-    const ours = [...this.created, ...persistedSessions(this.persistFile).filter((session) => !made.has(session.id))]
-      .filter((session) => session.createdAt >= createdSince)
+    const listed = (session: SessionListing): boolean => (this.createdAt.get(session.id) ?? createdSince) >= createdSince;
+    // Sessions another process's fake made with the same persistFile, as the platform keeps them after their launcher ends.
+    const made = new Set(this.platformSessions.map((session) => session.id));
+    const persisted = persistedSessions(this.persistFile)
+      .filter((session) => !made.has(session.id) && session.createdAt >= createdSince)
       .map(({ id, status, metadata }) => ({ id, status, metadata }));
-    // The shift's own session is always listed: the launcher's checks must pass it by.
     const earlier = this.earlierSessions.filter((session) => session.createdAt === undefined || session.createdAt >= createdSince).map(({ id, status, metadata }) => ({ id, status, metadata }));
-    const sessions: SessionListing[] = [{ id: "sesn_other", status: "running", metadata: { lane: "shift", job: "other" } }, ...earlier, ...ours];
+    const sessions: SessionListing[] = [this.otherLaneSession, ...this.platformSessions.filter(listed), ...persisted, ...earlier];
     return (async function* () {
       await Promise.resolve();
       if (fail) throw new Error("connection reset");
@@ -374,7 +441,7 @@ export class FakeApi implements SandboxApi {
     const text = this.files[filename];
     if (text === null || text === undefined) return "not-downloadable";
     if (this.stalledDownloads.includes(filename)) throw new OutputTimeoutError(DOWNLOAD_TIMEOUT_MS);
-    await writeCapped([Buffer.from(text, "utf8")], destination, maxBytes);
+    await writeCapped([typeof text === "string" ? Buffer.from(text, "utf8") : text], destination, maxBytes);
     return "saved";
   };
 }

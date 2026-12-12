@@ -134,7 +134,10 @@ export interface SandboxApi {
   /** One attempt, no retries: see CREATE_SESSION_TIMEOUT_MS. */
   createSession(params: SessionCreateParams): Promise<SessionRef>;
   retrieveSession(id: string): Promise<SessionTotals>;
-  /** Every session created at or after `createdSince` (an ISO time), archived ones included, across all pages. */
+  /**
+   * Every session created at or after `createdSince` (an ISO time), archived ones included, newest first, across
+   * all pages. The list has no metadata filter: the launcher and the night shift match a session's metadata here.
+   */
   listSessions(createdSince: string): AsyncIterable<SessionListing>;
   /** Archives a session the launcher could not stop, so it cannot be resumed. */
   archiveSession(id: string): Promise<void>;
@@ -392,16 +395,32 @@ export function keyGuard(apiKey: string, next: Fetch = globalThis.fetch): KeyGua
  * any allowed name (any of FORWARDED_HEADERS, accept and the x-stainless names
  * included; none carries an identity). The start check below refuses that
  * variable whenever it is set in `env`, which is process.env except in tests:
- * `env` and `fetchImpl` are test seams.
+ * `env` and `fetchImpl` are test seams. `limits` sets the client's per-call
+ * timeout and retries (the SDK's own defaults when left out) and nothing else;
+ * a create keeps its own one attempt and one-minute deadline.
  */
-export function sdkSandboxApi(apiKey: string, fetchImpl?: Fetch, env: NodeJS.ProcessEnv = process.env): SandboxApi {
+export function sdkSandboxApi(
+  apiKey: string,
+  fetchImpl?: Fetch,
+  env: NodeJS.ProcessEnv = process.env,
+  limits?: Pick<ClientOptions, "timeout" | "maxRetries">,
+): SandboxApi {
   // First of all: keyGuard refuses a key that is not of the workspace shape.
   const guard = keyGuard(apiKey, fetchImpl);
   const problems = anthropicEnvironmentProblems(env);
   if (problems.length > 0) {
     throw new Error(`refusing to start: ${problems.join("; ")}. Unset ${problems.length === 1 ? "it" : "them"} in this shell; the launcher talks only to ${ANTHROPIC_API_URL}.`);
   }
-  const client = new Anthropic({ apiKey, authToken: null, baseURL: ANTHROPIC_API_URL, fetch: guard.fetch, middleware: [guard.middleware] });
+  // Only the two figures are taken from `limits`, so nothing passed there can move the host, the auth, the fetch or the middleware.
+  const client = new Anthropic({
+    ...(limits?.timeout === undefined ? {} : { timeout: limits.timeout }),
+    ...(limits?.maxRetries === undefined ? {} : { maxRetries: limits.maxRetries }),
+    apiKey,
+    authToken: null,
+    baseURL: ANTHROPIC_API_URL,
+    fetch: guard.fetch,
+    middleware: [guard.middleware],
+  });
   return {
     createEnvironment: (params) => client.beta.environments.create(params),
     retrieveEnvironment: (id) => client.beta.environments.retrieve(id),
@@ -428,7 +447,8 @@ export function sdkSandboxApi(apiKey: string, fetchImpl?: Fetch, env: NodeJS.Pro
     },
     retrieveSession: (id) => client.beta.sessions.retrieve(id),
     async *listSessions(createdSince) {
-      for await (const session of client.beta.sessions.list({ "created_at[gte]": createdSince, include_archived: true })) {
+      // The SDK's page object fetches the next page as the loop reaches it.
+      for await (const session of client.beta.sessions.list({ "created_at[gte]": createdSince, include_archived: true, order: "desc" })) {
         yield { id: session.id, status: session.status, metadata: session.metadata };
       }
     },

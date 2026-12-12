@@ -5,7 +5,7 @@ import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { expandHome } from "../config.js";
 import { FrontmatterError, parseFrontmatter } from "../frontmatter.js";
-import { gitCommandName, gitResult, protectedPathViolations } from "../git.js";
+import { gitCommandName, gitEnv, gitResult, protectedPathViolations } from "../git.js";
 import { appendCreditLine, ledgerHasSession } from "../sandbox/credit-ledger.js";
 import { keyFileExposure, readKey, unexpectedPrincipals } from "../keys.js";
 import { AGENT_EFFORT, AGENT_MODEL, MAX_BUDGET_USD, MAX_TIMEOUT_MINUTES, parseTask } from "../task.js";
@@ -148,6 +148,25 @@ describe("expandHome", () => {
   });
 });
 
+describe("git child environment", () => {
+  it("forces git's untranslated messages, which the runner reads, and drops the caller's GIT_ variables", () => {
+    const before = { all: process.env.LC_ALL, lang: process.env.LANG, dir: process.env.GIT_DIR };
+    try {
+      process.env.LC_ALL = "de_DE.UTF-8";
+      process.env.LANG = "fr_FR.UTF-8";
+      process.env.GIT_DIR = "elsewhere";
+      const env = gitEnv();
+      expect([env.LC_ALL, env.LANG]).toEqual(["C", "C"]);
+      expect(env.GIT_DIR).toBeUndefined();
+    } finally {
+      for (const [key, value] of [["LC_ALL", before.all], ["LANG", before.lang], ["GIT_DIR", before.dir]] as const) {
+        if (value === undefined) Reflect.deleteProperty(process.env, key);
+        else process.env[key] = value;
+      }
+    }
+  });
+});
+
 describe("protected paths", () => {
   it("flags deploy, environment and shared-ledger files only", () => {
     expect(
@@ -163,8 +182,10 @@ describe("protected paths", () => {
         "docs/state/tasks.md",
         "docs/sessions/2026-10-19.md",
         "packages\\web\\.npmrc",
+        ".gitattributes",
+        "packages/web/.gitattributes",
       ]),
-    ).toHaveLength(11);
+    ).toHaveLength(13);
     expect(
       protectedPathViolations(["packages/web/src/env.ts", "docs/environment.md", "packages/api/src/railway-client.ts", "docs/agents/x.md"]),
     ).toEqual([]);
