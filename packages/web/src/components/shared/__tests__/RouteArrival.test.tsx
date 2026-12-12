@@ -3,18 +3,21 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it } from "vitest";
 import { RouteArrival } from "../RouteArrival.js";
+import { clearRememberedArrivalRoomsForTests, rememberArrivalRoom } from "../arrival-media.js";
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  clearRememberedArrivalRoomsForTests();
+});
 
 describe("route arrival", () => {
   it.each(["/plan?space=grand-hall", "/plan/saved-id?space=grand-hall", "/room/grand-hall"])(
-    "uses the Grand Hall dusk-to-golden arrival plates for an explicitly identified Grand Hall: %s",
+    "pairs the pixel-locked Frame-0 poster with the Grand Hall awakening film without a competing end plate: %s",
     (route) => {
       const { container } = render(<MemoryRouter initialEntries={[route]}><RouteArrival /></MemoryRouter>);
       const imgs = [...container.querySelectorAll("img")];
-      expect(imgs).toHaveLength(2);
+      expect(imgs).toHaveLength(1);
       expect(imgs[0]?.getAttribute("src")).toContain("/images/arrival/grand-hall-start-1280.webp");
-      expect(imgs[1]?.getAttribute("src")).toContain("/images/arrival/grand-hall-end-1280.webp");
       const video = container.querySelector("video");
       expect(video?.getAttribute("src")).toBe("/media/arrival/grand-hall-awaken-1080p.mp4");
       expect(screen.getByRole("heading", { name: "Grand Hall" })).toBeTruthy();
@@ -33,14 +36,27 @@ describe("route arrival", () => {
     expect(screen.getByRole("status").textContent).toContain("Opening…");
   });
 
-  it("uses the neutral atelier plate on /plan/:code without inferring a Grand Hall identity", () => {
+  it("holds pure obsidian stillness on an uncached /plan/:code instead of flashing a wrong venue", () => {
     const { container } = render(<MemoryRouter initialEntries={["/plan/saved-id"]}><RouteArrival /></MemoryRouter>);
-    const imgs = [...container.querySelectorAll("img")];
-    expect(imgs).toHaveLength(1);
-    expect(imgs[0]?.getAttribute("src")).toContain("/images/arrival/plate-atelier-1280.webp");
+    expect(container.querySelectorAll("img")).toHaveLength(0);
+    expect(container.querySelector("video")).toBeNull();
+    expect(container.querySelector(".vv-arrival")?.getAttribute("data-venue-image")).toBe("none");
     expect(screen.getByRole("heading", { name: "Opening the planner" })).toBeTruthy();
     expect(screen.queryByText(/Grand Hall/i)).toBeNull();
     expect(screen.getByRole("status").textContent).toContain("Opening…");
+  });
+
+  it("restores the real room immediately on /plan/:code when this browser remembers that layout", () => {
+    rememberArrivalRoom("saved-grand", {
+      roomSlug: "grand-hall",
+      roomName: "Grand Hall",
+      venueName: "Trades Hall of Glasgow",
+      isTradesHall: true,
+    });
+    const { container } = render(<MemoryRouter initialEntries={["/plan/saved-grand"]}><RouteArrival /></MemoryRouter>);
+    expect(container.querySelector("img")?.getAttribute("src")).toContain("/images/arrival/grand-hall-start-1280.webp");
+    expect(container.querySelector("video")?.getAttribute("src")).toBe("/media/arrival/grand-hall-awaken-1080p.mp4");
+    expect(container.querySelector(".vv-arrival")?.getAttribute("data-venue-image")).toBe("grand-hall");
   });
 
   it("uses the Saloon architectural plate for /plan?space=saloon without inferring Grand Hall", () => {
@@ -93,7 +109,7 @@ describe("route arrival", () => {
     }
   });
 
-  it("falls back cleanly to the still plates if the optional video fails to load", () => {
+  it("falls back cleanly to the dusk-to-gold still plates if the optional video fails to load", () => {
     const { container } = render(<MemoryRouter initialEntries={["/plan?space=grand-hall"]}><RouteArrival /></MemoryRouter>);
     const video = container.querySelector("video");
     expect(video).not.toBeNull();

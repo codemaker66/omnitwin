@@ -1,27 +1,31 @@
 // ---------------------------------------------------------------------------
-// Arrival media resolver — pairs each room or generic planner route with its
-// exact responsive WebP threshold plate(s) and optional hardware-decoded
-// awakening video, without falsely naming a room before the route confirms it.
+// Arrival media resolver — pairs each confirmed venue room with its exact
+// Matterport-faithful responsive WebP threshold plate(s) and optional
+// hardware-decoded awakening film.
+//
+// Multi-venue golden rule: NEVER show an invented AI venue or another venue's
+// room while a saved layout or unfamiliar venue is still resolving. When room
+// identity is genuinely unknown, return `null` so the threshold holds pure
+// dark architectural obsidian velvet until the real room resolves and decodes.
 // ---------------------------------------------------------------------------
 
 export type ArrivalPlateId =
   | "grand-hall"
   | "saloon"
   | "reception-room"
-  | "robert-adam-room"
-  | "atelier";
+  | "robert-adam-room";
 
 export interface ArrivalMediaPlate {
   readonly id: ArrivalPlateId;
-  /** Instant ~280-byte inline WebP silhouette rendered before network bytes land. */
+  /** Instant ~250-byte inline WebP silhouette rendered before network bytes land. */
   readonly lqipDataUri: string;
-  /** Instant Frame-0 still (dusk/start frame), preloaded on /plan*. */
+  /** Frame-0 still pixel-locked to the awakening film (or primary room plate). */
   readonly startSrc: string;
   readonly startSrcSet: string;
-  /** Pixel-locked illuminated companion frame for smooth compositor awakening. */
+  /** Illuminated companion frame for reduced-motion display and video fallback. */
   readonly endSrc: string | null;
   readonly endSrcSet: string | null;
-  /** Optional hardware-decoded MP4 clip (4K UHD, desktop & narrow) played over the poster. */
+  /** Optional hardware-decoded MP4 awakening film (4K UHD, 1080p, 720p). */
   readonly videoUhdSrc?: string | null;
   readonly videoDesktopSrc: string | null;
   readonly videoMobileSrc: string | null;
@@ -34,7 +38,8 @@ export interface ArrivalMediaPlate {
 
 const GRAND_HALL_BASE: Omit<ArrivalMediaPlate, "venueEyebrow" | "identifiedRoom"> = {
   id: "grand-hall",
-  lqipDataUri: "data:image/webp;base64,UklGRuIAAABXRUJQVlA4INYAAABQBQCdASogABIAPsFQoUqnpKMhsAgA8BgJQBYhi5hOHwRXVMIbg2gwJsaEKfRA7yqwKgAA/vGUQ+pvTF1qrQ1Bo1dZS8//81MQHikh8fvN6fjg0owBiHKKNTeUVRx8zsEfHjqKGmLUalbud+quixWmLp+eu7MHE7pp25MqXSM0/1Wqr8i4wBnyiEN4R8B293F3gD+G/F24toWUTCRtyKtlmp5KvE/+ENelBrpolyWYdfCM4O5GPyfScAwuyDuJiyJkAHUkgHjxmRWq2byaOtk3ORxdoAAA",
+  // Derived directly from Frame 0 of the remastered 4K awakening film (MAE 1.06/255).
+  lqipDataUri: "data:image/webp;base64,UklGRuwAAABXRUJQVlA4IOAAAAAQBQCdASogABIAPsFQoEqnpKMhsAgA8BgJQBadA8+hv8gyP+Edaz/mcH26NZL11PwAAP7xlEPqYj5ggE1OgcUNPILjkkviQzE4A3h4JiaZKketr9WisfcrV78TADK1yqg8sar2ywOVf2Z7vKcM9QsInYldnd961MuuNS71NgiQJw9VeEILl8CzBXOUtEWhC0ObKf+HjWtau/oCH1wEMGugVJYI9JQD3TxZOtZdWZGEdrxtYjr5EZtyVqQXBS8x8EfTj+56VwJQbi83P6TX+/krfHxNGefJcE2TeXzqLUAAAA==",
   startSrc: "/images/arrival/grand-hall-start-1280.webp",
   startSrcSet: "/images/arrival/grand-hall-start-768.webp 768w, /images/arrival/grand-hall-start-1280.webp 1280w, /images/arrival/grand-hall-start-1920.webp 1920w, /images/arrival/grand-hall-start-2560.webp 2560w",
   endSrc: "/images/arrival/grand-hall-end-1280.webp",
@@ -84,21 +89,6 @@ const ROBERT_ADAM_BASE: Omit<ArrivalMediaPlate, "venueEyebrow" | "identifiedRoom
   objectPosition: "50% 46%",
 };
 
-export const ATELIER_PLATE: ArrivalMediaPlate = {
-  id: "atelier",
-  lqipDataUri: "data:image/webp;base64,UklGRrwAAABXRUJQVlA4ILAAAAAwBQCdASogABIAPtFepU6oJSMiKAqpABoJQBfnDSeAzLv5db3CCNHfrcGJeJ5FTXtqAAD+/kkl8rVj1qTS4CQ4B6h8kXwmYYbuh2H8ttP69xdxbVslnHakTsPFVB7kPTZuEOBVz3o3+zyqg22mtFyc6aAHaO3YGw1K7drJaRQl1ekJfeEBLaSvBg5LDxH+r6lDhfV9yEe7TybaFTedHUEwVR3dll8LEMAdegURPgAAAA==",
-  startSrc: "/images/arrival/plate-atelier-1280.webp",
-  startSrcSet: "/images/arrival/plate-atelier-768.webp 768w, /images/arrival/plate-atelier-1280.webp 1280w",
-  endSrc: null,
-  endSrcSet: null,
-  videoUhdSrc: null,
-  videoDesktopSrc: null,
-  videoMobileSrc: null,
-  objectPosition: "62% 48%",
-  venueEyebrow: null,
-  identifiedRoom: false,
-};
-
 function tradesHallPlateForSlug(
   slug: string | null | undefined,
   confirmed: boolean,
@@ -120,6 +110,94 @@ function tradesHallPlateForSlug(
   }
 }
 
+// ---------------------------------------------------------------------------
+// Per-config room memory — tiny localStorage LRU shared with index.html's
+// first-paint boot script so reloading or revisiting `/plan/:code` opens
+// straight onto that layout's real room at millisecond 0, with zero swap.
+// ---------------------------------------------------------------------------
+
+export const ARRIVAL_ROOM_CACHE_KEY = "venviewer.arrival.rooms.v1";
+const MAX_REMEMBERED_ROOMS = 40;
+
+export interface RememberedArrivalRoom {
+  readonly roomSlug: string;
+  readonly roomName: string | null;
+  readonly venueName: string | null;
+  readonly isTradesHall: boolean;
+}
+
+interface StoredArrivalRoomMap {
+  readonly order: readonly string[];
+  readonly entries: Readonly<Record<string, RememberedArrivalRoom>>;
+}
+
+function isRememberedRoom(value: unknown): value is RememberedArrivalRoom {
+  if (typeof value !== "object" || value === null) return false;
+  const v = value as Record<string, unknown>;
+  return typeof v["roomSlug"] === "string"
+    && (v["roomName"] === null || typeof v["roomName"] === "string")
+    && (v["venueName"] === null || typeof v["venueName"] === "string")
+    && typeof v["isTradesHall"] === "boolean";
+}
+
+function readRoomCache(): StoredArrivalRoomMap {
+  if (typeof window === "undefined") return { order: [], entries: {} };
+  try {
+    const raw = window.localStorage.getItem(ARRIVAL_ROOM_CACHE_KEY);
+    if (raw === null) return { order: [], entries: {} };
+    const parsed: unknown = JSON.parse(raw);
+    if (typeof parsed !== "object" || parsed === null) return { order: [], entries: {} };
+    const obj = parsed as Record<string, unknown>;
+    const rawOrder = Array.isArray(obj["order"]) ? obj["order"].filter((k): k is string => typeof k === "string") : [];
+    const rawEntries = typeof obj["entries"] === "object" && obj["entries"] !== null
+      ? obj["entries"] as Record<string, unknown>
+      : {};
+    const entries: Record<string, RememberedArrivalRoom> = {};
+    const order: string[] = [];
+    for (const key of rawOrder) {
+      const candidate = rawEntries[key];
+      if (isRememberedRoom(candidate)) {
+        entries[key] = candidate;
+        order.push(key);
+      }
+    }
+    return { order, entries };
+  } catch {
+    return { order: [], entries: {} };
+  }
+}
+
+export function readRememberedArrivalRoom(configId: string | null | undefined): RememberedArrivalRoom | null {
+  if (configId === null || configId === undefined || configId.trim().length === 0) return null;
+  const cache = readRoomCache();
+  return cache.entries[configId] ?? null;
+}
+
+export function rememberArrivalRoom(configId: string, room: RememberedArrivalRoom): void {
+  if (typeof window === "undefined" || configId.trim().length === 0 || room.roomSlug.trim().length === 0) return;
+  try {
+    const cache = readRoomCache();
+    const nextOrder = [...cache.order.filter((id) => id !== configId), configId].slice(-MAX_REMEMBERED_ROOMS);
+    const nextEntries: Record<string, RememberedArrivalRoom> = {};
+    for (const id of nextOrder) {
+      if (id === configId) nextEntries[id] = room;
+      else if (cache.entries[id] !== undefined) nextEntries[id] = cache.entries[id];
+    }
+    window.localStorage.setItem(ARRIVAL_ROOM_CACHE_KEY, JSON.stringify({ order: nextOrder, entries: nextEntries }));
+  } catch {
+    // Private browsing / quota errors must never disrupt opening the planner.
+  }
+}
+
+export function clearRememberedArrivalRoomsForTests(): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.removeItem(ARRIVAL_ROOM_CACHE_KEY);
+  } catch {
+    // Ignore storage errors in restricted environments.
+  }
+}
+
 export interface ResolveArrivalMediaInput {
   readonly pathname: string;
   readonly search: string;
@@ -128,26 +206,31 @@ export interface ResolveArrivalMediaInput {
 }
 
 const PLAN_ROOT = /^\/plan\/?$/u;
+const PLAN_CONFIG = /^\/plan\/([^/]+)\/?$/u;
 const PLAN_ANY = /^\/plan(?:\/[^/]+)?\/?$/u;
 const VENUE_PLAN = /^\/v\/([^/]+)\/plan\/?$/u;
 
+/** Extracts `:code` from `/plan/:code`, or null for bare `/plan` or other paths. */
+export function extractPlanConfigId(pathname: string): string | null {
+  const match = PLAN_CONFIG.exec(pathname);
+  return match?.[1] ?? null;
+}
+
 /**
- * Picks the threshold plate for any route/session state.
- * - Never claims "Grand Hall" in headings/eyebrows when the route is a saved ID
- *   or another room whose identity hasn't resolved yet.
- * - Always supplies a rich architectural plate on planner routes so visitors
- *   never stare at a flat gradient or blank screen.
+ * Picks the threshold plate for any route/session state, or `null` when no
+ * real venue room is known yet (pure architectural obsidian stillness — never
+ * an invented generic hall or another venue's photograph).
  */
 export function resolveArrivalMedia({
   pathname,
   search,
   resolvedSpaceSlug = null,
   isTradesHall = null,
-}: ResolveArrivalMediaInput): ArrivalMediaPlate {
+}: ResolveArrivalMediaInput): ArrivalMediaPlate | null {
   // 1. Resolved space from the API is authoritative.
   if (resolvedSpaceSlug !== null) {
-    if (isTradesHall === false) return ATELIER_PLATE;
-    return tradesHallPlateForSlug(resolvedSpaceSlug, isTradesHall === true) ?? ATELIER_PLATE;
+    if (isTradesHall === false) return null;
+    return tradesHallPlateForSlug(resolvedSpaceSlug, isTradesHall === true);
   }
 
   const params = new URLSearchParams(search);
@@ -158,28 +241,37 @@ export function resolveArrivalMedia({
     return { ...GRAND_HALL_BASE, venueEyebrow: "TRADES HALL · GLASGOW", identifiedRoom: true };
   }
   if (PLAN_ANY.test(pathname) && querySpace !== null && querySpace.trim().length > 0) {
-    return tradesHallPlateForSlug(querySpace, true) ?? ATELIER_PLATE;
+    return tradesHallPlateForSlug(querySpace, true);
   }
 
-  // 3. Venue-scoped planner routes: only use Trades Hall plates for Trades Hall's slug.
+  // 3. Venue-scoped planner routes: only show Trades Hall plates for Trades Hall's slug.
   const venueMatch = VENUE_PLAN.exec(pathname);
   if (venueMatch !== null) {
     const slug = venueMatch[1]?.toLowerCase() ?? "";
-    const isThSlug = slug.includes("trades-hall");
-    if (isThSlug) {
-      return tradesHallPlateForSlug(querySpace ?? "grand-hall", querySpace !== null) ?? ATELIER_PLATE;
+    if (slug.includes("trades-hall")) {
+      return tradesHallPlateForSlug(querySpace ?? "grand-hall", querySpace !== null);
     }
-    return ATELIER_PLATE;
+    return null;
   }
 
-  // 4. Bare /plan opens the flagship Grand Hall by default: show its quiet dusk
-  //    atmosphere immediately without claiming the room name until API confirms.
+  // 4. Saved layout `/plan/:code`: use this browser's verified room memory if known,
+  //    otherwise stay on pure obsidian velvet until the API identifies the real room.
+  const configId = extractPlanConfigId(pathname);
+  if (configId !== null) {
+    const remembered = readRememberedArrivalRoom(configId);
+    if (remembered !== null && remembered.isTradesHall) {
+      return tradesHallPlateForSlug(remembered.roomSlug, true);
+    }
+    return null;
+  }
+
+  // 5. Bare `/plan` opens the flagship Grand Hall by default: show its quiet dusk
+  //    atmosphere immediately without falsely claiming the room name before bootstrap.
   if (PLAN_ROOT.test(pathname)) {
     return { ...GRAND_HALL_BASE, venueEyebrow: null, identifiedRoom: false };
   }
 
-  // 5. /plan/:code (unknown room until API answers) or any other route.
-  return ATELIER_PLATE;
+  return null;
 }
 
 /** Whether the path is a planner entry route that wears the dark threshold. */
@@ -187,47 +279,18 @@ export function isPlannerArrivalPath(pathname: string): boolean {
   return PLAN_ANY.test(pathname) || VENUE_PLAN.test(pathname);
 }
 
-// Continuous compositor animation & video timeline clock shared across
-// RouteArrival, EditorPage bootstrap, and PlannerThreshold mounts so the
-// drift, dusk-to-golden awakening, and video playback never reset at React
-// handoffs.
+// Continuous compositor animation clock for fallback crossfade / still drift.
 let thresholdClockStartMs: number | null = null;
-let thresholdVideoTimeSec = 0;
-let thresholdVideoEnded = false;
 const THRESHOLD_CLOCK_STALE_MS = 25_000;
 
 export function readThresholdElapsedMs(): number {
   const now = typeof performance !== "undefined" ? performance.now() : 0;
   if (thresholdClockStartMs === null || now - thresholdClockStartMs > THRESHOLD_CLOCK_STALE_MS) {
     thresholdClockStartMs = now;
-    thresholdVideoTimeSec = 0;
-    thresholdVideoEnded = false;
   }
   return Math.max(0, now - thresholdClockStartMs);
 }
 
-export function recordThresholdVideoProgress(currentTimeSec: number, ended: boolean): void {
-  if (ended) {
-    thresholdVideoEnded = true;
-    return;
-  }
-  if (Number.isFinite(currentTimeSec) && currentTimeSec > thresholdVideoTimeSec) {
-    thresholdVideoTimeSec = currentTimeSec;
-  }
-}
-
-export function hasThresholdVideoEnded(): boolean {
-  return thresholdVideoEnded;
-}
-
-export function readThresholdVideoResumeSec(durationSec: number): number {
-  if (!Number.isFinite(durationSec) || durationSec <= 0) return 0;
-  if (thresholdVideoEnded) return Math.max(0, durationSec - 0.05);
-  return Math.min(thresholdVideoTimeSec, Math.max(0, durationSec - 0.1));
-}
-
 export function resetThresholdAnimationClock(): void {
   thresholdClockStartMs = null;
-  thresholdVideoTimeSec = 0;
-  thresholdVideoEnded = false;
 }

@@ -90,6 +90,7 @@ import { hallSettingRequested, hallSkyRequested } from "../../lib/hall-sky-acces
 import { HallContext } from "../grand-hall/HallContext.js";
 import { HallOpeningHour } from "../grand-hall/HallOpeningHour.js";
 import { useHallViewStore } from "../../stores/hall-view-store.js";
+import { rememberArrivalRoom } from "../shared/arrival-media.js";
 import {
   THRESHOLD_SAFETY_CAP_MS,
   isThresholdCovering,
@@ -587,17 +588,31 @@ export function PlannerScene({ inCanvas }: {
     return () => { window.clearTimeout(timer); };
   }, [hallDrawn, hallReflectionCaptured, hallSurfacesSettled, thresholdCovering]);
 
-  // Keep the Living Threshold informed of honest stage progress and room identity.
+  // Keep the Living Threshold informed of honest stage progress and room identity,
+  // without wiping already-resolved room identity while space data settles.
   useEffect(() => {
     if (!thresholdCovering) return;
     const stage = !gpuKnown || liveFrames === 0 ? "gpu" : "surfaces";
     usePlannerArrivalStore.getState().updateArrival({
       stage,
-      roomSlug: space?.slug ?? null,
-      roomName: space?.name ?? null,
+      headingOverride: null,
+      workingOverride: null,
+      ...(space !== null ? { roomSlug: space.slug, roomName: space.name } : {}),
       ...(isTradesHall !== null ? { isTradesHall } : {}),
     });
-  }, [gpuKnown, isTradesHall, liveFrames, space?.name, space?.slug, thresholdCovering]);
+  }, [gpuKnown, isTradesHall, liveFrames, space, thresholdCovering]);
+
+  // Remember this layout's real room locally so reloads and revisits open straight
+  // onto the exact room at millisecond 0 without ever flashing an unknown screen.
+  useEffect(() => {
+    if (configId === null || space === null || isTradesHall === null) return;
+    rememberArrivalRoom(configId, {
+      roomSlug: space.slug,
+      roomName: space.name,
+      venueName: null,
+      isTradesHall,
+    });
+  }, [configId, isTradesHall, space]);
 
   // Dismiss the Living Threshold synchronously before paint whenever another
   // arrival owner (splat welcome dialog), frozen timeline preview, or canvas

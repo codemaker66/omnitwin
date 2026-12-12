@@ -1,13 +1,9 @@
-import { useEffect, useState, type ReactElement } from "react";
+import { useEffect, useRef, useState, type ReactElement } from "react";
 import { useLocation } from "react-router-dom";
 import { ActivityIndicator } from "./Activity.js";
 import {
-  ATELIER_PLATE,
-  hasThresholdVideoEnded,
   isPlannerArrivalPath,
   readThresholdElapsedMs,
-  readThresholdVideoResumeSec,
-  recordThresholdVideoProgress,
   resolveArrivalMedia,
   type ArrivalMediaPlate,
 } from "./arrival-media.js";
@@ -17,11 +13,15 @@ import "./RouteArrival.css";
 /** The public panorama tour's addresses (router: /tour and /venues/:slug/twin). */
 const TOUR_PATH = /^\/(?:tour|venues\/[^/]+\/twin)\/?$/u;
 
-function defaultHeadingForRoute(pathname: string, plate: ArrivalMediaPlate): string {
-  if (plate.identifiedRoom && plate.id === "grand-hall") return "Grand Hall";
-  if (plate.identifiedRoom && plate.id === "saloon") return "Saloon";
-  if (plate.identifiedRoom && plate.id === "reception-room") return "Reception Room";
-  if (plate.identifiedRoom && plate.id === "robert-adam-room") return "Robert Adam Room";
+function defaultHeadingForRoute(pathname: string, plate: ArrivalMediaPlate | null): string {
+  if (plate !== null && plate.identifiedRoom) {
+    switch (plate.id) {
+      case "grand-hall": return "Grand Hall";
+      case "saloon": return "Saloon";
+      case "reception-room": return "Reception Room";
+      case "robert-adam-room": return "Robert Adam Room";
+    }
+  }
   if (isPlannerArrivalPath(pathname)) return "Opening the planner";
   return "Workspace";
 }
@@ -54,20 +54,20 @@ export function RouteArrival(): ReactElement {
   const plate = resolveArrivalMedia({ pathname, search });
   return (
     <ArrivalArtwork
-      isGrandHall={plate.identifiedRoom && plate.id === "grand-hall"}
+      isGrandHall={plate !== null && plate.identifiedRoom && plate.id === "grand-hall"}
       media={plate}
       heading={defaultHeadingForRoute(pathname, plate)}
-      working={plannerRoute ? "Opening…" : "Opening…"}
+      working="Opening…"
     />
   );
 }
 
 export interface ArrivalArtworkProps {
   readonly isGrandHall: boolean;
-  /** Architectural media plate; omit for legacy boolean callers (Grand Hall or none). */
+  /** Architectural media plate; null holds pure obsidian velvet (never a fake venue). */
   readonly media?: ArrivalMediaPlate | null;
   readonly onEnter?: () => void;
-  /** Overrides the heading; by default "Grand Hall" or "Workspace". */
+  /** Overrides the heading; by default the confirmed room name or "Workspace". */
   readonly heading?: string;
   /** Overrides the top-right eyebrow. */
   readonly eyebrow?: string | null;
@@ -98,20 +98,29 @@ export function ArrivalArtwork({
       ? resolveArrivalMedia({ pathname: "/room/grand-hall", search: "" })
       : null;
 
+  const mediaId = resolvedMedia?.id ?? null;
+  const startImgRef = useRef<HTMLImageElement | null>(null);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
   const [startFailed, setStartFailed] = useState(false);
   const [endFailed, setEndFailed] = useState(false);
+  const [plateReady, setPlateReady] = useState(false);
   const [videoPlaying, setVideoPlaying] = useState(false);
   const [videoFailed, setVideoFailed] = useState(false);
   const [reducedMotion, setReducedMotion] = useState(() => prefersReducedMotion());
   const [animationElapsedMs] = useState(() => readThresholdElapsedMs());
-  const [videoEndedAtMount] = useState(() => hasThresholdVideoEnded());
 
   useEffect(() => {
     setStartFailed(false);
     setEndFailed(false);
-    setVideoPlaying(false);
     setVideoFailed(false);
-  }, [resolvedMedia?.id]);
+    const el = startImgRef.current;
+    // If the preloaded or cached plate is already decoded in memory, show it on
+    // Frame 0 with zero delay; otherwise keep opacity 0 until decode finishes
+    // so a late-resolved room silk-dissolves in without progressive scanlines.
+    setPlateReady(el !== null && el.complete && el.naturalWidth > 0);
+    const vid = videoRef.current;
+    setVideoPlaying(vid !== null && !vid.paused && vid.readyState >= 2);
+  }, [mediaId]);
 
   useEffect(() => {
     if (typeof window === "undefined" || typeof window.matchMedia !== "function") return undefined;
@@ -123,14 +132,13 @@ export function ArrivalArtwork({
   }, []);
 
   const showStart = resolvedMedia !== null && !startFailed;
-  const endSrc = showStart && !endFailed ? resolvedMedia.endSrc : null;
   const viewportWidth = typeof window !== "undefined" ? window.innerWidth : 1024;
   const dpr = typeof window !== "undefined" && Number.isFinite(window.devicePixelRatio) && window.devicePixelRatio > 0
     ? window.devicePixelRatio
     : 1;
   const isNarrow = viewportWidth <= 768;
   const isUhdDesktop = viewportWidth > 1024 && viewportWidth * dpr >= 2400;
-  const videoSrc = resolvedMedia === null || reducedMotion || videoFailed || videoEndedAtMount
+  const videoSrc = !showStart || reducedMotion || videoFailed
     ? null
     : isNarrow
       ? (resolvedMedia.videoMobileSrc ?? resolvedMedia.videoDesktopSrc)
@@ -138,17 +146,33 @@ export function ArrivalArtwork({
         ? resolvedMedia.videoUhdSrc
         : resolvedMedia.videoDesktopSrc;
 
+  // Never run a competing CSS end-plate crossfade beneath an active cinema video:
+  // Frame 0 of the video is pixel-locked to `startSrc`, and the video owns the
+  // entire smooth lighting awakening. Render `endSrc` only when reduced motion
+  // is active (calm illuminated still) or as a graceful fallback if video fails.
+  const endPlateSrc = showStart && videoSrc === null && !endFailed ? resolvedMedia.endSrc : null;
+  const primarySrc = reducedMotion && endPlateSrc !== null
+    ? endPlateSrc
+    : resolvedMedia?.startSrc ?? "";
+  const primarySrcSet = reducedMotion && endPlateSrc !== null && resolvedMedia?.endSrcSet !== null && resolvedMedia?.endSrcSet !== undefined
+    ? resolvedMedia.endSrcSet
+    : resolvedMedia?.startSrcSet ?? "";
+
   const displayEyebrow = eyebrow !== undefined
     ? eyebrow
     : resolvedMedia?.venueEyebrow ?? (isGrandHall ? "TRADES HALL · GLASGOW" : null);
 
-  const venueImageAttr = !showStart
-    ? "none"
-    : resolvedMedia.id === ATELIER_PLATE.id
-      ? "atelier"
-      : resolvedMedia.id;
-
+  const venueImageAttr = !showStart ? "none" : resolvedMedia.id;
   const showLegacyNote = showPhotoNote && showStart && isGrandHall && resolvedMedia.id === "grand-hall";
+
+  const handlePrimaryLoad = (): void => {
+    const el = startImgRef.current;
+    if (el !== null && typeof el.decode === "function") {
+      void el.decode().then(() => { setPlateReady(true); }, () => { setPlateReady(true); });
+    } else {
+      setPlateReady(true);
+    }
+  };
 
   return (
     <div
@@ -159,7 +183,9 @@ export function ArrivalArtwork({
     >
       {showStart && (
         <div
+          key={resolvedMedia.id}
           className="vv-arrival__media"
+          data-ready={plateReady ? "true" : "false"}
           aria-hidden="true"
           style={{
             backgroundImage: `url("${resolvedMedia.lqipDataUri}")`,
@@ -168,21 +194,23 @@ export function ArrivalArtwork({
           }}
         >
           <img
+            ref={startImgRef}
             className="vv-arrival__plate vv-arrival__plate--start"
             alt=""
-            src={resolvedMedia.startSrc}
-            srcSet={resolvedMedia.startSrcSet}
+            src={primarySrc}
+            srcSet={primarySrcSet}
             sizes="100vw"
             decoding="sync"
             {...({ fetchpriority: "high" } as { readonly fetchpriority: string })}
             style={{ objectPosition: resolvedMedia.objectPosition }}
+            onLoad={handlePrimaryLoad}
             onError={() => { setStartFailed(true); }}
           />
-          {endSrc !== null && (
+          {endPlateSrc !== null && !reducedMotion && (
             <img
               className="vv-arrival__plate vv-arrival__plate--end"
               alt=""
-              src={endSrc}
+              src={endPlateSrc}
               srcSet={resolvedMedia.endSrcSet ?? undefined}
               sizes="100vw"
               decoding="async"
@@ -195,6 +223,8 @@ export function ArrivalArtwork({
           )}
           {videoSrc !== null && (
             <video
+              key={videoSrc}
+              ref={videoRef}
               className="vv-arrival__video"
               data-playing={videoPlaying ? "true" : "false"}
               src={videoSrc}
@@ -203,25 +233,24 @@ export function ArrivalArtwork({
               playsInline
               preload="auto"
               style={{ objectPosition: resolvedMedia.objectPosition }}
-              onLoadedMetadata={(event) => {
-                const resume = readThresholdVideoResumeSec(event.currentTarget.duration);
-                if (resume > 0.05) event.currentTarget.currentTime = resume;
-              }}
-              onTimeUpdate={(event) => {
-                recordThresholdVideoProgress(event.currentTarget.currentTime, event.currentTarget.ended);
+              onLoadedData={(event) => {
+                const v = event.currentTarget;
+                if (!v.paused && v.readyState >= 2) setVideoPlaying(true);
               }}
               onPlaying={() => { setVideoPlaying(true); }}
-              onEnded={() => {
-                setVideoPlaying(true);
-                recordThresholdVideoProgress(Infinity, true);
+              onTimeUpdate={(event) => {
+                if (!videoPlaying && event.currentTarget.currentTime > 0) setVideoPlaying(true);
               }}
+              onEnded={() => { setVideoPlaying(true); }}
               onError={() => { setVideoFailed(true); }}
             />
           )}
-          <div
-            className="vv-arrival__sheen"
-            style={{ animationDelay: `${String(Math.round(180 - animationElapsedMs))}ms` }}
-          />
+          {videoSrc === null && (
+            <div
+              className="vv-arrival__sheen"
+              style={{ animationDelay: `${String(Math.round(180 - animationElapsedMs))}ms` }}
+            />
+          )}
         </div>
       )}
       <div className="vv-arrival__shade" aria-hidden="true" />

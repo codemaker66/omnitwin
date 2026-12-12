@@ -1,6 +1,6 @@
 /* Living Threshold — one continuous architectural arrival stage from first
    paint through route load, bootstrap, shader precompile and first GPU frame.
-   All motion stays on the compositor thread (transform & opacity only). */
+   All motion stays strictly on the GPU compositor thread (transform & opacity). */
 
 .vv-arrival {
   position: relative;
@@ -13,12 +13,12 @@
   padding: clamp(22px, 3.6vw, 48px);
   overflow: hidden;
   color: #fbf5e9;
-  background: #120e0b;
+  background: #0e0b09;
   opacity: 1;
   transform: scale(1);
   transition:
-    opacity 620ms cubic-bezier(0.22, 1, 0.36, 1),
-    transform 620ms cubic-bezier(0.22, 1, 0.36, 1);
+    opacity 760ms cubic-bezier(0.16, 1, 0.3, 1),
+    transform 760ms cubic-bezier(0.16, 1, 0.3, 1);
   will-change: opacity, transform;
 }
 
@@ -33,8 +33,16 @@
 
 .vv-arrival[data-revealing="true"] {
   opacity: 0;
-  transform: scale(1.018);
+  transform: scale(1.022);
   pointer-events: none;
+}
+
+/* Silent dark underlay rendered beneath the persistent PlannerThreshold while
+   lazy route chunks or bootstrap state settle. */
+.vv-arrival-underlay {
+  position: fixed;
+  inset: 0;
+  background: #0e0b09;
 }
 
 .vv-arrival__media {
@@ -42,12 +50,18 @@
   inset: 0;
   z-index: -2;
   overflow: hidden;
-  background-color: #120e0b;
+  background-color: #0e0b09;
   background-size: cover;
   background-repeat: no-repeat;
-  transform-origin: 54% 48%;
-  animation: vv-threshold-drift 14s cubic-bezier(0.22, 0.61, 0.36, 1) forwards;
-  will-change: transform;
+  transform-origin: 50% 48%;
+  opacity: 0;
+  transition: opacity 560ms cubic-bezier(0.22, 1, 0.36, 1);
+  animation: vv-threshold-drift 18s cubic-bezier(0.22, 0.61, 0.36, 1) forwards;
+  will-change: transform, opacity;
+}
+
+.vv-arrival__media[data-ready="true"] {
+  opacity: 1;
 }
 
 .vv-arrival__plate,
@@ -62,20 +76,21 @@
 .vv-arrival__plate,
 .vv-arrival__video {
   object-fit: cover;
-  object-position: 52% 44%;
+  object-position: 50% 46%;
 }
 
-/* Pixel-locked dusk -> golden chandelier/frieze awakening (GPU compositor only). */
+/* Fallback illumination crossfade when video is unavailable (never rendered
+   alongside an active cinema video). */
 .vv-arrival__plate--end {
   opacity: 0;
-  animation: vv-threshold-awaken 3.8s cubic-bezier(0.32, 0, 0.22, 1) 240ms forwards;
+  animation: vv-threshold-awaken 5.5s cubic-bezier(0.32, 0, 0.22, 1) 240ms forwards;
   will-change: opacity;
 }
 
-/* Hardware-decoded Higgsfield awakening clip fades cleanly over the poster. */
+/* Hardware-decoded awakening film pixel-locked to Frame 0 of the poster. */
 .vv-arrival__video {
   opacity: 0;
-  transition: opacity 280ms ease;
+  transition: opacity 180ms ease;
   will-change: opacity;
 }
 
@@ -83,21 +98,21 @@
   opacity: 1;
 }
 
-/* Subtle warm atmospheric shimmer sweeping across the upper hall light. */
+/* Subtle warm atmospheric shimmer for photographic still rooms (Saloon, etc.). */
 .vv-arrival__sheen {
   pointer-events: none;
   background: radial-gradient(
     75% 65% at 62% 28%,
-    rgb(240 189 124 / 16%),
-    rgb(201 138 91 / 5%) 42%,
+    rgb(240 189 124 / 14%),
+    rgb(201 138 91 / 4%) 42%,
     transparent 72%
   );
   opacity: 0;
-  animation: vv-threshold-sheen 4.4s cubic-bezier(0.32, 0, 0.22, 1) 180ms forwards;
+  animation: vv-threshold-sheen 5.2s cubic-bezier(0.32, 0, 0.22, 1) 180ms forwards;
   will-change: opacity;
 }
 
-/* Edge framing keeps the dome, chandeliers and arched windows unobstructed
+/* Edge framing keeps the dome, chandeliers and arched windows crystal clear
    while guaranteeing high-contrast legibility in the top bar and lower-left. */
 .vv-arrival__shade {
   position: absolute;
@@ -105,12 +120,16 @@
   z-index: -1;
   pointer-events: none;
   background:
-    linear-gradient(180deg, rgb(14 11 9 / 58%) 0%, transparent 24%, transparent 56%, rgb(14 11 9 / 84%) 100%),
-    linear-gradient(90deg, rgb(14 11 9 / 72%) 0%, rgb(14 11 9 / 28%) 34%, transparent 64%);
+    linear-gradient(180deg, rgb(12 9 7 / 56%) 0%, transparent 22%, transparent 58%, rgb(12 9 7 / 86%) 100%),
+    linear-gradient(90deg, rgb(12 9 7 / 70%) 0%, rgb(12 9 7 / 24%) 36%, transparent 66%);
 }
 
+/* Pure Architectural Obsidian Velvet when no real room is known yet — luxury
+   stillness without ever fabricating another building. */
 .vv-arrival:not(.vv-arrival--photographed) {
-  background: radial-gradient(ellipse at 72% 24%, #2d2219, #120e0b 68%);
+  background:
+    radial-gradient(ellipse 72% 54% at 60% 24%, rgb(201 138 91 / 12%) 0%, transparent 64%),
+    radial-gradient(ellipse 88% 72% at 50% 40%, #1c1510 0%, #0e0b09 72%);
 }
 
 .vv-arrival__header {
@@ -139,6 +158,7 @@
 .vv-arrival__eyebrow-mark {
   color: rgb(235 211 166 / 86%);
   font-weight: 500;
+  animation: vv-eyebrow-enter 420ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .vv-arrival a {
@@ -158,26 +178,28 @@
   gap: 24px;
 }
 
+/* Wide single-line editorial measure keeps the heading, hairline rule, and
+   activity pill locked on a steady baseline as room identity confirms. */
 .vv-arrival__welcome {
-  max-width: 560px;
+  max-width: 780px;
 }
 
 .vv-arrival__rule {
   display: block;
-  width: 34px;
+  width: 36px;
   height: 1px;
   margin-bottom: 14px;
   background: #c98a5b;
-  opacity: 0.85;
+  opacity: 0.88;
 }
 
 .vv-arrival h1 {
   margin: 0;
   color: #fbf5e9;
   font-family: var(--house-serif, "Newsreader", Georgia, serif);
-  font-size: clamp(28px, 3.6vw, 48px);
+  font-size: clamp(26px, 3vw, 42px);
   font-weight: 400;
-  line-height: 1.06;
+  line-height: 1.08;
   letter-spacing: -0.02em;
   text-wrap: balance;
 }
@@ -186,11 +208,12 @@
   display: inline-flex;
   align-items: center;
   gap: 10px;
+  min-height: 44px;
   margin-top: 18px;
   padding: 7px 16px 7px 10px;
   border: 1px solid rgb(220 164 117 / 28%);
   border-radius: 999px;
-  background: rgb(18 14 11 / 82%);
+  background: rgb(16 12 10 / 82%);
   color: #f4ead9;
   font-family: var(--house-sans, "Inter", system-ui, sans-serif);
   font-size: 13px;
@@ -224,7 +247,7 @@
 
 @keyframes vv-threshold-drift {
   from { transform: scale(1); }
-  to { transform: scale(1.045); }
+  to { transform: scale(1.032); }
 }
 
 @keyframes vv-threshold-awaken {
@@ -235,7 +258,12 @@
 @keyframes vv-threshold-sheen {
   0% { opacity: 0; }
   45% { opacity: 1; }
-  100% { opacity: 0.38; }
+  100% { opacity: 0.32; }
+}
+
+@keyframes vv-eyebrow-enter {
+  from { opacity: 0; }
+  to { opacity: 1; }
 }
 
 @media (max-width: 720px) {
@@ -255,9 +283,9 @@
   height: 100svh;
   max-height: none;
   overflow: auto;
-  background: #120e0b;
+  background: #0e0b09;
 }
-.planner-arrival::backdrop { background: #120e0b; }
+.planner-arrival::backdrop { background: #0e0b09; }
 
 .vv-arrival__enter {
   display: inline-flex;
@@ -288,13 +316,17 @@
   .vv-arrival__media {
     animation: none;
     transform: none;
+    transition: opacity 160ms ease;
   }
   .vv-arrival__plate--end {
     animation: none;
-    opacity: 0.96;
+    opacity: 1;
   }
   .vv-arrival__sheen {
     animation: none;
-    opacity: 0.25;
+    opacity: 0.2;
+  }
+  .vv-arrival__eyebrow-mark {
+    animation: none;
   }
 }
