@@ -1,4 +1,5 @@
-import { readFile } from "node:fs/promises";
+import { realpathSync } from "node:fs";
+import { readFile, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { z } from "zod";
@@ -13,6 +14,14 @@ import { z } from "zod";
 // refusal among them (audit api-schema-db-2). The API step writes Vitest's JSON
 // report; this reads it and fails unless every file named here is in the
 // report and ran every test it has written (an it.todo is not yet a test).
+//
+// CI runs the API's test files in shards, one job each (Vitest's --shard), so
+// no one report holds every suite. Each shard runs this with --shard: a suite
+// in that shard's report must have run every test, and a suite that is not in
+// it is another shard's. The shard writes what it found as a receipt, and
+// .github/scripts/api-required-suites.mjs then requires every suite named here
+// to have run in full in exactly one shard. Without --shard the one report
+// must hold them all, as it does for a run of the whole package.
 //
 // The list is explicit on purpose. A suite that needs no database is never
 // caught by a file-name pattern, and a new database suite joins by being named
@@ -186,6 +195,37 @@ function normalizedPath(path: string): string {
   return process.platform === "win32" ? absolute.toLowerCase() : absolute;
 }
 
+type ReportedFile = z.infer<typeof VitestJsonReportSchema>["testResults"][number];
+
+/** Why a suite that is in the report did not run every test it has written; null when it did. */
+function reportedShortfall(file: string, result: ReportedFile): SuiteShortfall | null {
+  if (result.assertionResults.length === 0) {
+    const message = result.message?.trim() ?? "";
+    return { file, reason: message === "" ? "ran no tests" : `ran no tests: ${message}` };
+  }
+  const unrun = result.assertionResults.filter((assertion) =>
+    !RAN.has(assertion.status) && assertion.status !== NOT_YET_WRITTEN);
+  const first = unrun[0];
+  if (first !== undefined) {
+    const statuses = [...new Set(unrun.map((assertion) => assertion.status))].join(", ");
+    return { file, reason: `did not run ${String(unrun.length)} of ${String(result.assertionResults.length)} tests `
+      + `(${statuses}), the first being "${first.fullName ?? "an unnamed test"}"` };
+  }
+  if (!result.assertionResults.some((assertion) => RAN.has(assertion.status))) {
+    return { file, reason: "ran no tests: every test in it is a todo" };
+  }
+  return null;
+}
+
+/** The report's files by path, or null when it is not a Vitest JSON report. */
+function reportedFiles(report: unknown): Map<string, ReportedFile> | null {
+  const parsed = VitestJsonReportSchema.safeParse(report);
+  if (!parsed.success) return null;
+  return new Map(parsed.data.testResults.map((result) => [normalizedPath(result.name), result]));
+}
+
+const NOT_A_REPORT: SuiteShortfall = { file: "(report)", reason: "is not a Vitest JSON report" };
+
 /**
  * Every required suite that is absent from the report, ran none of its tests,
  * or left any test skipped or pending. Empty when all of them ran in full.
@@ -195,9 +235,8 @@ export function requiredSuiteShortfalls(
   root: string = apiRoot,
   required: readonly string[] = REQUIRED_POSTGRES_TEST_FILES,
 ): SuiteShortfall[] {
-  const parsed = VitestJsonReportSchema.safeParse(report);
-  if (!parsed.success) return [{ file: "(report)", reason: "is not a Vitest JSON report" }];
-  const byFile = new Map(parsed.data.testResults.map((result) => [normalizedPath(result.name), result]));
+  const byFile = reportedFiles(report);
+  if (byFile === null) return [NOT_A_REPORT];
   const shortfalls: SuiteShortfall[] = [];
   for (const file of required) {
     const result = byFile.get(normalizedPath(resolve(root, file)));
@@ -205,60 +244,176 @@ export function requiredSuiteShortfalls(
       shortfalls.push({ file, reason: "is not in the report: renamed, deleted or left out of the run" });
       continue;
     }
-    if (result.assertionResults.length === 0) {
-      const message = result.message?.trim() ?? "";
-      shortfalls.push({ file, reason: message === "" ? "ran no tests" : `ran no tests: ${message}` });
-      continue;
-    }
-    const unrun = result.assertionResults.filter((assertion) =>
-      !RAN.has(assertion.status) && assertion.status !== NOT_YET_WRITTEN);
-    const first = unrun[0];
-    if (first !== undefined) {
-      const statuses = [...new Set(unrun.map((assertion) => assertion.status))].join(", ");
-      shortfalls.push({ file, reason: `did not run ${String(unrun.length)} of ${String(result.assertionResults.length)} tests `
-        + `(${statuses}), the first being "${first.fullName ?? "an unnamed test"}"` });
-    } else if (!result.assertionResults.some((assertion) => RAN.has(assertion.status))) {
-      shortfalls.push({ file, reason: "ran no tests: every test in it is a todo" });
-    }
+    const shortfall = reportedShortfall(file, result);
+    if (shortfall !== null) shortfalls.push(shortfall);
   }
   return shortfalls;
 }
 
-/** Reads the report at `reportPath` and answers the exit code: 0 when every required suite ran. */
-export async function checkRequiredPostgresSuites(reportPath: string): Promise<number> {
-  let report: unknown;
+/** What one shard's report shows of the required suites. */
+export interface ShardRequiredSuites {
+  /** The required suites in this shard's report that ran every test. */
+  readonly ranInFull: readonly string[];
+  /** The required suites in this shard's report that did not. */
+  readonly shortfalls: readonly SuiteShortfall[];
+}
+
+/**
+ * One shard's share of the required suites. A suite that is not in this
+ * shard's report is another shard's to run, so it is neither counted nor a
+ * shortfall here: the union check requires it of the shards together.
+ */
+export function requiredSuitesInShard(
+  report: unknown,
+  root: string = apiRoot,
+  required: readonly string[] = REQUIRED_POSTGRES_TEST_FILES,
+): ShardRequiredSuites {
+  const byFile = reportedFiles(report);
+  if (byFile === null) return { ranInFull: [], shortfalls: [NOT_A_REPORT] };
+  const ranInFull: string[] = [];
+  const shortfalls: SuiteShortfall[] = [];
+  for (const file of required) {
+    const result = byFile.get(normalizedPath(resolve(root, file)));
+    if (result === undefined) continue;
+    const shortfall = reportedShortfall(file, result);
+    if (shortfall === null) ranInFull.push(file);
+    else shortfalls.push(shortfall);
+  }
+  return { ranInFull, shortfalls };
+}
+
+/** A shard's place among the jobs that share the API's test files, as Vitest's --shard counts it. */
+export interface Shard {
+  readonly index: number;
+  readonly count: number;
+}
+
+/** Reads `2/4` as shard 2 of 4; null for anything else. */
+export function parseShard(text: string): Shard | null {
+  const match = /^([1-9]\d{0,2})\/([1-9]\d{0,2})$/u.exec(text);
+  if (match === null) return null;
+  const index = Number(match[1]);
+  const count = Number(match[2]);
+  return index <= count ? { index, count } : null;
+}
+
+/**
+ * What a shard hands to the union check. `required` is the whole list, so the
+ * union check can require that the shards agree on it and that between them
+ * they ran every suite on it.
+ */
+export interface ShardReceipt extends ShardRequiredSuites {
+  readonly schemaVersion: 1;
+  readonly shard: Shard;
+  /** The hosted run this shard ran in, so a receipt from another run or commit is refused. */
+  readonly runId: string | null;
+  readonly runAttempt: string | null;
+  readonly commitSha: string | null;
+  readonly required: readonly string[];
+}
+
+async function readReport(reportPath: string): Promise<{ report: unknown } | null> {
   try {
-    report = JSON.parse(await readFile(reportPath, "utf8"));
+    return { report: JSON.parse(await readFile(reportPath, "utf8")) };
   } catch (error) {
     const why = error instanceof Error ? error.message : "unreadable";
     process.stderr.write(`No readable Vitest JSON report at ${reportPath} (${why}); nothing shows the required PostgreSQL suites ran.\n`);
-    return 1;
+    return null;
   }
-  const shortfalls = requiredSuiteShortfalls(report);
-  if (shortfalls.length === 0) {
-    process.stdout.write(`All ${String(REQUIRED_POSTGRES_TEST_FILES.length)} required PostgreSQL suites ran every test.\n`);
-    return 0;
-  }
+}
+
+function writeShortfalls(shortfalls: readonly SuiteShortfall[]): void {
   process.stderr.write(`${String(shortfalls.length)} required PostgreSQL suite(s) did not run in full:\n`);
   for (const shortfall of shortfalls) process.stderr.write(`  ${shortfall.file} ${shortfall.reason}\n`);
   process.stderr.write("Each skips itself when its VENVIEWER_*_TEST_DATABASE_URL is unset: create its database "
     + "and set its variable in the API step of .github/workflows/ci.yml (the list names both).\n");
+}
+
+/** Reads the report at `reportPath` and answers the exit code: 0 when every required suite ran. */
+export async function checkRequiredPostgresSuites(reportPath: string): Promise<number> {
+  const read = await readReport(reportPath);
+  if (read === null) return 1;
+  const shortfalls = requiredSuiteShortfalls(read.report);
+  if (shortfalls.length === 0) {
+    process.stdout.write(`All ${String(REQUIRED_POSTGRES_TEST_FILES.length)} required PostgreSQL suites ran every test.\n`);
+    return 0;
+  }
+  writeShortfalls(shortfalls);
   return 1;
 }
 
-const entry = process.argv[1];
-if (entry !== undefined && import.meta.url === pathToFileURL(resolve(entry)).href) {
-  const reportPath = process.argv[2];
-  if (reportPath === undefined) {
-    process.stderr.write("Usage: tsx src/scripts/check-required-postgres-suites.ts <vitest-json-report>\n");
-    process.exitCode = 2;
-  } else {
-    void checkRequiredPostgresSuites(resolve(reportPath)).then(
-      (code) => { process.exitCode = code; },
-      (error: unknown) => {
-        process.stderr.write(`${error instanceof Error ? error.message : "The required PostgreSQL suite check failed"}\n`);
-        process.exitCode = 1;
-      },
-    );
+/**
+ * One shard's check. Writes the receipt at `receiptPath` whenever the report
+ * can be read, shortfalls included, and answers the exit code: 0 when every
+ * required suite in this shard's report ran every test.
+ */
+export async function checkRequiredPostgresSuitesInShard(
+  reportPath: string,
+  shard: Shard,
+  receiptPath: string,
+  environment: Readonly<Record<string, string | undefined>> = process.env,
+): Promise<number> {
+  const read = await readReport(reportPath);
+  if (read === null) return 1;
+  const found = requiredSuitesInShard(read.report);
+  const receipt: ShardReceipt = {
+    schemaVersion: 1,
+    shard,
+    runId: environment["GITHUB_RUN_ID"] ?? null,
+    runAttempt: environment["GITHUB_RUN_ATTEMPT"] ?? null,
+    commitSha: environment["GITHUB_SHA"] ?? null,
+    required: REQUIRED_POSTGRES_TEST_FILES,
+    ranInFull: found.ranInFull,
+    shortfalls: found.shortfalls,
+  };
+  await writeFile(receiptPath, `${JSON.stringify(receipt, null, 2)}\n`);
+  if (found.shortfalls.length === 0) {
+    process.stdout.write(`Shard ${String(shard.index)} of ${String(shard.count)}: ${String(found.ranInFull.length)} of the `
+      + `${String(REQUIRED_POSTGRES_TEST_FILES.length)} required PostgreSQL suites are in this shard's report, and each ran every test.\n`);
+    return 0;
   }
+  writeShortfalls(found.shortfalls);
+  return 1;
+}
+
+const USAGE = "Usage: tsx src/scripts/check-required-postgres-suites.ts [--shard <index>/<count> --receipt <file>] <vitest-json-report>\n";
+
+/** Runs the check the command line asks for; 2 when the command line is not one of the two forms. */
+export async function runFromArguments(argv: readonly string[]): Promise<number> {
+  if (argv.length === 1 && argv[0] !== undefined && !argv[0].startsWith("--")) {
+    return checkRequiredPostgresSuites(resolve(argv[0]));
+  }
+  const [shardFlag, shardText, receiptFlag, receiptPath, reportPath] = argv;
+  const shard = shardFlag === "--shard" && shardText !== undefined ? parseShard(shardText) : null;
+  if (argv.length !== 5 || shard === null || receiptFlag !== "--receipt" || receiptPath === undefined
+    || reportPath === undefined || reportPath.startsWith("--")) {
+    process.stderr.write(USAGE);
+    return 2;
+  }
+  return checkRequiredPostgresSuitesInShard(resolve(reportPath), shard, resolve(receiptPath));
+}
+
+/**
+ * Whether node was started with this file. Node names the main module by its
+ * real path, so a start through a linked folder is compared by real path too:
+ * taken for an import, the file would check nothing and still exit 0.
+ */
+export function startedWithThisFile(entry: string | undefined, moduleUrl: string): boolean {
+  if (entry === undefined) return false;
+  if (moduleUrl === pathToFileURL(resolve(entry)).href) return true;
+  try {
+    return moduleUrl === pathToFileURL(realpathSync(resolve(entry))).href;
+  } catch {
+    return false;
+  }
+}
+
+if (startedWithThisFile(process.argv[1], import.meta.url)) {
+  void runFromArguments(process.argv.slice(2)).then(
+    (code) => { process.exitCode = code; },
+    (error: unknown) => {
+      process.stderr.write(`${error instanceof Error ? error.message : "The required PostgreSQL suite check failed"}\n`);
+      process.exitCode = 1;
+    },
+  );
 }

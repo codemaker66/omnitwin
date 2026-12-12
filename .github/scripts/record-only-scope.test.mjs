@@ -5,6 +5,8 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { BROWSER_POLICY } from '../gpu/reconcile-browser.mjs';
+import { RECEIPT_FILE, verdictLine } from './api-required-suites.mjs';
 import { decideFromGit, isRecordPath, recordOnly, RECORD_ONLY_POLICY } from './record-only-scope.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -275,6 +277,7 @@ function scriptOf(job, name) {
 
 const JOBS = jobsOf(WORKFLOW);
 const PLAIN = "needs.changes.outputs.record_only != 'true'";
+const TRUST_STEP = 'Is this a pull request into the default branch that leaves .github as it was on its base?';
 
 test('the workflow keeps the names that the ruleset, the Deploy workflow and the house tools read', () => {
   assert.match(WORKFLOW, /^name: CI$/mu);
@@ -285,30 +288,40 @@ test('the workflow keeps the names that the ruleset, the Deploy workflow and the
 
 test('every job waits for the scope decision, and the two gates that must never be skipped by accident always run', () => {
   assert.deepEqual([...JOBS.keys()], ['changes', 'audit', 'lint', 'typecheck', 'build', 'native-image', 'test-db-gates', 'test-packages',
-    'test-web', 'test-api', 'test', 'e2e', 'gate-tooling', 'survey-tools', 'gpu-scope', 'gpu-required', 'browser-gate']);
+    'test-web', 'test-api', 'test-api-suites', 'test', 'e2e', 'gate-tooling', 'survey-tools', 'gpu-scope', 'gpu-required', 'browser-gate']);
   for (const [key, job] of JOBS) {
     const tie = { needs: job.needs, condition: job.condition };
     if (key === 'changes') assert.deepEqual(tie, { needs: null, condition: null }, key);
-    else if (key === 'test') assert.deepEqual(tie, { needs: '[changes, test-db-gates, test-packages, test-web, test-api]', condition: 'always()' }, key);
+    else if (key === 'test') assert.deepEqual(tie, { needs: '[changes, test-db-gates, test-packages, test-web, test-api, test-api-suites]', condition: 'always()' }, key);
     else if (key === 'browser-gate') assert.deepEqual(tie, { needs: '[changes, gate-tooling, e2e, gpu-scope, gpu-required]',
       condition: "${{ always() && !(needs.changes.result == 'success' && needs.changes.outputs.record_only == 'true') }}" }, key);
     else if (key === 'gpu-required') assert.deepEqual(tie, { needs: '[gate-tooling, gpu-scope]', condition: "needs.gpu-scope.outputs.required == 'true'" }, key);
+    // Two jobs wait for another job as well as for the scope decision. When the job they wait
+    // for fails they are skipped, and each has a job that always runs and refuses for it: Test
+    // needs both API jobs, and the browser release gate needs the tooling and the shards.
+    else if (key === 'test-api-suites') assert.deepEqual(tie, { needs: '[changes, test-api]', condition: PLAIN }, key);
+    else if (key === 'e2e') assert.deepEqual(tie, { needs: '[changes, gate-tooling]', condition: PLAIN }, key);
     else assert.deepEqual(tie, { needs: 'changes', condition: PLAIN }, key);
   }
+  // A job or step marked to carry on after an error ends as a success whatever it found: a
+  // shard with a failed test would pass, and so would the checks that read its results.
+  assert.doesNotMatch(WORKFLOW, /continue-on-error/u);
 });
 
-test('the scope job says records only on all three conditions, and only for a pull request', () => {
+test('the scope job says records only on all three conditions, and only for a pull request into the default branch', () => {
   const job = JOBS.get('changes');
   const text = job.lines.join('\n');
   assert.match(text, /^ {6}record_only: \$\{\{ steps\.trust\.outputs\.trusted == 'true' && steps\.scope\.outputs\.record_only == 'true' && steps\.source\.outputs\.passed == 'true' \}\}$/mu);
   const conditionOf = (name) => stepOf(job, name).find((line) => line.startsWith('        if: '))?.slice(12) ?? null;
   const idOf = (name) => stepOf(job, name).find((line) => line.startsWith('        id: '))?.slice(12) ?? null;
   const steps = job.lines.filter((line) => line.startsWith('      - name: ')).map((line) => line.slice(14));
-  assert.deepEqual(steps, ['Checkout the head commit', 'Is this a pull request that leaves .github as it was on its base?', 'Setup Node.js',
+  assert.deepEqual(steps, ['Checkout the head commit', TRUST_STEP, 'Setup Node.js',
     'Does the change touch anything but plain record files?', 'Does the head still pass the committed-source policy?']);
   assert.deepEqual(steps.map(conditionOf), ["github.event_name == 'pull_request'", "github.event_name == 'pull_request'",
     "steps.trust.outputs.trusted == 'true'", "steps.trust.outputs.trusted == 'true'", "steps.scope.outputs.record_only == 'true'"]);
   assert.deepEqual(steps.map(idOf), [null, 'trust', null, 'scope', 'source']);
+  // The trust step is told the default branch by the event, never by the pull request's files.
+  assert.ok(stepOf(job, TRUST_STEP).includes('          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}'));
   // The rule is given the base the shell chose, and nothing else decides for it.
   assert.ok(stepOf(job, steps[3]).includes('        run: node .github/scripts/record-only-scope.mjs --base "$BASE_SHA" --head "$GITHUB_SHA"'));
   assert.ok(stepOf(job, steps[3]).includes('          BASE_SHA: ${{ steps.trust.outputs.base }}'));
@@ -331,26 +344,31 @@ function needsBash(t) {
   return false;
 }
 
-/** Runs one of the workflow's own script blocks in `cwd`, as Actions does (bash -e), and returns what it wrote to GITHUB_OUTPUT. */
-function runStep(script, cwd, env = {}) {
+/**
+ * Runs one of the workflow's own script blocks in `cwd`, as Actions does (bash -e, with
+ * `-o pipefail` as well for a step that says `shell: bash`), and returns what it wrote to GITHUB_OUTPUT.
+ */
+function runStep(script, cwd, env = {}, flags = []) {
   const outputDir = mkdtempSync(join(tmpdir(), 'record-scope-step-'));
   const outputFile = join(outputDir, 'github-output');
   writeFileSync(outputFile, '');
-  const result = spawnSync(BASH, ['-e', '-c', script], { cwd, encoding: 'utf8', env: { ...process.env, ...env, GITHUB_OUTPUT: outputFile } });
+  const result = spawnSync(BASH, ['-e', ...flags, '-c', script], { cwd, encoding: 'utf8', env: { ...process.env, ...env, GITHUB_OUTPUT: outputFile } });
   const outputs = Object.fromEntries(readFileSync(outputFile, 'utf8').split('\n').filter(Boolean).map((line) => [line.slice(0, line.indexOf('=')), line.slice(line.indexOf('=') + 1)]));
   rmSync(outputDir, { recursive: true, force: true });
   return { status: result.status, outputs, stdout: result.stdout, stderr: result.stderr };
 }
 
-test('the workflow\'s own base check: only a two-parent merge that leaves .github alone is trusted', (t) => {
+test('the workflow\'s own base check: only a two-parent merge into the default branch that leaves .github alone is trusted', (t) => {
   if (!needsBash(t)) return;
-  const script = scriptOf(JOBS.get('changes'), 'Is this a pull request that leaves .github as it was on its base?');
+  const script = scriptOf(JOBS.get('changes'), TRUST_STEP);
   const origin = repository('record-scope-origin-'); t.after(origin.cleanup);
   origin.git('config', 'uploadpack.allowAnySHA1InWant', 'true');
   origin.commit({ '.github/workflows/ci.yml': 'name: CI\n', 'packages/web/src/App.tsx': 'export const app = 1;\n', 'docs/state/tasks.md': 'row\n' }, 'start');
   const main = origin.git('rev-parse', '--abbrev-ref', 'HEAD');
-  const branchFrom = (name, files) => {
-    origin.git('checkout', '--quiet', '-b', name, main);
+  // What the runner sets for a pull request into the default branch.
+  const intoDefault = { GITHUB_BASE_REF: main, DEFAULT_BRANCH: main };
+  const branchFrom = (name, files, from = main) => {
+    origin.git('checkout', '--quiet', '-b', name, from);
     origin.commit(files, name);
     origin.git('checkout', '--quiet', main);
   };
@@ -360,9 +378,9 @@ test('the workflow\'s own base check: only a two-parent merge that leaves .githu
   // The base branch moves on, and touches .github itself, before any of them is merged.
   const base = origin.commit({ 'packages/api/src/server.ts': 'export const port = 1;\n', '.github/dependabot.yml': 'version: 2\n' }, 'base moves on');
 
-  // What Actions checks out for a pull request: one commit, the merge of the branch into the base.
-  const checkoutOfMerge = (branch) => {
-    origin.git('checkout', '--quiet', '--detach', base);
+  // What Actions checks out for a pull request: one commit, the merge of the branch into its base.
+  const checkoutOfMerge = (branch, onto = base) => {
+    origin.git('checkout', '--quiet', '--detach', onto);
     origin.git('merge', '--quiet', '--no-ff', '--no-edit', branch);
     const merge = origin.git('rev-parse', 'HEAD');
     origin.git('update-ref', `refs/pull/${branch}/merge`, merge);
@@ -379,14 +397,14 @@ test('the workflow\'s own base check: only a two-parent merge that leaves .githu
 
   const records = checkoutOfMerge('records');
   assert.throws(() => records.git('cat-file', '-e', `${base}^{commit}`), 'a one-commit checkout does not hold the base yet');
-  const trusted = runStep(script, records.clone);
+  const trusted = runStep(script, records.clone, intoDefault);
   assert.deepEqual({ status: trusted.status, outputs: trusted.outputs }, { status: 0, outputs: { trusted: 'true', base } }, trusted.stderr);
   // The step fetched the base, so the rule can compare, and the rule agrees: this pull request is records only.
   assert.equal(decideFromGit(trusted.outputs.base, records.merge, records.clone).recordOnly, true);
 
   for (const branch of ['workflow', 'rule']) {
     const changed = checkoutOfMerge(branch);
-    const result = runStep(script, changed.clone);
+    const result = runStep(script, changed.clone, intoDefault);
     assert.deepEqual({ status: result.status, outputs: result.outputs }, { status: 0, outputs: { trusted: 'false', base } }, branch);
   }
 
@@ -394,12 +412,35 @@ test('the workflow\'s own base check: only a two-parent merge that leaves .githu
   const single = checkoutOfMerge('records');
   single.git('fetch', '--quiet', '--no-tags', '--depth=1', 'origin', base);
   single.git('checkout', '--quiet', '--detach', 'FETCH_HEAD');
-  const noMerge = runStep(script, single.clone);
+  const noMerge = runStep(script, single.clone, intoDefault);
   assert.deepEqual({ status: noMerge.status, outputs: noMerge.outputs }, { status: 0, outputs: { trusted: 'false', base: '' } });
   const stranded = checkoutOfMerge('records');
   stranded.git('remote', 'set-url', 'origin', pathToFileURL(join(origin.root, 'gone')).href);
-  const unfetched = runStep(script, stranded.clone);
+  const unfetched = runStep(script, stranded.clone, intoDefault);
   assert.deepEqual({ status: unfetched.status, outputs: unfetched.outputs }, { status: 0, outputs: { trusted: 'false', base } });
+
+  // A pull request into a release branch is never trusted, though it changes only a record file
+  // and leaves .github alone. A required check belongs to the head commit, and retargeting the
+  // pull request to the default branch starts no run: a records-only verdict reached against the
+  // release branch would let the fix that only the release has into master untested.
+  origin.git('checkout', '--quiet', '-b', 'release/x', base);
+  const release = origin.commit({ 'packages/api/src/hotfix.ts': 'export const fixed = true;\n' }, 'a fix only the release has');
+  origin.git('checkout', '--quiet', main);
+  branchFrom('records-for-release', { 'docs/sessions/2026-12-12.md': 'entry\n' }, 'release/x');
+  const onRelease = checkoutOfMerge('records-for-release', release);
+  const intoRelease = runStep(script, onRelease.clone, { GITHUB_BASE_REF: 'release/x', DEFAULT_BRANCH: main });
+  assert.deepEqual({ status: intoRelease.status, outputs: intoRelease.outputs }, { status: 0, outputs: { trusted: 'false', base: release } }, intoRelease.stderr);
+  assert.match(intoRelease.stdout, /^The pull request is not into the default branch, /mu);
+  // Nothing else about that checkout keeps it out: told its base is the default branch, the step trusts it.
+  assert.equal(runStep(script, onRelease.clone, intoDefault).outputs.trusted, 'true');
+
+  // A base branch that is unknown, or only looks like the default one, is not the default branch.
+  for (const told of [{ GITHUB_BASE_REF: '', DEFAULT_BRANCH: main }, { GITHUB_BASE_REF: main, DEFAULT_BRANCH: '' },
+    { GITHUB_BASE_REF: '', DEFAULT_BRANCH: '' }, { GITHUB_BASE_REF: `${main}x`, DEFAULT_BRANCH: main },
+    { GITHUB_BASE_REF: `refs/heads/${main}`, DEFAULT_BRANCH: main }, { GITHUB_BASE_REF: main.toUpperCase() === main ? main.toLowerCase() : main.toUpperCase(), DEFAULT_BRANCH: main }]) {
+    const result = runStep(script, records.clone, told);
+    assert.deepEqual({ status: result.status, outputs: result.outputs }, { status: 0, outputs: { trusted: 'false', base } }, JSON.stringify(told));
+  }
 });
 
 test('the workflow\'s own source check: records only stands when the policy accepts the head, and falls when it refuses', (t) => {
@@ -424,32 +465,34 @@ test('the workflow\'s own source check: records only stands when the policy acce
   assert.match(refused.stdout, /^::warning::The change touches only record files, but the committed-source policy refuses the head/mu);
 });
 
-test('the Test job passes only when all four parts succeeded, or the scope job succeeded, said records only and all four were skipped', (t) => {
+test('the Test job passes only when all five parts succeeded, or the scope job succeeded, said records only and all five were skipped', (t) => {
   if (!needsBash(t)) return;
   const job = JOBS.get('test');
   const step = 'Every part passed, or the change is records only';
   assert.deepEqual(stepOf(job, step).filter((line) => /^ {10}[A-Z_]+: /u.test(line)).map((line) => line.trim()), [
     'SCOPE_RESULT: ${{ needs.changes.result }}', 'RECORD_ONLY: ${{ needs.changes.outputs.record_only }}',
     'DATABASE_GATES_RESULT: ${{ needs.test-db-gates.result }}', 'PACKAGES_RESULT: ${{ needs.test-packages.result }}',
-    'WEB_RESULT: ${{ needs.test-web.result }}', 'API_RESULT: ${{ needs.test-api.result }}']);
+    'WEB_RESULT: ${{ needs.test-web.result }}', 'API_RESULT: ${{ needs.test-api.result }}',
+    'API_SUITES_RESULT: ${{ needs.test-api-suites.result }}']);
   const results = ['success', 'failure', 'cancelled', 'skipped'];
-  // All four parts alike, and every single part differing from all-success and from all-skipped: the
+  const PARTS = 5;
+  // All five parts alike, and every single part differing from all-success and from all-skipped: the
   // verdict depends on each part separately, so these cover every way it can go wrong.
-  const partSets = new Map(results.map((value) => [Array(4).fill(value).join(' '), Array(4).fill(value)]));
-  for (const base of ['success', 'skipped']) for (let position = 0; position < 4; position++) for (const value of results) {
-    const parts = Array(4).fill(base); parts[position] = value;
+  const partSets = new Map(results.map((value) => [Array(PARTS).fill(value).join(' '), Array(PARTS).fill(value)]));
+  for (const base of ['success', 'skipped']) for (let position = 0; position < PARTS; position++) for (const value of results) {
+    const parts = Array(PARTS).fill(base); parts[position] = value;
     partSets.set(parts.join(' '), parts);
   }
   const cases = [];
   for (const scope of results) for (const recordOnlyOutput of ['true', 'false', '-']) for (const parts of partSets.values())
     cases.push({ scope, recordOnlyOutput, parts });
-  assert.equal(cases.length, 336);
+  assert.equal(cases.length, 408);
   // One shell runs every case. Each case is a subshell run as a plain command, not as the
   // condition of an `if`, because bash ignores `set -e` inside a condition: this way a failed
   // command stops the script, as it does when Actions runs the step with `bash -e`.
-  const driver = 'while read -r SCOPE_RESULT RECORD_ONLY DATABASE_GATES_RESULT PACKAGES_RESULT WEB_RESULT API_RESULT; do\n'
+  const driver = 'while read -r SCOPE_RESULT RECORD_ONLY DATABASE_GATES_RESULT PACKAGES_RESULT WEB_RESULT API_RESULT API_SUITES_RESULT; do\n'
     + '  [ "$RECORD_ONLY" = - ] && RECORD_ONLY=\n'
-    + '  export SCOPE_RESULT RECORD_ONLY DATABASE_GATES_RESULT PACKAGES_RESULT WEB_RESULT API_RESULT\n'
+    + '  export SCOPE_RESULT RECORD_ONLY DATABASE_GATES_RESULT PACKAGES_RESULT WEB_RESULT API_RESULT API_SUITES_RESULT\n'
     + '  ( set -e; eval "$GATE_SCRIPT" ) >/dev/null 2>&1\n'
     + '  code=$?\n'
     + '  if [ "$code" -eq 0 ]; then echo pass; else echo fail; fi\n'
@@ -460,7 +503,7 @@ test('the Test job passes only when all four parts succeeded, or the scope job s
     return run.stdout.trim().split('\n');
   };
   // The harness first: a script must stop at a failed command, and pass only by reaching its end.
-  const anyCase = ['success true skipped skipped skipped skipped\n'];
+  const anyCase = ['success true skipped skipped skipped skipped skipped\n'];
   assert.deepEqual(verdictsOf('false\necho "ran past a failed command"\nexit 0\n', anyCase), ['fail']);
   assert.deepEqual(verdictsOf('echo "no failed command"\n', anyCase), ['pass']);
   const verdicts = verdictsOf(scriptOf(job, step), cases.map(({ scope, recordOnlyOutput, parts }) => `${scope} ${recordOnlyOutput} ${parts.join(' ')}\n`));
@@ -470,4 +513,341 @@ test('the Test job passes only when all four parts succeeded, or the scope job s
     const expected = (records ? parts.every((part) => part === 'skipped') : parts.every((part) => part === 'success')) ? 'pass' : 'fail';
     assert.equal(verdicts[index], expected, `scope=${scope} record_only=${recordOnlyOutput} parts=${parts.join(',')}`);
   });
+});
+
+// ---------------------------------------------------------------------------------------------
+// What the fast path rests on: no skipped check reads the record files
+// ---------------------------------------------------------------------------------------------
+
+// A records-only pull request skips every check but the committed-source policy, which the scope
+// job itself runs. That is safe only while none of the skipped checks reads the record files. So
+// a line of code or config outside docs/ that could be such a read is refused here until someone
+// has looked at it: a line that names the record files, names docs as a folder by itself, or
+// globs docs/ or markdown files.
+//
+// record-only-scope.known-mentions.json lists the lines that have been looked at, by their own
+// words, each file with the reason its lines are not a check reading the records. A line that is
+// new, or whose words have changed, is not on the list, and nor is a second line with the words
+// of a listed one. A listed line that has gone must come off the list. Comment lines are not
+// searched, and nor is markdown: prose is not a check.
+//
+// A search cannot find a walk that names nothing: a tool handed the whole repository, or every
+// tracked file. Review holds those.
+const QUOTE = '["\'`]';
+const RECORD_MENTION = [
+  String.raw`docs[\\/]+(sessions|state[\\/]+tasks)`, // the record files, by name
+  String.raw`docs[\\/]+\*`, // a glob under docs/
+  `${QUOTE}docs[\\\\/]*${QUOTE}`, // docs as a path segment by itself
+  String.raw`(^|[[:space:]])docs[\\/]*([[:space:]]|$)`, // docs as an argument by itself
+  String.raw`\*\.md`, // a glob of markdown files
+].join('|');
+// The rule, its tests and the list of lines that have been looked at name the record files
+// throughout. A pull request that changes one of them changes .github, so it runs in full.
+const NAMES_THEM_THROUGHOUT = new Set(['.github/scripts/record-only-scope.mjs', '.github/scripts/record-only-scope.test.mjs',
+  '.github/scripts/record-only-scope.known-mentions.json']);
+const KNOWN_MENTIONS = JSON.parse(readFileSync(join(HERE, 'record-only-scope.known-mentions.json'), 'utf8')).files;
+
+/**
+ * A line that is a comment from its first character. A star counts only where it opens or
+ * carries on a block comment, so that a glob such as `*.md` at the start of a line is searched.
+ * Two dashes count only in SQL: elsewhere they continue a command.
+ */
+function isCommentLine(path, text) {
+  if (/^(?:\/\/|#|\/\*|<!--)/u.test(text)) return true;
+  if (/^\*(?:[\s/]|$)/u.test(text)) return true;
+  return path.endsWith('.sql') && /^--(?:\s|$)/u.test(text);
+}
+
+/**
+ * Every tracked file outside docs/ that is not markdown, with the lines of it that the search
+ * finds outside a comment: `{ line, text }`, the text without the space around it.
+ */
+function recordMentions(cwd) {
+  const listed = spawnSync('git', ['grep', '-I', '-n', '-z', '-E', RECORD_MENTION, '--', '.', ':(exclude)docs', ':(exclude,glob)**/*.md'],
+    { cwd, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+  // git grep answers 1 when nothing matches, and anything above that is a failure to search.
+  assert.ok(listed.status === 0 || (listed.status === 1 && listed.stdout === ''), `git grep failed: ${listed.stderr}`);
+  const found = new Map();
+  for (const row of listed.stdout.split('\n')) {
+    if (row === '') continue;
+    const [path, number, ...rest] = row.split('\u0000');
+    assert.ok(path && /^[1-9]\d*$/u.test(number ?? ''), `unexpected git grep line: ${JSON.stringify(row)}`);
+    const text = rest.join('\u0000').trim();
+    if (isCommentLine(path, text)) continue;
+    found.set(path, [...(found.get(path) ?? []), { line: Number(number), text }]);
+  }
+  return found;
+}
+
+/**
+ * The found lines that nobody has looked at, as `path:line: text`. A listed line passes one
+ * found line with its words: where the words stand twice, the list must hold them twice.
+ */
+function unreviewedRecordMentions(found, known = KNOWN_MENTIONS, throughout = NAMES_THEM_THROUGHOUT) {
+  const unreviewed = [];
+  for (const [path, lines] of found) {
+    if (throughout.has(path)) continue;
+    const looked = [...(known[path]?.lines ?? [])];
+    for (const { line, text } of lines) {
+      const at = looked.indexOf(text);
+      if (at === -1) unreviewed.push(`${path}:${line}: ${text}`);
+      else looked.splice(at, 1);
+    }
+  }
+  return unreviewed;
+}
+
+/** The listed lines that are no longer found in their files, as `path: text`. */
+function goneRecordMentions(found, known = KNOWN_MENTIONS) {
+  const gone = [];
+  for (const [path, entry] of Object.entries(known)) {
+    const present = (found.get(path) ?? []).map(({ text }) => text);
+    for (const text of entry.lines) {
+      const at = present.indexOf(text);
+      if (at === -1) gone.push(`${path}: ${text}`);
+      else present.splice(at, 1);
+    }
+  }
+  return gone;
+}
+
+test('the search finds the ways a check could read the record files, and leaves out comments, markdown and docs/', (t) => {
+  const repo = repository('record-readers-'); t.after(repo.cleanup);
+  repo.commit({
+    // The record files by name: a path, a pattern and a Windows path.
+    'packages/api/src/__tests__/task-rows.test.ts': 'const rows = readFileSync("docs/state/tasks.md", "utf8");\n// docs/state/tasks.md is the list\n',
+    'tools/lint/patterns.ts': 'const TASK = /^docs\\/state\\/tasks\\/T-\\d+/u;\nconst WINDOWS = "docs\\\\sessions\\\\today.md";\n',
+    // A path built from its segments.
+    'packages/web/scripts/sessions.mjs': 'for (const file of readdirSync(join(root, "docs", "sessions"))) check(file);\nconst logs = "docs/sessions";\n',
+    'tools/lint/build.py': 'records = Path("docs") / "sessions"\nother = Path(\'docs/\')\n',
+    // A walk of docs, or of every markdown file.
+    'tools/lint/walk.py': '# reads docs/sessions\nfor path in glob("docs/**/*.md"):\n    check(path)\n',
+    'tools/lint/tracked.mjs': 'const files = execFileSync("git", ["ls-files", "--", "docs"], { encoding: "utf8" });\nconst prose = execFileSync("git", ["ls-files", "*.md"]);\n',
+    '.github/workflows/links.yml': 'steps:\n  - run: lychee docs/state/tasks/*.md # every task record\n  - run: find docs -name notes\n  - run: markdownlint-cli2 "**/*.md"\n',
+    // A command carried on to a line that starts with two dashes, and a glob that starts its line.
+    '.github/workflows/lint.yml': 'steps:\n  - run: >-\n      git ls-files\n      -- docs/sessions | xargs check\n  - uses: lint-action\n    with:\n      globs: |\n        **/*.md\n        *.md\n',
+    // Prose: a comment line is left out; a word after code on the same line is found, to be looked at.
+    'packages/web/src/quiet.ts': '/**\n * See docs/sessions/2026-12-10.md.\n */\nexport const quiet = 1; // the docs explain\n/*\n* docs/sessions again\n*/\n',
+    'packages/api/drizzle/0001.sql': '-- the docs that name this file\n--\nSELECT 1;\n',
+    // Markdown, and docs/ itself, are not searched.
+    'packages/web/README.md': 'Decisions are in docs/sessions/ and docs/state/tasks.md.\n',
+    'docs/engineering/README.md': 'The records are docs/sessions/ and docs/state/tasks.md.\n',
+    'docs/tools/check.mjs': 'const records = "docs/state/tasks.md";\n',
+    // Another folder under docs/, and the word inside a longer one, are not the records.
+    'packages/web/src/plain.ts': 'const other = "docs/plan/next.md";\nexport const mydocs = "documents";\nimport { docsUrl } from "./docs-url.js";\n',
+  }, 'files that do and do not name the records');
+  const found = recordMentions(repo.root);
+  assert.deepEqual(Object.fromEntries([...found].sort().map(([path, lines]) => [path, lines.map(({ line }) => line)])), {
+    '.github/workflows/links.yml': [2, 3, 4],
+    '.github/workflows/lint.yml': [4, 8, 9],
+    'packages/api/src/__tests__/task-rows.test.ts': [1],
+    'packages/web/scripts/sessions.mjs': [1, 2],
+    'packages/web/src/quiet.ts': [4],
+    'tools/lint/build.py': [1, 2],
+    'tools/lint/patterns.ts': [1, 2],
+    'tools/lint/tracked.mjs': [1, 2],
+    'tools/lint/walk.py': [2],
+  });
+  // A line is passed by its own words, wherever in its file it now stands. Words that have
+  // changed are a new line, and so is any line of a file that is not on the list.
+  const known = {
+    'tools/lint/patterns.ts': { why: 'both lines looked at', lines: ['const WINDOWS = "docs\\\\sessions\\\\today.md";', 'const TASK = /^docs\\/state\\/tasks\\/T-\\d+/u;'] },
+    'tools/lint/walk.py': { why: 'looked at before it changed', lines: ['for path in glob("docs/*.md"):'] },
+    'tools/lint/build.py': { why: 'one of its two lines looked at', lines: ['other = Path(\'docs/\')'] },
+  };
+  const unreviewed = unreviewedRecordMentions(found, known, new Set(['.github/workflows/links.yml', '.github/workflows/lint.yml']));
+  assert.deepEqual(unreviewed.map((row) => row.slice(0, row.indexOf(': '))).sort(), ['packages/api/src/__tests__/task-rows.test.ts:1',
+    'packages/web/scripts/sessions.mjs:1', 'packages/web/scripts/sessions.mjs:2', 'packages/web/src/quiet.ts:4', 'tools/lint/build.py:1',
+    'tools/lint/tracked.mjs:1', 'tools/lint/tracked.mjs:2', 'tools/lint/walk.py:2']);
+  assert.ok(unreviewed.includes('tools/lint/walk.py:2: for path in glob("docs/**/*.md"):'));
+  // The listed line that changed its words is gone from its file, and must come off the list.
+  assert.deepEqual(goneRecordMentions(found, known), ['tools/lint/walk.py: for path in glob("docs/*.md"):']);
+
+  // A listed line passes one line with its words. A second line with the same words is a new line:
+  // a read written over several lines can have a line that is word for word a listed one.
+  const twice = repository('record-readers-twice-'); t.after(twice.cleanup);
+  twice.commit({ 'tools/night/units.test.ts': 'const changed = [\n  "docs/state/tasks.md",\n];\nconst rows = readFileSync(\n  "docs/state/tasks.md",\n  "utf8");\n' }, 'the same words twice');
+  const both = recordMentions(twice.root);
+  const once = { 'tools/night/units.test.ts': { why: 'a made-up changed path', lines: ['"docs/state/tasks.md",'] } };
+  assert.deepEqual(unreviewedRecordMentions(both, once), ['tools/night/units.test.ts:5: "docs/state/tasks.md",']);
+  const listedTwice = { 'tools/night/units.test.ts': { why: 'both looked at', lines: ['"docs/state/tasks.md",', '"docs/state/tasks.md",'] } };
+  assert.deepEqual(unreviewedRecordMentions(both, listedTwice), []);
+  assert.deepEqual(goneRecordMentions(both, listedTwice), []);
+  assert.deepEqual(goneRecordMentions(new Map(), listedTwice).length, 2);
+});
+
+test('the list of lines that have been looked at gives a reason for every file', () => {
+  for (const [path, entry] of Object.entries(KNOWN_MENTIONS)) {
+    assert.ok(!NAMES_THEM_THROUGHOUT.has(path), `${path} needs no entry`);
+    assert.ok(typeof entry.why === 'string' && entry.why.length >= 20, `${path}: a reason`);
+    assert.ok(Array.isArray(entry.lines) && entry.lines.length > 0 && entry.lines.every((line) => typeof line === 'string' && line === line.trim() && line !== ''), `${path}: its lines`);
+  }
+});
+
+test('no check outside the record rule reads the record files: no line that could is new', () => {
+  const root = join(HERE, '..', '..');
+  const inside = spawnSync('git', ['rev-parse', '--is-inside-work-tree'], { cwd: root, encoding: 'utf8' });
+  assert.equal(inside.stdout.trim(), 'true', 'this test reads the tracked files, so it needs the git checkout');
+  const found = recordMentions(root);
+  const gone = goneRecordMentions(found);
+  assert.deepEqual(gone, [], `These listed lines are no longer in their files:\n  ${gone.join('\n  ')}\n`
+    + 'Take them off the list in .github/scripts/record-only-scope.known-mentions.json. A line that is listed and gone would be '
+    + 'passed unseen if its words came back as a read.');
+  const unreviewed = unreviewedRecordMentions(found);
+  assert.deepEqual(unreviewed, [], 'These lines could be a check reading the record files: they name docs/sessions or docs/state/tasks, '
+    + `name docs as a folder, or glob docs/ or markdown files. Nobody has looked at them yet:\n  ${unreviewed.join('\n  ')}\n`
+    + 'A pull request that changes only record files skips every check, so no check may read them.\n'
+    + 'If a line reads them, take those paths out of RECORD_PATHS in .github/scripts/record-only-scope.mjs in this same pull request, '
+    + 'so that a change to them runs every check again.\n'
+    + 'If it does not (a message, a made-up path in a test, a path it refuses, another use of the word), add the line as it is written '
+    + 'to its file\'s entry in .github/scripts/record-only-scope.known-mentions.json, with the reason.');
+});
+
+// ---------------------------------------------------------------------------------------------
+// The shards: the workflow, the browser gate and the API check agree on how many there are
+// ---------------------------------------------------------------------------------------------
+
+/** The matrix of a job, as written: `shard: [1, 2, ...]`. */
+function shardsOf(job) {
+  const matrix = job.lines.map((line) => /^ {8}shard: \[(.+)\]$/u.exec(line)?.[1]).filter(Boolean);
+  assert.equal(matrix.length, 1, 'one shard matrix');
+  return matrix[0].split(', ').map(Number);
+}
+const upTo = (count) => Array.from({ length: count }, (_, index) => index + 1);
+const UNION_STEP = 'Every required PostgreSQL suite ran in exactly one shard';
+
+test('the browser shards are the number the release gate requires, in the job, the listing, the run and the shares', () => {
+  const job = JOBS.get('e2e'), text = job.lines.join('\n'), count = BROWSER_POLICY.cpuShards;
+  assert.deepEqual(shardsOf(job), upTo(count));
+  assert.ok(job.lines.includes(`    name: E2E CPU (\${{ matrix.shard }}/${count})`));
+  // The listing and the run are cut the same way, or the gate would find a shard's results differ from its listing.
+  const shardOptions = [...text.matchAll(/--shard=(\$\{\{ matrix\.shard \}\}\/\d+)/gu)].map((match) => match[1]);
+  assert.deepEqual(shardOptions, [`\${{ matrix.shard }}/${count}`, `\${{ matrix.shard }}/${count}`]);
+  assert.ok(scriptOf(job, 'Record the scheduled browser inventory').includes(' --list --test-list-invert=../../.github/gpu/gpu-tests.txt --shard='));
+  assert.ok(stepOf(job, 'Run E2E tests').some((line) => line.includes(' e2e --test-list-invert=../../.github/gpu/gpu-tests.txt --shard=')));
+  assert.ok(stepOf(job, 'Bind CPU artifacts to this checkout and run attempt').includes(
+    '        run: node .github/gpu/reconcile-browser.mjs record-cpu --directory packages/web/playwright-report --shard ${{ matrix.shard }}'));
+  // One share for each shard, each a whole number above zero, set once for the whole job so that
+  // the listing and the run cannot be given different ones.
+  const shares = job.lines.map((line) => /^ {6}PWTEST_SHARD_WEIGHTS: "([0-9:]+)"$/u.exec(line)?.[1]).filter(Boolean);
+  assert.equal(shares.length, 1, 'one job-wide PWTEST_SHARD_WEIGHTS');
+  assert.equal(text.split('PWTEST_SHARD_WEIGHTS').length, 2, 'no step sets its own shares');
+  const each = shares[0].split(':');
+  assert.equal(each.length, count);
+  for (const share of each) assert.match(share, /^[1-9]\d*$/u);
+  // The gate takes the artifacts of this run attempt by the name the shards upload them under.
+  assert.ok(stepOf(job, 'Upload Playwright results and evidence').includes(
+    '          name: playwright-results-${{ github.run_id }}-${{ github.run_attempt }}-shard-${{ matrix.shard }}'));
+  assert.ok(stepOf(JOBS.get('browser-gate'), 'Download all CPU shard receipts from this run attempt').includes(
+    '          pattern: playwright-results-${{ github.run_id }}-${{ github.run_attempt }}-shard-*'));
+});
+
+test('the API shards are one number in the job, the run, each shard\'s check and the check across them', () => {
+  const job = JOBS.get('test-api'), text = job.lines.join('\n');
+  const shards = shardsOf(job), count = shards.length;
+  assert.deepEqual(shards, upTo(count));
+  assert.ok(count >= 2);
+  assert.ok(job.lines.includes(`    name: Test (API \${{ matrix.shard }}/${count})`));
+  const run = stepOf(job, `Test (Vitest, API with its PostgreSQL suites, shard \${{ matrix.shard }} of ${count})`).map((line) => line.trim());
+  assert.deepEqual(run.slice(run.indexOf('run: >-') + 1).filter((line) => line !== ''), ['pnpm --filter @omnitwin/api run test', `--shard=\${{ matrix.shard }}/${count}`,
+    '--reporter=default --reporter=github-actions --reporter=json', '--outputFile=.test-results/api-vitest/report.json']);
+  const check = stepOf(job, 'Required PostgreSQL suites in this shard ran').map((line) => line.trim());
+  assert.deepEqual(check.slice(check.indexOf('run: >-') + 1).filter((line) => line !== ''), [
+    'pnpm --filter @omnitwin/api exec tsx src/scripts/check-required-postgres-suites.ts', `--shard \${{ matrix.shard }}/${count}`,
+    '--receipt .test-results/api-vitest/required-suites.json', '.test-results/api-vitest/report.json']);
+  // The check runs whatever the tests did, so a shard that failed still says which suites it ran.
+  assert.ok(check.includes('if: ${{ !cancelled() }}'));
+  assert.equal([...text.matchAll(/--shard[= ]\$\{\{ matrix\.shard \}\}\/(\d+)/gu)].length, 2);
+  // The receipt travels in the artifact the union check downloads, under the name it reads.
+  const upload = stepOf(job, 'Upload API Vitest report and required-suite receipt');
+  assert.ok(upload.includes('          name: api-vitest-report-${{ github.run_id }}-${{ github.run_attempt }}-shard-${{ matrix.shard }}'));
+  assert.ok(upload.includes('          path: packages/api/.test-results/api-vitest/'));
+  assert.ok(upload.includes('        if: ${{ !cancelled() }}'));
+  const union = JOBS.get('test-api-suites');
+  assert.ok(stepOf(union, 'Download the receipt of every API shard').includes('          pattern: api-vitest-report-${{ github.run_id }}-*-shard-*'));
+  assert.ok(stepOf(union, 'Download the receipt of every API shard').includes('          path: api-shard-artifacts'));
+  // The step requires the check's own verdict for this number of shards, as well as its exit code.
+  assert.ok(stepOf(union, UNION_STEP).includes('        shell: bash'));
+  assert.equal(scriptOf(union, UNION_STEP),
+    `node .github/scripts/api-required-suites.mjs --artifacts-root api-shard-artifacts --shards ${count} | tee api-required-suites.txt\n`
+    + `grep -Eq '^All [1-9][0-9]* required PostgreSQL suites ran every test, each in exactly one of ${count} shards \\(' api-required-suites.txt\n`);
+  // The file the shards write is the one the union check reads.
+  assert.equal(RECEIPT_FILE, 'required-suites.json');
+});
+
+test('the workflow\'s own union step passes only on the check\'s own verdict, for the right number of shards', (t) => {
+  if (!needsBash(t)) return;
+  const script = scriptOf(JOBS.get('test-api-suites'), UNION_STEP);
+  const count = shardsOf(JOBS.get('test-api')).length;
+  // A stand-in for the check at the path the step calls: it says and answers what it is told to.
+  const workspace = mkdtempSync(join(tmpdir(), 'record-scope-union-')); t.after(() => rmSync(workspace, { recursive: true, force: true }));
+  mkdirSync(join(workspace, '.github', 'scripts'), { recursive: true });
+  writeFileSync(join(workspace, '.github', 'scripts', 'api-required-suites.mjs'),
+    'process.stdout.write(process.env.STAND_IN_SAYS ?? "");\nprocess.exitCode = Number(process.env.STAND_IN_ANSWERS ?? 0);\n');
+  const statusOf = (says, answers = '0') => runStep(script, workspace, { STAND_IN_SAYS: says, STAND_IN_ANSWERS: answers }, ['-o', 'pipefail']).status;
+  const verdict = `${verdictLine({ required: 95, shards: Array(count).fill(23) })}\n`;
+  assert.equal(statusOf(verdict), 0);
+  // The check started and checked nothing: no verdict, and still exit 0.
+  assert.notEqual(statusOf(''), 0);
+  // The check failed, whatever it printed.
+  assert.notEqual(statusOf(verdict, '1'), 0);
+  assert.notEqual(statusOf('', '1'), 0);
+  // A verdict for another number of shards, for no suites, or that is not the whole line.
+  assert.notEqual(statusOf(`${verdictLine({ required: 95, shards: Array(count + 1).fill(19) })}\n`), 0);
+  assert.notEqual(statusOf(`${verdictLine({ required: 0, shards: Array(count).fill(0) })}\n`), 0);
+  assert.notEqual(statusOf(`not the check: ${verdict}`), 0);
+});
+
+test('the web app\'s shards are one number in the job and its run', () => {
+  const job = JOBS.get('test-web'), text = job.lines.join('\n');
+  const shards = shardsOf(job), count = shards.length;
+  assert.deepEqual(shards, upTo(count));
+  assert.ok(count >= 2);
+  assert.ok(job.lines.includes(`    name: Test (web \${{ matrix.shard }}/${count})`));
+  assert.ok(stepOf(job, `Test (Vitest, the web app, shard \${{ matrix.shard }} of ${count})`).includes(
+    `        run: pnpm --filter @omnitwin/web run test --shard=\${{ matrix.shard }}/${count}`));
+  // One command is sharded, and nothing else in the job names a shard total.
+  assert.equal([...text.matchAll(/--shard[= ]/gu)].length, 1);
+});
+
+test('no step is skipped by a condition that nobody has looked at', () => {
+  // A step with its own `if:` that answers false is skipped, and its job still succeeds. A
+  // condition on a step that checks something would leave a green job that checked nothing, so
+  // every step-level condition in the workflow is listed here, by job and step.
+  const SCOPE_RAN = "steps.scope.outputs.run == 'true'";
+  const NO_FIXTURES = "steps.capture-fixtures.outputs.cache-hit != 'true'";
+  const expected = {
+    changes: [['Checkout the head commit', "github.event_name == 'pull_request'"], [TRUST_STEP, "github.event_name == 'pull_request'"],
+      ['Setup Node.js', "steps.trust.outputs.trusted == 'true'"], ['Does the change touch anything but plain record files?', "steps.trust.outputs.trusted == 'true'"],
+      ['Does the head still pass the committed-source policy?', "steps.scope.outputs.record_only == 'true'"]],
+    'native-image': [['Upload native image receipts', 'always()']],
+    'test-db-gates': [['Upload platform PostgreSQL receipts', 'always()'], ['Upload event access PostgreSQL receipts', 'always()'],
+      ['Upload API integration suite receipts', 'always()']],
+    // These three run after a failed step, never less often than without a condition.
+    'test-api': [['Test (Vitest, API with its PostgreSQL suites, shard ${{ matrix.shard }} of 4)', '${{ !cancelled() }}'],
+      ['Required PostgreSQL suites in this shard ran', '${{ !cancelled() }}'], ['Upload API Vitest report and required-suite receipt', '${{ !cancelled() }}']],
+    e2e: [['Stage capture fixtures (cache miss only)', NO_FIXTURES], ['Save staged capture fixtures', NO_FIXTURES],
+      ['Bind CPU artifacts to this checkout and run attempt', 'always()'], ['Upload Playwright results and evidence', 'always()']],
+    // The survey tools job decides by itself whether its tests are needed.
+    'survey-tools': [['Install pnpm', SCOPE_RAN], ['Setup Node.js', SCOPE_RAN], ['Install dependencies', SCOPE_RAN], ['Setup Python', SCOPE_RAN],
+      ['Python deps', SCOPE_RAN], ['Static, unit and gate tests (T0, T1, T4)', SCOPE_RAN]],
+    'gpu-scope': [['Preserve the scope decision', 'always()']],
+    'gpu-required': [['Preserve GPU request and received evidence', 'always()']],
+    // The gate downloads GPU evidence only inside the GPU scope, and then requires it.
+    'browser-gate': [['Download required GPU evidence from this run attempt', "steps.scope.outputs.required == 'true'"],
+      ['Preserve complete browser gate evidence', 'always()']],
+  };
+  const conditions = {};
+  for (const [key, job] of JOBS) {
+    let step = null;
+    for (const line of job.lines) {
+      if (line.startsWith('      - ')) step = /^ {6}- name: (.+)$/u.exec(line)?.[1] ?? '(a step with no name)';
+      const condition = /^ {8}if: (.+)$/u.exec(line)?.[1];
+      if (condition !== undefined) (conditions[key] ??= []).push([step, condition]);
+    }
+  }
+  assert.deepEqual(conditions, expected);
+  // No condition is written any other way: every `if:` in the workflow is a job's or one of these.
+  const jobLevel = [...JOBS.values()].filter((job) => job.condition !== null).length;
+  assert.equal(WORKFLOW.split('\n').filter((line) => /^\s*(?:- )?if:/u.test(line)).length, jobLevel + Object.values(expected).flat().length);
 });
