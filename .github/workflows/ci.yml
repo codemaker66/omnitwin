@@ -11,8 +11,11 @@
 #   changes    — decides whether a pull request into the default branch changes
 #                anything but the record files (the task list, the task record
 #                files and the session logs); when it does not, every other
-#                job is skipped except Test, which passes on that decision. A
-#                push is always run in full
+#                job is skipped except Test, which passes on that decision. It
+#                also decides whether such a pull request changes only the web
+#                app, or only the API: the other side's jobs are then skipped,
+#                and Test passes on that decision too. A push is always run in
+#                full
 #   test       — five parts that run side by side, and one job named Test that
 #                passes only when all of them did:
 #                  database gates — required migrated PostgreSQL regressions and
@@ -29,9 +32,10 @@
 #                exact GPU file excluded before sharding; they start once the
 #                gate tooling has passed
 #   gate-tooling — receipt, inventory, source and worker boundary regressions,
-#                  the scope rule, the shard checks and this workflow's use of
+#                  the scope rules, the shard checks and this workflow's use of
 #                  them, and the Railway watch list's shape (compared with
-#                  railway.json only if that file comes back)
+#                  railway.json only if that file comes back); Test requires
+#                  it, and so does the browser release gate
 #   gpu-scope    — decides whether the change reaches the renderer, tour or benchmark
 #   gpu-required — authenticated, bounded hardware run of all five Twin cases,
 #                  only for changes in the GPU scope (Blake, 26 September 2026)
@@ -103,6 +107,45 @@ jobs:
     # fails or is cancelled, the jobs that need it are skipped, and then Test
     # fails (its parts did not succeed and the change was not shown to be
     # records only) and the browser release gate runs and refuses.
+    #
+    # The same job decides two narrower things for the same kind of pull
+    # request (into the default branch, .github untouched, so that the rule
+    # that runs is again the base's reviewed copy): whether every change lies
+    # in the web app, or every change lies in the API
+    # (.github/scripts/package-scope.mjs). The two packages share only
+    # @omnitwin/types and do not import each other. What a job of one side
+    # does read in the other (each package's manifest, which pnpm reads in
+    # every job, and a few files that tests read across the line) is named in
+    # that script and takes neither path, and a tooling test searches both
+    # packages for any further line that could be such a read.
+    #
+    #   Web only: the API's jobs are skipped (the database gates, the API's
+    #   Vitest shards, the check across them and the API image). They test the
+    #   API on its own databases and build its image from the API, the shared
+    #   packages and the lockfile; of the web app they read only what the rule
+    #   names. Every other job runs: lint, typecheck and build cover every
+    #   package, Test (packages) runs the claim guard and the smaller
+    #   packages, and the web app's tests, the browser shards and the browser
+    #   release gate check the change itself.
+    #
+    #   API only: the web app's Vitest shards, the browser shards and the
+    #   browser release gate are skipped. The browser cases answer every API
+    #   call themselves and start no backend, and of the API they and the web
+    #   app's tests read only what the rule names. What the release gate would
+    #   have held is held elsewhere. This job runs the committed-source policy
+    #   on the head, as it does for records. The rule takes this path only
+    #   when the GPU scope rule asks for no GPU run, whose evidence the gate
+    #   alone reads. And Test requires the gate tooling job, which on every
+    #   other run the gate requires as well. Every other job runs.
+    #
+    # API Native Image and Browser release gate are required checks, and a job
+    # skipped by its own condition counts as passed. Each skip above therefore
+    # hangs on an output of this job, and a job reads that output only when
+    # this job succeeded: when it failed or was cancelled, the jobs that need
+    # it are skipped whatever their conditions say, Test fails and the release
+    # gate runs and refuses, as above. Test accepts a skipped part only on one
+    # clear decision of this job, and then requires exactly that path's parts
+    # to have been skipped and every other part to have succeeded.
     runs-on: ubuntu-latest
     # The same one-commit checkout as the GPU scope job, and the same limit.
     timeout-minutes: 10
@@ -110,6 +153,8 @@ jobs:
       contents: read
     outputs:
       record_only: ${{ steps.trust.outputs.trusted == 'true' && steps.scope.outputs.record_only == 'true' && steps.source.outputs.passed == 'true' }}
+      web_only: ${{ steps.trust.outputs.trusted == 'true' && steps.package.outputs.package_scope == 'web' }}
+      api_only: ${{ steps.trust.outputs.trusted == 'true' && steps.package.outputs.package_scope == 'api' && steps.source.outputs.passed == 'true' }}
     steps:
       - name: Checkout the head commit
         if: github.event_name == 'pull_request'
@@ -151,15 +196,24 @@ jobs:
           BASE_SHA: ${{ steps.trust.outputs.base }}
         run: node .github/scripts/record-only-scope.mjs --base "$BASE_SHA" --head "$GITHUB_SHA"
 
+      - name: Does the change lie in the web app alone, or in the API alone?
+        id: package
+        if: steps.trust.outputs.trusted == 'true'
+        env:
+          BASE_SHA: ${{ steps.trust.outputs.base }}
+        run: node .github/scripts/package-scope.mjs --base "$BASE_SHA" --head "$GITHUB_SHA"
+
       - name: Does the head still pass the committed-source policy?
         id: source
-        if: steps.scope.outputs.record_only == 'true'
+        # Asked wherever the browser release gate, which otherwise runs this
+        # policy, would be skipped: a records-only or an API-only change.
+        if: steps.scope.outputs.record_only == 'true' || steps.package.outputs.package_scope == 'api'
         run: |
           if python3 .github/gpu/source_manifest.py --repo "$GITHUB_WORKSPACE" --commit "$GITHUB_SHA" > /dev/null; then
-            echo "The committed-source policy accepts the head: the change is records only."
+            echo "The committed-source policy accepts the head."
             echo "passed=true" >> "$GITHUB_OUTPUT"
           else
-            echo "::warning::The change touches only record files, but the committed-source policy refuses the head, so every job runs."
+            echo "::warning::The committed-source policy refuses the head, so every job runs and the browser release gate refuses."
             echo "passed=false" >> "$GITHUB_OUTPUT"
           fi
 
@@ -299,8 +353,9 @@ jobs:
 
   native-image:
     name: API Native Image
+    # An API-side job: skipped for a web-only change (see the scope job).
     needs: changes
-    if: needs.changes.outputs.record_only != 'true'
+    if: needs.changes.outputs.record_only != 'true' && needs.changes.outputs.web_only != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -356,8 +411,9 @@ jobs:
   #     shard for the suites in that shard, and then once across the shards.
   test-db-gates:
     name: Test (database gates)
+    # An API-side job: skipped for a web-only change (see the scope job).
     needs: changes
-    if: needs.changes.outputs.record_only != 'true'
+    if: needs.changes.outputs.record_only != 'true' && needs.changes.outputs.web_only != 'true'
     runs-on: ubuntu-latest
     # Only checkout uses the token, read-only, and keeps no copy of it (below),
     # so the pull request's own code the gates run cannot read it. No step
@@ -547,8 +603,9 @@ jobs:
 
   test-web:
     name: Test (web ${{ matrix.shard }}/2)
+    # A web-side job: skipped for an API-only change (see the scope job).
     needs: changes
-    if: needs.changes.outputs.record_only != 'true'
+    if: needs.changes.outputs.record_only != 'true' && needs.changes.outputs.api_only != 'true'
     runs-on: ubuntu-latest
     # The web app's suite is three quarters of the non-API test time. Vitest
     # splits its test files between the shards; together they run every file
@@ -598,8 +655,9 @@ jobs:
 
   test-api:
     name: Test (API ${{ matrix.shard }}/4)
+    # An API-side job: skipped for a web-only change (see the scope job).
     needs: changes
-    if: needs.changes.outputs.record_only != 'true'
+    if: needs.changes.outputs.record_only != 'true' && needs.changes.outputs.web_only != 'true'
     runs-on: ubuntu-latest
     # Vitest runs the API's test files one after another (the package's
     # vitest.config.ts), and most of a run is the start of each file, not its
@@ -828,9 +886,10 @@ jobs:
     # named in REQUIRED_POSTGRES_TEST_FILES ran every test in exactly one of
     # them (.github/scripts/api-required-suites.mjs). It runs only when all four
     # shards succeeded. When one did not, this job is skipped, and Test fails
-    # on the shard and on this job alike.
+    # on the shard and on this job alike. An API-side job: skipped with the
+    # shards for a web-only change (see the scope job).
     needs: [changes, test-api]
-    if: needs.changes.outputs.record_only != 'true'
+    if: needs.changes.outputs.record_only != 'true' && needs.changes.outputs.web_only != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -871,51 +930,84 @@ jobs:
 
   test:
     name: Test
-    # The required check. It passes only when all five parts above succeeded,
-    # or when the change scope job itself succeeded, found the change to be
-    # records only and the parts were therefore skipped. It always runs, so a
-    # part that failed, was cancelled or was skipped for any other reason shows
-    # as a failed check here, never as a skipped one, which a required check
-    # counts as passed.
-    needs: [changes, test-db-gates, test-packages, test-web, test-api, test-api-suites]
+    # The required check. It passes only when all five parts above and the
+    # browser gate tooling succeeded, or when the change scope job itself
+    # succeeded and made one clear decision (records only, web only or API
+    # only), exactly the parts which that decision leaves out were skipped and
+    # every other part succeeded. It always runs, so a part that failed, was
+    # cancelled or was skipped for any other reason shows as a failed check
+    # here, never as a skipped one, which a required check counts as passed.
+    # The gate tooling is a part because the browser release gate, which
+    # requires it on every other run, is itself skipped for an API-only
+    # change: a failed tooling test must still fail a required check there.
+    needs: [changes, test-db-gates, test-packages, test-web, test-api, test-api-suites, gate-tooling]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions: {}
     steps:
-      - name: Every part passed, or the change is records only
+      - name: Every part passed, or was left out by one clear scope decision
         env:
           SCOPE_RESULT: ${{ needs.changes.result }}
           RECORD_ONLY: ${{ needs.changes.outputs.record_only }}
+          WEB_ONLY: ${{ needs.changes.outputs.web_only }}
+          API_ONLY: ${{ needs.changes.outputs.api_only }}
           DATABASE_GATES_RESULT: ${{ needs.test-db-gates.result }}
           PACKAGES_RESULT: ${{ needs.test-packages.result }}
           WEB_RESULT: ${{ needs.test-web.result }}
           API_RESULT: ${{ needs.test-api.result }}
           API_SUITES_RESULT: ${{ needs.test-api-suites.result }}
+          TOOLING_RESULT: ${{ needs.gate-tooling.result }}
         run: |
-          echo "change scope:   $SCOPE_RESULT (records only: ${RECORD_ONLY:-not decided})"
+          echo "change scope:   $SCOPE_RESULT (records only: ${RECORD_ONLY:-not decided}, web only: ${WEB_ONLY:-not decided}, API only: ${API_ONLY:-not decided})"
           echo "database gates: $DATABASE_GATES_RESULT"
           echo "packages:       $PACKAGES_RESULT"
           echo "web:            $WEB_RESULT"
           echo "API:            $API_RESULT"
           echo "API suites:     $API_SUITES_RESULT"
-          if [ "$SCOPE_RESULT" = success ] && [ "$RECORD_ONLY" = true ]; then
-            for result in "$DATABASE_GATES_RESULT" "$PACKAGES_RESULT" "$WEB_RESULT" "$API_RESULT" "$API_SUITES_RESULT"; do
-              if [ "$result" != skipped ]; then
-                echo "::error::The change is records only, yet a part of the test suite was not skipped ($result)."
-                exit 1
-              fi
-            done
-            echo "The change touches only the record files, so the test suite was skipped by the scope rule."
-            exit 0
+          echo "gate tooling:   $TOOLING_RESULT"
+          # One clear decision by a scope job that succeeded names a path.
+          # Anything else is a full run: a scope job that did not succeed, no
+          # decision, an answer that is not plainly true or false, two at once.
+          DECISION=full
+          if [ "$SCOPE_RESULT" = success ]; then
+            case "$RECORD_ONLY/$WEB_ONLY/$API_ONLY" in
+              true/false/false) DECISION=records ;;
+              false/true/false) DECISION=web ;;
+              false/false/true) DECISION=api ;;
+            esac
           fi
-          for result in "$DATABASE_GATES_RESULT" "$PACKAGES_RESULT" "$WEB_RESULT" "$API_RESULT" "$API_SUITES_RESULT"; do
-            if [ "$result" != success ]; then
-              echo "::error::Not every part of the test suite succeeded."
-              exit 1
+          # What each part must have done on that path.
+          API_SIDE=success
+          WEB_SIDE=success
+          SHARED=success
+          case "$DECISION" in
+            records) API_SIDE=skipped; WEB_SIDE=skipped; SHARED=skipped ;;
+            web) API_SIDE=skipped ;;
+            api) WEB_SIDE=skipped ;;
+          esac
+          FAILED=false
+          require() {
+            if [ "$2" != "$3" ]; then
+              echo "::error::$1: $2, where the $DECISION path requires $3."
+              FAILED=true
             fi
-          done
-          echo "Every part of the test suite succeeded."
+          }
+          require "database gates" "$DATABASE_GATES_RESULT" "$API_SIDE"
+          require "packages" "$PACKAGES_RESULT" "$SHARED"
+          require "web" "$WEB_RESULT" "$WEB_SIDE"
+          require "API" "$API_RESULT" "$API_SIDE"
+          require "API suites" "$API_SUITES_RESULT" "$API_SIDE"
+          require "gate tooling" "$TOOLING_RESULT" "$SHARED"
+          if [ "$FAILED" = true ]; then
+            exit 1
+          fi
+          case "$DECISION" in
+            records) echo "The change touches only the record files, so every part was skipped by the scope rule." ;;
+            web) echo "The change touches only the web app: the API's parts were skipped by the scope rule, and every other part succeeded." ;;
+            api) echo "The change touches only the API: the web app's part was skipped by the scope rule, and every other part succeeded." ;;
+            *) echo "Every part succeeded." ;;
+          esac
 
   e2e:
     name: E2E CPU (${{ matrix.shard }}/8)
@@ -925,9 +1017,10 @@ jobs:
     # leaves the first half minute's runners to the short jobs, which are done
     # before these start: a full run by itself uses every runner that may run
     # at once, and these eight are its longest jobs. While another run is in
-    # flight they wait for a runner, as any job does.
+    # flight they wait for a runner, as any job does. A web-side job: skipped
+    # for an API-only change (see the scope job).
     needs: [changes, gate-tooling]
-    if: needs.changes.outputs.record_only != 'true'
+    if: needs.changes.outputs.record_only != 'true' && needs.changes.outputs.api_only != 'true'
     # Pinned: ubuntu-latest became Ubuntu 26.04 (from 19 Oct 2026), where Playwright 1.59.1 refuses to
     # install Chromium ("does not support chromium on ubuntu26.04-x64"). Unpin with a Playwright that supports it.
     runs-on: ubuntu-24.04
@@ -1085,18 +1178,21 @@ jobs:
       - name: Verify receipt, authenticated bridge and inventory boundaries
         run: node --test .github/gpu/*.test.mjs
 
-      - name: Verify the record-only scope rule, the shard checks and this workflow's use of them
-        # The rule that lets a pull request skip this workflow's jobs
-        # (.github/scripts/record-only-scope.mjs), the scope job's own steps,
-        # and the conditions that tie every job to its decision. The scope
-        # script that judges a pull request is its base's reviewed copy; the
-        # workflow and its conditions are the pull request's own, and a pull
-        # request that changes any of them changes .github, so it is never
-        # records only and these tests always run on it. With them run the
-        # tests of the check that every required PostgreSQL suite ran in one
-        # API shard, of the browser shards' shares, and of the shard counts
-        # this workflow and those checks must agree on. The browser release
-        # gate needs this job, so a failure here fails a required check.
+      - name: Verify the scope rules, the shard checks and this workflow's use of them
+        # The rules that let a pull request skip this workflow's jobs
+        # (.github/scripts/record-only-scope.mjs and package-scope.mjs), the
+        # scope job's own steps, and the conditions that tie every job to its
+        # decisions. The scope scripts that judge a pull request are its
+        # base's reviewed copies; the workflow and its conditions are the pull
+        # request's own, and a pull request that changes any of them changes
+        # .github, so it takes no fast path and these tests always run on it.
+        # They also run on a web-only and an API-only change, which is where
+        # a new read across the two packages would first appear: the search
+        # for one is among them. With them run the tests of the check that
+        # every required PostgreSQL suite ran in one API shard, of the browser
+        # shards' shares, and of the shard counts this workflow and those
+        # checks must agree on. Test and the browser release gate both need
+        # this job, so a failure here fails a required check on every path.
         run: node --test .github/scripts/*.test.mjs
 
       - name: Verify committed source and isolated worker boundaries
@@ -1360,11 +1456,13 @@ jobs:
     name: Browser release gate
     needs: [changes, gate-tooling, e2e, gpu-scope, gpu-required]
     # Runs whatever the jobs it needs did, so that a failed, cancelled or
-    # skipped browser job is refused here and never reads as a pass. The one
-    # exception is a change the scope job itself found to be records only: no
-    # browser job ran for it and none was needed. If the scope job failed or
-    # was cancelled, this job still runs and refuses.
-    if: ${{ always() && !(needs.changes.result == 'success' && needs.changes.outputs.record_only == 'true') }}
+    # skipped browser job is refused here and never reads as a pass. The two
+    # exceptions are changes the scope job itself found to be records only or
+    # API only: no browser job ran for them and none was needed (the scope job
+    # says why, and what stands in this gate's place for an API-only change).
+    # If the scope job failed or was cancelled, this job still runs and
+    # refuses.
+    if: ${{ always() && !(needs.changes.result == 'success' && (needs.changes.outputs.record_only == 'true' || needs.changes.outputs.api_only == 'true')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 12
     permissions:
