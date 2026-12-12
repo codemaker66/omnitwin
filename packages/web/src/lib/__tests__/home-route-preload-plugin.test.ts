@@ -175,13 +175,22 @@ describe("plannerRoutePreloadScript", () => {
     return [...document.head.querySelectorAll("link")];
   }
 
-  /** What the script reads to tell engines apart: modulepreload support, and Blink's navigator.userAgentData. */
-  function asEngine(engine: { readonly modulepreload: boolean; readonly blink: boolean }): void {
+  /**
+   * What the script reads to tell engines apart: modulepreload support, and the
+   * brands in navigator.userAgentData (null: no userAgentData, as outside Blink).
+   */
+  function asEngine(engine: { readonly modulepreload: boolean; readonly brands: readonly string[] | null }): void {
     const tokenList = Object.getPrototypeOf(document.createElement("link").relList) as DOMTokenList;
     vi.spyOn(tokenList, "supports").mockImplementation((token: string) => engine.modulepreload && token === "modulepreload");
-    if (engine.blink) Object.defineProperty(navigator, "userAgentData", { value: { brands: [], mobile: true, platform: "Android" }, configurable: true });
-    else Reflect.deleteProperty(navigator, "userAgentData");
+    if (engine.brands === null) Reflect.deleteProperty(navigator, "userAgentData");
+    else {
+      const brands = engine.brands.map((brand) => ({ brand, version: "147" }));
+      Object.defineProperty(navigator, "userAgentData", { value: { brands, mobile: true, platform: "Android" }, configurable: true });
+    }
   }
+
+  /** Chrome's own brand list: Chromium is the brand every Blink browser reports. */
+  const CHROME_BRANDS = ["Chromium", "Google Chrome", "Not=A?Brand"] as const;
 
   /** [rel, as] of each link, then the attributes every planner link carries. */
   function expectPlannerLinks(links: readonly HTMLLinkElement[], kinds: readonly (readonly [string, string | null])[]): void {
@@ -205,9 +214,9 @@ describe("plannerRoutePreloadScript", () => {
   // (8 Nov 2026), so Blink gets script preloads, which it fetches at Low and
   // its module loader takes (crossorigin="" matches the router's requests).
   it.each(["/plan", "/plan/", "/plan/TH-4K2Q", "/plan/0b9a6a52-61f4-4a0e-9f0c-0d6a2f1c6e11", "/v/trades-hall-glasgow/plan"])(
-    "starts the planner's files on %s in Chromium as low-priority script and style preloads, behind the entry",
+    "starts the planner's files on %s in Chromium as script and style preloads at fetchpriority low",
     (path) => {
-      asEngine({ modulepreload: true, blink: true });
+      asEngine({ modulepreload: true, brands: CHROME_BRANDS });
       expectPlannerLinks(run(path), [["preload", "script"], ["preload", "script"], ["preload", "style"]]);
     },
   );
@@ -215,12 +224,22 @@ describe("plannerRoutePreloadScript", () => {
   // Firefox's module loader does not take a script preload (each chunk was
   // fetched twice), and it honours fetchpriority on modulepreload.
   it("keeps low-priority modulepreloads in Firefox and Safari", () => {
-    asEngine({ modulepreload: true, blink: false });
+    asEngine({ modulepreload: true, brands: null });
+    expectPlannerLinks(run("/plan"), [["modulepreload", null], ["modulepreload", null], ["preload", "style"]]);
+  });
+
+  it("treats other Blink browsers by their Chromium brand, as Edge reports it", () => {
+    asEngine({ modulepreload: true, brands: ["Not=A?Brand", "Microsoft Edge", "Chromium"] });
+    expectPlannerLinks(run("/plan"), [["preload", "script"], ["preload", "script"], ["preload", "style"]]);
+  });
+
+  it("keeps modulepreloads where userAgentData names no Chromium brand", () => {
+    asEngine({ modulepreload: true, brands: ["Not=A?Brand"] });
     expectPlannerLinks(run("/plan"), [["modulepreload", null], ["modulepreload", null], ["preload", "style"]]);
   });
 
   it("falls back to script preloads where modulepreload is unsupported, as Vite's helper does", () => {
-    asEngine({ modulepreload: false, blink: false });
+    asEngine({ modulepreload: false, brands: null });
     expectPlannerLinks(run("/plan"), [["preload", "script"], ["preload", "script"], ["preload", "style"]]);
   });
 
