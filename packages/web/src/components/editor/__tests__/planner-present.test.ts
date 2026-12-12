@@ -245,7 +245,7 @@ describe("Present, kept current", () => {
     expect(result.current).toEqual({ kind: "playing", fast: false, pressEnds: true });
   });
 
-  it("stays unavailable while the Living Threshold covers a mounted 3D scene and enables once reveal begins", () => {
+  it("stays unavailable while the Living Threshold covers or dissolves over a mounted 3D scene and enables once revealed", () => {
     asksForReducedMotion();
     assemblyOnStageOverFurniture();
     let releaseScene: (() => void) | null = null;
@@ -259,7 +259,11 @@ describe("Present, kept current", () => {
     expect(pressPlannerPresent(false)).toBeNull();
     expect(useAssemblyRecallStore.getState().request).toBeNull();
 
+    // Still held during the exit dissolve so Present never triggers behind a fading curtain.
     act(() => { usePlannerArrivalStore.getState().markRevealing(session); });
+    expect(result.current).toEqual({ kind: "unavailable", reason: PRESENT_NOT_READY });
+
+    act(() => { usePlannerArrivalStore.getState().finishReveal(session); });
     expect(result.current).toEqual({ kind: "assembly" });
     expect(pressPlannerPresent(false)).toBe("assembly");
     expect(useAssemblyRecallStore.getState().request).toMatchObject({ configId: "config-a", reason: "replay", asked: true });

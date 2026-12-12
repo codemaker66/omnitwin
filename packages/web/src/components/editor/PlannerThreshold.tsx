@@ -27,6 +27,7 @@ export function PlannerThreshold(): ReactElement | null {
   const sessionId = usePlannerArrivalStore((s) => s.sessionId);
   const roomSlug = usePlannerArrivalStore((s) => s.roomSlug);
   const roomName = usePlannerArrivalStore((s) => s.roomName);
+  const venueName = usePlannerArrivalStore((s) => s.venueName);
   const isTradesHall = usePlannerArrivalStore((s) => s.isTradesHall);
   const headingOverride = usePlannerArrivalStore((s) => s.headingOverride);
   const workingOverride = usePlannerArrivalStore((s) => s.workingOverride);
@@ -54,6 +55,12 @@ export function PlannerThreshold(): ReactElement | null {
     isTradesHall,
   });
 
+  const eyebrow = isTradesHall === true
+    ? "TRADES HALL · GLASGOW"
+    : venueName !== null && venueName.trim().length > 0
+      ? venueName.trim().toUpperCase()
+      : undefined;
+
   const heading = headingOverride !== null
     ? headingOverride
     : roomName !== null
@@ -73,6 +80,7 @@ export function PlannerThreshold(): ReactElement | null {
       isGrandHall={media !== null && media.identifiedRoom && media.id === "grand-hall"}
       media={media}
       heading={heading}
+      eyebrow={eyebrow}
       working={working}
       showPhotoNote={false}
     />

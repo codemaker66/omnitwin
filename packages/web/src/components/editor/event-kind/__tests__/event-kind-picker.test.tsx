@@ -478,14 +478,18 @@ describe("the planner's keys while it asks", () => {
 });
 
 describe("with the Living Threshold", () => {
-  it("holds the automatic prompt while a mounted 3D scene is covered, then opens on reveal", () => {
+  it("holds the automatic prompt through cover and dissolve, then opens once the room is revealed", () => {
     openDraft();
     const releaseScene = usePlannerArrivalStore.getState().registerSceneMount();
     const session = usePlannerArrivalStore.getState().beginArrival({ stage: "gpu" });
     renderPlanner();
     expect(screen.queryByRole("dialog", { name: "What are you planning?" })).toBeNull();
 
+    // Still held while revealing so the top-layer dialog never slams over the dissolving curtain.
     act(() => { usePlannerArrivalStore.getState().markRevealing(session); });
+    expect(screen.queryByRole("dialog", { name: "What are you planning?" })).toBeNull();
+
+    act(() => { usePlannerArrivalStore.getState().finishReveal(session); });
     expect(question()).toBeTruthy();
     releaseScene();
   });

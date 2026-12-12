@@ -14,7 +14,7 @@
 import { useEffect, useRef, useState, type ReactElement } from "react";
 import { useReducedMotion } from "../../pages/landing/useReducedMotion.js";
 import { usePlacementStore } from "../../stores/placement-store.js";
-import { isThresholdCovering, usePlannerArrivalStore } from "../../stores/planner-arrival-store.js";
+import { isThresholdActive, usePlannerArrivalStore } from "../../stores/planner-arrival-store.js";
 import { REPLAY_SETTLE_MS, hurryAssembly, pressEndsAssembly, useAssemblyRecallStore } from "./recall.js";
 import "./assembly.css";
 
@@ -30,7 +30,7 @@ function skipWords(pressEnds: boolean): string {
 
 export function AssemblyReplay(): ReactElement | null {
   const playing = useAssemblyRecallStore((state) => state.active);
-  const thresholdCovering = usePlannerArrivalStore((state) => isThresholdCovering(state.phase));
+  const thresholdCovering = usePlannerArrivalStore((state) => isThresholdActive(state.phase));
   const fast = useAssemblyRecallStore((state) => state.fast);
   const reducedMotion = useReducedMotion();
   /** The next press ends the show: it has been hurried, or the device asks for reduced motion (recall.ts). */

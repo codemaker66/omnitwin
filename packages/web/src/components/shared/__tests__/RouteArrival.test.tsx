@@ -25,6 +25,7 @@ describe("route arrival", () => {
       expect(screen.getAllByRole("status")).toHaveLength(1);
       expect(screen.queryByRole("progressbar")).toBeNull();
       expect(container.querySelector('[data-activity-indicator="particles"]')).not.toBeNull();
+      expect(container.querySelector(".vv-filigree")).not.toBeNull();
     },
   );
 

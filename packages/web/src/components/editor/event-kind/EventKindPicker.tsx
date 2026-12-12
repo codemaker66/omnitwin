@@ -4,7 +4,7 @@ import { PencilLine } from "lucide-react";
 import { useShallow } from "zustand/react/shallow";
 import { useEditorStore } from "../../../stores/editor-store.js";
 import { useLayoutTimelinePreviewStore } from "../../../stores/layout-timeline-preview-store.js";
-import { isThresholdCovering, usePlannerArrivalStore } from "../../../stores/planner-arrival-store.js";
+import { isThresholdActive, usePlannerArrivalStore } from "../../../stores/planner-arrival-store.js";
 import type { PlannerEventKind } from "../../../stores/planner-event-store.js";
 import type { SpringConfig } from "../../../lib/springs.js";
 import { useSpringCssVariable } from "../../../lib/use-spring-value.js";
@@ -192,7 +192,7 @@ function EventKindDialog({ changing, current, leaving, onPick, onSkip }: DialogP
     // this effect runs; avoid opening or stealing focus during the one commit
     // before React flushes the held state.
     const arrival = usePlannerArrivalStore.getState();
-    if (!openedToChange.current && arrival.sceneMounted && isThresholdCovering(arrival.phase)) return;
+    if (!openedToChange.current && arrival.sceneMounted && isThresholdActive(arrival.phase)) return;
     opener.current = document.activeElement;
     if (!dialog.open) dialog.showModal();
     panels.current[firstFocus.current]?.focus({ preventScroll: true });
@@ -459,7 +459,7 @@ export function EventKindPicker({ eventLinked }: { readonly eventLinked?: boolea
   const unlocked = useEditorStore((state) => state.lockReason === null);
   const previewing = useLayoutTimelinePreviewStore((state) => state.mode !== "inactive");
   const holdAutoAsk = usePlannerArrivalStore(
-    (state) => state.sceneMounted && isThresholdCovering(state.phase),
+    (state) => state.sceneMounted && isThresholdActive(state.phase),
   );
   const [address] = useState(() => (typeof window === "undefined" ? "" : window.location.search));
   const fromEvent = eventLinked ?? (new URLSearchParams(address).get("eventId")?.trim() ?? "") !== "";
