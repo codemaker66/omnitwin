@@ -17,6 +17,8 @@ import { KIT_PARAM } from "../lib/guest-list/kit-switch.js";
 import { printedFromOlderCopy, type GuestList } from "../lib/guest-list/model.js";
 import { byTable, covers, hostGuide, markPrinted, placeCards, tablePlanAZ, type Sheet } from "../lib/guest-list/paper.js";
 import { guestListStore, type GuestListStore, type GuestPhotoStore } from "../lib/guest-list/store.js";
+import { portraitsDrawn } from "../lib/guest-list/portraits-drawn.js";
+import { printRingIsWide } from "../lib/guest-list/table-ring-layout.js";
 import { useGuestPhotos } from "../lib/guest-list/use-guest-photos.js";
 import { useGuestListStore, type GuestListState } from "../stores/guest-list-store.js";
 import "./GuestPaperPage.css";
@@ -286,44 +288,26 @@ function recordPrint(): void {
 /** How many times one press records its print: the first, and twice more when a record's save met another tab's copy. */
 const RECORDS_A_PRESS = 3;
 
-/** At most this long a press of Print waits for the Host & VIP guide's portraits. */
-const PORTRAITS_WAIT_MS = 4000;
+/** Said after a print of the Host & VIP guide that went ahead without some of its portraits. */
+const PORTRAITS_MISSED = "Some portraits were not drawn in time, so the guide printed initials in their place.";
 
-/** One portrait decoded; one that cannot be prints as its monogram. */
-async function decoded(picture: HTMLImageElement): Promise<void> {
-  if (typeof picture.decode !== "function") return;
-  try {
-    await picture.decode();
-  } catch {
-    // Printed as its monogram.
-  }
-}
-
-/** The portraits read from the device, drawn on the next frames and decoded, or the wait's bound, whichever comes first. Never throws. */
-async function portraitsDrawn(settled: () => Promise<void>): Promise<void> {
-  const drawn = async (): Promise<void> => {
-    await settled();
-    if (typeof requestAnimationFrame === "function") {
-      await new Promise<void>((resolve) => { requestAnimationFrame(() => { requestAnimationFrame(() => { resolve(); }); }); });
-    }
-    const pictures = [...document.querySelectorAll<HTMLImageElement>(".gp-ring__img")];
-    await Promise.all(pictures.map(decoded));
-  };
-  try {
-    await Promise.race([drawn(), new Promise<void>((resolve) => { setTimeout(resolve, PORTRAITS_WAIT_MS); })]);
-  } catch {
-    // A picture that cannot be drawn prints as its monogram.
-  }
+interface PrintControl {
+  readonly printing: boolean;
+  readonly print: () => void;
+  /** The last press printed while something its wait was for was not ready (beforePrint answered false). */
+  readonly printedShort: boolean;
+  readonly dismissShort: () => void;
 }
 
 /** Print: the fonts, then the version recorded and kept on the device, then the browser's print. */
-function usePrint(beforePrint?: () => Promise<void>): { readonly printing: boolean; readonly print: () => void } {
+function usePrint(beforePrint?: () => Promise<boolean>): PrintControl {
   const busy = useRef(false);
   /** True only while the button's own call of the browser's print runs: the print it fires is already recorded. */
   const ours = useRef(false);
   /** False once the planner has left the paper: what is on screen then is another page. */
   const here = useRef(false);
   const [printing, setPrinting] = useState(false);
+  const [printedShort, setPrintedShort] = useState(false);
 
   // The browser's own Print command (a menu, a keyboard shortcut) records the
   // version too, so a list changed since its last print does not go out under
@@ -414,7 +398,8 @@ function usePrint(beforePrint?: () => Promise<void>): { readonly printing: boole
       if (page().notice?.kind === "print-held") page().dismissNotice();
       await fontsLoaded();
       if (!stillHere()) return;
-      if (beforePrint !== undefined) await beforePrint();
+      setPrintedShort(false);
+      const ready = beforePrint === undefined ? true : await beforePrint();
       if (!stillHere()) return;
       const takenUp = page().takeUps;
       // A change still waiting here is kept first. The read below reads nothing while one waits;
@@ -485,6 +470,7 @@ function usePrint(beforePrint?: () => Promise<void>): { readonly printing: boole
       } finally {
         ours.current = false;
       }
+      if (!ready) setPrintedShort(true);
     } finally {
       try {
         // No dialog opened, so nothing was printed: what this press alone left waiting, or said, is
@@ -506,7 +492,7 @@ function usePrint(beforePrint?: () => Promise<void>): { readonly printing: boole
     void run();
   };
 
-  return { printing, print };
+  return { printing, print, printedShort, dismissShort: () => { setPrintedShort(false); } };
 }
 
 // ---------------------------------------------------------------------------
@@ -539,11 +525,15 @@ function ReadyPaper({
   );
   const photos = useGuestPhotos(planId, photoIds, photoStore);
   // The Host & VIP guide goes to the printer with its portraits read, drawn and decoded.
-  const { printing, print } = usePrint(sheet === "host-guide" ? () => portraitsDrawn(photos.settled) : undefined);
+  const { printing, print, printedShort, dismissShort } = usePrint(sheet === "host-guide" ? () => portraitsDrawn(photos.settled) : undefined);
 
   /** Its Close goes with the notice, so the focus goes to the tools' heading. */
   const closeNotice = (): void => {
     useGuestListStore.getState().dismissNotice();
+    headingRef.current?.focus();
+  };
+  const closeShort = (): void => {
+    dismissShort();
     headingRef.current?.focus();
   };
 
@@ -570,6 +560,12 @@ function ReadyPaper({
             <div className="gp-tools__notice" data-notice={notice.kind} data-tone="attention">
               <p>{noticeWords(notice)}</p>
               <button type="button" className="gp-link" onClick={closeNotice}>Close</button>
+            </div>
+          )}
+          {printedShort && sheet === "host-guide" && (
+            <div className="gp-tools__notice" data-notice="portraits-missed" data-tone="attention">
+              <p>{PORTRAITS_MISSED}</p>
+              <button type="button" className="gp-link" onClick={closeShort}>Close</button>
             </div>
           )}
         </div>
@@ -780,7 +776,12 @@ function HostGuideSheet({
         <h2 className="gp-leaf__title" id={titleId}>Host &amp; VIP table guide</h2>
         <div className="gp-host-grid">
           {tables.map((table) => (
-            <section key={table.id} className="gp-host-table" aria-label={`Table ${String(table.number)}`}>
+            <section
+              key={table.id}
+              className="gp-host-table"
+              data-wide={printRingIsWide(table.shape, table.seats) ? "true" : undefined}
+              aria-label={`Table ${String(table.number)}`}
+            >
               <h3 className="gp-table__head">
                 <span className="gp-table__number">{`Table ${String(table.number)}`}</span>
                 {table.name.trim() !== "" && <span className="gp-table__name">{table.name}</span>}

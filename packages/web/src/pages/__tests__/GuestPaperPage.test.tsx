@@ -545,7 +545,7 @@ describe("the guest paper page: the other sheets", () => {
     expect(within(tools()).getByText("172 names")).toBeTruthy();
   });
 
-  it("the four sheet links change only the sheet, and every link carries the switch", async () => {
+  it("the five sheet links change only the sheet, and every link carries the switch", async () => {
     open(`${PAPER}?kit=on`, await storeHolding(list180()));
     await paper("table-plan");
     for (const [name, sheet] of SHEET_LINKS) {

@@ -15,8 +15,10 @@ import { CANONICAL_ASSETS } from "@omnitwin/types";
 //   - Inline seat stepper (capped at 12 for Round, up to 24 for Long/One-sided)
 //   - One-click seat swapping between occupied seats + reload persistence
 //   - Deterministic bulk filename matching (never guesses unmatched files)
-//   - Private Host & VIP guide renders 12 portraits; Covers holds zero names/images
-//   - Atomic delete wipes both venviewer-guest-lists and venviewer-guest-photos
+//   - Private Host & VIP guide draws 12 portraits on screen and in print media,
+//     each over its monogram; Covers holds zero names/images
+//   - Delete removes the list from venviewer-guest-lists and every portrait of
+//     the plan from venviewer-guest-photos
 // ---------------------------------------------------------------------------
 
 const PLAN_ID = "30000000-0000-4000-8000-000000000088";
@@ -258,6 +260,29 @@ async function keptSeatOf(page: Page, planId: string, guestName: string): Promis
   }, { key: planId, name: guestName });
 }
 
+/** Whether the device's list store still holds a list under this plan. */
+async function listKept(page: Page, planId: string): Promise<boolean> {
+  return page.evaluate(async (key) => {
+    if (!(await indexedDB.databases()).some((known) => known.name === "venviewer-guest-lists")) return false;
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const req = indexedDB.open("venviewer-guest-lists");
+      req.onsuccess = () => { resolve(req.result); };
+      req.onerror = () => { reject(new Error("Could not open list db")); };
+    });
+    try {
+      if (!db.objectStoreNames.contains("lists")) return false;
+      const row = await new Promise<unknown>((resolve, reject) => {
+        const req = db.transaction("lists", "readonly").objectStore("lists").get(key);
+        req.onsuccess = () => { resolve(req.result); };
+        req.onerror = () => { reject(new Error("Could not read list")); };
+      });
+      return row !== undefined && row !== null;
+    } finally {
+      db.close();
+    }
+  }, planId);
+}
+
 async function saveShot(page: Page, name: string): Promise<void> {
   if (SHOTS_DIR === undefined || SHOTS_DIR === "") return;
   mkdirSync(SHOTS_DIR, { recursive: true });
@@ -381,6 +406,17 @@ test.describe("named guest seating rings and local portraits", () => {
     await expect(hostSheet.locator(".gp-ring__img")).toHaveCount(12);
     await saveShot(page, "04-host-vip-guide-12-seats.png");
 
+    // The guide as it prints: every portrait drawn, decoded, over its guest's monogram.
+    await page.emulateMedia({ media: "print" });
+    await expect(hostSheet.locator(".gp-ring").first()).toBeVisible();
+    await expect(hostSheet.locator(".gp-ring__img")).toHaveCount(12);
+    for (const portrait of await hostSheet.locator(".gp-ring__img").all()) {
+      await expect(portrait).toBeVisible();
+      expect(await portrait.evaluate((img) => img instanceof HTMLImageElement && img.complete && img.naturalWidth > 0)).toBe(true);
+    }
+    await expect(hostSheet.locator(".gp-ring__seat .gp-ring__monogram")).toHaveCount(12);
+    await page.emulateMedia({ media: "screen" });
+
     await page.getByRole("navigation", { name: "Sheets" }).getByRole("link", { name: "Covers for the caterer", exact: true }).click();
     const coversSheet = page.getByTestId("guest-paper-sheet");
     await expect(coversSheet).toHaveAttribute("data-sheet", "covers");
@@ -393,6 +429,7 @@ test.describe("named guest seating rings and local portraits", () => {
     await page.getByRole("button", { name: "Delete 12 names for good", exact: true }).click();
     await expect(page.getByText("There are no guests on this list yet.", { exact: true })).toBeVisible();
     await expect.poll(() => photoRecordsInIdb(page, PLAN_ID)).toEqual({ count: 0, maxBytes: 0, types: [] });
+    await expect.poll(() => listKept(page, PLAN_ID)).toBe(false);
 
     // 9. Zero egress check: only the plan reads ever left the app's own origin.
     expect(offOrigin.every((entry) => entry === `GET ${PLAN_READ}`)).toBe(true);

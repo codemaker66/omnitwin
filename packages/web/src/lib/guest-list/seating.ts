@@ -169,7 +169,8 @@ export function setTables(list: GuestList, count: number, seats: number, ids: re
 export function setTableSeats(list: GuestList, tableId: string, seats: number): GuestList {
   const existing = list.tables.find((t) => t.id === tableId);
   if (!Number.isFinite(seats) || existing === undefined) return list;
-  const count = clampInt(seats, SEATS_MIN, maxSeatsForShape(existing.shape));
+  // The cap of the shape the ring draws: a table with no stored shape and 12 seats or fewer is round.
+  const count = clampInt(seats, SEATS_MIN, maxSeatsForShape(effectiveTableShape(existing)));
   return changed(list, {
     tables: list.tables.map((t) => (t.id === tableId ? { ...t, seats: count } : t)),
     guests: list.guests.map((g) => (g.tableId === tableId && g.seat !== null && g.seat > count ? unseat(g) : g)),

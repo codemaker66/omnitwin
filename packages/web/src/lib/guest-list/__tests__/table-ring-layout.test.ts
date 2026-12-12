@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { TABLE_SHAPES } from "../model.js";
+import { ROUND_SEATS_MAX, TABLE_SHAPES } from "../model.js";
 import {
   PARTY_TONES,
   compactSeatLabel,
@@ -7,6 +7,7 @@ import {
   guestInitials,
   guestMonogram,
   partyTone,
+  type SeatPosition,
 } from "../table-ring-layout.js";
 
 describe("guestInitials and guestMonogram", () => {
@@ -106,5 +107,77 @@ describe("computeTableRingLayout", () => {
     expect(round12Wide.seats[1]?.labelHorizontal).toBe("start");
     expect(round12Wide.seats[0]?.labelVertical).toBe("above");
     expect(round12Wide.seats[1]?.labelVertical).toBe("above");
+  });
+});
+
+// Label boxes, drawn as the ring draws them (GuestListPage.css and GuestPaperPage.css: Inter 500,
+// 13 units with 0.02em tracking on screen, 14 units untracked in print, line height 1.15), at a
+// width no real label reaches: initials "W. W." measure about 2.8 em, and the widest first-name
+// label the ring writes ("Bartholom… M.": nine letters, an ellipsis and an initial) about 7.2 em.
+const LABEL_MODES = [
+  { mode: "Initials", options: { avatarSize: 44 }, width: 3.0 * 13, height: 13 * 1.15 },
+  { mode: "Names", options: { avatarSize: 44, wideLabels: true }, width: 7.4 * 13, height: 13 * 1.15 },
+  { mode: "print", options: { avatarSize: 34, compact: true }, width: 2.9 * 14, height: 14 * 1.15 },
+] as const;
+
+interface Box {
+  readonly x0: number;
+  readonly y0: number;
+  readonly x1: number;
+  readonly y1: number;
+}
+
+function labelBox(seat: SeatPosition, width: number, height: number): Box {
+  const x0 = seat.labelHorizontal === "start" ? seat.labelX : seat.labelHorizontal === "end" ? seat.labelX - width : seat.labelX - width / 2;
+  const y0 = seat.labelVertical === "above" ? seat.labelY - height : seat.labelVertical === "below" ? seat.labelY : seat.labelY - height / 2;
+  return { x0, y0, x1: x0 + width, y1: y0 + height };
+}
+
+function boxesMeet(a: Box, b: Box): boolean {
+  return Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0) > 0 && Math.min(a.y1, b.y1) - Math.max(a.y0, b.y0) > 0;
+}
+
+function boxMeetsCircle(box: Box, cx: number, cy: number, r: number): boolean {
+  const nearestX = Math.max(box.x0, Math.min(cx, box.x1));
+  const nearestY = Math.max(box.y0, Math.min(cy, box.y1));
+  return (nearestX - cx) ** 2 + (nearestY - cy) ** 2 < r * r;
+}
+
+describe("seat labels", () => {
+  it("never meet each other or a seat, and stay on the stage, for every shape, count and label mode", () => {
+    const problems: string[] = [];
+    for (const { mode, options, width, height } of LABEL_MODES) {
+      for (const shape of TABLE_SHAPES) {
+        const most = shape === "round" ? ROUND_SEATS_MAX : 24;
+        for (let count = 1; count <= most; count += 1) {
+          const layout = computeTableRingLayout(shape, count, options);
+          const where = `${mode} ${shape} ${String(count)}`;
+          const boxes = layout.seats.map((seat) => labelBox(seat, width, height));
+          boxes.forEach((box, i) => {
+            if (box.x0 < 0 || box.y0 < 0 || box.x1 > layout.width || box.y1 > layout.height) problems.push(`${where}: label ${String(i + 1)} leaves the stage`);
+            boxes.forEach((other, j) => {
+              if (j > i && boxesMeet(box, other)) problems.push(`${where}: labels ${String(i + 1)} and ${String(j + 1)} meet`);
+            });
+            layout.seats.forEach((seat) => {
+              if (boxMeetsCircle(box, seat.x, seat.y, layout.avatarSize / 2)) problems.push(`${where}: label ${String(i + 1)} meets seat ${String(seat.seat)}`);
+            });
+          });
+        }
+      }
+    }
+    expect(problems).toEqual([]);
+  });
+
+  it("stagger the labels of short straight rows in Names mode", () => {
+    for (const [shape, count] of [["rectangular", 4], ["rectangular", 6], ["top-table", 2], ["top-table", 4]] as const) {
+      const layout = computeTableRingLayout(shape, count, { avatarSize: 44, wideLabels: true });
+      expect(layout.seats[0]?.labelY, `${shape} ${String(count)}`).not.toBe(layout.seats[1]?.labelY);
+    }
+  });
+
+  it("keep an Initials round table narrow enough for a phone: every round of 1 to 12 seats fits 300 px at three quarters of its size", () => {
+    for (let count = 1; count <= ROUND_SEATS_MAX; count += 1) {
+      expect(computeTableRingLayout("round", count, { avatarSize: 44 }).width * 0.75, `round ${String(count)}`).toBeLessThanOrEqual(300);
+    }
   });
 });

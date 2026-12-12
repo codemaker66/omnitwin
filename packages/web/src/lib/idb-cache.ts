@@ -20,6 +20,8 @@
 //   - `handle.upsert(key, compute)`   — writes what `compute` makes of the
 //     entry the key holds now, read and written in one step of the store.
 //   - `handle.list()`            — iterate all keys (sync queue).
+//   - `handle.deletePrefix(p)`   — deletes every key that starts with `p`,
+//     in one step of the store where the backend can.
 //
 // `StoredValue<T>` wraps the payload with a `storedAt` ISO-8601 string
 // so a TTL-aware consumer can decide whether to serve stale or fetch.
@@ -49,6 +51,10 @@ export interface CacheBackend {
    *  (another tab's included) can come between the read and the write. */
   upsert(key: string, compute: (value: unknown) => unknown): Promise<void>;
   list(): Promise<{ key: string; value: unknown }[]>;
+  /** Deletes every entry whose key starts with `prefix`, as one step that
+   *  reads no values (one readwrite transaction on IndexedDB). Optional: a
+   *  handle over a backend without it deletes the entries one by one. */
+  deletePrefix?(prefix: string): Promise<void>;
 }
 
 export interface CacheHandle<T> {
@@ -62,6 +68,10 @@ export interface CacheHandle<T> {
    *  for none), read and written as one step of the store. */
   upsert(key: string, compute: (stored: StoredValue<T> | null) => T): Promise<void>;
   list(): Promise<{ key: string; stored: StoredValue<T> }[]>;
+  /** Deletes every entry whose key starts with `prefix`: in one step of the
+   *  store where the backend can, otherwise one by one. Rejects when the store
+   *  refuses, so the caller knows some entries may remain. */
+  deletePrefix(prefix: string): Promise<void>;
 }
 
 /**
@@ -99,6 +109,13 @@ export function memoryBackend(): CacheBackend {
     // eslint-disable-next-line @typescript-eslint/require-await
     async list() {
       return Array.from(store.entries()).map(([key, value]) => ({ key, value }));
+    },
+    // Every matching key in one step of the event loop.
+    deletePrefix(prefix) {
+      for (const key of [...store.keys()]) {
+        if (key.startsWith(prefix)) store.delete(key);
+      }
+      return Promise.resolve();
     },
   };
 }
@@ -235,6 +252,24 @@ function idbBackend(dbName: string, storeName: string): CacheBackend {
         };
       });
     },
+    // One readwrite transaction deletes the whole key range: it lands whole or
+    // not at all, and it reads no value.
+    async deletePrefix(prefix) {
+      const db = await openDb();
+      return new Promise<void>((resolve, reject) => {
+        const transaction = db.transaction(storeName, "readwrite");
+        transaction.objectStore(storeName).delete(IDBKeyRange.bound(prefix, `${prefix}\uffff`));
+        transaction.oncomplete = () => {
+          resolve();
+        };
+        transaction.onerror = () => {
+          reject(transaction.error ?? new Error("indexedDB range delete failed"));
+        };
+        transaction.onabort = () => {
+          reject(transaction.error ?? new Error("indexedDB range delete aborted"));
+        };
+      });
+    },
   };
 }
 
@@ -298,6 +333,15 @@ export function withBackend<T>(backend: CacheBackend): CacheHandle<T> {
           return raw !== null && typeof raw === "object" && typeof raw.storedAt === "string";
         })
         .map((row) => ({ key: row.key, stored: row.value }));
+    },
+    async deletePrefix(prefix) {
+      if (backend.deletePrefix !== undefined) {
+        await backend.deletePrefix(prefix);
+        return;
+      }
+      for (const row of await backend.list()) {
+        if (row.key.startsWith(prefix)) await backend.delete(row.key);
+      }
     },
   };
 }

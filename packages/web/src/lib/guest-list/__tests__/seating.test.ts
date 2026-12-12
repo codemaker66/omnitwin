@@ -318,8 +318,19 @@ describe("setTableSeats", () => {
     expect(smaller.guests[8]).toMatchObject({ tableId: null, seat: null });
     expect(smaller.guests[7]).toMatchObject({ tableId: first, seat: 8 });
     expectInvariant(smaller);
-    expect(setTableSeats(seated, first, 99).tables[0]?.seats).toBe(SEATS_MAX);
+    // A table from the tables form has no stored shape: with 10 seats the ring draws it round, so it takes 12 at most.
+    expect(setTableSeats(seated, first, 99).tables[0]?.seats).toBe(ROUND_SEATS_MAX);
+    expect(setTableSeats(setTableShape(seated, first, "rectangular"), first, 99).tables[0]?.seats).toBe(SEATS_MAX);
     expect(setTableSeats(seated, first, -3).tables[0]?.seats).toBe(SEATS_MIN);
+  });
+
+  it("caps a table with no stored shape at the shape the ring draws: round up to 12 seats, long beyond", () => {
+    const shapeless = setTables(listOf(people(2)), 2, 10, tableIds(2));
+    const [round, long] = [shapeless.tables[0]?.id ?? "", shapeless.tables[1]?.id ?? ""];
+    expect(shapeless.tables[0]?.shape).toBeUndefined();
+    expect(setTableSeats(shapeless, round, 16).tables[0]?.seats).toBe(ROUND_SEATS_MAX);
+    // Made long first, the same table takes the 16.
+    expect(setTableSeats(setTableShape(shapeless, long, "rectangular"), long, 16).tables[1]?.seats).toBe(16);
   });
 
   it("changes nothing for guests when the seats grow", () => {

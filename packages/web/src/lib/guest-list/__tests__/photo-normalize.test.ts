@@ -3,6 +3,7 @@ import {
   MAX_NORMALIZED_PHOTO_BYTES,
   MAX_RAW_PHOTO_BYTES,
   PORTRAIT_PX,
+  DEFAULT_PAN_Y,
   computeSquareCrop,
   isSupportedRasterHeader,
   matchPhotoFilenames,
@@ -54,6 +55,13 @@ describe("computeSquareCrop", () => {
     expect(landscape.size).toBe(800);
     expect(landscape.sx).toBe(200); // centred horizontally
     expect(landscape.sy).toBe(0);
+  });
+
+  it("starts the vertical framing slider where the default crop is, for tall and zoomed wide photos alike", () => {
+    expect(computeSquareCrop(800, 1200, { panY: DEFAULT_PAN_Y })).toEqual(computeSquareCrop(800, 1200));
+    const zoomedWide = computeSquareCrop(1200, 800, { zoom: 2 });
+    expect(zoomedWide.sy).toBe(100); // a quarter of the 400 px spare height
+    expect(computeSquareCrop(1200, 800, { zoom: 2, panY: DEFAULT_PAN_Y })).toEqual(zoomedWide);
   });
 
   it("supports zoomed pan adjustments clamped safely within source bounds", () => {

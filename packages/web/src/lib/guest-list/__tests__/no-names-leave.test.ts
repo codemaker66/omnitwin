@@ -424,9 +424,9 @@ const ALLOWED_IN_ATTRIBUTES: Allowed = new Map<string, Allowance>([
 /** The names every address is built from. */
 const ALLOWED_IN_ADDRESSES: Allowed = new Map<string, Allowance>([
   ["planId", { why: "the plan's own id, from the address the planner is already on", files: null }],
-  ["sheet", { why: "one of the four fixed sheet words (the Sheet type)", files: ["components/guest-list/GuestPanel.tsx", "pages/GuestPaperPage.tsx"] }],
-  ["sheet.sheet", { why: "the sheet word in the panel's own table of the four sheets", files: ["components/guest-list/GuestPanel.tsx"] }],
-  ["entry.sheet", { why: "the sheet word in the paper page's own table of the four sheets", files: ["pages/GuestPaperPage.tsx"] }],
+  ["sheet", { why: "one of the five fixed sheet words (the Sheet type)", files: ["components/guest-list/GuestPanel.tsx", "pages/GuestPaperPage.tsx"] }],
+  ["sheet.sheet", { why: "the sheet word in the panel's own table of the five sheets", files: ["components/guest-list/GuestPanel.tsx"] }],
+  ["entry.sheet", { why: "the sheet word in the paper page's own table of the five sheets", files: ["pages/GuestPaperPage.tsx"] }],
   ["paperAddress", { why: "the panel's address helper: built from the plan id and a sheet word only, its template is checked here too", files: ["components/guest-list/GuestPanel.tsx"] }],
   ["listAddress", { why: "the paper page's address helper: built from the plan id and the kit word only, its template is checked here too", files: ["pages/GuestPaperPage.tsx"] }],
   ["sheetAddress", { why: "the paper page's address helper: plan id, the address's own query and a sheet word, its template is checked here too", files: ["pages/GuestPaperPage.tsx"] }],

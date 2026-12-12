@@ -1413,17 +1413,134 @@ describe("GuestPhotoStore and atomic retention sweep", () => {
     const listStore = createGuestListStore(withBackend<unknown>(listBackend), undefined, photoStore);
     const bytes = new Uint8Array([1, 2, 3]);
 
-    // PLAN_A expires 30 days after 2026-10-01 (2026-10-31); PLAN_B stays live.
-    await listStore.save(listFor(PLAN_A, { eventDate: "2026-10-01" }), null);
-    await listStore.save(listFor(PLAN_B, { eventDate: "2027-06-01" }), null);
-    await photoStore.put(PLAN_A, uuid(11), { bytes, contentType: "image/webp" });
-    await photoStore.put(PLAN_B, uuid(12), { bytes, contentType: "image/webp" });
-    await photoStore.put(uuid(99), uuid(13), { bytes, contentType: "image/webp" }); // orphan plan
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(new Date("2026-11-01T08:00:00.000Z"));
+      // PLAN_A expires 30 days after 2026-10-01 (2026-10-31); PLAN_B stays live.
+      await listStore.save(listFor(PLAN_A, { eventDate: "2026-10-01" }), null);
+      await listStore.save(listFor(PLAN_B, { eventDate: "2027-06-01" }), null);
+      await photoStore.put(PLAN_A, uuid(11), { bytes, contentType: "image/webp" });
+      await photoStore.put(PLAN_B, uuid(12), { bytes, contentType: "image/webp" });
+      await photoStore.put(uuid(99), uuid(13), { bytes, contentType: "image/webp" }); // orphan plan
+    } finally {
+      vi.useRealTimers();
+    }
 
     const removed = await listStore.sweep(Date.parse("2026-11-15T00:00:00.000Z"));
     expect(removed).toEqual([PLAN_A]);
     expect(await photoStore.get(PLAN_A, uuid(11))).toBeNull();
     expect(await photoStore.get(uuid(99), uuid(13))).toBeNull();
     expect(await photoStore.get(PLAN_B, uuid(12))).not.toBeNull();
+  });
+
+  it("a sweep leaves an orphan portrait stored within the grace: its list may not be saved yet", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      const photoStore = createGuestPhotoStore(withBackend<unknown>(memoryBackend()));
+      vi.setSystemTime(new Date("2026-12-10T09:40:00.000Z"));
+      await photoStore.put(PLAN_A, uuid(41), { bytes: new Uint8Array([1, 2, 3]), contentType: "image/webp" });
+      await photoStore.sweepOrphans(new Set(), Date.parse("2026-12-10T09:00:00.000Z"));
+      expect(await photoStore.get(PLAN_A, uuid(41))).not.toBeNull();
+      await photoStore.sweepOrphans(new Set(), Date.parse("2026-12-10T10:00:00.000Z"));
+      expect(await photoStore.get(PLAN_A, uuid(41))).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("a portrait released from its list keeps the grace counted from its release, not from when it was stored", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      const photoStore = createGuestPhotoStore(withBackend<unknown>(memoryBackend()));
+      vi.setSystemTime(new Date("2026-12-10T08:00:00.000Z"));
+      await photoStore.put(PLAN_A, uuid(51), { bytes: new Uint8Array([1, 2, 3]), contentType: "image/webp" });
+      // Removed from the guest two hours later: Undo in any tab may still want it back.
+      vi.setSystemTime(new Date("2026-12-10T10:00:00.000Z"));
+      await photoStore.release(PLAN_A, uuid(51));
+      await photoStore.prunePlan(PLAN_A, new Set(), Date.parse("2026-12-10T09:05:00.000Z"));
+      expect(await photoStore.get(PLAN_A, uuid(51))).not.toBeNull();
+      // Once the grace since its release has passed, it goes, mark and all.
+      await photoStore.prunePlan(PLAN_A, new Set(), Date.parse("2026-12-10T10:05:00.000Z"));
+      expect(await photoStore.get(PLAN_A, uuid(51))).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("a portrait named again keeps its place, and its mark of release goes", async () => {
+    const backend = memoryBackend();
+    const photoStore = createGuestPhotoStore(withBackend<unknown>(backend));
+    await photoStore.put(PLAN_A, uuid(52), { bytes: new Uint8Array([1, 2, 3]), contentType: "image/webp" });
+    await photoStore.release(PLAN_A, uuid(52));
+    await photoStore.prunePlan(PLAN_A, new Set([uuid(52)]), Date.now() + 60_000);
+    expect(await photoStore.get(PLAN_A, uuid(52))).not.toBeNull();
+    expect((await backend.list()).map((row) => row.key)).toEqual([`${PLAN_A}:${uuid(52)}`]);
+  });
+
+  it("writes no mark of release for a portrait already gone, as after its list was erased", async () => {
+    const backend = memoryBackend();
+    const photoStore = createGuestPhotoStore(withBackend<unknown>(backend));
+    await photoStore.put(PLAN_A, uuid(53), { bytes: new Uint8Array([1, 2, 3]), contentType: "image/webp" });
+    const erase = photoStore.erasePlan(PLAN_A);
+    await photoStore.release(PLAN_A, uuid(53));
+    expect(await erase).toBe(true);
+    await photoStore.release(PLAN_A, uuid(54));
+    expect(await backend.list()).toEqual([]);
+  });
+
+  it("an erase takes a portrait whose put was still under way when it began", async () => {
+    const inner = memoryBackend();
+    let landed = (): void => undefined;
+    const held = new Promise<void>((resolve) => { landed = resolve; });
+    const slow: CacheBackend = {
+      get: (key) => inner.get(key),
+      put: async (key, value) => { await held; await inner.put(key, value); },
+      delete: (key) => inner.delete(key),
+      deleteIf: (key, matches) => inner.deleteIf(key, matches),
+      upsert: (key, compute) => inner.upsert(key, compute),
+      list: () => inner.list(),
+    };
+    const photoStore = createGuestPhotoStore(withBackend<unknown>(slow));
+    const put = photoStore.put(PLAN_A, uuid(61), { bytes: new Uint8Array([1, 2, 3]), contentType: "image/webp" });
+    const erase = photoStore.erasePlan(PLAN_A);
+    landed();
+    expect(await put).toBe(true);
+    expect(await erase).toBe(true);
+    expect(await photoStore.get(PLAN_A, uuid(61))).toBeNull();
+    expect(await inner.list()).toEqual([]);
+  });
+
+  it("a list whose portraits the store refuses to erase is kept, so its Delete can be pressed again", async () => {
+    const listBackend = memoryBackend();
+    const refusing = memoryBackend();
+    const photoBackend: CacheBackend = {
+      get: (key) => refusing.get(key),
+      put: (key, value) => refusing.put(key, value),
+      delete: () => Promise.reject(new Error("refused")),
+      deleteIf: (key, matches) => refusing.deleteIf(key, matches),
+      upsert: (key, compute) => refusing.upsert(key, compute),
+      list: () => Promise.reject(new Error("refused")),
+      deletePrefix: () => Promise.reject(new Error("refused")),
+    };
+    const photoStore = createGuestPhotoStore(withBackend<unknown>(photoBackend));
+    const listStore = createGuestListStore(withBackend<unknown>(listBackend), undefined, photoStore);
+    await listStore.save(listFor(PLAN_A), null);
+    expect(await photoStore.put(PLAN_A, uuid(71), { bytes: new Uint8Array([1, 2, 3]), contentType: "image/jpeg" })).toBe(true);
+
+    expect(await photoStore.erasePlan(PLAN_A)).toBe(false);
+    await listStore.erase(PLAN_A);
+    expect((await listStore.open(PLAN_A)).kind).toBe("ready");
+    expect(await photoStore.get(PLAN_A, uuid(71))).not.toBeNull();
+  });
+
+  it("removing a list that cannot be read takes its portraits too", async () => {
+    const listBackend = memoryBackend();
+    const photoStore = createGuestPhotoStore(withBackend<unknown>(memoryBackend()));
+    const listStore = createGuestListStore(withBackend<unknown>(listBackend), undefined, photoStore);
+    await withBackend<unknown>(listBackend).put(PLAN_A, { junk: true });
+    await photoStore.put(PLAN_A, uuid(81), { bytes: new Uint8Array([1, 2, 3]), contentType: "image/webp" });
+    await listStore.eraseUnreadable(PLAN_A);
+    expect(await listBackend.get(PLAN_A)).toBeNull();
+    expect(await photoStore.get(PLAN_A, uuid(81))).toBeNull();
   });
 });

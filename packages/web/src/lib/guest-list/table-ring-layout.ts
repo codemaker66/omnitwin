@@ -2,8 +2,10 @@
  * Pure geometry and typography helpers for visual table seating rings:
  * round banquet tables, long rectangular tables and one-sided top tables.
  *
- * Every coordinate is deterministic and collision-free across 1 to 24 seats,
- * keeping 44 px medallions and >= 12 px labels legible without overlap.
+ * Every coordinate is deterministic and collision-free across 1 to 24 seats:
+ * medallions never touch, and no label meets another label or a medallion.
+ * Distances are in layout units; the screen and the print draw them at a
+ * scale (at least 0.75 on screen, where a 13-unit label is 9.75 px or more).
  * Nothing here touches the DOM, storage, or the network, and no fixed tone
  * word ever carries guest text.
  */
@@ -157,13 +159,24 @@ export interface TableRingLayout {
 }
 
 export interface RingLayoutOptions {
-  /** Medallion diameter in px. Defaults to 44 (meets HAND-4 touch target). */
+  /** Medallion diameter in layout units. Defaults to 44; on a touch screen each seat's hit area is 44 px or more (GuestListPage.css). */
   readonly avatarSize?: number;
   /** Compact print variant uses tighter dimensions while staying collision-free. */
   readonly compact?: boolean;
-  /** Wider labels ("Names" mode) stagger dense straight rows so full first names never touch. */
+  /** Wider labels ("Names" mode) take wider margins, and stagger straight rows so first names never touch. */
   readonly wideLabels?: boolean;
 }
+
+/**
+ * Room beyond a label's anchor for an outward label, in layout units: a first name and an
+ * initial ("Bartholom… M.", about 94 units of 13-unit text), or initials alone ("W. W.", about 36).
+ */
+function labelMargin(wideLabels: boolean): number {
+  return wideLabels ? 100 : 46;
+}
+
+/** How far alternate labels of a straight row step away from the table in Names mode: more than a label's height. */
+const NAMES_STAGGER = 20;
 
 function clampSeatCount(seats: number): number {
   if (!Number.isFinite(seats)) return SEATS_MIN;
@@ -181,7 +194,7 @@ function roundLayout(count: number, avatarSize: number, compact: boolean, wideLa
   const seatRingR = Math.max(baseTableR + ringGap, neededRadius);
   const tableR = Math.max(baseTableR, seatRingR - ringGap);
   const labelGap = avatarSize / 2 + (compact ? 12 : 16);
-  const labelMarginX = compact ? 58 : wideLabels ? 96 : 74;
+  const labelMarginX = compact ? 58 : labelMargin(wideLabels);
   const labelMarginY = compact ? 34 : 42;
 
   const width = Math.ceil((seatRingR + labelGap + labelMarginX) * 2);
@@ -247,7 +260,7 @@ function roundLayout(count: number, avatarSize: number, compact: boolean, wideLa
 
 function topTableLayout(count: number, avatarSize: number, compact: boolean, wideLabels: boolean): TableRingLayout {
   const pitch = avatarSize + (compact ? 14 : 20);
-  const stagger = wideLabels && count >= 5 ? 18 : 0;
+  const stagger = wideLabels && count >= 2 ? NAMES_STAGGER : 0;
   const tableHalfW = Math.max(compact ? 110 : 140, ((count - 1) * pitch) / 2 + avatarSize * 0.7);
   const tableHalfH = compact ? 22 : 28;
   const seatOffset = tableHalfH + avatarSize / 2 + (compact ? 10 : 14);
@@ -296,12 +309,12 @@ function rectangularLayout(count: number, avatarSize: number, compact: boolean, 
   const maxPerSide = Math.max(1, topCount, bottomCount);
 
   const pitch = avatarSize + (compact ? 14 : 20);
-  const stagger = wideLabels && maxPerSide >= 3 ? 18 : 0;
+  const stagger = wideLabels && maxPerSide >= 2 ? NAMES_STAGGER : 0;
   const tableHalfW = Math.max(compact ? 96 : 124, ((maxPerSide - 1) * pitch) / 2 + avatarSize * 0.75);
   const tableHalfH = compact ? 32 : 42;
   const seatGap = avatarSize / 2 + (compact ? 10 : 14);
   const labelGap = avatarSize / 2 + (compact ? 12 : 16);
-  const sideLabelSpace = useEnds ? seatGap + labelGap + (compact ? 58 : 74) : (compact ? 42 : 52);
+  const sideLabelSpace = useEnds ? seatGap + labelGap + (compact ? 58 : labelMargin(wideLabels)) : (compact ? 42 : 52);
   const verticalSpace = tableHalfH + seatGap + labelGap + stagger + (compact ? 28 : 34);
 
   const width = Math.ceil((tableHalfW + sideLabelSpace) * 2);
@@ -379,6 +392,21 @@ function rectangularLayout(count: number, avatarSize: number, compact: boolean, 
     table: { shape: "rectangular", cx, cy, rx: tableHalfW, ry: tableHalfH },
     seats,
   };
+}
+
+/** The Host & VIP guide's printed ring: compact, with 34-unit seats. */
+export const PRINT_RING_OPTIONS: RingLayoutOptions = { avatarSize: 34, compact: true };
+
+/**
+ * A printed ring wider than this many layout units takes the guide's whole row. In one of its two
+ * columns, a long table of more than 14 seats or a one-sided table of more than 9 would print its
+ * portraits a few millimetres across.
+ */
+export const PRINT_RING_WIDE_UNITS = 520;
+
+/** Whether a table's printed ring takes the Host & VIP guide's whole row. */
+export function printRingIsWide(shape: TableShape, seats: number): boolean {
+  return computeTableRingLayout(shape, seats, PRINT_RING_OPTIONS).width > PRINT_RING_WIDE_UNITS;
 }
 
 /** Compute deterministic, non-overlapping seat coordinates for any kit table. */

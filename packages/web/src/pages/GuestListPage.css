@@ -1368,6 +1368,11 @@
   cursor: default;
 }
 
+/* The segmented control clips its buttons' outer edges, so their focus ring is drawn inside them. */
+.gl .gl-ring-seg__btn:focus-visible {
+  outline-offset: -3px;
+}
+
 .gl-ring-stepper {
   align-items: center;
 }
@@ -1390,7 +1395,8 @@
   white-space: nowrap;
 }
 
-/* A table wider than the card scrolls sideways once its seats reach three quarters of their size. */
+/* A table wider than the card scrolls sideways once its seats reach three quarters of their size,
+   and a line under it says so (TableRing). */
 .gl-ring-scroll {
   overflow-x: auto;
   overscroll-behavior-x: contain;
@@ -1444,6 +1450,26 @@
   transform: translate(-50%, -50%);
   cursor: pointer;
   transition: border-color var(--house-motion-hover) var(--house-ease-out), background-color var(--house-motion-hover) var(--house-ease-out);
+}
+
+/* On a touch screen every seat is a 44 px target or more (HAND-4): a seat drawn smaller than that
+   takes touches across a circle round it. The layout keeps seat centres 43 px apart or more there. */
+@media (pointer: coarse) {
+  .gl-ring-seat::after {
+    content: "";
+    position: absolute;
+    inset: min(0px, calc((100% - 44px) / 2));
+    border-radius: 50%;
+  }
+
+  .gl-ring-seg__btn {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  .gl-ring-stepper__btn {
+    min-width: 44px;
+  }
 }
 
 .gl-ring-seat[data-empty="true"] {
@@ -1575,7 +1601,7 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-height: 40px;
+  min-height: 44px;
   padding: 0 14px;
   border: 1px solid var(--ring-edge);
   border-radius: var(--house-radius-control);
@@ -1733,6 +1759,26 @@
     flex-wrap: wrap;
     grid-column: 2;
     align-items: center;
+  }
+
+  /* An open table on a phone gives its ring, seats and tools the row's full width: its name and
+     count stay beside the tile, and the rest runs under both. */
+  .gl-table[data-open="true"] .gl-table__main {
+    display: contents;
+  }
+
+  .gl-table[data-open="true"] .gl-table__state {
+    grid-row: 2;
+  }
+
+  .gl-table[data-open="true"] .gl-table__detail {
+    grid-row: 3;
+    grid-column: 1 / -1;
+    min-width: 0;
+  }
+
+  .gl-ring-card {
+    padding: 16px 12px 14px;
   }
 
   .gl-seats,

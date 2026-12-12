@@ -29,19 +29,35 @@ export interface GuestPhotoRecord {
 }
 
 export interface GuestPhotoStore {
+  /** Stores a portrait, after any erase of its plan under way, so it never lands inside one. Resolves whether it was kept. */
   put(planId: string, photoId: string, record: GuestPhotoRecord): Promise<boolean>;
   get(planId: string, photoId: string): Promise<GuestPhotoRecord | null>;
   remove(planId: string, photoId: string): Promise<void>;
-  /** Remove every portrait belonging to `planId` (called when a list is erased or swept). */
-  erasePlan(planId: string): Promise<void>;
   /**
-   * Remove any portrait of `planId` whose id is no longer in `keepPhotoIds`. With `keepStoredSinceMs`,
-   * one stored at or after that moment (or at a moment that cannot be read) is kept as well.
+   * Marks a portrait as no longer named by its list, now. A tidy-up keeps it for the grace counted from
+   * this moment, so Undo in any tab can still bring it back. The mark holds no picture, and is written
+   * only beside a portrait still stored (after any erase of its plan under way here).
+   */
+  release(planId: string, photoId: string): Promise<void>;
+  /**
+   * Removes every portrait of `planId`, and every mark, once the puts already under way for it have
+   * landed, in one step of the store. Resolves whether they are gone: false when the store refused.
+   */
+  erasePlan(planId: string): Promise<boolean>;
+  /**
+   * Removes any portrait of `planId` whose id is not in `keepPhotoIds`. With `keepStoredSinceMs`, one
+   * stored or released at or after that moment (or at a moment that cannot be read) is kept as well.
    */
   prunePlan(planId: string, keepPhotoIds: ReadonlySet<string>, keepStoredSinceMs?: number): Promise<void>;
-  /** Remove any portrait whose plan id is not in `keptPlanIds`. */
-  sweepOrphans(keptPlanIds: ReadonlySet<string>): Promise<void>;
+  /**
+   * Removes any portrait whose plan id is not in `keptPlanIds`. With `keepStoredSinceMs`, one stored at
+   * or after that moment (or at a moment that cannot be read) is kept: its list may not be saved yet.
+   */
+  sweepOrphans(keptPlanIds: ReadonlySet<string>, keepStoredSinceMs?: number): Promise<void>;
 }
+
+/** A portrait's mark of release is kept beside it, under its key and this. */
+const RELEASED = "#released";
 
 export function photoRecordKey(planId: string, photoId: string): string {
   return `${planId}:${photoId}`;
@@ -55,18 +71,41 @@ function isPhotoRecord(value: unknown): value is GuestPhotoRecord {
   return validBytes && validType;
 }
 
+/** Fails safe: a moment at or after the cutoff, or one that cannot be read, counts as recent. */
+function storedSince(storedAt: string, cutoffMs: number | undefined): boolean {
+  return cutoffMs !== undefined && !(Date.parse(storedAt) < cutoffMs);
+}
+
 export function createGuestPhotoStore(handle: CacheHandle<unknown>): GuestPhotoStore {
+  /** Puts under way, by plan: an erase waits for those that began before it, so none lands after it. */
+  const putsUnderWay = new Map<string, Set<Promise<boolean>>>();
+  /** The erase under way, by plan: a put that begins during it waits for it, so it never lands inside it. */
+  const erasesUnderWay = new Map<string, Promise<boolean>>();
+
   return {
-    async put(planId, photoId, record) {
-      if (!isPhotoRecord(record)) return false;
-      try {
-        const key = photoRecordKey(planId, photoId);
-        await handle.put(key, record);
-        const back = await handle.get(key);
-        return back !== null && isPhotoRecord(back.value);
-      } catch {
-        return false;
-      }
+    put(planId, photoId, record) {
+      if (!isPhotoRecord(record)) return Promise.resolve(false);
+      const erase = erasesUnderWay.get(planId);
+      const work = (async (): Promise<boolean> => {
+        if (erase !== undefined) await erase;
+        try {
+          const key = photoRecordKey(planId, photoId);
+          await handle.put(key, record);
+          const back = await handle.get(key);
+          return back !== null && isPhotoRecord(back.value);
+        } catch {
+          return false;
+        }
+      })();
+      const underWay = putsUnderWay.get(planId) ?? new Set<Promise<boolean>>();
+      underWay.add(work);
+      putsUnderWay.set(planId, underWay);
+      const settle = (): void => {
+        underWay.delete(work);
+        if (underWay.size === 0 && putsUnderWay.get(planId) === underWay) putsUnderWay.delete(planId);
+      };
+      void work.then(settle, settle);
+      return work;
     },
     async get(planId, photoId) {
       try {
@@ -83,44 +122,73 @@ export function createGuestPhotoStore(handle: CacheHandle<unknown>): GuestPhotoS
         // Storage refused: nothing further to remove.
       }
     },
-    async erasePlan(planId) {
+    async release(planId, photoId) {
+      // After any erase of its plan under way here: a mark sits only beside a portrait, never after its list has gone.
+      const erase = erasesUnderWay.get(planId);
+      if (erase !== undefined) await erase;
       try {
-        const prefix = `${planId}:`;
-        const rows = await handle.list();
-        for (const row of rows) {
-          if (row.key.startsWith(prefix)) {
-            await handle.delete(row.key);
-          }
-        }
+        const key = photoRecordKey(planId, photoId);
+        if ((await handle.get(key)) === null) return;
+        await handle.put(`${key}${RELEASED}`, { released: true });
       } catch {
-        // Storage refused: leave best-effort cleanup for the next sweep.
+        // Not marked: the portrait keeps only the grace counted from when it was stored.
       }
+    },
+    erasePlan(planId) {
+      // Taken now, before anything waits: the puts that began before this erase land first, then go with the rest.
+      const before = [...(putsUnderWay.get(planId) ?? [])];
+      const work = (async (): Promise<boolean> => {
+        await Promise.allSettled(before);
+        try {
+          await handle.deletePrefix(`${planId}:`);
+          return true;
+        } catch {
+          return false;
+        }
+      })();
+      erasesUnderWay.set(planId, work);
+      const settle = (): void => {
+        if (erasesUnderWay.get(planId) === work) erasesUnderWay.delete(planId);
+      };
+      void work.then(settle, settle);
+      return work;
     },
     async prunePlan(planId, keepPhotoIds, keepStoredSinceMs) {
       try {
         const prefix = `${planId}:`;
-        const rows = await handle.list();
+        const rows = (await handle.list()).filter((row) => row.key.startsWith(prefix));
+        const portraits = new Set(rows.filter((row) => !row.key.endsWith(RELEASED)).map((row) => row.key.slice(prefix.length)));
+        const releasedLately = new Set<string>();
         for (const row of rows) {
-          if (!row.key.startsWith(prefix)) continue;
+          if (!row.key.endsWith(RELEASED)) continue;
+          const photoId = row.key.slice(prefix.length, -RELEASED.length);
+          // A mark goes once its portrait is named again or gone, or once its grace has passed.
+          if (keepPhotoIds.has(photoId) || !portraits.has(photoId) || !storedSince(row.stored.storedAt, keepStoredSinceMs)) {
+            await handle.delete(row.key);
+          } else {
+            releasedLately.add(photoId);
+          }
+        }
+        for (const row of rows) {
+          if (row.key.endsWith(RELEASED)) continue;
           const photoId = row.key.slice(prefix.length);
-          if (keepPhotoIds.has(photoId)) continue;
-          // Fails safe: a recent portrait, or one whose moment cannot be read, stays.
-          if (keepStoredSinceMs !== undefined && !(Date.parse(row.stored.storedAt) < keepStoredSinceMs)) continue;
+          if (keepPhotoIds.has(photoId) || releasedLately.has(photoId)) continue;
+          if (storedSince(row.stored.storedAt, keepStoredSinceMs)) continue;
           await handle.delete(row.key);
         }
       } catch {
         // Best-effort tidy-up only.
       }
     },
-    async sweepOrphans(keptPlanIds) {
+    async sweepOrphans(keptPlanIds, keepStoredSinceMs) {
       try {
-        const rows = await handle.list();
-        for (const row of rows) {
+        for (const row of await handle.list()) {
           const colon = row.key.indexOf(":");
           const planId = colon === -1 ? "" : row.key.slice(0, colon);
-          if (planId === "" || !keptPlanIds.has(planId)) {
-            await handle.delete(row.key);
-          }
+          if (planId !== "" && keptPlanIds.has(planId)) continue;
+          // Stored lately, it may belong to a list not saved yet: it waits out its grace.
+          if (storedSince(row.stored.storedAt, keepStoredSinceMs)) continue;
+          await handle.delete(row.key);
         }
       } catch {
         // Best-effort tidy-up only.
@@ -134,7 +202,8 @@ function noStoragePhotoStore(): GuestPhotoStore {
     put: () => Promise.resolve(false),
     get: () => Promise.resolve(null),
     remove: () => Promise.resolve(),
-    erasePlan: () => Promise.resolve(),
+    release: () => Promise.resolve(),
+    erasePlan: () => Promise.resolve(true),
     prunePlan: () => Promise.resolve(),
     sweepOrphans: () => Promise.resolve(),
   };
@@ -153,7 +222,11 @@ async function photoDatabaseMayExist(): Promise<boolean> {
   }
 }
 
-/** The device portrait store, made once. Never opens a network connection or creates the DB until a photo is stored. */
+/**
+ * The device portrait store, made once. It never opens a network connection. It opens its database to
+ * store a portrait, and to read or tidy one it may hold: in a browser that cannot list its databases, a
+ * tidy-up opens (and so makes) the empty database.
+ */
 export function guestPhotoStore(): GuestPhotoStore {
   if (cachedPhotoStore !== null) return cachedPhotoStore;
   if (typeof indexedDB === "undefined") {
@@ -167,14 +240,15 @@ export function guestPhotoStore(): GuestPhotoStore {
     remove: async (planId, photoId) => {
       if (await photoDatabaseMayExist()) await inner.remove(planId, photoId);
     },
-    erasePlan: async (planId) => {
-      if (await photoDatabaseMayExist()) await inner.erasePlan(planId);
+    release: async (planId, photoId) => {
+      if (await photoDatabaseMayExist()) await inner.release(planId, photoId);
     },
+    erasePlan: async (planId) => ((await photoDatabaseMayExist()) ? inner.erasePlan(planId) : true),
     prunePlan: async (planId, keepPhotoIds, keepStoredSinceMs) => {
       if (await photoDatabaseMayExist()) await inner.prunePlan(planId, keepPhotoIds, keepStoredSinceMs);
     },
-    sweepOrphans: async (keptPlanIds) => {
-      if (await photoDatabaseMayExist()) await inner.sweepOrphans(keptPlanIds);
+    sweepOrphans: async (keptPlanIds, keepStoredSinceMs) => {
+      if (await photoDatabaseMayExist()) await inner.sweepOrphans(keptPlanIds, keepStoredSinceMs);
     },
   };
   return cachedPhotoStore;
@@ -445,8 +519,9 @@ export function createGuestListStore(
 
   async function erase(planId: string): Promise<void> {
     try {
-      // The portraits first, so a list never goes while its pictures stay behind.
-      if (photos !== undefined) await photos.erasePlan(planId);
+      // The portraits first. When the store refuses them, the list stays too, and the page reads it
+      // back and says it was not deleted: a list never goes while its pictures stay behind.
+      if (photos !== undefined && !(await photos.erasePlan(planId))) return;
       await handle.delete(planId);
     } catch {
       // Storage refused: there is nothing more to do for this plan here.
@@ -455,8 +530,12 @@ export function createGuestListStore(
 
   async function eraseUnreadable(planId: string): Promise<void> {
     try {
-      // A list kept by a later version of the kit cannot be read here either, and is not removed for it.
-      await handle.deleteIf(planId, (stored) => !keptByLaterKit(stored.value) && !GuestListSchema.safeParse(stored.value).success);
+      // A list kept by a later version of the kit cannot be read here either, and is not removed for
+      // it; nor are its portraits. A value that is no list goes, and its plan's portraits with it, first.
+      const stored = await handle.get(planId);
+      if (stored === null || keptByLaterKit(stored.value) || GuestListSchema.safeParse(stored.value).success) return;
+      if (photos !== undefined && !(await photos.erasePlan(planId))) return;
+      await handle.deleteIf(planId, (kept) => !keptByLaterKit(kept.value) && !GuestListSchema.safeParse(kept.value).success);
     } catch {
       // Storage refused: what is stored stays as it was.
     }
@@ -497,7 +576,8 @@ export function createGuestListStore(
       }
       if (photos !== undefined) {
         const remaining = await handle.list();
-        await photos.sweepOrphans(new Set(remaining.map((row) => row.key)));
+        // A portrait stored within the grace may belong to a list another tab has not saved yet.
+        await photos.sweepOrphans(new Set(remaining.map((row) => row.key)), nowMs - PORTRAIT_PRUNE_GRACE_MS);
       }
     } catch {
       // The lists could not be read: nothing was removed.

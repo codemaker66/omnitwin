@@ -94,6 +94,15 @@ function clamp(value: number, min: number, max: number): number {
  * toward the upper third (0.25 of excess height) so faces stay centred inside
  * circular medallions instead of clipping foreheads.
  */
+/**
+ * With no vertical framing chosen, a portrait keeps its upper part, where a face usually is: the
+ * crop's anchor sits a quarter of the way down the spare height.
+ */
+const DEFAULT_ANCHOR_Y = 0.25;
+
+/** The vertical framing slider's value for that default anchor (0.5 + panY * 0.5 = 0.25), so the slider starts where the crop is. */
+export const DEFAULT_PAN_Y = -0.5;
+
 export function computeSquareCrop(srcW: number, srcH: number, adjust: CropAdjust = {}): CropRect {
   const safeW = Math.max(1, srcW);
   const safeH = Math.max(1, srcH);
@@ -107,9 +116,8 @@ export function computeSquareCrop(srcW: number, srcH: number, adjust: CropAdjust
   const panX = clamp(adjust.panX ?? 0, -1, 1);
   const panY = clamp(adjust.panY ?? 0, -1, 1);
 
-  const defaultAnchorY = safeH > safeW && adjust.panY === undefined ? 0.25 : 0.5;
   const anchorX = 0.5 + panX * 0.5;
-  const anchorY = adjust.panY === undefined ? defaultAnchorY : clamp(0.5 + panY * 0.5, 0, 1);
+  const anchorY = adjust.panY === undefined ? DEFAULT_ANCHOR_Y : clamp(0.5 + panY * 0.5, 0, 1);
 
   return {
     sx: clamp(excessX * anchorX, 0, excessX),

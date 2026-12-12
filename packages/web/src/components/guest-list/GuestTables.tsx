@@ -3,6 +3,7 @@ import {
   GuestListSchema,
   ROUND_SEATS_MAX,
   SEATS_MIN,
+  effectiveTableShape,
   maxSeatsForShape,
   type Guest,
   type GuestList,
@@ -277,13 +278,15 @@ function TableEdit({ list, table, seatedCount, onChange, onNotice }: TableEditPr
     onChange((l) => nameTable(l, table.id, name));
   };
 
-  const maxSeats = maxSeatsForShape(table.shape);
+  // The shape the ring draws: a table with no stored shape and 12 seats or fewer is round.
+  const shapeDrawn = effectiveTableShape(table);
+  const maxSeats = maxSeatsForShape(shapeDrawn);
 
   const keepSeats = (): void => {
     const asked = seats.trim() === "" ? Number.NaN : Number(seats);
     const next = setTableSeats(list, table.id, asked);
     const now = next.tables.find((t) => t.id === table.id)?.seats;
-    const hitRoundCap = table.shape === "round" && Number.isFinite(asked) && Math.trunc(asked) > ROUND_SEATS_MAX;
+    const hitRoundCap = shapeDrawn === "round" && Number.isFinite(asked) && Math.trunc(asked) > ROUND_SEATS_MAX;
     // A blank or unreadable number changes nothing, and neither does the same number.
     if (next === list || now === undefined || now === table.seats) {
       setSeats(String(table.seats));

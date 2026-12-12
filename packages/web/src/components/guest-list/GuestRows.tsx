@@ -10,7 +10,7 @@ import { GuestAvatar } from "./GuestAvatar.js";
 const EMPTY_PHOTO_URLS: ReadonlyMap<string, string> = new Map();
 const PHOTO_REFUSAL_WORDS: Readonly<Record<PhotoRefusalReason, string>> = {
   "too-large": "That photo is over 15 MB. Choose a smaller image.",
-  "not-an-image": "Choose a JPEG, PNG, WebP or AVIF photograph.",
+  "not-an-image": "Choose a JPEG, PNG, WebP, AVIF or GIF picture.",
   "decode-failed": "That image could not be opened on this device.",
   "encode-failed": "That photograph could not be prepared. Try another image.",
 };
@@ -188,6 +188,7 @@ interface GuestEditProps {
 function GuestEdit({ list, guest, photoUrl, onAttachPhoto, onRemovePhoto, onChange, onDone }: GuestEditProps): ReactElement {
   const id = useId();
   const fileRef = useRef<HTMLInputElement>(null);
+  const photoButtonRef = useRef<HTMLButtonElement>(null);
   const [name, setName] = useState(guest.name);
   const [party, setParty] = useState(guest.party);
   const [refused, setRefused] = useState(false);
@@ -205,8 +206,12 @@ function GuestEdit({ list, guest, photoUrl, onAttachPhoto, onRemovePhoto, onChan
     setPhotoNote(null);
     try {
       const outcome = await onAttachPhoto(guest.id, file);
-      if (!outcome.ok) setPhotoError(PHOTO_REFUSAL_WORDS[outcome.reason]);
-      else if (!outcome.kept) setPhotoNote("Portrait added for this visit. This browser is not keeping files after you leave.");
+      // Stopped by the desk (a delete began, or the page went): there is nothing to say here.
+      if (!outcome.ok) {
+        if (outcome.reason !== "stopped") setPhotoError(PHOTO_REFUSAL_WORDS[outcome.reason]);
+      } else if (!outcome.kept) {
+        setPhotoNote("Portrait added for this visit only: it could not be kept on this device.");
+      }
     } finally {
       setWorkingPhoto(false);
     }
@@ -264,10 +269,12 @@ function GuestEdit({ list, guest, photoUrl, onAttachPhoto, onRemovePhoto, onChan
             type="file"
             accept="image/jpeg,image/png,image/webp,image/avif,image/gif"
             className="gl-sr-only"
+            tabIndex={-1}
             aria-label={`Choose portrait for ${guest.name}`}
             onChange={(event) => { void onPhotoPick(event); }}
           />
           <button
+            ref={photoButtonRef}
             type="button"
             className="gl-button gl-button--quiet"
             disabled={workingPhoto}
@@ -280,7 +287,11 @@ function GuestEdit({ list, guest, photoUrl, onAttachPhoto, onRemovePhoto, onChan
               type="button"
               className="gl-button gl-button--quiet"
               disabled={workingPhoto}
-              onClick={() => { void onRemovePhoto(guest.id); }}
+              onClick={() => {
+                void onRemovePhoto(guest.id);
+                // This button goes with the picture: the keyboard moves to the one that adds a photo.
+                photoButtonRef.current?.focus();
+              }}
             >
               Remove photo
             </button>

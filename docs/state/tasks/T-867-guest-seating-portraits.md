@@ -1,0 +1,99 @@
+# T-867: named guest seating and portraits on the kit guest list
+
+- Status: in-progress
+- Impact: 4. Effort: 1 day. Dependencies: T-719.
+- Source: the founder's request of 10 December 2026 for named guest seating and guest portraits on the planner's kit guest list, shipped to production. These are additions to stage 1a beyond the 13 November design, still behind `?kit=on`. The task was numbered by the merges chat.
+- Its notes up to 10 December 2026 are in `docs/sessions/2026-12-10.md`, in the section "Named guest seating and portraits on the guest list (T-867)". This file is the current record. The task has no row in `docs/state/tasks.md`.
+
+## What it is
+
+PR [#573](https://github.com/codemaker66/omnitwin/pull/573).
+
+- **Seating rings.** Each table is drawn as a ring of seats: round tables take up to 12 seats, long and one-sided tables up to 24. Each seat shows a portrait or a monogram. Seats can be swapped by one click or a drag.
+- **Host & VIP sheet.** A private printable guide.
+- **Portraits stay on the device.**
+  - A portrait is re-encoded on the device to WebP or JPEG of at most 40 KB.
+  - It is kept in a second IndexedDB database, `venviewer-guest-photos`, and is erased with its list.
+  - No name or portrait leaves the browser. Two checks hold this: the kit's no-names-leave guard, and the browser case, which allows only the plan's own read.
+- **Stored list version 2.** A tab left open on the earlier kit across the release leaves such a list alone instead of writing over it. A version-1 list is read, and kept as version 2 from its next save.
+- **Covers for the caterer** stays free of names and pictures.
+
+## 11 December 2026: the release review
+
+The release review did not pass the head a530b608, nor the head that only merged master into it (5f36708e). It asked for one push.
+
+- **The blocker.** A portrait still being attached when the list was deleted was written after the delete.
+- **Major: bulk attach.** It lost, without a word, the files dropped while it worked.
+- **Major: phones.** On a phone every round ring was wider than its card, and the right-hand seats were out of view.
+- **Fourteen minor findings**, each answered below.
+
+## 12 December 2026: the fix round
+
+### A delete and the portraits being attached
+
+- Before a delete, the page stops every portrait still being prepared and waits for it. An attach checks before preparing the picture, after preparing it, and after storing it. One that finds the page stopping stores nothing, or takes back what it stored.
+- Each attach is also stopped when the page goes. A delete then lets attaches start again.
+- The portrait store erases a plan's portraits in one step of the store (one key range on IndexedDB). It does so after any portrait whose store was already under way has landed.
+- An erase the store refuses is reported. The list is then kept, so the planner can press Delete again. Before this, the list went and its portraits stayed.
+- Removing a list that cannot be read takes its portraits too.
+
+### Attaching portraits in bulk
+
+- While a run works, files dropped or picked are not taken, and the panel says so. The count is the run's own, fixed when it starts.
+- Each portrait goes on its guest as it lands, so a run that is stopped or left keeps what it made. One Undo takes the whole run back.
+- The outcome counts only portraits that landed on a guest still on the list. It names each reason a file was left out: over 15 MB, not a picture, could not be opened, or could not be prepared. It also says which portraits last only for this visit.
+- Stop takes Attach's place and the keyboard with it. The panel opens on its heading, and the keyboard returns to Match photos when it closes.
+
+### Phones and touch
+
+- On a screen 520 px wide or less, an open table gives its ring, seats and tools the row's full width.
+- In Initials mode the label margins are sized to initials (46 layout units instead of 74). Every round table of 1 to 12 seats then fits a 300 px stage at three quarters of its size.
+- A ring wider than its card still scrolls sideways, and a line under it now says so.
+- On a touch screen each seat takes touches across a circle of at least 44 px. The shape, label and seat-count buttons are 44 px or more. The seat inspector's actions are 44 px on every screen.
+- The hidden file inputs are no longer tab stops. The segmented controls draw their focus ring inside their buttons.
+- The keyboard goes back to the seat after the inspector's Done. It goes to Add photo after Remove photo.
+
+### Labels, seat counts and framing
+
+- In Names mode, straight rows of two seats or more stagger their labels by 20 layout units, which is more than a label's height. The head seats of a long table get the same label room as a round table's names (100 units).
+- A test now checks every shape, seat count and label mode. In each, no label meets another label or a seat, or leaves the stage. Label widths are set wider than any real label: Inter at 13 units, up to 7.4 em for a first name and an initial.
+- A table with no stored shape is capped at the shape its ring draws. With 12 seats or fewer it is round, so the seat field and the ring's stepper both stop at 12 and say why. Before this, the field allowed 24 and the drawing quietly turned long.
+- The vertical framing slider now starts where the default crop is: the upper part of the picture, for tall and zoomed wide photos alike.
+
+### Printing the Host & VIP guide
+
+- Each portrait is drawn over its guest's monogram. A portrait that is not drawn prints as the monogram, and one the browser cannot draw is dropped. The screen avatar does the same.
+- A long or one-sided table whose ring is wider than 520 units takes the guide's whole row. In one column it would print its portraits a few millimetres across. That is a long table of more than 14 seats, or a one-sided table of more than 9.
+- When Print goes ahead before every portrait is drawn (the wait is at most four seconds), the page says the guide printed initials in their place.
+
+### Portraits kept for Undo
+
+- Removing a portrait from its list marks it released. A tidy-up keeps it for an hour from that mark, so Undo in any tab can still bring it back. Before this, the hour ran from when it was stored.
+- The app's start-up sweep also keeps a portrait stored in the last hour, whose list may not be saved yet.
+- A portrait this browser could not keep (storage full or refused) stays in memory until the page goes, so Undo can bring it back during the visit.
+
+### Rollback is forward-only
+
+A plain revert of #573 is not safe for planners' data, for two reasons.
+
+- **Lists become unreadable.** The earlier kit cannot read a version-2 list. It would show every list saved since the release as one it cannot read. Its sweep would then remove each such list 90 days after its last save, whatever the event's date.
+- **Portraits are stranded.** The earlier kit has no code for the portrait database, so neither its Delete nor its sweep could remove a portrait.
+
+Any revert of the interface must keep the version-2 reader and the portrait erase and sweep code.
+
+### Corrections to the 10 December log
+
+The 10 December section stays as it was merged. These notes correct it:
+
+- **The Vitest evidence.** It says the Vitest workers could not start locally, so the unit suites were proven by CI only. Later that day the affected Vitest files did run locally: 25 files and 988 tests passed, on the code of the review fixes (6492738c9). CI then failed one check: the seat-truth guard refused the words "up to 24 seats" in a notice and a comment. The words were changed (a530b608), and the guard passed 51 of 51.
+- **The earlier kit.** The pull request said a tab on the earlier kit would "write nothing over the list, and erase nothing". It writes nothing over a version-2 list, and removes nothing that it cannot read. But a Delete pressed there still deletes the list, and leaves its portraits until the new kit's next sweep.
+
+### The browser gate and #501
+
+#573 and #501 each admit one browser case to the reviewed inventory. Whichever lands second must do three things:
+
+- set the gate test's expected count of admissions to 64;
+- move its own admission's assertion to index 63;
+- run `node --test .github/gpu` on the merged tree.
+
+This round re-admits the T-867 case, because its file changed: it now checks the guide in print media and that the list's own store record is gone after Delete.

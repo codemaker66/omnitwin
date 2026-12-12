@@ -221,4 +221,61 @@ describe("TableRing", () => {
     await waitFor(() => { expect(onAttachPhoto).toHaveBeenCalledTimes(1); });
     expect(onAttachPhoto).toHaveBeenCalledWith(uuid(105), picture, undefined);
   });
+
+  it("returns the keyboard to the seat after Done, and to Add photo after Remove photo", async () => {
+    const onRemovePhoto = vi.fn<(guestId: string) => Promise<void>>().mockResolvedValue(undefined);
+    const ring = (photoUrls: ReadonlyMap<string, string>) => (
+      <TableRing
+        table={TABLE_1}
+        seated={new Map(EIGHT_GUESTS)}
+        photoUrls={photoUrls}
+        moving={null}
+        onChoose={() => undefined}
+        onPlace={() => undefined}
+        onAttachPhoto={() => Promise.resolve({ ok: true, photoId: uuid(902), kept: true })}
+        onRemovePhoto={onRemovePhoto}
+      />
+    );
+    const { rerender } = render(ring(new Map([[uuid(502), "blob:https://venviewer.com/local-portrait-502"]])));
+    const card = screen.getByTestId("table-ring");
+    const seat2 = within(card).getByRole("button", { name: /^Seat 2: Sarah Taylor/ });
+    fireEvent.click(seat2);
+    fireEvent.click(within(card).getByRole("button", { name: "Done" }));
+    expect(document.activeElement).toBe(seat2);
+
+    fireEvent.click(seat2);
+    fireEvent.click(within(card).getByRole("button", { name: "Remove photo" }));
+    expect(onRemovePhoto).toHaveBeenCalledWith(uuid(102));
+    // The portrait goes: its Remove button with it, and the keyboard is on the button that adds one.
+    rerender(ring(new Map()));
+    await waitFor(() => { expect(document.activeElement).toBe(within(card).getByRole("button", { name: "Add photo" })); });
+  });
+
+  it("says nothing when an attach was stopped by a delete or by leaving the page", async () => {
+    const onAttachPhoto = vi.fn<(guestId: string, file: Blob, adjust?: CropAdjust) => Promise<PhotoSaveOutcome>>()
+      .mockResolvedValue({ ok: false, reason: "stopped" });
+    const onNotice = vi.fn<(words: string) => void>();
+    render(
+      <TableRing
+        table={TABLE_1}
+        seated={new Map(EIGHT_GUESTS)}
+        photoUrls={new Map()}
+        moving={null}
+        onChoose={() => undefined}
+        onPlace={() => undefined}
+        onAttachPhoto={onAttachPhoto}
+        onNotice={onNotice}
+      />,
+    );
+    const card = screen.getByTestId("table-ring");
+    fireEvent.click(within(card).getByRole("button", { name: /^Seat 3: Mark Khan/ }));
+    const input = within(card).getByLabelText("Choose portrait for Mark Khan");
+    const file = new File([new Uint8Array([0xff, 0xd8, 0xff])], "mark.jpg", { type: "image/jpeg" });
+    Object.defineProperty(input, "files", { value: { length: 1, item: () => file, 0: file }, configurable: true });
+    fireEvent.change(input);
+    await waitFor(() => { expect(onAttachPhoto).toHaveBeenCalledTimes(1); });
+    await waitFor(() => { expect(within(card).queryByText("Preparing portrait…")).toBeNull(); });
+    expect(card.querySelector(".gl-ring-error")).toBeNull();
+    expect(onNotice).not.toHaveBeenCalled();
+  });
 });

@@ -1,14 +1,20 @@
-import { useMemo, type CSSProperties, type ReactElement } from "react";
+import { useMemo, useState, type CSSProperties, type ReactElement } from "react";
 import type { HostGuideTable } from "../../lib/guest-list/paper.js";
-import { computeTableRingLayout, guestMonogram } from "../../lib/guest-list/table-ring-layout.js";
+import {
+  PRINT_RING_OPTIONS,
+  PRINT_RING_WIDE_UNITS,
+  computeTableRingLayout,
+  guestMonogram,
+} from "../../lib/guest-list/table-ring-layout.js";
 
 // ---------------------------------------------------------------------------
 // TableRingPrint — static, print-ready radial / rectangular / top-table
 // diagram for the private Host & VIP Table Guide sheet.
 //
-// Drawn with crisp circular portraits (from local blob URLs) or uppercase
-// monograms and outward initials over a vector table outline. Never renders
-// interactive controls and never places guest text into any DOM attribute.
+// Drawn with crisp circular portraits (from local blob URLs) over each guest's
+// uppercase monogram, which shows wherever a portrait is not drawn, and
+// outward initials over a vector table outline. Never renders interactive
+// controls; guest text appears only as visible text.
 // ---------------------------------------------------------------------------
 
 export interface TableRingPrintProps {
@@ -22,20 +28,24 @@ function pct(value: number, total: number): string {
 
 export function TableRingPrint({ table, photoUrls }: TableRingPrintProps): ReactElement {
   const layout = useMemo(
-    () => computeTableRingLayout(table.shape, table.seats, { avatarSize: 34, compact: true }),
+    () => computeTableRingLayout(table.shape, table.seats, PRINT_RING_OPTIONS),
     [table.shape, table.seats],
   );
   const bySeat = useMemo(
     () => new Map(table.guests.map((guest) => [guest.seat, guest])),
     [table.guests],
   );
+  /** Portraits this browser could not draw: their monograms show instead. */
+  const [broken, setBroken] = useState<ReadonlySet<string>>(() => new Set());
+  // A ring that takes the guide's whole row (GuestPaperPage) may draw wider than one column's.
+  const widest = layout.width > PRINT_RING_WIDE_UNITS ? 680 : 360;
 
   return (
     <div
       className="gp-ring"
       style={{
         aspectRatio: `${String(layout.width)} / ${String(layout.height)}`,
-        maxWidth: `${String(Math.min(360, layout.width))}px`,
+        maxWidth: `${String(Math.min(widest, layout.width))}px`,
         // Seats and initials are sized against the ring (GuestPaperPage.css), so a long table prints smaller, never overlapping.
         "--ring-w": String(layout.width),
       } as CSSProperties}
@@ -78,10 +88,20 @@ export function TableRingPrint({ table, photoUrls }: TableRingPrintProps): React
             >
               {guest === undefined ? (
                 <span className="gp-ring__num">{String(spot.seat)}</span>
-              ) : photoUrl !== undefined ? (
-                <img className="gp-ring__img" src={photoUrl} alt="" draggable={false} />
               ) : (
-                <span className="gp-ring__monogram">{guestMonogram(guest.name)}</span>
+                <>
+                  {/* Under the portrait: what prints while it is not yet drawn, or if it cannot be. */}
+                  <span className="gp-ring__monogram">{guestMonogram(guest.name)}</span>
+                  {photoUrl !== undefined && !broken.has(photoUrl) && (
+                    <img
+                      className="gp-ring__img"
+                      src={photoUrl}
+                      alt=""
+                      draggable={false}
+                      onError={() => { setBroken((was) => new Set(was).add(photoUrl)); }}
+                    />
+                  )}
+                </>
               )}
             </span>
             {guest !== undefined && (

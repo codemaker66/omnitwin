@@ -19,7 +19,7 @@ import {
   type KitTable,
   type TableShape,
 } from "../../lib/guest-list/model.js";
-import type { CropAdjust, PhotoRefusalReason } from "../../lib/guest-list/photo-normalize.js";
+import { DEFAULT_PAN_Y, type CropAdjust, type PhotoRefusalReason } from "../../lib/guest-list/photo-normalize.js";
 import {
   compactSeatLabel,
   computeTableRingLayout,
@@ -45,14 +45,16 @@ import { GuestAvatar } from "./GuestAvatar.js";
 //
 // Uses positioned native <button> elements over a decorative <svg> so focus
 // rings, keyboard navigation, screen readers and print work without
-// <foreignObject> bugs. Never puts guest text into any DOM attribute.
+// <foreignObject> bugs. A guest's name appears only as visible text and in
+// accessible names (aria-label), as the kit's no-names-leave guard allows;
+// never in a class, an id or a data attribute.
 // ---------------------------------------------------------------------------
 
 const GUEST_DRAG_MIME = "application/x-venviewer-seat-guest";
 
 const PHOTO_REFUSAL_WORDS: Readonly<Record<PhotoRefusalReason, string>> = {
   "too-large": "That photo is over 15 MB. Choose a smaller image.",
-  "not-an-image": "Choose a JPEG, PNG, WebP or AVIF photograph.",
+  "not-an-image": "Choose a JPEG, PNG, WebP, AVIF or GIF picture.",
   "decode-failed": "That image could not be opened on this device.",
   "encode-failed": "That photograph could not be prepared. Try another image.",
 };
@@ -151,12 +153,27 @@ export function TableRing({
   const [lastRaw, setLastRaw] = useState<{ readonly guestId: string; readonly file: Blob } | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const photoButtonRef = useRef<HTMLButtonElement>(null);
   const seatRefs = useRef<Map<number, HTMLButtonElement>>(new Map());
+  const scrollRef = useRef<HTMLDivElement>(null);
+  /** The table is wider than the card, so part of it is out of view: a phone shows no scrollbar to say so. */
+  const [overflows, setOverflows] = useState(false);
 
   const layout = useMemo(
     () => computeTableRingLayout(shape, table.seats, { avatarSize: 44, wideLabels: labelMode === "short" }),
     [shape, table.seats, labelMode],
   );
+
+  // Whether the table runs past the card, checked as the card or the table changes size.
+  useEffect(() => {
+    const scroller = scrollRef.current;
+    if (scroller === null || typeof ResizeObserver === "undefined") return;
+    const check = (): void => { setOverflows(scroller.scrollWidth > scroller.clientWidth + 1); };
+    check();
+    const observer = new ResizeObserver(check);
+    observer.observe(scroller);
+    return () => { observer.disconnect(); };
+  }, [layout.width]);
 
   // If the inspected seat loses its guest or exceeds table seats, close cleanly.
   const inspectedGuest = inspectedSeat === null ? undefined : seated.get(inspectedSeat);
@@ -194,13 +211,14 @@ export function TableRing({
     try {
       const outcome = await onAttachPhoto(guest.id, file, adjust);
       if (!outcome.ok) {
-        setPhotoError(PHOTO_REFUSAL_WORDS[outcome.reason]);
+        // Stopped by the desk (a delete began, or the page went): there is nothing to say here.
+        if (outcome.reason !== "stopped") setPhotoError(PHOTO_REFUSAL_WORDS[outcome.reason]);
         return;
       }
       setLastRaw({ guestId: guest.id, file });
       onNotice?.(outcome.kept
         ? "Portrait saved on this device."
-        : "Portrait added for this visit. This browser is not keeping files after you leave.");
+        : "Portrait added for this visit only: it could not be kept on this device.");
     } finally {
       setWorkingSeat(null);
     }
@@ -417,7 +435,7 @@ export function TableRing({
         </div>
       </div>
 
-      <div className="gl-ring-scroll">
+      <div className="gl-ring-scroll" ref={scrollRef}>
         <div
           className="gl-ring-stage"
           style={ringStageStyle(layout.width, layout.height)}
@@ -524,8 +542,12 @@ export function TableRing({
         </div>
       </div>
 
+      {overflows && (
+        <p className="gl-ring-hint gl-ring-hint--scroll">Scroll sideways to see every seat.</p>
+      )}
+
       <p className="gl-ring-hint">
-        Click any guest to add a photo or swap seats. You can also drop a photo directly onto a seat, or press Ctrl+V with a seat selected.
+        Choose a guest to add a photo or swap seats. You can also drop a photo onto a seat, or select a seat and paste a picture.
       </p>
 
       {workingSeat !== null && (
@@ -557,10 +579,12 @@ export function TableRing({
                   type="file"
                   accept="image/jpeg,image/png,image/webp,image/avif,image/gif"
                   className="gl-sr-only"
+                  tabIndex={-1}
                   aria-label={`Choose portrait for ${inspectedGuest.name}`}
                   onChange={onFileInput}
                 />
                 <button
+                  ref={photoButtonRef}
                   type="button"
                   className="gl-ring-action gl-ring-action--primary"
                   disabled={workingSeat !== null}
@@ -589,6 +613,8 @@ export function TableRing({
                   void onRemovePhoto(inspectedGuest.id);
                   setReframeOpen(false);
                   setLastRaw(null);
+                  // This button goes with the picture: the keyboard moves to the one that adds a photo.
+                  photoButtonRef.current?.focus();
                 }}
               >
                 Remove photo
@@ -604,7 +630,13 @@ export function TableRing({
             <button
               type="button"
               className="gl-ring-action"
-              onClick={() => { setInspectedSeat(null); setReframeOpen(false); }}
+              onClick={() => {
+                const seat = inspectedSeat;
+                setInspectedSeat(null);
+                setReframeOpen(false);
+                // The inspector closes: the keyboard goes back to the seat it was opened from.
+                seatRefs.current.get(seat)?.focus();
+              }}
             >
               Done
             </button>
@@ -641,7 +673,7 @@ export function TableRing({
                   min={-1}
                   max={1}
                   step={0.05}
-                  value={panY ?? 0}
+                  value={panY ?? DEFAULT_PAN_Y}
                   onChange={(event) => { setPanY(Number(event.target.value)); }}
                 />
               </label>

@@ -1,10 +1,17 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { Link, MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import type { Configuration } from "../../api/configurations.js";
 import { memoryBackend, withBackend, type CacheBackend } from "../../lib/idb-cache.js";
 import { emptyGuestList, type GuestList } from "../../lib/guest-list/model.js";
-import { PORTRAIT_PRUNE_GRACE_MS, createGuestListStore, type GuestListStore, type GuestPhotoStore } from "../../lib/guest-list/store.js";
+import type { NormalizePhotoResult } from "../../lib/guest-list/photo-normalize.js";
+import {
+  PORTRAIT_PRUNE_GRACE_MS,
+  createGuestListStore,
+  createGuestPhotoStore,
+  type GuestListStore,
+  type GuestPhotoStore,
+} from "../../lib/guest-list/store.js";
 import { useGuestListStore } from "../../stores/guest-list-store.js";
 import { GuestListPage } from "../GuestListPage.js";
 
@@ -13,17 +20,42 @@ import { GuestListPage } from "../GuestListPage.js";
 // every portrait no stored guest uses (a deleted guest's, or one replaced,
 // re-framed or removed), keeping any stored in the last hour; it removes nothing
 // when the stored list could not be read, and nothing when the planner comes back
-// to the list in the same visit, where Undo can still bring a portrait back. The
-// plan's read is stubbed; the list lives in a memory store.
+// to the list in the same visit, where Undo can still bring a portrait back. A
+// removed portrait stays on the device for Undo; a run of portraits lands guest by
+// guest and stops when asked; a delete stops any portrait still being prepared. The
+// plan's read and the picture preparation are stubbed; the list lives in a memory store.
 // ---------------------------------------------------------------------------
 
 const mocks = vi.hoisted(() => ({
   getPublicConfig: vi.fn<(configId: string, signal?: AbortSignal) => Promise<Configuration>>(),
+  normalize: vi.fn<(input: Blob) => Promise<NormalizePhotoResult>>(),
 }));
 vi.mock("../../api/configurations.js", async (importOriginal) => ({
   ...await importOriginal<typeof import("../../api/configurations.js")>(),
   getPublicConfig: mocks.getPublicConfig,
 }));
+vi.mock("../../lib/guest-list/photo-normalize.js", async (importOriginal) => ({
+  ...await importOriginal<typeof import("../../lib/guest-list/photo-normalize.js")>(),
+  normalizeGuestPhoto: mocks.normalize,
+}));
+
+/** A portrait prepared on the device, as the stubbed preparation answers it. */
+const PREPARED: NormalizePhotoResult = {
+  ok: true,
+  photo: { bytes: new Uint8Array([1, 2, 3]), contentType: "image/webp", width: 256, height: 256 },
+};
+
+function picture(name: string): File {
+  return new File([new Uint8Array([0xff, 0xd8, 0xff])], name, { type: "image/jpeg" });
+}
+
+/** Chooses these files in a file field. */
+function choose(input: HTMLElement, files: readonly File[]): void {
+  const list: Record<number | "length" | "item", unknown> = { length: files.length, item: (i: number) => files[i] ?? null };
+  files.forEach((file, i) => { list[i] = file; });
+  Object.defineProperty(input, "files", { value: list, configurable: true });
+  fireEvent.change(input);
+}
 
 const PLAN_ID = "3f2b8c1e-9d4a-4b6f-8a1c-2e7d5f0a9b34";
 const PAGE = `/plan/${PLAN_ID}/guests?kit=on`;
@@ -53,7 +85,8 @@ function photoStoreSpy(): GuestPhotoStore & { readonly prunePlan: Mock<GuestPhot
     put: vi.fn<GuestPhotoStore["put"]>().mockResolvedValue(true),
     get: vi.fn<GuestPhotoStore["get"]>().mockResolvedValue(null),
     remove: vi.fn<GuestPhotoStore["remove"]>().mockResolvedValue(undefined),
-    erasePlan: vi.fn<GuestPhotoStore["erasePlan"]>().mockResolvedValue(undefined),
+    release: vi.fn<GuestPhotoStore["release"]>().mockResolvedValue(undefined),
+    erasePlan: vi.fn<GuestPhotoStore["erasePlan"]>().mockResolvedValue(true),
     prunePlan: vi.fn<GuestPhotoStore["prunePlan"]>().mockResolvedValue(undefined),
     sweepOrphans: vi.fn<GuestPhotoStore["sweepOrphans"]>().mockResolvedValue(undefined),
   };
@@ -73,6 +106,8 @@ function open(store: GuestListStore, photos: GuestPhotoStore): void {
 beforeEach(() => {
   mocks.getPublicConfig.mockReset();
   mocks.getPublicConfig.mockRejectedValue(new Error("the room is not read in these cases"));
+  mocks.normalize.mockReset();
+  mocks.normalize.mockResolvedValue(PREPARED);
   window.localStorage.clear();
   useGuestListStore.getState().reset();
 });
@@ -122,5 +157,84 @@ describe("the guest list page and the portraits kept on the device", () => {
     await screen.findByTestId("guest-list-desk");
     await new Promise((resolve) => { setTimeout(resolve, 50); });
     expect(photos.prunePlan).toHaveBeenCalledTimes(1);
+  });
+
+  it("Remove photo leaves the portrait on the device, so Undo brings it back", async () => {
+    const photos = createGuestPhotoStore(withBackend<unknown>(memoryBackend()));
+    expect(await photos.put(PLAN_ID, uuid(501), { bytes: new Uint8Array([1, 2, 3]), contentType: "image/webp" })).toBe(true);
+    const remove = vi.spyOn(photos, "remove");
+    open(await storeHolding(listWithPortraits()), photos);
+    await screen.findByTestId("guest-list-desk");
+
+    fireEvent.click(screen.getByRole("button", { name: "Edit Ada Canary" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Remove photo" }));
+    expect(await screen.findByText("Portrait removed.")).toBeTruthy();
+    expect(useGuestListStore.getState().list?.guests[0]?.photoId ?? null).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+    await waitFor(() => { expect(useGuestListStore.getState().list?.guests[0]?.photoId).toBe(uuid(501)); });
+    expect(await photos.get(PLAN_ID, uuid(501))).not.toBeNull();
+    expect(remove).not.toHaveBeenCalled();
+  });
+
+  it("a run of portraits lands guest by guest, counts a refusal by its reason, stops when asked, and one Undo takes it back", async () => {
+    const photos = createGuestPhotoStore(withBackend<unknown>(memoryBackend()));
+    const four: GuestList = {
+      ...emptyGuestList(PLAN_ID, new Date().toISOString()),
+      guests: ["Ada", "Ben", "Cal", "Dee"].map((given, i) => ({ id: uuid(i + 1), name: `${given} Canary`, party: "", tableId: null, seat: null })),
+    };
+    let third: (result: NormalizePhotoResult) => void = () => undefined;
+    mocks.normalize
+      .mockResolvedValueOnce(PREPARED)
+      .mockResolvedValueOnce({ ok: false, reason: "too-large" })
+      .mockImplementationOnce(() => new Promise<NormalizePhotoResult>((resolve) => { third = resolve; }));
+    open(await storeHolding(four), photos);
+    await screen.findByTestId("guest-list-desk");
+
+    fireEvent.click(screen.getByRole("button", { name: "Match photos" }));
+    choose(screen.getByLabelText("Choose guest portrait files"), ["Ada_Canary.jpg", "Ben_Canary.jpg", "Cal_Canary.jpg", "Dee_Canary.jpg"].map(picture));
+    fireEvent.click(screen.getByRole("button", { name: "Attach 4 photos" }));
+
+    // The first portrait is on its guest while the third is still being prepared.
+    await waitFor(() => { expect(mocks.normalize).toHaveBeenCalledTimes(3); });
+    expect(useGuestListStore.getState().list?.guests[0]?.photoId).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Stop" }));
+    third(PREPARED);
+
+    const matching = screen.getByRole("region", { name: "Match guest photos" });
+    expect(await within(matching).findByText("2 portraits were attached.")).toBeTruthy();
+    expect(within(matching).getByText("Stopped after 3 files; the rest were not attached.")).toBeTruthy();
+    expect(within(matching).getByText("1 file is over 15 MB and was left out. A smaller copy will work.")).toBeTruthy();
+    expect(mocks.normalize).toHaveBeenCalledTimes(3);
+    const photoIds = (): readonly (string | null | undefined)[] => useGuestListStore.getState().list?.guests.map((guest) => guest.photoId) ?? [];
+    expect(photoIds().map((photoId) => typeof photoId === "string")).toEqual([true, false, true, false]);
+
+    fireEvent.click(within(matching).getByRole("button", { name: "Done" }));
+    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+    await waitFor(() => { expect(photoIds().every((photoId) => photoId === undefined || photoId === null)).toBe(true); });
+  });
+
+  it("a delete stops a portrait still being prepared, so nothing of the list is left on the device", async () => {
+    const photoBackend = memoryBackend();
+    const photos = createGuestPhotoStore(withBackend<unknown>(photoBackend));
+    let prepared: (result: NormalizePhotoResult) => void = () => undefined;
+    mocks.normalize.mockImplementationOnce(() => new Promise<NormalizePhotoResult>((resolve) => { prepared = resolve; }));
+    const store = await storeHolding(listWithPortraits());
+    open(store, photos);
+    await screen.findByTestId("guest-list-desk");
+
+    fireEvent.click(screen.getByRole("button", { name: "Edit Ben Canary" }));
+    choose(screen.getByLabelText("Choose portrait for Ben Canary"), [picture("ben.jpg")]);
+    await waitFor(() => { expect(mocks.normalize).toHaveBeenCalledTimes(1); });
+
+    const panel = screen.getByRole("complementary", { name: "The event" });
+    fireEvent.click(within(panel).getByRole("button", { name: "Delete the list from this device" }));
+    fireEvent.click(within(panel).getByRole("button", { name: /^Delete 2 names for good$/u }));
+    prepared(PREPARED);
+
+    expect(await screen.findByText("There are no guests on this list yet.")).toBeTruthy();
+    expect((await store.open(PLAN_ID)).kind).toBe("new");
+    await new Promise((resolve) => { setTimeout(resolve, 50); });
+    expect(await photoBackend.list()).toEqual([]);
   });
 });

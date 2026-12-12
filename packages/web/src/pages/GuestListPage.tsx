@@ -26,7 +26,7 @@ import {
   TABLES_MAX,
   type GuestList,
 } from "../lib/guest-list/model.js";
-import type { CropAdjust } from "../lib/guest-list/photo-normalize.js";
+import type { CropAdjust, PhotoRefusalReason } from "../lib/guest-list/photo-normalize.js";
 import { planTables, planTableSpecs, tablesDiffer } from "../lib/guest-list/plan-tables.js";
 import {
   addGuests,
@@ -295,7 +295,7 @@ function showingWords(view: View, list: GuestList, openTable: number | null): st
 }
 
 /** Where the focus can be sent once the desk has drawn again; a target that is gone falls back to the sheet's heading. */
-type FocusTarget = "box" | "next" | "showing" | "moving" | "tables" | "heading" | "add-guests" | "change-tables";
+type FocusTarget = "box" | "next" | "showing" | "moving" | "tables" | "heading" | "add-guests" | "change-tables" | "match-photos";
 
 // The page state's actions, called through the store each time.
 function apply(change: (list: GuestList) => GuestList, opts?: { readonly undo?: boolean }): void {
@@ -333,6 +333,16 @@ function ReadyDesk({ planId, list, room, photoStore, onErase, afterErase }: Read
     [list.guests],
   );
   const photos = useGuestPhotos(planId, photoIds, photoStore);
+  /** A delete first stops this desk's attaches and waits for them, so none stores a portrait after the list has gone. */
+  const eraseWithPortraits = async (): Promise<void> => {
+    await photos.stopAll();
+    try {
+      await onErase();
+    } finally {
+      // A delete that did not take keeps this desk, and its attaches run again; one that took draws a new desk.
+      photos.resume();
+    }
+  };
 
   const [view, setView] = useState<View>(() => (list.tables.length > 0 ? "tables" : "all"));
   const [openTableId, setOpenTableId] = useState<string | null>(null);
@@ -357,6 +367,7 @@ function ReadyDesk({ planId, list, room, photoStore, onErase, afterErase }: Read
   const headingRef = useRef<HTMLHeadingElement>(null);
   const addGuestsRef = useRef<HTMLButtonElement>(null);
   const changeTablesRef = useRef<HTMLButtonElement>(null);
+  const matchPhotosRef = useRef<HTMLButtonElement>(null);
   const nextRef = useRef<HTMLElement | null>(null);
   const tablesFieldRef = useRef<HTMLInputElement | null>(null);
   /** The control focused when the table notice appeared, for its Close to return to. */
@@ -393,6 +404,7 @@ function ReadyDesk({ planId, list, room, photoStore, onErase, afterErase }: Read
       heading: headingRef.current,
       "add-guests": addGuestsRef.current,
       "change-tables": changeTablesRef.current,
+      "match-photos": matchPhotosRef.current,
     };
     (targets[focusAsk.target] ?? headingRef.current)?.focus();
   }, [focusAsk]);
@@ -530,27 +542,43 @@ function ReadyDesk({ planId, list, room, photoStore, onErase, afterErase }: Read
     matches: readonly { readonly guestId: string; readonly file: File }[],
     progress: BulkProgress,
   ): Promise<BulkOutcome> => {
-    const updates: { readonly guestId: string; readonly photoId: string }[] = [];
-    let failed = 0;
+    const refused: Record<PhotoRefusalReason, number> = { "too-large": 0, "not-an-image": 0, "decode-failed": 0, "encode-failed": 0 };
+    let attached = 0;
     let notKept = 0;
     let done = 0;
+    let stopped = false;
     for (const match of matches) {
-      if (progress.stopped()) break;
+      if (progress.stopped()) {
+        stopped = true;
+        break;
+      }
       const outcome = await photos.attach(match.file);
-      if (outcome.ok) {
-        updates.push({ guestId: match.guestId, photoId: outcome.photoId });
-        if (!outcome.kept) notKept += 1;
-      } else {
-        failed += 1;
+      // A delete began, or the page went: the run ends here, and what it stored has been taken back.
+      if (!outcome.ok && outcome.reason === "stopped") {
+        stopped = true;
+        break;
       }
       done += 1;
       progress.done(done);
+      if (!outcome.ok) {
+        refused[outcome.reason] += 1;
+        continue;
+      }
+      // Its guest left the list while it was prepared: no one has it, so it does not stay on the device.
+      if (useGuestListStore.getState().list?.guests.some((guest) => guest.id === match.guestId) !== true) {
+        await photos.discard(outcome.photoId);
+        continue;
+      }
+      // Each portrait goes on the list as it lands, so a run that is stopped or left keeps what it made.
+      // The first is an undo step and the rest join it: one Undo takes the whole run back.
+      apply((l) => setGuestPhoto(l, match.guestId, outcome.photoId), { undo: attached === 0 });
+      attached += 1;
+      if (!outcome.kept) notKept += 1;
     }
-    if (updates.length > 0) {
-      apply((l) => updates.reduce((acc, item) => setGuestPhoto(acc, item.guestId, item.photoId), l));
-      setSaid(`${counted(updates.length, "portrait was", "portraits were")} attached.`);
-    }
-    return { attached: updates.length, failed, notKept, stoppedAt: done < matches.length ? done : null };
+    // A run with more to tell keeps its panel open, which says it; a clean run closes the panel, and the page says it.
+    const clean = !stopped && notKept === 0 && Object.values(refused).every((count) => count === 0);
+    if (attached > 0 && clean) setSaid(`${counted(attached, "portrait was", "portraits were")} attached.`);
+    return { attached, refused, notKept, stoppedAt: stopped ? done : null };
   };
 
   const addPasted = (guests: readonly PastedGuest[]): void => {
@@ -849,7 +877,10 @@ function ReadyDesk({ planId, list, room, photoStore, onErase, afterErase }: Read
           <BulkPhotoMatch
             guests={list.guests}
             onApply={applyBulkPhotos}
-            onClose={() => { setBulkPhotosOpen(false); }}
+            onClose={() => {
+              setBulkPhotosOpen(false);
+              focusOn("match-photos");
+            }}
           />
         )}
 
@@ -862,7 +893,7 @@ function ReadyDesk({ planId, list, room, photoStore, onErase, afterErase }: Read
                   <button ref={addGuestsRef} type="button" className="gl-button gl-button--quiet" onClick={askPaste}>Add guests</button>
                 )}
                 {!bulkPhotosOpen && (
-                  <button type="button" className="gl-button gl-button--quiet" onClick={() => { setBulkPhotosOpen(true); }}>Match photos</button>
+                  <button ref={matchPhotosRef} type="button" className="gl-button gl-button--quiet" onClick={() => { setBulkPhotosOpen(true); }}>Match photos</button>
                 )}
                 {view === "tables" && !tablesFormOpen && (
                   <button ref={changeTablesRef} type="button" className="gl-button gl-button--quiet" onClick={() => { openTablesForm("change-tables"); }}>
@@ -933,7 +964,7 @@ function ReadyDesk({ planId, list, room, photoStore, onErase, afterErase }: Read
         // be keeping it after all. (The file holds the guests' names, their parties, table numbers and
         // seats; not the event's name, its date or the tables' own names.)
         onDownloaded={() => { useGuestListStore.getState().listDownloaded(); }}
-        onErase={onErase}
+        onErase={eraseWithPortraits}
       />
     </div>
   );

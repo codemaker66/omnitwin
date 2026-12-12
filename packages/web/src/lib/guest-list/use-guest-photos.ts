@@ -1,11 +1,13 @@
 /**
  * Local-only object-URL manager for guest portraits kept on this device.
  *
- * Reads normalized portrait bytes from the device photo store (or an in-memory
- * fallback when IndexedDB refuses writes), creates short-lived `blob:` URLs
- * for only the currently referenced photo ids, and revokes every URL when it
- * is no longer referenced or when the component unmounts. Nothing leaves this
- * browser.
+ * Reads normalized portrait bytes from the device photo store, creates short-lived `blob:` URLs for
+ * only the currently referenced photo ids, and revokes every URL when it is no longer referenced or
+ * when the component unmounts. Nothing leaves this browser.
+ *
+ * Every attach belongs to the desk that started it. `stopAll`, pressed as a delete begins, and the
+ * desk going away stop them: an attach looks before it prepares the picture and before it stores it,
+ * and takes back a record it stored after the stop, so no portrait outlives the list it was meant for.
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -14,17 +16,26 @@ import { guestPhotoStore, type GuestPhotoRecord, type GuestPhotoStore } from "./
 
 export type PhotoSaveOutcome =
   | { readonly ok: true; readonly photoId: string; readonly kept: boolean }
-  | { readonly ok: false; readonly reason: PhotoRefusalReason };
+  | { readonly ok: false; readonly reason: PhotoRefusalReason }
+  /** The desk stopped its attaches (a delete began, or the page went): nothing was kept. */
+  | { readonly ok: false; readonly reason: "stopped" };
+
+const STOPPED: PhotoSaveOutcome = { ok: false, reason: "stopped" };
 
 export interface GuestPhotosHandle {
   /** Local `blob:` URLs keyed by photoId. Never remote, never contains guest text. */
   readonly urls: ReadonlyMap<string, string>;
   /** Normalize an image file/blob, store it locally, and return its new photoId. */
   readonly attach: (input: Blob, adjust?: CropAdjust) => Promise<PhotoSaveOutcome>;
-  /** Re-frame an already stored portrait with new crop settings (returns a new photoId so undo keeps the old one). */
-  readonly reframe: (photoId: string, adjust: CropAdjust) => Promise<PhotoSaveOutcome>;
-  /** Remove a portrait from the device store and revoke its local URL. */
-  readonly remove: (photoId: string) => Promise<void>;
+  /**
+   * Stops every attach under way, and every later one until `resume`, and resolves once each has
+   * settled and taken back anything it stored.
+   */
+  readonly stopAll: () => Promise<void>;
+  /** Lets attaches run again after `stopAll` (a delete that did not take keeps the desk). */
+  readonly resume: () => void;
+  /** Takes back a portrait no guest ended up with (its guest left the list while it was being prepared). */
+  readonly discard: (photoId: string) => Promise<void>;
   /** Resolves once every portrait the list refers to has been read from the device (or found missing). */
   readonly settled: () => Promise<void>;
 }
@@ -62,44 +73,62 @@ export function useGuestPhotos(
 ): GuestPhotosHandle {
   const resolvedStore = useMemo(() => store ?? guestPhotoStore(), [store]);
   const [urls, setUrls] = useState<ReadonlyMap<string, string>>(() => new Map());
-  /** In-memory cache of raw normalized bytes so reframing and no-storage tabs work seamlessly. */
+  /** In-memory copies of the portraits' bytes, so a portrait the browser did not keep still shows this visit. */
   const recordsRef = useRef<Map<string, GuestPhotoRecord>>(new Map());
   const urlsRef = useRef<Map<string, string>>(new Map());
+  /** Portraits this browser would not keep: their bytes stay in memory until the desk goes, so Undo can bring them back. */
+  const visitOnlyRef = useRef<Set<string>>(new Set());
+  /** The ids the list named last time, to tell which have just left it. */
+  const namedRef = useRef<ReadonlySet<string>>(new Set());
   /** The latest read of referenced portraits, for `settled`. */
   const loadingRef = useRef<Promise<void>>(Promise.resolve());
-  /** False once the component has gone: a portrait finished after that gets no local URL to leak. */
-  const mountedRef = useRef(true);
+  /** Aborted by `stopAll`, renewed by `resume`: every attach reads it. */
+  const stopRef = useRef<AbortController>(new AbortController());
+  /** True once the desk has gone: every attach reads it too, whichever controller it began under. */
+  const goneRef = useRef(false);
+  /** Attaches under way, for `stopAll` to wait on. */
+  const attachingRef = useRef<Set<Promise<PhotoSaveOutcome>>>(new Set());
   const idsKey = useMemo(() => [...new Set(photoIds)].sort().join(","), [photoIds]);
 
   useEffect(() => {
-    mountedRef.current = true;
-    return () => { mountedRef.current = false; };
+    goneRef.current = false;
+    return () => { goneRef.current = true; };
   }, []);
 
   // Revoke every object URL when unmounting or switching plans.
   useEffect(() => {
     const currentUrls = urlsRef.current;
     const currentRecords = recordsRef.current;
+    const currentVisitOnly = visitOnlyRef.current;
     return () => {
       for (const url of currentUrls.values()) revokeBlobUrl(url);
       currentUrls.clear();
       currentRecords.clear();
+      currentVisitOnly.clear();
+      namedRef.current = new Set();
     };
   }, [planId]);
 
-  // Load any newly referenced photoIds and release URLs for ids no longer on the list.
+  // Load any newly referenced photoIds, and let go of those no longer on the list.
   useEffect(() => {
     const wanted = new Set(idsKey === "" ? [] : idsKey.split(","));
     let changed = false;
 
-    for (const [id, url] of urlsRef.current) {
-      if (!wanted.has(id)) {
+    for (const id of namedRef.current) {
+      if (wanted.has(id)) continue;
+      const url = urlsRef.current.get(id);
+      if (url !== undefined) {
         revokeBlobUrl(url);
         urlsRef.current.delete(id);
-        recordsRef.current.delete(id);
         changed = true;
       }
+      // A portrait the browser did not keep has no copy but this one: it stays for Undo until the desk goes.
+      if (!visitOnlyRef.current.has(id)) recordsRef.current.delete(id);
+      // The list no longer names it: a tidy-up's grace starts now, so Undo in any tab can bring it back.
+      // Not once the desk has stopped: a delete under way takes the portrait and its mark together.
+      if (!stopRef.current.signal.aborted && !goneRef.current) void resolvedStore.release(planId, id);
     }
+    namedRef.current = wanted;
     if (changed) setUrls(new Map(urlsRef.current));
 
     const missing = [...wanted].filter((id) => !urlsRef.current.has(id));
@@ -128,41 +157,58 @@ export function useGuestPhotos(
     return () => { controller.abort(); };
   }, [planId, idsKey, resolvedStore]);
 
-  const attach = useCallback(async (input: Blob, adjust?: CropAdjust): Promise<PhotoSaveOutcome> => {
-    const normalized = await normalizeGuestPhoto(input, adjust);
-    if (!normalized.ok) return normalized;
-    const photoId = crypto.randomUUID();
-    const record: GuestPhotoRecord = {
-      bytes: normalized.photo.bytes,
-      contentType: normalized.photo.contentType,
-    };
-    const kept = await resolvedStore.put(planId, photoId, record);
-    if (!mountedRef.current) return { ok: true, photoId, kept };
-    recordsRef.current.set(photoId, record);
-    const url = makeBlobUrl(record);
-    if (url !== null) {
-      urlsRef.current.set(photoId, url);
-      setUrls(new Map(urlsRef.current));
-    }
-    return { ok: true, photoId, kept };
+  const attach = useCallback((input: Blob, adjust?: CropAdjust): Promise<PhotoSaveOutcome> => {
+    const signal = stopRef.current.signal;
+    const stopped = (): boolean => signal.aborted || goneRef.current;
+    const work = (async (): Promise<PhotoSaveOutcome> => {
+      if (stopped()) return STOPPED;
+      const normalized = await normalizeGuestPhoto(input, adjust);
+      if (stopped()) return STOPPED;
+      if (!normalized.ok) return normalized;
+      const photoId = crypto.randomUUID();
+      const record: GuestPhotoRecord = {
+        bytes: normalized.photo.bytes,
+        contentType: normalized.photo.contentType,
+      };
+      const kept = await resolvedStore.put(planId, photoId, record);
+      if (stopped()) {
+        // Stopped while it was being stored: what was stored is taken back.
+        await resolvedStore.remove(planId, photoId);
+        return STOPPED;
+      }
+      recordsRef.current.set(photoId, record);
+      if (!kept) visitOnlyRef.current.add(photoId);
+      const url = makeBlobUrl(record);
+      if (url !== null) {
+        urlsRef.current.set(photoId, url);
+        setUrls(new Map(urlsRef.current));
+      }
+      return { ok: true, photoId, kept };
+    })();
+    attachingRef.current.add(work);
+    const settle = (): void => { attachingRef.current.delete(work); };
+    void work.then(settle, settle);
+    return work;
   }, [planId, resolvedStore]);
 
-  const reframe = useCallback(async (photoId: string, adjust: CropAdjust): Promise<PhotoSaveOutcome> => {
-    const existing = recordsRef.current.get(photoId) ?? (await resolvedStore.get(planId, photoId));
-    if (existing === null) return { ok: false, reason: "decode-failed" };
-    const copy = new Uint8Array(existing.bytes.byteLength);
-    copy.set(existing.bytes);
-    return attach(new Blob([copy], { type: existing.contentType }), adjust);
-  }, [planId, resolvedStore, attach]);
+  const stopAll = useCallback(async (): Promise<void> => {
+    stopRef.current.abort();
+    await Promise.allSettled([...attachingRef.current]);
+  }, []);
 
-  const remove = useCallback(async (photoId: string): Promise<void> => {
-    const existingUrl = urlsRef.current.get(photoId);
-    if (existingUrl !== undefined) {
-      revokeBlobUrl(existingUrl);
+  const resume = useCallback((): void => {
+    if (stopRef.current.signal.aborted) stopRef.current = new AbortController();
+  }, []);
+
+  const discard = useCallback(async (photoId: string): Promise<void> => {
+    const url = urlsRef.current.get(photoId);
+    if (url !== undefined) {
+      revokeBlobUrl(url);
       urlsRef.current.delete(photoId);
       setUrls(new Map(urlsRef.current));
     }
     recordsRef.current.delete(photoId);
+    visitOnlyRef.current.delete(photoId);
     await resolvedStore.remove(planId, photoId);
   }, [planId, resolvedStore]);
 
@@ -175,5 +221,5 @@ export function useGuestPhotos(
     } while (pending !== loadingRef.current);
   }, []);
 
-  return { urls, attach, reframe, remove, settled };
+  return { urls, attach, stopAll, resume, discard, settled };
 }

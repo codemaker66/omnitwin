@@ -1,6 +1,6 @@
-import { useId, useRef, useState, type ChangeEvent, type DragEvent, type ReactElement } from "react";
+import { useEffect, useId, useRef, useState, type ChangeEvent, type DragEvent, type ReactElement } from "react";
 import type { Guest } from "../../lib/guest-list/model.js";
-import { matchPhotoFilenames, type BulkPhotoMatchResult } from "../../lib/guest-list/photo-normalize.js";
+import { MAX_RAW_PHOTO_BYTES, matchPhotoFilenames, type BulkPhotoMatchResult, type PhotoRefusalReason } from "../../lib/guest-list/photo-normalize.js";
 import { ActivityStatus } from "../shared/Activity.js";
 import { counted } from "./words.js";
 
@@ -20,12 +20,13 @@ export interface BulkProgress {
 }
 
 export interface BulkOutcome {
+  /** Portraits that went onto a guest still on the list. */
   readonly attached: number;
-  /** Files that could not be read as a picture. */
-  readonly failed: number;
-  /** Portraits attached for this visit only: this browser keeps no files. */
+  /** Files left out, by the reason each was refused. */
+  readonly refused: Readonly<Record<PhotoRefusalReason, number>>;
+  /** Portraits attached for this visit only: this browser's storage did not keep them. */
   readonly notKept: number;
-  /** How many files were done when the planner pressed Stop, or null when every file was tried. */
+  /** How many files were done when the run was stopped, or null when every file was tried. */
   readonly stoppedAt: number | null;
 }
 
@@ -35,25 +36,70 @@ export interface BulkPhotoMatchProps {
   readonly onClose: () => void;
 }
 
+const MAX_MB = String(MAX_RAW_PHOTO_BYTES / (1024 * 1024));
+
+/** Each reason a file was left out, in its own words. */
+function refusalWords(reason: PhotoRefusalReason, n: number): string {
+  switch (reason) {
+    case "too-large":
+      return `${counted(n, "file is", "files are")} over ${MAX_MB} MB and ${n === 1 ? "was" : "were"} left out. A smaller copy will work.`;
+    case "not-an-image":
+      return `${counted(n, "file is", "files are")} not a picture this page can read (JPEG, PNG, WebP, AVIF or GIF) and ${n === 1 ? "was" : "were"} left out.`;
+    case "decode-failed":
+      return `${counted(n, "picture", "pictures")} could not be opened and ${n === 1 ? "was" : "were"} left out. A JPEG, PNG or WebP copy will work.`;
+    case "encode-failed":
+      return `${counted(n, "portrait", "portraits")} could not be prepared on this device and ${n === 1 ? "was" : "were"} left out.`;
+  }
+}
+
+const REASONS: readonly PhotoRefusalReason[] = ["too-large", "not-an-image", "decode-failed", "encode-failed"];
+
 export function BulkPhotoMatch({ guests, onApply, onClose }: BulkPhotoMatchProps): ReactElement {
   const id = useId();
   const inputRef = useRef<HTMLInputElement>(null);
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const stopButtonRef = useRef<HTMLButtonElement>(null);
+  const doneButtonRef = useRef<HTMLButtonElement>(null);
   const [result, setResult] = useState<BulkPhotoMatchResult<File> | null>(null);
   const [working, setWorking] = useState(false);
+  /** The run's own total, fixed when it starts: a file dropped meanwhile never changes it. */
+  const [batchTotal, setBatchTotal] = useState(0);
   const [dragging, setDragging] = useState(false);
   const [done, setDone] = useState(0);
   const [outcome, setOutcome] = useState<BulkOutcome | null>(null);
+  /** Said when files arrive while a run is under way: they are not taken, and the planner is told so. */
+  const [busyNote, setBusyNote] = useState(false);
   const stopRef = useRef(false);
+  /** Read by the drop and pick handlers, which may run before a render shows the run has started. */
+  const workingRef = useRef(false);
 
   const guestNameById = new Map(guests.map((g) => [g.id, g.name]));
 
+  // The panel opens with the keyboard on its heading.
+  useEffect(() => {
+    headingRef.current?.focus();
+  }, []);
+
+  // Stop takes Attach's place, and the keyboard with it; the outcome's Done takes it when the run ends.
+  useEffect(() => {
+    if (working) stopButtonRef.current?.focus();
+  }, [working]);
+  useEffect(() => {
+    if (outcome !== null) doneButtonRef.current?.focus();
+  }, [outcome]);
+
   const inspectFiles = (fileList: FileList | null): void => {
     if (fileList === null || fileList.length === 0) return;
+    if (workingRef.current) {
+      setBusyNote(true);
+      return;
+    }
     const files: File[] = [];
     for (let i = 0; i < fileList.length; i += 1) {
       const f = fileList.item(i);
       if (f !== null) files.push(f);
     }
+    setBusyNote(false);
     setOutcome(null);
     setResult(matchPhotoFilenames(files, guests));
   };
@@ -70,24 +116,30 @@ export function BulkPhotoMatch({ guests, onApply, onClose }: BulkPhotoMatchProps
   };
 
   const applyAll = async (): Promise<void> => {
-    if (result === null || result.matched.length === 0 || working) return;
+    if (result === null || result.matched.length === 0 || workingRef.current) return;
+    const batch = result.matched;
     stopRef.current = false;
+    workingRef.current = true;
+    setBatchTotal(batch.length);
     setDone(0);
     setOutcome(null);
+    setBusyNote(false);
     setWorking(true);
     try {
-      const finished = await onApply(result.matched, {
+      const finished = await onApply(batch, {
         done: (count) => { setDone(count); },
         stopped: () => stopRef.current,
       });
+      const refusedAny = REASONS.some((reason) => finished.refused[reason] > 0);
       // Every portrait attached and kept: the page says so, and the panel goes.
-      if (finished.failed === 0 && finished.notKept === 0 && finished.stoppedAt === null) {
+      if (!refusedAny && finished.notKept === 0 && finished.stoppedAt === null) {
         onClose();
         return;
       }
       setOutcome(finished);
       setResult(null);
     } finally {
+      workingRef.current = false;
       setWorking(false);
     }
   };
@@ -95,7 +147,7 @@ export function BulkPhotoMatch({ guests, onApply, onClose }: BulkPhotoMatchProps
   return (
     <section className="gl-bulk-photos" aria-labelledby={`${id}-title`}>
       <div className="gl-paste__head">
-        <h2 className="gl-section-title" id={`${id}-title`}>Match guest photos</h2>
+        <h2 className="gl-section-title" id={`${id}-title`} ref={headingRef} tabIndex={-1}>Match guest photos</h2>
         <button type="button" className="gl-button gl-button--quiet" disabled={working} onClick={onClose}>Close</button>
       </div>
       <p className="gl-field__hint">
@@ -115,6 +167,7 @@ export function BulkPhotoMatch({ guests, onApply, onClose }: BulkPhotoMatchProps
           multiple
           accept="image/jpeg,image/png,image/webp,image/avif,image/gif"
           className="gl-sr-only"
+          tabIndex={-1}
           aria-label="Choose guest portrait files"
           onChange={onPick}
         />
@@ -128,6 +181,10 @@ export function BulkPhotoMatch({ guests, onApply, onClose }: BulkPhotoMatchProps
           Choose portrait files
         </button>
       </div>
+
+      {busyNote && (
+        <p className="gl-field__hint" role="status">These portraits are still being prepared. Add more once they are done.</p>
+      )}
 
       {result !== null && (
         <div className="gl-bulk-photos__summary">
@@ -152,28 +209,30 @@ export function BulkPhotoMatch({ guests, onApply, onClose }: BulkPhotoMatchProps
             </ul>
           )}
           {working && (
-            <ActivityStatus progress={(done / result.matched.length) * 100}>
-              {`Preparing portraits: ${String(done)} of ${String(result.matched.length)}`}
+            <ActivityStatus progress={batchTotal > 0 ? (done / batchTotal) * 100 : 0}>
+              {`Preparing portraits: ${String(done)} of ${String(batchTotal)}`}
             </ActivityStatus>
           )}
           <div className="gl-actions">
-            {result.matched.length > 0 && !working && (
-              <button
-                type="button"
-                className="gl-button gl-button--primary"
-                onClick={() => { void applyAll(); }}
-              >
-                {`Attach ${counted(result.matched.length, "photo", "photos")}`}
-              </button>
-            )}
             {working ? (
-              <button type="button" className="gl-button gl-button--quiet" onClick={() => { stopRef.current = true; }}>
+              <button ref={stopButtonRef} type="button" className="gl-button gl-button--quiet" onClick={() => { stopRef.current = true; }}>
                 Stop
               </button>
             ) : (
-              <button type="button" className="gl-button gl-button--quiet" onClick={onClose}>
-                Cancel
-              </button>
+              <>
+                {result.matched.length > 0 && (
+                  <button
+                    type="button"
+                    className="gl-button gl-button--primary"
+                    onClick={() => { void applyAll(); }}
+                  >
+                    {`Attach ${counted(result.matched.length, "photo", "photos")}`}
+                  </button>
+                )}
+                <button type="button" className="gl-button gl-button--quiet" onClick={onClose}>
+                  Cancel
+                </button>
+              </>
             )}
           </div>
         </div>
@@ -185,14 +244,14 @@ export function BulkPhotoMatch({ guests, onApply, onClose }: BulkPhotoMatchProps
           {outcome.stoppedAt !== null && (
             <p className="gl-field__hint">{`Stopped after ${counted(outcome.stoppedAt, "file", "files")}; the rest were not attached.`}</p>
           )}
-          {outcome.failed > 0 && (
-            <p className="gl-field__hint">{`${counted(outcome.failed, "file", "files")} could not be read as a picture and ${outcome.failed === 1 ? "was" : "were"} left out. A JPEG, PNG or WebP copy will work.`}</p>
-          )}
+          {REASONS.filter((reason) => outcome.refused[reason] > 0).map((reason) => (
+            <p key={reason} className="gl-field__hint">{refusalWords(reason, outcome.refused[reason])}</p>
+          ))}
           {outcome.notKept > 0 && (
-            <p className="gl-field__hint">This browser is not keeping files after you leave, so these portraits last only for this visit.</p>
+            <p className="gl-field__hint">{`${counted(outcome.notKept, "portrait", "portraits")} could not be kept on this device, so ${outcome.notKept === 1 ? "it lasts" : "they last"} only for this visit.`}</p>
           )}
           <div className="gl-actions">
-            <button type="button" className="gl-button gl-button--quiet" onClick={onClose}>Done</button>
+            <button ref={doneButtonRef} type="button" className="gl-button gl-button--quiet" onClick={onClose}>Done</button>
           </div>
         </div>
       )}
