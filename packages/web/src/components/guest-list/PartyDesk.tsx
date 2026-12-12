@@ -1,12 +1,14 @@
 import { useEffect, useRef, useState, type ReactElement, type ReactNode } from "react";
 import { SEATS_MAX, type Guest, type GuestList, type KitTable } from "../../lib/guest-list/model.js";
 import { partyStarts, roundChart, seatNumbers, seatParty } from "../../lib/guest-list/party-seating.js";
+import { TableSpread, type RoomPortrait } from "./TableSpread.js";
 import { PartyChart } from "./PartyChart.js";
 import type { DeskTable } from "../../lib/blueprint/party-handoff.js";
 import { counted } from "./words.js";
 import "./PartyDesk.css";
 
 interface PartyDeskProps {
+  readonly portrait?: RoomPortrait;
   readonly list: GuestList;
   readonly title: string;
   readonly initialTable: KitTable;
@@ -59,10 +61,21 @@ function matchingParties(list: GuestList, search: string): Guest[][] {
   return groups.filter((group) => group.some((g) => g.name.toLowerCase().includes(filter) || g.party.toLowerCase().includes(filter)));
 }
 
-export function PartyDesk({ list, title, initialTable, snapshot, missingTable, onApply, onClose, onUndo, canUndo, notices, onAdd }: PartyDeskProps): ReactElement {
+export function PartyDesk({ portrait, list, title, initialTable, snapshot, missingTable, onApply, onClose, onUndo, canUndo, notices, onAdd }: PartyDeskProps): ReactElement {
   const [query, setQuery] = useState("");
   const [tableId, setTableId] = useState(initialTable.id);
-  const [selection, setSelection] = useState<readonly string[]>([]);
+  const [choosing, setChoosing] = useState(false);
+  const [selection, setSelection] = useState<readonly string[]>(() => {
+    // A suggestion only. Opening the drawing must never change the list.
+    if (!portrait) return [];
+    const grouped = guestGroups(list.guests).filter(group => group.every(guest => guest.tableId === null));
+    const initial = { ...initialTable, round: snapshot?.find(row => row.number === initialTable.number)?.round };
+    const here = list.guests.filter(guest => guest.tableId === initialTable.id);
+    const hasSpace = (group: Guest[]): boolean =>
+      partyStarts(initial, here, new Set(group.map(g => g.id))).length > 0;
+    const firstParty = grouped.find(group => group.length > 1 && hasSpace(group)) ?? grouped.find(hasSpace);
+    return firstParty?.map(g => g.id) ?? [];
+  });
   const [start, setStart] = useState<number | null>(null);
   const [message, setMessage] = useState(missingTable === null
     ? "" : `Table ${String(missingTable)} isn’t on this list. Choose a table from the list.`);
@@ -71,12 +84,12 @@ export function PartyDesk({ list, title, initialTable, snapshot, missingTable, o
   useEffect(() => { heading.current?.focus(); }, []);
 
   const withChart = (t: KitTable) => ({ ...t, round: snapshot?.find((row) => row.number === t.number)?.round });
-  const table = withChart(list.tables.find((t) => t.id === tableId) ?? initialTable);
+  const table = withChart(portrait ? initialTable : list.tables.find((t) => t.id === tableId) ?? initialTable);
   const guestsById = new Map(list.guests.map((guest) => [guest.id, guest]));
   const selected = selection.flatMap((id) => guestsById.get(id) ?? []);
   const ids = new Set(selection);
   const tables = [...list.tables].sort((a, b) => a.number - b.number);
-  const groups = matchingParties(list, query);
+  const groups = portrait && !choosing ? [] : matchingParties(list, query);
   const occupants = list.guests.filter((g) => g.tableId === table.id);
   const starts = partyStarts(table, occupants, ids);
   const first = start !== null && starts.includes(start) ? start : starts[0];
@@ -104,6 +117,8 @@ export function PartyDesk({ list, title, initialTable, snapshot, missingTable, o
   };
 
   const chooseTable = (id: string): void => {
+    const next = tables.find(t => t.id === id);
+    if (portrait && next) portrait.choose(next.number);
     setTableId(id);
     setStart(null);
     setMessage("");
@@ -128,22 +143,8 @@ export function PartyDesk({ list, title, initialTable, snapshot, missingTable, o
     search.current?.focus();
   };
 
-  return (
-    <main className="gp-desk" data-testid="guest-list-desk">
-      <header className="gp-header">
-        <button className="gl-button" type="button" onClick={onClose}>
-          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" aria-hidden="true">
-            <path d="M10 3.5 5.5 8l4.5 4.5" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
-          </svg>
-          Guest list
-        </button>
-        <h1 tabIndex={-1} ref={heading}>Seat a party</h1>
-        <span translate="no">{title}</span>
-        <button className="gl-button" type="button" disabled={!canUndo} onClick={() => { reset(); onUndo(); }}>Undo</button>
-      </header>
-      {notices}
-      <div className="gp-pages">
-        <section className="gp-people" aria-label="Choose guests">
+  const people = (!portrait || choosing) && (
+    <section className="gp-people" aria-label="Choose guests">
           <div className="gp-heading">
             <h2>Guests</h2>
             <button className="gl-link" type="button" onClick={onAdd}>Add guests</button>
@@ -179,6 +180,108 @@ export function PartyDesk({ list, title, initialTable, snapshot, missingTable, o
             })}
           </div>
         </section>
+  );
+  const order = (!portrait || choosing) && (
+    <ol className="gp-lineup" aria-label="Guest order" translate="no">
+                {selected.map((guest, index) => (
+                  <li key={guest.id}>
+                    <span aria-hidden="true">{initials(guest.name)}</span>
+                    <span>{guest.name}
+                      {preview[index] !== undefined && <small>Seat {String(preview[index])}</small>}
+                    </span>
+                    {index > 0 && <button type="button" aria-label={`Move ${guest.name} one seat earlier`}
+                      onClick={() => {
+                        const next = selection.slice();
+                        next.splice(index, 1);
+                        next.splice(index - 1, 0, guest.id);
+                        setSelection(next);
+                      }}>↑</button>}
+                    <button type="button" aria-label={`Remove ${guest.name} from selection`}
+                      onClick={() => { toggle([guest]); }}>×</button>
+                  </li>
+                ))}
+              </ol>
+  );
+
+  if (portrait) {
+    const change = (number: number): void => {
+      setStart(null);
+      setMessage("");
+      portrait.choose(number);
+    };
+    const party = selected[0]?.party.trim() ?? "";
+    const sharedName = party && selected.every(g => g.party.trim() === party) ? party : "";
+    return (
+      <TableSpread room={{ ...portrait, choose: change }} notices={notices} occupied={occupants.length}
+        {...(canUndo ? { undo: () => { reset(); onUndo(); setMessage("Seating undone."); } } : {})}
+        chart={<PartyChart detailed table={table} occupants={occupants} selected={selected} seats={preview} starts={starts}
+          setStart={number => { setStart(number); setMessage(""); }} />}>
+        {choosing ? (
+          <div className="ts-picker" data-register="ivory">
+            <div className="ts-edit">
+              <button type="button" disabled={!selection.length} onClick={() => { reset(); }}>Clear selection</button>
+              <button type="button" onClick={() => { setChoosing(false); }}>Done · {selection.length}</button>
+            </div>
+            {message && <p role="status">{message}</p>}
+            {people}
+            {selected.length > 0 && order}
+          </div>
+        ) : <>
+          <h2>Seat together</h2>
+          <p className="ts-party-name" translate="no">
+            {selected.length > 0 && <>Party of {selected.length}{sharedName && <> · {sharedName}</>}</>}
+          </p>
+          {selected.length > 0 && (
+            <ol className="ts-initials" aria-label="Proposed order" translate="no">
+              {selected.map((guest, index) => (
+                <li key={guest.id}><span aria-hidden="true">{initials(guest.name)}</span>
+                  <small>{guest.name}</small>
+                  {preview[index] !== undefined && <small>Seat {String(preview[index])}</small>}
+                </li>
+              ))}
+            </ol>
+          )}
+          <p className="ts-status" role="status">{message || (selected.length === 0
+            ? "Choose a party or pick guests in seating order."
+            : first === undefined ? "No adjoining places for this group here."
+            : unchanged ? "These guests already have these seats."
+            : alreadySeated > 0 ? "Moving these guests frees their previous seats."
+            : roundChart(table) ? "Choose the first chair to seat clockwise." : "Choose the first seat.")}</p>
+          {other && <button type="button" className="ts-link" onClick={() => { chooseTable(other.id); }}>Try {tableTitle(other)}</button>}
+          {selected.length > 0 && (
+            <button className="ts-primary" type="button" disabled={first === undefined || unchanged} onClick={() => { arrange(false); }}>
+              {alreadySeated > 0 ? "Move" : "Seat"} {guestsCount}
+            </button>
+          )}
+          {alreadySeated > 0 && <button type="button" className="ts-link" onClick={() => { arrange(true); }}>
+            Unseat {counted(alreadySeated, "guest", "guests")}
+          </button>}
+          <button type="button" className="ts-choose" onClick={() => { setChoosing(true); }}>
+            {selected.length > 0 ? "Change guests or order" : "Choose guests"}
+          </button>
+          <button type="button" className="ts-link" onClick={onClose}>Cancel</button>
+          <p className="ts-private">Names stay in this browser. Seating follows table numbers.</p>
+        </>}
+      </TableSpread>
+    );
+  }
+
+  return (
+    <main className="gp-desk" data-testid="guest-list-desk">
+      <header className="gp-header">
+        <button className="gl-button" type="button" onClick={onClose}>
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" aria-hidden="true">
+            <path d="M10 3.5 5.5 8l4.5 4.5" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+          Guest list
+        </button>
+        <h1 tabIndex={-1} ref={heading}>Seat a party</h1>
+        <span translate="no">{title}</span>
+        <button className="gl-button" type="button" disabled={!canUndo} onClick={() => { reset(); onUndo(); }}>Undo</button>
+      </header>
+      {notices}
+      <div className="gp-pages">
+        {people}
         <section className="gp-table" aria-label="Choose seats">
           <div className="gp-toolbar">
             <select className="gl-input" aria-label="Choose table" value={table.id} onChange={(e) => { chooseTable(e.target.value); }}>
@@ -212,25 +315,7 @@ export function PartyDesk({ list, title, initialTable, snapshot, missingTable, o
           )}
           {selected.length > 0 && (
             <>
-              <ol className="gp-lineup" aria-label="Guest order" translate="no">
-                {selected.map((guest, index) => (
-                  <li key={guest.id}>
-                    <span aria-hidden="true">{initials(guest.name)}</span>
-                    <span>{guest.name}
-                      {preview[index] !== undefined && <small>Seat {String(preview[index])}</small>}
-                    </span>
-                    {index > 0 && <button type="button" aria-label={`Move ${guest.name} one seat earlier`}
-                      onClick={() => {
-                        const next = selection.slice();
-                        next.splice(index, 1);
-                        next.splice(index - 1, 0, guest.id);
-                        setSelection(next);
-                      }}>↑</button>}
-                    <button type="button" aria-label={`Remove ${guest.name} from selection`}
-                      onClick={() => { toggle([guest]); }}>×</button>
-                  </li>
-                ))}
-              </ol>
+              {order}
               {alreadySeated > 0 && <p>{counted(alreadySeated, "guest already has", "guests already have")} a seat. Moving them frees their old places.</p>}
               <div className="gp-submit">
                 <button className="gl-button gl-button--primary" type="button" disabled={first === undefined || unchanged}

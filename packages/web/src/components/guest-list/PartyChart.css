@@ -1,0 +1,117 @@
+/* Fill the allotted page of the desk. All measurements in the portrait,
+   including the seat targets, use the same square as the engraving. */
+.gp-portrait {
+  display: grid;
+  place-items: center;
+  container-type: size;
+  width: 100%;
+  height: 100%;
+  max-width: 100%;
+  max-height: 100%;
+  min-width: 0;
+  min-height: 0;
+  aspect-ratio: 1;
+  color: var(--house-ink-1);
+}
+
+.gp-portrait__ring {
+  position: relative;
+  isolation: isolate;
+  width: min(100cqw, 100cqh);
+  aspect-ratio: 1;
+}
+
+.gp-portrait__linen {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 1;
+  pointer-events: none;
+}
+.gp-portrait__linen text {
+  font-family: var(--house-serif);
+  font-weight: 400;
+  letter-spacing: -.035em;
+  font-variant-numeric: lining-nums proportional-nums;
+}
+
+.gp-portrait__place {
+  position: absolute;
+  width: 17.2%;
+  aspect-ratio: 1;
+}
+.gp-portrait button {
+  --upholstery: var(--house-overlay);
+  padding: 0;
+  min-width: 0;
+  min-height: 0;
+  color: var(--house-ink-1);
+  cursor: pointer;
+}
+.gp-portrait button:disabled { opacity: 1; cursor: default; }
+.gp-portrait button[data-occupied="true"] { --upholstery: var(--house-sage-wash); }
+.gp-portrait button[aria-pressed="true"] {
+  --upholstery: var(--house-copper-wash);
+  color: var(--house-copper-chip);
+}
+.gp-portrait__place button {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: none;
+  border-radius: 18%;
+  background: transparent;
+}
+.gp-portrait__chair {
+  display: block;
+  width: 100%;
+  height: 100%;
+  fill: var(--upholstery);
+}
+.gp-portrait__place button[aria-pressed="true"] .gp-portrait__chair { stroke-width: 2.8; }
+.gp-portrait__place button > span {
+  position: absolute;
+  inset: 27% 12% 3%;
+  display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  place-items: center;
+  font: 500 max(12px, 4.6cqmin)/1 var(--house-serif);
+}
+.gp-portrait__place span svg { width: 31%; }
+
+/* Long tables and rounds above twelve use numbered places in order. */
+.gp-portrait__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(max(48px, 14cqw), 1fr));
+  gap: clamp(6px, 1.5cqmin, 16px);
+  width: 100%;
+  box-sizing: border-box;
+  max-height: 100cqh;
+  padding: 8px;
+  overflow: auto;
+}
+.gp-portrait__number {
+  grid-column: 1 / -1;
+  text-align: center;
+  font: 400 max(32px, 12cqmin)/1 var(--house-serif);
+}
+.gp-portrait__grid button {
+  display: grid;
+  place-items: center;
+  gap: 2px;
+  min-height: 48px;
+  padding: 6px 0;
+  color: inherit;
+  background: var(--upholstery);
+  border: 1px solid currentColor;
+  border-radius: var(--house-radius-control);
+  font: 500 clamp(16px, 3cqmin, 25px)/1 var(--house-sans);
+}
+.gp-portrait__grid button span { font: 500 16px/1 var(--house-serif); }
+.gp-portrait__grid span svg { display: block; width: 16px; }
+
+@media (hover: hover) and (pointer: fine) {
+  .gp-portrait button:enabled:hover { --upholstery: var(--house-plane); }
+}

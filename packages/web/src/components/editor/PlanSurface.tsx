@@ -1,10 +1,14 @@
-import { useEffect, useRef, useState, type ReactElement, type PointerEvent } from "react";
+import { lazy, Suspense, useEffect, useRef, useState, type ReactElement, type PointerEvent } from "react";
 import type { EditorObject } from "../../stores/editor-store.js";
 import { assetForObject, editorPositionToBlueprintPoint } from "../../lib/blueprint/adapt.js";
 import type { BlueprintItem, BlueprintScene, Point } from "../../lib/blueprint/types.js";
 import { normalizeFurnitureScale } from "../../lib/furniture-scale.js";
 import { useEscapeLayer } from "../../lib/planner-keys.js";
+import { markPrivateDocument } from "../../observability/private-document.js";
+import { ActivityStatus } from "../shared/Activity.js";
 import { PlanArchitecture } from "./PlanArchitecture.js";
+
+const TableFocus = lazy(() => import("./TableFocus.js"));
 
 export interface PieceLabels {
   rectLabel: (item: BlueprintItem, catalogue: boolean) => string;
@@ -29,6 +33,7 @@ interface Gesture {
   origin: Point;
   id: string | null;
   pointer: number;
+  travelled: boolean;
   source: readonly EditorObject[];
   pan: Point;
 }
@@ -43,6 +48,13 @@ const steps: Readonly<Record<string, Point>> = {
 export function PlanSurface({ scene, objects, tableNumbers, selection, zoom, setZoom, select,
   move, place, gap, nudge, bodyLabel, rectLabel }: Props): ReactElement {
   const svg = useRef<SVGSVGElement>(null);
+  const [opened, setOpened] = useState<{ number: number; source: readonly EditorObject[] } | null>(null);
+  function openTable(id: string): void {
+    const number = tableNumbers.get(id);
+    if (number === undefined || place !== null) return;
+    markPrivateDocument();
+    setOpened({ number, source: objects });
+  }
   const drag = useRef<Gesture | null>(null);
   const fingers = useRef(new Map<number, Point>());
   const pinch = useRef<{ distance: number; zoom: number } | null>(null);
@@ -108,7 +120,7 @@ export function PlanSurface({ scene, objects, tableNumbers, selection, zoom, set
     const target = e.target instanceof Element ? e.target.closest("[data-piece]") : null;
     const id = place === null ? target?.getAttribute("data-piece") ?? null : null;
     if (id !== null) select(id);
-    drag.current = { start, origin, id, pointer: e.pointerId, source: objects, pan: { x: panX, y: panY } };
+    drag.current = { start, origin, id, travelled: false, pointer: e.pointerId, source: objects, pan: { x: panX, y: panY } };
     svg.current?.focus({ preventScroll: true });
   }
   function dragDelta(e: PointerEvent<SVGSVGElement>, gesture: Gesture): Point | null {
@@ -126,6 +138,7 @@ export function PlanSurface({ scene, objects, tableNumbers, selection, zoom, set
     const gesture = drag.current;
     if (!gesture || gesture.pointer !== e.pointerId || gesture.source !== objects) return;
     const offset = dragDelta(e, gesture);
+    if (offset) gesture.travelled = true;
     if (gesture.id !== null) setDelta(offset ?? zero);
     else if (zoom > 1 && offset) {
       const scale = e.currentTarget.getScreenCTM()?.a;
@@ -145,7 +158,9 @@ export function PlanSurface({ scene, objects, tableNumbers, selection, zoom, set
     if (gesture.source !== objects) return;
     const offset = dragDelta(e, gesture);
     if (offset && gesture.id !== null) move(gesture.id, offset, gesture.source);
-    if (gesture.id === null && Math.hypot(e.clientX - gesture.start.x, e.clientY - gesture.start.y) < 3) {
+    if (offset || gesture.travelled || Math.hypot(e.clientX - gesture.start.x, e.clientY - gesture.start.y) >= 3) return;
+    if (gesture.id !== null) openTable(gesture.id);
+    else {
       if (place) place(gesture.origin);
       else select(null);
     }
@@ -170,6 +185,7 @@ export function PlanSurface({ scene, objects, tableNumbers, selection, zoom, set
     const code = number === undefined ? "" : String(number).padStart(2, "0");
     const common = {
       "data-piece": item.id, className: picked ? "pd-piece pd-selected" : "pd-piece",
+      "aria-haspopup": number === undefined ? undefined : "dialog" as const,
       role: "button", tabIndex: 0, "aria-pressed": picked,
       "aria-label": number !== undefined ? "Table " + code : item.shape !== "round" ? bodyLabel(item) : "Poseur table",
     };
@@ -194,14 +210,20 @@ export function PlanSurface({ scene, objects, tableNumbers, selection, zoom, set
       <text y={Math.min(h*.1,.1)} fontSize={Math.min(h*.47, w/(code ? 2.3 : bodyLabel(item).length*.6),.43)}>{code || bodyLabel(item)}</text>
     </g></g>;
   });
-  return <svg ref={svg} className="pd-drawing" data-placing={place !== null} data-moving={live}
+  return <><svg ref={svg} className="pd-drawing" data-placing={place !== null} data-moving={live}
     viewBox={`${String(-pad)} ${String(-pad)} ${String(vbW)} ${String(vbH)}`} role="group" aria-label="Room plan" tabIndex={0}
     onPointerDown={down} onPointerUp={up} onPointerMove={travel} onPointerCancel={cancel}
     onLostPointerCapture={e => { if (drag.current?.pointer === e.pointerId) cancel(); }}
+    onClick={e => {
+      // Pointer activation is handled on release after checking for drags.
+      if (e.detail !== 0 || place || !(e.target instanceof Element)) return;
+      const key = e.target.closest("[data-piece]")?.getAttribute("data-piece");
+      if (key !== undefined && key !== null) { select(key); openTable(key); }
+    }}
     onKeyDown={e => {
       if (e.key === " " || e.key === "Enter") {
         const id = e.target instanceof Element ? e.target.closest("[data-piece]")?.getAttribute("data-piece") ?? null : null;
-        if (id !== null) { e.preventDefault(); select(id); }
+        if (id !== null && !place) { e.preventDefault(); select(id); if (e.key === "Enter") openTable(id); }
         return;
       }
       const direction = steps[e.key];
@@ -226,5 +248,10 @@ export function PlanSurface({ scene, objects, tableNumbers, selection, zoom, set
         )}
       </g>}
     </g>
-  </svg>;
+  </svg>
+    {opened && <Suspense fallback={<ActivityStatus>Opening table…</ActivityStatus>}>
+      <TableFocus scene={scene} objects={opened.source} tableNumbers={tableNumbers} number={opened.number}
+        onClose={() => { setOpened(null); svg.current?.focus({ preventScroll: true }); }} />
+    </Suspense>}
+  </>;
 }

@@ -1,0 +1,63 @@
+.pd-table-map {
+  --map-pine: #173b33;
+  --map-copper: #8c421c;
+  position: relative;
+  container-type: inline-size;
+  width: 100%;
+  isolation: isolate;
+}
+
+.pd-table-map > svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  pointer-events: none;
+}
+
+.pd-table-map > button {
+  position: absolute;
+  translate: -50% -50%;
+  display: grid;
+  place-items: center;
+  width: clamp(24px, 11cqw, 44px);
+  aspect-ratio: 1;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  cursor: pointer;
+}
+
+.pd-table-map > button > span {
+  display: grid;
+  place-content: center;
+  min-width: max(18px, 7.7cqw);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: var(--map-pine);
+  color: #fffaf0;
+  font: 500 clamp(11px, 4.2cqw, 17px)/1 Inter, system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+
+.pd-table-map > button[aria-current="true"] > span {
+  background: var(--map-copper);
+  box-shadow: 0 0 0 1px #fffaf0, 0 0 0 2px var(--map-copper);
+}
+
+.pd-table-map > button:is(:hover, :focus-visible) {
+  z-index: 1;
+  background: transparent;
+}
+
+.pd-table-map > button:hover > span {
+  text-decoration: underline;
+  text-underline-offset: .12em;
+}
+
+.pd-table-map > button:focus-visible {
+  outline: 2px solid var(--map-pine);
+  outline-offset: 1px;
+  box-shadow: 0 0 0 4px #fffaf0;
+}

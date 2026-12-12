@@ -47,7 +47,7 @@ describe("the editable 2D desk", () => {
     const drawing = screen.getByRole("group", { name: "Room plan" });
     fireEvent.keyDown(drawing, { key: "Escape" });
     expect(useSelectionStore.getState().selectedIds.size).toBe(0);
-    fireEvent.keyDown(screen.getByRole("button", { name: "Table 01" }), { key: "Enter" });
+    fireEvent.keyDown(screen.getByRole("button", { name: "Table 01" }), { key: " " });
     expect([...useSelectionStore.getState().selectedIds]).toEqual([objects[0]?.id]);
     act(() => { vi.advanceTimersByTime(3001); });
     save.mockClear();

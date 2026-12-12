@@ -408,6 +408,45 @@ describe("the landing page", () => {
 });
 
 describe("starting on a page load", () => {
+  it.each(["before startup", "during the library import", "after measurement starts"] as const)(
+    "silences the whole load when in-place guest seating opens %s",
+    async (when) => {
+      // A new module graph stands in for a fresh document. The privacy signal
+      // intentionally has no reset, even when returning to the planner.
+      vi.resetModules();
+      const { markPrivateDocument } = await import("../private-document.js");
+      ordinaryBrowser();
+      const router = fakeRouter(["/plan/:code"]);
+      const send = vi.fn<(body: string) => void>();
+      const random = vi.fn(() => 0);
+      const landing = recordLandingRoute(router, new EventTarget());
+      if (when === "before startup") markPrivateDocument();
+      const { startWebVitals: start } = await import("../web-vitals.js");
+      const starting = start({ env: { VITE_WEB_VITALS_SAMPLE_RATE: "0.5" }, landing, random, send });
+      if (when === "during the library import") markPrivateDocument();
+      const started = await starting;
+      if (when === "before startup") expect(random).not.toHaveBeenCalled();
+      if (when === "after measurement starts") {
+        expect(started).toBe(true);
+        expect(vitals.callbacks.has("LCP")).toBe(true);
+        vitals.callbacks.get("LCP")?.callback(metric("LCP", 1250));
+        markPrivateDocument();
+      } else {
+        expect(started).toBe(false);
+        expect(vitals.callbacks.size).toBe(0);
+      }
+      expect(router.listeners).toBe(0);
+      setVisibility("hidden");
+      setVisibility("visible");
+      // Returning to the planner or a later interaction cannot resume reports.
+      router.move(["/"], "PUSH");
+      vitals.callbacks.get("INP")?.callback(metric("INP", 120));
+      setVisibility("hidden");
+      setVisibility("visible");
+      expect(send).not.toHaveBeenCalled();
+    },
+  );
+
   it("measures a sampled load and sends its landing route's vitals when the page is hidden", async () => {
     const send = vi.fn<(body: string) => void>();
     vi.spyOn(window, "matchMedia").mockImplementation((query: string) => ({ matches: query === "(pointer: coarse)" } as MediaQueryList));
