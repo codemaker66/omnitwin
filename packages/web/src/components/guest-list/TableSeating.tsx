@@ -1,5 +1,5 @@
 import { useContext, useEffect, useState, type ReactElement, type ReactNode } from "react";
-import { kitRequested, KIT_PARAM } from "../../lib/guest-list/kit-switch.js";
+import { kitAccess } from "../../lib/guest-list/kit-switch.js";
 import { GUESTS_MAX, SEATS_MAX, TABLES_MAX } from "../../lib/guest-list/model.js";
 import { addGuests } from "../../lib/guest-list/seating.js";
 import { guestListStore } from "../../lib/guest-list/store.js";
@@ -26,10 +26,8 @@ export function TableSeating({ initial, planId, ...props }: SeatingProps): React
   const room = { ...props, current, choose };
   const injected = useContext(DeviceListContext);
   const [access, setAccess] = useState(() => {
-    const search = window.location.search;
-    if (kitRequested(search)) return "allowed";
-    if (new URLSearchParams(search).get(KIT_PARAM) === "off") return "off";
-    return injected ? "allowed" : "ask";
+    const access = kitAccess(window.location.search);
+    return injected && access === "ask" ? "allowed" : access;
   });
   const [title] = useState(document.title);
   useEffect(() => () => { document.title = title; }, [title]);
