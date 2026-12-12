@@ -54,10 +54,18 @@ export type KitNotice =
    * record waits with it and no save is on its way.
    */
   | { readonly kind: "other-tab-busy"; readonly printHeld?: boolean }
-  /** The Print button stopped before the dialog, as another tab was busy with the list or kept changing it, or a delete asked for here was still going: nothing was printed, and nothing of the press is left waiting. */
-  | { readonly kind: "print-held" }
+  /**
+   * The Print button stopped before the dialog, as another tab was busy with the list or kept
+   * changing it, or a delete asked for here was still going: nothing was printed, and nothing of
+   * the press is left waiting. With `changeKept`, it is said in place of the busy words that also
+   * said nothing was printed, as the planner's change they spoke of is kept: no tab is busy any
+   * more, so its words say that the change is kept and that nothing was printed.
+   */
+  | { readonly kind: "print-held"; readonly changeKept?: boolean }
   /** The page left this plan with a change waiting while another tab was busy with the list: that change was not kept. */
-  | { readonly kind: "last-change-not-kept" };
+  | { readonly kind: "last-change-not-kept" }
+  /** The page left this plan for another plan's list while the device could not keep what had been changed here (no storage, a refused write, or a stored list the page had not read): those changes were not kept. */
+  | { readonly kind: "changes-not-kept-on-leaving" };
 
 export interface ApplyOptions {
   /** False for a change undo does not step back through. */
@@ -94,6 +102,8 @@ export interface PrintPress {
   waitingBefore: boolean;
   /** The word that a printout was made from an older copy was already showing when the press first recorded: it is an earlier print's. */
   olderCopySaid: boolean;
+  /** That word was then in the form that names the browser's own Print (`byBrowserPrint`): if this press's own record gives way, and the press sends out no sheet, that form is put back. */
+  olderCopyOfBrowserPrint: boolean;
   /** The browser's own Print command recorded a print while the press was running: that sheet did go out. */
   otherPrint: boolean;
 }
@@ -185,13 +195,15 @@ export interface GuestListState {
    * goes over a change that only waits there. That stands only while the
    * device is not keeping the list, and only until the next ordinary change
    * (a print's record is not one: it changes nothing the file holds). It
-   * ends where the page finds the device keeping a list after all: a save
-   * of its own lands, it takes up a list another tab has kept (as a save
-   * gives way to it, or on a later read), the list is found removed, a
-   * later read finds nothing stored on a device that could not be read, or
-   * a delete is refused. A read alone does not end it: a device can answer
-   * reads and refuse this tab's writes. Where the device is keeping the
-   * list, nothing changes.
+   * ends wherever the page comes to say the device is keeping the list: a
+   * save of its own lands, it takes up a list another tab has kept (as a
+   * save gives way to it, or on a later read), the list is found removed,
+   * the page's own later read finds nothing stored on a device that could
+   * not be read, or a delete is refused and the list is read still stored.
+   * The read a save makes first on a device that could not be read does not
+   * end it, even when it finds nothing stored: the write that follows may
+   * be refused, and the file then still stands in. Where the device is
+   * keeping the list, nothing changes.
    */
   listDownloaded(): void;
   /**
@@ -202,7 +214,8 @@ export interface GuestListState {
   /**
    * Records the press's print by `record` (the page's own), and notes on the
    * press what it saw just before: on its first record, whether the word that
-   * a printout was made from an older copy was already showing; on every
+   * a printout was made from an older copy was already showing, and whether
+   * in the form that names the browser's own Print; on every
    * record, whether a change was already waiting to be kept or being kept
    * (once noted, that stands), and the page's list just before and just after.
    */
@@ -260,7 +273,9 @@ export interface GuestListState {
    * alone caused is put away too. Whatever the press did not leave alone
    * stays as it was: a change that was waiting before the press, a print the
    * browser's own command recorded (that sheet did go out), an earlier
-   * print's word.
+   * print's word. An earlier word that named the browser's own Print, which
+   * this press's own give-way turned into the plain word, is put back in
+   * that form: this press sent out no sheet.
    *
    * What a held press then says. With nothing left waiting: that nothing was
    * printed. With the planner's own change waiting after a busy answer, no
@@ -355,14 +370,16 @@ interface Session {
    * is not asked over a change that only waits. The file holds the guests'
    * names, their parties, table numbers and seats; it does not hold the
    * event's name, its date or the tables' own names. It stands in only while
-   * this device is not keeping the list: this is cleared where the page finds
-   * the device keeping a list after all (a save of its own that lands, a list
-   * another tab has kept that the page takes up, a list found removed, a
-   * later read that finds nothing stored on a device that could not be read,
-   * a delete the device refuses, a new list started), and what waits
-   * afterwards is to be kept there. A read alone does not clear it: a device
-   * can answer reads and refuse this tab's writes. An ordinary change ends
-   * it too; a print's record does not (it changes nothing the file holds).
+   * this device is not keeping the list: it is set only while the page says
+   * the list is not kept (or not read), and cleared wherever the page comes
+   * to say it is kept (a save of its own that lands, a list another tab has
+   * kept that the page takes up, a list found removed, the page's own later
+   * read that finds nothing stored on a device that could not be read, a
+   * refused delete after which the list is read still stored) and where a
+   * new list is started; what waits afterwards is to be kept there. The read
+   * a save makes first on a device that could not be read does not clear it:
+   * the write that follows may be refused. An ordinary change ends it too;
+   * a print's record does not (it changes nothing the file holds).
    */
   downloaded: boolean;
   /**
@@ -417,6 +434,14 @@ const wentOverAnother = new Set<string>();
  */
 const notKeptOnLeaving = new Set<string>();
 /**
+ * The plans whose changes were not kept, after the page had left them for
+ * another plan's list, because the device was not keeping the list: it
+ * refused the last save, or its stored list could not be read. The list lived
+ * only in the page and went with it. Nobody was on the page to be told, so
+ * the plan says so when it is next opened.
+ */
+const leftUnkept = new Set<string>();
+/**
  * How many kit pages are on the screen. A save that found another tab busy is
  * tried again only while one is, so no timer outlives the page.
  */
@@ -464,10 +489,12 @@ function waitingNow(): boolean {
  * Whether the browser is asked to confirm as the tab is closed or reloaded:
  * while anything waits, but for one case. On a device that is not keeping the
  * list, a change waits for as long as the tab lives, and the page says to
- * download the list before leaving. Once the planner has, and until the list
- * next changes or the device is found to be keeping it after all, the file
- * stands in for the list, so a change that only waits there (no save of it
- * is running) is not asked about: the question could never be satisfied.
+ * download the list before leaving. Once the planner has, and until the
+ * planner next changes the list (a print's record is not such a change) or
+ * the page comes to say the device is keeping it after all, the file stands
+ * in for the list, so a change that only waits there is not asked about: the
+ * question could never be satisfied. While a save is on its way, or a delete
+ * asked for here is still going, the browser is still asked.
  * (The file holds the guests' names, their parties, table numbers and seats;
  * not the event's name, its date or the tables' own names.)
  */
@@ -554,6 +581,23 @@ function nothingWaiting(session: Session): void {
   watchLeaving();
 }
 
+/**
+ * A session the page has left for another plan's list could not keep what it
+ * still had. Nothing waits on the device for it, so it is dropped, and the
+ * plan says so when it is next opened. Not while a delete asked for here is
+ * still going: what was changed goes with the list the planner asked to
+ * delete, and there is nothing to say of it.
+ */
+function dropUnkept(session: Session): void {
+  nothingWaiting(session);
+  if (!session.erasing) leftUnkept.add(session.planId);
+}
+
+/** The word for a plan whose changes the device did not keep when the page last left it. It is said once. */
+function saidOfLeftUnkept(planId: string): KitNotice {
+  return leftUnkept.delete(planId) ? { kind: "changes-not-kept-on-leaving" } : null;
+}
+
 function clearTimer(session: Session): void {
   if (session.timer !== null) {
     clearTimeout(session.timer);
@@ -598,11 +642,14 @@ export const useGuestListStore: UseBoundStore<StoreApi<GuestListState>> = create
     /**
      * Saves one at a time, in order, always the latest list, until nothing is
      * unsaved. A "not-kept" answer stops the loop; the next change tries again.
+     * A session no longer on the page has no next change: what it had is
+     * dropped, and its plan says so when it is next opened.
      * A "busy" answer stops it too: the change waits, and is tried again
      * shortly while a kit page is there; a session no longer on the page drops
      * it, and its plan says so when it is next opened.
      * An unread session reads the device first and writes only when nothing is
-     * stored; otherwise the change stays unsaved and the list is not kept.
+     * stored; otherwise the change stays unsaved and the list is not kept, and
+     * a session no longer on the page drops it, and its plan says so.
      * When the list has been removed from the device since this session loaded
      * it, nothing is written: the page takes an empty list and says so, and a
      * session no longer on the page drops its change.
@@ -618,6 +665,8 @@ export const useGuestListStore: UseBoundStore<StoreApi<GuestListState>> = create
             const again = await openSafely(session.store, session.planId);
             if (again.kind !== "new") {
               if (isCurrent(session)) set({ kept: false });
+              // The page has gone to another plan's list: what this one had cannot be written unread.
+              else dropUnkept(session);
               return NOT_BUSY;
             }
             session.unread = false;
@@ -638,6 +687,12 @@ export const useGuestListStore: UseBoundStore<StoreApi<GuestListState>> = create
           const answer = await saveSafely(session.store, list, session.loaded, { yieldToOther: givesWay !== null });
           const since = whatWaits(session);
           if (answer.kind === "not-kept") {
+            if (!isCurrent(session)) {
+              // The page has gone to another plan's list, and the device did not keep what was left:
+              // no later change will try again. It is dropped, and the plan says so when it is next opened.
+              dropUnkept(session);
+              return NOT_BUSY;
+            }
             // What was waiting is waiting again, with whatever has been changed since.
             session.unsaved = true;
             session.ordinary = since.ordinary || waiting.ordinary;
@@ -737,7 +792,8 @@ export const useGuestListStore: UseBoundStore<StoreApi<GuestListState>> = create
             set({ kept: true });
             // The change that was waiting on another tab is kept now, and the busy words go. When
             // they also said that nothing was printed, that half still holds: the word that a print
-            // was held takes their place, so the cue to press Print again is kept. Unless a press
+            // was held takes their place, in the form that says the change is kept (no tab is busy
+            // any more), so the cue to press Print again is kept. Unless a press
             // of this plan is going now: it is about to print. The word that a print was held, when
             // it is the one showing, is left: it still says what to do, and the next print puts it away.
             // Either way that word gives place, just below, when this save went over another tab's
@@ -745,7 +801,7 @@ export const useGuestListStore: UseBoundStore<StoreApi<GuestListState>> = create
             const said = get().notice;
             if (said?.kind === "other-tab-busy") {
               const pressGoing = Array.from(pressesGoing).some((press) => pressSession.get(press) === session);
-              set({ notice: said.printHeld === true && !pressGoing ? { kind: "print-held" } : null });
+              set({ notice: said.printHeld === true && !pressGoing ? { kind: "print-held", changeKept: true } : null });
             }
             // This save went over a copy another tab had kept, and the page says so. The word that
             // a printout was made from an older copy is never put away for it: it still holds, and
@@ -866,11 +922,14 @@ export const useGuestListStore: UseBoundStore<StoreApi<GuestListState>> = create
           case "ready": {
             session.loaded = stampOf(opened.list);
             // A change left waiting when the page last went from this plan was kept over another tab's copy,
-            // or was not kept at all, as another tab was busy with the list. A repair is said before either.
+            // or was not kept at all: another tab was busy with the list, or the device was not keeping
+            // it then. A repair is said before any of them.
             const keptOverAnother = wentOverAnother.delete(planId);
             const notKept = notKeptOnLeaving.delete(planId);
+            const unkept = saidOfLeftUnkept(planId);
             let notice: KitNotice = keptOverAnother ? { kind: "other-tab" } : null;
             if (notKept) notice = { kind: "last-change-not-kept" };
+            if (unkept !== null) notice = unkept;
             if (opened.repaired > 0) notice = { kind: "repaired", unseated: opened.repaired };
             set({
               phase: "ready",
@@ -887,21 +946,28 @@ export const useGuestListStore: UseBoundStore<StoreApi<GuestListState>> = create
             // The first change made to this plan's list was not kept when the page left it.
             const notKept = notKeptOnLeaving.delete(planId);
             let notice: KitNotice = notKept ? { kind: "last-change-not-kept" } : null;
+            // Or the device was not keeping the list when the page left it, and nothing is stored now.
+            notice = saidOfLeftUnkept(planId) ?? notice;
             // The page's own sweep removed the list just before this read, and nothing is stored: say why.
             if (mount?.sweptHere === true) notice = { kind: "removed-by-rule" };
             set({ phase: "ready", list: emptyGuestList(planId, now()), kept: true, notice });
             return;
           }
           case "unreadable":
+            // The page says that what is stored cannot be read, and a list started from here is a
+            // new one: a word about changes not kept before the page left would be about another list.
+            leftUnkept.delete(planId);
             set({ phase: "unreadable", list: null });
             return;
           case "not-kept":
             session.unread = true;
-            set({ phase: "ready", list: emptyGuestList(planId, now()), kept: false, unread: true });
+            set({ phase: "ready", list: emptyGuestList(planId, now()), kept: false, unread: true, notice: saidOfLeftUnkept(planId) });
             return;
           case "no-storage":
-            // Nothing can be stored here, so nothing stored has gone unseen.
-            set({ phase: "ready", list: emptyGuestList(planId, now()), kept: false });
+            // Nothing can be stored here, so nothing stored has gone unseen. What had been changed on
+            // this plan when the page last left it for another plan's list went with it: when there
+            // was such a change, the plan says so.
+            set({ phase: "ready", list: emptyGuestList(planId, now()), kept: false, notice: saidOfLeftUnkept(planId) });
             return;
         }
       },
@@ -1091,7 +1157,7 @@ export const useGuestListStore: UseBoundStore<StoreApi<GuestListState>> = create
       },
 
       beginPrint() {
-        const press: PrintPress = { before: null, recorded: null, waitingBefore: false, olderCopySaid: false, otherPrint: false };
+        const press: PrintPress = { before: null, recorded: null, waitingBefore: false, olderCopySaid: false, olderCopyOfBrowserPrint: false, otherPrint: false };
         if (current !== null) pressSession.set(press, current);
         pressesGoing.add(press);
         return press;
@@ -1112,7 +1178,11 @@ export const useGuestListStore: UseBoundStore<StoreApi<GuestListState>> = create
 
       recordPress(press, record) {
         // On the press's first record only: a word of an older printout showing now is an earlier print's.
-        if (press.recorded === null) press.olderCopySaid = get().notice?.kind === "print-of-older-copy";
+        if (press.recorded === null) {
+          const said = get().notice;
+          press.olderCopySaid = said?.kind === "print-of-older-copy";
+          press.olderCopyOfBrowserPrint = said?.kind === "print-of-older-copy" && said.byBrowserPrint === true;
+        }
         if (get().changeWaiting()) press.waitingBefore = true;
         press.before = get().list;
         // Noted for a press that ends with no dialog and a change typed on top of this record.
@@ -1202,6 +1272,14 @@ export const useGuestListStore: UseBoundStore<StoreApi<GuestListState>> = create
               }
             }
           }
+          // An earlier print's word that named the browser's own Print, and which this press's own
+          // give-way turned into the plain word, is put back: this press sent out no sheet, so the
+          // printout the word speaks of is still that one. (For a press alone, a give-way since its
+          // first record was of its own record: no other print's record was waiting or made.)
+          const now = get().notice;
+          if (alone && press.olderCopyOfBrowserPrint && now?.kind === "print-of-older-copy" && now.byBrowserPrint !== true) {
+            set({ notice: { kind: "print-of-older-copy", byBrowserPrint: true } });
+          }
           const showing = get().notice?.kind;
           // The older-copy word is of no printout when this press alone caused it.
           const ownOlderCopy = showing === "print-of-older-copy" && alone && !press.olderCopySaid;
@@ -1218,8 +1296,9 @@ export const useGuestListStore: UseBoundStore<StoreApi<GuestListState>> = create
             // The planner's own change waits on a busy tab: no print's record waits with it, and no save
             // is on its way. One sentence says both. Not while a save is on its way: a try takes what
             // waits as it starts, so `ifOther` reads null from then though a print's record may be in
-            // that save. Nothing is said here then: the word already showing stands until that save
-            // is answered.
+            // that save. That sentence is not said here then, and what shows stands until that save
+            // is answered: but for the press's own word of an older copy, which the next line still
+            // puts away (the plain busy words take its place while something waits after a busy answer).
             else if (busy && session.running === null && session.ifOther === null) set({ notice: { kind: "other-tab-busy", printHeld: true } });
             else if (ownOlderCopy) set({ notice: inItsPlace });
           } else if (ownOlderCopy) {
@@ -1319,6 +1398,7 @@ export const useGuestListStore: UseBoundStore<StoreApi<GuestListState>> = create
         pagesHere = 0;
         wentOverAnother.clear();
         notKeptOnLeaving.clear();
+        leftUnkept.clear();
         set({ ...INITIAL });
       },
     };

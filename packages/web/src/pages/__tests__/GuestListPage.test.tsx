@@ -149,7 +149,7 @@ function firstReadRefused(inner: CacheBackend): CacheBackend {
   };
 }
 
-const NOT_KEPT_WORDS = "This browser is not keeping the list. It will be gone when you close this tab. Download it before you leave.";
+const NOT_KEPT_WORDS = "This browser is not keeping the list. It will be gone when you close this tab or open another plan's guest list. Download it before you leave.";
 const NOT_OPENED = "The list kept here for this plan could not be opened just now. Reload the page to try again. Anything added here is not being kept.";
 const OTHER_TAB_WORDS = "This list was also changed in another tab. This tab's version was kept.";
 const REMOVED_ELSEWHERE_WORDS = "This list is no longer kept in this browser. It was deleted in another tab, or this browser's stored data was cleared.";
@@ -157,6 +157,7 @@ const ADDED_AFTER_DELETE_WORDS = "This list was changed in another tab after it 
 const REMOVED_BY_RULE_WORDS = "This list was removed from this browser: a list is removed 30 days after its event, or 90 days after its last change.";
 const OTHER_TAB_BUSY_WORDS = "Another tab is busy with this list, so your last change is not kept yet. It is tried again while this page is open. Stay on this page until it is kept.";
 const LAST_CHANGE_NOT_KEPT_WORDS = "The last change made to this list before you left it was not kept: another tab was busy with the list.";
+const CHANGES_NOT_KEPT_ON_LEAVING_WORDS = "Changes made to this list before you left it were not kept: this browser could not keep them.";
 /** Another plan, for a case that goes from one plan's list to another's. */
 const OTHER_PLAN_ID = "7a3c9d2f-0e5b-4c7a-9b2d-3f8e6a1b0c45";
 const OTHER_PAGE = `/plan/${OTHER_PLAN_ID}/guests?kit=on`;
@@ -1074,12 +1075,18 @@ describe("the guest list page: leaving with a change not yet kept", () => {
     // The file's address is let go on a timer, which this case holds.
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     try {
-      fireEvent.change(screen.getByLabelText("The event's name"), { target: { value: "Fraser and Okafor" } });
+      // Two changes the device does not keep: a guest, which the file will hold, and the event's name, which it will not.
+      act(() => {
+        state().apply((list) => ({ ...list, guests: [...list.guests, guest(2, "Chidi Okafor")] }));
+      });
+      fireEvent.change(screen.getByLabelText("The event's name"), { target: { value: "Dinner at the hall" } });
       await flush();
       expect(screen.getByText(NOT_KEPT_WORDS)).toBeTruthy();
       expect(askToLeave().defaultPrevented).toBe(true);
 
-      // The planner does what those words ask: the file now holds the list, and the browser no longer asks.
+      // The planner does what those words ask. The file now holds the guests (names, parties, tables and
+      // seats), the one just added among them, and the browser no longer asks. It does not hold the event's
+      // name: on such a device that goes with the tab, without a question (a declared limit of the file).
       fireEvent.click(screen.getByRole("button", { name: "Download the list" }));
       expect(createSpy).toHaveBeenCalledTimes(1);
       expect(askToLeave().defaultPrevented).toBe(false);
@@ -1087,13 +1094,18 @@ describe("the guest list page: leaving with a change not yet kept", () => {
       expect(screen.getByText(NOT_KEPT_WORDS)).toBeTruthy();
 
       // The next change is not in that file: the browser asks again.
-      fireEvent.change(screen.getByLabelText("The event's name"), { target: { value: "Fraser and Okafor, again" } });
+      fireEvent.change(screen.getByLabelText("The event's name"), { target: { value: "Dinner at the hall, again" } });
       expect(askToLeave().defaultPrevented).toBe(true);
       await flush();
       expect(askToLeave().defaultPrevented).toBe(true);
     } finally {
       vi.useRealTimers();
     }
+    // What the file holds: the guest added before the download, and nothing of the event's name.
+    const file = createSpy.mock.calls[0]?.[0];
+    const text = file instanceof Blob ? await file.text() : "";
+    expect(text).toContain('"Chidi Okafor"');
+    expect(text).not.toContain("Dinner at the hall");
   });
 
   it("asks while a save is still on its way to the device", async () => {
@@ -1226,6 +1238,40 @@ describe("the guest list page: leaving with a change not yet kept", () => {
     fireEvent.click(screen.getByRole("link", { name: "This plan's guest list" }));
     const words = await screen.findByText(LAST_CHANGE_NOT_KEPT_WORDS);
     expect(words.closest("[data-notice]")?.getAttribute("data-notice")).toBe("last-change-not-kept");
+    expect(screen.getByLabelText<HTMLInputElement>("The event's name").value).toBe("");
+  });
+
+  it("says, back on a plan, that the changes made before the planner left it were not kept, on a device that was not keeping the list", async () => {
+    const { store: inner } = await storeHolding(listOf({ guests: [guest(1, "Ailsa Fraser")] }));
+    const store: GuestListStore = { ...inner, save: () => Promise.resolve({ kind: "not-kept" }) };
+    render(
+      <MemoryRouter initialEntries={[PAGE]}>
+        <Routes>
+          <Route path="/plan/:code/guests" element={<GuestListPage store={store} />} />
+        </Routes>
+        <nav>
+          <Link to={OTHER_PAGE}>Another plan's guest list</Link>
+          <Link to={PAGE}>This plan's guest list</Link>
+        </nav>
+      </MemoryRouter>,
+    );
+    await desk();
+    fireEvent.change(screen.getByLabelText("The event's name"), { target: { value: "Fraser and Okafor" } });
+    await flush();
+    // The alert says what will lose the list: closing the tab, or opening another plan's guest list.
+    expect(screen.getByText(NOT_KEPT_WORDS)).toBeTruthy();
+
+    // The planner goes to another plan's list: the last try is refused like the others, and the change goes.
+    fireEvent.click(screen.getByRole("link", { name: "Another plan's guest list" }));
+    await waitFor(() => { expect(state().planId).toBe(OTHER_PLAN_ID); });
+    await desk();
+    const kept = await inner.open(PLAN_ID);
+    expect(kept.kind === "ready" ? kept.list.title : null).toBe("");
+
+    // Back on the first plan, the page says so, beside the list as the device holds it.
+    fireEvent.click(screen.getByRole("link", { name: "This plan's guest list" }));
+    const words = await screen.findByText(CHANGES_NOT_KEPT_ON_LEAVING_WORDS);
+    expect(words.closest("[data-notice]")?.getAttribute("data-notice")).toBe("changes-not-kept-on-leaving");
     expect(screen.getByLabelText<HTMLInputElement>("The event's name").value).toBe("");
   });
 });
