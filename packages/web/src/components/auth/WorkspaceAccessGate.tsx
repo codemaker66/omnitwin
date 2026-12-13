@@ -121,7 +121,8 @@ export function WorkspaceAccessGate({ children }: { readonly children: ReactNode
       {/* On a planner path the arrival curtain would hide this card for good: lift it once the card asks
           something of the visitor. While access is still being checked the curtain stays, so a first check
           that is granted hands the same arrival on to the planner without a flash. After the card has
-          lifted it, the planner's room begins a new arrival when it mounts (registerSceneMount). */}
+          lifted it, the planner covers again: EditorPage begins a new arrival while the layout loads, and
+          the room begins one when it mounts onto a layout already open (registerSceneMount). */}
       {!checking && <ArrivalCurtainLift />}
       <section className="workspace-access__card">
         <a className="workspace-access__brand" href="/plan">Venviewer</a>

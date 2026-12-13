@@ -247,13 +247,17 @@ describe("EditorPage under the arrival curtain", () => {
     expect(screen.queryByTestId("mock-planner-cockpit")).toBeNull();
   });
 
-  it("lifts the curtain off the planner's own 'could not open' screen", async () => {
-    // EditorPage's own lift reaches this screen today, because its blocker comes after awaits; the screen carries the
-    // lift too, as every screen that asks something does.
+  it("lifts the curtain off the planner's own 'could not open' screen, and any curtain begun while it shows", async () => {
+    // EditorPage's own dismissal uncovers this screen today, because its blocker comes after awaits. The screen's lift
+    // marks the arrival as ended by a lift (only a lift does), and only the lift answers a curtain begun while the
+    // screen shows: EditorPage does not follow the arrival store.
     useAuthStore.getState().setUser(null);
     spacesMock.listVenues.mockRejectedValue(new TypeError("Failed to fetch"));
     renderUnderShell("/plan");
     expect(await screen.findByRole("heading", { name: /Couldn.t open the planner/u })).toBeTruthy();
+    expectUncovered();
+    expect(usePlannerArrivalStore.getState().liftedForScreen).toBe(true);
+    act(() => { usePlannerArrivalStore.getState().beginArrival({ stage: "bootstrap" }); });
     expectUncovered();
   });
 

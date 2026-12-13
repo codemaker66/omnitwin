@@ -98,14 +98,14 @@ describe("planner arrival store", () => {
   });
 
   it("covers the room again when it mounts after a screen's lift ended the arrival, once", () => {
-    const first = usePlannerArrivalStore.getState().beginArrival({ stage: "bootstrap", roomSlug: "grand-hall", roomName: "Grand Hall", isTradesHall: true });
+    const first = usePlannerArrivalStore.getState().beginArrival({ stage: "bootstrap", roomSlug: "grand-hall", roomName: "Grand Hall", venueName: "Trades Hall", isTradesHall: true });
     usePlannerArrivalStore.getState().liftForScreen();
     expect(usePlannerArrivalStore.getState()).toMatchObject({ phase: "revealed", liftedForScreen: true });
 
     const release = usePlannerArrivalStore.getState().registerSceneMount();
     const covered = usePlannerArrivalStore.getState();
     expect(covered).toMatchObject({
-      phase: "covering", stage: "gpu", roomSlug: "grand-hall", roomName: "Grand Hall", isTradesHall: true,
+      phase: "covering", stage: "gpu", roomSlug: "grand-hall", roomName: "Grand Hall", venueName: "Trades Hall", isTradesHall: true,
       headingOverride: null, workingOverride: null, liftedForScreen: false, sceneMounted: true,
     });
     expect(covered.sessionId).toBeGreaterThan(first);
@@ -123,6 +123,16 @@ describe("planner arrival store", () => {
     usePlannerArrivalStore.getState().dismissImmediately();
     const release = usePlannerArrivalStore.getState().registerSceneMount();
     expect(usePlannerArrivalStore.getState()).toMatchObject({ phase: "revealed", liftedForScreen: false, sceneMounted: true });
+    release();
+  });
+
+  it("keeps a lift's mark through a later dismissal, for the room's next mount", () => {
+    // A lifted screen can be followed by another dismissal (EditorPage's own, or the 2D switch) before the room mounts.
+    usePlannerArrivalStore.getState().beginArrival({ stage: "bootstrap" });
+    usePlannerArrivalStore.getState().liftForScreen();
+    usePlannerArrivalStore.getState().dismissImmediately();
+    const release = usePlannerArrivalStore.getState().registerSceneMount();
+    expect(usePlannerArrivalStore.getState().phase).toBe("covering");
     release();
   });
 
