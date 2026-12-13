@@ -27,6 +27,11 @@ exclusive creation. The request binds repository/operator IDs, source commit/tre
 run/attempt, a random 32-character nonce, a 25-minute expiry, status context and
 trusted/profile/verifier digests. The trusted file follows `verify-receipt.mjs`'s
 unchanged contract. The original prepared directory stays in the hosted job.
+No request is issued while the run reads queued: preparation waits up to five
+minutes for the same run and attempt to read in progress, says once in the
+job's log that it is waiting, and fails after them. A job that has been created
+and waits for a runner keeps the whole run queued (82 seconds were seen with two
+runs in flight), which the one minute allowed before did not outlast.
 
 The external trusted controller must independently admit the source, enforce
 single execution and expiry, verify the isolated worker's source/runtime and

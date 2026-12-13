@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { POLICY, parseJson, sha256 } from './verify-receipt.mjs';
 import { REPOSITORY, contextFromEnvironment, makeRequest, validateRequest, validateStatus,
-  verifyEvidenceBundle, matchingStatus, waitForEvidence, waitForRunStart, GitHubReader, prepareDirectory } from './hosted-gate.mjs';
+  verifyEvidenceBundle, matchingStatus, waitForEvidence, waitForRunStart, GitHubReader, prepareDirectory, PREPARATION_WINDOW_MS } from './hosted-gate.mjs';
 
 // Synthetic authentication/source envelopes around unchanged retained samples.
 // No test publishes a status, calls GitHub, or establishes real qualification.
@@ -51,6 +51,8 @@ function repack(f) {
     target_url: `https://api.github.com/repos/${REPOSITORY}/git/blobs/${f.blobSha}` };
   return f;
 }
+// Preparation says in the job's log that it is waiting; the tests that do not ask what it says keep it quiet.
+const QUIET = { note: () => {} };
 function fakeApi(f, status = f.status) {
   let calls = 0;
   return { get: async (path) => {
@@ -132,7 +134,7 @@ test('changed or cancelled hosted attempt rejects before receipt download', asyn
 
 test('preparation waits for the same queued attempt to actually become in_progress', async () => {
   const f = fixture(); let calls = 0; let now = 0; const sleeps = [];
-  await waitForRunStart({ assignment: f.request, now: () => now,
+  await waitForRunStart({ ...QUIET, assignment: f.request, now: () => now,
     api: { get: async (path) => {
       assert.equal(path, `/repos/${REPOSITORY}/actions/runs/${f.request.runId}`);
       return { id: 12345, run_attempt: 2, repository: { id: 123 }, status: ++calls < 3 ? 'queued' : 'in_progress' };
@@ -142,14 +144,14 @@ test('preparation waits for the same queued attempt to actually become in_progre
 
 test('preparation proceeds immediately for an already active assigned attempt', async () => {
   const f = fixture(); let sleeps = 0;
-  await waitForRunStart({ assignment: f.request, api: fakeApi(f), sleep: async () => { sleeps++; } });
+  await waitForRunStart({ ...QUIET, assignment: f.request, api: fakeApi(f), sleep: async () => { sleeps++; } });
   assert.equal(sleeps, 0);
 });
 
 for (const status of ['completed', 'cancelled', 'waiting', 'pending', 'requested', undefined]) {
   test(`preparation does not retry non-queued status ${status}`, async () => {
     const f = fixture(); let calls = 0; let sleeps = 0;
-    await assert.rejects(waitForRunStart({ assignment: f.request, api: { get: async () => {
+    await assert.rejects(waitForRunStart({ ...QUIET, assignment: f.request, api: { get: async () => {
       calls++; return { id: 12345, run_attempt: 2, repository: { id: 123 }, status };
     } }, sleep: async () => { sleeps++; } }), /active assigned attempt/u);
     assert.equal(calls, 1); assert.equal(sleeps, 0);
@@ -159,7 +161,7 @@ for (const status of ['completed', 'cancelled', 'waiting', 'pending', 'requested
 for (const change of [{ id: 999 }, { run_attempt: 3 }, { repository: { id: 999 } }]) {
   test(`preparation rejects changed identity after a queued observation: ${JSON.stringify(change)}`, async () => {
     const f = fixture(); let calls = 0; let sleeps = 0;
-    await assert.rejects(waitForRunStart({ assignment: f.request, api: { get: async () => ({
+    await assert.rejects(waitForRunStart({ ...QUIET, assignment: f.request, api: { get: async () => ({
       id: 12345, run_attempt: 2, repository: { id: 123 }, status: 'queued', ...(++calls > 1 ? change : {}),
     }) }, sleep: async () => { sleeps++; } }), /active assigned attempt/u);
     assert.equal(calls, 2); assert.equal(sleeps, 1);
@@ -170,7 +172,7 @@ test('preparation rejects a terminal transition and API failure without retrying
   const f = fixture();
   for (const failure of ['completed', new Error('GitHub read failed (403)')]) {
     let calls = 0; let sleeps = 0;
-    await assert.rejects(waitForRunStart({ assignment: f.request, api: { get: async () => {
+    await assert.rejects(waitForRunStart({ ...QUIET, assignment: f.request, api: { get: async () => {
       calls++;
       if (calls > 1 && failure instanceof Error) throw failure;
       return { id: 12345, run_attempt: 2, repository: { id: 123 }, status: calls === 1 ? 'queued' : failure };
@@ -183,18 +185,67 @@ test('preparation bounds persistent queued state by elapsed time and by poll cou
   const f = fixture();
   for (const advanceClock of [true, false]) {
     let now = 0; let calls = 0; const sleeps = [];
-    await assert.rejects(waitForRunStart({ assignment: f.request, now: () => now,
+    await assert.rejects(waitForRunStart({ ...QUIET, assignment: f.request, now: () => now,
       api: { get: async () => { calls++; return { id: 12345, run_attempt: 2, repository: { id: 123 }, status: 'queued' }; } },
       sleep: async (ms) => { sleeps.push(ms); if (advanceClock) now += ms; } }), /preparation window/u);
-    assert.equal(calls, 13); assert.equal(sleeps.length, 12);
-    assert.equal(sleeps.reduce((sum, ms) => sum + ms, 0), 60_000);
+    // One reading every five seconds for the whole window, and one more at its end.
+    const polls = PREPARATION_WINDOW_MS / 5_000;
+    assert.equal(calls, polls + 1); assert.equal(sleeps.length, polls);
+    assert.equal(sleeps.reduce((sum, ms) => sum + ms, 0), PREPARATION_WINDOW_MS);
   }
+});
+
+// GitHub reports the whole run as queued while a job that has been created waits for a runner.
+// In run 49126655113, attempt 1, a browser shard waited 82 seconds with two runs in flight, and
+// preparation, which then waited one minute, gave up two seconds before the shard started.
+test('preparation waits out a job that takes over a minute to get a runner', async () => {
+  const f = fixture(); let now = 0; let calls = 0; const sleeps = []; const notes = [];
+  await waitForRunStart({ ...QUIET, assignment: f.request, now: () => now, note: (line) => { notes.push(line); },
+    api: { get: async () => { calls++; return { id: 12345, run_attempt: 2, repository: { id: 123 }, status: now < 82_000 ? 'queued' : 'in_progress' }; } },
+    sleep: async (ms) => { sleeps.push(ms); now += ms; } });
+  assert.equal(calls, 18); assert.equal(sleeps.length, 17); assert.ok(sleeps.every((ms) => ms === 5_000));
+  // The job's log says once why no request has been issued yet.
+  assert.deepEqual(notes, ['The CI run reads queued, so no GPU request is issued yet. Waiting up to 5 minutes for it to read in_progress.']);
+});
+
+test('preparation says nothing for a run that is already in progress, and a note that cannot be written does not end it', async () => {
+  const f = fixture(); const notes = [];
+  await waitForRunStart({ ...QUIET, assignment: f.request, api: fakeApi(f), note: (line) => { notes.push(line); }, sleep: async () => {} });
+  assert.deepEqual(notes, []);
+  let calls = 0;
+  await waitForRunStart({ ...QUIET, assignment: f.request, note: () => { throw new Error('write EPIPE'); }, sleep: async () => {},
+    api: { get: async () => ({ id: 12345, run_attempt: 2, repository: { id: 123 }, status: ++calls < 2 ? 'queued' : 'in_progress' }) } });
+  assert.equal(calls, 2);
+});
+
+test('with no note given, preparation says that it is waiting in one line on the job\'s standard output', () => {
+  const script = `import { waitForRunStart } from ${JSON.stringify(new URL('./hosted-gate.mjs', import.meta.url).href)};
+    const assignment = { runId: '7', runAttempt: '1', repositoryId: 3 };
+    const api = { get: async () => ({ id: 7, run_attempt: 1, repository: { id: 3 }, status: 'queued' }) };
+    await waitForRunStart({ api, assignment, now: () => 0, sleep: async () => { throw new Error('stop after the note'); } })
+      .catch((error) => { process.stderr.write(error.message); });`;
+  const run = spawnSync(process.execPath, ['--input-type=module', '-e', script], { encoding: 'utf8', timeout: 30_000 });
+  assert.deepEqual({ status: run.status, stdout: run.stdout, stderr: run.stderr },
+    { status: 0, stdout: 'The CI run reads queued, so no GPU request is issued yet. Waiting up to 5 minutes for it to read in_progress.\n', stderr: 'stop after the note' });
+});
+
+test('the window is five minutes, and the GPU job\'s time limit leaves room for it and for the request\'s whole life', () => {
+  assert.equal(PREPARATION_WINDOW_MS, 5 * 60_000);
+  const workflow = readFileSync(new URL('../workflows/ci.yml', import.meta.url), 'utf8').split('\r\n').join('\n');
+  const job = /\n  gpu-required:\n([\s\S]*?)\n  [a-z][a-z-]*:\n/u.exec(workflow)[1];
+  const jobLimit = Number(/^    timeout-minutes: (\d+)$/mu.exec(job)[1]);
+  const waitLimit = Number(/name: Require authenticated GPU evidence before expiry\n        timeout-minutes: (\d+)$/mu.exec(job)[1]);
+  const f = fixture(); const requestLife = (Date.parse(f.request.expiresAt) - Date.parse(f.request.issuedAt)) / 60_000;
+  // The wait step outlasts the request, and the job outlasts the window, the wait step and two
+  // minutes for the checkout, the uploads and the verification.
+  assert.deepEqual({ requestLife, waitOutlastsRequest: waitLimit >= requestLife, roomInTheJob: PREPARATION_WINDOW_MS / 60_000 + waitLimit + 2 <= jobLimit },
+    { requestLife: 25, waitOutlastsRequest: true, roomInTheJob: true });
 });
 
 test('preparation cannot accept an active response returned after its bounded window', async () => {
   const f = fixture(); let now = 0; let sleeps = 0;
-  await assert.rejects(waitForRunStart({ assignment: f.request, now: () => now,
-    api: { get: async () => { now = 60_001; return { id: 12345, run_attempt: 2, repository: { id: 123 }, status: 'in_progress' }; } },
+  await assert.rejects(waitForRunStart({ ...QUIET, assignment: f.request, now: () => now,
+    api: { get: async () => { now = PREPARATION_WINDOW_MS + 1; return { id: 12345, run_attempt: 2, repository: { id: 123 }, status: 'in_progress' }; } },
     sleep: async () => { sleeps++; } }), /preparation window/u);
   assert.equal(sleeps, 0);
 });
