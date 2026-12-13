@@ -510,9 +510,13 @@ describe("an upload in flight loses nothing, and never holds the layout for ever
     const recorded: string[] = [];
     const api = newApi(recorded);
     let failFirst: (() => void) | undefined;
-    const post = vi.fn<ActionLogPost>((configId, batch) => (post.mock.calls.length === 1
-      ? new Promise((_resolve, reject) => { failFirst = () => { reject(new ApiError(0, "Network error", "NETWORK_ERROR")); }; })
-      : api(configId, batch)));
+    let calls = 0;
+    const post = vi.fn<ActionLogPost>((configId, batch) => {
+      calls += 1;
+      return calls === 1
+        ? new Promise((_resolve, reject) => { failFirst = () => { reject(new ApiError(0, "Network error", "NETWORK_ERROR")); }; })
+        : api(configId, batch);
+    });
     const flushing = flushActionLog({ revision: 1, post });
     useActionLogStore.getState().append(entry(2));
     useActionLogStore.getState().append(entry(3));
@@ -532,7 +536,11 @@ describe("an upload in flight loses nothing, and never holds the layout for ever
       open(LAYOUT, [entry(1)]);
       const recorded: string[] = [];
       const api = newApi(recorded);
-      const post = vi.fn<ActionLogPost>((configId, batch) => (post.mock.calls.length === 1 ? new Promise(() => undefined) : api(configId, batch)));
+      let calls = 0;
+      const post = vi.fn<ActionLogPost>((configId, batch) => {
+        calls += 1;
+        return calls === 1 ? new Promise(() => undefined) : api(configId, batch);
+      });
       void flushActionLog({ revision: 1, post });
       useActionLogStore.getState().append(entry(2));
       useActionLogStore.getState().append(entry(3));
@@ -550,9 +558,13 @@ describe("an upload in flight loses nothing, and never holds the layout for ever
   it("makes that attempt once: when every request fails, exactly two are sent", async () => {
     open(LAYOUT, [entry(1)]);
     let failFirst: (() => void) | undefined;
-    const post = vi.fn<ActionLogPost>(() => (post.mock.calls.length === 1
-      ? new Promise((_resolve, reject) => { failFirst = () => { reject(new ApiError(0, "Network error", "NETWORK_ERROR")); }; })
-      : Promise.reject(new ApiError(0, "Network error", "NETWORK_ERROR"))));
+    let calls = 0;
+    const post = vi.fn<ActionLogPost>(() => {
+      calls += 1;
+      return calls === 1
+        ? new Promise((_resolve, reject) => { failFirst = () => { reject(new ApiError(0, "Network error", "NETWORK_ERROR")); }; })
+        : Promise.reject(new ApiError(0, "Network error", "NETWORK_ERROR"));
+    });
     const flushing = flushActionLog({ revision: 1, post });
     useActionLogStore.getState().append(entry(2));
     void flushActionLog({ revision: 2, post });

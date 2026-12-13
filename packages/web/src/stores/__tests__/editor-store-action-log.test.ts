@@ -36,7 +36,7 @@ vi.mock("../../api/spaces.js", () => ({
 
 const { postActionBatchMock } = vi.hoisted(() => ({
   postActionBatchMock: vi.fn(
-    (_configId: string, batch: { readonly revision: number; readonly actions: readonly { readonly intent: string }[] }) =>
+    (_configId: string, batch: { readonly revision: number; readonly actions: readonly { readonly id: string; readonly intent: string }[] }) =>
       Promise.resolve({ accepted: batch.actions.length, duplicates: 0 }),
   ),
 }));
@@ -227,7 +227,7 @@ describe("the change record when another layout is loaded during an upload", () 
       if (postActionBatchMock.mock.calls.length === 1) {
         return new Promise((_resolve, reject) => { failFirst = () => { reject(new Error("Network error")); }; });
       }
-      for (const action of batch.actions as readonly { readonly id: string }[]) held.add(action.id);
+      for (const action of batch.actions) held.add(action.id);
       return Promise.resolve({ accepted: batch.actions.length, duplicates: 0 });
     });
     try {
