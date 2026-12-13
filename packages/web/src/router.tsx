@@ -17,7 +17,7 @@ import type { PlannerRouteAddress } from "./lib/planner-route-start.js";
 import { fontBuildFor, fontStylesheetHrefs, type FontStylesheets } from "./lib/self-hosted-fonts.js";
 import { SplatsWorkInProgressPage } from "./pages/SplatsWorkInProgressPage.js";
 import { AmissingBookRedirect } from "./pages/AmissingBookRedirect.js";
-import { installStaleChunkReload, underRouteErrorBoundary } from "./route-error-boundary.js";
+import { installStaleChunkReload, loadOptional, underRouteErrorBoundary } from "./route-error-boundary.js";
 import cockpitFontsHref from "./styles/fonts/cockpit.css?url";
 import cockpitFontsFirefoxWindowsHref from "./styles/fonts/cockpit.firefox-windows.css?url";
 
@@ -301,9 +301,12 @@ export function PlannerAuthBoundary({ children, page }: {
 }
 
 /** Starts the planner's first reads from its address (T-685). The module is a
- *  small chunk of its own, so the front door's entry does not carry it. */
+ *  small chunk of its own, so the front door's entry does not carry it. It is
+ *  optional code (loadOptional): if that chunk will not load, the bootstrap
+ *  reads as it always did, and neither a reload of the arriving planner nor the
+ *  tab's one stale-chunk reload is spent on it. */
 function requestPlannerStart(address: PlannerRouteAddress): void {
-  void import("./lib/planner-route-start.js")
+  void loadOptional(() => import("./lib/planner-route-start.js"))
     .then((start) => { start.startPlannerRoute(address); })
     .catch(() => undefined);
 }
