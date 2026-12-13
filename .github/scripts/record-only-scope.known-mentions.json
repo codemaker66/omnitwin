@@ -1,0 +1,99 @@
+{
+  "about": "Lines of code and config outside docs/ that name the record files, name docs as a folder, or glob docs/ or markdown files, and that have been looked at: none is a check that reads the record files. .github/scripts/record-only-scope.test.mjs refuses any such line that is not here, by its own words. Add a line only with the reason it is not a check reading the records.",
+  "files": {
+    ".dockerignore": {
+      "why": "Keeps the docs folder and markdown files out of what the API image is built from. It reads nothing.",
+      "lines": [
+        "docs",
+        "*.md"
+      ]
+    },
+    ".gitattributes": {
+      "why": "A line-ending rule for one set of specs under docs/. It names no record file.",
+      "lines": [
+        "docs/specs/omnitwin-foundry-*.md text eol=lf"
+      ]
+    },
+    ".github/gpu/gpu-scope.test.mjs": {
+      "why": "Paths, a file-name pattern and a message in made-up commits that the GPU scope rule is tried on.",
+      "lines": [
+        "{ status: 'M', path: 'docs/sessions/2026-09-26.md' },",
+        "['the gate\\'s prose (*.md)', ['HOSTED_GATE.md', 'PUBLISHING.md', 'README.md', 'NEW-NOTE.md']],",
+        "const first = repo.commit({ '.github/gpu/publish-result.mjs': 'export const sends = 1;\\n', 'docs/state/tasks.md': 'row\\n' }, 'publisher');",
+        "const next = repo.commit({ '.github/gpu/publish-result.mjs': 'export const sends = 4;\\n', 'docs/state/tasks.md': 'row, edited\\n' }, 'publisher again');",
+        "const head = repo.commit({ 'docs/note.md': 'note\\n' }, 'docs');"
+      ]
+    },
+    ".railwayignore": {
+      "why": "Keeps the docs folder out of what is sent to the API host. It reads nothing.",
+      "lines": [
+        "docs/"
+      ]
+    },
+    "packages/web/e2e/living-timetable-three-identities.spec.ts": {
+      "why": "The message of a case that is skipped by default, pointing its reader at a session log.",
+      "lines": [
+        "\"Live living-timetable stack required — set E2E_LIVING_TIMETABLE=1 (see docs/sessions/2026-10-10.md).\","
+      ]
+    },
+    "packages/web/index.html": {
+      "why": "The last line of an HTML comment that says where a measurement was written down.",
+      "lines": [
+        "more than they saved (measured 2026-09-24, docs/sessions). -->"
+      ]
+    },
+    "tools/credit-runner/src/__tests__/project-rules.test.ts": {
+      "why": "Rule text and patterns in the tests of the night run's rule filter.",
+      "lines": [
+        "/docs\\/sessions\\//u,",
+        "/docs\\/state\\/tasks\\.md/u,",
+        "\"Read GOAL.md, then the [task protocol](docs/state/tasks.md#shepherd-protocol).\",",
+        "\"Keep updates concise. Record durable decisions in `docs/sessions/YYYY-MM-DD.md`.\","
+      ]
+    },
+    "tools/credit-runner/src/__tests__/sandbox-verify.test.ts": {
+      "why": "The message of a commit in a made-up repository.",
+      "lines": [
+        "await commit(repo, { \"README.md\": \"# Lib\\n\\nNotes.\\n\" }, \"docs\");"
+      ]
+    },
+    "tools/credit-runner/src/__tests__/sandbox.test.ts": {
+      "why": "Made-up file names, attribute lines and server names in the night run's sandbox tests.",
+      "lines": [
+        "const hidden = await fixture([{ ...FIX, write: { ...FIX.write, \"docs/notes.md\": `token ${token}\\n` } }], { localAttributes: \"*.md -diff\\n\" });",
+        "baseFiles: { ...BASE_FILES, \".gitattributes\": \"*.md -diff\\n*.dat binary\\n\", \"docs/notes.md\": \"old\\n\" },",
+        "baseFiles: { ...BASE_FILES, \".gitattributes\": \"*.md -diff\\n\", \"docs/notes.md\": \"old\\n\" },",
+        "const names = [\"docs/`a``b`.md\", \"docs/[l](x.invalid).md\", \"docs/![i](i.png).md\", \"`pkg`/package.json\"];",
+        "[{ tools: [toolset(false), { type: \"mcp_toolset\", mcp_server_name: \"docs\" }], mcp_servers: [{ name: \"docs\" }] }, \"it has an MCP toolset (docs)\"],",
+        "[{ mcp_servers: [{ name: \"docs\" }] }, \"it has MCP servers (docs)\"],"
+      ]
+    },
+    "tools/credit-runner/src/__tests__/units.test.ts": {
+      "why": "Made-up changed paths in the night run's tests.",
+      "lines": [
+        "\"docs/state/tasks.md\",",
+        "\"docs/sessions/2026-10-19.md\","
+      ]
+    },
+    "tools/credit-runner/src/git.ts": {
+      "why": "The night run refuses a patch that touches these paths. It matches their names and opens no file.",
+      "lines": [
+        "{ pattern: /^docs\\/state\\/tasks\\.md$/iu, label: \"shared task ledger\", paths: \"docs/state/tasks.md\" },",
+        "{ pattern: /^docs\\/sessions\\//iu, label: \"session log\", paths: \"anything under docs/sessions/\" },"
+      ]
+    },
+    "tools/credit-runner/src/project-rules.ts": {
+      "why": "Patterns for the sentences the night run leaves out of the rules it gives a run.",
+      "lines": [
+        "/docs\\/sessions\\//u,",
+        "/docs\\/state\\/tasks\\.md/u,"
+      ]
+    },
+    "tools/credit-runner/src/sandbox/brief.ts": {
+      "why": "A line of the night run's brief that tells a run not to read the task list whole.",
+      "lines": [
+        "\"Do not read docs/state/tasks.md whole (it is several hundred KB); grep it for a T-number when you need context.\","
+      ]
+    }
+  }
+}

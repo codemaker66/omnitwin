@@ -1,6 +1,6 @@
 # Browser release verification
 
-The reviewed browser inventory has 450 cases. Four hosted CPU shards execute
+The reviewed browser inventory has 450 cases. Eight hosted CPU shards execute
 445 cases; the five Twin performance cases execute on the existing RTX 4090
 through WSL D3D12. The final hosted job reconciles every case against the
 reviewed inventory, including the original skips and expected failures.

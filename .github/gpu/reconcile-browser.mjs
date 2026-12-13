@@ -8,9 +8,15 @@ import { GPU_SCOPE_POLICY } from './gpu-scope.mjs';
 
 // A reviewed inventory is deliberately explicit. Changes to the suite or its
 // skip/expected-failure policy require an equally reviewable baseline update.
+//
+// cpuShards is how many shards the CPU cases run in. The E2E matrix in ci.yml and its
+// --shard total must be the same number (record-only-scope.test.mjs holds them together).
+// The gate takes the cases from exactly that many shard artifacts and requires their union
+// to be the CPU partition, each case once: the number changes how the work is divided,
+// never what must run.
 export const BROWSER_POLICY = Object.freeze({ version: 'venviewer-browser-partition-v1',
   playwright: '1.59.1', project: 'chromium', total: 450, cpu: 445, gpu: 5,
-  skipped: 54, expectedFailures: 4, gpuFile: 'twin-performance.spec.ts' });
+  skipped: 54, expectedFailures: 4, gpuFile: 'twin-performance.spec.ts', cpuShards: 8 });
 const HERE = dirname(fileURLToPath(import.meta.url));
 const requireThat = (condition, message) => { if (!condition) throw new Error(message); };
 const object = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -116,11 +122,12 @@ export function reconcileBrowser({ inventory, cpuShards, gpuReport, baseline, ex
   requireThat(gpuIds.length === BROWSER_POLICY.gpu, 'GPU file case count changed');
   const cpuIds = complete.filter((row) => row.file !== BROWSER_POLICY.gpuFile).map((row) => row.id);
   requireThat(cpuIds.length === BROWSER_POLICY.cpu, 'CPU case count changed');
-  requireThat(Array.isArray(cpuShards) && cpuShards.length === 4, 'four CPU shard artifacts required');
+  requireThat(Array.isArray(cpuShards) && cpuShards.length === BROWSER_POLICY.cpuShards,
+    `${BROWSER_POLICY.cpuShards} CPU shard artifacts required`);
   const scheduled = [], executed = [], shards = [];
-  for (let index = 0; index < 4; index++) {
+  for (let index = 0; index < BROWSER_POLICY.cpuShards; index++) {
     const shard = index + 1, input = cpuShards[index], label = `CPU shard ${shard}`;
-    const expectedShard = { current: shard, total: 4 };
+    const expectedShard = { current: shard, total: BROWSER_POLICY.cpuShards };
     const listed = inventoryRows(input.inventory, expectedShard, label);
     const results = executionRows(input.results, expectedShard, original, label);
     exactSet(results.map((row) => row.id), listed.map((row) => row.id), label);
@@ -228,7 +235,7 @@ async function main() {
   const expected = context();
   if (command === 'record-cpu') {
     const directory = resolve(option(values, '--directory')), shard = Number(option(values, '--shard'));
-    requireThat(values.size === 0 && Number.isInteger(shard) && shard >= 1 && shard <= 4, 'invalid record-cpu options');
+    requireThat(values.size === 0 && Number.isInteger(shard) && shard >= 1 && shard <= BROWSER_POLICY.cpuShards, 'invalid record-cpu options');
     const inventory = read(resolve(directory, 'inventory.json')), results = read(resolve(directory, 'results.json'));
     const receipt = { schemaVersion: 1, ...expected, shard,
       inventorySha256: sha256(inventory.bytes), resultsSha256: sha256(results.bytes) };
@@ -247,7 +254,7 @@ async function main() {
   requireSuccessfulJobs(process.env, gpuRequired);
   requireThat(source.repository === expected.repository && source.commitSha === expected.commitSha
     && source.treeSha === expected.treeSha, 'independent source manifest differs from checkout');
-  const cpuShards = [1, 2, 3, 4].map((shard) => {
+  const cpuShards = Array.from({ length: BROWSER_POLICY.cpuShards }, (_, index) => index + 1).map((shard) => {
     const base = resolve(directory, `playwright-results-${expected.runId}-${expected.runAttempt}-shard-${shard}`, 'playwright-report');
     const listed = read(resolve(base, 'inventory.json')), results = read(resolve(base, 'results.json'));
     return { inventory: listed.value, results: results.value, identity: read(resolve(base, 'identity.json')).value,
