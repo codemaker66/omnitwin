@@ -24,6 +24,12 @@
         "const head = repo.commit({ 'docs/note.md': 'note\\n' }, 'docs');"
       ]
     },
+    ".github/scripts/package-scope.test.mjs": {
+      "why": "Leaves markdown out of its search for one package reading the other: prose is not a check. It lists no record file and reads none.",
+      "lines": [
+        "const listed = spawnSync('git', ['grep', '-I', '-n', '-z', '-E', pattern, '--', ...paths, ':(exclude,glob)**/*.md'],"
+      ]
+    },
     ".railwayignore": {
       "why": "Keeps the docs folder out of what is sent to the API host. It reads nothing.",
       "lines": [

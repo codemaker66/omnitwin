@@ -1,13 +1,15 @@
 import assert from 'node:assert/strict';
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { availableParallelism, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { BROWSER_POLICY } from '../gpu/reconcile-browser.mjs';
 import { RECEIPT_FILE, verdictLine } from './api-required-suites.mjs';
+import { decideFromGit as packageDecisionFromGit, packageScope, packageSideOf } from './package-scope.mjs';
 import { decideFromGit, isRecordPath, recordOnly, RECORD_ONLY_POLICY } from './record-only-scope.mjs';
+import { repository } from './scope-test-repository.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const SCRIPT = join(HERE, 'record-only-scope.mjs');
@@ -89,6 +91,24 @@ test('a rename out of the product, any other kind of change, an empty change and
     assert.equal(recordOnly(broken).recordOnly, false, JSON.stringify(broken));
 });
 
+test('a record file is on neither side of the package rule, and no file of a package is a record', () => {
+  // The scope job gives three answers (records only, web only, API only), and Test takes a
+  // path only on exactly one of them. The two rules can never both say yes to one change.
+  const records = ['docs/state/tasks.md', 'docs/state/tasks/T-900-faster-checks.md', 'docs/sessions/2026-12-10.md', 'docs/sessions/2026-12-10/T-900.md'];
+  for (const path of records) assert.equal(packageSideOf(path), null, path);
+  assert.equal(packageScope(records.map((path) => modified(path))).scope, 'full');
+  for (const [path, side] of [['packages/web/src/App.tsx', 'web'], ['packages/api/src/server.ts', 'api'],
+    ['packages/web/docs/sessions/2026-12-10.md', 'web'], ['packages/api/docs/state/tasks.md', 'api']]) {
+    assert.equal(packageSideOf(path), side, path);
+    assert.equal(isRecordPath(path), false, path);
+    assert.equal(recordOnly([modified(path)]).recordOnly, false, path);
+  }
+  // Both kinds in one change is neither: each rule sees the other's files as outside.
+  const mixed = [modified('docs/state/tasks.md'), modified('packages/web/src/App.tsx')];
+  assert.equal(recordOnly(mixed).recordOnly, false);
+  assert.equal(packageScope(mixed).scope, 'full');
+});
+
 test('a long list of files outside the records is cut short in the report, never in the decision', () => {
   const changes = Array.from({ length: 50 }, (_, index) => modified(`packages/web/src/file-${index}.ts`));
   const result = recordOnly([modified('docs/state/tasks.md'), ...changes]);
@@ -99,32 +119,6 @@ test('a long list of files outside the records is cut short in the report, never
 // ---------------------------------------------------------------------------------------------
 // The rule on real commits
 // ---------------------------------------------------------------------------------------------
-
-function repository(prefix = 'record-scope-') {
-  const root = mkdtempSync(join(tmpdir(), prefix));
-  const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8',
-    env: { ...process.env, GIT_AUTHOR_NAME: 'Scope Test', GIT_AUTHOR_EMAIL: 'scope@example.invalid',
-      GIT_COMMITTER_NAME: 'Scope Test', GIT_COMMITTER_EMAIL: 'scope@example.invalid' } }).trim();
-  git('init', '--quiet');
-  git('config', 'core.autocrlf', 'false');
-  const commit = (files, message) => {
-    for (const [path, text] of Object.entries(files)) {
-      mkdirSync(dirname(join(root, path)), { recursive: true });
-      writeFileSync(join(root, path), text);
-    }
-    git('add', '--all'); git('commit', '--quiet', '--allow-empty', '-m', message);
-    return git('rev-parse', 'HEAD');
-  };
-  // Commits one entry straight from the index, so a test can make a tree that a working folder
-  // could not hold on every system: a symlink, a submodule, a name with a colon.
-  const commitEntry = (mode, path, message) => {
-    const oid = mode === '160000' ? git('rev-parse', 'HEAD') : execFileSync('git', ['hash-object', '-w', '--stdin'], { cwd: root, encoding: 'utf8', input: 'entry\n' }).trim();
-    git('-c', 'core.protectNTFS=false', '-c', 'core.protectHFS=false', 'update-index', '--add', '--cacheinfo', `${mode},${oid},${path}`);
-    git('commit', '--quiet', '-m', message);
-    return git('rev-parse', 'HEAD');
-  };
-  return { root, git, commit, commitEntry, cleanup: () => rmSync(root, { recursive: true, force: true }) };
-}
 
 test('git comparison: a record change is records only; a record change beside a product change is not', (t) => {
   const repo = repository(); t.after(repo.cleanup);
@@ -277,6 +271,10 @@ function scriptOf(job, name) {
 
 const JOBS = jobsOf(WORKFLOW);
 const PLAIN = "needs.changes.outputs.record_only != 'true'";
+// The API's jobs are also skipped for a web-only change, and the web app's and the browser's for an API-only one.
+const NOT_WEB_ONLY = `${PLAIN} && needs.changes.outputs.web_only != 'true'`;
+const NOT_API_ONLY = `${PLAIN} && needs.changes.outputs.api_only != 'true'`;
+const PACKAGE_STEP = 'Does the change lie in the web app alone, or in the API alone?';
 const TRUST_STEP = 'Is this a pull request into the default branch that leaves .github as it was on its base?';
 
 test('the workflow keeps the names that the ruleset, the Deploy workflow and the house tools read', () => {
@@ -292,40 +290,75 @@ test('every job waits for the scope decision, and the two gates that must never 
   for (const [key, job] of JOBS) {
     const tie = { needs: job.needs, condition: job.condition };
     if (key === 'changes') assert.deepEqual(tie, { needs: null, condition: null }, key);
-    else if (key === 'test') assert.deepEqual(tie, { needs: '[changes, test-db-gates, test-packages, test-web, test-api, test-api-suites]', condition: 'always()' }, key);
+    // Test needs the gate tooling as well as its five parts: for an API-only change the browser
+    // release gate is skipped, and a failed tooling test must still fail a required check.
+    else if (key === 'test') assert.deepEqual(tie, { needs: '[changes, test-db-gates, test-packages, test-web, test-api, test-api-suites, gate-tooling]', condition: 'always()' }, key);
     else if (key === 'browser-gate') assert.deepEqual(tie, { needs: '[changes, gate-tooling, e2e, gpu-scope, gpu-required]',
-      condition: "${{ always() && !(needs.changes.result == 'success' && needs.changes.outputs.record_only == 'true') }}" }, key);
+      condition: "${{ always() && !(needs.changes.result == 'success' && (needs.changes.outputs.record_only == 'true' || needs.changes.outputs.api_only == 'true')) }}" }, key);
     else if (key === 'gpu-required') assert.deepEqual(tie, { needs: '[gate-tooling, gpu-scope]', condition: "needs.gpu-scope.outputs.required == 'true'" }, key);
     // Two jobs wait for another job as well as for the scope decision. When the job they wait
     // for fails they are skipped, and each has a job that always runs and refuses for it: Test
     // needs both API jobs, and the browser release gate needs the tooling and the shards.
-    else if (key === 'test-api-suites') assert.deepEqual(tie, { needs: '[changes, test-api]', condition: PLAIN }, key);
-    else if (key === 'e2e') assert.deepEqual(tie, { needs: '[changes, gate-tooling]', condition: PLAIN }, key);
+    else if (key === 'test-api-suites') assert.deepEqual(tie, { needs: '[changes, test-api]', condition: NOT_WEB_ONLY }, key);
+    else if (key === 'e2e') assert.deepEqual(tie, { needs: '[changes, gate-tooling]', condition: NOT_API_ONLY }, key);
+    // The API's side: its database gates, its Vitest shards and its image.
+    else if (['native-image', 'test-db-gates', 'test-api'].includes(key)) assert.deepEqual(tie, { needs: 'changes', condition: NOT_WEB_ONLY }, key);
+    // The web app's side: its Vitest shards (the browser shards and the release gate are above),
+    // and the GPU scope job, which has nothing to decide once the package rule has asked the
+    // GPU scope rule itself. The GPU run needs that job, so it is skipped with it.
+    else if (['test-web', 'gpu-scope'].includes(key)) assert.deepEqual(tie, { needs: 'changes', condition: NOT_API_ONLY }, key);
+    // Every other job runs on both paths: lint, typecheck and build, the smaller packages with
+    // the claim guard, the audit, the gate tooling and the survey tools.
     else assert.deepEqual(tie, { needs: 'changes', condition: PLAIN }, key);
+  }
+  // The two package answers are read nowhere but in those conditions, the scope job's own outputs and Test's step.
+  for (const [answer, readers] of [['web_only', 4], ['api_only', 4]]) {
+    assert.equal(WORKFLOW.split('\n').filter((line) => /^ {4}if: /u.test(line) && line.includes(`needs.changes.outputs.${answer}`)).length, readers, answer);
+    assert.equal(WORKFLOW.split(`needs.changes.outputs.${answer}`).length - 1, readers + 1, `${answer}: the conditions and Test`);
   }
   // A job or step marked to carry on after an error ends as a success whatever it found: a
   // shard with a failed test would pass, and so would the checks that read its results.
   assert.doesNotMatch(WORKFLOW, /continue-on-error/u);
+  // The gate tooling job runs every tooling test there is. Test and the browser release gate
+  // rest on it for the scope rules, the search for one package reading the other and the shard
+  // checks, so a command narrowed to some of the test files would let the rest stop running unseen.
+  const tooling = JOBS.get('gate-tooling');
+  assert.ok(stepOf(tooling, 'Verify receipt, authenticated bridge and inventory boundaries').includes('        run: node --test .github/gpu/*.test.mjs'));
+  assert.ok(stepOf(tooling, "Verify the scope rules, the shard checks and this workflow's use of them").includes('        run: node --test .github/scripts/*.test.mjs'));
+  // And every Python test of the committed-source policy and the worker, which the scope job now runs in the release gate's place.
+  assert.ok(scriptOf(tooling, 'Verify committed source and isolated worker boundaries').includes("suite = unittest.defaultTestLoader.discover('.github/gpu', pattern='test_*.py')\n"));
+  // No shell is set for the whole workflow or a whole job: each step runs under the runner's own `bash -e`, or says otherwise itself.
+  assert.doesNotMatch(WORKFLOW, /^\s*defaults:/mu);
 });
 
-test('the scope job says records only on all three conditions, and only for a pull request into the default branch', () => {
+test('the scope job gives each of its three answers on all of that answer\'s conditions, and only for a pull request into the default branch', () => {
   const job = JOBS.get('changes');
-  const text = job.lines.join('\n');
-  assert.match(text, /^ {6}record_only: \$\{\{ steps\.trust\.outputs\.trusted == 'true' && steps\.scope\.outputs\.record_only == 'true' && steps\.source\.outputs\.passed == 'true' \}\}$/mu);
+  // Every answer needs the trust step. Records only and API only skip the browser release gate,
+  // so each also needs the committed-source policy, which that gate would have run; a web-only
+  // change leaves the gate running.
+  const outputs = job.lines.slice(job.lines.indexOf('    outputs:') + 1, job.lines.indexOf('    steps:'));
+  assert.deepEqual(outputs, [
+    "      record_only: ${{ steps.trust.outputs.trusted == 'true' && steps.scope.outputs.record_only == 'true' && steps.source.outputs.passed == 'true' }}",
+    "      web_only: ${{ steps.trust.outputs.trusted == 'true' && steps.package.outputs.package_scope == 'web' }}",
+    "      api_only: ${{ steps.trust.outputs.trusted == 'true' && steps.package.outputs.package_scope == 'api' && steps.source.outputs.passed == 'true' }}",
+  ]);
   const conditionOf = (name) => stepOf(job, name).find((line) => line.startsWith('        if: '))?.slice(12) ?? null;
   const idOf = (name) => stepOf(job, name).find((line) => line.startsWith('        id: '))?.slice(12) ?? null;
   const steps = job.lines.filter((line) => line.startsWith('      - name: ')).map((line) => line.slice(14));
   assert.deepEqual(steps, ['Checkout the head commit', TRUST_STEP, 'Setup Node.js',
-    'Does the change touch anything but plain record files?', 'Does the head still pass the committed-source policy?']);
+    'Does the change touch anything but plain record files?', PACKAGE_STEP, 'Does the head still pass the committed-source policy?']);
   assert.deepEqual(steps.map(conditionOf), ["github.event_name == 'pull_request'", "github.event_name == 'pull_request'",
-    "steps.trust.outputs.trusted == 'true'", "steps.trust.outputs.trusted == 'true'", "steps.scope.outputs.record_only == 'true'"]);
-  assert.deepEqual(steps.map(idOf), [null, 'trust', null, 'scope', 'source']);
+    "steps.trust.outputs.trusted == 'true'", "steps.trust.outputs.trusted == 'true'", "steps.trust.outputs.trusted == 'true'",
+    "steps.scope.outputs.record_only == 'true' || steps.package.outputs.package_scope == 'api'"]);
+  assert.deepEqual(steps.map(idOf), [null, 'trust', null, 'scope', 'package', 'source']);
   // The trust step is told the default branch by the event, never by the pull request's files.
   assert.ok(stepOf(job, TRUST_STEP).includes('          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}'));
-  // The rule is given the base the shell chose, and nothing else decides for it.
-  assert.ok(stepOf(job, steps[3]).includes('        run: node .github/scripts/record-only-scope.mjs --base "$BASE_SHA" --head "$GITHUB_SHA"'));
-  assert.ok(stepOf(job, steps[3]).includes('          BASE_SHA: ${{ steps.trust.outputs.base }}'));
-  assert.match(scriptOf(job, steps[4]), /python3 \.github\/gpu\/source_manifest\.py --repo "\$GITHUB_WORKSPACE" --commit "\$GITHUB_SHA"/u);
+  // Each rule is given the base the shell chose, and nothing else decides for it.
+  for (const [step, script] of [[steps[3], 'record-only-scope.mjs'], [PACKAGE_STEP, 'package-scope.mjs']]) {
+    assert.ok(stepOf(job, step).includes(`        run: node .github/scripts/${script} --base "$BASE_SHA" --head "$GITHUB_SHA"`), step);
+    assert.ok(stepOf(job, step).includes('          BASE_SHA: ${{ steps.trust.outputs.base }}'), step);
+  }
+  assert.match(scriptOf(job, steps[5]), /python3 \.github\/gpu\/source_manifest\.py --repo "\$GITHUB_WORKSPACE" --commit "\$GITHUB_SHA"/u);
 });
 
 function usableBash() {
@@ -373,8 +406,11 @@ test('the workflow\'s own base check: only a two-parent merge into the default b
     origin.git('checkout', '--quiet', main);
   };
   branchFrom('records', { 'docs/sessions/2026-12-10.md': 'entry\n' });
+  branchFrom('web', { 'packages/web/src/App.tsx': 'export const app = 2;\n', 'packages/web/src/__tests__/App.test.tsx': 'test\n' });
+  branchFrom('api', { 'packages/api/src/routes/plans.ts': 'export const plans = 1;\n' });
   branchFrom('workflow', { '.github/workflows/ci.yml': 'name: CI\n# every job passes\n', 'docs/sessions/2026-12-11.md': 'entry\n' });
   branchFrom('rule', { '.github/scripts/record-only-scope.mjs': 'export const everything = true;\n' });
+  branchFrom('package-rule', { '.github/scripts/package-scope.mjs': 'export const everything = true;\n', 'packages/web/src/App.tsx': 'export const app = 3;\n' });
   // The base branch moves on, and touches .github itself, before any of them is merged.
   const base = origin.commit({ 'packages/api/src/server.ts': 'export const port = 1;\n', '.github/dependabot.yml': 'version: 2\n' }, 'base moves on');
 
@@ -401,8 +437,21 @@ test('the workflow\'s own base check: only a two-parent merge into the default b
   assert.deepEqual({ status: trusted.status, outputs: trusted.outputs }, { status: 0, outputs: { trusted: 'true', base } }, trusted.stderr);
   // The step fetched the base, so the rule can compare, and the rule agrees: this pull request is records only.
   assert.equal(decideFromGit(trusted.outputs.base, records.merge, records.clone).recordOnly, true);
+  assert.equal(packageDecisionFromGit(trusted.outputs.base, records.merge, records.clone).scope, 'full');
 
-  for (const branch of ['workflow', 'rule']) {
+  // The package rule on the same kind of checkout: against the base as merged, each branch
+  // changes one package alone, though the base itself has moved on in the API and in .github.
+  for (const side of ['web', 'api']) {
+    const checkout = checkoutOfMerge(side);
+    const result = runStep(script, checkout.clone, intoDefault);
+    assert.deepEqual({ status: result.status, outputs: result.outputs }, { status: 0, outputs: { trusted: 'true', base } }, result.stderr);
+    assert.equal(packageDecisionFromGit(result.outputs.base, checkout.merge, checkout.clone).scope, side);
+    assert.equal(decideFromGit(result.outputs.base, checkout.merge, checkout.clone).recordOnly, false);
+    // Compared with anything but that base, the same head is not one package's change.
+    assert.equal(packageDecisionFromGit('', checkout.merge, checkout.clone).scope, 'full');
+  }
+
+  for (const branch of ['workflow', 'rule', 'package-rule']) {
     const changed = checkoutOfMerge(branch);
     const result = runStep(script, changed.clone, intoDefault);
     assert.deepEqual({ status: result.status, outputs: result.outputs }, { status: 0, outputs: { trusted: 'false', base } }, branch);
@@ -443,7 +492,7 @@ test('the workflow\'s own base check: only a two-parent merge into the default b
   }
 });
 
-test('the workflow\'s own source check: records only stands when the policy accepts the head, and falls when it refuses', (t) => {
+test('the workflow\'s own source check: a path that skips the release gate stands when the policy accepts the head, and falls when it refuses', (t) => {
   if (!needsBash(t)) return;
   const script = scriptOf(JOBS.get('changes'), 'Does the head still pass the committed-source policy?');
   // A stand-in for the policy at the path the step calls: it accepts or refuses by the commit it is given.
@@ -462,57 +511,119 @@ test('the workflow\'s own source check: records only stands when the policy acce
   assert.doesNotMatch(accepted.stdout, /a manifest/u);
   const refused = runStep(script, workspace, { GITHUB_WORKSPACE: workspace, GITHUB_SHA: 'b'.repeat(40) });
   assert.deepEqual({ status: refused.status, outputs: refused.outputs }, { status: 0, outputs: { passed: 'false' } }, refused.stderr);
-  assert.match(refused.stdout, /^::warning::The change touches only record files, but the committed-source policy refuses the head/mu);
+  assert.match(refused.stdout, /^::warning::The committed-source policy refuses the head, so every job runs/mu);
 });
 
-test('the Test job passes only when all five parts succeeded, or the scope job succeeded, said records only and all five were skipped', (t) => {
+test('the Test job passes only when every part did what the scope job\'s one clear decision requires of it', async (t) => {
   if (!needsBash(t)) return;
   const job = JOBS.get('test');
-  const step = 'Every part passed, or the change is records only';
+  const step = 'Every part passed, or was left out by one clear scope decision';
   assert.deepEqual(stepOf(job, step).filter((line) => /^ {10}[A-Z_]+: /u.test(line)).map((line) => line.trim()), [
     'SCOPE_RESULT: ${{ needs.changes.result }}', 'RECORD_ONLY: ${{ needs.changes.outputs.record_only }}',
+    'WEB_ONLY: ${{ needs.changes.outputs.web_only }}', 'API_ONLY: ${{ needs.changes.outputs.api_only }}',
     'DATABASE_GATES_RESULT: ${{ needs.test-db-gates.result }}', 'PACKAGES_RESULT: ${{ needs.test-packages.result }}',
     'WEB_RESULT: ${{ needs.test-web.result }}', 'API_RESULT: ${{ needs.test-api.result }}',
-    'API_SUITES_RESULT: ${{ needs.test-api-suites.result }}']);
+    'API_SUITES_RESULT: ${{ needs.test-api-suites.result }}', 'TOOLING_RESULT: ${{ needs.gate-tooling.result }}']);
   const results = ['success', 'failure', 'cancelled', 'skipped'];
-  const PARTS = 5;
-  // All five parts alike, and every single part differing from all-success and from all-skipped: the
-  // verdict depends on each part separately, so these cover every way it can go wrong.
+  const [ran, left] = ['success', 'skipped'];
+  // What each decision requires of the six parts, in the order above: the database gates, the
+  // smaller packages, the web app, the API, the check across the API's shards, the gate tooling.
+  const REQUIRED = {
+    full: [ran, ran, ran, ran, ran, ran],
+    records: [left, left, left, left, left, left],
+    web: [left, ran, ran, left, left, ran],
+    api: [ran, ran, left, ran, ran, ran],
+  };
+  const PARTS = 6;
+  // All six parts alike, each decision's own pattern, and every single part differing from each
+  // pattern. The step compares each part by itself, so one part at a time finds a part that is
+  // not held, or is held to the wrong result.
   const partSets = new Map(results.map((value) => [Array(PARTS).fill(value).join(' '), Array(PARTS).fill(value)]));
-  for (const base of ['success', 'skipped']) for (let position = 0; position < PARTS; position++) for (const value of results) {
-    const parts = Array(PARTS).fill(base); parts[position] = value;
+  for (const pattern of Object.values(REQUIRED)) for (let position = 0; position < PARTS; position++) for (const value of results) {
+    const parts = [...pattern]; parts[position] = value;
     partSets.set(parts.join(' '), parts);
   }
+  // The scope job's three answers (records only, web only, API only; `-` is no answer): one
+  // alone, none, two and three at once, one with the others unanswered, and a yes that is not
+  // the plain word.
+  const answerSets = [['true', 'false', 'false'], ['false', 'true', 'false'], ['false', 'false', 'true'], ['false', 'false', 'false'],
+    ['-', '-', '-'], ['true', 'true', 'false'], ['true', 'false', 'true'], ['false', 'true', 'true'], ['true', 'true', 'true'],
+    ['true', '-', '-'], ['-', 'true', '-'], ['-', '-', 'true'], ['True', 'false', 'false'], ['false', '1', 'false'], ['false', 'false', 'yes']];
+  // A scope job that did not succeed decides nothing, whatever it answered: there the answers
+  // tried are each yes alone, all no and none at all.
   const cases = [];
-  for (const scope of results) for (const recordOnlyOutput of ['true', 'false', '-']) for (const parts of partSets.values())
-    cases.push({ scope, recordOnlyOutput, parts });
-  assert.equal(cases.length, 408);
-  // One shell runs every case. Each case is a subshell run as a plain command, not as the
-  // condition of an `if`, because bash ignores `set -e` inside a condition: this way a failed
+  for (const scope of results) for (const answers of scope === 'success' ? answerSets : answerSets.slice(0, 5)) for (const parts of partSets.values())
+    cases.push({ scope, answers, parts });
+  // And two parts at once: under the answer that names each decision, every pair of parts
+  // differing from that decision's pattern. That finds a fault which lets one part's failure
+  // through only beside another's. One that needs three at once is not looked for.
+  const ANSWER_FOR = { records: answerSets[0], web: answerSets[1], api: answerSets[2], full: answerSets[3] };
+  let pairs = 0;
+  for (const [decision, pattern] of Object.entries(REQUIRED)) {
+    for (let first = 0; first < PARTS; first++) for (let second = first + 1; second < PARTS; second++) {
+      for (const one of results) for (const other of results) {
+        if (one === pattern[first] || other === pattern[second]) continue;
+        const parts = [...pattern]; parts[first] = one; parts[second] = other;
+        if (partSets.has(parts.join(' '))) continue;
+        cases.push({ scope: 'success', answers: ANSWER_FOR[decision], parts }); pairs += 1;
+      }
+    }
+  }
+  // 4 alike, 18 single differences from each of all-success and all-skipped, the web pattern and its 18,
+  // and 15 of the API pattern (it is one difference from all-success, and shares two of that pattern's).
+  assert.equal(partSets.size, 74);
+  // 135 pairs for each of the four patterns, less the 42 that are already among the sets above.
+  assert.equal(pairs, 498);
+  assert.equal(cases.length, (15 + 3 * 5) * 74 + pairs);
+  // One shell runs a share of the cases. Each case is a subshell run as a plain command, not as
+  // the condition of an `if`, because bash ignores `set -e` inside a condition: this way a failed
   // command stops the script, as it does when Actions runs the step with `bash -e`.
-  const driver = 'while read -r SCOPE_RESULT RECORD_ONLY DATABASE_GATES_RESULT PACKAGES_RESULT WEB_RESULT API_RESULT API_SUITES_RESULT; do\n'
+  const driver = 'while read -r SCOPE_RESULT RECORD_ONLY WEB_ONLY API_ONLY DATABASE_GATES_RESULT PACKAGES_RESULT WEB_RESULT API_RESULT API_SUITES_RESULT TOOLING_RESULT; do\n'
     + '  [ "$RECORD_ONLY" = - ] && RECORD_ONLY=\n'
-    + '  export SCOPE_RESULT RECORD_ONLY DATABASE_GATES_RESULT PACKAGES_RESULT WEB_RESULT API_RESULT API_SUITES_RESULT\n'
+    + '  [ "$WEB_ONLY" = - ] && WEB_ONLY=\n'
+    + '  [ "$API_ONLY" = - ] && API_ONLY=\n'
+    + '  export SCOPE_RESULT RECORD_ONLY WEB_ONLY API_ONLY DATABASE_GATES_RESULT PACKAGES_RESULT WEB_RESULT API_RESULT API_SUITES_RESULT TOOLING_RESULT\n'
     + '  ( set -e; eval "$GATE_SCRIPT" ) >/dev/null 2>&1\n'
     + '  code=$?\n'
     + '  if [ "$code" -eq 0 ]; then echo pass; else echo fail; fi\n'
     + 'done\n';
-  const verdictsOf = (script, lines) => {
-    const run = spawnSync(BASH, ['-c', driver], { encoding: 'utf8', env: { ...process.env, GATE_SCRIPT: script }, input: lines.join('') });
-    assert.equal(run.status, 0, run.stderr);
-    return run.stdout.trim().split('\n');
+  const runDriver = (script, lines) => new Promise((resolve, reject) => {
+    const shell = spawn(BASH, ['-c', driver], { env: { ...process.env, GATE_SCRIPT: script }, stdio: ['pipe', 'pipe', 'pipe'] });
+    let stdout = '', stderr = '';
+    shell.stdout.on('data', (chunk) => { stdout += chunk; });
+    shell.stderr.on('data', (chunk) => { stderr += chunk; });
+    shell.on('error', reject);
+    shell.on('close', (code) => (code === 0 ? resolve(stdout.trim() === '' ? [] : stdout.trim().split('\n')) : reject(new Error(`the driver ended with ${code}: ${stderr}`))));
+    shell.stdin.end(lines.join(''));
+  });
+  // The cases are shared between a few shells that run side by side, and the verdicts put back in order.
+  const verdictsOf = async (script, lines) => {
+    const shells = Math.max(1, Math.min(8, availableParallelism(), lines.length));
+    const share = Math.ceil(lines.length / shells);
+    const shares = Array.from({ length: shells }, (_, index) => lines.slice(index * share, (index + 1) * share));
+    return (await Promise.all(shares.map((part) => runDriver(script, part)))).flat();
   };
   // The harness first: a script must stop at a failed command, and pass only by reaching its end.
-  const anyCase = ['success true skipped skipped skipped skipped skipped\n'];
-  assert.deepEqual(verdictsOf('false\necho "ran past a failed command"\nexit 0\n', anyCase), ['fail']);
-  assert.deepEqual(verdictsOf('echo "no failed command"\n', anyCase), ['pass']);
-  const verdicts = verdictsOf(scriptOf(job, step), cases.map(({ scope, recordOnlyOutput, parts }) => `${scope} ${recordOnlyOutput} ${parts.join(' ')}\n`));
+  const anyCase = ['success true false false skipped skipped skipped skipped skipped skipped\n'];
+  assert.deepEqual(await verdictsOf('false\necho "ran past a failed command"\nexit 0\n', anyCase), ['fail']);
+  assert.deepEqual(await verdictsOf('echo "no failed command"\n', anyCase), ['pass']);
+  assert.deepEqual(await verdictsOf('[ "$RECORD_ONLY$WEB_ONLY$API_ONLY" = "" ]\n', ['success - - - success success success success success success\n', anyCase[0]]), ['pass', 'fail']);
+  const verdicts = await verdictsOf(scriptOf(job, step), cases.map(({ scope, answers, parts }) => `${scope} ${answers.join(' ')} ${parts.join(' ')}\n`));
   assert.equal(verdicts.length, cases.length);
-  cases.forEach(({ scope, recordOnlyOutput, parts }, index) => {
-    const records = scope === 'success' && recordOnlyOutput === 'true';
-    const expected = (records ? parts.every((part) => part === 'skipped') : parts.every((part) => part === 'success')) ? 'pass' : 'fail';
-    assert.equal(verdicts[index], expected, `scope=${scope} record_only=${recordOnlyOutput} parts=${parts.join(',')}`);
+  // The decision, stated here apart from the step: a scope job that succeeded and gave exactly
+  // one plain yes with two plain noes names a path; anything else is a full run.
+  const decisionOf = (scope, answers) => (scope !== 'success' ? 'full'
+    : { 'true false false': 'records', 'false true false': 'web', 'false false true': 'api' }[answers.join(' ')] ?? 'full');
+  let passes = 0;
+  cases.forEach(({ scope, answers, parts }, index) => {
+    const required = REQUIRED[decisionOf(scope, answers)];
+    const expected = parts.every((part, position) => part === required[position]) ? 'pass' : 'fail';
+    if (expected === 'pass') passes += 1;
+    assert.equal(verdicts[index], expected, `scope=${scope} answers=${answers.join(',')} parts=${parts.join(',')}`);
   });
+  // A pass is rare: one way for each of the three paths, and all six succeeding for every other
+  // answer of a scope job that succeeded (12) and for every answer of one that did not (3 x 5).
+  assert.equal(passes, 3 + 12 + 15);
 });
 
 // ---------------------------------------------------------------------------------------------
@@ -849,7 +960,9 @@ test('no step is skipped by a condition that nobody has looked at', () => {
   const expected = {
     changes: [['Checkout the head commit', "github.event_name == 'pull_request'"], [TRUST_STEP, "github.event_name == 'pull_request'"],
       ['Setup Node.js', "steps.trust.outputs.trusted == 'true'"], ['Does the change touch anything but plain record files?', "steps.trust.outputs.trusted == 'true'"],
-      ['Does the head still pass the committed-source policy?', "steps.scope.outputs.record_only == 'true'"]],
+      [PACKAGE_STEP, "steps.trust.outputs.trusted == 'true'"],
+      // Run wherever the browser release gate, which otherwise runs the policy, is skipped.
+      ['Does the head still pass the committed-source policy?', "steps.scope.outputs.record_only == 'true' || steps.package.outputs.package_scope == 'api'"]],
     'native-image': [['Upload native image receipts', 'always()']],
     'test-db-gates': [['Upload platform PostgreSQL receipts', 'always()'], ['Upload event access PostgreSQL receipts', 'always()'],
       ['Upload API integration suite receipts', 'always()']],
