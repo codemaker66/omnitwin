@@ -1,6 +1,6 @@
 # T-868: faster CI and the rule edits that go with it
 
-- Status: the first part is done; the second part is in review (below)
+- Status: the first and second parts are done. The release review's follow-ups on the second part are below.
 - Impact: 4. Effort: 3 days. Dependencies: none.
 - Source: the founder's request of 10 December 2026 to find why a requested change takes hours, and his choice of the CI and rule fixes from the measurement. On 12 December 2026 he asked for the second part: the review's follow-ups and a shorter full run.
 
@@ -9,20 +9,28 @@
 - #574, merged 11 December 2026 as ebf628e9e. The required Test check runs as four parallel jobs, and a job named Test passes only when all four did. A pull request that changes nothing but the record files skips every other job. Its own run took 17.4 minutes; the 166 pull-request runs of the week before took a median of 32.8.
 - #577, merged 11 December 2026 as 6d823731c. A quick or local-only change stays local. Small changes take a short path. Each task keeps one record file. Routine work runs at high effort.
 - #579, merged 11 December 2026 as e96a81e2b. This file: the first pull request of records alone.
+- #583, merged 13 December 2026 as 5d08bb04f. The API's Vitest runs in four shards and the browser cases in eight even shards, each set behind a check that its shards together ran every required test exactly once. A full run by itself took 8.7 to 10.9 minutes, against 17.6 before it.
 
-## The second part: the review's follow-ups and a shorter full run (#583, in review)
+## The second part: the review's follow-ups and a shorter full run (#583)
 
 Where the time went, measured on master's run 48903715857 (17.6 minutes):
 
 - The API's Vitest was one job of 17.4 minutes. Its 458 test files ran one after another, and their tests took four and a half minutes of that; the rest was the start of each file.
 - The four browser shards took 5.4, 13.1, 14.6 and 10.2 minutes, and the release gate another minute after the slowest. Playwright cuts the cases into shards by count, and the slow cases sit together.
 
-What the pull request changes:
+What the pull request changed:
 
 - The API's Vitest runs in four shards, each a job with its own PostgreSQL service. Each shard checks the required PostgreSQL suites in its own report, and a new job requires every one of them to have run every test in exactly one shard.
 - The browser cases run in eight shards. Each is given a share of the cases, chosen from measured times so that no shard holds far more than the rest. The browser release gate still requires every case that needs no GPU from the shards, each once.
 - The browser shards start once the gate tooling has passed, and the dependency audit no longer installs packages it does not read. A full run by itself then uses every hosted runner that may run at once.
 - The release review's follow-ups on #574: the records-only path is taken only for a pull request into the default branch; a tooling test fails on a line of code or config outside `docs/` that could be a check reading the record files and has not been looked at; and the comments it asked to be reworded are reworded.
+
+## The release review's follow-ups on the second part
+
+- The search for anything able to read the record files also finds relative paths to `docs`, brace and star globs, and markdown chosen by a quoted ending or a pattern. The five lines it newly finds are listed with the reason each is harmless.
+- A line that starts with `#` is passed over as a comment in JavaScript or TypeScript only when it starts `#!` or `# `, or is a bare `#`, so a private field is searched.
+- The step-condition test also sees a quoted `if` key and refuses a step written on one line in braces. An API test shard's upload fails when it has no files.
+- Workflow comments that said more than the workflow does are corrected.
 
 ## Checked
 
@@ -38,7 +46,10 @@ What the pull request changes:
   - The browser shards took 5.3 to 6.8 minutes and the release gate one more; their test steps took 244 to 326 seconds, against 231 to 434 in the first run.
   - The API shards took 3.1 to 6.5 minutes. Lint, one job, took 7.6.
   - Runner time was 108.5 minutes.
-- An independent review of the first commit found no way for an untested change to read as passed, and its check of the second found none either. Its smaller points are fixed in the second and third commits: the search for readers of the record files is wider and passes a line by its own words; the web app's shard count and every step-level condition are held by tests; and the check across the API shards can no longer exit having checked nothing. Twelve faults planted in a copy of the workflow are each noticed by a tooling test.
+- An independent review of the first commit found no way for an untested change to read as passed, and its check of the second found none either. Its smaller points are fixed in the second and third commits: the search for readers of the record files is wider and passes a line by its own words; the web app's shard count and every step-level condition are held by tests; and the check across the API shards can no longer exit having checked nothing. Sixteen faults planted in a copy of the workflow are each noticed by a tooling test.
+- The head's own run, 49007290488, was green in 10.9 minutes with the runners to itself. The test steps of browser shards 3, 7 and 8 took 371, 421 and 434 seconds, against 244, 297 and 285 in the second run on the same cases and shares, so a full run by itself takes about 9 to 11 minutes. Runner time was 116.1 minutes.
+- The release review passed #583 at that head with no blocker. Over 10,965 layouts of the shard reports, the check across the API shards gave no false pass, and the head's run ran the same 458 test files as master's single job, none twice.
+- With the follow-ups, nineteen planted faults are each noticed: the sixteen, a quoted `if` key, a step written in braces, and an upload that only warns when it has no files.
 
 ## Notes
 
