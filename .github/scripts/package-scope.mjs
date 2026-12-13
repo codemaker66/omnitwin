@@ -62,7 +62,8 @@ export const LEFT_IN_FULL_SCOPE = Object.freeze({
   ]),
 });
 
-// pnpm also takes these names for a package's manifest, and reads one in place of package.json.
+// pnpm also takes these names for a package's manifest. Which it reads when a package holds
+// two manifests was not settled for every system, so neither name is a package's own change.
 const OTHER_MANIFEST_NAMES = Object.freeze(['package.json5', 'package.yaml']);
 
 // Files that change how git writes or reads other files. An attributes file can give a

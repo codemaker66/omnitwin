@@ -142,12 +142,12 @@ jobs:
     #
     # API Native Image and Browser release gate are required checks, and a job
     # skipped by its own condition counts as passed. Each skip above therefore
-    # hangs on an output of this job. When this job failed or was cancelled,
-    # every job that needs it and has no status function in its condition is
-    # skipped whatever that output says. Test and the release gate run all the
-    # same, and both ask first whether this job succeeded: an answer it gave
-    # before it failed counts for nothing, so Test fails and the release gate
-    # refuses, as above. Test accepts a skipped part only on one clear
+    # hangs on an output of this job. When this job did not succeed, no job
+    # that needs it and has no status function in its condition runs, whatever
+    # that output says: it is skipped after a failure, and cancelled with a
+    # cancelled run. Test and the release gate run all the same, and both ask
+    # first whether this job succeeded: an answer it gave before it failed
+    # counts for nothing, so Test fails and the release gate refuses, as above. Test accepts a skipped part only on one clear
     # decision of this job, and then requires exactly that path's parts to
     # have been skipped and every other part to have succeeded.
     runs-on: ubuntu-latest

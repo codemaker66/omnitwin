@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { closeSync, mkdtempSync, openSync, readFileSync, readSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, posix } from 'node:path';
 import test from 'node:test';
@@ -77,7 +77,7 @@ test('a git attributes file, or another name for a package\'s manifest, is on ne
   for (const path of ['packages/web/.gitattributes', 'packages/web/public/splats/.gitattributes', 'packages/api/.gitattributes',
     'packages/api/src/.GitAttributes', 'packages/web/src/lib/.GITATTRIBUTES'])
     assert.equal(packageSideOf(path), null, path);
-  // pnpm reads package.json5 or package.yaml as a package's manifest, in place of package.json.
+  // pnpm takes package.json5 or package.yaml for a package's manifest as well as package.json.
   for (const path of ['packages/web/package.yaml', 'packages/web/package.json5', 'packages/api/package.yaml', 'packages/api/package.json5',
     'packages/web/Package.YAML', 'packages/api/PACKAGE.JSON5'])
     assert.equal(packageSideOf(path), null, path);
@@ -362,8 +362,9 @@ test('the command writes its decision for the workflow and never fails the job',
 // until someone has looked at it: a line that names the other package (by its folder, by its
 // package name, as a path segment by itself, at the start of a quoted path, or at the end of a
 // relative path that climbs to it), names the packages folder (by itself, at the end of a path,
-// or in a glob or pattern), globs upward out of its folder, or asks git for its tracked files
-// or the top of the repository. The Dockerfile is searched with the API, whose image it builds.
+// or in a glob or pattern), globs upward out of its folder, starts git as a program, or asks
+// git for its tracked files or the top of the repository. The Dockerfile is searched with the
+// API, whose image it builds.
 // Nothing else is searched: a read made by a file outside the two packages that a skipped job
 // runs would not be found.
 //
@@ -394,6 +395,7 @@ const namedForms = (other) => [
   `[\\\\/]packages[\\\\/]*${QUOTE}`, // a path that ends at the packages folder
   String.raw`packages[\\/]+[*{$(]`, // a glob or a pattern under the packages folder
   String.raw`\.\.[\\/]+[*{]`, // a glob that climbs out of its folder
+  `${QUOTE}git${QUOTE}`, // git started as a program, whatever is asked of it
   'ls-files|ls-tree|show-toplevel|show-cdup|git[^A-Za-z0-9]+grep', // git asked for its tracked files, or for the top of the repository
 ].join('|');
 const climbForm = (other) => String.raw`\.\.[\\/]+${other}([\\/]|${QUOTE}|[[:space:]]|$)`; // a relative path that climbs to it
@@ -415,7 +417,9 @@ const nothingAfter = (text, close, from) => { const at = text.indexOf(close, fro
  *   the same line.
  * - A line that opens with a star, only where the star-led lines above it run back to a line
  *   that opens a block comment, none of them closes it, and no code follows a close on this
- *   line. A star-led line anywhere else (in a template string, say) is code.
+ *   line. A star-led line anywhere else (in a template string, say) is code. The rule reads
+ *   lines, not the language: a template string that holds its own `/*` line above star-led
+ *   lines is still taken for a comment.
  * - Two dashes, in SQL only: elsewhere they continue a command.
  * - A hash, in the files where a hash opens a comment. In JavaScript and TypeScript it opens a
  *   private field, so there it counts only as `#!`, by itself or before a space; in any other
@@ -553,7 +557,8 @@ test('the search finds the ways one package could read the other, and leaves out
     // packages folder; and git asked in other words.
     'packages/web/scripts/joined.mjs': 'const server = resolve(import.meta.dirname, "../../..", "api/src/server.ts");\nconst all = readdirSync(resolve("../../packages"));\n'
       + 'const tree = execFileSync("git", ["ls-tree", "-r", "--name-only", "HEAD"]);\nconst hits = execFileSync("git", ["grep", "-l", "plans", ":/"]);\n'
-      + 'const up = execSync("git rev-parse --show-cdup");\nconst own = join(here, "apiary/src");\n',
+      + 'const up = execSync("git rev-parse --show-cdup");\nconst own = join(here, "apiary/src");\n'
+      + 'const changed = execFileSync("git", ["-C", root, "diff", "--name-only", "HEAD~1"]);\nconst digit = "digit";\n',
     // A comment is a comment only where no code follows it, and a star-led line only inside a block comment.
     'packages/web/src/lib/comments.ts': '/* eslint-disable-next-line */ const text = readFileSync("../api/src/a.ts", "utf8");\n/** @type {string} */ const typed = read("../api/src/b.ts");\n'
       + '/* packages/api/src/c.ts is the server\'s side */\n/**\n * See packages/api/src/d.ts.\n */\nconst note = `\n* read ../api/src/e.ts\n`;\n'
@@ -581,7 +586,7 @@ test('the search finds the ways one package could read the other, and leaves out
   assert.deepEqual(linesOf(crossReadCandidates(repo.root, 'web')), {
     'packages/web/.env.example': [2],
     'packages/web/index.html': [2],
-    'packages/web/scripts/joined.mjs': [1, 2, 3, 4, 5],
+    'packages/web/scripts/joined.mjs': [1, 2, 3, 4, 5, 7],
     'packages/web/scripts/segments.mjs': [1],
     'packages/web/scripts/walk.mjs': [1, 2, 3, 4, 5],
     'packages/web/src/__tests__/guard.test.ts': [1],
@@ -662,7 +667,7 @@ test('neither package reads the other beyond what the rule keeps out of both pat
     + 'if its words came back as a read. If it was the last reader of a path, take that path out of LEFT_IN_FULL_SCOPE too.');
   const unreviewed = unreviewedCandidates(found);
   assert.deepEqual(unreviewed, [], 'These lines could be one package reading the other: they name the other package or the packages folder, '
-    + `climb to the other package by a relative path, or ask git for its files. Nobody has looked at them yet:\n  ${unreviewed.join('\n  ')}\n`
+    + `climb to the other package by a relative path, or start git. Nobody has looked at them yet:\n  ${unreviewed.join('\n  ')}\n`
     + 'A pull request that changes only the web app skips the API\'s jobs, and one that changes only the API skips the web app\'s tests, '
     + 'the browser jobs and the GPU scope job, so neither side\'s jobs may read what the other side\'s pull request can change.\n'
     + 'If a line is such a read, name the file or folder it reads in LEFT_IN_FULL_SCOPE in .github/scripts/package-scope.mjs, so that a change '
@@ -670,8 +675,8 @@ test('neither package reads the other beyond what the rule keeps out of both pat
     + 'If it is not (a message, a word that is not a path, a script no job runs), list the line there as it is written, with the reason.');
 });
 
-const trackedUnder = (paths) => {
-  const listed = spawnSync('git', ['ls-files', '-z', '--', ...paths], { cwd: ROOT, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+const trackedUnder = (paths, cwd = ROOT) => {
+  const listed = spawnSync('git', ['ls-files', '-z', '--', ...paths], { cwd, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
   assert.equal(listed.status, 0, listed.stderr);
   return listed.stdout.split('\u0000').filter(Boolean);
 };
@@ -688,28 +693,77 @@ test('every path the rule keeps out of both paths is in the tracked tree', () =>
   }
 });
 
-const TEXT_KIND = /\.(?:[cm]?js|jsx|[cm]?ts|tsx|json|py|sh|bash|sql|css|html?|ya?ml|toml|txt|svg|xml)$|(?:^|\/)(?:Dockerfile[^/]*|\.env[^/]*)$/u;
+// The kinds of file that are binary and hold no code: pictures, sound, film, fonts, models and
+// splats, and a few others. A new kind of asset is added here when the first file of it arrives.
+const BINARY_KIND = /\.(?:png|jpe?g|webp|gif|avif|ico|bmp|tiff?|heic|mp3|wav|ogg|m4a|flac|aac|opus|mp4|webm|mov|woff2?|ttf|otf|eot|glb|bin|sog|splat|ply|spz|ksplat|ktx2|hdr|exr|basis|drc|pdf|zip|gz|br|wasm)$/iu;
+// Words no file holds: asked for the files WITHOUT them, git names every file it reads as text.
+const WORDS_NO_FILE_HOLDS = ['no', 'file', 'holds', 'this', 'line', '7f3a9c'].join('-');
+
+/** The first bytes of a file: as many as git looks at to tell a binary file from a text one. */
+function startOf(path, length = 8000) {
+  const handle = openSync(path, 'r');
+  try { const buffer = Buffer.alloc(length); return buffer.subarray(0, readSync(handle, buffer, 0, length, 0)); } finally { closeSync(handle); }
+}
+
+/**
+ * The tracked files under `paths` that the search does not read, because git takes them for
+ * binary: by their content (a zero byte near the start) or because an attributes file says so.
+ *
+ * Which files git reads as text is asked by naming the files WITHOUT words that no file holds
+ * (`-L`). That names an empty file and a file of one line end too, which a listing of the
+ * files with any line does not do in every version of git.
+ */
+function passedOverAsBinary(cwd, paths) {
+  const read = spawnSync('git', ['grep', '-I', '-L', '-z', '-F', '-e', WORDS_NO_FILE_HOLDS, '--', ...paths], { cwd, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+  // Git's answer of 0 or 1 says only whether it named a file; anything else is a failure to search.
+  assert.ok((read.status === 0 || read.status === 1) && read.stderr === '', `git grep failed: ${read.stderr}`);
+  const readable = new Set(read.stdout.split('\u0000').filter(Boolean));
+  return trackedUnder(paths, cwd).filter((path) => !readable.has(path));
+}
+
+/** Of those, the ones that could hold code: not of a kind that is binary, or not binary by their content. */
+const wronglyPassedOver = (cwd, paths) => passedOverAsBinary(cwd, paths).filter((path) => !BINARY_KIND.test(path) || !startOf(join(cwd, path)).includes(0));
+
+test('git passes over binary files and files an attributes file marks, and no other: an empty file and a file of one line end are read', (t) => {
+  // On a scratch repository, so that the version of git on the machine that runs this proves it.
+  const repo = repository('package-binary-'); t.after(repo.cleanup);
+  repo.commit({
+    'packages/web/src/code.ts': 'export const one = 1;\n',
+    'packages/web/src/no-newline.ts': 'export const two = 2;',
+    'packages/web/src/empty.ts': '',
+    'packages/web/src/placeholder/.gitkeep': '\n',
+    'packages/web/src/three-lines.txt': '\n\n\n',
+    'packages/web/src/windows.ts': 'export const three = 3;\r\n',
+    'packages/web/public/picture.png': Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13]),
+    // A zero byte makes git take a stylesheet for binary, and with it the path it holds.
+    'packages/web/src/styles/hidden.scss': '/* \u0000 */ #logo { background: url("../../../api/assets/logo.svg"); }\n',
+    // An attributes file does the same to a script with no zero byte in it.
+    'packages/web/src/marked.ts': 'const text = readFileSync("../api/src/server.ts", "utf8");\n',
+    'packages/web/.gitattributes': 'src/marked.ts -diff\n',
+    // A picture by its name that is text by its content.
+    'packages/web/public/not-a-picture.png': 'const text = readFileSync("../api/src/server.ts", "utf8");\n',
+    'packages/web/public/.gitattributes': 'not-a-picture.png binary\n',
+  }, 'text files and binary files');
+  assert.deepEqual(passedOverAsBinary(repo.root, ['packages/web']).sort(),
+    ['packages/web/public/not-a-picture.png', 'packages/web/public/picture.png', 'packages/web/src/marked.ts', 'packages/web/src/styles/hidden.scss']);
+  // The picture is the one file of the four that may be passed over.
+  assert.deepEqual(wronglyPassedOver(repo.root, ['packages/web']).sort(),
+    ['packages/web/public/not-a-picture.png', 'packages/web/src/marked.ts', 'packages/web/src/styles/hidden.scss']);
+  // And the search itself does not see the reads in the three, which is why they are refused.
+  assert.deepEqual(linesOf(crossReadCandidates(repo.root, 'web')), {});
+});
 
 test('the search reads every text file of both packages: git passes none over as binary', () => {
-  // The search leaves binary files out (`git grep -I`), and git takes a file for binary by its
-  // content (a zero byte near its start) or because an attributes file says so. A file that is
-  // text and passed over could hold a read the search never sees. So every tracked file the
-  // search passes over must be binary by its content, and must not be of a kind that holds code.
+  // The search leaves binary files out (`git grep -I`). A file that holds code and is passed
+  // over could hold a read the search never sees. So every tracked file the search passes over
+  // must be of a kind that is binary, and binary by its content.
   const searched = [...SEARCHED.web, ...SEARCHED.api];
-  const read = spawnSync('git', ['grep', '-I', '-l', '-z', '-e', '', '--', ...searched], { cwd: ROOT, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
-  assert.equal(read.status, 0, `git grep failed: ${read.stderr}`);
-  const readable = new Set(read.stdout.split('\u0000').filter(Boolean));
-  const passedOver = trackedUnder(searched).filter((path) => !readable.has(path));
-  assert.ok(readable.size > 1000 && passedOver.length > 0, 'the two packages hold text files and binary files');
-  const wronglyPassedOver = [];
-  for (const path of passedOver) {
-    const start = readFileSync(join(ROOT, path)).subarray(0, 8000);
-    // An empty file holds no line to find.
-    if (start.length > 0 && (!start.includes(0) || TEXT_KIND.test(path))) wronglyPassedOver.push(path);
-  }
-  assert.deepEqual(wronglyPassedOver, [], 'The search for one package reading the other passes these files over as binary, though they are '
-    + 'text by their content or by their kind (an attributes file may mark them, or they may be saved in an encoding with zero bytes). '
-    + 'A read in one of them would never be seen. Take the attribute off, or save the file as UTF-8.');
+  assert.ok(passedOverAsBinary(ROOT, searched).length > 0 && trackedUnder(searched).length > 1000, 'the two packages hold text files and binary files');
+  assert.deepEqual(wronglyPassedOver(ROOT, searched), [], 'The search for one package reading the other passes these files over as binary. Each is of a '
+    + 'kind that could hold code, or is text by its content, so a read in it would never be seen.\n'
+    + 'If the file is a new kind of binary asset, add its ending to BINARY_KIND in .github/scripts/package-scope.test.mjs.\n'
+    + 'If it holds code or text, find why git takes it for binary: an attributes file that marks it (take the mark off), or a zero '
+    + 'byte in its first 8,000 bytes (an encoding other than UTF-8, or a stray byte).');
 });
 
 /** The sources each COPY or ADD of a Dockerfile takes from the build context, and its other instructions. */
@@ -737,8 +791,10 @@ function dockerfileInstructions(text) {
  */
 function takesTheWebApp(source) {
   if (!/^[A-Za-z0-9._/-]+$/u.test(source)) return true;
-  const path = posix.normalize(source).replace(/\/$/u, '').toLowerCase();
-  if (path === '.' || path === 'packages' || path.split('/').includes('..')) return true;
+  // Docker reads a source from the root of the build context, with or without a slash at its
+  // start, and a climb cannot leave that root. The empty path is the whole context.
+  const path = posix.normalize(`/${source}`).slice(1).replace(/\/$/u, '').toLowerCase();
+  if (path === '' || path === 'packages') return true;
   if (path === 'packages/web/package.json') return 'its manifest';
   return path === 'packages/web' || path.startsWith('packages/web/');
 }
@@ -753,12 +809,14 @@ test('the API image takes nothing of the web app but its manifest', () => {
   // The check itself, on the spellings a copy of the web app could be written in.
   for (const source of ['.', './', '..', 'packages', 'packages/', './packages', './packages/', 'packages/.', 'packages/./', 'packages/web', './packages/web/',
     'packages/./web', 'packages/web/src', './packages/web/scripts', 'packages/web/package.json/..', 'packages/api/../web', 'packages/*/package.json',
-    'packages/we?', '${SRC}', '$SRC', 'Packages/Web', 'PACKAGES', 'packages\\web', 'packages/web/tsconfig.json'])
+    'packages/we?', '${SRC}', '$SRC', 'Packages/Web', 'PACKAGES', 'packages\\web', 'packages/web/tsconfig.json',
+    // From the root of the build context, written with a slash at its start.
+    '/', '//', '/.', '/..', '/packages', '/packages/', '/./packages', '//packages//web', '/packages/web/scripts', '../packages', '../..', 'packages/../packages'])
     assert.equal(takesTheWebApp(source), true, source);
-  for (const source of ['./packages/web/package.json', 'packages/./web/package.json', 'packages/web/package.json'])
+  for (const source of ['./packages/web/package.json', 'packages/./web/package.json', 'packages/web/package.json', '/packages/web/package.json'])
     assert.equal(takesTheWebApp(source), 'its manifest', source);
   for (const source of ['package.json', 'pnpm-lock.yaml', 'patches', './patches/', 'packages/types', 'packages/api', './packages/api/package.json',
-    'packages/webhooks', 'tools/reconstruction-foundry', 'tsconfig.base.json'])
+    'packages/webhooks', 'tools/reconstruction-foundry', 'tsconfig.base.json', '/package.json', '/packages/api', '/packages/types/'])
     assert.equal(takesTheWebApp(source), false, source);
   // A build step that mounts the build context could read any of it without a COPY.
   assert.deepEqual(others.filter((line) => /--mount\b/iu.test(line)), []);

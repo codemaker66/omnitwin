@@ -39,6 +39,18 @@
         "\"web\","
       ]
     },
+    "packages/web/scripts/planner-lab.mjs": {
+      "why": "A capture script run by hand on a workstation, never by CI. It asks git for the commit of its checkout and the number of changed paths, to name them in the summary it writes.",
+      "lines": [
+        "const git = (args) => execFileSync(\"git\", args, { cwd: here, encoding: \"utf8\" });"
+      ]
+    },
+    "packages/web/scripts/surveyed-room-lab.mjs": {
+      "why": "A capture script run by hand on a workstation, never by CI. It asks git for the commit of its checkout and the number of changed paths, to name them in the summary it writes.",
+      "lines": [
+        "const git = (args) => execFileSync(\"git\", args, { cwd: here, encoding: \"utf8\" });"
+      ]
+    },
     "packages/web/src/__tests__/api-client.test.ts": {
       "why": "The title of a test of the web app's own API client, which lies in its own folder of that name. It is not a path into the API.",
       "lines": [

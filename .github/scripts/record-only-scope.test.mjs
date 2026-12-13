@@ -325,6 +325,8 @@ test('every job waits for the scope decision, and the two gates that must never 
   const tooling = JOBS.get('gate-tooling');
   assert.ok(stepOf(tooling, 'Verify receipt, authenticated bridge and inventory boundaries').includes('        run: node --test .github/gpu/*.test.mjs'));
   assert.ok(stepOf(tooling, "Verify the scope rules, the shard checks and this workflow's use of them").includes('        run: node --test .github/scripts/*.test.mjs'));
+  // And every Python test of the committed-source policy and the worker, which the scope job now runs in the release gate's place.
+  assert.ok(scriptOf(tooling, 'Verify committed source and isolated worker boundaries').includes("suite = unittest.defaultTestLoader.discover('.github/gpu', pattern='test_*.py')\n"));
   // No shell is set for the whole workflow or a whole job: each step runs under the runner's own `bash -e`, or says otherwise itself.
   assert.doesNotMatch(WORKFLOW, /^\s*defaults:/mu);
 });
