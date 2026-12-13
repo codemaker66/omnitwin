@@ -266,7 +266,11 @@ test.describe("Public Editor", () => {
     await expect(preview).toContainText("Banquet Chair");
     await expect(preview).toContainText("Drop to place");
 
-    await page.mouse.move(canvasBox.x + canvasBox.width * 0.62, canvasBox.y + canvasBox.height * 0.56, { steps: 12 });
+    // Two moves, not a dozen. While a piece is in hand every move draws the room again, and CI
+    // draws it in software: each move costs most of a second there, and on a slower hosted runner a
+    // dozen of them spent the case's whole limit. Nothing here reads the path. The second move lands
+    // over the canvas, so the piece is still carried across the floor before it is dropped.
+    await page.mouse.move(canvasBox.x + canvasBox.width * 0.62, canvasBox.y + canvasBox.height * 0.56, { steps: 2 });
     await page.mouse.up();
 
     await expect(preview).toHaveCount(0, { timeout: 3_000 });
