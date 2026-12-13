@@ -11,7 +11,8 @@ type CanvasMockProps = Readonly<{
   dpr?: unknown;
   frameloop?: unknown;
   children?: ReactNode;
-  onCreated?: () => void;
+  /** R3F hands the new root's state, as NativeCanvas does: the scene keeps its invalidate for the arrival. */
+  onCreated?: (state: { readonly invalidate: () => void }) => void;
   onUnavailable?: () => void;
 }>;
 const canvasChildren = vi.hoisted(() => ({ current: null as ReactNode }));
@@ -32,6 +33,18 @@ const precompiler = vi.hoisted(() => ({
 // smoke test that PlannerScene mounts its canvas host.
 vi.mock("@react-three/fiber", async () => {
   const React = await import("react");
+  // One caller per onCreated, so a test can still tell whether the scene handed the canvas a new callback.
+  type Created = NonNullable<CanvasMockProps["onCreated"]>;
+  const callers = new WeakMap<Created, () => void>();
+  const callerFor = (onCreated: Created): (() => void) => {
+    let caller = callers.get(onCreated);
+    if (caller === undefined) {
+      // The root's state is the one useThree reads here, so its invalidate is the same spy.
+      caller = () => { onCreated({ invalidate: precompiler.invalidate }); };
+      callers.set(onCreated, caller);
+    }
+    return caller;
+  };
   return {
   useThree: (selector: (state: typeof precompiler) => unknown) => selector(precompiler),
   useFrame: (callback: () => void, priority?: number) => {
@@ -45,7 +58,7 @@ vi.mock("@react-three/fiber", async () => {
   },
   Canvas: ({ dpr, frameloop, children, onCreated, onUnavailable }: CanvasMockProps) => {
     canvasChildren.current = children;
-    canvasCreated.current = onCreated ?? null;
+    canvasCreated.current = onCreated === undefined ? null : callerFor(onCreated);
     canvasUnavailable.current = onUnavailable ?? null;
     return (
     <div

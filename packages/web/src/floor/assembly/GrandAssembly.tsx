@@ -32,7 +32,7 @@ import { useEditorStore } from "../../stores/editor-store.js";
 import { useSelectionStore } from "../../stores/selection-store.js";
 import { useCockpitStore } from "../../stores/cockpit-store.js";
 import { useHallViewStore } from "../../stores/hall-view-store.js";
-import { isThresholdActive, usePlannerArrivalStore } from "../../stores/planner-arrival-store.js";
+import { isThresholdActive, isThresholdCovering, usePlannerArrivalStore } from "../../stores/planner-arrival-store.js";
 import { useBookmarkStore } from "../../stores/bookmark-store.js";
 import { publishFurnitureSettleFrame } from "../../lib/furniture-motion.js";
 import { prefersReducedMotion } from "../../lib/reduced-motion.js";
@@ -391,7 +391,13 @@ export function GrandAssembly({ onCamera }: GrandAssemblyProps): ReactElement {
   }, [begin, invalidate, isPortrait, moveGroups, placeCamera, request]);
 
   // Escape (as an operation in the planner's Escape order) goes straight to the end; so does the Skip's second press.
-  useEscapeLayer("operation", { open: () => stage.current.kind !== "idle" || ending.current !== null, onEscape: skip });
+  // A show held while the arrival's curtain covers or dissolves has not begun: Escape leaves it be (AH1, R3).
+  const heldUnderCurtain = (): boolean => stage.current.kind === "holding"
+    && isThresholdActive(usePlannerArrivalStore.getState().phase);
+  useEscapeLayer("operation", {
+    open: () => (stage.current.kind !== "idle" && !heldUnderCurtain()) || ending.current !== null,
+    onEscape: skip,
+  });
   useEffect(() => useAssemblyRecallStore.subscribe((state, previous) => {
     if (state.skipNonce !== previous.skipNonce) skip();
     // Hurrying a show that has already played to its end (its held ending) ends it there.
@@ -410,6 +416,23 @@ export function GrandAssembly({ onCamera }: GrandAssemblyProps): ReactElement {
       // to be kept from the planner would otherwise be the person's next tap, wherever it lands.
       swallowing = null;
       swallowClick = false;
+      // A press on the arrival's curtain (or its links) is not the show's at all (AH1).
+      const phase = usePlannerArrivalStore.getState().phase;
+      if (isThresholdCovering(phase)) {
+        notePressOverShow(false);
+        return;
+      }
+      // As the curtain dissolves the room fades in with its show still held. A press on it is kept from the planner,
+      // whose pieces are still hidden, but it neither hurries nor ends a show that has not begun (the lead's R3).
+      if (isThresholdActive(phase) && stage.current.kind === "holding") {
+        notePressOverShow(false);
+        const host = canvasHost();
+        if (host !== null && event.target instanceof Node && host.contains(event.target)) {
+          swallow(event);
+          swallowing = event.pointerId;
+        }
+        return;
+      }
       // Present asks about the press behind its click: one that went down over the show starts no replay as it
       // lets go (recall.ts, requestAssemblyReplay).
       notePressOverShow(stage.current.kind !== "idle" || ending.current !== null);

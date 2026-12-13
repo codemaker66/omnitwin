@@ -549,7 +549,10 @@ function GrandHallModelBody({ mood, view, finish: finishOverride, overviewChande
   }, [invalidate, resources, sunlit]);
   useEffect(() => {
     setReflection(null);
-    useHallViewStore.getState().setReflectionCaptured(environment === null);
+    // A device with live light owes the room its first capture; one without plans none, so the arrival waits for
+    // none (AL6: it used to wait out the grace on every software renderer).
+    useHallViewStore.getState().planReflections(environment !== null);
+    return () => { useHallViewStore.getState().planReflections(false); };
   }, [environment]);
 
   // A layout effect, before the precompile job's below: the job installs the
@@ -650,9 +653,11 @@ function GrandHallModelBody({ mood, view, finish: finishOverride, overviewChande
     surfaces.startSurfaces(HALL_PHOTO_COUNT + 1);
     photos.load(quality, (_kind, loaded) => {
       if (!live) return;
+      // A photograph arriving changes what the light falls on: a capture is owed for it BEFORE the surface counts as
+      // settled, so the arrival never sees the surfaces settled beside reflections of the room without them.
+      if (loaded) useHallViewStore.getState().oweReflection();
       useHallViewStore.getState().settleSurface(loaded);
-      // A photograph arriving changes what the light falls on, and the walls'
-      // glazing (its alpha) decides where the sun comes through. Always wake a
+      // The walls' glazing (its alpha) decides where the sun comes through. Always wake a
       // frame when settling so a deferred initial reflection capture can run.
       if (loaded) { captureNeeded.current = true; sunRef.current?.redraw(); }
       invalidate();
@@ -669,6 +674,7 @@ function GrandHallModelBody({ mood, view, finish: finishOverride, overviewChande
       if (!live) return;
       // As drawn: without the relief inside the doorways, which the modelled leaves replace.
       setRelief(drawn);
+      useHallViewStore.getState().oweReflection();
       useHallViewStore.getState().settleSurface(true);
       captureNeeded.current = true;
       sunRef.current?.redraw();
@@ -741,6 +747,7 @@ function GrandHallModelBody({ mood, view, finish: finishOverride, overviewChande
       setCandleLight(resources.mood.candles);
       if (!hallSkyState.moving && reflectionsOutdated(moodSignature(sky.mood), capturedSignature.current)) {
         captureNeeded.current = true;
+        useHallViewStore.getState().oweReflection();
       }
     }
     const active = sky === null ? blend.current : null;
@@ -751,7 +758,7 @@ function GrandHallModelBody({ mood, view, finish: finishOverride, overviewChande
       state.gl.toneMappingExposure = resources.mood.exposure;
       setSceneGrade(resources.mood.whiteBalance, resources.mood.saturation);
       setCandleLight(resources.mood.candles);
-      if (active.t >= 1) { blend.current = null; captureNeeded.current = true; }
+      if (active.t >= 1) { blend.current = null; captureNeeded.current = true; useHallViewStore.getState().oweReflection(); }
       else moving = true;
     }
     // Recapture the room's environment once nothing is blending: whole, with
@@ -788,12 +795,12 @@ function GrandHallModelBody({ mood, view, finish: finishOverride, overviewChande
           state.scene.environment = captured;
           state.scene.environmentIntensity = resources.mood.reflections;
           if (reflection !== captured) setReflection(captured);
-          useHallViewStore.getState().setReflectionCaptured(true);
+          useHallViewStore.getState().takeReflection();
           // The light it was captured in, so a later sky recaptures only once it differs.
           capturedSignature.current = sky === null ? null : moodSignature(sky.mood);
         } catch {
           // Without its own reflections the room keeps the previous environment.
-          useHallViewStore.getState().setReflectionCaptured(true);
+          useHallViewStore.getState().takeReflection();
         } finally {
           resources.doorSwing.restore(doorAngles);
           resources.bulbScale.value = 1;

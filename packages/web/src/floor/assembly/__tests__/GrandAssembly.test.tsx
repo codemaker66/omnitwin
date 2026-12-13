@@ -1,4 +1,5 @@
 import { act, cleanup, createEvent, fireEvent, render, screen } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // The director in react-dom with R3F's hooks faked, as the cockpit scene suites do: useFrame hands its callback to
@@ -40,9 +41,13 @@ const { currentFurniturePresentation } = await import("../../presentation-channe
 const { ACCIO_CAMERA_LANDSCAPE } = await import("../accio.js");
 const { AssemblyReplay, REPLAY_SETTLE_MS } = await import("../AssemblyReplay.js");
 const { GrandAssembly } = await import("../GrandAssembly.js");
-const { holdRoomEmpty, requestAssemblyReplay, resetAssemblyRecallForTests, useAssemblyRecallStore } = await import("../recall.js");
+const {
+  hasSeenLayout, holdRoomEmpty, requestAssemblyReplay, resetAssemblyRecallForTests, useAssemblyRecallStore,
+} = await import("../recall.js");
 const { grandHallDinner180 } = await import("../fixture.js");
 const { pressPlannerPresent } = await import("../../../components/editor/planner-present.js");
+const { usePlannerArrivalStore } = await import("../../../stores/planner-arrival-store.js");
+const { PlannerThreshold } = await import("../../../components/editor/PlannerThreshold.js");
 
 // Three rounds of twelve from the 180-seat dinner, as the e2e opens them.
 const SEATED = new Set(["ga-group-01", "ga-group-02", "ga-group-03"]);
@@ -127,6 +132,7 @@ afterEach(() => {
   vi.restoreAllMocks();
   expect(unexpectedErrors).toEqual([]);
   resetAssemblyRecallForTests();
+  usePlannerArrivalStore.getState().reset();
   usePlacementStore.setState({ placedItems: [] });
   useHallViewStore.setState({ surfaces: null });
   r3f.room?.remove();
@@ -427,5 +433,122 @@ describe("a press on the room that ends with no click", () => {
     fireEvent(canvas, now(createEvent.pointerCancel(canvas)));
     // Not swallowed: a dispatch answers false only when something prevented the event's default.
     expect(fireEvent(canvas, now(createEvent.pointerUp(canvas)))).toBe(true);
+  });
+});
+
+/**
+ * A furnished layout opening under the arrival's curtain, as the planner opens one: the curtain covering
+ * (EditorPage), the room held empty and the opening announced (recall.ts), and the curtain itself on the page.
+ */
+function openUnderTheCurtain(asked: boolean): number {
+  const session = usePlannerArrivalStore.getState().beginArrival({ stage: "gpu" });
+  render(
+    <MemoryRouter initialEntries={["/plan/config-a"]}>
+      <GrandAssembly onCamera={() => undefined} />
+      <AssemblyReplay />
+      <PlannerThreshold />
+    </MemoryRouter>,
+  );
+  act(() => { holdRoomEmpty(); });
+  act(() => { useAssemblyRecallStore.setState({ request: { nonce: 1, configId: "config-a", reason: "open", asked } }); });
+  return session;
+}
+
+function skipControl(): HTMLElement | null {
+  return screen.queryByRole("button", { name: /^Skip/u });
+}
+
+describe("the Grand Assembly held under the arrival's curtain", () => {
+  it("holds the room empty while the curtain covers: no Skip, not under way, nothing played or marked seen", () => {
+    openUnderTheCurtain(false);
+    // Twelve seconds: past the empty beat and the surfaces' own wait.
+    for (let i = 0; i < 120; i += 1) frame(0.1);
+    expect(useAssemblyRecallStore.getState()).toMatchObject({ active: false, request: { nonce: 1 } });
+    expect(currentFurniturePresentation()).not.toBeNull();
+    expect(skipControl()).toBeNull();
+    expect(hasSeenLayout("config-a")).toBe(false);
+  });
+
+  it("holds through the dissolve, then starts once the curtain has gone: its Skip on the next frame, the show after its empty beat", () => {
+    const session = openUnderTheCurtain(false);
+    for (let i = 0; i < 30; i += 1) frame(0.1);
+    act(() => { usePlannerArrivalStore.getState().markRevealing(session); });
+    // The room fades in empty: the show waits for the curtain to be gone.
+    for (let i = 0; i < 8; i += 1) frame(0.1);
+    expect(useAssemblyRecallStore.getState()).toMatchObject({ active: false, request: { nonce: 1 } });
+    expect(skipControl()).toBeNull();
+    act(() => { usePlannerArrivalStore.getState().finishReveal(session); });
+    frame(0.1);
+    expect(useAssemblyRecallStore.getState()).toMatchObject({ active: true, request: { nonce: 1 } });
+    expect(skipControl()).not.toBeNull();
+    // The beat counts from the curtain's last frame, not from the opening: 0.4 s on, the room is still held.
+    for (let i = 0; i < 3; i += 1) frame(0.1);
+    expect(useAssemblyRecallStore.getState().request).not.toBeNull();
+    frame(0.1);
+    expect(useAssemblyRecallStore.getState().request).toBeNull();
+    expect(hasSeenLayout("config-a")).toBe(true);
+    expect(playToRest()).toBeGreaterThan(120);
+  });
+
+  it("lets an opening nobody asked to see go as placed under the curtain, where the device asks for reduced motion", () => {
+    asksForReducedMotion();
+    openUnderTheCurtain(false);
+    frame(0.1);
+    expect(useAssemblyRecallStore.getState()).toMatchObject({ request: null, active: false });
+    expect(currentFurniturePresentation()).toBeNull();
+    expect(skipControl()).toBeNull();
+  });
+
+  it("leaves the held show alone on Escape under the curtain and as it dissolves; once the curtain has gone, Escape ends it", () => {
+    const session = openUnderTheCurtain(false);
+    for (let i = 0; i < 10; i += 1) frame(0.1);
+    fireEvent.keyDown(window, { key: "Escape", code: "Escape" });
+    frame(0.1);
+    expect(useAssemblyRecallStore.getState()).toMatchObject({ active: false, request: { nonce: 1 } });
+    expect(currentFurniturePresentation()).not.toBeNull();
+    expect(hasSeenLayout("config-a")).toBe(false);
+
+    // As the curtain dissolves the show has still not begun: Escape leaves it be.
+    act(() => { usePlannerArrivalStore.getState().markRevealing(session); });
+    frame(0.1);
+    fireEvent.keyDown(window, { key: "Escape", code: "Escape" });
+    expect(useAssemblyRecallStore.getState()).toMatchObject({ request: { nonce: 1 } });
+    expect(hasSeenLayout("config-a")).toBe(false);
+
+    // Once the curtain has gone, Escape is the Assembly's again: straight to the end.
+    act(() => { usePlannerArrivalStore.getState().finishReveal(session); });
+    frame(0.1);
+    fireEvent.keyDown(window, { key: "Escape", code: "Escape" });
+    expect(useAssemblyRecallStore.getState()).toMatchObject({ active: false, request: null });
+    expect(currentFurniturePresentation()).toBeNull();
+  });
+
+  it("keeps a press on the curtain from ending the show its link asked for, where the device asks for reduced motion", () => {
+    asksForReducedMotion();
+    const session = openUnderTheCurtain(true);
+    for (let i = 0; i < 10; i += 1) frame(0.1);
+    press(screen.getByTestId("planner-threshold"));
+    frame(0.1);
+    expect(useAssemblyRecallStore.getState()).toMatchObject({ active: false, request: { nonce: 1 } });
+    expect(currentFurniturePresentation()).not.toBeNull();
+
+    act(() => { usePlannerArrivalStore.getState().markRevealing(session); });
+    act(() => { usePlannerArrivalStore.getState().finishReveal(session); });
+    expect(playToRest()).toBeGreaterThan(120);
+  });
+
+  it("keeps a press on the room as it fades in from the planner, and neither hurries nor ends the held show", () => {
+    asksForReducedMotion();
+    const session = openUnderTheCurtain(true);
+    for (let i = 0; i < 10; i += 1) frame(0.1);
+    act(() => { usePlannerArrivalStore.getState().markRevealing(session); });
+    frame(0.1);
+    const canvas = r3f.room?.querySelector("canvas");
+    if (canvas === null || canvas === undefined) throw new Error("no canvas");
+    // Kept from the planner: a dispatch answers false only when something prevented its default.
+    expect(press(canvas)).toBe(false);
+    expect(useAssemblyRecallStore.getState()).toMatchObject({ active: false, fast: false, request: { nonce: 1 } });
+    act(() => { usePlannerArrivalStore.getState().finishReveal(session); });
+    expect(playToRest()).toBeGreaterThan(120);
   });
 });
