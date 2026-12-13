@@ -69,6 +69,31 @@ writing a new intent or changing the existing one:
   again and must still be the active attempt, so nothing is sent once it stops.
 - No POST starts once the request has expired.
 
+The publisher reads the run at three points: before anything is prepared, before
+the intent is written, and before each status send. GitHub has been observed to
+report a whole run as queued from the moment a later job of the same attempt is
+created until that job starts. A queued reading of the admitted run, attempt and
+workflow is read again every 5 s until the request expires, and nothing is
+written or sent on it: each step, and each status send, follows an in-progress
+reading. The publisher says so once on standard error when such a wait begins.
+No wait goes on past the request's expiry, nor past 30 minutes after the
+publisher started, the longest lifetime a request may have: the second bound
+matters at the first point, which comes before the local request is validated.
+A run still queued at the limit ends publication with `Request expired while the
+CI run still read queued ...`.
+
+A wait leaves what was known of GitHub's statuses as old as itself. After one,
+the statuses are read again, and the run after them: before the intent, a status
+under this request's context stops publication; before a status send, another
+status stops it, and this publication's own status from an earlier uncertain
+send is recorded without another POST. Each such read after the intent is kept
+as `status-recheck-N.json`.
+
+Any other reading of the run, such as a completed or cancelled attempt or
+another attempt, stops publication at once with `Wrong or inactive CI attempt`.
+That holds after the intent is written too: the intent stays and no further
+status is sent.
+
 Each uncertain send and each read back is kept beside the responses as
 `blob-post-N-uncertain.json`, `status-post-N-uncertain.json` and
 `status-read-N.json`, with only the publisher's own error wording. If the
