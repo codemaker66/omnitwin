@@ -97,6 +97,65 @@ describe("planner arrival store", () => {
     expect(usePlannerArrivalStore.getState().sceneMounted).toBe(false);
   });
 
+  it("covers the room again when it mounts after a screen's lift ended the arrival, once", () => {
+    const first = usePlannerArrivalStore.getState().beginArrival({ stage: "bootstrap", roomSlug: "grand-hall", roomName: "Grand Hall", venueName: "Trades Hall", isTradesHall: true });
+    usePlannerArrivalStore.getState().liftForScreen();
+    expect(usePlannerArrivalStore.getState()).toMatchObject({ phase: "revealed", liftedForScreen: true });
+
+    const release = usePlannerArrivalStore.getState().registerSceneMount();
+    const covered = usePlannerArrivalStore.getState();
+    expect(covered).toMatchObject({
+      phase: "covering", stage: "gpu", roomSlug: "grand-hall", roomName: "Grand Hall", venueName: "Trades Hall", isTradesHall: true,
+      headingOverride: null, workingOverride: null, liftedForScreen: false, sceneMounted: true,
+    });
+    expect(covered.sessionId).toBeGreaterThan(first);
+    release();
+
+    // Once: the next mount, after that arrival ended any other way, covers nothing.
+    usePlannerArrivalStore.getState().dismissImmediately();
+    const releaseAgain = usePlannerArrivalStore.getState().registerSceneMount();
+    expect(usePlannerArrivalStore.getState().phase).toBe("revealed");
+    releaseAgain();
+  });
+
+  it("keeps every other dismissal: after an arrival ended without a lift, a room's mount covers nothing", () => {
+    usePlannerArrivalStore.getState().beginArrival({ stage: "gpu" });
+    usePlannerArrivalStore.getState().dismissImmediately();
+    const release = usePlannerArrivalStore.getState().registerSceneMount();
+    expect(usePlannerArrivalStore.getState()).toMatchObject({ phase: "revealed", liftedForScreen: false, sceneMounted: true });
+    release();
+  });
+
+  it("keeps a lift's mark through a later dismissal, for the room's next mount", () => {
+    // A lifted screen can be followed by another dismissal before the room mounts: EditorPage's own dismissal of its
+    // blocker runs after that screen's lift, for example.
+    usePlannerArrivalStore.getState().beginArrival({ stage: "bootstrap" });
+    usePlannerArrivalStore.getState().liftForScreen();
+    usePlannerArrivalStore.getState().dismissImmediately();
+    const release = usePlannerArrivalStore.getState().registerSceneMount();
+    expect(usePlannerArrivalStore.getState().phase).toBe("covering");
+    release();
+  });
+
+  it("forgets a lift when a new arrival begins or the planner is left", () => {
+    usePlannerArrivalStore.getState().beginArrival({ stage: "bootstrap" });
+    usePlannerArrivalStore.getState().liftForScreen();
+    usePlannerArrivalStore.getState().beginArrival({ stage: "layout" });
+    expect(usePlannerArrivalStore.getState().liftedForScreen).toBe(false);
+    usePlannerArrivalStore.getState().liftForScreen();
+    usePlannerArrivalStore.getState().reset();
+    expect(usePlannerArrivalStore.getState().liftedForScreen).toBe(false);
+  });
+
+  it("lifts nothing that is not on screen", () => {
+    usePlannerArrivalStore.getState().liftForScreen();
+    expect(usePlannerArrivalStore.getState()).toMatchObject({ phase: "inactive", liftedForScreen: false });
+    usePlannerArrivalStore.getState().beginArrival({ stage: "gpu" });
+    usePlannerArrivalStore.getState().dismissImmediately();
+    usePlannerArrivalStore.getState().liftForScreen();
+    expect(usePlannerArrivalStore.getState()).toMatchObject({ phase: "revealed", liftedForScreen: false });
+  });
+
   it("produces honest stage labels", () => {
     expect(arrivalStageCopy("route", null)).toBe("Opening…");
     expect(arrivalStageCopy("bootstrap", null)).toBe("Opening the planner…");
