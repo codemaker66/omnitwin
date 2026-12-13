@@ -31,9 +31,10 @@
       ]
     },
     ".github/scripts/package-scope.test.mjs": {
-      "why": "Leaves markdown out of its search for one package reading the other: prose is not a check. It lists no record file and reads none.",
+      "why": "Leaves markdown out of its search for one package reading the other, and says so again where a test holds what the search reads to the tracked tree: prose is not a check. It lists no record file and reads none.",
       "lines": [
-        "const listed = spawnSync('git', ['grep', '-I', '-n', '-z', '-E', pattern, '--', ...paths, ':(exclude,glob)**/*.md'],"
+        "const searchPathspec = (paths) => ['--', ...paths, ':(exclude,glob)**/*.md'];",
+        "const owed = new Set(trackedUnder(SEARCHED[side]).filter((path) => !binary.has(path) && !path.endsWith('.md')));"
       ]
     },
     ".railwayignore": {
