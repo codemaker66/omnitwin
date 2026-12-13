@@ -1,6 +1,6 @@
 # T-868: faster CI and the rule edits that go with it
 
-- Status: the first and second parts are done. The release review's follow-ups on the second part are below.
+- Status: the first and second parts are done, and the release review's follow-ups on the second part are below. The third part, the two package paths, ships with the pull request that carries its section below.
 - Impact: 4. Effort: 3 days. Dependencies: none.
 - Source: the founder's request of 10 December 2026 to find why a requested change takes hours, and his choice of the CI and rule fixes from the measurement. On 12 December 2026 he asked for the second part: the review's follow-ups and a shorter full run.
 
@@ -32,6 +32,47 @@ What the pull request changed:
 - The step-condition test also sees a quoted `if` key and refuses a step written on one line in braces. An API test shard's upload fails when it has no files.
 - Workflow comments that said more than the workflow does are corrected.
 
+## The third part: a web-only or an API-only pull request skips the other side's jobs
+
+The founder's choice of 12 December 2026. One full run uses every hosted runner that may run at once, so two lanes that push together wait on each other. Offered more runners or fast paths, he chose the fast paths.
+
+What it does:
+
+- A pull request into the default branch that leaves `.github` alone and changes only plain files of `packages/web/` skips the API's jobs: the database gates, the four API shards, the check across them and the API image.
+- One that changes only plain files of `packages/api/` skips the web app's two test shards, the eight browser shards, the GPU scope job and the browser release gate.
+- Lint, typecheck, build, the audit, the smaller packages' tests, the gate tooling and the survey tools run on both. A push is always run in full, and so is every other change.
+- `.github/scripts/package-scope.mjs` holds the rule. It names in `LEFT_IN_FULL_SCOPE` every file or folder that a skipped job reads in the other package, and a change to one of them runs every job. So does a git attributes file in either package, or a second manifest at the top of one.
+- For an API-only change the scope job runs the committed-source policy in the release gate's place, the rule refuses the path when the GPU scope rule asks for a GPU run, and `Test` now needs the gate tooling job.
+- The six required check names are unchanged.
+
+Measured, in runner time (the sum of every job's running time):
+
+| Run | Jobs that ran | Runner time |
+|---|---|---|
+| Full: 49003534701, 49007290488, 49029792188 | 28 | 108.5, 116.1 and 116.8 minutes |
+| Web only: 49036162579 | 21 | 78.4 minutes |
+| API only: 49036287969 | 16 | 42.6 minutes (the run ended in 7.5 minutes) |
+| Web only, on the final change joined to the second part's follow-ups: 49051903722 | 21 | 84.1 minutes |
+| API only, on the same: 49051906611 | 16 | 40.9 minutes (the run ended in 8.0 minutes) |
+| Records only: 49036174211 | 2 | 0.5 minutes |
+
+In the three full runs the API-side jobs took 25 to 28 minutes of runner time (23 to 24 percent) and the web-side jobs 64 to 71 (59 to 61 percent). A full run is no shorter than before: the browser path still sets its length.
+
+Checked:
+
+- **What the skipped jobs read.** In full run 49029792188 (#587, closed without merging) each job that a path skips ran beside a kernel watcher on every folder of the other package. The API-side jobs opened nothing under `packages/web` but `package.json` and the eight files of `public/splats/reception/`. The web-side jobs opened nothing under `packages/api` but `package.json`, the nine files of `emails/`, `src/services/email-templates.tsx`, `src/services/hallkeeper-pdf-v2.ts`, `src/services/layout-planning-policy.ts`, `src/routes/public-configs.ts` and `src/__tests__/fixtures/served-wedding-sheet.json`; the browser shards and the release gate opened only `package.json`. Those are the paths in `LEFT_IN_FULL_SCOPE`. A watcher does not see a check of whether a path exists.
+- **The search that keeps it true.** A tooling test searches both packages and the `Dockerfile` for a line that could be one package reading the other, and fails on one that is not listed in `.github/scripts/package-scope.known-reads.json`. It finds 25 lines in 14 files, and it holds every kept-out name to the tracked tree. Between 12 October and 12 December 2026, 1,834 commits on master touched the two packages or the `Dockerfile`; four added a line the search finds, three of them the cross-reads it exists to catch.
+- **The paths, live.** Four pull requests against a throwaway base that stands in for the default branch (#588 to #591, closed without merging). Web only: the seven API-side jobs skipped, `Test` and the release gate passed, `API Native Image` skipped and the other five required checks succeeded. API only: the twelve web-side jobs skipped, `Test` passed, `Browser release gate` skipped and the other five required checks succeeded. Records only: unchanged. A scope job that decided "web only" and then failed (run 49036624341): every job that needs it was skipped, `Test` failed and the release gate ran and refused.
+- **The paths again, after both reviews.** The web-only and API-only proofs ran once more on the final change joined to the second part's follow-ups (#593 and #594, closed without merging). Each took its path with the same skips and the same six required checks. The gate tooling job ran on the hosted runner's git 2.56.1: 394 of 394 gate tests and 82 of 82 scope tests, none skipped.
+- **Planted faults.** 111, each noticed by a tooling test, run on the tree of this pull request. 36 in the workflow's wiring (a skip tied to the wrong answer or to none, a job skipped on the wrong side, `Test` without the tooling job, a tooling command narrowed), 17 in `Test`'s verdict, 43 in the rule, the list, the `Dockerfile` check and the search, and 15 planted in the tracked tree itself (a new cross-read in each form, a listed line that has gone, a kept-out path misspelt, an attributes file that hides a reader).
+- **Review.** An independent adversarial review of the first version found no blocker and nothing major: no way for an untested change to read as passed, and the kept-out files confirmed by a search of its own. Its four minor points and four nits, all about keeping the boundary true later, were fixed. Its check of the fixes found two minor slips in the fixes themselves and four nits, which were fixed too.
+
+Limits:
+
+- The search cannot find a walk that names nothing, or a path put together from parts it does not know. Review holds those.
+- Lint, typecheck and build still run whole on both paths.
+- The proof runs used bases that differ from the workflow in three lines (each names itself as the default branch, accepts pull requests into itself, and one test line follows).
+
 ## Checked
 
 - A failed scope job fails Test and the browser release gate: #576 (closed without merging), run 48643507232.
@@ -59,4 +100,4 @@ What the pull request changed:
 
 ## Open
 
-- Whether a pull request that touches only the web app, or only the API, should skip the other's jobs. It would not shorten one run, since the browser path sets its length, but it would free runners while several runs are in flight. It needs a second scope decision that both Test and the browser release gate would have to honour, so it is left for a pull request of its own.
+- The first web-only and API-only pull requests after the merge are the first to take their paths against master itself. Note their runs here, with the merge commit of the third part.
