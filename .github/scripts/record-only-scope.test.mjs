@@ -982,6 +982,31 @@ test('the web app\'s shards are one number in the job and its run', () => {
   assert.equal([...text.matchAll(/--shard[= ]/gu)].length, 1);
 });
 
+/** A line whose first key is `if`: quoted or not, and however it is indented or dashed. */
+const FIRST_KEY_IS_IF = /^\s*(?:-\s+)*["']?if["']?\s*:/u;
+
+// The reader of step conditions below takes one key to a line. These are the ways YAML lets a
+// key stand anywhere else, or spell `if` so that the reader does not see it, each with a pattern
+// for a line that does so. The workflow may use none of them. Every line is searched, the
+// commands inside `run` too: none has needed one.
+const KEY_HIDING_FORMS = [
+  ['a sequence item whose mapping starts on the next line', /^\s*-\s*(?:#.*)?$/u],
+  ['a mapping in braces as a sequence item', /^\s*-\s+\{/u],
+  ['an `if` key inside braces', /[{,]\s*["']?if["']?\s*:/u],
+  ['an `if` key after an anchor or a tag', /[&!]\S*\s+["']?if["']?\s*:/u],
+  ['an `if` key written with a question mark', /\?\s+["']?if["']?\s*(?:[:,}#]|$)/u],
+  ['an alias in place of a step', /^\s*(?:-\s+)+\*[\w-]+\s*(?:#.*)?$/u],
+  ['an alias in place of a value', /:\s+\*[\w-]+\s*(?:#.*)?$/u],
+  ['a key in double quotes with an escape in it', /^\s*(?:-\s+)*"[^"]*\\[^"]*"\s*:/u],
+  ['steps given on the line of their key', /^\s*["']?steps["']?\s*:\s*[^#\s]/u],
+];
+
+/** The lines of a workflow that could hide a key from the reader, as `line N: what it is`. */
+function keyHidingLines(workflow) {
+  return workflow.split('\n').flatMap((line, index) => KEY_HIDING_FORMS.filter(([, form]) => form.test(line))
+    .map(([what]) => `line ${index + 1}: ${what}`));
+}
+
 test('no step is skipped by a condition that nobody has looked at', () => {
   // A step with its own `if:` that answers false is skipped, and its job still succeeds. A
   // condition on a step that checks something would leave a green job that checked nothing, so
@@ -1021,9 +1046,51 @@ test('no step is skipped by a condition that nobody has looked at', () => {
     }
   }
   assert.deepEqual(conditions, expected);
-  // No condition is written any other way: every `if` key in the workflow, quoted or not, is a
-  // job's or one of these, and no step is written on one line in braces, where a key hides.
+  // No condition is written any other way: every line of the workflow whose first key is `if`
+  // is a job's or one of these, and no line writes a key where the reader would not see it.
   const jobLevel = [...JOBS.values()].filter((job) => job.condition !== null).length;
-  assert.equal(WORKFLOW.split('\n').filter((line) => /^\s*(?:- )?["']?if["']?\s*:/u.test(line)).length, jobLevel + Object.values(expected).flat().length);
-  assert.deepEqual(WORKFLOW.split('\n').filter((line) => /^\s*- \{/u.test(line)), []);
+  assert.equal(WORKFLOW.split('\n').filter((line) => FIRST_KEY_IS_IF.test(line)).length, jobLevel + Object.values(expected).flat().length);
+  assert.deepEqual(keyHidingLines(WORKFLOW), [], 'Write each step as a dash and its keys, one key to a line: the test that lists the '
+    + 'step conditions reads them that way, and a condition it cannot see could skip a check unseen.');
+});
+
+test('a key that could hide from the reader of step conditions is refused, in each of its forms', () => {
+  const head = ['jobs:', '  build:', '    steps:'];
+  const lines = (...rows) => [...head, ...rows].join('\n');
+  // The plain form the reader takes, a key to a line. Braces, stars, ampersands and bangs in a
+  // command are not keys, and nor is a mapping in braces that holds no `if`.
+  assert.deepEqual(keyHidingLines(lines('      - name: One', "        if: github.event_name == 'push'", '        run: |',
+    '          { echo one; } && ls *.md', '          if not ok:', '      - uses: actions/checkout@v5', '        with: { fetch-depth: 0 }',
+    '      - run: test -f a && ! test -f b')), []);
+  const hidden = {
+    'a sequence item whose mapping starts on the next line': ['      -', '        name: Extra', '        if: false'],
+    'a mapping in braces as a sequence item': ['      - { name: Extra, run: echo }'],
+    'an `if` key inside braces': ['      -', "        { name: Extra, if: \"github.event_name == 'push'\", run: echo }"],
+    'an `if` key after an anchor or a tag': ['      - name: Extra', '        &skip if: false'],
+    'an `if` key written with a question mark': ['      - name: Extra', '        ? if', '        : false'],
+    'an alias in place of a step': ['      - *checkout'],
+    'an alias in place of a value': ['  other: *build'],
+    'a key in double quotes with an escape in it': ['      - name: Extra', '        "i\\u0066": false'],
+    'steps given on the line of their key': ['    steps: [{ name: Extra, run: echo }]'],
+  };
+  for (const [what, rows] of Object.entries(hidden)) {
+    const found = keyHidingLines(lines(...rows));
+    assert.ok(found.some((row) => row.endsWith(`: ${what}`)), `${what}: ${JSON.stringify(found)}`);
+  }
+  // Each form has its probe here.
+  assert.deepEqual(Object.keys(hidden).sort(), KEY_HIDING_FORMS.map(([what]) => what).sort());
+  // The same forms, written another way.
+  assert.ok(keyHidingLines(lines('      - name: Extra', '        !!str if: false')).some((row) => row.endsWith('after an anchor or a tag')));
+  assert.ok(keyHidingLines(lines('      - name: Extra', '        with: { "if": false }')).some((row) => row.endsWith('inside braces')));
+  assert.ok(keyHidingLines(lines('      - { ? if : false, run: echo }')).some((row) => row.endsWith('with a question mark')));
+  assert.ok(keyHidingLines(lines('      - name: Extra', '        <<: *skipped')).some((row) => row.endsWith('in place of a value')));
+  assert.ok(keyHidingLines(lines('      - # the step follows', '        name: Extra')).some((row) => row.endsWith('starts on the next line')));
+
+  // A line whose first key is `if` is counted however it is indented, dashed or quoted.
+  for (const line of ['        if: false', '      - if: false', '      -  if: false', '    - - if: false', '        "if": false', "        'if' : false", 'if: false']) {
+    assert.ok(FIRST_KEY_IS_IF.test(line), line);
+  }
+  for (const line of ['        run: if [ -f a ]; then exit 1; fi', '          if not ok:', '        name: what if: this', '        iffy: false', '        elif: false']) {
+    assert.ok(!FIRST_KEY_IS_IF.test(line), line);
+  }
 });
