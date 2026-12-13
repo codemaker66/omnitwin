@@ -563,8 +563,9 @@ export function EditorPage(): React.ReactElement {
           void navigate({ pathname: `/plan/${reopening}`, search }, { replace: true });
           return;
         }
-        // The venue lookup leads the critical path, so it is requested first.
-        const venuesRequest = spacesApi.listVenues();
+        // The venue lookup leads the critical path, so it is requested first. The
+        // route started both lists as it matched (PlannerRoute); these join them.
+        const venuesRequest = spacesApi.listVenues({ shared: true });
         const reusableDrafts = startNew ? [] : probeReusableDrafts(draftLookups.signal, isAuthenticated);
         const venues = await venuesRequest;
         if (!isCurrent()) return;
@@ -586,7 +587,7 @@ export function EditorPage(): React.ReactElement {
 
         // The planner header reads this venue once the room opens; start it now.
         prefetchPlannerVenue(venueResolution.venue.id);
-        const spaces = await spacesApi.listSpaces(venueResolution.venue.id);
+        const spaces = await spacesApi.listSpaces(venueResolution.venue.id, { shared: true });
         if (!isCurrent()) return;
         const space =
           spaces.find((s) => s.slug === wantedSpaceSlug)
