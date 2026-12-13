@@ -190,16 +190,24 @@ async function assignedRun(api, request) {
   return run;
 }
 
-async function checkRun(api, request) {
+// Reads the assigned attempt during the evidence wait: true when GitHub reports it
+// in_progress, false when it reports it queued. Any other status ends the wait, and
+// the refusal names the status that was read, so a job log tells it from a changed run
+// or attempt. Only lower-case letters and underscores, at most 32 of them, are repeated in
+// that message; any other value prints as unreadable.
+async function attemptIsRunning(api, request) {
   const run = await assignedRun(api, request);
-  assert(run.status === 'in_progress', 'CI run is no longer the active assigned attempt');
+  if (run.status === 'in_progress') return true;
+  const read = typeof run.status === 'string' && /^[a-z_]{1,32}$/u.test(run.status) ? run.status : 'unreadable';
+  assert(run.status === 'queued', `CI run is no longer the active assigned attempt (status read: ${read})`);
+  return false;
 }
 
 export async function waitForRunStart({ api, assignment, now = Date.now,
   sleep = (ms) => new Promise((done) => setTimeout(done, ms)) }) {
   const deadline = now() + 60_000;
   // A starting job can observe its own workflow as queued while GitHub updates
-  // aggregate status. Only preparation may wait; evidence acceptance stays strict.
+  // aggregate status. Preparation waits a bounded minute for it to read in_progress.
   for (let poll = 0; poll <= 12; poll++) {
     const run = await assignedRun(api, assignment);
     assert(now() <= deadline, 'CI run did not become in_progress within the preparation window');
@@ -218,11 +226,23 @@ export async function prepareDirectory(directory, prepared) {
     requestSha256: sha256(prepared.requestBytes), trustedSha256: sha256(prepared.trustedBytes) }), { flag: 'wx', mode: 0o600 });
 }
 
+const HELD_BACK = 'The CI run read queued, so this poll is held back and nothing is accepted on it. Polling goes on until the run reads in_progress or the request expires.';
+
 export async function waitForEvidence({ api, request, requestBytes, trusted, now = Date.now,
-  sleep = (ms) => new Promise((done) => setTimeout(done, ms)) }) {
+  sleep = (ms) => new Promise((done) => setTimeout(done, ms)),
+  note = (line) => { process.stdout.write(`${line}\n`); } }) {
+  // GitHub has been observed to report the whole run as queued from the moment a later
+  // job of the same attempt is created until that job starts, while this job is still
+  // running (13 December 2026: two to three seconds; how long it lasts when the new job
+  // waits for a runner is not measured). A queued reading therefore holds the poll back
+  // and is not a failure: no status and no receipt is fetched on it, and nothing is
+  // accepted on it. The condition for acceptance is unchanged: evidence is returned only
+  // between two in_progress readings of one poll, one before the status is looked up and
+  // one after the receipt has been verified. The request's expiry bounds the wait.
+  let heldBack = false, told = false;
   while (now() <= instant(request.expiresAt)) {
-    await checkRun(api, request);
-    const status = await matchingStatus(api, request);
+    heldBack = !(await attemptIsRunning(api, request));
+    const status = heldBack ? null : await matchingStatus(api, request);
     if (status !== null) {
       const pointer = validateStatus(status, request, now());
       if (pointer !== null) {
@@ -230,14 +250,21 @@ export async function waitForEvidence({ api, request, requestBytes, trusted, now
         const gitBlobSha = createHash('sha1').update(`blob ${bundleBytes.length}\0`).update(bundleBytes).digest('hex');
         assert(gitBlobSha === pointer.blobSha, 'Git blob identity mismatch');
         const verified = verifyEvidenceBundle({ request, requestBytes, trusted, status, bundleBytes, nowMs: now(), allowExpired: false });
-        await checkRun(api, request);
-        assert(now() <= instant(request.expiresAt), 'GPU request expired before acceptance');
-        return { ...verified, status, bundleBytes };
+        if (await attemptIsRunning(api, request)) {
+          assert(now() <= instant(request.expiresAt), 'GPU request expired before acceptance');
+          return { ...verified, status, bundleBytes };
+        }
+        heldBack = true;
       }
     }
+    // The job's log says why nothing is happening, once for each stretch of held-back polls. A
+    // line that cannot be written must not end the wait.
+    if (heldBack && !told) { try { note(HELD_BACK); } catch { /* the wait goes on */ } }
+    told = heldBack;
     await sleep(Math.min(20_000, Math.max(1, instant(request.expiresAt) - now())));
   }
-  throw new Error('GPU evidence was not received before expiry');
+  throw new Error(heldBack ? 'CI run read queued on the last poll before expiry; GPU evidence was not accepted'
+    : 'GPU evidence was not received before expiry');
 }
 
 async function main(argv = process.argv.slice(2), env = process.env) {

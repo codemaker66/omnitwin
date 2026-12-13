@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { POLICY, parseJson, sha256 } from './verify-receipt.mjs';
@@ -51,7 +52,11 @@ function repack(f) {
   return f;
 }
 function fakeApi(f, status = f.status) {
+  let calls = 0;
   return { get: async (path) => {
+    // No test asks this GitHub for anywhere near so much: a wait that never ends in the code under
+    // test ends here instead of hanging the file.
+    assert.ok(++calls <= 400, 'The waiter made more than 400 API calls');
     if (path.includes('/actions/runs/')) return { id: Number(f.request.runId), run_attempt: Number(f.request.runAttempt),
       repository: { id: f.request.repositoryId }, status: 'in_progress' };
     if (path.includes('/statuses?')) return status === null ? [] : [status];
@@ -74,7 +79,7 @@ test('requires explicit repository/SHA/run/attempt from hosted environment', () 
 test('authenticated synthetic envelope verifies all five raw cases and preserves exact report bytes', () => {
   const f = fixture(); const result = verifyEvidenceBundle(f);
   assert.equal(result.verification.casesPassedOnce, 5);
-  assert.deepEqual(result.resultsBytes, retained);
+  assert.ok(result.resultsBytes.equals(retained));
 });
 test('historical evidence re-verifies after expiry but cannot be newly accepted', () => {
   const f = fixture(); f.nowMs = Date.parse(f.request.expiresAt) + 60_000;
@@ -194,18 +199,206 @@ test('preparation cannot accept an active response returned after its bounded wi
   assert.equal(sleeps, 0);
 });
 
-test('evidence wait still rejects queued immediately before any status or receipt fetch', async () => {
-  const f = fixture(); let calls = 0; let sleeps = 0;
-  await assert.rejects(waitForEvidence({ ...f, now: () => f.nowMs,
-    api: { get: async (path) => {
-      assert.equal(path, `/repos/${REPOSITORY}/actions/runs/${f.request.runId}`); calls++;
-      return { id: 12345, run_attempt: 2, repository: { id: 123 }, status: 'queued' };
-    } }, sleep: async () => { sleeps++; } }), /active assigned attempt/u);
-  assert.equal(calls, 1); assert.equal(sleeps, 0);
+// A GitHub whose run reads follow the given list, one entry per read: the last entry repeats,
+// or with `cycle` the whole list does.
+// An entry is a status, the fields of a reading that differ from the assigned attempt's, or an
+// error for a read that fails. `asked` records, in order, what the waiter asked for.
+function scriptedApi(f, readings, { status = f.status, onRead = () => {}, cycle = false } = {}) {
+  const asked = []; let reads = 0;
+  return { asked, get: async (path) => {
+    // A request lives 25 minutes, and a poll is at most four calls every 20 s: under 400 calls.
+    // A wait that never pauses in the code under test ends here instead of spinning.
+    assert.ok(asked.length < 400, 'The waiter made more than 400 API calls');
+    if (path === `/repos/${REPOSITORY}/actions/runs/${f.request.runId}`) {
+      const entry = readings[cycle ? reads % readings.length : Math.min(reads, readings.length - 1)]; reads++; asked.push('run'); onRead(reads);
+      if (entry instanceof Error) throw entry;
+      return { id: 12345, run_attempt: 2, repository: { id: 123 }, ...(typeof entry === 'object' ? entry : { status: entry }) };
+    }
+    if (path.includes('/statuses?')) { asked.push('statuses'); return status === null ? [] : [status]; }
+    if (path.includes('/git/blobs/')) { asked.push('receipt'); return f.bundleBytes; }
+    throw new Error('Unexpected API call');
+  } };
+}
+// Runs the evidence wait against that GitHub on a clock that only a wait moves, so a wait that
+// pauses without end in the code under test ends here, at the request's expiry, as a refusal.
+// The outcome is kept small on purpose: an accepted result holds the whole evidence bundle,
+// and a failed comparison of it would have the assertion printer write all of it out.
+async function scriptedWait(f, readings, options = {}) {
+  const sleeps = []; const notes = []; const clock = { now: f.nowMs };
+  const api = scriptedApi(f, readings, { ...options, onRead: (reads) => options.onRead?.(reads, clock) });
+  const outcome = await waitForEvidence({ ...f, api, now: () => clock.now, sleep: async (ms) => { sleeps.push(ms); clock.now += ms; },
+    note: options.note ?? ((line) => { notes.push(line); }) })
+    .then((result) => ({ accepted: { casesPassedOnce: result.verification.casesPassedOnce, exactBundle: result.bundleBytes.equals(f.bundleBytes) } }),
+      (error) => ({ refusal: String(error) }));
+  return { outcome, asked: api.asked, sleeps, notes, endedAt: clock.now };
+}
+const ONE_POLL = ['run', 'statuses', 'receipt', 'run'];
+const ACCEPTED = { accepted: { casesPassedOnce: 5, exactBundle: true } };
+const INACTIVE = 'Error: CI run is no longer the active assigned attempt';
+const HELD_NOTE = 'The CI run read queued, so this poll is held back and nothing is accepted on it. Polling goes on until the run reads in_progress or the request expires.';
+const STILL_QUEUED = 'Error: CI run read queued on the last poll before expiry; GPU evidence was not accepted';
+
+test('evidence wait holds a poll back on a queued reading, asking for no status or receipt on it', async () => {
+  const { outcome, asked, sleeps } = await scriptedWait(fixture(), ['queued', 'queued', 'in_progress']);
+  assert.deepEqual(outcome, ACCEPTED);
+  assert.deepEqual(asked, ['run', 'run', ...ONE_POLL]);
+  assert.deepEqual(sleeps, [20_000, 20_000]);
+});
+
+test('evidence verified before a queued reading is not accepted on it: the whole poll is made again', async () => {
+  const { outcome, asked, sleeps } = await scriptedWait(fixture(), ['in_progress', 'queued', 'in_progress', 'in_progress']);
+  assert.deepEqual(outcome, ACCEPTED);
+  assert.deepEqual(asked, [...ONE_POLL, ...ONE_POLL]);
+  assert.deepEqual(sleeps, [20_000]);
+});
+
+test('a run that reads queued on the last poll before expiry is refused, whether or not its evidence had arrived', async () => {
+  for (const [readings, firstPoll] of [[['queued'], ['run']], [['in_progress', 'queued'], ONE_POLL]]) {
+    const f = fixture();
+    const { outcome, asked, sleeps, endedAt } = await scriptedWait(f, readings);
+    assert.deepEqual(outcome, { refusal: STILL_QUEUED });
+    assert.equal(endedAt, Date.parse(f.request.expiresAt) + 1);
+    assert.deepEqual(asked.slice(0, firstPoll.length), firstPoll);
+    assert.ok(asked.length > firstPoll.length && asked.slice(firstPoll.length).every((call) => call === 'run'));
+    assert.ok(sleeps.length > 2 && sleeps.slice(0, -2).every((ms) => ms === 20_000));
+  }
+});
+
+test('evidence verified on every poll but always followed by a queued reading is refused as queued, not as missing', async () => {
+  const { outcome, asked } = await scriptedWait(fixture(), ['in_progress', 'queued'], { cycle: true });
+  assert.deepEqual(outcome, { refusal: STILL_QUEUED });
+  assert.equal(asked.length % 4, 0);
+  for (let poll = 0; poll < asked.length; poll += 4) assert.deepEqual(asked.slice(poll, poll + 4), ONE_POLL);
+});
+
+test('missing evidence is still reported as missing after a queued reading has passed', async () => {
+  const { outcome, asked } = await scriptedWait(fixture(), ['queued', 'in_progress'], { status: null });
+  assert.deepEqual(outcome, { refusal: 'Error: GPU evidence was not received before expiry' });
+  assert.deepEqual(asked.slice(0, 4), ['run', 'run', 'statuses', 'run']);
+  assert.ok(!asked.includes('receipt'));
+});
+
+for (const status of ['completed', 'cancelled', 'waiting', 'pending', 'requested', undefined]) {
+  test(`evidence wait holds nothing back for non-queued status ${status}, and names the status it read`, async () => {
+    for (const [readings, expected, waits] of [
+      [[status], ['run'], 0],
+      [['in_progress', status], ONE_POLL, 0],
+      [['queued', status], ['run', 'run'], 1],
+    ]) {
+      const { outcome, asked, sleeps } = await scriptedWait(fixture(), readings);
+      assert.deepEqual(outcome, { refusal: `${INACTIVE} (status read: ${status ?? 'unreadable'})` });
+      assert.deepEqual(asked, expected); assert.equal(sleeps.length, waits);
+    }
+  });
+}
+
+test('a status that is not lower-case letters and underscores, at most 32, is not repeated in the job log', async () => {
+  for (const status of ['IN_PROGRESS', 'QUEUED', 'in progress', 'queued\n::error::forged', 'x'.repeat(33), '', 7, null, {}]) {
+    const { outcome, asked, sleeps } = await scriptedWait(fixture(), [{ status }]);
+    assert.deepEqual(outcome, { refusal: `${INACTIVE} (status read: unreadable)` });
+    assert.deepEqual(asked, ['run']); assert.equal(sleeps.length, 0);
+  }
+});
+
+for (const change of [{ id: 999 }, { run_attempt: 3 }, { repository: { id: 999 } }]) {
+  test(`evidence wait rejects a changed identity on or after a queued reading: ${JSON.stringify(change)}`, async () => {
+    for (const [readings, expected, waits] of [
+      [[{ status: 'queued', ...change }], ['run'], 0],
+      [['queued', { status: 'in_progress', ...change }], ['run', 'run'], 1],
+      [['queued', { status: 'queued', ...change }], ['run', 'run'], 1],
+      [['in_progress', { status: 'queued', ...change }], ONE_POLL, 0],
+      [['in_progress', { status: 'in_progress', ...change }], ONE_POLL, 0],
+    ]) {
+      const { outcome, asked, sleeps } = await scriptedWait(fixture(), readings);
+      assert.deepEqual(outcome, { refusal: INACTIVE });
+      assert.deepEqual(asked, expected); assert.equal(sleeps.length, waits);
+    }
+  });
+}
+
+test('an in_progress reading that arrives after expiry cannot accept verified evidence', async () => {
+  const f = fixture(); const expiry = Date.parse(f.request.expiresAt);
+  const { outcome, asked } = await scriptedWait(f, ['in_progress'],
+    { onRead: (reads, clock) => { if (reads === 2) clock.now = expiry + 1; } });
+  assert.deepEqual(outcome, { refusal: 'Error: GPU request expired before acceptance' });
+  assert.deepEqual(asked, ONE_POLL);
+});
+
+test('the second reading of a poll comes after verification: a bad receipt is refused before the run is read again', async () => {
+  const f = fixture(); f.status = { ...f.status, description: `sha256:${'0'.repeat(64)}` };
+  const { outcome, asked } = await scriptedWait(f, ['in_progress', 'completed']);
+  assert.deepEqual(outcome, { refusal: 'Error: Evidence bundle digest mismatch' });
+  assert.deepEqual(asked, ['run', 'statuses', 'receipt']);
+});
+
+test('a receipt whose bytes are not the blob its status names is refused before the run is read again', async () => {
+  const f = fixture(); f.bundleBytes = Buffer.concat([f.bundleBytes, Buffer.from(' ')]);
+  const { outcome, asked } = await scriptedWait(f, ['in_progress', 'completed']);
+  assert.deepEqual(outcome, { refusal: 'Error: Git blob identity mismatch' });
+  assert.deepEqual(asked, ['run', 'statuses', 'receipt']);
+});
+
+test('a status still pending at expiry is reported as evidence not received, and no receipt is fetched', async () => {
+  const f = fixture();
+  const { outcome, asked } = await scriptedWait(f, ['in_progress'], { status: { ...f.status, state: 'pending' } });
+  assert.deepEqual(outcome, { refusal: 'Error: GPU evidence was not received before expiry' });
+  assert.ok(asked.length > 100 && asked.length % 2 === 0);
+  assert.ok(asked.every((call, at) => call === (at % 2 === 0 ? 'run' : 'statuses')));
+});
+
+test('a run read that fails ends the wait at once: a failed read is not a queued reading', async () => {
+  const failed = () => new Error('GitHub read failed (502)');
+  for (const [readings, expected, waits] of [
+    [[failed()], ['run'], 0],
+    [['in_progress', failed()], ONE_POLL, 0],
+    [['queued', failed()], ['run', 'run'], 1],
+  ]) {
+    const { outcome, asked, sleeps } = await scriptedWait(fixture(), readings);
+    assert.deepEqual(outcome, { refusal: 'Error: GitHub read failed (502)' });
+    assert.deepEqual(asked, expected); assert.equal(sleeps.length, waits);
+  }
+});
+
+test('the job log says once that polls are being held back, and again only after a poll that was not', async () => {
+  // Two queued readings in a row are one stretch; a poll that is not held back ends it.
+  const one = await scriptedWait(fixture(), ['queued', 'queued', 'in_progress']);
+  assert.deepEqual(one.outcome, ACCEPTED); assert.deepEqual(one.notes, [HELD_NOTE]);
+  const afterVerification = await scriptedWait(fixture(), ['in_progress', 'queued', 'in_progress', 'in_progress']);
+  assert.deepEqual(afterVerification.outcome, ACCEPTED); assert.deepEqual(afterVerification.notes, [HELD_NOTE]);
+  const two = await scriptedWait(fixture(), ['queued', 'in_progress', 'queued', 'in_progress'], { status: null });
+  assert.deepEqual(two.outcome, { refusal: 'Error: GPU evidence was not received before expiry' });
+  assert.deepEqual(two.notes, [HELD_NOTE, HELD_NOTE]);
+  const none = await scriptedWait(fixture(), ['in_progress']);
+  assert.deepEqual(none.outcome, ACCEPTED); assert.deepEqual(none.notes, []);
+});
+
+test('a note that cannot be written does not end the wait', async () => {
+  const { outcome, asked } = await scriptedWait(fixture(), ['queued', 'in_progress'], { note: () => { throw new Error('write EPIPE'); } });
+  assert.deepEqual(outcome, ACCEPTED); assert.deepEqual(asked, ['run', ...ONE_POLL]);
+});
+
+test('with no note given, the held-back poll is said in one line on the job\'s standard output', () => {
+  // The real default, in a process of its own: the first reading is queued, and the pause that
+  // would follow ends the script.
+  const script = `import { waitForEvidence } from ${JSON.stringify(new URL('./hosted-gate.mjs', import.meta.url).href)};
+    const request = { runId: '7', runAttempt: '1', repositoryId: 3, expiresAt: '2999-01-01T00:00:00.000Z' };
+    const api = { get: async () => ({ id: 7, run_attempt: 1, repository: { id: 3 }, status: 'queued' }) };
+    await waitForEvidence({ api, request, now: () => 0, sleep: async () => { throw new Error('stop after the note'); } })
+      .catch((error) => { process.stderr.write(error.message); });`;
+  const run = spawnSync(process.execPath, ['--input-type=module', '-e', script], { encoding: 'utf8', timeout: 30_000 });
+  assert.deepEqual({ status: run.status, stdout: run.stdout, stderr: run.stderr }, { status: 0, stdout: `${HELD_NOTE}\n`, stderr: 'stop after the note' });
+});
+
+test('a worker failure published while the run reads queued is refused on the next in_progress reading', async () => {
+  const f = fixture();
+  const { outcome, asked, sleeps } = await scriptedWait(f, ['queued', 'in_progress'], { status: { ...f.status, state: 'failure' } });
+  assert.deepEqual(outcome, { refusal: 'Error: GPU worker reported failure' });
+  assert.deepEqual(asked, ['run', 'run', 'statuses']); assert.deepEqual(sleeps, [20_000]);
 });
 test('wait accepts only fetched content-addressed raw evidence while the attempt is live', async () => {
-  const f = fixture(); const result = await waitForEvidence({ ...f, api: fakeApi(f), now: () => f.nowMs });
-  assert.equal(result.verification.casesPassedOnce, 5); assert.deepEqual(result.bundleBytes, f.bundleBytes);
+  const f = fixture(); const result = await waitForEvidence({ ...f, api: fakeApi(f), now: () => f.nowMs,
+    sleep: async () => { throw new Error('A live attempt whose evidence is published needs no wait'); } });
+  assert.equal(result.verification.casesPassedOnce, 5); assert.ok(result.bundleBytes.equals(f.bundleBytes));
 });
 test('reader forbids arbitrary hosts/redirect following and does not expose token in failures', async () => {
   let options;
