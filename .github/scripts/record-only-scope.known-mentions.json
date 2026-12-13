@@ -1,5 +1,5 @@
 {
-  "about": "Lines of code and config outside docs/ that name the record files, name docs as a folder, or glob docs/ or markdown files, and that have been looked at: none is a check that reads the record files. .github/scripts/record-only-scope.test.mjs refuses any such line that is not here, by its own words. Add a line only with the reason it is not a check reading the records.",
+  "about": "Lines of code and config outside docs/ that could be a check reading the record files, and that have been looked at: none is. They name the record files, name docs or docs/state as a folder, glob or pattern docs/, or pick out markdown files. .github/scripts/record-only-scope.test.mjs refuses any such line that is not here, by its own words, and any line here that has gone from its file. Add a line only with the reason it is not a check reading the records.",
   "files": {
     ".dockerignore": {
       "why": "Keeps the docs folder and markdown files out of what the API image is built from. It reads nothing.",
@@ -24,6 +24,12 @@
         "const head = repo.commit({ 'docs/note.md': 'note\\n' }, 'docs');"
       ]
     },
+    ".github/scripts/package-scope.test.mjs": {
+      "why": "Leaves markdown out of its search for one package reading the other: prose is not a check. It lists no record file and reads none.",
+      "lines": [
+        "const listed = spawnSync('git', ['grep', '-I', '-n', '-z', '-E', pattern, '--', ...paths, ':(exclude,glob)**/*.md'],"
+      ]
+    },
     ".railwayignore": {
       "why": "Keeps the docs folder out of what is sent to the API host. It reads nothing.",
       "lines": [
@@ -40,6 +46,24 @@
       "why": "The last line of an HTML comment that says where a measurement was written down.",
       "lines": [
         "more than they saved (measured 2026-09-24, docs/sessions). -->"
+      ]
+    },
+    "packages/web/scripts/verify-card-review.mjs": {
+      "why": "Reads the text files of the published card collection under packages/web/public for private data. It opens nothing under docs/.",
+      "lines": [
+        "if (['.html','.js','.json','.css','.md','.txt','.svg'].includes(extname(path))) {"
+      ]
+    },
+    "packages/web/scripts/verify-poster-review.mjs": {
+      "why": "Reads the text files of the published poster selections under packages/web/public for private data. It opens nothing under docs/.",
+      "lines": [
+        "if (['.html', '.js', '.json', '.css', '.md', '.txt', '.svg'].includes(extname(path))) {"
+      ]
+    },
+    "packages/web/src/__tests__/public-claim-guard.test.ts": {
+      "why": "The claim guard reads markdown only under the roots it lists: the web app, the root README and named API and types files. None is under docs/. A root added under docs/ would be a new line here.",
+      "lines": [
+        "\".md\","
       ]
     },
     "tools/credit-runner/src/__tests__/project-rules.test.ts": {
@@ -79,7 +103,9 @@
       "why": "The night run refuses a patch that touches these paths. It matches their names and opens no file.",
       "lines": [
         "{ pattern: /^docs\\/state\\/tasks\\.md$/iu, label: \"shared task ledger\", paths: \"docs/state/tasks.md\" },",
-        "{ pattern: /^docs\\/sessions\\//iu, label: \"session log\", paths: \"anything under docs/sessions/\" },"
+        "{ pattern: /^docs\\/sessions\\//iu, label: \"session log\", paths: \"anything under docs/sessions/\" },",
+        "pattern: /(^|\\/)(AGENTS|AGENTS\\.override|CLAUDE|CLAUDE\\.local)\\.md$/iu,",
+        "{ pattern: /^(GOAL\\.md$|goals\\/)/iu, label: \"agent goals\", paths: \"GOAL.md and anything under goals/ at the root\" },"
       ]
     },
     "tools/credit-runner/src/project-rules.ts": {

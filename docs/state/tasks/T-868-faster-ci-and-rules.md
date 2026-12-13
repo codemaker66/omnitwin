@@ -1,6 +1,6 @@
 # T-868: faster CI and the rule edits that go with it
 
-- Status: the first part is done; the second part is in review (below)
+- Status: the first and second parts are done, and the release review's follow-ups on the second part are below. The third part, the two package paths, ships with the pull request that carries its section below.
 - Impact: 4. Effort: 3 days. Dependencies: none.
 - Source: the founder's request of 10 December 2026 to find why a requested change takes hours, and his choice of the CI and rule fixes from the measurement. On 12 December 2026 he asked for the second part: the review's follow-ups and a shorter full run.
 
@@ -9,20 +9,69 @@
 - #574, merged 11 December 2026 as ebf628e9e. The required Test check runs as four parallel jobs, and a job named Test passes only when all four did. A pull request that changes nothing but the record files skips every other job. Its own run took 17.4 minutes; the 166 pull-request runs of the week before took a median of 32.8.
 - #577, merged 11 December 2026 as 6d823731c. A quick or local-only change stays local. Small changes take a short path. Each task keeps one record file. Routine work runs at high effort.
 - #579, merged 11 December 2026 as e96a81e2b. This file: the first pull request of records alone.
+- #583, merged 13 December 2026 as 5d08bb04f. The API's Vitest runs in four shards and the browser cases in eight shards sized by measured time, each set behind a check that its shards together ran every required test exactly once. A full run by itself took 8.7 to 10.9 minutes, against 17.6 before it.
 
-## The second part: the review's follow-ups and a shorter full run (#583, in review)
+## The second part: the review's follow-ups and a shorter full run (#583)
 
 Where the time went, measured on master's run 48903715857 (17.6 minutes):
 
 - The API's Vitest was one job of 17.4 minutes. Its 458 test files ran one after another, and their tests took four and a half minutes of that; the rest was the start of each file.
 - The four browser shards took 5.4, 13.1, 14.6 and 10.2 minutes, and the release gate another minute after the slowest. Playwright cuts the cases into shards by count, and the slow cases sit together.
 
-What the pull request changes:
+What the pull request changed:
 
 - The API's Vitest runs in four shards, each a job with its own PostgreSQL service. Each shard checks the required PostgreSQL suites in its own report, and a new job requires every one of them to have run every test in exactly one shard.
 - The browser cases run in eight shards. Each is given a share of the cases, chosen from measured times so that no shard holds far more than the rest. The browser release gate still requires every case that needs no GPU from the shards, each once.
 - The browser shards start once the gate tooling has passed, and the dependency audit no longer installs packages it does not read. A full run by itself then uses every hosted runner that may run at once.
 - The release review's follow-ups on #574: the records-only path is taken only for a pull request into the default branch; a tooling test fails on a line of code or config outside `docs/` that could be a check reading the record files and has not been looked at; and the comments it asked to be reworded are reworded.
+
+## The release review's follow-ups on the second part
+
+- The search for anything able to read the record files also finds relative paths to `docs`, brace and star globs, and markdown chosen by a quoted ending or a pattern. The five lines it newly finds are listed with the reason each is harmless.
+- A line that starts with `#` is passed over as a comment in JavaScript or TypeScript only when it starts `#!` or `# `, or is a bare `#`, so a private field is searched.
+- The step-condition test also sees a quoted `if` key and refuses a step written on one line in braces. An API test shard's upload fails when it has no files.
+- Workflow comments that said more than the workflow does are corrected.
+
+## The third part: a web-only or an API-only pull request skips the other side's jobs
+
+The founder chose fast paths for web-only and API-only changes (12 December 2026).
+
+What it does:
+
+- A pull request into the default branch that leaves `.github` alone and changes only plain files of `packages/web/` skips the API's jobs: the database gates, the four API shards, the check across them and the API image.
+- One that changes only plain files of `packages/api/` skips the web app's two test shards, the eight browser shards, the GPU scope job and the browser release gate.
+- Lint, typecheck, build, the audit, the smaller packages' tests, the gate tooling and the survey tools run on both. A push is always run in full, and so is every other change.
+- `.github/scripts/package-scope.mjs` holds the rule. It names in `LEFT_IN_FULL_SCOPE` every file or folder that a skipped job reads in the other package, and a change to one of them runs every job. So does a git attributes file in either package, or a second manifest at the top of one.
+- For an API-only change the scope job runs the committed-source policy in the release gate's place, the rule refuses the path when the GPU scope rule asks for a GPU run, and `Test` now needs the gate tooling job.
+- The six required check names are unchanged.
+
+Measured, in runner time (the sum of every job's running time):
+
+| Run | Jobs that ran | Runner time |
+|---|---|---|
+| Full: 49003534701, 49007290488, 49029792188 | 28 | 108.5, 116.1 and 116.8 minutes |
+| Web only: 49036162579 | 21 | 78.4 minutes |
+| API only: 49036287969 | 16 | 42.6 minutes (the run ended in 7.5 minutes) |
+| Web only, on the final change joined to the second part's follow-ups: 49051903722 | 21 | 84.1 minutes |
+| API only, on the same: 49051906611 | 16 | 40.9 minutes (the run ended in 8.0 minutes) |
+| Records only: 49036174211 | 2 | 0.5 minutes |
+
+In the three full runs the API-side jobs took 25 to 28 minutes of runner time (23 to 24 percent) and the web-side jobs 64 to 71 (59 to 61 percent). A full run is no shorter than before: the browser path still sets its length.
+
+Checked:
+
+- **What the skipped jobs read.** In full run 49029792188 (#587, closed without merging) each of the seventeen skipped jobs that open the packages' files ran beside a kernel watcher on every folder of the other package. The two skipped jobs that were not watched open no package file: the check across the API shards checks out `.github/scripts` alone, and the GPU scope job compares git objects, whose answer the package rule asks itself. The API-side jobs opened nothing under `packages/web` but `package.json` and the eight files of `public/splats/reception/`. The web-side jobs opened nothing under `packages/api` but `package.json`, the nine files of `emails/`, `src/services/email-templates.tsx`, `src/services/hallkeeper-pdf-v2.ts`, `src/services/layout-planning-policy.ts`, `src/routes/public-configs.ts` and `src/__tests__/fixtures/served-wedding-sheet.json`; the browser shards and the release gate opened only `package.json`. Those are the paths in `LEFT_IN_FULL_SCOPE`. A watcher does not see a check of whether a path exists.
+- **The search that keeps it true.** A tooling test searches both packages and the `Dockerfile` for a line that could be one package reading the other, and fails on one that is not listed in `.github/scripts/package-scope.known-reads.json`. It finds 25 lines in 14 files, and it holds every kept-out name to the tracked tree. Between 12 October and 12 December 2026, 1,834 commits on master touched the two packages or the `Dockerfile`; four added a line the search finds, three of them the cross-reads it exists to catch.
+- **The paths, live.** Four pull requests against throwaway bases that stand in for the default branch (#588 to #591, closed without merging). The last, the scope-failure proof, used a base of its own, which also adds a step that fails after the scope job has decided. Web only: the seven API-side jobs skipped, `Test` and the release gate passed, `API Native Image` skipped and the other five required checks succeeded. API only: the twelve web-side jobs skipped, `Test` passed, `Browser release gate` skipped and the other five required checks succeeded. Records only: unchanged. A scope job that decided "web only" and then failed (run 49036624341): every job that needs it was skipped, `Test` failed and the release gate ran and refused.
+- **The paths again, after both reviews.** The web-only and API-only proofs ran once more on the final change joined to the second part's follow-ups (#593 and #594, closed without merging). Each took its path with the same skips and the same six required checks. The gate tooling job ran on the hosted runner's git 2.56.1: 394 of 394 gate tests and 82 of 82 scope tests, none skipped.
+- **Planted faults.** 111, each noticed by a tooling test, run on the tree of this pull request. 36 in the workflow's wiring (a skip tied to the wrong answer or to none, a job skipped on the wrong side, `Test` without the tooling job, a tooling command narrowed), 17 in `Test`'s verdict, 43 in the rule, the list, the `Dockerfile` check and the search, and 15 planted in the tracked tree itself (a new cross-read in each form, a listed line that has gone, a kept-out path misspelt, an attributes file that hides a reader).
+- **Review.** An independent adversarial review of the first version found no blocker and nothing major: no way for an untested change to read as passed, and the kept-out files confirmed by a search of its own. Its four minor points and four nits, all about keeping the boundary true later, were fixed. Its check of the fixes found two minor slips in the fixes themselves and four nits, which were fixed too.
+
+Limits:
+
+- The search cannot find a walk that names nothing, or a path put together from parts it does not know. Review holds those.
+- Lint, typecheck and build still run whole on both paths.
+- The proof runs used bases that differ from the workflow in three lines (each names itself as the default branch, accepts pull requests into itself, and one test line follows). The base of the scope-failure proof (#591) differs in more: it also adds the step that fails after deciding, and the test line that allows for it.
 
 ## Checked
 
@@ -38,7 +87,10 @@ What the pull request changes:
   - The browser shards took 5.3 to 6.8 minutes and the release gate one more; their test steps took 244 to 326 seconds, against 231 to 434 in the first run.
   - The API shards took 3.1 to 6.5 minutes. Lint, one job, took 7.6.
   - Runner time was 108.5 minutes.
-- An independent review of the first commit found no way for an untested change to read as passed, and its check of the second found none either. Its smaller points are fixed in the second and third commits: the search for readers of the record files is wider and passes a line by its own words; the web app's shard count and every step-level condition are held by tests; and the check across the API shards can no longer exit having checked nothing. Twelve faults planted in a copy of the workflow are each noticed by a tooling test.
+- An independent review of the first commit found no way for an untested change to read as passed, and its check of the second found none either. Its smaller points are fixed in the second and third commits: the search for readers of the record files is wider and passes a line by its own words; the web app's shard count and every step-level condition are held by tests; and the check across the API shards can no longer exit having checked nothing. One case stayed open then, a private field passed over as a comment; it is fixed in the release review's follow-ups on the second part, above. Sixteen faults planted in a copy of the workflow are each noticed by a tooling test.
+- The head's own run, 49007290488, was green in 10.9 minutes with the runners to itself. The test steps of browser shards 3, 7 and 8 took 371, 421 and 434 seconds, against 244, 297 and 285 in the second run on the same cases and shares, so a full run by itself takes about 9 to 11 minutes. Runner time was 116.1 minutes.
+- The release review passed #583 at that head with no blocker. Over 10,965 layouts of the shard reports, the check across the API shards gave no false pass, and the head's run ran the same 458 test files as master's single job, none twice.
+- With the follow-ups, nineteen planted faults are each noticed: the sixteen, a quoted `if` key, a step written in braces, and an upload that only warns when it has no files.
 
 ## Notes
 
@@ -48,4 +100,4 @@ What the pull request changes:
 
 ## Open
 
-- Whether a pull request that touches only the web app, or only the API, should skip the other's jobs. It would not shorten one run, since the browser path sets its length, but it would free runners while several runs are in flight. It needs a second scope decision that both Test and the browser release gate would have to honour, so it is left for a pull request of its own.
+- The first web-only and API-only pull requests after the merge are the first to take their paths against master itself. Note their runs here, with the merge commit of the third part.
