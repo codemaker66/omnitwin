@@ -73,6 +73,11 @@ Limits:
 - Lint, typecheck and build still run whole on both paths.
 - The proof runs used bases that differ from the workflow in three lines (each names itself as the default branch, accepts pull requests into itself, and one test line follows). The base of the scope-failure proof (#591) differs in more: it also adds the step that fails after deciding, and the test line that allows for it.
 
+## The release review's follow-ups on the third part
+
+- The search for anything able to read the record files no longer lists what may follow `docs` or `docs/`: it finds everything there but a plain path name. So it also finds a glob or a shell word below `docs/state`, `docs/` in a pattern with its slash escaped or anchored, a path ended by a bracket or a semicolon, and markdown picked out by a pattern with a group of endings. The three lines it newly finds are listed with the reason each is harmless. An ending compared without its dot stays outside the search, and its text says so.
+- The test that lists every step-level condition counts every line whose first key is `if`, however it is dashed. It refuses nine YAML forms in which a key could stand where that test does not look, among them a bare dash with its mapping on the next line, an alias, an anchor and a key spelled with an escape.
+
 ## Checked
 
 - A failed scope job fails Test and the browser release gate: #576 (closed without merging), run 48643507232.
@@ -91,6 +96,7 @@ Limits:
 - The head's own run, 49007290488, was green in 10.9 minutes with the runners to itself. The test steps of browser shards 3, 7 and 8 took 371, 421 and 434 seconds, against 244, 297 and 285 in the second run on the same cases and shares, so a full run by itself takes about 9 to 11 minutes. Runner time was 116.1 minutes.
 - The release review passed #583 at that head with no blocker. Over 10,965 layouts of the shard reports, the check across the API shards gave no false pass, and the head's run ran the same 458 test files as master's single job, none twice.
 - With the follow-ups, nineteen planted faults are each noticed: the sixteen, a quoted `if` key, a step written in braces, and an upload that only warns when it has no files.
+- For the follow-ups on the third part, seven more faults were planted that hide a step's condition in another YAML form. Six of them passed the earlier test unseen; all seven are noticed now, with the nineteen before them. Each of the search's twelve forms and of the nine refused YAML forms is held by a probe: weakened one at a time, and with the six narrower forms of before put back, 27 of 27 are noticed.
 
 ## Notes
 
