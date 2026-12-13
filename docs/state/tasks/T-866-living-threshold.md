@@ -51,4 +51,11 @@ Other rooms wait only for the room and the frames. The 16 s ceiling counts visib
 - **The clip's download (F2).** First the A/B: clip against no clip, on throttled links. Then the byte savers: a staged start, tiers by form factor, Save-Data, and the planner's arrival only. This is the fix forward's second part.
 - **AP6.** The arrival's code is in every route's first download. It should load for planner addresses only, with a gzip budget for the entry.
 - **AL4.** Dismiss on the current read's failure (`failedHere`) once #569 lands.
-- **Browser evidence still owed:** AL1 on `/plan/:code` with the room read delayed; the lift's GPU timestamps and a canvas grab at the lift (AX7); a background tab (AH2).
+- **AP7, with the clip.** Keep a clip's failure for the whole arrival, and clear its source when the curtain unmounts.
+- **AH10.** Record the arrival's exception in the activity convention: scenery behind the shared indicator, at the founder's direction, with its keyframe list. Give the event link's loading screens the arrival's dark look.
+- **AL5.** #585 begins a new arrival for each bootstrap and layout load in the same page. A test of the slate's room switch is still owed.
+- **Browser evidence still owed:**
+  - AL1 on `/plan/:code` with the room read delayed;
+  - the lift's GPU timestamps and a canvas grab at the lift (AX7);
+  - a background tab (AH2);
+  - a screen reader's reading of the one announcer (AH9).
