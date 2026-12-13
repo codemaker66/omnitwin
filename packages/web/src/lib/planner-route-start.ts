@@ -48,8 +48,19 @@ export function plannerBootstrapAddress(address: PlannerRouteAddress): boolean {
   return address.code === undefined && !new URLSearchParams(address.search).has("eventId");
 }
 
-/** Starts the drawn hall's first files, when the size it will take is already certain. */
+/** Whether the browser says Data Saver is on (Chrome's navigator.connection); false where it cannot say. */
+function dataSaverOn(): boolean {
+  const connection: unknown = (navigator as { readonly connection?: unknown }).connection;
+  return typeof connection === "object" && connection !== null && "saveData" in connection && connection.saveData === true;
+}
+
+/**
+ * Starts the drawn hall's first files, when the size it will take is already
+ * certain. With Data Saver on they are left to the hall, which fetches them
+ * only once it is drawn, as the front door's background fetch is skipped.
+ */
 function startGrandHallFiles(reading: GpuReading): void {
+  if (dataSaverOn()) return;
   const quality = earlyHallPhotoQuality(deviceFormFactor(currentDeviceContext()), reading);
   if (quality !== null) startHallSurveyFiles(hallSurveyStartFiles(quality));
 }

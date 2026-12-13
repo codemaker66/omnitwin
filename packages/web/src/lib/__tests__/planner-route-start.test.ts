@@ -132,6 +132,19 @@ describe("the Grand Hall's first files", () => {
     expect(startHallSurveyFiles).toHaveBeenCalledWith(hallSurveyStartFiles(0.5));
   });
 
+  it("are left to the hall when Data Saver is on, as the front door's background fetch is", async () => {
+    Object.defineProperty(navigator, "connection", { configurable: true, value: { saveData: true } });
+    try {
+      startPlannerRoute(plan("?space=grand-hall"));
+      await settle();
+      // The shared reads still start; only the speculative downloads wait for the hall.
+      expect(spaces.listSpaces).toHaveBeenCalled();
+      expect(startHallSurveyFiles).not.toHaveBeenCalled();
+    } finally {
+      delete (navigator as { connection?: unknown }).connection;
+    }
+  });
+
   it("start for plain /plan, which opens the Grand Hall by default", async () => {
     startPlannerRoute(plan());
     await settle();
