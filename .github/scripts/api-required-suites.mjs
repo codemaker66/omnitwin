@@ -12,7 +12,8 @@ import { pathToFileURL } from 'node:url';
 // suite that did not run in full, or disagrees with the others about which suites are
 // required is refused, and so is a required suite that no shard ran or that two shards ran.
 //
-// The receipts are taken from the newest attempt of each shard's job in this run. GitHub
+// The receipts are taken from the newest attempt of each shard's job that left an artifact
+// in this run. A shard that succeeds always leaves one: its upload fails without files. GitHub
 // lets a failed job be run again by itself, and the shards that passed are not run again.
 // Where the later attempt is handed their receipts, those stand, as their job results do.
 // Where it is not (the receipts are kept seven days, and GitHub does not promise an earlier

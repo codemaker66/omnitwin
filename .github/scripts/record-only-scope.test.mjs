@@ -633,8 +633,9 @@ test('the Test job passes only when every part did what the scope job\'s one cle
 // A records-only pull request skips every check but the committed-source policy, which the scope
 // job itself runs. That is safe only while none of the skipped checks reads the record files. So
 // a line of code or config outside docs/ that could be such a read is refused here until someone
-// has looked at it: a line that names the record files, names docs as a folder by itself, or
-// globs docs/ or markdown files.
+// has looked at it: a line that names the record files, names docs or docs/state as a folder
+// (by itself or at the end of a relative path), globs or patterns docs/, or picks out markdown
+// files by a glob, a quoted `.md` or a pattern that ends in it.
 //
 // record-only-scope.known-mentions.json lists the lines that have been looked at, by their own
 // words, each file with the reason its lines are not a check reading the records. A line that is
@@ -643,14 +644,21 @@ test('the Test job passes only when every part did what the scope job\'s one cle
 // searched, and nor is markdown: prose is not a check.
 //
 // A search cannot find a walk that names nothing: a tool handed the whole repository, or every
-// tracked file. Review holds those.
+// tracked file. Nor can it find a path put together from parts it does not know. Review holds
+// those.
 const QUOTE = '["\'`]';
+const ENDS = '(["\'`[:space:]]|$)';
 const RECORD_MENTION = [
   String.raw`docs[\\/]+(sessions|state[\\/]+tasks)`, // the record files, by name
-  String.raw`docs[\\/]+\*`, // a glob under docs/
+  String.raw`docs[\\/]+[*{(]`, // a glob or a pattern under docs/
   `${QUOTE}docs[\\\\/]*${QUOTE}`, // docs as a path segment by itself
   String.raw`(^|[[:space:]])docs[\\/]*([[:space:]]|$)`, // docs as an argument by itself
+  `[\\\\/]docs[\\\\/]*${ENDS}`, // docs at the end of a relative path
+  `docs[\\\\/]+state[\\\\/]*${ENDS}`, // the folder that holds the task list
   String.raw`\*\.md`, // a glob of markdown files
+  String.raw`[{,]md[,}]`, // markdown among the kinds in a brace glob
+  `${QUOTE}\\.md${QUOTE}`, // `.md` as a file ending by itself
+  String.raw`\\\.md\$`, // a pattern for names that end in .md
 ].join('|');
 // The rule, its tests and the list of lines that have been looked at name the record files
 // throughout. A pull request that changes one of them changes .github, so it runs in full.
@@ -658,14 +666,19 @@ const NAMES_THEM_THROUGHOUT = new Set(['.github/scripts/record-only-scope.mjs', 
   '.github/scripts/record-only-scope.known-mentions.json']);
 const KNOWN_MENTIONS = JSON.parse(readFileSync(join(HERE, 'record-only-scope.known-mentions.json'), 'utf8')).files;
 
+const SCRIPT_FILE = /\.(?:[cm]?js|jsx|[cm]?ts|tsx)$/u;
+
 /**
  * A line that is a comment from its first character. A star counts only where it opens or
  * carries on a block comment, so that a glob such as `*.md` at the start of a line is searched.
- * Two dashes count only in SQL: elsewhere they continue a command.
+ * Two dashes count only in SQL: elsewhere they continue a command. A hash opens a comment in
+ * YAML, shell and the like; in JavaScript and TypeScript it opens a private field, so there it
+ * counts only as `#!`, by itself or before a space.
  */
 function isCommentLine(path, text) {
-  if (/^(?:\/\/|#|\/\*|<!--)/u.test(text)) return true;
+  if (/^(?:\/\/|\/\*|<!--)/u.test(text)) return true;
   if (/^\*(?:[\s/]|$)/u.test(text)) return true;
+  if (text.startsWith('#')) return SCRIPT_FILE.test(path) ? /^#(?:!|\s|$)/u.test(text) : true;
   return path.endsWith('.sql') && /^--(?:\s|$)/u.test(text);
 }
 
@@ -744,8 +757,17 @@ test('the search finds the ways a check could read the record files, and leaves 
     'packages/web/README.md': 'Decisions are in docs/sessions/ and docs/state/tasks.md.\n',
     'docs/engineering/README.md': 'The records are docs/sessions/ and docs/state/tasks.md.\n',
     'docs/tools/check.mjs': 'const records = "docs/state/tasks.md";\n',
+    // docs or docs/state at the end of a relative path, and docs/ in a brace glob or a pattern.
+    'tools/lint/relative.mjs': 'const ROOTS = ["../../docs", "./docs/"];\nconst there = resolve(here, "../../docs");\nconst state = join(root, "docs/state");\n'
+      + 'const both = "docs/{sessions,state}/**";\nconst logs = /^docs\\/(sessions|state\\/tasks)\\//u;\n',
+    'tools/lint/state.sh': '#!/bin/sh\n# lists docs/state\ngit ls-files docs/state\n',
+    // Markdown picked out by a brace glob, a quoted ending or a pattern.
+    'tools/lint/markdown.ts': 'const all = "**/*.{md,mdx}";\nconst prose = files.filter((file) => file.endsWith(".md"));\nconst MARKDOWN = /\\.md$/u;\n',
+    'tools/lint/format.yml': 'steps:\n  - run: npx prettier --check "**/*.{ts,md}"\n',
+    // A private field is code: a line that starts with a hash is a comment only outside JavaScript and TypeScript.
+    'tools/lint/fields.ts': '#!/usr/bin/env node\n# docs/sessions in a heading\nclass Reader {\n  #root = "docs/sessions";\n  #walk = readdirSync(join(ROOT, "docs"));\n}\n',
     // Another folder under docs/, and the word inside a longer one, are not the records.
-    'packages/web/src/plain.ts': 'const other = "docs/plan/next.md";\nexport const mydocs = "documents";\nimport { docsUrl } from "./docs-url.js";\n',
+    'packages/web/src/plain.ts': 'const other = "docs/plan/next.md";\nexport const mydocs = "documents";\nimport { docsUrl } from "./docs-url.js";\nconst notes = "notes.md";\n',
   }, 'files that do and do not name the records');
   const found = recordMentions(repo.root);
   assert.deepEqual(Object.fromEntries([...found].sort().map(([path, lines]) => [path, lines.map(({ line }) => line)])), {
@@ -755,7 +777,12 @@ test('the search finds the ways a check could read the record files, and leaves 
     'packages/web/scripts/sessions.mjs': [1, 2],
     'packages/web/src/quiet.ts': [4],
     'tools/lint/build.py': [1, 2],
+    'tools/lint/fields.ts': [4, 5],
+    'tools/lint/format.yml': [2],
+    'tools/lint/markdown.ts': [1, 2, 3],
     'tools/lint/patterns.ts': [1, 2],
+    'tools/lint/relative.mjs': [1, 2, 3, 4, 5],
+    'tools/lint/state.sh': [3],
     'tools/lint/tracked.mjs': [1, 2],
     'tools/lint/walk.py': [2],
   });
@@ -766,7 +793,8 @@ test('the search finds the ways a check could read the record files, and leaves 
     'tools/lint/walk.py': { why: 'looked at before it changed', lines: ['for path in glob("docs/*.md"):'] },
     'tools/lint/build.py': { why: 'one of its two lines looked at', lines: ['other = Path(\'docs/\')'] },
   };
-  const unreviewed = unreviewedRecordMentions(found, known, new Set(['.github/workflows/links.yml', '.github/workflows/lint.yml']));
+  const unreviewed = unreviewedRecordMentions(found, known, new Set(['.github/workflows/links.yml', '.github/workflows/lint.yml',
+    'tools/lint/fields.ts', 'tools/lint/format.yml', 'tools/lint/markdown.ts', 'tools/lint/relative.mjs', 'tools/lint/state.sh']));
   assert.deepEqual(unreviewed.map((row) => row.slice(0, row.indexOf(': '))).sort(), ['packages/api/src/__tests__/task-rows.test.ts:1',
     'packages/web/scripts/sessions.mjs:1', 'packages/web/scripts/sessions.mjs:2', 'packages/web/src/quiet.ts:4', 'tools/lint/build.py:1',
     'tools/lint/tracked.mjs:1', 'tools/lint/tracked.mjs:2', 'tools/lint/walk.py:2']);
@@ -874,6 +902,8 @@ test('the API shards are one number in the job, the run, each shard\'s check and
   assert.ok(upload.includes('          name: api-vitest-report-${{ github.run_id }}-${{ github.run_attempt }}-shard-${{ matrix.shard }}'));
   assert.ok(upload.includes('          path: packages/api/.test-results/api-vitest/'));
   assert.ok(upload.includes('        if: ${{ !cancelled() }}'));
+  // A shard that succeeds always leaves an artifact for its own attempt, so an older attempt's can never stand in for it.
+  assert.ok(upload.includes('          if-no-files-found: error'));
   const union = JOBS.get('test-api-suites');
   assert.ok(stepOf(union, 'Download the receipt of every API shard').includes('          pattern: api-vitest-report-${{ github.run_id }}-*-shard-*'));
   assert.ok(stepOf(union, 'Download the receipt of every API shard').includes('          path: api-shard-artifacts'));
@@ -955,12 +985,14 @@ test('no step is skipped by a condition that nobody has looked at', () => {
     let step = null;
     for (const line of job.lines) {
       if (line.startsWith('      - ')) step = /^ {6}- name: (.+)$/u.exec(line)?.[1] ?? '(a step with no name)';
-      const condition = /^ {8}if: (.+)$/u.exec(line)?.[1];
+      const condition = /^ {8}["']?if["']?\s*:\s*(.+)$/u.exec(line)?.[1];
       if (condition !== undefined) (conditions[key] ??= []).push([step, condition]);
     }
   }
   assert.deepEqual(conditions, expected);
-  // No condition is written any other way: every `if:` in the workflow is a job's or one of these.
+  // No condition is written any other way: every `if` key in the workflow, quoted or not, is a
+  // job's or one of these, and no step is written on one line in braces, where a key hides.
   const jobLevel = [...JOBS.values()].filter((job) => job.condition !== null).length;
-  assert.equal(WORKFLOW.split('\n').filter((line) => /^\s*(?:- )?if:/u.test(line)).length, jobLevel + Object.values(expected).flat().length);
+  assert.equal(WORKFLOW.split('\n').filter((line) => /^\s*(?:- )?["']?if["']?\s*:/u.test(line)).length, jobLevel + Object.values(expected).flat().length);
+  assert.deepEqual(WORKFLOW.split('\n').filter((line) => /^\s*- \{/u.test(line)), []);
 });
