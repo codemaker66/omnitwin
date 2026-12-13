@@ -39,11 +39,11 @@ const CONFIG = "00000000-0000-4000-8000-0000000000c1";
 // 06:30 UTC on Monday 15 March 2027: 23:30 on Sunday the 14th in Los Angeles.
 const STARTS = "2027-03-15T06:30:00.000Z";
 
-function graphNamed(name: string): EventPhaseGraph {
+function graphNamed(name: string, guestCount = 80): EventPhaseGraph {
   return {
     event: {
       id: EVENT, venueId: VENUE, createdBy: null, name, eventType: "wedding", status: "confirmed", startsAt: STARTS, endsAt: null,
-      guestCount: 80, clientName: null, notes: null, createdAt: STARTS, updatedAt: STARTS,
+      guestCount, clientName: null, notes: null, createdAt: STARTS, updatedAt: STARTS,
     },
     phases: [], scenarios: [], layoutVariants: [], configurationLinks: [], phaseLayoutSnapshots: [],
   };
@@ -53,9 +53,9 @@ function venueIn(timezone: string): VenueDetail {
   return { id: VENUE, name: "TEST ONLY venue", address: "Disposable fixture", slug: "test-only-venue", logoUrl: null, brandColour: null, timezone, spaces: [] };
 }
 
-/** The slate for venue staff on an event at a venue keeping `timezone`: its eyebrow and where it opens the Diary. */
-async function slateFor(name: string, timezone: string, title: string): Promise<{ readonly eyebrow: string; readonly diary: string | null }> {
-  api.getEventPhaseGraph.mockResolvedValue(graphNamed(name));
+/** The slate, drawn for venue staff on an event holding `guestCount` at a venue keeping `timezone`. */
+function renderSlate(name: string, timezone: string, guestCount?: number): void {
+  api.getEventPhaseGraph.mockResolvedValue(graphNamed(name, guestCount));
   api.getVenue.mockResolvedValue(venueIn(timezone));
   // The hold chip's read: none here, so the slate shows no chip.
   api.getCalendar.mockRejectedValue(new Error("TEST ONLY no Diary read"));
@@ -65,6 +65,11 @@ async function slateFor(name: string, timezone: string, title: string): Promise<
   });
   useAuthStore.getState().setUser({ id: "staff-1", role: "staff", platformRole: "none", venueId: VENUE, name: "Isla Staff", email: "isla@example.test" });
   render(<MemoryRouter initialEntries={[`/plan/${CONFIG}?eventId=${EVENT}`]}><Slate /></MemoryRouter>);
+}
+
+/** The slate for venue staff on an event at a venue keeping `timezone`: its eyebrow and where it opens the Diary. */
+async function slateFor(name: string, timezone: string, title: string): Promise<{ readonly eyebrow: string; readonly diary: string | null }> {
+  renderSlate(name, timezone);
   const plate = await screen.findByRole("region", { name: title });
   const eyebrow = within(plate).getByText(/ · Grand Hall$/u).textContent ?? "";
   fireEvent.click(within(plate).getByRole("button", { name: title }));
@@ -98,16 +103,7 @@ describe("the slate's day, for venue staff", () => {
 describe("the slate's guests, for venue staff", () => {
   /** The plane's first figure and its words, for an event holding `guestCount`. */
   async function guestsFigure(guestCount: number): Promise<{ readonly figure: string; readonly label: string }> {
-    const graph = graphNamed("TEST ONLY Fraser wedding");
-    api.getEventPhaseGraph.mockResolvedValue({ ...graph, event: { ...graph.event, guestCount } });
-    api.getVenue.mockResolvedValue(venueIn("Europe/London"));
-    api.getCalendar.mockRejectedValue(new Error("TEST ONLY no Diary read"));
-    useEditorStore.setState({
-      venueId: VENUE, configId: CONFIG, configName: "TEST ONLY layout",
-      space: { id: "00000000-0000-4000-8000-0000000000a1", venueId: VENUE, name: "Grand Hall", slug: "grand-hall" } as never,
-    });
-    useAuthStore.getState().setUser({ id: "staff-1", role: "staff", platformRole: "none", venueId: VENUE, name: "Isla Staff", email: "isla@example.test" });
-    render(<MemoryRouter initialEntries={[`/plan/${CONFIG}?eventId=${EVENT}`]}><Slate /></MemoryRouter>);
+    renderSlate("TEST ONLY Fraser wedding", "Europe/London", guestCount);
     await screen.findByRole("region", { name: "TEST ONLY Fraser wedding" });
     const cell = screen.getByRole("group", { name: "The figures" }).querySelector(".pc-plane__cell");
     return { figure: cell?.querySelector(".pc-plane__figure")?.textContent ?? "", label: cell?.querySelector(".pc-plane__label")?.textContent ?? "" };
@@ -115,7 +111,8 @@ describe("the slate's guests, for venue staff", () => {
 
   it("gives no count of guests for an event nobody has given one, and the count for one given", async () => {
     // An event holds 0 until someone gives a count: 0 is not a count of guests.
-    expect((await guestsFigure(0)).label).toBe("no guests yet");
+    // The figure is the dash the slate shows for no count.
+    expect(await guestsFigure(0)).toEqual({ figure: "\u2013", label: "no guests yet" });
     cleanup();
     expect(await guestsFigure(80)).toEqual({ figure: "80", label: "guests" });
   });
