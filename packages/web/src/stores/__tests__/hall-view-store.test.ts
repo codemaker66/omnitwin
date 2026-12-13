@@ -43,3 +43,50 @@ describe("hall view store", () => {
     expect(useHallViewStore.getState().surfaces).toBeNull();
   });
 });
+
+describe("the drawn hall's reflections, as the arrival reads them (T-866)", () => {
+  beforeEach(() => {
+    useHallViewStore.setState({ reflection: "none", surfaces: null });
+  });
+
+  it("owes the first capture where live light is planned, and none where it is not", () => {
+    const store = useHallViewStore.getState();
+    store.planReflections(true);
+    expect(useHallViewStore.getState().reflection).toBe("owed");
+    store.planReflections(false);
+    expect(useHallViewStore.getState().reflection).toBe("none");
+  });
+
+  it("settles only on a capture taken after the last change it owes: each arriving surface owes another", () => {
+    const store = useHallViewStore.getState();
+    store.planReflections(true);
+    store.startSurfaces(2);
+    store.takeReflection();
+    expect(useHallViewStore.getState().reflection).toBe("current");
+    store.oweReflection();
+    store.settleSurface(true);
+    expect(useHallViewStore.getState().reflection).toBe("owed");
+    store.takeReflection();
+    expect(useHallViewStore.getState().reflection).toBe("current");
+  });
+
+  it("owes nothing, and takes nothing, on a device that plans no reflections (the arrival never waits for one)", () => {
+    const store = useHallViewStore.getState();
+    store.planReflections(false);
+    store.startSurfaces(1);
+    store.oweReflection();
+    store.settleSurface(true);
+    store.takeReflection();
+    expect(useHallViewStore.getState().reflection).toBe("none");
+  });
+
+  it("is the environment's to plan: starting and ending the surfaces never clears it", () => {
+    const store = useHallViewStore.getState();
+    store.planReflections(true);
+    store.takeReflection();
+    store.startSurfaces(3);
+    expect(useHallViewStore.getState().reflection).toBe("current");
+    store.endSurfaces();
+    expect(useHallViewStore.getState().reflection).toBe("current");
+  });
+});

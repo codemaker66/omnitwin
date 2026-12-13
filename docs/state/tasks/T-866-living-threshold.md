@@ -1,0 +1,54 @@
+# T-866: the planner's arrival curtain (the Living Threshold), fixed forward
+
+- Status: in-progress
+- Impact: 4. Effort: 3 days. Dependencies: T-871 (#595), which lands first.
+- Source: on 10 December 2026 the founder handed over pull request #571, written by another coding agent, to take through the GPU gate and live. It merged on 12 December 2026, before its review passed. On 13 December he chose to keep it live and fix it forward.
+- This file is the record. The 8 and 10 December 2026 sections of `docs/sessions/` point here.
+
+## Decisions
+
+- 11 December 2026, the founder, by button, having seen the plates, the four close-ups of what they leave out, the generated "atelier" plate and the clip:
+  - The plates leave out fixtures that stand in the real rooms: exit signs, the Grand Hall end door's push bar, the fire extinguisher and call point, the Reception Room's downlights and smoke detector, loudspeakers, the air-conditioning unit and sockets. He chose to keep the plates as they are. The removals stand for the arrival images only, the 3D rooms keep everything, and no arrival image is called a venue photograph.
+  - He accepted the plates' look (a warm grade, the Saloon's windows turned dusk blue) and the Grand Hall's dusk-to-lit clip. The release lead rules on the clip's download size.
+  - He chose a plain dark ground over the generated "atelier" plate: no invented interior is shown.
+- 13 December 2026, the founder: keep #571 live and fix it forward, with no revert and no history rewrite.
+
+## What ships, and how each image was made
+
+As on master at 08286d7b5 (13 December 2026):
+
+- **Saloon, Reception Room and Robert Adam Room plates** (`plate-*.webp`, 768 to 2560 px). Rectilinear views taken from the venue's 8K Matterport scans, then restored and relit with Nano Banana 3 at 8K on 10 December 2026. Each restoration removed the fixtures listed above. Edge agreement with its scan view (`edge_ncc`): 0.902, 0.966 and 0.963. Unchanged since.
+- **Grand Hall start and end plates, and the three clips.** #585 replaced them on 12 December 2026.
+  - What came before: a generated clip, made with Gemini Omni Flash 1.2 with its first and last frames locked to the Grand Hall's restored plates (10 December).
+  - What #585's description says: it "remasters" that clip into a 6.5 s, 30 fps "dimmer curve", and pixel-locks the start and end plates to the clip's first and last frames (MAE 1.06/255).
+  - The files: 4K 5,038,460 B (6.2 Mbps), 1080p 2,463,491 B (3.03 Mbps), 720p 1,219,584 B (1.5 Mbps), all H.264, 6.50 s at 30 fps (read with exiftool by the release lead, 13 December).
+  - How the remaster was made, its tool and its inputs, is not recorded.
+  - So the Grand Hall plates and clip that ship are not the files the founder saw on 11 December. Whether he keeps them is his call.
+- **The ground.** #592 replaced the plain dark ground (#120e0b) with #0c0907 and an antique-gold dome-and-arch line drawing (`ArrivalFiligree`), with more motion: 14 keyframes in `RouteArrival.css`. The founder had chosen a plain dark ground on 11 December. Whether he keeps the drawing is his call.
+- **The generated "atelier" plate** was deleted by #585.
+
+## Merge history and the gate
+
+- 10 December 2026: the GPU gate passed at head 2a151ccb, CI run 48527403278, attempt 8 (five of five cases), run by hand.
+- 11 December 2026: the release lead reviewed the lane's held fixes (de54894f) and did not pass them: 13 items, to land in one push.
+- 12 December 2026, 16:29 UTC: #571 merged as a merge commit, 0bbf4c5dc. That was from head 9beeafd1: 2a151ccb, two merges of master, and one fix that keeps Present unavailable while the curtain covers. The merge came before the review passed and without the lane's fixes. #585 and #592 then changed the arrival further.
+- 13 December 2026: #600 removed generator job ids, credit figures and machine details from the 10 December log.
+- The fix forward: this file's pull request.
+
+## What the curtain waits for
+
+The curtain lifts once all of these hold:
+- the room is known, or its read has failed;
+- for the Grand Hall, every surveyed surface has arrived or failed, and a reflection capture has been taken after the last of them (or a 1.8 s grace has run out);
+- for a surveyed room, its survey has finished loading;
+- no shader precompile is pending;
+- two GPU-acknowledged frames have been drawn whose work began after the last change to any of the above.
+
+Other rooms wait only for the room and the frames. The 16 s ceiling counts visible time only.
+
+## Open
+
+- **The clip's download (F2).** First the A/B: clip against no clip, on throttled links. Then the byte savers: a staged start, tiers by form factor, Save-Data, and the planner's arrival only. This is the fix forward's second part.
+- **AP6.** The arrival's code is in every route's first download. It should load for planner addresses only, with a gzip budget for the entry.
+- **AL4.** Dismiss on the current read's failure (`failedHere`) once #569 lands.
+- **Browser evidence still owed:** AL1 on `/plan/:code` with the room read delayed; the lift's GPU timestamps and a canvas grab at the lift (AX7); a background tab (AH2).
