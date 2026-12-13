@@ -10,10 +10,12 @@ import { pathToFileURL } from 'node:url';
 // It is one of three conditions, and the workflow holds the other two (see the `changes` job
 // in .github/workflows/ci.yml). All three must hold before CI skips its heavy jobs:
 //
-//   1. The run is for a pull request, and nothing under .github/ differs between the pull
-//      request's base and its head. The workflow checks that in plain shell before it runs
-//      this file, so the copy that runs is always the reviewed one. It also chooses the base
-//      (the merge commit's first parent) and passes it in.
+//   1. The run is for a pull request into the default branch, and nothing under .github/
+//      differs between the pull request's base and its head. The workflow checks both in
+//      plain shell before it runs this file, so the copy that runs is always the base's
+//      reviewed one. It also chooses the base (the merge commit's first parent) and passes
+//      it in. The workflow itself is the pull request's own copy: review holds it, and so
+//      does this condition, since a pull request that changes it changes .github.
 //   2. This file: every changed path is a record file that was added, modified or deleted as
 //      an ordinary file, under a name that is safe on every system.
 //   3. The head still passes the committed-source policy (.github/gpu/source_manifest.py).
@@ -23,6 +25,12 @@ import { pathToFileURL } from 'node:url';
 // comparison, any other path, any mode but an ordinary file, any other kind of change (a
 // rename is listed as a delete and an add, so both ends must be records), or any error while
 // deciding leaves the change in full scope and every job runs.
+//
+// Skipping every other check for these files is safe only while none of those checks reads
+// them. A test, script or config that starts to read a record file must take its path out of
+// RECORD_PATHS in the same change. record-only-scope.test.mjs searches the code and config
+// outside docs/ for a line that could be such a read, and fails on one that has not been
+// looked at. It cannot find a walk that names nothing; review holds those.
 export const RECORD_ONLY_POLICY = 'venviewer-record-only-scope-v2';
 
 // docs/state/tasks/ is where a task keeps a record file of its own, so that tasks no longer
@@ -44,18 +52,31 @@ const ABSENT = '000000';
 const COMMIT = /^[0-9a-f]{40}$/u;
 const SHOWN = 20;
 
-export function isRecordPath(path) {
-  if (typeof path !== 'string' || !RECORD_PATHS.some((pattern) => pattern.test(path))) return false;
-  return path.split('/').every((segment) => SAFE_SEGMENT.test(segment) && !segment.endsWith('.') && !RESERVED_SEGMENT.test(segment));
+/**
+ * Whether every segment of a path matches `segment`, ends in no dot and is no device name that
+ * Windows reserves. The package rule (package-scope.mjs) shares this with a pattern of its own.
+ */
+export function hasSafeSegments(path, segment = SAFE_SEGMENT) {
+  return typeof path === 'string' && path.split('/').every((part) => segment.test(part) && !part.endsWith('.') && !RESERVED_SEGMENT.test(part));
 }
 
-function isRecordChange(change) {
-  if (change === null || typeof change !== 'object' || !isRecordPath(change.path)) return false;
+export function isRecordPath(path) {
+  if (typeof path !== 'string' || !RECORD_PATHS.some((pattern) => pattern.test(path))) return false;
+  return hasSafeSegments(path);
+}
+
+/** Whether a row adds, modifies or deletes an ordinary file, with the modes git gives for that. */
+export function isPlainChange(change) {
+  if (change === null || typeof change !== 'object') return false;
   const { status, oldMode, newMode } = change;
   if (status === 'A') return oldMode === ABSENT && newMode === ORDINARY_FILE;
   if (status === 'M') return oldMode === ORDINARY_FILE && newMode === ORDINARY_FILE;
   if (status === 'D') return oldMode === ORDINARY_FILE && newMode === ABSENT;
   return false;
+}
+
+function isRecordChange(change) {
+  return isPlainChange(change) && isRecordPath(change.path);
 }
 
 /**
@@ -87,20 +108,30 @@ const fullScope = (base, head, reason) => ({ schemaVersion: 2, policy: RECORD_ON
 // One `git diff --raw -z` row: ":<old mode> <new mode> <old id> <new id> <status>", then the path.
 const RAW_ROW = /^:([0-7]{6}) ([0-7]{6}) [0-9a-f]{40} [0-9a-f]{40} ([A-Z][0-9]*)$/u;
 
-/** Compares two commits that are both present in the repository at `cwd`. */
-export function decideFromGit(base, head, cwd = process.cwd()) {
-  if (!isCommit(head, cwd)) return fullScope(base, head, 'head is not an existing full commit');
-  if (!isCommit(base, cwd)) return fullScope(base, head, 'no comparable base commit');
+/**
+ * The rows of `git diff --raw --no-renames` between two commits that are both present in the
+ * repository at `cwd`, as `{ changes }`; or `{ reason }` when there is nothing to trust.
+ */
+export function changesBetween(base, head, cwd = process.cwd()) {
+  if (!isCommit(head, cwd)) return { reason: 'head is not an existing full commit' };
+  if (!isCommit(base, cwd)) return { reason: 'no comparable base commit' };
   const fields = git(['diff', '--raw', '--no-renames', '--abbrev=40', '-z', base, head], cwd).split('\u0000');
   if (fields.at(-1) === '') fields.pop();
-  if (fields.length % 2 !== 0) return fullScope(base, head, 'unexpected git diff output');
+  if (fields.length % 2 !== 0) return { reason: 'unexpected git diff output' };
   const changes = [];
   for (let index = 0; index < fields.length; index += 2) {
     const row = RAW_ROW.exec(fields[index]);
-    if (row === null) return fullScope(base, head, 'unexpected git diff output');
+    if (row === null) return { reason: 'unexpected git diff output' };
     changes.push({ status: row[3], path: fields[index + 1], oldMode: row[1], newMode: row[2] });
   }
-  return { schemaVersion: 2, policy: RECORD_ONLY_POLICY, base, head, ...recordOnly(changes), changedFiles: changes.length };
+  return { changes };
+}
+
+/** Compares two commits that are both present in the repository at `cwd`. */
+export function decideFromGit(base, head, cwd = process.cwd()) {
+  const compared = changesBetween(base, head, cwd);
+  if (compared.changes === undefined) return fullScope(base, head, compared.reason);
+  return { schemaVersion: 2, policy: RECORD_ONLY_POLICY, base, head, ...recordOnly(compared.changes), changedFiles: compared.changes.length };
 }
 
 function args(argv) {

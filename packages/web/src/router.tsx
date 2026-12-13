@@ -10,6 +10,7 @@ import { ProtectedRoute } from "./components/auth/ProtectedRoute.js";
 import { InternalEventRoute } from "./components/auth/InternalEventRoute.js";
 import { RoleAwareRedirect } from "./components/auth/RoleAwareRedirect.js";
 import { RouteArrival } from "./components/shared/RouteArrival.js";
+import { PlannerArrivalShell, PlannerSuspenseUnderlay } from "./components/editor/PlannerArrivalShell.js";
 import { gaussianSplatsAvailable } from "./lib/splat-access.js";
 import { lazyWithPreload, type Preloadable } from "./lib/lazy-with-preload.js";
 import { fontBuildFor, fontStylesheetHrefs, type FontStylesheets } from "./lib/self-hosted-fonts.js";
@@ -298,8 +299,11 @@ export function PlannerAuthBoundary({ children, page }: {
   return <ClerkRouteProvider>{children}</ClerkRouteProvider>;
 }
 
-function withPlannerAuth(node: ReactElement, page: Preloadable): ReactElement {
-  return withSuspense(<PlannerAuthBoundary page={page}>{node}</PlannerAuthBoundary>);
+function withPlannerAuth(node: ReactElement, page: Preloadable, fallback?: ReactElement): ReactElement {
+  const boundary = <PlannerAuthBoundary page={page}>{node}</PlannerAuthBoundary>;
+  return fallback !== undefined
+    ? <Suspense fallback={fallback}>{boundary}</Suspense>
+    : withSuspense(boundary);
 }
 
 // ---------------------------------------------------------------------------
@@ -494,7 +498,7 @@ export const router = createBrowserRouter(underRouteErrorBoundary([
     // here; it now redirects to the front door. Takes optional configId for
     // deep-link.
     path: "/plan",
-    element: withPlannerAuth(<EditorPage />, EditorPage),
+    element: withPlannerAuth(<EditorPage />, EditorPage, <PlannerSuspenseUnderlay />),
   },
   {
     // The `:code` param matches either a legacy UUID or a guest shortcode.
@@ -506,7 +510,7 @@ export const router = createBrowserRouter(underRouteErrorBoundary([
     // (they don't mock /api/layouts/resolve) and removes a single point
     // of failure when the API is unreachable.
     path: "/plan/:code",
-    element: withPlannerAuth(<EditorPage />, EditorPage),
+    element: withPlannerAuth(<EditorPage />, EditorPage, <PlannerSuspenseUnderlay />),
   },
   {
     // 2D top-down blueprint editor. Mounted alongside the 3D planner — both
@@ -528,7 +532,7 @@ export const router = createBrowserRouter(underRouteErrorBoundary([
     // the primary URL; `/plan` stays as the single-tenant shortcut for the
     // flagship customer.
     path: "/v/:venueSlug/plan",
-    element: withPlannerAuth(<EditorPage />, EditorPage),
+    element: withPlannerAuth(<EditorPage />, EditorPage, <PlannerSuspenseUnderlay />),
   },
   {
     // The staff pages share one shell (roadmap N2): the header is drawn once
@@ -825,4 +829,4 @@ export const router = createBrowserRouter(underRouteErrorBoundary([
     path: "*",
     element: withSuspense(<NotFoundPage />),
   },
-]));
+], <PlannerArrivalShell />));

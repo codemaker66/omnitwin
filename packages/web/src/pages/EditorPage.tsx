@@ -1,6 +1,17 @@
 import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useParams, useNavigate, useSearchParams } from "react-router-dom";
-import { ActivityIndicator } from "../components/shared/Activity.js";
+import { ArrivalArtwork } from "../components/shared/RouteArrival.js";
+import {
+  readRememberedArrivalRoom,
+  rememberArrivalRoom,
+  resolveArrivalMedia,
+} from "../components/shared/arrival-media.js";
+import { PlannerThreshold } from "../components/editor/PlannerThreshold.js";
+import {
+  PlannerSuspenseUnderlay,
+  useHasOuterPlannerArrivalHost,
+} from "../components/editor/PlannerArrivalShell.js";
+import { usePlannerArrivalStore } from "../stores/planner-arrival-store.js";
 import { closeLayout, forgetLayoutChangeAttempt, handOffPublicConfiguration, prefetchPlannerSpace, saveBeforeLayoutChange, useEditorStore } from "../stores/editor-store.js";
 import { useAuthStore } from "../stores/auth-store.js";
 import { useCockpitStore } from "../stores/cockpit-store.js";
@@ -307,7 +318,33 @@ export function EditorPage(): React.ReactElement {
   // own space list). The loading heading stays generic until this is known —
   // it must never claim a room the fallback chain might not open.
   const [openingRoomName, setOpeningRoomName] = useState<string | null>(null);
+  const [openingSpaceSlug, setOpeningSpaceSlug] = useState<string | null>(null);
+  const [openingIsTradesHall, setOpeningIsTradesHall] = useState<boolean | null>(null);
   const autoCreateAttemptedFor = useRef<string | null>(null);
+  const hasOuterArrivalHost = useHasOuterPlannerArrivalHost();
+  // When mounted outside router.tsx's PlannerArrivalShell (e.g. isolated unit
+  // tests), EditorPage owns its own single persistent arrival session. Inside
+  // PlannerArrivalShell, the outer layout owns the session across `/plan` ->
+  // `/plan/:code` transitions so `<PlannerThreshold />` and its `<video>` never
+  // unmount or restart.
+  useLayoutEffect(() => {
+    if (hasOuterArrivalHost) return undefined;
+    const remembered = urlConfigId !== undefined ? readRememberedArrivalRoom(urlConfigId) : null;
+    usePlannerArrivalStore.getState().beginArrival({
+      stage: urlConfigId !== undefined ? "layout" : "bootstrap",
+      roomSlug: searchParams.get("space") ?? remembered?.roomSlug ?? null,
+      roomName: remembered?.roomName ?? null,
+      venueName: remembered?.venueName ?? null,
+      isTradesHall: remembered?.isTradesHall ?? null,
+    });
+    return () => {
+      usePlannerArrivalStore.getState().reset();
+      if (typeof document !== "undefined") {
+        delete document.documentElement.dataset["routeBoot"];
+      }
+    };
+    // Start one session per standalone EditorPage mount; route query changes update in place.
+  }, [hasOuterArrivalHost]);
   const venueAccessUser = useMemo<PlannerVenueAccessUser | null>(() => {
     if (!isAuthenticated || authRole === null) return null;
     return { role: authRole, venueId: authVenueId };
@@ -513,6 +550,8 @@ export function EditorPage(): React.ReactElement {
     const search = layoutAddressSearch(carriedSearch);
     setAutoCreateBlocker(null);
     setOpeningRoomName(null);
+    setOpeningSpaceSlug(null);
+    setOpeningIsTradesHall(null);
     void (async () => {
       try {
         if (reopening !== null) {
@@ -554,13 +593,28 @@ export function EditorPage(): React.ReactElement {
           ?? spaces.find((s) => s.slug === FALLBACK_SPACE_SLUG)
           ?? spaces[0];
         if (space === undefined) { setAutoCreateBlocker({ kind: "empty" }); return; }
+        const resolvedTradesHall = venueResolution.venue.slug.toLowerCase().includes("trades-hall");
         setOpeningRoomName(space.name);
+        setOpeningSpaceSlug(space.slug);
+        setOpeningIsTradesHall(resolvedTradesHall);
+        usePlannerArrivalStore.getState().updateArrival({
+          roomSlug: space.slug,
+          roomName: space.name,
+          venueName: venueResolution.venue.name,
+          isTradesHall: resolvedTradesHall,
+        });
         // Whichever draft opens, it opens in this room; start the room read now.
         prefetchPlannerSpace(space.venueId, space.id);
         const reusable = await findReusableDraft(reusableDrafts, space.id, isAuthenticated ? authUserId : null, isCurrent);
         if (!isCurrent()) return;
         if (reusable !== null) {
           const reusableConfig = reusable.config;
+          rememberArrivalRoom(reusableConfig.id, {
+            roomSlug: space.slug,
+            roomName: space.name,
+            venueName: venueResolution.venue.name,
+            isTradesHall: resolvedTradesHall,
+          });
           // A guest's page loads it through the public endpoint just read.
           if (!isAuthenticated) handOffPublicConfiguration(reusableConfig);
           // A signed-in person's page reads and saves through the authenticated
@@ -602,6 +656,12 @@ export function EditorPage(): React.ReactElement {
         let newConfigId: string;
         try {
           newConfigId = await useEditorStore.getState().createPublicConfig(space.id, isCurrent);
+          rememberArrivalRoom(newConfigId, {
+            roomSlug: space.slug,
+            roomName: space.name,
+            venueName: venueResolution.venue.name,
+            isTradesHall: resolvedTradesHall,
+          });
         } finally {
           noteOpenedHere();
         }
@@ -651,7 +711,83 @@ export function EditorPage(): React.ReactElement {
     wantedSpaceSlug,
   ]);
 
-  if (urlConfigId === undefined && requestedEventId !== null) {
+  const isEventBootstrap = urlConfigId === undefined && requestedEventId !== null;
+  const isBootstrapBlocker = !isEventBootstrap && autoCreateBlocker !== null && urlConfigId === undefined && storeConfigId === null;
+  const isBootstrapPending = !isEventBootstrap && !isBootstrapBlocker && urlConfigId === undefined && (storeConfigId === null || leavingLayout !== null);
+  const isConfigLoading = !isEventBootstrap && !isBootstrapBlocker && !isBootstrapPending && (isLoading || requestedConfigIsPending);
+  const isConfigError = !isEventBootstrap && !isBootstrapBlocker && !isBootstrapPending && !isConfigLoading && error !== null;
+
+  // Synchronize the single persistent Living Threshold with bootstrap/load/error
+  // state before paint — never unmounting the threshold or restarting its media.
+  useLayoutEffect(() => {
+    const store = usePlannerArrivalStore.getState();
+    if (isEventBootstrap || isBootstrapBlocker || isConfigError) {
+      store.dismissImmediately();
+      return;
+    }
+    if (isBootstrapPending) {
+      if (leavingLayout !== null) {
+        const patch = {
+          stage: "bootstrap" as const,
+          roomSlug: null,
+          roomName: null,
+          venueName: null,
+          isTradesHall: null,
+          headingOverride: "Opening the planner",
+          workingOverride: "Opening…",
+        };
+        if (store.phase !== "covering") store.beginArrival(patch);
+        else store.updateArrival(patch);
+        return;
+      }
+      const heading = openingRoomName !== null ? `Opening the ${openingRoomName} planner` : "Opening the planner";
+      const working = openingRoomName !== null ? `Preparing ${openingRoomName}…` : "Opening…";
+      const patch = {
+        stage: "bootstrap" as const,
+        headingOverride: heading,
+        workingOverride: working,
+        ...(openingSpaceSlug !== null ? { roomSlug: openingSpaceSlug } : {}),
+        ...(openingRoomName !== null ? { roomName: openingRoomName } : {}),
+        ...(openingIsTradesHall !== null ? { isTradesHall: openingIsTradesHall } : {}),
+      };
+      if (store.phase !== "covering") store.beginArrival(patch);
+      else store.updateArrival(patch);
+      return;
+    }
+    if (isConfigLoading) {
+      const remembered = urlConfigId !== undefined ? readRememberedArrivalRoom(urlConfigId) : null;
+      const resolvedSlug = openingSpaceSlug ?? remembered?.roomSlug ?? undefined;
+      const resolvedName = openingRoomName ?? remembered?.roomName ?? undefined;
+      const resolvedTradesHall = openingIsTradesHall ?? remembered?.isTradesHall ?? undefined;
+      const patch = {
+        stage: "layout" as const,
+        headingOverride: "Loading the saved layout",
+        workingOverride: "Loading the saved layout…",
+        ...(resolvedSlug !== undefined ? { roomSlug: resolvedSlug } : {}),
+        ...(resolvedName !== undefined ? { roomName: resolvedName } : {}),
+        ...(resolvedTradesHall !== undefined ? { isTradesHall: resolvedTradesHall } : {}),
+      };
+      if (store.phase !== "covering") store.beginArrival(patch);
+      else store.updateArrival(patch);
+      return;
+    }
+    if (store.phase === "covering") {
+      store.updateArrival({ headingOverride: null, workingOverride: null });
+    }
+  }, [
+    isBootstrapBlocker,
+    isBootstrapPending,
+    isConfigError,
+    isConfigLoading,
+    isEventBootstrap,
+    leavingLayout,
+    openingIsTradesHall,
+    openingRoomName,
+    openingSpaceSlug,
+    urlConfigId,
+  ]);
+
+  if (isEventBootstrap) {
     return <EventLinkedPlannerBootstrap eventId={requestedEventId} venueSlug={routeVenueSlug}
       spaceSlug={searchParams.get("space")} carriedSearch={carriedSearch} />;
   }
@@ -661,7 +797,7 @@ export function EditorPage(): React.ReactElement {
   // (pick a venue → pick a space); now /plan always drops users
   // straight into a room config (Reception Room by default — CARD A1),
   // so the splash has no role on this route.
-  if (autoCreateBlocker !== null && urlConfigId === undefined && storeConfigId === null) {
+  if (isBootstrapBlocker) {
     const copy = plannerBootstrapBlockerCopy(autoCreateBlocker);
     return (
       <div className="vv-route-state">
@@ -692,37 +828,19 @@ export function EditorPage(): React.ReactElement {
     );
   }
 
-  // Auto-create in flight (or about to start, once a layout still open from
-  // before has been left) — show a neutral loading screen, not the
-  // SpacePicker splash, and never the layout being left. The heading upgrades
-  // from generic to named only once the bootstrap has resolved the room from
-  // the venue's own space list, so it can never claim a room the fallback
-  // chain didn't open.
-  if (urlConfigId === undefined && (storeConfigId === null || leavingLayout !== null)) {
+  // Auto-create or saved-layout load in flight — keep the ONE persistent
+  // Living Threshold alive over a dark underlay (zero DOM/video remounts).
+  if (isBootstrapPending || isConfigLoading) {
     return (
-      <div className="vv-route-state">
-        <section className="vv-state-panel" role="status" aria-live="polite">
-          <ActivityIndicator size={64} />
-          <h1>{openingRoomName !== null && leavingLayout === null ? `Opening the ${openingRoomName} planner` : "Opening the planner"}</h1>
-        </section>
-      </div>
-    );
-  }
-
-  // Loading config
-  if (isLoading || requestedConfigIsPending) {
-    return (
-      <div className="vv-route-state">
-        <section className="vv-state-panel" role="status" aria-live="polite">
-          <ActivityIndicator size={64} />
-          <h1>Loading the saved layout</h1>
-        </section>
-      </div>
+      <>
+        <PlannerSuspenseUnderlay />
+        {!hasOuterArrivalHost && <PlannerThreshold />}
+      </>
     );
   }
 
   // Error loading config — show message with retry
-  if (error !== null) {
+  if (isConfigError) {
     return (
       <div className="vv-route-state">
         <section className="vv-state-panel" role="alert">
@@ -743,7 +861,10 @@ export function EditorPage(): React.ReactElement {
   }
 
   return (
-    <PlannerChrome />
+    <>
+      <PlannerChrome />
+      {!hasOuterArrivalHost && <PlannerThreshold />}
+    </>
   );
 }
 
@@ -763,16 +884,21 @@ function PlannerChrome(): React.ReactElement {
     setMountedPlannerChrome(chrome);
     return () => { setMountedPlannerChrome(null); };
   }, [chrome]);
+  const hasOuterArrivalHost = useHasOuterPlannerArrivalHost();
   if (chrome === "v1") return <PlannerCommsLayer />;
+  const media = resolveArrivalMedia({ pathname: location.pathname, search: location.search });
   return (
     <Suspense
-      fallback={(
-        <div className="vv-route-state">
-          <section className="vv-state-panel" role="status" aria-live="polite">
-            <ActivityIndicator size={64} />
-            <h1>Opening the planner</h1>
-          </section>
-        </div>
+      fallback={hasOuterArrivalHost ? (
+        <PlannerSuspenseUnderlay />
+      ) : (
+        <ArrivalArtwork
+          isGrandHall={media !== null && media.identifiedRoom && media.id === "grand-hall"}
+          media={media}
+          heading="Opening the planner"
+          working="Opening the planner…"
+          showPhotoNote={false}
+        />
       )}
     >
       <PlannerWorkContext.Provider value={NO_2D_VIEW}>
@@ -856,6 +982,7 @@ function PlannerCommsLayer(): React.ReactElement {
   const changeViewMode = useCallback((nextMode: "3d" | "2d"): void => {
     if (timelinePreviewActive && nextMode === "2d") return;
     recordPlannerArrivalChoice();
+    if (nextMode === "2d") usePlannerArrivalStore.getState().dismissImmediately();
     setViewMode(nextMode);
   }, [timelinePreviewActive]);
   // A 3D view that cannot draw continues in this layout's 2D view, in place.
