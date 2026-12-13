@@ -12,7 +12,7 @@ afterEach(() => {
 });
 
 describe("route arrival", () => {
-  it.each(["/plan?space=grand-hall", "/plan/saved-id?space=grand-hall", "/room/grand-hall"])(
+  it.each(["/plan?space=grand-hall", "/room/grand-hall"])(
     "pairs the pixel-locked Frame-0 poster with the Grand Hall awakening film without a competing end plate: %s",
     (route) => {
       const { container } = render(<MemoryRouter initialEntries={[route]}><RouteArrival /></MemoryRouter>);
@@ -69,6 +69,13 @@ describe("route arrival", () => {
     expect(imgs[0]?.getAttribute("src")).toContain("/images/arrival/plate-saloon-1280.webp");
     expect(screen.getByRole("heading", { name: "Saloon" })).toBeTruthy();
     expect(screen.queryByText(/Grand Hall/i)).toBeNull();
+  });
+
+  it("names no Trades Hall room for a saved layout before its venue is known, whatever its address says (T-866)", () => {
+    // The layout may be another venue’s: ?space= on its address names no venue’s room.
+    const { container } = render(<MemoryRouter initialEntries={["/plan/saved-id?space=grand-hall"]}><RouteArrival /></MemoryRouter>);
+    expect(container.querySelector("img")).toBeNull();
+    expect(container.querySelector("video")).toBeNull();
   });
 
   it.each(["/diary?space=grand-hall", "/room/reception-room"])(

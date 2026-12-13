@@ -48,6 +48,7 @@ const { grandHallDinner180 } = await import("../fixture.js");
 const { pressPlannerPresent } = await import("../../../components/editor/planner-present.js");
 const { usePlannerArrivalStore } = await import("../../../stores/planner-arrival-store.js");
 const { PlannerThreshold } = await import("../../../components/editor/PlannerThreshold.js");
+const { PlannerBehindCurtain } = await import("../../../components/editor/PlannerBehindCurtain.js");
 
 // Three rounds of twelve from the 180-seat dinner, as the e2e opens them.
 const SEATED = new Set(["ga-group-01", "ga-group-02", "ga-group-03"]);
@@ -438,14 +439,17 @@ describe("a press on the room that ends with no click", () => {
 
 /**
  * A furnished layout opening under the arrival's curtain, as the planner opens one: the curtain covering
- * (EditorPage), the room held empty and the opening announced (recall.ts), and the curtain itself on the page.
+ * (EditorPage), the room held empty and the opening announced (recall.ts), the planner behind the curtain held out of
+ * reach as EditorPage holds it, and the curtain itself on the page.
  */
 function openUnderTheCurtain(asked: boolean): number {
   const session = usePlannerArrivalStore.getState().beginArrival({ stage: "gpu" });
   render(
     <MemoryRouter initialEntries={["/plan/config-a"]}>
-      <GrandAssembly onCamera={() => undefined} />
-      <AssemblyReplay />
+      <PlannerBehindCurtain>
+        <GrandAssembly onCamera={() => undefined} />
+        <AssemblyReplay />
+      </PlannerBehindCurtain>
       <PlannerThreshold />
     </MemoryRouter>,
   );

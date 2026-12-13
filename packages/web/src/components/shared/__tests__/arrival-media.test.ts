@@ -131,3 +131,22 @@ describe("whose room the arrival shows (T-866)", () => {
     });
   });
 });
+
+describe("a saved layout's address names no venue's room (T-866)", () => {
+  it("shows no Trades Hall plate for /plan/:code?space=<room> until its venue is known or remembered", () => {
+    // EditorPage carries ?space= onto the layout's address; the layout may be another venue's.
+    expect(resolveArrivalMedia({ pathname: "/plan/cfg-1", search: "?space=grand-hall" })).toBeNull();
+    rememberArrivalRoom("cfg-1", { roomSlug: "grand-hall", roomName: "Grand Hall", venueName: null, isTradesHall: true });
+    const seed = arrivalSeed("/plan/cfg-1", "?space=grand-hall");
+    expect(resolveArrivalMedia({
+      pathname: "/plan/cfg-1", search: "?space=grand-hall", resolvedSpaceSlug: seed.roomSlug, isTradesHall: seed.isTradesHall,
+    })?.id).toBe("grand-hall");
+    // Bare /plan is Trades Hall's own planner: its ?space= names a Trades Hall room.
+    expect(resolveArrivalMedia({ pathname: "/plan", search: "?space=saloon" })?.identifiedRoom).toBe(true);
+  });
+
+  it("remembers only its own entries: a layout code that is an object's member is nothing remembered", () => {
+    expect(arrivalSeed("/plan/constructor", "?space=saloon")).toMatchObject({ roomSlug: "saloon", roomName: null, isTradesHall: null });
+    expect(arrivalSeed("/plan/__proto__", "")).toMatchObject({ roomSlug: null, isTradesHall: null });
+  });
+});

@@ -66,7 +66,7 @@
             var cache = JSON.parse(window.localStorage.getItem("venviewer.arrival.rooms.v1") || "null");
             var order = cache !== null && typeof cache === "object" && Array.isArray(cache.order) ? cache.order : [];
             var entries = cache !== null && typeof cache === "object" && typeof cache.entries === "object" && cache.entries !== null ? cache.entries : {};
-            var entry = order.indexOf(planCode[1]) !== -1 ? entries[planCode[1]] : null;
+            var entry = order.indexOf(planCode[1]) !== -1 && Object.prototype.hasOwnProperty.call(entries, planCode[1]) ? entries[planCode[1]] : null;
             if (entry !== null && typeof entry === "object" && typeof entry.roomSlug === "string"
               && (entry.roomName === null || typeof entry.roomName === "string")
               && (entry.venueName === null || typeof entry.venueName === "string")
@@ -77,15 +77,17 @@
         var seedSlug = rawSpace !== null ? rawSpace : remembered !== null ? remembered.roomSlug : null;
         var seedTradesHall = remembered !== null ? remembered.isTradesHall : null;
         var room = seedSlug !== null && seedTradesHall !== null ? (seedTradesHall ? tradesHallRoom(seedSlug) : null)
-          : /^\/plan(?:\/[^/]+)?\/?$/.test(path) && rawSpace !== null && rawSpace.trim() !== "" ? tradesHallRoom(rawSpace)
+          : /^\/plan\/?$/.test(path) && rawSpace !== null && rawSpace.trim() !== "" ? tradesHallRoom(rawSpace)
           : venuePlan !== null ? (tradesHallVenue(venuePlan[1].toLowerCase()) ? tradesHallRoom(rawSpace === null ? "grand-hall" : rawSpace) : null)
           : planCode !== null ? (remembered !== null && remembered.isTradesHall ? tradesHallRoom(remembered.roomSlug) : null)
           : /^\/plan\/?$/.test(path) ? "grand-hall"
           : null;
+        // Under reduced motion the Grand Hall's curtain shows its lit end plate, as ArrivalArtwork does (no clip plays).
+        var reducedMotion = typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
         var posterBase = room === "saloon" ? "/images/arrival/plate-saloon"
           : room === "reception-room" ? "/images/arrival/plate-reception"
           : room === "robert-adam-room" ? "/images/arrival/plate-robert-adam"
-          : room === "grand-hall" ? "/images/arrival/grand-hall-start"
+          : room === "grand-hall" ? (reducedMotion ? "/images/arrival/grand-hall-end" : "/images/arrival/grand-hall-start")
           : null;
         if (posterBase !== null) {
           var posterPreload = document.createElement("link");
@@ -95,7 +97,7 @@
           posterPreload.setAttribute("imagesizes", "100vw");
           posterPreload.setAttribute("fetchpriority", "high");
           document.head.appendChild(posterPreload);
-          if (posterBase === "/images/arrival/grand-hall-start") {
+          if (room === "grand-hall") {
             // Defer heavy 3D survey prefetches until the Frame-0 arrival plate
             // finishes loading (or 350 ms max) so HTTP/1.1 sockets never queue
             // the immediate arrival poster behind 4K room textures.

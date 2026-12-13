@@ -1,7 +1,8 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter, Route, Routes, useNavigate } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { InertWhileThresholdCovers, PlannerThreshold } from "../PlannerThreshold.js";
+import { PlannerThreshold } from "../PlannerThreshold.js";
+import { PlannerBehindCurtain } from "../PlannerBehindCurtain.js";
 import { letter, registerEscapeLayer, registerKeyBindings } from "../../../lib/planner-keys.js";
 import { PlannerArrivalShell } from "../PlannerArrivalShell.js";
 import { clearRememberedArrivalRoomsForTests, rememberArrivalRoom } from "../../shared/arrival-media.js";
@@ -122,9 +123,9 @@ describe("the planner behind the curtain", () => {
   function renderBehind(): { behind: HTMLElement; control: HTMLElement } {
     render(
       <MemoryRouter initialEntries={["/plan"]}>
-        <InertWhileThresholdCovers>
+        <PlannerBehindCurtain>
           <button type="button">A dock control</button>
-        </InertWhileThresholdCovers>
+        </PlannerBehindCurtain>
         <PlannerThreshold />
       </MemoryRouter>,
     );
@@ -153,7 +154,7 @@ describe("the planner behind the curtain", () => {
     expect(renderBehind().behind.hasAttribute("inert")).toBe(false);
   });
 
-  it("holds the keyboard while the curtain covers: no shortcut acts and Escape goes no further, until it lifts", () => {
+  it("holds the keyboard until the curtain has gone, its dissolve included: no shortcut acts and Escape goes no further", () => {
     // inert reaches focus and pointers, not the planner's keymap on the window: a restored draft is one undo step,
     // and Escape skips a Grand Assembly held unseen behind the curtain.
     const undo = vi.fn();
@@ -175,7 +176,14 @@ describe("the planner behind the curtain", () => {
       expect(tool).not.toHaveBeenCalled();
       expect(stepBack).not.toHaveBeenCalled();
 
+      // As the curtain dissolves the planner is not yet in reach: Escape does not fall through to its layers.
       act(() => { usePlannerArrivalStore.getState().markRevealing(session); });
+      fireEvent.keyDown(window, { key: "z", code: "KeyZ", ctrlKey: true });
+      fireEvent.keyDown(window, { key: "Escape", code: "Escape" });
+      expect(undo).not.toHaveBeenCalled();
+      expect(stepBack).not.toHaveBeenCalled();
+
+      act(() => { usePlannerArrivalStore.getState().finishReveal(session); });
       fireEvent.keyDown(window, { key: "z", code: "KeyZ", ctrlKey: true });
       fireEvent.keyDown(window, { key: "m", code: "KeyM" });
       fireEvent.keyDown(window, { key: "Escape", code: "Escape" });
@@ -188,7 +196,7 @@ describe("the planner behind the curtain", () => {
     }
   });
 
-  it("reads one line while it covers, then says once, as it lifts, that the room is ready, and still says it after", () => {
+  it("reads one line while it covers, then says once, as it lifts, that the room is open, and still says it after", () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     const session = usePlannerArrivalStore.getState().beginArrival({
       stage: "gpu", roomSlug: "grand-hall", roomName: "Grand Hall", isTradesHall: true,
@@ -201,18 +209,30 @@ describe("the planner behind the curtain", () => {
     expect(screen.getByRole("heading", { name: "Grand Hall" }).closest("[role=status]")).toBeNull();
 
     act(() => { usePlannerArrivalStore.getState().markRevealing(session); });
-    expect(screen.getByRole("status").textContent).toBe("Grand Hall is ready.");
+    expect(screen.getByRole("status").textContent).toBe("Grand Hall is open.");
     act(() => { vi.advanceTimersByTime(THRESHOLD_REVEAL_MS); });
     expect(screen.queryByTestId("planner-threshold")).toBeNull();
-    expect(screen.getByRole("status").textContent).toBe("Grand Hall is ready.");
+    expect(screen.getByRole("status").textContent).toBe("Grand Hall is open.");
+  });
+
+  it("leaves no work line to be read later when the arrival ends without a lift", () => {
+    usePlannerArrivalStore.getState().beginArrival({ stage: "gpu" });
+    renderBehind();
+    expect(screen.getByRole("status").textContent).toContain("Preparing the 3D view…");
+    act(() => { usePlannerArrivalStore.getState().dismissImmediately(); });
+    expect(screen.getByRole("status").textContent).toBe("");
   });
 
   it("lets the dark boot ground go once the arrival is over, not before", () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     document.documentElement.dataset["routeBoot"] = "planner";
     try {
-      const session = usePlannerArrivalStore.getState().beginArrival({ stage: "gpu" });
+      // The curtain mounts first, then the shell begins the arrival: mounting does not let the ground go.
       renderBehind();
+      expect(document.documentElement.dataset["routeBoot"]).toBe("planner");
+      let session = 0;
+      act(() => { session = usePlannerArrivalStore.getState().beginArrival({ stage: "gpu" }); });
+      expect(document.documentElement.dataset["routeBoot"]).toBe("planner");
       act(() => { usePlannerArrivalStore.getState().markRevealing(session); });
       expect(document.documentElement.dataset["routeBoot"]).toBe("planner");
       act(() => { vi.advanceTimersByTime(THRESHOLD_REVEAL_MS); });

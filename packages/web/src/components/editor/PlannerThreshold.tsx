@@ -8,37 +8,20 @@
 // uninterrupted from millisecond 0 through the final dissolve into live 3D.
 // ---------------------------------------------------------------------------
 
-import { useEffect, useLayoutEffect, useRef, useState, type ReactElement, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactElement } from "react";
 import { useLocation } from "react-router-dom";
 import { ArrivalArtwork } from "../shared/RouteArrival.js";
 import { resetThresholdAnimationClock, resolveArrivalMedia } from "../shared/arrival-media.js";
 import { prefersReducedMotion } from "../../lib/reduced-motion.js";
-import { useEscapeLayer } from "../../lib/planner-keys.js";
 import {
   THRESHOLD_REDUCED_REVEAL_MS,
   THRESHOLD_REVEAL_MS,
   arrivalStageCopy,
-  isThresholdCovering,
   usePlannerArrivalStore,
 } from "../../stores/planner-arrival-store.js";
 
-/**
- * Keeps the planner behind the curtain out of reach while the curtain covers it: no Tab stop in docks and
- * controls nobody can see yet, and nothing of them read out, while the curtain's own links stay reachable.
- * React 18 has no `inert` prop, so it is set on the DOM (as CockpitSceneOverlays does); the wrapper draws no
- * box of its own. The planner's keys, which listen on the window, are held by PlannerThreshold's modal layer.
- */
-export function InertWhileThresholdCovers({ children }: { readonly children: ReactNode }): ReactElement {
-  const host = useRef<HTMLDivElement>(null);
-  const covering = usePlannerArrivalStore((s) => isThresholdCovering(s.phase));
-  useLayoutEffect(() => {
-    const node = host.current;
-    if (node === null) return undefined;
-    node.toggleAttribute("inert", covering);
-    return () => { node.removeAttribute("inert"); };
-  }, [covering]);
-  return <div ref={host} data-testid="planner-behind-threshold" style={{ display: "contents" }}>{children}</div>;
-}
+// The planner behind the curtain is kept out of reach, its keys included, by PlannerBehindCurtain, which only the
+// planner's own page loads: this curtain is in every page's first download through the router shell.
 
 export function PlannerThreshold(): ReactElement {
   const { pathname, search } = useLocation();
@@ -52,30 +35,35 @@ export function PlannerThreshold(): ReactElement {
   const headingOverride = usePlannerArrivalStore((s) => s.headingOverride);
   const workingOverride = usePlannerArrivalStore((s) => s.workingOverride);
 
-  // The planner behind the curtain listens for its keys on the window, which no attribute reaches. While the
-  // curtain covers, it holds the keyboard as a dialog does: Escape stops here (the Grand Assembly held unseen
-  // behind it is not skipped), and no shortcut acts on a planner nobody can see yet (no undo of a restored draft).
-  useEscapeLayer("modal", {
-    open: () => isThresholdCovering(usePlannerArrivalStore.getState().phase),
-    onEscape: () => undefined,
-  });
-
   // The arrival's one announcer (AH9): the work while the curtain covers, then once, as it lifts, that the room is
-  // ready. It outlasts the curtain, so that word is still read while the curtain dissolves and after it has gone;
-  // the curtain's own work line is not live, so nothing is read twice.
+  // open. It outlasts the curtain, so that word is still read while the curtain dissolves and after it has gone;
+  // the curtain's own work line is not live, so nothing is read twice. "Open", not "ready": the 16 s ceiling lifts
+  // it too, over a room that may still be drawing. An arrival that ends without a lift (an error, the 2D view, a
+  // screen that asks something) leaves no work line behind to be read later.
   const [announced, setAnnounced] = useState("");
+  const wasActive = useRef(false);
+  const saidOpen = useRef(false);
 
   useEffect(() => {
-    if (phase !== "revealed" && phase !== "inactive") return;
+    if (phase === "covering" || phase === "revealing") {
+      wasActive.current = true;
+      return;
+    }
     resetThresholdAnimationClock();
+    // Only an arrival that ran ends here: the curtain mounts before the shell begins its arrival.
+    if (!wasActive.current) return;
+    wasActive.current = false;
     // index.html's dark boot ground belongs to the arrival: once it is over, the page's own colours stand (AL8).
     if (typeof document !== "undefined") delete document.documentElement.dataset["routeBoot"];
+    if (!saidOpen.current) setAnnounced("");
   }, [phase]);
 
   useEffect(() => {
+    if (phase === "covering") saidOpen.current = false;
     if (phase !== "revealing") return;
+    saidOpen.current = true;
     const name = usePlannerArrivalStore.getState().roomName;
-    setAnnounced(name !== null ? `${name} is ready.` : "The planner is ready.");
+    setAnnounced(name !== null ? `${name} is open.` : "The planner is open.");
   }, [phase]);
 
   useEffect(() => {

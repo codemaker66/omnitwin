@@ -147,6 +147,8 @@ const { frozenLayoutRoomModel } = await import("../../../lib/frozen-layout-room.
 const recall = await import("../../../floor/assembly/recall.js");
 const { currentFurniturePresentation } = await import("../../../floor/presentation-channel.js");
 const { probeGpu } = await import("../../../lib/gpu-class.js");
+const { clearNativePrecompiles, requestNativePrecompile } = await import("../../../lib/native-precompile.js");
+const { useSurveyedRoomStore } = await import("../../../stores/surveyed-room-store.js");
 const { placedItemToEditor } = await import("../EditorBridge.js");
 const { grandHallDinner180 } = await import("../../../floor/assembly/fixture.js");
 
@@ -952,5 +954,90 @@ describe("PlannerScene after a screen lifted the arrival curtain", () => {
     act(() => { useLayoutTimelinePreviewStore.getState().showScheduleGap("Room flip"); });
     render(<PlannerScene />);
     expect(usePlannerArrivalStore.getState()).toMatchObject({ phase: "revealed", liftedForScreen: false });
+  });
+});
+
+// T-866: what counts toward the lift, as the scene feeds the gate (planner-arrival-gate.ts).
+describe("PlannerScene's arrival lift: the frames that count", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    clearNativePrecompiles(TEST_RENDERER);
+    useSurveyedRoomStore.setState({ status: null });
+    usePlannerArrivalStore.getState().reset();
+  });
+
+  /** A saved layout opening on a room of no plate, survey or modelled hall, under the curtain. */
+  async function coverKnownRoom(): Promise<void> {
+    await probeGpu();
+    usePlannerArrivalStore.getState().reset();
+    usePlannerArrivalStore.getState().beginArrival({ stage: "layout" });
+    chooseRoom("north-gallery", "North Gallery");
+    vi.useFakeTimers({ toFake: ["requestAnimationFrame", "cancelAnimationFrame", "setTimeout", "clearTimeout", "Date"] });
+    render(<PlannerScene />);
+  }
+
+  function phaseAfterFrames(frames: () => void): string {
+    act(frames);
+    act(() => { vi.advanceTimersByTime(50); });
+    return usePlannerArrivalStore.getState().phase;
+  }
+
+  it("does not count a frame whose work began before the last change, however late its work completes (AL2)", async () => {
+    await coverKnownRoom();
+    const before = performance.now();
+    // Another room: the epoch moves past those frames' start, whenever their GPU work is acknowledged.
+    act(() => { chooseRoom("south-gallery", "South Gallery"); });
+    expect(phaseAfterFrames(() => {
+      canvasLiveFrame.current?.({ createdAt: before, renderer: TEST_RENDERER });
+      canvasLiveFrame.current?.({ createdAt: before, renderer: TEST_RENDERER });
+    })).toBe("covering");
+    expect(phaseAfterFrames(() => { liveFrameNow(); liveFrameNow(); })).toBe("revealing");
+  });
+
+  it("does not lift while a precompile is pending, and lifts on the frames after it", async () => {
+    await coverKnownRoom();
+    // The scene learns its renderer from its first frame.
+    act(() => { liveFrameNow(); });
+    act(() => { void requestNativePrecompile(TEST_RENDERER, () => new Promise<void>(() => undefined)); });
+    expect(phaseAfterFrames(() => { liveFrameNow(); liveFrameNow(); })).toBe("covering");
+    act(() => { clearNativePrecompiles(TEST_RENDERER); });
+    expect(phaseAfterFrames(() => { liveFrameNow(); liveFrameNow(); })).toBe("revealing");
+  });
+
+  it("starts the count again for a new renderer (a lost context's replacement never calls onCreated)", async () => {
+    await coverKnownRoom();
+    const replacement = {};
+    expect(phaseAfterFrames(() => {
+      liveFrameNow();
+      canvasLiveFrame.current?.({ createdAt: performance.now(), renderer: replacement });
+    })).toBe("covering");
+    expect(phaseAfterFrames(() => {
+      canvasLiveFrame.current?.({ createdAt: performance.now(), renderer: replacement });
+    })).toBe("revealing");
+  });
+
+  it("waits for a surveyed room's model while it loads (AH8)", async () => {
+    await coverKnownRoom();
+    act(() => {
+      useSurveyedRoomStore.setState({
+        status: { roomName: "North Gallery", phase: "loading", files: { settled: 0, expected: null }, photos: null, failure: null },
+      });
+    });
+    expect(phaseAfterFrames(() => { liveFrameNow(); liveFrameNow(); })).toBe("covering");
+    act(() => {
+      useSurveyedRoomStore.setState({
+        status: { roomName: "North Gallery", phase: "ready", files: { settled: 3, expected: 3 }, photos: null, failure: null },
+      });
+    });
+    expect(phaseAfterFrames(() => { liveFrameNow(); liveFrameNow(); })).toBe("revealing");
+  });
+
+  it("draws the fallback room under the curtain once the room's read has failed, so the frames that lift it show it", () => {
+    usePlannerArrivalStore.getState().beginArrival({ stage: "layout" });
+    render(<PlannerScene />);
+    // Before the read is answered the curtain covers an empty scene.
+    expect(sceneComponent("GrandHallRoom")).toBeUndefined();
+    act(() => { useEditorStore.setState({ spaceLoadFailed: true }); });
+    expect(sceneComponent("GrandHallRoom")).toBeDefined();
   });
 });

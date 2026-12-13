@@ -10,6 +10,7 @@ import {
   clearRememberedArrivalRoomsForTests,
   rememberArrivalRoom,
   resolveArrivalMedia,
+  type ArrivalMediaPlate,
 } from "../components/shared/arrival-media.js";
 import { deviceFormFactor } from "../lib/device-tier.js";
 
@@ -56,7 +57,7 @@ function preloadedPoster(): string | null {
 }
 
 /** The plate the app's curtain shows first at an address: the resolver over the shell's own seed. */
-function curtainPlate(address: string): { readonly startSrcSet: string; readonly id: string } | null {
+function curtainPlate(address: string): ArrivalMediaPlate | null {
   const url = new URL(address, "https://venviewer.com");
   const seed = arrivalSeed(url.pathname, url.search);
   return resolveArrivalMedia({
@@ -66,6 +67,7 @@ function curtainPlate(address: string): { readonly startSrcSet: string; readonly
 
 afterEach(() => {
   vi.useRealTimers();
+  vi.unstubAllGlobals();
   Reflect.deleteProperty(window.navigator, "userAgent");
   Reflect.deleteProperty(window.navigator, "maxTouchPoints");
   Object.defineProperty(window, "innerWidth", { configurable: true, value: originalWidth });
@@ -164,4 +166,27 @@ describe("the planner's boot preloads follow this browser's memory of a saved la
     expectBootFollowsCurtain("/plan/TH-4K2Q");
     expect(preloadedPoster()).toBeNull();
   });
+});
+
+/** A device that asks for reduced motion (Windows with animation effects off, a phone with Reduce Motion on). */
+function asksForReducedMotion(): void {
+  vi.stubGlobal("matchMedia", (query: string): MediaQueryList => ({
+    matches: query.includes("reduce"), media: query, onchange: null,
+    addListener: () => undefined, removeListener: () => undefined,
+    addEventListener: () => undefined, removeEventListener: () => undefined, dispatchEvent: () => false,
+  }));
+}
+
+describe("the planner's boot preload where the device asks for reduced motion", () => {
+  it.each(["/plan", "/plan?space=grand-hall", "/v/trades-hall/plan", "/plan?space=saloon", "/plan?space=north-gallery"])(
+    "preloads the still the curtain shows, the Grand Hall's lit end plate where it has one: %s",
+    (address) => {
+      asksForReducedMotion();
+      const plate = curtainPlate(address);
+      const survey = prefetched(DESKTOP, 1536, address);
+      // ArrivalArtwork's own rule: under reduced motion no clip plays, and a plate with a lit end shows that end.
+      expect(preloadedPoster()).toBe(plate === null ? null : plate.endSrcSet ?? plate.startSrcSet);
+      expect(survey).toEqual(plate?.id === "grand-hall" ? hallFiles(DESKTOP, 0) : []);
+    },
+  );
 });

@@ -6,7 +6,8 @@ import {
   rememberArrivalRoom,
   resolveArrivalMedia,
 } from "../components/shared/arrival-media.js";
-import { InertWhileThresholdCovers, PlannerThreshold } from "../components/editor/PlannerThreshold.js";
+import { PlannerThreshold } from "../components/editor/PlannerThreshold.js";
+import { PlannerBehindCurtain } from "../components/editor/PlannerBehindCurtain.js";
 import { isTradesHallVenueSlug } from "../lib/trades-hall-slugs.js";
 import { ArrivalCurtainLift } from "../components/shared/ArrivalCurtainLift.js";
 import {
@@ -867,10 +868,10 @@ export function EditorPage(): React.ReactElement {
 
   return (
     <>
-      {/* Out of reach while the curtain covers it: no Tab stop, nothing read out (the keys: PlannerThreshold). */}
-      <InertWhileThresholdCovers>
+      {/* Out of reach until the curtain has gone: no Tab stop, nothing read out, no keys (T-866). */}
+      <PlannerBehindCurtain>
         <PlannerChrome />
-      </InertWhileThresholdCovers>
+      </PlannerBehindCurtain>
       {!hasOuterArrivalHost && <PlannerThreshold />}
     </>
   );

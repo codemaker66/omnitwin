@@ -21,7 +21,7 @@ As on master at 08286d7b5 (13 December 2026):
 - **Grand Hall start and end plates, and the three clips.** #585 replaced them on 12 December 2026.
   - What came before: a generated clip, made with Gemini Omni Flash 1.2 with its first and last frames locked to the Grand Hall's restored plates (10 December).
   - What #585's description says: it "remasters" that clip into a 6.5 s, 30 fps "dimmer curve", and pixel-locks the start and end plates to the clip's first and last frames (MAE 1.06/255).
-  - The files: 4K 5,038,460 B (6.2 Mbps), 1080p 2,463,491 B (3.03 Mbps), 720p 1,219,584 B (1.5 Mbps), all H.264, 6.50 s at 30 fps (read with exiftool by the release lead, 13 December).
+  - The files: 4K 5,038,460 B (6.2 Mbps), 1080p 2,463,491 B (3.03 Mbps), 720p 1,219,584 B (1.5 Mbps), all H.264, 6.50 s at 30 fps (read with exiftool by the release lead's mapping agent, 13 December).
   - How the remaster was made, its tool and its inputs, is not recorded.
   - So the Grand Hall plates and clip that ship are not the files the founder saw on 11 December. Whether he keeps them is his call.
 - **The ground.** #592 replaced the plain dark ground (#120e0b) with #0c0907 and an antique-gold dome-and-arch line drawing (`ArrivalFiligree`), with more motion: 14 keyframes in `RouteArrival.css`. The founder had chosen a plain dark ground on 11 December. Whether he keeps the drawing is his call.
@@ -39,8 +39,9 @@ As on master at 08286d7b5 (13 December 2026):
 
 The curtain lifts once all of these hold:
 - the room is known, or its read has failed;
-- for the Grand Hall, every surveyed surface has arrived or failed, and a reflection capture has been taken after the last of them (or a 1.8 s grace has run out);
-- for a surveyed room, its survey has finished loading;
+- for the Grand Hall, every surveyed surface has arrived or failed;
+- where the device draws the hall's live light, a reflection capture has been taken after the last of those surfaces (or a 1.8 s grace has run out);
+- for a surveyed room, its model has finished loading (not its photographs);
 - no shader precompile is pending;
 - two GPU-acknowledged frames have been drawn whose work began after the last change to any of the above.
 
@@ -54,6 +55,11 @@ Other rooms wait only for the room and the frames. The 16 s ceiling counts visib
 - **AP7, with the clip.** Keep a clip's failure for the whole arrival, and clear its source when the curtain unmounts.
 - **AH10.** Record the arrival's exception in the activity convention: scenery behind the shared indicator, at the founder's direction, with its keyframe list. Give the event link's loading screens the arrival's dark look.
 - **AL5.** #585 begins a new arrival for each bootstrap and layout load in the same page. A test of the slate's room switch is still owed.
+- **Tests still owed** (the release lead's ledger, item 5).
+  - Tested: the scene's side of the gate, which covers the room term, frames from before a change, a pending precompile, a new renderer, a surveyed room, and the fallback after a failed read.
+  - Not yet tested: the Grand Hall's path through the scene (its surfaces, the owed reflection and the grace).
+  - Not yet tested: GrandHallModel's wiring of the reflections (owed before a surface settles, taken on a capture).
+  - Not yet tested: #592's frame nudge and its deferred capture.
 - **Browser evidence still owed:**
   - AL1 on `/plan/:code` with the room read delayed;
   - the lift's GPU timestamps and a canvas grab at the lift (AX7);

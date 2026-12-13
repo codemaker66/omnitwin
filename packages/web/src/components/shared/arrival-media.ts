@@ -172,7 +172,8 @@ function readRoomCache(): StoredArrivalRoomMap {
 export function readRememberedArrivalRoom(configId: string | null | undefined): RememberedArrivalRoom | null {
   if (configId === null || configId === undefined || configId.trim().length === 0) return null;
   const cache = readRoomCache();
-  return cache.entries[configId] ?? null;
+  // Its own entries only: a layout code such as `constructor` is not one of Object.prototype's members.
+  return Object.hasOwn(cache.entries, configId) ? cache.entries[configId] ?? null : null;
 }
 
 export function rememberArrivalRoom(configId: string, room: RememberedArrivalRoom): void {
@@ -269,11 +270,13 @@ export function resolveArrivalMedia({
   const params = new URLSearchParams(search);
   const querySpace = params.get("space");
 
-  // 2. Explicit Grand Hall walkthrough or explicit ?space= on /plan*.
+  // 2. Explicit Grand Hall walkthrough, or an explicit ?space= on bare /plan, which is Trades Hall's own planner. On a
+  //    saved layout's address the venue is the layout's, unknown until it is read or remembered (step 1 or 4): a
+  //    ?space= there names no venue's room.
   if (pathname === "/room/grand-hall") {
     return { ...GRAND_HALL_BASE, venueEyebrow: "TRADES HALL · GLASGOW", identifiedRoom: true };
   }
-  if (PLAN_ANY.test(pathname) && querySpace !== null && querySpace.trim().length > 0) {
+  if (PLAN_ROOT.test(pathname) && querySpace !== null && querySpace.trim().length > 0) {
     return tradesHallPlateForSlug(querySpace, true);
   }
 

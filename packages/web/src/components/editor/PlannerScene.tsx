@@ -215,6 +215,16 @@ function PlannerMotionOverlayLayers(): ReactElement | null {
   );
 }
 
+/**
+ * The arrival's epoch, marked again from inside the 3D tree. R3F commits the canvas's children in a root of its own,
+ * after the page's: a frame drawn between the two commits shows the scene before the change. Marked in the canvas's
+ * own layout phase, the epoch falls after the new scene is in (T-866).
+ */
+function ThresholdEpochMark({ mark, onMark }: { readonly mark: string; readonly onMark: () => void }): null {
+  useLayoutEffect(() => { onMark(); }, [mark, onMark]);
+  return null;
+}
+
 function ThresholdFrameNudge({ active }: { readonly active: boolean }): null {
   const invalidate = useThree((state) => state.invalidate);
   useEffect(() => {
@@ -555,9 +565,9 @@ export function PlannerScene({ inCanvas }: {
       liveRendererRef.current = frame.renderer;
       setLiveRenderer(frame.renderer);
       liveFramesRef.current = 0;
-      epochStartedAt.current = Math.max(epochStartedAt.current, frame.createdAt);
     }
-    if (frame.createdAt < epochStartedAt.current) return true;
+    // A frame whose work began at or before the last change shows what stood there before.
+    if (frame.createdAt <= epochStartedAt.current) return true;
     const next = Math.min(ARRIVAL_FRAMES_REQUIRED, liveFramesRef.current + 1);
     liveFramesRef.current = next;
     setLiveFrames(next);
@@ -614,8 +624,8 @@ export function PlannerScene({ inCanvas }: {
   const hallSurfacesSettled = hallSurfaces !== null
     && (hallSurfaces.total <= 0 || hallSurfaces.loaded + hallSurfaces.failed >= hallSurfaces.total);
   const reflectionOwed = hallDrawn && hallReflection === "owed";
-  // A surveyed room asked for and still arriving, its code included: the curtain waits for it as it waits for the
-  // hall's surfaces, under the same ceiling (AH8).
+  // A surveyed room asked for and its model still loading (its code included, not its photographs): the curtain
+  // waits for the model, under the same ceiling (AH8).
   const surveyPending = useSurveyedRoomStore((s) => s.status?.phase === "loading");
   const [reflectionGraceElapsed, setReflectionGraceElapsed] = useState(false);
   useEffect(() => {
@@ -653,7 +663,8 @@ export function PlannerScene({ inCanvas }: {
   // stage stays on its surfaces and light while they settle (the release lead's R2).
   const [drewRoom, setDrewRoom] = useState(false);
   useEffect(() => { setDrewRoom(false); }, [thresholdSessionId]);
-  useEffect(() => { if (roomKnown && liveFrames > 0) setDrewRoom(true); }, [liveFrames, roomKnown]);
+  // The count as it stands, not this render's: the epoch the room's arrival bumps has already reset it to nought.
+  useEffect(() => { if (roomKnown && liveFramesRef.current > 0) setDrewRoom(true); }, [liveFrames, roomKnown]);
   useEffect(() => {
     if (!thresholdCovering) return;
     usePlannerArrivalStore.getState().updateArrival({
@@ -810,13 +821,15 @@ export function PlannerScene({ inCanvas }: {
   const cameraInteractionClearTimer = useRef<number | null>(null);
   const sceneWarmupSignature = timelinePreviewActive
     ? `frozen:${frozenRoom?.envelopeKey ?? "unavailable"}`
-    : `${space?.id ?? "fallback-grand-hall"}:${surveyedRoom.model !== null ? "surveyed" : roomVariant}:${sceneLayerMode}:${String(hasAsset)}:shell:${String(meshVisible)}`;
+    : `${space?.id ?? (spaceLoadFailed ? "fallback-after-failed-read" : "fallback-grand-hall")}:${surveyedRoom.model !== null ? "surveyed" : roomVariant}:${sceneLayerMode}:${String(hasAsset)}:shell:${String(meshVisible)}`;
   // The arrival's epoch: a change to anything that decides the room as drawn (the layout and its room, the room
   // becoming known, the hall drawn, its surfaces, an owed reflection, a survey, the scene's precompile set) starts
   // the count of acknowledged frames again, and asks for a frame (AL2).
   useLayoutEffect(() => {
     bumpArrivalEpoch();
   }, [arrivalKey, bumpArrivalEpoch, hallDrawn, hallSurfacesSettled, reflectionOwed, roomKnown, sceneWarmupSignature, surveyPending, thresholdCovering]);
+  // The same inputs, for the mark the canvas's own tree makes once it has committed them (ThresholdEpochMark).
+  const arrivalEpochMark = [arrivalKey, hallDrawn, hallSurfacesSettled, reflectionOwed, roomKnown, sceneWarmupSignature, surveyPending, thresholdCovering].join("|");
 
   const clearCameraInteractionTimer = useCallback((): void => {
     if (cameraInteractionClearTimer.current === null) return;
@@ -919,7 +932,7 @@ export function PlannerScene({ inCanvas }: {
             surveyedRoom.model
           ) : roomGeometry !== null ? (
             <RoomMesh geometry={roomGeometry} variant={roomVariant} includeLighting={false} />
-          ) : thresholdCovering && space === null ? null : (
+          ) : thresholdCovering && space === null && !spaceLoadFailed ? null : (
             <>
               <AutoWallSelector />
               <GrandHallRoom includeLighting={false} />
@@ -1014,6 +1027,7 @@ export function PlannerScene({ inCanvas }: {
           {import.meta.env.DEV && <PerfMonitor />}
           {!timelinePreviewActive && <PlannerWarmup />}
           {/* Re-register last when a camera owner mounts or the room shell changes. */}
+          <ThresholdEpochMark mark={arrivalEpochMark} onMark={bumpArrivalEpoch} />
           <ThresholdFrameNudge active={thresholdCovering && liveFrames < ARRIVAL_FRAMES_REQUIRED} />
           <PlannerScenePrecompiler key={`${sceneWarmupSignature}:${String(walkMode)}`} signature={sceneWarmupSignature} />
         </Canvas>
