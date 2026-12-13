@@ -1,0 +1,84 @@
+# T-876 probe. A measurement on a throwaway branch, never to be merged: it runs
+# the catalogue-drag case of packages/web/e2e/editor.spec.ts, and a probe that
+# times its steps, on several hosted runners. It gates nothing.
+name: T-876 probe
+
+on:
+  push:
+    branches: ['claude/t876-probe']
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    name: Catalogue drag timings (sample ${{ matrix.sample }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        sample: [1, 2, 3, 4, 5, 6]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v4.4.0
+        with:
+          version: 9.15.4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build @omnitwin/types (required by the Vite dev server Playwright boots)
+        run: pnpm --filter @omnitwin/types build
+
+      - name: Install Playwright browsers
+        run: pnpm --filter @omnitwin/web exec playwright install --with-deps chromium
+
+      - name: The runner
+        run: |
+          lscpu | grep -E 'Model name|^CPU\(s\)|Thread|MHz|BogoMIPS|L3' || true
+          nproc
+          free -m
+
+      # The case as it stands, with its own 30 s limit and no retry, beside a plain case of the same file.
+      - name: The case as it stands, three times, traced
+        continue-on-error: true
+        run: >-
+          xvfb-run --auto-servernum pnpm --filter @omnitwin/web e2e e2e/editor.spec.ts
+          -g "clicking Add Furniture opens the catalogue panel|dragging catalogue furniture lifts a polished placement token"
+          --repeat-each=3 --retries=0 --trace=on --reporter=list --output=test-results-case
+
+      - name: The probe
+        continue-on-error: true
+        run: >-
+          xvfb-run --auto-servernum pnpm --filter @omnitwin/web e2e e2e/t876-probe.spec.ts
+          --retries=0 --trace=on --reporter=list --output=test-results-probe
+
+      - name: What the probe measured
+        if: always()
+        run: |
+          find packages/web/test-results-probe -name 't876-*.json' | sort | while read -r file; do
+            echo "== $file"
+            cat "$file"
+            echo
+          done
+
+      - name: Upload the traces, the timings and the profile
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: t876-probe-${{ github.run_id }}-sample-${{ matrix.sample }}
+          path: |
+            packages/web/test-results-case/
+            packages/web/test-results-probe/
+          if-no-files-found: warn
+          retention-days: 7
