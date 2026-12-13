@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import { mkdtemp, mkdir, writeFile, readFile, readdir, rm, stat } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { POLICY, parseJson, sha256 } from './verify-receipt.mjs';
 import { makeRequest, REPOSITORY } from './hosted-gate.mjs';
@@ -52,7 +52,7 @@ function fixture() {
 test('synthetic controller envelope retains five actual unchanged sample checks', () => {
   const result = validateWorkerEvidence(fixture());
   assert.equal(result.verification.casesPassedOnce, 5);
-  assert.deepEqual(Buffer.from(parseJson(result.bundleBytes).resultsBase64, 'base64'), retained);
+  assert.ok(Buffer.from(parseJson(result.bundleBytes).resultsBase64, 'base64').equals(retained));
 });
 for (const [name, change, pattern] of [
   ['source-before count', f => { f.worker.sourceBefore.checkedFiles--; }, /source-before/u],
@@ -119,7 +119,7 @@ const blobResponse = (body) => {
   return { sha, url: `https://api.github.com/repos/${REPOSITORY}/git/blobs/${sha}` };
 };
 const blobAnsweredAfter = (move) => (body, github) => { move(github); return blobResponse(body); };
-async function publicationFixture(parent, { blob = [], status = [], readFaults = {} } = {}) {
+async function publicationFixture(parent, { blob = [], status = [], readFaults = {}, callCap = 150 } = {}) {
   const f = fixture(), requestDir = join(parent, 'request'), workerOutput = join(parent, 'worker'), repo = join(parent, 'repo');
   for (const path of [requestDir, workerOutput, repo]) await mkdir(path);
   for (const [name, bytes] of Object.entries(f.local)) await writeFile(join(requestDir, name), bytes);
@@ -135,7 +135,12 @@ async function publicationFixture(parent, { blob = [], status = [], readFaults =
   // Reads made after the first POST (so after the intent) can be scripted to time out, a number of times per kind.
   const faults = { run: 0, statuses: 0, ...readFaults };
   const readFault = (kind) => { if (posts.length > 0 && faults[kind] > 0) { faults[kind]--; clock.ms += READ_TIMEOUT_MS; timedOut(); } };
+  // An ordinary publication asks this GitHub about twenty things, so a loop that never ends in the
+  // code under test ends here, quickly, instead of hanging the file. A test that reads the
+  // statuses after each of a request's worth of waits asks for a higher cap.
+  let calls = 0; const counted = () => { assert.ok(++calls <= callCap, `The publisher made more than ${callCap} GitHub calls`); };
   const api = { get: async (path) => {
+    counted();
     if (path === '/user') return f.user;
     if (path === `/repos/${REPOSITORY}`) return f.repository;
     if (path.endsWith('/artifacts?per_page=100&page=1')) return { artifacts: [{ id: 42, name: 'gpu-request-12345-2', expired: false,
@@ -147,6 +152,7 @@ async function publicationFixture(parent, { blob = [], status = [], readFaults =
     if (path.includes('/commits/')) return { sha: f.source.commitSha, commit: { tree: { sha: f.source.treeSha } } };
     throw new Error('Unexpected test GET');
   }, post: async (path, body, options) => {
+    counted();
     posts.push({ path, body: structuredClone(body), options, at: clock.ms });
     const isBlob = path.endsWith('/git/blobs'), outcome = (isBlob ? blob : status).shift();
     if (outcome !== undefined) return outcome(body, github);
@@ -408,3 +414,392 @@ test('archive reader accepts only exact regular request files and never extracts
   const result = execFileSync(process.platform === 'win32' ? 'python' : 'python3', ['-c', code, helper], { encoding: 'utf8', timeout: 15_000 });
   assert.match(result, /4 archive cases passed/u);
 });
+
+// GitHub has been observed to report a whole run as queued from the moment a later job of the same
+// attempt is created until that job starts. The publisher reads the run at three points: before
+// anything is prepared, before the intent is written, and before each status is sent. A queued
+// reading of the admitted attempt is read again and lets nothing proceed; every other reading is
+// refused as before. A wait leaves what was known of GitHub's statuses as old as itself, so they
+// are read again after it, and the run after them.
+//
+// scriptRun scripts what GitHub answers for the run: one entry per read, the last entry repeating.
+// An entry is a status, the fields of a reading that differ from the admitted attempt's, or a
+// function of the clock that gives either. `seen` records, for each read, the status answered and
+// what had been written and sent by then; `seen.notes` holds what the publisher told its operator.
+// `during(read)` runs as GitHub answers that read, for something that happens meanwhile.
+function scriptRun(f, readings, during = () => {}) {
+  const seen = []; seen.notes = []; const get = f.dependencies.api.get;
+  f.dependencies.note = (text) => { seen.notes.push(text); };
+  f.dependencies.api.get = async (path) => {
+    if (!path.endsWith('/actions/runs/12345')) return get(path);
+    // A request lives 25 minutes, read every 5 s at most: far fewer reads than this. A wait that
+    // does not end in the code under test ends here instead.
+    assert.ok(seen.length < 1_000, 'The scripted run was read more often than any request lifetime allows');
+    let entry = readings[Math.min(seen.length, readings.length - 1)];
+    if (typeof entry === 'function') entry = entry(f.github.clock.ms);
+    const reading = { ...f.f.run, ...(typeof entry === 'object' ? entry : { status: entry }) };
+    seen.push({ status: reading.status, at: f.github.clock.ms, posts: f.posts.length,
+      intent: await exists(evidence(f, 'publication-intent.json')) });
+    await during(seen.length);
+    return reading;
+  };
+  return seen;
+}
+const refusalOf = (f) => publishResult(f.options, f.dependencies).then(() => 'published', (error) => String(error));
+const RUN_READS = [['before anything is prepared', []], ['before the intent is written', ['in_progress']],
+  ['before the status is sent', ['in_progress', 'in_progress']]];
+const QUEUED_PAUSE_MS = 5_000;
+const WAIT_NOTE = 'The CI run reads queued. Reading it again every 5 s until it is in progress or the request expires.';
+// A status under this request's context that this publication did not send.
+const foreignStatus = (f) => ({ id: 800, state: 'failure', context: f.f.request.statusContext, creator: f.f.user,
+  description: 'not this publication', target_url: 'https://example.invalid/', created_at: new Date(f.github.clock.ms).toISOString() });
+
+for (const [site, lead] of RUN_READS) {
+  test(`a queued reading ${site} is read again every five seconds and nothing proceeds on it`, () => temporary(async (parent) => {
+    const f = await publicationFixture(parent);
+    // After a wait that had a statuses check before it, the check is made again and the run read
+    // once more: one more reading than the first read, which has nothing before it, needs.
+    const after = Array(lead.length === 2 ? 2 : 3).fill('in_progress');
+    const readings = [...lead, 'queued', 'queued', ...after];
+    const seen = scriptRun(f, readings);
+    assert.equal((await publishResult(f.options, f.dependencies)).state, 'published');
+    assert.deepEqual(seen.map((read) => read.status), readings);
+    assert.deepEqual(f.sleeps, [QUEUED_PAUSE_MS, QUEUED_PAUSE_MS]);
+    assert.deepEqual(seen.notes, [WAIT_NOTE]);
+    // Between the first queued reading and the in_progress readings that follow the wait, nothing
+    // was written and nothing was sent.
+    const held = seen.slice(lead.length, lead.length + 3).map(({ posts, intent }) => ({ posts, intent }));
+    const before = { posts: lead.length === 2 ? 1 : 0, intent: lead.length === 2 };
+    assert.deepEqual(held, [before, before, before]);
+    // The one status follows an in_progress reading, and is the only thing sent after it.
+    assert.deepEqual({ status: seen.at(-1).status, posts: seen.at(-1).posts }, { status: 'in_progress', posts: 1 });
+    assert.equal(f.blobPosts().length, 1); assert.equal(f.statusPosts().length, 1);
+    assert.ok(f.statusPosts()[0].at >= seen.at(-1).at);
+    assert.equal(await exists(evidence(f, 'status-recheck-1.json')), lead.length === 2);
+    await assertSingleUntouchedIntent(f);
+  }));
+}
+
+for (const [site, lead, ending] of [
+  [RUN_READS[0][0], RUN_READS[0][1], 'Request expired while the CI run still read queued; publication was not prepared'],
+  [RUN_READS[1][0], RUN_READS[1][1], 'Request expired while the CI run still read queued; success was not published'],
+  [RUN_READS[2][0], RUN_READS[2][1], 'Request expired while the CI run still read queued after blob upload; success was not published'],
+]) {
+  test(`a run still queued at the request's expiry ${site} ends publication with no status sent`, () => temporary(async (parent) => {
+    const f = await publicationFixture(parent); const seen = scriptRun(f, [...lead, 'queued']);
+    assert.equal(await refusalOf(f), `Error: ${ending}`);
+    assert.equal(f.github.clock.ms, f.expiresMs);
+    assert.ok(f.sleeps.length > 100 && f.sleeps.every((ms) => ms > 0 && ms <= QUEUED_PAUSE_MS));
+    assert.ok(seen.slice(lead.length).every((read) => read.status === 'queued'));
+    assert.deepEqual(seen.notes, [WAIT_NOTE]);
+    assert.equal(f.statusPosts().length, 0); assert.equal(f.blobPosts().length, lead.length === 2 ? 1 : 0);
+    for (const post of f.posts) assert.ok(post.at < f.expiresMs);
+    assert.equal(f.github.held.length, 0);
+    assert.equal(await exists(evidence(f, 'published.json')), false);
+    assert.equal(await exists(evidence(f, 'publication-intent.json')), lead.length === 2);
+    if (lead.length === 2) await assertSingleUntouchedIntent(f); else assert.equal(await exists(f.nonces), false);
+  }));
+}
+
+// The wait is built to make its last read exactly at expiry. An in_progress reading there must
+// start nothing: each point's own expiry check, which is older than the wait, is what stops it.
+for (const [site, lead, ending] of [
+  [RUN_READS[0][0], RUN_READS[0][1], 'Request expired before publication preparation'],
+  [RUN_READS[1][0], RUN_READS[1][1], 'Request expired before publication'],
+  [RUN_READS[2][0], RUN_READS[2][1], 'Request expired after blob upload; success was not published'],
+]) {
+  test(`a run that reads queued until the request's expiry and in_progress exactly then, ${site}, starts nothing`, () => temporary(async (parent) => {
+    const f = await publicationFixture(parent);
+    const seen = scriptRun(f, [...lead, (ms) => (ms < f.expiresMs ? 'queued' : 'in_progress')]);
+    assert.equal(await refusalOf(f), `Error: ${ending}`);
+    assert.equal(f.github.clock.ms, f.expiresMs);
+    assert.deepEqual({ status: seen.at(-1).status, at: seen.at(-1).at }, { status: 'in_progress', at: f.expiresMs });
+    assert.equal(f.statusPosts().length, 0); assert.equal(f.blobPosts().length, lead.length === 2 ? 1 : 0);
+    for (const post of f.posts) assert.ok(post.at < f.expiresMs);
+    assert.equal(f.github.held.length, 0);
+    assert.equal(await exists(evidence(f, 'published.json')), false);
+    assert.equal(await exists(evidence(f, 'publication-intent.json')), lead.length === 2);
+    if (lead.length === 2) await assertSingleUntouchedIntent(f); else assert.equal(await exists(f.nonces), false);
+  }));
+}
+
+test('an attempt that goes inactive after the intent, even behind a queued reading, is refused and no status is sent', () => temporary(async (parent) => {
+  const f = await publicationFixture(parent); const seen = scriptRun(f, ['in_progress', 'in_progress', 'queued', 'completed']);
+  assert.equal(await refusalOf(f), 'Error: Wrong or inactive CI attempt');
+  assert.deepEqual(seen.map((read) => read.status), ['in_progress', 'in_progress', 'queued', 'completed']);
+  assert.deepEqual(f.sleeps, [QUEUED_PAUSE_MS]);
+  assert.equal(f.blobPosts().length, 1); assert.equal(f.statusPosts().length, 0); assert.equal(f.github.held.length, 0);
+  assert.equal(await exists(evidence(f, 'published.json')), false);
+  await assertSingleUntouchedIntent(f);
+}));
+
+const NEVER_POSTPONED = [...['completed', 'cancelled', 'waiting', 'pending', 'requested', undefined].map((status) => ({ status })),
+  { status: 'queued', id: 999 }, { status: 'queued', run_attempt: 3 }, { status: 'queued', repository: { id: 999 } },
+  { status: 'queued', event: 'workflow_dispatch' }, { status: 'queued', path: '.github/workflows/other.yml' }];
+for (const [site, lead] of RUN_READS) {
+  test(`the run read ${site} postpones nothing but a queued reading of the admitted attempt`, async () => {
+    for (const reading of NEVER_POSTPONED) for (const earlier of [[], ['queued']]) {
+      await temporary(async (parent) => {
+        const f = await publicationFixture(parent); const seen = scriptRun(f, [...lead, ...earlier, reading]);
+        assert.equal(await refusalOf(f), 'Error: Wrong or inactive CI attempt', JSON.stringify(reading));
+        assert.equal(seen.length, lead.length + earlier.length + 1);
+        assert.deepEqual(f.sleeps, earlier.map(() => QUEUED_PAUSE_MS));
+        assert.equal(f.statusPosts().length, 0); assert.equal(await exists(evidence(f, 'published.json')), false);
+      });
+    }
+  });
+}
+
+test('metadata authenticates a queued reading only when asked to, and asks everything else of it', () => {
+  const f = fixture(); const queued = { ...f.run, status: 'queued' };
+  authenticateMetadata({ ...f, run: queued, queued: true });
+  assert.throws(() => authenticateMetadata({ ...f, run: queued }), /^Error: Wrong or inactive CI attempt$/u);
+  // Only the boolean true asks it: anything else that is merely truthy does not.
+  for (const option of [false, undefined, null, 'true', 1, {}, []]) {
+    assert.throws(() => authenticateMetadata({ ...f, run: queued, queued: option }), /^Error: Wrong or inactive CI attempt$/u);
+    authenticateMetadata({ ...f, queued: option });
+  }
+  assert.throws(() => authenticateMetadata({ ...f, queued: true }), /^Error: Wrong or inactive CI attempt$/u);
+  for (const status of ['completed', 'cancelled', 'waiting', 'pending', 'requested', undefined, 'QUEUED']) {
+    assert.throws(() => authenticateMetadata({ ...f, run: { ...f.run, status }, queued: true }), /^Error: Wrong or inactive CI attempt$/u);
+  }
+  for (const change of [{ id: 999 }, { run_attempt: 3 }, { repository: { id: 999 } }, { event: 'workflow_dispatch' }, { path: '.github/workflows/other.yml' }]) {
+    assert.throws(() => authenticateMetadata({ ...f, run: { ...queued, ...change }, queued: true }), /^Error: Wrong or inactive CI attempt$/u);
+  }
+  assert.throws(() => authenticateMetadata({ ...f, run: queued, queued: true, user: { ...f.user, id: 777 } }), /operator/u);
+  assert.throws(() => authenticateMetadata({ ...f, run: queued, queued: true, admitted: { ...f.admitted, attempt: '3' } }), /admitted job/u);
+});
+
+test('a queued wait before the request is validated cannot outlast the longest lifetime a request may have', () => temporary(async (parent) => {
+  const f = await publicationFixture(parent);
+  await writeFile(join(f.options.requestDir, 'request.json'), encode({ ...f.f.request, expiresAt: '2099-01-01T00:00:00.000Z' }));
+  scriptRun(f, ['queued']);
+  assert.equal(await refusalOf(f), 'Error: Request expired while the CI run still read queued; publication was not prepared');
+  assert.equal(f.github.clock.ms, f.f.nowMs + 30 * 60_000);
+  assert.equal(f.posts.length, 0); assert.equal(await exists(f.nonces), false);
+}));
+
+test('a queued reading before an identical re-send of an uncertain status is read again, then the re-send follows', () => temporary(async (parent) => {
+  const f = await publicationFixture(parent, { status: [lostBeforeGitHub(STATUS_POST_TIMEOUT_MS)] });
+  const readings = ['in_progress', 'in_progress', 'in_progress', 'queued', 'in_progress', 'in_progress'];
+  const seen = scriptRun(f, readings);
+  assert.equal((await publishResult(f.options, f.dependencies)).state, 'published');
+  assert.deepEqual(seen.map((read) => read.status), readings);
+  assert.equal(f.statusPosts().length, 2); assert.deepEqual(f.statusPosts()[1].body, f.statusPosts()[0].body);
+  assert.deepEqual(f.sleeps, [15_000, QUEUED_PAUSE_MS]);
+  assert.deepEqual([seen[3].posts, seen[4].posts, seen[5].posts], [2, 2, 2]);
+  assert.equal(parseJson(await readFile(evidence(f, 'status-recheck-1.json'))).verdict, 'absent');
+  await assertSingleUntouchedIntent(f);
+}));
+
+test('a run still queued at expiry before a re-send says the status was not confirmed and sends nothing more', () => temporary(async (parent) => {
+  const f = await publicationFixture(parent, { status: [lostBeforeGitHub(STATUS_POST_TIMEOUT_MS)] });
+  scriptRun(f, ['in_progress', 'in_progress', 'in_progress', 'queued']);
+  assert.equal(await refusalOf(f), 'Error: Request expired while the CI run still read queued; this publication\'s status was not confirmed and it was not sent again');
+  assert.equal(f.statusPosts().length, 1); assert.equal(f.github.held.length, 0); assert.equal(f.github.clock.ms, f.expiresMs);
+  assert.equal(await exists(evidence(f, 'published.json')), false);
+  await assertSingleUntouchedIntent(f);
+}));
+
+// What was known of GitHub's statuses before a wait is as old as the wait. After one, they are
+// read again before the intent is written and before any status is sent.
+test('a status that takes the request\'s context during a queued wait before the intent stops publication with no intent', () => temporary(async (parent) => {
+  const f = await publicationFixture(parent);
+  const seen = scriptRun(f, ['in_progress', 'queued', 'in_progress'], (read) => { if (read === 2) f.github.hold(foreignStatus(f)); });
+  assert.equal(await refusalOf(f), 'Error: This request already has a published status; inspect it instead of retrying');
+  assert.deepEqual(seen.map((read) => read.status), ['in_progress', 'queued', 'in_progress']);
+  assert.equal(f.posts.length, 0);
+  assert.equal(await exists(evidence(f, 'publication-intent.json')), false); assert.equal(await exists(f.nonces), false);
+}));
+
+test('a status that takes the context during a queued wait before the first send stops publication with nothing sent', () => temporary(async (parent) => {
+  const f = await publicationFixture(parent);
+  const seen = scriptRun(f, ['in_progress', 'in_progress', 'queued', 'in_progress'], (read) => { if (read === 3) f.github.hold(foreignStatus(f)); });
+  assert.equal(await refusalOf(f), 'Error: Another status holds this request\'s context; inspect it on GitHub, do not retry');
+  assert.deepEqual(seen.map((read) => read.status), ['in_progress', 'in_progress', 'queued', 'in_progress']);
+  assert.equal(f.blobPosts().length, 1); assert.equal(f.statusPosts().length, 0);
+  assert.equal(parseJson(await readFile(evidence(f, 'status-recheck-1.json'))).verdict, 'another-status');
+  assert.equal(await exists(evidence(f, 'published.json')), false);
+  await assertSingleUntouchedIntent(f);
+}));
+
+test('a status of the very shape this publication would send, found before its first send, is never counted as its own', () => temporary(async (parent) => {
+  const f = await publicationFixture(parent); let twin;
+  const seen = scriptRun(f, ['in_progress', 'in_progress', 'queued', 'in_progress'], async (read) => {
+    if (read !== 3) return;
+    const bundle = await readFile(evidence(f, 'bundle.json'));
+    const sha = createHash('sha1').update(`blob ${bundle.length}\0`).update(bundle).digest('hex');
+    twin = { id: 801, state: 'success', context: f.f.request.statusContext, creator: f.f.user, description: `sha256:${sha256(bundle)}`,
+      target_url: `https://api.github.com/repos/${REPOSITORY}/git/blobs/${sha}`, created_at: new Date(f.github.clock.ms).toISOString() };
+    f.github.hold(twin);
+  });
+  assert.equal(await refusalOf(f), 'Error: Another status holds this request\'s context; inspect it on GitHub, do not retry');
+  assert.equal(seen.length, 4); assert.equal(f.statusPosts().length, 0);
+  assert.equal(await exists(evidence(f, 'published.json')), false);
+}));
+
+test('a status GitHub took from an uncertain send and lists only during a queued wait is found after it and not sent twice', () => temporary(async (parent) => {
+  let f, taken;
+  // GitHub takes the status, answers nothing, and does not list it yet.
+  const takenButUnlisted = (body, github) => { taken = { ...body, id: 900, creator: f.f.user, created_at: new Date(github.clock.ms).toISOString() };
+    github.clock.ms += STATUS_POST_TIMEOUT_MS; timedOut(); };
+  f = await publicationFixture(parent, { status: [takenButUnlisted] });
+  const seen = scriptRun(f, ['in_progress', 'in_progress', 'in_progress', 'queued', 'in_progress'], (read) => { if (read === 4) f.github.hold(taken); });
+  const result = await publishResult(f.options, f.dependencies);
+  assert.equal(result.state, 'published'); assert.equal(result.statusId, 900);
+  assert.deepEqual(seen.map((read) => read.status), ['in_progress', 'in_progress', 'in_progress', 'queued', 'in_progress']);
+  assert.equal(f.statusPosts().length, 1); assert.deepEqual(f.sleeps, [15_000, QUEUED_PAUSE_MS]);
+  assert.equal(parseJson(await readFile(evidence(f, 'status-read-1.json'))).verdict, 'absent');
+  assert.equal(parseJson(await readFile(evidence(f, 'status-recheck-1.json'))).verdict, 'this-publication');
+  assert.equal(parseJson(await readFile(evidence(f, 'published.json'))).statusId, 900);
+  await assertSingleUntouchedIntent(f);
+}));
+
+test('a status that takes the context during a queued wait before a re-send stops publication with no re-send', () => temporary(async (parent) => {
+  const f = await publicationFixture(parent, { status: [lostBeforeGitHub(STATUS_POST_TIMEOUT_MS)] });
+  scriptRun(f, ['in_progress', 'in_progress', 'in_progress', 'queued', 'in_progress'], (read) => { if (read === 4) f.github.hold(foreignStatus(f)); });
+  assert.equal(await refusalOf(f), 'Error: Another status holds this request\'s context; inspect it on GitHub, do not retry');
+  assert.equal(f.statusPosts().length, 1);
+  assert.equal(parseJson(await readFile(evidence(f, 'status-recheck-1.json'))).verdict, 'another-status');
+  assert.equal(await exists(evidence(f, 'published.json')), false);
+  await assertSingleUntouchedIntent(f);
+}));
+
+test('statuses that cannot be read after a queued wait end publication before anything more is sent', () => temporary(async (parent) => {
+  // After an uncertain send the three failed reads carry the publisher's own wording; before the
+  // first send nothing is uncertain and the read's own failure is reported.
+  for (const [uncertain, ending] of [[false, 'Error: GitHub command timed out'],
+    [true, 'Error: Status POST was uncertain and GitHub\'s statuses could not be read; inspect GitHub before any retry']]) {
+    const f = await publicationFixture(await mkdtemp(join(parent, 'case-')), { status: uncertain ? [lostBeforeGitHub(STATUS_POST_TIMEOUT_MS)] : [] });
+    const lead = uncertain ? ['in_progress', 'in_progress', 'in_progress'] : ['in_progress', 'in_progress'];
+    const statuses = f.dependencies.api.get; let broken = false;
+    f.dependencies.api.get = async (path) => { if (broken && path.includes('/statuses?')) { f.github.clock.ms += READ_TIMEOUT_MS; timedOut(); } return statuses(path); };
+    scriptRun(f, [...lead, 'queued', 'in_progress'], (read) => { if (read === lead.length + 1) broken = true; });
+    assert.equal(await refusalOf(f), ending);
+    assert.equal(f.statusPosts().length, uncertain ? 1 : 0);
+    assert.equal(await exists(evidence(f, 'published.json')), false);
+  }
+}));
+
+// More than one wait. After every wait the statuses are read again and the run after them, until
+// a run read needs no wait: these traces wait twice, and what matters happens during the second.
+const recheck = async (f, n) => parseJson(await readFile(evidence(f, `status-recheck-${n}.json`)));
+
+test('a status that appears during a second wait before the intent still stops publication with no intent', () => temporary(async (parent) => {
+  const f = await publicationFixture(parent);
+  const readings = ['in_progress', 'queued', 'in_progress', 'queued', 'in_progress'];
+  const seen = scriptRun(f, readings, (read) => { if (read === 4) f.github.hold(foreignStatus(f)); });
+  assert.equal(await refusalOf(f), 'Error: This request already has a published status; inspect it instead of retrying');
+  assert.deepEqual(seen.map((read) => read.status), readings);
+  assert.deepEqual(seen.notes, [WAIT_NOTE, WAIT_NOTE]);
+  assert.equal(f.posts.length, 0);
+  assert.equal(await exists(evidence(f, 'publication-intent.json')), false); assert.equal(await exists(f.nonces), false);
+}));
+
+test('a status that appears during a second wait before the first send still stops it, and both reads are kept', () => temporary(async (parent) => {
+  const f = await publicationFixture(parent);
+  const readings = ['in_progress', 'in_progress', 'queued', 'in_progress', 'queued', 'in_progress'];
+  const seen = scriptRun(f, readings, (read) => { if (read === 5) f.github.hold(foreignStatus(f)); });
+  assert.equal(await refusalOf(f), 'Error: Another status holds this request\'s context; inspect it on GitHub, do not retry');
+  assert.deepEqual(seen.map((read) => read.status), readings);
+  assert.deepEqual(seen.notes, [WAIT_NOTE, WAIT_NOTE]);
+  assert.equal(f.statusPosts().length, 0);
+  const first = await recheck(f, 1), second = await recheck(f, 2);
+  assert.deepEqual({ verdict: first.verdict, beforeSend: first.beforeSend, status: first.status }, { verdict: 'absent', beforeSend: 1, status: null });
+  assert.deepEqual({ verdict: second.verdict, beforeSend: second.beforeSend, id: second.status.id, read: typeof second.readAt },
+    { verdict: 'another-status', beforeSend: 1, id: 800, read: 'string' });
+  await assertSingleUntouchedIntent(f);
+}));
+
+test('a status GitHub lists only during a second wait before a re-send is found after it and not sent twice', () => temporary(async (parent) => {
+  let f, taken;
+  const takenButUnlisted = (body, github) => { taken = { ...body, id: 900, creator: f.f.user, created_at: new Date(github.clock.ms).toISOString() };
+    github.clock.ms += STATUS_POST_TIMEOUT_MS; timedOut(); };
+  f = await publicationFixture(parent, { status: [takenButUnlisted] });
+  const readings = ['in_progress', 'in_progress', 'in_progress', 'queued', 'in_progress', 'queued', 'in_progress'];
+  const seen = scriptRun(f, readings, (read) => { if (read === 6) f.github.hold(taken); });
+  assert.equal(await refusalOf(f), 'published');
+  assert.deepEqual(seen.map((read) => read.status), readings);
+  assert.equal(f.statusPosts().length, 1);
+  assert.deepEqual([(await recheck(f, 1)).verdict, (await recheck(f, 2)).verdict, (await recheck(f, 2)).beforeSend], ['absent', 'this-publication', 2]);
+  assert.equal(parseJson(await readFile(evidence(f, 'published.json'))).statusId, 900);
+  await assertSingleUntouchedIntent(f);
+}));
+
+test('a status that holds the request\'s context before the publisher starts stops it before the intent, with no wait at all', () => temporary(async (parent) => {
+  const f = await publicationFixture(parent); f.github.hold(foreignStatus(f));
+  assert.equal(await refusalOf(f), 'Error: This request already has a published status; inspect it instead of retrying');
+  assert.deepEqual(f.sleeps, []); assert.equal(f.posts.length, 0);
+  assert.equal(await exists(evidence(f, 'publication-intent.json')), false); assert.equal(await exists(f.nonces), false);
+}));
+
+test('before the intent the run is read after the statuses, also after a wait', () => temporary(async (parent) => {
+  const f = await publicationFixture(parent); const order = [];
+  scriptRun(f, ['in_progress', 'queued', 'in_progress']); const get = f.dependencies.api.get;
+  f.dependencies.api.get = async (path) => {
+    if (!(await exists(evidence(f, 'publication-intent.json')))) {
+      if (path.includes('/statuses?')) order.push('statuses'); else if (path.endsWith('/actions/runs/12345')) order.push('run');
+    }
+    return get(path);
+  };
+  assert.equal(await refusalOf(f), 'published');
+  // The first read; the check and the run, which waits; the check again and the run again.
+  assert.deepEqual(order, ['run', 'statuses', 'run', 'run', 'statuses', 'run']);
+}));
+
+test('a statuses read that fails once after a wait is read again, and publication goes on', () => temporary(async (parent) => {
+  const f = await publicationFixture(parent); const statuses = f.dependencies.api.get; let failures = 0;
+  f.dependencies.api.get = async (path) => { if (failures > 0 && path.includes('/statuses?')) { failures--; f.github.clock.ms += READ_TIMEOUT_MS; timedOut(); } return statuses(path); };
+  scriptRun(f, ['in_progress', 'in_progress', 'queued', 'in_progress', 'in_progress'], (read) => { if (read === 3) failures = 1; });
+  assert.equal(await refusalOf(f), 'published');
+  assert.deepEqual(f.sleeps, [QUEUED_PAUSE_MS, 15_000]); assert.equal(f.statusPosts().length, 1);
+}));
+
+test('a run that reads queued and in_progress by turns for ever before the first send ends at expiry with nothing sent', () => temporary(async (parent) => {
+  const f = await publicationFixture(parent, { callCap: 1_000 }); let turn = 0;
+  const seen = scriptRun(f, ['in_progress', 'in_progress', () => (turn++ % 2 === 0 ? 'queued' : 'in_progress')]);
+  assert.equal(await refusalOf(f), 'Error: Request expired while the CI run still read queued after blob upload; success was not published');
+  assert.equal(f.github.clock.ms, f.expiresMs);
+  assert.equal(f.statusPosts().length, 0); assert.equal(f.blobPosts().length, 1);
+  // One pause, one note and one kept statuses read for each wait; never two reads without a pause.
+  const waits = seen.notes.length;
+  assert.ok(waits > 100 && waits === f.sleeps.length);
+  assert.equal((await recheck(f, waits)).verdict, 'absent');
+  assert.equal(await exists(evidence(f, `status-recheck-${waits + 1}.json`)), false);
+  await assertSingleUntouchedIntent(f);
+}));
+
+test('a note that cannot be given to the operator does not end a publication', () => temporary(async (parent) => {
+  const f = await publicationFixture(parent);
+  scriptRun(f, ['in_progress', 'in_progress', 'queued', 'in_progress', 'in_progress']);
+  f.dependencies.note = () => { throw new Error('write EPIPE'); };
+  assert.equal(await refusalOf(f), 'published');
+  assert.equal(f.statusPosts().length, 1);
+}));
+
+// The real default, in a process of its own: the first run reading is queued, and the pause that
+// would follow ends the script. Nothing is injected for the note.
+async function publisherChild(parent, stdio) {
+  const f = await publicationFixture(parent);
+  const script = `import { publishResult } from ${JSON.stringify(new URL('./publish-result.mjs', import.meta.url).href)};
+    const d = JSON.parse(process.env.GATE_TEST_FIXTURE);
+    const api = { get: async (path) => (path === '/user' ? d.user : path.endsWith('/actions/runs/12345') ? { ...d.run, status: 'queued' } : d.repository) };
+    await publishResult(d.options, { api, now: () => d.nowMs, sleep: async () => { throw new Error('stop after the note'); } })
+      .catch((error) => { process.stdout.write('refused: ' + error.message); });`;
+  const env = { ...process.env, GATE_TEST_FIXTURE: JSON.stringify({ options: f.options, user: f.f.user, repository: f.f.repository, run: f.f.run, nowMs: f.f.nowMs }) };
+  return { args: ['--input-type=module', '-e', script], options: { env, stdio, timeout: 30_000 } };
+}
+
+test('with no note injected, the operator is told of a wait in one line on standard error and nothing else is printed', () => temporary(async (parent) => {
+  const { args, options } = await publisherChild(parent, ['ignore', 'pipe', 'pipe']);
+  const run = spawnSync(process.execPath, args, { ...options, encoding: 'utf8' });
+  assert.deepEqual({ status: run.status, stdout: run.stdout, stderr: run.stderr }, { status: 0, stdout: 'refused: stop after the note', stderr: `${WAIT_NOTE}\n` });
+}));
+
+test('with standard error closed, telling the operator of a wait does not end the publisher', () => temporary(async (parent) => {
+  const { args, options } = await publisherChild(parent, ['ignore', 'pipe', 'pipe']);
+  const child = spawn(process.execPath, args, options); child.stderr.destroy();
+  let stdout = ''; child.stdout.on('data', (chunk) => { if (stdout.length < 10_000) stdout += chunk; });
+  const status = await new Promise((done) => { child.on('close', done); });
+  assert.deepEqual({ status, stdout }, { status: 0, stdout: 'refused: stop after the note' });
+}));

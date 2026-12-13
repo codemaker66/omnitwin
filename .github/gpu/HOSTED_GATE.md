@@ -27,6 +27,11 @@ exclusive creation. The request binds repository/operator IDs, source commit/tre
 run/attempt, a random 32-character nonce, a 25-minute expiry, status context and
 trusted/profile/verifier digests. The trusted file follows `verify-receipt.mjs`'s
 unchanged contract. The original prepared directory stays in the hosted job.
+No request is issued while the run reads queued: preparation waits up to five
+minutes for the same run and attempt to read in progress, says once in the
+job's log that it is waiting, and fails after them. A job that has been created
+and waits for a runner keeps the whole run queued (82 seconds were seen with two
+runs in flight), which the one minute allowed before did not outlast.
 
 The external trusted controller must independently admit the source, enforce
 single execution and expiry, verify the isolated worker's source/runtime and
@@ -49,7 +54,17 @@ The hosted waiter checks the still-active run attempt, paginates statuses newest
 first, verifies numeric creator ID, nonce/context and freshness, restricts the
 blob URL, verifies Git-object and SHA-256 identities, and reruns all existing raw
 receipt checks. Failure, wrong identity, missing data, cancellation and expiry
-return nonzero. A new run attempt requires a new request. Gate/history verification
+return nonzero. GitHub has been observed to report a run as queued from the
+moment a later job of the same attempt is created until that job starts, while
+the waiter's own job is still running (two to three seconds on 13 December 2026;
+not measured for a job that waits long for a runner). The waiter holds a poll
+back on such a reading: it fetches no status and no receipt, and accepts
+nothing, until the same attempt reads in progress again, and it says so once in
+the job's log for each stretch of such polls. Evidence is accepted
+only between two in-progress readings of one poll, one before the status lookup
+and one after the receipt is verified. Any other run status ends the wait at
+once, and a run that read queued on the last poll before expiry is refused. A
+new run attempt requires a new request. Gate/history verification
 may be repeated after expiry, but new evidence cannot be accepted after expiry.
 Receipt execution and status creation must lie within the original request window.
 
