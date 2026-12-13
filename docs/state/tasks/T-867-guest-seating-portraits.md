@@ -97,3 +97,19 @@ The 10 December section stays as it was merged. These notes correct it:
 - run `node --test .github/gpu` on the merged tree.
 
 This round re-admits the T-867 case, because its file changed: it now checks the guide in print media and that the list's own store record is gone after Delete.
+
+## 13 December 2026: master merged, the case re-admitted, the evidence
+
+- Master was merged in (7a1a3a31c: #571, #583, #584, #585, #592, #596, #597, #600). Two conflicts, both resolved by keeping both sides: the gate's inventory (451 cases, 446 on CPU) with master's eight CPU shards, in `reconcile-browser.mjs` and the gate README. The 10 December log keeps master's text whole and this task's section unchanged.
+- The browser case was re-admitted under the commit that changed it (ce713c0f8), dated 13 December.
+- Checks on the merged tree:
+  - TypeScript for the app and for the browser tests: clean.
+  - ESLint on every file this round changed: clean.
+  - Vitest, the guest-list suites with the house guards (route inventory, slim fonts, seat truth, house tokens, no-names-leave): 1093 of 1093 tests in 30 files.
+  - `node --test .github/gpu`: 455 of 455. The full browser listing matches the reviewed inventory (451 cases, none missing or extra).
+- In a browser, against a local dev build:
+  - The browser case passes in Chromium, including the guide in print media and the list's own record gone after Delete.
+  - A geometry check in Chrome, at 1440, 1024, 794 and 390 px (390 as a touch phone) and in print, found no label meeting another label or a seat, in Initials or Names, on round, long or one-sided tables. The widest real label measured 94.4 units against its 100 units of room.
+  - At 390 px an Initials round of 12 fits its card with no sideways scroll, its seats take 44 px touches, and the ring's buttons are 44 by 44 px. Names rings and long or one-sided tables scroll sideways, with the line saying so.
+  - In print, a 24-seat long table takes the whole row with 9 mm portraits (the review estimated 4.3 mm before); a 24-seat one-sided table prints them at 4.9 mm (estimated 2.3 mm before).
+- Each of these fixes was undone on purpose and its test failed, then the code was restored byte for byte: a delete waits for a portrait still being stored; a refused erase keeps the list; a removed portrait keeps its hour from its release; a delete stops a portrait still being prepared; a bulk run is one Undo step; files dropped while a run works are not taken; Names labels stagger on short rows. Seven of seven.
