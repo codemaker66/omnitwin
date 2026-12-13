@@ -6,7 +6,8 @@ import {
   rememberArrivalRoom,
   resolveArrivalMedia,
 } from "../components/shared/arrival-media.js";
-import { PlannerThreshold } from "../components/editor/PlannerThreshold.js";
+import { InertWhileThresholdCovers, PlannerThreshold } from "../components/editor/PlannerThreshold.js";
+import { isTradesHallVenueSlug } from "../lib/trades-hall-slugs.js";
 import { ArrivalCurtainLift } from "../components/shared/ArrivalCurtainLift.js";
 import {
   PlannerSuspenseUnderlay,
@@ -594,7 +595,8 @@ export function EditorPage(): React.ReactElement {
           ?? spaces.find((s) => s.slug === FALLBACK_SPACE_SLUG)
           ?? spaces[0];
         if (space === undefined) { setAutoCreateBlocker({ kind: "empty" }); return; }
-        const resolvedTradesHall = venueResolution.venue.slug.toLowerCase().includes("trades-hall");
+        // Trades Hall by its exact slugs: a slug that merely contains "trades-hall" is another venue's.
+        const resolvedTradesHall = isTradesHallVenueSlug(venueResolution.venue.slug);
         setOpeningRoomName(space.name);
         setOpeningSpaceSlug(space.slug);
         setOpeningIsTradesHall(resolvedTradesHall);
@@ -865,7 +867,10 @@ export function EditorPage(): React.ReactElement {
 
   return (
     <>
-      <PlannerChrome />
+      {/* Out of reach while the curtain covers it: no Tab stop, nothing read out (the keys: PlannerThreshold). */}
+      <InertWhileThresholdCovers>
+        <PlannerChrome />
+      </InertWhileThresholdCovers>
       {!hasOuterArrivalHost && <PlannerThreshold />}
     </>
   );
