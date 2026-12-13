@@ -1,7 +1,8 @@
-import { act, cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter, Route, Routes, useNavigate } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { PlannerThreshold } from "../PlannerThreshold.js";
+import { InertWhileThresholdCovers, PlannerThreshold } from "../PlannerThreshold.js";
+import { letter, registerEscapeLayer, registerKeyBindings } from "../../../lib/planner-keys.js";
 import { PlannerArrivalShell } from "../PlannerArrivalShell.js";
 import { clearRememberedArrivalRoomsForTests, rememberArrivalRoom } from "../../shared/arrival-media.js";
 import {
@@ -114,5 +115,110 @@ describe("PlannerThreshold", () => {
     expect(screen.getByTestId("planner-threshold")).toBe(initialThreshold);
     expect(container.querySelector("video")).toBe(initialVideo);
     expect(initialThreshold.getAttribute("data-venue-image")).toBe("grand-hall");
+  });
+});
+
+describe("the planner behind the curtain", () => {
+  function renderBehind(): { behind: HTMLElement; control: HTMLElement } {
+    render(
+      <MemoryRouter initialEntries={["/plan"]}>
+        <InertWhileThresholdCovers>
+          <button type="button">A dock control</button>
+        </InertWhileThresholdCovers>
+        <PlannerThreshold />
+      </MemoryRouter>,
+    );
+    return { behind: screen.getByTestId("planner-behind-threshold"), control: screen.getByRole("button", { name: "A dock control" }) };
+  }
+
+  it("is out of reach while the curtain covers it, while the curtain's own links stay reachable", () => {
+    const session = usePlannerArrivalStore.getState().beginArrival({ stage: "gpu" });
+    const { behind, control } = renderBehind();
+    expect(behind.hasAttribute("inert")).toBe(true);
+    expect(control.closest("[inert]")).toBe(behind);
+    expect(screen.getByRole("link", { name: "Venviewer home" }).closest("[inert]")).toBeNull();
+
+    act(() => { usePlannerArrivalStore.getState().markRevealing(session); });
+    expect(behind.hasAttribute("inert")).toBe(false);
+  });
+
+  it("is reachable at once when the curtain is dismissed, and when no arrival is running", () => {
+    usePlannerArrivalStore.getState().beginArrival({ stage: "gpu" });
+    const { behind } = renderBehind();
+    act(() => { usePlannerArrivalStore.getState().dismissImmediately(); });
+    expect(behind.hasAttribute("inert")).toBe(false);
+
+    cleanup();
+    usePlannerArrivalStore.getState().reset();
+    expect(renderBehind().behind.hasAttribute("inert")).toBe(false);
+  });
+
+  it("holds the keyboard while the curtain covers: no shortcut acts and Escape goes no further, until it lifts", () => {
+    // inert reaches focus and pointers, not the planner's keymap on the window: a restored draft is one undo step,
+    // and Escape skips a Grand Assembly held unseen behind the curtain.
+    const undo = vi.fn();
+    const tool = vi.fn();
+    const stepBack = vi.fn();
+    const removeBindings = registerKeyBindings([
+      { keys: letter("z", { mod: true }), run: undo },
+      { keys: letter("m"), run: tool },
+    ]);
+    const removeLayer = registerEscapeLayer({ kind: "operation", isOpen: () => true, escape: stepBack });
+    try {
+      const session = usePlannerArrivalStore.getState().beginArrival({ stage: "gpu" });
+      renderBehind();
+
+      fireEvent.keyDown(window, { key: "z", code: "KeyZ", ctrlKey: true });
+      fireEvent.keyDown(window, { key: "m", code: "KeyM" });
+      fireEvent.keyDown(window, { key: "Escape", code: "Escape" });
+      expect(undo).not.toHaveBeenCalled();
+      expect(tool).not.toHaveBeenCalled();
+      expect(stepBack).not.toHaveBeenCalled();
+
+      act(() => { usePlannerArrivalStore.getState().markRevealing(session); });
+      fireEvent.keyDown(window, { key: "z", code: "KeyZ", ctrlKey: true });
+      fireEvent.keyDown(window, { key: "m", code: "KeyM" });
+      fireEvent.keyDown(window, { key: "Escape", code: "Escape" });
+      expect(undo).toHaveBeenCalledOnce();
+      expect(tool).toHaveBeenCalledOnce();
+      expect(stepBack).toHaveBeenCalledOnce();
+    } finally {
+      removeBindings();
+      removeLayer();
+    }
+  });
+
+  it("reads one line while it covers, then says once, as it lifts, that the room is ready, and still says it after", () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const session = usePlannerArrivalStore.getState().beginArrival({
+      stage: "gpu", roomSlug: "grand-hall", roomName: "Grand Hall", isTradesHall: true,
+    });
+    renderBehind();
+    const regions = screen.getAllByRole("status");
+    expect(regions).toHaveLength(1);
+    expect(regions[0]?.textContent).toContain("Preparing the 3D view…");
+    // The heading is not read out on its own: only the announcer speaks.
+    expect(screen.getByRole("heading", { name: "Grand Hall" }).closest("[role=status]")).toBeNull();
+
+    act(() => { usePlannerArrivalStore.getState().markRevealing(session); });
+    expect(screen.getByRole("status").textContent).toBe("Grand Hall is ready.");
+    act(() => { vi.advanceTimersByTime(THRESHOLD_REVEAL_MS); });
+    expect(screen.queryByTestId("planner-threshold")).toBeNull();
+    expect(screen.getByRole("status").textContent).toBe("Grand Hall is ready.");
+  });
+
+  it("lets the dark boot ground go once the arrival is over, not before", () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    document.documentElement.dataset["routeBoot"] = "planner";
+    try {
+      const session = usePlannerArrivalStore.getState().beginArrival({ stage: "gpu" });
+      renderBehind();
+      act(() => { usePlannerArrivalStore.getState().markRevealing(session); });
+      expect(document.documentElement.dataset["routeBoot"]).toBe("planner");
+      act(() => { vi.advanceTimersByTime(THRESHOLD_REVEAL_MS); });
+      expect(document.documentElement.dataset["routeBoot"]).toBeUndefined();
+    } finally {
+      delete document.documentElement.dataset["routeBoot"];
+    }
   });
 });

@@ -78,8 +78,11 @@ export interface ArrivalArtworkProps {
   readonly revealing?: boolean;
   /** When true, overlays the live planner stage as a fixed curtain. */
   readonly overlay?: boolean;
-  /** Shows the legacy photograph caption when the explicit Grand Hall plate is rendered. */
-  readonly showPhotoNote?: boolean;
+  /**
+   * Whether the work line is read out as it changes: the one live part of the card (the heading is not). False
+   * where the caller keeps its own announcer that outlasts this card (PlannerThreshold).
+   */
+  readonly announce?: boolean;
 }
 
 export function ArrivalArtwork({
@@ -91,7 +94,7 @@ export function ArrivalArtwork({
   working = "Opening…",
   revealing = false,
   overlay = false,
-  showPhotoNote = true,
+  announce = true,
 }: ArrivalArtworkProps): ReactElement {
   const resolvedMedia: ArrivalMediaPlate | null = media !== undefined
     ? media
@@ -164,7 +167,6 @@ export function ArrivalArtwork({
     : resolvedMedia?.venueEyebrow ?? (isGrandHall ? "TRADES HALL · GLASGOW" : null);
 
   const venueImageAttr = !showStart ? "none" : resolvedMedia.id;
-  const showLegacyNote = showPhotoNote && showStart && isGrandHall && resolvedMedia.id === "grand-hall";
   const displayHeading = heading ?? (isGrandHall ? "Grand Hall" : "Workspace");
 
   const handlePrimaryLoad = (): void => {
@@ -270,14 +272,17 @@ export function ArrivalArtwork({
         )}
       </header>
       <div className="vv-arrival__bottom">
-        <section className="vv-arrival__welcome" role="status" aria-live="polite" aria-atomic="true">
+        <section className="vv-arrival__welcome">
           <span className="vv-arrival__rule" aria-hidden="true">
             <span className="vv-arrival__rule-glint" />
           </span>
           <h1 className="vv-arrival__title">
             <span key={displayHeading} className="vv-arrival__title-line">{displayHeading}</span>
           </h1>
-          <div className="vv-arrival__working">
+          <div
+            className="vv-arrival__working"
+            {...(announce ? { role: "status", "aria-live": "polite" as const, "aria-atomic": true } : {})}
+          >
             <ActivityIndicator size={28} />
             <span className="vv-arrival__working-sep" aria-hidden="true" />
             <span key={working} className="vv-arrival__working-text">{working}</span>
@@ -289,7 +294,6 @@ export function ArrivalArtwork({
           )}
         </section>
         <footer className="vv-arrival__footer">
-          {showLegacyNote && <span>Venue photograph · styling inspiration</span>}
           <a href="/">Back to venue <span aria-hidden="true">↗</span></a>
         </footer>
       </div>

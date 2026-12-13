@@ -897,7 +897,6 @@ function PlannerChrome(): React.ReactElement {
           media={media}
           heading="Opening the planner"
           working="Opening the planner…"
-          showPhotoNote={false}
         />
       )}
     >

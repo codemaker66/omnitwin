@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it } from "vitest";
 import { RouteArrival } from "../RouteArrival.js";
+import { PlannerArrival } from "../../editor/PlannerArrival.js";
 import { clearRememberedArrivalRoomsForTests, rememberArrivalRoom } from "../arrival-media.js";
 
 afterEach(() => {
@@ -21,7 +22,8 @@ describe("route arrival", () => {
       const video = container.querySelector("video");
       expect(video?.getAttribute("src")).toBe("/media/arrival/grand-hall-awaken-1080p.mp4");
       expect(screen.getByRole("heading", { name: "Grand Hall" })).toBeTruthy();
-      expect(screen.getByText("Venue photograph · styling inspiration")).toBeTruthy();
+      // Restored and generated arrival media is never captioned a venue photograph (the founder's F5 choice).
+      expect(screen.queryByText(/Venue photograph/u)).toBeNull();
       expect(screen.getAllByRole("status")).toHaveLength(1);
       expect(screen.queryByRole("progressbar")).toBeNull();
       expect(container.querySelector('[data-activity-indicator="particles"]')).not.toBeNull();
@@ -147,5 +149,13 @@ describe("route arrival", () => {
     expect(screen.getByRole("heading", { name: "Saved room ready" })).toBeTruthy();
     expect(screen.queryByRole("status")).toBeNull();
     expect(container.querySelector('[data-activity-indicator="particles"]')).toBeNull();
+  });
+});
+
+describe("the capture welcome", () => {
+  it("captions nothing a venue photograph: its Grand Hall plate is restored, as the founder accepted it (F5)", () => {
+    render(<PlannerArrival onEnter={() => undefined} />);
+    expect(screen.getByRole("heading", { name: "Grand Hall" })).toBeTruthy();
+    expect(screen.queryByText(/Venue photograph/u)).toBeNull();
   });
 });

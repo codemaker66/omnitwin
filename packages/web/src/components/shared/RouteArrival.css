@@ -522,6 +522,20 @@
   font-size: 16px;
 }
 
+/* The planner arrival's one announcer (PlannerThreshold): read, never seen. It outlasts the curtain, so the
+   room's readiness is still read while the curtain dissolves and after it has gone. */
+.vv-arrival__announce {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
 /* ---------------------------------------------------------------------------
    Compositor Keyframes (no "spin" names — Activity.css owns loading loops)
    --------------------------------------------------------------------------- */
