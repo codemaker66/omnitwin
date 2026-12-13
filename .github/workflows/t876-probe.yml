@@ -1,6 +1,6 @@
 # T-876 probe. A measurement on a throwaway branch, never to be merged: it runs
-# the catalogue-drag case of packages/web/e2e/editor.spec.ts, and a probe that
-# times its steps, on several hosted runners. It gates nothing.
+# three cases of packages/web/e2e that fail on some hosted runners, and a probe
+# that times the steps of one of them, on several runners. It gates nothing.
 name: T-876 probe
 
 on:
@@ -11,10 +11,11 @@ permissions:
   contents: read
 
 jobs:
-  probe:
-    name: Catalogue drag timings (sample ${{ matrix.sample }})
+  # The catalogue-drag case with twelve moves and with two, and the two other cases as they stand.
+  cases:
+    name: Cases (sample ${{ matrix.sample }})
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
@@ -45,40 +46,183 @@ jobs:
 
       - name: The runner
         run: |
-          lscpu | grep -E 'Model name|^CPU\(s\)|Thread|MHz|BogoMIPS|L3' || true
-          nproc
+          lscpu | grep -E 'Model name|^CPU\(s\)|BogoMIPS' || true
           free -m
 
-      # The case as it stands, with its own 30 s limit and no retry, beside a plain case of the same file.
-      - name: The case as it stands, three times, traced
+      # A first try in CI is untraced; its first retry is traced, and slower.
+      - name: Drag case, twelve moves, untraced x3
         continue-on-error: true
+        env:
+          T876_MOVES: "12"
         run: >-
           xvfb-run --auto-servernum pnpm --filter @omnitwin/web e2e e2e/editor.spec.ts
           -g "clicking Add Furniture opens the catalogue panel|dragging catalogue furniture lifts a polished placement token"
-          --repeat-each=3 --retries=0 --trace=on --reporter=list --output=test-results-case
+          --repeat-each=3 --retries=0 --trace=off --reporter=list --output=test-results-twelve-untraced
 
-      - name: The probe
+      - name: Drag case, two moves, untraced x4
+        continue-on-error: true
+        env:
+          T876_MOVES: "2"
+        run: >-
+          xvfb-run --auto-servernum pnpm --filter @omnitwin/web e2e e2e/editor.spec.ts
+          -g "dragging catalogue furniture lifts a polished placement token"
+          --repeat-each=4 --retries=0 --trace=off --reporter=list --output=test-results-two-untraced
+
+      - name: Drag case, two moves, traced x4
+        continue-on-error: true
+        env:
+          T876_MOVES: "2"
+        run: >-
+          xvfb-run --auto-servernum pnpm --filter @omnitwin/web e2e e2e/editor.spec.ts
+          -g "dragging catalogue furniture lifts a polished placement token"
+          --repeat-each=4 --retries=0 --trace=on --reporter=list --output=test-results-two-traced
+
+      - name: Camera POV case as it stands, untraced x4
         continue-on-error: true
         run: >-
-          xvfb-run --auto-servernum pnpm --filter @omnitwin/web e2e e2e/t876-probe.spec.ts
-          --retries=0 --trace=on --reporter=list --output=test-results-probe
+          xvfb-run --auto-servernum pnpm --filter @omnitwin/web e2e e2e/editor.spec.ts
+          -g "right-clicking the planner creates a camera POV reference"
+          --repeat-each=4 --retries=0 --trace=off --reporter=list --output=test-results-pov-untraced
 
-      - name: What the probe measured
-        if: always()
+      - name: Camera POV case as it stands, traced x3
+        continue-on-error: true
+        run: >-
+          xvfb-run --auto-servernum pnpm --filter @omnitwin/web e2e e2e/editor.spec.ts
+          -g "right-clicking the planner creates a camera POV reference"
+          --repeat-each=3 --retries=0 --trace=on --reporter=list --output=test-results-pov-traced
+
+      # In the shard this case is the first of its file, straight after the planner cases: one server, the same order.
+      - name: Enquiries case after a planner case, traced, three servers
+        continue-on-error: true
         run: |
-          find packages/web/test-results-probe -name 't876-*.json' | sort | while read -r file; do
-            echo "== $file"
-            cat "$file"
-            echo
+          for round in 1 2 3; do
+            xvfb-run --auto-servernum pnpm --filter @omnitwin/web e2e e2e/editor.spec.ts e2e/enquiries-desk-truth.spec.ts \
+              -g "page loads with a visible WebGL canvas|names and pictures no room a guest did not choose" \
+              --retries=0 --trace=on --reporter=list --output=test-results-enquiries-$round || true
           done
 
-      - name: Upload the traces, the timings and the profile
+      - name: Upload the traces
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: t876-probe-${{ github.run_id }}-sample-${{ matrix.sample }}
+          name: t876-cases-${{ github.run_id }}-sample-${{ matrix.sample }}
           path: |
-            packages/web/test-results-case/
-            packages/web/test-results-probe/
+            packages/web/test-results-two-traced/
+            packages/web/test-results-pov-traced/
+            packages/web/test-results-enquiries-1/
+            packages/web/test-results-enquiries-2/
+            packages/web/test-results-enquiries-3/
           if-no-files-found: warn
           retention-days: 7
+
+  # What one frame costs under the page as CI serves it, under the production build, and under other software renderers.
+  frames:
+    name: Frames (sample ${{ matrix.sample }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        sample: [1, 2, 3]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v4.4.0
+        with:
+          version: 9.15.4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build @omnitwin/types (required by the Vite dev server Playwright boots)
+        run: pnpm --filter @omnitwin/types build
+
+      - name: Install Playwright browsers
+        run: pnpm --filter @omnitwin/web exec playwright install --with-deps chromium
+
+      - name: Mesa's software renderers
+        continue-on-error: true
+        run: |
+          sudo apt-get install -y --no-install-recommends libgl1-mesa-dri libglx-mesa0 libegl1 libegl-mesa0 mesa-vulkan-drivers vulkan-tools mesa-utils || true
+          ls /usr/share/vulkan/icd.d/ || true
+
+      - name: The runner
+        run: |
+          lscpu | grep -E 'Model name|^CPU\(s\)|BogoMIPS' || true
+          free -m
+
+      - name: As CI runs it (dev server, the bundled software renderer)
+        continue-on-error: true
+        run: >-
+          xvfb-run --auto-servernum pnpm --filter @omnitwin/web e2e e2e/t876-probe.spec.ts
+          -g "own steps, timed|plain case for scale" --retries=0 --trace=off --reporter=list --output=test-results-as-ci
+
+      - name: Headed under the virtual display, the bundled software renderer
+        continue-on-error: true
+        env:
+          T876_HEADED: "1"
+        run: >-
+          xvfb-run --auto-servernum pnpm --filter @omnitwin/web e2e e2e/t876-probe.spec.ts
+          -g "own steps, timed|plain case for scale" --retries=0 --trace=off --reporter=list --output=test-results-headed
+
+      - name: Headed, Mesa's OpenGL
+        continue-on-error: true
+        env:
+          T876_HEADED: "1"
+          T876_ARGS: "--use-gl=angle --use-angle=gl --ignore-gpu-blocklist"
+        run: >-
+          xvfb-run --auto-servernum -s "-screen 0 1920x1080x24 +extension GLX" pnpm --filter @omnitwin/web e2e e2e/t876-probe.spec.ts
+          -g "own steps, timed|plain case for scale" --retries=0 --trace=off --reporter=list --output=test-results-mesa-gl
+
+      - name: Headless, Mesa's OpenGL through EGL
+        continue-on-error: true
+        env:
+          T876_ARGS: "--use-gl=angle --use-angle=gl-egl --ignore-gpu-blocklist"
+        run: >-
+          xvfb-run --auto-servernum pnpm --filter @omnitwin/web e2e e2e/t876-probe.spec.ts
+          -g "own steps, timed|plain case for scale" --retries=0 --trace=off --reporter=list --output=test-results-mesa-egl
+
+      - name: Headed, Mesa's Vulkan
+        continue-on-error: true
+        env:
+          T876_HEADED: "1"
+          T876_ARGS: "--use-gl=angle --use-angle=vulkan --enable-features=Vulkan --ignore-gpu-blocklist"
+          VK_DRIVER_FILES: /usr/share/vulkan/icd.d/lvp_icd.x86_64.json
+          VK_ICD_FILENAMES: /usr/share/vulkan/icd.d/lvp_icd.x86_64.json
+        run: >-
+          xvfb-run --auto-servernum pnpm --filter @omnitwin/web e2e e2e/t876-probe.spec.ts
+          -g "own steps, timed|plain case for scale" --retries=0 --trace=off --reporter=list --output=test-results-mesa-vulkan
+
+      - name: Build the web app as the Build job does
+        continue-on-error: true
+        env:
+          VITE_CLERK_PUBLISHABLE_KEY: pk_live_localbuildcheck
+        run: pnpm --filter @omnitwin/web build
+
+      - name: The production build, the bundled software renderer
+        continue-on-error: true
+        env:
+          E2E_WEB_SERVER: preview
+        run: >-
+          xvfb-run --auto-servernum pnpm --filter @omnitwin/web e2e e2e/t876-probe.spec.ts
+          -g "own steps, timed|plain case for scale" --retries=0 --trace=off --reporter=list --output=test-results-preview
+
+      - name: What each measured
+        if: always()
+        run: |
+          for folder in as-ci headed mesa-gl mesa-egl mesa-vulkan preview; do
+            echo "##### $folder"
+            find "packages/web/test-results-$folder" -name 't876-*.json' 2>/dev/null | sort | while read -r file; do
+              echo "== $file"
+              cat "$file"
+              echo
+            done
+          done

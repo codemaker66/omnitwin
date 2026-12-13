@@ -189,7 +189,7 @@ test.describe("T-876 probe", () => {
     await installPageProbe(page);
     const arrival: Steps = [];
     await timed(arrival, "goto", () => page.goto(`/plan/${CONFIG_ID}`));
-    await timed(arrival, "canvas", () => page.waitForSelector("canvas", { timeout: 120_000 }));
+    await timed(arrival, "canvas", () => page.waitForSelector("canvas", { timeout: 45_000 }));
     writeProbe(testInfo, "arrival", arrival);
   });
 
