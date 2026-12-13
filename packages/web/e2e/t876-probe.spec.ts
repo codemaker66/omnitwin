@@ -67,7 +67,20 @@ async function installPageProbe(page: Page): Promise<void> {
       note("no longtask observer");
     }
     let moves = 0;
-    window.addEventListener("pointerdown", () => { note("pointerdown"); }, true);
+    let bodyDragging = false;
+    const describe = (target: EventTarget | null): string => {
+      if (!(target instanceof Element)) return "?";
+      const row = target.closest("[data-testid]");
+      return `${target.tagName.toLowerCase()}${row === null ? "" : ` in ${row.getAttribute("data-testid") ?? ""}`}`;
+    };
+    window.addEventListener("pointerdown", (event) => { note(`pointerdown on ${describe(event.target)} at ${String(Math.round(event.clientX))},${String(Math.round(event.clientY))}`); }, true);
+    for (const type of ["pointercancel", "dragstart", "selectstart", "lostpointercapture", "contextmenu", "blur"]) {
+      window.addEventListener(type, (event) => { note(`${type} on ${describe(event.target)}`); }, true);
+    }
+    new MutationObserver(() => {
+      const dragging = document.body.classList.contains("omni-catalogue-dragging");
+      if (dragging !== bodyDragging) { bodyDragging = dragging; note(dragging ? "body says dragging" : "body no longer dragging"); }
+    }).observe(document.documentElement, { attributes: true, attributeFilter: ["class"], subtree: true });
     window.addEventListener("pointerup", () => { note("pointerup"); }, true);
     window.addEventListener("pointermove", () => { moves += 1; note(`pointermove ${String(moves)}`); }, true);
     let present = false;
@@ -211,7 +224,16 @@ test.describe("T-876 probe", () => {
     await timed(steps, "press", () => page.mouse.down());
     await timed(steps, "two moves that begin the drag", () => page.mouse.move(startX + 20, startY + 6, { steps: 2 }));
     const preview = page.getByTestId("catalogue-drag-preview");
-    await timed(steps, "preview visible", () => expect(preview).toBeVisible({ timeout: 120_000 }));
+    const rowAfter = await chairRow.boundingBox();
+    let shown = true;
+    await timed(steps, "preview visible", async () => {
+      try { await expect(preview).toBeVisible({ timeout: 8_000 }); } catch { shown = false; }
+    });
+    if (!shown) {
+      await page.mouse.up();
+      writeProbe(testInfo, "steps", { steps, total: 0, noPreview: true, pressedAt: [Math.round(startX), Math.round(startY)], rowBefore: rowBox, rowAfter, page: await readPageProbe(page) });
+      return;
+    }
     await timed(steps, "preview texts", async () => {
       await expect(preview).toContainText("Banquet Chair");
       await expect(preview).toContainText("Drop to place");
@@ -220,7 +242,7 @@ test.describe("T-876 probe", () => {
     await timed(steps, "release", () => page.mouse.up());
     await timed(steps, "preview gone", () => expect(preview).toHaveCount(0, { timeout: 120_000 }));
     await timed(steps, "panel visible", () => expect(panel).toBeVisible());
-    writeProbe(testInfo, "steps", { steps, total: steps.reduce((sum, [, ms]) => sum + ms, 0), page: await readPageProbe(page) });
+    writeProbe(testInfo, "steps", { steps, total: steps.reduce((sum, [, ms]) => sum + ms, 0), noPreview: false, pressedAt: [Math.round(startX), Math.round(startY)], rowBefore: rowBox, rowAfter, page: await readPageProbe(page) });
   });
 
   test("the same steps under the profiler", async ({ page }, testInfo) => {
