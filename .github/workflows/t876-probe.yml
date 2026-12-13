@@ -1,8 +1,7 @@
 # T-876 probe. A measurement on a throwaway branch, never to be merged. This
-# round: the browser cases that need no GPU, shard by shard as CI runs them,
-# against the built app served by the preview server in place of the
-# development server, to see what that breaks and what each shard then takes.
-# It gates nothing.
+# round: the enquiries desk cases with their arrival step, on several runners;
+# and the catalogue drag under Mesa's software OpenGL, with what the page saw
+# when a drag did not start. It gates nothing.
 name: T-876 probe
 
 on:
@@ -13,20 +12,14 @@ permissions:
   contents: read
 
 jobs:
-  suite:
-    name: CPU suite, built app (${{ matrix.shard }}/8)
+  enquiries:
+    name: Enquiries arrival (sample ${{ matrix.sample }})
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8]
-    env:
-      E2E_CAPTURE_CACHE_DIR: /tmp/venviewer-e2e-captures-v1
-      PWTEST_SHARD_WEIGHTS: "117:20:37:67:31:49:97:27"
-      # The same stand-in the Build job gives the web build, which only checks that a key is present.
-      VITE_CLERK_PUBLISHABLE_KEY: pk_live_localbuildcheck
-      E2E_WEB_SERVER: preview
+        sample: [1, 2, 3, 4, 5, 6]
     steps:
       - name: Checkout
         uses: actions/checkout@v5
@@ -45,25 +38,8 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Restore staged capture fixtures
-        id: capture-fixtures
-        uses: actions/cache/restore@v4
-        with:
-          path: ${{ env.E2E_CAPTURE_CACHE_DIR }}
-          key: e2e-capture-fixtures-v1-${{ hashFiles('packages/web/src/data/generated/trades-hall-splat-bundles.ts', 'packages/web/e2e/support/capture-fixture-cache.ts', 'packages/web/scripts/stage-e2e-captures.mjs') }}
-
-      - name: Stage capture fixtures (cache miss only)
-        if: steps.capture-fixtures.outputs.cache-hit != 'true'
-        run: pnpm --filter @omnitwin/web e2e:stage-captures
-
-      - name: Build @omnitwin/types
+      - name: Build @omnitwin/types (required by the Vite dev server Playwright boots)
         run: pnpm --filter @omnitwin/types build
-
-      - name: Build the web app
-        run: |
-          start=$(date +%s)
-          pnpm --filter @omnitwin/web build
-          echo "BUILD_SECONDS $(( $(date +%s) - start ))"
 
       - name: Install Playwright browsers
         run: pnpm --filter @omnitwin/web exec playwright install --with-deps chromium
@@ -73,37 +49,109 @@ jobs:
           lscpu | grep -E 'Model name|^CPU\(s\)|BogoMIPS' || true
           free -m
 
-      - name: Run E2E tests
+      # In the shard these cases come straight after the planner cases: one server, the same order, a first visit.
+      - name: Both enquiries cases after a planner case, untraced, four servers
         continue-on-error: true
-        run: xvfb-run --auto-servernum pnpm --filter @omnitwin/web e2e --test-list-invert=../../.github/gpu/gpu-tests.txt --shard=${{ matrix.shard }}/8 --update-snapshots
-
-      - name: What ran
-        if: always()
         run: |
-          node -e "
-          const report = require('./packages/web/playwright-report/results.json');
-          console.log('STATS ' + JSON.stringify(report.stats));
-          const rows = [];
-          const walk = (suite, file) => {
-            for (const spec of suite.specs ?? []) for (const test of spec.tests ?? []) {
-              const tries = test.results.map((result) => result.status + ' ' + (result.duration / 1000).toFixed(1));
-              const error = (test.results[0]?.error?.message ?? '').split('\n')[0].slice(0, 110);
-              rows.push({ id: (suite.file ?? file) + ':' + spec.line, title: spec.title.slice(0, 60), status: test.status, tries, error });
-            }
-            for (const child of suite.suites ?? []) walk(child, suite.file ?? file);
-          };
-          for (const suite of report.suites) walk(suite, suite.file);
-          for (const row of rows) if (row.status !== 'expected' && row.status !== 'skipped') console.log('NOTOK ' + row.status + ' ' + row.id + ' ' + row.title + ' | ' + row.tries.join(' ; ') + ' | ' + row.error);
-          for (const row of rows) console.log('CASE ' + row.status + ' ' + row.id + ' ' + row.tries.join(' ; '));
-          "
+          for round in 1 2 3 4; do
+            xvfb-run --auto-servernum pnpm --filter @omnitwin/web e2e e2e/editor.spec.ts e2e/enquiries-desk-truth.spec.ts \
+              -g "page loads with a visible WebGL canvas|Enquiries desk, the truth about a lead" \
+              --retries=0 --trace=off --reporter=list --output=test-results-enquiries-untraced-$round || true
+          done
 
-      - name: Upload the report and the traces of what failed
+      - name: The same, traced, three servers
+        continue-on-error: true
+        run: |
+          for round in 1 2 3; do
+            xvfb-run --auto-servernum pnpm --filter @omnitwin/web e2e e2e/editor.spec.ts e2e/enquiries-desk-truth.spec.ts \
+              -g "page loads with a visible WebGL canvas|Enquiries desk, the truth about a lead" \
+              --retries=0 --trace=on --reporter=list --output=test-results-enquiries-traced-$round || true
+          done
+
+      - name: Upload the traces
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: t876-built-suite-${{ github.run_id }}-shard-${{ matrix.shard }}
+          name: t876-enquiries-${{ github.run_id }}-sample-${{ matrix.sample }}
           path: |
-            packages/web/test-results/
-            packages/web/playwright-report/
+            packages/web/test-results-enquiries-traced-1/
+            packages/web/test-results-enquiries-traced-2/
+            packages/web/test-results-enquiries-traced-3/
+          if-no-files-found: warn
+          retention-days: 7
+
+  drag:
+    name: Drag under Mesa (sample ${{ matrix.sample }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        sample: [1, 2, 3]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v4.4.0
+        with:
+          version: 9.15.4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build @omnitwin/types (required by the Vite dev server Playwright boots)
+        run: pnpm --filter @omnitwin/types build
+
+      - name: Install Playwright browsers
+        run: pnpm --filter @omnitwin/web exec playwright install --with-deps chromium
+
+      - name: Mesa's EGL
+        run: sudo apt-get install -y --no-install-recommends libgl1-mesa-dri libegl1 libegl-mesa0 libgles2
+
+      - name: The runner
+        run: |
+          lscpu | grep -E 'Model name|^CPU\(s\)|BogoMIPS' || true
+          free -m
+
+      - name: The timed drag under Mesa, ten times, traced
+        continue-on-error: true
+        env:
+          T876_ARGS: "--use-gl=angle --use-angle=gl-egl --ignore-gpu-blocklist"
+        run: >-
+          xvfb-run --auto-servernum pnpm --filter @omnitwin/web e2e e2e/t876-probe.spec.ts
+          -g "own steps, timed" --repeat-each=10 --retries=0 --trace=on --reporter=list --output=test-results-drag-mesa
+
+      - name: The timed drag as CI draws it, three times
+        continue-on-error: true
+        run: >-
+          xvfb-run --auto-servernum pnpm --filter @omnitwin/web e2e e2e/t876-probe.spec.ts
+          -g "own steps, timed" --repeat-each=3 --retries=0 --trace=off --reporter=list --output=test-results-drag-as-ci
+
+      - name: What each drag saw
+        if: always()
+        run: |
+          for folder in drag-mesa drag-as-ci; do
+            echo "##### $folder"
+            find "packages/web/test-results-$folder" -name 't876-steps.json' 2>/dev/null | sort | while read -r file; do
+              echo "== $file"
+              cat "$file"
+              echo
+            done
+          done
+
+      - name: Upload the traces
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: t876-drag-${{ github.run_id }}-sample-${{ matrix.sample }}
+          path: |
+            packages/web/test-results-drag-mesa/
           if-no-files-found: warn
           retention-days: 7

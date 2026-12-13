@@ -77,10 +77,13 @@ async function installPageProbe(page: Page): Promise<void> {
     for (const type of ["pointercancel", "dragstart", "selectstart", "lostpointercapture", "contextmenu", "blur"]) {
       window.addEventListener(type, (event) => { note(`${type} on ${describe(event.target)}`); }, true);
     }
-    new MutationObserver(() => {
-      const dragging = document.body.classList.contains("omni-catalogue-dragging");
-      if (dragging !== bodyDragging) { bodyDragging = dragging; note(dragging ? "body says dragging" : "body no longer dragging"); }
-    }).observe(document.documentElement, { attributes: true, attributeFilter: ["class"], subtree: true });
+    const watchBody = (): void => {
+      new MutationObserver(() => {
+        const dragging = document.body !== null && document.body.classList.contains("omni-catalogue-dragging");
+        if (dragging !== bodyDragging) { bodyDragging = dragging; note(dragging ? "body says dragging" : "body no longer dragging"); }
+      }).observe(document.documentElement, { attributes: true, attributeFilter: ["class"], subtree: true });
+    };
+    if (document.documentElement !== null) watchBody(); else document.addEventListener("DOMContentLoaded", watchBody);
     window.addEventListener("pointerup", () => { note("pointerup"); }, true);
     window.addEventListener("pointermove", () => { moves += 1; note(`pointermove ${String(moves)}`); }, true);
     let present = false;
@@ -100,7 +103,8 @@ async function installPageProbe(page: Page): Promise<void> {
 
 async function readPageProbe(page: Page): Promise<PageProbe> {
   return page.evaluate(() => {
-    const probe = (window as unknown as { t876Probe: { events: Array<[string, number]>; longTasks: Array<[number, number]> } }).t876Probe;
+    const probe = (window as unknown as { t876Probe?: { events: Array<[string, number]>; longTasks: Array<[number, number]> } }).t876Probe
+      ?? { events: [["the page probe did not start", 0]] as Array<[string, number]>, longTasks: [] as Array<[number, number]> };
     let renderer = "unknown";
     try {
       const gl = document.createElement("canvas").getContext("webgl2");
