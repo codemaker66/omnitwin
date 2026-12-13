@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { readFile } from "node:fs/promises";
 import { CANONICAL_LAYOUT_SNAPSHOT_V0_FIXTURE, SpaceSchema } from "@omnitwin/types";
-import { Children, cloneElement, isValidElement, type ReactElement, type ReactNode } from "react";
+import { Children, cloneElement, isValidElement, useLayoutEffect, type ReactElement, type ReactNode } from "react";
 import { PerspectiveCamera, Scene, type Camera } from "three";
 import { useChunkArrivals } from "../../../hooks/use-chunk-arrivals.js";
 
@@ -13,10 +13,13 @@ type CanvasMockProps = Readonly<{
   children?: ReactNode;
   onCreated?: () => void;
   onUnavailable?: () => void;
+  onLiveFrame?: () => boolean;
 }>;
 const canvasChildren = vi.hoisted(() => ({ current: null as ReactNode }));
 const canvasCreated = vi.hoisted(() => ({ current: null as (() => void) | null }));
 const canvasUnavailable = vi.hoisted(() => ({ current: null as (() => void) | null }));
+// The frame callback the canvas holds now: the real NativeCanvas reads it through a ref on every render.
+const canvasLiveFrame = vi.hoisted(() => ({ current: null as (() => boolean) | null }));
 const precompiler = vi.hoisted(() => ({
   gl: { compileAsync: vi.fn((_scene: Scene, _camera: Camera) => Promise.resolve()) },
   scene: null as Scene | null,
@@ -43,10 +46,11 @@ vi.mock("@react-three/fiber", async () => {
       return () => { precompiler.frame = null; };
     }, []);
   },
-  Canvas: ({ dpr, frameloop, children, onCreated, onUnavailable }: CanvasMockProps) => {
+  Canvas: ({ dpr, frameloop, children, onCreated, onUnavailable, onLiveFrame }: CanvasMockProps) => {
     canvasChildren.current = children;
     canvasCreated.current = onCreated ?? null;
     canvasUnavailable.current = onUnavailable ?? null;
+    canvasLiveFrame.current = onLiveFrame ?? null;
     return (
     <div
       data-testid="r3f-canvas"
@@ -116,6 +120,7 @@ const { useEditorStore } = await import("../../../stores/editor-store.js");
 const { useBookmarkStore } = await import("../../../stores/bookmark-store.js");
 const { recordPlannerArrivalChoice } = await import("../../../lib/planner-room-arrival.js");
 const { useLayoutTimelinePreviewStore } = await import("../../../stores/layout-timeline-preview-store.js");
+const { usePlannerArrivalStore, THRESHOLD_SAFETY_CAP_MS } = await import("../../../stores/planner-arrival-store.js");
 const { frozenLayoutRoomModel } = await import("../../../lib/frozen-layout-room.js");
 const recall = await import("../../../floor/assembly/recall.js");
 const { currentFurniturePresentation } = await import("../../../floor/presentation-channel.js");
@@ -144,6 +149,7 @@ beforeEach(() => {
   precompiler.frame = null;
   precompiler.priority = undefined;
   canvasCreated.current = null;
+  canvasLiveFrame.current = null;
   vi.mocked(useChunkArrivals).mockImplementation(() => arrivals);
   // happy-dom does not implement native modal top-layer behavior.
   vi.spyOn(HTMLDialogElement.prototype, "showModal").mockImplementation(function (this: HTMLDialogElement) { this.open = true; });
@@ -826,5 +832,59 @@ describe("PlannerScene's camera bounds (T-724)", () => {
   it("gives no box when no room is chosen: the camera bounds the hall drawn about its origin", () => {
     render(<PlannerScene />);
     expect(sceneComponent("CameraRig")?.props.footprint).toBeNull();
+  });
+});
+
+// #595's re-cover: after a screen's lift (an access card, an event link's chooser) the room covers again when it
+// mounts, in the layout phase, and its own 16 s cap lifts that arrival; the timeline preview keeps its dismissal.
+describe("PlannerScene after a screen lifted the arrival curtain", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    usePlannerArrivalStore.getState().reset();
+  });
+
+  it("covers its room before the first paint, and its cap lifts that arrival", () => {
+    usePlannerArrivalStore.getState().reset();
+    usePlannerArrivalStore.getState().beginArrival({ stage: "bootstrap", roomSlug: "grand-hall", roomName: "Grand Hall", isTradesHall: true });
+    usePlannerArrivalStore.getState().liftForScreen();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    const phases: string[] = [];
+    // A sibling after the scene: its first layout effect runs after the scene's own, still before paint.
+    function Probe(): null {
+      useLayoutEffect(() => { phases.push(usePlannerArrivalStore.getState().phase); });
+      return null;
+    }
+    render(<><PlannerScene /><Probe /></>);
+    expect(phases[0]).toBe("covering");
+    expect(usePlannerArrivalStore.getState()).toMatchObject({ phase: "covering", stage: "gpu", liftedForScreen: false });
+    act(() => { vi.advanceTimersByTime(THRESHOLD_SAFETY_CAP_MS); });
+    expect(usePlannerArrivalStore.getState().phase).toBe("revealing");
+  });
+
+  it("lets the room's own first frames lift that arrival, well before its cap", async () => {
+    await probeGpu();
+    usePlannerArrivalStore.getState().reset();
+    usePlannerArrivalStore.getState().beginArrival({ stage: "bootstrap" });
+    usePlannerArrivalStore.getState().liftForScreen();
+    vi.useFakeTimers({ toFake: ["requestAnimationFrame", "cancelAnimationFrame", "setTimeout", "clearTimeout", "Date"] });
+    render(<PlannerScene />);
+    const session = usePlannerArrivalStore.getState().sessionId;
+    expect(usePlannerArrivalStore.getState().phase).toBe("covering");
+    // The lifted first render handed the canvas no frame callback; the re-cover's re-render hands it the scene's own.
+    const liveFrame = canvasLiveFrame.current;
+    expect(liveFrame).toBeTypeOf("function");
+    act(() => { liveFrame?.(); liveFrame?.(); });
+    // Two animation frames, 50 ms of fake time in all: the 16 s cap (THRESHOLD_SAFETY_CAP_MS) cannot have fired.
+    act(() => { vi.advanceTimersByTime(50); });
+    expect(usePlannerArrivalStore.getState()).toMatchObject({ phase: "revealing", sessionId: session });
+  });
+
+  it("leaves the timeline preview's dismissal in place, with no mark left behind", () => {
+    usePlannerArrivalStore.getState().reset();
+    usePlannerArrivalStore.getState().beginArrival({ stage: "bootstrap" });
+    usePlannerArrivalStore.getState().liftForScreen();
+    act(() => { useLayoutTimelinePreviewStore.getState().showScheduleGap("Room flip"); });
+    render(<PlannerScene />);
+    expect(usePlannerArrivalStore.getState()).toMatchObject({ phase: "revealed", liftedForScreen: false });
   });
 });

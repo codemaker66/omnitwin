@@ -7,6 +7,7 @@ import {
   resolveArrivalMedia,
 } from "../components/shared/arrival-media.js";
 import { PlannerThreshold } from "../components/editor/PlannerThreshold.js";
+import { ArrivalCurtainLift } from "../components/shared/ArrivalCurtainLift.js";
 import {
   PlannerSuspenseUnderlay,
   useHasOuterPlannerArrivalHost,
@@ -792,6 +793,7 @@ export function EditorPage(): React.ReactElement {
     const copy = plannerBootstrapBlockerCopy(autoCreateBlocker);
     return (
       <div className="vv-route-state">
+        <ArrivalCurtainLift />
         <section className="vv-state-panel" role={autoCreateBlocker.kind === "network" ? "alert" : "status"}>
           <h1>{copy.title}</h1>
           {copy.body !== null && <p>{copy.body}</p>}
@@ -834,6 +836,7 @@ export function EditorPage(): React.ReactElement {
   if (isConfigError) {
     return (
       <div className="vv-route-state">
+        <ArrivalCurtainLift />
         <section className="vv-state-panel" role="alert">
           <h1>Layout could not be loaded</h1>
           <p>{error}</p>
