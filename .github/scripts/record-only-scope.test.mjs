@@ -319,6 +319,14 @@ test('every job waits for the scope decision, and the two gates that must never 
   // A job or step marked to carry on after an error ends as a success whatever it found: a
   // shard with a failed test would pass, and so would the checks that read its results.
   assert.doesNotMatch(WORKFLOW, /continue-on-error/u);
+  // The gate tooling job runs every tooling test there is. Test and the browser release gate
+  // rest on it for the scope rules, the search for one package reading the other and the shard
+  // checks, so a command narrowed to some of the test files would let the rest stop running unseen.
+  const tooling = JOBS.get('gate-tooling');
+  assert.ok(stepOf(tooling, 'Verify receipt, authenticated bridge and inventory boundaries').includes('        run: node --test .github/gpu/*.test.mjs'));
+  assert.ok(stepOf(tooling, "Verify the scope rules, the shard checks and this workflow's use of them").includes('        run: node --test .github/scripts/*.test.mjs'));
+  // No shell is set for the whole workflow or a whole job: each step runs under the runner's own `bash -e`, or says otherwise itself.
+  assert.doesNotMatch(WORKFLOW, /^\s*defaults:/mu);
 });
 
 test('the scope job gives each of its three answers on all of that answer\'s conditions, and only for a pull request into the default branch', () => {
@@ -526,7 +534,8 @@ test('the Test job passes only when every part did what the scope job\'s one cle
   };
   const PARTS = 6;
   // All six parts alike, each decision's own pattern, and every single part differing from each
-  // pattern: the verdict depends on each part separately, so these cover every way it can go wrong.
+  // pattern. The step compares each part by itself, so one part at a time finds a part that is
+  // not held, or is held to the wrong result.
   const partSets = new Map(results.map((value) => [Array(PARTS).fill(value).join(' '), Array(PARTS).fill(value)]));
   for (const pattern of Object.values(REQUIRED)) for (let position = 0; position < PARTS; position++) for (const value of results) {
     const parts = [...pattern]; parts[position] = value;
@@ -543,10 +552,27 @@ test('the Test job passes only when every part did what the scope job\'s one cle
   const cases = [];
   for (const scope of results) for (const answers of scope === 'success' ? answerSets : answerSets.slice(0, 5)) for (const parts of partSets.values())
     cases.push({ scope, answers, parts });
+  // And two parts at once: under the answer that names each decision, every pair of parts
+  // differing from that decision's pattern. That finds a fault which lets one part's failure
+  // through only beside another's. One that needs three at once is not looked for.
+  const ANSWER_FOR = { records: answerSets[0], web: answerSets[1], api: answerSets[2], full: answerSets[3] };
+  let pairs = 0;
+  for (const [decision, pattern] of Object.entries(REQUIRED)) {
+    for (let first = 0; first < PARTS; first++) for (let second = first + 1; second < PARTS; second++) {
+      for (const one of results) for (const other of results) {
+        if (one === pattern[first] || other === pattern[second]) continue;
+        const parts = [...pattern]; parts[first] = one; parts[second] = other;
+        if (partSets.has(parts.join(' '))) continue;
+        cases.push({ scope: 'success', answers: ANSWER_FOR[decision], parts }); pairs += 1;
+      }
+    }
+  }
   // 4 alike, 18 single differences from each of all-success and all-skipped, the web pattern and its 18,
   // and 15 of the API pattern (it is one difference from all-success, and shares two of that pattern's).
   assert.equal(partSets.size, 74);
-  assert.equal(cases.length, (15 + 3 * 5) * 74);
+  // 135 pairs for each of the four patterns, less the 42 that are already among the sets above.
+  assert.equal(pairs, 498);
+  assert.equal(cases.length, (15 + 3 * 5) * 74 + pairs);
   // One shell runs a share of the cases. Each case is a subshell run as a plain command, not as
   // the condition of an `if`, because bash ignores `set -e` inside a condition: this way a failed
   // command stops the script, as it does when Actions runs the step with `bash -e`.

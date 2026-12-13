@@ -30,13 +30,19 @@
       ]
     },
     "packages/api/src/scripts/register-reception-room-quality-frontier.ts": {
-      "why": "The default folder of the reception room's splat files, built from segments. An API test calls the inspection with this default, and it hashes every file there.",
+      "why": "The default folder of the reception room's splat files, built from segments. An API test calls the inspection with this default, and it hashes the eight audited files there.",
       "reads": [
         "packages/web/public/splats/reception/"
       ],
       "lines": [
         "\"packages\",",
         "\"web\","
+      ]
+    },
+    "packages/web/src/__tests__/api-client.test.ts": {
+      "why": "The title of a test of the web app's own API client, which lies in its own folder of that name. It is not a path into the API.",
+      "lines": [
+        "it(\"api/client.ts does not read from window.__clerk_getToken (only comments)\", async () => {"
       ]
     },
     "packages/web/src/__tests__/public-claim-guard.test.ts": {
@@ -50,6 +56,17 @@
         "\"../api/emails\",",
         "\"../api/src/services/email-templates.tsx\",",
         "\"../api/src/services/hallkeeper-pdf-v2.ts\","
+      ]
+    },
+    "packages/web/src/lib/guest-list/__tests__/no-names-leave.test.ts": {
+      "why": "Where an import of the guest-list kit lands, counted from the web app's own src folder: its own API client folder. The test reads web files only.",
+      "lines": [
+        "if (at === \"api/client\" || at.startsWith(\"api/client/\")) {",
+        "} else if (at.startsWith(\"api/\")) {",
+        "const readsThePlan = at === \"api/configurations\";",
+        ".filter((imported) => landing(source.path, imported.spec) === \"api/configurations\")",
+        "if (at === null || at === \"api/configurations\" || /\\.(?:css|json|svg|png|jpe?g|glb)$/.test(imported.spec)) continue;",
+        "expect([...reached].filter((path) => path.startsWith(\"api/\"))).toEqual([]);"
       ]
     },
     "packages/web/src/lib/__tests__/live-aisles.test.ts": {

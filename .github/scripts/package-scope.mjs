@@ -11,7 +11,8 @@ import { changesBetween, hasSafeSegments, isPlainChange } from './record-only-sc
 //   web  - every changed path is under packages/web/. The API's jobs are skipped: the database
 //          gates, the API's Vitest shards, the check across them and the API image.
 //   api  - every changed path is under packages/api/. The browser's and the web app's jobs are
-//          skipped: the browser shards, the web app's Vitest shards and the browser release gate.
+//          skipped: the browser shards, the web app's Vitest shards, the GPU scope job and the
+//          browser release gate.
 //   full - anything else, and every job runs.
 //
 // It is one of the conditions, and the workflow holds the others (see the `changes` job in
@@ -28,9 +29,11 @@ import { changesBetween, hasSafeSegments, isPlainChange } from './record-only-sc
 // Skipping one side's jobs is safe only while they read nothing the change can touch. The
 // packages do not import each other, but tests and scripts read files across the line. Every
 // file or folder that a skipped job reads in the other package is named in LEFT_IN_FULL_SCOPE,
-// and a change to it runs every job. package-scope.test.mjs searches both packages for a line
-// that could be such a read and fails on one that has not been looked at; each read it knows of
-// must be named here. It cannot find a walk that names nothing; review holds those.
+// and a change to it runs every job. package-scope.test.mjs searches the two packages and the
+// Dockerfile for a line that could be such a read and fails on one that has not been looked
+// at; each read it knows of must be named here, and each name here must be in the tree. It
+// cannot find a walk that names nothing, a path put together from parts it does not know, or
+// a read made by a file outside those it searches; review holds those.
 //
 // An API change takes its path only when the GPU scope rule (.github/gpu/gpu-scope.mjs) asks
 // for no GPU run: the browser release gate is the one reader of that run's evidence.
@@ -41,7 +44,8 @@ const PACKAGE_FOLDERS = Object.freeze({ web: 'packages/web/', api: 'packages/api
 // What the other side's skipped jobs read. A name that ends in a slash is a folder with
 // everything under it. Each package's manifest is read by every job's install and by pnpm
 // itself, and the API image copies the web app's; the rest are read by the tests named in
-// package-scope.known-reads.json.
+// package-scope.known-reads.json. Every name must be a tracked file, or a folder that holds
+// tracked files: a test holds each to the tree, so a misspelt name cannot keep nothing out.
 export const LEFT_IN_FULL_SCOPE = Object.freeze({
   web: Object.freeze([
     'packages/web/package.json',
@@ -58,6 +62,14 @@ export const LEFT_IN_FULL_SCOPE = Object.freeze({
   ]),
 });
 
+// pnpm also takes these names for a package's manifest, and reads one in place of package.json.
+const OTHER_MANIFEST_NAMES = Object.freeze(['package.json5', 'package.yaml']);
+
+// Files that change how git writes or reads other files. An attributes file can give a
+// checkout other bytes for a file it names (line endings, a filter) and can hide a file from a
+// search, so one inside a package is never only that package's own change.
+const GIT_OWN_NAMES = Object.freeze(['.git', '.gitattributes']);
+
 // ASCII letters, digits, dot, underscore and hyphen, starting with any of them but the hyphen:
 // every name the two packages use today (`__tests__`, `.env.example`). The shared check then
 // refuses a name that ends in a dot (so `.` and `..` too) and the device names Windows reserves.
@@ -71,14 +83,16 @@ function isOrIsUnder(path, left) {
 }
 
 /**
- * The side a path is on: 'web' or 'api' when it lies in that package, has a plainly safe name
- * and is not something the other side's jobs read; otherwise null.
+ * The side a path is on: 'web' or 'api' when it lies in that package, has a plainly safe name,
+ * is neither git's own file nor another name for the package's manifest, and is not something
+ * the other side's jobs read; otherwise null.
  */
 export function packageSideOf(path) {
   if (typeof path !== 'string') return null;
   const side = Object.keys(PACKAGE_FOLDERS).find((key) => path.startsWith(PACKAGE_FOLDERS[key]));
   if (side === undefined || !hasSafeSegments(path, PACKAGE_SEGMENT)) return null;
-  if (path.split('/').some((segment) => segment.toLowerCase() === '.git')) return null;
+  if (path.split('/').some((segment) => GIT_OWN_NAMES.includes(segment.toLowerCase()))) return null;
+  if (OTHER_MANIFEST_NAMES.includes(path.slice(PACKAGE_FOLDERS[side].length).toLowerCase())) return null;
   return LEFT_IN_FULL_SCOPE[side].some((left) => isOrIsUnder(path, left)) ? null : side;
 }
 

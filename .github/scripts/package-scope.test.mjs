@@ -63,12 +63,28 @@ test('a path with a name that is not plainly safe is on neither side', () => {
     // Device names Windows reserves, with or without an extension, in any letter case.
     'packages/web/src/aux.ts', 'packages/web/src/CON', 'packages/web/src/nul.json', 'packages/web/src/prn.notes.ts', 'packages/api/src/com1.ts',
     'packages/api/src/LPT9.ts', 'packages/api/src/aux/a.ts',
-    // Control characters, other Unicode forms, and a name that starts with a hyphen.
+    // Control characters, other Unicode forms, a tilde, and a name that starts with a hyphen.
     'packages/web/src/a\u0000b.ts', 'packages/web/src/a\u0007.ts', 'packages/web/src/café.ts', 'packages/web/src/café.ts',
-    'packages/web/src/​hidden.ts', 'packages/web/src/-dash.ts', 'packages/api/src/-rf',
+    'packages/web/src/​hidden.ts', 'packages/web/src/-dash.ts', 'packages/api/src/-rf', 'packages/web/src/a~b.ts', 'packages/api/src/~backup.ts',
     // Git's own folder, in any letter case.
     'packages/web/.git/config', 'packages/api/.GIT/hooks/pre-commit', 'packages/web/src/.Git/a.ts',
   ]) assert.equal(packageSideOf(path), null, JSON.stringify(path));
+});
+
+test('a git attributes file, or another name for a package\'s manifest, is on neither side', () => {
+  // An attributes file changes what a checkout gives of other files (line endings, a filter) and
+  // can hide a file from a search, wherever in the package it lies.
+  for (const path of ['packages/web/.gitattributes', 'packages/web/public/splats/.gitattributes', 'packages/api/.gitattributes',
+    'packages/api/src/.GitAttributes', 'packages/web/src/lib/.GITATTRIBUTES'])
+    assert.equal(packageSideOf(path), null, path);
+  // pnpm reads package.json5 or package.yaml as a package's manifest, in place of package.json.
+  for (const path of ['packages/web/package.yaml', 'packages/web/package.json5', 'packages/api/package.yaml', 'packages/api/package.json5',
+    'packages/web/Package.YAML', 'packages/api/PACKAGE.JSON5'])
+    assert.equal(packageSideOf(path), null, path);
+  // Only as those names, and a manifest only at the top of its package.
+  for (const [path, side] of [['packages/web/.gitattributes.bak', 'web'], ['packages/web/.gitignore', 'web'], ['packages/api/src/gitattributes.ts', 'api'],
+    ['packages/web/scripts/package.yaml', 'web'], ['packages/api/src/package.json5', 'api'], ['packages/web/package.yaml.md', 'web']])
+    assert.equal(packageSideOf(path), side, path);
 });
 
 test('what the other side\'s jobs read is on neither side, in any letter case, and a name beside it stays on its side', () => {
@@ -214,6 +230,8 @@ test('git comparison: a symlink, a submodule, an executable, an unsafe name or a
     // What the other side reads, under a name that differs only in letter case.
     ['100644', 'packages/web/Package.json'], ['100644', 'packages/web/public/splats/Reception/new.sog'], ['100644', 'packages/api/PACKAGE.JSON'],
     ['100644', 'packages/api/Emails/new.tsx'],
+    // An attributes file beside the files the other side reads, and a second manifest.
+    ['100644', 'packages/web/public/splats/.gitattributes'], ['100644', 'packages/api/.gitattributes'], ['100644', 'packages/web/package.yaml'],
     // Another letter case of the package folder is another folder.
     ['100644', 'packages/Web/src/App.tsx'], ['100644', 'Packages/api/src/server.ts'],
   ]) {
@@ -337,14 +355,17 @@ test('the command writes its decision for the workflow and never fails the job',
 // ---------------------------------------------------------------------------------------------
 
 // A web-only pull request skips the API's jobs, and an API-only one skips the web app's tests,
-// the browser shards and the browser release gate. That is safe only while the skipped jobs read
-// nothing in the package that changed, beyond what LEFT_IN_FULL_SCOPE keeps out of both paths.
-// The two packages do not import each other, but a test or a script can read any file. So a
-// line in one package that could be a read of the other is refused here until someone has
-// looked at it: a line that names the other package (by its folder, by its package name, as a
-// path segment by itself, or at the end of a relative path that climbs to it), names the
-// packages folder by itself or in a glob or pattern, globs upward out of its folder, or asks
-// git for every tracked file. The Dockerfile is searched with the API, whose image it builds.
+// the browser shards, the GPU scope job and the browser release gate. That is safe only while
+// the skipped jobs read nothing in the package that changed, beyond what LEFT_IN_FULL_SCOPE
+// keeps out of both paths. The two packages do not import each other, but a test or a script
+// can read any file. So a line in one package that could be a read of the other is refused here
+// until someone has looked at it: a line that names the other package (by its folder, by its
+// package name, as a path segment by itself, at the start of a quoted path, or at the end of a
+// relative path that climbs to it), names the packages folder (by itself, at the end of a path,
+// or in a glob or pattern), globs upward out of its folder, or asks git for its tracked files
+// or the top of the repository. The Dockerfile is searched with the API, whose image it builds.
+// Nothing else is searched: a read made by a file outside the two packages that a skipped job
+// runs would not be found.
 //
 // The web app has a folder of its own named `api`, and imports it by relative path in a
 // thousand places. An import is resolved from the file that holds it, so each such line is
@@ -358,7 +379,7 @@ test('the command writes its decision for the workflow and never fails the job',
 //
 // A search cannot find a walk that names nothing, or a path put together from parts it does not
 // know. Review holds those. What the jobs really open was also measured once on the hosted
-// runners (the task's record says how); this search is what keeps it true.
+// runners (T-868's record says how); this search is what keeps it true.
 const OTHER = Object.freeze({ web: 'api', api: 'web' });
 const SEARCHED = Object.freeze({ web: ['packages/web'], api: ['packages/api', 'Dockerfile'] });
 const QUOTES = '"\'`';
@@ -368,26 +389,51 @@ const namedForms = (other) => [
   String.raw`packages[\\/]+${other}${AFTER_NAME}`, // the other package, by its folder
   `@omnitwin/${other}${AFTER_NAME}`, // the other package, by its name
   `${QUOTE}${other}${QUOTE}`, // its folder as a path segment by itself
+  `${QUOTE}${other}[\\\\/]`, // its folder at the start of a quoted path
   `${QUOTE}packages[\\\\/]*${QUOTE}`, // the packages folder as a path segment by itself
+  `[\\\\/]packages[\\\\/]*${QUOTE}`, // a path that ends at the packages folder
   String.raw`packages[\\/]+[*{$(]`, // a glob or a pattern under the packages folder
   String.raw`\.\.[\\/]+[*{]`, // a glob that climbs out of its folder
-  String.raw`ls-files|show-toplevel`, // every tracked file, or the top of the repository
+  'ls-files|ls-tree|show-toplevel|show-cdup|git[^A-Za-z0-9]+grep', // git asked for its tracked files, or for the top of the repository
 ].join('|');
 const climbForm = (other) => String.raw`\.\.[\\/]+${other}([\\/]|${QUOTE}|[[:space:]]|$)`; // a relative path that climbs to it
 const KNOWN_READS = JSON.parse(readFileSync(join(HERE, 'package-scope.known-reads.json'), 'utf8')).files;
 
 const SCRIPT_FILE = /\.(?:[cm]?js|jsx|[cm]?ts|tsx)$/u;
+// Where a hash opens a comment: YAML, shell, Python, TOML, the Dockerfile, and env, ignore and npmrc files.
+const HASH_COMMENT_FILE = /(?:^|\/)(?:Dockerfile[^/]*|\.env[^/]*|\.[^/]*ignore|\.npmrc)$|\.(?:ya?ml|sh|bash|py|toml)$/u;
+
+/** Whether the text holds nothing after the first `close` at or past `from`, or never closes. */
+const nothingAfter = (text, close, from) => { const at = text.indexOf(close, from); return at === -1 || text.slice(at + close.length).trim() === ''; };
 
 /**
- * A line that is a comment from its first character. A star counts only where it opens or
- * carries on a block comment. Two dashes count only in SQL: elsewhere they continue a command.
- * A hash opens a comment in YAML, shell, Python and the Dockerfile; in JavaScript and
- * TypeScript it opens a private field, so there it counts only as `#!`, by itself or before a space.
+ * A line that is a comment from its first character and holds no code after it. `above` gives
+ * the lines of the file before this one, nearest first, each without the space around it.
+ *
+ * - `//` to the end of the line.
+ * - A block comment or an HTML comment that opens the line, unless code follows its close on
+ *   the same line.
+ * - A line that opens with a star, only where the star-led lines above it run back to a line
+ *   that opens a block comment, none of them closes it, and no code follows a close on this
+ *   line. A star-led line anywhere else (in a template string, say) is code.
+ * - Two dashes, in SQL only: elsewhere they continue a command.
+ * - A hash, in the files where a hash opens a comment. In JavaScript and TypeScript it opens a
+ *   private field, so there it counts only as `#!`, by itself or before a space; in any other
+ *   file (a stylesheet's `#id` rule) the line is code.
  */
-function isCommentLine(path, text) {
-  if (/^(?:\/\/|\/\*|<!--)/u.test(text)) return true;
-  if (/^\*(?:[\s/]|$)/u.test(text)) return true;
-  if (text.startsWith('#')) return SCRIPT_FILE.test(path) ? /^#(?:!|\s|$)/u.test(text) : true;
+function isCommentLine(path, text, above = () => []) {
+  if (text.startsWith('//')) return true;
+  if (text.startsWith('/*')) return nothingAfter(text, '*/', 2);
+  if (text.startsWith('<!--')) return nothingAfter(text, '-->', 4);
+  if (/^\*(?:[\s/]|$)/u.test(text)) {
+    if (!nothingAfter(text, '*/', 0)) return false;
+    for (const line of above()) {
+      if (line.startsWith('/*')) return !line.includes('*/', 2);
+      if (!/^\*(?:[\s/]|$)/u.test(line) || line.includes('*/')) return false;
+    }
+    return false;
+  }
+  if (text.startsWith('#')) return SCRIPT_FILE.test(path) ? /^#(?:!|\s|$)/u.test(text) : HASH_COMMENT_FILE.test(path);
   return path.endsWith('.sql') && /^--(?:\s|$)/u.test(text);
 }
 
@@ -436,9 +482,15 @@ function crossReadCandidates(cwd, side) {
   const namedAt = new Set(named.map(({ path, line }) => `${path}\u0000${line}`));
   const climbing = grep(cwd, climbForm(other), SEARCHED[side])
     .filter((row) => !namedAt.has(`${row.path}\u0000${row.line}`) && !climbsOnlyInsideOwnPackage(side, other, row));
+  // The lines of a file above one of its lines, nearest first: read only for a line that opens with a star.
+  const files = new Map();
+  const above = (path, line) => () => {
+    if (!files.has(path)) files.set(path, readFileSync(join(cwd, path), 'utf8').split('\n').map((row) => row.trim()));
+    return files.get(path).slice(0, line - 1).reverse();
+  };
   const found = new Map();
   for (const { path, line, text } of [...named, ...climbing].sort((a, b) => (a.path === b.path ? a.line - b.line : a.path < b.path ? -1 : 1))) {
-    if (isCommentLine(path, text)) continue;
+    if (isCommentLine(path, text, above(path, line))) continue;
     found.set(path, [...(found.get(path) ?? []), { line, text }]);
   }
   return found;
@@ -497,6 +549,20 @@ test('the search finds the ways one package could read the other, and leaves out
     'packages/web/scripts/segments.mjs': 'const emails = join(root, "packages", "api", "emails");\n',
     'packages/web/src/lib/names.ts': 'import type { Plan } from "@omnitwin/api";\nexport const source = "api";\nexport const apiUrl = "/api/plans";\nexport const rapid = "rapid";\n'
       + 'import type { Types } from "@omnitwin/api-types";\n',
+    // The other folder at the start of a quoted path, beside the climb that reaches it; a path that ends at the
+    // packages folder; and git asked in other words.
+    'packages/web/scripts/joined.mjs': 'const server = resolve(import.meta.dirname, "../../..", "api/src/server.ts");\nconst all = readdirSync(resolve("../../packages"));\n'
+      + 'const tree = execFileSync("git", ["ls-tree", "-r", "--name-only", "HEAD"]);\nconst hits = execFileSync("git", ["grep", "-l", "plans", ":/"]);\n'
+      + 'const up = execSync("git rev-parse --show-cdup");\nconst own = join(here, "apiary/src");\n',
+    // A comment is a comment only where no code follows it, and a star-led line only inside a block comment.
+    'packages/web/src/lib/comments.ts': '/* eslint-disable-next-line */ const text = readFileSync("../api/src/a.ts", "utf8");\n/** @type {string} */ const typed = read("../api/src/b.ts");\n'
+      + '/* packages/api/src/c.ts is the server\'s side */\n/**\n * See packages/api/src/d.ts.\n */\nconst note = `\n* read ../api/src/e.ts\n`;\n'
+      + '/** One line. */\n* packages/api/src/f.ts\n/**\n * Closed here. */ const late = read("../api/src/g.ts");\n',
+    'packages/web/index.html': '<!-- packages/api serves this -->\n<!-- built --> <script src="../api/public/boot.js"></script>\n',
+    // A hash opens a comment in Python and env files, a private field in TypeScript, and a rule in a stylesheet.
+    'packages/web/src/styles/logo.css': '#logo { background: url("../../../api/assets/logo.svg"); }\n',
+    'packages/web/.env.example': '# the API is packages/api\nAPI_ROOT=../api/\n',
+    'packages/web/src/lib/fields.ts': 'class Reader {\n  #root = "../api/src";\n}\n# packages/api in a heading\n',
     // Markdown is not searched.
     'packages/web/README.md': 'The server is packages/api; see ../api/README.md.\n',
     // The API reading the web app: segments over several lines, a path from the working folder, a docstring.
@@ -513,13 +579,19 @@ test('the search finds the ways one package could read the other, and leaves out
     'packages/types/src/paths.ts': 'export const WEB = "packages/web";\nexport const API = "packages/api";\n',
   }, 'files that do and do not read across the two packages');
   assert.deepEqual(linesOf(crossReadCandidates(repo.root, 'web')), {
+    'packages/web/.env.example': [2],
+    'packages/web/index.html': [2],
+    'packages/web/scripts/joined.mjs': [1, 2, 3, 4, 5],
     'packages/web/scripts/segments.mjs': [1],
     'packages/web/scripts/walk.mjs': [1, 2, 3, 4, 5],
     'packages/web/src/__tests__/guard.test.ts': [1],
+    'packages/web/src/lib/comments.ts': [1, 2, 8, 11, 13],
+    'packages/web/src/lib/fields.ts': [2],
     'packages/web/src/lib/names.ts': [1, 2],
     'packages/web/src/pages/Loose.tsx': [1, 2],
     'packages/web/src/pages/__tests__/far.test.ts': [1],
     'packages/web/src/pages/__tests__/sheet.test.tsx': [1],
+    'packages/web/src/styles/logo.css': [1],
   });
   assert.deepEqual(linesOf(crossReadCandidates(repo.root, 'api')), {
     'Dockerfile': [1],
@@ -590,12 +662,54 @@ test('neither package reads the other beyond what the rule keeps out of both pat
     + 'if its words came back as a read. If it was the last reader of a path, take that path out of LEFT_IN_FULL_SCOPE too.');
   const unreviewed = unreviewedCandidates(found);
   assert.deepEqual(unreviewed, [], 'These lines could be one package reading the other: they name the other package or the packages folder, '
-    + `climb to either by a relative path, or ask git for every file. Nobody has looked at them yet:\n  ${unreviewed.join('\n  ')}\n`
-    + 'A pull request that changes only the web app skips the API\'s jobs, and one that changes only the API skips the web app\'s tests and '
-    + 'the browser jobs, so neither side\'s jobs may read what the other side\'s pull request can change.\n'
+    + `climb to the other package by a relative path, or ask git for its files. Nobody has looked at them yet:\n  ${unreviewed.join('\n  ')}\n`
+    + 'A pull request that changes only the web app skips the API\'s jobs, and one that changes only the API skips the web app\'s tests, '
+    + 'the browser jobs and the GPU scope job, so neither side\'s jobs may read what the other side\'s pull request can change.\n'
     + 'If a line is such a read, name the file or folder it reads in LEFT_IN_FULL_SCOPE in .github/scripts/package-scope.mjs, so that a change '
     + 'to it runs every job, and list the line in .github/scripts/package-scope.known-reads.json with that path under `reads`.\n'
     + 'If it is not (a message, a word that is not a path, a script no job runs), list the line there as it is written, with the reason.');
+});
+
+const trackedUnder = (paths) => {
+  const listed = spawnSync('git', ['ls-files', '-z', '--', ...paths], { cwd: ROOT, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+  assert.equal(listed.status, 0, listed.stderr);
+  return listed.stdout.split('\u0000').filter(Boolean);
+};
+
+test('every path the rule keeps out of both paths is in the tracked tree', () => {
+  // The rule compares names, and the list above is only held to agree with the rule. A folder
+  // written without its slash, or a name misspelt the same in both, would keep nothing out.
+  for (const [side, lefts] of Object.entries(LEFT_IN_FULL_SCOPE)) {
+    for (const left of lefts) {
+      const tracked = trackedUnder([left]);
+      if (left.endsWith('/')) assert.ok(tracked.length > 0 && tracked.every((path) => path.startsWith(left)), `LEFT_IN_FULL_SCOPE.${side}: ${left} holds no tracked file`);
+      else assert.deepEqual(tracked, [left], `LEFT_IN_FULL_SCOPE.${side}: ${left} is not one tracked file (a folder is written with a slash at its end)`);
+    }
+  }
+});
+
+const TEXT_KIND = /\.(?:[cm]?js|jsx|[cm]?ts|tsx|json|py|sh|bash|sql|css|html?|ya?ml|toml|txt|svg|xml)$|(?:^|\/)(?:Dockerfile[^/]*|\.env[^/]*)$/u;
+
+test('the search reads every text file of both packages: git passes none over as binary', () => {
+  // The search leaves binary files out (`git grep -I`), and git takes a file for binary by its
+  // content (a zero byte near its start) or because an attributes file says so. A file that is
+  // text and passed over could hold a read the search never sees. So every tracked file the
+  // search passes over must be binary by its content, and must not be of a kind that holds code.
+  const searched = [...SEARCHED.web, ...SEARCHED.api];
+  const read = spawnSync('git', ['grep', '-I', '-l', '-z', '-e', '', '--', ...searched], { cwd: ROOT, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+  assert.equal(read.status, 0, `git grep failed: ${read.stderr}`);
+  const readable = new Set(read.stdout.split('\u0000').filter(Boolean));
+  const passedOver = trackedUnder(searched).filter((path) => !readable.has(path));
+  assert.ok(readable.size > 1000 && passedOver.length > 0, 'the two packages hold text files and binary files');
+  const wronglyPassedOver = [];
+  for (const path of passedOver) {
+    const start = readFileSync(join(ROOT, path)).subarray(0, 8000);
+    // An empty file holds no line to find.
+    if (start.length > 0 && (!start.includes(0) || TEXT_KIND.test(path))) wronglyPassedOver.push(path);
+  }
+  assert.deepEqual(wronglyPassedOver, [], 'The search for one package reading the other passes these files over as binary, though they are '
+    + 'text by their content or by their kind (an attributes file may mark them, or they may be saved in an encoding with zero bytes). '
+    + 'A read in one of them would never be seen. Take the attribute off, or save the file as UTF-8.');
 });
 
 /** The sources each COPY or ADD of a Dockerfile takes from the build context, and its other instructions. */
@@ -616,18 +730,36 @@ function dockerfileInstructions(text) {
   return { contextSources, others };
 }
 
+/**
+ * Whether a source a Dockerfile copies from the build context takes any of the web app with it:
+ * false, 'its manifest' for exactly that one file, or true. A source that is not a plain path
+ * (a glob, a variable, a climb) could take anything, so it counts as taking it.
+ */
+function takesTheWebApp(source) {
+  if (!/^[A-Za-z0-9._/-]+$/u.test(source)) return true;
+  const path = posix.normalize(source).replace(/\/$/u, '').toLowerCase();
+  if (path === '.' || path === 'packages' || path.split('/').includes('..')) return true;
+  if (path === 'packages/web/package.json') return 'its manifest';
+  return path === 'packages/web' || path.startsWith('packages/web/');
+}
+
 test('the API image takes nothing of the web app but its manifest', () => {
   const { contextSources, others } = dockerfileInstructions(readFileSync(join(ROOT, 'Dockerfile'), 'utf8'));
   assert.ok(contextSources.length > 0);
-  for (const source of contextSources) {
-    // A plain path: no glob, no variable, nothing that climbs, and never the repository or the packages folder whole.
-    assert.match(source, /^[A-Za-z0-9._-]+(?:\/[A-Za-z0-9._-]+)*\/?$/u, source);
-    const path = source.replace(/\/$/u, '');
-    assert.ok(!['.', '..', 'packages'].includes(path) && !path.split('/').includes('..'), `${source} would take the web app with it`);
-  }
+  for (const source of contextSources) assert.equal(takesTheWebApp(source), source === 'packages/web/package.json' ? 'its manifest' : false, source);
   // The search above lists this line, and the rule keeps this one file out of the web path.
-  assert.deepEqual(contextSources.filter((source) => /^packages\/web(?:\/|$)/iu.test(source)), ['packages/web/package.json']);
+  assert.deepEqual(contextSources.filter((source) => takesTheWebApp(source) !== false), ['packages/web/package.json']);
   assert.ok(LEFT_IN_FULL_SCOPE.web.includes('packages/web/package.json'));
+  // The check itself, on the spellings a copy of the web app could be written in.
+  for (const source of ['.', './', '..', 'packages', 'packages/', './packages', './packages/', 'packages/.', 'packages/./', 'packages/web', './packages/web/',
+    'packages/./web', 'packages/web/src', './packages/web/scripts', 'packages/web/package.json/..', 'packages/api/../web', 'packages/*/package.json',
+    'packages/we?', '${SRC}', '$SRC', 'Packages/Web', 'PACKAGES', 'packages\\web', 'packages/web/tsconfig.json'])
+    assert.equal(takesTheWebApp(source), true, source);
+  for (const source of ['./packages/web/package.json', 'packages/./web/package.json', 'packages/web/package.json'])
+    assert.equal(takesTheWebApp(source), 'its manifest', source);
+  for (const source of ['package.json', 'pnpm-lock.yaml', 'patches', './patches/', 'packages/types', 'packages/api', './packages/api/package.json',
+    'packages/webhooks', 'tools/reconstruction-foundry', 'tsconfig.base.json'])
+    assert.equal(takesTheWebApp(source), false, source);
   // A build step that mounts the build context could read any of it without a COPY.
   assert.deepEqual(others.filter((line) => /--mount\b/iu.test(line)), []);
   // The parser itself: a continued COPY, a copy from another stage, flags, and a mount are told apart.

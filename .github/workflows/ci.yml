@@ -117,7 +117,8 @@ jobs:
     # does read in the other (each package's manifest, which pnpm reads in
     # every job, and a few files that tests read across the line) is named in
     # that script and takes neither path, and a tooling test searches both
-    # packages for any further line that could be such a read.
+    # packages and the Dockerfile for any further line that could be such a
+    # read.
     #
     #   Web only: the API's jobs are skipped (the database gates, the API's
     #   Vitest shards, the check across them and the API image). They test the
@@ -136,17 +137,19 @@ jobs:
     #   committed-source policy on the head, as it does for records. The rule
     #   takes this path only when the GPU scope rule asks for no GPU run,
     #   whose evidence the gate alone reads, so no GPU job has anything to
-    #   decide or to run. And Test requires the gate tooling job, which on
-    #   every other run the gate requires as well. Every other job runs.
+    #   decide or to run. And Test requires the gate tooling job, which the
+    #   gate requires wherever it runs. Every other job runs.
     #
     # API Native Image and Browser release gate are required checks, and a job
     # skipped by its own condition counts as passed. Each skip above therefore
-    # hangs on an output of this job, and a job reads that output only when
-    # this job succeeded: when it failed or was cancelled, the jobs that need
-    # it are skipped whatever their conditions say, Test fails and the release
-    # gate runs and refuses, as above. Test accepts a skipped part only on one
-    # clear decision of this job, and then requires exactly that path's parts
-    # to have been skipped and every other part to have succeeded.
+    # hangs on an output of this job. When this job failed or was cancelled,
+    # every job that needs it and has no status function in its condition is
+    # skipped whatever that output says. Test and the release gate run all the
+    # same, and both ask first whether this job succeeded: an answer it gave
+    # before it failed counts for nothing, so Test fails and the release gate
+    # refuses, as above. Test accepts a skipped part only on one clear
+    # decision of this job, and then requires exactly that path's parts to
+    # have been skipped and every other part to have succeeded.
     runs-on: ubuntu-latest
     # The same one-commit checkout as the GPU scope job, and the same limit.
     timeout-minutes: 10
@@ -939,8 +942,8 @@ jobs:
     # cancelled or was skipped for any other reason shows as a failed check
     # here, never as a skipped one, which a required check counts as passed.
     # The gate tooling is a part because the browser release gate, which
-    # requires it on every other run, is itself skipped for an API-only
-    # change: a failed tooling test must still fail a required check there.
+    # requires it wherever it runs, is itself skipped for an API-only change:
+    # a failed tooling test must still fail a required check there.
     needs: [changes, test-db-gates, test-packages, test-web, test-api, test-api-suites, gate-tooling]
     if: always()
     runs-on: ubuntu-latest

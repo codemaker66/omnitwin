@@ -144,17 +144,20 @@ API-only change (the committed-source policy run by the scope job, no GPU run
 owed, and Test requiring the gate tooling). The two packages do not import each
 other, but tests read files across the line. Every file or folder that a
 skipped job reads in the other package is named in `LEFT_IN_FULL_SCOPE` in that
-script, and a change to one of them runs every job. A tooling test
-(`.github/scripts/package-scope.test.mjs`) searches both packages and the
-`Dockerfile` for a line that could be such a read: one that names the other
-package or the `packages` folder, climbs to either by a relative path, or asks
-git for every tracked file. It fails on any such line that is not listed, by
-its own words, in `.github/scripts/package-scope.known-reads.json`. When it
-fails on a line of yours: if the line reads the other package, add what it
-reads to `LEFT_IN_FULL_SCOPE` and list the line with that path; if it reads
-nothing, list the line with the reason. Either edit changes `.github`, so that
-pull request runs in full. A search cannot find a walk that names nothing:
-review holds those.
+script, and a change to one of them runs every job; so does a git attributes
+file or a second manifest (`package.yaml`, `package.json5`) inside either
+package. A tooling test (`.github/scripts/package-scope.test.mjs`) searches
+both packages and the `Dockerfile` for a line that could be such a read: one
+that names the other package or the `packages` folder, climbs to the other
+package by a relative path, or asks git for its tracked files. It fails on any
+such line that is not listed, by its own words, in
+`.github/scripts/package-scope.known-reads.json`, and it holds every name in
+`LEFT_IN_FULL_SCOPE` to the tracked tree. When it fails on a line of yours: if
+the line reads the other package, add what it reads to `LEFT_IN_FULL_SCOPE`
+and list the line with that path; if it reads nothing, list the line with the
+reason. Either edit changes `.github`, so that pull request runs in full. Only
+those files are searched, and a search cannot find a walk that names nothing or
+a path put together from parts it does not know: review holds those.
 
 For local Docker verification (development-only credentials):
 
