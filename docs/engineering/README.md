@@ -109,15 +109,18 @@ job in `.github/workflows/ci.yml` states the three conditions, and
 The skip is safe only while no skipped check reads those files, and a check
 that does must take them out of `RECORD_PATHS` in the same change. A tooling
 test (`.github/scripts/record-only-scope.test.mjs`) searches the tracked code
-and config outside `docs/` for a line that could be such a read: one that names
-the record files, names `docs` or `docs/state` as a folder (by itself or at the
-end of a relative path), globs or patterns `docs/`, or picks out markdown files
-by a glob, a quoted `.md` or a pattern that ends in it. It fails on any such
-line that is not listed, by its own words and with a reason, in
+and config outside `docs/` for a line that could be such a read. It finds a
+line that names the record files; names `docs` as a folder, by itself or at the
+end of a path; names `docs/state` or anything below it; has anything but a
+plain name straight after `docs/` (a glob, a pattern, a path built in place);
+or picks out markdown files by a glob, a quoted `.md`, or a pattern in which
+`.md` ends the name or is one of a group of endings. It fails on any such line
+that is not listed, by its own words and with a reason, in
 `.github/scripts/record-only-scope.known-mentions.json`, and on a listed line
 that has gone from its file. A search cannot find a walk that names nothing,
-such as a tool handed the whole repository, or a path put together from parts
-it does not know: review holds those.
+such as a tool handed the whole repository. Nor can it find a path put together
+from parts it does not know, or a file ending compared without its dot. Review
+holds those.
 
 The browser cases that need no GPU run in eight shards. The number is
 `BROWSER_POLICY.cpuShards` in `.github/gpu/reconcile-browser.mjs`, and the same
