@@ -5,6 +5,7 @@ import { useAuthStore } from "../../stores/auth-store.js";
 import { submitGuestEnquiry } from "../../api/configurations.js";
 import { letPageGo } from "../../lib/page-leave.js";
 import { ActivityIndicator, ActivityStatus } from "../shared/Activity.js";
+import { ArrivalCurtainLift } from "../shared/ArrivalCurtainLift.js";
 import "./WorkspaceAccessGate.css";
 
 /**
@@ -117,6 +118,10 @@ export function WorkspaceAccessGate({ children }: { readonly children: ReactNode
 
   return (
     <main className="workspace-access" aria-label="Your Venviewer account">
+      {/* On a planner path the arrival curtain would hide this card for good: lift it once the card asks
+          something of the visitor. While access is still being checked the curtain stays, because a
+          granted check hands the same arrival on to the planner without a flash. */}
+      {!checking && <ArrivalCurtainLift />}
       <section className="workspace-access__card">
         <a className="workspace-access__brand" href="/plan">Venviewer</a>
         <h1>{checking ? "Venue access" : needsVerification ? "Verify your email" : pending ? "Venue access pending" : "Connection unavailable"}</h1>
