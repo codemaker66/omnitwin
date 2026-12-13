@@ -44,9 +44,23 @@ Checked on 12 December 2026, counting requests at the server:
 - **Safari's fallback** (WebKit 26.4 as an iPhone, persistent profile). The front door fetched each planner file once. The planner page then asked the server for none of the 89 again.
   - With no disk cache, as in Private Browsing, all 89 came twice.
 
+Not timed, so no gain is claimed. On 13 December 2026 the slow-phone lab was rebuilt to deliver files by request priority, as production's edge does. Its loads then matched production's medians end to end:
+- the room ready at a median of 23.4 s, against 23.6 s;
+- the planner's first question at 24.6 s, against 24.8 s.
+
+Its acceptance still failed on three counts:
+- its first files arrived about 0.5 s early;
+- the survey download's spread between paired runs was 53 ms, over its 20 ms limit;
+- one check can no longer run.
+
+The owner chose to ship on review. On a phone, every visit to the front door now downloads about 1.3 MB more, whether or not the planner is then opened.
+
 ## Open
 
-- Three more planner first-load changes, each on its own pull request, timed on the slow-phone lab before they merge:
+- Two more planner first-load changes, each on its own pull request for the lead's review:
   - the planner's public venue and room lists start as its route matches;
   - the Grand Hall's photographs start as its route matches.
-- A lab path that honours request priority, before this change's timing can be judged.
+- The slow-phone lab's acceptance. Until three things are settled, the timing of #584 and of these changes stays unjudged:
+  - its start-up: it lacks production's real connection setup (about 0.3 s more before the page's first request) and first-byte delay (about 0.2 s more), so its first files arrive about 0.5 s early;
+  - the survey download's spread between paired runs (53 ms, limit 20 ms);
+  - a check on the old arrival photograph, which no longer exists.
