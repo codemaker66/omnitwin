@@ -867,7 +867,7 @@ describe("DayBoardPage", () => {
     getCalendarMock.mockResolvedValue(calendarFixture([counted(120)]));
     const stated = render(<MemoryRouter initialEntries={["/hallkeeper/today"]}><DayBoardPage /></MemoryRouter>);
     const statedSlab = await screen.findByRole("button", { name: /^Chamber dinner,/u });
-    expect(statedSlab.getAttribute("aria-label")).toMatch(/^Chamber dinner, \d\d:\d\d \u2013 \d\d:\d\d \u00b7 120 guests, /u);
+    expect(statedSlab.getAttribute("aria-label")).toMatch(/^Chamber dinner, \d{2}:\d{2} \u2013 \d{2}:\d{2} \u00b7 120 guests, /u);
     fireEvent.click(statedSlab);
     expect(stated.container.querySelector(".dayboard-slot-meta")?.textContent).toMatch(/ \u00b7 Corporate event \u00b7 120 guests$/u);
   });

@@ -516,13 +516,13 @@ describe("EventDayOpsPage", () => {
     renderPage();
     const heading = await screen.findByRole("heading", { level: 1, name: "Blake event day" });
     const line = heading.nextElementSibling?.textContent ?? "";
-    expect(line).toMatch(/\d\d:\d\d/u);
+    expect(line).toMatch(/\d{2}:\d{2}/u);
     expect(line).not.toMatch(/guests|\u00b7\s*$/u);
     cleanup();
     mockGetEventDayOpsBoard.mockResolvedValue(boardFixture());
     renderPage();
     await screen.findByRole("heading", { level: 1, name: "Blake event day" });
-    expect(heroLine()).toMatch(/\d\d:\d\d.* \u00b7 120 guests$/u);
+    expect(heroLine()).toMatch(/\d{2}:\d{2}.* \u00b7 120 guests$/u);
   });
 
   it("says the board is unavailable when the board cannot be read, without waiting for the feed, and Retry reads both again", async () => {
