@@ -118,7 +118,7 @@ describe("planner arrival store", () => {
     releaseAgain();
   });
 
-  it("keeps every other dismissal: a room mounting after the 2D view, a canvas failure or a preview stays uncovered", () => {
+  it("keeps every other dismissal: after an arrival ended without a lift, a room's mount covers nothing", () => {
     usePlannerArrivalStore.getState().beginArrival({ stage: "gpu" });
     usePlannerArrivalStore.getState().dismissImmediately();
     const release = usePlannerArrivalStore.getState().registerSceneMount();
@@ -127,7 +127,8 @@ describe("planner arrival store", () => {
   });
 
   it("keeps a lift's mark through a later dismissal, for the room's next mount", () => {
-    // A lifted screen can be followed by another dismissal (EditorPage's own, or the 2D switch) before the room mounts.
+    // A lifted screen can be followed by another dismissal before the room mounts: EditorPage's own dismissal of its
+    // blocker runs after that screen's lift, for example.
     usePlannerArrivalStore.getState().beginArrival({ stage: "bootstrap" });
     usePlannerArrivalStore.getState().liftForScreen();
     usePlannerArrivalStore.getState().dismissImmediately();

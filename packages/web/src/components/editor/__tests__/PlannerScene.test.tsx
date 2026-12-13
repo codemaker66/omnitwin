@@ -13,10 +13,13 @@ type CanvasMockProps = Readonly<{
   children?: ReactNode;
   onCreated?: () => void;
   onUnavailable?: () => void;
+  onLiveFrame?: () => boolean;
 }>;
 const canvasChildren = vi.hoisted(() => ({ current: null as ReactNode }));
 const canvasCreated = vi.hoisted(() => ({ current: null as (() => void) | null }));
 const canvasUnavailable = vi.hoisted(() => ({ current: null as (() => void) | null }));
+// The frame callback the canvas holds now: the real NativeCanvas reads it through a ref on every render.
+const canvasLiveFrame = vi.hoisted(() => ({ current: null as (() => boolean) | null }));
 const precompiler = vi.hoisted(() => ({
   gl: { compileAsync: vi.fn((_scene: Scene, _camera: Camera) => Promise.resolve()) },
   scene: null as Scene | null,
@@ -43,10 +46,11 @@ vi.mock("@react-three/fiber", async () => {
       return () => { precompiler.frame = null; };
     }, []);
   },
-  Canvas: ({ dpr, frameloop, children, onCreated, onUnavailable }: CanvasMockProps) => {
+  Canvas: ({ dpr, frameloop, children, onCreated, onUnavailable, onLiveFrame }: CanvasMockProps) => {
     canvasChildren.current = children;
     canvasCreated.current = onCreated ?? null;
     canvasUnavailable.current = onUnavailable ?? null;
+    canvasLiveFrame.current = onLiveFrame ?? null;
     return (
     <div
       data-testid="r3f-canvas"
@@ -145,6 +149,7 @@ beforeEach(() => {
   precompiler.frame = null;
   precompiler.priority = undefined;
   canvasCreated.current = null;
+  canvasLiveFrame.current = null;
   vi.mocked(useChunkArrivals).mockImplementation(() => arrivals);
   // happy-dom does not implement native modal top-layer behavior.
   vi.spyOn(HTMLDialogElement.prototype, "showModal").mockImplementation(function (this: HTMLDialogElement) { this.open = true; });
@@ -854,6 +859,24 @@ describe("PlannerScene after a screen lifted the arrival curtain", () => {
     expect(usePlannerArrivalStore.getState()).toMatchObject({ phase: "covering", stage: "gpu", liftedForScreen: false });
     act(() => { vi.advanceTimersByTime(THRESHOLD_SAFETY_CAP_MS); });
     expect(usePlannerArrivalStore.getState().phase).toBe("revealing");
+  });
+
+  it("lets the room's own first frames lift that arrival, well before its cap", async () => {
+    await probeGpu();
+    usePlannerArrivalStore.getState().reset();
+    usePlannerArrivalStore.getState().beginArrival({ stage: "bootstrap" });
+    usePlannerArrivalStore.getState().liftForScreen();
+    vi.useFakeTimers({ toFake: ["requestAnimationFrame", "cancelAnimationFrame", "setTimeout", "clearTimeout", "Date"] });
+    render(<PlannerScene />);
+    const session = usePlannerArrivalStore.getState().sessionId;
+    expect(usePlannerArrivalStore.getState().phase).toBe("covering");
+    // The lifted first render handed the canvas no frame callback; the re-cover's re-render hands it the scene's own.
+    const liveFrame = canvasLiveFrame.current;
+    expect(liveFrame).toBeTypeOf("function");
+    act(() => { liveFrame?.(); liveFrame?.(); });
+    // Two animation frames, 50 ms of fake time in all: the 16 s cap (THRESHOLD_SAFETY_CAP_MS) cannot have fired.
+    act(() => { vi.advanceTimersByTime(50); });
+    expect(usePlannerArrivalStore.getState()).toMatchObject({ phase: "revealing", sessionId: session });
   });
 
   it("leaves the timeline preview's dismissal in place, with no mark left behind", () => {
