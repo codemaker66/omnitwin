@@ -58,12 +58,16 @@ export interface PlannerArrivalState {
   readonly workingOverride: string | null;
   readonly mountedScenes: number;
   readonly sceneMounted: boolean;
+  /** A screen that asks something (ArrivalCurtainLift) ended the last arrival; the room's next mount covers again. */
+  readonly liftedForScreen: boolean;
   readonly beginArrival: (initial?: PlannerArrivalPatch) => number;
   readonly updateArrival: (patch: PlannerArrivalPatch) => void;
   readonly registerSceneMount: () => () => void;
   readonly markRevealing: (sessionId?: number) => void;
   readonly finishReveal: (sessionId?: number) => void;
   readonly dismissImmediately: () => void;
+  /** dismissImmediately for a screen that asks something, marking that a lift ended this arrival. */
+  readonly liftForScreen: () => void;
   readonly reset: () => void;
 }
 
@@ -79,6 +83,7 @@ const INITIAL_STATE = {
   workingOverride: null as string | null,
   mountedScenes: 0,
   sceneMounted: false,
+  liftedForScreen: false,
 };
 
 export const usePlannerArrivalStore = create<PlannerArrivalState>()((set, get) => ({
@@ -95,6 +100,7 @@ export const usePlannerArrivalStore = create<PlannerArrivalState>()((set, get) =
       isTradesHall: initial.isTradesHall ?? null,
       headingOverride: initial.headingOverride ?? null,
       workingOverride: initial.workingOverride ?? null,
+      liftedForScreen: false,
     });
     return nextSession;
   },
@@ -130,6 +136,20 @@ export const usePlannerArrivalStore = create<PlannerArrivalState>()((set, get) =
     });
   },
   registerSceneMount: () => {
+    // A screen's lift ended the last arrival (an access card, an event link's chooser): the room mounting now would
+    // draw unready in view, so a new arrival covers it before its first frame, and the scene's frames or its 16 s
+    // cap lift it. Arrivals ended any other way (the 2D view, a canvas failure, the timeline preview, the splat
+    // welcome) stay ended.
+    const current = get();
+    if (current.liftedForScreen && current.phase !== "covering") {
+      current.beginArrival({
+        stage: "gpu",
+        roomSlug: current.roomSlug,
+        roomName: current.roomName,
+        venueName: current.venueName,
+        isTradesHall: current.isTradesHall,
+      });
+    }
     let released = false;
     set((state) => {
       const next = state.mountedScenes + 1;
@@ -160,6 +180,11 @@ export const usePlannerArrivalStore = create<PlannerArrivalState>()((set, get) =
     const current = get();
     if (current.phase === "inactive" || current.phase === "revealed") return;
     set({ phase: "revealed" });
+  },
+  liftForScreen: () => {
+    const current = get();
+    if (current.phase === "inactive" || current.phase === "revealed") return;
+    set({ phase: "revealed", liftedForScreen: true });
   },
   reset: () => {
     set({ ...INITIAL_STATE, sessionId: get().sessionId + 1 });

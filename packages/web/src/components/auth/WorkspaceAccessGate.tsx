@@ -119,8 +119,9 @@ export function WorkspaceAccessGate({ children }: { readonly children: ReactNode
   return (
     <main className="workspace-access" aria-label="Your Venviewer account">
       {/* On a planner path the arrival curtain would hide this card for good: lift it once the card asks
-          something of the visitor. While access is still being checked the curtain stays, because a
-          granted check hands the same arrival on to the planner without a flash. */}
+          something of the visitor. While access is still being checked the curtain stays, so a first check
+          that is granted hands the same arrival on to the planner without a flash. After the card has
+          lifted it, the planner's room begins a new arrival when it mounts (registerSceneMount). */}
       {!checking && <ArrivalCurtainLift />}
       <section className="workspace-access__card">
         <a className="workspace-access__brand" href="/plan">Venviewer</a>

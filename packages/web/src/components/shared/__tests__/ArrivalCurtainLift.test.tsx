@@ -1,7 +1,7 @@
 import { act, cleanup, render, screen } from "@testing-library/react";
 import { MemoryRouter, Route, Routes, useNavigate } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { ReactElement } from "react";
+import { useLayoutEffect, type ReactElement } from "react";
 import { ArrivalCurtainLift } from "../ArrivalCurtainLift.js";
 import { PlannerArrivalShell } from "../../editor/PlannerArrivalShell.js";
 import { clearRememberedArrivalRoomsForTests } from "../arrival-media.js";
@@ -68,6 +68,18 @@ describe("ArrivalCurtainLift", () => {
     renderUnderShell("/plan", true);
     act(() => { usePlannerArrivalStore.getState().beginArrival({ stage: "bootstrap" }); });
     expect(usePlannerArrivalStore.getState().phase).toBe("revealed");
+  });
+
+  it("lifts an arrival begun again in the same commit as its own dismissal", () => {
+    // An ancestor that begins an arrival in its own layout effect runs after the lift's (children first). The lift
+    // follows the covering session, not only "covering", so the arrival begun again is lifted too.
+    function BeginsOnMount({ children }: { readonly children: ReactElement }): ReactElement {
+      useLayoutEffect(() => { usePlannerArrivalStore.getState().beginArrival({ stage: "bootstrap" }); }, []);
+      return children;
+    }
+    usePlannerArrivalStore.getState().beginArrival({ stage: "route" });
+    render(<BeginsOnMount><ArrivalCurtainLift /></BeginsOnMount>);
+    expect(usePlannerArrivalStore.getState()).toMatchObject({ phase: "revealed", liftedForScreen: true });
   });
 
   it("leaves a curtain that is already lifting, or none at all, as it is", () => {

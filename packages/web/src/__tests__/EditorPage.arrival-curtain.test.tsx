@@ -6,15 +6,40 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Configuration, ConfigurationSummary } from "../api/configurations.js";
 import type { Space, Venue } from "../api/spaces.js";
 
+// The event-link and config-error traps show only in production builds and non-strict renders: StrictMode's
+// development effect replay hides them. The access-card trap shows in both.
+//
 // The same stand-ins as EditorPage.venue-routing.test.tsx: the 3D stage and the planner chrome are not
 // what these tests are about.
 vi.mock("../App.js", () => ({ App: () => <div data-testid="mock-editor-3d" /> }));
-vi.mock("../components/editor/cockpit/PlannerCockpit.js", () => ({ PlannerCockpit: () => <div data-testid="mock-planner-cockpit" /> }));
+// The cockpit's 3D scene registers its mount as PlannerScene does (its registerSceneMount layout effect).
+vi.mock("../components/editor/cockpit/PlannerCockpit.js", async () => {
+  const { useLayoutEffect } = await import("react");
+  const { usePlannerArrivalStore: arrivalStore } = await import("../stores/planner-arrival-store.js");
+  function PlannerCockpit(): ReactElement {
+    useLayoutEffect(() => arrivalStore.getState().registerSceneMount(), []);
+    return <div data-testid="mock-planner-cockpit" />;
+  }
+  return { PlannerCockpit };
+});
+// The access card's Clerk hooks, for the planner behind the gate.
+vi.mock("@clerk/react", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@clerk/react")>()),
+  useUser: () => ({ isLoaded: true, isSignedIn: true,
+    user: { id: "clerk_demo", primaryEmailAddress: { emailAddress: "demo@example.com", verification: { status: "verified" } } } }),
+  useClerk: () => ({ signOut: vi.fn(), openUserProfile: vi.fn(), status: "ready" }),
+}));
 vi.mock("../pages/BlueprintPage.js", () => ({ BlueprintPage: () => <div data-testid="mock-blueprint" /> }));
 vi.mock("../components/editor/SaveSendPanel.js", () => ({ SaveSendPanel: () => null }));
 vi.mock("../components/editor/MobilePlannerTopBar.js", () => ({ MobilePlannerTopBar: () => null }));
 vi.mock("../components/editor/SubmitForReviewPanel.js", () => ({ SubmitForReviewPanel: () => null }));
 vi.mock("../components/editor/EditorBridge.js", () => ({ EditorBridge: () => null }));
+// The planner opened onto a layout (as in EditorPage.sign-in-claim.test.tsx): live co-editing and the action log are
+// not what these tests are about.
+vi.mock("../components/editor/LayoutLiveLayer.js", () => ({ LayoutLiveLayer: () => null }));
+vi.mock("../api/action-log.js", () => ({
+  postActionBatch: vi.fn(() => Promise.resolve({ accepted: 0, duplicates: 0 })),
+}));
 vi.mock("../components/editor/ObjectNotePanel.js", () => ({ ObjectNotePanel: () => null }));
 vi.mock("../components/editor/EventDetailsPanel.js", () => ({ EventDetailsPanel: () => null }));
 vi.mock("../components/truth/TruthModeIndicator.js", () => ({ TruthModeIndicator: () => null }));
@@ -38,6 +63,7 @@ const spacesMock = vi.mocked(await import("../api/spaces.js"));
 const eventsMock = vi.mocked(await import("../api/events.js"));
 const { EditorPage } = await import("../pages/EditorPage.js");
 const { PlannerArrivalShell } = await import("../components/editor/PlannerArrivalShell.js");
+const { WorkspaceAccessGate } = await import("../components/auth/WorkspaceAccessGate.js");
 const { useAuthStore } = await import("../stores/auth-store.js");
 const { useEditorStore } = await import("../stores/editor-store.js");
 const { usePlannerArrivalStore } = await import("../stores/planner-arrival-store.js");
@@ -87,16 +113,20 @@ function LocationProbe(): ReactElement {
 
 /**
  * The router as production mounts it: PlannerArrivalShell on the root, the planner routes inside it. A saved
- * layout's address renders a stand-in unless the test asks for the planner itself there.
+ * layout's address renders a stand-in unless the test asks for the planner itself there, alone or behind the
+ * access gate as a signed-in visitor meets it.
  */
-function renderUnderShell(initialEntry: string, layoutRoute: "stand-in" | "planner" = "stand-in"): void {
+function renderUnderShell(initialEntry: string, layoutRoute: "stand-in" | "planner" | "gated-planner" = "stand-in"): void {
+  const layoutElement = layoutRoute === "gated-planner"
+    ? <WorkspaceAccessGate><EditorPage /></WorkspaceAccessGate>
+    : layoutRoute === "planner" ? <EditorPage /> : <div data-testid="created-route" />;
   render(
     <MemoryRouter initialEntries={[initialEntry]}>
       <LocationProbe />
       <Routes>
         <Route element={<PlannerArrivalShell />}>
           <Route path="/plan" element={<EditorPage />} />
-          <Route path="/plan/:code" element={layoutRoute === "planner" ? <EditorPage /> : <div data-testid="created-route" />} />
+          <Route path="/plan/:code" element={layoutElement} />
           <Route path="/ops/events/:eventId" element={<OperationsStandIn />} />
         </Route>
       </Routes>
@@ -170,6 +200,61 @@ describe("EditorPage under the arrival curtain", () => {
     await waitFor(() => { expect(screen.getByTestId("location").textContent).toBe("/plan/Dinner"); });
     await waitFor(() => { expect(usePlannerArrivalStore.getState().phase).toBe("covering"); });
     expect(screen.getByTestId("planner-threshold")).toBeTruthy();
+  });
+
+  it("covers a one-layout event link again when its layout is already open", async () => {
+    // The chooser lifted the curtain; its only layout is still open in the planner, so the planner mounts straight
+    // onto it and its room must not draw unready in view.
+    useEditorStore.setState({ configId: "Dinner", isLoading: false, error: null });
+    eventsMock.getEventPhaseGraph.mockResolvedValue(graph(["Dinner"]));
+    renderUnderShell(`/plan?eventId=${EVENT_ID}&space=grand-hall`, "planner");
+    await waitFor(() => { expect(screen.getByTestId("location").textContent).toBe("/plan/Dinner"); });
+    expect(await screen.findByTestId("mock-planner-cockpit")).toBeTruthy();
+    expect(usePlannerArrivalStore.getState().phase).toBe("covering");
+    expect(screen.getByTestId("planner-threshold")).toBeTruthy();
+  });
+
+  it.each(["pending", "error"] as const)(
+    "covers the planner again when access is granted after a %s card lifted the curtain, with the layout already open",
+    (status) => {
+      // A signed-in visitor's full load of a publicly readable layout: it is read while access is still being found
+      // out, so it is open when the card lifts the curtain. "Check my access", then a grant, mounts the planner
+      // straight onto it: its room must not draw unready in view.
+      useEditorStore.setState({ configId: "Dinner", isLoading: false, error: null });
+      useAuthStore.setState({ accessStatus: status, accessEmail: eventOwner.email });
+      renderUnderShell("/plan/Dinner", "gated-planner");
+      expect(screen.getByRole("heading", { name: status === "pending" ? "Venue access pending" : "Connection unavailable" })).toBeTruthy();
+      expectUncovered();
+      act(() => { useAuthStore.setState({ accessStatus: "checking" }); });
+      expectUncovered();
+      act(() => { useAuthStore.setState({ accessStatus: "ready" }); });
+      expect(screen.getByTestId("mock-planner-cockpit")).toBeTruthy();
+      expect(usePlannerArrivalStore.getState().phase).toBe("covering");
+      expect(screen.getByTestId("planner-threshold")).toBeTruthy();
+    },
+  );
+
+  it("covers the planner's loading when access is granted after the card lifted the curtain", () => {
+    // The same return with the layout not yet read: the planner begins its own arrival from the lifted state.
+    configMock.getConfig.mockImplementation(() => new Promise<Configuration>(() => undefined));
+    useAuthStore.setState({ accessStatus: "pending", accessEmail: eventOwner.email });
+    renderUnderShell("/plan/Dinner", "gated-planner");
+    expectUncovered();
+    act(() => { useAuthStore.setState({ accessStatus: "checking" }); });
+    act(() => { useAuthStore.setState({ accessStatus: "ready" }); });
+    expect(usePlannerArrivalStore.getState().phase).toBe("covering");
+    expect(screen.getByTestId("planner-threshold")).toBeTruthy();
+    expect(screen.queryByTestId("mock-planner-cockpit")).toBeNull();
+  });
+
+  it("lifts the curtain off the planner's own 'could not open' screen", async () => {
+    // EditorPage's own lift reaches this screen today, because its blocker comes after awaits; the screen carries the
+    // lift too, as every screen that asks something does.
+    useAuthStore.getState().setUser(null);
+    spacesMock.listVenues.mockRejectedValue(new TypeError("Failed to fetch"));
+    renderUnderShell("/plan");
+    expect(await screen.findByRole("heading", { name: /Couldn.t open the planner/u })).toBeTruthy();
+    expectUncovered();
   });
 
   it("still covers an ordinary planner opening until its room is drawn", () => {
