@@ -1,6 +1,6 @@
 # T-868: faster CI and the rule edits that go with it
 
-- Status: the first and second parts are done, and the release review's follow-ups on the second part are below. The third part, the two package paths, ships with the pull request that carries its section below.
+- Status: the three parts are done. The release review's follow-ups on the second and third parts are below, and what stays open is at the end.
 - Impact: 4. Effort: 3 days. Dependencies: none.
 - Source: the founder's request of 10 December 2026 to find why a requested change takes hours, and his choice of the CI and rule fixes from the measurement. On 12 December 2026 he asked for the second part: the review's follow-ups and a shorter full run.
 
@@ -10,6 +10,7 @@
 - #577, merged 11 December 2026 as 6d823731c. A quick or local-only change stays local. Small changes take a short path. Each task keeps one record file. Routine work runs at high effort.
 - #579, merged 11 December 2026 as e96a81e2b. This file: the first pull request of records alone.
 - #583, merged 13 December 2026 as 5d08bb04f. The API's Vitest runs in four shards and the browser cases in eight shards sized by measured time, each set behind a check that its shards together ran every required test exactly once. A full run by itself took 8.7 to 10.9 minutes, against 17.6 before it.
+- #596, merged 13 December 2026 as 37fe64f91. A pull request that changes only the web app skips the API's jobs, and one that changes only the API skips the web app's tests, the browser shards, the GPU scope job and the browser release gate. Everything else, and every push, runs in full.
 
 ## The second part: the review's follow-ups and a shorter full run (#583)
 
@@ -73,6 +74,16 @@ Limits:
 - Lint, typecheck and build still run whole on both paths.
 - The proof runs used bases that differ from the workflow in three lines (each names itself as the default branch, accepts pull requests into itself, and one test line follows). The base of the scope-failure proof (#591) differs in more: it also adds the step that fails after deciding, and the test line that allows for it.
 
+## The release review's follow-ups on the third part
+
+- The search for anything able to read the record files no longer lists what may follow `docs` or `docs/`: it finds everything there but a plain path name. So it also finds a glob or a shell word below `docs/state`, `docs/` in a pattern with its slash escaped or anchored, a path ended by a bracket or a semicolon, and markdown picked out by a pattern with a group of endings. The three lines it newly finds are listed with the reason each is harmless. An ending compared without its dot stays outside the search, and its text says so.
+- The test that lists every step-level condition counts every line whose first key is `if`, however it is dashed. It refuses nine YAML forms in which a key could stand where that test does not look, among them a bare dash with its mapping on the next line, an alias, an anchor and a key spelled with an escape.
+- The search for one package reading the other finds git named as a program wherever it stands as a word of a command, quoted or not, or ends a path; a glob or a pattern under the packages folder, or one that climbs, written with a bracket, a question mark or an extended glob, also after the first letters of a name; and a climb to the other package whatever follows it but more of a name. Two lines of the tree are newly found, the same message in two capture scripts that no job runs, and both are listed. Git started under another name (a variable, a library that wraps it) is still not found: review holds that, with a walk that names nothing and a path put together from parts.
+- What that search reads is held to the tracked tree: every tracked text file under the two packages and the `Dockerfile`, markdown alone left out. The search calls git in one place, for its lines and for the names of the files it reads, and the two calls differ by one flag. A folder or a kind of file left out of its roots or of that call, or a limit on depth, fails a test; before, every test still passed. A narrowing written for the lines alone, or a limit on how many lines of a file are answered, would not fail it.
+- A listed line is tied to what its file is said to read. A path of the other package that a listed line climbs to, or holds as a quoted string by itself, must be among the file's reads, whatever reason the file gives. In a file that names reads, any path spelt out under the other package must be among them too, and every read must be named by one of its lines. A path that a line joins to `import.meta.dirname`, or makes a URL of `import.meta.url` and of nothing more, is taken to be read from its own file's folder, so a read of the web app's own `api` folder can still be listed with its reason; there the line is taken at its word that `resolve` and `join` are `node:path`'s. A path held any other way in a file that names no reads (in a sentence, unquoted, inside a longer string) is left to its reason, and a quoted path that is only data cannot be listed with a reason at all: the README says what to write instead. For the tie, the API script that reads the reception room's splat files writes their folder as one path; it resolves to the same folder.
+- The checks of the list of looked-at lines stand in one function, which is tried on a list that is wrong in each way it knows.
+- The `Dockerfile` check holds every copy taken from another source to a stage of the file, and a test holds the workflows to one plain `docker build` of the image, from the root of the checkout and its Dockerfile, with no build context of another name, which could stand in for a stage. An API-only decision carries the GPU scope rule's answer into the scope job's log.
+
 ## Checked
 
 - A failed scope job fails Test and the browser release gate: #576 (closed without merging), run 48643507232.
@@ -91,6 +102,11 @@ Limits:
 - The head's own run, 49007290488, was green in 10.9 minutes with the runners to itself. The test steps of browser shards 3, 7 and 8 took 371, 421 and 434 seconds, against 244, 297 and 285 in the second run on the same cases and shares, so a full run by itself takes about 9 to 11 minutes. Runner time was 116.1 minutes.
 - The release review passed #583 at that head with no blocker. Over 10,965 layouts of the shard reports, the check across the API shards gave no false pass, and the head's run ran the same 458 test files as master's single job, none twice.
 - With the follow-ups, nineteen planted faults are each noticed: the sixteen, a quoted `if` key, a step written in braces, and an upload that only warns when it has no files.
+- For the follow-ups on the third part, seven more faults were planted that hide a step's condition in another YAML form. Six of them passed the earlier test unseen; all seven are noticed now, with the nineteen before them. Each of the search's twelve forms and of the nine refused YAML forms is held by a probe: weakened one at a time, and with the six narrower forms of before put back, 27 of 27 are noticed.
+- #596's own run, 49117679271. Its first attempt failed closed on a fault of the runner: the PostgreSQL service of API shard 4 could not bind its port, the shard failed before any test ran, the check across the shards was skipped and `Test` refused. The second attempt, a full re-run of the same commit, was green in 9.7 minutes, with 111.2 minutes of runner time: the two paths cost a full run nothing.
+- For the follow-ups on the search for one package reading the other: the tooling tests pass 86 of 86 on Windows and on Linux. Two independent adversarial reviews read these follow-ups before they were pushed, the second after the first's points were applied. Neither found a blocker or a major fault, and their points are applied or written down as limits above. One of the second's was a step back that the fixes for the first had made, which let four unusual spellings of a real read be listed with a reason only.
+- The first web-only run against master, 13 December 2026: #598's run 49150117725. The scope job answered `web` ("every changed file is a plain file of the web app"). `Test (database gates)`, `API Native Image`, the API's test shards and its required suites were skipped, and the GPU job was skipped by its own rule. The 21 jobs that ran passed, in 84.9 minutes of runner time by the jobs' own times. #601, a web change with a record file beside it, ran in full four minutes later (run 49150534777) in 111.0.
+- The first records-only run against master after #596, the same day: #600's run 49150153697. `Change scope` and `Test` ran, the other 16 jobs were skipped, and it took 43 seconds from the first job's start to the last one's end.
 
 ## Notes
 
@@ -100,4 +116,5 @@ Limits:
 
 ## Open
 
-- The first web-only and API-only pull requests after the merge are the first to take their paths against master itself. Note their runs here, with the merge commit of the third part.
+- The first API-only pull request after #596's merge will be the first to take that path against master itself. None had run when this was written; note its run here.
+- The run of planted faults against the follow-ups on the search for one package reading the other had not ended when their pull request was opened. Note its count here.

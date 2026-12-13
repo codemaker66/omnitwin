@@ -14,6 +14,12 @@
         "docs/specs/omnitwin-foundry-*.md text eol=lf"
       ]
     },
+    ".github/gpu/gpu-scope.mjs": {
+      "why": "A path pattern of the GPU scope rule: it leaves the gate folder's own prose and tests out of GPU scope by their names. It matches changed paths and opens no file.",
+      "lines": [
+        "['GPU gate tooling', /^\\.github\\/gpu\\/(?!(?:[^/]+\\.md|browser-baseline\\.json|reconcile-browser[^/]*\\.mjs|[^/]+\\.test\\.mjs|test_[^/]+\\.py)$)/u],"
+      ]
+    },
     ".github/gpu/gpu-scope.test.mjs": {
       "why": "Paths, a file-name pattern and a message in made-up commits that the GPU scope rule is tried on.",
       "lines": [
@@ -25,15 +31,22 @@
       ]
     },
     ".github/scripts/package-scope.test.mjs": {
-      "why": "Leaves markdown out of its search for one package reading the other: prose is not a check. It lists no record file and reads none.",
+      "why": "Leaves markdown out of its search for one package reading the other, and says so again where a test holds what the search reads to the tracked tree: prose is not a check. It lists no record file and reads none.",
       "lines": [
-        "const listed = spawnSync('git', ['grep', '-I', '-n', '-z', '-E', pattern, '--', ...paths, ':(exclude,glob)**/*.md'],"
+        "const searchPathspec = (paths) => ['--', ...paths, ':(exclude,glob)**/*.md'];",
+        "const owed = new Set(trackedUnder(SEARCHED[side]).filter((path) => !binary.has(path) && !path.endsWith('.md')));"
       ]
     },
     ".railwayignore": {
       "why": "Keeps the docs folder out of what is sent to the API host. It reads nothing.",
       "lines": [
         "docs/"
+      ]
+    },
+    "packages/api/src/__tests__/observability-redact.test.ts": {
+      "why": "A made-up address in a test of how a URL is cut down for the logs. It names no folder of this repository.",
+      "lines": [
+        "expect(withoutQuery(\"/docs#section\")).toBe(\"/docs#section\");"
       ]
     },
     "packages/web/e2e/living-timetable-three-identities.spec.ts": {
@@ -64,6 +77,12 @@
       "why": "The claim guard reads markdown only under the roots it lists: the web app, the root README and named API and types files. None is under docs/. A root added under docs/ would be a new line here.",
       "lines": [
         "\".md\","
+      ]
+    },
+    "packages/web/src/__tests__/self-hosted-slim-fonts.test.ts": {
+      "why": "Reads the source text of the web app and of the types package, markdown among it, for the characters the site's fonts must cover. Both roots are under packages/, and it opens nothing under docs/. A root added under docs/ would be a new line here.",
+      "lines": [
+        "} else if (/\\.(?:tsx?|css|html|md)$/u.test(entry.name) && !/\\.test\\./u.test(entry.name)) {"
       ]
     },
     "tools/credit-runner/src/__tests__/project-rules.test.ts": {

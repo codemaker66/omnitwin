@@ -109,15 +109,18 @@ job in `.github/workflows/ci.yml` states the three conditions, and
 The skip is safe only while no skipped check reads those files, and a check
 that does must take them out of `RECORD_PATHS` in the same change. A tooling
 test (`.github/scripts/record-only-scope.test.mjs`) searches the tracked code
-and config outside `docs/` for a line that could be such a read: one that names
-the record files, names `docs` or `docs/state` as a folder (by itself or at the
-end of a relative path), globs or patterns `docs/`, or picks out markdown files
-by a glob, a quoted `.md` or a pattern that ends in it. It fails on any such
-line that is not listed, by its own words and with a reason, in
+and config outside `docs/` for a line that could be such a read. It finds a
+line that names the record files; names `docs` as a folder, by itself or at the
+end of a path; names `docs/state` or anything below it; has anything but a
+plain name straight after `docs/` (a glob, a pattern, a path built in place);
+or picks out markdown files by a glob, a quoted `.md`, or a pattern in which
+`.md` ends the name or is one of a group of endings. It fails on any such line
+that is not listed, by its own words and with a reason, in
 `.github/scripts/record-only-scope.known-mentions.json`, and on a listed line
 that has gone from its file. A search cannot find a walk that names nothing,
-such as a tool handed the whole repository, or a path put together from parts
-it does not know: review holds those.
+such as a tool handed the whole repository. Nor can it find a path put together
+from parts it does not know, or a file ending compared without its dot. Review
+holds those.
 
 The browser cases that need no GPU run in eight shards. The number is
 `BROWSER_POLICY.cpuShards` in `.github/gpu/reconcile-browser.mjs`, and the same
@@ -155,15 +158,23 @@ so does a git attributes file anywhere in either package, or a second manifest
 (`.github/scripts/package-scope.test.mjs`) searches both packages and the
 `Dockerfile` for a line that could be such a read: one that names the other
 package or the `packages` folder, climbs to the other package by a relative
-path, or starts git. It fails on any such line that is not listed, by its own
-words, in `.github/scripts/package-scope.known-reads.json`, and it holds every
-name in `LEFT_IN_FULL_SCOPE` to the tracked tree. When it fails on a line of
-yours: if the line reads the other package, add what it reads to
-`LEFT_IN_FULL_SCOPE` and list the line with that path; if it reads nothing, list
-the line with the reason. Either edit changes `.github`, so that pull request
-runs in full. Only those files are searched, and a search cannot find a walk
-that names nothing or a path put together from parts it does not know: review
-holds those.
+path, or names git as a program (a word of a command, quoted or not, or the end
+of a path; the test says after and before which characters). It fails on any
+such line that is not listed, by its own words, in
+`.github/scripts/package-scope.known-reads.json`, and it holds every name in
+`LEFT_IN_FULL_SCOPE` to the tracked tree. When it fails on a line of yours: if
+the line reads the other package, add what it reads to `LEFT_IN_FULL_SCOPE` and
+list the line with that path; if it reads nothing, list the line with the
+reason. A listed line that climbs to a path of the other package, or holds one
+as a quoted string by itself, must name that path as a read whatever its reason
+says. A path read from the file's own folder says so on its line
+(`resolve(import.meta.dirname, ...)` or `join` of `node:path`, or
+`new URL(..., import.meta.url)`); a glob handed to the bundler is written with
+the bundler's alias; and a quoted path that is only data is said in a sentence
+or put together from its parts. Either edit changes `.github`, so that pull
+request runs in full. Only those files are searched, and a search cannot find a
+walk that names nothing, a path put together from parts it does not know, or
+git started under another name: review holds those.
 
 For local Docker verification (development-only credentials):
 
