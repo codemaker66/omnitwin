@@ -143,26 +143,27 @@ API's jobs: the database gates, the API's Vitest shards, the check across them
 and the API image. One that changes only the API skips the web app's Vitest
 shards, the browser shards, the GPU scope job and the browser release gate.
 Lint, typecheck, build and the smaller packages' tests run on both, and a push
-to master is always run in full. `.github/scripts/package-scope.mjs` holds the rule, and the `changes`
-job states its conditions and what stands in the release gate's place for an
-API-only change (the committed-source policy run by the scope job, no GPU run
-owed, and Test requiring the gate tooling). The two packages do not import each
-other, but tests read files across the line. Every file or folder that a
-skipped job reads in the other package is named in `LEFT_IN_FULL_SCOPE` in that
-script, and a change to one of them runs every job; so does a git attributes
-file anywhere in either package, or a second manifest (`package.yaml`,
-`package.json5`) at the top of one. A tooling test (`.github/scripts/package-scope.test.mjs`) searches
-both packages and the `Dockerfile` for a line that could be such a read: one
-that names the other package or the `packages` folder, climbs to the other
-package by a relative path, or starts git. It fails on any
-such line that is not listed, by its own words, in
-`.github/scripts/package-scope.known-reads.json`, and it holds every name in
-`LEFT_IN_FULL_SCOPE` to the tracked tree. When it fails on a line of yours: if
-the line reads the other package, add what it reads to `LEFT_IN_FULL_SCOPE`
-and list the line with that path; if it reads nothing, list the line with the
-reason. Either edit changes `.github`, so that pull request runs in full. Only
-those files are searched, and a search cannot find a walk that names nothing or
-a path put together from parts it does not know: review holds those.
+to master is always run in full. `.github/scripts/package-scope.mjs` holds the
+rule, and the `changes` job states its conditions and what stands in the release
+gate's place for an API-only change (the committed-source policy run by the
+scope job, no GPU run owed, and Test requiring the gate tooling). The two
+packages do not import each other, but tests read files across the line. Every
+file or folder that a skipped job reads in the other package is named in
+`LEFT_IN_FULL_SCOPE` in that script, and a change to one of them runs every job;
+so does a git attributes file anywhere in either package, or a second manifest
+(`package.yaml`, `package.json5`) at the top of one. A tooling test
+(`.github/scripts/package-scope.test.mjs`) searches both packages and the
+`Dockerfile` for a line that could be such a read: one that names the other
+package or the `packages` folder, climbs to the other package by a relative
+path, or starts git. It fails on any such line that is not listed, by its own
+words, in `.github/scripts/package-scope.known-reads.json`, and it holds every
+name in `LEFT_IN_FULL_SCOPE` to the tracked tree. When it fails on a line of
+yours: if the line reads the other package, add what it reads to
+`LEFT_IN_FULL_SCOPE` and list the line with that path; if it reads nothing, list
+the line with the reason. Either edit changes `.github`, so that pull request
+runs in full. Only those files are searched, and a search cannot find a walk
+that names nothing or a path put together from parts it does not know: review
+holds those.
 
 For local Docker verification (development-only credentials):
 
