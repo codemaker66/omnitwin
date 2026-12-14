@@ -170,10 +170,12 @@ the line reads the other package, add what it reads to `LEFT_IN_FULL_SCOPE` and
 list the line with that path; if it reads nothing, list the line with the
 reason. A listed line that climbs to a path of the other package, or holds one
 as a quoted string by itself, must name that path as a read whatever its reason
-says. A glob where a package's name would stand (`../*/src`,
-`packages/a*/src`) names the whole of the other package, unless its first
-letters or its ending are another name's, so such a line cannot be listed:
-write the folders it reads by their names. A path read from the file's own
+says. A glob or a hole where a package's name would stand (`../*/src`,
+`packages/a*/src`, `../${name}/src`) names the whole of the other package
+wherever what it stands for could be that package's name, so such a line
+cannot be listed: write the folders it reads by their names. One that could
+not be the name (`../*.json`, `../{src,test}/x`, `../@types/x`) names nothing
+and is listed with its reason. A path read from the file's own
 folder says so on its line
 (`resolve(import.meta.dirname, ...)` or `join` of `node:path`, or
 `new URL(..., import.meta.url)`); a glob handed to the bundler is written with
