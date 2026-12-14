@@ -682,6 +682,45 @@ test.describe("Small phone canvas placement", () => {
     expect(savedObjects.every((object) => object.assetDefinitionId === TABLE_ASSET_ID)).toBe(true);
     expect(savedObjects.some((object) => object.id === MOCK_OBJECT.id)).toBe(true);
   });
+
+  /** Watches, from the page's first moment, for the planner's arrival and for its film. */
+  async function watchTheArrival(page: Page): Promise<() => Promise<{ arrival: boolean; film: boolean }>> {
+    await page.addInitScript(() => {
+      const seen = { arrival: false, film: false };
+      (window as unknown as { __arrivalSeen: typeof seen }).__arrivalSeen = seen;
+      new MutationObserver(() => {
+        if (document.querySelector('[data-testid="planner-threshold"]') !== null) seen.arrival = true;
+        if (document.querySelector("video.vv-arrival__video") !== null) seen.film = true;
+      }).observe(document, { childList: true, subtree: true });
+    });
+    return () => page.evaluate(() => (window as unknown as { __arrivalSeen: { arrival: boolean; film: boolean } }).__arrivalSeen);
+  }
+
+  test("a visitor who asks for reduced motion is shown the arrival without its film, and places and saves a table", async ({ page }, testInfo) => {
+    // Windows with Animation effects off and a phone with Reduce Motion on both answer the planner like this.
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    const arrivalSeen = await watchTheArrival(page);
+    let savedObjects: readonly BatchObjectInput[] = [];
+    const add = await openAsVisitor(page, (objects) => { savedObjects = objects; });
+    const chairs = await tapTheFloorWithATable(page, testInfo, add);
+    // The arrival came, as a still: its film was never in the page.
+    expect(await arrivalSeen()).toEqual({ arrival: true, film: false });
+    await page.waitForTimeout(pastTheDoubleTapWindow);
+    await chairs.getByRole("button", { name: "Table only", exact: true }).tap();
+    await expect(chairs).toBeHidden();
+    await page.getByRole("button", { name: "Send to Events Team" }).tap();
+    await expect.poll(() => savedObjects.length).toBe(2);
+    expect(savedObjects.every((object) => object.assetDefinitionId === TABLE_ASSET_ID)).toBe(true);
+    expect(savedObjects.some((object) => object.id === MOCK_OBJECT.id)).toBe(true);
+  });
+
+  // T-876 probe only, never to be merged: the same watch with motion allowed must see the film, or the case above proves nothing.
+  test("T-876 probe: with motion allowed the arrival's film is in the page", async ({ page }) => {
+    const arrivalSeen = await watchTheArrival(page);
+    const add = await openAsVisitor(page);
+    await add.tap();
+    expect(await arrivalSeen()).toEqual({ arrival: true, film: true });
+  });
 });
 
 // T-876 probe only: the planner's arrival under the CPU profiler, from the canvas showing to two seconds after the

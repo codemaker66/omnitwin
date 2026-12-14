@@ -58,7 +58,7 @@ jobs:
           T876_LABEL: split
         run: >-
           xvfb-run --auto-servernum pnpm exec playwright test e2e/editor.spec.ts e2e/editor-mobile-shell.spec.ts
-          -g "all core toolbar buttons are present|desktop keeps keyboard shortcut hints|hint on keyboard focus|hint whole beside|catalogue keeps Close within reach|places and saves a table through touch|opens the seats question"
+          -g "all core toolbar buttons are present|desktop keeps keyboard shortcut hints|hint on keyboard focus|hint whole beside|catalogue keeps Close within reach|places and saves a table through touch|opens the seats question|asks for reduced motion|with motion allowed the arrival"
           --repeat-each=3 --retries=0 --trace=off --output=test-results-split
 
       - name: Upload the step times
