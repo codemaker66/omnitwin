@@ -113,3 +113,12 @@ This round re-admits the T-867 case, because its file changed: it now checks the
   - At 390 px an Initials round of 12 fits its card with no sideways scroll, its seats take 44 px touches, and the ring's buttons are 44 by 44 px. Names rings and long or one-sided tables scroll sideways, with the line saying so.
   - In print, a 24-seat long table takes the whole row with 9 mm portraits (the review estimated 4.3 mm before); a 24-seat one-sided table prints them at 4.9 mm (estimated 2.3 mm before).
 - Each of these fixes was undone on purpose and its test failed, then the code was restored byte for byte: a delete waits for a portrait still being stored; a refused erase keeps the list; a removed portrait keeps its hour from its release; a delete stops a portrait still being prepared; a bulk run is one Undo step; files dropped while a run works are not taken; Names labels stagger on short rows. Seven of seven.
+
+## 14 December 2026: the build's copy sweep, and master again
+
+- CI's Build check failed at 3178bab9b on the public copy sweep. The bulk panel's note for files dropped while a run works said "being prepared", the front door's retired wording, which the sweep refuses anywhere in the built bundle. The note now reads "Still preparing these portraits. Add more once they are done." (cb95348c8). Every other check at that head passed, the browser release gate included.
+- Master 6cae631cd was merged in (45ce6aa19). #614 (T-876) had admitted six browser cases, so the four gate files conflicted; both sides are kept. The inventory is 457 cases, 452 on CPU. T-876's admission stays at index 62; this task's moves to index 63, re-dated 14 December, with the merged tree's listing. The gate test expects 64 admissions. The gate README's opening sentence, which still said 450, now says 457.
+- Checks on the merged tree:
+  - The full browser listing matches the reviewed inventory: 457 cases, none missing or extra.
+  - `node --test .github/gpu`: 461 of 461.
+  - The web build, then CI's bundle checks on it (chunk budget, the public copy sweep, HUD chunk isolation): pass. The bulk panel's tests and no-names-leave: pass.
