@@ -184,3 +184,48 @@ body:has(.reference-viewer > .cockpit-bottom:not(.is-collapsed)) .reference-even
   .reference-viewer .cockpit-rail__divider { margin-top: 2px; padding-top: 6px; }
   .reference-viewer .reference-room-header { padding-top: 12px; padding-bottom: 10px; }
 }
+
+/* Living Threshold hand-off: keep the docks quietly recessed while the curtain
+   covers shader/surface setup, then glide them gently in from the edges on reveal. */
+.reference-viewer[data-threshold="covering"] .reference-left-dock,
+.reference-viewer[data-threshold="covering"] .reference-inspector-dock,
+.reference-viewer[data-threshold="covering"] > .cockpit-panel,
+.reference-viewer[data-threshold="covering"] > .lens-panel,
+.reference-viewer[data-threshold="covering"] > .cockpit-bottom,
+.reference-viewer[data-threshold="covering"] .planner-tool-pill,
+.reference-viewer[data-threshold="covering"] .reference-more-tools,
+.reference-viewer[data-threshold="covering"] .reference-layer-controls,
+.reference-viewer[data-threshold="covering"] .planner-command-deck.is-reference-compact {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.reference-viewer[data-threshold="covering"] .reference-left-dock { transform: translateX(-10px); }
+.reference-viewer[data-threshold="covering"] .reference-inspector-dock,
+.reference-viewer[data-threshold="covering"] > .cockpit-panel,
+.reference-viewer[data-threshold="covering"] > .lens-panel { transform: translateX(10px); }
+.reference-viewer[data-threshold="covering"] > .cockpit-bottom { transform: translateY(10px); }
+
+.reference-viewer[data-threshold="revealing"] .reference-left-dock,
+.reference-viewer[data-threshold="revealing"] .reference-inspector-dock,
+.reference-viewer[data-threshold="revealing"] > .cockpit-panel,
+.reference-viewer[data-threshold="revealing"] > .lens-panel,
+.reference-viewer[data-threshold="revealing"] > .cockpit-bottom,
+.reference-viewer[data-threshold="revealing"] .planner-tool-pill,
+.reference-viewer[data-threshold="revealing"] .reference-more-tools,
+.reference-viewer[data-threshold="revealing"] .reference-layer-controls,
+.reference-viewer[data-threshold="revealing"] .planner-command-deck.is-reference-compact {
+  transition:
+    opacity 440ms cubic-bezier(0.22, 1, 0.36, 1) 120ms,
+    transform 440ms cubic-bezier(0.22, 1, 0.36, 1) 120ms;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .reference-viewer[data-threshold="covering"] .reference-left-dock,
+  .reference-viewer[data-threshold="covering"] .reference-inspector-dock,
+  .reference-viewer[data-threshold="covering"] > .cockpit-panel,
+  .reference-viewer[data-threshold="covering"] > .lens-panel,
+  .reference-viewer[data-threshold="covering"] > .cockpit-bottom {
+    transform: none;
+  }
+}

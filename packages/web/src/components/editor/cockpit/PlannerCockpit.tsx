@@ -9,6 +9,7 @@ import { CanvasLayerControls } from "./CanvasLayerControls.js";
 import { ToolPill } from "./ToolPill.js";
 import { RoomResolveCaption } from "./RoomResolveCaption.js";
 import { useCockpitStore } from "../../../stores/cockpit-store.js";
+import { usePlannerArrivalStore } from "../../../stores/planner-arrival-store.js";
 import { useSurveyedRoomStore } from "../../../stores/surveyed-room-store.js";
 import { surveyedRoomTrouble } from "../../surveyed-room/room-status.js";
 import { useAuthStore } from "../../../stores/auth-store.js";
@@ -44,6 +45,7 @@ export function PlannerCockpit({ mobile = false, hasLinkedEvent = false }: { rea
   useOfferViewerLenses();
   const activeMode = useShownLens();
   const resolvePhase = useCockpitStore((s) => s.roomResolve.phase);
+  const thresholdPhase = usePlannerArrivalStore((s) => s.phase);
   // A surveyed room that could not load, or a photograph of it, is said on a phone too, as a failed capture is.
   const surveyedTrouble = useSurveyedRoomStore((s) => surveyedRoomTrouble(s.status));
   const timelinePreviewActive = useLayoutTimelinePreviewStore((state) => state.mode !== "inactive");
@@ -53,6 +55,7 @@ export function PlannerCockpit({ mobile = false, hasLinkedEvent = false }: { rea
     <div
       className={`cockpit-shell${mobile ? " is-mobile" : " reference-viewer"}`}
       data-testid="cockpit-shell"
+      data-threshold={thresholdPhase}
       data-layout-timeline-preview={String(timelinePreviewActive)}
     >
       {mobile ? null : <div className="reference-left-dock" key="left-dock">

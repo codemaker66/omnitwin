@@ -1,6 +1,7 @@
 import { Component, type ReactNode } from "react";
 import { usePlannerWork } from "./scene/planner-work.js";
 import { reportFailure } from "../observability/failure-reports.js";
+import { usePlannerArrivalStore } from "../stores/planner-arrival-store.js";
 
 // ---------------------------------------------------------------------------
 // PlannerCanvasBoundary — graceful fallback when the 3D canvas can't start.
@@ -39,6 +40,9 @@ export class PlannerCanvasBoundary extends Component<
   }
 
   override componentDidCatch(error: Error): void {
+    // The arrival curtain must not keep "Preparing the 3D view…" over a view that has failed: this card and its
+    // way on (2D, or try again) show at once, as NativeCanvas's own failure dismisses it (AH7).
+    usePlannerArrivalStore.getState().dismissImmediately();
     // Its name only: an error's message may quote what the planner held.
     reportFailure("planner-canvas-fallback", { error: error.name });
     // eslint-disable-next-line no-console

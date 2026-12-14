@@ -220,6 +220,12 @@ export const api = {
   ): Promise<T> =>
     request<T>({ method: "GET", path, signal, ...options }, schema),
 
+  /** GET without the visitor's sign-in, for a public read whose answer is the
+   *  same for everyone: it can be shared between readers (T-685), and it needs
+   *  no CORS preflight. The schema is required. */
+  getPublic: <T>(path: string, schema: ResponseSchema<T>, signal?: AbortSignal): Promise<T> =>
+    request<T>({ method: "GET", path, signal, skipAuth: true }, schema),
+
   /** GET validated as the whole `{ data, meta }` envelope; the schema is required. */
   getEnvelope: <T>(path: string, schema: ResponseSchema<T>, signal?: AbortSignal): Promise<T> =>
     request<T>({ method: "GET", path, signal, keepEnvelope: true }, schema),

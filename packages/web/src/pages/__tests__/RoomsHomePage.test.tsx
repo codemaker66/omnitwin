@@ -108,14 +108,19 @@ describe("RoomsHomePage", () => {
     expect(css).toMatch(/\.fr-enquiry \{\s*content-visibility: auto;\s*contain-intrinsic-size: auto \d+px;\s*\}/u);
   });
 
-  // T-685: reaching for either Plan link fetches the planner's code for the next page.
+  // T-685: reaching for either Plan link fetches the planner's code for the next
+  // page. A finger landing on one may be the start of a scroll, so it does not
+  // (review F2); phones get the planner once the page has finished instead.
   it("fetches the planner's code when someone reaches for a Plan link", () => {
     const prefetch = vi.fn();
     Object.defineProperty(window, "__vvPlannerPrefetch", { configurable: true, value: prefetch });
     try {
       mount();
+      const heroPlan = within(screen.getByRole("region", { name: "Grand Hall" })).getByRole("link", { name: "Plan Grand Hall" });
       fireEvent.focus(within(screen.getByRole("navigation", { name: "Primary" })).getByRole("link", { name: "Plan an event" }));
-      fireEvent.pointerDown(within(screen.getByRole("region", { name: "Grand Hall" })).getByRole("link", { name: "Plan Grand Hall" }), { pointerType: "touch" });
+      fireEvent.pointerDown(heroPlan, { pointerType: "mouse" });
+      expect(prefetch).toHaveBeenCalledTimes(2);
+      fireEvent.pointerDown(heroPlan, { pointerType: "touch" });
       expect(prefetch).toHaveBeenCalledTimes(2);
     } finally {
       Reflect.deleteProperty(window, "__vvPlannerPrefetch");
