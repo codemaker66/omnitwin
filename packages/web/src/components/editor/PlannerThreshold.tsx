@@ -8,7 +8,7 @@
 // uninterrupted from millisecond 0 through the final dissolve into live 3D.
 // ---------------------------------------------------------------------------
 
-import { useEffect, useRef, useState, type ReactElement } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactElement } from "react";
 import { useLocation } from "react-router-dom";
 import { ArrivalArtwork } from "../shared/RouteArrival.js";
 import { resetThresholdAnimationClock, resolveArrivalMedia } from "../shared/arrival-media.js";
@@ -34,6 +34,25 @@ export function PlannerThreshold(): ReactElement {
   const isTradesHall = usePlannerArrivalStore((s) => s.isTradesHall);
   const headingOverride = usePlannerArrivalStore((s) => s.headingOverride);
   const workingOverride = usePlannerArrivalStore((s) => s.workingOverride);
+  const liftCause = usePlannerArrivalStore((s) => s.liftCause);
+
+  // Focus at the lift. While the curtain covers, the planner is inert and Tab reaches only the curtain's own links.
+  // If focus is on one of them as the curtain lifts, it would fall to <body> when the curtain unmounts, and the next
+  // Tab would leave the page; it goes to the planner's main region instead (#main-content, the skip link's target).
+  // Focus anywhere else is never moved. The dissolving curtain is made inert first, so focus cannot go back into it
+  // on its way out. A dismissal is not a lift: the screen that took the arrival over keeps its own focus.
+  useLayoutEffect(() => {
+    if (phase !== "revealing" || typeof document === "undefined") return;
+    const curtain = document.querySelector<HTMLElement>(".vv-arrival--overlay");
+    if (curtain === null) return;
+    const focusWasInCurtain = curtain.contains(document.activeElement);
+    curtain.setAttribute("inert", "");
+    if (!focusWasInCurtain) return;
+    const main = document.getElementById("main-content");
+    if (main === null) return;
+    if (!main.hasAttribute("tabindex")) main.setAttribute("tabindex", "-1");
+    main.focus({ preventScroll: true });
+  }, [phase]);
 
   // What is read out (AH9). While the curtain covers, its work line is the page's one status, the activity
   // indicator inside it, as the activity convention asks; the heading is not read. As the curtain lifts, this
@@ -82,9 +101,12 @@ export function PlannerThreshold(): ReactElement {
     ? workingOverride
     : arrivalStageCopy(stage, roomName);
 
-  // Polite and atomic, without the status role: the work line is the page's status while the curtain covers.
+  // Polite and atomic, without the status role: the work line is the page's status while the curtain covers. It also
+  // carries what lifted the last curtain, the gate or its ceiling (data-lift-cause), as it outlasts the curtain.
   const announcer = (
-    <p key="arrival-announcer" className="vv-arrival__announce" aria-live="polite" aria-atomic="true">{announced}</p>
+    <p key="arrival-announcer" className="vv-arrival__announce" aria-live="polite" aria-atomic="true" data-lift-cause={liftCause ?? undefined}>
+      {announced}
+    </p>
   );
   if (phase !== "covering" && phase !== "revealing") return announcer;
 

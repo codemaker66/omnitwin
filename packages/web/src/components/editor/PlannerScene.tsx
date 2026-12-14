@@ -668,7 +668,10 @@ export function PlannerScene({ inCanvas }: {
   useEffect(() => {
     if (!thresholdCovering) return;
     usePlannerArrivalStore.getState().updateArrival({
-      stage: drewRoom ? "surfaces" : arrivalGateStage({ gpuKnown, roomKnown, framesSinceEpoch: liveFrames }),
+      // From the count as it stands too: in the commit where the room arrives, this render's count is the one from
+      // before the epoch it bumps, and would read "surfaces" for a moment before the next render put "gpu" back.
+      // The work line is a live region, so that flip would be read out again on a new node.
+      stage: drewRoom ? "surfaces" : arrivalGateStage({ gpuKnown, roomKnown, framesSinceEpoch: liveFramesRef.current }),
       headingOverride: null,
       workingOverride: null,
       ...(space !== null ? { roomSlug: space.slug, roomName: space.name } : {}),
@@ -729,7 +732,7 @@ export function PlannerScene({ inCanvas }: {
       frame2 = window.requestAnimationFrame(() => {
         const renderer = liveRendererRef.current;
         if (renderer !== null && nativePrecompilePending(renderer)) return;
-        usePlannerArrivalStore.getState().markRevealing(thresholdSessionId);
+        usePlannerArrivalStore.getState().markRevealing(thresholdSessionId, "gate");
       });
     });
     return () => {
@@ -743,7 +746,7 @@ export function PlannerScene({ inCanvas }: {
   useEffect(() => {
     if (!thresholdCovering || typeof document === "undefined") return undefined;
     return startVisibleCeiling(THRESHOLD_SAFETY_CAP_MS, () => {
-      usePlannerArrivalStore.getState().markRevealing(thresholdSessionId);
+      usePlannerArrivalStore.getState().markRevealing(thresholdSessionId, "ceiling");
     }, document);
   }, [thresholdCovering, thresholdSessionId]);
   // The real sun, moon and sky over the drawn hall, where this device asks for them.

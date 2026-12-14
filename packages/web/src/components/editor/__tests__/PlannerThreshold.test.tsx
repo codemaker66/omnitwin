@@ -258,6 +258,60 @@ describe("the planner behind the curtain", () => {
     expect(announcerNode()?.textContent).toBe("");
   });
 
+  it("says what lifted the curtain, the gate or its ceiling, on the announcer that outlasts it, until the next arrival", () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const first = usePlannerArrivalStore.getState().beginArrival({ stage: "gpu" });
+    renderBehind();
+    expect(announcerNode()?.hasAttribute("data-lift-cause")).toBe(false);
+    act(() => { usePlannerArrivalStore.getState().markRevealing(first, "gate"); });
+    act(() => { vi.advanceTimersByTime(THRESHOLD_REVEAL_MS); });
+    expect(screen.queryByTestId("planner-threshold")).toBeNull();
+    expect(announcerNode()?.getAttribute("data-lift-cause")).toBe("gate");
+    let second = 0;
+    act(() => { second = usePlannerArrivalStore.getState().beginArrival({ stage: "gpu" }); });
+    expect(announcerNode()?.hasAttribute("data-lift-cause")).toBe(false);
+    act(() => { usePlannerArrivalStore.getState().markRevealing(second, "ceiling"); });
+    expect(announcerNode()?.getAttribute("data-lift-cause")).toBe("ceiling");
+  });
+
+  /** The planner behind the curtain with its main region, as the cockpit and the chromes give it (#main-content). */
+  function renderPlannerWithMain(): { main: HTMLElement; control: HTMLElement } {
+    render(
+      <MemoryRouter initialEntries={["/plan"]}>
+        <PlannerBehindCurtain>
+          <main id="main-content" aria-label="The room"><button type="button">A dock control</button></main>
+        </PlannerBehindCurtain>
+        <button type="button">Outside the planner</button>
+        <PlannerThreshold />
+      </MemoryRouter>,
+    );
+    return { main: screen.getByRole("main", { name: "The room" }), control: screen.getByRole("button", { name: "Outside the planner" }) };
+  }
+
+  it("hands focus to the planner's main region at the lift when it was on the curtain's own link, without scrolling", () => {
+    const session = usePlannerArrivalStore.getState().beginArrival({ stage: "gpu" });
+    const { main } = renderPlannerWithMain();
+    const link = screen.getByRole("link", { name: "Venviewer home" });
+    link.focus();
+    expect(document.activeElement).toBe(link);
+    const focus = vi.spyOn(main, "focus");
+    act(() => { usePlannerArrivalStore.getState().markRevealing(session); });
+    expect(document.activeElement).toBe(main);
+    expect(main.getAttribute("tabindex")).toBe("-1");
+    expect(focus).toHaveBeenCalledWith({ preventScroll: true });
+    // The dissolving curtain takes no focus back on its way out.
+    expect(screen.getByTestId("planner-threshold").hasAttribute("inert")).toBe(true);
+  });
+
+  it("never moves focus at the lift when it was not on the curtain", () => {
+    const session = usePlannerArrivalStore.getState().beginArrival({ stage: "gpu" });
+    const { main, control } = renderPlannerWithMain();
+    control.focus();
+    act(() => { usePlannerArrivalStore.getState().markRevealing(session); });
+    expect(document.activeElement).toBe(control);
+    expect(main.hasAttribute("tabindex")).toBe(false);
+  });
+
   it("lets the dark boot ground go once the arrival is over, not before", () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     document.documentElement.dataset["routeBoot"] = "planner";

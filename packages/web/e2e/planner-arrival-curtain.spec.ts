@@ -30,6 +30,8 @@ test("holds the arrival curtain on a saved layout's address until its room is re
   await expect(curtain).toHaveAttribute("data-revealing", "false");
 
   letRoomGo();
-  // The room is read: its own frames lift the curtain, well inside the 16 s ceiling.
+  // The room is read: its own frames lift the curtain. The gate lifted it, not the 16 s ceiling, whatever the runner's
+  // speed: the arrival's announcer, which outlasts the curtain, says which (data-lift-cause).
   await expect(curtain).toBeHidden({ timeout: 20_000 });
+  await expect(page.locator(".vv-arrival__announce")).toHaveAttribute("data-lift-cause", "gate");
 });
