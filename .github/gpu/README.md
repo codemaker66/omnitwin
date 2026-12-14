@@ -1,7 +1,7 @@
 # Browser release verification
 
-The reviewed browser inventory has 450 cases. Eight hosted CPU shards execute
-445 cases; the five Twin performance cases execute on the existing RTX 4090
+The reviewed browser inventory has 451 cases. Eight hosted CPU shards execute
+446 cases; the five Twin performance cases execute on the existing RTX 4090
 through WSL D3D12. The final hosted job reconciles every case against the
 reviewed inventory, including the original skips and expected failures.
 
@@ -266,6 +266,15 @@ opens as placed and no Skip appears, a double-click on Present plays the
 show, the Skip's first press ends it, and a link that names the show plays it
 as the layout opens (`grand-assembly.spec.ts`); this changes the inventory
 from 449 to 450 and the CPU partition from 444 to 445.
+
+On 14 December 2026 one ordinary case is admitted in a new spec for the
+planner's arrival curtain (T-866, AL1), placed after the asked-for Grand
+Assembly's admission. On a saved layout's address the curtain stays up while
+the layout's room is still being read, though the canvas already draws the
+plain fallback scene, and the known room's own frames lift it once the read
+is let go (`planner-arrival-curtain.spec.ts`). The room is an uncaptured one,
+so no capture welcome takes the arrival over. This changes the inventory from
+450 to 451 and the CPU partition from 445 to 446.
 
 The 30 September admission follows Blake's replacement of the Craft quiz with
 The Amissing Book (T-641). The old quiz's 26 threshold, questionnaire and result

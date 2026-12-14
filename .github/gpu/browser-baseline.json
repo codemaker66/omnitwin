@@ -1005,6 +1005,20 @@
       ],
       "expectedStatus": "passed",
       "limits": "This is reviewed inventory admission, not execution evidence. This case was absent from sourceRunId, sourceReports and the earlier admissions. It emulates the device's reduced-motion answer in hosted Chromium and answers the API by route mocks (house pattern), so it proves which openings play and which stay still, not how the show looks, and not a real device's own setting."
+    },
+    {
+      "date": "2026-12-14",
+      "reason": "The arrival curtain on a saved layout's address holds until the layout's room is known (T-866, AL1): with the room's read held open while the canvas draws the plain fallback scene, the curtain stays up; once the read is let go, the known room's own frames lift it, and the arrival's announcer records that the gate lifted it, not the 16 s ceiling. The room is an uncaptured one, so no capture welcome takes the arrival over and the curtain is the one visitors meet.",
+      "sourceCommit": "b4c80815209210eded0db3a2e9277ae95f0bf30c",
+      "sourceFile": "packages/web/e2e/planner-arrival-curtain.spec.ts",
+      "sourceFileGitBlobSha256": "6e988e7cda44afd283c68ffc98a5eb87f6a3389e39f1b4b98f5f80189d2afb24",
+      "inventoryCommand": "pnpm --filter @omnitwin/web exec playwright test --list --project=chromium --update-snapshots=none --reporter=json",
+      "inventorySha256": "895805269478d64762821d0d0e826f2bbd1b704e688c0a5d506d5e42a143726e",
+      "caseIds": [
+        "8d390f5dc479fa7de503-17a50ef44f09efb24c02"
+      ],
+      "expectedStatus": "passed",
+      "limits": "This is reviewed inventory admission, not execution evidence. This case was absent from sourceRunId, sourceReports and the earlier admissions. It answers the API by route mocks (house pattern) and holds one read open, so it proves when the curtain may lift on that address, not how long a real network or device takes. The listing carries its start time, so a re-listing reproduces this identity, not this hash."
     }
   ],
   "cases": [
@@ -5804,6 +5818,16 @@
       "suitePath": [
         "grand-assembly.spec.ts",
         "Grand Assembly behind ?assembly=accio"
+      ],
+      "project": "chromium",
+      "expectedStatus": "passed"
+    },
+    {
+      "id": "8d390f5dc479fa7de503-17a50ef44f09efb24c02",
+      "file": "planner-arrival-curtain.spec.ts",
+      "title": "holds the arrival curtain on a saved layout's address until its room is read, then lifts",
+      "suitePath": [
+        "planner-arrival-curtain.spec.ts"
       ],
       "project": "chromium",
       "expectedStatus": "passed"
