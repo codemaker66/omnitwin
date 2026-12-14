@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 
 // ---------------------------------------------------------------------------
@@ -174,48 +176,90 @@ describe("the action log's contract with the API", () => {
     expect(useActionLogStore.getState().setAside).toEqual([]);
   });
 
-  it("records a placed piece only under kinds the nightly note retention pass clears", async () => {
-    // A note on one piece ("Table 5, seat 4: severe peanut allergy") is health
-    // information with a removal date. The nightly retention pass removes it
-    // from every copy, the change record's included, and finds the record's
-    // copies by their kind: a kind starting "object." or "layout.restore"
-    // (the API's services/piece-note-retention.ts). A kind that can carry a
-    // piece and is not one of those would keep the note past its date, so a
-    // new kind that carries pieces fails here until someone decides how its
-    // copies are cleared.
+  it("writes a piece's note only at the places the file of note places records, kind by kind", async () => {
+    // A note on a piece ("Table 5, seat 4: severe peanut allergy") is health
+    // information with a removal date: the nightly retention pass (the API's
+    // services/piece-note-retention.ts) takes it out of every stored action.
+    // Which kinds carry the note, and where in each, is kept in
+    // fixtures/planner-note-places.json, from what this planner sends with a
+    // note on every piece. The API's retention suite stores each kind with a
+    // note at each of those places through the log's write route and runs
+    // the real pass over them. A kind that newly carries a note, or a note
+    // kept at another place, fails here until the file says so, and then
+    // fails there if the pass would keep it.
     await recordOneOfEveryKind("00000000-0000-4000-8000-0000000000c3");
     const actions = sentActions();
 
-    // Every kind the planner lists was made, so every one is judged below.
+    // Every kind the planner lists was made, so every one is recorded below.
     const made = new Set(actions.map((action) => action.intent));
     expect([...PLANNER_ACTION_INTENTS].filter((intent) => !made.has(intent))).toEqual([]);
 
-    const carrying = [...new Set(actions
-      .filter((action) => holdsPiece(action.payload) || holdsPiece(action.inverse))
-      .map((action) => action.intent))].sort();
-    expect(carrying.filter((intent) => !clearedByNoteRetention(intent))).toEqual([]);
-    // The test sees pieces where they are: every gesture kind and the restore.
-    expect(carrying).toEqual(expect.arrayContaining(["layout.restore", "object.batch", "object.place", "object.remove", "object.update"]));
-    expect(actions.some((action) => action.intent === LAYOUT_RESTORE_INTENT && JSON.stringify(action.payload).includes(PIECE_NOTE))).toBe(true);
+    const found = notePlaces(actions);
+    // Every note in what was sent is at a place recorded here, not in a
+    // member's name or anywhere else the walk does not reach.
+    expect(found.places).toBe(sent.reduce((sum, request) => sum + occurrences(request.body, PIECE_NOTE), 0));
+    expect(found.kinds).toEqual(recordedNotePlaces());
+    // The restore the time machine builds carries pieces whole, notes and all.
+    expect(found.kinds[LAYOUT_RESTORE_INTENT]?.payload.length).toBeGreaterThan(0);
   });
 });
 
-/** A piece's note, as a planner writes one. */
+/** A piece's note, as a planner writes one. It holds no character JSON
+ *  escapes, so it reads the same in a request body as in its value. */
 const PIECE_NOTE = "Table 5, seat 4: severe peanut allergy";
 
-/** The kinds whose stored copies the nightly note retention pass clears, as
- *  the server matches them: by these literal names, so renaming a kind on
- *  this side takes it out of the pass. */
-function clearedByNoteRetention(intent: string): boolean {
-  return intent.startsWith("object.") || intent === "layout.restore";
+function occurrences(text: string, part: string): number {
+  return text.split(part).length - 1;
 }
 
-/** Whether a stored payload or inverse holds a placed piece: a whole piece
- *  (it names its asset) or a piece's note. Both come from a parsed request
- *  body, so each is JSON (an inverse may be null) and serializes to text. */
-function holdsPiece(value: unknown): boolean {
-  const text = JSON.stringify(value);
-  return text.includes("\"assetDefinitionId\"") || text.includes(PIECE_NOTE);
+/** Where a piece's note sits in a payload or inverse: the members that lead
+ *  to it, any item of a list written 0. */
+type NotePath = readonly (string | 0)[];
+interface NotePlace { readonly path: NotePath; readonly places: number }
+interface KindNotePlaces { readonly payload: readonly NotePlace[]; readonly inverse: readonly NotePlace[] }
+
+/** Every place the note sits in `value`, counted, in a fixed order. */
+function notePlacesIn(value: unknown, into: Map<string, NotePlace>): void {
+  const visit = (node: unknown, path: NotePath): void => {
+    if (typeof node === "string") {
+      const places = occurrences(node, PIECE_NOTE);
+      if (places === 0) return;
+      const key = JSON.stringify(path);
+      into.set(key, { path, places: (into.get(key)?.places ?? 0) + places });
+    } else if (Array.isArray(node)) {
+      for (const item of node) visit(item, [...path, 0]);
+    } else if (typeof node === "object" && node !== null) {
+      for (const [member, item] of Object.entries(node)) visit(item, [...path, member]);
+    }
+  };
+  visit(value, []);
+}
+
+/** Each kind sent, with every place its payloads and inverses hold the note,
+ *  and how many notes that is in all. */
+function notePlaces(actions: readonly { readonly intent: string; readonly payload: unknown; readonly inverse: unknown }[]): {
+  readonly kinds: Readonly<Record<string, KindNotePlaces>>;
+  readonly places: number;
+} {
+  const byKind = new Map<string, { readonly payload: Map<string, NotePlace>; readonly inverse: Map<string, NotePlace> }>();
+  for (const action of actions) {
+    const kind = byKind.get(action.intent) ?? { payload: new Map<string, NotePlace>(), inverse: new Map<string, NotePlace>() };
+    byKind.set(action.intent, kind);
+    notePlacesIn(action.payload, kind.payload);
+    notePlacesIn(action.inverse, kind.inverse);
+  }
+  const sorted = (places: Map<string, NotePlace>): NotePlace[] => [...places.entries()]
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+    .map(([, place]) => place);
+  const kinds = Object.fromEntries([...byKind.entries()].map(([intent, kind]) => [intent, { payload: sorted(kind.payload), inverse: sorted(kind.inverse) }]));
+  const places = [...byKind.values()].flatMap((kind) => [...kind.payload.values(), ...kind.inverse.values()]).reduce((sum, place) => sum + place.places, 0);
+  return { kinds, places };
+}
+
+/** The file both sides hold: the API's retention suite reads it too. */
+function recordedNotePlaces(): unknown {
+  const file = JSON.parse(readFileSync(resolve(import.meta.dirname, "fixtures", "planner-note-places.json"), "utf8")) as { readonly kinds?: unknown };
+  return file.kinds;
 }
 
 /** Every action the planner's sender sent, in order. */
@@ -223,10 +267,17 @@ function sentActions(): readonly { readonly intent: string; readonly payload: un
   return sent.flatMap((request) => (JSON.parse(request.body) as { readonly actions: readonly { readonly intent: string; readonly payload: unknown; readonly inverse: unknown }[] }).actions);
 }
 
+/** A note on every piece on the floor, each set as a planner sets one (object.update). */
+async function noteEveryPiece(): Promise<void> {
+  for (const object of useEditorStore.getState().objects) useEditorStore.getState().setObjectNotes(object.id, PIECE_NOTE);
+  await tick();
+}
+
 /** One action of every kind the planner writes, made by its own builders at
- *  the sizes a real plan reaches, with a note on one piece, and sent by its
- *  own sender. Returns the open log as it stood after the first send, and
- *  the first kind of the log that overflowed. */
+ *  the sizes a real plan reaches, with a note on every piece it lays out
+ *  before the next gesture takes the piece away, and sent by its own sender.
+ *  Returns the open log as it stood after the first send, and the first kind
+ *  of the log that overflowed. */
 async function recordOneOfEveryKind(configId: string): Promise<{
   readonly sentCount: number;
   readonly entries: number;
@@ -240,11 +291,9 @@ async function recordOneOfEveryKind(configId: string): Promise<{
   // The undo timeline's kinds, from real layout work in the Grand Hall.
   layOutRounds(90); // object.place: 9 rounds and 90 chairs
   await tick();
-  // A note on one piece (object.update), so the gestures and the restore below carry it.
-  const noted = useEditorStore.getState().objects[0];
-  if (noted === undefined) throw new Error("nothing laid out");
-  useEditorStore.getState().setObjectNotes(noted.id, PIECE_NOTE);
-  await tick();
+  // A note on every piece (object.update), so each gesture below that takes
+  // pieces away, and the restore that puts them back, carries one per piece.
+  await noteEveryPiece();
   const laidOut = useEditorStore.getState().objects.map((object) => ({ ...Object.fromEntries(Object.entries(object)), id: object.id }));
   const firstTable = usePlacementStore.getState().placedItems[0];
   if (firstTable === undefined) throw new Error("nothing laid out");
@@ -254,8 +303,10 @@ async function recordOneOfEveryKind(configId: string): Promise<{
   if (chair === undefined) throw new Error("no planner chair in the catalogue");
   usePlacementStore.getState().autoArrangeTheatre(chair.id, 250); // object.batch: the rounds become rows
   await tick();
+  await noteEveryPiece();
   layOutRounds(220); // object.batch: the rows become the room's most rounds
   await tick();
+  await noteEveryPiece();
   usePlacementStore.getState().clearAll(); // object.remove: the whole floor
   await tick();
   useEditorStore.getState().undo(); // history.undo

@@ -1,0 +1,52 @@
+{
+  "about": "Where the planner writes a piece's note in each kind of action it sends: the members that lead to the note in the payload or inverse, any item of a list written 0, and how many notes stood there. Recorded from what the planner sends with a note on every piece, and held to it by the web app's action-log contract test. The API's retention suite stores each kind with a note at each place through the log's write route and runs the real retention pass over them.",
+  "kinds": {
+    "event.details.update": { "payload": [], "inverse": [] },
+    "history.redo": { "payload": [], "inverse": [] },
+    "history.undo": { "payload": [], "inverse": [] },
+    "layout.restore": {
+      "payload": [
+        { "path": ["added", 0, "object", "notes"], "places": 99 }
+      ],
+      "inverse": [
+        { "path": ["removed", 0, "object", "notes"], "places": 99 }
+      ]
+    },
+    "lighting.rig.clear": { "payload": [], "inverse": [] },
+    "lighting.rig.import-fixture": { "payload": [], "inverse": [] },
+    "lighting.rig.remove-fixture": { "payload": [], "inverse": [] },
+    "lighting.rig.reset": { "payload": [], "inverse": [] },
+    "lighting.rig.set-count": { "payload": [], "inverse": [] },
+    "lighting.rig.set-imported-count": { "payload": [], "inverse": [] },
+    "log.summarized": { "payload": [], "inverse": [] },
+    "markup.clear": { "payload": [], "inverse": [] },
+    "markup.draw": { "payload": [], "inverse": [] },
+    "markup.erase": { "payload": [], "inverse": [] },
+    "markup.restore": { "payload": [], "inverse": [] },
+    "object.batch": {
+      "payload": [
+        { "path": ["removed", 0, "object", "notes"], "places": 351 }
+      ],
+      "inverse": [
+        { "path": ["added", 0, "object", "notes"], "places": 351 }
+      ]
+    },
+    "object.place": { "payload": [], "inverse": [] },
+    "object.remove": {
+      "payload": [
+        { "path": ["removed", 0, "object", "notes"], "places": 154 }
+      ],
+      "inverse": [
+        { "path": ["added", 0, "object", "notes"], "places": 154 }
+      ]
+    },
+    "object.update": {
+      "payload": [
+        { "path": ["updated", 0, "after", "notes"], "places": 505 }
+      ],
+      "inverse": [
+        { "path": ["updated", 0, "before", "notes"], "places": 505 }
+      ]
+    }
+  }
+}
