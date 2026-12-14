@@ -640,9 +640,11 @@ test('the Test job passes only when every part did what the scope job\'s one cle
 //     cannot carry a path on (a quote, a space, a bracket, a semicolon, the end of the line);
 //   - names docs/state, the folder or anything below it;
 //   - has anything but a plain name straight after docs/ (a glob, a pattern, a path built in
-//     place), or has the slash after docs escaped, as a pattern writes it;
+//     place), has a glob or a pattern after the first letters of a name there, or has the slash
+//     after docs escaped, as a pattern writes it;
 //   - picks out markdown files: by a glob, by a quoted `.md`, or by a pattern in which `.md` or
-//     `.mdx` ends the name or is one of the endings in a group.
+//     `.mdx` ends the name (at the pattern's end, at a word boundary or before a group) or is one
+//     of the endings in a group.
 //
 // record-only-scope.known-mentions.json lists the lines that have been looked at, by their own
 // words, each file with the reason its lines are not a check reading the records. A line that is
@@ -652,8 +654,10 @@ test('the Test job passes only when every part did what the scope job\'s one cle
 //
 // A search cannot find a walk that names nothing: a tool handed the whole repository, or every
 // tracked file. Nor can it find a path put together from parts it does not know, or an ending
-// compared without its dot (`"md"`): that word is too common in code to refuse. Review holds
-// those.
+// compared without its dot (`"md"`): that word is too common in code to refuse. It does not
+// find docs among the alternatives of a group or a brace list (`{docs,tools}`), where the word
+// is prose far more often than a path, or the first letters of a name written as a plain string
+// (`"docs/s"`), which no form can tell from another folder's name. Review holds those.
 const QUOTE = '["\'`]';
 // What cannot carry a path on: anything but a letter, a digit, `_`, `.`, `-` or a separator.
 const PATH_ENDS = String.raw`([^A-Za-z0-9_.\\/-]|$)`;
@@ -666,11 +670,12 @@ const RECORD_MENTION = [
   String.raw`[\\/]docs[\\/]*${PATH_ENDS}`, // docs at the end of a relative path
   // anything but a plain name straight after docs/: a glob, a pattern, a path built in place
   String.raw`docs[\\/]+([^A-Za-z0-9_.\\/"'` + '`' + String.raw`[:space:]-]|\.[*+?])`,
+  String.raw`docs[\\/]+[A-Za-z0-9_-]+([*?[{(]|\.[*+?])`, // a glob or a pattern after the first letters of a name there
   String.raw`docs\\/`, // the slash after docs escaped, as a pattern writes it
   String.raw`\*\.md`, // a glob of markdown files
   String.raw`[{,]md[,}]`, // markdown among the kinds in a brace glob
   `${QUOTE}\\.md${QUOTE}`, // `.md` as a file ending by itself
-  String.raw`\\\.md(x\??)?[$|)]`, // a pattern in which .md or .mdx ends the name
+  String.raw`\\\.md(x\??)?([$|)(]|\\b)`, // a pattern in which .md or .mdx ends the name, at its end, a boundary or a group
   String.raw`\\\.\((\?:)?([^)]*\|)?mdx?\??[|)]`, // a pattern with md among the endings in a group
 ].join('|');
 // The rule, its tests and the list of lines that have been looked at name the record files
@@ -757,6 +762,8 @@ test('the search finds the ways a check could read the record files, and leaves 
     // A path built from its segments.
     'packages/web/scripts/sessions.mjs': 'for (const file of readdirSync(join(root, "docs", "sessions"))) check(file);\nconst logs = "docs/sessions";\n',
     'tools/lint/build.py': 'records = Path("docs") / "sessions"\nother = Path(\'docs/\')\n',
+    // A line that holds a listed line's words and more, alone in its file.
+    'tools/lint/longer.py': 'other = Path(\'docs/\') / \'state\'\n',
     // A walk of docs, or of every markdown file.
     'tools/lint/walk.py': '# reads docs/sessions\nfor path in glob("docs/**/*.md"):\n    check(path)\n',
     'tools/lint/tracked.mjs': 'const files = execFileSync("git", ["ls-files", "--", "docs"], { encoding: "utf8" });\nconst prose = execFileSync("git", ["ls-files", "*.md"]);\n',
@@ -788,12 +795,19 @@ test('the search finds the ways a check could read the record files, and leaves 
     // Markdown picked out by a pattern: with an x that may follow, among the endings in a group, or as one alternative.
     'tools/lint/markdown-patterns.ts': 'const PROSE = /\\.mdx?$/u;\nconst TEXT = /\\.(md|txt)$/u;\nconst SOURCE = /\\.(?:tsx?|css|md)$/u;\n'
       + 'const NOTES = /(?:[^/]+\\.md|notes\\.txt)$/u;\n',
+    // A glob or a pattern that starts with the first letters of a name below docs/.
+    'tools/lint/letters.mjs': 'const both = globSync("docs/s{essions,tate}/**");\nconst any = globSync("docs/s*/**");\nconst some = globSync("docs/se*");\n'
+      + 'const one = "docs/sta?e/tasks";\n',
+    'tools/lint/letters.py': 'RECORDS = re.compile(r"^docs/s(essions|tate)/")\nREST = r"^docs/s.*"\n',
+    // Markdown picked out by a pattern that ends the name at a word boundary or in a group.
+    'tools/lint/markdown-ends.ts': 'const PROSE = /\\.md\\b/u;\nconst ANCHORED = /\\.md(?:$|#)/u;\n',
     // Another folder under docs/, and the word inside a longer one, are not the records.
     'packages/web/src/plain.ts': 'const other = "docs/plan/next.md";\nexport const mydocs = "documents";\nimport { docsUrl } from "./docs-url.js";\nconst notes = "notes.md";\n'
       // Nor are a name that only starts like docs/state, a folder whose name goes on, one named markdown file, or an ending that only holds the letters.
       + 'const statement = "docs/statement.txt";\nconst archive = "/docs-archive/";\nconst one = /acoustic-data\\.md/iu;\nconst scripts = /\\.(cmd|bat)$/u;\n'
-      // An ending compared without its dot is the search's stated limit.
-      + 'const size = "md";\n',
+      // The search's stated limits: an ending compared without its dot, docs among the alternatives of a
+      // brace list, and the first letters of a name written as a plain string.
+      + 'const size = "md";\nconst among = "{docs,tools}/**";\nconst prefixed = name.startsWith("docs/s");\n',
   }, 'files that do and do not name the records');
   const found = recordMentions(repo.root);
   assert.deepEqual(Object.fromEntries([...found].sort().map(([path, lines]) => [path, lines.map(({ line }) => line)])), {
@@ -808,6 +822,10 @@ test('the search finds the ways a check could read the record files, and leaves 
     'tools/lint/build.py': [1, 2],
     'tools/lint/fields.ts': [4, 5],
     'tools/lint/format.yml': [2],
+    'tools/lint/letters.mjs': [1, 2, 3, 4],
+    'tools/lint/letters.py': [1, 2],
+    'tools/lint/longer.py': [1],
+    'tools/lint/markdown-ends.ts': [1, 2],
     'tools/lint/markdown-patterns.ts': [1, 2, 3, 4],
     'tools/lint/markdown.ts': [1, 2, 3],
     'tools/lint/patterns.ts': [1, 2],
@@ -822,16 +840,20 @@ test('the search finds the ways a check could read the record files, and leaves 
     'tools/lint/patterns.ts': { why: 'both lines looked at', lines: ['const WINDOWS = "docs\\\\sessions\\\\today.md";', 'const TASK = /^docs\\/state\\/tasks\\/T-\\d+/u;'] },
     'tools/lint/walk.py': { why: 'looked at before it changed', lines: ['for path in glob("docs/*.md"):'] },
     'tools/lint/build.py': { why: 'one of its two lines looked at', lines: ['other = Path(\'docs/\')'] },
+    'tools/lint/longer.py': { why: 'a shorter line was looked at', lines: ['other = Path(\'docs/\')'] },
   };
   const unreviewed = unreviewedRecordMentions(found, known, new Set(['.github/workflows/links.yml', '.github/workflows/lint.yml',
     'tools/lint/below.mjs', 'tools/lint/below.py', 'tools/lint/below.sh', 'tools/lint/fields.ts', 'tools/lint/format.yml',
-    'tools/lint/markdown-patterns.ts', 'tools/lint/markdown.ts', 'tools/lint/relative.mjs', 'tools/lint/state.sh']));
+    'tools/lint/letters.mjs', 'tools/lint/letters.py', 'tools/lint/markdown-ends.ts', 'tools/lint/markdown-patterns.ts', 'tools/lint/markdown.ts', 'tools/lint/relative.mjs', 'tools/lint/state.sh']));
   assert.deepEqual(unreviewed.map((row) => row.slice(0, row.indexOf(': '))).sort(), ['packages/api/src/__tests__/task-rows.test.ts:1',
     'packages/web/scripts/sessions.mjs:1', 'packages/web/scripts/sessions.mjs:2', 'packages/web/src/quiet.ts:4', 'tools/lint/build.py:1',
-    'tools/lint/tracked.mjs:1', 'tools/lint/tracked.mjs:2', 'tools/lint/walk.py:2']);
+    'tools/lint/longer.py:1', 'tools/lint/tracked.mjs:1', 'tools/lint/tracked.mjs:2', 'tools/lint/walk.py:2']);
   assert.ok(unreviewed.includes('tools/lint/walk.py:2: for path in glob("docs/**/*.md"):'));
+  // A listed line passes a found line with exactly its words: one that holds those words and more is a new line.
+  assert.ok(unreviewed.includes("tools/lint/longer.py:1: other = Path('docs/') / 'state'"));
+  assert.ok(!unreviewed.some((row) => row.startsWith('tools/lint/build.py:2:')));
   // The listed line that changed its words is gone from its file, and must come off the list.
-  assert.deepEqual(goneRecordMentions(found, known), ['tools/lint/walk.py: for path in glob("docs/*.md"):']);
+  assert.deepEqual(goneRecordMentions(found, known), ['tools/lint/walk.py: for path in glob("docs/*.md"):', "tools/lint/longer.py: other = Path('docs/')"]);
 
   // A listed line passes one line with its words. A second line with the same words is a new line:
   // a read written over several lines can have a line that is word for word a listed one.
@@ -985,26 +1007,47 @@ test('the web app\'s shards are one number in the job and its run', () => {
 /** A line whose first key is `if`: quoted or not, and however it is indented or dashed. */
 const FIRST_KEY_IS_IF = /^\s*(?:-\s+)*["']?if["']?\s*:/u;
 
-// The reader of step conditions below takes one key to a line. These are the ways YAML lets a
-// key stand anywhere else, or spell `if` so that the reader does not see it, each with a pattern
-// for a line that does so. The workflow may use none of them. Every line is searched, the
-// commands inside `run` too: none has needed one.
-const KEY_HIDING_FORMS = [
-  ['a sequence item whose mapping starts on the next line', /^\s*-\s*(?:#.*)?$/u],
-  ['a mapping in braces as a sequence item', /^\s*-\s+\{/u],
-  ['an `if` key inside braces', /[{,]\s*["']?if["']?\s*:/u],
-  ['an `if` key after an anchor or a tag', /[&!]\S*\s+["']?if["']?\s*:/u],
-  ['an `if` key written with a question mark', /\?\s+["']?if["']?\s*(?:[:,}#]|$)/u],
-  ['an alias in place of a step', /^\s*(?:-\s+)+\*[\w-]+\s*(?:#.*)?$/u],
-  ['an alias in place of a value', /:\s+\*[\w-]+\s*(?:#.*)?$/u],
-  ['a key in double quotes with an escape in it', /^\s*(?:-\s+)*"[^"]*\\[^"]*"\s*:/u],
-  ['steps given on the line of their key', /^\s*["']?steps["']?\s*:\s*[^#\s]/u],
-];
+// The reader of step conditions below takes one plain key to a line. A list of the ways YAML
+// lets a key stand anywhere else never ends: tags, anchors, question-mark keys, braces and quoted
+// spellings combine. So the rule says what a plain line is, and the workflow may hold nothing else.
+// Outside a block of text (`|` or `>`), every line is blank, a comment, a plain key with its value,
+// or a list item that is a plain key with its value or one plain or quoted value. No value starts
+// an anchor, an alias or a tag, and the only mapping in braces is an empty one. Then a step's `if`
+// can only be the first key of its own line, which is what the reader and its count see.
+const UNPLAIN = ['a dash with nothing after it', 'a line that is not a plain key and its value', 'a list item that is not a plain value',
+  'a value that is an anchor, an alias or a tag', 'a mapping in braces'];
+const PLAIN_KEY = /^([A-Za-z_][A-Za-z0-9_-]*):(?:\s+(.*))?$/u;
+const BLOCK_OF_TEXT = /^[|>](?:[+-]?[1-9]?|[1-9][+-]?)$/u;
+const PLAIN_ITEM = /^(?:"[^"\\]*"|'[^']*'|[A-Za-z0-9_.\/$][^\s#]*)\s*(?:#.*)?$/u;
 
-/** The lines of a workflow that could hide a key from the reader, as `line N: what it is`. */
-function keyHidingLines(workflow) {
-  return workflow.split('\n').flatMap((line, index) => KEY_HIDING_FORMS.filter(([, form]) => form.test(line))
-    .map(([what]) => `line ${index + 1}: ${what}`));
+/** The lines of a workflow that are not plain, as `line N: why`. */
+function unplainLines(workflow) {
+  const refused = [];
+  let block = null; // the column a block of text's lines must stand beyond
+  workflow.split('\n').forEach((raw, index) => {
+    const indent = raw.length - raw.trimStart().length;
+    const text = raw.trim();
+    if (block !== null) {
+      if (text === '' || indent > block) return;
+      block = null;
+    }
+    if (text === '' || text.startsWith('#')) return;
+    const refuse = (why) => { refused.push(`line ${index + 1}: ${why}`); };
+    const dashed = /^-(?:\s|$)/u.test(text);
+    const body = dashed ? text.slice(1).trimStart() : text;
+    if (dashed && (body === '' || body.startsWith('#'))) { refuse(UNPLAIN[0]); return; }
+    const key = PLAIN_KEY.exec(body);
+    if (key === null) {
+      if (!dashed) refuse(UNPLAIN[1]);
+      else if (!PLAIN_ITEM.test(body)) refuse(UNPLAIN[2]);
+      return;
+    }
+    const value = (key[2] ?? '').replace(/\s+#.*$/u, '').trim();
+    if (BLOCK_OF_TEXT.test(value)) { block = indent + (text.length - body.length); return; }
+    if (/^[&*!]/u.test(value)) { refuse(UNPLAIN[3]); return; }
+    if ((value.startsWith('{') && value !== '{}') || (value.startsWith('[') && value.replace(/\$\{\{.*?\}\}/gu, '').includes('{'))) refuse(UNPLAIN[4]);
+  });
+  return refused;
 }
 
 test('no step is skipped by a condition that nobody has looked at', () => {
@@ -1047,44 +1090,50 @@ test('no step is skipped by a condition that nobody has looked at', () => {
   }
   assert.deepEqual(conditions, expected);
   // No condition is written any other way: every line of the workflow whose first key is `if`
-  // is a job's or one of these, and no line writes a key where the reader would not see it.
+  // is a job's or one of these, and every line of the workflow is plain, so no key stands anywhere else.
   const jobLevel = [...JOBS.values()].filter((job) => job.condition !== null).length;
   assert.equal(WORKFLOW.split('\n').filter((line) => FIRST_KEY_IS_IF.test(line)).length, jobLevel + Object.values(expected).flat().length);
-  assert.deepEqual(keyHidingLines(WORKFLOW), [], 'Write each step as a dash and its keys, one key to a line: the test that lists the '
+  assert.deepEqual(unplainLines(WORKFLOW), [], 'Write each step as a dash and its keys, one plain key to a line: the test that lists the '
     + 'step conditions reads them that way, and a condition it cannot see could skip a check unseen.');
 });
 
-test('a key that could hide from the reader of step conditions is refused, in each of its forms', () => {
+test('a workflow line that is not plain is refused, so no key can stand where the reader of step conditions does not look', () => {
   const head = ['jobs:', '  build:', '    steps:'];
   const lines = (...rows) => [...head, ...rows].join('\n');
-  // The plain form the reader takes, a key to a line. Braces, stars, ampersands and bangs in a
-  // command are not keys, and nor is a mapping in braces that holds no `if`.
-  assert.deepEqual(keyHidingLines(lines('      - name: One', "        if: github.event_name == 'push'", '        run: |',
-    '          { echo one; } && ls *.md', '          if not ok:', '      - uses: actions/checkout@v5', '        with: { fetch-depth: 0 }',
-    '      - run: test -f a && ! test -f b')), []);
-  const hidden = {
-    'a sequence item whose mapping starts on the next line': ['      -', '        name: Extra', '        if: false'],
-    'a mapping in braces as a sequence item': ['      - { name: Extra, run: echo }'],
-    'an `if` key inside braces': ['      -', "        { name: Extra, if: \"github.event_name == 'push'\", run: echo }"],
-    'an `if` key after an anchor or a tag': ['      - name: Extra', '        &skip if: false'],
-    'an `if` key written with a question mark': ['      - name: Extra', '        ? if', '        : false'],
-    'an alias in place of a step': ['      - *checkout'],
-    'an alias in place of a value': ['  other: *build'],
-    'a key in double quotes with an escape in it': ['      - name: Extra', '        "i\\u0066": false'],
-    'steps given on the line of their key': ['    steps: [{ name: Extra, run: echo }]'],
+  // Plain: comments, keys with their values, list items, an empty mapping, a list in brackets, and
+  // anything at all inside a block of text, where braces, stars, ampersands and bangs are a command's.
+  assert.deepEqual(unplainLines(lines('      # a note', '      - name: One', "        if: github.event_name == 'push'", '        run: |',
+    '          { echo one; } && ls *.md', '          if not ok:', '          ? what', '', '          - { a: 1 }', '      - uses: actions/checkout@v5',
+    '        with:', '          fetch-depth: 0', '      - run: test -f a && ! test -f b', '        shell: bash  # not sh', '    needs: [changes, gate-tooling]',
+    '    permissions: {}', '    ports:', '      - 55476:5432', "      - 'release/**'", '    strategy:', '      matrix:', '        shard: [1, 2]',
+    '    env:', '      NAME: "a value: with a colon"', '      EXPRESSION: ${{ matrix.shard }}', '      FOLDED: >-', '        one', '        two')), []);
+  const refused = {
+    'a dash with nothing after it': [['      -', '        name: Extra', '        if: false'], ['      - # the step follows', '        name: Extra']],
+    'a line that is not a plain key and its value': [
+      ['      - name: Extra', '        &skip if: false'], ['      - name: Extra', '        !!str if: false'], ['      - name: Extra', '        ? if', '        : false'],
+      ['      - name: Extra', '        ? "if"', '        : false'], ['      - name: Extra', '        "i\\u0066": false'], ['      - name: Extra', '        "if": false'],
+      ['      - name: Extra', '        !!str "if": false'], ['      - name: Extra', '        &k "if": false'], ['      - name: Extra', '        <<: *skipped'],
+      ['      - name: Extra', '        ? |-', '          if', '        : false'], ['      -', "        { name: Extra, if: \"github.event_name == 'push'\", run: echo }"],
+      ['      - name: Extra', '        run: echo', '          and more'], ['---'],
+    ],
+    'a list item that is not a plain value': [
+      ['      - { name: Extra, run: echo }'], ['      - *checkout'], ['      - !!map { name: Extra, "if": false, run: echo }'], ['      - &s { name: Extra, "if": false, run: echo }'],
+      ['    - - if: false'], ['      - "if": false'], ['      - some words: here'], ['      - [a, b]'], ['      - { ? if : false, run: echo }'],
+    ],
+    'a value that is an anchor, an alias or a tag': [['  other: *build'], ['      - name: &name Extra'], ['      - name: Extra', '        if: !!bool false']],
+    'a mapping in braces': [['      - name: Extra', '        with: { fetch-depth: 0 }'], ['      - name: Extra', '        with: { "if": false }'], ['    steps: [{ name: Extra, run: echo }]']],
   };
-  for (const [what, rows] of Object.entries(hidden)) {
-    const found = keyHidingLines(lines(...rows));
-    assert.ok(found.some((row) => row.endsWith(`: ${what}`)), `${what}: ${JSON.stringify(found)}`);
+  for (const [what, cases] of Object.entries(refused)) {
+    for (const rows of cases) {
+      const found = unplainLines(lines(...rows));
+      assert.ok(found.some((row) => row.endsWith(`: ${what}`)), `${what}: ${JSON.stringify(rows)} gave ${JSON.stringify(found)}`);
+    }
   }
-  // Each form has its probe here.
-  assert.deepEqual(Object.keys(hidden).sort(), KEY_HIDING_FORMS.map(([what]) => what).sort());
-  // The same forms, written another way.
-  assert.ok(keyHidingLines(lines('      - name: Extra', '        !!str if: false')).some((row) => row.endsWith('after an anchor or a tag')));
-  assert.ok(keyHidingLines(lines('      - name: Extra', '        with: { "if": false }')).some((row) => row.endsWith('inside braces')));
-  assert.ok(keyHidingLines(lines('      - { ? if : false, run: echo }')).some((row) => row.endsWith('with a question mark')));
-  assert.ok(keyHidingLines(lines('      - name: Extra', '        <<: *skipped')).some((row) => row.endsWith('in place of a value')));
-  assert.ok(keyHidingLines(lines('      - # the step follows', '        name: Extra')).some((row) => row.endsWith('starts on the next line')));
+  // Each refusal has its cases here.
+  assert.deepEqual(Object.keys(refused).sort(), [...UNPLAIN].sort());
+  // A sibling key after a block of text is read again as a key, also where the dash has two spaces.
+  assert.deepEqual(unplainLines(lines('      -  run: |', '           echo one', '         "if": false')).length, 1);
+  assert.deepEqual(unplainLines(lines('      - run: |', '          echo one', '        if: false')), []);
 
   // A line whose first key is `if` is counted however it is indented, dashed or quoted.
   for (const line of ['        if: false', '      - if: false', '      -  if: false', '    - - if: false', '        "if": false', "        'if' : false", 'if: false']) {
