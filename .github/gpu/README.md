@@ -1,7 +1,7 @@
 # Browser release verification
 
-The reviewed browser inventory has 459 cases. Eight hosted CPU shards execute
-454 cases; the five Twin performance cases execute on the existing RTX 4090
+The reviewed browser inventory has 457 cases. Eight hosted CPU shards execute
+452 cases; the five Twin performance cases execute on the existing RTX 4090
 through WSL D3D12. The final hosted job reconciles every case against the
 reviewed inventory, including the original skips and expected failures.
 
@@ -276,13 +276,14 @@ with their ids. One case is new, for a visitor who asks for reduced motion
 (`editor-mobile-shell.spec.ts`); this changes the inventory from 450 to 456
 and the CPU partition from 445 to 451.
 
-On 14 December 2026 three more ordinary cases are admitted, in a spec of
-their own placed after the mobile-shell admission (T-876). They hold the
-warm-up that CI's browser shards run before their first case to reading the
-development server: with stand-in servers, nothing its page sends reaches an
-API, on another origin or through the server itself, on open or as the page
-is left (`warm-the-server.spec.ts`); this changes the inventory from 456 to
-459 and the CPU partition from 451 to 454.
+On 14 December 2026 one ordinary case is admitted in a new spec for the
+planner's arrival curtain (T-866, AL1), placed after the last admission above.
+On a saved layout's address the curtain stays up while the layout's room is
+still being read, though the canvas already draws the plain fallback scene,
+and the known room's own frames lift it once the read is let go
+(`planner-arrival-curtain.spec.ts`). The room is an uncaptured one, so no
+capture welcome takes the arrival over. This changes the inventory from
+456 to 457 and the CPU partition from 451 to 452.
 
 The 30 September admission follows Blake's replacement of the Craft quiz with
 The Amissing Book (T-641). The old quiz's 26 threshold, questionnaire and result
