@@ -138,7 +138,9 @@
                 root.dataset.arrivalLinkReason = reason;
                 if (rate !== null) root.dataset.arrivalLinkRate = String(rate);
                 try {
-                  if (verdict === "light" && reason !== "override" && reason !== "stored") sessionStorage.setItem(STORE, String(Date.now()));
+                  // Only a light this page measured is kept; Save-Data, the effective
+                  // type and the estimate are read afresh on every page.
+                  if (verdict === "light" && (reason === "rate" || reason === "poster-late")) sessionStorage.setItem(STORE, String(Date.now()));
                   else if (verdict === "full" && rate !== null) sessionStorage.removeItem(STORE);
                 } catch (_e) { /* storage refused */ }
                 try { performance.mark("grand-hall:arrival-" + verdict, { detail: { reason: reason, rate: rate } }); } catch (_e) { /* no User Timing */ }

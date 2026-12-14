@@ -585,6 +585,29 @@ describe("what the verdict writes", () => {
     expect(window.sessionStorage.getItem(STORE)).toBeNull();
   });
 
+  it("stores a plate still loading at 4 s, which it measured too", () => {
+    boot();
+    advanceTo(4_000);
+    expect(verdict().reason).toBe("poster-late");
+    expect(window.sessionStorage.getItem(STORE)).toBe(String(NAVIGATION_START + 4_000));
+  });
+
+  it.each([
+    ["Save-Data", { saveData: true, effectiveType: "4g", downlink: 10 }],
+    ["an effective type of 3g", { saveData: false, effectiveType: "3g", downlink: 10 }],
+  ] as const)("does not keep a light it did not measure: %s", (_case, connection) => {
+    boot({ entries: SLOW, connection });
+    expect(verdict().link).toBe("light");
+    expect(window.sessionStorage.getItem(STORE)).toBeNull();
+  });
+
+  it("does not keep a light from Chromium's estimate", () => {
+    boot({ entries: [...CACHED_CODE, net(PLATE_768, 73_812, 200, 569)], connection: { saveData: false, effectiveType: "4g", downlink: 1.5 } });
+    advanceTo(569);
+    expect(verdict()).toEqual({ link: "light", reason: "hint", rate: undefined });
+    expect(window.sessionStorage.getItem(STORE)).toBeNull();
+  });
+
   it("forgets a stored light once a reading says full", () => {
     window.sessionStorage.setItem(STORE, String(NAVIGATION_START - 60_000));
     boot({ entries: [net("/assets/index-a.js", 45_000, 100, 118)] });
