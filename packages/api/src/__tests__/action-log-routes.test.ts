@@ -186,6 +186,10 @@ describe("action-log routes: source contract (db-dependent invariants)", () => {
     // (its ordering and byte budget are proven on PostgreSQL in
     // action-log-postgres.test.ts).
     expect(source).toMatch(/ORDER BY a\.ordinal\s*\n\s*`;/);
+    // The page's rows are read as one index range, never by joining the walk
+    // back to the log: on a large table such a join can choose a good plan and
+    // pass the plan case, and still read every row of the layout on another.
+    expect(source).not.toMatch(/JOIN\s+page\b/i);
     // Append-only code contract: the route never updates or deletes.
     expect(source).not.toMatch(/\.update\(|\.delete\(/);
     // Access check runs in both handlers before touching the log.

@@ -594,6 +594,34 @@ describe("an upload in flight loses nothing, and never holds the layout for ever
     await flushing;
   });
 
+  it("gives a request of its own to what a save kept from a layout's first log even when the same layout is open again and the upload fails", async () => {
+    // One kept copy comes from a log no longer open, the other from the log
+    // open now: the first is enough to send them.
+    open(LAYOUT, [entry(1)]);
+    const recorded: string[] = [];
+    const api = newApi(recorded);
+    let failFirst: (() => void) | undefined;
+    let calls = 0;
+    const post = vi.fn<ActionLogPost>((configId, batch) => {
+      calls += 1;
+      return calls === 1
+        ? new Promise((_resolve, reject) => { failFirst = () => { reject(new ApiError(0, "Network error", "NETWORK_ERROR")); }; })
+        : api(configId, batch);
+    });
+    const flushing = flushActionLog({ revision: 1, post });
+    useActionLogStore.getState().append(entry(2));
+    useActionLogStore.getState().append(entry(3));
+    void flushActionLog({ revision: 2, post });
+    open(OTHER_LAYOUT, []);
+    open(LAYOUT, [entry(4)]);
+    void flushActionLog({ revision: 3, post });
+
+    failFirst?.();
+    await flushing;
+    expect(requests(post)).toEqual([[entry(1).id], [entry(1).id, entry(2).id, entry(3).id, entry(4).id]]);
+    expect(recorded).toEqual([entry(1).id, entry(2).id, entry(3).id, entry(4).id]);
+  });
+
   it("sends what the latest of two saves during one upload found, after another layout opened", async () => {
     const { post, answer } = heldUploads();
     open(LAYOUT, [entry(1)]);

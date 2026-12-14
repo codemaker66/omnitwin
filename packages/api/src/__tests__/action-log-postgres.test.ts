@@ -13,6 +13,8 @@ interface PlanNode {
   readonly "Node Type": string;
   readonly "Relation Name"?: string;
   readonly "Actual Rows": number;
+  readonly "Actual Loops": number;
+  readonly "Rows Removed by Filter"?: number;
   readonly "Rows Removed by Join Filter"?: number;
   readonly Plans?: readonly PlanNode[];
 }
@@ -542,6 +544,17 @@ describe.skipIf(target === undefined)("the action log on migrated PostgreSQL: wh
     const page = await readPage(planner, configId);
     expect(page.entries).toHaveLength(100);
     expect(page.hasMore).toBe(true);
+
+    // A page from the middle steps through the index as the first does: the
+    // rows any step on the log reads and throws away, over all its loops,
+    // stay within the limit and one.
+    const middle = await pool.query<{ ordinal: string }>(
+      "SELECT ordinal::text FROM action_log WHERE configuration_id = $1 ORDER BY ordinal OFFSET 1499 LIMIT 1", [configId]);
+    const after = Number(middle.rows[0]?.ordinal);
+    const discarded = (await planOf(configId, after, 100))
+      .filter((node) => node["Relation Name"] === "action_log")
+      .reduce((sum, node) => sum + (node["Rows Removed by Filter"] ?? 0) * node["Actual Loops"], 0);
+    expect(discarded).toBeLessThanOrEqual(101);
   });
 
   it("stops weighing at the first row past the budget: behind 62 heavy rows the walk visits two", async () => {
