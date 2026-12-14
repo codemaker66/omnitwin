@@ -24,17 +24,26 @@ interface EarlyFile {
 const early = new Map<string, EarlyFile>();
 const taken = new Set<string>();
 
+export interface HallSurveyStart {
+  /**
+   * The fetches' priority: low by default, so the page's own code keeps the
+   * line first; high when the hall is already waiting for them (a light
+   * arrival starts them as its 3D view comes up, hall-arrival-survey.ts).
+   */
+  readonly priority?: RequestPriority;
+}
+
 /**
- * Starts each URL not already started or taken, at low priority so the page's
- * own code keeps the line first, with the credentials three's
- * ImageBitmapLoader uses. A failure is dropped, not held, so a later start or
- * the hall itself fetches the file again.
+ * Starts each URL not already started or taken, in order, at low priority
+ * unless told otherwise, with the credentials three's ImageBitmapLoader uses.
+ * A failure is dropped, not held, so a later start or the hall itself fetches
+ * the file again.
  */
-export function startHallSurveyFiles(urls: readonly string[]): void {
+export function startHallSurveyFiles(urls: readonly string[], { priority = "low" }: HallSurveyStart = {}): void {
   for (const url of urls) {
     if (early.has(url) || taken.has(url)) continue;
     const file: EarlyFile = {
-      body: fetch(url, { credentials: "same-origin", priority: "low" }).then((response) => {
+      body: fetch(url, { credentials: "same-origin", priority }).then((response) => {
         if (!response.ok) throw new Error(`Grand Hall survey file ${url}: HTTP ${String(response.status)}`);
         return response.blob();
       }),

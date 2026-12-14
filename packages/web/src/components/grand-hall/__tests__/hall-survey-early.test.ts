@@ -72,6 +72,14 @@ describe("the early files", () => {
     expect(fetchMock).toHaveBeenCalledWith("/a", { credentials: "same-origin", priority: "low" });
   });
 
+  it("starts at the priority it is given, in the order given (T-875's light arrival, at High)", () => {
+    startHallSurveyFiles(["/relief", "/walls"], { priority: "high" });
+    expect(fetchMock.mock.calls).toEqual([
+      ["/relief", { credentials: "same-origin", priority: "high" }],
+      ["/walls", { credentials: "same-origin", priority: "high" }],
+    ]);
+  });
+
   it("gives a file once, to whoever takes it first", async () => {
     startHallSurveyFiles(["/a"]);
     const taken = takeHallSurveyFile("/a");
