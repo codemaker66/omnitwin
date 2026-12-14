@@ -2,7 +2,7 @@ import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { cleanup, render, screen } from "@testing-library/react";
 import type { Window as HappyWindow } from "happy-dom";
 import { createMemoryRouter, RouterProvider, type RouteObject } from "react-router-dom";
-import { gaussianSplatsAvailable } from "../lib/splat-access.js";
+import { E2E_SPLAT_REFUSAL_KEY, gaussianSplatsAvailable } from "../lib/splat-access.js";
 import { NativeSplatLayer } from "../components/scene/NativeSplatLayer.js";
 import { RoomsHomePage } from "../pages/RoomsHomePage.js";
 
@@ -141,5 +141,49 @@ describe("where splats may run (T-639)", () => {
     } finally {
       happyDom.setURL(original);
     }
+  });
+});
+
+describe("a browser test may refuse splats, and can do nothing else (T-868)", () => {
+  const LOCAL = { DEV: true, VITE_DEPLOY_ENV: "", HOST: "localhost" } as const;
+  const PREVIEW = { DEV: false, VITE_DEPLOY_ENV: "preview", HOST: "omnitwin-git-x-codemaker66.vercel.app" } as const;
+  afterEach(() => { vi.unstubAllGlobals(); window.localStorage.removeItem(E2E_SPLAT_REFUSAL_KEY); });
+
+  it("refuses, on a host that would allow them, once the page's storage says off", () => {
+    expect(gaussianSplatsAvailable(LOCAL)).toBe(true);
+    expect(gaussianSplatsAvailable(PREVIEW)).toBe(true);
+    window.localStorage.setItem(E2E_SPLAT_REFUSAL_KEY, "off");
+    expect(gaussianSplatsAvailable(LOCAL)).toBe(false);
+    expect(gaussianSplatsAvailable(PREVIEW)).toBe(false);
+  });
+
+  // The key has one word. Any other value is as if it were absent: it turns nothing off, and nothing on.
+  it.each(["on", "true", "1", "", "OFF", " off"])("does nothing with the value %j", (value) => {
+    window.localStorage.setItem(E2E_SPLAT_REFUSAL_KEY, value);
+    expect(gaussianSplatsAvailable(LOCAL)).toBe(true);
+    expect(gaussianSplatsAvailable({ DEV: false, VITE_DEPLOY_ENV: "production", HOST: "localhost" })).toBe(false);
+    expect(gaussianSplatsAvailable({ DEV: false, VITE_DEPLOY_ENV: "", HOST: "localhost" })).toBe(false);
+    expect(gaussianSplatsAvailable({ DEV: true, VITE_DEPLOY_ENV: "", HOST: "venviewer.com" })).toBe(false);
+  });
+
+  it("is never read on a product host, which has refused already", () => {
+    // A stand-in for the page's storage that says off to every read, and counts them.
+    const getItem = vi.fn((): string | null => "off");
+    vi.stubGlobal("localStorage", { getItem });
+    for (const host of ["venviewer.com", "www.venviewer.com", "VENVIEWER.COM", "venviewer.com."]) {
+      expect(gaussianSplatsAvailable({ DEV: true, VITE_DEPLOY_ENV: "preview", HOST: host })).toBe(false);
+    }
+    expect(getItem).not.toHaveBeenCalled();
+    // Elsewhere it is read, which is what shows the stand-in would have counted a read above.
+    expect(gaussianSplatsAvailable(LOCAL)).toBe(false);
+    expect(getItem).toHaveBeenCalledWith(E2E_SPLAT_REFUSAL_KEY);
+  });
+
+  it("takes storage that cannot be read as an absent key", () => {
+    const getItem = vi.fn((): string | null => { throw new Error("storage is denied to this page"); });
+    vi.stubGlobal("localStorage", { getItem });
+    expect(gaussianSplatsAvailable(LOCAL)).toBe(true);
+    expect(getItem).toHaveBeenCalledWith(E2E_SPLAT_REFUSAL_KEY);
+    expect(gaussianSplatsAvailable({ DEV: false, VITE_DEPLOY_ENV: "production", HOST: "localhost" })).toBe(false);
   });
 });
