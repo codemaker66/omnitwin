@@ -113,7 +113,7 @@
             // bytes over the union of their first-to-last-byte times, so a slow
             // server or a long round trip is not taken for a slow line. The
             // lab's slow-phone profile (1.6 Mbps / 150 ms, CPU 4x) reads about
-            // 200 B/ms, 4G at 20 Mbps over 2,300; the line is at 300. Written
+            // 200 B/ms, 4G at 20 Mbps 1,300 or more; the line is at 300. Written
             // to <html data-arrival-link> ("pending" until then) for
             // src/lib/arrival-link.ts, with a grand-hall:arrival-* mark and a
             // vv:arrival-link event; ?arrival=light|full forces it. It needs
@@ -157,11 +157,12 @@
                   return;
                 }
                 var entries = performance.getEntriesByType("resource"), site = location.origin + "/", plate = location.origin + PLATE;
-                var bytes = 0, spans = [], first = Infinity, last = -Infinity, cached = 0;
+                var bytes = 0, spans = [], first = Infinity, last = -Infinity, cached = 0, seen = {};
                 var plateDone = plateLoaded, plateCached = false, unsized = false;
                 for (var ei = 0; ei < entries.length; ei++) {
                   var entry = entries[ei], sent = entry.transferSize, size = entry.encodedBodySize;
                   if (entry.name.indexOf(site) !== 0) continue;
+                  seen[entry.name] = true;
                   var isPlate = entry.name.indexOf(plate) === 0, sized = typeof sent === "number" && typeof size === "number" && size > 0;
                   if (isPlate) { plateDone = true; unsized = unsized || !sized; plateCached = plateCached || (sized && sent < size); }
                   if (!sized) continue;
@@ -197,8 +198,22 @@
                 else if (plateDone && unsized) unread();
                 // A repeat visit: the plate and the code came from the cache.
                 else if (plateCached && cached >= 2 && bytes < FULL_MIN_BYTES) unread();
+                // The plate is in, and so is every script and stylesheet the page
+                // asked for (its code came from the cache, as after the front door's
+                // prefetch): nothing more will come to read, so judge with what there is.
+                else if (plateDone && codeIn(seen)) unread();
                 // A plate still loading at 4 s came in under about 150 B/ms, even the 576 KB one.
                 else if (atDeadline) { if (plateDone) unread(); else settle("light", "poster-late", null); }
+              };
+              // Whether every same-origin script, module preload and stylesheet in
+              // the page has an entry, from the network or the cache.
+              var codeIn = function (seen) {
+                var code = document.querySelectorAll('script[src], link[rel="modulepreload"], link[rel="preload"][as="script"], link[rel="preload"][as="style"], link[rel="stylesheet"]');
+                for (var ci = 0; ci < code.length; ci++) {
+                  var url = code[ci].src || code[ci].href;
+                  if (url && url.indexOf(location.origin + "/") === 0 && !seen[url]) return false;
+                }
+                return true;
               };
               var check = function (atDeadline) {
                 try { judge(atDeadline); } catch (_e) { settle("full", "error", null); }

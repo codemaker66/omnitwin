@@ -99,14 +99,26 @@ interface Boot {
   readonly observer?: boolean;
   readonly resourceTiming?: boolean;
   readonly reducedMotion?: boolean;
+  /**
+   * The scripts and stylesheets the page asked for, as the build's <script> and module preloads name them; by
+   * default the /assets/ files in `entries`, as the lab's timelines have them.
+   */
+  readonly code?: readonly string[];
 }
 
 /** Runs the boot script at `path` (the Grand Hall's planner by default), `at` ms after navigation started. */
 function boot({
   path = "/plan?space=grand-hall", at = 50, entries = [], connection = UNREMARKABLE, observer = true, resourceTiming = true, reducedMotion = false,
+  code = entries.map((entry) => entry.name).filter((name) => name.startsWith(`${location.origin}/assets/`)),
 }: Boot = {}): void {
   window.history.replaceState({}, "", path);
   page.entries = [...entries];
+  for (const href of code) {
+    const preload = document.createElement("link");
+    preload.rel = "modulepreload";
+    preload.href = href;
+    document.head.appendChild(preload);
+  }
   if (connection === null) Reflect.deleteProperty(navigator, "connection");
   else Object.defineProperty(navigator, "connection", { value: connection, configurable: true });
   vi.spyOn(window, "matchMedia").mockImplementation((query: string): MediaQueryList => ({
@@ -153,9 +165,9 @@ function posterLoads(): void {
   poster().dispatchEvent(new Event("load"));
 }
 
-/** What the page asked for beyond its plate's preload: other links, and fetches. */
+/** What the page asked for beyond its plate's preload and the code it stands in for: other links, and fetches. */
 function askedForMore(): string[] {
-  const links = [...document.head.querySelectorAll("link")].filter((link) => link !== poster());
+  const links = [...document.head.querySelectorAll("link")].filter((link) => link !== poster() && link.rel !== "modulepreload");
   return [...links.map((link) => link.outerHTML), ...page.fetched];
 }
 
@@ -197,6 +209,14 @@ const SLOW = [
   net("/assets/react-vendor-b.js", 82_969, 731, 1_146),
   net(POSTER, 196_000, 1_147, 2_127),
 ];
+
+// The planner's code from the cache: after the front door's prefetch, or on a repeat visit.
+const CACHED_CODE = [
+  cached("/assets/index-a.js", 66_085, 340),
+  cached("/assets/react-vendor-b.js", 82_969, 342),
+  cached("/assets/EditorPage-c.js", 459_799, 345),
+];
+const PLATE_768 = "/images/arrival/grand-hall-start-768.webp";
 
 describe("the link verdict on a fresh visit", () => {
   it("judges a LAN arrival full at its first 40 KB, before the plate is in, asking for nothing", () => {
@@ -251,19 +271,10 @@ describe("the link verdict on a fresh visit", () => {
   });
 
   it("never judges light from a 74 KB plate alone, however slow, when the code came from the cache", () => {
-    boot({
-      entries: [
-        cached("/assets/index-a.js", 66_085, 340),
-        cached("/assets/react-vendor-b.js", 82_969, 342),
-        cached("/assets/EditorPage-c.js", 459_799, 345),
-        net("/images/arrival/grand-hall-start-768.webp", 74_000, 400, 770),
-      ],
-    });
-    advanceTo(770);
-    posterLoads();
-    advanceTo(3_999);
+    boot({ entries: [...CACHED_CODE, net("/images/arrival/grand-hall-start-768.webp", 74_000, 400, 770)] });
+    advanceTo(769);
     expect(verdict().link).toBe("pending");
-    advanceTo(4_000);
+    advanceTo(770);
     expect(verdict()).toEqual({ link: "full", reason: "no-reading", rate: undefined });
   });
 
@@ -322,6 +333,54 @@ describe("the link verdict on a fresh visit", () => {
     expect(verdict().link).toBe("pending");
     advanceTo(2_197);
     expect(verdict()).toEqual({ link: "full", reason: "rate-fast", rate: "1990" });
+  });
+});
+
+// With the code from the cache the plate is the only download to read, and nothing more will come: the verdict is
+// given at the plate, not at the deadline.
+describe("the link verdict when the code came from the cache", () => {
+  it.each([875, 1_000, 1_199])("gives a 768w plate read at %i B/ms its verdict at the plate", (rate) => {
+    const end = 400 + Math.round(73_812 / rate);
+    boot({ entries: [...CACHED_CODE, net(PLATE_768, 73_812, 400, end)] });
+    advanceTo(end - 1);
+    expect(verdict().link).toBe("pending");
+    advanceTo(end);
+    expect(verdict()).toEqual({ link: "full", reason: "no-reading", rate: undefined });
+  });
+
+  it.each([350, 500, 599])("gives a 1280w plate read at %i B/ms its verdict at the plate", (rate) => {
+    const end = 400 + Math.round(193_158 / rate);
+    boot({ entries: [...CACHED_CODE, net(POSTER, 193_158, 400, end)] });
+    advanceTo(end);
+    expect(verdict()).toEqual({ link: "full", reason: "no-reading", rate: undefined });
+  });
+
+  it("reads a 1280w plate under the line as light, at the plate", () => {
+    boot({ entries: [...CACHED_CODE, net(POSTER, 193_158, 400, 1_366)] });
+    advanceTo(1_366);
+    expect(verdict()).toEqual({ link: "light", reason: "rate", rate: "200" });
+  });
+
+  it("takes Chromium's estimate under 2 Mbps at the plate", () => {
+    boot({ entries: [...CACHED_CODE, net(PLATE_768, 73_812, 200, 569)], connection: { saveData: false, effectiveType: "4g", downlink: 1.5 } });
+    advanceTo(569);
+    expect(verdict()).toEqual({ link: "light", reason: "hint", rate: undefined });
+  });
+
+  it("keeps reading while the planner's code is still on its way, and judges the slow line light", () => {
+    // Tapped before the front door's prefetch ran: the entry and react-vendor are cached, the planner's chunk is not.
+    boot({
+      entries: [
+        cached("/assets/index-a.js", 66_085, 340),
+        cached("/assets/react-vendor-b.js", 82_969, 342),
+        net(PLATE_768, 73_812, 200, 569),
+        net("/assets/EditorPage-c.js", 459_799, 579, 2_878),
+      ],
+    });
+    advanceTo(2_877);
+    expect(verdict().link).toBe("pending");
+    advanceTo(2_878);
+    expect(verdict()).toEqual({ link: "light", reason: "rate", rate: "200" });
   });
 });
 

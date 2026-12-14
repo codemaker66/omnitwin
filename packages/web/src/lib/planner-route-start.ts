@@ -62,9 +62,10 @@ function dataSaverOn(): boolean {
  * Only on a full link (lib/arrival-link.ts, T-875): on a light one these Low
  * downloads would compete with the planner's own code, and the hall starts
  * them itself as its 3D view comes up, relief first and at High
- * (hall-arrival-survey.ts). A pending verdict is waited for: a fast line
- * settles it within a fraction of a second, usually before the route
- * matches, and index.html settles a pending one within 4 s.
+ * (hall-arrival-survey.ts). A pending verdict is waited for: a fresh visit
+ * on a fast line settles it within a fraction of a second, usually before the
+ * route matches; one whose code came from the cache settles it as the plate
+ * arrives; and index.html settles any within 4 s.
  */
 async function startGrandHallFiles(reading: GpuReading): Promise<void> {
   if (dataSaverOn()) return;
