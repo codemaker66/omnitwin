@@ -30,25 +30,26 @@
       ]
     },
     "packages/api/src/scripts/register-reception-room-quality-frontier.ts": {
-      "why": "The default folder of the reception room's splat files, built from segments. An API test calls the inspection with this default, and it hashes the eight audited files there.",
+      "why": "The default folder of the reception room's splat files, written as one path. An API test calls the inspection with this default, and it hashes the eight audited files there.",
       "reads": [
         "packages/web/public/splats/reception/"
       ],
       "lines": [
-        "\"packages\",",
-        "\"web\","
+        "\"packages/web/public/splats/reception\","
       ]
     },
     "packages/web/scripts/planner-lab.mjs": {
-      "why": "A capture script run by hand on a workstation, never by CI. It asks git for the commit of its checkout and the number of changed paths, to name them in the summary it writes.",
+      "why": "A capture script run by hand on a workstation, never by CI. It asks git for the commit of its checkout and the number of changed paths, to name them in the summary it writes; its second line is the message it prints when git cannot say.",
       "lines": [
-        "const git = (args) => execFileSync(\"git\", args, { cwd: here, encoding: \"utf8\" });"
+        "const git = (args) => execFileSync(\"git\", args, { cwd: here, encoding: \"utf8\" });",
+        "console.log(`checkout: ${summary.commit ?? \"unknown (git could not say)\"}${summary.uncommittedPaths > 0 ? `, with ${summary.uncommittedPaths} uncommitted paths` : \"\"}`);"
       ]
     },
     "packages/web/scripts/surveyed-room-lab.mjs": {
-      "why": "A capture script run by hand on a workstation, never by CI. It asks git for the commit of its checkout and the number of changed paths, to name them in the summary it writes.",
+      "why": "A capture script run by hand on a workstation, never by CI. It asks git for the commit of its checkout and the number of changed paths, to name them in the summary it writes; its second line is the message it prints when git cannot say.",
       "lines": [
-        "const git = (args) => execFileSync(\"git\", args, { cwd: here, encoding: \"utf8\" });"
+        "const git = (args) => execFileSync(\"git\", args, { cwd: here, encoding: \"utf8\" });",
+        "console.log(`checkout: ${summary.commit ?? \"unknown (git could not say)\"}${summary.uncommittedPaths > 0 ? `, with ${summary.uncommittedPaths} uncommitted paths` : \"\"}`);"
       ]
     },
     "packages/web/src/__tests__/api-client.test.ts": {

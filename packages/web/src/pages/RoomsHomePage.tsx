@@ -10,7 +10,7 @@ import { isRoomWalkable } from "../data/room-walk-exposure.js";
 import { footprint, stateLine } from "../lib/room-card-copy.js";
 import { gaussianSplatsAvailable } from "../lib/splat-access.js";
 import { useHashTarget } from "../lib/use-hash-target.js";
-import { usePlannerIntent } from "../lib/planner-intent.js";
+import { usePlannerIdlePrefetch, usePlannerIntent } from "../lib/planner-intent.js";
 import {
   TRADES_HALL_ROOM_CAPACITIES,
   TRADES_HALL_WEDDING_PRICING,
@@ -229,8 +229,11 @@ export function RoomsHomePage(): ReactElement {
   const heroImage = useRef<HTMLImageElement>(null);
   const [heroSettled, setHeroSettled] = useState(false);
   const settleHero = useCallback(() => { setHeroSettled(true); }, []);
-  // Reaching for a Plan link fetches the planner's code for the next page.
+  // Reaching for a Plan link fetches the planner's code for the next page; on
+  // a phone it also comes by itself once this page has finished, the hero
+  // first (T-685).
   const plannerIntent = usePlannerIntent();
+  usePlannerIdlePrefetch(heroSettled);
   useEffect(() => {
     // A cached hero can finish before React listens for its load.
     if (heroImage.current?.complete === true) setHeroSettled(true);

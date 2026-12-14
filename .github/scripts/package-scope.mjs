@@ -139,6 +139,10 @@ export function decideFromGit(base, head, cwd = process.cwd(), gpuScope = gpuSco
     }
     if (gpu === null || typeof gpu !== 'object' || gpu.required !== false)
       return fullScope(base, head, 'the GPU scope rule asks for the GPU run, which only the browser release gate reads', compared.changes.length);
+    // On this path the GPU scope job and the release gate are skipped, and they are what keeps
+    // the GPU scope rule's answer on any other run. So the decision carries it into this job's log.
+    const said = { policy: typeof gpu.policy === 'string' ? gpu.policy : null, required: false, reasons: Array.isArray(gpu.reasons) ? gpu.reasons : [] };
+    return decided(base, head, { ...decision, gpu: said }, compared.changes.length);
   }
   return decided(base, head, decision, compared.changes.length);
 }

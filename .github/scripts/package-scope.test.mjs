@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { closeSync, mkdtempSync, openSync, readFileSync, readSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { closeSync, mkdtempSync, openSync, readdirSync, readFileSync, readSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, posix } from 'node:path';
 import test from 'node:test';
@@ -283,8 +283,11 @@ test('git comparison: an API change takes its path only when the GPU scope rule 
   const repo = repository('package-scope-'); t.after(repo.cleanup);
   const first = repo.commit(START, 'start');
   const plain = repo.commit({ 'packages/api/src/server.ts': 'export const port = 2;\n' }, 'an API change');
-  // The real GPU scope rule on a plain API change: no GPU run, so the API path.
-  assert.equal(decideFromGit(first, plain, repo.root).scope, 'api');
+  // The real GPU scope rule on a plain API change: no GPU run, so the API path. On that path no
+  // other job keeps what the GPU scope rule said, so the decision carries it.
+  const onApiPath = decideFromGit(first, plain, repo.root);
+  assert.equal(onApiPath.scope, 'api');
+  assert.deepEqual({ required: onApiPath.gpu.required, reasons: onApiPath.gpu.reasons, policy: typeof onApiPath.gpu.policy }, { required: false, reasons: [], policy: 'string' });
   // The one way an API file is in GPU scope today is a shader's file ending; the real rule says so, and the path is refused.
   const shader = repo.commit({ 'packages/api/src/services/sky/fog.glsl': 'void main() {}\n' }, 'a shader in the API');
   const inGpuScope = decideFromGit(plain, shader, repo.root);
@@ -295,13 +298,19 @@ test('git comparison: an API change takes its path only when the GPU scope rule 
   const stands = decideFromGit(first, plain, repo.root, (base, head, cwd) => { asked.push([base, head, cwd]); return { required: false }; });
   assert.equal(stands.scope, 'api');
   assert.deepEqual(asked, [[first, plain, repo.root]]);
+  assert.deepEqual(stands.gpu, { policy: null, required: false, reasons: [] });
+  const said = decideFromGit(first, plain, repo.root, () => ({ required: false, policy: 'a-policy', reasons: ['kept as given'], other: 'left out' }));
+  assert.deepEqual(said.gpu, { policy: 'a-policy', required: false, reasons: ['kept as given'] });
+  // A refusal says why in its reason, and carries no answer that could be read as a yes.
+  assert.equal('gpu' in inGpuScope, false);
   for (const answer of [{ required: true }, { required: 'false' }, { required: null }, {}, null, undefined, false, 'false'])
     assert.equal(decideFromGit(first, plain, repo.root, () => answer).scope, 'full', JSON.stringify(answer));
   const broken = decideFromGit(first, plain, repo.root, () => { throw new Error('no answer'); });
   assert.deepEqual({ scope: broken.scope, reason: broken.reason }, { scope: 'full', reason: 'the GPU scope rule could not decide: no answer' });
   // The web path does not ask: its browser jobs and the release gate all run, GPU run included.
   const twin = repo.commit({ 'packages/web/src/twin/tour.ts': 'export const tour = 1;\n' }, 'the tour');
-  assert.equal(decideFromGit(shader, twin, repo.root, () => { throw new Error('not asked'); }).scope, 'web');
+  const onWebPath = decideFromGit(shader, twin, repo.root, () => { throw new Error('not asked'); });
+  assert.deepEqual({ scope: onWebPath.scope, gpu: 'gpu' in onWebPath }, { scope: 'web', gpu: false });
 });
 
 function runScript(args, cwd, script = SCRIPT) {
@@ -326,6 +335,8 @@ test('the command writes its decision for the workflow and never fails the job',
   assert.equal(JSON.parse(onWeb.stdout).scope, 'web');
   const onApi = runScript(['--base', web, '--head', api], repo.root);
   assert.deepEqual({ status: onApi.status, output: onApi.output }, { status: 0, output: 'package_scope=api\n' });
+  // The job's log shows that the GPU scope rule was asked and what it said.
+  assert.deepEqual({ scope: JSON.parse(onApi.stdout).scope, gpuRequired: JSON.parse(onApi.stdout).gpu.required }, { scope: 'api', gpuRequired: false });
   for (const [base, head] of [[api, types], [before, api], [before, types]]) {
     const full = runScript(['--base', base, '--head', head], repo.root);
     assert.deepEqual({ status: full.status, output: full.output }, { status: 0, output: 'package_scope=full\n' });
@@ -361,10 +372,14 @@ test('the command writes its decision for the workflow and never fails the job',
 // can read any file. So a line in one package that could be a read of the other is refused here
 // until someone has looked at it: a line that names the other package (by its folder, by its
 // package name, as a path segment by itself, at the start of a quoted path, or at the end of a
-// relative path that climbs to it), names the packages folder (by itself, at the end of a path,
-// or in a glob or pattern), globs upward out of its folder, starts git as a program, or asks
-// git for its tracked files or the top of the repository. The Dockerfile is searched with the
-// API, whose image it builds.
+// relative path that climbs to it, whatever but more of a name follows it), names the packages
+// folder (in quotes by itself, at the end of a quoted path, or before a name that a glob or a
+// pattern cuts short or stands in for: one of `* ? [ { $ ( + @ !` straight after the slash or
+// after the first letters of a name, as in `packages/a*`, `packages/.+` or `packages/\w+`),
+// globs upward out of its folder in the same way (with one of `* ? [ { + @ !`), names git as a
+// program (the form below says after and before which characters), or asks git for its tracked
+// files or the top of the repository. The Dockerfile is searched with the API, whose image it
+// builds.
 // Nothing else is searched: a read made by a file outside the two packages that a skipped job
 // runs would not be found.
 //
@@ -378,8 +393,9 @@ test('the command writes its decision for the workflow and never fails the job',
 // words have changed, is not on the list, and a listed line that has gone must come off it.
 // Comment lines are not searched, and nor is markdown: prose is not a check.
 //
-// A search cannot find a walk that names nothing, or a path put together from parts it does not
-// know. Review holds those. What the jobs really open was also measured once on the hosted
+// A search cannot find a walk that names nothing, a path put together from parts it does not
+// know, or git started under another name (a variable, a library that wraps it). Review holds
+// those. What the jobs really open was also measured once on the hosted
 // runners (T-868's record says how); this search is what keeps it true.
 const OTHER = Object.freeze({ web: 'api', api: 'web' });
 const SEARCHED = Object.freeze({ web: ['packages/web'], api: ['packages/api', 'Dockerfile'] });
@@ -393,12 +409,18 @@ const namedForms = (other) => [
   `${QUOTE}${other}[\\\\/]`, // its folder at the start of a quoted path
   `${QUOTE}packages[\\\\/]*${QUOTE}`, // the packages folder as a path segment by itself
   `[\\\\/]packages[\\\\/]*${QUOTE}`, // a path that ends at the packages folder
-  String.raw`packages[\\/]+[*{$(]`, // a glob or a pattern under the packages folder
-  String.raw`\.\.[\\/]+[*{]`, // a glob that climbs out of its folder
-  `${QUOTE}git${QUOTE}`, // git started as a program, whatever is asked of it
+  // a glob or a pattern under the packages folder: one of these characters straight after the slash, or after the
+  // first letters of a name (the folder itself, not one whose name only ends in the word)
+  String.raw`(^|[^A-Za-z0-9_-])packages[\\/]+[A-Za-z0-9._-]*[*{$([?+@!]`,
+  String.raw`\.\.[\\/]+[A-Za-z0-9_-]*[*{[?+@!]`, // a glob that climbs out of its folder, in the same way
+  // git named as a program, whatever is asked of it. Before it: the start of its line (also one
+  // written `\n` in a string), a space, one of `; & | ( [`, a quote or a slash. It is `git` or
+  // `git.exe`. After it: a space, a quote (escaped or not), one of `; ) > | & , ]`, or the end of
+  // the line. So prose that names git as a word is found too, and a person says that it is prose.
+  `(^|[[:space:];&|([]|\\\\n|${QUOTE}|[\\\\/])git(\\.exe)?\\\\?(${QUOTE}|[[:space:];)>|&,]|]|$)`,
   'ls-files|ls-tree|show-toplevel|show-cdup|git[^A-Za-z0-9]+grep', // git asked for its tracked files, or for the top of the repository
 ].join('|');
-const climbForm = (other) => String.raw`\.\.[\\/]+${other}([\\/]|${QUOTE}|[[:space:]]|$)`; // a relative path that climbs to it
+const climbForm = (other) => String.raw`\.\.[\\/]+${other}([^A-Za-z0-9._-]|$)`; // a relative path that climbs to it, with nothing after it that continues its name
 const KNOWN_READS = JSON.parse(readFileSync(join(HERE, 'package-scope.known-reads.json'), 'utf8')).files;
 
 const SCRIPT_FILE = /\.(?:[cm]?js|jsx|[cm]?ts|tsx)$/u;
@@ -441,10 +463,28 @@ function isCommentLine(path, text, above = () => []) {
   return path.endsWith('.sql') && /^--(?:\s|$)/u.test(text);
 }
 
+/** What of the tracked tree the search reads under `paths`: every file but markdown, which is prose. */
+const searchPathspec = (paths) => ['--', ...paths, ':(exclude,glob)**/*.md'];
+// Words no file holds: asked for the files WITHOUT them, git names every file it reads as text.
+const WORDS_NO_FILE_HOLDS = ['no', 'file', 'holds', 'this', 'line', '7f3a9c'].join('-');
+
+/**
+ * The one call the search makes of git: the tracked text files under `paths` (`-I` passes binary
+ * files over), their names ended by a zero byte. With a pattern it answers the lines that match;
+ * with none, the names of the files it reads, asked as the files WITHOUT (`-L`) words that no
+ * file holds. The two differ by that one flag and the words asked for, so that a folder or a
+ * kind of file left out of this call, or a limit on its depth, also shows in the test that holds
+ * what the search reads to the tracked tree. A limit on how many lines of a file it answers
+ * would not show there, and nor would anything done to the lines after this call.
+ */
+function searchGit(cwd, paths, pattern) {
+  const ask = pattern === undefined ? ['-L', '-e', WORDS_NO_FILE_HOLDS] : ['-e', pattern];
+  return spawnSync('git', ['grep', '-I', '-z', '-n', '-E', ...ask, ...searchPathspec(paths)], { cwd, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+}
+
 /** The lines of the tracked files under `paths` (markdown left out) that match `pattern`, as `{ path, line, text }`. */
 function grep(cwd, pattern, paths) {
-  const listed = spawnSync('git', ['grep', '-I', '-n', '-z', '-E', pattern, '--', ...paths, ':(exclude,glob)**/*.md'],
-    { cwd, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+  const listed = searchGit(cwd, paths, pattern);
   // git grep answers 1 when nothing matches, and anything above that is a failure to search.
   assert.ok(listed.status === 0 || (listed.status === 1 && listed.stdout === ''), `git grep failed: ${listed.stderr}`);
   const rows = [];
@@ -471,7 +511,7 @@ function climbsOnlyInsideOwnPackage(side, other, { path, text }) {
   const climbs = [...text.matchAll(new RegExp(`([${QUOTES}])((?:\\.{1,2}[\\\\/]+)*\\.\\.[\\\\/]+${other}(?:[\\\\/][^${QUOTES}]*)?)\\1`, 'gu'))];
   if (climbs.length === 0 || !path.startsWith(own)) return false;
   // A climb the pattern above did not take whole (one with no closing quote on the line, say) is left for a person.
-  if (climbs.length !== [...text.matchAll(new RegExp(`\\.\\.[\\\\/]+${other}(?:[\\\\/${QUOTES}\\s]|$)`, 'gu'))].length) return false;
+  if (climbs.length !== [...text.matchAll(new RegExp(`\\.\\.[\\\\/]+${other}(?:[^A-Za-z0-9._-]|$)`, 'gu'))].length) return false;
   return climbs.every((climb) => IMPORTER.test(text.slice(0, climb.index))
     && posix.normalize(posix.join(posix.dirname(path), climb[2].replaceAll('\\', '/'))).startsWith(own));
 }
@@ -559,6 +599,52 @@ test('the search finds the ways one package could read the other, and leaves out
       + 'const tree = execFileSync("git", ["ls-tree", "-r", "--name-only", "HEAD"]);\nconst hits = execFileSync("git", ["grep", "-l", "plans", ":/"]);\n'
       + 'const up = execSync("git rev-parse --show-cdup");\nconst own = join(here, "apiary/src");\n'
       + 'const changed = execFileSync("git", ["-C", root, "diff", "--name-only", "HEAD~1"]);\nconst digit = "digit";\n',
+    // Git started through a shell string or by its path, beside words that only hold its letters.
+    'packages/web/scripts/shell.mjs': 'const changed = execSync("git diff --name-only HEAD~1", { encoding: "utf8" });\nconst dirty = execSync(`git status --porcelain`);\n'
+      + 'const shown = execFileSync("/usr/bin/git", ["show", "HEAD:x"]);\nconst packed = execSync("git archive HEAD packages | tar -x -C out");\n'
+      + 'const hub = "github";\nconst host = "git@example.test:repo.git";\nconst folder = join(root, ".git");\nconst plus = "git+https://example.test/repo";\n',
+    // A glob or a pattern under the packages folder, or one that climbs, written with a bracket or a question mark.
+    'packages/web/scripts/brackets.mjs': 'const sources = globSync("packages/[wa]*/src");\nconst inPackage = /^packages\\/[^/]+\\/src\\//u;\n'
+      + 'const one = globSync("packages/?eb/src/*.ts");\nconst up = globSync("../?pi/src/*.ts");\nconst upSet = globSync("../[a-z]pi/src/*.ts");\n',
+    // Extended globs, and patterns written with a dot or a class and a repeat, under the packages folder or climbing.
+    'packages/web/scripts/patterns.mjs': 'const either = globSync("packages/+(web|api)/src");\nconst notTypes = globSync("packages/!(types)/src");\nconst at = globSync("packages/@(web)/src");\n'
+      + 'const anySrc = /^packages\\/.+\\/src\\//u;\nconst word = /^packages\\/\\w+\\//u;\nconst made = new RegExp("^packages/.*/src/");\nconst nonSpace = /packages\\/\\S+/u;\n'
+      + 'const upNot = globSync("../!(web)/**");\nconst upPlus = globSync("../+(api|types)/src");\nconst upAt = globSync("../@(api)/src");\n',
+    // Git asked for its files or the top of the repository where git itself is not named in quotes.
+    'packages/web/scripts/wrapped.mjs': 'const tracked = run(GIT, ["ls-files"]);\nconst tree = run(GIT, ["ls-tree", "-r", "HEAD"]);\nconst top = run(GIT, ["rev-parse", "--show-toplevel"]);\n'
+      + 'const up = run(GIT, ["rev-parse", "--show-cdup"]);\nconst hits = await $`${git} grep -l plans`;\n',
+    // Git as a word of a command with no quote before it, by a path with a space in it, as git.exe, behind an
+    // escaped quote, at the end of its line, and before a tab. Prose that names it as a word is found too (a
+    // person says it is prose); a word that only holds its letters is not.
+    'packages/web/scripts/words.mjs': 'const moved = execSync("cd .. && git diff --name-only");\nconst piped = execSync("cat patch|git apply");\nconst sub = execSync("echo $(git rev-parse HEAD)");\n'
+      + 'const win = execFileSync("/opt/version control/bin/git.exe", ["status"]);\nconst quoted = execSync("\\"/usr/bin/git\\" status");\nconst broken = execSync(`git\n  status`);\n'
+      + 'const tabbed = execSync("git\tlog -1");\nconst said = "unknown (git could not say)";\nconst legit = "legit";\nconst suffix = "x.git";\nconst help = "then git will refuse";\n'
+      + 'const semi = execSync("cd ..;git status");\nconst amp = execSync("true&&git status");\n'
+      // Git after an opening bracket or a line end written out, and before the characters that end a word of a command.
+      + 'const group = execSync("(git diff --name-only)");\nconst which = execSync("which git; true");\nconst found = execSync("command -v git>/dev/null");\n'
+      + 'const inner = execSync("echo $(command -v git)");\nconst lines = execSync("cd ..\\ngit diff");\nconst piped2 = execSync("which git|head -1");\n'
+      + 'const back = execSync("which git&");\nconst no = "(legit)";\n',
+    // The same in a shell script and a YAML file, where a command stands without quotes.
+    'packages/web/scripts/release.sh': '#!/bin/sh\ngit diff --name-only HEAD~1\nchanged=$(git status --porcelain)\n/usr/bin/git fetch\n# git log\necho digit\n'
+      + 'if true; then\n\tgit pull\nfi\ndiff <(git show HEAD:x) y\n',
+    'packages/web/config/hooks.yml': 'run: git diff --stat\n# git log\ncommand: [git, diff]\nargs: [diff, git]\n',
+    // A glob after the first letters of a name, under the packages folder or climbing; a class with a repeat; and
+    // beside them a folder that only ends in the word, and a glob in a folder of the file's own package.
+    'packages/web/scripts/partial.mjs': 'const a = globSync("packages/a*/src/**/*.ts");\nconst b = globSync("packages/ap?/src");\nconst c = globSync("packages/a[p]i/src");\n'
+      + 'const up = globSync("../a*/package.json");\nconst upq = globSync("../ap?/src/*.ts");\nconst far = globSync("../../packages/a*/src");\n'
+      + 'const letters = /^packages\\/\\p{L}+\\//u;\nconst other = "runtime-packages/latest?v=2";\nconst own = globSync("../components/x.tsx");\n',
+    // A climb to the other package that ends in anything but more of a name: a glob, a semicolon, a pipe, a comma, a colon.
+    'packages/web/scripts/climbs.mjs': 'const all = globSync("../api*/src/**/*.ts");\nconst listed = execSync("cd ../api; ls src");\nconst count = execSync("ls ../api|wc -l");\n'
+      + 'const file = readFileSync("../api.ts", "utf8");\nconst apiary = "../apiary/src";\n',
+    'packages/web/config/paths.yml': 'paths: [../api, ../types]\n',
+    'packages/web/.env.search': 'SEARCH=../api:../types\n',
+    // An import of the web app's own folder beside a read that climbs to the same name: the line is kept.
+    'packages/web/src/pages/Mixed.tsx': 'vi.mock("../api/client.js"); const raw = readFileSync(here + "/../api/raw.ts", "utf8");\n',
+    // Every kind of text file is searched: a browser case, a shell script, and (for the API) a YAML file.
+    'packages/web/e2e/reader.spec.ts': 'const route = readFileSync("../api/src/routes/plans.ts", "utf8");\n',
+    'packages/web/scripts/build.sh': '#!/bin/sh\ncat ../api/package.json\n# cat ../api/notes\n',
+    'packages/api/config/services.yml': 'assets: ../web/public\n# ../web is the web app\n',
+    'packages/api/scripts/stat.mjs': 'const stat = execSync("git diff --stat origin/master -- .");\n',
     // A comment is a comment only where no code follows it, and a star-led line only inside a block comment.
     'packages/web/src/lib/comments.ts': '/* eslint-disable-next-line */ const text = readFileSync("../api/src/a.ts", "utf8");\n/** @type {string} */ const typed = read("../api/src/b.ts");\n'
       + '/* packages/api/src/c.ts is the server\'s side */\n/**\n * See packages/api/src/d.ts.\n */\nconst note = `\n* read ../api/src/e.ts\n`;\n'
@@ -585,22 +671,38 @@ test('the search finds the ways one package could read the other, and leaves out
   }, 'files that do and do not read across the two packages');
   assert.deepEqual(linesOf(crossReadCandidates(repo.root, 'web')), {
     'packages/web/.env.example': [2],
+    'packages/web/.env.search': [1],
+    'packages/web/config/hooks.yml': [1, 3, 4],
+    'packages/web/config/paths.yml': [1],
+    'packages/web/e2e/reader.spec.ts': [1],
     'packages/web/index.html': [2],
+    'packages/web/scripts/brackets.mjs': [1, 2, 3, 4, 5],
+    'packages/web/scripts/build.sh': [2],
+    'packages/web/scripts/climbs.mjs': [1, 2, 3],
     'packages/web/scripts/joined.mjs': [1, 2, 3, 4, 5, 7],
+    'packages/web/scripts/partial.mjs': [1, 2, 3, 4, 5, 6, 7],
+    'packages/web/scripts/patterns.mjs': [1, 2, 3, 4, 5, 6, 7, 8, 9, 10],
+    'packages/web/scripts/release.sh': [2, 3, 4, 8, 10],
     'packages/web/scripts/segments.mjs': [1],
+    'packages/web/scripts/shell.mjs': [1, 2, 3, 4],
     'packages/web/scripts/walk.mjs': [1, 2, 3, 4, 5],
+    'packages/web/scripts/words.mjs': [1, 2, 3, 4, 5, 6, 8, 9, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21],
+    'packages/web/scripts/wrapped.mjs': [1, 2, 3, 4, 5],
     'packages/web/src/__tests__/guard.test.ts': [1],
     'packages/web/src/lib/comments.ts': [1, 2, 8, 11, 13],
     'packages/web/src/lib/fields.ts': [2],
     'packages/web/src/lib/names.ts': [1, 2],
     'packages/web/src/pages/Loose.tsx': [1, 2],
+    'packages/web/src/pages/Mixed.tsx': [1],
     'packages/web/src/pages/__tests__/far.test.ts': [1],
     'packages/web/src/pages/__tests__/sheet.test.tsx': [1],
     'packages/web/src/styles/logo.css': [1],
   });
   assert.deepEqual(linesOf(crossReadCandidates(repo.root, 'api')), {
     'Dockerfile': [1],
+    'packages/api/config/services.yml': [1],
     'packages/api/scripts/fonts.py': [1],
+    'packages/api/scripts/stat.mjs': [1],
     'packages/api/src/__tests__/tokens.test.ts': [1],
     'packages/api/src/scripts/assets.ts': [2, 3],
   });
@@ -613,9 +715,19 @@ test('the search finds the ways one package could read the other, and leaves out
     'packages/api/src/scripts/assets.ts': { why: 'one of its two lines looked at', lines: ['"web",'] },
     'packages/api/scripts/fonts.py': { why: 'looked at before it changed', lines: ['"""Copies packages/web/src/styles."""'] },
   };
-  assert.deepEqual(unreviewedCandidates(found, known), ['packages/api/scripts/fonts.py:1: """Copies packages/web/src/fonts."""',
+  assert.deepEqual(unreviewedCandidates(found, known), ['packages/api/config/services.yml:1: assets: ../web/public', 'packages/api/scripts/fonts.py:1: """Copies packages/web/src/fonts."""',
+    'packages/api/scripts/stat.mjs:1: const stat = execSync("git diff --stat origin/master -- .");',
     'packages/api/src/__tests__/tokens.test.ts:1: const css = readFileSync("../web/src/styles/tokens.css", "utf8");', 'packages/api/src/scripts/assets.ts:2: "packages",']);
   assert.deepEqual(goneCandidates(found, known), ['packages/api/scripts/fonts.py: """Copies packages/web/src/styles."""']);
+
+  // A listed line passes only a found line with exactly its words: a longer line that holds them is a new line.
+  const TOKENS = 'packages/api/src/__tests__/tokens.test.ts';
+  const shorter = { [TOKENS]: { why: 'the same read, listed without its second argument', lines: ['const css = readFileSync("../web/src/styles/tokens.css"'] } };
+  assert.deepEqual(unreviewedCandidates(found, shorter).filter((line) => line.startsWith(TOKENS)), [`${TOKENS}:1: const css = readFileSync("../web/src/styles/tokens.css", "utf8");`]);
+  assert.deepEqual(goneCandidates(found, shorter), [`${TOKENS}: const css = readFileSync("../web/src/styles/tokens.css"`]);
+  // Nor does a listed line pass a found line that is only a part of it.
+  const longer = { [TOKENS]: { why: 'the same read, listed with words after it', lines: ['const css = readFileSync("../web/src/styles/tokens.css", "utf8"); // and more'] } };
+  assert.deepEqual(unreviewedCandidates(found, longer).filter((line) => line.startsWith(TOKENS)), [`${TOKENS}:1: const css = readFileSync("../web/src/styles/tokens.css", "utf8");`]);
 
   // A listed line passes one line with its words. A second line with the same words is a new line.
   const twice = repository('package-readers-twice-'); t.after(twice.cleanup);
@@ -634,27 +746,239 @@ test('the search finds the ways one package could read the other, and leaves out
 const READ_BY_EVERY_JOB = Object.freeze({ web: 'packages/web/package.json', api: 'packages/api/package.json' });
 const sideOfFile = (path) => (path === 'Dockerfile' || path.startsWith('packages/api/') ? 'api' : path.startsWith('packages/web/') ? 'web' : null);
 
-test('the list of lines that have been looked at says why for every file, and every read it names is kept out of both paths', () => {
-  const named = { web: new Set(), api: new Set() };
-  for (const [path, entry] of Object.entries(KNOWN_READS)) {
-    const side = sideOfFile(path);
-    assert.ok(side !== null, `${path}: a file of the web app, of the API, or the Dockerfile`);
-    assert.ok(typeof entry.why === 'string' && entry.why.length >= 20, `${path}: a reason`);
-    assert.ok(Array.isArray(entry.lines) && entry.lines.length > 0 && entry.lines.every((line) => typeof line === 'string' && line === line.trim() && line !== ''), `${path}: its lines`);
-    assert.deepEqual(Object.keys(entry).filter((key) => !['why', 'reads', 'lines'].includes(key)), [], `${path}: no other key`);
-    if (entry.reads === undefined) continue;
-    assert.ok(Array.isArray(entry.reads) && entry.reads.length > 0, `${path}: what it reads`);
-    // A file of one side reads the other side's package, and the rule must name exactly that path.
-    for (const read of entry.reads) {
-      assert.ok(LEFT_IN_FULL_SCOPE[OTHER[side]].includes(read), `${path} reads ${read}, which LEFT_IN_FULL_SCOPE.${OTHER[side]} in package-scope.mjs does not name`);
-      assert.equal(packageSideOf(read.endsWith('/') ? `${read}any-file.ts` : read), null, read);
-      named[OTHER[side]].add(read);
+// What says, on the line itself, that a relative path is read from its own file's folder: joined
+// to that folder straight before it, or made a URL of that file, and of nothing more, straight
+// after it. The line is taken at its word in one thing it cannot show: that `resolve` and `join`
+// are node:path's. A folder the file names for itself (`__dirname`, a constant) is not taken so.
+const JOINED_TO_ITS_FOLDER = /\b(?:resolve|join)\s*\(\s*import\.meta\.dirname\s*,\s*$/u;
+const URL_OF_ITS_FILE = Object.freeze({ before: /\bURL\s*\(\s*$/u, after: /^\s*,\s*import\.meta\.url\s*\)/u });
+
+/**
+ * The paths of the other package that a line of `path` names outright.
+ * - `climbed`: at the end of a quoted relative path that climbs to it. An import, and a path the
+ *   line itself joins to its file's folder or makes a URL of its file, is read from that folder
+ *   alone. Any other is read from there and from its package's folder (where a package's tests
+ *   run): a glob handed to the bundler is among those, since this test does not know where the
+ *   bundler reads it from. A climb that lands inside the file's own package, such as the web
+ *   app's own `api` folder, names nothing here.
+ * - `spelt`: after `packages/<other>`, tidied of `.` and `..`. A name that a glob or a pattern
+ *   cuts short names the folder it lies in. In the Dockerfile only what a COPY takes counts, not
+ *   where it puts it.
+ * - `quoted`: of those, the ones that open a quoted string with no space in it: a path or a glob,
+ *   not a sentence.
+ * Nothing else names a path here: one put together from parts, one that stands unquoted or
+ * inside a longer string (a command, a path reached through another folder), or a climb from a
+ * folder held in a variable. Those are the search's stated limit, left to the file's reason.
+ */
+function namedTargets(path, text) {
+  const side = sideOfFile(path), other = OTHER[side], inOther = (landed) => landed === `packages/${other}` || landed.startsWith(`packages/${other}/`);
+  const tidy = (landed) => posix.normalize(landed).replace(/\/$/u, '');
+  if (path === 'Dockerfile') return { climbed: [], quoted: [], spelt: dockerfileInstructions(text).contextSources.map((source) => tidy(`/${source}`).slice(1)).filter(inOther) };
+  const climbed = new Set(), quoted = new Set(), spelt = new Set();
+  for (const climb of text.matchAll(new RegExp(`([${QUOTES}])((?:\\.{1,2}[\\\\/]+)*\\.\\.[\\\\/]+${other}(?:[\\\\/][^${QUOTES}]*)?)\\1`, 'gu'))) {
+    const before = text.slice(0, climb.index), after = text.slice(climb.index + climb[0].length);
+    const fromItsFile = IMPORTER.test(before) || JOINED_TO_ITS_FOLDER.test(before) || (URL_OF_ITS_FILE.before.test(before) && URL_OF_ITS_FILE.after.test(after));
+    for (const from of fromItsFile ? [posix.dirname(path)] : [posix.dirname(path), `packages/${side}`]) {
+      const landed = tidy(posix.join(from, climb[2].replaceAll('\\', '/')));
+      if (inOther(landed)) climbed.add(landed);
     }
   }
+  for (const found of text.matchAll(new RegExp(`packages/${other}(?![A-Za-z0-9_-]|\\.[A-Za-z0-9_-])((?:/[A-Za-z0-9._-]+)*)`, 'gu'))) {
+    const end = found.index + found[0].length;
+    // A name cut short by a glob or a pattern could be any name of its folder; the package's own name is kept whole.
+    const cutShort = found[1] !== '' && '*?[{$(+@!\\|'.includes(text[end] ?? ' ');
+    const landed = tidy(cutShort ? posix.dirname(found[0]) : found[0]);
+    if (!inOther(landed)) continue;
+    spelt.add(landed);
+    // The string may reach the packages folder from where it stands: `./`, `../../` or a slash before it.
+    const lead = /(?:\.{0,2}\/)*$/u.exec(text.slice(0, found.index))[0].length;
+    const open = text[found.index - lead - 1] ?? ' ', close = QUOTES.includes(open) ? text.indexOf(open, end) : -1;
+    if (close !== -1 && !/\s/u.test(text.slice(end, close))) quoted.add(landed);
+  }
+  return { climbed: [...climbed], quoted: [...quoted], spelt: [...spelt] };
+}
+
+/** Whether `target` is one of `reads`, or lies in a folder that is (a folder is written with a slash at its end). */
+const amongReads = (target, reads) => reads.some((read) => (read.endsWith('/') ? `${target}/`.startsWith(read) : target === read));
+
+/**
+ * What is wrong between a file's listed lines and its `reads`, as sentences; none when they agree.
+ * - A path of the other package that a listed line climbs to, or holds as a quoted string by
+ *   itself, must be among the file's reads, whatever the file's reason says: such a line is a read.
+ * - In a file that names reads, a path a listed line spells out anywhere under the other package
+ *   must be among them too, and every read must be named by one of its lines.
+ * So a read written in one of those ways cannot move to another file or folder, or join the list,
+ * without its path being named. A file listed as reading nothing may still hold a path of the
+ * other package in any other way (in a sentence, unquoted, inside a longer string, put together
+ * from parts): there its reason is what a person reads.
+ */
+function readsAtOdds(path, entry) {
+  const reads = entry.reads ?? [], odds = [];
+  const named = entry.lines.map((line) => namedTargets(path, line));
+  const all = named.flatMap(({ climbed, quoted, spelt }) => [...climbed, ...quoted, ...(entry.reads === undefined ? [] : spelt)]);
+  for (const target of new Set(all)) if (!amongReads(target, reads)) odds.push(`a listed line names ${target}, which is not among the file's reads`);
+  for (const read of reads) if (!all.some((target) => amongReads(target, [read]))) odds.push(`no listed line names ${read}, which is among the file's reads`);
+  return odds;
+}
+
+/**
+ * What is wrong with a list of lines that have been looked at, held against the paths the rule
+ * keeps out of both paths (`left`), as sentences; none for a list that holds.
+ */
+function listAtOdds(known, left = LEFT_IN_FULL_SCOPE) {
+  const odds = [], named = { web: new Set(), api: new Set() };
+  for (const [path, entry] of Object.entries(known)) {
+    const side = sideOfFile(path);
+    if (side === null) { odds.push(`${path}: not a file of the web app, of the API, or the Dockerfile`); continue; }
+    if (typeof entry.why !== 'string' || entry.why.length < 20) odds.push(`${path}: no reason of twenty letters or more`);
+    const unknown = Object.keys(entry).filter((key) => !['why', 'reads', 'lines'].includes(key));
+    if (unknown.length > 0) odds.push(`${path}: a key the list does not know (${unknown.join(', ')})`);
+    if (!Array.isArray(entry.lines) || entry.lines.length === 0 || !entry.lines.every((line) => typeof line === 'string' && line === line.trim() && line !== '')) {
+      odds.push(`${path}: its lines are not a list of whole lines, each without the space around it`);
+      continue;
+    }
+    if (entry.reads !== undefined) {
+      if (!Array.isArray(entry.reads) || entry.reads.length === 0) { odds.push(`${path}: what it reads is not a list of paths`); continue; }
+      // A file of one side reads the other side's package, and the rule must name exactly that path and keep it out.
+      for (const read of entry.reads) {
+        const onASide = packageSideOf(read.endsWith('/') ? `${read}any-file.ts` : read);
+        if (!left[OTHER[side]].includes(read)) odds.push(`${path} reads ${read}, which LEFT_IN_FULL_SCOPE.${OTHER[side]} in package-scope.mjs does not name`);
+        else if (onASide !== null) odds.push(`${path} reads ${read}, which the rule puts on the ${onASide} side all the same`);
+        named[OTHER[side]].add(read);
+      }
+    }
+    // What a file's listed lines name outright agrees with what the file is said to read.
+    odds.push(...readsAtOdds(path, entry).map((odd) => `${path}: ${odd}`));
+  }
   // And nothing is kept out without a reader that the list names: when the last reader of a path goes, so does the path.
-  for (const [side, lefts] of Object.entries(LEFT_IN_FULL_SCOPE))
-    assert.deepEqual(lefts.filter((left) => left !== READ_BY_EVERY_JOB[side] && !named[side].has(left)), [], `LEFT_IN_FULL_SCOPE.${side}: paths no listed line reads`);
-  assert.ok(LEFT_IN_FULL_SCOPE.web.includes(READ_BY_EVERY_JOB.web) && LEFT_IN_FULL_SCOPE.api.includes(READ_BY_EVERY_JOB.api));
+  for (const [side, lefts] of Object.entries(left)) {
+    for (const kept of lefts) if (kept !== READ_BY_EVERY_JOB[side] && !named[side].has(kept)) odds.push(`LEFT_IN_FULL_SCOPE.${side} names ${kept}, which no listed line reads`);
+    if (!lefts.includes(READ_BY_EVERY_JOB[side])) odds.push(`LEFT_IN_FULL_SCOPE.${side} does not name ${READ_BY_EVERY_JOB[side]}, which every job reads`);
+  }
+  return odds;
+}
+
+test('a listed line that names a path of the other package outright is held to its file\'s reads', () => {
+  const GUARD = 'packages/web/src/__tests__/guard.test.ts';
+  const NOTHING = { climbed: [], quoted: [], spelt: [] };
+  // A climb is read from the package's folder and from the file's own: one of the two lands in the API here.
+  assert.deepEqual(namedTargets(GUARD, '"../api/emails",'), { ...NOTHING, climbed: ['packages/api/emails'] });
+  assert.deepEqual(namedTargets('packages/web/src/lib/__tests__/ortho.test.ts', 'const route = readFileSync(resolve(import.meta.dirname, "../../../../api/src/routes/plans.ts"), "utf8");'),
+    { ...NOTHING, climbed: ['packages/api/src/routes/plans.ts'] });
+  // The web app's own api folder, and a word that is only a word, name nothing in the API.
+  assert.deepEqual(namedTargets('packages/web/src/pages/Desk.tsx', 'import { get } from "../api/client.js";'), NOTHING);
+  assert.deepEqual(namedTargets('packages/web/src/lib/names.ts', 'export const source = "api";'), NOTHING);
+  // A path the line itself reads from its own file is read from there alone: the web app's own api folder again.
+  const OWN = 'packages/web/src/__tests__/own.test.ts';
+  assert.deepEqual(namedTargets(OWN, 'const src = readFileSync(resolve(import.meta.dirname, "../api/client.ts"), "utf8");'), NOTHING);
+  assert.deepEqual(namedTargets(OWN, 'const src = readFileSync(path.join(import.meta.dirname, "../api/client.ts"), "utf8");'), NOTHING);
+  assert.deepEqual(namedTargets(OWN, 'const worker = new Worker(new URL("../api/x.worker.ts", import.meta.url));'), NOTHING);
+  // Nothing else says so: a path with no base; the file's folder handed to anything but a join; another
+  // argument between the two; a folder the file names for itself; a URL from another base, or from one that
+  // only begins with the file's; anything else made with the file's URL; and a glob handed to the bundler.
+  for (const line of ['const src = readFileSync("../api/client.ts", "utf8");', 'const rel = relative(import.meta.dirname, "../api/client.ts");',
+    'const src = resolve(import.meta.dirname, "..", "../api/client.ts");', 'const src = readFileSync(join(__dirname, "../api/client.ts"), "utf8");',
+    'const url = new URL("../api/client.ts", base);', 'const url = new URL("../api/client.ts", import.meta.url + "/../../..");',
+    'const url = new URL("../api/client.ts", import.meta.url.replace(/src\\/.*$/u, ""));', 'const url = fetch("../api/client.ts", import.meta.url);'])
+    assert.deepEqual(namedTargets(OWN, line), { ...NOTHING, climbed: ['packages/api/client.ts'] }, line);
+  // A climb that nothing ties to its file is read from the file's folder too, not from the package's alone.
+  assert.deepEqual(namedTargets('packages/web/src/styles/logo.css', '#logo { background: url("../../../api/assets/logo.svg"); }'), { ...NOTHING, climbed: ['packages/api/assets/logo.svg'] });
+  assert.deepEqual(namedTargets(OWN, 'const found = import.meta.glob("../api/*.ts");'), { ...NOTHING, climbed: ['packages/api/*.ts'] });
+  // A path spelt out, by the API of the web app: a quoted string that is nothing but the path, or a glob
+  // under it, is named outright; a path in segments names nothing; a neighbour's name is not the package's.
+  const ASSETS = 'packages/api/src/scripts/assets.ts';
+  assert.deepEqual(namedTargets(ASSETS, '"packages/web/public/splats/reception",'), { climbed: [], quoted: ['packages/web/public/splats/reception'], spelt: ['packages/web/public/splats/reception'] });
+  assert.deepEqual(namedTargets(ASSETS, 'const text = readFileSync(resolve(root, "./packages/web/src/data/rooms.ts"), "utf8");'),
+    { climbed: [], quoted: ['packages/web/src/data/rooms.ts'], spelt: ['packages/web/src/data/rooms.ts'] });
+  assert.deepEqual(namedTargets(ASSETS, 'const text = readFileSync(resolve(here, "../../packages/web/src/data/rooms.ts"), "utf8");').quoted, ['packages/web/src/data/rooms.ts']);
+  assert.deepEqual(namedTargets(ASSETS, '"web",'), NOTHING);
+  assert.deepEqual(namedTargets(ASSETS, '"packages/webhooks/src",'), NOTHING);
+  // A file beside the packages whose name only begins with the package's is not the package; a sentence that ends at the package's name is.
+  assert.deepEqual(namedTargets(ASSETS, '"packages/web.config.json",'), NOTHING);
+  assert.deepEqual(namedTargets(ASSETS, '// the web app lives in packages/web.'), { ...NOTHING, spelt: ['packages/web'] });
+  // A sentence that holds such a path is not the path: there the file's reason is what a person reads.
+  assert.deepEqual(namedTargets(ASSETS, 'throw new Error("packages/web/src/data/rooms.ts was not found");'), { ...NOTHING, spelt: ['packages/web/src/data/rooms.ts'] });
+  // A path is tidied of its climbs, and a name that a glob cuts short names the folder it lies in.
+  assert.deepEqual(namedTargets(ASSETS, '"packages/web/public/splats/reception/../grand-hall",').quoted, ['packages/web/public/splats/grand-hall']);
+  assert.deepEqual(namedTargets(ASSETS, '"packages/web/public/splats/reception*/0_0.sog",').quoted, ['packages/web/public/splats']);
+  assert.deepEqual(namedTargets(ASSETS, 'const all = globSync("packages/web*/src");').quoted, ['packages/web']);
+  // Every character a glob or a pattern cuts a name short with.
+  for (const cut of '*?[{$(+@!\\|') assert.deepEqual(namedTargets(ASSETS, `"packages/web/public/splats/reception${cut}x/0.sog",`).quoted, ['packages/web/public/splats'], cut);
+  assert.deepEqual(namedTargets(ASSETS, '"packages/web/../api/src",'), NOTHING);
+  // The Dockerfile: what a COPY takes, not where it puts it.
+  assert.deepEqual(namedTargets('Dockerfile', 'COPY packages/web/package.json ./packages/web/'), { ...NOTHING, spelt: ['packages/web/package.json'] });
+
+  const reads = ['packages/api/emails/', 'packages/api/src/services/email-templates.tsx'];
+  const lines = ['"../api/emails",', '"../api/src/services/email-templates.tsx",'];
+  assert.deepEqual(readsAtOdds(GUARD, { why: 'the claim guard scans these', reads, lines }), []);
+  // A new read listed beside the others without its path.
+  assert.deepEqual(readsAtOdds(GUARD, { why: 'the claim guard scans these', reads, lines: [...lines, '"../api/src/server.ts",'] }),
+    ['a listed line names packages/api/src/server.ts, which is not among the file\'s reads']);
+  // A read that has moved to another folder, its line listed again and its path left as it was.
+  assert.deepEqual(readsAtOdds(GUARD, { why: 'the claim guard scans these', reads, lines: ['"../api/emails-v2",', lines[1]] }),
+    ['a listed line names packages/api/emails-v2, which is not among the file\'s reads', 'no listed line names packages/api/emails/, which is among the file\'s reads']);
+  // A read listed under a reason, with no reads at all.
+  assert.deepEqual(readsAtOdds(GUARD, { why: 'said to be only a message', lines: ['"../api/src/server.ts",'] }),
+    ['a listed line names packages/api/src/server.ts, which is not among the file\'s reads']);
+  // A message that spells a path out, in a file that reads nothing: its reason stands.
+  assert.deepEqual(readsAtOdds('packages/api/scripts/fonts.py', { why: 'a script no job runs', lines: ['"""Copies packages/web/src/fonts."""'] }), []);
+  // A read spelt out whole, in a file listed as reading nothing: the path is named whatever the reason says.
+  assert.deepEqual(readsAtOdds('packages/api/src/__tests__/rooms.test.ts', { why: 'said to be only a message', lines: ['const text = readFileSync(resolve(root, "packages/web/src/data/rooms.ts"), "utf8");'] }),
+    ['a listed line names packages/web/src/data/rooms.ts, which is not among the file\'s reads']);
+  // A listed line whose path climbs away from the folder that is read, or globs beside it.
+  const RECEPTION = { why: 'the reception room\'s files', reads: ['packages/web/public/splats/reception/'] };
+  assert.deepEqual(readsAtOdds(ASSETS, { ...RECEPTION, lines: ['"packages/web/public/splats/reception",'] }), []);
+  assert.deepEqual(readsAtOdds(ASSETS, { ...RECEPTION, lines: ['"packages/web/public/splats/reception/../grand-hall",'] }),
+    ['a listed line names packages/web/public/splats/grand-hall, which is not among the file\'s reads', 'no listed line names packages/web/public/splats/reception/, which is among the file\'s reads']);
+  assert.deepEqual(readsAtOdds(ASSETS, { ...RECEPTION, lines: ['"packages/web/public/splats/reception*/0_0.sog",'] }),
+    ['a listed line names packages/web/public/splats, which is not among the file\'s reads', 'no listed line names packages/web/public/splats/reception/, which is among the file\'s reads']);
+  // In a file that names reads, a path spelt out anywhere is held to them: a second copy, a path inside a sentence.
+  assert.deepEqual(readsAtOdds('Dockerfile', { why: 'the image installs from every manifest', reads: ['packages/web/package.json'],
+    lines: ['COPY packages/web/package.json ./packages/web/', 'COPY packages/web/vercel.json ./packages/web/'] }), ['a listed line names packages/web/vercel.json, which is not among the file\'s reads']);
+  assert.deepEqual(readsAtOdds(ASSETS, { ...RECEPTION, lines: ['"packages/web/public/splats/reception",', 'throw new Error("packages/web/src/data/rooms.ts was not found");'] }),
+    ['a listed line names packages/web/src/data/rooms.ts, which is not among the file\'s reads']);
+  // The web app's own api folder, read from the file that names it: a line that can be listed with its reason.
+  assert.deepEqual(readsAtOdds(OWN, { why: 'reads the web app\'s own API client', lines: ['const src = readFileSync(resolve(import.meta.dirname, "../api/client.ts"), "utf8");'] }), []);
+  // A folder among the reads covers a file in it, and a file does not cover its neighbour.
+  assert.equal(amongReads('packages/api/emails/welcome.tsx', reads), true);
+  assert.equal(amongReads('packages/api/emails-v2', reads), false);
+  assert.equal(amongReads('packages/api/src/services/email-templates.tsx.bak', reads), false);
+});
+
+test('the list of lines that have been looked at says why for every file, and every read it names is kept out of both paths', () => {
+  assert.deepEqual(listAtOdds(KNOWN_READS), [], 'In .github/scripts/package-scope.known-reads.json. Where a listed line is said to name a path of the other package that it does not read:\n'
+    + '- a path read from the file\'s own folder says so on its line: `resolve(import.meta.dirname, ...)` or `join(import.meta.dirname, ...)` of node:path, or `new URL(..., import.meta.url)`;\n'
+    + '- a glob handed to the bundler is written with the bundler\'s alias or from its root, not as a climb;\n'
+    + '- a quoted path that is only data (a name in a message, a pattern to leave out) cannot be listed with a reason: say it in a sentence or put it together from its parts, which review then holds.');
+
+  // The check itself, on a small list of its own that is wrong in each way it knows.
+  const GUARD = 'packages/web/src/__tests__/guard.test.ts', WORD = 'packages/web/src/lib/names.ts';
+  const guard = { why: 'the claim guard scans these templates', reads: ['packages/api/emails/'], lines: ['"../api/emails",'] };
+  const word = { why: 'a word that is not a path into the API', lines: ['export const source = "api";'] };
+  const left = { web: ['packages/web/package.json'], api: ['packages/api/package.json', 'packages/api/emails/'] };
+  const wrong = (changed, kept = left) => listAtOdds({ [GUARD]: guard, [WORD]: word, ...changed }, kept);
+  assert.deepEqual(wrong({}), []);
+  assert.deepEqual(wrong({ 'tools/lint/reader.mjs': word }), ['tools/lint/reader.mjs: not a file of the web app, of the API, or the Dockerfile']);
+  for (const why of ['too short', undefined, Array(20).fill('x')])
+    assert.deepEqual(wrong({ [WORD]: { ...word, why } }), [`${WORD}: no reason of twenty letters or more`], String(why));
+  assert.deepEqual(wrong({ [WORD]: { ...word, note: 'kept for later' } }), [`${WORD}: a key the list does not know (note)`]);
+  for (const lines of [[], 'export const source = "api";', [' export const source = "api";'], [''], [7]])
+    assert.deepEqual(wrong({ [WORD]: { ...word, lines } }), [`${WORD}: its lines are not a list of whole lines, each without the space around it`], JSON.stringify(lines));
+  for (const reads of [[], 'packages/api/emails/'])
+    assert.deepEqual(wrong({ [WORD]: { ...word, reads } }), [`${WORD}: what it reads is not a list of paths`], JSON.stringify(reads));
+  // A read the rule does not name, and one it names in the list of paths but would still put on a side.
+  const more = { ...guard, reads: [...guard.reads, 'packages/api/src/server.ts'], lines: [...guard.lines, '"../api/src/server.ts",'] };
+  assert.deepEqual(wrong({ [GUARD]: more }), [`${GUARD} reads packages/api/src/server.ts, which LEFT_IN_FULL_SCOPE.api in package-scope.mjs does not name`]);
+  assert.deepEqual(wrong({ [GUARD]: more }, { ...left, api: [...left.api, 'packages/api/src/server.ts'] }), [`${GUARD} reads packages/api/src/server.ts, which the rule puts on the api side all the same`]);
+  // The same for a folder: the rule is asked about a file in it.
+  const folder = { ...guard, reads: [...guard.reads, 'packages/api/src/routes/'], lines: [...guard.lines, '"../api/src/routes",'] };
+  assert.deepEqual(wrong({ [GUARD]: folder }, { ...left, api: [...left.api, 'packages/api/src/routes/'] }), [`${GUARD} reads packages/api/src/routes/, which the rule puts on the api side all the same`]);
+  // What a file's listed lines name outright agrees with what the file is said to read.
+  assert.deepEqual(wrong({ [GUARD]: { ...guard, lines: [...guard.lines, '"../api/src/server.ts",'] } }), [`${GUARD}: a listed line names packages/api/src/server.ts, which is not among the file's reads`]);
+  // Nothing is kept out without a reader that the list names: when the last reader of a path goes, so does the path.
+  assert.deepEqual(listAtOdds({ [WORD]: word }, left), ['LEFT_IN_FULL_SCOPE.api names packages/api/emails/, which no listed line reads']);
+  // And each package's manifest, which every job reads, is always kept out.
+  assert.deepEqual(wrong({}, { ...left, web: [] }), ['LEFT_IN_FULL_SCOPE.web does not name packages/web/package.json, which every job reads']);
 });
 
 test('neither package reads the other beyond what the rule keeps out of both paths: no line that could is new', () => {
@@ -667,7 +991,7 @@ test('neither package reads the other beyond what the rule keeps out of both pat
     + 'if its words came back as a read. If it was the last reader of a path, take that path out of LEFT_IN_FULL_SCOPE too.');
   const unreviewed = unreviewedCandidates(found);
   assert.deepEqual(unreviewed, [], 'These lines could be one package reading the other: they name the other package or the packages folder, '
-    + `climb to the other package by a relative path, or start git. Nobody has looked at them yet:\n  ${unreviewed.join('\n  ')}\n`
+    + `climb to the other package by a relative path, or name git as a program. Nobody has looked at them yet:\n  ${unreviewed.join('\n  ')}\n`
     + 'A pull request that changes only the web app skips the API\'s jobs, and one that changes only the API skips the web app\'s tests, '
     + 'the browser jobs and the GPU scope job, so neither side\'s jobs may read what the other side\'s pull request can change.\n'
     + 'If a line is such a read, name the file or folder it reads in LEFT_IN_FULL_SCOPE in .github/scripts/package-scope.mjs, so that a change '
@@ -696,8 +1020,6 @@ test('every path the rule keeps out of both paths is in the tracked tree', () =>
 // The kinds of file that are binary and hold no code: pictures, sound, film, fonts, models and
 // splats, and a few others. A new kind of asset is added here when the first file of it arrives.
 const BINARY_KIND = /\.(?:png|jpe?g|webp|gif|avif|ico|bmp|tiff?|heic|mp3|wav|ogg|m4a|flac|aac|opus|mp4|webm|mov|woff2?|ttf|otf|eot|glb|bin|sog|splat|ply|spz|ksplat|ktx2|hdr|exr|basis|drc|pdf|zip|gz|br|wasm)$/iu;
-// Words no file holds: asked for the files WITHOUT them, git names every file it reads as text.
-const WORDS_NO_FILE_HOLDS = ['no', 'file', 'holds', 'this', 'line', '7f3a9c'].join('-');
 
 /** The first bytes of a file: as many as git looks at to tell a binary file from a text one. */
 function startOf(path, length = 8000) {
@@ -766,22 +1088,61 @@ test('the search reads every text file of both packages: git passes none over as
     + 'byte in its first 8,000 bytes (an encoding other than UTF-8, or a stray byte).');
 });
 
-/** The sources each COPY or ADD of a Dockerfile takes from the build context, and its other instructions. */
+/** The tracked files under `paths` that the search reads, asked of git by the search's own call. */
+function filesSearched(cwd, paths) {
+  const read = searchGit(cwd, paths);
+  assert.ok((read.status === 0 || read.status === 1) && read.stderr === '', `git grep failed: ${read.stderr}`);
+  return read.stdout.split('\u0000').filter(Boolean);
+}
+
+test('the search reads every tracked text file of both packages and the Dockerfile, markdown alone left out', () => {
+  // The search could be narrowed (a folder or a kind of file left out, at its roots or in its
+  // call of git) and every fixture still pass. So its roots are said again here, and what it
+  // reads is held to the tracked tree: every file under them that git does not pass over as
+  // binary, less markdown, and no other file.
+  assert.deepEqual(SEARCHED, { web: ['packages/web'], api: ['packages/api', 'Dockerfile'] });
+  for (const side of ['web', 'api']) {
+    const searched = new Set(filesSearched(ROOT, SEARCHED[side]));
+    const binary = new Set(passedOverAsBinary(ROOT, SEARCHED[side]));
+    const owed = new Set(trackedUnder(SEARCHED[side]).filter((path) => !binary.has(path) && !path.endsWith('.md')));
+    assert.ok(owed.size > 100, `${side}: its text files`);
+    // Only the first few of either kind are shown: the lists are long.
+    assert.deepEqual({ notSearched: [...owed].filter((path) => !searched.has(path)).slice(0, 10), searchedBeyond: [...searched].filter((path) => !owed.has(path)).slice(0, 10) },
+      { notSearched: [], searchedBeyond: [] }, `the files the search for one package reading the other reads on the ${side} side`);
+  }
+});
+
+/**
+ * The sources each COPY or ADD of a Dockerfile takes from the build context, its other
+ * instructions, and the copies it takes from anything but one of its own stages.
+ */
 function dockerfileInstructions(text) {
   const joined = text.split('\r\n').join('\n').replace(/\\\n/gu, ' ');
-  const contextSources = [], others = [];
+  const contextSources = [], others = [], fromElsewhere = [], stages = [];
   for (const line of joined.split('\n').map((row) => row.trim())) {
     if (line === '' || line.startsWith('#')) continue;
+    // Each FROM opens a stage, known by its number and, where it has one, by its name.
+    const stage = /^FROM\s+(?:--\S+\s+)*\S+(?:\s+AS\s+(\S+))?\s*$/iu.exec(line);
+    if (stage !== null) stages.push((stage[1] ?? '').toLowerCase());
     const copy = /^(?:COPY|ADD)\s+(.+)$/iu.exec(line);
     if (copy === null) { others.push(line); continue; }
     const words = copy[1].split(/\s+/u);
     const flags = words.filter((word) => word.startsWith('--'));
     const paths = words.filter((word) => !word.startsWith('--'));
     assert.ok(paths.length >= 2 && !copy[1].includes('['), `a COPY this test can read: ${line}`);
-    if (flags.some((flag) => /^--from=/iu.test(flag))) continue;
+    const from = flags.map((flag) => /^--from=(.*)$/iu.exec(flag)?.[1]).find((value) => value !== undefined);
+    if (from !== undefined) {
+      // Taken from a stage of this file, which holds its base and what its own instructions put
+      // there. Any other name is a build context or an image, and could hold anything. A stage's
+      // base is an image too, unless the build line names a context for it, and a context named
+      // there would also stand in for a stage of its name: the workflow test below refuses one.
+      const aStage = /^\d+$/u.test(from) ? Number(from) < stages.length : from !== '' && stages.includes(from.toLowerCase());
+      if (!aStage) fromElsewhere.push(line);
+      continue;
+    }
     contextSources.push(...paths.slice(0, -1));
   }
-  return { contextSources, others };
+  return { contextSources, others, fromElsewhere };
 }
 
 /**
@@ -800,7 +1161,7 @@ function takesTheWebApp(source) {
 }
 
 test('the API image takes nothing of the web app but its manifest', () => {
-  const { contextSources, others } = dockerfileInstructions(readFileSync(join(ROOT, 'Dockerfile'), 'utf8'));
+  const { contextSources, others, fromElsewhere } = dockerfileInstructions(readFileSync(join(ROOT, 'Dockerfile'), 'utf8'));
   assert.ok(contextSources.length > 0);
   for (const source of contextSources) assert.equal(takesTheWebApp(source), source === 'packages/web/package.json' ? 'its manifest' : false, source);
   // The search above lists this line, and the rule keeps this one file out of the web path.
@@ -820,7 +1181,54 @@ test('the API image takes nothing of the web app but its manifest', () => {
     assert.equal(takesTheWebApp(source), false, source);
   // A build step that mounts the build context could read any of it without a COPY.
   assert.deepEqual(others.filter((line) => /--mount\b/iu.test(line)), []);
+  // A copy from anything but a stage of this file (a named build context, an image) could hold the web app unseen.
+  assert.deepEqual(fromElsewhere, []);
   // The parser itself: a continued COPY, a copy from another stage, flags, and a mount are told apart.
   const parsed = dockerfileInstructions('FROM node AS build\n# COPY . .\nCOPY --chown=app:app a.json \\\n  b/ ./dest/\nCOPY --from=build /app/packages/web ./web\nADD packages ./packages\nRUN --mount=type=bind,target=/src ls /src\n');
-  assert.deepEqual(parsed, { contextSources: ['a.json', 'b/', 'packages'], others: ['FROM node AS build', 'RUN --mount=type=bind,target=/src ls /src'] });
+  assert.deepEqual(parsed, { contextSources: ['a.json', 'b/', 'packages'], others: ['FROM node AS build', 'RUN --mount=type=bind,target=/src ls /src'], fromElsewhere: [] });
+  // A --from names a stage declared above it, by its name in any letter case or by its number; anything else is told.
+  const staged = dockerfileInstructions('FROM node:22 AS deps\nFROM --platform=linux/amd64 node:22 as Build\nCOPY --from=deps /a ./a\nCOPY --from=BUILD /b ./b\nCOPY --from=0 /c ./c\nCOPY --from=1 /d ./d\n'
+    + 'COPY --from=2 /e ./e\nCOPY --from=web src/lib/shared ./shared\nCOPY --from=node:22 /usr/bin/x ./x\nCOPY --from=late /f ./f\nFROM scratch AS late\nCOPY --from=late /g ./g\n');
+  assert.deepEqual(staged.fromElsewhere, ['COPY --from=2 /e ./e', 'COPY --from=web src/lib/shared ./shared', 'COPY --from=node:22 /usr/bin/x ./x', 'COPY --from=late /f ./f']);
+  assert.deepEqual(staged.contextSources, []);
+  // An empty --from names no stage, even where a stage has no name.
+  assert.deepEqual(dockerfileInstructions('FROM node:22\nCOPY --from= /a ./a\n').fromElsewhere, ['COPY --from= /a ./a']);
+});
+
+/** The lines of workflow files as `name: line`: a command continued over lines is put on one, and empty lines are left out. */
+const workflowCommands = (files) => files.flatMap(([name, text]) => text.split('\r\n').join('\n').replace(/\\\n[ \t]*/gu, '').split('\n')
+  .map((line) => line.trim()).filter((line) => line !== '').map((line) => `${name}: ${line}`));
+/** Whether a line of a workflow names a build context beside the one the build is given: the flag, or an action's input. */
+const namesABuildContext = (line) => /build-context/iu.test(line);
+/** Whether a line of a workflow builds an image: docker's build, buildx, bake or compose, or an action that does. */
+const buildsAnImage = (line) => /\bdocker\s+(?:buildx\s+)?(?:build|bake)\b|\bdocker[- ]compose\b.*\bbuild\b|\bdocker\/(?:build-push|bake)-action\b/u.test(line);
+/** Whether a build command names a Dockerfile of its own. */
+const namesAnotherDockerfile = (line) => /(?:^|\s)(?:-f|--file)(?:\s|=)/u.test(line);
+
+test('no workflow builds an image with a build context of another name', () => {
+  // The test above trusts a copy from a stage of the Dockerfile. A build context named on the
+  // build line (`--build-context web=packages/web`, or an action's `build-contexts`) would stand
+  // in for a stage of that name, or be the base of one, and its files would be copied unseen.
+  const folder = join(ROOT, '.github', 'workflows');
+  const lines = workflowCommands(readdirSync(folder).filter((name) => /\.ya?ml$/u.test(name)).map((name) => [name, readFileSync(join(folder, name), 'utf8')]));
+  assert.deepEqual(lines.filter(namesABuildContext), []);
+  // The image is built in one place, by plain `docker build`, from the root of the checkout and
+  // the Dockerfile there. Another builder (buildx, bake, compose) keeps its contexts where this
+  // test does not read, and another Dockerfile would not be the one the tests above hold.
+  const builds = lines.filter(buildsAnImage);
+  assert.equal(builds.length, 1, builds.join('\n'));
+  assert.match(builds[0], /^ci\.yml: docker build .* \.$/u);
+  assert.equal(namesAnotherDockerfile(builds[0]), false, builds[0]);
+  // The three checks themselves, on lines no workflow holds.
+  const probe = workflowCommands([['x.yml', 'run: |\r\n  docker build \\\r\n    --build-context web=packages/web \\\r\n    -t api .\r\n']]);
+  assert.deepEqual(probe, ['x.yml: run: |', 'x.yml: docker build --build-context web=packages/web -t api .']);
+  assert.deepEqual(probe.filter(namesABuildContext), ['x.yml: docker build --build-context web=packages/web -t api .']);
+  for (const line of ['x.yml: docker build -t api .', 'x.yml: docker buildx build -t api .', 'x.yml: docker buildx bake', 'x.yml: docker compose build api', 'x.yml: docker-compose build',
+    'x.yml: uses: docker/build-push-action@v6', 'x.yml: uses: docker/bake-action@v5']) assert.equal(buildsAnImage(line), true, line);
+  for (const line of ['x.yml: docker image inspect "$(cat id.txt)"', 'x.yml: pnpm build', 'x.yml: docker run --rm api']) assert.equal(buildsAnImage(line), false, line);
+  for (const line of ['docker build -f other.Dockerfile .', 'docker build --file other.Dockerfile .', 'docker build --file=other.Dockerfile .']) assert.equal(namesAnotherDockerfile(line), true, line);
+  assert.equal(namesAnotherDockerfile('docker build --platform linux/amd64 --iidfile out/id.txt .'), false);
+  assert.equal(namesABuildContext('docker build --build-context web=packages/web -t api .'), true);
+  assert.equal(namesABuildContext('build-contexts: |'), true);
+  assert.equal(namesABuildContext('docker build --platform linux/amd64 -t api .'), false);
 });

@@ -62,6 +62,19 @@ async function unreadableLead(page: Page, state: string): Promise<string[]> {
   return found;
 }
 
+/**
+ * Opens the enquiries desk and waits until its list is drawn.
+ *
+ * Arrival is not what this spec proves. On a first visit the development server sends the staff pages
+ * file by file, several hundred requests, and on a slower hosted runner that takes longer than a check's
+ * five seconds. The list's own rows are the sign that the desk has arrived; every check after this one
+ * keeps its usual time. find-anything.spec.ts waits for its header in the same way.
+ */
+async function arriveAtDesk(page: Page): Promise<void> {
+  await page.goto("/dashboard?view=enquiries");
+  await expect(page.getByRole("button", { name: /^Elaine Fraser,/u })).toBeVisible({ timeout: 20_000 });
+}
+
 async function openDesk(page: Page): Promise<void> {
   await page.addInitScript(({ venueId }) => {
     Object.defineProperty(window, "__OMNITWIN_E2E__", { value: true, writable: false });
@@ -93,7 +106,7 @@ async function openDesk(page: Page): Promise<void> {
       void route.fulfill({ status: 404, json: { error: `Not mocked: ${url.pathname}` } });
     }
   });
-  await page.goto("/dashboard?view=enquiries");
+  await arriveAtDesk(page);
 }
 
 test.describe("Enquiries desk, the truth about a lead", () => {
@@ -139,7 +152,7 @@ test.describe("Enquiries desk, the truth about a lead", () => {
 
     // A long facts line wraps on a phone rather than ending in an ellipsis,
     // and the occasion reads as words.
-    await page.goto("/dashboard?view=enquiries");
+    await arriveAtDesk(page);
     const facts = page.getByRole("button", { name: /^Ross MacLeod,/u }).locator(".enq-row__meta");
     await expect(facts).toHaveText("Concert or performance · 1,200 guests · Grand Hall · layout attached");
     const shape = await facts.evaluate((element) => {

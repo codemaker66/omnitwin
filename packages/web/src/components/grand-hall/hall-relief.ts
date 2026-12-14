@@ -16,10 +16,9 @@
 // Positions are wall-local: u along the wall, v up, depth into the room.
 // ---------------------------------------------------------------------------
 
-import { hallSurveyUrl } from "./hall-photos.js";
 import { HALL_WALLS, type HallWallId } from "./hall-spec.js";
-
-export const WALL_RELIEF_URL = hallSurveyUrl("walls-relief.bin");
+import { takeHallSurveyFile } from "./hall-survey-early.js";
+import { WALL_RELIEF_URL } from "./hall-survey-files.js";
 
 export interface WallReliefMesh {
   readonly wall: HallWallId;
@@ -97,13 +96,23 @@ export function parseWallRelief(buffer: ArrayBuffer): WallRelief {
 
 let pending: Promise<WallRelief> | null = null;
 
-/** Fetches the relief once per page; a failure lets a later call retry. */
+function fetchWallRelief(): Promise<ArrayBuffer> {
+  return fetch(WALL_RELIEF_URL).then(async (response) => {
+    if (!response.ok) throw new Error(`Grand Hall wall relief: HTTP ${String(response.status)}`);
+    return response.arrayBuffer();
+  });
+}
+
+/** The download the planner started as its route matched (T-685), else a fetch; a failed early one is fetched once more. */
+function earlyOrFetchedWallRelief(): Promise<ArrayBuffer> {
+  const early = takeHallSurveyFile(WALL_RELIEF_URL);
+  return early === null ? fetchWallRelief() : early.then((blob) => blob.arrayBuffer()).catch(fetchWallRelief);
+}
+
+/** Reads the relief once per page; a failure lets a later call retry. */
 export function loadWallRelief(): Promise<WallRelief> {
-  pending ??= fetch(WALL_RELIEF_URL)
-    .then(async (response) => {
-      if (!response.ok) throw new Error(`Grand Hall wall relief: HTTP ${String(response.status)}`);
-      return parseWallRelief(await response.arrayBuffer());
-    })
+  pending ??= earlyOrFetchedWallRelief()
+    .then(parseWallRelief)
     .catch((error: unknown) => {
       pending = null;
       throw error;
