@@ -236,8 +236,6 @@ async function openPlanner(page: Page, viewport: ViewportCase): Promise<readonly
   await mockPlannerApis(page);
   await page.goto(`/plan/${CONFIG_ID}`);
   await page.waitForSelector("canvas", { timeout: 15_000 });
-  // The shell at rest: the arrival's curtain has gone, and with it the hold on the planner's keys.
-  await waitForCurtainGone(page);
   return consoleErrors;
 }
 
@@ -251,9 +249,7 @@ async function expectNoHorizontalOverflow(page: Page): Promise<void> {
 // These cases open a furnished Grand Hall layout to test the shell at rest. The Grand Assembly plays a layout the
 // first time it opens on a device, with the chrome stepped back (grand-assembly.spec.ts); it is turned off on this
 // one (flag.ts).
-test.beforeEach(async ({ page }, testInfo) => {
-  // Opening now includes the arrival's curtain: at most its 16 s ceiling and the dissolve on a software renderer.
-  testInfo.setTimeout(testInfo.timeout + 30_000);
+test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => { window.localStorage.setItem("venviewer.assembly", "off"); });
 });
 
@@ -304,6 +300,8 @@ test.describe("3D planner mobile shell", () => {
       await expect(catalogue).toBeHidden();
       await expect(add).toBeFocused();
       await add.click();
+      // The clicks above landed once the curtain let the pointer through; its keys stay held through the dissolve.
+      await waitForCurtainGone(page);
       await catalogue.getByRole("textbox", { name: "Search furniture" }).focus();
       await page.keyboard.press("Escape");
       await expect(catalogue).toBeHidden();
@@ -401,6 +399,8 @@ test.describe("3D planner mobile shell", () => {
     await tabTo(page, rotate);
     await expect(card.getByText("Q / E", { exact: true })).toBeInViewport({ ratio: 1 });
     await expectCardBesideToolbar(card, toolbar, "left");
+    // The clicks above landed once the curtain let the pointer through; its keys stay held through the dissolve.
+    await waitForCurtainGone(page);
     // Escape takes the card down and nothing else: the piece stays selected, Rotate keeps focus...
     await page.keyboard.press("Escape");
     await expect(card).toHaveCount(0);

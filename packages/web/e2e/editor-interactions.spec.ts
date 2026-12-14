@@ -34,9 +34,7 @@ test.describe("Editor Interactions", () => {
   // Fresh fixtures per case; a failure must not skip independent interactions.
   test.describe.configure({ mode: "default" });
 
-  test.beforeEach(async ({ page }, testInfo) => {
-    // Opening now includes the arrival's curtain: at most its 16 s ceiling and the dissolve on a software renderer.
-    testInfo.setTimeout(testInfo.timeout + 30_000);
+  test.beforeEach(async ({ page }) => {
     await stubPlannerBootstrap(page);
     await page.route(`${API}/public/configurations/${CONFIG_ID}`, (route) => {
       void route.fulfill({ json: { data: { ...PLAN_CONFIG, spaceId: GRAND_HALL_SPACE.id } } });
@@ -50,7 +48,8 @@ test.describe("Editor Interactions", () => {
     await page.goto(`/plan/${CONFIG_ID}`);
     await expect(page.getByTestId("cockpit-shell")).toBeVisible();
     await page.waitForSelector("canvas", { timeout: 15_000 });
-    // The shortcuts below act once the curtain has gone, as they do for a person who can see the planner.
+    // The shortcuts below act once the curtain has gone, as they do for a person who can see the planner. The
+    // canvas click below would wait for the curtain to let the pointer through anyway; this adds its dissolve.
     await waitForCurtainGone(page);
     // Ensure canvas has focus so keyboard events reach window listeners
     await page.locator("canvas").click();
