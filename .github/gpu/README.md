@@ -1,6 +1,6 @@
 # Browser release verification
 
-The reviewed browser inventory has 450 cases. Four hosted CPU shards execute
+The reviewed browser inventory has 450 cases. Eight hosted CPU shards execute
 445 cases; the five Twin performance cases execute on the existing RTX 4090
 through WSL D3D12. The final hosted job reconciles every case against the
 reviewed inventory, including the original skips and expected failures.
@@ -266,6 +266,15 @@ opens as placed and no Skip appears, a double-click on Present plays the
 show, the Skip's first press ends it, and a link that names the show plays it
 as the layout opens (`grand-assembly.spec.ts`); this changes the inventory
 from 449 to 450 and the CPU partition from 444 to 445.
+
+On 14 December 2026 six ordinary cases are admitted to the planner's
+mobile-shell spec (T-876), placed after the Grand Assembly's admission. The
+two cases that passed nearest their time limit are split so that each has
+room: three cases in place of one for the desktop hints and four in place of
+one for a signed-out visitor's small-phone journey, the two former names kept
+with their ids. One case is new, for a visitor who asks for reduced motion
+(`editor-mobile-shell.spec.ts`); this changes the inventory from 450 to 456
+and the CPU partition from 445 to 451.
 
 The 30 September admission follows Blake's replacement of the Craft quiz with
 The Amissing Book (T-641). The old quiz's 26 threshold, questionnaire and result
