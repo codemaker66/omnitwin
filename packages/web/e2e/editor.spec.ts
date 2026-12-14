@@ -9,6 +9,28 @@ function addFurniture(page: Page): Locator {
   return page.getByTestId("reference-scene-outliner").getByRole("button", { name: "Add furniture", exact: true });
 }
 
+/**
+ * Opens the furniture catalogue and waits until it has finished sliding in.
+ *
+ * The panel slides in from the left over about half a second and its rows follow it, so neither is where
+ * it will be until those animations have ended. A place read before then is one the row has already left,
+ * and a press taken from it lands beside the row. Waiting for the panel's own animations is waiting for
+ * what the press needs, however quickly or slowly the machine draws.
+ */
+async function openSettledCatalogue(page: Page): Promise<Locator> {
+  await addFurniture(page).click();
+  const panel = page.getByTestId("furniture-panel");
+  await panel.waitFor({ state: "visible" });
+  await panel.evaluate(async (element) => {
+    // An animation that never ends (a pulse, a shimmer) has nothing to wait for.
+    const ending = element.getAnimations({ subtree: true }).filter((animation) => animation.effect?.getComputedTiming().endTime !== Infinity);
+    await Promise.all(ending.map(async (animation) => {
+      await animation.finished.catch(() => undefined);
+    }));
+  });
+  return panel;
+}
+
 async function openMoreTools(page: Page): Promise<void> {
   const trigger = page.getByRole("button", { name: "More planner tools" });
   await expect(trigger).toBeVisible();
@@ -243,9 +265,7 @@ test.describe("Public Editor", () => {
   });
 
   test("dragging catalogue furniture lifts a polished placement token", async ({ page }) => {
-    await addFurniture(page).click();
-    const panel = page.getByTestId("furniture-panel");
-    await panel.waitFor({ state: "visible" });
+    const panel = await openSettledCatalogue(page);
 
     const chairRow = panel.getByTestId("catalogue-item-banquet-chair");
     await chairRow.scrollIntoViewIfNeeded();
@@ -278,9 +298,7 @@ test.describe("Public Editor", () => {
   });
 
   test("planner chrome text cannot be drag-highlighted", async ({ page }) => {
-    await addFurniture(page).click();
-    const panel = page.getByTestId("furniture-panel");
-    await panel.waitFor({ state: "visible" });
+    const panel = await openSettledCatalogue(page);
     const panelBox = await panel.boundingBox();
     expect(panelBox).not.toBeNull();
     if (panelBox === null) return;
