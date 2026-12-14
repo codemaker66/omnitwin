@@ -1,9 +1,10 @@
 import { act, cleanup, renderHook } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   ARRIVAL_LINK_EVENT,
   isChromium,
   readArrivalLink,
+  subscribeArrivalLink,
   useArrivalLink,
   whenArrivalLinkSettled,
   type ArrivalLink,
@@ -20,6 +21,7 @@ function settle(verdict: ArrivalLink): void {
 
 afterEach(() => {
   cleanup();
+  vi.restoreAllMocks();
   delete document.documentElement.dataset.arrivalLink;
   Reflect.deleteProperty(navigator, "userAgentData");
 });
@@ -57,12 +59,26 @@ describe("useArrivalLink", () => {
 
   it("stops listening when the component unmounts", () => {
     document.documentElement.dataset.arrivalLink = "pending";
-    let renders = 0;
-    const { unmount } = renderHook(() => { renders += 1; return useArrivalLink(); });
+    const listen = vi.spyOn(window, "addEventListener");
+    const unlisten = vi.spyOn(window, "removeEventListener");
+    const { unmount } = renderHook(() => useArrivalLink());
+    const added = listen.mock.calls.filter(([type]) => type === ARRIVAL_LINK_EVENT).map(([, listener]) => listener);
+    expect(added).toHaveLength(1);
     unmount();
-    const before = renders;
+    expect(unlisten.mock.calls.filter(([type]) => type === ARRIVAL_LINK_EVENT).map(([, listener]) => listener)).toEqual(added);
+  });
+});
+
+describe("subscribeArrivalLink", () => {
+  it("calls its listener when the verdict settles, and not once unsubscribed", () => {
+    document.documentElement.dataset.arrivalLink = "pending";
+    const heard = vi.fn();
+    const stop = subscribeArrivalLink(heard);
+    settle("light");
+    expect(heard).toHaveBeenCalledTimes(1);
+    stop();
     settle("full");
-    expect(renders).toBe(before);
+    expect(heard).toHaveBeenCalledTimes(1);
   });
 });
 
