@@ -34,7 +34,9 @@ test.describe("Editor Interactions", () => {
   // Fresh fixtures per case; a failure must not skip independent interactions.
   test.describe.configure({ mode: "default" });
 
-  test.beforeEach(async ({ page }) => {
+  test.beforeEach(async ({ page }, testInfo) => {
+    // Opening now includes the arrival's curtain: at most its 16 s ceiling and the dissolve on a software renderer.
+    testInfo.setTimeout(testInfo.timeout + 30_000);
     await stubPlannerBootstrap(page);
     await page.route(`${API}/public/configurations/${CONFIG_ID}`, (route) => {
       void route.fulfill({ json: { data: { ...PLAN_CONFIG, spaceId: GRAND_HALL_SPACE.id } } });

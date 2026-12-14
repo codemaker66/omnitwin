@@ -251,7 +251,9 @@ async function expectNoHorizontalOverflow(page: Page): Promise<void> {
 // These cases open a furnished Grand Hall layout to test the shell at rest. The Grand Assembly plays a layout the
 // first time it opens on a device, with the chrome stepped back (grand-assembly.spec.ts); it is turned off on this
 // one (flag.ts).
-test.beforeEach(async ({ page }) => {
+test.beforeEach(async ({ page }, testInfo) => {
+  // Opening now includes the arrival's curtain: at most its 16 s ceiling and the dissolve on a software renderer.
+  testInfo.setTimeout(testInfo.timeout + 30_000);
   await page.addInitScript(() => { window.localStorage.setItem("venviewer.assembly", "off"); });
 });
 
