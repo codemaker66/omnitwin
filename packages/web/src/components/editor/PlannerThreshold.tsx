@@ -20,6 +20,14 @@ import {
   usePlannerArrivalStore,
 } from "../../stores/planner-arrival-store.js";
 
+/** Focus to the planner's main region (#main-content, the skip link's target), without scrolling it. */
+function handFocusToPlanner(): void {
+  const main = document.getElementById("main-content");
+  if (main === null) return;
+  if (!main.hasAttribute("tabindex")) main.setAttribute("tabindex", "-1");
+  main.focus({ preventScroll: true });
+}
+
 // The planner behind the curtain is kept out of reach, its keys included, by PlannerBehindCurtain, which only the
 // planner's own page loads: this curtain is in every page's first download through the router shell.
 
@@ -41,17 +49,16 @@ export function PlannerThreshold(): ReactElement {
   // Tab would leave the page; it goes to the planner's main region instead (#main-content, the skip link's target).
   // Focus anywhere else is never moved. The dissolving curtain is made inert first, so focus cannot go back into it
   // on its way out. A dismissal is not a lift: the screen that took the arrival over keeps its own focus.
+  // The inert lasts only as long as the dissolve: a new arrival can begin within it (a room picked on the slate, Back
+  // to another layout), and the same curtain node then covers again, its work line and links needed again.
   useLayoutEffect(() => {
-    if (phase !== "revealing" || typeof document === "undefined") return;
+    if (phase !== "revealing" || typeof document === "undefined") return undefined;
     const curtain = document.querySelector<HTMLElement>(".vv-arrival--overlay");
-    if (curtain === null) return;
+    if (curtain === null) return undefined;
     const focusWasInCurtain = curtain.contains(document.activeElement);
     curtain.setAttribute("inert", "");
-    if (!focusWasInCurtain) return;
-    const main = document.getElementById("main-content");
-    if (main === null) return;
-    if (!main.hasAttribute("tabindex")) main.setAttribute("tabindex", "-1");
-    main.focus({ preventScroll: true });
+    if (focusWasInCurtain) handFocusToPlanner();
+    return () => { curtain.removeAttribute("inert"); };
   }, [phase]);
 
   // What is read out (AH9). While the curtain covers, its work line is the page's one status, the activity

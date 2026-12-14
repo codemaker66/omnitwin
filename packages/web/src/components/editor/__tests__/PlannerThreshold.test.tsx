@@ -312,6 +312,24 @@ describe("the planner behind the curtain", () => {
     expect(main.hasAttribute("tabindex")).toBe(false);
   });
 
+  it("gives an arrival begun within the dissolve its curtain back: the same node covers again, its links in reach", () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const first = usePlannerArrivalStore.getState().beginArrival({ stage: "gpu" });
+    const { main } = renderPlannerWithMain();
+    const curtain = screen.getByTestId("planner-threshold");
+    screen.getByRole("link", { name: "Venviewer home" }).focus();
+    act(() => { usePlannerArrivalStore.getState().markRevealing(first); });
+    expect(curtain.hasAttribute("inert")).toBe(true);
+    expect(document.activeElement).toBe(main);
+    // A room picked on the slate, or Back to another layout, within the dissolve: no timer has run, so the curtain
+    // never unmounted, and the planner goes back behind it.
+    act(() => { usePlannerArrivalStore.getState().beginArrival({ stage: "gpu" }); });
+    expect(screen.getByTestId("planner-threshold")).toBe(curtain);
+    expect(curtain.hasAttribute("inert")).toBe(false);
+    expect(screen.getByRole("link", { name: "Venviewer home" }).closest("[inert]")).toBeNull();
+    expect(screen.getByTestId("planner-behind-threshold").hasAttribute("inert")).toBe(true);
+  });
+
   it("lets the dark boot ground go once the arrival is over, not before", () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     document.documentElement.dataset["routeBoot"] = "planner";
