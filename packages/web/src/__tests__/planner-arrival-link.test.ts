@@ -275,7 +275,7 @@ describe("the link verdict on a fresh visit", () => {
     expect(askedForMore()).toEqual([]);
   });
 
-  it("measures the lit end plate a reduced-motion curtain preloads as it measures the first plate", () => {
+  it("runs under reduced motion, where the curtain preloads the lit end plate, and reads its bytes like any other", () => {
     boot({ reducedMotion: true, entries: [...SLOW.slice(0, 2), net(END_PLATE, 196_000, 1_147, 2_127)] });
     expect(poster().getAttribute("imagesrcset")).toContain("/images/arrival/grand-hall-end-768.webp 768w");
     advanceTo(2_127);
@@ -407,6 +407,8 @@ describe("the link verdict with nothing to measure", () => {
     expect(verdict().link).toBe("pending");
     advanceTo(390);
     expect(verdict()).toEqual({ link: "light", reason: "stored", rate: undefined });
+    // A stored light is not stored again: its 15 minutes run from the light that was measured.
+    expect(window.sessionStorage.getItem(STORE)).toBe(String(NAVIGATION_START - 5 * 60_000));
   });
 
   it("lets a stored verdict older than 15 minutes fall to Chromium's downlink estimate", () => {
@@ -458,9 +460,23 @@ describe("the link verdict with nothing to measure", () => {
     posterLoads();
     expect(verdict()).toEqual({ link: "full", reason: "no-reading", rate: undefined });
   });
+
+  it("calls the plate late at 4 s where the browser has no resource timing and the plate never loaded", () => {
+    boot({ observer: false, resourceTiming: false, connection: null });
+    advanceTo(3_999);
+    expect(verdict().link).toBe("pending");
+    advanceTo(4_000);
+    expect(verdict()).toEqual({ link: "light", reason: "poster-late", rate: undefined });
+  });
 });
 
 describe("the link verdict at its deadline", () => {
+  it("takes the lit end plate a reduced-motion curtain preloads for the plate, so it is not late at 4 s", () => {
+    boot({ reducedMotion: true, entries: [net(END_PLATE, 30_000, 900, 1_000)] });
+    advanceTo(4_000);
+    expect(verdict()).toEqual({ link: "full", reason: "no-reading", rate: undefined });
+  });
+
   it("is not late when the lit end plate is in, even with the first plate still loading", () => {
     boot({ entries: [net(END_PLATE, 30_000, 900, 1_000)] });
     advanceTo(4_000);
@@ -633,6 +649,43 @@ describe("what the verdict writes", () => {
     boot({ path: "/plan/TH-4K2Q", entries: SLOW });
     advanceTo(2_127);
     expect(verdict()).toEqual({ link: "light", reason: "rate", rate: "200" });
+  });
+});
+
+describe("the verdict, once", () => {
+  const AFTER_A_VERDICT: readonly (readonly [string, Boot, number, ReturnType<typeof verdict>])[] = [
+    ["a light read by rate", { entries: SLOW }, 2_127, { link: "light", reason: "rate", rate: "200" }],
+    ["a plate late at 4 s", {}, 4_000, { link: "light", reason: "poster-late", rate: undefined }],
+    ["Save-Data's light", { connection: { saveData: true, effectiveType: "4g", downlink: 10 } }, 60, { link: "light", reason: "save-data", rate: undefined }],
+  ];
+
+  it.each(AFTER_A_VERDICT)("keeps %s when the plate then fails to load: one verdict, one mark, one event", (_case, options, at, expected) => {
+    boot(options);
+    advanceTo(at);
+    poster().dispatchEvent(new Event("error"));
+    expect(verdict()).toEqual(expected);
+    expect(page.marks).toHaveLength(1);
+    expect(page.events).toBe(1);
+  });
+});
+
+describe("the verdict where the browser refuses session storage", () => {
+  beforeEach(() => {
+    const refuse = (): never => { throw new DOMException("The operation is insecure.", "SecurityError"); };
+    vi.stubGlobal("sessionStorage", { getItem: refuse, setItem: refuse, removeItem: refuse });
+  });
+
+  it.each([
+    ["a light read by rate", SLOW, 2_127, { link: "light", reason: "rate", rate: "200" }],
+    ["a full read fast", [net("/assets/index-a.js", 45_000, 100, 118)], 118, { link: "full", reason: "rate-fast", rate: "2500" }],
+    ["no reading", [cached(POSTER, 193_000, 380), cached("/assets/index-a.js", 66_085, 385), cached("/assets/react-vendor-b.js", 82_969, 390)], 390,
+      { link: "full", reason: "no-reading", rate: undefined }],
+  ] as const)("still gives %s its mark and its event", (_case, entries, at, expected) => {
+    boot({ entries });
+    advanceTo(at);
+    expect(verdict()).toEqual(expected);
+    expect(page.marks).toHaveLength(1);
+    expect(page.events).toBe(1);
   });
 });
 
