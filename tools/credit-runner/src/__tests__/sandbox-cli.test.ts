@@ -255,7 +255,10 @@ describe("the launcher in a process of its own (launcher-child.ts, started as th
       const pnpmLike = [
         'const { spawn } = require("node:child_process");',
         `const child = spawn(process.execPath, ["--import", "tsx", ${JSON.stringify(CHILD)}, ${JSON.stringify(folder)}], { stdio: "inherit" });`,
-        'process.once("SIGINT", () => { child.kill("SIGINT"); child.on("exit", () => process.exit()); });',
+        // T-876 probe only: pass the signal on at once, as it stands, or after a pause given by the environment.
+        process.env["T876_RELAY_MS"] === undefined
+          ? 'process.once("SIGINT", () => { child.kill("SIGINT"); child.on("exit", () => process.exit()); });'
+          : `process.once("SIGINT", () => { setTimeout(() => { child.kill("SIGINT"); }, ${String(Number(process.env["T876_RELAY_MS"]))}); child.on("exit", () => process.exit()); });`,
         'child.on("exit", (code) => process.exit(code ?? 1));',
       ].join("\n");
       // Detached: the parent leads a process group of its own, which the launcher joins, as a terminal's foreground job.

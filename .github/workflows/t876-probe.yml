@@ -1,7 +1,8 @@
 # T-876 probe. A measurement on a throwaway branch, never to be merged. This
-# round: two planner cases that needed a retry when Chromium drew through
-# Mesa's software OpenGL, run again that way with the camera's pose recorded,
-# to learn why. It gates nothing.
+# round: the catalogue-drag case once it waits for the catalogue to stop
+# sliding in, under Mesa's software OpenGL and as CI draws; and the
+# credit-runner Ctrl-C case many times over, on a quiet runner, on a loaded
+# one, and with the second signal passed on after a pause. It gates nothing.
 name: T-876 probe
 
 on:
@@ -12,8 +13,8 @@ permissions:
   contents: read
 
 jobs:
-  cases:
-    name: Two cases under Mesa (sample ${{ matrix.sample }})
+  drag:
+    name: Drag once the catalogue has settled (sample ${{ matrix.sample }})
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
@@ -21,7 +22,7 @@ jobs:
       matrix:
         sample: [1, 2, 3, 4]
     env:
-      E2E_CAPTURE_CACHE_DIR: /tmp/venviewer-e2e-captures-v1
+      T876_MOVES: "2"
     steps:
       - name: Checkout
         uses: actions/checkout@v5
@@ -40,17 +41,6 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Restore staged capture fixtures
-        id: capture-fixtures
-        uses: actions/cache/restore@v4
-        with:
-          path: ${{ env.E2E_CAPTURE_CACHE_DIR }}
-          key: e2e-capture-fixtures-v1-${{ hashFiles('packages/web/src/data/generated/trades-hall-splat-bundles.ts', 'packages/web/e2e/support/capture-fixture-cache.ts', 'packages/web/scripts/stage-e2e-captures.mjs') }}
-
-      - name: Stage capture fixtures (cache miss only)
-        if: steps.capture-fixtures.outputs.cache-hit != 'true'
-        run: pnpm --filter @omnitwin/web e2e:stage-captures
-
       - name: Build @omnitwin/types (required by the Vite dev server Playwright boots)
         run: pnpm --filter @omnitwin/types build
 
@@ -65,53 +55,97 @@ jobs:
           lscpu | grep -E 'Model name|^CPU\(s\)|BogoMIPS' || true
           free -m
 
-      - name: The touch case under Mesa, eight times, traced
+      - name: Both catalogue cases under Mesa, twelve times
         continue-on-error: true
         env:
           T876_ARGS: "--use-gl=angle --use-angle=gl-egl --ignore-gpu-blocklist"
         run: >-
-          xvfb-run --auto-servernum pnpm --filter @omnitwin/web e2e e2e/planner-touch-arbiter.spec.ts
-          -g "a swipe looks, a tap and a hold place" --repeat-each=8 --retries=0 --trace=on --reporter=list --output=test-results-touch-mesa
+          xvfb-run --auto-servernum pnpm --filter @omnitwin/web e2e e2e/editor.spec.ts
+          -g "dragging catalogue furniture lifts a polished placement token|planner chrome text cannot be drag-highlighted"
+          --repeat-each=12 --retries=0 --trace=retain-on-failure --reporter=list --output=test-results-drag-mesa
 
-      - name: The touch case as CI draws it, twice
+      - name: Both catalogue cases as CI draws, three times
         continue-on-error: true
         run: >-
-          xvfb-run --auto-servernum pnpm --filter @omnitwin/web e2e e2e/planner-touch-arbiter.spec.ts
-          -g "a swipe looks, a tap and a hold place" --repeat-each=2 --retries=0 --trace=off --reporter=list --output=test-results-touch-as-ci
+          xvfb-run --auto-servernum pnpm --filter @omnitwin/web e2e e2e/editor.spec.ts
+          -g "dragging catalogue furniture lifts a polished placement token|planner chrome text cannot be drag-highlighted"
+          --repeat-each=3 --retries=0 --trace=off --reporter=list --output=test-results-drag-as-ci
 
-      - name: The phone-sized planner case under Mesa, six times, traced
-        continue-on-error: true
-        env:
-          T876_ARGS: "--use-gl=angle --use-angle=gl-egl --ignore-gpu-blocklist"
-        run: >-
-          xvfb-run --auto-servernum pnpm --filter @omnitwin/web e2e e2e/editor-mobile-shell.spec.ts
-          -g "uses touch-native chrome without clipped controls" --repeat-each=3 --retries=0 --trace=on --reporter=list --output=test-results-shell-mesa
-
-      - name: The phone-sized planner case as CI draws it
-        continue-on-error: true
-        run: >-
-          xvfb-run --auto-servernum pnpm --filter @omnitwin/web e2e e2e/editor-mobile-shell.spec.ts
-          -g "uses touch-native chrome without clipped controls" --repeat-each=1 --retries=0 --trace=off --reporter=list --output=test-results-shell-as-ci
-
-      - name: What the camera did in each touch run
-        if: always()
-        run: |
-          for folder in touch-mesa touch-as-ci; do
-            echo "##### $folder"
-            find "packages/web/test-results-$folder" -name 't876-camera.json' 2>/dev/null | sort | while read -r file; do
-              echo "== $file"
-              cat "$file"
-              echo
-            done
-          done
-
-      - name: Upload the traces
+      - name: Upload the traces of what failed
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: t876-two-cases-${{ github.run_id }}-sample-${{ matrix.sample }}
-          path: |
-            packages/web/test-results-touch-mesa/
-            packages/web/test-results-shell-mesa/
-          if-no-files-found: warn
+          name: t876-drag-settled-${{ github.run_id }}-sample-${{ matrix.sample }}
+          path: packages/web/test-results-drag-mesa/
+          if-no-files-found: ignore
           retention-days: 7
+
+  ctrl-c:
+    name: Ctrl-C case (sample ${{ matrix.sample }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        sample: [1, 2, 3]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v4.4.0
+        with:
+          version: 9.15.4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build @omnitwin/types
+        run: pnpm --filter @omnitwin/types build
+
+      - name: The runner
+        run: |
+          lscpu | grep -E 'Model name|^CPU\(s\)|BogoMIPS' || true
+          free -m
+
+      - name: The case forty times on a quiet runner
+        continue-on-error: true
+        working-directory: tools/credit-runner
+        run: |
+          fail=0
+          for round in $(seq 1 40); do
+            pnpm exec vitest run src/__tests__/sandbox-cli.test.ts -t "takes one Ctrl-C" > "/tmp/quiet-$round.txt" 2>&1 || { fail=$((fail+1)); grep -E "AssertionError" "/tmp/quiet-$round.txt" | head -n 1; }
+          done
+          echo "RESULT quiet: $fail failed of 40"
+
+      - name: The case forty times with every core busy
+        continue-on-error: true
+        working-directory: tools/credit-runner
+        run: |
+          for core in $(seq 1 "$(nproc)"); do (while :; do :; done) & done
+          fail=0
+          for round in $(seq 1 40); do
+            pnpm exec vitest run src/__tests__/sandbox-cli.test.ts -t "takes one Ctrl-C" > "/tmp/busy-$round.txt" 2>&1 || { fail=$((fail+1)); grep -E "AssertionError" "/tmp/busy-$round.txt" | head -n 1; }
+          done
+          echo "RESULT busy: $fail failed of 40"
+          kill $(jobs -p) || true
+
+      - name: The same, busy, with the second signal passed on after 150 ms
+        continue-on-error: true
+        working-directory: tools/credit-runner
+        env:
+          T876_RELAY_MS: "150"
+        run: |
+          for core in $(seq 1 "$(nproc)"); do (while :; do :; done) & done
+          fail=0
+          for round in $(seq 1 40); do
+            pnpm exec vitest run src/__tests__/sandbox-cli.test.ts -t "takes one Ctrl-C" > "/tmp/relay-$round.txt" 2>&1 || { fail=$((fail+1)); grep -E "AssertionError" "/tmp/relay-$round.txt" | head -n 1; }
+          done
+          echo "RESULT busy with a pause: $fail failed of 40"
+          kill $(jobs -p) || true
