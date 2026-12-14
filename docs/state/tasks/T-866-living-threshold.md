@@ -47,6 +47,19 @@ The curtain lifts once all of these hold:
 
 Other rooms wait only for the room and the frames. The 16 s ceiling counts visible time only.
 
+While the curtain covers, the planner behind it is out of reach (`inert`). Its keys are held as a dialog holds them until the curtain has gone, through the 820 ms dissolve too (`PlannerBehindCurtain`). Browser tests that use the planner wait for the curtain to go (`waitForCurtainGone`), as a person waits to see the planner.
+
+What is read out: while the curtain covers, its work line is the page's one status, with the activity indicator inside it; the heading is not read. As it lifts, a polite announcer says once that the room is open. It says "open", not "ready", because the 16 s ceiling lifts the curtain too. The announcer is one node for the curtain's whole life, so the word is still read after the curtain has gone.
+
+## What index.html starts before the app
+
+On a planner address, the boot script preloads the plate the curtain shows first. It follows the app's own rules: the room the address or this browser's memory names, Trades Hall's rooms only, and the lit end plate under reduced motion.
+
+Since 14 December 2026 it starts none of the Grand Hall's survey files. The planner's route start (#599) owns them: the half set on a phone, the full set on a computer only once its WebGPU adapter answers, and nothing early with Data Saver on. The reasons:
+- The release lead's live check of #598 and #599 (13-14 December) found that the boot copy fetched all four files at document time on `/plan` and `/plan?space=grand-hall`. It did so with Data Saver on, and on computers without WebGPU, and sized them by window width. So on Chrome for Android, #599 saved nothing.
+- In slow-link lab runs, its lowest-priority download held the hall's own request for the same file until it finished.
+- On slow links the founder chose (13 December) that the room's survey files come once the planner is up.
+
 ## Open
 
 - **The clip's download (F2).** First the A/B: clip against no clip, on throttled links. Then the byte savers: a staged start, tiers by form factor, Save-Data, and the planner's arrival only. This is the fix forward's second part.
@@ -55,6 +68,7 @@ Other rooms wait only for the room and the frames. The 16 s ceiling counts visib
 - **AP7, with the clip.** Keep a clip's failure for the whole arrival, and clear its source when the curtain unmounts.
 - **AH10.** Record the arrival's exception in the activity convention: scenery behind the shared indicator, at the founder's direction, with its keyframe list. Give the event link's loading screens the arrival's dark look.
 - **AL5.** #585 begins a new arrival for each bootstrap and layout load in the same page. A test of the slate's room switch is still owed.
+- **Early hall files on a saved layout's address.** The route start skips `/plan/:code` by design. So a saved Grand Hall layout now loads its survey files once the hall is drawn, where the boot copy started them from this browser's memory. If that case matters, the route start can read the same memory (T-685's follow-up).
 - **Tests still owed** (the release lead's ledger, item 5).
   - Tested: the scene's side of the gate, which covers the room term, frames from before a change, a pending precompile, a new renderer, a surveyed room, and the fallback after a failed read.
   - Not yet tested: the Grand Hall's path through the scene (its surfaces, the owed reflection and the grace).
@@ -64,4 +78,4 @@ Other rooms wait only for the room and the frames. The 16 s ceiling counts visib
   - AL1 on `/plan/:code` with the room read delayed;
   - the lift's GPU timestamps and a canvas grab at the lift (AX7);
   - a background tab (AH2);
-  - a screen reader's reading of the one announcer (AH9).
+  - a screen reader's reading of the work line and of the "open" announcement (AH9), with NVDA and Chrome and with VoiceOver.
