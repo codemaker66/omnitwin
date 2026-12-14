@@ -1148,8 +1148,8 @@ jobs:
         # Native ANGLE/OpenGL capture tests need an X display. Playwright's
         # installed Ubuntu dependencies already include Xvfb; Chromium remains
         # headless, with the same scene detail, assertions and timing budgets.
-        # E2E_WARM_UP has the planner's page loaded once before the first case,
-        # so that no case's own time limit is spent on a freshly started server.
+        # The planner's page is loaded once before the first case, so that no
+        # case's own time limit is spent on a freshly started server.
         env:
           E2E_WARM_UP: "1"
         run: xvfb-run --auto-servernum pnpm --filter @omnitwin/web e2e --test-list-invert=../../.github/gpu/gpu-tests.txt --shard=${{ matrix.shard }}/8 --update-snapshots=none

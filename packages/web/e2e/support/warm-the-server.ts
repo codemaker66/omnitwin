@@ -1,4 +1,4 @@
-import { chromium } from "@playwright/test";
+import { chromium, type Browser } from "@playwright/test";
 
 const THIS_MACHINE = new Set(["localhost", "127.0.0.1", "[::1]"]);
 /** An empty page on the server's origin, answered here and never by the server. */
@@ -13,7 +13,7 @@ interface WithBaseUrl {
 }
 
 /**
- * A global setup, used when E2E_WARM_UP is set: loads the planner's page once before any case runs.
+ * A global setup, used when E2E_WARM_UP is 1: loads the planner's page once before any case runs.
  *
  * A freshly started development server has transformed little of the app when Playwright finds it answering, so
  * whichever case runs first waits for it inside its own time limit: about five seconds on the slower hosted runners,
@@ -23,9 +23,17 @@ interface WithBaseUrl {
  * The page it loads is the real planner, which asks the API for a layout and can save one, so only the development
  * server may answer it, and only by reading. Refused before it leaves: every request to another origin (the API has
  * one of its own), every request that is not a GET or a HEAD, every request under the API's address should that ever
- * be served through the development server, and every socket to another host. The page is taken offline and left
- * before the browser closes, so that what a planner sends as its page goes is refused too. The setup then fails if
- * anything else was answered all the same. It is for a development server on this machine and refuses any other.
+ * be served through the development server, and every socket the page opens to another host or under that address.
+ * The page is taken offline and left before the browser closes, so that what a planner sends as its page goes is
+ * refused too. It is for a development server on this machine and refuses any other.
+ *
+ * Two things those refusals do not reach, because Playwright does not put them through a route: the later hops of a
+ * redirect, and a socket opened inside a worker. The development server redirects nowhere else and the planner opens
+ * no socket in a worker. For the first, the setup fails if any request was answered by anything but a read of the
+ * development server all the same; the second would have to be closed here if the planner ever did it.
+ *
+ * Any failure stops the run before a case has started, and says so: a cold server is a cost, but a warm-up that
+ * stopped working unnoticed would bring the cost back unseen. e2e/warm-the-server.spec.ts holds it to all of this.
  */
 export default async function warmTheServer(config: WithBaseUrl): Promise<void> {
   const baseURL = config.projects[0]?.use.baseURL;
@@ -48,13 +56,20 @@ export default async function warmTheServer(config: WithBaseUrl): Promise<void> 
     if (asked.protocol !== "http:" && asked.protocol !== "https:") return true;
     return asked.origin === target.origin && (method === "GET" || method === "HEAD") && !underTheApi(asked);
   };
+  /** A socket is judged as the request it would be: the server's own host, and not under the API's address. */
+  const socketToTheServer = (url: string): boolean => {
+    const asked = new URL(url.replace(/^ws/u, "http"));
+    return asked.host === target.host && !underTheApi(asked);
+  };
 
   const started = Date.now();
   const refused = new Set<string>();
   const answeredFromElsewhere = new Set<string>();
-  let quiet = true;
-  const browser = await chromium.launch();
-  try {
+  const open: { browser: Browser | null } = { browser: null };
+  let doing = "start its browser";
+  const warm = async (): Promise<{ readonly api: URL; readonly quiet: boolean }> => {
+    const browser = await chromium.launch();
+    open.browser = browser;
     const context = await browser.newContext({ serviceWorkers: "block" });
     await context.route("**/*", async (route) => {
       const request = route.request();
@@ -71,7 +86,7 @@ export default async function warmTheServer(config: WithBaseUrl): Promise<void> 
       await route.abort();
     });
     await context.routeWebSocket(/.*/u, (socket) => {
-      if (new URL(socket.url()).host === target.host) {
+      if (socketToTheServer(socket.url())) {
         socket.connectToServer();
         return;
       }
@@ -84,34 +99,54 @@ export default async function warmTheServer(config: WithBaseUrl): Promise<void> 
     });
     const page = await context.newPage();
     page.on("dialog", (dialog) => { void dialog.accept(); });
-    try {
-      await page.goto(new URL(EMPTY_PAGE, target.origin).href, { waitUntil: "load", timeout: 30_000 });
-      const said = await page.evaluate<unknown>(`import(${JSON.stringify(WHERE_THE_API_IS)}).then((module) => module.API_URL)`);
-      if (typeof said !== "string") throw new Error(`${WHERE_THE_API_IS} did not say where the app's API is`);
-      api = new URL(said, target.origin);
-      if (api.origin === target.origin && api.pathname === "/") {
-        throw new Error("the app's API is served from the root of the development server, so its answers cannot be told from the server's own files");
-      }
-      await page.goto(target.href, { waitUntil: "load", timeout: 60_000 });
-      // The planner's route code is asked for after the load event. Wait for those requests to stop, but not for
-      // ever: a page that keeps asking has still had the server transform what it asked for.
-      quiet = await page.waitForLoadState("networkidle", { timeout: 30_000 }).then(() => true, () => false);
-      await context.setOffline(true);
-      await page.goto("about:blank", { timeout: 30_000 });
-    } catch (error) {
-      const reason = (error instanceof Error ? error.message.split("\n")[0] ?? "" : String(error)).replace(/\.$/u, "");
-      throw new Error(`${WARM_UP} could not load ${target.href}: ${reason}. No case has run.`);
+
+    doing = `ask the app where its API is (${WHERE_THE_API_IS})`;
+    await page.goto(new URL(EMPTY_PAGE, target.origin).href, { waitUntil: "load", timeout: 30_000 });
+    const said = await page.evaluate<unknown>(`import(${JSON.stringify(WHERE_THE_API_IS)}).then((module) => module.API_URL)`);
+    if (typeof said !== "string") throw new Error("the module did not say");
+    const found = new URL(said, target.origin);
+    if (found.origin === target.origin && found.pathname === "/") {
+      throw new Error("the app's API is served from the root of the development server, so its answers cannot be told from the server's own files");
     }
+    api = found;
+
+    doing = "load the planner's page";
+    await page.goto(target.href, { waitUntil: "load", timeout: 60_000 });
+    // The planner's route code is asked for after the load event. Wait for those requests to stop, but not for
+    // ever: a page that keeps asking has still had the server transform what it asked for.
+    const quiet = await page.waitForLoadState("networkidle", { timeout: 30_000 }).then(() => true, () => false);
+
+    doing = "leave the planner's page";
+    await context.setOffline(true);
+    await page.goto("about:blank", { timeout: 30_000 });
+    return { api: found, quiet };
+  };
+
+  // One limit over the whole of it, since not every step above has one of its own.
+  let overdue: ReturnType<typeof setTimeout> | undefined;
+  const tooLong = new Promise<never>((_resolve, reject) => {
+    overdue = setTimeout(() => { reject(new Error("it had not finished after three minutes")); }, 180_000);
+  });
+  let warmed: { readonly api: URL; readonly quiet: boolean };
+  const warming = warm();
+  // Should the limit come first, the browser is closed under the rest of it: that later failure is not news.
+  void warming.catch(() => undefined);
+  try {
+    warmed = await Promise.race([warming, tooLong]);
+  } catch (error) {
+    const reason = (error instanceof Error ? error.message.split("\n")[0] ?? "" : String(error)).replace(/\.$/u, "");
+    throw new Error(`${WARM_UP}, for ${target.href}, could not ${doing}: ${reason}. No case has run.`, { cause: error });
   } finally {
-    await browser.close();
+    clearTimeout(overdue);
+    await open.browser?.close();
   }
   if (answeredFromElsewhere.size > 0) {
-    throw new Error(`${WARM_UP} was answered by something other than a read of the development server at ${target.origin}: ${[...answeredFromElsewhere].join(", ")}. No case has run.`);
+    throw new Error(`${WARM_UP}, for ${target.href}, was answered by something other than a read of the development server: ${[...answeredFromElsewhere].join(", ")}. No case has run.`);
   }
   const seconds = ((Date.now() - started) / 1000).toFixed(1);
   const turnedAway = refused.size === 0 ? "nothing was asked of anything else" : `refused before they left: ${[...refused].join(", ")}`;
-  const did = quiet
+  const did = warmed.quiet
     ? `Warmed the development server at ${target.origin} before the first case`
     : `Loaded the planner's page from ${target.origin} before the first case, though its requests had not stopped after half a minute`;
-  process.stdout.write(`${did}: ${seconds} s; ${turnedAway}. The app's API is at ${api.href}.\n`);
+  process.stdout.write(`${did}: ${seconds} s; ${turnedAway}. The app's API is at ${warmed.api.href}.\n`);
 }

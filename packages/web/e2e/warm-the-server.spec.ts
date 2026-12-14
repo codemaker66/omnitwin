@@ -1,12 +1,13 @@
 import http from "node:http";
-import { expect, test } from "@playwright/test";
+import { expect, test, type Browser } from "@playwright/test";
 import warmTheServer from "./support/warm-the-server.js";
 
 // The warm-up that CI's browser shards run before their first case (support/warm-the-server.ts) loads the real
 // planner, so it must let that page reach nothing but the development server, and that only by reading. Two small
 // servers stand in here: "site" for the development server and "api" for the API. The site's page does what a planner
 // could: it reads the API, writes to it on open, opens a socket to it, writes through the site, and writes again as
-// the page is left. A plain browser shows that the page really sends all of that; the warm-up must let none arrive.
+// the page is left. A plain browser context shows that the page really sends all of that; the warm-up must let none
+// of it arrive.
 
 interface Stand {
   readonly origin: string;
@@ -52,14 +53,14 @@ async function stand(answer: Answer): Promise<Stand> {
 }
 
 /** A page that does what a planner could do to an API, on open and as it is left. */
-function plannerPage(apiBase: string, apiSocket: string): string {
+function plannerPage(apiBase: string): string {
   return `<!doctype html><title>stand-in planner</title><script type="module">
     const api = ${JSON.stringify(apiBase)};
     fetch(api + "/configurations/warm-up").catch(() => {});
     fetch(api + "/configurations", { method: "POST", body: "{}" }).catch(() => {});
     fetch("/own-file.json").catch(() => {});
     fetch("/write-through-the-site", { method: "POST", body: "x" }).catch(() => {});
-    try { new WebSocket(${JSON.stringify(apiSocket)}); } catch {}
+    try { new WebSocket(api.replace(/^http/, "ws") + "/socket"); } catch {}
     const leave = () => {
       fetch(api + "/leave", { method: "POST", keepalive: true, body: "bye" }).catch(() => {});
       navigator.sendBeacon(api + "/beacon", "bye");
@@ -77,11 +78,25 @@ async function pair(apiAt: "its own origin" | "under the site" | "the site's roo
   const site = await stand((path, origin) => {
     const apiBase = apiAt === "its own origin" ? api.origin : apiAt === "under the site" ? `${origin}/api` : origin;
     if (path === "/src/config/env.ts") return { type: "text/javascript", body: `export const API_URL = ${JSON.stringify(apiBase)};` };
-    if (path === "/plan/warm-up") return { type: "text/html", body: plannerPage(apiBase, `${api.origin.replace("http", "ws")}/socket`) };
+    if (path === "/plan/warm-up") return { type: "text/html", body: plannerPage(apiBase) };
     if (path === "/own-file.json") return { type: "application/json", body: "{}" };
     return null;
   });
   return { site, api, close: async () => { await site.close(); await api.close(); } };
+}
+
+/** Opens the stand-in planner in a plain context and leaves it, and returns once its leaving has been heard. */
+async function throughAPlainContext(browser: Browser, stands: Pair, heard: Stand, underApi: string): Promise<void> {
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  await page.goto(`${stands.site.origin}/plan/warm-up`);
+  await expect.poll(() => heard.seen).toEqual(expect.arrayContaining([
+    `GET ${underApi}/configurations/warm-up`, `POST ${underApi}/configurations`, `SOCKET ${underApi}/socket`,
+  ]));
+  await expect.poll(() => stands.site.seen).toContain("POST /write-through-the-site");
+  await page.goto("about:blank");
+  await expect.poll(() => heard.seen.some((line) => line === `POST ${underApi}/leave` || line === `POST ${underApi}/beacon`)).toBe(true);
+  await context.close();
 }
 
 /** The warm-up's browser is closed when it returns; this is only for what was already on its way. */
@@ -90,16 +105,9 @@ const notAReading = (line: string): boolean => !line.startsWith("GET ") && !line
 
 test.describe("the browser shards' warm-up", () => {
   test("lets nothing reach an API on another origin, on open or as its page is left", async ({ browser }) => {
-    // First, that the stand-in planner really sends: through a plain context all of it arrives.
+    // First, that the stand-in planner really sends: through a plain context all of it arrives at the API.
     const plain = await pair("its own origin");
-    const context = await browser.newContext();
-    const page = await context.newPage();
-    await page.goto(`${plain.site.origin}/plan/warm-up`);
-    await expect.poll(() => plain.api.seen).toEqual(expect.arrayContaining(["GET /configurations/warm-up", "POST /configurations", "SOCKET /socket"]));
-    await expect.poll(() => plain.site.seen).toContain("POST /write-through-the-site");
-    await page.goto("about:blank");
-    await expect.poll(() => plain.api.seen.some((line) => line === "POST /leave" || line === "POST /beacon")).toBe(true);
-    await context.close();
+    await throughAPlainContext(browser, plain, plain.api, "");
     await plain.close();
 
     const warmed = await pair("its own origin");
@@ -111,7 +119,12 @@ test.describe("the browser shards' warm-up", () => {
     await warmed.close();
   });
 
-  test("lets nothing reach an API that is served through the development server", async () => {
+  test("lets nothing reach an API that is served through the development server", async ({ browser }) => {
+    // Through a plain context the API's read, write, socket and leaving all arrive at the site, under /api.
+    const plain = await pair("under the site");
+    await throughAPlainContext(browser, plain, plain.site, "/api");
+    await plain.close();
+
     const warmed = await pair("under the site");
     await warmTheServer({ projects: [{ use: { baseURL: warmed.site.origin } }] });
     await alreadyOnItsWay();

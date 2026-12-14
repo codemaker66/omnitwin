@@ -17,6 +17,8 @@ const START_SERVER = process.env["E2E_START_SERVER"] !== "false";
 const EXPLICIT_BASE_URL = process.env["E2E_BASE_URL"];
 const BROWSER_CHANNEL = process.env["E2E_BROWSER_CHANNEL"];
 const IS_CI = Boolean(process.env["CI"]);
+// Only the value 1 asks for the warm-up, and a run against the built app has nothing to warm.
+const WARM_UP = process.env["E2E_WARM_UP"] === "1" && !IS_PREVIEW_MODE;
 
 function selectedDevPort(): string | undefined {
   // Preview mode and an explicitly external target do not use a dev port.
@@ -50,10 +52,10 @@ function webServerCommand(): string {
 
 export default defineConfig({
   testDir: "./e2e",
-  // CI's browser shards set E2E_WARM_UP, so that the planner's page is loaded once before the first case and no
-  // case's own time is spent waiting for a freshly started server (e2e/support/warm-the-server.ts). Nothing else
+  // CI's browser shards set E2E_WARM_UP to 1, so that the planner's page is loaded once before the first case and
+  // no case's own time is spent waiting for a freshly started server (e2e/support/warm-the-server.ts). Nothing else
   // sets it: a local run usually meets a server that is warm already, and the GPU gate's worker keeps its own run.
-  ...(process.env["E2E_WARM_UP"] === undefined ? {} : { globalSetup: "./e2e/support/warm-the-server.ts" }),
+  ...(WARM_UP ? { globalSetup: "./e2e/support/warm-the-server.ts" } : {}),
   fullyParallel: true,
   forbidOnly: IS_CI,
   retries: process.env["CI"] !== undefined ? 2 : 0,
