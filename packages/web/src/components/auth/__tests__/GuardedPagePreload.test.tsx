@@ -81,6 +81,9 @@ vi.mock("../../../api/spaces.js", async (importOriginal) => ({
   ...await importOriginal<typeof import("../../../api/spaces.js")>(),
   getVenue: () => Promise.resolve({ id: "venue", name: "Trades Hall" }),
 }));
+// The planner's route start reads the venue lists as /plan matches (T-685); its
+// own tests cover that. These cases are about which chunks load, and in what order.
+vi.mock("../../../lib/planner-route-start.js", () => ({ startPlannerRoute: vi.fn() }));
 vi.mock("../../../pages/LoginPage.js", () => ({ LoginPage: () => <div>Sign in page</div> }));
 // The Day Board's route module wraps the board in the requests provider.
 vi.mock("../../../pages/hallkeeper/DayBoardRoute.js", () => pageModule("DayBoardRoute"));

@@ -7,6 +7,7 @@ import {
   resolveArrivalMedia,
 } from "../components/shared/arrival-media.js";
 import { PlannerThreshold } from "../components/editor/PlannerThreshold.js";
+import { ArrivalCurtainLift } from "../components/shared/ArrivalCurtainLift.js";
 import {
   PlannerSuspenseUnderlay,
   useHasOuterPlannerArrivalHost,
@@ -52,15 +53,9 @@ import {
 import * as spacesApi from "../api/spaces.js";
 import { recordPlannerArrivalChoice } from "../lib/planner-room-arrival.js";
 import { roomSwitchFrom, takeRoomSwitchApproval } from "../lib/planner-room-switch.js";
+import { choosePlannerRoom, PLANNER_DEFAULT_SPACE_SLUG } from "../lib/planner-default-room.js";
 import { PlannerWorkContext, type PlannerWork } from "../components/scene/planner-work.js";
 import "../components/editor/MobilePlannerChrome.css";
-
-// The Grand Hall owns the default /plan experience (Blake, 26 Oct 2026,
-// superseding CARD A1's Reception Room): the drawn hall, the Grand Assembly and
-// the card dock live there. Venues seeded without it fall back to the Reception
-// Room, then the first space.
-const DEFAULT_SPACE_SLUG = "grand-hall";
-const FALLBACK_SPACE_SLUG = "reception-room";
 const TRACKED_CONFIGS_KEY = "omnitwin_my_configs";
 const MAX_REUSABLE_CONFIG_PROBES = 5;
 /** How long an empty plan of one's own is offered again before a fresh one. */
@@ -349,7 +344,7 @@ export function EditorPage(): React.ReactElement {
     if (!isAuthenticated || authRole === null) return null;
     return { role: authRole, venueId: authVenueId };
   }, [authRole, authVenueId, isAuthenticated]);
-  const wantedSpaceSlug = searchParams.get("space") ?? DEFAULT_SPACE_SLUG;
+  const wantedSpaceSlug = searchParams.get("space") ?? PLANNER_DEFAULT_SPACE_SLUG;
   const requestedConfigIsPending = urlConfigId !== undefined
     && urlConfigId !== storeConfigId
     && error === null;
@@ -562,8 +557,9 @@ export function EditorPage(): React.ReactElement {
           void navigate({ pathname: `/plan/${reopening}`, search }, { replace: true });
           return;
         }
-        // The venue lookup leads the critical path, so it is requested first.
-        const venuesRequest = spacesApi.listVenues();
+        // The venue lookup leads the critical path, so it is requested first. The
+        // route started both lists as it matched (PlannerRoute); these join them.
+        const venuesRequest = spacesApi.listVenues({ shared: true });
         const reusableDrafts = startNew ? [] : probeReusableDrafts(draftLookups.signal, isAuthenticated);
         const venues = await venuesRequest;
         if (!isCurrent()) return;
@@ -585,13 +581,9 @@ export function EditorPage(): React.ReactElement {
 
         // The planner header reads this venue once the room opens; start it now.
         prefetchPlannerVenue(venueResolution.venue.id);
-        const spaces = await spacesApi.listSpaces(venueResolution.venue.id);
+        const spaces = await spacesApi.listSpaces(venueResolution.venue.id, { shared: true });
         if (!isCurrent()) return;
-        const space =
-          spaces.find((s) => s.slug === wantedSpaceSlug)
-          ?? spaces.find((s) => s.slug === DEFAULT_SPACE_SLUG)
-          ?? spaces.find((s) => s.slug === FALLBACK_SPACE_SLUG)
-          ?? spaces[0];
+        const space = choosePlannerRoom(spaces, wantedSpaceSlug);
         if (space === undefined) { setAutoCreateBlocker({ kind: "empty" }); return; }
         const resolvedTradesHall = venueResolution.venue.slug.toLowerCase().includes("trades-hall");
         setOpeningRoomName(space.name);
@@ -801,6 +793,7 @@ export function EditorPage(): React.ReactElement {
     const copy = plannerBootstrapBlockerCopy(autoCreateBlocker);
     return (
       <div className="vv-route-state">
+        <ArrivalCurtainLift />
         <section className="vv-state-panel" role={autoCreateBlocker.kind === "network" ? "alert" : "status"}>
           <h1>{copy.title}</h1>
           {copy.body !== null && <p>{copy.body}</p>}
@@ -843,6 +836,7 @@ export function EditorPage(): React.ReactElement {
   if (isConfigError) {
     return (
       <div className="vv-route-state">
+        <ArrivalCurtainLift />
         <section className="vv-state-panel" role="alert">
           <h1>Layout could not be loaded</h1>
           <p>{error}</p>

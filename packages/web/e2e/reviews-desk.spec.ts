@@ -185,13 +185,22 @@ function queueRow(page: Page, name: string) {
   return page.locator(`button[data-review-id][aria-label^="${name},"]`);
 }
 
+/**
+ * Opens the desk and waits for its queue. On a freshly started development server the desk's first load can
+ * outlast a check's five seconds, and what follows is about the desk, not about how long it took to arrive.
+ */
+async function arriveAtDesk(page: Page, address: string): Promise<void> {
+  await page.goto(address);
+  await expect(queueRow(page, "Merchants' dinner")).toBeVisible({ timeout: 20_000 });
+}
+
 test.describe("Layout reviews desk", () => {
   test("a reviewer triages three layouts with the keyboard alone, deciding each without opening a tab", async ({ page, context }) => {
     const emulator = await openDesk(page);
     const pagesOpened: string[] = [];
     context.on("page", (opened) => { pagesOpened.push(opened.url()); });
 
-    await page.goto("/dashboard?view=reviews");
+    await arriveAtDesk(page, "/dashboard?view=reviews");
     await expect(page.getByRole("main")).toHaveAccessibleName("Pending reviews");
     await expect(page.getByRole("button", { name: "To start, 2" })).toBeVisible();
     await expect(page.getByRole("button", { name: "In review, 1" })).toBeVisible();
@@ -264,7 +273,7 @@ test.describe("Layout reviews desk", () => {
 
   test("the open review survives a reload through its address, and a colleague looking at it reads at 4.5:1 or better", async ({ page }) => {
     await openDesk(page, ["Ross Kerr"]);
-    await page.goto(`/dashboard?view=reviews&review=${DINNER_ID}`);
+    await arriveAtDesk(page, `/dashboard?view=reviews&review=${DINNER_ID}`);
     await expect(page.getByRole("heading", { level: 2, name: "Merchants' dinner" })).toBeVisible();
     await page.reload();
     await expect(page.getByRole("heading", { level: 2, name: "Merchants' dinner" })).toBeVisible();

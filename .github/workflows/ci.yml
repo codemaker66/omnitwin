@@ -15,8 +15,8 @@
 #                job is skipped except Test, which passes on that decision. It
 #                also decides whether such a pull request changes only the web
 #                app, or only the API: the other side's jobs are then skipped,
-#                and Test passes on that decision too. A
-#                push is always run in full
+#                and Test passes on that decision too. A push is always run in
+#                full
 #   test       — four parts that run side by side, a check across the API
 #                shards once they have finished, and one job named Test that
 #                passes only when all of them did:
@@ -149,9 +149,10 @@ jobs:
     # that output says: it is skipped after a failure, and cancelled with a
     # cancelled run. Test and the release gate run all the same, and both ask
     # first whether this job succeeded: an answer it gave before it failed
-    # counts for nothing, so Test fails and the release gate refuses, as above. Test accepts a skipped part only on one clear
-    # decision of this job, and then requires exactly that path's parts to
-    # have been skipped and every other part to have succeeded.
+    # counts for nothing, so Test fails and the release gate refuses, as above.
+    # Test accepts a skipped part only on one clear decision of this job, and
+    # then requires exactly that path's parts to have been skipped and every
+    # other part to have succeeded.
     runs-on: ubuntu-latest
     # The same one-commit checkout as the GPU scope job, and the same limit.
     timeout-minutes: 10

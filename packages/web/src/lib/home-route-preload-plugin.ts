@@ -186,9 +186,20 @@ export const PLANNER_PATH_PATTERN = "^\\/(?:plan(?:\\/[^/]+)?|v\\/[^/]+\\/plan)\
  * it fetch twice). Firefox and Safari keep modulepreload, and a browser
  * without modulepreload falls back to script preloads, as Vite's own preload
  * helper does. Everywhere else it only defines
- * `__vvPlannerPrefetch`, which the front door's Plan links call when someone
- * reaches for one (a resting pointer, focus or a press): the same files are
- * then fetched for the next page, so the planner opens from the cache.
+ * `__vvPlannerPrefetch`, which the front door calls when someone reaches for a
+ * Plan link (a resting pointer, focus, or a mouse or pen press) and, on a
+ * phone, once the front door has finished (planner-intent.ts): the same files
+ * are then fetched for the next page, so the planner opens from the cache.
+ *
+ * Those prefetch links carry absolute addresses. Vite's preload helper skips
+ * any file a link already names by its written href, so a relative one would
+ * stop a later in-page route (the tour) preloading the files it shares with
+ * the planner. Where the browser has no rel=prefetch (Safari ships it switched
+ * off) a link would fetch nothing, so the files are asked for instead, two at
+ * a time and each read to its end: an unread body can stall once the
+ * browser's buffer fills and leave its cache with part of a file. The cache
+ * then keeps them for the planner page. With Data Saver on, nothing is
+ * fetched at all.
  */
 export function plannerRoutePreloadScript(preload: HomeRoutePreload, base: string): string {
   const prefix = base.endsWith("/") ? base : `${base}/`;
@@ -196,6 +207,8 @@ export function plannerRoutePreloadScript(preload: HomeRoutePreload, base: strin
   return [
     "(function () {",
     `  var modules = ${links(preload.modules)}, styles = ${links(preload.styles)}, prefetched = false;`,
+    '  var relList = document.createElement("link").relList;',
+    "  function supports(rel) { return !!(relList && relList.supports && relList.supports(rel)); }",
     "  function add(rel, href, as) {",
     '    var link = document.createElement("link"); link.rel = rel; if (as) link.as = as;',
     '    link.crossOrigin = ""; link.href = href; link.setAttribute("fetchpriority", "low");',
@@ -203,12 +216,23 @@ export function plannerRoutePreloadScript(preload: HomeRoutePreload, base: strin
     "  }",
     "  window.__vvPlannerPrefetch = function () {",
     "    if (prefetched) return; prefetched = true;",
-    '    for (var i = 0; i < modules.length; i++) add("prefetch", modules[i]);',
-    '    for (var j = 0; j < styles.length; j++) add("prefetch", styles[j]);',
+    "    if (navigator.connection && navigator.connection.saveData) return;",
+    "    var files = modules.concat(styles), next = 0;",
+    '    if (supports("prefetch")) {',
+    '      for (var i = 0; i < files.length; i++) add("prefetch", new URL(files[i], document.baseURI).href);',
+    "      return;",
+    "    }",
+    "    function warm() {",
+    "      if (next >= files.length) return;",
+    "      var href = new URL(files[next++], document.baseURI).href;",
+    '      fetch(href, { credentials: "same-origin", priority: "low" })',
+    "        .then(function (response) { return response.arrayBuffer(); })",
+    "        .catch(function () {}).then(warm);",
+    "    }",
+    "    warm(); warm();",
     "  };",
     `  if (!new RegExp(${JSON.stringify(PLANNER_PATH_PATTERN)}).test(location.pathname)) return;`,
-    '  var relList = document.createElement("link").relList;',
-    '  var modulepreload = !!(relList && relList.supports && relList.supports("modulepreload"));',
+    '  var modulepreload = supports("modulepreload");',
     "  var ua = navigator.userAgentData;",
     '  var blink = !!(ua && ua.brands && ua.brands.some(function (b) { return b.brand === "Chromium"; }));',
     "  var asScript = !modulepreload || blink;",

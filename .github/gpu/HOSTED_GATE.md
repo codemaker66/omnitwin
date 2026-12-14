@@ -30,8 +30,11 @@ unchanged contract. The original prepared directory stays in the hosted job.
 No request is issued while the run reads queued: preparation waits up to five
 minutes for the same run and attempt to read in progress, says once in the
 job's log that it is waiting, and fails after them. A job that has been created
-and waits for a runner keeps the whole run queued (82 seconds were seen with two
-runs in flight), which the one minute allowed before did not outlast.
+and waits for a runner keeps the whole run queued. In run 49126655113, attempt
+1, a browser shard waited 82 seconds for one with one other run in flight, and
+preparation read queued for the whole of the one minute allowed before. The
+window, the limit of the step that waits for evidence and two minutes for the
+rest must fit in the GPU job's time limit; a test holds that sum.
 
 The external trusted controller must independently admit the source, enforce
 single execution and expiry, verify the isolated worker's source/runtime and
@@ -56,8 +59,10 @@ blob URL, verifies Git-object and SHA-256 identities, and reruns all existing ra
 receipt checks. Failure, wrong identity, missing data, cancellation and expiry
 return nonzero. GitHub has been observed to report a run as queued from the
 moment a later job of the same attempt is created until that job starts, while
-the waiter's own job is still running (two to three seconds on 13 December 2026;
-not measured for a job that waits long for a runner). The waiter holds a poll
+the waiter's own job is still running: for as long as the new job waits for a
+runner. That is two to three seconds when runners are free, and over a minute
+was measured on 13 December 2026, when a browser shard waited 82 seconds. The
+record of task T-873 says what such a hold can cost. The waiter holds a poll
 back on such a reading: it fetches no status and no receipt, and accepts
 nothing, until the same attempt reads in progress again, and it says so once in
 the job's log for each stretch of such polls. Evidence is accepted

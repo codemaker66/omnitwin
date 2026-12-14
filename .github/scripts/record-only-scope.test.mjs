@@ -633,9 +633,16 @@ test('the Test job passes only when every part did what the scope job\'s one cle
 // A records-only pull request skips every check but the committed-source policy, which the scope
 // job itself runs. That is safe only while none of the skipped checks reads the record files. So
 // a line of code or config outside docs/ that could be such a read is refused here until someone
-// has looked at it: a line that names the record files, names docs or docs/state as a folder
-// (by itself or at the end of a relative path), globs or patterns docs/, or picks out markdown
-// files by a glob, a quoted `.md` or a pattern that ends in it.
+// has looked at it. The search finds a line that:
+//   - names the record files;
+//   - names docs as a folder by itself: in quotes, as a word of a command, as an option's value,
+//     at the start of an anchored pattern or at the end of a path, and ended by anything that
+//     cannot carry a path on (a quote, a space, a bracket, a semicolon, the end of the line);
+//   - names docs/state, the folder or anything below it;
+//   - has anything but a plain name straight after docs/ (a glob, a pattern, a path built in
+//     place), or has the slash after docs escaped, as a pattern writes it;
+//   - picks out markdown files: by a glob, by a quoted `.md`, or by a pattern in which `.md` or
+//     `.mdx` ends the name or is one of the endings in a group.
 //
 // record-only-scope.known-mentions.json lists the lines that have been looked at, by their own
 // words, each file with the reason its lines are not a check reading the records. A line that is
@@ -644,21 +651,27 @@ test('the Test job passes only when every part did what the scope job\'s one cle
 // searched, and nor is markdown: prose is not a check.
 //
 // A search cannot find a walk that names nothing: a tool handed the whole repository, or every
-// tracked file. Nor can it find a path put together from parts it does not know. Review holds
+// tracked file. Nor can it find a path put together from parts it does not know, or an ending
+// compared without its dot (`"md"`): that word is too common in code to refuse. Review holds
 // those.
 const QUOTE = '["\'`]';
-const ENDS = '(["\'`[:space:]]|$)';
+// What cannot carry a path on: anything but a letter, a digit, `_`, `.`, `-` or a separator.
+const PATH_ENDS = String.raw`([^A-Za-z0-9_.\\/-]|$)`;
 const RECORD_MENTION = [
   String.raw`docs[\\/]+(sessions|state[\\/]+tasks)`, // the record files, by name
-  String.raw`docs[\\/]+[*{(]`, // a glob or a pattern under docs/
+  String.raw`docs[\\/]+state([^A-Za-z0-9_.-]|$)`, // docs/state: the folder, or anything below it
   `${QUOTE}docs[\\\\/]*${QUOTE}`, // docs as a path segment by itself
-  String.raw`(^|[[:space:]])docs[\\/]*([[:space:]]|$)`, // docs as an argument by itself
-  `[\\\\/]docs[\\\\/]*${ENDS}`, // docs at the end of a relative path
-  `docs[\\\\/]+state[\\\\/]*${ENDS}`, // the folder that holds the task list
+  // docs as a word of a command, as an option's value or at the start of an anchored pattern
+  String.raw`(^|[[:space:]=^])docs[\\/]*${PATH_ENDS}`,
+  String.raw`[\\/]docs[\\/]*${PATH_ENDS}`, // docs at the end of a relative path
+  // anything but a plain name straight after docs/: a glob, a pattern, a path built in place
+  String.raw`docs[\\/]+([^A-Za-z0-9_.\\/"'` + '`' + String.raw`[:space:]-]|\.[*+?])`,
+  String.raw`docs\\/`, // the slash after docs escaped, as a pattern writes it
   String.raw`\*\.md`, // a glob of markdown files
   String.raw`[{,]md[,}]`, // markdown among the kinds in a brace glob
   `${QUOTE}\\.md${QUOTE}`, // `.md` as a file ending by itself
-  String.raw`\\\.md\$`, // a pattern for names that end in .md
+  String.raw`\\\.md(x\??)?[$|)]`, // a pattern in which .md or .mdx ends the name
+  String.raw`\\\.\((\?:)?([^)]*\|)?mdx?\??[|)]`, // a pattern with md among the endings in a group
 ].join('|');
 // The rule, its tests and the list of lines that have been looked at name the record files
 // throughout. A pull request that changes one of them changes .github, so it runs in full.
@@ -766,8 +779,21 @@ test('the search finds the ways a check could read the record files, and leaves 
     'tools/lint/format.yml': 'steps:\n  - run: npx prettier --check "**/*.{ts,md}"\n',
     // A private field is code: a line that starts with a hash is a comment only outside JavaScript and TypeScript.
     'tools/lint/fields.ts': '#!/usr/bin/env node\n# docs/sessions in a heading\nclass Reader {\n  #root = "docs/sessions";\n  #walk = readdirSync(join(ROOT, "docs"));\n}\n',
+    // Anything below docs/state; docs/ in a pattern with its slash escaped or anchored, or in a path built in place.
+    'tools/lint/below.mjs': 'for (const file of globSync("docs/state/**")) check(file);\nconst kinds = "docs/state/{tasks.md,tasks}";\n'
+      + 'const inDocs = /^docs\\//u;\nconst anywhere = /(^|\\/)docs\\//u;\nconst built = `docs/${folder}/index`;\n',
+    'tools/lint/below.py': 'INSIDE = re.compile(r"^docs/")\nALL = re.compile(r"^docs/.*")\n',
+    // docs or docs/state as a shell word, ended by whatever ends a word there.
+    'tools/lint/below.sh': '#!/bin/sh\nls docs/state/*\nrg -l TODO docs/state/**\nls ../docs;\n(cd ../docs) && ls\nfind docs| wc -l\ncheck --root=docs\n',
+    // Markdown picked out by a pattern: with an x that may follow, among the endings in a group, or as one alternative.
+    'tools/lint/markdown-patterns.ts': 'const PROSE = /\\.mdx?$/u;\nconst TEXT = /\\.(md|txt)$/u;\nconst SOURCE = /\\.(?:tsx?|css|md)$/u;\n'
+      + 'const NOTES = /(?:[^/]+\\.md|notes\\.txt)$/u;\n',
     // Another folder under docs/, and the word inside a longer one, are not the records.
-    'packages/web/src/plain.ts': 'const other = "docs/plan/next.md";\nexport const mydocs = "documents";\nimport { docsUrl } from "./docs-url.js";\nconst notes = "notes.md";\n',
+    'packages/web/src/plain.ts': 'const other = "docs/plan/next.md";\nexport const mydocs = "documents";\nimport { docsUrl } from "./docs-url.js";\nconst notes = "notes.md";\n'
+      // Nor are a name that only starts like docs/state, a folder whose name goes on, one named markdown file, or an ending that only holds the letters.
+      + 'const statement = "docs/statement.txt";\nconst archive = "/docs-archive/";\nconst one = /acoustic-data\\.md/iu;\nconst scripts = /\\.(cmd|bat)$/u;\n'
+      // An ending compared without its dot is the search's stated limit.
+      + 'const size = "md";\n',
   }, 'files that do and do not name the records');
   const found = recordMentions(repo.root);
   assert.deepEqual(Object.fromEntries([...found].sort().map(([path, lines]) => [path, lines.map(({ line }) => line)])), {
@@ -776,9 +802,13 @@ test('the search finds the ways a check could read the record files, and leaves 
     'packages/api/src/__tests__/task-rows.test.ts': [1],
     'packages/web/scripts/sessions.mjs': [1, 2],
     'packages/web/src/quiet.ts': [4],
+    'tools/lint/below.mjs': [1, 2, 3, 4, 5],
+    'tools/lint/below.py': [1, 2],
+    'tools/lint/below.sh': [2, 3, 4, 5, 6, 7],
     'tools/lint/build.py': [1, 2],
     'tools/lint/fields.ts': [4, 5],
     'tools/lint/format.yml': [2],
+    'tools/lint/markdown-patterns.ts': [1, 2, 3, 4],
     'tools/lint/markdown.ts': [1, 2, 3],
     'tools/lint/patterns.ts': [1, 2],
     'tools/lint/relative.mjs': [1, 2, 3, 4, 5],
@@ -794,7 +824,8 @@ test('the search finds the ways a check could read the record files, and leaves 
     'tools/lint/build.py': { why: 'one of its two lines looked at', lines: ['other = Path(\'docs/\')'] },
   };
   const unreviewed = unreviewedRecordMentions(found, known, new Set(['.github/workflows/links.yml', '.github/workflows/lint.yml',
-    'tools/lint/fields.ts', 'tools/lint/format.yml', 'tools/lint/markdown.ts', 'tools/lint/relative.mjs', 'tools/lint/state.sh']));
+    'tools/lint/below.mjs', 'tools/lint/below.py', 'tools/lint/below.sh', 'tools/lint/fields.ts', 'tools/lint/format.yml',
+    'tools/lint/markdown-patterns.ts', 'tools/lint/markdown.ts', 'tools/lint/relative.mjs', 'tools/lint/state.sh']));
   assert.deepEqual(unreviewed.map((row) => row.slice(0, row.indexOf(': '))).sort(), ['packages/api/src/__tests__/task-rows.test.ts:1',
     'packages/web/scripts/sessions.mjs:1', 'packages/web/scripts/sessions.mjs:2', 'packages/web/src/quiet.ts:4', 'tools/lint/build.py:1',
     'tools/lint/tracked.mjs:1', 'tools/lint/tracked.mjs:2', 'tools/lint/walk.py:2']);
@@ -951,6 +982,31 @@ test('the web app\'s shards are one number in the job and its run', () => {
   assert.equal([...text.matchAll(/--shard[= ]/gu)].length, 1);
 });
 
+/** A line whose first key is `if`: quoted or not, and however it is indented or dashed. */
+const FIRST_KEY_IS_IF = /^\s*(?:-\s+)*["']?if["']?\s*:/u;
+
+// The reader of step conditions below takes one key to a line. These are the ways YAML lets a
+// key stand anywhere else, or spell `if` so that the reader does not see it, each with a pattern
+// for a line that does so. The workflow may use none of them. Every line is searched, the
+// commands inside `run` too: none has needed one.
+const KEY_HIDING_FORMS = [
+  ['a sequence item whose mapping starts on the next line', /^\s*-\s*(?:#.*)?$/u],
+  ['a mapping in braces as a sequence item', /^\s*-\s+\{/u],
+  ['an `if` key inside braces', /[{,]\s*["']?if["']?\s*:/u],
+  ['an `if` key after an anchor or a tag', /[&!]\S*\s+["']?if["']?\s*:/u],
+  ['an `if` key written with a question mark', /\?\s+["']?if["']?\s*(?:[:,}#]|$)/u],
+  ['an alias in place of a step', /^\s*(?:-\s+)+\*[\w-]+\s*(?:#.*)?$/u],
+  ['an alias in place of a value', /:\s+\*[\w-]+\s*(?:#.*)?$/u],
+  ['a key in double quotes with an escape in it', /^\s*(?:-\s+)*"[^"]*\\[^"]*"\s*:/u],
+  ['steps given on the line of their key', /^\s*["']?steps["']?\s*:\s*[^#\s]/u],
+];
+
+/** The lines of a workflow that could hide a key from the reader, as `line N: what it is`. */
+function keyHidingLines(workflow) {
+  return workflow.split('\n').flatMap((line, index) => KEY_HIDING_FORMS.filter(([, form]) => form.test(line))
+    .map(([what]) => `line ${index + 1}: ${what}`));
+}
+
 test('no step is skipped by a condition that nobody has looked at', () => {
   // A step with its own `if:` that answers false is skipped, and its job still succeeds. A
   // condition on a step that checks something would leave a green job that checked nothing, so
@@ -990,9 +1046,51 @@ test('no step is skipped by a condition that nobody has looked at', () => {
     }
   }
   assert.deepEqual(conditions, expected);
-  // No condition is written any other way: every `if` key in the workflow, quoted or not, is a
-  // job's or one of these, and no step is written on one line in braces, where a key hides.
+  // No condition is written any other way: every line of the workflow whose first key is `if`
+  // is a job's or one of these, and no line writes a key where the reader would not see it.
   const jobLevel = [...JOBS.values()].filter((job) => job.condition !== null).length;
-  assert.equal(WORKFLOW.split('\n').filter((line) => /^\s*(?:- )?["']?if["']?\s*:/u.test(line)).length, jobLevel + Object.values(expected).flat().length);
-  assert.deepEqual(WORKFLOW.split('\n').filter((line) => /^\s*- \{/u.test(line)), []);
+  assert.equal(WORKFLOW.split('\n').filter((line) => FIRST_KEY_IS_IF.test(line)).length, jobLevel + Object.values(expected).flat().length);
+  assert.deepEqual(keyHidingLines(WORKFLOW), [], 'Write each step as a dash and its keys, one key to a line: the test that lists the '
+    + 'step conditions reads them that way, and a condition it cannot see could skip a check unseen.');
+});
+
+test('a key that could hide from the reader of step conditions is refused, in each of its forms', () => {
+  const head = ['jobs:', '  build:', '    steps:'];
+  const lines = (...rows) => [...head, ...rows].join('\n');
+  // The plain form the reader takes, a key to a line. Braces, stars, ampersands and bangs in a
+  // command are not keys, and nor is a mapping in braces that holds no `if`.
+  assert.deepEqual(keyHidingLines(lines('      - name: One', "        if: github.event_name == 'push'", '        run: |',
+    '          { echo one; } && ls *.md', '          if not ok:', '      - uses: actions/checkout@v5', '        with: { fetch-depth: 0 }',
+    '      - run: test -f a && ! test -f b')), []);
+  const hidden = {
+    'a sequence item whose mapping starts on the next line': ['      -', '        name: Extra', '        if: false'],
+    'a mapping in braces as a sequence item': ['      - { name: Extra, run: echo }'],
+    'an `if` key inside braces': ['      -', "        { name: Extra, if: \"github.event_name == 'push'\", run: echo }"],
+    'an `if` key after an anchor or a tag': ['      - name: Extra', '        &skip if: false'],
+    'an `if` key written with a question mark': ['      - name: Extra', '        ? if', '        : false'],
+    'an alias in place of a step': ['      - *checkout'],
+    'an alias in place of a value': ['  other: *build'],
+    'a key in double quotes with an escape in it': ['      - name: Extra', '        "i\\u0066": false'],
+    'steps given on the line of their key': ['    steps: [{ name: Extra, run: echo }]'],
+  };
+  for (const [what, rows] of Object.entries(hidden)) {
+    const found = keyHidingLines(lines(...rows));
+    assert.ok(found.some((row) => row.endsWith(`: ${what}`)), `${what}: ${JSON.stringify(found)}`);
+  }
+  // Each form has its probe here.
+  assert.deepEqual(Object.keys(hidden).sort(), KEY_HIDING_FORMS.map(([what]) => what).sort());
+  // The same forms, written another way.
+  assert.ok(keyHidingLines(lines('      - name: Extra', '        !!str if: false')).some((row) => row.endsWith('after an anchor or a tag')));
+  assert.ok(keyHidingLines(lines('      - name: Extra', '        with: { "if": false }')).some((row) => row.endsWith('inside braces')));
+  assert.ok(keyHidingLines(lines('      - { ? if : false, run: echo }')).some((row) => row.endsWith('with a question mark')));
+  assert.ok(keyHidingLines(lines('      - name: Extra', '        <<: *skipped')).some((row) => row.endsWith('in place of a value')));
+  assert.ok(keyHidingLines(lines('      - # the step follows', '        name: Extra')).some((row) => row.endsWith('starts on the next line')));
+
+  // A line whose first key is `if` is counted however it is indented, dashed or quoted.
+  for (const line of ['        if: false', '      - if: false', '      -  if: false', '    - - if: false', '        "if": false', "        'if' : false", 'if: false']) {
+    assert.ok(FIRST_KEY_IS_IF.test(line), line);
+  }
+  for (const line of ['        run: if [ -f a ]; then exit 1; fi', '          if not ok:', '        name: what if: this', '        iffy: false', '        elif: false']) {
+    assert.ok(!FIRST_KEY_IS_IF.test(line), line);
+  }
 });

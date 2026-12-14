@@ -6,7 +6,7 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 import { parseJson, POLICY, sha256, verifyReceipt } from './verify-receipt.mjs';
-import { REPOSITORY, validateProfile, validateRequest, validateStatus, matchingStatus } from './hosted-gate.mjs';
+import { REPOSITORY, LONGEST_REQUEST_MS, validateProfile, validateRequest, validateStatus, matchingStatus } from './hosted-gate.mjs';
 
 const execFile = promisify(execFileCallback);
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -48,14 +48,15 @@ const PAUSES_MS = [15_000, 30_000, 60_000, 60_000];
 const MAX_POSTS = PAUSES_MS.length;
 const MAX_READS = 3;
 // GitHub has been observed to report a whole run as queued from the moment a later job of the same
-// attempt is created until that job starts, even while other jobs of the attempt are running
-// (13 December 2026: two to three seconds). A queued reading of the admitted attempt is read again
-// after this pause; nothing is written or sent on it.
+// attempt is created until that job starts, even while other jobs of the attempt are running: for
+// as long as the new job waits for a runner. That is two to three seconds when runners are free;
+// on 13 December 2026 one job waited 82 seconds for a runner and the run read queued for over a
+// minute of that. A queued reading of the admitted attempt is read again after this pause;
+// nothing is written or sent on it. Such a wait is also bounded by LONGEST_REQUEST_MS, the
+// waiter's limit on a request's life, counted from the publisher's start: that bound matters
+// before the local request has been validated, when its own expiry cannot yet be relied on.
 const QUEUED_PAUSE_MS = 5_000;
-// The longest lifetime validateRequest allows a request (if that grows, this must). It bounds a
-// queued wait that happens before the local request has been validated, when its own expiry
-// cannot yet be relied on.
-const LONGEST_REQUEST_MS = 30 * 60_000;
+
 // One line for the operator on standard error, in one synchronous write that cannot end the
 // process: with standard error closed, a stream write would.
 const tellOperator = (text) => { try { writeSync(2, `${text}\n`); } catch { /* there is nowhere to say it */ } };
@@ -273,7 +274,7 @@ export async function publishResult(options, dependencies = {}) {
       assert(now() < limit, `Request expired while the CI run still read queued${unsent}`);
       if (!waiting) {
         queuedWaits++;
-        try { note('The CI run reads queued. Reading it again every 5 s until it is in progress or the request expires.'); }
+        try { note(`The CI run reads queued. Reading it again every ${QUEUED_PAUSE_MS / 1000} s until it is in progress or the request expires.`); }
         catch { /* a note that cannot be given must never end a publication */ }
       }
       await sleep(Math.min(QUEUED_PAUSE_MS, limit - now()));
