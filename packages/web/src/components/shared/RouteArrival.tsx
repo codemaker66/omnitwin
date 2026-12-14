@@ -4,15 +4,23 @@ import { ActivityIndicator } from "./Activity.js";
 import { ArrivalFiligree } from "./ArrivalFiligree.js";
 import {
   isPlannerArrivalPath,
+  readSheenDelayMs,
   readThresholdElapsedMs,
   resolveArrivalMedia,
   type ArrivalMediaPlate,
 } from "./arrival-media.js";
+import { useArrivalLink } from "../../lib/arrival-link.js";
 import { prefersReducedMotion } from "../../lib/reduced-motion.js";
 import "./RouteArrival.css";
 
 /** The public panorama tour's addresses (router: /tour and /venues/:slug/twin). */
 const TOUR_PATH = /^\/(?:tour|venues\/[^/]+\/twin)\/?$/u;
+
+/** The warm light over a still plate. Its fade starts when it first shows on the threshold clock (readSheenDelayMs). */
+function ArrivalSheen(): ReactElement {
+  const [delayMs] = useState(readSheenDelayMs);
+  return <div className="vv-arrival__sheen" style={{ animationDelay: `${String(Math.round(delayMs))}ms` }} />;
+}
 
 function defaultHeadingForRoute(pathname: string, plate: ArrivalMediaPlate | null): string {
   if (plate !== null && plate.identifiedRoom) {
@@ -106,6 +114,7 @@ export function ArrivalArtwork({
   const [videoFailed, setVideoFailed] = useState(false);
   const [reducedMotion, setReducedMotion] = useState(() => prefersReducedMotion());
   const [animationElapsedMs] = useState(() => readThresholdElapsedMs());
+  const link = useArrivalLink();
 
   useEffect(() => {
     setStartFailed(false);
@@ -136,19 +145,27 @@ export function ArrivalArtwork({
     : 1;
   const isNarrow = viewportWidth <= 768;
   const isUhdDesktop = viewportWidth > 1024 && viewportWidth * dpr >= 2400;
-  const videoSrc = !showStart || reducedMotion || videoFailed
+  const filmSrc = !showStart
     ? null
     : isNarrow
       ? (resolvedMedia.videoMobileSrc ?? resolvedMedia.videoDesktopSrc)
       : isUhdDesktop && resolvedMedia.videoUhdSrc !== null && resolvedMedia.videoUhdSrc !== undefined
         ? resolvedMedia.videoUhdSrc
         : resolvedMedia.videoDesktopSrc;
+  // On a slow link (src/lib/arrival-link.ts) the film stays off the line. While
+  // the verdict is pending the poster holds alone, so a late "full" still starts
+  // the film from its first frame; once "light" the poster keeps its drift and
+  // takes the sheen of the rooms that have no film.
+  const filmWithheld = !reducedMotion && filmSrc !== null && link !== "full";
+  const videoSrc = reducedMotion || videoFailed || filmWithheld ? null : filmSrc;
 
   // Never run a competing CSS end-plate crossfade beneath an active cinema video:
   // Frame 0 of the video is pixel-locked to `startSrc`, and the video owns the
   // entire smooth lighting awakening. Render `endSrc` only when reduced motion
-  // is active (calm illuminated still) or as a graceful fallback if video fails.
-  const endPlateSrc = showStart && videoSrc === null && !endFailed ? resolvedMedia.endSrc : null;
+  // is active (calm illuminated still) or as a graceful fallback if video fails;
+  // a withheld film is not a failed one, and its end plate would spend the
+  // bytes the slow link was spared.
+  const endPlateSrc = showStart && videoSrc === null && !filmWithheld && !endFailed ? resolvedMedia.endSrc : null;
   const primarySrc = reducedMotion && endPlateSrc !== null
     ? endPlateSrc
     : resolvedMedia?.startSrc ?? "";
@@ -243,12 +260,7 @@ export function ArrivalArtwork({
               onError={() => { setVideoFailed(true); }}
             />
           )}
-          {videoSrc === null && (
-            <div
-              className="vv-arrival__sheen"
-              style={{ animationDelay: `${String(Math.round(180 - animationElapsedMs))}ms` }}
-            />
-          )}
+          {videoSrc === null && !(filmWithheld && link === "pending") && <ArrivalSheen />}
         </div>
       )}
       <div className="vv-arrival__shade" aria-hidden="true" />

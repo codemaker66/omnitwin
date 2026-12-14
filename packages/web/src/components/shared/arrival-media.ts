@@ -319,15 +319,33 @@ export function isPlannerArrivalPath(pathname: string): boolean {
 // Continuous compositor animation clock for fallback crossfade / still drift.
 let thresholdClockStartMs: number | null = null;
 const THRESHOLD_CLOCK_STALE_MS = 25_000;
+// When the sheen first showed on this clock. It resets with the clock.
+let sheenAnchorMs: number | null = null;
 
 export function readThresholdElapsedMs(): number {
   const now = typeof performance !== "undefined" ? performance.now() : 0;
   if (thresholdClockStartMs === null || now - thresholdClockStartMs > THRESHOLD_CLOCK_STALE_MS) {
     thresholdClockStartMs = now;
+    sheenAnchorMs = null;
   }
   return Math.max(0, now - thresholdClockStartMs);
 }
 
+/**
+ * The sheen's animation delay for one mounting now: its fade starts 180 ms
+ * after it first showed on this clock. A sheen that first shows late (a slow
+ * link's verdict landing after the curtain mounted, src/lib/arrival-link.ts)
+ * fades in from the start of its curve rather than popping in midway, and a
+ * later curtain over the same arrival carries on where the first one was.
+ * Where the sheen shows from the clock's first frame this is 180 - elapsed.
+ */
+export function readSheenDelayMs(): number {
+  const elapsed = readThresholdElapsedMs();
+  sheenAnchorMs ??= elapsed;
+  return 180 + sheenAnchorMs - elapsed;
+}
+
 export function resetThresholdAnimationClock(): void {
   thresholdClockStartMs = null;
+  sheenAnchorMs = null;
 }
