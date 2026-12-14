@@ -1,7 +1,7 @@
 # T-876 probe. A measurement on a throwaway branch, never to be merged. This
-# round: the two planner cases nearest their limit with full motion and with
-# reduced motion asked for, turn and turn about on the same runner, to see
-# what the arrival costs under each. It gates nothing.
+# round: the two planner cases nearest their limit, each split into three
+# cases that open the planner afresh, timed step by step as CI draws.
+# It gates nothing.
 name: T-876 probe
 
 on:
@@ -12,17 +12,16 @@ permissions:
   contents: read
 
 jobs:
-  motion:
-    name: Full and reduced motion (sample ${{ matrix.sample }})
+  split:
+    name: The split cases (sample ${{ matrix.sample }})
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        sample: [1, 2, 3, 4]
+        sample: [1, 2, 3, 4, 5, 6, 7, 8]
     env:
       T876_STEPS: "1"
-      T876_FRAMES: "1"
     steps:
       - name: Checkout
         uses: actions/checkout@v5
@@ -52,27 +51,21 @@ jobs:
           lscpu | grep -E 'Model name|^CPU\(s\)|BogoMIPS' || true
           free -m
 
-      - name: The two cases and three plain planner cases, full then reduced, three rounds
+      - name: The six cases after a plain one, three times each
         continue-on-error: true
         working-directory: packages/web
-        run: |
-          if [ $(( ${{ matrix.sample }} % 2 )) -eq 1 ]; then order="full reduced full reduced full reduced"; else order="reduced full reduced full reduced full"; fi
-          round=0
-          for kind in $order; do
-            round=$((round+1))
-            if [ "$kind" = reduced ]; then export T876_REDUCED=1; else unset T876_REDUCED; fi
-            T876_LABEL="motion-$kind-$round" xvfb-run --auto-servernum pnpm exec playwright test e2e/editor.spec.ts e2e/editor-mobile-shell.spec.ts \
-              -g "all core toolbar buttons are present|clicking Add Furniture opens the catalogue panel|dragging catalogue furniture lifts a polished placement token|desktop keeps keyboard shortcut hints|a signed-out visitor places and saves a table through touch" \
-              --retries=0 --trace=off --output=test-results-motion || true
-          done
+        env:
+          T876_LABEL: split
+        run: >-
+          xvfb-run --auto-servernum pnpm exec playwright test e2e/editor.spec.ts e2e/editor-mobile-shell.spec.ts
+          -g "all core toolbar buttons are present|desktop keeps keyboard shortcut hints|hint on keyboard focus|hint whole beside|catalogue keeps Close within reach|places and saves a table through touch|opens the seats question"
+          --repeat-each=3 --retries=0 --trace=off --output=test-results-split
 
-      - name: Upload the step times and the page's record
+      - name: Upload the step times
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: t876-motion-${{ github.run_id }}-sample-${{ matrix.sample }}
-          path: |
-            packages/web/t876-steps.ndjson
-            packages/web/t876-frames.ndjson
+          name: t876-split-${{ github.run_id }}-sample-${{ matrix.sample }}
+          path: packages/web/t876-steps.ndjson
           if-no-files-found: ignore
           retention-days: 7

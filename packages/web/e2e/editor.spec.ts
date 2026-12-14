@@ -287,7 +287,7 @@ test.describe("Public Editor", () => {
     await expect(preview).toContainText("Drop to place");
 
     // T-876 probe only: the number of interpolated moves, so the same runner can try both.
-    await page.mouse.move(canvasBox.x + canvasBox.width * 0.62, canvasBox.y + canvasBox.height * 0.56, { steps: Number(process.env["T876_MOVES"] ?? "12") });
+    await page.mouse.move(canvasBox.x + canvasBox.width * 0.62, canvasBox.y + canvasBox.height * 0.56, { steps: Number(process.env["T876_MOVES"] ?? "2") });
     await page.mouse.up();
 
     await expect(preview).toHaveCount(0, { timeout: 3_000 });

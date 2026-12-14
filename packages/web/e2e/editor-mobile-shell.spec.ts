@@ -1,4 +1,4 @@
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page, type TestInfo } from "@playwright/test";
 import type { Camera, Mesh, Scene, WebGLRenderer } from "three";
 import type { BatchObjectInput } from "../src/api/configurations.js";
 
@@ -412,32 +412,51 @@ test.describe("3D planner mobile shell", () => {
     });
   }
 
-  test("desktop keeps keyboard shortcut hints", async ({ page }) => {
-    const desktop = { name: "desktop", width: 1280, height: 800 };
-    const consoleErrors = await openPlanner(page, desktop);
+  // The desktop hints are three cases that each open the planner afresh. As one case they ran within a few seconds
+  // of the limit on slower hosted runners, where opening the planner alone takes a third of it. Nothing is dropped.
+  const ROTATE_SPOKEN = "Rotate selected furniture in 15° steps. Shortcut: Q / E.";
 
+  /** Opens the planner at desktop size with More open, which is where each hints case starts. */
+  async function openDesktopTools(page: Page): Promise<{ consoleErrors: readonly string[]; more: Locator; toolbar: Locator; rotate: Locator; card: Locator }> {
+    const consoleErrors = await openPlanner(page, { name: "desktop", width: 1280, height: 800 });
     await expectNoHorizontalOverflow(page);
     const more = page.getByRole("button", { name: "More planner tools", exact: true });
     await more.click();
     const toolbar = page.getByTestId("planner-toolbar");
-    const rotate = toolbar.getByRole("button", { name: "Rotate", exact: true });
-    const spoken = "Rotate selected furniture in 15° steps. Shortcut: Q / E.";
-    await rotate.hover();
     // The card, not each tool's hidden description, which says "Shortcut: Q / E." for a screen reader.
-    const card = page.getByTestId("toolbox-tooltip");
+    return { consoleErrors, more, toolbar, rotate: toolbar.getByRole("button", { name: "Rotate", exact: true }), card: page.getByTestId("toolbox-tooltip") };
+  }
+
+  test("desktop keeps keyboard shortcut hints", async ({ page }) => {
+    const { consoleErrors, toolbar, rotate, card } = await openDesktopTools(page);
+    await rotate.hover();
     await expect(card.getByText("SHORTCUT", { exact: true })).toBeVisible();
     // Visible is not readable: in the scrolling panel the card was cut off at its edge. An
     // IntersectionObserver counts an ancestor's clip, so the whole badge must be on screen.
     await expect(card.getByText("Q / E", { exact: true })).toBeInViewport({ ratio: 1 });
     await expectCardBesideToolbar(card, toolbar, "left");
     // Playwright's own accessible-description computation, run in Chromium...
-    await expect(rotate).toHaveAccessibleDescription(spoken);
+    await expect(rotate).toHaveAccessibleDescription(ROTATE_SPOKEN);
     // ...and Chromium's accessibility tree, which is what a screen reader is given.
-    expect(await chromiumDescription(page, "planner-toolbar", "Rotate")).toBe(spoken);
+    expect(await chromiumDescription(page, "planner-toolbar", "Rotate")).toBe(ROTATE_SPOKEN);
 
-    // A keyboard user, with a piece selected: the selection is a lower layer of the one Escape order.
+    // The card goes when the pointer leaves.
     await page.mouse.move(640, 760);
     await expect(card).toHaveCount(0);
+
+    // A click's focus shows no card.
+    const snap = toolbar.getByRole("button", { name: "Grid Snap", exact: true });
+    const snapWas = await snap.getAttribute("aria-pressed");
+    await snap.click();
+    await expect(snap).not.toHaveAttribute("aria-pressed", snapWas ?? "");
+    await page.waitForTimeout(600);
+    await expect(card).toHaveCount(0);
+    expect(consoleErrors).toEqual([]);
+  });
+
+  test("desktop shows a tool's hint on keyboard focus, and Escape takes it down before the selection", async ({ page }) => {
+    const { consoleErrors, toolbar, rotate, card } = await openDesktopTools(page);
+    // A keyboard user, with a piece selected: the selection is a lower layer of the one Escape order.
     const tableRow = page.getByTestId("reference-scene-outliner").getByRole("button", { name: /Table 1/u });
     await tableRow.click();
     await expect(tableRow).toHaveAttribute("aria-pressed", "true");
@@ -453,15 +472,11 @@ test.describe("3D planner mobile shell", () => {
     // ...and the next Escape reaches the selection, so the first one stopped at the card.
     await page.keyboard.press("Escape");
     await expect(tableRow).toHaveAttribute("aria-pressed", "false");
+    expect(consoleErrors).toEqual([]);
+  });
 
-    // A click's focus shows no card.
-    const snap = toolbar.getByRole("button", { name: "Grid Snap", exact: true });
-    const snapWas = await snap.getAttribute("aria-pressed");
-    await snap.click();
-    await expect(snap).not.toHaveAttribute("aria-pressed", snapWas ?? "");
-    await page.waitForTimeout(600);
-    await expect(card).toHaveCount(0);
-
+  test("desktop keeps a tool's hint whole beside the scrolling panel of a narrow window", async ({ page }) => {
+    const { consoleErrors, more, toolbar, rotate, card } = await openDesktopTools(page);
     // A narrow window: 683 x 320 is a 1366 x 641 laptop window at 200 % zoom (WCAG 1.4.4). The
     // panel scrolls, and the room beside it, 190 px, is narrower than a card.
     await page.setViewportSize({ width: 683, height: 320 });
@@ -487,39 +502,30 @@ test.describe("3D planner mobile shell", () => {
 test.describe("Small phone canvas placement", () => {
   test.use({ viewport: { width: 320, height: 568 }, hasTouch: true });
 
-  test("a signed-out visitor places and saves a table through touch", async ({ page }, testInfo) => {
-    let savedObjects: readonly BatchObjectInput[] = [];
-    await mockPlannerApis(page, (objects) => { savedObjects = objects; });
+  // A signed-out visitor's journey on a small phone, in three cases that each open the planner afresh. As one case it
+  // ran within three seconds of its limit on slower hosted runners, where opening the planner alone takes a third of
+  // that limit. Nothing it checked is dropped.
+
+  // An answer is tapped only once the browser's double-tap window has passed. A second tap inside it, close to
+  // the first, is the second half of a double tap, and the question takes no answer from that either.
+  const pastTheDoubleTapWindow = 800;
+
+  /** Opens the planner as a signed-out visitor and returns the toolbar's Add. */
+  async function openAsVisitor(page: Page, onSave?: (objects: readonly BatchObjectInput[]) => void): Promise<Locator> {
+    await mockPlannerApis(page, onSave);
     await page.goto(`/plan/${CONFIG_ID}`);
     await expect(page.locator("canvas").first()).toBeVisible({ timeout: 15_000 });
     await expect(page.getByTestId("cockpit-shell")).toBeVisible();
-    const toolbar = page.getByTestId("planner-toolbar");
-    // A signed-out visitor with no event link has no schedule to act on, so
-    // the "No event linked" card no longer takes the bottom of the phone.
-    await expect(page.getByRole("contentinfo", { name: "Your event schedule" })).toHaveCount(0);
-    const add = toolbar.getByRole("button", { name: "Add", exact: true });
-    await add.tap();
-    const catalogue = page.getByRole("region", { name: "Furniture catalogue" });
-    const table = catalogue.getByText("6ft Round Table", { exact: true });
-    await table.scrollIntoViewIfNeeded();
-    const close = catalogue.getByRole("button", { name: "Close furniture catalogue" });
-    expectWithinViewport(await close.boundingBox(), { name: "small phone", width: 320, height: 568 });
-    await expect.poll(() => close.evaluate((element) => {
-      const box = element.getBoundingClientRect();
-      return element.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
-    }), { message: "Close stays reachable after catalogue scrolling" }).toBe(true);
-    await close.tap();
-    await expect(catalogue).toBeHidden();
-    await add.tap();
-    await table.tap();
-    await expect(page.getByTestId("mobile-planner-sheet")).toBeVisible();
+    return page.getByTestId("planner-toolbar").getByRole("button", { name: "Add", exact: true });
+  }
 
-    // Read actual floor triangles and project interior samples through the live
-    // camera. This chooses a visible floor point without moving the camera,
-    // seeding placed objects, forcing input or closing any planner panel.
-    // `within` keeps the point to the inside of one of these boxes, sampled more finely: a floor point over which
-    // something else will stand.
-    const visibleFloorPoint = async (within: readonly ScreenBox[] | null = null): Promise<{ x: number; y: number } | null> => page.evaluate((boxes) => {
+  // Read actual floor triangles and project interior samples through the live
+  // camera. This chooses a visible floor point without moving the camera,
+  // seeding placed objects, forcing input or closing any planner panel.
+  // `within` keeps the point to the inside of one of these boxes, sampled more finely: a floor point over which
+  // something else will stand.
+  async function visibleFloorPoint(page: Page, within: readonly ScreenBox[] | null = null): Promise<{ x: number; y: number } | null> {
+    return page.evaluate((boxes) => {
       const steps = boxes === null ? 8 : 40;
       const runtime = window.__venPerf;
       if (runtime === undefined) return null;
@@ -566,6 +572,13 @@ test.describe("Small phone canvas placement", () => {
       }
       return null;
     }, within);
+  }
+
+  /** Takes the 6ft round table from the catalogue, taps a clear point of the floor with it, and returns the seats question that opens. */
+  async function tapTheFloorWithATable(page: Page, testInfo: TestInfo, add: Locator): Promise<Locator> {
+    await add.tap();
+    await page.getByRole("region", { name: "Furniture catalogue" }).getByText("6ft Round Table", { exact: true }).tap();
+    await expect(page.getByTestId("mobile-planner-sheet")).toBeVisible();
     await testInfo.attach("small-phone-placement-geometry", {
       body: JSON.stringify(await page.evaluate(() => {
         const runtime = window.__venPerf;
@@ -587,8 +600,8 @@ test.describe("Small phone canvas placement", () => {
       }), null, 2),
       contentType: "application/json",
     });
-    await expect.poll(visibleFloorPoint, { message: "the planner chrome leaves a clear 44px floor target available for touch placement" }).not.toBeNull();
-    const point = await visibleFloorPoint();
+    await expect.poll(() => visibleFloorPoint(page), { message: "the planner chrome leaves a clear 44px floor target available for touch placement" }).not.toBeNull();
+    const point = await visibleFloorPoint(page);
     expect(point).not.toBeNull();
     if (point === null) throw new Error("No visible floor point");
     await testInfo.attach("small-phone-clear-floor", { body: JSON.stringify({ point, touchTargetSizePx: 44 }), contentType: "application/json" });
@@ -596,6 +609,47 @@ test.describe("Small phone canvas placement", () => {
     await page.touchscreen.tap(point.x, point.y);
     const chairs = page.getByRole("dialog");
     await expect(chairs.getByRole("button", { name: "Table only", exact: true })).toBeVisible();
+    return chairs;
+  }
+
+  test("a signed-out visitor's catalogue keeps Close within reach on a small phone", async ({ page }) => {
+    const add = await openAsVisitor(page);
+    // A signed-out visitor with no event link has no schedule to act on, so
+    // the "No event linked" card no longer takes the bottom of the phone.
+    await expect(page.getByRole("contentinfo", { name: "Your event schedule" })).toHaveCount(0);
+    await add.tap();
+    const catalogue = page.getByRole("region", { name: "Furniture catalogue" });
+    const table = catalogue.getByText("6ft Round Table", { exact: true });
+    await table.scrollIntoViewIfNeeded();
+    const close = catalogue.getByRole("button", { name: "Close furniture catalogue" });
+    expectWithinViewport(await close.boundingBox(), { name: "small phone", width: 320, height: 568 });
+    await expect.poll(() => close.evaluate((element) => {
+      const box = element.getBoundingClientRect();
+      return element.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
+    }), { message: "Close stays reachable after catalogue scrolling" }).toBe(true);
+    await close.tap();
+    await expect(catalogue).toBeHidden();
+  });
+
+  test("a signed-out visitor places and saves a table through touch", async ({ page }, testInfo) => {
+    let savedObjects: readonly BatchObjectInput[] = [];
+    const add = await openAsVisitor(page, (objects) => { savedObjects = objects; });
+    const chairs = await tapTheFloorWithATable(page, testInfo, add);
+    await page.waitForTimeout(pastTheDoubleTapWindow);
+    await chairs.getByRole("button", { name: "Table only", exact: true }).tap();
+    await expect(chairs).toBeHidden();
+    await page.getByRole("button", { name: "Send to Events Team" }).tap();
+    await expect.poll(() => savedObjects.length).toBe(2);
+    expect(savedObjects.every((object) => object.assetDefinitionId === TABLE_ASSET_ID)).toBe(true);
+    expect(savedObjects.some((object) => object.id === MOCK_OBJECT.id)).toBe(true);
+    await expect(page.getByRole("dialog")).toBeVisible();
+    await testInfo.attach("small-phone-placed-table", { body: await page.screenshot(), contentType: "image/png" });
+  });
+
+  test("the tap that opens the seats question does not answer it, and after a cancel one table is saved", async ({ page }, testInfo) => {
+    let savedObjects: readonly BatchObjectInput[] = [];
+    const add = await openAsVisitor(page, (objects) => { savedObjects = objects; });
+    const chairs = await tapTheFloorWithATable(page, testInfo, add);
 
     // The tap's own click must not answer the question it opens (T-823). A browser sends a tap's mouse events and
     // click to whatever is under the finger once it has lifted, and by then that is the question. So the table is
@@ -607,14 +661,11 @@ test.describe("Small phone canvas placement", () => {
         return { left, top, right, bottom };
       }));
     expect(answers).toHaveLength(3);
-    // An answer is tapped only once the browser's double-tap window has passed. A second tap inside it, close to
-    // the first, is the second half of a double tap, and the question takes no answer from that either.
-    const pastTheDoubleTapWindow = 800;
     await page.waitForTimeout(pastTheDoubleTapWindow);
     await chairs.getByRole("button", { name: "Cancel", exact: true }).tap();
     await expect(chairs).toBeHidden();
     await expect(page.getByText("Tap to place 6ft Round Table")).toBeVisible();
-    const underAnAnswer = await visibleFloorPoint(answers);
+    const underAnAnswer = await visibleFloorPoint(page, answers);
     if (underAnAnswer === null) throw new Error("No clear floor point lies under one of the seats question's answers");
     await testInfo.attach("small-phone-floor-under-an-answer", { body: JSON.stringify({ underAnAnswer, answers }), contentType: "application/json" });
     await page.touchscreen.tap(underAnAnswer.x, underAnAnswer.y);
@@ -630,8 +681,6 @@ test.describe("Small phone canvas placement", () => {
     await expect.poll(() => savedObjects.length).toBe(2);
     expect(savedObjects.every((object) => object.assetDefinitionId === TABLE_ASSET_ID)).toBe(true);
     expect(savedObjects.some((object) => object.id === MOCK_OBJECT.id)).toBe(true);
-    await expect(page.getByRole("dialog")).toBeVisible();
-    await testInfo.attach("small-phone-placed-table", { body: await page.screenshot(), contentType: "image/png" });
   });
 });
 
