@@ -310,6 +310,10 @@ describe("a plan that will not open (T-837)", () => {
 
       await waitFor(() => { expect(configApi.getPublicConfig).toHaveBeenCalledTimes(2); });
       await waitFor(() => { expect(document.activeElement).toBe(screen.getByRole("heading", { name: "This plan would not open" })); });
+      // The unit DOM lets any element take the keyboard, so the line above cannot tell a heading that can take it
+      // from one that cannot. A browser gives it to a heading only when the heading has a tabindex, and -1 keeps
+      // the heading out of the Tab order. The browser run checks where the keyboard really is.
+      expect(screen.getByRole("heading", { name: "This plan would not open" }).getAttribute("tabindex")).toBe("-1");
     });
 
     it("leaves the keyboard alone when a later link fails on arrival, after a try again that worked", async () => {
@@ -509,6 +513,9 @@ describe("a plan that will not open (T-837)", () => {
       await plannerOpenOn("plan-new");
       expect(address(router)).toBe("/plan/plan-new");
     });
+
+    // That nothing is sent again, and nothing is said to be kept, for work someone let go when they asked for the
+    // saved version is checked with the planner's real bridge in EditorPage.load-failure-bridge.test.tsx.
 
     it("shows that the planner is opening on the way to the new plan, and never the failure again", async () => {
       const router = await openThenFailTheReload();
