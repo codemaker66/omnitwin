@@ -12,8 +12,57 @@ interface NativeRenderScope {
   readonly camera: Camera;
   readonly canvas: boolean;
   readonly completions: { start: () => void; fail: (reason: unknown) => void }[];
+  /** 0 for a render called at the top level; one more for each render it is nested in. */
+  readonly depth: number;
 }
 const renderScopes = new WeakMap<object, NativeRenderScope>();
+
+/**
+ * Per renderer, the draws made by completed nested renders, by their depth
+ * (index 1: nested once). Monotonic: a window reads the rise one level below
+ * its own (nativeDrawMark, nativeOwnDrawsSince).
+ */
+const nestedDraws = new WeakMap<object, number[]>();
+
+/** A renderer's draw count (three's info.render.drawCalls), or null for a stand-in that keeps none. */
+function drawCallsOf(renderer: object): number | null {
+  const info: unknown = Reflect.get(renderer, "info");
+  if (typeof info !== "object" || info === null) return null;
+  const render: unknown = Reflect.get(info, "render");
+  if (typeof render !== "object" || render === null) return null;
+  const drawCalls: unknown = Reflect.get(render, "drawCalls");
+  return typeof drawCalls === "number" ? drawCalls : null;
+}
+
+function completedNestedDraws(renderer: object, depth: number): number {
+  return nestedDraws.get(renderer)?.[depth] ?? 0;
+}
+
+function noteNestedDraws(renderer: object, depth: number, before: number): void {
+  const after = drawCallsOf(renderer);
+  if (after === null) return;
+  let byDepth = nestedDraws.get(renderer);
+  if (byDepth === undefined) {
+    byDepth = [];
+    nestedDraws.set(renderer, byDepth);
+  }
+  while (byDepth.length <= depth) byDepth.push(0);
+  byDepth[depth] = (byDepth[depth] ?? 0) + (after - before);
+}
+
+/** Hears a canvas pass end, inside its render: its scene, and its camera as three drew with it. */
+export type NativeCanvasPassListener = (renderer: object, scene: Object3D, camera: Camera) => void;
+const canvasPassListeners = new Set<NativeCanvasPassListener>();
+
+/**
+ * Hears each canvas pass (a render to the canvas, or a composed frame's scene
+ * pass) as it ends, while its scope is still open: the main-view bracket
+ * (main-draw-clock.ts) tells its own pass from this. A listener must not throw.
+ */
+export function onNativeCanvasPass(listener: NativeCanvasPassListener): () => void {
+  canvasPassListeners.add(listener);
+  return () => { canvasPassListeners.delete(listener); };
+}
 
 interface ComposedView {
   readonly scene: Object3D;
@@ -79,14 +128,19 @@ export function withNativeRenderScope(
     ? renderer.getRenderTarget() === null
     : composed !== undefined && composed.scene === scene && composed.camera === camera;
   const neutral = previous === undefined ? drawsThroughNeutral(renderer) : composed?.neutral === true;
-  const scope: NativeRenderScope = { scene, camera, canvas, completions: [] };
+  const depth = previous === undefined ? 0 : previous.depth + 1;
+  // A nested render's draws are counted for the window it runs in (nativeOwnDrawsSince).
+  const drawsBefore = depth > 0 ? drawCallsOf(renderer) : null;
+  const scope: NativeRenderScope = { scene, camera, canvas, completions: [], depth };
   renderScopes.set(renderer, scope);
   try {
     withMainDraw(canvas && neutral, exposureOf(renderer), draw);
+    if (canvas) for (const listener of canvasPassListeners) listener(renderer, scene, camera);
   } catch (reason: unknown) {
     for (const completion of scope.completions) completion.fail(reason);
     throw reason;
   } finally {
+    if (drawsBefore !== null) noteNestedDraws(renderer, depth, drawsBefore);
     if (previous === undefined) renderScopes.delete(renderer);
     else renderScopes.set(renderer, previous);
   }
@@ -126,6 +180,61 @@ export function afterNativeCanvasGpuWork(
 export function isNativeCanvasRender(renderer: object, scene: Object3D, camera: Camera): boolean {
   const scope = renderScopes.get(renderer);
   return scope?.canvas === true && scope.scene === scene && scope.camera === camera;
+}
+
+/** Where an object's window opened: the draw count, the nested renders' draws one level down, and its render level. */
+export interface NativeDrawMark { calls: number; nested: number; depth: number }
+
+/** What an object drew in its window: the draw count's rise, the share of renders nested in it, and the rest, its own. */
+export interface NativeOwnDraws { raw: number; nested: number; own: number }
+
+/**
+ * A mark taken in an object's onBeforeRender, in the render it is drawn in.
+ * Written into `into` (a probe keeps its own, so nothing is allocated per
+ * frame). Null outside a render, or for a stand-in that keeps no draw count.
+ */
+export function nativeDrawMark(
+  renderer: object,
+  into: NativeDrawMark = { calls: 0, nested: 0, depth: 0 },
+): NativeDrawMark | null {
+  const scope = renderScopes.get(renderer);
+  const calls = scope === undefined ? null : drawCallsOf(renderer);
+  if (scope === undefined || calls === null) return null;
+  into.calls = calls;
+  into.nested = completedNestedDraws(renderer, scope.depth + 1);
+  into.depth = scope.depth;
+  return into;
+}
+
+/**
+ * The draws an object made since its mark, as three calls its onAfterRender,
+ * written into `into`. Null outside the mark's render level. Any render that
+ * starts inside the window ends inside it (it is synchronous), one level
+ * down, and its count includes its own nested renders: so the rise one level
+ * down is exactly the nested share.
+ */
+export function nativeOwnDrawsSince(
+  renderer: object,
+  mark: Readonly<NativeDrawMark>,
+  into: NativeOwnDraws = { raw: 0, nested: 0, own: 0 },
+): NativeOwnDraws | null {
+  const scope = renderScopes.get(renderer);
+  const calls = scope === undefined || scope.depth !== mark.depth ? null : drawCallsOf(renderer);
+  if (calls === null) return null;
+  into.raw = calls - mark.calls;
+  into.nested = completedNestedDraws(renderer, mark.depth + 1) - mark.nested;
+  // Own draws = the window's rise minus the renders nested in it (R171 (1)). In three 0.186.0 (the pinned,
+  // patched copy: check again on any upgrade), src/renderers/common/Renderer.js renderObject calls
+  // onBeforeRender (3721) and onAfterRender (3817) round _renderObjectDirect, whose full refresh of a lit
+  // object calls this._nodes.updateBefore (3875; 3884 for a shared refresh; build/three.webgpu.js 65537,
+  // 65546) BEFORE its isReady check and draw (3895, 3897). The first lit object of a frame reaches
+  // ShadowNode.updateBefore, whose updateShadow re-enters renderer.render(scene, shadow.camera)
+  // (src/nodes/lighting/ShadowNode.js:654; build 47382) and draws every caster, this object included, inside
+  // this window, even when its own pipeline is not ready. info.render.drawCalls is reset once per animation
+  // frame by three's own loop (src/renderers/common/Animation.js:81; build 30256), never inside a render, so
+  // both reads here are of one count.
+  into.own = into.raw - into.nested;
+  return into;
 }
 
 /** Export captures share the live device so native splat sort/SH buffers stay valid. */

@@ -8,6 +8,10 @@ import { useSectionStore } from "../../../../stores/section-store.js";
 import { useEditorStore } from "../../../../stores/editor-store.js";
 import { useLayoutTimelinePreviewStore } from "../../../../stores/layout-timeline-preview-store.js";
 import { getTruthModeSummary } from "../../../../api/truth-mode.js";
+import {
+  __resetPlannerSoundForTests,
+  __setPlannerContextFactoryForTests,
+} from "../../../../lib/sound-registry.js";
 
 vi.mock("../../../../api/truth-mode.js", () => ({ getTruthModeSummary: vi.fn() }));
 vi.mock("../../../../hooks/use-cockpit-replay.js", () => ({
@@ -37,8 +41,18 @@ beforeEach(() => {
   useSectionStore.setState({ height: 7, maxHeight: 7 });
   useEditorStore.setState({ configId: "cfg-settings" });
   useLayoutTimelinePreviewStore.getState().clear();
+  localStorage.clear();
+  __resetPlannerSoundForTests();
+  // Choosing a set arms the planner's one context; the engine has its own tests.
+  __setPlannerContextFactoryForTests(() => null);
 });
-afterEach(() => { cleanup(); useLayoutTimelinePreviewStore.getState().clear(); });
+afterEach(() => {
+  cleanup();
+  useLayoutTimelinePreviewStore.getState().clear();
+  __setPlannerContextFactoryForTests(null);
+  __resetPlannerSoundForTests();
+  localStorage.clear();
+});
 
 describe("ReferenceSceneSettings", () => {
   it("discloses genuine embedded plan navigation and withdraws it during preview", () => {
@@ -122,11 +136,16 @@ describe("ReferenceSceneSettings", () => {
     disclose("Scene overlays");
     disclose("Model section height");
     disclose("Recorded evidence");
+    disclose("Sound");
     await waitFor(() => { expect(screen.getByText(summary.source)).toBeTruthy(); });
+    expect(screen.getAllByRole("slider"), "the section's slider and Sound's Level before the lock").toHaveLength(2);
     act(() => { useLayoutTimelinePreviewStore.getState().showPending("Opening frozen phase"); });
     expect(screen.getByRole("status").textContent).toContain("Return to the saved plan");
     expect(screen.queryByRole("checkbox")).toBeNull();
-    expect(screen.queryByRole("slider")).toBeNull();
+    // The one slider left is this component's own Sound Level: the component
+    // alone keeps Sound outside its lock, while the app withdraws the whole menu
+    // in a preview (App.timeline-preview-sound.test.tsx).
+    expect(screen.getAllByRole("slider")).toEqual([screen.getByRole("slider", { name: "Level" })]);
     expect(screen.queryByTestId("cockpit-truth-rail")).toBeNull();
     expect(useSectionStore.getState().height).toBe(7);
     expect(useCockpitStore.getState().overlayVisibility.guestFlow).toBe(true);

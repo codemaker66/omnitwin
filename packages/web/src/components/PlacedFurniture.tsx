@@ -1,4 +1,4 @@
-import { memo, useEffect, useRef, useState, useCallback, useMemo } from "react";
+import { memo, useEffect, useLayoutEffect, useRef, useState, useCallback, useMemo, type RefObject } from "react";
 import { plannerFeatureEnabled } from "../lib/planner-features.js";
 import { useCaptionPresenceStore } from "../stores/caption-presence-store.js";
 import { useFrame, useThree } from "@react-three/fiber";
@@ -8,6 +8,7 @@ import {
   Group,
   LinearFilter,
   SRGBColorSpace,
+  type Object3D,
 } from "three";
 import type { PlannerRoomDimensions } from "../lib/room-floor.js";
 import { usePlacementStore } from "../stores/placement-store.js";
@@ -31,7 +32,15 @@ import {
 } from "../lib/furniture-semantics.js";
 import { toRenderSpace } from "../constants/scale.js";
 import { FurnitureProxy } from "./FurnitureProxy.js";
-import { InstancedFurnitureLayer } from "./editor/InstancedFurnitureLayer.js";
+import { InstancedFurnitureLayer, isFurnitureSightPart } from "./editor/InstancedFurnitureLayer.js";
+import {
+  addSightSource,
+  partAccount,
+  probeSightPart,
+  subscribeSightWatches,
+  watchedFurnitureIds,
+  type SightProbe,
+} from "../lib/furniture-sight.js";
 import { drawnRotationY } from "./meshes/crafted/crafted-turn.js";
 import { FurnitureSelectionOutlines } from "./editor/FurnitureSelectionOutlines.js";
 import { TableClothMesh } from "./meshes/TableClothMesh.js";
@@ -613,6 +622,62 @@ export function cameraReferenceGlowRadius(
 // on every drag frame for every selected item.
 // ---------------------------------------------------------------------------
 
+/**
+ * The sight ledger's probes on a piece drawn on its own, inspected or of a
+ * kind the layer could not batch (lib/furniture-sight.ts, R162, R171 (3)).
+ * While the ledger watches its id, every part of its model
+ * (`furniture-<id>-mesh`) carries a probe chained round its own render
+ * callbacks, walked again as each main view opens for parts that arrived late
+ * (a model that resolved); all are given back when the watch ends. Its meshes
+ * keep three's frustum culling, so a part off screen is accounted culled as
+ * three culls it, and a part the app hides is accounted hidden.
+ */
+function useIndividualFurnitureSight(id: string, item: RefObject<Group>, enabled: boolean): void {
+  useLayoutEffect(() => {
+    if (!enabled) return undefined;
+    const probes = new Map<Object3D, SightProbe>();
+    const model = (): Object3D | null => item.current?.getObjectByName(`furniture-${id}-mesh`) ?? null;
+    const probeModel = (): void => {
+      model()?.traverse((object) => {
+        if (isFurnitureSightPart(object) && !probes.has(object)) probes.set(object, probeSightPart(object));
+      });
+    };
+    const release = (): void => {
+      for (const probe of probes.values()) probe.release();
+      probes.clear();
+    };
+    let source: (() => void) | null = null;
+    const sync = (): void => {
+      const watched = watchedFurnitureIds().has(id);
+      if (watched && source === null) {
+        source = addSightSource({
+          prepare: probeModel,
+          account: (at, note) => {
+            if (!watchedFurnitureIds().has(id)) return;
+            model()?.traverse((object) => {
+              if (!isFurnitureSightPart(object)) return;
+              const probe = probes.get(object);
+              note(id, partAccount(probe, object, at), probe?.part ?? null);
+            });
+          },
+        });
+        probeModel();
+      } else if (!watched && source !== null) {
+        source();
+        source = null;
+        release();
+      }
+    };
+    const stop = subscribeSightWatches(sync);
+    sync();
+    return () => {
+      stop();
+      source?.();
+      release();
+    };
+  }, [enabled, id, item]);
+}
+
 interface PlacedFurnitureItemProps {
   readonly placed: PlacedItem;
   readonly isSelected: boolean;
@@ -665,6 +730,8 @@ const PlacedFurnitureItem = memo(function PlacedFurnitureItem({
     ),
     [catalogueItem, presentationScale],
   );
+  const itemGroup = useRef<Group>(null);
+  useIndividualFurnitureSight(placed.id, itemGroup, renderModel);
 
   if (
     catalogueItem === undefined
@@ -678,7 +745,7 @@ const PlacedFurnitureItem = memo(function PlacedFurnitureItem({
   const itemPosition = [placed.x, placed.y, placed.z] as const;
 
   return (
-    <group name={`furniture-${placed.id}`}>
+    <group name={`furniture-${placed.id}`} ref={itemGroup}>
       {/* Table always visible — cloth drapes over it */}
       {renderModel ? (
         <FurnitureProxy
