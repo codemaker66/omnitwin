@@ -1,8 +1,6 @@
 # T-876 probe. A measurement on a throwaway branch, never to be merged. This
-# round: two trees on the path product hosts take, the default branch and a
-# pull request merged onto it, turn and turn about on the same runner; and
-# the two cases nearest their limit in their split form, timed step by step.
-# It gates nothing.
+# round: the split's final spec, copied here, with every case timed step by
+# step as CI draws, and the reduced-motion case's control. It gates nothing.
 name: T-876 probe
 
 on:
@@ -13,86 +11,8 @@ permissions:
   contents: read
 
 jobs:
-  sidebyside:
-    name: Two trees on the product path (sample ${{ matrix.sample }})
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        sample: [1, 2, 3, 4, 5, 6]
-    env:
-      T876_SPLATS_OFF: "1"
-    steps:
-      - name: Checkout the probe
-        uses: actions/checkout@v5
-
-      - name: Checkout the default branch
-        uses: actions/checkout@v5
-        with:
-          ref: 6f2489b508ef426ee508af3eccbe1e938919ba20
-          path: a
-
-      - name: Checkout the pull request merged onto it
-        uses: actions/checkout@v5
-        with:
-          ref: refs/pull/613/merge
-          path: b
-
-      - name: Install pnpm
-        uses: pnpm/action-setup@v4.4.0
-        with:
-          version: 9.15.4
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v5
-        with:
-          node-version: 22
-          cache: pnpm
-          cache-dependency-path: a/pnpm-lock.yaml
-
-      - name: The probe's edits on both trees, then install and build each
-        run: |
-          for tree in a b; do
-            git -C "$tree" log --oneline -1
-            node packages/web/e2e/t876-product-path-patch.mjs "$tree"
-            (cd "$tree" && pnpm install --frozen-lockfile && pnpm --filter @omnitwin/types build)
-          done
-
-      - name: Install Playwright browsers
-        working-directory: a
-        run: pnpm --filter @omnitwin/web exec playwright install --with-deps chromium
-
-      - name: The runner
-        run: |
-          lscpu | grep -E 'Model name|^CPU\(s\)|BogoMIPS' || true
-          free -m
-
-      - name: Five planner cases on each tree, three rounds each way
-        continue-on-error: true
-        run: |
-          if [ $(( ${{ matrix.sample }} % 2 )) -eq 1 ]; then order="a b a b a b"; else order="b a b a b a"; fi
-          round=0
-          for tree in $order; do
-            round=$((round+1))
-            (cd "$tree/packages/web" && T876_LABEL="tree-$tree-$round" xvfb-run --auto-servernum pnpm exec playwright test e2e/editor.spec.ts e2e/editor-mobile-shell.spec.ts \
-              -g "all core toolbar buttons are present|clicking Add Furniture opens the catalogue panel|dragging catalogue furniture lifts a polished placement token|desktop keeps keyboard shortcut hints|a signed-out visitor places and saves a table through touch" \
-              --retries=0 --trace=off --output=test-results-tree) || true
-          done
-
-      - name: Upload the step times
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: t876-trees-${{ github.run_id }}-sample-${{ matrix.sample }}
-          path: |
-            a/packages/web/t876-steps.ndjson
-            b/packages/web/t876-steps.ndjson
-          if-no-files-found: warn
-          retention-days: 7
-
-  split:
-    name: The split cases (sample ${{ matrix.sample }})
+  final:
+    name: The split's final cases (sample ${{ matrix.sample }})
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
@@ -130,26 +50,21 @@ jobs:
           lscpu | grep -E 'Model name|^CPU\(s\)|BogoMIPS' || true
           free -m
 
-      - name: A roomy-layout case first, then the eight cases, four times each
+      - name: A roomy-layout case first, then the eight cases and the control, four times each
         continue-on-error: true
         working-directory: packages/web
         env:
-          T876_LABEL: split
+          T876_LABEL: final
         run: >-
-          xvfb-run --auto-servernum pnpm exec playwright test e2e/editor-mobile-shell.spec.ts
-          -g "tablet portrait keeps a roomy planner layout|desktop keeps keyboard shortcut hints|hint on keyboard focus|hint whole beside|catalogue keeps Close within reach|places and saves a table through touch|opens the seats question|seats question was cancelled|asks for reduced motion"
-          --repeat-each=4 --retries=0 --trace=off --output=test-results-split
-
-      - name: What the software renderer supports
-        continue-on-error: true
-        working-directory: packages/web
-        run: xvfb-run --auto-servernum pnpm exec playwright test e2e/t876-webgl.spec.ts --retries=0 --trace=off --output=test-results-webgl
+          xvfb-run --auto-servernum pnpm exec playwright test e2e/t876-final-mobile-shell.spec.ts
+          -g "T-876 probe final.*(tablet portrait keeps a roomy planner layout|desktop keeps keyboard shortcut hints|hint on keyboard focus|hint whole beside|catalogue keeps Close within reach|places and saves a table through touch|opens the seats question|seats question was cancelled|asks for reduced motion|control: with motion allowed)"
+          --repeat-each=4 --retries=0 --trace=off --output=test-results-final
 
       - name: Upload the step times
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: t876-split-${{ github.run_id }}-sample-${{ matrix.sample }}
+          name: t876-final-${{ github.run_id }}-sample-${{ matrix.sample }}
           path: packages/web/t876-steps.ndjson
           if-no-files-found: ignore
           retention-days: 7
