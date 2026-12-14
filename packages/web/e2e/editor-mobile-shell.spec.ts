@@ -706,6 +706,29 @@ test.describe("Small phone canvas placement", () => {
     await expect(chairs.getByRole("button", { name: "Table only", exact: true })).toBeVisible();
   });
 
+  test("a table set down after the seats question was cancelled is the only one saved", async ({ page }, testInfo) => {
+    let savedObjects: readonly BatchObjectInput[] = [];
+    const add = await openAsVisitor(page, (objects) => { savedObjects = objects; });
+    const chairs = await tapTheFloorWithATable(page, testInfo, add);
+    await page.waitForTimeout(pastTheDoubleTapWindow);
+    await chairs.getByRole("button", { name: "Cancel", exact: true }).tap();
+    await expect(chairs).toBeHidden();
+    await expect(page.getByText("Tap to place 6ft Round Table")).toBeVisible();
+    // The table is still in hand: it is set down again, and this time the question is answered.
+    const again = await visibleFloorPoint(page);
+    if (again === null) throw new Error("No visible floor point after the cancel");
+    await page.touchscreen.tap(again.x, again.y);
+    await expect(chairs.getByRole("button", { name: "Table only", exact: true })).toBeVisible();
+    await page.waitForTimeout(pastTheDoubleTapWindow);
+    await chairs.getByRole("button", { name: "Table only", exact: true }).tap();
+    await expect(chairs).toBeHidden();
+    await page.getByRole("button", { name: "Send to Events Team" }).tap();
+    // The cancelled question left nothing behind: what is saved is the layout's own piece and the one table.
+    await expect.poll(() => savedObjects.length).toBe(2);
+    expect(savedObjects.every((object) => object.assetDefinitionId === TABLE_ASSET_ID)).toBe(true);
+    expect(savedObjects.some((object) => object.id === MOCK_OBJECT.id)).toBe(true);
+  });
+
   // T-876 probe only, never to be merged: the larger half of a split in TWO, to time it against the split in three.
   test("T-876 probe two-way: the whole placement journey but for the catalogue's Close", async ({ page }, testInfo) => {
     let savedObjects: readonly BatchObjectInput[] = [];

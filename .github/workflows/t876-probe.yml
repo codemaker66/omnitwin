@@ -1,7 +1,7 @@
 # T-876 probe. A measurement on a throwaway branch, never to be merged. This
-# round: planner cases on the path product hosts take, where splats are
-# refused, against the path the development server takes today; and the
-# whole CPU suite on that path, to list the cases that need splats.
+# round: two trees on the path product hosts take, the default branch and a
+# pull request merged onto it, turn and turn about on the same runner; and
+# the two cases nearest their limit in their split form, timed step by step.
 # It gates nothing.
 name: T-876 probe
 
@@ -13,8 +13,8 @@ permissions:
   contents: read
 
 jobs:
-  path:
-    name: Product path against today's (sample ${{ matrix.sample }})
+  sidebyside:
+    name: Two trees on the product path (sample ${{ matrix.sample }})
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
@@ -22,10 +22,22 @@ jobs:
       matrix:
         sample: [1, 2, 3, 4, 5, 6]
     env:
-      T876_STEPS: "1"
+      T876_SPLATS_OFF: "1"
     steps:
-      - name: Checkout
+      - name: Checkout the probe
         uses: actions/checkout@v5
+
+      - name: Checkout the default branch
+        uses: actions/checkout@v5
+        with:
+          ref: 6f2489b508ef426ee508af3eccbe1e938919ba20
+          path: a
+
+      - name: Checkout the pull request merged onto it
+        uses: actions/checkout@v5
+        with:
+          ref: refs/pull/613/merge
+          path: b
 
       - name: Install pnpm
         uses: pnpm/action-setup@v4.4.0
@@ -37,14 +49,18 @@ jobs:
         with:
           node-version: 22
           cache: pnpm
+          cache-dependency-path: a/pnpm-lock.yaml
 
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
-
-      - name: Build @omnitwin/types (required by the Vite dev server Playwright boots)
-        run: pnpm --filter @omnitwin/types build
+      - name: The probe's edits on both trees, then install and build each
+        run: |
+          for tree in a b; do
+            git -C "$tree" log --oneline -1
+            node packages/web/e2e/t876-product-path-patch.mjs "$tree"
+            (cd "$tree" && pnpm install --frozen-lockfile && pnpm --filter @omnitwin/types build)
+          done
 
       - name: Install Playwright browsers
+        working-directory: a
         run: pnpm --filter @omnitwin/web exec playwright install --with-deps chromium
 
       - name: The runner
@@ -52,44 +68,39 @@ jobs:
           lscpu | grep -E 'Model name|^CPU\(s\)|BogoMIPS' || true
           free -m
 
-      - name: Five planner cases, today's path and the product path, three rounds each way
+      - name: Five planner cases on each tree, three rounds each way
         continue-on-error: true
-        working-directory: packages/web
         run: |
-          if [ $(( ${{ matrix.sample }} % 2 )) -eq 1 ]; then order="today product today product today product"; else order="product today product today product today"; fi
+          if [ $(( ${{ matrix.sample }} % 2 )) -eq 1 ]; then order="a b a b a b"; else order="b a b a b a"; fi
           round=0
-          for kind in $order; do
+          for tree in $order; do
             round=$((round+1))
-            if [ "$kind" = product ]; then export T876_SPLATS_OFF=1; else unset T876_SPLATS_OFF; fi
-            T876_LABEL="path-$kind-$round" xvfb-run --auto-servernum pnpm exec playwright test e2e/editor.spec.ts e2e/t876-original-mobile-shell.spec.ts \
-              -g "all core toolbar buttons are present|clicking Add Furniture opens the catalogue panel|dragging catalogue furniture lifts a polished placement token|T-876 probe original.*desktop keeps keyboard shortcut hints|T-876 probe original.*a signed-out visitor places and saves a table through touch" \
-              --retries=0 --trace=off --output=test-results-path || true
+            (cd "$tree/packages/web" && T876_LABEL="tree-$tree-$round" xvfb-run --auto-servernum pnpm exec playwright test e2e/editor.spec.ts e2e/editor-mobile-shell.spec.ts \
+              -g "all core toolbar buttons are present|clicking Add Furniture opens the catalogue panel|dragging catalogue furniture lifts a polished placement token|desktop keeps keyboard shortcut hints|a signed-out visitor places and saves a table through touch" \
+              --retries=0 --trace=off --output=test-results-tree) || true
           done
 
       - name: Upload the step times
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: t876-path-${{ github.run_id }}-sample-${{ matrix.sample }}
-          path: packages/web/t876-steps.ndjson
-          if-no-files-found: ignore
+          name: t876-trees-${{ github.run_id }}-sample-${{ matrix.sample }}
+          path: |
+            a/packages/web/t876-steps.ndjson
+            b/packages/web/t876-steps.ndjson
+          if-no-files-found: warn
           retention-days: 7
 
-  suite:
-    name: CPU suite on the product path (${{ matrix.shard }}/8)
+  split:
+    name: The split cases (sample ${{ matrix.sample }})
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8]
+        sample: [1, 2, 3, 4, 5, 6, 7, 8]
     env:
-      E2E_CAPTURE_CACHE_DIR: /tmp/venviewer-e2e-captures-v1
-      PWTEST_SHARD_WEIGHTS: "117:20:37:67:31:49:97:27"
       T876_STEPS: "1"
-      T876_STEPS_DEPTH: "0"
-      T876_SPLATS_OFF: "1"
-      T876_LABEL: suite-off-${{ matrix.shard }}
     steps:
       - name: Checkout
         uses: actions/checkout@v5
@@ -108,17 +119,6 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Restore staged capture fixtures
-        id: capture-fixtures
-        uses: actions/cache/restore@v4
-        with:
-          path: ${{ env.E2E_CAPTURE_CACHE_DIR }}
-          key: e2e-capture-fixtures-v1-${{ hashFiles('packages/web/src/data/generated/trades-hall-splat-bundles.ts', 'packages/web/e2e/support/capture-fixture-cache.ts', 'packages/web/scripts/stage-e2e-captures.mjs') }}
-
-      - name: Stage capture fixtures (cache miss only)
-        if: steps.capture-fixtures.outputs.cache-hit != 'true'
-        run: pnpm --filter @omnitwin/web e2e:stage-captures
-
       - name: Build @omnitwin/types (required by the Vite dev server Playwright boots)
         run: pnpm --filter @omnitwin/types build
 
@@ -130,15 +130,21 @@ jobs:
           lscpu | grep -E 'Model name|^CPU\(s\)|BogoMIPS' || true
           free -m
 
-      - name: Run E2E tests, each once, on the product path
+      - name: A roomy-layout case first, then the eight cases, four times each
         continue-on-error: true
-        run: xvfb-run --auto-servernum pnpm --filter @omnitwin/web e2e --test-list-invert=../../.github/gpu/gpu-tests.txt --shard=${{ matrix.shard }}/8 --update-snapshots=none --retries=0 --trace=off --grep-invert "T-876 probe"
+        working-directory: packages/web
+        env:
+          T876_LABEL: split
+        run: >-
+          xvfb-run --auto-servernum pnpm exec playwright test e2e/editor-mobile-shell.spec.ts
+          -g "tablet portrait keeps a roomy planner layout|desktop keeps keyboard shortcut hints|hint on keyboard focus|hint whole beside|catalogue keeps Close within reach|places and saves a table through touch|opens the seats question|seats question was cancelled|asks for reduced motion"
+          --repeat-each=4 --retries=0 --trace=off --output=test-results-split
 
       - name: Upload the step times
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: t876-suite-off-${{ github.run_id }}-shard-${{ matrix.shard }}
+          name: t876-split-${{ github.run_id }}-sample-${{ matrix.sample }}
           path: packages/web/t876-steps.ndjson
-          if-no-files-found: warn
+          if-no-files-found: ignore
           retention-days: 7
