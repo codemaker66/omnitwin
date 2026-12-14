@@ -77,6 +77,11 @@ interface HallViewState {
   readonly clearViewRequest: (nonce: number) => void;
   readonly setActivePreset: (preset: HallViewPreset | null) => void;
   readonly startSurfaces: (total: number) => void;
+  /**
+   * A surface settled: counted, and, if it arrived, a capture owed for it in the SAME update (nothing is owed where
+   * no reflections are planned). The arrival can never read the surfaces settled beside reflections of the room
+   * without that surface, whatever order the hall's callbacks run in.
+   */
   readonly settleSurface: (loaded: boolean) => void;
   /** Whether this device's hall draws reflections at all: planned starts owing one, not planned has none. */
   readonly planReflections: (planned: boolean) => void;
@@ -135,9 +140,17 @@ export const useHallViewStore = create<HallViewState>()((set, get) => ({
   // never clears them, or a device with none planned would wait out the arrival's grace on every open.
   startSurfaces: (total) => { set({ surfaces: { total, loaded: 0, failed: 0 } }); },
   settleSurface: (loaded) => {
-    const surfaces = get().surfaces;
-    if (surfaces === null || surfaces.loaded + surfaces.failed >= surfaces.total) return;
-    set({ surfaces: loaded ? { ...surfaces, loaded: surfaces.loaded + 1 } : { ...surfaces, failed: surfaces.failed + 1 } });
+    const { surfaces, reflection } = get();
+    // An arriving surface changes what the light falls on; a failed one changes nothing that is drawn.
+    const owed = loaded && reflection === "current" ? "owed" : reflection;
+    if (surfaces === null || surfaces.loaded + surfaces.failed >= surfaces.total) {
+      if (owed !== reflection) set({ reflection: owed });
+      return;
+    }
+    set({
+      surfaces: loaded ? { ...surfaces, loaded: surfaces.loaded + 1 } : { ...surfaces, failed: surfaces.failed + 1 },
+      reflection: owed,
+    });
   },
   planReflections: (planned) => {
     const reflection = planned ? "owed" : "none";

@@ -64,6 +64,7 @@ import { createHallSection, parseSectionPreset, SECTION_PRESETS, sectionRoomLine
 import { hallFrontCut } from "./hall-exterior-cut.js";
 import { sectionCapGeometry } from "./hall-relief-section.js";
 import { SlicedBuildCancelled, yieldToFrame } from "./hall-slices.js";
+import { takeHallReflections } from "./hall-reflection-capture.js";
 import { WALL_BODY_TOP } from "./hall-wall-body.js";
 import { SELECTION_PICK_IGNORED } from "../../lib/raycast-gate.js";
 import { hallSkyState } from "./hall-sky-runtime.js";
@@ -653,9 +654,8 @@ function GrandHallModelBody({ mood, view, finish: finishOverride, overviewChande
     surfaces.startSurfaces(HALL_PHOTO_COUNT + 1);
     photos.load(quality, (_kind, loaded) => {
       if (!live) return;
-      // A photograph arriving changes what the light falls on: a capture is owed for it BEFORE the surface counts as
-      // settled, so the arrival never sees the surfaces settled beside reflections of the room without them.
-      if (loaded) useHallViewStore.getState().oweReflection();
+      // A photograph arriving changes what the light falls on: settling it owes a capture for it in the same store
+      // update (hall-view-store.ts), so the arrival never sees the surfaces settled beside reflections without them.
       useHallViewStore.getState().settleSurface(loaded);
       // The walls' glazing (its alpha) decides where the sun comes through. Always wake a
       // frame when settling so a deferred initial reflection capture can run.
@@ -672,9 +672,9 @@ function GrandHallModelBody({ mood, view, finish: finishOverride, overviewChande
       ...(onSlice === undefined ? {} : { onSlice }),
     })).then((drawn) => {
       if (!live) return;
-      // As drawn: without the relief inside the doorways, which the modelled leaves replace.
+      // As drawn: without the relief inside the doorways, which the modelled leaves replace. Settling it owes a capture
+      // for it in the same store update.
       setRelief(drawn);
-      useHallViewStore.getState().oweReflection();
       useHallViewStore.getState().settleSurface(true);
       captureNeeded.current = true;
       sunRef.current?.redraw();
@@ -791,16 +791,18 @@ function GrandHallModelBody({ mood, view, finish: finishOverride, overviewChande
         // The room's reflections see its doors shut, as photographed.
         const doorAngles = resources.doorSwing.shut();
         try {
-          const captured = withGlazingClosed(resources.glazing, panes.current, () => withoutSunMapDraw(sun, () => environment.capture(roomGroup)));
-          state.scene.environment = captured;
-          state.scene.environmentIntensity = resources.mood.reflections;
-          if (reflection !== captured) setReflection(captured);
-          useHallViewStore.getState().takeReflection();
-          // The light it was captured in, so a later sky recaptures only once it differs.
-          capturedSignature.current = sky === null ? null : moodSignature(sky.mood);
-        } catch {
-          // Without its own reflections the room keeps the previous environment.
-          useHallViewStore.getState().takeReflection();
+          // Settles the capture the arrival is owed either way: without its own reflections the room keeps the
+          // previous environment (hall-reflection-capture.ts).
+          takeHallReflections(
+            () => withGlazingClosed(resources.glazing, panes.current, () => withoutSunMapDraw(sun, () => environment.capture(roomGroup))),
+            (captured) => {
+              state.scene.environment = captured;
+              state.scene.environmentIntensity = resources.mood.reflections;
+              if (reflection !== captured) setReflection(captured);
+              // The light it was captured in, so a later sky recaptures only once it differs.
+              capturedSignature.current = sky === null ? null : moodSignature(sky.mood);
+            },
+          );
         } finally {
           resources.doorSwing.restore(doorAngles);
           resources.bulbScale.value = 1;

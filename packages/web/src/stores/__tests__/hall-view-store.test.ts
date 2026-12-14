@@ -63,11 +63,36 @@ describe("the drawn hall's reflections, as the arrival reads them (T-866)", () =
     store.startSurfaces(2);
     store.takeReflection();
     expect(useHallViewStore.getState().reflection).toBe("current");
-    store.oweReflection();
     store.settleSurface(true);
     expect(useHallViewStore.getState().reflection).toBe("owed");
     store.takeReflection();
     expect(useHallViewStore.getState().reflection).toBe("current");
+  });
+
+  it("owes an arriving surface's capture in the same update that counts it: never settled beside a current reflection", () => {
+    const store = useHallViewStore.getState();
+    store.planReflections(true);
+    store.startSurfaces(2);
+    store.takeReflection();
+    const seen: string[] = [];
+    const stop = useHallViewStore.subscribe((state) => {
+      seen.push(`${String(state.surfaces?.loaded)}/${String(state.surfaces?.total)} ${state.reflection}`);
+    });
+    store.settleSurface(true);
+    store.takeReflection();
+    store.settleSurface(true);
+    stop();
+    // One update per action, and every update that counted an arriving surface already owed its capture.
+    expect(seen).toEqual(["1/2 owed", "1/2 current", "2/2 owed"]);
+  });
+
+  it("owes nothing for a surface that failed: nothing drawn changed", () => {
+    const store = useHallViewStore.getState();
+    store.planReflections(true);
+    store.startSurfaces(2);
+    store.takeReflection();
+    store.settleSurface(false);
+    expect(useHallViewStore.getState()).toMatchObject({ surfaces: { total: 2, loaded: 0, failed: 1 }, reflection: "current" });
   });
 
   it("owes nothing, and takes nothing, on a device that plans no reflections (the arrival never waits for one)", () => {
