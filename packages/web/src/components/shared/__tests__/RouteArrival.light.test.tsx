@@ -119,6 +119,18 @@ describe("the Grand Hall's arrival on a light link", () => {
     expect(sheenDelay(curtain())).toBe("-1320ms");
   });
 
+  it("starts the sheen afresh on a new arrival after the clock has gone stale", () => {
+    linkIs("pending");
+    const first = curtain();
+    clockMs = 2_500;
+    settle("light");
+    expect(sheenDelay(first)).toBe("180ms");
+    first.unmount();
+    // More than 25 s on, with no planner arrival between to reset it, the clock starts again, and so does the sheen.
+    clockMs = 27_501;
+    expect(sheenDelay(curtain())).toBe("180ms");
+  });
+
   it("keeps the sheen of a room without a film while the verdict is pending", () => {
     linkIs("pending");
     const view = arrive("/plan?space=saloon");
