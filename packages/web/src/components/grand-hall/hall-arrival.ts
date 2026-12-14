@@ -15,9 +15,72 @@
 
 import type { WallRelief } from "./hall-relief.js";
 import { drawnReliefSteps } from "./hall-walls.js";
-import { hallWallGeometrySteps } from "./hall-geometry.js";
+import {
+  hallFlatWallsSteps,
+  hallGeometrySteps,
+  hallThresholdGeometry,
+  hallWallGeometrySteps,
+  isHallBaseGeometryReady,
+} from "./hall-geometry.js";
+import { hallChandeliersSteps, isHallChandeliersReady } from "./hall-chandeliers.js";
+import { hallDoorGeometrySteps, isHallDoorGeometryReady } from "./hall-doors.js";
+import {
+  floorWearTextureSteps,
+  isFloorWearReady,
+  isOakGrainReady,
+  oakGrainTextureSteps,
+} from "./hall-floor.js";
+import { hallBeyondGeometrySteps, isHallBeyondGeometryReady } from "./hall-beyond.js";
 import { reliefSlicerSteps, sectionCapGeometry } from "./hall-relief-section.js";
-import { runSliced, type SliceOptions } from "./hall-slices.js";
+import { runSliced, yieldToFrame, type SliceOptions } from "./hall-slices.js";
+
+/** Whether all initial static Grand Hall geometry and procedural floor caches are warm. */
+export function isHallInitialGeometryReady(): boolean {
+  return isHallBaseGeometryReady()
+    && isHallChandeliersReady()
+    && isHallDoorGeometryReady()
+    && isOakGrainReady()
+    && isFloorWearReady()
+    && isHallBeyondGeometryReady();
+}
+
+let initialPrepPromise: Promise<void> | null = null;
+
+/**
+ * Builds every static Grand Hall geometry and procedural floor-texture cache
+ * (floor, ceiling, dome, glazing, flat walls, thresholds, chandeliers, door
+ * leaves, oak grain/wear maps, beyond-the-doors geometry) in short
+ * frame-yielding slices so first mount never locks the main thread while the
+ * Living Threshold animates above it. Safe to call concurrently; shares one build.
+ */
+export function prepareHallInitialGeometry(options: SliceOptions = {}): Promise<void> {
+  if (isHallInitialGeometryReady()) return Promise.resolve();
+  if (initialPrepPromise !== null) return initialPrepPromise;
+  const slicedOptions: SliceOptions = {
+    budgetMs: options.budgetMs ?? 6,
+    yieldNow: options.yieldNow ?? yieldToFrame,
+    ...(options.onSlice === undefined ? {} : { onSlice: options.onSlice }),
+  };
+  const run = (async (): Promise<void> => {
+    mark(ARRIVAL_MARKS.initialStart);
+    await runSliced(hallGeometrySteps(), slicedOptions);
+    await runSliced(hallFlatWallsSteps(), slicedOptions);
+    await runSliced((function* thresholdStep() {
+      yield;
+      hallThresholdGeometry();
+    })(), slicedOptions);
+    await runSliced(hallChandeliersSteps(), slicedOptions);
+    await runSliced(hallDoorGeometrySteps(), slicedOptions);
+    await runSliced(oakGrainTextureSteps(), slicedOptions);
+    await runSliced(floorWearTextureSteps(), slicedOptions);
+    await runSliced(hallBeyondGeometrySteps(), slicedOptions);
+    mark(ARRIVAL_MARKS.initialEnd);
+  })();
+  initialPrepPromise = run.finally(() => {
+    if (!isHallInitialGeometryReady()) initialPrepPromise = null;
+  });
+  return initialPrepPromise;
+}
 
 /** Builds everything the walls take from a newly arrived relief in slices; resolves with the relief as drawn. */
 export async function prepareWallRelief(relief: WallRelief, options: SliceOptions = {}): Promise<WallRelief> {
@@ -35,7 +98,12 @@ export async function prepareWallRelief(relief: WallRelief, options: SliceOption
 }
 
 /** User-timing marks around the build, for a page's long-task trace (the room lane's arrival measure). */
-export const ARRIVAL_MARKS = { start: "grand-hall:relief-build-start", end: "grand-hall:relief-build-end" } as const;
+export const ARRIVAL_MARKS = {
+  initialStart: "grand-hall:initial-build-start",
+  initialEnd: "grand-hall:initial-build-end",
+  start: "grand-hall:relief-build-start",
+  end: "grand-hall:relief-build-end",
+} as const;
 
 function mark(name: string): void {
   if (typeof performance !== "undefined" && typeof performance.mark === "function") performance.mark(name);

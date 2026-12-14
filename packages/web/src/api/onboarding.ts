@@ -22,13 +22,19 @@ import {
 } from "@omnitwin/types";
 import { z } from "zod";
 import { api } from "./client.js";
+import { forgetSharedLists } from "./spaces.js";
 
 export async function getOnboardingSummary(): Promise<OnboardingSummary> {
   return api.get("/onboarding/summary", OnboardingSummarySchema);
 }
 export async function createManagedOnboarding(input: CreateManagedOnboarding): Promise<CreateManagedOnboardingResult> {
   const body = CreateManagedOnboardingSchema.parse(input);
-  return api.post("/onboarding/managed-workspaces", body, undefined, CreateManagedOnboardingResultSchema);
+  // It may make a venue, which the planner's shared venue list must then show.
+  try {
+    return await api.post("/onboarding/managed-workspaces", body, undefined, CreateManagedOnboardingResultSchema);
+  } finally {
+    forgetSharedLists();
+  }
 }
 
 export async function inviteWorkspaceMembers(

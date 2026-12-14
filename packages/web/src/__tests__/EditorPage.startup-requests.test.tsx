@@ -270,6 +270,15 @@ describe("opening the chosen draft", () => {
     expect(location()).toBe("/plan/created");
     expect(spacesApi.getSpace).toHaveBeenCalledTimes(1);
   });
+
+  // T-685: the route started both lists as it matched; the bootstrap joins them.
+  it("reads the venue and room lists through the planner's shared lists", async () => {
+    configApi.createPublicConfig.mockResolvedValue(draft("created", reception, { revision: 1, objects: [] }));
+    renderPlanner();
+    await waitFor(() => { expect(location()).toBe("/plan/created"); });
+    expect(spacesApi.listVenues).toHaveBeenCalledWith({ shared: true });
+    expect(spacesApi.listSpaces).toHaveBeenCalledWith(venue.id, { shared: true });
+  });
 });
 
 // Release audit, batch C: a signed-in person's new plan was created ownerless,
