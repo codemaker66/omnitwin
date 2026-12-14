@@ -85,6 +85,12 @@ Limits:
 - The checks of the list of looked-at lines stand in one function, which is tried on a list that is wrong in each way it knows.
 - The `Dockerfile` check holds every copy taken from another source to a stage of the file, and a test holds the workflows to one plain `docker build` of the image, from the root of the checkout and its Dockerfile, with no build context of another name, which could stand in for a stage. An API-only decision carries the GPU scope rule's answer into the scope job's log.
 
+## The release review's points on #603
+
+- The search for anything able to read the record files also finds a glob or a pattern that starts with the first letters of a name below `docs/`, and markdown picked out by a pattern that ends the name at a word boundary or before a group. No line of the tree outside the rule's own files is newly found. Two things stay outside it and are said so in its text: `docs` among the alternatives of a group or a brace list, and the first letters of a name written as a plain string.
+- A found line passes only a listed line with exactly its words: a fixture now holds a line that has a listed line's words and more, and it must be new.
+- The test that lists every step-level condition no longer names the ways a key can hide. It says what a plain line of the workflow is (a comment, a plain key with its value, a list item, an empty mapping, or anything inside a block of text) and refuses every other line, so combinations of tags, anchors, question-mark keys, braces and quoted spellings are refused without being listed.
+
 ## Checked
 
 - A failed scope job fails Test and the browser release gate: #576 (closed without merging), run 48643507232.
