@@ -57,9 +57,12 @@ export default defineConfig({
   // The GitHub reporter emits failure annotations only when the run ends.
   // Print each case immediately, and leave time for reports and artifact upload
   // before the 30-minute Actions job deadline even if the suite stalls.
-  reporter: process.env["CI"] !== undefined
-    ? [["line"], ["github"], ["json", { outputFile: "playwright-report/results.json" }]]
-    : "html",
+  // T-876 probe only: with T876_STEPS, each case's steps and their times.
+  reporter: process.env["T876_STEPS"] !== undefined
+    ? [["list"], ["./e2e/t876-steps-reporter.ts"]]
+    : process.env["CI"] !== undefined
+      ? [["line"], ["github"], ["json", { outputFile: "playwright-report/results.json" }]]
+      : "html",
   globalTimeout: process.env["CI"] !== undefined ? 26 * 60_000 : undefined,
   timeout: 30_000,
 

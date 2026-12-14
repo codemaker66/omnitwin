@@ -1,8 +1,8 @@
 # T-876 probe. A measurement on a throwaway branch, never to be merged. This
-# round: the catalogue-drag case once it waits for the catalogue to stop
-# sliding in, under Mesa's software OpenGL and as CI draws; and the
-# credit-runner Ctrl-C case many times over, on a quiet runner, on a loaded
-# one, and with the second signal passed on after a pause. It gates nothing.
+# round: where the cases nearest their time limit spend their time, step by
+# step, as CI draws; and how long the staff desk's first load takes on a
+# freshly started development server, with and without its files warmed.
+# It gates nothing.
 name: T-876 probe
 
 on:
@@ -13,16 +13,16 @@ permissions:
   contents: read
 
 jobs:
-  drag:
-    name: Drag once the catalogue has settled (sample ${{ matrix.sample }})
+  steps:
+    name: Where the time goes (sample ${{ matrix.sample }})
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        sample: [1, 2, 3, 4]
+        sample: [1, 2, 3, 4, 5, 6]
     env:
-      T876_MOVES: "2"
+      T876_STEPS: "1"
     steps:
       - name: Checkout
         uses: actions/checkout@v5
@@ -47,105 +47,40 @@ jobs:
       - name: Install Playwright browsers
         run: pnpm --filter @omnitwin/web exec playwright install --with-deps chromium
 
-      - name: Mesa's EGL
-        run: sudo apt-get install -y --no-install-recommends libgl1-mesa-dri libegl1 libegl-mesa0 libgles2
-
       - name: The runner
         run: |
           lscpu | grep -E 'Model name|^CPU\(s\)|BogoMIPS' || true
           free -m
 
-      - name: Both catalogue cases under Mesa, twelve times
+      - name: The staff desk's first load, plain and warmed, twice each
         continue-on-error: true
+        working-directory: packages/web
+        run: |
+          if [ $(( ${{ matrix.sample }} % 2 )) -eq 1 ]; then order="plain warm plain warm"; else order="warm plain warm plain"; fi
+          round=0
+          for kind in $order; do
+            round=$((round+1))
+            rm -rf node_modules/.vite
+            if [ "$kind" = warm ]; then export T876_WARM=1; else unset T876_WARM; fi
+            T876_LABEL="desk-$kind-$round" xvfb-run --auto-servernum pnpm exec playwright test e2e/reviews-desk.spec.ts \
+              -g "a reviewer triages three layouts" --retries=0 --trace=off --output=test-results-desk || true
+          done
+
+      - name: The cases nearest their limit, three times each
+        continue-on-error: true
+        working-directory: packages/web
         env:
-          T876_ARGS: "--use-gl=angle --use-angle=gl-egl --ignore-gpu-blocklist"
+          T876_LABEL: near-limit
         run: >-
-          xvfb-run --auto-servernum pnpm --filter @omnitwin/web e2e e2e/editor.spec.ts
-          -g "dragging catalogue furniture lifts a polished placement token|planner chrome text cannot be drag-highlighted"
-          --repeat-each=12 --retries=0 --trace=retain-on-failure --reporter=list --output=test-results-drag-mesa
+          xvfb-run --auto-servernum pnpm exec playwright test e2e/editor-mobile-shell.spec.ts
+          -g "desktop keeps keyboard shortcut hints|a signed-out visitor places and saves a table through touch|keeps a roomy planner layout"
+          --repeat-each=3 --retries=0 --trace=off --output=test-results-steps
 
-      - name: Both catalogue cases as CI draws, three times
-        continue-on-error: true
-        run: >-
-          xvfb-run --auto-servernum pnpm --filter @omnitwin/web e2e e2e/editor.spec.ts
-          -g "dragging catalogue furniture lifts a polished placement token|planner chrome text cannot be drag-highlighted"
-          --repeat-each=3 --retries=0 --trace=off --reporter=list --output=test-results-drag-as-ci
-
-      - name: Upload the traces of what failed
+      - name: Upload the step times
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: t876-drag-settled-${{ github.run_id }}-sample-${{ matrix.sample }}
-          path: packages/web/test-results-drag-mesa/
+          name: t876-steps-${{ github.run_id }}-sample-${{ matrix.sample }}
+          path: packages/web/t876-steps.ndjson
           if-no-files-found: ignore
           retention-days: 7
-
-  ctrl-c:
-    name: Ctrl-C case (sample ${{ matrix.sample }})
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    strategy:
-      fail-fast: false
-      matrix:
-        sample: [1, 2, 3]
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v5
-
-      - name: Install pnpm
-        uses: pnpm/action-setup@v4.4.0
-        with:
-          version: 9.15.4
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v5
-        with:
-          node-version: 22
-          cache: pnpm
-
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
-
-      - name: Build @omnitwin/types
-        run: pnpm --filter @omnitwin/types build
-
-      - name: The runner
-        run: |
-          lscpu | grep -E 'Model name|^CPU\(s\)|BogoMIPS' || true
-          free -m
-
-      - name: The case forty times on a quiet runner
-        continue-on-error: true
-        working-directory: tools/credit-runner
-        run: |
-          fail=0
-          for round in $(seq 1 40); do
-            pnpm exec vitest run src/__tests__/sandbox-cli.test.ts -t "takes one Ctrl-C" > "/tmp/quiet-$round.txt" 2>&1 || { fail=$((fail+1)); grep -E "AssertionError" "/tmp/quiet-$round.txt" | head -n 1; }
-          done
-          echo "RESULT quiet: $fail failed of 40"
-
-      - name: The case forty times with every core busy
-        continue-on-error: true
-        working-directory: tools/credit-runner
-        run: |
-          for core in $(seq 1 "$(nproc)"); do (while :; do :; done) & done
-          fail=0
-          for round in $(seq 1 40); do
-            pnpm exec vitest run src/__tests__/sandbox-cli.test.ts -t "takes one Ctrl-C" > "/tmp/busy-$round.txt" 2>&1 || { fail=$((fail+1)); grep -E "AssertionError" "/tmp/busy-$round.txt" | head -n 1; }
-          done
-          echo "RESULT busy: $fail failed of 40"
-          kill $(jobs -p) || true
-
-      - name: The same, busy, with the second signal passed on after 150 ms
-        continue-on-error: true
-        working-directory: tools/credit-runner
-        env:
-          T876_RELAY_MS: "150"
-        run: |
-          for core in $(seq 1 "$(nproc)"); do (while :; do :; done) & done
-          fail=0
-          for round in $(seq 1 40); do
-            pnpm exec vitest run src/__tests__/sandbox-cli.test.ts -t "takes one Ctrl-C" > "/tmp/relay-$round.txt" 2>&1 || { fail=$((fail+1)); grep -E "AssertionError" "/tmp/relay-$round.txt" | head -n 1; }
-          done
-          echo "RESULT busy with a pause: $fail failed of 40"
-          kill $(jobs -p) || true

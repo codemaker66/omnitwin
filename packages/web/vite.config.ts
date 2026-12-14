@@ -123,6 +123,12 @@ export default defineConfig(({ mode }) => {
           "./src/lib/native-splat-loader.ts",
           "./src/lib/native-splat-worker.ts",
           "./src/lib/native-cpu-sort-worker.ts",
+          // T-876 probe only: with T876_WARM, the staff desk's graph as well.
+          ...(process.env["T876_WARM"] === undefined ? [] : [
+            "./src/pages/DashboardPage.tsx",
+            "./src/components/dashboard/DashboardLayout.tsx",
+            "./src/components/auth/ClerkRouteProvider.tsx",
+          ]),
         ],
       },
     },
