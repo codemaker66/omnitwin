@@ -1,9 +1,6 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { hallFinish } from "../components/grand-hall/hall-finish.js";
-import { hallPhotoFiles } from "../components/grand-hall/hall-photos.js";
-import { WALL_RELIEF_URL } from "../components/grand-hall/hall-relief.js";
 import {
   ARRIVAL_ROOM_CACHE_KEY,
   arrivalSeed,
@@ -12,13 +9,12 @@ import {
   resolveArrivalMedia,
   type ArrivalMediaPlate,
 } from "../components/shared/arrival-media.js";
-import { deviceFormFactor } from "../lib/device-tier.js";
 
 // index.html's inline boot script runs before the app has loaded. On a planner route it preloads the plate the
-// app's curtain shows first (resolveArrivalMedia over the shell's seed, arrivalSeed), and where that plate is the
-// Grand Hall's it prefetches the hall's survey files. Both must be the app's own choice, or a cold planner entry
-// downloads files nobody uses: the same plate for every address and remembered layout, and the survey files the
-// hall then asks for (hallPhotoFiles at the photo quality hall-finish.ts gives the device, and the relief).
+// app's curtain shows first (resolveArrivalMedia over the shell's seed, arrivalSeed), so a cold planner entry never
+// downloads a plate nobody sees. It starts none of the Grand Hall's survey files: the planner's route start does
+// (lib/planner-route-start.ts), in the size the hall will choose, with the WebGPU and Data Saver rules a script
+// that runs before the app cannot apply.
 const BOOT = /<script>([\s\S]*?)<\/script>/u.exec(readFileSync(path.resolve("index.html"), "utf8"))?.[1] ?? "";
 
 const DESKTOP = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36";
@@ -29,14 +25,12 @@ const ANDROID_PHONE = "Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.
 
 const originalWidth = window.innerWidth;
 
-/** The hall's own requests on a device, at the photo quality its own rule gives that device (no software renderer). */
-function hallFiles(userAgent: string, maxTouchPoints: number): string[] {
-  const photos = hallPhotoFiles(hallFinish(deviceFormFactor({ userAgent, maxTouchPoints }), false).photoQuality);
-  return [photos.walls, photos.ceiling, photos.dome, WALL_RELIEF_URL];
-}
-
-/** Runs the boot script as the browser does, on a device and at an address, and returns what it prefetched. */
-function prefetched(userAgent: string, width: number, address = "/plan", maxTouchPoints = 0): string[] {
+/**
+ * Runs the boot script as the browser does, on a device and at an address, and returns every room file it asked
+ * for in any way (prefetch, preload or srcset). Its preloads then finish and its timers run out, so a download
+ * that waits for the poster, or for a moment after it, is caught as well as one started at once.
+ */
+function bootRoomFiles(userAgent: string, width: number, address = "/plan", maxTouchPoints = 0): string[] {
   vi.useFakeTimers();
   Object.defineProperty(window.navigator, "userAgent", { configurable: true, value: userAgent });
   Object.defineProperty(window.navigator, "maxTouchPoints", { configurable: true, value: maxTouchPoints });
@@ -45,8 +39,11 @@ function prefetched(userAgent: string, width: number, address = "/plan", maxTouc
   document.head.innerHTML = "";
   // eslint-disable-next-line @typescript-eslint/no-implied-eval -- the inline script, as index.html runs it
   new Function(BOOT)();
-  vi.advanceTimersByTime(350);
-  return [...document.head.querySelectorAll('link[rel="prefetch"]')].map((link) => link.getAttribute("href") ?? "");
+  for (const link of document.head.querySelectorAll('link[rel="preload"]')) link.dispatchEvent(new Event("load"));
+  vi.advanceTimersByTime(5_000);
+  return [...document.head.querySelectorAll("link")]
+    .flatMap((link) => [link.getAttribute("href") ?? "", link.getAttribute("imagesrcset") ?? ""])
+    .filter((target) => target.includes("/rooms/"));
 }
 
 /** The arrival poster the boot script preloaded on its last run, by its srcset (null when it preloaded none). */
@@ -77,9 +74,10 @@ afterEach(() => {
   clearRememberedArrivalRoomsForTests();
 });
 
-describe("the planner's boot prefetch of the Grand Hall's survey", () => {
+describe("the planner's boot script and the Grand Hall's survey files", () => {
   it("finds the boot script in index.html", () => {
-    expect(BOOT).toContain("queueSurveyPrefetch");
+    expect(BOOT).toContain("venviewer.arrival.rooms.v1");
+    expect(BOOT).toContain("imagesrcset");
   });
 
   it.each([
@@ -90,12 +88,11 @@ describe("the planner's boot prefetch of the Grand Hall's survey", () => {
     { label: "an iPhone held upright", agent: IPHONE, width: 390, touch: 5 },
     { label: "an iPhone held sideways", agent: IPHONE, width: 844, touch: 5 },
     { label: "an Android phone held sideways", agent: ANDROID_PHONE, width: 915, touch: 5 },
-  ])("fetches the files the hall itself asks for on $label", ({ agent, width, touch }) => {
-    expect(prefetched(agent, width, "/plan", touch)).toEqual(hallFiles(agent, touch));
-  });
-
-  it("keeps the half set to phones, as the hall does: a phone held sideways is still a phone", () => {
-    expect(prefetched(IPHONE, 844, "/plan", 5)).not.toEqual(prefetched(DESKTOP, 844, "/plan", 0));
+  ])("leaves them to the route start on $label", ({ agent, width, touch }) => {
+    for (const address of ["/plan", "/plan?space=grand-hall", "/v/trades-hall-glasgow/plan"]) {
+      expect(bootRoomFiles(agent, width, address, touch)).toEqual([]);
+      expect(preloadedPoster()).toBe(curtainPlate(address)?.startSrcSet ?? null);
+    }
   });
 });
 
@@ -113,26 +110,25 @@ const PLANNER_ROUTES = [
 
 function expectBootFollowsCurtain(address: string): void {
   const plate = curtainPlate(address);
-  const survey = prefetched(DESKTOP, 1536, address);
+  expect(bootRoomFiles(DESKTOP, 1536, address)).toEqual([]);
   expect(preloadedPoster()).toBe(plate?.startSrcSet ?? null);
-  expect(survey).toEqual(plate?.id === "grand-hall" ? hallFiles(DESKTOP, 0) : []);
   expect(document.documentElement.dataset.routeBoot).toBe("planner");
 }
 
 describe("the planner's boot preloads follow the app's curtain on every planner route", () => {
-  it.each(PLANNER_ROUTES)("preloads the plate the curtain shows, and the hall's survey only for the Grand Hall: %s", (address) => {
+  it.each(PLANNER_ROUTES)("preloads the plate the curtain shows, and no room file: %s", (address) => {
     expectBootFollowsCurtain(address);
   });
 
-  it("preloads nothing for a room without a plate of its own: not the Grand Hall's poster, nor its survey", () => {
-    expect(prefetched(DESKTOP, 1536, "/plan?space=north-gallery")).toEqual([]);
+  it("preloads nothing for a room without a plate of its own: not the Grand Hall's poster", () => {
+    expect(bootRoomFiles(DESKTOP, 1536, "/plan?space=north-gallery")).toEqual([]);
     expect(preloadedPoster()).toBeNull();
   });
 
   it.each(["/", "/room/grand-hall", "/diary?space=grand-hall", "/plan/TH-4K2Q/extra", "/v/trades-hall-glasgow"])(
-    "preloads no arrival plate and no survey off the planner: %s",
+    "preloads no arrival plate and no room file off the planner: %s",
     (address) => {
-      expect(prefetched(DESKTOP, 1536, address)).toEqual([]);
+      expect(bootRoomFiles(DESKTOP, 1536, address)).toEqual([]);
       expect(preloadedPoster()).toBeNull();
       expect(document.documentElement.dataset.routeBoot).toBeUndefined();
     },
@@ -147,6 +143,13 @@ describe("the planner's boot preloads follow this browser's memory of a saved la
       expectBootFollowsCurtain(address);
     },
   );
+
+  it("starts no room file for a remembered Grand Hall either: the hall asks for its own once it is drawn", () => {
+    rememberArrivalRoom("TH-4K2Q", { roomSlug: "grand-hall", roomName: "Grand Hall", venueName: null, isTradesHall: true });
+    expectBootFollowsCurtain("/plan/TH-4K2Q");
+    expect(preloadedPoster()).toBe(curtainPlate("/plan/TH-4K2Q")?.startSrcSet ?? null);
+    expect(preloadedPoster()).not.toBeNull();
+  });
 
   it("preloads nothing for a remembered room of another venue, whatever room the address names", () => {
     rememberArrivalRoom("TH-4K2Q", { roomSlug: "grand-hall", roomName: "Grand Hall", venueName: "City Rooms", isTradesHall: false });
@@ -183,10 +186,9 @@ describe("the planner's boot preload where the device asks for reduced motion", 
     (address) => {
       asksForReducedMotion();
       const plate = curtainPlate(address);
-      const survey = prefetched(DESKTOP, 1536, address);
+      expect(bootRoomFiles(DESKTOP, 1536, address)).toEqual([]);
       // ArrivalArtwork's own rule: under reduced motion no clip plays, and a plate with a lit end shows that end.
       expect(preloadedPoster()).toBe(plate === null ? null : plate.endSrcSet ?? plate.startSrcSet);
-      expect(survey).toEqual(plate?.id === "grand-hall" ? hallFiles(DESKTOP, 0) : []);
     },
   );
 });

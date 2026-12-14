@@ -97,41 +97,11 @@
           posterPreload.setAttribute("imagesizes", "100vw");
           posterPreload.setAttribute("fetchpriority", "high");
           document.head.appendChild(posterPreload);
-          if (room === "grand-hall") {
-            // Defer heavy 3D survey prefetches until the Frame-0 arrival plate
-            // finishes loading (or 350 ms max) so HTTP/1.1 sockets never queue
-            // the immediate arrival poster behind 4K room textures.
-            var surveyQueued = false;
-            var queueSurveyPrefetch = function () {
-              if (surveyQueued) return;
-              surveyQueued = true;
-              // The very files the hall will ask for (hall-photos.ts: hallSurveyUrl at HALL_SURVEY_REVISION,
-              // hallPhotoFiles; hall-relief.ts: WALL_RELIEF_URL): half size on a phone as lib/device-tier.ts
-              // deviceFormFactor names one (a phone held sideways too), full size otherwise. The one thing this
-              // cannot know is the renderer: on a WebGL2 software rasteriser (SwiftShader, llvmpipe) the hall takes
-              // the half set whatever the device (hall-finish.ts, hallFinish), so there the full set fetched here
-              // goes unused, as it does where no 3D view starts at all.
-              var agent = navigator.userAgent || "";
-              var phone = /iPhone|iPod/.test(agent) || (/Android/.test(agent) && /Mobile/.test(agent));
-              var surveyAt = function (file) { return "/rooms/grand-hall/survey-2026-07-11/" + file + "?r=7"; };
-              var survey = [
-                surveyAt("walls-" + (phone ? "2048" : "4096") + ".webp"),
-                surveyAt("ceiling-" + (phone ? "1536" : "3072") + ".webp"),
-                surveyAt("dome-" + (phone ? "2048" : "4096") + ".webp"),
-                surveyAt("walls-relief.bin"),
-              ];
-              for (var si = 0; si < survey.length; si++) {
-                var assetLink = document.createElement("link");
-                assetLink.rel = "prefetch";
-                assetLink.href = survey[si];
-                assetLink.setAttribute("fetchpriority", "low");
-                document.head.appendChild(assetLink);
-              }
-            };
-            posterPreload.addEventListener("load", queueSurveyPrefetch, { once: true });
-            posterPreload.addEventListener("error", queueSurveyPrefetch, { once: true });
-            window.setTimeout(queueSurveyPrefetch, 350);
-          }
+          // The Grand Hall's photographs and relief are not started here. The planner's route start does that
+          // (lib/planner-route-start.ts, hall-survey-early.ts) in the size the hall will choose: the half set on a
+          // phone, the full set on a computer only once its WebGPU adapter answers, and nothing early with Data
+          // Saver on. A copy here could not know the adapter or be stopped when the planner gives up, and in slow-link
+          // lab runs its lowest-priority download held the hall's own request for the same file until it finished.
         }
       }
     </script>
