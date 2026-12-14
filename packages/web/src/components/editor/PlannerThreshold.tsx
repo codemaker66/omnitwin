@@ -35,14 +35,15 @@ export function PlannerThreshold(): ReactElement {
   const headingOverride = usePlannerArrivalStore((s) => s.headingOverride);
   const workingOverride = usePlannerArrivalStore((s) => s.workingOverride);
 
-  // The arrival's one announcer (AH9): the work while the curtain covers, then once, as it lifts, that the room is
-  // open. It outlasts the curtain, so that word is still read while the curtain dissolves and after it has gone;
-  // the curtain's own work line is not live, so nothing is read twice. "Open", not "ready": the 16 s ceiling lifts
-  // it too, over a room that may still be drawing. An arrival that ends without a lift (an error, the 2D view, a
-  // screen that asks something) leaves no work line behind to be read later.
+  // What is read out (AH9). While the curtain covers, its work line is the page's one status, the activity
+  // indicator inside it, as the activity convention asks; the heading is not read. As the curtain lifts, this
+  // announcer says once that the room is open: "open", not "ready", as the 16 s ceiling lifts the curtain too, over
+  // a room that may still be drawing. The announcer is one node for the curtain's whole life (its key keeps it while
+  // the curtain mounts and unmounts beside it), so the word is still read while the curtain dissolves and after it
+  // has gone. Each arrival empties it first, so its next "open" is read even in the same words, and an arrival that
+  // ends without a lift (an error, the 2D view, a screen that asks something) leaves nothing behind to be read.
   const [announced, setAnnounced] = useState("");
   const wasActive = useRef(false);
-  const saidOpen = useRef(false);
 
   useEffect(() => {
     if (phase === "covering" || phase === "revealing") {
@@ -55,13 +56,14 @@ export function PlannerThreshold(): ReactElement {
     wasActive.current = false;
     // index.html's dark boot ground belongs to the arrival: once it is over, the page's own colours stand (AL8).
     if (typeof document !== "undefined") delete document.documentElement.dataset["routeBoot"];
-    if (!saidOpen.current) setAnnounced("");
   }, [phase]);
 
   useEffect(() => {
-    if (phase === "covering") saidOpen.current = false;
+    if (phase === "covering") {
+      setAnnounced("");
+      return;
+    }
     if (phase !== "revealing") return;
-    saidOpen.current = true;
     const name = usePlannerArrivalStore.getState().roomName;
     setAnnounced(name !== null ? `${name} is open.` : "The planner is open.");
   }, [phase]);
@@ -79,13 +81,10 @@ export function PlannerThreshold(): ReactElement {
   const working = workingOverride !== null
     ? workingOverride
     : arrivalStageCopy(stage, roomName);
-  const covering = phase === "covering";
-  useEffect(() => {
-    if (covering) setAnnounced(working);
-  }, [covering, working]);
 
+  // Polite and atomic, without the status role: the work line is the page's status while the curtain covers.
   const announcer = (
-    <p className="vv-arrival__announce" role="status" aria-live="polite" aria-atomic="true">{announced}</p>
+    <p key="arrival-announcer" className="vv-arrival__announce" aria-live="polite" aria-atomic="true">{announced}</p>
   );
   if (phase !== "covering" && phase !== "revealing") return announcer;
 
@@ -120,7 +119,6 @@ export function PlannerThreshold(): ReactElement {
         heading={heading}
         eyebrow={eyebrow}
         working={working}
-        announce={false}
       />
       {announcer}
     </>

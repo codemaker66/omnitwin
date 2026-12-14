@@ -78,11 +78,6 @@ export interface ArrivalArtworkProps {
   readonly revealing?: boolean;
   /** When true, overlays the live planner stage as a fixed curtain. */
   readonly overlay?: boolean;
-  /**
-   * Whether the work line is read out as it changes: the one live part of the card (the heading is not). False
-   * where the caller keeps its own announcer that outlasts this card (PlannerThreshold).
-   */
-  readonly announce?: boolean;
 }
 
 export function ArrivalArtwork({
@@ -94,7 +89,6 @@ export function ArrivalArtwork({
   working = "Opening…",
   revealing = false,
   overlay = false,
-  announce = true,
 }: ArrivalArtworkProps): ReactElement {
   const resolvedMedia: ArrivalMediaPlate | null = media !== undefined
     ? media
@@ -279,10 +273,8 @@ export function ArrivalArtwork({
           <h1 className="vv-arrival__title">
             <span key={displayHeading} className="vv-arrival__title-line">{displayHeading}</span>
           </h1>
-          <div
-            className="vv-arrival__working"
-            {...(announce ? { role: "status", "aria-live": "polite" as const, "aria-atomic": true } : {})}
-          >
+          {/* The card's one live line (AH9): the work as it changes, its indicator inside, the heading not read. */}
+          <div className="vv-arrival__working" role="status" aria-live="polite" aria-atomic="true">
             <ActivityIndicator size={28} />
             <span className="vv-arrival__working-sep" aria-hidden="true" />
             <span key={working} className="vv-arrival__working-text">{working}</span>

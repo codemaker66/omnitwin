@@ -196,31 +196,66 @@ describe("the planner behind the curtain", () => {
     }
   });
 
-  it("reads one line while it covers, then says once, as it lifts, that the room is open, and still says it after", () => {
+  const announcerNode = (): Element | null => document.querySelector(".vv-arrival__announce");
+
+  it("reads the work line while it covers, then says once, as it lifts, that the room is open, and still says it after", () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     const session = usePlannerArrivalStore.getState().beginArrival({
       stage: "gpu", roomSlug: "grand-hall", roomName: "Grand Hall", isTradesHall: true,
     });
     renderBehind();
+    // One status while it covers: the work line, its activity indicator inside, as the activity convention asks.
     const regions = screen.getAllByRole("status");
     expect(regions).toHaveLength(1);
     expect(regions[0]?.textContent).toContain("Preparing the 3D view…");
-    // The heading is not read out on its own: only the announcer speaks.
-    expect(screen.getByRole("heading", { name: "Grand Hall" }).closest("[role=status]")).toBeNull();
+    expect(regions[0]?.querySelector("[data-activity-indicator]")).not.toBeNull();
+    // The heading is not read out on its own.
+    expect(screen.getByRole("heading", { name: "Grand Hall" }).closest("[aria-live]")).toBeNull();
+    // The announcer is polite and silent until the lift.
+    expect(announcerNode()?.getAttribute("aria-live")).toBe("polite");
+    expect(announcerNode()?.textContent).toBe("");
 
     act(() => { usePlannerArrivalStore.getState().markRevealing(session); });
-    expect(screen.getByRole("status").textContent).toBe("Grand Hall is open.");
+    expect(announcerNode()?.textContent).toBe("Grand Hall is open.");
     act(() => { vi.advanceTimersByTime(THRESHOLD_REVEAL_MS); });
     expect(screen.queryByTestId("planner-threshold")).toBeNull();
-    expect(screen.getByRole("status").textContent).toBe("Grand Hall is open.");
+    expect(screen.queryByRole("status")).toBeNull();
+    expect(announcerNode()?.textContent).toBe("Grand Hall is open.");
   });
 
-  it("leaves no work line to be read later when the arrival ends without a lift", () => {
+  it("keeps one announcer node from before the arrival to after the lift, so its word is read once", () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    renderBehind();
+    const node = announcerNode();
+    expect(node).not.toBeNull();
+    let session = 0;
+    act(() => {
+      session = usePlannerArrivalStore.getState().beginArrival({
+        stage: "gpu", roomSlug: "grand-hall", roomName: "Grand Hall", isTradesHall: true,
+      });
+    });
+    expect(screen.getByTestId("planner-threshold")).toBeTruthy();
+    expect(announcerNode()).toBe(node);
+    act(() => { usePlannerArrivalStore.getState().markRevealing(session); });
+    expect(announcerNode()).toBe(node);
+    act(() => { vi.advanceTimersByTime(THRESHOLD_REVEAL_MS); });
+    expect(screen.queryByTestId("planner-threshold")).toBeNull();
+    expect(announcerNode()).toBe(node);
+    expect(node?.textContent).toBe("Grand Hall is open.");
+
+    // The next arrival empties it, so its own "open" is a change that is read, even in the same words.
+    act(() => { usePlannerArrivalStore.getState().beginArrival({ stage: "gpu", roomName: "Grand Hall" }); });
+    expect(announcerNode()).toBe(node);
+    expect(node?.textContent).toBe("");
+  });
+
+  it("leaves nothing to be read later when the arrival ends without a lift", () => {
     usePlannerArrivalStore.getState().beginArrival({ stage: "gpu" });
     renderBehind();
     expect(screen.getByRole("status").textContent).toContain("Preparing the 3D view…");
     act(() => { usePlannerArrivalStore.getState().dismissImmediately(); });
-    expect(screen.getByRole("status").textContent).toBe("");
+    expect(screen.queryByRole("status")).toBeNull();
+    expect(announcerNode()?.textContent).toBe("");
   });
 
   it("lets the dark boot ground go once the arrival is over, not before", () => {
