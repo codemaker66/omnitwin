@@ -13,7 +13,7 @@ import {
 import { getSheetSummary } from "../../api/hallkeeper-summary.js";
 import { formatWallTime } from "../diary/lib/board-time.js";
 import { ActivityIndicator, ActivityStatus } from "../../components/shared/Activity.js";
-import { roomPhoto } from "../../components/dashboard/enquiries/enquiry-room-photo.js";
+import { dayBoardRoomPhoto } from "./lib/day-board-photo.js";
 import { isQueuedObservation, type RecordOutcome, type SlotObservationsApi } from "./lib/use-slot-observations.js";
 import { sheetProgressLine } from "./lib/day-board-sheet.js";
 import { useSlotSheet, type SlotSheetResult } from "./lib/use-slot-sheet.js";
@@ -333,7 +333,7 @@ export function SlotDetail({ slot, room, venueSlug, timeZone, slotRequests: Slot
   const occasion = occasionLabel(slot.eventType);
   // The slot's layouts, one read for both: the sheet link and the changeover share it.
   const sheet = useSlotSheet(slot.eventId, room.slug, room.name, slot.kind);
-  const photo = venueSlug === null ? null : roomPhoto(venueSlug, room.slug);
+  const photo = venueSlug === null ? null : dayBoardRoomPhoto(venueSlug, room.slug);
   // One tap at a time; the words say what happened to it (S5, D10).
   const [busy, setBusy] = useState<ObservationKind | null>(null);
   const [seenLine, setSeenLine] = useState<string | null>(null);
