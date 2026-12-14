@@ -4,9 +4,9 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { parseWallRelief, type WallRelief } from "../hall-relief.js";
 import { drawnRelief } from "../hall-walls.js";
-import { buildHallWallGeometry, hallWallGeometry } from "../hall-geometry.js";
+import { buildHallWallGeometry, hallGeometry, hallWallGeometry } from "../hall-geometry.js";
 import { reliefSlicer, sectionCapGeometry } from "../hall-relief-section.js";
-import { prepareWallRelief } from "../hall-arrival.js";
+import { isHallInitialGeometryReady, prepareHallInitialGeometry, prepareWallRelief } from "../hall-arrival.js";
 import { SlicedBuildCancelled, drain, runSliced } from "../hall-slices.js";
 
 function freshRelief(): WallRelief {
@@ -68,5 +68,14 @@ describe("the relief's arrival", () => {
 
   it("stops without a word when the hall goes before it is done", async () => {
     await expect(prepareWallRelief(freshRelief(), { budgetMs: 0, yieldNow: () => Promise.resolve(), live: () => false })).rejects.toBeInstanceOf(SlicedBuildCancelled);
+  });
+
+  it("builds initial static Grand Hall geometry caches in slices and marks them ready", async () => {
+    let yields = 0;
+    await prepareHallInitialGeometry({ budgetMs: 0, yieldNow: () => { yields += 1; return Promise.resolve(); } });
+    expect(isHallInitialGeometryReady()).toBe(true);
+    expect(yields).toBeGreaterThan(20);
+    // Cached hall geometry is immediately available after sliced prep.
+    expect(hallGeometry().stats.triangles).toBeGreaterThan(10_000);
   });
 });

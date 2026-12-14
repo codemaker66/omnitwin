@@ -26,7 +26,8 @@ instructions take precedence over this repository. New founder direction superse
 older plans; source and measurements establish what is implemented.
 
 Read the latest amendment and operational constraints in [GOAL.md](GOAL.md), then
-the relevant rows/dependencies and [task protocol](docs/state/tasks.md#shepherd-protocol).
+the task's record (its own file under `docs/state/tasks/`, or its row in the older
+list), its dependencies and the [task protocol](docs/state/tasks.md#shepherd-protocol).
 Inspect git status, affected source, package scripts and tests before editing.
 Use [the engineering map](docs/engineering/README.md) to find the relevant subsystem,
 checks and technical notes. Read only context that helps the task; historical plans,
@@ -121,6 +122,9 @@ deployed and accepted. No invented credentials, metrics, venue facts, approvals 
 completion claims. Name a blocked required check and its impact explicitly.
 
 Keep updates useful and concise. Finish with the outcome, meaningful verification
-and material limits. Update the relevant task and record durable decisions or
-blockers in `docs/sessions/YYYY-MM-DD.md`. Maintain technical notes near their
-subject; replace stale guidance rather than appending universal prohibitions.
+and material limits. Keep the task's record in a file of its own,
+`docs/state/tasks/T-NNN-short-name.md` (its row first, then dated decisions and
+blockers), and add nothing new to `docs/state/tasks.md` or to a `docs/sessions/`
+day file, which every other task would be editing at the same moment. Maintain
+technical notes near their subject; replace stale guidance rather than appending
+universal prohibitions.
