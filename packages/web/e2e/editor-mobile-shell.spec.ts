@@ -475,6 +475,37 @@ test.describe("3D planner mobile shell", () => {
     expect(consoleErrors).toEqual([]);
   });
 
+  // T-876 probe only, never to be merged: the larger half of a split in TWO, to time it against the split in three.
+  test("T-876 probe two-way: desktop hints by keyboard, then in a narrow window", async ({ page }) => {
+    const { consoleErrors, more, toolbar, rotate, card } = await openDesktopTools(page);
+    const tableRow = page.getByTestId("reference-scene-outliner").getByRole("button", { name: /Table 1/u });
+    await tableRow.click();
+    await expect(tableRow).toHaveAttribute("aria-pressed", "true");
+    await tabTo(page, rotate);
+    await expect(card.getByText("Q / E", { exact: true })).toBeInViewport({ ratio: 1 });
+    await expectCardBesideToolbar(card, toolbar, "left");
+    await page.keyboard.press("Escape");
+    await expect(card).toHaveCount(0);
+    await expect(rotate).toBeFocused();
+    await expect(tableRow).toHaveAttribute("aria-pressed", "true");
+    await page.keyboard.press("Escape");
+    await expect(tableRow).toHaveAttribute("aria-pressed", "false");
+    await page.setViewportSize({ width: 683, height: 320 });
+    await expect(toolbar).toBeVisible();
+    const select = toolbar.getByRole("button", { name: "Select & Move", exact: true });
+    await toolbar.evaluate((element) => { element.scrollTop = element.scrollHeight; });
+    await expect(select).not.toBeInViewport();
+    await more.focus();
+    await page.keyboard.press("Tab");
+    await expect(select).toBeFocused();
+    await expect(card).toContainText("Select & Move");
+    await expectCardBesideToolbar(card, toolbar, "left");
+    await tabTo(page, rotate);
+    await expect(card.getByText("Q / E", { exact: true })).toBeInViewport({ ratio: 1 });
+    await expectCardBesideToolbar(card, toolbar, "left");
+    expect(consoleErrors).toEqual([]);
+  });
+
   test("desktop keeps a tool's hint whole beside the scrolling panel of a narrow window", async ({ page }) => {
     const { consoleErrors, more, toolbar, rotate, card } = await openDesktopTools(page);
     // A narrow window: 683 x 320 is a 1366 x 641 laptop window at 200 % zoom (WCAG 1.4.4). The
@@ -681,6 +712,46 @@ test.describe("Small phone canvas placement", () => {
     await expect.poll(() => savedObjects.length).toBe(2);
     expect(savedObjects.every((object) => object.assetDefinitionId === TABLE_ASSET_ID)).toBe(true);
     expect(savedObjects.some((object) => object.id === MOCK_OBJECT.id)).toBe(true);
+  });
+
+  // T-876 probe only, never to be merged: the larger half of a split in TWO, to time it against the split in three.
+  test("T-876 probe two-way: the whole placement journey but for the catalogue's Close", async ({ page }, testInfo) => {
+    let savedObjects: readonly BatchObjectInput[] = [];
+    const add = await openAsVisitor(page, (objects) => { savedObjects = objects; });
+    const chairs = await tapTheFloorWithATable(page, testInfo, add);
+
+    // The tap's own click must not answer the question it opens (T-823). A browser sends a tap's mouse events and
+    // click to whatever is under the finger once it has lifted, and by then that is the question. So the table is
+    // set down once more, on the floor exactly where one of the question's answers will stand.
+    const answers: readonly ScreenBox[] = await chairs
+      .getByRole("button", { name: /^(Place with \d+ seats?|Table only|Cancel)$/u })
+      .evaluateAll((buttons) => buttons.map((button) => {
+        const { left, top, right, bottom } = button.getBoundingClientRect();
+        return { left, top, right, bottom };
+      }));
+    expect(answers).toHaveLength(3);
+    await page.waitForTimeout(pastTheDoubleTapWindow);
+    await chairs.getByRole("button", { name: "Cancel", exact: true }).tap();
+    await expect(chairs).toBeHidden();
+    await expect(page.getByText("Tap to place 6ft Round Table")).toBeVisible();
+    const underAnAnswer = await visibleFloorPoint(page, answers);
+    if (underAnAnswer === null) throw new Error("No clear floor point lies under one of the seats question's answers");
+    await testInfo.attach("small-phone-floor-under-an-answer", { body: JSON.stringify({ underAnAnswer, answers }), contentType: "application/json" });
+    await page.touchscreen.tap(underAnAnswer.x, underAnAnswer.y);
+    await expect(chairs.getByRole("button", { name: "Table only", exact: true })).toBeVisible();
+    // Had the tap's click answered, the question would be gone by now: a placed table closes it at once, and a
+    // cancel fades it over 90 ms. The wait also takes the next tap out of the double-tap window.
+    await page.waitForTimeout(pastTheDoubleTapWindow);
+    await expect(chairs.getByRole("button", { name: "Table only", exact: true })).toBeVisible();
+
+    await chairs.getByRole("button", { name: "Table only", exact: true }).tap();
+    await expect(chairs).toBeHidden();
+    await page.getByRole("button", { name: "Send to Events Team" }).tap();
+    await expect.poll(() => savedObjects.length).toBe(2);
+    expect(savedObjects.every((object) => object.assetDefinitionId === TABLE_ASSET_ID)).toBe(true);
+    expect(savedObjects.some((object) => object.id === MOCK_OBJECT.id)).toBe(true);
+    await expect(page.getByRole("dialog")).toBeVisible();
+    await testInfo.attach("small-phone-placed-table", { body: await page.screenshot(), contentType: "image/png" });
   });
 
   /** Watches, from the page's first moment, for the planner's arrival and for its film. */
