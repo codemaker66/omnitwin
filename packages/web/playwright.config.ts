@@ -72,6 +72,8 @@ export default defineConfig({
     // T-876 probe only: another renderer for the same page, from the environment.
     launchOptions: { args: (process.env["T876_ARGS"] ?? "").split(" ").filter((arg) => arg !== "") },
     ...(process.env["T876_HEADED"] === undefined ? {} : { headless: false }),
+    // T-876 probe only: with T876_REDUCED, every page asks for reduced motion.
+    ...(process.env["T876_REDUCED"] === undefined ? {} : { contextOptions: { reducedMotion: "reduce" as const } }),
     screenshot: "only-on-failure",
     // The planner asks a new, empty layout what the event is (T-674,
     // lib/event-kind-record). Every case starts on a device that has been told

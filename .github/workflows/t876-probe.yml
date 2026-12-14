@@ -1,7 +1,7 @@
 # T-876 probe. A measurement on a throwaway branch, never to be merged. This
-# round: the whole CPU browser suite as CI runs it, shard for shard, with
-# every case's steps timed, to list each check that runs near its limit and
-# what the planner's arrival costs across the suite. It gates nothing.
+# round: the two planner cases nearest their limit with full motion and with
+# reduced motion asked for, turn and turn about on the same runner, to see
+# what the arrival costs under each. It gates nothing.
 name: T-876 probe
 
 on:
@@ -12,20 +12,17 @@ permissions:
   contents: read
 
 jobs:
-  suite:
-    name: CPU suite, steps timed (${{ matrix.shard }}/8)
+  motion:
+    name: Full and reduced motion (sample ${{ matrix.sample }})
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8]
+        sample: [1, 2, 3, 4]
     env:
-      E2E_CAPTURE_CACHE_DIR: /tmp/venviewer-e2e-captures-v1
-      PWTEST_SHARD_WEIGHTS: "117:20:37:67:31:49:97:27"
       T876_STEPS: "1"
-      T876_STEPS_DEPTH: "0"
-      T876_LABEL: suite-${{ matrix.shard }}
+      T876_FRAMES: "1"
     steps:
       - name: Checkout
         uses: actions/checkout@v5
@@ -44,17 +41,6 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Restore staged capture fixtures
-        id: capture-fixtures
-        uses: actions/cache/restore@v4
-        with:
-          path: ${{ env.E2E_CAPTURE_CACHE_DIR }}
-          key: e2e-capture-fixtures-v1-${{ hashFiles('packages/web/src/data/generated/trades-hall-splat-bundles.ts', 'packages/web/e2e/support/capture-fixture-cache.ts', 'packages/web/scripts/stage-e2e-captures.mjs') }}
-
-      - name: Stage capture fixtures (cache miss only)
-        if: steps.capture-fixtures.outputs.cache-hit != 'true'
-        run: pnpm --filter @omnitwin/web e2e:stage-captures
-
       - name: Build @omnitwin/types (required by the Vite dev server Playwright boots)
         run: pnpm --filter @omnitwin/types build
 
@@ -66,15 +52,27 @@ jobs:
           lscpu | grep -E 'Model name|^CPU\(s\)|BogoMIPS' || true
           free -m
 
-      - name: Run E2E tests, each once
+      - name: The two cases and three plain planner cases, full then reduced, three rounds
         continue-on-error: true
-        run: xvfb-run --auto-servernum pnpm --filter @omnitwin/web e2e --test-list-invert=../../.github/gpu/gpu-tests.txt --shard=${{ matrix.shard }}/8 --update-snapshots=none --retries=0 --trace=off --grep-invert "T-876 probe"
+        working-directory: packages/web
+        run: |
+          if [ $(( ${{ matrix.sample }} % 2 )) -eq 1 ]; then order="full reduced full reduced full reduced"; else order="reduced full reduced full reduced full"; fi
+          round=0
+          for kind in $order; do
+            round=$((round+1))
+            if [ "$kind" = reduced ]; then export T876_REDUCED=1; else unset T876_REDUCED; fi
+            T876_LABEL="motion-$kind-$round" xvfb-run --auto-servernum pnpm exec playwright test e2e/editor.spec.ts e2e/editor-mobile-shell.spec.ts \
+              -g "all core toolbar buttons are present|clicking Add Furniture opens the catalogue panel|dragging catalogue furniture lifts a polished placement token|desktop keeps keyboard shortcut hints|a signed-out visitor places and saves a table through touch" \
+              --retries=0 --trace=off --output=test-results-motion || true
+          done
 
-      - name: Upload the step times
+      - name: Upload the step times and the page's record
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: t876-suite-steps-${{ github.run_id }}-shard-${{ matrix.shard }}
-          path: packages/web/t876-steps.ndjson
-          if-no-files-found: warn
+          name: t876-motion-${{ github.run_id }}-sample-${{ matrix.sample }}
+          path: |
+            packages/web/t876-steps.ndjson
+            packages/web/t876-frames.ndjson
+          if-no-files-found: ignore
           retention-days: 7
