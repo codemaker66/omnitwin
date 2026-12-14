@@ -134,3 +134,37 @@ jobs:
           path: packages/web/t876-steps.ndjson
           if-no-files-found: ignore
           retention-days: 7
+
+  refuses:
+    name: The warm-up's browser reaches no API (stand-in servers)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v4.4.0
+        with:
+          version: 9.15.4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build @omnitwin/types (required by the Vite dev server Playwright boots)
+        run: pnpm --filter @omnitwin/types build
+
+      - name: Install Playwright browsers
+        run: pnpm --filter @omnitwin/web exec playwright install --with-deps chromium
+
+      - name: What a plain browser sends, and what the warm-up lets through
+        working-directory: packages/web
+        run: |
+          xvfb-run --auto-servernum pnpm exec playwright test e2e/t876-warm-up-refuses.spec.ts \
+            --retries=0 --trace=off --reporter=list --output=test-results-refuses

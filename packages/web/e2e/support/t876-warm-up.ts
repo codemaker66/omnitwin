@@ -1,4 +1,4 @@
-import { chromium, type FullConfig } from "@playwright/test";
+import { chromium } from "@playwright/test";
 
 const THIS_MACHINE = new Set(["localhost", "127.0.0.1", "[::1]"]);
 /** An empty page on the server's origin, answered here and never by the server. */
@@ -6,6 +6,11 @@ const EMPTY_PAGE = "/e2e-warm-up-empty-page";
 /** The app's own module that says where its API is; the development server serves it. */
 const WHERE_THE_API_IS = "/src/config/env.ts";
 const WARM_UP = "The browser shards' warm-up (T876_GLOBAL_WARM)";
+
+/** The part of Playwright's resolved configuration this reads. */
+interface WithBaseUrl {
+  readonly projects: readonly { readonly use: { readonly baseURL?: string | undefined } }[];
+}
 
 /**
  * A global setup, used when E2E_WARM_UP is set: loads the planner's page once before any case runs.
@@ -22,7 +27,7 @@ const WARM_UP = "The browser shards' warm-up (T876_GLOBAL_WARM)";
  * before the browser closes, so that what a planner sends as its page goes is refused too. The setup then fails if
  * anything else was answered all the same. It is for a development server on this machine and refuses any other.
  */
-export default async function warmTheServer(config: FullConfig): Promise<void> {
+export default async function warmTheServer(config: WithBaseUrl): Promise<void> {
   const baseURL = config.projects[0]?.use.baseURL;
   if (baseURL === undefined) throw new Error(`${WARM_UP} has no base URL to load. No case has run.`);
   const target = new URL("/plan/warm-up", baseURL);
@@ -37,8 +42,10 @@ export default async function warmTheServer(config: FullConfig): Promise<void> {
     const base = api.pathname.endsWith("/") ? api.pathname : `${api.pathname}/`;
     return asked.pathname === api.pathname || asked.pathname.startsWith(base);
   };
+  /** True of the one kind of request that may be answered. A blob: address never leaves the browser, so it passes. */
   const readFromTheServer = (url: string, method: string): boolean => {
     const asked = new URL(url);
+    if (asked.protocol !== "http:" && asked.protocol !== "https:") return true;
     return asked.origin === target.origin && (method === "GET" || method === "HEAD") && !underTheApi(asked);
   };
 
