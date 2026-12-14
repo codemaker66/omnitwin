@@ -1,7 +1,9 @@
 # T-876 probe. A measurement on a throwaway branch, never to be merged. This
 # round: the reduced-motion visitor's case on the path the development
 # server takes and on the path a product host takes, where splats are
-# refused, timed step by step as CI draws. It gates nothing.
+# refused; and the first case after a cold start once more, with the
+# warm-up as it will be, which lets nothing but the server answer.
+# It gates nothing.
 name: T-876 probe
 
 on:
@@ -19,7 +21,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        sample: [1, 2, 3, 4, 5, 6, 7, 8]
+        sample: [1, 2, 3, 4, 5, 6]
     env:
       T876_STEPS: "1"
     steps:
@@ -66,6 +68,69 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: t876-key-${{ github.run_id }}-sample-${{ matrix.sample }}
+          path: packages/web/t876-steps.ndjson
+          if-no-files-found: ignore
+          retention-days: 7
+
+  cold:
+    name: The first case after a cold start, warm-up as it will be (sample ${{ matrix.sample }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        sample: [1, 2, 3, 4, 5, 6]
+    env:
+      T876_STEPS: "1"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v4.4.0
+        with:
+          version: 9.15.4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build @omnitwin/types (required by the Vite dev server Playwright boots)
+        run: pnpm --filter @omnitwin/types build
+
+      - name: Install Playwright browsers
+        run: pnpm --filter @omnitwin/web exec playwright install --with-deps chromium
+
+      - name: The runner
+        run: |
+          lscpu | grep -E 'Model name|^CPU\(s\)|BogoMIPS' || true
+          free -m
+
+      - name: Three cases on a fresh server each time, plain and warmed, two rounds each way
+        continue-on-error: true
+        working-directory: packages/web
+        run: |
+          if [ $(( ${{ matrix.sample }} % 2 )) -eq 1 ]; then order="plain warm plain warm"; else order="warm plain warm plain"; fi
+          round=0
+          for kind in $order; do
+            round=$((round+1))
+            rm -rf node_modules/.vite
+            if [ "$kind" = warm ]; then export T876_GLOBAL_WARM=1; else unset T876_GLOBAL_WARM; fi
+            T876_LABEL="cold-$kind-$round" xvfb-run --auto-servernum pnpm exec playwright test e2e/t876-final-mobile-shell.spec.ts \
+              -g "T-876 probe final.*(desktop keeps keyboard shortcut hints|places and saves a table through touch|seats question was cancelled)" \
+              --retries=0 --trace=off --output=test-results-cold || true
+          done
+
+      - name: Upload the step times
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: t876-cold-${{ github.run_id }}-sample-${{ matrix.sample }}
           path: packages/web/t876-steps.ndjson
           if-no-files-found: ignore
           retention-days: 7
