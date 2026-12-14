@@ -50,6 +50,8 @@ function webServerCommand(): string {
 
 export default defineConfig({
   testDir: "./e2e",
+  // T-876 probe only: with T876_GLOBAL_WARM, the planner's page is loaded once before any case.
+  ...(process.env["T876_GLOBAL_WARM"] === undefined ? {} : { globalSetup: "./e2e/support/t876-warm-up.ts" }),
   fullyParallel: true,
   forbidOnly: IS_CI,
   retries: process.env["CI"] !== undefined ? 2 : 0,
