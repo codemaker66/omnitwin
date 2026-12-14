@@ -9,6 +9,8 @@
 // dark architectural obsidian velvet until the real room resolves and decodes.
 // ---------------------------------------------------------------------------
 
+import { isTradesHallVenueSlug } from "../../lib/trades-hall-slugs.js";
+
 export type ArrivalPlateId =
   | "grand-hall"
   | "saloon"
@@ -170,7 +172,8 @@ function readRoomCache(): StoredArrivalRoomMap {
 export function readRememberedArrivalRoom(configId: string | null | undefined): RememberedArrivalRoom | null {
   if (configId === null || configId === undefined || configId.trim().length === 0) return null;
   const cache = readRoomCache();
-  return cache.entries[configId] ?? null;
+  // Its own entries only: a layout code such as `constructor` is not one of Object.prototype's members.
+  return Object.hasOwn(cache.entries, configId) ? cache.entries[configId] ?? null : null;
 }
 
 export function rememberArrivalRoom(configId: string, room: RememberedArrivalRoom): void {
@@ -210,6 +213,36 @@ const PLAN_CONFIG = /^\/plan\/([^/]+)\/?$/u;
 const PLAN_ANY = /^\/plan(?:\/[^/]+)?\/?$/u;
 const VENUE_PLAN = /^\/v\/([^/]+)\/plan\/?$/u;
 
+/** What the curtain knows of an arrival before the app has read anything: the shell's first seed. */
+export interface ArrivalSeed {
+  readonly stage: "layout" | "route";
+  readonly roomSlug: string | null;
+  readonly roomName: string | null;
+  readonly venueName: string | null;
+  readonly isTradesHall: boolean | null;
+}
+
+/**
+ * The curtain's seed for a planner address (PlannerArrivalShell begins the arrival with it, and index.html's boot
+ * script preloads the poster resolveArrivalMedia then gives for it): the room the address names, else this
+ * browser's memory of a saved layout's room. The remembered venue is the layout's whatever room the address
+ * names; the remembered room's name is used only for that same room.
+ */
+export function arrivalSeed(pathname: string, search: string): ArrivalSeed {
+  const configId = extractPlanConfigId(pathname);
+  const querySpace = new URLSearchParams(search).get("space");
+  const remembered = configId !== null ? readRememberedArrivalRoom(configId) : null;
+  const sameRoom = remembered !== null
+    && (querySpace === null || querySpace.trim().toLowerCase() === remembered.roomSlug.trim().toLowerCase());
+  return {
+    stage: configId !== null ? "layout" : "route",
+    roomSlug: querySpace ?? remembered?.roomSlug ?? null,
+    roomName: sameRoom ? remembered.roomName : null,
+    venueName: remembered?.venueName ?? null,
+    isTradesHall: remembered?.isTradesHall ?? null,
+  };
+}
+
 /** Extracts `:code` from `/plan/:code`, or null for bare `/plan` or other paths. */
 export function extractPlanConfigId(pathname: string): string | null {
   const match = PLAN_CONFIG.exec(pathname);
@@ -227,20 +260,23 @@ export function resolveArrivalMedia({
   resolvedSpaceSlug = null,
   isTradesHall = null,
 }: ResolveArrivalMediaInput): ArrivalMediaPlate | null {
-  // 1. Resolved space from the API is authoritative.
-  if (resolvedSpaceSlug !== null) {
-    if (isTradesHall === false) return null;
-    return tradesHallPlateForSlug(resolvedSpaceSlug, isTradesHall === true);
+  // 1. The room as the API (or this browser's memory of the layout) names it, once its venue is known: its own
+  //    plate if the venue is Trades Hall, none if not. Until the venue is known a room's name alone is nobody's,
+  //    and the address decides, below: another venue's ?space=grand-hall is not Trades Hall's Grand Hall.
+  if (resolvedSpaceSlug !== null && isTradesHall !== null) {
+    return isTradesHall ? tradesHallPlateForSlug(resolvedSpaceSlug, true) : null;
   }
 
   const params = new URLSearchParams(search);
   const querySpace = params.get("space");
 
-  // 2. Explicit Grand Hall walkthrough or explicit ?space= on /plan*.
+  // 2. Explicit Grand Hall walkthrough, or an explicit ?space= on bare /plan, which is Trades Hall's own planner. On a
+  //    saved layout's address the venue is the layout's, unknown until it is read or remembered (step 1 or 4): a
+  //    ?space= there names no venue's room.
   if (pathname === "/room/grand-hall") {
     return { ...GRAND_HALL_BASE, venueEyebrow: "TRADES HALL · GLASGOW", identifiedRoom: true };
   }
-  if (PLAN_ANY.test(pathname) && querySpace !== null && querySpace.trim().length > 0) {
+  if (PLAN_ROOT.test(pathname) && querySpace !== null && querySpace.trim().length > 0) {
     return tradesHallPlateForSlug(querySpace, true);
   }
 
@@ -248,7 +284,8 @@ export function resolveArrivalMedia({
   const venueMatch = VENUE_PLAN.exec(pathname);
   if (venueMatch !== null) {
     const slug = venueMatch[1]?.toLowerCase() ?? "";
-    if (slug.includes("trades-hall")) {
+    // By the exact slug set: a slug that merely contains "trades-hall" is another venue's.
+    if (isTradesHallVenueSlug(slug)) {
       return tradesHallPlateForSlug(querySpace ?? "grand-hall", querySpace !== null);
     }
     return null;

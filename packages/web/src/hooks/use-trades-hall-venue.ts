@@ -1,24 +1,21 @@
 import { useEffect, useState } from "react";
-import { TRADES_HALL_VENUE_SLUG } from "@omnitwin/types";
 import { getVenue } from "../api/spaces.js";
+import { isTradesHallVenueSlug } from "../lib/trades-hall-slugs.js";
 
 // ---------------------------------------------------------------------------
 // Whether a venue is Trades Hall, read once per venue per page.
 //
 // Trades Hall's own surveyed rooms (the Grand Hall's photographed model) must
 // never be drawn for another venue's room of the same name. The building has
-// two spellings: the twin/asset slug and the seeded database slug.
+// two spellings: the twin/asset slug and the seeded database slug
+// (lib/trades-hall-slugs.ts, which has no dependencies so that the planner's
+// arrival can ask it early).
 // ---------------------------------------------------------------------------
 
-const TRADES_HALL_SLUGS: ReadonlySet<string> = new Set([TRADES_HALL_VENUE_SLUG, "trades-hall-glasgow"]);
+export { isTradesHallVenueSlug };
 
 const reads = new Map<string, Promise<boolean>>();
 const slugReads = new Map<string, Promise<string>>();
-
-/** Whether a venue slug is Trades Hall's. */
-export function isTradesHallVenueSlug(slug: string): boolean {
-  return TRADES_HALL_SLUGS.has(slug);
-}
 
 /** The venue's database slug, read once per venue; both reads share it. */
 function readVenueSlug(venueId: string): Promise<string> {

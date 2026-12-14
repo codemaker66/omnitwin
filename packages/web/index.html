@@ -40,40 +40,56 @@
         heroPreload.setAttribute("fetchpriority", "high");
         document.head.appendChild(heroPreload);
       } else if (/^\/(?:plan(?:\/[^/]+)?|v\/[^/]+\/plan)\/?$/.test(location.pathname)) {
-        // Planner routes enter on the dark Living Threshold (#0e0b09) so there
-        // is no bright ivory flash before React mounts; preload ONLY a verified
-        // real room plate (never a fabricated generic hall) and speculatively
-        // fetch Grand Hall survey surfaces in parallel when appropriate.
+        // Planner routes enter on the dark Living Threshold so there is no bright ivory flash before React mounts.
+        // The poster preloaded here is the plate the app's curtain shows first: resolveArrivalMedia over the
+        // shell's seed, arrivalSeed (components/shared/arrival-media.ts). So a room without a plate of its own,
+        // another venue or a layout this browser has not opened fetches nothing. planner-boot-prefetch.test.ts runs
+        // this script against those functions over every shape of planner address, so the two cannot drift apart.
         document.documentElement.dataset.routeBoot = "planner";
-        var params = new URLSearchParams(location.search);
-        var querySpace = (params.get("space") || "").toLowerCase();
-        var isBarePlan = /^\/plan\/?$/.test(location.pathname);
-        var planCodeMatch = /^\/plan\/([^/]+)\/?$/.exec(location.pathname);
-        var venueMatch = /^\/v\/([^/]+)\/plan\/?$/.exec(location.pathname);
-        var isTradesHallVenueRoute = venueMatch !== null && venueMatch[1].toLowerCase().indexOf("trades-hall") !== -1;
-        var resolvedSlug = "";
-        if (querySpace === "saloon" || querySpace === "reception-room" || querySpace === "robert-adam-room" || querySpace === "grand-hall") {
-          if (venueMatch === null || isTradesHallVenueRoute) resolvedSlug = querySpace;
-        } else if (planCodeMatch !== null) {
+        var path = location.pathname;
+        var rawSpace = new URLSearchParams(location.search).get("space");
+        // Trades Hall's rooms that have a plate, and its venue by its exact slugs (lib/trades-hall-slugs.ts): a slug
+        // that merely contains "trades-hall" is another venue's.
+        var tradesHallRoom = function (value) {
+          var slug = value.trim().toLowerCase();
+          return slug === "grand-hall" || slug === "saloon" || slug === "reception-room" || slug === "robert-adam-room" ? slug : null;
+        };
+        var tradesHallVenue = function (slug) {
+          return slug === "trades-hall" || slug === "trades-hall-glasgow";
+        };
+        var planCode = /^\/plan\/([^/]+)\/?$/.exec(path);
+        var venuePlan = /^\/v\/([^/]+)\/plan\/?$/.exec(path);
+        // This browser's memory of a saved layout's room, kept only as readRememberedArrivalRoom keeps it.
+        var remembered = null;
+        if (planCode !== null) {
           try {
-            var cachedRaw = window.localStorage.getItem("venviewer.arrival.rooms.v1");
-            if (cachedRaw) {
-              var cachedObj = JSON.parse(cachedRaw);
-              var entry = cachedObj && cachedObj.entries && cachedObj.entries[planCodeMatch[1]];
-              if (entry && entry.isTradesHall === true && typeof entry.roomSlug === "string") {
-                resolvedSlug = entry.roomSlug.toLowerCase();
-              }
-            }
-          } catch (_e) { /* private mode or malformed storage */ }
-        } else if (isBarePlan || isTradesHallVenueRoute) {
-          resolvedSlug = "grand-hall";
+            var cache = JSON.parse(window.localStorage.getItem("venviewer.arrival.rooms.v1") || "null");
+            var order = cache !== null && typeof cache === "object" && Array.isArray(cache.order) ? cache.order : [];
+            var entries = cache !== null && typeof cache === "object" && typeof cache.entries === "object" && cache.entries !== null ? cache.entries : {};
+            var entry = order.indexOf(planCode[1]) !== -1 && Object.prototype.hasOwnProperty.call(entries, planCode[1]) ? entries[planCode[1]] : null;
+            if (entry !== null && typeof entry === "object" && typeof entry.roomSlug === "string"
+              && (entry.roomName === null || typeof entry.roomName === "string")
+              && (entry.venueName === null || typeof entry.venueName === "string")
+              && typeof entry.isTradesHall === "boolean") remembered = entry;
+          } catch (_e) { /* private mode or malformed storage: nothing remembered */ }
         }
-        var posterBase = resolvedSlug === "saloon" ? "/images/arrival/plate-saloon"
-          : resolvedSlug === "reception-room" ? "/images/arrival/plate-reception"
-          : resolvedSlug === "robert-adam-room" ? "/images/arrival/plate-robert-adam"
-          : resolvedSlug === "grand-hall" ? "/images/arrival/grand-hall-start"
-          : "";
-        if (posterBase !== "") {
+        // The shell's seed, then the resolver's rules in its order.
+        var seedSlug = rawSpace !== null ? rawSpace : remembered !== null ? remembered.roomSlug : null;
+        var seedTradesHall = remembered !== null ? remembered.isTradesHall : null;
+        var room = seedSlug !== null && seedTradesHall !== null ? (seedTradesHall ? tradesHallRoom(seedSlug) : null)
+          : /^\/plan\/?$/.test(path) && rawSpace !== null && rawSpace.trim() !== "" ? tradesHallRoom(rawSpace)
+          : venuePlan !== null ? (tradesHallVenue(venuePlan[1].toLowerCase()) ? tradesHallRoom(rawSpace === null ? "grand-hall" : rawSpace) : null)
+          : planCode !== null ? (remembered !== null && remembered.isTradesHall ? tradesHallRoom(remembered.roomSlug) : null)
+          : /^\/plan\/?$/.test(path) ? "grand-hall"
+          : null;
+        // Under reduced motion the Grand Hall's curtain shows its lit end plate, as ArrivalArtwork does (no clip plays).
+        var reducedMotion = typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+        var posterBase = room === "saloon" ? "/images/arrival/plate-saloon"
+          : room === "reception-room" ? "/images/arrival/plate-reception"
+          : room === "robert-adam-room" ? "/images/arrival/plate-robert-adam"
+          : room === "grand-hall" ? (reducedMotion ? "/images/arrival/grand-hall-end" : "/images/arrival/grand-hall-start")
+          : null;
+        if (posterBase !== null) {
           var posterPreload = document.createElement("link");
           posterPreload.rel = "preload";
           posterPreload.as = "image";
@@ -81,33 +97,13 @@
           posterPreload.setAttribute("imagesizes", "100vw");
           posterPreload.setAttribute("fetchpriority", "high");
           document.head.appendChild(posterPreload);
-          if (posterBase === "/images/arrival/grand-hall-start") {
-            // Defer heavy 3D survey prefetches until the Frame-0 arrival plate
-            // finishes loading (or 350 ms max) so HTTP/1.1 sockets never queue
-            // the immediate arrival poster behind 4K room textures.
-            var surveyQueued = false;
-            var queueSurveyPrefetch = function () {
-              if (surveyQueued) return;
-              surveyQueued = true;
-              var narrow = window.innerWidth <= 768;
-              var survey = [
-                "/rooms/grand-hall/survey-2026-07-11/walls-" + (narrow ? "2048" : "4096") + ".webp?r=7",
-                "/rooms/grand-hall/survey-2026-07-11/ceiling-" + (narrow ? "1536" : "3072") + ".webp?r=7",
-                "/rooms/grand-hall/survey-2026-07-11/dome-" + (narrow ? "2048" : "4096") + ".webp?r=7",
-                "/rooms/grand-hall/survey-2026-07-11/walls-relief.bin?r=7",
-              ];
-              for (var si = 0; si < survey.length; si++) {
-                var assetLink = document.createElement("link");
-                assetLink.rel = "prefetch";
-                assetLink.href = survey[si];
-                assetLink.setAttribute("fetchpriority", "low");
-                document.head.appendChild(assetLink);
-              }
-            };
-            posterPreload.addEventListener("load", queueSurveyPrefetch, { once: true });
-            posterPreload.addEventListener("error", queueSurveyPrefetch, { once: true });
-            window.setTimeout(queueSurveyPrefetch, 350);
-          }
+          // The Grand Hall's photographs and relief are not started here. On a fresh planner address the planner's
+          // route start does that (lib/planner-route-start.ts, hall-survey-early.ts) in the size the hall will
+          // choose: the half set on a phone, the full set on a computer only once its WebGPU adapter answers, and
+          // nothing early with Data Saver on. It skips saved layouts and event links, where the hall asks for them
+          // once it is drawn. A copy here could not know the adapter or be stopped when the planner gives up, and in
+          // slow-link lab runs its lowest-priority download held the hall's own request for the same file until it
+          // finished.
         }
       }
     </script>
