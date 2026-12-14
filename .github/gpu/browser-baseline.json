@@ -1009,11 +1009,11 @@
     {
       "date": "2026-12-14",
       "reason": "The planner's two browser cases nearest their time limit, split so that each has room (T-876). `desktop keeps keyboard shortcut hints` keeps its name for the pointer's card, both accessible descriptions and a click's focus showing no card, and two cases take the rest: the card on keyboard focus with the Escape order, and the card whole beside the scrolling panel of a narrow window. `a signed-out visitor places and saves a table through touch` keeps its name for placing, answering, sending and the saved layout, and three cases take the rest: the catalogue's Close within reach on a small phone, the tap that opens the seats question not answering it, and a table set down after a cancelled question being the only one saved. One more case is new: a visitor who asks for reduced motion is shown the arrival without its film, and places and saves a table. Every assertion of the two former cases is in one of the seven.",
-      "sourceCommit": "f776f6717a672376e392c26bbd421496261facbb",
+      "sourceCommit": "41d664b901cf4dd57ed66f8685a7fc6d507bb570",
       "sourceFile": "packages/web/e2e/editor-mobile-shell.spec.ts",
-      "sourceFileGitBlobSha256": "44e859c618908f14e5bfb49f1f7d01a72502fb90bb0af90bab7db5efc98b156c",
+      "sourceFileGitBlobSha256": "9a74df76d54fa32c9d08c526690d6ff39d8b4daef96f05f38f4ef0f42ce45928",
       "inventoryCommand": "pnpm --filter @omnitwin/web exec playwright test --list --update-snapshots=none --reporter=json",
-      "inventorySha256": "09757ded99130ec451af9a95d4aecc8b1c84d350a1458b28fc4bf6c75ea6bcbb",
+      "inventorySha256": "62fa9da82a419abb9514bc170d93a52785a07209e87d247a7fac76d3d0828504",
       "caseIds": [
         "0566ce7e918d6e1cf20c-34792d5ff43a43e69a64",
         "0566ce7e918d6e1cf20c-6821c8f3b9e216d3cc7f",
