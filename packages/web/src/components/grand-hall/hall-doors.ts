@@ -36,6 +36,7 @@ import { BackSide, DoubleSide, Matrix4, Ray, Vector3, type BufferGeometry, type 
 import type { Node } from "three/webgpu";
 import { Fn, attribute, cos, max, min, normalLocal, positionLocal, positionPrevious, positionWorld, sin, uniform, vec3 } from "three/tsl";
 import { HallBuilders, type HallGeometryStats, type HallHinge, type HallMaterialKey } from "./hall-builders.js";
+import { drain, type Steps } from "./hall-slices.js";
 import type { HallSectionUniforms } from "./hall-materials.js";
 import { THRESHOLD_HEIGHT } from "./hall-wall-body.js";
 import { SPRING_PRESETS, isSpringSettled, stepSpring, type SpringState } from "../../lib/springs.js";
@@ -509,15 +510,21 @@ function buildLeaf(hb: HallBuilders, leaf: HallDoorLeaf): void {
   });
 }
 
-/** Every door's leaves, shut, into `hb` (which must carry hinges: `{ hinge: true }`). */
-export function buildDoorLeaves(hb: HallBuilders): void {
+/** Every door's leaves, shut, into `hb`, yielding after each leaf for sliced arrival builds. */
+export function* buildDoorLeavesSteps(hb: HallBuilders): Steps<void> {
   for (const leaf of HALL_DOOR_LEAVES) {
     hb.onWall(leaf.wall, () => {
       hb.withOpening(leaf.opening, () => {
         hb.withHinge(leafHinge(leaf), () => { buildLeaf(hb, leaf); });
       });
     });
+    yield;
   }
+}
+
+/** Every door's leaves, shut, into `hb` (which must carry hinges: `{ hinge: true }`). */
+export function buildDoorLeaves(hb: HallBuilders): void {
+  drain(buildDoorLeavesSteps(hb));
 }
 
 export interface HallDoorGeometry {
@@ -525,11 +532,16 @@ export interface HallDoorGeometry {
   readonly stats: HallGeometryStats;
 }
 
+/** The leaves as one geometry per material, as a sliced build. */
+export function* buildHallDoorGeometrySteps(): Steps<HallDoorGeometry> {
+  const hb = new HallBuilders({ hinge: true });
+  yield* buildDoorLeavesSteps(hb);
+  return yield* hb.buildSteps();
+}
+
 /** The leaves as one geometry per material. */
 export function buildHallDoorGeometry(): HallDoorGeometry {
-  const hb = new HallBuilders({ hinge: true });
-  buildDoorLeaves(hb);
-  return hb.build();
+  return drain(buildHallDoorGeometrySteps());
 }
 
 let cachedDoors: HallDoorGeometry | null = null;
@@ -538,6 +550,16 @@ let cachedDoors: HallDoorGeometry | null = null;
 export function hallDoorGeometry(): HallDoorGeometry {
   cachedDoors ??= buildHallDoorGeometry();
   return cachedDoors;
+}
+
+export function* hallDoorGeometrySteps(): Steps<HallDoorGeometry> {
+  if (cachedDoors !== null) return cachedDoors;
+  cachedDoors = yield* buildHallDoorGeometrySteps();
+  return cachedDoors;
+}
+
+export function isHallDoorGeometryReady(): boolean {
+  return cachedDoors !== null;
 }
 
 // ---------------------------------------------------------------------------

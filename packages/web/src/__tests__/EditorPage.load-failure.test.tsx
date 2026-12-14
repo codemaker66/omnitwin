@@ -16,6 +16,12 @@ import type { Space, Venue } from "../api/spaces.js";
 // reload that failed (the choice a save clash offers), the button led back to
 // the same screen, and the person was held there until they reloaded the page.
 //
+// The screen now offers to try again, to sign in, and to start a new plan. A
+// new plan is asked for at the planner's own address, where the page leaves
+// whatever layout is still open, its unsaved work first, and opens a new one.
+// While the page is on its way to a layout the arrival curtain covers it; the
+// screen itself is never left under that curtain.
+//
 // These tests run the real page and the real store. The network, the 3D room
 // and the planner's heavy panels are replaced. So is the page's own call to
 // settle a layout's unsaved work, but only in the cases that hold it open to
@@ -87,7 +93,6 @@ function plan(id: string, extra: Partial<Configuration> = {}): Configuration {
 const NO_CONNECTION = new ApiError(0, "Network error — check your connection", "NETWORK_ERROR");
 const TOO_MANY = new ApiError(429, "Request failed (HTTP 429).", "UNKNOWN");
 const REFUSED = new ApiError(403, "Insufficient permissions", "FORBIDDEN");
-const CLASH = new ApiError(409, "This layout changed in another tab. Reload the server copy before saving again.", "REVISION_CONFLICT");
 
 const routes = [
   { path: "/plan", element: <EditorPage /> },
@@ -114,15 +119,22 @@ async function plannerOpenOn(configId: string): Promise<void> {
   });
 }
 
-/** The screen for a plan that was never open in this page: a link's. */
+/** What the arrival curtain says while it covers the page, or null when it does not. */
+function curtainSays(): string | null {
+  return screen.queryByTestId("planner-threshold")?.textContent ?? null;
+}
+
+/** The screen for a plan that was never open in this page: a link's. It is never under the arrival curtain. */
 async function wouldNotOpen(): Promise<HTMLElement> {
   await screen.findByRole("heading", { name: "This plan would not open" });
+  expect(curtainSays()).toBeNull();
   return screen.getByRole("alert");
 }
 
 /** The same screen for a plan that was open in this page, whose reload failed. */
 async function wouldNotLoadAgain(): Promise<HTMLElement> {
   await screen.findByRole("heading", { name: "This plan would not load again" });
+  expect(curtainSays()).toBeNull();
   return screen.getByRole("alert");
 }
 
@@ -278,7 +290,7 @@ describe("a plan that will not open (T-837)", () => {
 
       press("Try again");
 
-      expect((await screen.findByRole("status")).textContent).toContain("Loading the saved layout");
+      await screen.findByRole("heading", { name: "Loading the saved layout" });
       expect(screen.queryByRole("alert")).toBeNull();
       await act(async () => { secondRead.reject(NO_CONNECTION); await Promise.resolve(); });
       await wouldNotOpen();
@@ -348,7 +360,7 @@ describe("a plan that will not open (T-837)", () => {
       openAt("/plan/plan-1");
       await waitFor(() => { expect(configApi.getPublicConfig).toHaveBeenCalledTimes(1); });
       await settle();
-      expect(screen.getByRole("status").textContent).toContain("Loading the saved layout");
+      expect(curtainSays()).toContain("Loading the saved layout");
 
       act(() => { useAuthStore.getState().setUser(client); });
 
@@ -399,7 +411,7 @@ describe("a plan that will not open (T-837)", () => {
 
       await tick(7900);
       expect(screen.queryByRole("alert")).toBeNull();
-      expect(screen.getByRole("status").textContent).toContain("Loading the saved layout");
+      expect(curtainSays()).toContain("Loading the saved layout");
 
       await tick(100);
       expect(screen.getByRole("heading", { name: "This plan would not open" })).toBeTruthy();
@@ -498,33 +510,6 @@ describe("a plan that will not open (T-837)", () => {
       expect(address(router)).toBe("/plan/plan-new");
     });
 
-    it("neither sends again nor says it has kept the work someone let go when they asked for the saved version", async () => {
-      // A real clash: unsaved work, and a save refused because someone else's change got there first.
-      configApi.getPublicConfig.mockResolvedValue(plan("plan-open"));
-      openAt("/plan/plan-open");
-      await plannerOpenOn("plan-open");
-      act(() => { useEditorStore.getState().updateObject("plan-open-table", { positionX: 3 }); });
-      const theirs = plan("plan-open", { revision: 4, objects: [{ ...TABLE, id: "plan-open-table", configurationId: "plan-open", positionX: "5" }] });
-      configApi.getPublicConfig.mockResolvedValue(theirs);
-      conflictApi.parseRevisionConflict.mockReturnValue({ expectedRevision: 3, currentRevision: 4, message: CLASH.message, changedBy: null, changedAt: null });
-      configApi.publicBatchSave.mockRejectedValue(CLASH);
-      await act(async () => { await useEditorStore.getState().saveToServer(false); });
-      expect(useEditorStore.getState()).toMatchObject({ isDirty: true, keptOnDevice: true });
-      expect(useEditorStore.getState().saveConflict).not.toBeNull();
-      // Reload, the one thing that clash offers, with the connection gone.
-      configApi.getPublicConfig.mockRejectedValue(NO_CONNECTION);
-      await act(async () => { await useEditorStore.getState().reloadAfterConflict(false); });
-      await wouldNotLoadAgain();
-      const savesBefore = configApi.publicBatchSave.mock.calls.length;
-
-      press("Start a new plan");
-
-      await plannerOpenOn("plan-new");
-      expect(configApi.publicBatchSave.mock.calls.length).toBe(savesBefore);
-      expect(useEditorStore.getState().leftBehind).toBeNull();
-      expect(screen.queryByText(/kept on this device/u)).toBeNull();
-    });
-
     it("shows that the planner is opening on the way to the new plan, and never the failure again", async () => {
       const router = await openThenFailTheReload();
       const venues = deferred<Venue[]>();
@@ -534,46 +519,29 @@ describe("a plan that will not open (T-837)", () => {
       press("Start a new plan");
 
       await waitFor(() => { expect(address(router)).toBe("/plan?new=1"); });
-      await waitFor(() => { expect(screen.getByRole("status").textContent).toContain("Opening the planner"); });
+      await waitFor(() => { expect(curtainSays()).toContain("Opening the planner"); });
       expect(screen.queryByRole("alert")).toBeNull();
       await act(async () => { venues.resolve([venue]); await Promise.resolve(); });
       await plannerOpenOn("plan-new");
       expect(watch.shown()).toBe(false);
     });
 
-    it("tries that layout again from the planner's bare address", async () => {
+    it.each([
+      ["/plan", "/plan/plan-new"],
+      ["/v/trades-hall/plan", "/plan/plan-new"],
+      ["/plan?space=reception-room", "/plan/plan-new?space=reception-room"],
+    ])("is left behind at %s: the planner opens there, and nothing more is sent to the plan that would not load again", async (plannerAddress, opened) => {
       const router = await openThenFailTheReload();
-      await act(async () => { await router.navigate("/plan"); });
-      await wouldNotLoadAgain();
-      configApi.getPublicConfig.mockResolvedValue(plan("plan-open", { revision: 4 }));
+      const savesBefore = configApi.publicBatchSave.mock.calls.length;
+      const watch = watchFor(FAILURE_SCREEN);
 
-      press("Try again");
-
-      await plannerOpenOn("plan-open");
-      expect(configApi.getPublicConfig).toHaveBeenLastCalledWith("plan-open");
-      expect(configApi.createPublicConfig).not.toHaveBeenCalled();
-    });
-
-    it("starts the new plan at the venue whose planner address the person is on", async () => {
-      const anotherVenue: Venue = { ...venue, id: "venue-another", name: "Another Hall", slug: "another-hall" };
-      spacesApi.listVenues.mockResolvedValue([anotherVenue, venue]);
-      const router = await openThenFailTheReload();
-      await act(async () => { await router.navigate("/v/trades-hall/plan"); });
-      await wouldNotLoadAgain();
-
-      press("Start a new plan");
+      await act(async () => { await router.navigate(plannerAddress); });
 
       await plannerOpenOn("plan-new");
-      expect(spacesApi.listSpaces).toHaveBeenCalledWith(venue.id);
-      expect(spacesApi.listSpaces).not.toHaveBeenCalledWith(anotherVenue.id);
-    });
-
-    it("brings a sign-in from the planner's bare address back to that layout", async () => {
-      const router = await openThenFailTheReload();
-      await act(async () => { await router.navigate("/plan?space=saloon"); });
-      await wouldNotLoadAgain();
-
-      expect(screen.getByRole("link", { name: "Sign in" }).getAttribute("href")).toBe("/login?returnTo=%2Fplan%2Fplan-open");
+      expect(address(router)).toBe(opened);
+      expect(configApi.publicBatchSave.mock.calls.length).toBe(savesBefore);
+      expect(useEditorStore.getState().leftBehind).toBeNull();
+      expect(watch.shown()).toBe(false);
     });
 
     it("does not send the person to check a link", async () => {
@@ -615,14 +583,14 @@ describe("a plan that will not open (T-837)", () => {
       expect(configApi.getPublicConfig.mock.calls.length).toBe(readsBefore);
     });
 
-    it("shows the layout, not a new plan starting, at a hand-over's old entry when its work can be neither saved nor kept", async () => {
+    it("shows the layout at its own address, and starts no new plan, when Forward returns to the request for one and its work can be neither saved nor kept", async () => {
       const router = await openThenFailTheReload();
       const venues = deferred<Venue[]>();
       spacesApi.listVenues.mockReturnValue(venues.promise);
       press("Start a new plan");
       await waitFor(() => { expect(address(router)).toBe("/plan?new=1"); });
       await waitFor(() => { expect(useEditorStore.getState().configId).toBeNull(); });
-      // Back to the plan, which opens this time; then Forward to the entry the hand-over left behind.
+      // Back to the plan, which opens this time; then Forward to the entry the press left behind.
       configApi.getPublicConfig.mockResolvedValue(plan("plan-open"));
       await act(async () => { await router.navigate(-1); });
       await plannerOpenOn("plan-open");
@@ -630,9 +598,9 @@ describe("a plan that will not open (T-837)", () => {
 
       await act(async () => { await router.navigate(1); });
 
+      await waitFor(() => { expect(address(router)).toBe("/plan/plan-open"); });
       await plannerOpenOn("plan-open");
-      expect(address(router)).toBe("/plan?new=1");
-      expect(screen.queryByRole("heading", { name: "Starting a new plan" })).toBeNull();
+      expect(screen.queryByRole("alert")).toBeNull();
       expect(configApi.createPublicConfig).not.toHaveBeenCalled();
     });
   });
@@ -672,7 +640,7 @@ describe("a plan that will not open (T-837)", () => {
 
       await act(async () => { await router.navigate(1); });
 
-      expect((await screen.findByRole("status")).textContent).toContain("Loading the saved layout");
+      await screen.findByRole("heading", { name: "Loading the saved layout" });
       await act(async () => { read.resolve(plan("plan-1")); await Promise.resolve(); });
       await plannerOpenOn("plan-1");
       expect(watch.shown()).toBe(false);
@@ -696,25 +664,26 @@ describe("a plan that will not open (T-837)", () => {
 
       await act(async () => { await router.navigate(1); });
 
-      expect((await screen.findByRole("status")).textContent).toContain("Loading the saved layout");
+      await screen.findByRole("heading", { name: "Loading the saved layout" });
       await act(async () => { secondRead.resolve(plan("plan-1")); await Promise.resolve(); });
       await plannerOpenOn("plan-1");
       expect(watch.shown()).toBe(false);
     });
 
-    it("says it is starting a new plan while that layout's unsaved work is given its chance", async () => {
+    it("gives that layout's unsaved work its chance on the way to the new plan, with the planner shown as opening meanwhile", async () => {
       const router = await openThenFailAnotherPlansLink();
       const settled = deferred<Settled>();
       outgoingWork.held = settled.promise;
+      const thatLayout = watchFor("[data-planner-config-id=plan-open]");
+      const theFailure = watchFor(FAILURE_SCREEN);
 
       press("Start a new plan");
 
-      expect((await screen.findByRole("status")).textContent).toContain("Starting a new plan");
+      await waitFor(() => { expect(address(router)).toBe("/plan?new=1"); });
+      await waitFor(() => { expect(curtainSays()).toContain("Opening the planner"); });
       expect(screen.queryByRole("alert")).toBeNull();
+      // The layout stays open, off screen, until its work is settled.
       expect(useEditorStore.getState().configId).toBe("plan-open");
-      expect(address(router)).toBe("/plan/plan-1");
-      const thatLayout = watchFor("[data-planner-config-id=plan-open]");
-      const theFailure = watchFor(FAILURE_SCREEN);
 
       await act(async () => { settled.resolve("kept"); await Promise.resolve(); });
       await plannerOpenOn("plan-new");
@@ -751,7 +720,7 @@ describe("a plan that will not open (T-837)", () => {
       const settled = deferred<Settled>();
       outgoingWork.held = settled.promise;
       press("Start a new plan");
-      await screen.findByRole("heading", { name: "Starting a new plan" });
+      await waitFor(() => { expect(address(router)).toBe("/plan?new=1"); });
       configApi.getPublicConfig.mockResolvedValue(plan("plan-other"));
       await act(async () => { await router.navigate("/plan/plan-other"); });
       await plannerOpenOn("plan-other");
@@ -769,7 +738,7 @@ describe("a plan that will not open (T-837)", () => {
       const settled = deferred<Settled>();
       outgoingWork.held = settled.promise;
       press("Start a new plan");
-      await screen.findByRole("heading", { name: "Starting a new plan" });
+      await waitFor(() => { expect(address(router)).toBe("/plan?new=1"); });
       await act(async () => { await router.navigate("/login"); });
       await screen.findByText("The sign-in page");
 
@@ -780,12 +749,12 @@ describe("a plan that will not open (T-837)", () => {
       expect(configApi.createPublicConfig).not.toHaveBeenCalled();
     });
 
-    it("shows the screen again, not a new plan starting, to someone who moved to another address of the same plan meanwhile", async () => {
+    it("shows the screen again, and starts no new plan, for someone who went back to the plan that would not open meanwhile", async () => {
       const router = await openThenFailAnotherPlansLink();
       const settled = deferred<Settled>();
       outgoingWork.held = settled.promise;
       press("Start a new plan");
-      await screen.findByRole("heading", { name: "Starting a new plan" });
+      await waitFor(() => { expect(address(router)).toBe("/plan?new=1"); });
 
       await act(async () => { await router.navigate("/plan/plan-1?space=saloon"); });
 
@@ -795,19 +764,6 @@ describe("a plan that will not open (T-837)", () => {
       await wouldNotOpen();
       expect(address(router)).toBe("/plan/plan-1?space=saloon");
       expect(configApi.createPublicConfig).not.toHaveBeenCalled();
-    });
-
-    it("gives the screen back if a new plan has still not started after ten seconds", async () => {
-      vi.useFakeTimers({ shouldAdvanceTime: true });
-      await openThenFailAnotherPlansLink();
-      // Never settles: it stands in for a hand-over that never lands.
-      outgoingWork.held = new Promise<Settled>(() => undefined);
-      press("Start a new plan");
-      await screen.findByRole("heading", { name: "Starting a new plan" });
-
-      act(() => { vi.advanceTimersByTime(10000); });
-
-      await wouldNotOpen();
     });
   });
 });

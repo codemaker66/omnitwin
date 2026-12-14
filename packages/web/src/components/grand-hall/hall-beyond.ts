@@ -1208,3 +1208,26 @@ export function createFirstFloorCardMaterial(context: BeyondMaterialContext): Me
   material.name = "grand-hall-first-floor-card";
   return material;
 }
+
+let cachedBeyondFloors: BufferGeometry | null = null;
+let cachedBeyondSolids: BufferGeometry | null = null;
+let cachedBeyondPools: BufferGeometry | null = null;
+
+/** Shared beyond-the-doors geometry, built once per page (never disposed). */
+export function hallBeyondGeometry(): { readonly floors: BufferGeometry; readonly solids: BufferGeometry; readonly pools: BufferGeometry } {
+  cachedBeyondFloors ??= buildBeyondFloors();
+  cachedBeyondSolids ??= buildBeyondSolids();
+  cachedBeyondPools ??= buildBeyondPools();
+  return { floors: cachedBeyondFloors, solids: cachedBeyondSolids, pools: cachedBeyondPools };
+}
+
+/** Builds the shared beyond-the-doors geometry one mesh per yield step. */
+export function* hallBeyondGeometrySteps(): Generator<void, void, void> {
+  if (cachedBeyondFloors === null) { cachedBeyondFloors = buildBeyondFloors(); yield; }
+  if (cachedBeyondSolids === null) { cachedBeyondSolids = buildBeyondSolids(); yield; }
+  if (cachedBeyondPools === null) { cachedBeyondPools = buildBeyondPools(); yield; }
+}
+
+export function isHallBeyondGeometryReady(): boolean {
+  return cachedBeyondFloors !== null && cachedBeyondSolids !== null && cachedBeyondPools !== null;
+}

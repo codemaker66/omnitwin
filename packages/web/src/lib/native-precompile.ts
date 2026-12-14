@@ -25,6 +25,7 @@
 // ---------------------------------------------------------------------------
 
 import type { Camera, LightShadow, Object3D, Scene } from "three";
+import { yieldToFrame } from "../components/grand-hall/hall-slices.js";
 
 /**
  * Compiles one set of pipelines; resolves when they are built (or given up).
@@ -261,13 +262,24 @@ function isRenderable(object: Object3D): boolean {
 export async function compileEach(
   renderer: CompilingRenderer, root: Object3D, camera: Camera, targetScene: Scene,
   signal: AbortSignal | null = null, issued: (() => void) | null = null,
+  sliceBudgetMs = Number.POSITIVE_INFINITY,
 ): Promise<void> {
   const objects: Object3D[] = [];
   root.traverseVisible((object) => { if (isRenderable(object)) objects.push(object); });
   const compiles: Promise<unknown>[] = [];
+  const sliced = Number.isFinite(sliceBudgetMs) && sliceBudgetMs >= 0;
+  let sliceStart = sliced ? performance.now() : 0;
+  const isAborted = (): boolean => signal?.aborted === true;
   try {
-    for (const object of objects) {
-      if (signal?.aborted === true) break;
+    for (let i = 0; i < objects.length; i++) {
+      if (isAborted()) break;
+      if (sliced && i > 0 && performance.now() - sliceStart >= sliceBudgetMs) {
+        await yieldToFrame(signal);
+        if (isAborted()) break;
+        sliceStart = performance.now();
+      }
+      const object = objects[i];
+      if (object === undefined) continue;
       const culled = object.frustumCulled;
       object.frustumCulled = false;
       try {

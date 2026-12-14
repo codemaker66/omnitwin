@@ -54,6 +54,8 @@ export const PLATFORM_POSTGRES_TEST_FILES = [
   "src/__tests__/placement-floor-postgres.test.ts",
   // The review loop: a layout sent back, declined or withdrawn goes to the venue again; a stale move writes nothing.
   "src/__tests__/configuration-review-loop-postgres.test.ts",
+  // ...and a review email that cannot be rendered: the move stands as answered, the failure is logged, the process lives.
+  "src/__tests__/configuration-review-email-failure-postgres.test.ts",
   // A signed-in person's new plan: refused unclaimed, theirs once claimed (batch C).
   "src/__tests__/claim-new-draft-postgres.test.ts",
   // An anonymous save: what one piece, one save and one address may store.
@@ -112,6 +114,8 @@ export const PLATFORM_POSTGRES_TEST_FILES = [
   "src/__tests__/public-enquiry-intake-postgres.test.ts",
   // ...and the public forms' hidden trap: a hit is kept, answered as any other and told in the app, never emailed.
   "src/__tests__/public-enquiry-trap-postgres.test.ts",
+  // ...and an enquiry email that cannot be rendered: the enquiry is kept and the decision recorded, answered as ever, the failure logged.
+  "src/__tests__/enquiry-email-failure-postgres.test.ts",
   // Sixty guest plans and ten enquiries an hour from one address, through the whole app's limiter.
   "src/__tests__/public-intake-limits-postgres.test.ts",
   // The reference loadouts list: photo count and cover subqueries name their loadout (VENVIEWER-API-1).

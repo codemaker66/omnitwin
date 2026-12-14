@@ -1,0 +1,121 @@
+{
+  "about": "Lines in the web app, the API and the Dockerfile that could be one package reading the other, and that have been looked at. .github/scripts/package-scope.test.mjs refuses any such line that is not here, by its own words. A file whose lines are a real read by a job that a web-only or API-only pull request skips names what it reads under \"reads\", and each such path must be in LEFT_IN_FULL_SCOPE in .github/scripts/package-scope.mjs, so that a change to it runs every job. A file whose lines read nothing says why.",
+  "files": {
+    "Dockerfile": {
+      "why": "The API image installs from every workspace manifest, so it copies the web app's. It copies nothing else of the web app.",
+      "reads": [
+        "packages/web/package.json"
+      ],
+      "lines": [
+        "COPY packages/web/package.json ./packages/web/"
+      ]
+    },
+    "packages/api/scripts/build-sheet-fonts.py": {
+      "why": "The docstring of a script run by hand to rebuild the sheet fonts from the web app's. No CI job runs it.",
+      "lines": [
+        "files the web app self-hosts (packages/web/src/styles/fonts/files; their",
+        "packages/web/src/styles/fonts/files packages/api/assets/fonts"
+      ]
+    },
+    "packages/api/src/__tests__/fixtures/served-wedding-sheet.json": {
+      "why": "A sentence in the fixture that says which web test renders it. The fixture reads nothing; the web test that reads it is listed under its own name.",
+      "lines": [
+        "\"about\": \"GET /hallkeeper/:configId/v2 for the demo wedding fixture approved as v3, and what v4 changes. Kept by packages/api/src/__tests__/sheet-release-identity.test.ts; rendered by packages/web/src/pages/__tests__/HallkeeperPage.release.test.tsx.\","
+      ]
+    },
+    "packages/api/src/__tests__/sheet-release-identity.test.ts": {
+      "why": "The same sentence, which this test writes into the fixture it keeps. It names the web test and reads nothing of the web app.",
+      "lines": [
+        "about: \"GET /hallkeeper/:configId/v2 for the demo wedding fixture approved as v3, and what v4 changes. Kept by packages/api/src/__tests__/sheet-release-identity.test.ts; rendered by packages/web/src/pages/__tests__/HallkeeperPage.release.test.tsx.\","
+      ]
+    },
+    "packages/api/src/scripts/register-reception-room-quality-frontier.ts": {
+      "why": "The default folder of the reception room's splat files, written as one path. An API test calls the inspection with this default, and it hashes the eight audited files there.",
+      "reads": [
+        "packages/web/public/splats/reception/"
+      ],
+      "lines": [
+        "\"packages/web/public/splats/reception\","
+      ]
+    },
+    "packages/web/scripts/planner-lab.mjs": {
+      "why": "A capture script run by hand on a workstation, never by CI. It asks git for the commit of its checkout and the number of changed paths, to name them in the summary it writes; its second line is the message it prints when git cannot say.",
+      "lines": [
+        "const git = (args) => execFileSync(\"git\", args, { cwd: here, encoding: \"utf8\" });",
+        "console.log(`checkout: ${summary.commit ?? \"unknown (git could not say)\"}${summary.uncommittedPaths > 0 ? `, with ${summary.uncommittedPaths} uncommitted paths` : \"\"}`);"
+      ]
+    },
+    "packages/web/scripts/surveyed-room-lab.mjs": {
+      "why": "A capture script run by hand on a workstation, never by CI. It asks git for the commit of its checkout and the number of changed paths, to name them in the summary it writes; its second line is the message it prints when git cannot say.",
+      "lines": [
+        "const git = (args) => execFileSync(\"git\", args, { cwd: here, encoding: \"utf8\" });",
+        "console.log(`checkout: ${summary.commit ?? \"unknown (git could not say)\"}${summary.uncommittedPaths > 0 ? `, with ${summary.uncommittedPaths} uncommitted paths` : \"\"}`);"
+      ]
+    },
+    "packages/web/src/__tests__/api-client.test.ts": {
+      "why": "The title of a test of the web app's own API client, which lies in its own folder of that name. It is not a path into the API.",
+      "lines": [
+        "it(\"api/client.ts does not read from window.__clerk_getToken (only comments)\", async () => {"
+      ]
+    },
+    "packages/web/src/__tests__/public-claim-guard.test.ts": {
+      "why": "The claim guard scans the API's email templates and the sheet PDF for public claims. It runs in the web app's tests and as a step of Test (packages).",
+      "reads": [
+        "packages/api/emails/",
+        "packages/api/src/services/email-templates.tsx",
+        "packages/api/src/services/hallkeeper-pdf-v2.ts"
+      ],
+      "lines": [
+        "\"../api/emails\",",
+        "\"../api/src/services/email-templates.tsx\",",
+        "\"../api/src/services/hallkeeper-pdf-v2.ts\","
+      ]
+    },
+    "packages/web/src/lib/guest-list/__tests__/no-names-leave.test.ts": {
+      "why": "Where an import of the guest-list kit lands, counted from the web app's own src folder: its own API client folder. The test reads web files only.",
+      "lines": [
+        "if (at === \"api/client\" || at.startsWith(\"api/client/\")) {",
+        "} else if (at.startsWith(\"api/\")) {",
+        "const readsThePlan = at === \"api/configurations\";",
+        ".filter((imported) => landing(source.path, imported.spec) === \"api/configurations\")",
+        "if (at === null || at === \"api/configurations\" || /\\.(?:css|json|svg|png|jpe?g|glb)$/.test(imported.spec)) continue;",
+        "expect([...reached].filter((path) => path.startsWith(\"api/\"))).toEqual([]);"
+      ]
+    },
+    "packages/web/src/lib/__tests__/live-aisles.test.ts": {
+      "why": "Reads the API's layout planning policy to hold the web app's aisle widths to it.",
+      "reads": [
+        "packages/api/src/services/layout-planning-policy.ts"
+      ],
+      "lines": [
+        "const policy = readFileSync(resolve(\"../api/src/services/layout-planning-policy.ts\"), \"utf8\");"
+      ]
+    },
+    "packages/web/src/lib/__tests__/native-ortho-capture.test.ts": {
+      "why": "Reads the API's public plan route to hold the capture's size limit to the one the route accepts.",
+      "reads": [
+        "packages/api/src/routes/public-configs.ts"
+      ],
+      "lines": [
+        "const route = readFileSync(resolve(import.meta.dirname, \"../../../../api/src/routes/public-configs.ts\"), \"utf8\");"
+      ]
+    },
+    "packages/web/src/pages/TradesHallVisualPage.tsx": {
+      "why": "A state of the replay panel, named after where its data came from. It is a word, not a path.",
+      "lines": [
+        "type ReplayStatus = \"fixture\" | \"loading\" | \"api\" | GuestFlowReplayRunMode | \"error\";",
+        "case \"api\":",
+        "setReplayStatus(\"api\");"
+      ]
+    },
+    "packages/web/src/pages/__tests__/HallkeeperPage.release.test.tsx": {
+      "why": "Renders the served sheet that an API test keeps as a fixture, so the page is tried on what the API really sends.",
+      "reads": [
+        "packages/api/src/__tests__/fixtures/served-wedding-sheet.json"
+      ],
+      "lines": [
+        "resolve(import.meta.dirname, \"../../../../api/src/__tests__/fixtures/served-wedding-sheet.json\"), \"utf8\")));"
+      ]
+    }
+  }
+}

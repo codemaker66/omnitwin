@@ -1,7 +1,19 @@
 import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useParams, useNavigate, useSearchParams } from "react-router-dom";
-import { ActivityIndicator } from "../components/shared/Activity.js";
-import { closeLayout, handOffPublicConfiguration, prefetchPlannerSpace, saveBeforeLayoutChange, useEditorStore } from "../stores/editor-store.js";
+import { ArrivalArtwork } from "../components/shared/RouteArrival.js";
+import {
+  readRememberedArrivalRoom,
+  rememberArrivalRoom,
+  resolveArrivalMedia,
+} from "../components/shared/arrival-media.js";
+import { PlannerThreshold } from "../components/editor/PlannerThreshold.js";
+import { ArrivalCurtainLift } from "../components/shared/ArrivalCurtainLift.js";
+import {
+  PlannerSuspenseUnderlay,
+  useHasOuterPlannerArrivalHost,
+} from "../components/editor/PlannerArrivalShell.js";
+import { usePlannerArrivalStore } from "../stores/planner-arrival-store.js";
+import { closeLayout, forgetLayoutChangeAttempt, handOffPublicConfiguration, prefetchPlannerSpace, saveBeforeLayoutChange, useEditorStore } from "../stores/editor-store.js";
 import { useAuthStore } from "../stores/auth-store.js";
 import { useCockpitStore } from "../stores/cockpit-store.js";
 import { useLayoutTimelinePreviewStore } from "../stores/layout-timeline-preview-store.js";
@@ -40,22 +52,77 @@ import {
 } from "../lib/planner-venue-resolution.js";
 import * as spacesApi from "../api/spaces.js";
 import { recordPlannerArrivalChoice } from "../lib/planner-room-arrival.js";
-import { roomSwitchFrom, roomSwitchState, takeRoomSwitchApproval } from "../lib/planner-room-switch.js";
+import { roomSwitchFrom, takeRoomSwitchApproval } from "../lib/planner-room-switch.js";
+import { choosePlannerRoom, PLANNER_DEFAULT_SPACE_SLUG } from "../lib/planner-default-room.js";
 import { authRouteWithReturnTo } from "../lib/auth-return.js";
 import { CLIENT_SIDE_ROLES, hasRole } from "../lib/role-capabilities.js";
 import { PlannerWorkContext, type PlannerWork } from "../components/scene/planner-work.js";
 import "../components/editor/MobilePlannerChrome.css";
-
-// The Grand Hall owns the default /plan experience (Blake, 26 Oct 2026,
-// superseding CARD A1's Reception Room): the drawn hall, the Grand Assembly and
-// the card dock live there. Venues seeded without it fall back to the Reception
-// Room, then the first space.
-const DEFAULT_SPACE_SLUG = "grand-hall";
-const FALLBACK_SPACE_SLUG = "reception-room";
 const TRACKED_CONFIGS_KEY = "omnitwin_my_configs";
 const MAX_REUSABLE_CONFIG_PROBES = 5;
 /** How long an empty plan of one's own is offered again before a fresh one. */
 const OWN_EMPTY_PLAN_REUSE_MS = 7 * 24 * 60 * 60_000;
+/**
+ * The most plans the start-up asks for while one mounted page stays at one
+ * history entry (an address that names no layout); a page mounted again, or an
+ * entry given a new key in place, counts from nothing. Asking again there takes
+ * the account, its role or its venue changing in place while a plan's request
+ * is out (a sign-in itself mounts the page again): two. A start-up that would
+ * ask for a third shows that the planner could not open.
+ */
+const MAX_PLAN_REQUESTS_PER_STAY = 2;
+
+/** The key of a history entry the router did not write itself (the document's
+ *  first entry, a move to a fragment). Unlike the keys it writes, it recurs. */
+const ROUTER_UNWRITTEN_KEY = "default";
+
+/**
+ * The plan a start-up opened, by the key of each history entry (an address that
+ * names no layout) where the page showed it as its own: the entry the start-up
+ * ran at, and every other such entry the page was at while it still showed it,
+ * by any route (a rewrite in place, the same address asked for again). The
+ * page can be mounted again at that entry, or come back to it, before or after
+ * it moved to the plan's own address: an access check stood in for it, Back
+ * and Forward, a layout opened by its own address in between. It then leaves
+ * whatever layout is open there as it leaves any layout it did not open itself,
+ * and its start-up opens that plan again by its address instead of asking for
+ * another. At an entry the router did not write (ROUTER_UNWRITTEN_KEY), whose
+ * key recurs, it does so only when the page has just left that very plan at
+ * that entry, so a plan noted under the recurring key is never opened for a
+ * different entry. The plan is noted with the account it was opened for: one
+ * opened for a signed-in account opens again only for that account (signed
+ * out in another tab, the page asks for a plan of its own), and a guest's
+ * opens again for whoever is signed in by then, claimed first. Kept for the
+ * document's life, one per entry noted.
+ */
+const planStartedAtEntry = new Map<string, { readonly configId: string; readonly account: string | null }>();
+
+/**
+ * The layout whose leaving was cut short before its answer came (the person
+ * went Back during the wait, or the page arrived somewhere else), until that
+ * answer comes or a newer leaving of the same layout starts. The answer can
+ * note the layout's work as kept on this device while the layout stays open; a
+ * cut-short leaving then takes that note back, unless a newer leaving waits on
+ * the same answer, which closes the layout and needs the note. A load of
+ * another layout is a newer leaving too: it waits on the same answer and
+ * carries the note onto the layout it opens.
+ */
+let leavingCutShort: string | null = null;
+
+/** A cut-short leaving's answer has come: a note it left about a layout still
+ *  open goes, as when a load opens the layout a note names (a refused clear's
+ *  sentence stands until it is dismissed). It stays while a load is in flight:
+ *  that load is leaving the layout, and the note is for the layout it opens.
+ *  The store forgets the answer with the note: the next leaving of the layout
+ *  tries the save again and makes the note afresh. */
+function forgetNoteOfCutShortLeaving(configId: string): void {
+  if (leavingCutShort !== configId) return;
+  leavingCutShort = null;
+  const { configId: open, leftBehind: note } = useEditorStore.getState();
+  if (open !== configId || note?.configId !== configId || note.kept === null || useEditorStore.getState().isLoading) return;
+  forgetLayoutChangeAttempt();
+  useEditorStore.setState({ leftBehind: note.notRemoved === undefined ? null : { ...note, kept: null, savesOnReturn: false } });
+}
 
 interface TrackedPlannerConfig {
   readonly configId: string;
@@ -194,6 +261,14 @@ function isOwnEmptyRecentPlan(config: Configuration, viewerId: string | null): b
   return Date.now() - Date.parse(config.updatedAt) < OWN_EMPTY_PLAN_REUSE_MS;
 }
 
+/** The options an address carries onto a layout's own address: all but the request for a new plan. */
+function layoutAddressSearch(carriedSearch: string): string {
+  const carried = new URLSearchParams(carriedSearch);
+  carried.delete("new");
+  const search = carried.toString();
+  return search.length === 0 ? "" : `?${search}`;
+}
+
 /** Makes a draft this browser created the signed-in person's own, with the
  *  claim secret it was given (release audit, batch C). False, with the draft
  *  left a public draft, when this browser holds no secret for it or the claim
@@ -206,22 +281,10 @@ async function claimOwnDraft(configId: string): Promise<boolean> {
   }
 }
 
-/** Marks the room switch's navigation state as the one that leaves a layout
- *  from the screen for a plan that would not open (T-837). */
-const AFTER_FAILED_READ = "afterFailedRead";
-
-function leftFromFailedRead(state: unknown): boolean {
-  return typeof state === "object" && state !== null && Reflect.get(state, AFTER_FAILED_READ) === true;
-}
-
 /** How long a link's failed read waits for the sign-in to settle before it is
  *  said. The sign-in decides whether the link is read again, but one that never
  *  settles must not leave the page loading for good. */
 const SIGN_IN_WAIT_MS = 8000;
-
-/** How long "Starting a new plan" stands at one address. A hand-over that has
- *  not landed by then is not going to. */
-const STARTING_NEW_PLAN_MS = 10000;
 
 /** True once `waiting` has stayed true for `ms`. */
 function useOverdue(waiting: boolean, ms: number): boolean {
@@ -271,17 +334,42 @@ export function EditorPage(): React.ReactElement {
   // own space list). The loading heading stays generic until this is known —
   // it must never claim a room the fallback chain might not open.
   const [openingRoomName, setOpeningRoomName] = useState<string | null>(null);
+  const [openingSpaceSlug, setOpeningSpaceSlug] = useState<string | null>(null);
+  const [openingIsTradesHall, setOpeningIsTradesHall] = useState<boolean | null>(null);
   const autoCreateAttemptedFor = useRef<string | null>(null);
+  const hasOuterArrivalHost = useHasOuterPlannerArrivalHost();
+  // When mounted outside router.tsx's PlannerArrivalShell (e.g. isolated unit
+  // tests), EditorPage owns its own single persistent arrival session. Inside
+  // PlannerArrivalShell, the outer layout owns the session across `/plan` ->
+  // `/plan/:code` transitions so `<PlannerThreshold />` and its `<video>` never
+  // unmount or restart.
+  useLayoutEffect(() => {
+    if (hasOuterArrivalHost) return undefined;
+    const remembered = urlConfigId !== undefined ? readRememberedArrivalRoom(urlConfigId) : null;
+    usePlannerArrivalStore.getState().beginArrival({
+      stage: urlConfigId !== undefined ? "layout" : "bootstrap",
+      roomSlug: searchParams.get("space") ?? remembered?.roomSlug ?? null,
+      roomName: remembered?.roomName ?? null,
+      venueName: remembered?.venueName ?? null,
+      isTradesHall: remembered?.isTradesHall ?? null,
+    });
+    return () => {
+      usePlannerArrivalStore.getState().reset();
+      if (typeof document !== "undefined") {
+        delete document.documentElement.dataset["routeBoot"];
+      }
+    };
+    // Start one session per standalone EditorPage mount; route query changes update in place.
+  }, [hasOuterArrivalHost]);
   const venueAccessUser = useMemo<PlannerVenueAccessUser | null>(() => {
     if (!isAuthenticated || authRole === null) return null;
     return { role: authRole, venueId: authVenueId };
   }, [authRole, authVenueId, isAuthenticated]);
-  const wantedSpaceSlug = searchParams.get("space") ?? DEFAULT_SPACE_SLUG;
-  // A read's failure stands for this page only while the page is on that plan:
-  // the address's, else the layout still open. The store keeps the last
-  // failure whatever the page has moved to since (T-837).
-  const pagePlanId = urlConfigId ?? storeConfigId;
-  const failedHere = failedRead !== null && failedRead.configId === pagePlanId ? failedRead : null;
+  const wantedSpaceSlug = searchParams.get("space") ?? PLANNER_DEFAULT_SPACE_SLUG;
+  // A read's failure stands for this page only while the page is at that
+  // plan's address. The store keeps the last failure whatever the page has
+  // moved to since (T-837).
+  const failedHere = failedRead !== null && failedRead.configId === urlConfigId ? failedRead : null;
   // The address's plan this visit has begun to read. Until it has, a failure
   // on record for that plan is an earlier visit's, and is not shown.
   const [readBegun, setReadBegun] = useState<string | null>(null);
@@ -292,9 +380,6 @@ export function EditorPage(): React.ReactElement {
   const requestedConfigIsPending = urlConfigId !== undefined
     && urlConfigId !== storeConfigId
     && (readBegun !== urlConfigId || failedHere === null || (authLoading && !signInOverdue) || failedHere.signedIn !== isAuthenticated);
-  // A hand-over from the screen below that ended with the layout left open (its
-  // work could be neither saved nor kept), by the approval its entry carries.
-  const [leftOpenFor, setLeftOpenFor] = useState<string | null>(null);
   // Try again was pressed on the screen below, which takes the screen away
   // with the button the keyboard was on. If the screen comes back, the
   // keyboard goes to its heading. Once anything else shows, the mark is spent.
@@ -343,36 +428,86 @@ export function EditorPage(): React.ReactElement {
     void useEditorStore.getState().readAgainForSignedInRoutes();
   }, [isAuthenticated, authUserId, authRole, authVenueId, storeConfigId, openReadWithoutNotes, nothingWaitsToSave]);
 
-  // The slate's room switch (QoL D-X3) leaves this page on /plan?space=<room>
-  // with the layout it left still open, and the bootstrap below opens a room
-  // only when none is. Closing exactly that layout lets the bootstrap open the
-  // room; the note about anything left behind survives. The slate settled the
-  // layout's work before navigating; arriving at that entry any other way
-  // (Back, then Forward) gives the work its chance first, and a layout whose
-  // work could be neither saved nor kept stays open.
-  const roomSwitch = roomSwitchFrom(location.state);
-  const leavingLayout = roomSwitch?.leavingLayout ?? null;
-  const roomSwitchApproval = roomSwitch?.approval ?? "";
+  // The layout this page's own start-up (below) opened at the address it is
+  // still on, an address that names no layout; forgotten once one does.
+  const openedHere = useRef<string | null>(null);
   useEffect(() => {
-    if (urlConfigId !== undefined || requestedEventId !== null) return;
-    if (leavingLayout === null || storeConfigId !== leavingLayout) return;
-    if (takeRoomSwitchApproval({ leavingLayout, approval: roomSwitchApproval })) {
+    if (urlConfigId !== undefined || requestedEventId !== null) openedHere.current = null;
+  }, [requestedEventId, urlConfigId]);
+  // Whether the address asks the planner to open a layout (it names no layout
+  // and no event), and the history entry the page is at, for the start-up,
+  // which outlives renders.
+  const opensLayout = urlConfigId === undefined && requestedEventId === null;
+  const pageEntry = useRef(location.key);
+  useLayoutEffect(() => { pageEntry.current = location.key; }, [location.key]);
+  // The layout the page last left (below), and the entry it left it at.
+  const leftAt = useRef<{ readonly entry: string; readonly configId: string } | null>(null);
+  // Plans the start-up has asked for since the page arrived at this entry.
+  const planRequestsThisStay = useRef(0);
+  useEffect(() => { planRequestsThisStay.current = 0; }, [location.key]);
+
+  // An address that names no layout and no event asks the planner to open one:
+  // /plan, "Start a new plan" (?new=1), a room (?space=), a venue's planner and
+  // the slate's room switch (QoL D-X3). The start-up below opens one only when
+  // none is open, so a layout still open in this page from an earlier visit
+  // stayed on screen under that address, and what the person changed there,
+  // believing it new, was saved into it. Such an address therefore shows only
+  // the layout its own start-up opened there: any other, and the one a room
+  // switch names, is left first, and the start-up then runs. Leaving is the
+  // room switch's own: the slate settled the layout's work before navigating
+  // and approves that navigation once; any other arrival gives the work its
+  // chance to save first. The layout closes once its work is saved or kept on
+  // this device (the note about anything left behind survives). Work that
+  // could be neither is never dropped unasked: the layout stays open, at the
+  // address that names it. In the page that ran the start-up, the ref is
+  // current for every render that shows the start-up's layout: it is written as
+  // the store opens that layout, before the page renders it (see the start-up).
+  // A page mounted again at that entry starts with the ref empty, so it leaves
+  // that layout too, and its start-up then opens it again by its address
+  // (planStartedAtEntry) rather than asking for another.
+  const roomSwitch = roomSwitchFrom(location.state);
+  const switchLeaves = roomSwitch?.leavingLayout ?? null;
+  const roomSwitchApproval = roomSwitch?.approval ?? "";
+  const leavingLayout = opensLayout && storeConfigId !== null
+    && (storeConfigId !== openedHere.current || storeConfigId === switchLeaves)
+    ? storeConfigId
+    : null;
+  const leftLayoutSearch = layoutAddressSearch(carriedSearch);
+  const entryKey = location.key;
+  useEffect(() => {
+    if (leavingLayout === null) return;
+    const leave = (): void => {
+      leftAt.current = { entry: entryKey, configId: leavingLayout };
       closeLayout();
+    };
+    if (leavingLayout === switchLeaves && takeRoomSwitchApproval({ leavingLayout, approval: roomSwitchApproval })) {
+      leave();
       return;
     }
+    // A newer leaving of this layout waits on the same answer: it, not one cut
+    // short before it, decides what becomes of that answer's note.
+    if (leavingCutShort === leavingLayout) leavingCutShort = null;
     let cancelled = false;
+    let answered = false;
     void saveBeforeLayoutChange().then((outcome) => {
-      if (cancelled || useEditorStore.getState().configId !== leavingLayout) return;
+      answered = true;
+      if (cancelled) {
+        forgetNoteOfCutShortLeaving(leavingLayout);
+        return;
+      }
+      if (useEditorStore.getState().configId !== leavingLayout) return;
       switch (outcome) {
-        // A refused clear's sentence, like kept work, goes in the note the room shows.
+        // A refused clear's sentence, like kept work, goes in the note the next layout shows.
         case "saved":
         case "clear-refused":
         case "kept":
-          closeLayout();
+          leave();
           return;
         case "not-kept":
-          // It stays open, and is shown: nothing is on its way any more.
-          setLeftOpenFor(roomSwitchApproval);
+          // A load error still in the store is another layout's (its address
+          // asked for that one); at its own address this layout shows.
+          if (useEditorStore.getState().error !== null) useEditorStore.setState({ error: null });
+          void navigate({ pathname: `/plan/${leavingLayout}`, search: leftLayoutSearch }, { replace: true });
           return;
         default: {
           const exhausted: never = outcome;
@@ -380,8 +515,27 @@ export function EditorPage(): React.ReactElement {
         }
       }
     });
-    return () => { cancelled = true; };
-  }, [leavingLayout, roomSwitchApproval, requestedEventId, storeConfigId, urlConfigId]);
+    return () => {
+      cancelled = true;
+      if (!answered) leavingCutShort = leavingLayout;
+    };
+  }, [entryKey, leavingLayout, leftLayoutSearch, navigate, roomSwitchApproval, switchLeaves]);
+
+  // While the page shows its own start-up's layout at such an address, that
+  // layout is this entry's plan. The planner can rewrite its own address in
+  // place (the staff timeline writes its query into it), which gives the
+  // history entry a new key: noting the entry the page is at keeps the plan
+  // for a page that comes back to it. Nothing else can be noted here: a layout
+  // open at such an address and not being left is the one the start-up opened
+  // (openedHere), and only the start-up's own request, while it still owns the
+  // page, writes that.
+  // A note already made for the plan keeps the account it was opened for.
+  useEffect(() => {
+    if (!opensLayout || storeConfigId === null || leavingLayout !== null) return;
+    if (planStartedAtEntry.get(entryKey)?.configId !== storeConfigId) {
+      planStartedAtEntry.set(entryKey, { configId: storeConfigId, account: authUserId ?? null });
+    }
+  }, [authUserId, entryKey, leavingLayout, opensLayout, storeConfigId]);
 
   // DEV-only session-replay bridge (G4 slice 4, the __venPerf pattern):
   // window.__venReplay() replays the open config's audit trail and diffs
@@ -416,12 +570,36 @@ export function EditorPage(): React.ReactElement {
     const isCurrent = (): boolean => !cancelled && ownsRoute();
     // Draft lookups this bootstrap no longer needs are cancelled, not left running.
     const draftLookups = new AbortController();
+    // The entry this start-up runs for, and the plan a start-up opened there
+    // (planStartedAtEntry), which opens again instead of another: at an entry
+    // the router wrote, whatever layout the page has left there (above); at
+    // one it did not write, only when the page has just left that very plan.
+    const startEntry = pageEntry.current;
+    const left = leftAt.current;
+    const noted = planStartedAtEntry.get(startEntry);
+    const startedHere = noted !== undefined && (noted.account === null || noted.account === (authUserId ?? null)) ? noted.configId : undefined;
+    const justLeftIt = left?.entry === startEntry && left.configId === startedHere;
+    const reopening = startedHere !== undefined && (startEntry !== ROUTER_UNWRITTEN_KEY || justLeftIt) ? startedHere : null;
+    // Preserve generic planner options on the canonical draft route.
+    // Event-linked entry is resolved separately above.
+    const search = layoutAddressSearch(carriedSearch);
     setAutoCreateBlocker(null);
     setOpeningRoomName(null);
+    setOpeningSpaceSlug(null);
+    setOpeningIsTradesHall(null);
     void (async () => {
       try {
-        // The venue lookup leads the critical path, so it is requested first.
-        const venuesRequest = spacesApi.listVenues();
+        if (reopening !== null) {
+          // This entry's own plan opens by its address, as a reused draft does,
+          // made the signed-in person's first; the load then reads who owns it.
+          if (isAuthenticated) await claimOwnDraft(reopening);
+          if (!isCurrent()) return;
+          void navigate({ pathname: `/plan/${reopening}`, search }, { replace: true });
+          return;
+        }
+        // The venue lookup leads the critical path, so it is requested first. The
+        // route started both lists as it matched (PlannerRoute); these join them.
+        const venuesRequest = spacesApi.listVenues({ shared: true });
         const reusableDrafts = startNew ? [] : probeReusableDrafts(draftLookups.signal, isAuthenticated);
         const venues = await venuesRequest;
         if (!isCurrent()) return;
@@ -443,27 +621,32 @@ export function EditorPage(): React.ReactElement {
 
         // The planner header reads this venue once the room opens; start it now.
         prefetchPlannerVenue(venueResolution.venue.id);
-        const spaces = await spacesApi.listSpaces(venueResolution.venue.id);
+        const spaces = await spacesApi.listSpaces(venueResolution.venue.id, { shared: true });
         if (!isCurrent()) return;
-        const space =
-          spaces.find((s) => s.slug === wantedSpaceSlug)
-          ?? spaces.find((s) => s.slug === DEFAULT_SPACE_SLUG)
-          ?? spaces.find((s) => s.slug === FALLBACK_SPACE_SLUG)
-          ?? spaces[0];
+        const space = choosePlannerRoom(spaces, wantedSpaceSlug);
         if (space === undefined) { setAutoCreateBlocker({ kind: "empty" }); return; }
+        const resolvedTradesHall = venueResolution.venue.slug.toLowerCase().includes("trades-hall");
         setOpeningRoomName(space.name);
+        setOpeningSpaceSlug(space.slug);
+        setOpeningIsTradesHall(resolvedTradesHall);
+        usePlannerArrivalStore.getState().updateArrival({
+          roomSlug: space.slug,
+          roomName: space.name,
+          venueName: venueResolution.venue.name,
+          isTradesHall: resolvedTradesHall,
+        });
         // Whichever draft opens, it opens in this room; start the room read now.
         prefetchPlannerSpace(space.venueId, space.id);
-        // Preserve generic planner options on the canonical draft route.
-        // Event-linked entry is resolved separately above.
-        const carriedParams = new URLSearchParams(carriedSearch);
-        carriedParams.delete("new");
-        const carried = carriedParams.toString();
-        const search = carried.length === 0 ? "" : `?${carried}`;
         const reusable = await findReusableDraft(reusableDrafts, space.id, isAuthenticated ? authUserId : null, isCurrent);
         if (!isCurrent()) return;
         if (reusable !== null) {
           const reusableConfig = reusable.config;
+          rememberArrivalRoom(reusableConfig.id, {
+            roomSlug: space.slug,
+            roomName: space.name,
+            venueName: venueResolution.venue.name,
+            isTradesHall: resolvedTradesHall,
+          });
           // A guest's page loads it through the public endpoint just read.
           if (!isAuthenticated) handOffPublicConfiguration(reusableConfig);
           // A signed-in person's page reads and saves through the authenticated
@@ -475,7 +658,45 @@ export function EditorPage(): React.ReactElement {
           void navigate({ pathname: `/plan/${reusableConfig.id}`, search }, { replace: true });
           return;
         }
-        const newConfigId = await useEditorStore.getState().createPublicConfig(space.id, isCurrent);
+        // A layout another read opened while the room was being found is the
+        // leaving's (above), not this start-up's: it is left first, and the
+        // start-up then runs again.
+        if (useEditorStore.getState().configId !== null) return;
+        if (planRequestsThisStay.current >= MAX_PLAN_REQUESTS_PER_STAY) {
+          setAutoCreateBlocker({ kind: "network" });
+          return;
+        }
+        planRequestsThisStay.current += 1;
+        // Once the draft is asked for, no earlier read can open a layout in
+        // this page (the store's request supersedes them). A layout the store
+        // opens while this start-up still owns the page (the same page,
+        // mounted, at the same address and for the same account) is therefore
+        // this start-up's own: it may stay on screen here until the page moves
+        // to its own address (the leaving above). It is noted as the store
+        // opens it, before that renders the page: the store calls its
+        // listeners in the write, and React (createRoot) only schedules the
+        // render from there, so a write inside flushSync would undo this
+        // order. The request can outlive its
+        // start-up: a page that has gone (Back, an access check standing in),
+        // or another address's start-up, sees layouts open meanwhile that are
+        // not this start-up's, and none of those is noted.
+        const noteOpenedHere = useEditorStore.subscribe((state, previous) => {
+          if (state.configId === null || state.configId === previous.configId || !isCurrent()) return;
+          openedHere.current = state.configId;
+          planStartedAtEntry.set(startEntry, { configId: state.configId, account: authUserId ?? null });
+        });
+        let newConfigId: string;
+        try {
+          newConfigId = await useEditorStore.getState().createPublicConfig(space.id, isCurrent);
+          rememberArrivalRoom(newConfigId, {
+            roomSlug: space.slug,
+            roomName: space.name,
+            venueName: venueResolution.venue.name,
+            isTradesHall: resolvedTradesHall,
+          });
+        } finally {
+          noteOpenedHere();
+        }
         // The same for a new plan: created through the public route, it is
         // claimed at once, so it saves to the person's account and is never
         // left ownerless for the preview sweep. A failed claim leaves it a
@@ -522,7 +743,85 @@ export function EditorPage(): React.ReactElement {
     wantedSpaceSlug,
   ]);
 
-  if (urlConfigId === undefined && requestedEventId !== null) {
+  const isEventBootstrap = urlConfigId === undefined && requestedEventId !== null;
+  const isBootstrapBlocker = !isEventBootstrap && autoCreateBlocker !== null && urlConfigId === undefined && storeConfigId === null;
+  const isBootstrapPending = !isEventBootstrap && !isBootstrapBlocker && urlConfigId === undefined && (storeConfigId === null || leavingLayout !== null);
+  const isConfigLoading = !isEventBootstrap && !isBootstrapBlocker && !isBootstrapPending && (isLoading || requestedConfigIsPending);
+  // The read that failed, when that is what the page has to show (T-837).
+  const shownFailure = !isEventBootstrap && !isBootstrapBlocker && !isBootstrapPending && !isConfigLoading ? failedHere : null;
+  const isConfigError = shownFailure !== null;
+
+  // Synchronize the single persistent Living Threshold with bootstrap/load/error
+  // state before paint — never unmounting the threshold or restarting its media.
+  useLayoutEffect(() => {
+    const store = usePlannerArrivalStore.getState();
+    if (isEventBootstrap || isBootstrapBlocker || isConfigError) {
+      store.dismissImmediately();
+      return;
+    }
+    if (isBootstrapPending) {
+      if (leavingLayout !== null) {
+        const patch = {
+          stage: "bootstrap" as const,
+          roomSlug: null,
+          roomName: null,
+          venueName: null,
+          isTradesHall: null,
+          headingOverride: "Opening the planner",
+          workingOverride: "Opening…",
+        };
+        if (store.phase !== "covering") store.beginArrival(patch);
+        else store.updateArrival(patch);
+        return;
+      }
+      const heading = openingRoomName !== null ? `Opening the ${openingRoomName} planner` : "Opening the planner";
+      const working = openingRoomName !== null ? `Preparing ${openingRoomName}…` : "Opening…";
+      const patch = {
+        stage: "bootstrap" as const,
+        headingOverride: heading,
+        workingOverride: working,
+        ...(openingSpaceSlug !== null ? { roomSlug: openingSpaceSlug } : {}),
+        ...(openingRoomName !== null ? { roomName: openingRoomName } : {}),
+        ...(openingIsTradesHall !== null ? { isTradesHall: openingIsTradesHall } : {}),
+      };
+      if (store.phase !== "covering") store.beginArrival(patch);
+      else store.updateArrival(patch);
+      return;
+    }
+    if (isConfigLoading) {
+      const remembered = urlConfigId !== undefined ? readRememberedArrivalRoom(urlConfigId) : null;
+      const resolvedSlug = openingSpaceSlug ?? remembered?.roomSlug ?? undefined;
+      const resolvedName = openingRoomName ?? remembered?.roomName ?? undefined;
+      const resolvedTradesHall = openingIsTradesHall ?? remembered?.isTradesHall ?? undefined;
+      const patch = {
+        stage: "layout" as const,
+        headingOverride: "Loading the saved layout",
+        workingOverride: "Loading the saved layout…",
+        ...(resolvedSlug !== undefined ? { roomSlug: resolvedSlug } : {}),
+        ...(resolvedName !== undefined ? { roomName: resolvedName } : {}),
+        ...(resolvedTradesHall !== undefined ? { isTradesHall: resolvedTradesHall } : {}),
+      };
+      if (store.phase !== "covering") store.beginArrival(patch);
+      else store.updateArrival(patch);
+      return;
+    }
+    if (store.phase === "covering") {
+      store.updateArrival({ headingOverride: null, workingOverride: null });
+    }
+  }, [
+    isBootstrapBlocker,
+    isBootstrapPending,
+    isConfigError,
+    isConfigLoading,
+    isEventBootstrap,
+    leavingLayout,
+    openingIsTradesHall,
+    openingRoomName,
+    openingSpaceSlug,
+    urlConfigId,
+  ]);
+
+  if (isEventBootstrap) {
     return <EventLinkedPlannerBootstrap eventId={requestedEventId} venueSlug={routeVenueSlug}
       spaceSlug={searchParams.get("space")} carriedSearch={carriedSearch} />;
   }
@@ -532,10 +831,11 @@ export function EditorPage(): React.ReactElement {
   // (pick a venue → pick a space); now /plan always drops users
   // straight into a room config (Reception Room by default — CARD A1),
   // so the splash has no role on this route.
-  if (autoCreateBlocker !== null && urlConfigId === undefined && storeConfigId === null) {
+  if (isBootstrapBlocker) {
     const copy = plannerBootstrapBlockerCopy(autoCreateBlocker);
     return (
       <div className="vv-route-state">
+        <ArrivalCurtainLift />
         <section className="vv-state-panel" role={autoCreateBlocker.kind === "network" ? "alert" : "status"}>
           <h1>{copy.title}</h1>
           {copy.body !== null && <p>{copy.body}</p>}
@@ -555,70 +855,37 @@ export function EditorPage(): React.ReactElement {
             </button>
           </div>
         </section>
+        {/* A layout left on the way here, its work kept on this device: the
+            note today's chrome would have shown, as it is and where it docks.
+            The other chromes say it on their slate, which this screen lacks. */}
+        {plannerChromeRequested(location.search) === "v1" ? <PlannerLeavingNotes /> : null}
       </div>
     );
   }
 
-  // Auto-create in flight (or about to start) — show a neutral loading
-  // screen, not the SpacePicker splash. The heading upgrades from generic to
-  // named only once the bootstrap has resolved the room from the venue's own
-  // space list, so it can never claim a room the fallback chain didn't open.
-  if (urlConfigId === undefined && storeConfigId === null) {
+  // Auto-create or saved-layout load in flight — keep the ONE persistent
+  // Living Threshold alive over a dark underlay (zero DOM/video remounts).
+  if (isBootstrapPending || isConfigLoading) {
     return (
-      <div className="vv-route-state">
-        <section className="vv-state-panel" role="status" aria-live="polite">
-          <ActivityIndicator size={64} />
-          <h1>{openingRoomName !== null ? `Opening the ${openingRoomName} planner` : "Opening the planner"}</h1>
-        </section>
-      </div>
+      <>
+        <PlannerSuspenseUnderlay />
+        {!hasOuterArrivalHost && <PlannerThreshold />}
+      </>
     );
-  }
-
-  // Loading config
-  if (isLoading || requestedConfigIsPending) {
-    return (
-      <div className="vv-route-state">
-        <section className="vv-state-panel" role="status" aria-live="polite">
-          <ActivityIndicator size={64} />
-          <h1>Loading the saved layout</h1>
-        </section>
-      </div>
-    );
-  }
-
-  // On the way from the screen below to a new plan: the layout that was still
-  // open is about to be closed (the room-switch effect above), and is not put
-  // on screen meanwhile. One that effect has left open is shown again.
-  if (urlConfigId === undefined && leavingLayout !== null && storeConfigId === leavingLayout
-    && leftFromFailedRead(location.state) && leftOpenFor !== roomSwitchApproval) {
-    return <StartingNewPlan />;
   }
 
   // The read failed: say so, and offer what can be done about it (T-837).
-  if (failedHere !== null) {
+  if (shownFailure !== null) {
     return (
-      <PlanLoadFailure
-        planId={failedHere.configId}
-        addressNamesPlan={urlConfigId !== undefined}
-        venueSlug={routeVenueSlug}
-        triedAgain={triedAgain}
-      />
+      <PlanLoadFailure planId={shownFailure.configId} triedAgain={triedAgain} />
     );
   }
 
   return (
-    <PlannerChrome />
-  );
-}
-
-function StartingNewPlan(): React.ReactElement {
-  return (
-    <div className="vv-route-state">
-      <section className="vv-state-panel" role="status" aria-live="polite">
-        <ActivityIndicator size={64} />
-        <h1>Starting a new plan</h1>
-      </section>
-    </div>
+    <>
+      <PlannerChrome />
+      {!hasOuterArrivalHost && <PlannerThreshold />}
+    </>
   );
 }
 
@@ -643,18 +910,17 @@ function planLoadFailureWords({ online, signInKnown, signedIn, ownPlansOnly, was
  * in when it may be on their account, or start a new plan.
  *
  * A failed read leaves the layout that was open before it where it was: the
- * one whose reload failed, or the one another plan's link was opened over. The
- * planner's own address opens a room only when no layout is open, so starting
- * a new plan leaves that layout first. The page closes exactly that layout as
- * it arrives, the room switch's way: closing it here would let the page read
- * the failing address once more before it had left it.
+ * one whose reload failed, or the one another plan's link was opened over.
+ * Starting a new plan goes to the planner's own address, and the page leaves
+ * that layout as it arrives there (above), its unsaved work given its chance
+ * first. A layout whose own reload failed has none by then: asking for the
+ * saved version let its work go, with the copy this device kept of it.
+ *
+ * The screen asks something, so it is never left under the arrival curtain.
  */
-function PlanLoadFailure({ planId, addressNamesPlan, venueSlug, triedAgain }: {
-  /** The plan whose read failed. */
+function PlanLoadFailure({ planId, triedAgain }: {
+  /** The plan whose read failed: the one the address names. */
   readonly planId: string;
-  /** The address names that plan. Else the page is on a planner address of its own, with that layout still open. */
-  readonly addressNamesPlan: boolean;
-  readonly venueSlug: string | undefined;
   /** Marked when Try again is pressed here; read when the screen is shown again. */
   readonly triedAgain: { current: boolean };
 }): React.ReactElement {
@@ -665,23 +931,6 @@ function PlanLoadFailure({ planId, addressNamesPlan, venueSlug, triedAgain }: {
   const signedIn = useAuthStore((s) => s.isAuthenticated);
   const signInKnown = useAuthStore((s) => !s.isLoading);
   const ownPlansOnly = useAuthStore((s) => s.user !== null && s.user.platformRole === "none" && hasRole(CLIENT_SIDE_ROLES, s.user.role));
-  const [startingNew, setStartingNew] = useState(false);
-  // The address this screen stands at, while it stands there: a new plan asked
-  // for here is not started once the person has gone elsewhere.
-  const standingAt = useRef<string | null>(location.key);
-  useEffect(() => {
-    standingAt.current = location.key;
-    return () => { standingAt.current = null; };
-  }, [location.key]);
-  // "Starting a new plan" lasts while the person stays at this address (the
-  // page shows it from there on). At any other they went another way, and the
-  // screen is itself again. So it is when the hand-over has not landed in time.
-  useEffect(() => { setStartingNew(false); }, [location.key]);
-  useEffect(() => {
-    if (!startingNew) return;
-    const timer = setTimeout(() => { setStartingNew(false); }, STARTING_NEW_PLAN_MS);
-    return () => { clearTimeout(timer); };
-  }, [startingNew]);
 
   // The screen is back after Try again, pressed here, failed again. The button
   // the keyboard was on went with the screen, so the keyboard goes to the
@@ -697,46 +946,15 @@ function PlanLoadFailure({ planId, addressNamesPlan, venueSlug, triedAgain }: {
     void useEditorStore.getState().loadConfiguration(planId, useAuthStore.getState().isAuthenticated);
   };
 
-  const startNewPlan = async (): Promise<void> => {
-    // "new" asks for a new plan, never the last draft this browser kept. The
-    // failing address stays in the history, so Back reads it again.
-    const newPlan = {
-      pathname: venueSlug === undefined ? "/plan" : `/v/${encodeURIComponent(venueSlug)}/plan`,
-      search: "?new=1",
-    };
-    const open = useEditorStore.getState().configId;
-    setStartingNew(true);
-    if (open === null) {
-      void navigate(newPlan);
-      return;
-    }
-    if (open !== planId) {
-      // Another layout is still open under the link that failed: its unsaved
-      // work has its chance first.
-      const askedAt = location.key;
-      const outcome = await saveBeforeLayoutChange();
-      // The person went elsewhere while that work was settled: they stay there.
-      if (standingAt.current !== askedAt) return;
-      if (outcome === "not-kept") {
-        // Neither saved nor kept on this device: that layout stays open, as on
-        // a room switch, and the person is returned to it with the work.
-        void navigate(`/plan/${open}`);
-        return;
-      }
-    }
-    // Else the open layout is the very plan that would not load again. Its
-    // unsaved work was let go when the saved version was asked for, and the
-    // copy this device kept went with that, so none of it is sent again or
-    // said to be kept.
-    void navigate(newPlan, { state: { ...roomSwitchState(open), [AFTER_FAILED_READ]: true } });
-  };
+  // "new" asks for a new plan, never the last draft this browser kept. The
+  // failing address stays in the history, so Back reads it again.
+  const startNewPlan = (): void => { void navigate({ pathname: "/plan", search: "?new=1" }); };
 
-  if (startingNew) return <StartingNewPlan />;
-
-  // Signing in comes back to the plan that would not open, wherever the page stands.
-  const planAddress = addressNamesPlan ? location.pathname + location.search + location.hash : `/plan/${planId}`;
+  // Signing in comes back to the plan that would not open.
+  const planAddress = location.pathname + location.search + location.hash;
   return (
     <div className="vv-route-state">
+      <ArrivalCurtainLift />
       <section className="vv-state-panel" role="alert">
         <h1 ref={heading} tabIndex={-1}>{wasOpen ? "This plan would not load again" : "This plan would not open"}</h1>
         <p>{planLoadFailureWords({ online, signInKnown, signedIn, ownPlansOnly, wasOpen })}</p>
@@ -749,7 +967,7 @@ function PlanLoadFailure({ planId, addressNamesPlan, venueSlug, triedAgain }: {
               Sign in
             </Link>
           )}
-          <button type="button" className="vv-button" onClick={() => { void startNewPlan(); }}>
+          <button type="button" className="vv-button" onClick={startNewPlan}>
             Start a new plan
           </button>
         </div>
@@ -774,16 +992,21 @@ function PlannerChrome(): React.ReactElement {
     setMountedPlannerChrome(chrome);
     return () => { setMountedPlannerChrome(null); };
   }, [chrome]);
+  const hasOuterArrivalHost = useHasOuterPlannerArrivalHost();
   if (chrome === "v1") return <PlannerCommsLayer />;
+  const media = resolveArrivalMedia({ pathname: location.pathname, search: location.search });
   return (
     <Suspense
-      fallback={(
-        <div className="vv-route-state">
-          <section className="vv-state-panel" role="status" aria-live="polite">
-            <ActivityIndicator size={64} />
-            <h1>Opening the planner</h1>
-          </section>
-        </div>
+      fallback={hasOuterArrivalHost ? (
+        <PlannerSuspenseUnderlay />
+      ) : (
+        <ArrivalArtwork
+          isGrandHall={media !== null && media.identifiedRoom && media.id === "grand-hall"}
+          media={media}
+          heading="Opening the planner"
+          working="Opening the planner…"
+          showPhotoNote={false}
+        />
       )}
     >
       <PlannerWorkContext.Provider value={NO_2D_VIEW}>
@@ -867,6 +1090,7 @@ function PlannerCommsLayer(): React.ReactElement {
   const changeViewMode = useCallback((nextMode: "3d" | "2d"): void => {
     if (timelinePreviewActive && nextMode === "2d") return;
     recordPlannerArrivalChoice();
+    if (nextMode === "2d") usePlannerArrivalStore.getState().dismissImmediately();
     setViewMode(nextMode);
   }, [timelinePreviewActive]);
   // A 3D view that cannot draw continues in this layout's 2D view, in place.

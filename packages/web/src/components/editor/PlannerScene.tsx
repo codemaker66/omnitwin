@@ -68,6 +68,7 @@ import { getCatalogueItemBySlug } from "../../lib/catalogue.js";
 import { computeBoundingBox, resolveRoomGeometry } from "../../data/room-geometries.js";
 import { useChunkArrivals } from "../../hooks/use-chunk-arrivals.js";
 import { useRoomRuntimeSplat } from "../../hooks/use-room-runtime-splat.js";
+import { useTradesHallVenue } from "../../hooks/use-trades-hall-venue.js";
 import { shouldRenderPlannerMotionOverlays } from "../../lib/planner-render-policy.js";
 import { captureAvailability, inkTargetOpacity, roomResolvePhase } from "../../lib/room-resolve-model.js";
 import { PlannerArrival } from "./PlannerArrival.js";
@@ -80,6 +81,8 @@ import { CockpitCameraFocus } from "./CockpitCameraFocus.js";
 import { CockpitPlanningCamera } from "./CockpitPlanningCamera.js";
 import { readNativePlannerPixelRatio, serverPlannerPixelRatio, subscribeNativePlannerPixelRatio } from "../../lib/planner-resolution-policy.js";
 import { GrandHallModel } from "../grand-hall/GrandHallModel.js";
+import { prepareHallInitialGeometry } from "../grand-hall/hall-arrival.js";
+import { yieldToFrame } from "../grand-hall/hall-slices.js";
 import { HallViewDirector, HALL_VIEW_POSES, HALL_WALK } from "../grand-hall/HallViewDirector.js";
 import { HALL_HEIGHT } from "../grand-hall/hall-spec.js";
 import { HallLightRig } from "../grand-hall/HallLightRig.js";
@@ -89,6 +92,12 @@ import { hallSettingRequested, hallSkyRequested } from "../../lib/hall-sky-acces
 import { HallContext } from "../grand-hall/HallContext.js";
 import { HallOpeningHour } from "../grand-hall/HallOpeningHour.js";
 import { useHallViewStore } from "../../stores/hall-view-store.js";
+import { rememberArrivalRoom } from "../shared/arrival-media.js";
+import {
+  THRESHOLD_SAFETY_CAP_MS,
+  isThresholdCovering,
+  usePlannerArrivalStore,
+} from "../../stores/planner-arrival-store.js";
 import { useModelledGrandHall } from "../grand-hall/hall-space.js";
 import { usePlannerSurveyedRoom } from "../surveyed-room/use-planner-surveyed-room.js";
 import { assemblyAskedByLink, assemblyMode } from "../../floor/assembly/flag.js";
@@ -202,6 +211,14 @@ function PlannerMotionOverlayLayers(): ReactElement | null {
       <DiagramLabels />
     </>
   );
+}
+
+function ThresholdFrameNudge({ active }: { readonly active: boolean }): null {
+  const invalidate = useThree((state) => state.invalidate);
+  useEffect(() => {
+    if (active) invalidate();
+  }, [active, invalidate]);
+  return null;
 }
 
 function PlannerScenePrecompiler({
@@ -500,14 +517,33 @@ export function PlannerScene({ inCanvas }: {
   // attribute. Still-mounted URLs retain their draws; a recreated renderer
   // must draw them again before progress can settle.
   const [rendererGeneration, setRendererGeneration] = useState(0);
+  const [liveFrames, setLiveFrames] = useState(0);
+  const liveFramesRef = useRef(0);
   // A 3D view on its couldn't-start or stopped card: no arrival may open over
   // it as if the room were still opening, whichever layout it opens for.
   const [canvasUnavailable, setCanvasUnavailable] = useState(false);
-  const markCanvasUnavailable = useCallback(() => { setCanvasUnavailable(true); }, []);
+  const markCanvasUnavailable = useCallback(() => {
+    setCanvasUnavailable(true);
+    usePlannerArrivalStore.getState().dismissImmediately();
+  }, []);
+  const hallReadyForFramesRef = useRef(true);
   const handleCanvasCreated = useCallback(() => {
     setRendererGeneration((generation) => generation + 1);
+    liveFramesRef.current = 0;
+    setLiveFrames(0);
     setCanvasUnavailable(false);
   }, []);
+  const handleLiveFrame = useCallback((): boolean => {
+    if (!hallReadyForFramesRef.current) return false;
+    const next = Math.min(2, liveFramesRef.current + 1);
+    liveFramesRef.current = next;
+    setLiveFrames(next);
+    return next < 2;
+  }, []);
+  useEffect(() => {
+    liveFramesRef.current = 0;
+    setLiveFrames(0);
+  }, [arrivalKey]);
   const arrivals = useChunkArrivals(splatUrls.join("|"), rendererGeneration);
   const totalChunks = splatUrls.length;
   const loadedChunks = Math.min(arrivals.loadedCount, totalChunks);
@@ -545,6 +581,129 @@ export function PlannerScene({ inCanvas }: {
   // layer shows, as the hall's is: one that came and went with the layer would open the camera afresh each time.
   const surveyedRoom = usePlannerSurveyedRoom(space, !realHall, dimensions, PLANNER_CAMERA_FOV);
   const photographed = hallDrawn || (surveyedRoom.model !== null && meshVisible);
+  const isTradesHall = useTradesHallVenue(space?.venueId ?? null);
+  useLayoutEffect(() => usePlannerArrivalStore.getState().registerSceneMount(), []);
+  const thresholdPhase = usePlannerArrivalStore((s) => s.phase);
+  const thresholdSessionId = usePlannerArrivalStore((s) => s.sessionId);
+  const thresholdCovering = isThresholdCovering(thresholdPhase);
+  const hallSurfaces = useHallViewStore((s) => s.surfaces);
+  const hallReflectionCaptured = useHallViewStore((s) => s.reflectionCaptured);
+  const hallSurfacesSettled = hallSurfaces !== null
+    && (hallSurfaces.total <= 0 || hallSurfaces.loaded + hallSurfaces.failed >= hallSurfaces.total);
+  const [reflectionGraceElapsed, setReflectionGraceElapsed] = useState(false);
+  useEffect(() => {
+    if (!thresholdCovering || !hallDrawn || !hallSurfacesSettled || hallReflectionCaptured) {
+      setReflectionGraceElapsed(false);
+      return undefined;
+    }
+    const timer = window.setTimeout(() => { setReflectionGraceElapsed(true); }, 1_800);
+    return () => { window.clearTimeout(timer); };
+  }, [hallDrawn, hallReflectionCaptured, hallSurfacesSettled, thresholdCovering]);
+
+  const hallReadyForFrames = !hallDrawn || (hallSurfacesSettled && (hallReflectionCaptured || reflectionGraceElapsed));
+  hallReadyForFramesRef.current = hallReadyForFrames;
+
+  // Pre-build static Grand Hall geometry in 6ms frame-yielding slices as soon
+  // as the planner mounts (overlapping WebGPU adapter negotiation) so mounting
+  // GrandHallModel never stalls the arrival video or bespoke SVG animation.
+  useEffect(() => {
+    if (!realHall || !thresholdCovering) return;
+    void prepareHallInitialGeometry({ budgetMs: 6, yieldNow: yieldToFrame }).catch(() => undefined);
+  }, [realHall, thresholdCovering]);
+
+  // Require 2 GPU-acknowledged frames AFTER the hall's 4K surfaces and reflection
+  // capture finish, so the dissolve never starts mid-upload or mid-capture.
+  useEffect(() => {
+    if (!hallReadyForFrames) {
+      liveFramesRef.current = 0;
+      setLiveFrames(0);
+    }
+  }, [hallReadyForFrames]);
+
+  // Keep the Living Threshold informed of honest stage progress and room identity,
+  // without wiping already-resolved room identity while space data settles.
+  useEffect(() => {
+    if (!thresholdCovering) return;
+    const stage = !gpuKnown || liveFrames === 0 ? "gpu" : "surfaces";
+    usePlannerArrivalStore.getState().updateArrival({
+      stage,
+      headingOverride: null,
+      workingOverride: null,
+      ...(space !== null ? { roomSlug: space.slug, roomName: space.name } : {}),
+      ...(isTradesHall !== null ? { isTradesHall } : {}),
+    });
+  }, [gpuKnown, isTradesHall, liveFrames, space, thresholdCovering]);
+
+  // Remember this layout's real room locally so reloads and revisits open straight
+  // onto the exact room at millisecond 0 without ever flashing an unknown screen.
+  useEffect(() => {
+    if (configId === null || space === null || isTradesHall === null) return;
+    rememberArrivalRoom(configId, {
+      roomSlug: space.slug,
+      roomName: space.name,
+      venueName: null,
+      isTradesHall,
+    });
+  }, [configId, isTradesHall, space]);
+
+  // Dismiss the Living Threshold synchronously before paint whenever another
+  // arrival owner (splat welcome dialog), frozen timeline preview, or canvas
+  // fallback card owns the viewport. When handing off to PlannerArrival, let
+  // any held sibling dialog (such as EventKindPicker) portal first so the
+  // welcome still opens on top of it in both DOM order and the top layer.
+  const [deferArrivalForHandoff, setDeferArrivalForHandoff] = useState(false);
+  useLayoutEffect(() => {
+    if (!thresholdCovering) return;
+    if (timelinePreviewActive || canvasUnavailable || showArrival) {
+      if (showArrival) setDeferArrivalForHandoff(true);
+      usePlannerArrivalStore.getState().dismissImmediately();
+    }
+  }, [canvasUnavailable, showArrival, thresholdCovering, timelinePreviewActive]);
+  useEffect(() => {
+    if (!deferArrivalForHandoff || thresholdCovering) return;
+    setDeferArrivalForHandoff(false);
+  }, [deferArrivalForHandoff, thresholdCovering]);
+
+  // Lift the Living Threshold only once the live GPU has presented 2 real frames
+  // with shaders compiled and the room's surfaces & reflections settled.
+  useEffect(() => {
+    if (!thresholdCovering) return undefined;
+    if (timelinePreviewActive || canvasUnavailable || showArrival) return undefined;
+    if (!gpuKnown || liveFrames < 2) return undefined;
+    if (hallDrawn && (!hallSurfacesSettled || (!hallReflectionCaptured && !reflectionGraceElapsed))) return undefined;
+    let frame1 = 0;
+    let frame2 = 0;
+    frame1 = window.requestAnimationFrame(() => {
+      frame2 = window.requestAnimationFrame(() => {
+        usePlannerArrivalStore.getState().markRevealing(thresholdSessionId);
+      });
+    });
+    return () => {
+      window.cancelAnimationFrame(frame1);
+      window.cancelAnimationFrame(frame2);
+    };
+  }, [
+    canvasUnavailable,
+    gpuKnown,
+    hallDrawn,
+    hallReflectionCaptured,
+    hallSurfacesSettled,
+    liveFrames,
+    reflectionGraceElapsed,
+    showArrival,
+    thresholdCovering,
+    thresholdSessionId,
+    timelinePreviewActive,
+  ]);
+
+  // Hard ceiling so a stalled GPU driver or network hiccup can never hold the curtain.
+  useEffect(() => {
+    if (!thresholdCovering) return undefined;
+    const timer = window.setTimeout(() => {
+      usePlannerArrivalStore.getState().markRevealing(thresholdSessionId);
+    }, THRESHOLD_SAFETY_CAP_MS);
+    return () => { window.clearTimeout(timer); };
+  }, [thresholdCovering, thresholdSessionId]);
   // The real sun, moon and sky over the drawn hall, where this device asks for them.
   const hallSkyAsked = useMemo(() => typeof window !== "undefined" && hallSkyRequested(window.location.search), []);
   const skyLit = hallSkyAsked && hallDrawn && !timelinePreviewActive;
@@ -664,7 +823,7 @@ export function PlannerScene({ inCanvas }: {
     return (
       <PlannerCanvasBoundary>
         <div className="planner-scene-canvas-host" />
-        {showArrival && <PlannerArrival onEnter={enterRoom} />}
+        {showArrival && !thresholdCovering && !deferArrivalForHandoff && <PlannerArrival onEnter={enterRoom} />}
       </PlannerCanvasBoundary>
     );
   }
@@ -683,6 +842,8 @@ export function PlannerScene({ inCanvas }: {
         <Canvas
           onCreated={handleCanvasCreated}
           onUnavailable={markCanvasUnavailable}
+          onLiveFrame={thresholdCovering ? handleLiveFrame : undefined}
+          suppressInitOverlay={thresholdCovering}
           shadows={furnitureLighting === "panorama-shadow" || skyLit ? "percentage" : false}
           frameloop="demand"
           dpr={canvasDpr}
@@ -721,7 +882,7 @@ export function PlannerScene({ inCanvas }: {
             surveyedRoom.model
           ) : roomGeometry !== null ? (
             <RoomMesh geometry={roomGeometry} variant={roomVariant} includeLighting={false} />
-          ) : (
+          ) : thresholdCovering && space === null ? null : (
             <>
               <AutoWallSelector />
               <GrandHallRoom includeLighting={false} />
@@ -816,13 +977,14 @@ export function PlannerScene({ inCanvas }: {
           {import.meta.env.DEV && <PerfMonitor />}
           {!timelinePreviewActive && <PlannerWarmup />}
           {/* Re-register last when a camera owner mounts or the room shell changes. */}
+          <ThresholdFrameNudge active={thresholdCovering && hallReadyForFrames && liveFrames < 2} />
           <PlannerScenePrecompiler key={`${sceneWarmupSignature}:${String(walkMode)}`} signature={sceneWarmupSignature} />
         </Canvas>
         {assemblyStage && <AssemblyReplay />}
       </div>
       {/* The survey's loader, where one is asked for: beside the canvas, drawing nothing. */}
       {surveyedRoom.loader}
-      {showArrival && <PlannerArrival onEnter={enterRoom} />}
+      {showArrival && !thresholdCovering && !deferArrivalForHandoff && <PlannerArrival onEnter={enterRoom} />}
     </PlannerCanvasBoundary>
   );
 }
