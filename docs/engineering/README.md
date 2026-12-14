@@ -115,7 +115,8 @@ quotes, as a word of a command, as an option's value, at the start of an
 anchored pattern or at the end of a path); names `docs/state` or anything below
 it; has anything but a plain name straight after `docs/` (a glob, a pattern, a
 path built in place), or a glob or a pattern after the first letters of a name
-there; or picks out markdown files by a glob, a quoted `.md`, or a pattern in
+there (an extended glob, a bar and an escape such as `\w` among them); or
+picks out markdown files by a glob, a quoted `.md`, or a pattern in
 which `.md` ends the name or is one of a group of endings. It fails on any such
 line that is not listed, by its own words and with a reason, in
 `.github/scripts/record-only-scope.known-mentions.json`, and on a listed line
@@ -123,7 +124,8 @@ that has gone from its file. A search cannot find a walk that names nothing,
 such as a tool handed the whole repository. Nor can it find a path put together
 from parts it does not know, a file ending compared without its dot, `docs`
 among the alternatives of a group or a brace list, or the first letters of a
-name written as a plain string. Review holds those.
+name written as a plain string or followed by a dot that stands for one
+letter. Review holds those.
 
 The browser cases that need no GPU run in eight shards. The number is
 `BROWSER_POLICY.cpuShards` in `.github/gpu/reconcile-browser.mjs`, and the same
