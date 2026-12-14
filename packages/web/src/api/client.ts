@@ -244,7 +244,7 @@ export const api = {
     path: string,
     body: unknown,
     schema?: ResponseSchema<T>,
-    options?: { idempotencyKey?: string },
+    options?: { idempotencyKey?: string; signal?: AbortSignal },
   ): Promise<T> =>
     request<T>({ method: "PATCH", path, body, ...options }, schema),
 

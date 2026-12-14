@@ -30,6 +30,8 @@ interface StoredRead {
   readonly venueId: string;
   readonly response: CalendarResponse;
   readonly readAtMs: number;
+  /** When the read that gave it set out. */
+  readonly setOutAtMs: number;
 }
 
 interface Failure {
@@ -43,6 +45,9 @@ export interface UseCalendarResult {
   readonly data: CalendarResponse | null;
   /** When `data` was read. */
   readonly readAtMs: number | null;
+  /** When the read that gave `data` set out: a read begun before some moment
+   *  can land after it, and this tells the two apart. */
+  readonly readSetOutAtMs: number | null;
   /** The venue's latest read of any range. Its rooms, changeover rules and
    *  decisions due stay on screen while another range loads; its entries
    *  and conflicts belong to that other range and are never shown as this
@@ -150,10 +155,11 @@ export function useCalendar(
     // A retry starts clean: while it runs the board says it is reading,
     // not that the last attempt failed.
     setFailure((previous) => (previous?.key === key ? null : previous));
+    const setOutAtMs = Date.now();
     read(venueId, range, controller.signal)
       .then((response) => {
         if (controller.signal.aborted) return;
-        const stored: StoredRead = { venueId, response, readAtMs: Date.now() };
+        const stored: StoredRead = { venueId, response, readAtMs: Date.now(), setOutAtMs };
         setReads((previous) => remember(previous, key, stored));
         setLatest(stored);
         setFetchingKey((current) => (current === key ? null : current));
@@ -194,10 +200,11 @@ export function useCalendar(
       const key = calendarKey(venueId, neighbour);
       const known = readsRef.current.get(key);
       if (known !== undefined && known.readAtMs >= Date.now() - CALENDAR_REUSE_MS / 2) continue;
+      const setOutAtMs = Date.now();
       read(venueId, neighbour, controller.signal)
         .then((response) => {
           if (controller.signal.aborted || generationRef.current !== generation) return;
-          const stored: StoredRead = { venueId, response, readAtMs: Date.now() };
+          const stored: StoredRead = { venueId, response, readAtMs: Date.now(), setOutAtMs };
           setReads((previous) => remember(previous, key, stored));
           setLatest(stored);
         })
@@ -235,6 +242,7 @@ export function useCalendar(
   return {
     data,
     readAtMs: data === null ? null : stored?.readAtMs ?? null,
+    readSetOutAtMs: data === null ? null : stored?.setOutAtMs ?? null,
     frame,
     status: data !== null ? "ready" : currentFailure !== null ? "error" : "loading",
     error: data === null && currentFailure !== null ? currentFailure.message : null,

@@ -259,6 +259,90 @@ export const UpdateEventPhaseSchema = z.object({
 });
 export type UpdateEventPhase = z.infer<typeof UpdateEventPhaseSchema>;
 
+// A marker move on the When ribbon, saved whole or not at all
+// (POST /events/:id/phase-moves). Each phase the move changes names what the
+// planner's copy held before it, so a phase someone else has changed since
+// (a colleague's save, a Diary move of the booking) refuses the whole move
+// instead of being written over; the made phase is the key-less Setup the
+// ribbon makes for a booking that has none.
+
+/** The most phases one move changes: the ribbon's three (Setup, Arrival, Clear-down). */
+export const EVENT_PHASE_MOVE_MAX_CHANGES = 3;
+
+/** The largest whole number a phase's integer columns hold (PostgreSQL's
+ *  integer). A move asking for more is refused by name, not answered with a
+ *  server error. */
+export const EVENT_PHASE_MOVE_MAX_NUMBER = 2_147_483_647;
+
+const MoveCountSchema = z.number().int().nonnegative().max(EVENT_PHASE_MOVE_MAX_NUMBER);
+
+/** A text the database can keep: PostgreSQL's text holds no NUL character. */
+const noNul = (value: string): boolean => !value.includes("\u0000");
+
+/** A phase's time and room as the planner's copy held them. */
+export const EventPhasePlacementSchema = z.object({
+  startsAt: z.iso.datetime().nullable(),
+  durationMinutes: MoveCountSchema,
+  spaceId: SpaceIdSchema.nullable(),
+}).strict();
+export type EventPhasePlacement = z.infer<typeof EventPhasePlacementSchema>;
+
+export const EventPhaseMoveChangeSchema = z.object({
+  phaseId: EventPhaseIdSchema,
+  before: EventPhasePlacementSchema,
+  /** What the move writes: always a time; the room the phase then holds. */
+  write: z.object({
+    startsAt: z.iso.datetime(),
+    durationMinutes: MoveCountSchema,
+    spaceId: SpaceIdSchema.nullable(),
+  }).strict(),
+}).strict();
+export type EventPhaseMoveChange = z.infer<typeof EventPhaseMoveChangeSchema>;
+
+/** The phase a move makes: a new phase as the event's own create takes it,
+ *  held to what the database can keep, and refusing a key it does not know. */
+export const EventPhaseMoveCreateSchema = CreateEventPhaseSchema.extend({
+  name: z.string().trim().min(1).max(100).refine(noNul, { message: "A phase name holds no NUL character" }),
+  durationMinutes: MoveCountSchema.default(30),
+  guestCount: MoveCountSchema.nullable().optional(),
+  opsTasksCount: MoveCountSchema.default(0),
+  reviewGatesCount: MoveCountSchema.default(0),
+  notes: z.string().max(2000).refine(noNul, { message: "Phase notes hold no NUL character" }).nullable().optional(),
+}).strict();
+export type EventPhaseMoveCreate = z.infer<typeof EventPhaseMoveCreateSchema>;
+
+export const EventPhaseMoveSchema = z.object({
+  changes: z.array(EventPhaseMoveChangeSchema).max(EVENT_PHASE_MOVE_MAX_CHANGES),
+  create: EventPhaseMoveCreateSchema.optional(),
+}).strict()
+  .refine((move) => move.changes.length > 0 || move.create !== undefined, {
+    message: "A move changes or makes at least one phase",
+    path: ["changes"],
+  })
+  .refine((move) => new Set(move.changes.map((change) => change.phaseId)).size === move.changes.length, {
+    message: "A phase is named once in a move",
+    path: ["changes"],
+  });
+export type EventPhaseMove = z.infer<typeof EventPhaseMoveSchema>;
+
+/** The move's answer: every phase of the event as saved. */
+export const EventPhaseMoveResultSchema = z.object({
+  phases: z.array(EventPhaseSchema),
+});
+export type EventPhaseMoveResult = z.infer<typeof EventPhaseMoveResultSchema>;
+
+/** Why a move wrote nothing though it was well formed: a phase it names no
+ *  longer reads as the planner's copy held it, or the phase it would make
+ *  already exists. Either way the answer carries the event's phases as they
+ *  stand, so the page can show them without another read. */
+export const EVENT_PHASE_MOVE_REFUSAL_CODES = ["EVENT_PHASES_CHANGED", "EVENT_PHASE_EXISTS"] as const;
+export const EventPhaseMoveRefusalSchema = z.object({
+  error: z.string(),
+  code: z.enum(EVENT_PHASE_MOVE_REFUSAL_CODES),
+  details: z.object({ phases: z.array(EventPhaseSchema) }),
+});
+export type EventPhaseMoveRefusal = z.infer<typeof EventPhaseMoveRefusalSchema>;
+
 export const CreateEventScenarioSchema = z.object({
   phaseId: EventPhaseIdSchema.nullable().optional(),
   name: z.string().trim().min(1).max(160),

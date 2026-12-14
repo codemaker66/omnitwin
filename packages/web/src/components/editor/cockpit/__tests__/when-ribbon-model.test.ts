@@ -14,7 +14,6 @@ import {
   resolveTurnaroundGuideline,
   ribbonBookingTitle,
   ribbonPhaseWrites,
-  ribbonSlotWrite,
   typedRibbonDrag,
   type RibbonHandle,
   type RibbonHandles,
@@ -473,7 +472,7 @@ function phaseInput(
   startMs: number,
   endMs: number,
 ): RibbonPhaseInput {
-  return { id, templateKey, name, startsAt: iso(startMs), endsAt: iso(endMs) };
+  return { id, templateKey, name, startsAt: iso(startMs), endsAt: iso(endMs), elsewhere: false };
 }
 
 const SETUP_PHASE = phaseInput("p-setup", "setup", "Setup", at("09:00"), at("10:30"));
@@ -561,13 +560,68 @@ describe("phase handles (goal 19 S6)", () => {
       expect(iso(handles.liveMs)).toBe(`${DAY}T11:15:00.000Z`);
     });
 
-    it("phases outside the slot are ignored (the Diary moved the booking; its phases stayed)", () => {
+    it("phases wholly outside the slot, touching its edges at most, are not shown: the markers stay on the bar", () => {
       const outside = [
         phaseInput("p-arrival", "arrival", "Arrival", at("07:30"), at("08:00")),
-        phaseInput("p-breakdown", "breakdown", "Clear-down", at("22:30"), at("23:30")),
-        phaseInput("p-setup", "setup", "Setup", at("08:30"), at("09:30")),
+        phaseInput("p-breakdown", "breakdown", "Clear-down", at("23:00"), at("23:30")),
+        phaseInput("p-setup", "setup", "Setup", at("08:00"), at("09:00")),
       ];
       expect(deriveRibbonHandles(HIRE, outside)).toEqual(deriveRibbonHandles(HIRE, []));
+    });
+
+    it("a saved phase that crosses the booking's edge is shown at its saved edge inside the booking", () => {
+      // A Setup from 08:30 and a clear-down to 23:30 on a 09:00 to 23:00 booking.
+      const crossing = [
+        phaseInput("p-setup", null, "Setup", at("08:30"), at("09:30")),
+        phaseInput("p-breakdown", "breakdown", "Breakdown", at("22:30"), at("23:30")),
+      ];
+      expect(deriveRibbonHandles(HIRE, crossing)).toEqual({
+        setupStartMs: at("09:00"),
+        doorsMs: at("09:30"),
+        liveMs: at("10:00"),
+        clearDownMs: at("22:30"),
+        endMs: at("23:00"),
+      });
+    });
+
+    it("after the booking is made shorter, the saved phases keep their times and the defaults fit into what they leave", () => {
+      // Setup 09:00 to 10:00 and Arrival 10:00 to 11:00 saved; the booking cut to 09:00 to 12:00.
+      const shortSlot = { startMs: at("09:00"), endMs: at("12:00") };
+      const saved = [
+        phaseInput("p-setup", null, "Setup", at("09:00"), at("10:00")),
+        phaseInput("p-arrival", "arrival", "Arrival", at("10:00"), at("11:00")),
+      ];
+      const shown = deriveRibbonHandles(shortSlot, saved);
+      // The default clear-down gives way (60 to 45) so the live stretch keeps the smallest ingot.
+      expect(shown).toEqual({
+        setupStartMs: at("09:00"),
+        doorsMs: at("10:00"),
+        liveMs: at("11:00"),
+        clearDownMs: at("11:15"),
+        endMs: at("12:00"),
+      });
+      // Nudging Live keeps the arrival's saved start; Doors put back on its own saved time writes nothing.
+      expect(ribbonPhaseWrites(moveRibbonHandle(shown, "live", at("10:45")), saved, shortSlot)).toEqual([
+        { op: "update", phaseId: "p-arrival", templateKey: "arrival", name: "Arrival", startsAt: iso(at("10:00")), durationMinutes: 45 },
+      ]);
+      expect(ribbonPhaseWrites(moveRibbonHandle(shown, "doors", at("10:00")), saved, shortSlot)).toEqual([]);
+    });
+
+    it("a phase with no time yet, or one placed in another room, leaves its markers at the defaults", () => {
+      const untimed = { ...ARRIVAL_PHASE, startsAt: null, endsAt: null };
+      const elsewhere = { ...BREAKDOWN_PHASE, elsewhere: true };
+      expect(deriveRibbonHandles(HIRE, [untimed, elsewhere])).toEqual(deriveRibbonHandles(HIRE, []));
+    });
+
+    it("a setup saved inside the booking shows where it starts, which may be after the booking's start", () => {
+      const lateSetup = phaseInput("p-setup", null, "Setup", at("09:30"), at("10:30"));
+      expect(deriveRibbonHandles(HIRE, [lateSetup])).toEqual({
+        setupStartMs: at("09:30"),
+        doorsMs: at("10:30"),
+        liveMs: at("11:00"),
+        clearDownMs: at("22:00"),
+        endMs: at("23:00"),
+      });
     });
 
     it("a phase whose times cannot be read is ignored; NaN never reaches a handle", () => {
@@ -577,6 +631,7 @@ describe("phase handles (goal 19 S6)", () => {
         name: "Arrival",
         startsAt: "not a date",
         endsAt: "",
+        elsewhere: false,
       };
       const handles = deriveRibbonHandles(HIRE, [broken]);
       expectHandleInvariant(handles);
@@ -628,22 +683,44 @@ describe("phase handles (goal 19 S6)", () => {
       expectHandleInvariant(handles);
     });
 
-    it("stored phases that no longer fit are squeezed in the same order", () => {
-      // Setup 90 + arrival 45 + live 15 + a clear-down now starting at 11:00
-      // (720) = 870 > 840, so setup gives up 30 and the rest keep their lengths.
-      const squeezed = deriveRibbonHandles(HIRE, [
+    it("stored phases are shown at their saved times, never squeezed, even where they overlap; a marker then writes only its own phases", () => {
+      // A clear-down saved from 11:00 overlaps the arrival saved to 11:15.
+      const overlapping = [
         SETUP_PHASE,
         ARRIVAL_PHASE,
         phaseInput("p-breakdown", "breakdown", "Clear-down", at("11:00"), at("23:00")),
-      ]);
-      expect(squeezed).toEqual({
+      ];
+      const shown = deriveRibbonHandles(HIRE, overlapping);
+      expect(shown).toEqual({
         setupStartMs: at("09:00"),
-        doorsMs: at("10:00"),
-        liveMs: at("10:45"),
+        doorsMs: at("10:30"),
+        liveMs: at("11:15"),
         clearDownMs: at("11:00"),
         endMs: at("23:00"),
       });
-      expectHandleInvariant(squeezed);
+      expect(ribbonPhaseWrites(shown, overlapping, HIRE)).toEqual([]);
+      expect(ribbonPhaseWrites({ ...shown, clearDownMs: at("11:30") }, overlapping, HIRE)).toEqual([
+        { op: "update", phaseId: "p-breakdown", templateKey: "breakdown", name: "Clear-down", startsAt: iso(at("11:30")), durationMinutes: 690 },
+      ]);
+    });
+  });
+
+  describe("saved markers and the defaults around them", () => {
+    it("an arrival crossing the booking's end puts Live at the booking's end, not past it", () => {
+      const cut = { startMs: at("09:00"), endMs: at("11:30") };
+      const shown = deriveRibbonHandles(cut, [phaseInput("p-arrival", "arrival", "Arrival", at("10:00"), at("12:00"))]);
+      expect(iso(shown.doorsMs)).toBe(`${DAY}T10:00:00.000Z`);
+      expect(iso(shown.liveMs)).toBe(`${DAY}T11:30:00.000Z`);
+    });
+
+    it("with only a clear-down saved, 75 minutes after the start, Doors and Live are fitted into those 75 minutes", () => {
+      expect(deriveRibbonHandles(HIRE, [phaseInput("p-breakdown", "breakdown", "Clear-down", at("10:15"), at("23:00"))])).toEqual({
+        setupStartMs: at("09:00"),
+        doorsMs: at("09:30"),
+        liveMs: at("10:00"),
+        clearDownMs: at("10:15"),
+        endMs: at("23:00"),
+      });
     });
   });
 
@@ -716,6 +793,62 @@ describe("phase handles (goal 19 S6)", () => {
       }
     });
 
+    it("a marker standing outside its own bounds moves only toward them: a later step never lands earlier, nor an earlier one later", () => {
+      const crossed: readonly { readonly name: string; readonly slot: { startMs: number; endMs: number }; readonly phases: readonly RibbonPhaseInput[] }[] = [
+        {
+          // The booking's end pulled in to 20:00, inside an arrival saved 19:30 to 20:30.
+          name: "a booking cut inside the arrival",
+          slot: { startMs: at("18:30"), endMs: at("20:00") },
+          phases: [phaseInput("p-arrival", "arrival", "Arrival", at("19:30"), at("20:30"))],
+        },
+        {
+          name: "an arrival saved over the clear-down",
+          slot: { startMs: at("18:30"), endMs: at("23:30") },
+          phases: [
+            phaseInput("p-arrival", "arrival", "Arrival", at("19:30"), at("22:45")),
+            phaseInput("p-breakdown", "breakdown", "Clear-down", at("22:30"), at("23:30")),
+          ],
+        },
+        {
+          name: "a Setup saved to start after Doors",
+          slot: { startMs: at("18:30"), endMs: at("23:30") },
+          phases: [
+            phaseInput("p-setup", null, "Setup", at("19:45"), at("20:15")),
+            phaseInput("p-arrival", "arrival", "Arrival", at("19:30"), at("20:00")),
+          ],
+        },
+      ];
+      const values = (handles: RibbonHandles, handle: "doors" | "live" | "clear-down"): number =>
+        handle === "doors" ? handles.doorsMs : handle === "live" ? handles.liveMs : handles.clearDownMs;
+      const wrong: string[] = [];
+      for (const shape of crossed) {
+        const shown = deriveRibbonHandles(shape.slot, shape.phases);
+        for (const handle of ["doors", "live", "clear-down"] as const) {
+          const from = values(shown, handle);
+          for (const minutes of [1, 15, 60]) {
+            for (const fine of [false, true]) {
+              const later = values(moveRibbonHandle(shown, handle, from + minutes * MIN, { fine }), handle);
+              const earlier = values(moveRibbonHandle(shown, handle, from - minutes * MIN, { fine }), handle);
+              if (later < from) wrong.push(`${shape.name}: ${handle} ${String(minutes)}m later lands ${iso(later).slice(11, 16)}, from ${iso(from).slice(11, 16)}`);
+              if (earlier > from) wrong.push(`${shape.name}: ${handle} ${String(minutes)}m earlier lands ${iso(earlier).slice(11, 16)}, from ${iso(from).slice(11, 16)}`);
+            }
+          }
+        }
+      }
+      expect(wrong).toEqual([]);
+    });
+
+    it("a Setup saved to start after Doors: moving Doors within the crossing writes the arrival, never the Setup cut to no length", () => {
+      const slot = { startMs: at("18:30"), endMs: at("23:30") };
+      const phases = [
+        phaseInput("p-setup", null, "Setup", at("19:45"), at("20:15")),
+        phaseInput("p-arrival", "arrival", "Arrival", at("19:30"), at("20:00")),
+      ];
+      const shown = deriveRibbonHandles(slot, phases);
+      const later = moveRibbonHandle(shown, "doors", shown.doorsMs + 7 * MIN, { fine: true });
+      expect(ribbonPhaseWrites(later, phases, slot).map((write) => [write.op, write.templateKey])).toEqual([["update", "arrival"]]);
+    });
+
     it("degenerate handles (a slot shorter than the smallest ingot) move nothing rather than lie", () => {
       const start = at("09:00");
       const degenerate: RibbonHandles = {
@@ -751,20 +884,25 @@ describe("phase handles (goal 19 S6)", () => {
 
   describe("ribbonPhaseWrites", () => {
     it("no writes when the handles match the stored phases", () => {
-      expect(ribbonPhaseWrites(deriveRibbonHandles(HIRE, STORED), STORED)).toEqual([]);
+      expect(ribbonPhaseWrites(deriveRibbonHandles(HIRE, STORED), STORED, HIRE)).toEqual([]);
     });
 
-    it("creates the three owned phases when none exist, in the stable order", () => {
-      expect(ribbonPhaseWrites(deriveRibbonHandles(HIRE, []), [])).toEqual([
-        { op: "create", phaseId: null, templateKey: "setup", name: "Setup", startsAt: iso(at("09:00")), durationMinutes: 60 },
-        { op: "create", phaseId: null, templateKey: "arrival", name: "Arrival", startsAt: iso(at("10:00")), durationMinutes: 30 },
-        { op: "create", phaseId: null, templateKey: "breakdown", name: "Clear-down", startsAt: iso(at("22:00")), durationMinutes: 60 },
+    it("nothing moved, nothing written, even where no phase exists; a first move makes only the phases it moved, new ones last", () => {
+      const resting = deriveRibbonHandles(HIRE, []);
+      expect(ribbonPhaseWrites(resting, [], HIRE)).toEqual([]);
+      const arrivalOnly = deriveRibbonHandles(HIRE, [ARRIVAL_PHASE]);
+      expect(ribbonPhaseWrites(moveRibbonHandle(arrivalOnly, "doors", at("10:15")), [ARRIVAL_PHASE], HIRE)).toEqual([
+        { op: "update", phaseId: "p-arrival", templateKey: "arrival", name: "Arrival", startsAt: iso(at("10:15")), durationMinutes: 60 },
+        { op: "create", phaseId: null, templateKey: "setup", name: "Setup", startsAt: iso(at("09:00")), durationMinutes: 75 },
+      ]);
+      expect(ribbonPhaseWrites(moveRibbonHandle(resting, "clear-down", at("21:45")), [], HIRE)).toEqual([
+        { op: "create", phaseId: null, templateKey: "breakdown", name: "Clear-down", startsAt: iso(at("21:45")), durationMinutes: 75 },
       ]);
     });
 
     it("updates only the phases a move changed", () => {
       const moved = moveRibbonHandle(deriveRibbonHandles(HIRE, STORED), "doors", at("10:00"));
-      expect(ribbonPhaseWrites(moved, STORED)).toEqual([
+      expect(ribbonPhaseWrites(moved, STORED, HIRE)).toEqual([
         { op: "update", phaseId: "p-setup", templateKey: "setup", name: "Setup", startsAt: iso(at("09:00")), durationMinutes: 60 },
         { op: "update", phaseId: "p-arrival", templateKey: "arrival", name: "Arrival", startsAt: iso(at("10:00")), durationMinutes: 75 },
       ]);
@@ -772,14 +910,14 @@ describe("phase handles (goal 19 S6)", () => {
 
     it("a collapsed span deletes the stored phase, and writes nothing when none exists", () => {
       const noSetup = moveRibbonHandle(deriveRibbonHandles(HIRE, STORED), "doors", at("09:00"));
-      const writes = ribbonPhaseWrites(noSetup, STORED);
+      const writes = ribbonPhaseWrites(noSetup, STORED, HIRE);
       expect(writes.map((write) => [write.op, write.templateKey])).toEqual([
         ["delete", "setup"],
         ["update", "arrival"],
       ]);
       expect(writes[0]).toMatchObject({ phaseId: "p-setup", durationMinutes: 0 });
       // The same handles against a store that never had a setup phase: nothing to delete.
-      expect(ribbonPhaseWrites(noSetup, [ARRIVAL_PHASE, BREAKDOWN_PHASE]).map((write) => write.op)).toEqual([
+      expect(ribbonPhaseWrites(noSetup, [ARRIVAL_PHASE, BREAKDOWN_PHASE], HIRE).map((write) => write.op)).toEqual([
         "update",
       ]);
     });
@@ -794,61 +932,65 @@ describe("phase handles (goal 19 S6)", () => {
       ];
       const handles = deriveRibbonHandles(HIRE, named);
       expect(iso(handles.doorsMs)).toBe(`${DAY}T10:30:00.000Z`);
-      expect(ribbonPhaseWrites(handles, named)).toEqual([]);
+      expect(ribbonPhaseWrites(handles, named, HIRE)).toEqual([]);
       const moved = moveRibbonHandle(handles, "clear-down", at("21:00"));
-      expect(ribbonPhaseWrites(moved, named)).toEqual([
+      expect(ribbonPhaseWrites(moved, named, HIRE)).toEqual([
         { op: "update", phaseId: "n-clear", templateKey: "breakdown", name: "Clear-down", startsAt: iso(at("21:00")), durationMinutes: 120 },
       ]);
-      const onlyOffice = ribbonPhaseWrites(deriveRibbonHandles(HIRE, [officeNamedSetup]), [officeNamedSetup]);
-      expect(onlyOffice.map((write) => write.op)).toEqual(["create", "create", "create"]);
+      const officeOnly = deriveRibbonHandles(HIRE, [officeNamedSetup]);
+      const onlyOffice = ribbonPhaseWrites(moveRibbonHandle(officeOnly, "doors", at("10:15")), [officeNamedSetup], HIRE);
+      expect(onlyOffice.map((write) => [write.op, write.templateKey, write.phaseId])).toEqual([
+        ["create", "setup", null],
+        ["create", "arrival", null],
+      ]);
     });
 
     it("writes keep the stable order setup, arrival, breakdown whatever moved first", () => {
       const base = deriveRibbonHandles(HIRE, STORED);
-      const moved = moveRibbonHandle(moveRibbonHandle(base, "end", MIDNIGHT), "doors", at("10:45"));
-      expect(ribbonPhaseWrites(moved, STORED).map((write) => write.templateKey)).toEqual([
+      const moved = moveRibbonHandle(moveRibbonHandle(base, "clear-down", at("22:00")), "doors", at("10:45"));
+      expect(ribbonPhaseWrites(moved, STORED, HIRE).map((write) => write.templateKey)).toEqual([
         "setup",
         "arrival",
         "breakdown",
       ]);
     });
 
+    it("the outer edges are the booking's: markers whose start or end differ from it write nothing", () => {
+      const base = deriveRibbonHandles(HIRE, STORED);
+      expect(ribbonPhaseWrites(moveRibbonHandle(base, "end", MIDNIGHT), STORED, HIRE)).toEqual([]);
+      expect(ribbonPhaseWrites(moveRibbonHandle(base, "setup-start", at("07:00")), STORED, HIRE)).toEqual([]);
+      // Stale markers from before the booking moved: only the inner edges count.
+      const stale = { ...base, setupStartMs: base.setupStartMs - 60 * MIN, endMs: base.endMs - 60 * MIN };
+      expect(ribbonPhaseWrites(stale, STORED, HIRE)).toEqual([]);
+    });
+
     it("applying the writes and deriving again is a fixed point", () => {
       const base = deriveRibbonHandles(HIRE, STORED);
-      const moved = moveRibbonHandle(moveRibbonHandle(base, "live", at("12:00")), "end", MIDNIGHT);
-      const slot = ribbonSlotWrite(base, moved) ?? HIRE;
-      const applied = applyWrites(STORED, ribbonPhaseWrites(moved, STORED));
-      expect(deriveRibbonHandles(slot, applied)).toEqual(moved);
-      expect(ribbonPhaseWrites(moved, applied)).toEqual([]);
+      const moved = moveRibbonHandle(moveRibbonHandle(base, "live", at("12:00")), "clear-down", at("22:15"));
+      const applied = applyWrites(STORED, ribbonPhaseWrites(moved, STORED, HIRE));
+      expect(deriveRibbonHandles(HIRE, applied)).toEqual(moved);
+      expect(ribbonPhaseWrites(moved, applied, HIRE)).toEqual([]);
+    });
+
+    it("of two key-less Setups, the one the booking shows is the one written", () => {
+      const earlier = phaseInput("s-earlier", null, "Setup", at("06:00"), at("07:00"));
+      const shownSetup = phaseInput("s-shown", null, "Setup", at("09:00"), at("10:30"));
+      const phases = [earlier, shownSetup, ARRIVAL_PHASE, BREAKDOWN_PHASE];
+      const moved = moveRibbonHandle(deriveRibbonHandles(HIRE, phases), "doors", at("10:00"));
+      expect(ribbonPhaseWrites(moved, phases, HIRE).map((write) => [write.phaseId, write.templateKey])).toEqual([
+        ["s-shown", "setup"],
+        ["p-arrival", "arrival"],
+      ]);
     });
 
     it("phase names a client may read carry none of the office's words", () => {
-      const names = ribbonPhaseWrites(deriveRibbonHandles(HIRE, []), []).map((write) => write.name);
+      const resting = deriveRibbonHandles(HIRE, []);
+      const firstMoves = moveRibbonHandle(moveRibbonHandle(resting, "doors", at("10:15")), "clear-down", at("21:45"));
+      const names = ribbonPhaseWrites(firstMoves, [], HIRE).map((write) => write.name);
       expect(names).toEqual(["Setup", "Arrival", "Clear-down"]);
       for (const name of names) {
         expect(name).not.toMatch(/\b(pencil\w*|ink(ed|s)?|hold|prospects?|ladder)\b/iu);
       }
-    });
-  });
-
-  describe("ribbonSlotWrite", () => {
-    const base = deriveRibbonHandles(HIRE, STORED);
-
-    it("null when neither outer handle moved: inner handles are phase writes, not a booking write", () => {
-      expect(ribbonSlotWrite(base, base)).toBeNull();
-      expect(ribbonSlotWrite(base, moveRibbonHandle(base, "doors", at("10:00")))).toBeNull();
-      expect(ribbonSlotWrite(base, moveRibbonHandle(base, "clear-down", at("21:00")))).toBeNull();
-    });
-
-    it("the booking window when an outer handle moved", () => {
-      expect(ribbonSlotWrite(base, moveRibbonHandle(base, "end", MIDNIGHT))).toEqual({
-        startMs: at("09:00"),
-        endMs: MIDNIGHT,
-      });
-      expect(ribbonSlotWrite(base, moveRibbonHandle(base, "setup-start", at("08:00")))).toEqual({
-        startMs: at("08:00"),
-        endMs: at("23:00"),
-      });
     });
   });
 });

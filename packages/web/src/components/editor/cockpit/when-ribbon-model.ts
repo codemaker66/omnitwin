@@ -33,10 +33,11 @@ export { resolveTurnaroundGuideline, type TurnaroundGuideline };
 //    largest minutes — resolveTurnaroundGuideline mirrors the engine's
 //    resolveTurnaroundRule exactly and is pinned by tests).
 //
-// Known model honesty note: event phases carry absolute times owned by the
-// event, so moving a BOOKING does not move its phases — the same is true on
-// the Diary board. Ghost occupancies therefore include phases; the dragged
-// ingot is the booking span itself.
+// Phases carry absolute times owned by the event. When a booking moves, the
+// API moves the event's timed phases in its room with it (by the change of its
+// start); a resize leaves them where they were. The shell reads the phases
+// again whenever the booking's start, end or room changes. Ghost occupancies
+// include phases; the dragged ingot is the booking span itself.
 // ---------------------------------------------------------------------------
 
 const MINUTE_MS = 60_000;
@@ -422,23 +423,37 @@ export function dropRibbonDrag(drag: RibbonDrag, day: RibbonDay): RibbonDrop {
 //               detailed phases begin
 //   clear-down  [clearDownMs, endMs)      key "breakdown", shown as Clear-down
 //
+// Every event the product makes (POST /events, the booking bind) already has
+// an "arrival" and a "breakdown" phase among its eight default phases, with
+// no time and no room, and the API holds one phase per template key per
+// event. So the ribbon reads every phase of the event, timed or not and in
+// whichever room, changes the one it finds, and only ever makes the key-less
+// Setup.
+//
 // Source-agnostic: the shell adapts GET /events/:id/phase-graph or the client
 // schedule into RibbonPhaseInput. Nothing here reads the clock or the DOM.
 
 /** The template keys the ribbon owns. */
 export type RibbonHandleKey = "setup" | "arrival" | "breakdown";
 
+/** One phase of the event, as the ribbon reads it. */
 export interface RibbonPhaseInput {
   readonly id: string;
   readonly templateKey: string | null;
   readonly name: string;
-  readonly startsAt: string;
-  readonly endsAt: string;
+  /** Null while the phase has no time, as every new event's default phases. */
+  readonly startsAt: string | null;
+  readonly endsAt: string | null;
+  /** Placed in another room: the event's, but not this booking's to write. */
+  readonly elsewhere: boolean;
 }
 
 /** Invariant: setupStartMs <= doorsMs <= liveMs <= clearDownMs <= endMs, and
  *  liveMs + MIN_INGOT_DURATION_MS <= clearDownMs: the live stretch is never
- *  shorter than the smallest ingot. */
+ *  shorter than the smallest ingot. It holds wherever the defaults decide;
+ *  saved phases that overlap each other are shown as saved, and a marker
+ *  whose neighbours leave it no room then does not move. setupStartMs is the
+ *  booking's start, or a later start a Setup phase was saved with. */
 export interface RibbonHandles {
   readonly setupStartMs: number;
   readonly doorsMs: number;
@@ -465,6 +480,7 @@ export interface RibbonPhaseWrite {
   readonly op: "create" | "update" | "delete";
   readonly phaseId: string | null;
   readonly templateKey: RibbonHandleKey;
+  /** The name a new phase is given; a phase that is changed keeps its own. */
   readonly name: "Setup" | "Arrival" | "Clear-down";
   readonly startsAt: string;
   readonly durationMinutes: number;
@@ -493,97 +509,156 @@ const RIBBON_HANDLE_PHASE_NAMES: Readonly<Record<RibbonHandleKey, readonly strin
   breakdown: ["breakdown", "clear-down"],
 };
 
-/** The stored phase the ribbon treats as its own for a key: matched by
- *  template key first, else, among key-less phases only, by name. A phase
- *  carrying another key is the office's and is never claimed. */
-function findOwnedPhase(
-  phases: readonly RibbonPhaseInput[],
-  key: RibbonHandleKey,
-): RibbonPhaseInput | null {
-  const byKey = phases.find((phase) => phase.templateKey === key);
-  if (byKey !== undefined) return byKey;
-  const names = RIBBON_HANDLE_PHASE_NAMES[key];
-  const byName = phases.find(
-    (phase) => phase.templateKey === null && names.includes(phase.name.trim().toLowerCase()),
-  );
-  return byName ?? null;
+/** How the event's phase for one of the ribbon's keys stands on this booking:
+ *  - "missing": the event has none the ribbon may take, so a move makes one;
+ *  - "untimed": one with no time yet (the default phases), which a move times;
+ *  - "shown": timed, in this room or in none, sharing time with the booking
+ *    (a booking made shorter can leave a saved phase sticking out): the
+ *    markers show its edges that lie inside the booking, and a move of its
+ *    own marker writes it to the span the markers then show;
+ *  - "kept": timed but wholly outside the booking (touching its edge at most),
+ *    or unreadable, or placed in another room. Never written from here: the
+ *    person cannot have meant to change a time the markers do not show. */
+type OwnedState = "missing" | "untimed" | "shown" | "kept";
+
+interface OwnedPhase {
+  readonly phase: RibbonPhaseInput | null;
+  readonly state: OwnedState;
+  /** The span the markers show, when the state is "shown". */
+  readonly span: MsSpan | null;
 }
 
-/** A phase's span in ms, or null when its times cannot be read. */
-function storedSpan(phase: RibbonPhaseInput | null): MsSpan | null {
-  if (phase === null) return null;
+const MISSING_PHASE: OwnedPhase = { phase: null, state: "missing", span: null };
+
+/** A phase's span in ms, or null when it has no time or its times cannot be read. */
+function storedSpan(phase: RibbonPhaseInput): MsSpan | null {
+  if (phase.startsAt === null || phase.endsAt === null) return null;
   const startMs = Date.parse(phase.startsAt);
   const endMs = Date.parse(phase.endsAt);
   if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || endMs < startMs) return null;
   return { startMs, endMs };
 }
 
+/** Whether a saved span shares time with the booking: some length inside it,
+ *  or, for a phase of no length, a place within it (edges included). */
+function sharesTime(span: MsSpan, slot: MsSpan): boolean {
+  if (span.endMs === span.startMs) return span.startMs >= slot.startMs && span.startMs <= slot.endMs;
+  return span.startMs < slot.endMs && span.endMs > slot.startMs;
+}
+
+function standing(phase: RibbonPhaseInput, slot: MsSpan): OwnedPhase {
+  if (phase.elsewhere) return { phase, state: "kept", span: null };
+  if (phase.startsAt === null) return { phase, state: "untimed", span: null };
+  const span = storedSpan(phase);
+  if (span === null || !sharesTime(span, slot)) return { phase, state: "kept", span: null };
+  return { phase, state: "shown", span };
+}
+
+/** The event's phase for a key: the one carrying the key, in whichever room
+ *  (the API holds one phase per template key per event, so the ribbon never
+ *  asks for a second); else a key-less phase of this room, or of none, named
+ *  for the key, the shown one first. A key-less phase in another room is that
+ *  room's own, and a phase carrying another key is the office's: neither is
+ *  ever claimed. */
+function ownedPhase(phases: readonly RibbonPhaseInput[], key: RibbonHandleKey, slot: MsSpan): OwnedPhase {
+  const keyed = phases.find((phase) => phase.templateKey === key);
+  if (keyed !== undefined) return standing(keyed, slot);
+  const names = RIBBON_HANDLE_PHASE_NAMES[key];
+  const named = phases
+    .filter((phase) => phase.templateKey === null && !phase.elsewhere && names.includes(phase.name.trim().toLowerCase()))
+    .map((phase) => standing(phase, slot));
+  return named.find((owned) => owned.state === "shown")
+    ?? named.find((owned) => owned.state === "untimed")
+    ?? named[0]
+    ?? MISSING_PHASE;
+}
+
 function clampNumber(value: number, lo: number, hi: number): number {
   return Math.min(Math.max(value, lo), hi);
 }
 
-/** Fit the wanted boundaries into the slot. When the slot is too short for
- *  them all, shrink setup first, then clear-down, then arrival; the live
- *  stretch keeps the smallest ingot (or the whole slot when even that is
- *  shorter, which the Diary never produces). */
-function fitHandles(
-  startMs: number,
-  endMs: number,
-  wantedDoorsMs: number,
-  wantedLiveMs: number,
-  wantedClearDownMs: number,
-): RibbonHandles {
-  const available = Math.max(0, endMs - startMs);
-  const liveMinimum = Math.min(MIN_INGOT_DURATION_MS, available);
-  let setupLength = clampNumber(wantedDoorsMs - startMs, 0, available);
-  let arrivalLength = clampNumber(wantedLiveMs - wantedDoorsMs, 0, available);
-  let clearDownLength = clampNumber(endMs - wantedClearDownMs, 0, available);
-  let excess = setupLength + arrivalLength + liveMinimum + clearDownLength - available;
-  if (excess > 0) {
-    const cut = Math.min(excess, setupLength);
-    setupLength -= cut;
-    excess -= cut;
-  }
-  if (excess > 0) {
-    const cut = Math.min(excess, clearDownLength);
-    clearDownLength -= cut;
-    excess -= cut;
-  }
-  if (excess > 0) {
-    arrivalLength -= Math.min(excess, arrivalLength);
-  }
-  const doorsMs = startMs + setupLength;
-  return {
-    setupStartMs: startMs,
-    doorsMs,
-    liveMs: doorsMs + arrivalLength,
-    clearDownMs: endMs - clearDownLength,
-    endMs,
-  };
+interface DefaultLengths {
+  readonly setup: number;
+  readonly arrival: number;
+  readonly clearDown: number;
 }
 
-/** The handles for a booking from its stored phases, falling back to the
- *  defaults. Phases outside the slot are ignored: the Diary may have moved
- *  the booking while its phases stayed (see the honesty note above). */
+/** Lengths for the default segments of one stretch between saved markers.
+ *  When the stretch is too short for them all, shrink setup first, then
+ *  clear-down, then arrival, down to no length; the live stretch keeps the
+ *  smallest ingot (or the whole stretch when even that is shorter, which the
+ *  Diary never produces). A segment the stretch does not hold is wanted at 0. */
+function fitDefaults(available: number, wanted: DefaultLengths): DefaultLengths {
+  const room = Math.max(0, available);
+  const liveMinimum = Math.min(MIN_INGOT_DURATION_MS, room);
+  let setup = clampNumber(wanted.setup, 0, room);
+  let arrival = clampNumber(wanted.arrival, 0, room);
+  let clearDown = clampNumber(wanted.clearDown, 0, room);
+  let excess = setup + arrival + liveMinimum + clearDown - room;
+  if (excess > 0) {
+    const cut = Math.min(excess, setup);
+    setup -= cut;
+    excess -= cut;
+  }
+  if (excess > 0) {
+    const cut = Math.min(excess, clearDown);
+    clearDown -= cut;
+    excess -= cut;
+  }
+  if (excess > 0) {
+    arrival -= Math.min(excess, arrival);
+  }
+  return { setup, arrival, clearDown };
+}
+
+/** The handles for a booking from the event's phases. A saved phase the
+ *  booking shares time with puts its markers at its saved edges, clipped to
+ *  the booking; a saved marker is never moved to make room for a default.
+ *  Where a phase has no time, its markers take the defaults, fitted into what
+ *  the saved markers leave (down to no length). A phase wholly outside the
+ *  booking (a setup before the hire, a clear-down after it) or in another room
+ *  is not drawn, and the markers stay on the bar. Saved phases that overlap
+ *  each other are shown as saved, so their markers may cross. */
 export function deriveRibbonHandles(
   slot: { readonly startMs: number; readonly endMs: number },
   phases: readonly RibbonPhaseInput[],
   defaults: RibbonHandleDefaults = RIBBON_HANDLE_DEFAULTS,
 ): RibbonHandles {
   const { startMs, endMs } = slot;
-  const insideSlot = (key: RibbonHandleKey): MsSpan | null => {
-    const span = storedSpan(findOwnedPhase(phases, key));
-    if (span === null || span.startMs < startMs || span.endMs > endMs) return null;
-    return span;
+  const clip = (ms: number): number => clampNumber(ms, startMs, endMs);
+  const shown = (key: RibbonHandleKey): MsSpan | null => ownedPhase(phases, key, slot).span;
+  const setup = shown("setup");
+  const arrival = shown("arrival");
+  const breakdown = shown("breakdown");
+  const wanted: DefaultLengths = {
+    setup: defaults.setupMinutes * MINUTE_MS,
+    arrival: defaults.arrivalMinutes * MINUTE_MS,
+    clearDown: defaults.clearDownMinutes * MINUTE_MS,
   };
-  const setup = insideSlot("setup");
-  const arrival = insideSlot("arrival");
-  const breakdown = insideSlot("breakdown");
 
-  const doorsMs = arrival?.startMs ?? setup?.endMs ?? startMs + defaults.setupMinutes * MINUTE_MS;
-  const liveMs = arrival?.endMs ?? doorsMs + defaults.arrivalMinutes * MINUTE_MS;
-  const clearDownMs = breakdown?.startMs ?? endMs - defaults.clearDownMinutes * MINUTE_MS;
-  return fitHandles(startMs, endMs, doorsMs, liveMs, clearDownMs);
+  const setupStartMs = setup === null ? startMs : clip(setup.startMs);
+  // The saved markers: an arrival outranks a disagreeing setup end for doors.
+  const savedDoorsMs = arrival !== null ? clip(arrival.startMs) : setup !== null ? clip(setup.endMs) : null;
+  const savedLiveMs = arrival === null ? null : clip(arrival.endMs);
+  const savedClearDownMs = breakdown === null ? null : clip(breakdown.startMs);
+  // The defaults fill the stretch from the last saved marker on the left to
+  // the next one on the right.
+  const right = savedClearDownMs ?? endMs;
+  const clearDownWanted = savedClearDownMs === null ? wanted.clearDown : 0;
+  if (savedDoorsMs === null) {
+    const fit = fitDefaults(right - setupStartMs, { ...wanted, clearDown: clearDownWanted });
+    const doorsMs = setupStartMs + fit.setup;
+    return { setupStartMs, doorsMs, liveMs: doorsMs + fit.arrival, clearDownMs: savedClearDownMs ?? endMs - fit.clearDown, endMs };
+  }
+  if (savedLiveMs === null) {
+    const fit = fitDefaults(right - savedDoorsMs, { setup: 0, arrival: wanted.arrival, clearDown: clearDownWanted });
+    return { setupStartMs, doorsMs: savedDoorsMs, liveMs: savedDoorsMs + fit.arrival, clearDownMs: savedClearDownMs ?? endMs - fit.clearDown, endMs };
+  }
+  if (savedClearDownMs !== null) {
+    return { setupStartMs, doorsMs: savedDoorsMs, liveMs: savedLiveMs, clearDownMs: savedClearDownMs, endMs };
+  }
+  const fit = fitDefaults(endMs - savedLiveMs, { setup: 0, arrival: 0, clearDown: wanted.clearDown });
+  return { setupStartMs, doorsMs: savedDoorsMs, liveMs: savedLiveMs, clearDownMs: endMs - fit.clearDown, endMs };
 }
 
 /** Where a handle may sit without pushing its neighbours. */
@@ -619,8 +694,11 @@ function withHandle(handles: RibbonHandles, handle: RibbonHandle, ms: number): R
 
 /** Snap a handle to the grid (quarter hours, or minutes when fine) and clamp
  *  it so the invariant holds without pushing any other handle: inner handles
- *  stop at their neighbours, the start at doors, the end at clear-down. Pure;
- *  always a new object; a non-finite proposal is no move. */
+ *  stop at their neighbours, the start at doors, the end at clear-down. A
+ *  handle standing outside its own bounds (saved phases that overlap, a
+ *  booking cut inside a saved phase) moves only toward them, never across
+ *  them the other way: a later step never lands it earlier, nor an earlier
+ *  one later. Pure; always a new object; a non-finite proposal is no move. */
 export function moveRibbonHandle(
   handles: RibbonHandles,
   handle: RibbonHandle,
@@ -629,11 +707,22 @@ export function moveRibbonHandle(
 ): RibbonHandles {
   if (!Number.isFinite(proposedMs)) return { ...handles };
   const { lo, hi } = handleBounds(handles, handle);
-  // Nothing satisfies the invariant (a slot shorter than the smallest ingot):
-  // leave the handles as they are rather than invent a position.
-  if (lo > hi) return { ...handles };
   const step = options.fine === true ? RIBBON_FINE_SNAP_MINUTES : RIBBON_SNAP_MINUTES;
-  return withHandle(handles, handle, clampNumber(snapMs(proposedMs, step), lo, hi));
+  const snapped = snapMs(proposedMs, step);
+  const current = handleValue(handles, handle);
+  if (current < lo) return withHandle(handles, handle, clampNumber(snapped, current, Math.max(hi, current)));
+  if (current > hi) return withHandle(handles, handle, clampNumber(snapped, Math.min(lo, current), current));
+  return withHandle(handles, handle, clampNumber(snapped, lo, hi));
+}
+
+function handleValue(handles: RibbonHandles, handle: RibbonHandle): number {
+  switch (handle) {
+    case "setup-start": return handles.setupStartMs;
+    case "doors": return handles.doorsMs;
+    case "live": return handles.liveMs;
+    case "clear-down": return handles.clearDownMs;
+    case "end": return handles.endMs;
+  }
 }
 
 function handleSpan(handles: RibbonHandles, key: RibbonHandleKey): MsSpan {
@@ -651,52 +740,53 @@ function spanMinutes(startMs: number, endMs: number): number {
   return Math.max(0, Math.round((endMs - startMs) / MINUTE_MS));
 }
 
-/** One write per owned key whose stored span differs from the handles, in
- *  the stable order setup, arrival, breakdown. A zero-length span deletes
- *  the stored phase (nothing when none exists); an unchanged phase earns no
- *  write, so applying these writes and deriving again is a fixed point. */
+/** The writes one save sends: a plan from the event's phases as the API
+ *  holds them, the booking's slot, and the markers as the person left them.
+ *  Only the inner markers count: the outer edges are the booking's own, taken
+ *  from the slot, never from the markers handed in (they may be from before
+ *  the booking moved). Only a phase whose span on the markers moved is
+ *  written (a click with no movement writes nothing), to the span the markers
+ *  now show. A phase the event has is changed, never asked for again; one the
+ *  markers do not show is never written. A zero-length span collapses the
+ *  phase rather than taking it away (no door deletes a phase). Changes come
+ *  first, in the order setup, arrival, breakdown, and a new phase last; the
+ *  server writes them all in one request, or none of them. Applying the
+ *  writes and deriving again shows the moved markers where the person left
+ *  them, and every saved one where it was. */
 export function ribbonPhaseWrites(
-  handles: RibbonHandles,
+  next: RibbonHandles,
   phases: readonly RibbonPhaseInput[],
+  slot: { readonly startMs: number; readonly endMs: number },
+  defaults: RibbonHandleDefaults = RIBBON_HANDLE_DEFAULTS,
 ): readonly RibbonPhaseWrite[] {
-  const writes: RibbonPhaseWrite[] = [];
+  const shown = deriveRibbonHandles(slot, phases, defaults);
+  const moved: RibbonHandles = { ...shown, doorsMs: next.doorsMs, liveMs: next.liveMs, clearDownMs: next.clearDownMs };
+  const changes: RibbonPhaseWrite[] = [];
+  const creates: RibbonPhaseWrite[] = [];
   for (const templateKey of RIBBON_HANDLE_KEYS) {
-    const { startMs, endMs } = handleSpan(handles, templateKey);
+    const was = handleSpan(shown, templateKey);
+    const { startMs, endMs } = handleSpan(moved, templateKey);
+    if (was.startMs === startMs && was.endMs === endMs) continue;
+    // A pair of markers standing crossed (saved phases that overlap) describes
+    // no span: its phase is not written, never cut to no length for it.
+    if (endMs < startMs) continue;
+    const owned = ownedPhase(phases, templateKey, slot);
+    if (owned.state === "kept") continue;
     const durationMinutes = spanMinutes(startMs, endMs);
-    const existing = findOwnedPhase(phases, templateKey);
     const write = {
-      phaseId: existing?.id ?? null,
+      phaseId: owned.phase?.id ?? null,
       templateKey,
       name: RIBBON_HANDLE_PHASE_LABELS[templateKey],
       startsAt: new Date(startMs).toISOString(),
       durationMinutes,
     };
-    if (durationMinutes === 0) {
-      if (existing !== null) writes.push({ op: "delete", ...write });
+    if (owned.phase === null) {
+      if (durationMinutes > 0) creates.push({ op: "create", ...write });
       continue;
     }
-    if (existing === null) {
-      writes.push({ op: "create", ...write });
-      continue;
-    }
-    const stored = storedSpan(existing);
-    const unchanged =
-      stored !== null &&
-      stored.startMs === startMs &&
-      spanMinutes(stored.startMs, stored.endMs) === durationMinutes;
-    if (!unchanged) writes.push({ op: "update", ...write });
+    changes.push({ op: durationMinutes === 0 ? "delete" : "update", ...write });
   }
-  return writes;
-}
-
-/** The booking write (the Diary slot): non-null only when an outer handle
- *  moved. The shell sends it through the existing move/propose doors. */
-export function ribbonSlotWrite(
-  before: RibbonHandles,
-  after: RibbonHandles,
-): { readonly startMs: number; readonly endMs: number } | null {
-  if (before.setupStartMs === after.setupStartMs && before.endMs === after.endMs) return null;
-  return { startMs: after.setupStartMs, endMs: after.endMs };
+  return [...changes, ...creates];
 }
 
 // --- the client's day (goal 19 S6) ------------------------------------------

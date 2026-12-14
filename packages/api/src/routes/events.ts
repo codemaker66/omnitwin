@@ -1,4 +1,4 @@
-import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
+import type { FastifyBaseLogger, FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { and, desc, eq, isNull, sql } from "drizzle-orm";
 import {
   CreateEventPhaseSchema,
@@ -8,6 +8,7 @@ import {
   CreateLayoutVariantSchema,
   EventConfigurationLinkSchema,
   EventPhaseGraphSchema,
+  EventPhaseMoveSchema,
   EventPhaseSchema,
   EventScenarioSchema,
   toEventPlanAudienceRole,
@@ -18,10 +19,13 @@ import {
   UpdateEventPhaseSchema,
   UpdateEventSchema,
   defaultEventPhaseInputs,
+  type CreateEventPhase,
   type Event,
   type EventConfigurationLink,
   type EventPhase,
   type EventPhaseGraph,
+  type EventPhaseMoveChange,
+  type EventPhasePlacement,
   type EventPlanChangeSurface,
   type EventScenario,
   type LayoutVariant,
@@ -40,6 +44,7 @@ import {
   users,
 } from "../db/schema.js";
 import type { Database } from "../db/client.js";
+import { captureBackgroundError } from "../observability/sentry.js";
 import { authenticate } from "../middleware/auth.js";
 import { canAccessInternalEvent, canAccessResource, canManageVenue, canWriteEvents, isEventWriteRole } from "../utils/query.js";
 import { recordEventPlanChange } from "../services/event-plan-lifecycle.js";
@@ -401,6 +406,53 @@ function eventPhaseSpaceMismatch(reply: FastifyReply): FastifyReply {
   });
 }
 
+/** Whether a phase reads exactly as the planner's copy held it: the same
+ *  instant (or both untimed), the same length and the same room. */
+function readsAsHeld(row: EventPhaseRow, held: EventPhasePlacement): boolean {
+  const rowMs = row.startsAt === null ? null : row.startsAt.getTime();
+  const heldMs = held.startsAt === null ? null : Date.parse(held.startsAt);
+  return rowMs === heldMs && row.durationMinutes === held.durationMinutes && row.spaceId === held.spaceId;
+}
+
+/** Whether the phase a move would make is already there: one of its kind
+ *  (template), or a key-less one of its name (trimmed, any case) in its room
+ *  or in none, the one the ribbon would have changed instead. A key-less
+ *  phase in another room is that room's own. */
+function makesSecondPhase(rows: readonly EventPhaseRow[], create: CreateEventPhase): boolean {
+  const key = create.templateKey ?? null;
+  if (key !== null) return rows.some((row) => row.templateKey === key);
+  const name = create.name.trim().toLowerCase();
+  const room = create.spaceId ?? null;
+  return rows.some((row) => row.templateKey === null && row.name.trim().toLowerCase() === name
+    && (row.spaceId === null || row.spaceId === room));
+}
+
+/** A failure after a write that stood, named for the log and error monitoring
+ *  (the shape `reportFailureAfterWrite` takes in observability/report-failure.ts). */
+interface PhaseMoveFailureAfterWrite {
+  readonly event: string;
+  readonly message: string;
+  readonly fields: Readonly<Record<string, string>>;
+  readonly tags: Readonly<Record<string, string>>;
+}
+
+/** A change-feed row that could not be written after a move committed. The
+ *  move stands, so the answer does not change: reported to error monitoring
+ *  first, then logged, each under its own guard. The same signature and order
+ *  as `reportFailureAfterWrite`, which replaces it where that helper exists. */
+function reportPhaseMoveFeedFailure(logger: FastifyBaseLogger, err: unknown, failure: PhaseMoveFailureAfterWrite): void {
+  try {
+    captureBackgroundError(err, failure.tags);
+  } catch {
+    // Monitoring that fails must not change the answer either.
+  }
+  try {
+    logger.error({ event: failure.event, ...failure.fields, err }, failure.message);
+  } catch {
+    // Nor a log line that cannot be written.
+  }
+}
+
 export async function eventRoutes(server: FastifyInstance, opts: { db: Database }): Promise<void> {
   const { db } = opts;
 
@@ -533,6 +585,140 @@ export async function eventRoutes(server: FastifyInstance, opts: { db: Database 
       return reply.status(500).send({ error: "Failed to create event phase", code: "EVENT_PHASE_CREATE_FAILED" });
     }
     return reply.status(201).send({ data: serializePhase(phase) });
+  });
+
+  // A When ribbon marker move, saved whole or not at all. In one transaction
+  // under the event's row lock (the lock a phase edit and a Diary move take
+  // when it shifts phases), every phase named must be this event's and read
+  // exactly as the planner's copy held it, and the phase to make must not be
+  // there already; else nothing is written and the answer carries the phases
+  // as they stand. Then every room written into is held to the commit, as
+  // the phase routes hold it, and every write is made. The change feed gets
+  // the rows the one-by-one phase edits would have written, after the commit.
+  server.post("/:id/phase-moves", { preHandler: [authenticate] }, async (request, reply) => {
+    const params = EventIdParam.safeParse(request.params);
+    if (!params.success) return validationError(reply, params.error.issues);
+    if (!requireEventWriteRole(request, reply)) return;
+    const parsed = EventPhaseMoveSchema.safeParse(request.body);
+    if (!parsed.success) return validationError(reply, parsed.error.issues);
+    const eventRow = await requireEventWriteAccess(db, request, reply, params.data.id);
+    if (eventRow === null) return;
+    const { changes, create } = parsed.data;
+
+    const outcome = await db.transaction(async (tx) => {
+      const [held] = await tx.select({ id: events.id }).from(events)
+        .where(and(eq(events.id, eventRow.id), isNull(events.deletedAt))).limit(1).for("no key update");
+      if (held === undefined) return { kind: "gone" } as const;
+      const current = await tx.select().from(eventPhases).where(eq(eventPhases.eventId, eventRow.id)).orderBy(eventPhases.sortOrder);
+      const named: { readonly change: EventPhaseMoveChange; readonly row: EventPhaseRow }[] = [];
+      for (const change of changes) {
+        const row = current.find((candidate) => candidate.id === change.phaseId);
+        if (row === undefined) return { kind: "unknown_phase" } as const;
+        named.push({ change, row });
+      }
+      if (named.some(({ change, row }) => !readsAsHeld(row, change.before))) return { kind: "changed", phases: current } as const;
+      if (create !== undefined && makesSecondPhase(current, create)) return { kind: "exists", phases: current } as const;
+      // Every room written into is held before anything is written, so a
+      // room being deleted refuses the whole move (admin-venues-3).
+      const rooms = new Set<string>();
+      for (const { change } of named) if (change.write.spaceId !== null) rooms.add(change.write.spaceId);
+      const createRoom = create?.spaceId ?? null;
+      if (createRoom !== null) rooms.add(createRoom);
+      for (const room of [...rooms].sort()) {
+        if (!(await lockLiveRoom(tx, eventRow.venueId, room))) return { kind: "room_deleted" } as const;
+      }
+      const writtenAt = new Date();
+      for (const { change } of named) {
+        await tx.update(eventPhases).set({
+          startsAt: new Date(change.write.startsAt),
+          durationMinutes: change.write.durationMinutes,
+          spaceId: change.write.spaceId,
+          updatedAt: writtenAt,
+        }).where(eq(eventPhases.id, change.phaseId));
+      }
+      if (create !== undefined) {
+        await tx.insert(eventPhases).values({
+          eventId: eventRow.id,
+          spaceId: createRoom,
+          templateKey: create.templateKey ?? null,
+          name: create.name,
+          sortOrder: current.reduce((highest, row) => Math.max(highest, row.sortOrder), -1) + 1,
+          startsAt: dateOrNull(create.startsAt),
+          durationMinutes: create.durationMinutes,
+          guestCount: create.guestCount ?? null,
+          opsTasksCount: create.opsTasksCount,
+          reviewGatesCount: create.reviewGatesCount,
+          densityStatus: "not_checked",
+          densityLabel: "Density not checked",
+          staffConflictsStatus: "not_checked",
+          staffConflictsLabel: "Staff conflicts not checked",
+          notes: create.notes ?? null,
+        });
+      }
+      const saved = await tx.select().from(eventPhases).where(eq(eventPhases.eventId, eventRow.id)).orderBy(eventPhases.sortOrder);
+      return { kind: "saved", named, saved } as const;
+    });
+
+    if (outcome.kind === "gone") return reply.status(404).send({ error: "Event not found", code: "NOT_FOUND" });
+    if (outcome.kind === "unknown_phase") return reply.status(404).send({ error: "Event phase not found", code: "NOT_FOUND" });
+    if (outcome.kind === "room_deleted") return eventPhaseSpaceMismatch(reply);
+    if (outcome.kind === "changed") {
+      return reply.status(409).send({
+        error: "The event's phases changed after they were read. Nothing was saved.",
+        code: "EVENT_PHASES_CHANGED",
+        details: { phases: outcome.phases.map(serializePhase) },
+      });
+    }
+    if (outcome.kind === "exists") {
+      return reply.status(409).send({
+        error: "This event already has that phase. Nothing was saved.",
+        code: "EVENT_PHASE_EXISTS",
+        details: { phases: outcome.phases.map(serializePhase) },
+      });
+    }
+
+    // One row per phase whose time or room changed, as PATCH /event-phases/:id
+    // writes for a change of its times and of a room it had not got.
+    const actorRole = toEventPlanAudienceRole(request.user.role);
+    for (const { change, row } of outcome.named) {
+      const updated = outcome.saved.find((candidate) => candidate.id === row.id);
+      if (updated === undefined) continue;
+      const roomChanged = row.spaceId !== change.write.spaceId;
+      const timeChanged = row.startsAt?.getTime() !== Date.parse(change.write.startsAt) || row.durationMinutes !== change.write.durationMinutes;
+      const affectedSurfaces = changedSurfacesForPhasePatch({
+        ...(roomChanged ? { spaceId: change.write.spaceId } : {}),
+        ...(timeChanged ? { startsAt: change.write.startsAt, durationMinutes: change.write.durationMinutes } : {}),
+      });
+      if (affectedSurfaces.length === 0) continue;
+      try {
+        await recordEventPlanChange(db, {
+          eventId: eventRow.id,
+          venueId: eventRow.venueId,
+          actorUserId: request.user.id,
+          actorRole,
+          actorLabel: request.user.email,
+          sourceKind: "event",
+          sourceId: updated.id,
+          title: "Event phase updated",
+          summary: `${updated.name} phase changed: ${affectedSurfaces.join(", ").replace(/_/g, " ")}.`,
+          beforeSummary: `${row.name}, ${String(row.durationMinutes)} min`,
+          afterSummary: `${updated.name}, ${String(updated.durationMinutes)} min`,
+          affectedSurfaces,
+          audienceRoles: ["staff", "hallkeeper"],
+          riskLevel: requiresHallkeeperAcknowledgement(affectedSurfaces) ? "attention" : "info",
+          requiresHallkeeperAcknowledgement: requiresHallkeeperAcknowledgement(affectedSurfaces),
+          actionPath: `/ops/events/${eventRow.id}`,
+        });
+      } catch (error) {
+        reportPhaseMoveFeedFailure(request.log, error, {
+          event: "event_phase_move.change_feed_failed",
+          message: "A saved phase move's change-feed row was not written",
+          fields: { eventId: eventRow.id, phaseId: updated.id },
+          tags: { "event.id": eventRow.id, "phase_move.stage": "change_feed" },
+        });
+      }
+    }
+    return { data: { phases: outcome.saved.map(serializePhase) } };
   });
 
   server.post("/:id/scenarios", { preHandler: [authenticate] }, async (request, reply) => {

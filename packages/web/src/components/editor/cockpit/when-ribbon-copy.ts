@@ -83,6 +83,9 @@ export const RIBBON_COPY = {
   handleEnd: "Ends",
   handleSaved: "Phases saved.",
   handleFailed: "The phases could not be saved. The markers show the saved times.",
+  /** The same failure's first sentence alone, where the second would not be
+   *  true: the saved times are not known yet, or the move was not saved. */
+  handleNotSaved: "The phases could not be saved.",
   priceLine: (amount: string): string => `${amount} · the venue's current rate for this window`,
   priceNoSlot: "The venue's price sheet has no slot for this window. Ask the office for a price.",
   priceSameDayOnly: "A price is shown for same-day windows only.",
