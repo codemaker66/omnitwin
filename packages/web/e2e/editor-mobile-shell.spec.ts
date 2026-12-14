@@ -5,8 +5,8 @@ import type { BatchObjectInput } from "../src/api/configurations.js";
 declare global {
   interface Window {
     __venPerf?: { gl: WebGLRenderer | import("three/webgpu").WebGPURenderer; scene: Scene; camera: Camera };
-    /** Whether the planner's arrival, and its film, have been in the page at all since it loaded. */
-    __arrivalSeen?: { arrival: boolean; film: boolean };
+    /** Whether the planner's arrival, its lit still and its film have been in the page at all since it loaded. */
+    __arrivalSeen?: { arrival: boolean; still: boolean; film: boolean };
   }
 }
 
@@ -583,6 +583,11 @@ test.describe("Small phone canvas placement", () => {
     }), { message: "Close stays reachable after catalogue scrolling" }).toBe(true);
     await close.tap();
     await expect(catalogue).toBeHidden();
+    // Closed by touch, it opens by touch again, and a piece can be taken from it.
+    await add.tap();
+    await expect(catalogue).toBeVisible();
+    await table.tap();
+    await expect(page.getByTestId("mobile-planner-sheet")).toBeVisible();
   });
 
   test("a signed-out visitor places and saves a table through touch", async ({ page }, testInfo) => {
@@ -627,6 +632,10 @@ test.describe("Small phone canvas placement", () => {
     // cancel fades it over 90 ms. The wait also takes the next tap out of the double-tap window.
     await page.waitForTimeout(pastTheDoubleTapWindow);
     await expect(chairs.getByRole("button", { name: "Table only", exact: true })).toBeVisible();
+
+    // The question that outlived the tap is then answered on purpose, and goes.
+    await chairs.getByRole("button", { name: "Table only", exact: true }).tap();
+    await expect(chairs).toBeHidden();
   });
 
   test("a table set down after the seats question was cancelled is the only one saved", async ({ page }, testInfo) => {
@@ -652,15 +661,19 @@ test.describe("Small phone canvas placement", () => {
     expect(savedObjects.some((object) => object.id === MOCK_OBJECT.id)).toBe(true);
   });
 
-  /** Watches, from the page's first moment, for the planner's arrival and for its film. */
-  async function watchTheArrival(page: Page): Promise<() => Promise<{ arrival: boolean; film: boolean } | undefined>> {
+  /**
+   * Watches, from the page's first moment, for three things: the planner's arrival, the lit still it shows in place of
+   * its film where motion is reduced (the arrival's picture naming the Grand Hall's end still), and the film itself.
+   */
+  async function watchTheArrival(page: Page): Promise<() => Promise<{ arrival: boolean; still: boolean; film: boolean } | undefined>> {
     await page.addInitScript(() => {
-      const seen = { arrival: false, film: false };
+      const seen = { arrival: false, still: false, film: false };
       window.__arrivalSeen = seen;
       new MutationObserver(() => {
         if (document.querySelector('[data-testid="planner-threshold"]') !== null) seen.arrival = true;
+        if (document.querySelector('img.vv-arrival__plate--start[src*="/images/arrival/grand-hall-end-"]') !== null) seen.still = true;
         if (document.querySelector("video.vv-arrival__video") !== null) seen.film = true;
-      }).observe(document, { childList: true, subtree: true });
+      }).observe(document, { childList: true, subtree: true, attributes: true, attributeFilter: ["src"] });
     });
     return () => page.evaluate(() => window.__arrivalSeen);
   }
@@ -672,8 +685,10 @@ test.describe("Small phone canvas placement", () => {
     let savedObjects: readonly BatchObjectInput[] = [];
     const add = await openAsVisitor(page, (objects) => { savedObjects = objects; });
     const chairs = await tapTheFloorWithATable(page, testInfo, add);
-    // The arrival came, as a still: its film was never in the page.
-    expect(await arrivalSeen()).toEqual({ arrival: true, film: false });
+    // The arrival came and showed its picture as the lit still, its film was never in the page, and by the time a
+    // tap has landed it has gone.
+    expect(await arrivalSeen()).toEqual({ arrival: true, still: true, film: false });
+    await expect(page.getByTestId("planner-threshold")).toHaveCount(0);
     await page.waitForTimeout(pastTheDoubleTapWindow);
     await chairs.getByRole("button", { name: "Table only", exact: true }).tap();
     await expect(chairs).toBeHidden();
@@ -681,5 +696,7 @@ test.describe("Small phone canvas placement", () => {
     await expect.poll(() => savedObjects.length).toBe(2);
     expect(savedObjects.every((object) => object.assetDefinitionId === TABLE_ASSET_ID)).toBe(true);
     expect(savedObjects.some((object) => object.id === MOCK_OBJECT.id)).toBe(true);
+    // The confirmation has a reduced-motion entrance of its own.
+    await expect(page.getByRole("dialog")).toBeVisible();
   });
 });
