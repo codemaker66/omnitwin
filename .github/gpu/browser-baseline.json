@@ -1027,7 +1027,21 @@
     },
     {
       "date": "2026-12-14",
-      "reason": "Named guest seating and portraits on the guest list, in a browser: twelve pasted guests are seated at the room's 12-seat round table; twelve portrait files are matched to guests by file name, and a thirteenth file that names no guest is left unmatched, never guessed; the table's ring then shows twelve portraits kept on the device (each re-encoded to WebP or JPEG of at most 40 KB in IndexedDB), and switches to Names (a first name and an initial shows) and to the ivory card; a round table stops at 12 seats while a long table goes to 13 of 24; one click swaps two guests' seats and the swap survives a reload; the private Host & VIP guide draws its twelve portraits on screen and in print media, each decoded over its guest's monogram, while Covers holds no guest name and no picture; and deleting the list removes its record from the list store and every portrait of the plan from the portrait store. No request but the plan's own read leaves the page. Re-admitted on 14 December 2026, after the planner mobile-shell admission (T-876), when the case gained its print and list-store checks.",
+      "reason": "The arrival curtain on a saved layout's address holds until the layout's room is known (T-866, AL1): with the room's read held open while the canvas draws the plain fallback scene, the curtain stays up; once the read is let go, the known room's own frames lift it, and the arrival's announcer records that the gate lifted it, not the 16 s ceiling. The room is an uncaptured one, so no capture welcome takes the arrival over and the curtain is the one visitors meet.",
+      "sourceCommit": "f70f60c2876a67a00b0faf3f53d737337f441358",
+      "sourceFile": "packages/web/e2e/planner-arrival-curtain.spec.ts",
+      "sourceFileGitBlobSha256": "6e988e7cda44afd283c68ffc98a5eb87f6a3389e39f1b4b98f5f80189d2afb24",
+      "inventoryCommand": "pnpm --filter @omnitwin/web exec playwright test --list --project=chromium --update-snapshots=none --reporter=json",
+      "inventorySha256": "6484082fbb6ebb2eb13c355e98d51e21eb2fb2113f3199fa6b8ca63a254fd719",
+      "caseIds": [
+        "8d390f5dc479fa7de503-17a50ef44f09efb24c02"
+      ],
+      "expectedStatus": "passed",
+      "limits": "This is reviewed inventory admission, not execution evidence. This case was absent from sourceRunId, sourceReports and the earlier admissions. It answers the API by route mocks (house pattern) and holds one read open, so it proves when the curtain may lift on that address, not how long a real network or device takes. The listing carries its start time, so a re-listing reproduces this identity, not this hash."
+    },
+    {
+      "date": "2026-12-14",
+      "reason": "Named guest seating and portraits on the guest list, in a browser: twelve pasted guests are seated at the room's 12-seat round table; twelve portrait files are matched to guests by file name, and a thirteenth file that names no guest is left unmatched, never guessed; the table's ring then shows twelve portraits kept on the device (each re-encoded to WebP or JPEG of at most 40 KB in IndexedDB), and switches to Names (a first name and an initial shows) and to the ivory card; a round table stops at 12 seats while a long table goes to 13 of 24; one click swaps two guests' seats and the swap survives a reload; the private Host & VIP guide draws its twelve portraits on screen and in print media, each decoded over its guest's monogram, while Covers holds no guest name and no picture; and deleting the list removes its record from the list store and every portrait of the plan from the portrait store. No request but the plan's own read leaves the page. Re-admitted on 14 December 2026, after the planner mobile-shell (T-876) and arrival-curtain (T-866) admissions, when the case gained its print and list-store checks.",
       "sourceCommit": "ce713c0f80ad0cf4f57b5aa4f8100923d5191f2a",
       "sourceFile": "packages/web/e2e/guest-list-portraits.spec.ts",
       "sourceFileGitBlobSha256": "36b639a98ac25f6812aff81bb86f48f052005048637b558b8105b72c1820d066",
@@ -5903,6 +5917,16 @@
       "suitePath": [
         "editor-mobile-shell.spec.ts",
         "3D planner mobile shell"
+      ],
+      "project": "chromium",
+      "expectedStatus": "passed"
+    },
+    {
+      "id": "8d390f5dc479fa7de503-17a50ef44f09efb24c02",
+      "file": "planner-arrival-curtain.spec.ts",
+      "title": "holds the arrival curtain on a saved layout's address until its room is read, then lifts",
+      "suitePath": [
+        "planner-arrival-curtain.spec.ts"
       ],
       "project": "chromium",
       "expectedStatus": "passed"

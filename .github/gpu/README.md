@@ -1,7 +1,7 @@
 # Browser release verification
 
-The reviewed browser inventory has 457 cases. Eight hosted CPU shards execute
-452 cases; the five Twin performance cases execute on the existing RTX 4090
+The reviewed browser inventory has 458 cases. Eight hosted CPU shards execute
+453 cases; the five Twin performance cases execute on the existing RTX 4090
 through WSL D3D12. The final hosted job reconciles every case against the
 reviewed inventory, including the original skips and expected failures.
 
@@ -276,9 +276,18 @@ with their ids. One case is new, for a visitor who asks for reduced motion
 (`editor-mobile-shell.spec.ts`); this changes the inventory from 450 to 456
 and the CPU partition from 445 to 451.
 
+On 14 December 2026 one ordinary case is admitted in a new spec for the
+planner's arrival curtain (T-866, AL1), placed after the last admission above.
+On a saved layout's address the curtain stays up while the layout's room is
+still being read, though the canvas already draws the plain fallback scene,
+and the known room's own frames lift it once the read is let go
+(`planner-arrival-curtain.spec.ts`). The room is an uncaptured one, so no
+capture welcome takes the arrival over. This changes the inventory from
+456 to 457 and the CPU partition from 451 to 452.
+
 On 10 December 2026 one ordinary case is admitted in a new spec for named
 guest seating and portraits on the guest list, and re-admitted on 14 December,
-after the planner mobile-shell admission (T-876), when it gained its print and
+placed after the last admission above, when it gained its print and
 list-store checks: twelve guests are seated at a 12-seat round table, their
 portrait files are matched by name while a file that names no guest is never
 guessed, the table's ring shows the portraits kept on the device and switches
@@ -287,8 +296,8 @@ swaps two seats and the swap survives a reload, the Host & VIP guide draws its
 twelve portraits on screen and in print media, each decoded over its guest's
 monogram, while Covers holds no name or picture, and deleting the list removes
 its record and every portrait of the plan from the device
-(`guest-list-portraits.spec.ts`); this changes the inventory from 456 to 457
-and the CPU partition from 451 to 452.
+(`guest-list-portraits.spec.ts`); this changes the inventory from 457 to 458
+and the CPU partition from 452 to 453.
 
 The 30 September admission follows Blake's replacement of the Craft quiz with
 The Amissing Book (T-641). The old quiz's 26 threshold, questionnaire and result

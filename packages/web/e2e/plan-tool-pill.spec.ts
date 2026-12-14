@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { settleCockpit, stubPlannerBootstrap } from "./support/plan-bootstrap.js";
+import { settleCockpit, stubPlannerBootstrap, waitForCurtainGone } from "./support/plan-bootstrap.js";
 
 // ---------------------------------------------------------------------------
 // Stage S2 — the hands (T-562).
@@ -60,6 +60,9 @@ test.describe("Stage S2 — the tool pill and the clearance ring", () => {
         { timeout: 90_000, message: "waiting for the room resolve to settle" },
       )
       .toBe("fallback");
+    // A click lands once the curtain lets the pointer through, as its dissolve begins; its keys stay held until
+    // it has gone. Wait for that, so the Escape ladder below is the planner's.
+    await waitForCurtainGone(page);
 
     // The pill: four hands, Select in hand.
     const pill = page.getByTestId("planner-tool-pill");

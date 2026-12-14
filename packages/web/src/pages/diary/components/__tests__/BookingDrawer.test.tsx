@@ -210,6 +210,18 @@ describe("BookingDrawer — edit completeness (T-619)", () => {
     expect(within(detail).getByText("120")).toBeTruthy();
   });
 
+  it("leaves the Guests row out while nobody has stated a count, and shows a stated one", () => {
+    // An event holds 0 until someone gives a count: 0 is not a count of guests.
+    renderEdit(booking({ eventName: "Chamber dinner", guestCount: 0 }));
+    const unstated = screen.getByLabelText("Booking summary");
+    expect(within(unstated).queryByText("Guests")).toBeNull();
+    expect(within(unstated).queryByText("0")).toBeNull();
+    cleanup();
+    renderEdit(booking({ eventName: "Chamber dinner", guestCount: 1 }));
+    const stated = screen.getByLabelText("Booking summary");
+    expect(within(stated).getByText("Guests").nextElementSibling?.textContent).toBe("1");
+  });
+
   it("says the absence out loud when there is no owner and no client", () => {
     renderEdit(booking());
     const detail = screen.getByLabelText("Booking summary");
