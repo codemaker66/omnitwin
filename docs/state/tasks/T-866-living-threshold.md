@@ -62,7 +62,7 @@ Since 14 December 2026 it starts none of the Grand Hall's survey files. The plan
 
 ## Done in part 1
 
-- **AL1's browser case** (`e2e/planner-arrival-curtain.spec.ts`). It fails on master and passes on this branch, on the dev server's path and with splats refused as on a product host, and it asserts that the gate, not the ceiling, lifted the curtain.
+- **AL1's browser case** (`e2e/planner-arrival-curtain.spec.ts`). It fails on master and passes on this branch, on the dev server's path and with splats refused as on a product host, and it asserts that the gate, not the ceiling, lifted the curtain. Its 4 s hold runs while the 16 s ceiling is counting, so it was timed on the slowest hosted runners on 14 December 2026: in 40 runs there, eight of them on a dev server just started, the ceiling's start to the lift took at most 7.5 s, every lift was the gate's, and the whole case took at most 16.1 s.
 - **The tests of the ledger's item 5 for part 1**, split by the release lead's ruling of 14 December 2026:
   - the scene's side of the gate: the room term, frames from before a change, a pending precompile, a new renderer, a surveyed room, and the fallback after a failed read;
   - the Grand Hall's path through the scene: its surfaces from partial to settled, a capture owed and then taken, the 1.8 s grace on a stall, and no wait where no light is live;
