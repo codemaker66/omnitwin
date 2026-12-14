@@ -634,3 +634,78 @@ test.describe("Small phone canvas placement", () => {
     await testInfo.attach("small-phone-placed-table", { body: await page.screenshot(), contentType: "image/png" });
   });
 });
+
+// T-876 probe only: the planner's arrival under the CPU profiler, from the canvas showing to two seconds after the
+// first press, split at the moment the curtain stops covering the first target. Never to be merged.
+interface T876Node { readonly id: number; readonly callFrame: { readonly functionName: string; readonly url: string; readonly lineNumber: number }; readonly children?: readonly number[] }
+interface T876Profile { readonly nodes: readonly T876Node[]; readonly samples?: readonly number[]; readonly timeDeltas?: readonly number[]; readonly startTime: number; readonly endTime: number }
+interface T876Frames { readonly boxes: ReadonlyArray<readonly [number, string]>; readonly events: ReadonlyArray<readonly [number, string]>; readonly long: ReadonlyArray<readonly [number, number]>; readonly canvasAt: number | null }
+
+function t876Windows(profile: T876Profile, startedAtMs: number, liftAtMs: number): unknown {
+  const byId = new Map(profile.nodes.map((node) => [node.id, node]));
+  const parent = new Map<number, number>();
+  for (const node of profile.nodes) for (const child of node.children ?? []) parent.set(child, node.id);
+  const label = (node: T876Node): string => {
+    const short = node.callFrame.url.split("?")[0]?.split("/").slice(-2).join("/") ?? "";
+    return `${node.callFrame.functionName === "" ? "(anonymous)" : node.callFrame.functionName} @ ${short}:${String(node.callFrame.lineNumber + 1)}`;
+  };
+  const fileOf = (node: T876Node): string => node.callFrame.url === "" ? node.callFrame.functionName : (node.callFrame.url.split("?")[0]?.split("/").slice(-3).join("/") ?? "");
+  // The deepest frame of the app's own source on a sample's stack: who asked for the work.
+  const owner = (id: number): string => {
+    for (let at: number | undefined = id; at !== undefined; at = parent.get(at)) {
+      const node = byId.get(at);
+      if (node !== undefined && node.callFrame.url.includes("/src/")) return label(node);
+    }
+    const node = byId.get(id);
+    return node === undefined ? "?" : `[no app frame] ${node.callFrame.functionName}`;
+  };
+  const names = ["covered", "three seconds from the lift", "after that"] as const;
+  const windows = names.map(() => ({ ms: 0, self: new Map<string, number>(), files: new Map<string, number>(), owners: new Map<string, number>() }));
+  let clock = 0;
+  (profile.samples ?? []).forEach((id, index) => {
+    const delta = (profile.timeDeltas ?? [])[index] ?? 0;
+    clock += delta;
+    const pageMs = startedAtMs + clock / 1000;
+    const which = pageMs < liftAtMs ? 0 : pageMs < liftAtMs + 3000 ? 1 : 2;
+    const node = byId.get(id);
+    const into = windows[which];
+    if (node === undefined || into === undefined) return;
+    into.ms += delta / 1000;
+    into.self.set(label(node), (into.self.get(label(node)) ?? 0) + delta / 1000);
+    into.files.set(fileOf(node), (into.files.get(fileOf(node)) ?? 0) + delta / 1000);
+    into.owners.set(owner(id), (into.owners.get(owner(id)) ?? 0) + delta / 1000);
+  });
+  const top = (map: Map<string, number>, count: number): ReadonlyArray<readonly [string, number]> =>
+    [...map].sort((a, b) => b[1] - a[1]).slice(0, count).map(([name, ms]) => [name, Math.round(ms)] as const);
+  return windows.map((into, index) => ({ window: names[index], ms: Math.round(into.ms), self: top(into.self, 22), files: top(into.files, 14), owners: top(into.owners, 18) }));
+}
+
+for (const size of [{ name: "desktop", width: 1280, height: 800, first: "More planner tools" }, { name: "phone", width: 320, height: 568, first: "Add" }] as const) {
+  test(`T-876 probe: the ${size.name} arrival under the profiler`, async ({ page }, testInfo) => {
+    test.setTimeout(150_000);
+    await page.setViewportSize({ width: size.width, height: size.height });
+    await mockPlannerApis(page);
+    await page.goto(`/plan/${CONFIG_ID}`);
+    await page.waitForSelector("canvas", { timeout: 30_000 });
+    const client = await page.context().newCDPSession(page);
+    await client.send("Profiler.enable");
+    await client.send("Profiler.setSamplingInterval", { interval: 1000 });
+    const startedAtMs = await page.evaluate(() => performance.now());
+    await client.send("Profiler.start");
+    await page.getByRole("button", { name: size.first, exact: true }).first().click({ timeout: 90_000 });
+    await page.waitForTimeout(2000);
+    const { profile } = await client.send("Profiler.stop") as unknown as { profile: T876Profile };
+    const frames = await page.evaluate(() => (window as unknown as { __t876frames?: T876Frames }).__t876frames ?? null);
+    const fs = await import("node:fs");
+    fs.writeFileSync(testInfo.outputPath(`t876-arrival-${size.name}.cpuprofile`), JSON.stringify(profile));
+    if (frames === null) throw new Error("no page record: run with T876_FRAMES");
+    const key = size.first === "Add" ? "add" : "more";
+    const press = frames.events.find(([, type]) => type === "pointerdown")?.[0] ?? Number.POSITIVE_INFINITY;
+    let liftAtMs = frames.canvasAt ?? 0;
+    frames.boxes.forEach(([at, state], index) => {
+      const mine = new RegExp(`${key}\\[([^\\]]*)\\]`, "u").exec(state)?.[1] ?? "none";
+      if (at <= press && mine !== "none" && !mine.includes("top:itself")) liftAtMs = frames.boxes[index + 1]?.[0] ?? liftAtMs;
+    });
+    fs.appendFileSync("t876-profile.ndjson", `${JSON.stringify({ size: size.name, startedAtMs, liftAtMs, press, canvasAt: frames.canvasAt, long: frames.long, windows: t876Windows(profile, startedAtMs, liftAtMs) })}\n`);
+  });
+}
