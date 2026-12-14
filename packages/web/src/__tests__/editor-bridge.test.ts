@@ -337,15 +337,20 @@ describe("EditorBridge component", () => {
       useAuthStore.getState().setUser({ id: "client-1", email: "client@example.test", name: "Client", role: "client", platformRole: "none", venueId: null });
       const { pieceId, unmountBridge } = await bridgeOverSavedLayout();
       useEditorStore.setState({ isPublicPreview: false });
-      // The server takes the save and answers with the row it now holds.
-      vi.mocked(configApi.authBatchSave).mockImplementation((_configId, batch, expectedRevision) => Promise.resolve({
-        revision: expectedRevision + 1,
-        objects: batch.map((piece, index) => ({
-          id: piece.id ?? `stored-${String(index)}`, configurationId: "cfg-2d", assetDefinitionId: piece.assetDefinitionId,
-          positionX: String(piece.positionX), positionY: String(piece.positionY), positionZ: String(piece.positionZ),
-          rotationX: String(piece.rotationX), rotationY: String(piece.rotationY), rotationZ: String(piece.rotationZ),
-          scale: String(piece.scale), sortOrder: piece.sortOrder, metadata: piece.metadata ?? null,
-        })),
+      // The server takes the save, and answers with the row it now holds only when the test lets it.
+      let landTheSave: (() => void) | undefined;
+      vi.mocked(configApi.authBatchSave).mockImplementation((_configId, batch, expectedRevision) => new Promise((resolve) => {
+        landTheSave = (): void => {
+          resolve({
+            revision: expectedRevision + 1,
+            objects: batch.map((piece, index) => ({
+              id: piece.id ?? `stored-${String(index)}`, configurationId: "cfg-2d", assetDefinitionId: piece.assetDefinitionId,
+              positionX: String(piece.positionX), positionY: String(piece.positionY), positionZ: String(piece.positionZ),
+              rotationX: String(piece.rotationX), rotationY: String(piece.rotationY), rotationZ: String(piece.rotationZ),
+              scale: String(piece.scale), sortOrder: piece.sortOrder, metadata: piece.metadata ?? null,
+            })),
+          });
+        };
       }));
       vi.mocked(configApi.getConfig).mockResolvedValue({ id: "cfg-2d", spaceId: "space-1", venueId: "venue-1", userId: "client-1",
         name: "cfg-2d", isPublicPreview: false, revision: 2, metadata: null });
@@ -353,9 +358,14 @@ describe("EditorBridge component", () => {
       vi.useFakeTimers();
       try {
         act(() => { useEditorStore.getState().updateObject(pieceId, { positionX: 3, positionZ: 2 }); });
-        // The save's pause, then the pause the review waits for the pinches to stay still.
-        await vi.advanceTimersByTimeAsync(3000 + GANGWAY_RECORD_DELAY_MS + 100);
+        // The save's pause and the pause the review waits for the pinches to stay still, whichever is longer.
+        await vi.advanceTimersByTimeAsync(Math.max(3000, GANGWAY_RECORD_DELAY_MS) + 100);
         expect(configApi.authBatchSave).toHaveBeenCalledTimes(1);
+        // The review waits for that save, so that its items name saved pieces: nothing is read while it is out.
+        expect(configApi.getConfig).not.toHaveBeenCalled();
+        if (landTheSave === undefined) throw new Error("the save was not sent");
+        landTheSave();
+        await vi.advanceTimersByTimeAsync(100);
         // The review stored with the layout is read, to be compared with the pinches as they now are and written
         // if it differs. Here the room has no pinch and none is stored, so nothing is written.
         expect(configApi.getConfig).toHaveBeenCalledWith("cfg-2d");

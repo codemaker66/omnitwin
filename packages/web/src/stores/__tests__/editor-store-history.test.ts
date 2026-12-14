@@ -421,6 +421,31 @@ describe("coalescing", () => {
     expect(useActionLogStore.getState().entries).toHaveLength(2);
   });
 
+  it("closes the step as the save starts, so a frame made while the save is still out begins the next step", async () => {
+    seedEditor([editorObj("a")]);
+    useActionLogStore.getState().reset();
+    beginActionLogForConfig("cfg-1");
+    let acknowledge: ((value: configApi.BatchSaveResponse) => void) | undefined;
+    vi.mocked(configApi.publicBatchSave).mockImplementation(() => new Promise((resolve) => { acknowledge = resolve; }));
+    store().updateObject("a", { positionX: 1 });
+    now += 500;
+    const saving = store().saveToServer();
+    const sent = vi.mocked(configApi.publicBatchSave).mock.calls[0]?.[1][0];
+    if (acknowledge === undefined || sent === undefined) throw new Error("Missing save request");
+    // The drag goes on while the save is out, then after it has landed.
+    now += 100;
+    store().updateObject("a", { positionX: 2 });
+    acknowledge({ revision: 2, objects: [toPlaced(sent, "a")] });
+    expect(await saving).toBe(true);
+    now += 100;
+    store().updateObject("a", { positionX: 3 });
+
+    expect(store().history.past.map((step) => step.updated[0])).toMatchObject([
+      { before: { positionX: 0 }, after: { positionX: 1 } },
+      { before: { positionX: 1 }, after: { positionX: 3 } },
+    ]);
+  });
+
   it("preserves an open drag and its log when an earlier save remaps local IDs", async () => {
     seedEditor([editorObj("local-a")]);
     useActionLogStore.getState().reset();
