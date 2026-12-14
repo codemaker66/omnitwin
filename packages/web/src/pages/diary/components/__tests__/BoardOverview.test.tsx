@@ -23,7 +23,7 @@ describe("BoardOverview", () => {
     const card = screen.getByRole("button", { name: /Arrival and audiovisual accessibility briefing — Confirmed, 09:00–09:15/ });
     expect(screen.getByText(entry.title)).toBeDefined();
     expect(screen.getByText("09:00–09:15")).toBeDefined();
-    expect(card.getAttribute("aria-label")).toContain("0 guests");
+    expect(card.getAttribute("aria-label")).not.toContain("guests");
     expect(card.getAttribute("title")).toContain(entry.title);
     fireEvent.click(card); fireEvent.keyDown(card, { key: "Enter" }); fireEvent.keyDown(card, { key: " " });
     expect(onOpenBooking.mock.calls).toEqual([[entry], [entry], [entry]]);
@@ -31,6 +31,20 @@ describe("BoardOverview", () => {
     expect(document.querySelector("[data-diary-lane]")).toBeNull();
     expect(document.querySelector("img")).toBeNull();
   });
+  it("leaves a guest count nobody has stated off the card, and says a stated one", () => {
+    // An event holds 0 until someone gives a count: 0 is not a count of guests.
+    const unstated = { ...entry, id: "unstated", clientName: "Fiona MacLeod", guestCount: 0 };
+    const stated = { ...entry, id: "stated", clientName: "Fiona MacLeod", guestCount: 120, startsAt: "2026-09-08T08:00:00Z", endsAt: "2026-09-08T08:15:00Z" };
+    render(<BoardOverview rooms={rooms} entries={[unstated, stated]} range={range} nowMs={range.fromMs}
+      conflictSeverity={new Map()} onOpenBooking={vi.fn()} onOpenDay={vi.fn()} />);
+    const card = (id: string): Element | null => document.querySelector(`[data-booking-id='${id}']`);
+    const dot = " · ";
+    expect(card("unstated")?.getAttribute("title")).toBe([entry.title, "09:00–09:15", "Confirmed", "Fiona MacLeod"].join(dot));
+    expect(card("unstated")?.getAttribute("aria-label")).toMatch(/, Fiona MacLeod$/u);
+    expect(card("stated")?.getAttribute("title")).toBe([entry.title, "09:00–09:15", "Confirmed", "Fiona MacLeod", "120 guests"].join(dot));
+    expect(card("stated")?.getAttribute("aria-label")).toMatch(/, Fiona MacLeod, 120 guests$/u);
+  });
+
   it("says a viewing as a viewing on its own quiet card, with no option or decision (migration 0100)", () => {
     const viewing = { ...entry, id: "show", kind: "viewing" as const, state: "viewing" as const, title: "Fraser show-round",
       eventType: null, decisionAt: "2026-09-08T11:00:00Z", startsAt: "2026-09-08T10:00:00Z", endsAt: "2026-09-08T11:00:00Z" };
