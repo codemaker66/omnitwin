@@ -140,6 +140,11 @@ jobs:
           -g "tablet portrait keeps a roomy planner layout|desktop keeps keyboard shortcut hints|hint on keyboard focus|hint whole beside|catalogue keeps Close within reach|places and saves a table through touch|opens the seats question|seats question was cancelled|asks for reduced motion"
           --repeat-each=4 --retries=0 --trace=off --output=test-results-split
 
+      - name: What the software renderer supports
+        continue-on-error: true
+        working-directory: packages/web
+        run: xvfb-run --auto-servernum pnpm exec playwright test e2e/t876-webgl.spec.ts --retries=0 --trace=off --output=test-results-webgl
+
       - name: Upload the step times
         if: always()
         uses: actions/upload-artifact@v4
