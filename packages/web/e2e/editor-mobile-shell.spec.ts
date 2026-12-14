@@ -1,6 +1,7 @@
 import { expect, test, type Locator, type Page, type TestInfo } from "@playwright/test";
 import type { Camera, Mesh, Scene, WebGLRenderer } from "three";
 import type { BatchObjectInput } from "../src/api/configurations.js";
+import { waitForCurtainGone } from "./support/plan-bootstrap.js";
 
 declare global {
   interface Window {
@@ -301,6 +302,8 @@ test.describe("3D planner mobile shell", () => {
       await expect(catalogue).toBeHidden();
       await expect(add).toBeFocused();
       await add.click();
+      // The clicks above landed once the curtain let the pointer through; its keys stay held through the dissolve.
+      await waitForCurtainGone(page);
       await catalogue.getByRole("textbox", { name: "Search furniture" }).focus();
       await page.keyboard.press("Escape");
       await expect(catalogue).toBeHidden();
@@ -417,6 +420,8 @@ test.describe("3D planner mobile shell", () => {
     await tabTo(page, rotate);
     await expect(card.getByText("Q / E", { exact: true })).toBeInViewport({ ratio: 1 });
     await expectCardBesideToolbar(card, toolbar, "left");
+    // The clicks above landed once the curtain let the pointer through; its keys stay held through the dissolve.
+    await waitForCurtainGone(page);
     // Escape takes the card down and nothing else: the piece stays selected, Rotate keeps focus...
     await page.keyboard.press("Escape");
     await expect(card).toHaveCount(0);

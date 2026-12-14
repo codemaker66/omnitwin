@@ -48,8 +48,12 @@ interface HallViewState {
   readonly activePreset: HallViewPreset | null;
   /** The drawn hall's surveyed surfaces arriving, while it is mounted. */
   readonly surfaces: HallSurfacesProgress | null;
-  /** Whether the room's initial reflection cube capture (or fallback) has settled. */
-  readonly reflectionCaptured: boolean;
+  /**
+   * The drawn hall's reflections: none planned on this device (no live light), a capture owed for what is drawn
+   * (on mount, and after each surface arrives or the light changes), or the last owed capture taken. The arrival
+   * waits while one is owed, so it never lifts onto reflections of the room before its photographs arrived.
+   */
+  readonly reflection: HallReflection;
   /**
    * Set by a planner screen that shows the hall as a stage (hall-stage.ts):
    * its Room view is that one picture, and `skyPx` at the canvas's top are
@@ -73,10 +77,23 @@ interface HallViewState {
   readonly clearViewRequest: (nonce: number) => void;
   readonly setActivePreset: (preset: HallViewPreset | null) => void;
   readonly startSurfaces: (total: number) => void;
+  /**
+   * A surface settled: counted, and, if it arrived, a capture owed for it in the SAME update (nothing is owed where
+   * no reflections are planned). The arrival can never read the surfaces settled beside reflections of the room
+   * without that surface, whatever order the hall's callbacks run in.
+   */
   readonly settleSurface: (loaded: boolean) => void;
-  readonly setReflectionCaptured: (captured: boolean) => void;
+  /** Whether this device's hall draws reflections at all: planned starts owing one, not planned has none. */
+  readonly planReflections: (planned: boolean) => void;
+  /** A capture is owed for what is now drawn (nothing changes where none are planned). */
+  readonly oweReflection: () => void;
+  /** The owed capture was taken, or failed and the previous one stands (nothing changes where none are planned). */
+  readonly takeReflection: () => void;
   readonly endSurfaces: () => void;
 }
+
+/** The drawn hall's reflections, as the arrival reads them (HallViewState.reflection). */
+export type HallReflection = "none" | "owed" | "current";
 
 const MOOD_STORAGE_KEY = "venviewer.hall-mood.v1";
 const MOODS: readonly HallMoodName[] = ["daylight", "evening", "candlelight"];
@@ -95,7 +112,7 @@ export const useHallViewStore = create<HallViewState>()((set, get) => ({
   viewRequest: null,
   activePreset: "room",
   surfaces: null,
-  reflectionCaptured: false,
+  reflection: "none",
   stage: null,
   stagePhase: "off",
   stagePoses: null,
@@ -119,14 +136,31 @@ export const useHallViewStore = create<HallViewState>()((set, get) => ({
     if (get().viewRequest?.nonce === nonce) set({ viewRequest: null });
   },
   setActivePreset: (preset) => { set({ activePreset: preset }); },
-  startSurfaces: (total) => { set({ surfaces: { total, loaded: 0, failed: 0 }, reflectionCaptured: false }); },
+  // The reflections belong to the hall's environment (GrandHallModel), not to its surfaces: starting the surfaces
+  // never clears them, or a device with none planned would wait out the arrival's grace on every open.
+  startSurfaces: (total) => { set({ surfaces: { total, loaded: 0, failed: 0 } }); },
   settleSurface: (loaded) => {
-    const surfaces = get().surfaces;
-    if (surfaces === null || surfaces.loaded + surfaces.failed >= surfaces.total) return;
-    set({ surfaces: loaded ? { ...surfaces, loaded: surfaces.loaded + 1 } : { ...surfaces, failed: surfaces.failed + 1 } });
+    const { surfaces, reflection } = get();
+    // An arriving surface changes what the light falls on; a failed one changes nothing that is drawn.
+    const owed = loaded && reflection === "current" ? "owed" : reflection;
+    if (surfaces === null || surfaces.loaded + surfaces.failed >= surfaces.total) {
+      if (owed !== reflection) set({ reflection: owed });
+      return;
+    }
+    set({
+      surfaces: loaded ? { ...surfaces, loaded: surfaces.loaded + 1 } : { ...surfaces, failed: surfaces.failed + 1 },
+      reflection: owed,
+    });
   },
-  setReflectionCaptured: (reflectionCaptured) => {
-    if (get().reflectionCaptured !== reflectionCaptured) set({ reflectionCaptured });
+  planReflections: (planned) => {
+    const reflection = planned ? "owed" : "none";
+    if (get().reflection !== reflection) set({ reflection });
   },
-  endSurfaces: () => { set({ surfaces: null, reflectionCaptured: false }); },
+  oweReflection: () => {
+    if (get().reflection === "current") set({ reflection: "owed" });
+  },
+  takeReflection: () => {
+    if (get().reflection === "owed") set({ reflection: "current" });
+  },
+  endSurfaces: () => { set({ surfaces: null }); },
 }));
