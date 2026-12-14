@@ -21,7 +21,10 @@ const early = vi.hoisted(() => ({ starts: [] as { readonly urls: readonly string
 
 vi.mock("../hall-survey-early.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../hall-survey-early.js")>()),
-  startHallSurveyFiles: (urls: readonly string[], options?: unknown) => { early.starts.push({ urls, options }); },
+  startHallSurveyFiles: (urls: readonly string[], options?: unknown): number => {
+    early.starts.push({ urls, options });
+    return urls.length;
+  },
 }));
 
 vi.mock("../hall-finish.js", async (importOriginal) => ({

@@ -139,6 +139,16 @@ describe("the survey on a light arrival", () => {
 });
 
 describe("following a pending verdict", () => {
+  it("starts nothing, and marks nothing, when the hall has asked for its files itself before the verdict settles", () => {
+    linkIs("pending");
+    page.survey.followLightArrivalSurvey(0.5);
+    for (const url of page.survey.lightArrivalSurveyFiles(0.5)) expect(page.early.takeHallSurveyFile(url)).toBeNull();
+    settle("light");
+    expect(requests).toEqual([]);
+    expect(marks()).toEqual([]);
+    expect(page.survey.lightArrivalSurveyStarted()).toBe("none");
+  });
+
   it("starts the survey when the verdict settles light", () => {
     linkIs("pending");
     page.survey.followLightArrivalSurvey(0.5);

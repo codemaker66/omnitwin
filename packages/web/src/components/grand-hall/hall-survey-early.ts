@@ -23,6 +23,8 @@ interface EarlyFile {
 
 const early = new Map<string, EarlyFile>();
 const taken = new Set<string>();
+/** Every URL started early in this page, whatever became of it. */
+const requested = new Set<string>();
 
 export interface HallSurveyStart {
   /**
@@ -37,11 +39,14 @@ export interface HallSurveyStart {
  * Starts each URL not already started or taken, in order, at low priority
  * unless told otherwise, with the credentials three's ImageBitmapLoader uses.
  * A failure is dropped, not held, so a later start or the hall itself fetches
- * the file again.
+ * the file again. Returns how many it started.
  */
-export function startHallSurveyFiles(urls: readonly string[], { priority = "low" }: HallSurveyStart = {}): void {
+export function startHallSurveyFiles(urls: readonly string[], { priority = "low" }: HallSurveyStart = {}): number {
+  let started = 0;
   for (const url of urls) {
     if (early.has(url) || taken.has(url)) continue;
+    started += 1;
+    requested.add(url);
     const file: EarlyFile = {
       body: fetch(url, { credentials: "same-origin", priority }).then((response) => {
         if (!response.ok) throw new Error(`Grand Hall survey file ${url}: HTTP ${String(response.status)}`);
@@ -58,12 +63,21 @@ export function startHallSurveyFiles(urls: readonly string[], { priority = "low"
       () => { if (early.get(url) === file) early.delete(url); },
     );
   }
+  return started;
 }
 
-/** The early download of exactly this URL, given once; null when there is none. */
+/**
+ * The early download of exactly this URL, given once; null when there is
+ * none. The hall then fetches the file itself, so one never started early is
+ * taken all the same: a start that comes later (a route start or a light
+ * arrival waiting on the link verdict) would only download it a second time.
+ */
 export function takeHallSurveyFile(url: string): Promise<Blob> | null {
   const file = early.get(url);
-  if (file === undefined) return null;
+  if (file === undefined) {
+    if (!requested.has(url)) taken.add(url);
+    return null;
+  }
   early.delete(url);
   taken.add(url);
   if (file.release !== null) clearTimeout(file.release);
@@ -75,4 +89,5 @@ export function resetHallSurveyEarlyForTests(): void {
   for (const file of early.values()) if (file.release !== null) clearTimeout(file.release);
   early.clear();
   taken.clear();
+  requested.clear();
 }

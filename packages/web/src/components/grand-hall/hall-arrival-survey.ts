@@ -45,7 +45,8 @@ export function startLightArrivalSurvey(photoQuality: number): LightArrivalSurve
   if (started !== "none") return started;
   if (readArrivalLink() !== "light") return "none";
   if (!isThresholdCovering(usePlannerArrivalStore.getState().phase)) return "none";
-  startHallSurveyFiles(lightArrivalSurveyFiles(photoQuality), { priority: "high" });
+  // None started means the hall has asked for every file itself already.
+  if (startHallSurveyFiles(lightArrivalSurveyFiles(photoQuality), { priority: "high" }) === 0) return "none";
   started = "relief+photos";
   if (typeof performance !== "undefined" && typeof performance.mark === "function") {
     performance.mark(SURVEY_LIGHT_START_MARK, { detail: { files: started, photoQuality } });
