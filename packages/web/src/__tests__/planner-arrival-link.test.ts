@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { clearRememberedArrivalRoomsForTests, rememberArrivalRoom } from "../components/shared/arrival-media.js";
 import { ARRIVAL_LINK_EVENT, readArrivalLink } from "../lib/arrival-link.js";
 import { injectHomeRoutePreload } from "../lib/home-route-preload-plugin.js";
@@ -175,6 +175,18 @@ function verdict(): { readonly link: string | undefined; readonly reason: string
   const data = document.documentElement.dataset;
   return { link: data.arrivalLink, reason: data.arrivalLinkReason, rate: data.arrivalLinkRate };
 }
+
+// Every engine the planner supports preloads a plate by its srcset (Safari from 17.2); happy-dom has no imageSrcset.
+beforeAll(() => {
+  Object.defineProperty(HTMLLinkElement.prototype, "imageSrcset", {
+    configurable: true,
+    get(this: HTMLLinkElement): string { return this.getAttribute("imagesrcset") ?? ""; },
+  });
+});
+
+afterAll(() => {
+  Reflect.deleteProperty(HTMLLinkElement.prototype, "imageSrcset");
+});
 
 beforeEach(() => {
   vi.useFakeTimers({ now: NAVIGATION_START });
@@ -461,6 +473,18 @@ describe("the link verdict at its deadline", () => {
     expect(verdict().link).toBe("pending");
     advanceTo(4_000);
     expect(verdict()).toEqual({ link: "light", reason: "poster-late", rate: undefined });
+  });
+
+  it("has no plate to call late where the engine cannot preload one by its srcset (Safari before 17.2)", () => {
+    const imageSrcset = Object.getOwnPropertyDescriptor(HTMLLinkElement.prototype, "imageSrcset");
+    Reflect.deleteProperty(HTMLLinkElement.prototype, "imageSrcset");
+    try {
+      boot();
+      advanceTo(4_000);
+      expect(verdict()).toEqual({ link: "full", reason: "no-reading", rate: undefined });
+    } finally {
+      if (imageSrcset !== undefined) Object.defineProperty(HTMLLinkElement.prototype, "imageSrcset", imageSrcset);
+    }
   });
 
   it("reads resource timing at the deadline, so a plate whose load event is late is judged by its rate", () => {

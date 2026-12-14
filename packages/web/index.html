@@ -125,6 +125,9 @@
               var FULL_MIN_BYTES = 40960, LIGHT_MIN_BYTES = 153600, FULL_SURE_BYTES = 262144;
               var STORE = "venviewer.arrival.light.v1", PLATE = "/images/arrival/grand-hall-";
               var link = "pending", observer = null, deadline = 0, plateLoaded = false;
+              // An engine without imagesrcset on a preload (Safari before 17.2)
+              // fetches nothing for it: no plate is on its way to be late.
+              var plateAsked = "imageSrcset" in posterPreload;
               var settle = function (verdict, reason, measured) {
                 if (link !== "pending") return;
                 var rate = measured === null ? null : Math.round(measured);
@@ -153,7 +156,7 @@
               var judge = function (atDeadline) {
                 if (link !== "pending") return;
                 if (typeof performance.getEntriesByType !== "function") {
-                  if (plateLoaded) unread(); else if (atDeadline) settle("light", "poster-late", null);
+                  if (plateLoaded || (atDeadline && !plateAsked)) unread(); else if (atDeadline) settle("light", "poster-late", null);
                   return;
                 }
                 var entries = performance.getEntriesByType("resource"), site = location.origin + "/", plate = location.origin + PLATE;
@@ -194,7 +197,8 @@
                 // rules above; from first byte to last, gaps and all, the lab's slow
                 // line never passed 215 B/ms, so 4x the line leaves bursts no room.
                 else if (bytes >= FULL_MIN_BYTES && envelope >= FAST) settle("full", "rate-fast", envelope);
-                // An engine that reports no sizes never will (WebKit's are unverified).
+                // No sizes, and none to come: an engine that reports none, or WebKit
+                // (sizes from Safari 16.4), whose cache hits report no body.
                 else if (plateDone && unsized) unread();
                 // A repeat visit: the plate and the code came from the cache.
                 else if (plateCached && cached >= 2 && bytes < FULL_MIN_BYTES) unread();
@@ -203,7 +207,7 @@
                 // prefetch): nothing more will come to read, so judge with what there is.
                 else if (plateDone && codeIn(seen)) unread();
                 // A plate still loading at 4 s came in under about 150 B/ms, even the 576 KB one.
-                else if (atDeadline) { if (plateDone) unread(); else settle("light", "poster-late", null); }
+                else if (atDeadline) { if (plateDone || !plateAsked) unread(); else settle("light", "poster-late", null); }
               };
               // Whether every same-origin script, module preload and stylesheet in
               // the page has an entry, from the network or the cache.
