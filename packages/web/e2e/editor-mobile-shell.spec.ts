@@ -1,6 +1,7 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import type { Camera, Mesh, Scene, WebGLRenderer } from "three";
 import type { BatchObjectInput } from "../src/api/configurations.js";
+import { waitForCurtainGone } from "./support/plan-bootstrap.js";
 
 declare global {
   interface Window {
@@ -235,6 +236,8 @@ async function openPlanner(page: Page, viewport: ViewportCase): Promise<readonly
   await mockPlannerApis(page);
   await page.goto(`/plan/${CONFIG_ID}`);
   await page.waitForSelector("canvas", { timeout: 15_000 });
+  // The shell at rest: the arrival's curtain has gone, and with it the hold on the planner's keys.
+  await waitForCurtainGone(page);
   return consoleErrors;
 }
 
