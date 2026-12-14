@@ -97,11 +97,13 @@
           posterPreload.setAttribute("imagesizes", "100vw");
           posterPreload.setAttribute("fetchpriority", "high");
           document.head.appendChild(posterPreload);
-          // The Grand Hall's photographs and relief are not started here. The planner's route start does that
-          // (lib/planner-route-start.ts, hall-survey-early.ts) in the size the hall will choose: the half set on a
-          // phone, the full set on a computer only once its WebGPU adapter answers, and nothing early with Data
-          // Saver on. A copy here could not know the adapter or be stopped when the planner gives up, and in slow-link
-          // lab runs its lowest-priority download held the hall's own request for the same file until it finished.
+          // The Grand Hall's photographs and relief are not started here. On a fresh planner address the planner's
+          // route start does that (lib/planner-route-start.ts, hall-survey-early.ts) in the size the hall will
+          // choose: the half set on a phone, the full set on a computer only once its WebGPU adapter answers, and
+          // nothing early with Data Saver on. It skips saved layouts and event links, where the hall asks for them
+          // once it is drawn. A copy here could not know the adapter or be stopped when the planner gives up, and in
+          // slow-link lab runs its lowest-priority download held the hall's own request for the same file until it
+          // finished.
         }
       }
     </script>
