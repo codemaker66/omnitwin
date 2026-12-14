@@ -53,8 +53,9 @@ function webServerCommand(): string {
 export default defineConfig({
   testDir: "./e2e",
   // CI's browser shards set E2E_WARM_UP to 1, so that the planner's page is loaded once before the first case and
-  // no case's own time is spent waiting for a freshly started server (e2e/support/warm-the-server.ts). Nothing else
-  // sets it: a local run usually meets a server that is warm already, and the GPU gate's worker keeps its own run.
+  // a shard's first planner case does not spend its own time waiting for a freshly started server
+  // (e2e/support/warm-the-server.ts). Nothing else sets it: a local run usually meets a server that is warm already,
+  // and the GPU gate's worker keeps its own run.
   ...(WARM_UP ? { globalSetup: "./e2e/support/warm-the-server.ts" } : {}),
   fullyParallel: true,
   forbidOnly: IS_CI,

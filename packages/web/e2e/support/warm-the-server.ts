@@ -7,6 +7,8 @@ const EMPTY_PAGE = "/e2e-warm-up-empty-page";
 const WHERE_THE_API_IS = "/src/config/env.ts";
 const WARM_UP = "The browser shards' warm-up (E2E_WARM_UP)";
 
+const toTheLog = (line: string): void => { process.stdout.write(`${line}\n`); };
+
 /** The part of Playwright's resolved configuration this reads. */
 interface WithBaseUrl {
   readonly projects: readonly { readonly use: { readonly baseURL?: string | undefined } }[];
@@ -17,8 +19,9 @@ interface WithBaseUrl {
  *
  * A freshly started development server has transformed little of the app when Playwright finds it answering, so
  * whichever case runs first waits for it inside its own time limit: about five seconds on the slower hosted runners,
- * where the fullest planner cases have less than that in hand. Loading the page here takes that wait out of every
- * case's time. Each case still opens the planner for itself, in a context of its own.
+ * where the fullest planner cases have less than that in hand. Loading the page here takes that wait out of a
+ * shard's first planner case; a first case on another route is spared only what the two share, the bundled
+ * dependencies. Each case still opens the planner for itself, in a context of its own.
  *
  * The page it loads is the real planner, which asks the API for a layout and can save one, so only the development
  * server may answer it, and only by reading. Refused before it leaves: every request to another origin (the API has
@@ -27,15 +30,24 @@ interface WithBaseUrl {
  * The page is taken offline and left before the browser closes, so that what a planner sends as its page goes is
  * refused too. It is for a development server on this machine and refuses any other.
  *
- * Two things those refusals do not reach, because Playwright does not put them through a route: the later hops of a
- * redirect, and a socket opened inside a worker. The development server redirects nowhere else and the planner opens
- * no socket in a worker. For the first, the setup fails if any request was answered by anything but a read of the
- * development server all the same; the second would have to be closed here if the planner ever did it.
+ * Three things those refusals do not reach, because Playwright does not put them through a route:
+ * - the later hops of a redirect. The development server redirects nowhere else; should it, the hop is still reported
+ *   as answered, and the setup fails if any request was answered by anything but a read of the development server.
+ * - a socket opened inside a worker. The planner opens none; it would have to be closed here if it ever did.
+ * - a request the browser makes with no frame or no network id of its own. Playwright continues it without the
+ *   route and never reports it, so neither the refusals nor that last check see it. A page cannot make one by
+ *   asking for it, and going offline before leaving covers the moment a browser makes its own.
  *
  * Any failure stops the run before a case has started, and says so: a cold server is a cost, but a warm-up that
- * stopped working unnoticed would bring the cost back unseen. e2e/warm-the-server.spec.ts holds it to all of this.
+ * stopped working unnoticed would bring the cost back unseen.
+ *
+ * e2e/warm-the-server.spec.ts holds it to this with stand-in servers. What those cases show is the route refusing
+ * each request, the writes a page sends as it leaves among them, the service-worker block, and the last check
+ * failing on a redirected read. Going offline is a second line behind the route, which no case can tell apart.
+ *
+ * `report` takes the one line it says when it has finished: the job's log, unless a caller wants the line itself.
  */
-export default async function warmTheServer(config: WithBaseUrl): Promise<void> {
+export default async function warmTheServer(config: WithBaseUrl, report: (line: string) => void = toTheLog): Promise<void> {
   const baseURL = config.projects[0]?.use.baseURL;
   if (baseURL === undefined) throw new Error(`${WARM_UP} has no base URL to load. No case has run.`);
   const target = new URL("/plan/warm-up", baseURL);
@@ -151,5 +163,5 @@ export default async function warmTheServer(config: WithBaseUrl): Promise<void> 
   const did = warmed.quiet
     ? `Warmed the development server at ${target.origin} before the first case`
     : `Loaded the planner's page from ${target.origin} before the first case, though its requests had not stopped after half a minute`;
-  process.stdout.write(`${did}: ${seconds} s; ${turnedAway}. The app's API is at ${warmed.api.href}.\n`);
+  report(`${did}: ${seconds} s; ${turnedAway}. The app's API is at ${warmed.api.href}.`);
 }
