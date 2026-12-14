@@ -1,6 +1,8 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
+import { ROUND_SEATS_MAX } from "../../lib/guest-list/model.js";
+import { computeTableRingLayout } from "../../lib/guest-list/table-ring-layout.js";
 
 // ---------------------------------------------------------------------------
 // Where the guest list page draws its keyboard focus, read from the stylesheet
@@ -174,5 +176,33 @@ describe("GuestListPage.css: keyboard focus", () => {
     const within = cascaded(TOP, exactly(".gl .gl-date__input:focus-within"));
     expect(within.get("outline")).toBe("var(--vv-focus-ring)");
     expect(within.get("outline-offset")).toBe("2px");
+  });
+});
+
+describe("GuestListPage.css: a round table on a 360 px phone", () => {
+  /** A length in px, or 0; the first word of a shorthand such as `3px solid transparent`. */
+  const px = (value: string | undefined): number => {
+    const first = (value ?? "").trim().split(/\s+/u)[0] ?? "";
+    if (first === "0") return 0;
+    const match = /^(\d+(?:\.\d+)?)px$/u.exec(first);
+    if (match === null) throw new Error(`not a px length: ${String(value)}`);
+    return Number(match[1]);
+  };
+
+  it("leaves the ring a stage at least as wide as a 12-seat Initials round needs at three quarters of its size", () => {
+    const phone = SHEET.blocks.get("@media (max-width: 400px)");
+    const small = SHEET.blocks.get("@media (max-width: 520px)");
+    if (phone === undefined || small === undefined) throw new Error("GuestListPage.css has no 400px or 520px block");
+    const at400 = rules(phone);
+    const at520 = rules(small);
+    // The side space at 360 px: the page (none below 520 px), the sheet, an open table's row with its left
+    // border, and the ring card with its two borders.
+    const page = 2 * px(cascaded(at520, exactly(".gl")).get("padding"));
+    const sheet = 2 * px(cascaded(at400, exactly(".gl-sheet")).get("padding-inline"));
+    const row = 2 * px(cascaded(at400, exactly(".gl-table")).get("padding-inline")) + px(cascaded(TOP, exactly(".gl-table")).get("border-left"));
+    const card = 2 * px(cascaded(at400, exactly(".gl-ring-card")).get("padding-inline")) + 2 * px(cascaded(TOP, exactly(".gl-ring-card")).get("border"));
+    const stage = 360 - page - sheet - row - card;
+    const needs = Math.ceil(computeTableRingLayout("round", ROUND_SEATS_MAX, { avatarSize: 44 }).width * 0.75);
+    expect(stage).toBeGreaterThanOrEqual(needs);
   });
 });

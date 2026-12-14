@@ -8,7 +8,9 @@
  * Every attach belongs to the desk that started it. `stopAll`, pressed as a delete begins, and the
  * desk going away stop them: an attach looks before it prepares the picture and before it stores it,
  * and takes back a record it stored after the stop. A delete in another tab is met in the store
- * itself: an attach stores its portrait only if the plan was not erased after the attach began.
+ * itself: an attach takes, as it begins, this tab's view of where its list stands (confirmed by the
+ * list store as it reads or saves the list), and its portrait is stored only while that view still
+ * holds, so nothing begun for a list erased anywhere is stored.
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -67,11 +69,7 @@ function revokeBlobUrl(url: string): void {
   }
 }
 
-export function useGuestPhotos(
-  planId: string,
-  photoIds: readonly string[],
-  store?: GuestPhotoStore,
-): GuestPhotosHandle {
+export function useGuestPhotos(planId: string, photoIds: readonly string[], store?: GuestPhotoStore): GuestPhotosHandle {
   const resolvedStore = useMemo(() => store ?? guestPhotoStore(), [store]);
   const [urls, setUrls] = useState<ReadonlyMap<string, string>>(() => new Map());
   /** In-memory copies of the portraits' bytes, so a portrait the browser did not keep still shows this visit. */
@@ -161,8 +159,8 @@ export function useGuestPhotos(
   const attach = useCallback((input: Blob, adjust?: CropAdjust): Promise<PhotoSaveOutcome> => {
     const signal = stopRef.current.signal;
     const stopped = (): boolean => signal.aborted || goneRef.current;
-    // When the attach began: the store refuses its portrait if the plan is erased after this, in any tab.
-    const beganAt = Date.now();
+    // Where this tab's list stood as the attach began: the portrait is stored only while that still holds.
+    const view = resolvedStore.viewOf(planId);
     const work = (async (): Promise<PhotoSaveOutcome> => {
       if (stopped()) return STOPPED;
       const normalized = await normalizeGuestPhoto(input, adjust);
@@ -173,8 +171,8 @@ export function useGuestPhotos(
         bytes: normalized.photo.bytes,
         contentType: normalized.photo.contentType,
       };
-      const stored = await resolvedStore.putSince(planId, photoId, record, beganAt);
-      // Its list was erased while it was prepared, here or in another tab: nothing was written.
+      const stored = await resolvedStore.putForList(planId, photoId, record, view);
+      // The list this attach began for was erased, here or in another tab: nothing was written.
       if (stored === "erased") return STOPPED;
       const kept = stored === "kept";
       if (stopped()) {

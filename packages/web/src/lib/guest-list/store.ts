@@ -8,7 +8,7 @@
  * a thrown value or into anything it returns other than the list itself.
  */
 
-import { openCache, type CacheHandle } from "../idb-cache.js";
+import { openCache, type CacheHandle, type StoredValue } from "../idb-cache.js";
 import { GuestListSchema, deleteAfter, keptByLaterKit, removedFromWhenUnreadable, repairGuestList, type GuestList } from "./model.js";
 import type { NormalizedPhotoType } from "./photo-normalize.js";
 
@@ -22,6 +22,12 @@ export const GUEST_PHOTOS_STORE = "photos";
  */
 export const PORTRAIT_PRUNE_GRACE_MS = 60 * 60 * 1000;
 
+/**
+ * How long a plan's mark of erasure is kept: it holds no picture and no name, and it must outlive any
+ * tab left open on the erased list, so that tab can never store a portrait for it.
+ */
+export const ERASE_MARK_LIFE_MS = 30 * 24 * 60 * 60 * 1000;
+
 /** One normalized portrait kept strictly on this device, keyed by `${planId}:${photoId}`. */
 export interface GuestPhotoRecord {
   readonly bytes: Uint8Array;
@@ -31,15 +37,28 @@ export interface GuestPhotoRecord {
 /** What became of a portrait handed to the store for keeping. */
 export type PhotoPutOutcome = "kept" | "not-kept" | "erased";
 
+/** A tab's view of a plan's list: the plan's mark of erasure as the tab last confirmed it, null for none. */
+export type ListView = string | null;
+
 export interface GuestPhotoStore {
-  /** Stores a portrait, after any erase of its plan under way, so it never lands inside one. Resolves whether it was kept. */
-  put(planId: string, photoId: string, record: GuestPhotoRecord): Promise<boolean>;
   /**
-   * Stores a portrait whose attach began at `beganAt` (ms), unless its plan has been erased since then
-   * in any tab: the erase's mark is read in the same step of the store as the write, so a portrait
-   * begun before an erase never lands after it. "erased" means nothing was written.
+   * Records, as this tab's view of `planId`'s list, the plan's mark of erasure as it stands now (or
+   * that there is none). The list store calls it before each read of the stored list (as a list is
+   * opened, and as another tab's change is taken up) and within each save; a tab's own erase records
+   * the mark it leaves. Read before the list, and the mark written only after a deleted list has gone,
+   * a view is never newer than the list the tab shows.
    */
-  putSince(planId: string, photoId: string, record: GuestPhotoRecord, beganAt: number): Promise<PhotoPutOutcome>;
+  confirmList(planId: string): Promise<void>;
+  /** This tab's view of `planId`'s list, as last confirmed; undefined when it has not been. */
+  viewOf(planId: string): ListView | undefined;
+  /**
+   * Stores a portrait for the list as `view` saw it: an attach takes the view as it begins. The
+   * portrait is written only while the plan's mark of erasure is still that view, read in the same step
+   * of the store as the write, so once the list is erased in any tab, nothing begun for it is stored,
+   * whatever the clocks say. With no view, nothing is stored. "erased" means nothing was written.
+   * After any erase of its plan under way here, so it never lands inside one.
+   */
+  putForList(planId: string, photoId: string, record: GuestPhotoRecord, view: ListView | undefined): Promise<PhotoPutOutcome>;
   get(planId: string, photoId: string): Promise<GuestPhotoRecord | null>;
   remove(planId: string, photoId: string): Promise<void>;
   /**
@@ -51,10 +70,16 @@ export interface GuestPhotoStore {
    */
   release(planId: string, photoId: string): Promise<void>;
   /**
-   * Removes every portrait of `planId`, and every mark, once the puts already under way here have
-   * landed, in one step of the store, and in that same step leaves the plan's mark of erasure, which
-   * refuses any portrait begun before it, in any tab. Resolves whether they are gone: false when the
-   * store refused.
+   * A delete's first step: removes every portrait of `planId`, and every mark, once the puts already
+   * under way here have landed. A delete needs no room, so it works even with storage full. Resolves
+   * false when the store refused them, and the list is then left as it is.
+   */
+  clearPlan(planId: string): Promise<boolean>;
+  /**
+   * A delete's last step, once the list itself has gone: removes the plan's portraits again and leaves
+   * a new mark of erasure, in one step, so anything stored since the first step goes with them. The
+   * mark refuses, in every tab, portraits begun for a view confirmed before it. Resolves whether the
+   * portraits are gone; a mark that cannot be written does not stop the delete.
    */
   erasePlan(planId: string): Promise<boolean>;
   /**
@@ -65,24 +90,26 @@ export interface GuestPhotoStore {
   /**
    * Removes any portrait whose plan id is not in `keptPlanIds`. With `keepStoredSinceMs`, one stored at
    * or after that moment (or at a moment that cannot be read) is kept: its list may not be saved yet.
+   * A mark of erasure goes only once stored before `keepMarksSinceMs` (never when that is not given).
    */
-  sweepOrphans(keptPlanIds: ReadonlySet<string>, keepStoredSinceMs?: number): Promise<void>;
+  sweepOrphans(keptPlanIds: ReadonlySet<string>, keepStoredSinceMs?: number, keepMarksSinceMs?: number): Promise<void>;
 }
 
 /** A portrait's mark of release is kept beside it, under its key and this. */
 const RELEASED = "#released";
 
-/**
- * A plan's mark of erasure, kept outside the plan's own keys so its range delete leaves it standing.
- * The boot sweep drops it with other orphans once the grace has passed; no attach is held that long.
- */
+/** A plan's mark of erasure is kept outside the plan's own keys, so its range delete leaves it standing. */
+const ERASED_PREFIX = "#erased:";
+
 function erasedKey(planId: string): string {
-  return `#erased:${planId}`;
+  return `${ERASED_PREFIX}${planId}`;
 }
 
-/** Refuses a portrait begun at `beganAt` when its plan was erased then or later, or at a moment that cannot be read. */
-function erasedSince(mark: { readonly storedAt: string } | null, beganAt: number): boolean {
-  return mark !== null && !(Date.parse(mark.storedAt) < beganAt);
+/** A mark of erasure's identity: its own id, or when it was stored if it has none; null for no mark. */
+function markId(mark: StoredValue<unknown> | null): string | null {
+  if (mark === null) return null;
+  const value = mark.value as { readonly nonce?: unknown } | null;
+  return value !== null && typeof value === "object" && typeof value.nonce === "string" ? value.nonce : mark.storedAt;
 }
 
 export function photoRecordKey(planId: string, photoId: string): string {
@@ -102,7 +129,14 @@ function storedSince(storedAt: string, cutoffMs: number | undefined): boolean {
   return cutoffMs !== undefined && !(Date.parse(storedAt) < cutoffMs);
 }
 
-export function createGuestPhotoStore(handle: CacheHandle<unknown>): GuestPhotoStore {
+export interface GuestPhotoStoreOptions {
+  /** False when the store's database cannot exist yet: there is then no mark to read, and none is opened to read it. */
+  readonly markReadable?: () => Promise<boolean>;
+}
+
+export function createGuestPhotoStore(handle: CacheHandle<unknown>, options: GuestPhotoStoreOptions = {}): GuestPhotoStore {
+  /** This tab's view of each plan's list: the mark of erasure it last confirmed, null for none. */
+  const seen = new Map<string, string | null>();
   /** Puts under way, by plan: an erase waits for those that began before it, so none lands after it. */
   const putsUnderWay = new Map<string, Set<Promise<unknown>>>();
   const track = (planId: string, work: Promise<unknown>): void => {
@@ -119,31 +153,30 @@ export function createGuestPhotoStore(handle: CacheHandle<unknown>): GuestPhotoS
   const erasesUnderWay = new Map<string, Promise<boolean>>();
 
   return {
-    put(planId, photoId, record) {
-      if (!isPhotoRecord(record)) return Promise.resolve(false);
-      const erase = erasesUnderWay.get(planId);
-      const work = (async (): Promise<boolean> => {
-        if (erase !== undefined) await erase;
-        try {
-          const key = photoRecordKey(planId, photoId);
-          await handle.put(key, record);
-          const back = await handle.get(key);
-          return back !== null && isPhotoRecord(back.value);
-        } catch {
-          return false;
+    async confirmList(planId) {
+      try {
+        if (options.markReadable !== undefined && !(await options.markReadable())) {
+          seen.set(planId, null);
+          return;
         }
-      })();
-      track(planId, work);
-      return work;
+        seen.set(planId, markId(await handle.get(erasedKey(planId))));
+      } catch {
+        // Unread: this tab cannot know where the list stands, so it stores nothing for it until it can.
+        seen.delete(planId);
+      }
     },
-    putSince(planId, photoId, record, beganAt) {
+    viewOf(planId) {
+      return seen.get(planId);
+    },
+    putForList(planId, photoId, record, view) {
       if (!isPhotoRecord(record)) return Promise.resolve("not-kept");
       const erase = erasesUnderWay.get(planId);
       const work = (async (): Promise<PhotoPutOutcome> => {
         if (erase !== undefined) await erase;
+        if (view === undefined) return "erased";
         try {
           const key = photoRecordKey(planId, photoId);
-          const wrote = await handle.putUnless(key, record, erasedKey(planId), (mark) => erasedSince(mark, beganAt));
+          const wrote = await handle.putUnless(key, record, erasedKey(planId), (mark) => markId(mark) !== view);
           if (!wrote) return "erased";
           const back = await handle.get(key);
           return back !== null && isPhotoRecord(back.value) ? "kept" : "not-kept";
@@ -170,7 +203,8 @@ export function createGuestPhotoStore(handle: CacheHandle<unknown>): GuestPhotoS
       }
     },
     async release(planId, photoId) {
-      // After any erase of its plan under way here: a mark sits only beside a portrait, never after its list has gone.
+      // After any erase of its plan under way here, and only while the portrait is stored. An erase that lands
+      // between the read and the write can leave the mark behind; the next tidy-up drops it.
       const erase = erasesUnderWay.get(planId);
       if (erase !== undefined) await erase;
       try {
@@ -181,16 +215,39 @@ export function createGuestPhotoStore(handle: CacheHandle<unknown>): GuestPhotoS
         // Not marked: the portrait keeps only the grace counted from when it was stored.
       }
     },
+    async clearPlan(planId) {
+      // Taken now, before anything waits: the puts that began before this delete land first, then go with the rest.
+      await Promise.allSettled([...(putsUnderWay.get(planId) ?? [])]);
+      try {
+        await handle.deletePrefix(`${planId}:`);
+        return true;
+      } catch {
+        return false;
+      }
+    },
     erasePlan(planId) {
       // Taken now, before anything waits: the puts that began before this erase land first, then go with the rest.
       const before = [...(putsUnderWay.get(planId) ?? [])];
       const work = (async (): Promise<boolean> => {
         await Promise.allSettled(before);
+        const prefix = `${planId}:`;
         try {
-          await handle.deletePrefix(`${planId}:`, { key: erasedKey(planId), value: { erased: true } });
+          // The mark and the range again, in one step: anything stored since the first step goes with it.
+          const nonce = crypto.randomUUID();
+          await handle.deletePrefix(prefix, { key: erasedKey(planId), value: { erased: true, nonce } });
+          // This tab's own erase: the list it shows next is confirmed against the mark it has just left.
+          seen.set(planId, nonce);
           return true;
         } catch {
-          return false;
+          // Storage full: no mark could be left, so this tab confirms again before storing. The range
+          // alone needs no room.
+          seen.delete(planId);
+          try {
+            await handle.deletePrefix(prefix);
+            return true;
+          } catch {
+            return false;
+          }
         }
       })();
       erasesUnderWay.set(planId, work);
@@ -227,9 +284,15 @@ export function createGuestPhotoStore(handle: CacheHandle<unknown>): GuestPhotoS
         // Best-effort tidy-up only.
       }
     },
-    async sweepOrphans(keptPlanIds, keepStoredSinceMs) {
+    async sweepOrphans(keptPlanIds, keepStoredSinceMs, keepMarksSinceMs) {
       try {
         for (const row of await handle.list()) {
+          if (row.key.startsWith(ERASED_PREFIX)) {
+            // A mark holds no picture: it stays its own long life, so no tab left open outlives it.
+            if (keepMarksSinceMs === undefined || storedSince(row.stored.storedAt, keepMarksSinceMs)) continue;
+            await handle.delete(row.key);
+            continue;
+          }
           const colon = row.key.indexOf(":");
           const planId = colon === -1 ? "" : row.key.slice(0, colon);
           if (planId !== "" && keptPlanIds.has(planId)) continue;
@@ -246,11 +309,13 @@ export function createGuestPhotoStore(handle: CacheHandle<unknown>): GuestPhotoS
 
 function noStoragePhotoStore(): GuestPhotoStore {
   return {
-    put: () => Promise.resolve(false),
-    putSince: () => Promise.resolve("not-kept"),
+    confirmList: () => Promise.resolve(),
+    viewOf: () => null,
+    putForList: () => Promise.resolve("not-kept"),
     get: () => Promise.resolve(null),
     remove: () => Promise.resolve(),
     release: () => Promise.resolve(),
+    clearPlan: () => Promise.resolve(true),
     erasePlan: () => Promise.resolve(true),
     prunePlan: () => Promise.resolve(),
     sweepOrphans: () => Promise.resolve(),
@@ -271,35 +336,46 @@ async function photoDatabaseMayExist(): Promise<boolean> {
 }
 
 /**
- * The device portrait store, made once. It never opens a network connection. It opens its database to
- * store a portrait, and to read or tidy one it may hold: in a browser that cannot list its databases, a
- * tidy-up opens (and so makes) the empty database.
+ * The portrait store over the device's database, which `handle` opens (and so makes) on first use.
+ * `databaseMayExist` is asked first wherever there may be nothing to find: a read, a tidy-up and a
+ * delete's first step open nothing while it answers false. A portrait's write opens the database, and
+ * so does a delete's mark of erasure, which holds no picture and no name.
+ */
+export function createDevicePhotoStore(handle: CacheHandle<unknown>, databaseMayExist: () => Promise<boolean>): GuestPhotoStore {
+  const inner = createGuestPhotoStore(handle, { markReadable: databaseMayExist });
+  return {
+    confirmList: (planId) => inner.confirmList(planId),
+    viewOf: (planId) => inner.viewOf(planId),
+    putForList: (planId, photoId, record, view) => inner.putForList(planId, photoId, record, view),
+    get: async (planId, photoId) => ((await databaseMayExist()) ? inner.get(planId, photoId) : null),
+    remove: async (planId, photoId) => {
+      if (await databaseMayExist()) await inner.remove(planId, photoId);
+    },
+    release: async (planId, photoId) => {
+      if (await databaseMayExist()) await inner.release(planId, photoId);
+    },
+    clearPlan: async (planId) => ((await databaseMayExist()) ? inner.clearPlan(planId) : true),
+    // Always, even on a device that has stored no portrait: without the mark, a tab still showing the
+    // deleted list could store the first.
+    erasePlan: (planId) => inner.erasePlan(planId),
+    prunePlan: async (planId, keepPhotoIds, keepStoredSinceMs) => {
+      if (await databaseMayExist()) await inner.prunePlan(planId, keepPhotoIds, keepStoredSinceMs);
+    },
+    sweepOrphans: async (keptPlanIds, keepStoredSinceMs, keepMarksSinceMs) => {
+      if (await databaseMayExist()) await inner.sweepOrphans(keptPlanIds, keepStoredSinceMs, keepMarksSinceMs);
+    },
+  };
+}
+
+/**
+ * The device portrait store, made once. It never opens a network connection. In a browser that cannot
+ * list its databases, a tidy-up opens (and so makes) the empty database.
  */
 export function guestPhotoStore(): GuestPhotoStore {
   if (cachedPhotoStore !== null) return cachedPhotoStore;
-  if (typeof indexedDB === "undefined") {
-    cachedPhotoStore = noStoragePhotoStore();
-    return cachedPhotoStore;
-  }
-  const inner = createGuestPhotoStore(openCache<unknown>({ dbName: GUEST_PHOTOS_DB, storeName: GUEST_PHOTOS_STORE }));
-  cachedPhotoStore = {
-    put: (planId, photoId, record) => inner.put(planId, photoId, record),
-    putSince: (planId, photoId, record, beganAt) => inner.putSince(planId, photoId, record, beganAt),
-    get: async (planId, photoId) => ((await photoDatabaseMayExist()) ? inner.get(planId, photoId) : null),
-    remove: async (planId, photoId) => {
-      if (await photoDatabaseMayExist()) await inner.remove(planId, photoId);
-    },
-    release: async (planId, photoId) => {
-      if (await photoDatabaseMayExist()) await inner.release(planId, photoId);
-    },
-    erasePlan: async (planId) => ((await photoDatabaseMayExist()) ? inner.erasePlan(planId) : true),
-    prunePlan: async (planId, keepPhotoIds, keepStoredSinceMs) => {
-      if (await photoDatabaseMayExist()) await inner.prunePlan(planId, keepPhotoIds, keepStoredSinceMs);
-    },
-    sweepOrphans: async (keptPlanIds, keepStoredSinceMs) => {
-      if (await photoDatabaseMayExist()) await inner.sweepOrphans(keptPlanIds, keepStoredSinceMs);
-    },
-  };
+  cachedPhotoStore = typeof indexedDB === "undefined"
+    ? noStoragePhotoStore()
+    : createDevicePhotoStore(openCache<unknown>({ dbName: GUEST_PHOTOS_DB, storeName: GUEST_PHOTOS_STORE }), photoDatabaseMayExist);
   return cachedPhotoStore;
 }
 
@@ -507,6 +583,9 @@ export function createGuestListStore(
 ): GuestListStore {
   async function open(planId: string): Promise<Opened> {
     try {
+      // Where the plan's erasure stands is read before the list: a list read after it is never older
+      // than the view recorded, so a portrait is never stored for a list a delete has taken.
+      if (photos !== undefined) await photos.confirmList(planId);
       const stored = await handle.get(planId);
       if (stored === null) return { kind: "new" };
       const parsed = GuestListSchema.safeParse(stored.value);
@@ -526,8 +605,12 @@ export function createGuestListStore(
       const stored = await handle.get(checked.data.planId);
       // A list kept by a later version of the kit, which this one cannot read, is never written over.
       if (stored !== null && keptByLaterKit(stored.value)) return { kind: "not-kept" };
-      // The copy the caller loaded is gone: it was removed, and is not written back.
-      if (stored === null && loaded !== null) return { kind: "removed-elsewhere" };
+      // The copy the caller loaded is gone: it was removed, and is not written back. The tab takes the
+      // list up as removed, and its next list is confirmed against the mark as it now stands.
+      if (stored === null && loaded !== null) {
+        if (photos !== undefined) await photos.confirmList(checked.data.planId);
+        return { kind: "removed-elsewhere" };
+      }
       // What is stored is another's unless it is the very copy the caller loaded.
       // A stored value that is not a list is another's too; it is replaced.
       let anothers = false;
@@ -540,6 +623,8 @@ export function createGuestListStore(
         anothers = !(parsed.success && loaded !== null && sameStamp(stampOf(parsed.data), loaded));
         // Asked to give way: another's valid copy stands, and nothing is written.
         if (anothers && parsed.success && opts?.yieldToOther === true) {
+          // The tab takes the other copy up, confirmed with the mark as it now stands.
+          if (photos !== undefined) await photos.confirmList(checked.data.planId);
           return { kind: "other-kept", list: repairGuestList(parsed.data).list };
         }
         if (anothers && parsed.success && anotherSheet(parsed.data, checked.data)) {
@@ -560,6 +645,8 @@ export function createGuestListStore(
       const kept = GuestListSchema.safeParse(back.value);
       if (!kept.success || !sameStamp(stampOf(kept.data), stamp)) return { kind: "not-kept" };
       const kind = anothers ? "saved-over-other" : "saved";
+      // The list this tab shows is now the stored one: its view of the plan's erasure is confirmed with it.
+      if (photos !== undefined) await photos.confirmList(toStore.planId);
       return carried === null ? { kind, stamp } : { kind, stamp, paper: carried };
     } catch {
       return { kind: "not-kept" };
@@ -570,8 +657,10 @@ export function createGuestListStore(
     try {
       // The portraits first. When the store refuses them, the list stays too, and the page reads it
       // back and says it was not deleted: a list never goes while its pictures stay behind.
-      if (photos !== undefined && !(await photos.erasePlan(planId))) return;
+      if (photos !== undefined && !(await photos.clearPlan(planId))) return;
       await handle.delete(planId);
+      // The mark only once the list has gone, so a tab that reads it reads no list after it.
+      if (photos !== undefined) await photos.erasePlan(planId);
     } catch {
       // Storage refused: there is nothing more to do for this plan here.
     }
@@ -583,8 +672,9 @@ export function createGuestListStore(
       // it; nor are its portraits. A value that is no list goes, and its plan's portraits with it, first.
       const stored = await handle.get(planId);
       if (stored === null || keptByLaterKit(stored.value) || GuestListSchema.safeParse(stored.value).success) return;
-      if (photos !== undefined && !(await photos.erasePlan(planId))) return;
-      await handle.deleteIf(planId, (kept) => !keptByLaterKit(kept.value) && !GuestListSchema.safeParse(kept.value).success);
+      if (photos !== undefined && !(await photos.clearPlan(planId))) return;
+      const gone = await handle.deleteIf(planId, (kept) => !keptByLaterKit(kept.value) && !GuestListSchema.safeParse(kept.value).success);
+      if (gone && photos !== undefined) await photos.erasePlan(planId);
     } catch {
       // Storage refused: what is stored stays as it was.
     }
@@ -626,7 +716,7 @@ export function createGuestListStore(
       if (photos !== undefined) {
         const remaining = await handle.list();
         // A portrait stored within the grace may belong to a list another tab has not saved yet.
-        await photos.sweepOrphans(new Set(remaining.map((row) => row.key)), nowMs - PORTRAIT_PRUNE_GRACE_MS);
+        await photos.sweepOrphans(new Set(remaining.map((row) => row.key)), nowMs - PORTRAIT_PRUNE_GRACE_MS, nowMs - ERASE_MARK_LIFE_MS);
       }
     } catch {
       // The lists could not be read: nothing was removed.

@@ -168,7 +168,7 @@ describe("normalizeGuestPhoto", () => {
     expect(close).toHaveBeenCalledTimes(1);
   });
 
-  it("lays a transparent picture on opaque paper before drawing it, so no part of a portrait is see-through", async () => {
+  it("fills the canvas with opaque white before drawing the picture (by the order of the calls), so a transparent portrait is laid on paper", async () => {
     const calls: string[] = [];
     const context = {
       imageSmoothingEnabled: false,

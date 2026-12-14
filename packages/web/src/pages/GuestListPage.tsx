@@ -523,9 +523,14 @@ function ReadyDesk({ planId, list, room, photoStore, onErase, afterErase }: Read
 
   const attachGuestPhoto = async (guestId: string, file: Blob, adjust?: CropAdjust): Promise<PhotoSaveOutcome> => {
     const outcome = await photos.attach(file, adjust);
-    if (outcome.ok) {
-      apply((l) => setGuestPhoto(l, guestId, outcome.photoId));
+    if (!outcome.ok) return outcome;
+    // Its guest left the list while it was prepared (removed here, or the list taken up from another
+    // tab): no one has it, so it does not stay on the device.
+    if (useGuestListStore.getState().list?.guests.some((guest) => guest.id === guestId) !== true) {
+      await photos.discard(outcome.photoId);
+      return { ok: false, reason: "stopped" };
     }
+    apply((l) => setGuestPhoto(l, guestId, outcome.photoId));
     return outcome;
   };
 
@@ -547,8 +552,11 @@ function ReadyDesk({ planId, list, room, photoStore, onErase, afterErase }: Read
     let notKept = 0;
     let done = 0;
     let stopped = false;
+    // The list this run is for: once it is taken up from storage (changed or removed in another tab), the run ends.
+    const runFor = useGuestListStore.getState().takeUps;
+    const sameList = (): boolean => useGuestListStore.getState().takeUps === runFor;
     for (const match of matches) {
-      if (progress.stopped()) {
+      if (progress.stopped() || !sameList()) {
         stopped = true;
         break;
       }
@@ -564,13 +572,20 @@ function ReadyDesk({ planId, list, room, photoStore, onErase, afterErase }: Read
         refused[outcome.reason] += 1;
         continue;
       }
+      // Its list was taken up while it was prepared: the portrait is not this list's, and the run ends here.
+      if (!sameList()) {
+        await photos.discard(outcome.photoId);
+        stopped = true;
+        break;
+      }
       // Its guest left the list while it was prepared: no one has it, so it does not stay on the device.
       if (useGuestListStore.getState().list?.guests.some((guest) => guest.id === match.guestId) !== true) {
         await photos.discard(outcome.photoId);
         continue;
       }
       // Each portrait goes on the list as it lands, so a run that is stopped or left keeps what it made.
-      // The first is an undo step and the rest join it: one Undo takes the whole run back.
+      // The first is an undo step and the rest join it: one Undo takes the whole run back, if nothing else
+      // is edited or undone while it works (an edit or an Undo meanwhile splits it).
       apply((l) => setGuestPhoto(l, match.guestId, outcome.photoId), { undo: attached === 0 });
       attached += 1;
       if (!outcome.kept) notKept += 1;
