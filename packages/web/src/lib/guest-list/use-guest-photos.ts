@@ -34,7 +34,7 @@ export interface GuestPhotosHandle {
   readonly stopAll: () => Promise<void>;
   /** Lets attaches run again after `stopAll` (a delete that did not take keeps the desk). */
   readonly resume: () => void;
-  /** Takes back a portrait no guest ended up with (its guest left the list while it was being prepared). */
+  /** Takes back a portrait no guest ended up with (its guest left the list before it was ready). */
   readonly discard: (photoId: string) => Promise<void>;
   /** Resolves once every portrait the list refers to has been read from the device (or found missing). */
   readonly settled: () => Promise<void>;

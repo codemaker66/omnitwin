@@ -183,7 +183,7 @@ export function BulkPhotoMatch({ guests, onApply, onClose }: BulkPhotoMatchProps
       </div>
 
       {busyNote && (
-        <p className="gl-field__hint" role="status">These portraits are still being prepared. Add more once they are done.</p>
+        <p className="gl-field__hint" role="status">Still preparing these portraits. Add more once they are done.</p>
       )}
 
       {result !== null && (

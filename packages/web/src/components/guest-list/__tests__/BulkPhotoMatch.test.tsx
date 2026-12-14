@@ -117,7 +117,7 @@ describe("BulkPhotoMatch", () => {
       const dropped = picture("Mark_Khan.png");
       fireEvent.drop(dropzone, { dataTransfer: { files: { length: 1, item: () => dropped, 0: dropped } } });
     }
-    expect(screen.getByText("These portraits are still being prepared. Add more once they are done.")).toBeTruthy();
+    expect(screen.getByText("Still preparing these portraits. Add more once they are done.")).toBeTruthy();
     expect(screen.getByText("Preparing portraits: 1 of 2")).toBeTruthy();
     expect(onApply).toHaveBeenCalledTimes(1);
 
