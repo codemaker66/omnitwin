@@ -389,6 +389,38 @@ describe("coalescing", () => {
     expect(useActionLogStore.getState().entries).toHaveLength(1);
   });
 
+  it("closes the open undo step when a save seals it, so the rest of a move still reaches the action log", async () => {
+    // The 2D plan drags with no pointer gesture: its frames join one undo step while each comes within the
+    // coalescing window of the last. A save that lands in a pause seals that step into the action log (with
+    // someone else in the layout the bridge saves 0.4 s after a change, so a brief pause is enough). Frames that
+    // then joined the sealed step were never logged, and the log's account of the move stopped short of where
+    // the piece ended.
+    seedEditor([editorObj("a")]);
+    useActionLogStore.getState().reset();
+    beginActionLogForConfig("cfg-1");
+    installEchoSave();
+    store().updateObject("a", { positionX: 1 });
+    now += 100;
+    store().updateObject("a", { positionX: 2 });
+    now += 500;
+    expect(await store().saveToServer()).toBe(true);
+    expect(useActionLogStore.getState().entries).toHaveLength(1);
+
+    // The drag goes on, inside the coalescing window of its last frame.
+    now += 100;
+    store().updateObject("a", { positionX: 3 });
+    now += 100;
+    store().updateObject("a", { positionX: 4 });
+    expect(await store().saveToServer()).toBe(true);
+
+    // Two steps, and the log holds both: what it says happened to the piece ends where the piece is.
+    expect(store().history.past.map((step) => step.updated[0])).toMatchObject([
+      { before: { positionX: 0 }, after: { positionX: 2 } },
+      { before: { positionX: 2 }, after: { positionX: 4 } },
+    ]);
+    expect(useActionLogStore.getState().entries).toHaveLength(2);
+  });
+
   it("preserves an open drag and its log when an earlier save remaps local IDs", async () => {
     seedEditor([editorObj("local-a")]);
     useActionLogStore.getState().reset();

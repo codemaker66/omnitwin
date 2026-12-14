@@ -12,6 +12,8 @@ vi.mock("../api/configurations.js", () => ({
   authBatchSave: vi.fn(),
   claimConfig: vi.fn(),
   submitGuestEnquiry: vi.fn(),
+  getConfig: vi.fn(),
+  patchConfigMetadata: vi.fn(),
 }));
 
 vi.mock("../api/spaces.js", () => ({
@@ -255,11 +257,11 @@ describe("EditorBridge component", () => {
   });
 
   // -------------------------------------------------------------------------
-  // Edits that only the store sees (T-817). The 2D plan moves pieces with the
-  // store's own actions, and so do the keys. The bridge copies such a change
-  // to the scene with its syncing guard set, so the scene's subscription never
-  // scheduled the save: the move stayed unsaved until a 3D gesture, a save
-  // button, or the page hiding or leaving.
+  // Edits that only the store sees (T-856). The 2D plan moves pieces with the
+  // store's own actions. The bridge copies such a change to the scene with its
+  // syncing guard set, so the scene's subscription never scheduled the save:
+  // the move stayed unsaved until a 3D gesture, a save button, or the page
+  // hiding or leaving.
   // -------------------------------------------------------------------------
   describe("an edit made through the store's own actions", () => {
     /** The bridge mounted over an open layout that holds one piece and has nothing unsaved. */
@@ -321,6 +323,50 @@ describe("EditorBridge component", () => {
       } finally {
         setEditorAutosaveRequester(null);
       }
+    });
+
+    it("has a signed-in layout's gangway review looked at again after a move made as the 2D plan makes one", async () => {
+      // A signed-in layout's review of its gangways is stored with it, and the hallkeeper's sheet shows it beside
+      // the plan. A move in the 3D room asks for the review to be recorded again once the pieces are saved. A move
+      // the store makes for the 2D plan asked for the save alone, so the sheet's pinches fell behind its plan.
+      const { act } = await import("@testing-library/react");
+      const configApi = await import("../api/configurations.js");
+      const { useAuthStore } = await import("../stores/auth-store.js");
+      const { GANGWAY_RECORD_DELAY_MS, resetGangwayReviewRecordForTesting } = await import("../lib/gangway-review-record.js");
+      resetGangwayReviewRecordForTesting();
+      useAuthStore.getState().setUser({ id: "client-1", email: "client@example.test", name: "Client", role: "client", platformRole: "none", venueId: null });
+      const { pieceId, unmountBridge } = await bridgeOverSavedLayout();
+      useEditorStore.setState({ isPublicPreview: false });
+      // The server takes the save and answers with the row it now holds.
+      vi.mocked(configApi.authBatchSave).mockImplementation((_configId, batch, expectedRevision) => Promise.resolve({
+        revision: expectedRevision + 1,
+        objects: batch.map((piece, index) => ({
+          id: piece.id ?? `stored-${String(index)}`, configurationId: "cfg-2d", assetDefinitionId: piece.assetDefinitionId,
+          positionX: String(piece.positionX), positionY: String(piece.positionY), positionZ: String(piece.positionZ),
+          rotationX: String(piece.rotationX), rotationY: String(piece.rotationY), rotationZ: String(piece.rotationZ),
+          scale: String(piece.scale), sortOrder: piece.sortOrder, metadata: piece.metadata ?? null,
+        })),
+      }));
+      vi.mocked(configApi.getConfig).mockResolvedValue({ id: "cfg-2d", spaceId: "space-1", venueId: "venue-1", userId: "client-1",
+        name: "cfg-2d", isPublicPreview: false, revision: 2, metadata: null });
+
+      vi.useFakeTimers();
+      try {
+        act(() => { useEditorStore.getState().updateObject(pieceId, { positionX: 3, positionZ: 2 }); });
+        // The save's pause, then the pause the review waits for the pinches to stay still.
+        await vi.advanceTimersByTimeAsync(3000 + GANGWAY_RECORD_DELAY_MS + 100);
+        expect(configApi.authBatchSave).toHaveBeenCalledTimes(1);
+        // The review stored with the layout is read, to be compared with the pinches as they now are and written
+        // if it differs. Here the room has no pinch and none is stored, so nothing is written.
+        expect(configApi.getConfig).toHaveBeenCalledWith("cfg-2d");
+        expect(configApi.patchConfigMetadata).not.toHaveBeenCalled();
+      } finally {
+        vi.useRealTimers();
+        resetGangwayReviewRecordForTesting();
+        useAuthStore.getState().setUser(null);
+      }
+
+      unmountBridge();
     });
 
     it("saves once, not once for the scene and once for the store, when the change came from the 3D scene", async () => {

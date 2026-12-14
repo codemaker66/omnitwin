@@ -2312,6 +2312,11 @@ async function saveDocument(
   // Deliberately before the revision guard below: the local gesture
   // happened regardless of whether this save can proceed.
   actionEmitter.flush(get().history);
+  // The log has closed that step, so the undo timeline closes it too. A
+  // continuous edit that goes on after this save (a 2D drag held still for a
+  // moment) then starts a new step, which the log records.
+  // Joined to the sealed step, the rest of the move would never reach it.
+  interactionEpoch++;
   if (configRevision === null) {
     set({
       saveError: "Cannot save because the layout revision is missing. Reload the layout and try again.",
