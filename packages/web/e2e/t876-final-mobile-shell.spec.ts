@@ -701,6 +701,30 @@ test.describe("T-876 probe final: Small phone canvas placement", () => {
     await expect(page.getByRole("dialog")).toBeVisible();
   });
 
+  // T-876 probe only, never to be merged: the same case on the path a product host takes, where splats are refused.
+  test("product path: a visitor who asks for reduced motion is shown the arrival without its film, and places and saves a table", async ({ page }, testInfo) => {
+    // Windows with Animation effects off and a phone with Reduce Motion on both answer the planner like this.
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.addInitScript(() => { window.localStorage.setItem("venviewer.e2e.splats", "off"); });
+    const arrivalSeen = await watchTheArrival(page);
+    let savedObjects: readonly BatchObjectInput[] = [];
+    const add = await openAsVisitor(page, (objects) => { savedObjects = objects; });
+    const chairs = await tapTheFloorWithATable(page, testInfo, add);
+    // The arrival came and showed its picture as the lit still, its film was never in the page, and by the time a
+    // tap has landed it has gone.
+    expect(await arrivalSeen()).toEqual({ arrival: true, still: true, film: false });
+    await expect(page.getByTestId("planner-threshold")).toHaveCount(0);
+    await page.waitForTimeout(pastTheDoubleTapWindow);
+    await chairs.getByRole("button", { name: "Table only", exact: true }).tap();
+    await expect(chairs).toBeHidden();
+    await page.getByRole("button", { name: "Send to Events Team" }).tap();
+    await expect.poll(() => savedObjects.length).toBe(2);
+    expect(savedObjects.every((object) => object.assetDefinitionId === TABLE_ASSET_ID)).toBe(true);
+    expect(savedObjects.some((object) => object.id === MOCK_OBJECT.id)).toBe(true);
+    // The confirmation has a reduced-motion entrance of its own.
+    await expect(page.getByRole("dialog")).toBeVisible();
+  });
+
   // T-876 probe only, never to be merged: the same watch with motion allowed.
   test("control: with motion allowed the arrival's film is in the page and the lit still is not", async ({ page }) => {
     const arrivalSeen = await watchTheArrival(page);
