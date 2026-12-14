@@ -1127,10 +1127,17 @@ describe("PlannerScene's arrival lift on the drawn Grand Hall", () => {
     act(() => { liveFrameNow(); });
     act(() => { useHallViewStore.getState().settleSurface(true); });
     act(() => { liveFrameNow(); });
+    expect(usePlannerArrivalStore.getState().stage).toBe("surfaces");
+    // The last surface settles after the room's own frames: the epoch bumps and the count is nought again, but the
+    // room has drawn, so the line stays on its surfaces while the frames after it are asked for.
+    act(() => { useHallViewStore.getState().settleSurface(true); });
+    expect(usePlannerArrivalStore.getState().phase).toBe("covering");
+    expect(usePlannerArrivalStore.getState().stage).toBe("surfaces");
+    act(() => { liveFrameNow(); });
     stop();
     expect(stages[0]).toBe("gpu");
     expect(stages.at(-1)).toBe("surfaces");
-    // The room's arrival bumps the epoch: the line must not read "surfaces" for a moment and then "gpu" again.
+    // Neither the room's arrival nor its last surface may send the line back: no "gpu" after the first "surfaces".
     expect(stages.slice(stages.indexOf("surfaces"))).not.toContain("gpu");
   });
 });

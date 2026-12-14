@@ -15,7 +15,12 @@ import {
 // downloads a plate nobody sees. It starts none of the Grand Hall's survey files: the planner's route start does
 // (lib/planner-route-start.ts), in the size the hall will choose, with the WebGPU and Data Saver rules a script that
 // runs before the app cannot apply. This guard is T-875 PR1's contract too: its link verdict lives in the same block.
-const BOOT = /<script>([\s\S]*?)<\/script>/u.exec(readFileSync(path.resolve("index.html"), "utf8"))?.[1] ?? "";
+// Every script in index.html, by what it carries: the app's own module is fetched by its src; an inline one runs
+// before the app, so each must be the boot script this guard runs.
+const SCRIPTS = [...readFileSync(path.resolve("index.html"), "utf8").matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gu)]
+  .map((match) => ({ attributes: match[1] ?? "", body: match[2] ?? "" }));
+const INLINE = SCRIPTS.filter((script) => !/(?:^|\s)src\s*=/u.test(script.attributes));
+const BOOT = INLINE[0]?.body ?? "";
 
 const DESKTOP = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36";
 const ANDROID_TABLET = "Mozilla/5.0 (Linux; Android 15; SM-X910) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36";
@@ -94,7 +99,9 @@ afterEach(() => {
 });
 
 describe("the planner's boot script and the Grand Hall's survey files", () => {
-  it("finds the boot script in index.html", () => {
+  it("finds the boot script in index.html, its one inline script", () => {
+    expect(SCRIPTS.length).toBeGreaterThan(INLINE.length);
+    expect(INLINE).toHaveLength(1);
     expect(BOOT).toContain("venviewer.arrival.rooms.v1");
     expect(BOOT).toContain("imagesrcset");
   });
