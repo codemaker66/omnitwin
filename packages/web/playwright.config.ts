@@ -84,7 +84,11 @@ export default defineConfig({
       cookies: [],
       origins: [{
         origin: new URL(BASE_URL).origin,
-        localStorage: [{ name: "venviewer.planner.eventKind", value: JSON.stringify({ version: 1, entries: [], quiet: true }) }],
+        localStorage: [
+          { name: "venviewer.planner.eventKind", value: JSON.stringify({ version: 1, entries: [], quiet: true }) },
+          // T-876 probe only: with T876_SPLATS_OFF, every case starts on the path product hosts take.
+          ...(process.env["T876_SPLATS_OFF"] === undefined ? [] : [{ name: "venviewer.e2e.splats", value: "off" }]),
+        ],
       }],
     },
   },

@@ -38,5 +38,9 @@ export function gaussianSplatsAvailable(
 ): boolean {
   const host = env.HOST ?? currentHost();
   if (host !== undefined && isProductHost(host)) return false;
+  // T-876 probe only: a browser test refuses splats, as product hosts do. The key can only refuse.
+  try {
+    if (typeof window !== "undefined" && window.localStorage.getItem("venviewer.e2e.splats") === "off") return false;
+  } catch { /* storage refused: as if the key were absent */ }
   return env.DEV || env.VITE_DEPLOY_ENV === "preview";
 }

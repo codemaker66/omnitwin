@@ -1,6 +1,7 @@
 # T-876 probe. A measurement on a throwaway branch, never to be merged. This
-# round: the two planner cases nearest their limit, each split into three
-# cases that open the planner afresh, timed step by step as CI draws.
+# round: planner cases on the path product hosts take, where splats are
+# refused, against the path the development server takes today; and the
+# whole CPU suite on that path, to list the cases that need splats.
 # It gates nothing.
 name: T-876 probe
 
@@ -12,14 +13,14 @@ permissions:
   contents: read
 
 jobs:
-  split:
-    name: The split cases (sample ${{ matrix.sample }})
+  path:
+    name: Product path against today's (sample ${{ matrix.sample }})
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        sample: [1, 2, 3, 4, 5, 6, 7, 8]
+        sample: [1, 2, 3, 4, 5, 6]
     env:
       T876_STEPS: "1"
     steps:
@@ -51,21 +52,93 @@ jobs:
           lscpu | grep -E 'Model name|^CPU\(s\)|BogoMIPS' || true
           free -m
 
-      - name: The six cases after a plain one, three times each
+      - name: Five planner cases, today's path and the product path, three rounds each way
         continue-on-error: true
         working-directory: packages/web
-        env:
-          T876_LABEL: split
-        run: >-
-          xvfb-run --auto-servernum pnpm exec playwright test e2e/editor.spec.ts e2e/editor-mobile-shell.spec.ts
-          -g "all core toolbar buttons are present|desktop keeps keyboard shortcut hints|hint on keyboard focus|hint whole beside|catalogue keeps Close within reach|places and saves a table through touch|opens the seats question|asks for reduced motion|with motion allowed the arrival|T-876 probe two-way"
-          --repeat-each=4 --retries=0 --trace=off --output=test-results-split
+        run: |
+          if [ $(( ${{ matrix.sample }} % 2 )) -eq 1 ]; then order="today product today product today product"; else order="product today product today product today"; fi
+          round=0
+          for kind in $order; do
+            round=$((round+1))
+            if [ "$kind" = product ]; then export T876_SPLATS_OFF=1; else unset T876_SPLATS_OFF; fi
+            T876_LABEL="path-$kind-$round" xvfb-run --auto-servernum pnpm exec playwright test e2e/editor.spec.ts e2e/t876-original-mobile-shell.spec.ts \
+              -g "all core toolbar buttons are present|clicking Add Furniture opens the catalogue panel|dragging catalogue furniture lifts a polished placement token|T-876 probe original.*desktop keeps keyboard shortcut hints|T-876 probe original.*a signed-out visitor places and saves a table through touch" \
+              --retries=0 --trace=off --output=test-results-path || true
+          done
 
       - name: Upload the step times
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: t876-split-${{ github.run_id }}-sample-${{ matrix.sample }}
+          name: t876-path-${{ github.run_id }}-sample-${{ matrix.sample }}
           path: packages/web/t876-steps.ndjson
           if-no-files-found: ignore
+          retention-days: 7
+
+  suite:
+    name: CPU suite on the product path (${{ matrix.shard }}/8)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
+    env:
+      E2E_CAPTURE_CACHE_DIR: /tmp/venviewer-e2e-captures-v1
+      PWTEST_SHARD_WEIGHTS: "117:20:37:67:31:49:97:27"
+      T876_STEPS: "1"
+      T876_STEPS_DEPTH: "0"
+      T876_SPLATS_OFF: "1"
+      T876_LABEL: suite-off-${{ matrix.shard }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v4.4.0
+        with:
+          version: 9.15.4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Restore staged capture fixtures
+        id: capture-fixtures
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ env.E2E_CAPTURE_CACHE_DIR }}
+          key: e2e-capture-fixtures-v1-${{ hashFiles('packages/web/src/data/generated/trades-hall-splat-bundles.ts', 'packages/web/e2e/support/capture-fixture-cache.ts', 'packages/web/scripts/stage-e2e-captures.mjs') }}
+
+      - name: Stage capture fixtures (cache miss only)
+        if: steps.capture-fixtures.outputs.cache-hit != 'true'
+        run: pnpm --filter @omnitwin/web e2e:stage-captures
+
+      - name: Build @omnitwin/types (required by the Vite dev server Playwright boots)
+        run: pnpm --filter @omnitwin/types build
+
+      - name: Install Playwright browsers
+        run: pnpm --filter @omnitwin/web exec playwright install --with-deps chromium
+
+      - name: The runner
+        run: |
+          lscpu | grep -E 'Model name|^CPU\(s\)|BogoMIPS' || true
+          free -m
+
+      - name: Run E2E tests, each once, on the product path
+        continue-on-error: true
+        run: xvfb-run --auto-servernum pnpm --filter @omnitwin/web e2e --test-list-invert=../../.github/gpu/gpu-tests.txt --shard=${{ matrix.shard }}/8 --update-snapshots=none --retries=0 --trace=off --grep-invert "T-876 probe"
+
+      - name: Upload the step times
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: t876-suite-off-${{ github.run_id }}-shard-${{ matrix.shard }}
+          path: packages/web/t876-steps.ndjson
+          if-no-files-found: warn
           retention-days: 7
