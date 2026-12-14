@@ -97,6 +97,32 @@ test('the GPU scope decision must be well formed, for this commit and consistent
   assert.throws(() => readGpuScope({ ...scope, required: true }, expected), /inconsistent/);
 });
 
+// The README opens by saying how many cases the inventory holds and how they are divided. An
+// admission changes the policy's numbers, and that sentence has been left behind before, so it
+// is read here: the four numbers it states, the two in figures and the two in words, or nothing
+// when the sentence is not there to be read.
+const COUNT_WORDS = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve'];
+const countOf = (word) => (/^\d+$/u.test(word) ? Number(word) : COUNT_WORDS.indexOf(word.toLowerCase()));
+function statedCounts(readme) {
+  const stated = /The reviewed browser inventory has (\d+) cases\. (\w+) hosted CPU shards execute (\d+) cases; the (\w+) Twin performance cases execute/u
+    .exec(readme.replace(/\s+/gu, ' '));
+  return stated === null ? null
+    : { total: Number(stated[1]), cpuShards: countOf(stated[2]), cpu: Number(stated[3]), gpu: countOf(stated[4]) };
+}
+test('the README opens with the counts the policy holds', () => {
+  const held = { total: BROWSER_POLICY.total, cpuShards: BROWSER_POLICY.cpuShards, cpu: BROWSER_POLICY.cpu, gpu: BROWSER_POLICY.gpu };
+  assert.deepEqual(statedCounts(readFileSync(new URL('./README.md', import.meta.url), 'utf8')), held,
+    'the opening sentence of .github/gpu/README.md and BROWSER_POLICY disagree: an admission changes both, and a reworded sentence changes this test with it');
+  // The reading itself: other counts read as other counts, across a line break and in figures or
+  // words, and a sentence that says it another way reads as nothing, which is never what the policy holds.
+  assert.deepEqual(statedCounts('# Title\n\nThe reviewed browser inventory has 450 cases. Eight hosted CPU shards execute\n445 cases; the five Twin performance cases execute on the card.'),
+    { total: 450, cpuShards: 8, cpu: 445, gpu: 5 });
+  assert.deepEqual(statedCounts('The reviewed browser inventory has 12 cases. 3 hosted CPU shards execute 10 cases; the Two Twin performance cases execute on the card.'),
+    { total: 12, cpuShards: 3, cpu: 10, gpu: 2 });
+  assert.equal(statedCounts('The inventory holds 450 cases, 445 of them on eight CPU shards.'), null);
+  assert.equal(statedCounts('The reviewed browser inventory has many cases. Eight hosted CPU shards execute 445 cases; the five Twin performance cases execute on the card.'), null);
+});
+
 const approvedSheetAdditions = [
   'd04ac5b0eb52f15c1dda-b7dfb525a73709529c30',
   'd04ac5b0eb52f15c1dda-78f7a968c6554c1a7848',
