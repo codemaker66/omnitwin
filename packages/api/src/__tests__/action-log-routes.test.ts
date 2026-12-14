@@ -190,6 +190,10 @@ describe("action-log routes: source contract (db-dependent invariants)", () => {
     // back to the log: on a large table such a join can choose a good plan and
     // pass the plan case, and still read every row of the layout on another.
     expect(source).not.toMatch(/JOIN\s+page\b/i);
+    // That range starts at the page's own first row, not at the caller's
+    // cursor: from the cursor, a plan through the ordinal index alone reads
+    // every earlier row of other layouts as well.
+    expect(source).toMatch(/AND a\.ordinal >= \(SELECT min\(ordinal\) FROM page\)\s*\n\s*AND a\.ordinal <= \(SELECT max\(ordinal\) FROM page\)/);
     // Append-only code contract: the route never updates or deletes.
     expect(source).not.toMatch(/\.update\(|\.delete\(/);
     // Access check runs in both handlers before touching the log.

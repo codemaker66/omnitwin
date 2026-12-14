@@ -262,10 +262,14 @@ export async function actionLogRoutes(
  * row always. Whether more is stored is an index probe past the page, which
  * weighs nothing. The running weight never falls, so the page is a prefix of
  * the walk: its rows are read back as one index range, the layout's rows
- * after `after` up to the page's last ordinal, never by joining the walk back
+ * from the page's first ordinal to its last, never by joining the walk back
  * to the table (PostgreSQL cannot know the walk holds at most `limit` rows,
- * and would read every row of the layout to make that join). Only the page's
- * rows leave the database. Exported so its plan can be held to that in tests.
+ * and would read every row of the layout to make that join). The range starts
+ * at the page's own first row rather than at `after`: those give the same
+ * rows, but on a large table PostgreSQL may read the range through the
+ * ordinal index alone, and from `after` that reads every earlier row of other
+ * layouts. Only the page's rows leave the database. Exported so its plan can
+ * be held to that in tests.
  */
 export function readPageStatement(configId: string, after: number, limit: number): SQL {
   return sql`
@@ -302,7 +306,7 @@ export function readPageStatement(configId: string, after: number, limit: number
              ) AS has_more
         FROM action_log a
        WHERE a.configuration_id = ${configId}
-         AND a.ordinal > ${after}
+         AND a.ordinal >= (SELECT min(ordinal) FROM page)
          AND a.ordinal <= (SELECT max(ordinal) FROM page)
        ORDER BY a.ordinal
   `;
