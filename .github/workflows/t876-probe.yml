@@ -1,7 +1,7 @@
 # T-876 probe. A measurement on a throwaway branch, never to be merged. This
-# round: the enquiries desk cases with their arrival step, on several runners;
-# and the catalogue drag under Mesa's software OpenGL, with what the page saw
-# when a drag did not start. It gates nothing.
+# round: two planner cases that needed a retry when Chromium drew through
+# Mesa's software OpenGL, run again that way with the camera's pose recorded,
+# to learn why. It gates nothing.
 name: T-876 probe
 
 on:
@@ -12,14 +12,16 @@ permissions:
   contents: read
 
 jobs:
-  enquiries:
-    name: Enquiries arrival (sample ${{ matrix.sample }})
+  cases:
+    name: Two cases under Mesa (sample ${{ matrix.sample }})
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        sample: [1, 2, 3, 4, 5, 6]
+        sample: [1, 2, 3, 4]
+    env:
+      E2E_CAPTURE_CACHE_DIR: /tmp/venviewer-e2e-captures-v1
     steps:
       - name: Checkout
         uses: actions/checkout@v5
@@ -38,73 +40,16 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Build @omnitwin/types (required by the Vite dev server Playwright boots)
-        run: pnpm --filter @omnitwin/types build
-
-      - name: Install Playwright browsers
-        run: pnpm --filter @omnitwin/web exec playwright install --with-deps chromium
-
-      - name: The runner
-        run: |
-          lscpu | grep -E 'Model name|^CPU\(s\)|BogoMIPS' || true
-          free -m
-
-      # In the shard these cases come straight after the planner cases: one server, the same order, a first visit.
-      - name: Both enquiries cases after a planner case, untraced, four servers
-        continue-on-error: true
-        run: |
-          for round in 1 2 3 4; do
-            xvfb-run --auto-servernum pnpm --filter @omnitwin/web e2e e2e/editor.spec.ts e2e/enquiries-desk-truth.spec.ts \
-              -g "page loads with a visible WebGL canvas|Enquiries desk, the truth about a lead" \
-              --retries=0 --trace=off --reporter=list --output=test-results-enquiries-untraced-$round || true
-          done
-
-      - name: The same, traced, three servers
-        continue-on-error: true
-        run: |
-          for round in 1 2 3; do
-            xvfb-run --auto-servernum pnpm --filter @omnitwin/web e2e e2e/editor.spec.ts e2e/enquiries-desk-truth.spec.ts \
-              -g "page loads with a visible WebGL canvas|Enquiries desk, the truth about a lead" \
-              --retries=0 --trace=on --reporter=list --output=test-results-enquiries-traced-$round || true
-          done
-
-      - name: Upload the traces
-        if: always()
-        uses: actions/upload-artifact@v4
+      - name: Restore staged capture fixtures
+        id: capture-fixtures
+        uses: actions/cache/restore@v4
         with:
-          name: t876-enquiries-${{ github.run_id }}-sample-${{ matrix.sample }}
-          path: |
-            packages/web/test-results-enquiries-traced-1/
-            packages/web/test-results-enquiries-traced-2/
-            packages/web/test-results-enquiries-traced-3/
-          if-no-files-found: warn
-          retention-days: 7
+          path: ${{ env.E2E_CAPTURE_CACHE_DIR }}
+          key: e2e-capture-fixtures-v1-${{ hashFiles('packages/web/src/data/generated/trades-hall-splat-bundles.ts', 'packages/web/e2e/support/capture-fixture-cache.ts', 'packages/web/scripts/stage-e2e-captures.mjs') }}
 
-  drag:
-    name: Drag under Mesa (sample ${{ matrix.sample }})
-    runs-on: ubuntu-24.04
-    timeout-minutes: 25
-    strategy:
-      fail-fast: false
-      matrix:
-        sample: [1, 2, 3]
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v5
-
-      - name: Install pnpm
-        uses: pnpm/action-setup@v4.4.0
-        with:
-          version: 9.15.4
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v5
-        with:
-          node-version: 22
-          cache: pnpm
-
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
+      - name: Stage capture fixtures (cache miss only)
+        if: steps.capture-fixtures.outputs.cache-hit != 'true'
+        run: pnpm --filter @omnitwin/web e2e:stage-captures
 
       - name: Build @omnitwin/types (required by the Vite dev server Playwright boots)
         run: pnpm --filter @omnitwin/types build
@@ -120,26 +65,40 @@ jobs:
           lscpu | grep -E 'Model name|^CPU\(s\)|BogoMIPS' || true
           free -m
 
-      - name: The timed drag under Mesa, ten times, traced
+      - name: The touch case under Mesa, eight times, traced
         continue-on-error: true
         env:
           T876_ARGS: "--use-gl=angle --use-angle=gl-egl --ignore-gpu-blocklist"
         run: >-
-          xvfb-run --auto-servernum pnpm --filter @omnitwin/web e2e e2e/t876-probe.spec.ts
-          -g "own steps, timed" --repeat-each=10 --retries=0 --trace=on --reporter=list --output=test-results-drag-mesa
+          xvfb-run --auto-servernum pnpm --filter @omnitwin/web e2e e2e/planner-touch-arbiter.spec.ts
+          -g "a swipe looks, a tap and a hold place" --repeat-each=8 --retries=0 --trace=on --reporter=list --output=test-results-touch-mesa
 
-      - name: The timed drag as CI draws it, three times
+      - name: The touch case as CI draws it, twice
         continue-on-error: true
         run: >-
-          xvfb-run --auto-servernum pnpm --filter @omnitwin/web e2e e2e/t876-probe.spec.ts
-          -g "own steps, timed" --repeat-each=3 --retries=0 --trace=off --reporter=list --output=test-results-drag-as-ci
+          xvfb-run --auto-servernum pnpm --filter @omnitwin/web e2e e2e/planner-touch-arbiter.spec.ts
+          -g "a swipe looks, a tap and a hold place" --repeat-each=2 --retries=0 --trace=off --reporter=list --output=test-results-touch-as-ci
 
-      - name: What each drag saw
+      - name: The phone-sized planner case under Mesa, six times, traced
+        continue-on-error: true
+        env:
+          T876_ARGS: "--use-gl=angle --use-angle=gl-egl --ignore-gpu-blocklist"
+        run: >-
+          xvfb-run --auto-servernum pnpm --filter @omnitwin/web e2e e2e/editor-mobile-shell.spec.ts
+          -g "uses touch-native chrome without clipped controls" --repeat-each=3 --retries=0 --trace=on --reporter=list --output=test-results-shell-mesa
+
+      - name: The phone-sized planner case as CI draws it
+        continue-on-error: true
+        run: >-
+          xvfb-run --auto-servernum pnpm --filter @omnitwin/web e2e e2e/editor-mobile-shell.spec.ts
+          -g "uses touch-native chrome without clipped controls" --repeat-each=1 --retries=0 --trace=off --reporter=list --output=test-results-shell-as-ci
+
+      - name: What the camera did in each touch run
         if: always()
         run: |
-          for folder in drag-mesa drag-as-ci; do
+          for folder in touch-mesa touch-as-ci; do
             echo "##### $folder"
-            find "packages/web/test-results-$folder" -name 't876-steps.json' 2>/dev/null | sort | while read -r file; do
+            find "packages/web/test-results-$folder" -name 't876-camera.json' 2>/dev/null | sort | while read -r file; do
               echo "== $file"
               cat "$file"
               echo
@@ -150,8 +109,9 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: t876-drag-${{ github.run_id }}-sample-${{ matrix.sample }}
+          name: t876-two-cases-${{ github.run_id }}-sample-${{ matrix.sample }}
           path: |
-            packages/web/test-results-drag-mesa/
+            packages/web/test-results-touch-mesa/
+            packages/web/test-results-shell-mesa/
           if-no-files-found: warn
           retention-days: 7

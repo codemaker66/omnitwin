@@ -1,3 +1,5 @@
+import { writeFileSync } from "node:fs";
+
 import { expect, test, type Page } from "@playwright/test";
 import type { BatchObjectInput } from "../src/api/configurations.js";
 import { API, CONFIG_ID, GRAND_HALL_SPACE, RECEPTION_ROOM_SPACE, VENUE, settleCockpit, stubPlannerBootstrap } from "./support/plan-bootstrap.js";
@@ -105,6 +107,34 @@ async function openFloor(page: Page, awayFrom: readonly Point[] = [], clearOf = 
 test.describe("the touch arbiter on a phone", () => {
   test.use({ viewport: { width: 393, height: 852 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
 
+  // T-876 probe only.
+  test.beforeEach(async ({ page }) => {
+    await page.addInitScript(() => {
+      const poses: number[][] = [];
+      const marks: unknown[][] = [];
+      let last = "";
+      let phase = "";
+      window.setInterval(() => {
+        const lens = (window as unknown as { __venPerf?: { camera: { position: { x: number; y: number; z: number }; quaternion: { x: number; y: number; z: number; w: number } } } }).__venPerf?.camera;
+        const now = Math.round(performance.now());
+        const stage = document.querySelector(".cockpit-stage")?.getAttribute("data-resolve-phase") ?? "none";
+        if (stage !== phase) { phase = stage; marks.push(["phase " + stage, now]); }
+        if (lens === undefined) return;
+        const pose = [lens.position.x, lens.position.y, lens.position.z, lens.quaternion.x, lens.quaternion.y, lens.quaternion.z, lens.quaternion.w].map((value) => Math.round(value * 1000) / 1000);
+        const key = pose.join(",");
+        if (key !== last) { last = key; poses.push([now, ...pose]); }
+      }, 40);
+      for (const type of ["touchstart", "touchend", "touchcancel", "pointerdown", "pointerup", "pointercancel"]) {
+        window.addEventListener(type, () => { marks.push([type, Math.round(performance.now())]); }, true);
+      }
+      Object.assign(window, { t876Camera: { poses, marks } });
+    });
+  });
+  test.afterEach(async ({ page }, testInfo) => {
+    const record = await page.evaluate(() => (window as unknown as { t876Camera?: { poses: number[][]; marks: unknown[][] } }).t876Camera ?? null).catch(() => null);
+    writeFileSync(testInfo.outputPath("t876-camera.json"), `${JSON.stringify({ status: testInfo.status, record })}\n`);
+  });
+
   test("a swipe looks, a tap and a hold place, a hold lifts, two fingers walk", async ({ page }) => {
     test.setTimeout(180_000);
     await stubPlannerBootstrap(page, true);
@@ -181,6 +211,7 @@ test.describe("the touch arbiter on a phone", () => {
     // In the room view, a swipe with a piece in hand looks round and places nothing.
     expect(await page.evaluate(() => window.__plannerTouch?.arm("poseur-table") ?? false)).toBe(true);
     const beforeSwipe = await stillCamera(page);
+    await page.evaluate(([name, extra]) => { (window as unknown as { t876Camera?: { marks: unknown[][] } }).t876Camera?.marks.push([name, Math.round(performance.now()), extra]); }, ["still before the swipe", null] as const);
     await fingerSays([
       ["touchStart", [[middle[0] - 60, middle[1]]], 0],
       ...Array.from({ length: 10 }, (_, index) => ["touchMove", [[middle[0] - 48 + index * 12, middle[1]]], 16 * (index + 1)] as const),
@@ -189,11 +220,15 @@ test.describe("the touch arbiter on a phone", () => {
     expect(distance(await stillCamera(page), beforeSwipe)).toBeGreaterThan(1e-3);
     expect(await poseurs()).toBe(0);
 
+    await page.evaluate(([name, extra]) => { (window as unknown as { t876Camera?: { marks: unknown[][] } }).t876Camera?.marks.push([name, Math.round(performance.now()), extra]); }, ["still after the swipe", null] as const);
     const spot = await openFloor(page);
+    await page.evaluate(([name, extra]) => { (window as unknown as { t876Camera?: { marks: unknown[][] } }).t876Camera?.marks.push([name, Math.round(performance.now()), extra]); }, ["floor point read", JSON.stringify(spot)] as const);
 
     // A quick tap with the piece in hand places exactly one, under the finger.
     await fingerSays([["touchStart", [spot.screen], 0], ["touchEnd", [], 40]]);
+    await page.evaluate(([name, extra]) => { (window as unknown as { t876Camera?: { marks: unknown[][] } }).t876Camera?.marks.push([name, Math.round(performance.now()), extra]); }, ["tap sent", null] as const);
     await expect.poll(poseurs).toBe(1);
+    await page.evaluate(([name, extra]) => { (window as unknown as { t876Camera?: { marks: unknown[][] } }).t876Camera?.marks.push([name, Math.round(performance.now()), extra]); }, ["one poseur placed", JSON.stringify((await placed()).filter((item) => item.slug === "poseur-table"))] as const);
     const tapped = (await placed()).find((item) => item.slug === "poseur-table");
     expect(Math.hypot((tapped?.x ?? Infinity) - spot.floor[0], (tapped?.z ?? Infinity) - spot.floor[1])).toBeLessThan(0.6);
 
