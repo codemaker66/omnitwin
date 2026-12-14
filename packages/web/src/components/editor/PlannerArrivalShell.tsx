@@ -13,11 +13,7 @@
 import { createContext, useContext, useLayoutEffect, useRef, type ReactElement } from "react";
 import { Outlet, useLocation } from "react-router-dom";
 import { PlannerThreshold } from "./PlannerThreshold.js";
-import {
-  extractPlanConfigId,
-  isPlannerArrivalPath,
-  readRememberedArrivalRoom,
-} from "../shared/arrival-media.js";
+import { arrivalSeed, isPlannerArrivalPath } from "../shared/arrival-media.js";
 import { usePlannerArrivalStore } from "../../stores/planner-arrival-store.js";
 
 const PlannerArrivalHostContext = createContext(false);
@@ -39,17 +35,8 @@ export function PlannerArrivalShell(): ReactElement {
   useLayoutEffect(() => {
     if (inPlanner && !wasInPlanner.current) {
       wasInPlanner.current = true;
-      const configId = extractPlanConfigId(location.pathname);
-      const params = new URLSearchParams(location.search);
-      const querySpace = params.get("space");
-      const remembered = configId !== null ? readRememberedArrivalRoom(configId) : null;
-      usePlannerArrivalStore.getState().beginArrival({
-        stage: configId !== null ? "layout" : "route",
-        roomSlug: querySpace ?? remembered?.roomSlug ?? null,
-        roomName: remembered?.roomName ?? null,
-        venueName: remembered?.venueName ?? null,
-        isTradesHall: remembered?.isTradesHall ?? null,
-      });
+      // The same seed index.html's boot script preloads its poster from (planner-boot-prefetch.test.ts).
+      usePlannerArrivalStore.getState().beginArrival(arrivalSeed(location.pathname, location.search));
     } else if (!inPlanner && wasInPlanner.current) {
       wasInPlanner.current = false;
       usePlannerArrivalStore.getState().reset();

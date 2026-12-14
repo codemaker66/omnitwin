@@ -49,6 +49,14 @@ export interface NativeCanvasOptions {
  */
 export type NativeCanvasSurface = "planner" | "walk";
 
+/** A main draw whose GPU work completed while no precompile held the frame loop (NativeCanvasProps.onLiveFrame). */
+export interface NativeLiveFrame {
+  /** When the draw's GPU work was submitted (performance.now()): a frame begun before a change does not show it. */
+  readonly createdAt: number;
+  /** The renderer that drew it: after a context loss a new renderer's frames start the count again. */
+  readonly renderer: object;
+}
+
 export interface NativeCanvasProps extends Omit<CanvasProps, "gl"> {
   readonly gl?: NativeCanvasOptions;
   /** Development qualification of Three's native WebGL2 backend. */
@@ -67,7 +75,7 @@ export interface NativeCanvasProps extends Omit<CanvasProps, "gl"> {
    * follow-up demand frame on the next animation tick. Pass only while waiting
    * for initial reveal so steady-state frames allocate no extra GPU tickets.
    */
-  readonly onLiveFrame?: () => boolean;
+  readonly onLiveFrame?: (frame: NativeLiveFrame) => boolean;
   /** Hides the bare "Opening the 3D view…" overlay when an outer arrival stage owns status. */
   readonly suppressInitOverlay?: boolean;
 }
@@ -854,10 +862,11 @@ export function NativeCanvas({
         }
         const liveFrameCallback = callbacks.current.onLiveFrame;
         if (liveFrameCallback !== undefined && !nativePrecompilePending(native)) {
+          const createdAt = performance.now();
           const ticket = createNativeGpuWorkTicket(native, new AbortController().signal);
           void ticket.completion.then(() => {
             if (mounted.current && renderer.current === native && failedRenderer.current !== native && !nativePrecompilePending(native)) {
-              const wantFollowUp = callbacks.current.onLiveFrame?.() === true;
+              const wantFollowUp = callbacks.current.onLiveFrame?.({ createdAt, renderer: native }) === true;
               if (wantFollowUp) {
                 requestAnimationFrame(() => {
                   if (mounted.current && renderer.current === native && callbacks.current.onLiveFrame !== undefined) {

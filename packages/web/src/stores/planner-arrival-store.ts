@@ -60,10 +60,16 @@ export interface PlannerArrivalState {
   readonly sceneMounted: boolean;
   /** A screen that asks something (ArrivalCurtainLift) ended the last arrival; the room's next mount covers again. */
   readonly liftedForScreen: boolean;
+  /**
+   * What lifted this arrival's curtain: the gate (the room drawn, planner-arrival-gate.ts) or its 16 s ceiling.
+   * Null until a lift, and again from the next arrival. Shown on the arrival's announcer as data-lift-cause.
+   */
+  readonly liftCause: PlannerLiftCause | null;
   readonly beginArrival: (initial?: PlannerArrivalPatch) => number;
   readonly updateArrival: (patch: PlannerArrivalPatch) => void;
   readonly registerSceneMount: () => () => void;
-  readonly markRevealing: (sessionId?: number) => void;
+  /** Starts the curtain's dissolve, for the gate unless the ceiling is named. */
+  readonly markRevealing: (sessionId?: number, cause?: PlannerLiftCause) => void;
   readonly finishReveal: (sessionId?: number) => void;
   readonly dismissImmediately: () => void;
   /** dismissImmediately for a screen that asks something, marking that a lift ended this arrival. */
@@ -84,7 +90,11 @@ const INITIAL_STATE = {
   mountedScenes: 0,
   sceneMounted: false,
   liftedForScreen: false,
+  liftCause: null as PlannerLiftCause | null,
 };
+
+/** What lifts an arrival's curtain: the scene's gate on the room as drawn, or the 16 s ceiling (T-866). */
+export type PlannerLiftCause = "gate" | "ceiling";
 
 export const usePlannerArrivalStore = create<PlannerArrivalState>()((set, get) => ({
   ...INITIAL_STATE,
@@ -101,6 +111,7 @@ export const usePlannerArrivalStore = create<PlannerArrivalState>()((set, get) =
       headingOverride: initial.headingOverride ?? null,
       workingOverride: initial.workingOverride ?? null,
       liftedForScreen: false,
+      liftCause: null,
     });
     return nextSession;
   },
@@ -164,11 +175,11 @@ export const usePlannerArrivalStore = create<PlannerArrivalState>()((set, get) =
       });
     };
   },
-  markRevealing: (sessionId) => {
+  markRevealing: (sessionId, cause = "gate") => {
     const current = get();
     if (current.phase !== "covering") return;
     if (sessionId !== undefined && sessionId !== current.sessionId) return;
-    set({ phase: "revealing" });
+    set({ phase: "revealing", liftCause: cause });
   },
   finishReveal: (sessionId) => {
     const current = get();
