@@ -111,7 +111,10 @@ export default async function warmTheServer(config: WithBaseUrl): Promise<void> 
     api = found;
 
     doing = "load the planner's page";
-    await page.goto(target.href, { waitUntil: "load", timeout: 60_000 });
+    // On a server that has not yet bundled its dependencies the page waits for that and is then reloaded. That took
+    // 4 to 7 seconds on hosted runners and over a minute on a slow disk, so the limit is generous: the wait this
+    // takes out of the first case is one the case would fail on.
+    await page.goto(target.href, { waitUntil: "load", timeout: 120_000 });
     // The planner's route code is asked for after the load event. Wait for those requests to stop, but not for
     // ever: a page that keeps asking has still had the server transform what it asked for.
     const quiet = await page.waitForLoadState("networkidle", { timeout: 30_000 }).then(() => true, () => false);
@@ -125,7 +128,7 @@ export default async function warmTheServer(config: WithBaseUrl): Promise<void> 
   // One limit over the whole of it, since not every step above has one of its own.
   let overdue: ReturnType<typeof setTimeout> | undefined;
   const tooLong = new Promise<never>((_resolve, reject) => {
-    overdue = setTimeout(() => { reject(new Error("it had not finished after three minutes")); }, 180_000);
+    overdue = setTimeout(() => { reject(new Error("it had not finished after four minutes")); }, 240_000);
   });
   let warmed: { readonly api: URL; readonly quiet: boolean };
   const warming = warm();
