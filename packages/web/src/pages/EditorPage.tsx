@@ -7,6 +7,8 @@ import {
   resolveArrivalMedia,
 } from "../components/shared/arrival-media.js";
 import { PlannerThreshold } from "../components/editor/PlannerThreshold.js";
+import { PlannerBehindCurtain } from "../components/editor/PlannerBehindCurtain.js";
+import { isTradesHallVenueSlug } from "../lib/trades-hall-slugs.js";
 import { ArrivalCurtainLift } from "../components/shared/ArrivalCurtainLift.js";
 import {
   PlannerSuspenseUnderlay,
@@ -625,7 +627,8 @@ export function EditorPage(): React.ReactElement {
         if (!isCurrent()) return;
         const space = choosePlannerRoom(spaces, wantedSpaceSlug);
         if (space === undefined) { setAutoCreateBlocker({ kind: "empty" }); return; }
-        const resolvedTradesHall = venueResolution.venue.slug.toLowerCase().includes("trades-hall");
+        // Trades Hall by its exact slugs: a slug that merely contains "trades-hall" is another venue's.
+        const resolvedTradesHall = isTradesHallVenueSlug(venueResolution.venue.slug);
         setOpeningRoomName(space.name);
         setOpeningSpaceSlug(space.slug);
         setOpeningIsTradesHall(resolvedTradesHall);
@@ -883,7 +886,10 @@ export function EditorPage(): React.ReactElement {
 
   return (
     <>
-      <PlannerChrome />
+      {/* Out of reach until the curtain has gone: no Tab stop, nothing read out, no keys (T-866). */}
+      <PlannerBehindCurtain>
+        <PlannerChrome />
+      </PlannerBehindCurtain>
       {!hasOuterArrivalHost && <PlannerThreshold />}
     </>
   );
@@ -1005,7 +1011,6 @@ function PlannerChrome(): React.ReactElement {
           media={media}
           heading="Opening the planner"
           working="Opening the planner…"
-          showPhotoNote={false}
         />
       )}
     >

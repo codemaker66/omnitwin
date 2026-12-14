@@ -1,10 +1,10 @@
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type PointerEvent, type ReactElement, type ReactNode } from "react";
-import { useFrame, useThree } from "@react-three/fiber";
-import { NativeCanvas as Canvas } from "../scene/NativeCanvas.js";
+import { useFrame, useThree, type RootState } from "@react-three/fiber";
+import { NativeCanvas as Canvas, type NativeLiveFrame } from "../scene/NativeCanvas.js";
 import { CaptureToneMapping } from "../scene/CaptureToneMapping.js";
 import { PlannerRenderPipeline } from "../scene/PlannerRenderPipeline.js";
 import { nativeFrameComposer, nativeFramePrecompile } from "../../lib/native-frame-composer.js";
-import { requestNativePrecompile } from "../../lib/native-precompile.js";
+import { nativePrecompilePending, requestNativePrecompile, subscribeNativePrecompile } from "../../lib/native-precompile.js";
 import { governedRender, profilePixelRatio, readRenderDeviceContext, selectRenderProfile } from "../../lib/render-quality.js";
 import { gpuProbeSettled, probeGpu, subscribeGpuProbe } from "../../lib/gpu-class.js";
 import { RenderGovernor } from "../scene/RenderGovernor.js";
@@ -98,6 +98,8 @@ import {
   isThresholdCovering,
   usePlannerArrivalStore,
 } from "../../stores/planner-arrival-store.js";
+import { useSurveyedRoomStore } from "../../stores/surveyed-room-store.js";
+import { ARRIVAL_FRAMES_REQUIRED, arrivalGateOpen, arrivalGateStage, startVisibleCeiling } from "./planner-arrival-gate.js";
 import { useModelledGrandHall } from "../grand-hall/hall-space.js";
 import { usePlannerSurveyedRoom } from "../surveyed-room/use-planner-surveyed-room.js";
 import { assemblyAskedByLink, assemblyMode } from "../../floor/assembly/flag.js";
@@ -211,6 +213,16 @@ function PlannerMotionOverlayLayers(): ReactElement | null {
       <DiagramLabels />
     </>
   );
+}
+
+/**
+ * The arrival's epoch, marked again from inside the 3D tree. R3F commits the canvas's children in a root of its own,
+ * after the page's: a frame drawn between the two commits shows the scene before the change. Marked in the canvas's
+ * own layout phase, the epoch falls after the new scene is in (T-866).
+ */
+function ThresholdEpochMark({ mark, onMark }: { readonly mark: string; readonly onMark: () => void }): null {
+  useLayoutEffect(() => { onMark(); }, [mark, onMark]);
+  return null;
 }
 
 function ThresholdFrameNudge({ active }: { readonly active: boolean }): null {
@@ -517,8 +529,23 @@ export function PlannerScene({ inCanvas }: {
   // attribute. Still-mounted URLs retain their draws; a recreated renderer
   // must draw them again before progress can settle.
   const [rendererGeneration, setRendererGeneration] = useState(0);
+  // The Living Threshold's frames (planner-arrival-gate.ts): GPU-acknowledged frames counted only from the epoch,
+  // the last change to anything that decides the room as drawn. A frame whose work began before it shows what
+  // stood there before, so it is not counted and another is asked for; readiness is judged when a frame is drawn,
+  // not when its work completes. A new renderer starts the count again.
   const [liveFrames, setLiveFrames] = useState(0);
   const liveFramesRef = useRef(0);
+  const epochStartedAt = useRef(0);
+  const liveRendererRef = useRef<object | null>(null);
+  const [liveRenderer, setLiveRenderer] = useState<object | null>(null);
+  const invalidateRef = useRef<(() => void) | null>(null);
+  const bumpArrivalEpoch = useCallback((): void => {
+    if (!isThresholdCovering(usePlannerArrivalStore.getState().phase)) return;
+    epochStartedAt.current = performance.now();
+    liveFramesRef.current = 0;
+    setLiveFrames(0);
+    invalidateRef.current?.();
+  }, []);
   // A 3D view on its couldn't-start or stopped card: no arrival may open over
   // it as if the room were still opening, whichever layout it opens for.
   const [canvasUnavailable, setCanvasUnavailable] = useState(false);
@@ -526,24 +553,26 @@ export function PlannerScene({ inCanvas }: {
     setCanvasUnavailable(true);
     usePlannerArrivalStore.getState().dismissImmediately();
   }, []);
-  const hallReadyForFramesRef = useRef(true);
-  const handleCanvasCreated = useCallback(() => {
+  const handleCanvasCreated = useCallback((state: RootState) => {
     setRendererGeneration((generation) => generation + 1);
-    liveFramesRef.current = 0;
-    setLiveFrames(0);
+    invalidateRef.current = state.invalidate;
+    bumpArrivalEpoch();
     setCanvasUnavailable(false);
-  }, []);
-  const handleLiveFrame = useCallback((): boolean => {
-    if (!hallReadyForFramesRef.current) return false;
-    const next = Math.min(2, liveFramesRef.current + 1);
+  }, [bumpArrivalEpoch]);
+  const handleLiveFrame = useCallback((frame: NativeLiveFrame): boolean => {
+    if (frame.renderer !== liveRendererRef.current) {
+      // Another renderer (a lost context's replacement never calls onCreated): its count starts again.
+      liveRendererRef.current = frame.renderer;
+      setLiveRenderer(frame.renderer);
+      liveFramesRef.current = 0;
+    }
+    // A frame whose work began at or before the last change shows what stood there before.
+    if (frame.createdAt <= epochStartedAt.current) return true;
+    const next = Math.min(ARRIVAL_FRAMES_REQUIRED, liveFramesRef.current + 1);
     liveFramesRef.current = next;
     setLiveFrames(next);
-    return next < 2;
+    return next < ARRIVAL_FRAMES_REQUIRED;
   }, []);
-  useEffect(() => {
-    liveFramesRef.current = 0;
-    setLiveFrames(0);
-  }, [arrivalKey]);
   const arrivals = useChunkArrivals(splatUrls.join("|"), rendererGeneration);
   const totalChunks = splatUrls.length;
   const loadedChunks = Math.min(arrivals.loadedCount, totalChunks);
@@ -586,22 +615,40 @@ export function PlannerScene({ inCanvas }: {
   const thresholdPhase = usePlannerArrivalStore((s) => s.phase);
   const thresholdSessionId = usePlannerArrivalStore((s) => s.sessionId);
   const thresholdCovering = isThresholdCovering(thresholdPhase);
+  // The room is known, or its read has failed. Before either the scene is the plain fallback, and no frame of it
+  // may lift the curtain: on /plan/:code the room is read after the layout, so its first frames come first (AL1).
+  const spaceLoadFailed = useEditorStore((s) => s.spaceLoadFailed);
+  const roomKnown = space !== null || spaceLoadFailed;
   const hallSurfaces = useHallViewStore((s) => s.surfaces);
-  const hallReflectionCaptured = useHallViewStore((s) => s.reflectionCaptured);
+  const hallReflection = useHallViewStore((s) => s.reflection);
   const hallSurfacesSettled = hallSurfaces !== null
     && (hallSurfaces.total <= 0 || hallSurfaces.loaded + hallSurfaces.failed >= hallSurfaces.total);
+  const reflectionOwed = hallDrawn && hallReflection === "owed";
+  // A surveyed room asked for and its model still loading (its code included, not its photographs): the curtain
+  // waits for the model, under the same ceiling (AH8).
+  const surveyPending = useSurveyedRoomStore((s) => s.status?.phase === "loading");
   const [reflectionGraceElapsed, setReflectionGraceElapsed] = useState(false);
   useEffect(() => {
-    if (!thresholdCovering || !hallDrawn || !hallSurfacesSettled || hallReflectionCaptured) {
+    // A capture can wait on a blend or a moving sky: once the surfaces are in it has a grace, then the arrival goes on.
+    if (!thresholdCovering || !hallSurfacesSettled || !reflectionOwed) {
       setReflectionGraceElapsed(false);
       return undefined;
     }
     const timer = window.setTimeout(() => { setReflectionGraceElapsed(true); }, 1_800);
     return () => { window.clearTimeout(timer); };
-  }, [hallDrawn, hallReflectionCaptured, hallSurfacesSettled, thresholdCovering]);
-
-  const hallReadyForFrames = !hallDrawn || (hallSurfacesSettled && (hallReflectionCaptured || reflectionGraceElapsed));
-  hallReadyForFramesRef.current = hallReadyForFrames;
+  }, [hallSurfacesSettled, reflectionOwed, thresholdCovering]);
+  // Frames drawn before a precompile do not show what it compiles: while one runs, the count starts again after it.
+  const [precompilePending, setPrecompilePending] = useState(false);
+  useEffect(() => {
+    if (liveRenderer === null || !thresholdCovering) return undefined;
+    const sync = (): void => {
+      const pending = nativePrecompilePending(liveRenderer);
+      setPrecompilePending(pending);
+      if (pending) bumpArrivalEpoch();
+    };
+    sync();
+    return subscribeNativePrecompile(liveRenderer, sync);
+  }, [bumpArrivalEpoch, liveRenderer, thresholdCovering]);
 
   // Pre-build static Grand Hall geometry in 6ms frame-yielding slices as soon
   // as the planner mounts (overlapping WebGPU adapter negotiation) so mounting
@@ -611,28 +658,26 @@ export function PlannerScene({ inCanvas }: {
     void prepareHallInitialGeometry({ budgetMs: 6, yieldNow: yieldToFrame }).catch(() => undefined);
   }, [realHall, thresholdCovering]);
 
-  // Require 2 GPU-acknowledged frames AFTER the hall's 4K surfaces and reflection
-  // capture finish, so the dissolve never starts mid-upload or mid-capture.
-  useEffect(() => {
-    if (!hallReadyForFrames) {
-      liveFramesRef.current = 0;
-      setLiveFrames(0);
-    }
-  }, [hallReadyForFrames]);
-
-  // Keep the Living Threshold informed of honest stage progress and room identity,
-  // without wiping already-resolved room identity while space data settles.
+  // Keep the Living Threshold's words honest: the stage it is at, and the room only once the room is known (AL1),
+  // without wiping already-resolved room identity while space data settles. Once the known room has drawn, the
+  // stage stays on its surfaces and light while they settle (the release lead's R2).
+  const [drewRoom, setDrewRoom] = useState(false);
+  useEffect(() => { setDrewRoom(false); }, [thresholdSessionId]);
+  // The count as it stands, not this render's: the epoch the room's arrival bumps has already reset it to nought.
+  useEffect(() => { if (roomKnown && liveFramesRef.current > 0) setDrewRoom(true); }, [liveFrames, roomKnown]);
   useEffect(() => {
     if (!thresholdCovering) return;
-    const stage = !gpuKnown || liveFrames === 0 ? "gpu" : "surfaces";
     usePlannerArrivalStore.getState().updateArrival({
-      stage,
+      // From the count as it stands too: in the commit where the room arrives, this render's count is the one from
+      // before the epoch it bumps, and would read "surfaces" for a moment before the next render put "gpu" back.
+      // The work line is a live region, so that flip would be read out again on a new node.
+      stage: drewRoom ? "surfaces" : arrivalGateStage({ gpuKnown, roomKnown, framesSinceEpoch: liveFramesRef.current }),
       headingOverride: null,
       workingOverride: null,
       ...(space !== null ? { roomSlug: space.slug, roomName: space.name } : {}),
       ...(isTradesHall !== null ? { isTradesHall } : {}),
     });
-  }, [gpuKnown, isTradesHall, liveFrames, space, thresholdCovering]);
+  }, [drewRoom, gpuKnown, isTradesHall, liveFrames, roomKnown, space, thresholdCovering]);
 
   // Remember this layout's real room locally so reloads and revisits open straight
   // onto the exact room at millisecond 0 without ever flashing an unknown screen.
@@ -664,45 +709,45 @@ export function PlannerScene({ inCanvas }: {
     setDeferArrivalForHandoff(false);
   }, [deferArrivalForHandoff, thresholdCovering]);
 
-  // Lift the Living Threshold only once the live GPU has presented 2 real frames
-  // with shaders compiled and the room's surfaces & reflections settled.
+  // Lift the Living Threshold only once every input it waits on holds (planner-arrival-gate.ts), then let the
+  // lifted frame reach the screen: two animation frames, unless a precompile began in between (that also moves
+  // the epoch, which closes the gate again).
+  const gateOpen = arrivalGateOpen({
+    covering: thresholdCovering,
+    heldElsewhere: timelinePreviewActive || canvasUnavailable || showArrival,
+    gpuKnown,
+    roomKnown,
+    framesSinceEpoch: liveFrames,
+    precompilePending,
+    hallDrawn,
+    hallSurfacesSettled,
+    reflectionSettled: !reflectionOwed || reflectionGraceElapsed,
+    surveyPending,
+  });
   useEffect(() => {
-    if (!thresholdCovering) return undefined;
-    if (timelinePreviewActive || canvasUnavailable || showArrival) return undefined;
-    if (!gpuKnown || liveFrames < 2) return undefined;
-    if (hallDrawn && (!hallSurfacesSettled || (!hallReflectionCaptured && !reflectionGraceElapsed))) return undefined;
+    if (!gateOpen) return undefined;
     let frame1 = 0;
     let frame2 = 0;
     frame1 = window.requestAnimationFrame(() => {
       frame2 = window.requestAnimationFrame(() => {
-        usePlannerArrivalStore.getState().markRevealing(thresholdSessionId);
+        const renderer = liveRendererRef.current;
+        if (renderer !== null && nativePrecompilePending(renderer)) return;
+        usePlannerArrivalStore.getState().markRevealing(thresholdSessionId, "gate");
       });
     });
     return () => {
       window.cancelAnimationFrame(frame1);
       window.cancelAnimationFrame(frame2);
     };
-  }, [
-    canvasUnavailable,
-    gpuKnown,
-    hallDrawn,
-    hallReflectionCaptured,
-    hallSurfacesSettled,
-    liveFrames,
-    reflectionGraceElapsed,
-    showArrival,
-    thresholdCovering,
-    thresholdSessionId,
-    timelinePreviewActive,
-  ]);
+  }, [gateOpen, thresholdSessionId]);
 
-  // Hard ceiling so a stalled GPU driver or network hiccup can never hold the curtain.
+  // Hard ceiling so a stalled GPU driver or network hiccup can never hold the curtain, counted in visible time
+  // only: a hidden tab draws nothing, and lifting there would uncover a room never drawn (AH2).
   useEffect(() => {
-    if (!thresholdCovering) return undefined;
-    const timer = window.setTimeout(() => {
-      usePlannerArrivalStore.getState().markRevealing(thresholdSessionId);
-    }, THRESHOLD_SAFETY_CAP_MS);
-    return () => { window.clearTimeout(timer); };
+    if (!thresholdCovering || typeof document === "undefined") return undefined;
+    return startVisibleCeiling(THRESHOLD_SAFETY_CAP_MS, () => {
+      usePlannerArrivalStore.getState().markRevealing(thresholdSessionId, "ceiling");
+    }, document);
   }, [thresholdCovering, thresholdSessionId]);
   // The real sun, moon and sky over the drawn hall, where this device asks for them.
   const hallSkyAsked = useMemo(() => typeof window !== "undefined" && hallSkyRequested(window.location.search), []);
@@ -779,7 +824,15 @@ export function PlannerScene({ inCanvas }: {
   const cameraInteractionClearTimer = useRef<number | null>(null);
   const sceneWarmupSignature = timelinePreviewActive
     ? `frozen:${frozenRoom?.envelopeKey ?? "unavailable"}`
-    : `${space?.id ?? "fallback-grand-hall"}:${surveyedRoom.model !== null ? "surveyed" : roomVariant}:${sceneLayerMode}:${String(hasAsset)}:shell:${String(meshVisible)}`;
+    : `${space?.id ?? (spaceLoadFailed ? "fallback-after-failed-read" : "fallback-grand-hall")}:${surveyedRoom.model !== null ? "surveyed" : roomVariant}:${sceneLayerMode}:${String(hasAsset)}:shell:${String(meshVisible)}`;
+  // The arrival's epoch: a change to anything that decides the room as drawn (the layout and its room, the room
+  // becoming known, the hall drawn, its surfaces, an owed reflection, a survey, the scene's precompile set) starts
+  // the count of acknowledged frames again, and asks for a frame (AL2).
+  useLayoutEffect(() => {
+    bumpArrivalEpoch();
+  }, [arrivalKey, bumpArrivalEpoch, hallDrawn, hallSurfacesSettled, reflectionOwed, roomKnown, sceneWarmupSignature, surveyPending, thresholdCovering]);
+  // The same inputs, for the mark the canvas's own tree makes once it has committed them (ThresholdEpochMark).
+  const arrivalEpochMark = [arrivalKey, hallDrawn, hallSurfacesSettled, reflectionOwed, roomKnown, sceneWarmupSignature, surveyPending, thresholdCovering].join("|");
 
   const clearCameraInteractionTimer = useCallback((): void => {
     if (cameraInteractionClearTimer.current === null) return;
@@ -882,7 +935,7 @@ export function PlannerScene({ inCanvas }: {
             surveyedRoom.model
           ) : roomGeometry !== null ? (
             <RoomMesh geometry={roomGeometry} variant={roomVariant} includeLighting={false} />
-          ) : thresholdCovering && space === null ? null : (
+          ) : thresholdCovering && space === null && !spaceLoadFailed ? null : (
             <>
               <AutoWallSelector />
               <GrandHallRoom includeLighting={false} />
@@ -977,7 +1030,8 @@ export function PlannerScene({ inCanvas }: {
           {import.meta.env.DEV && <PerfMonitor />}
           {!timelinePreviewActive && <PlannerWarmup />}
           {/* Re-register last when a camera owner mounts or the room shell changes. */}
-          <ThresholdFrameNudge active={thresholdCovering && hallReadyForFrames && liveFrames < 2} />
+          <ThresholdEpochMark mark={arrivalEpochMark} onMark={bumpArrivalEpoch} />
+          <ThresholdFrameNudge active={thresholdCovering && liveFrames < ARRIVAL_FRAMES_REQUIRED} />
           <PlannerScenePrecompiler key={`${sceneWarmupSignature}:${String(walkMode)}`} signature={sceneWarmupSignature} />
         </Canvas>
         {assemblyStage && <AssemblyReplay />}

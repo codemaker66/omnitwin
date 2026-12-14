@@ -1024,6 +1024,20 @@
       ],
       "expectedStatus": "passed",
       "limits": "This is reviewed inventory admission, not execution evidence. These six cases were absent from sourceRunId, sourceReports and the earlier admissions; the two cases that keep their names keep their ids. They answer the API by route mocks (house pattern) and run in hosted Chromium on software-drawn frames, so they prove the planner's chrome, touch placement and saved layout there, not a real device's GPU, and the reduced-motion case proves the emulated answer, not a real device's own setting; every current case still requires execution in the hosted browser gate. The listing bytes carry the checkout's absolute paths and the listing's start time, so a re-listing reproduces this identity, not this hash."
+    },
+    {
+      "date": "2026-12-14",
+      "reason": "The arrival curtain on a saved layout's address holds until the layout's room is known (T-866, AL1): with the room's read held open while the canvas draws the plain fallback scene, the curtain stays up; once the read is let go, the known room's own frames lift it, and the arrival's announcer records that the gate lifted it, not the 16 s ceiling. The room is an uncaptured one, so no capture welcome takes the arrival over and the curtain is the one visitors meet.",
+      "sourceCommit": "f70f60c2876a67a00b0faf3f53d737337f441358",
+      "sourceFile": "packages/web/e2e/planner-arrival-curtain.spec.ts",
+      "sourceFileGitBlobSha256": "6e988e7cda44afd283c68ffc98a5eb87f6a3389e39f1b4b98f5f80189d2afb24",
+      "inventoryCommand": "pnpm --filter @omnitwin/web exec playwright test --list --project=chromium --update-snapshots=none --reporter=json",
+      "inventorySha256": "6484082fbb6ebb2eb13c355e98d51e21eb2fb2113f3199fa6b8ca63a254fd719",
+      "caseIds": [
+        "8d390f5dc479fa7de503-17a50ef44f09efb24c02"
+      ],
+      "expectedStatus": "passed",
+      "limits": "This is reviewed inventory admission, not execution evidence. This case was absent from sourceRunId, sourceReports and the earlier admissions. It answers the API by route mocks (house pattern) and holds one read open, so it proves when the curtain may lift on that address, not how long a real network or device takes. The listing carries its start time, so a re-listing reproduces this identity, not this hash."
     }
   ],
   "cases": [
@@ -5889,6 +5903,16 @@
       "suitePath": [
         "editor-mobile-shell.spec.ts",
         "3D planner mobile shell"
+      ],
+      "project": "chromium",
+      "expectedStatus": "passed"
+    },
+    {
+      "id": "8d390f5dc479fa7de503-17a50ef44f09efb24c02",
+      "file": "planner-arrival-curtain.spec.ts",
+      "title": "holds the arrival curtain on a saved layout's address until its room is read, then lifts",
+      "suitePath": [
+        "planner-arrival-curtain.spec.ts"
       ],
       "project": "chromium",
       "expectedStatus": "passed"

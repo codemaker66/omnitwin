@@ -15,7 +15,7 @@
 import { memo, type CSSProperties, type ReactElement } from "react";
 
 export interface ArrivalFiligreeProps {
-  /** True when a verified room photograph or 4K film is beneath the filigree. */
+  /** True when a restored plate or the generated clip is beneath the filigree. */
   readonly photographed: boolean;
   /** True during the exit aperture dissolve into live 3D. */
   readonly revealing: boolean;
