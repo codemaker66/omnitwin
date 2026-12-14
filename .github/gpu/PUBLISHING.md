@@ -82,11 +82,15 @@ reading. The publisher says so once on standard error when such a wait begins.
 No pause between queued readings goes on past the request's expiry, nor past
 30 minutes after the publisher started, the longest lifetime a request may have:
 the second bound matters at the first point, which comes before the local
-request is validated. What is under way at that moment still ends: a read of the
-run, and before a status send a second reading of the statuses (kept as
-`status-recheck-N.json`) and one more read of the run, each with its own
-re-reads and pauses. That can take about seven minutes if every read is slow. No
-intent is written and no status is sent after the limit.
+request is validated. What is under way at that moment still ends. At each of
+the three points the wait's last read of the run finishes. At the first point
+the publisher's own checks then run (the independent source, the request's
+validation, a read of the commit) before it refuses with `Request expired before
+publication preparation`. Before the intent, and before a status send, a second
+reading of the statuses and one more read of the run follow; only before a send
+are these read again when a read fails, and the second reading kept as
+`status-recheck-N.json`. That can take about seven minutes if every read is
+slow. No intent is written and no status is sent after the limit.
 A run still queued at the limit ends publication with `Request expired while the
 CI run still read queued ...`.
 
