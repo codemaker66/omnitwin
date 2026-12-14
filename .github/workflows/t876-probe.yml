@@ -59,21 +59,7 @@ jobs:
         run: >-
           xvfb-run --auto-servernum pnpm exec playwright test e2e/editor.spec.ts e2e/editor-mobile-shell.spec.ts
           -g "all core toolbar buttons are present|desktop keeps keyboard shortcut hints|hint on keyboard focus|hint whole beside|catalogue keeps Close within reach|places and saves a table through touch|opens the seats question|asks for reduced motion|with motion allowed the arrival|T-876 probe two-way"
-          --repeat-each=3 --retries=0 --trace=off --output=test-results-split
-
-      - name: The proposals desk's first case after a planner case, plain and warmed, twice each
-        continue-on-error: true
-        working-directory: packages/web
-        run: |
-          if [ $(( ${{ matrix.sample }} % 2 )) -eq 1 ]; then order="plain warm plain warm"; else order="warm plain warm plain"; fi
-          round=0
-          for kind in $order; do
-            round=$((round+1))
-            rm -rf node_modules/.vite
-            if [ "$kind" = warm ]; then export T876_WARM=1; else unset T876_WARM; fi
-            T876_LABEL="proposals-$kind-$round" xvfb-run --auto-servernum pnpm exec playwright test e2e/editor.spec.ts e2e/proposals-desk.spec.ts \
-              -g "all core toolbar buttons are present|a booker answers the client who asked for changes" --retries=0 --trace=off --output=test-results-desk || true
-          done
+          --repeat-each=4 --retries=0 --trace=off --output=test-results-split
 
       - name: Upload the step times
         if: always()

@@ -677,9 +677,8 @@ test.describe("Small phone canvas placement", () => {
     await testInfo.attach("small-phone-placed-table", { body: await page.screenshot(), contentType: "image/png" });
   });
 
-  test("the tap that opens the seats question does not answer it, and after a cancel one table is saved", async ({ page }, testInfo) => {
-    let savedObjects: readonly BatchObjectInput[] = [];
-    const add = await openAsVisitor(page, (objects) => { savedObjects = objects; });
+  test("the tap that opens the seats question does not answer it", async ({ page }, testInfo) => {
+    const add = await openAsVisitor(page);
     const chairs = await tapTheFloorWithATable(page, testInfo, add);
 
     // The tap's own click must not answer the question it opens (T-823). A browser sends a tap's mouse events and
@@ -705,13 +704,6 @@ test.describe("Small phone canvas placement", () => {
     // cancel fades it over 90 ms. The wait also takes the next tap out of the double-tap window.
     await page.waitForTimeout(pastTheDoubleTapWindow);
     await expect(chairs.getByRole("button", { name: "Table only", exact: true })).toBeVisible();
-
-    await chairs.getByRole("button", { name: "Table only", exact: true }).tap();
-    await expect(chairs).toBeHidden();
-    await page.getByRole("button", { name: "Send to Events Team" }).tap();
-    await expect.poll(() => savedObjects.length).toBe(2);
-    expect(savedObjects.every((object) => object.assetDefinitionId === TABLE_ASSET_ID)).toBe(true);
-    expect(savedObjects.some((object) => object.id === MOCK_OBJECT.id)).toBe(true);
   });
 
   // T-876 probe only, never to be merged: the larger half of a split in TWO, to time it against the split in three.
