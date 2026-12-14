@@ -11,7 +11,7 @@ class StepsReporter implements Reporter {
     const walk = (steps: readonly TestStep[], depth: number): void => {
       for (const step of steps) {
         rows.push([depth, step.category, step.title.slice(0, 100), step.duration, step.startTime.getTime() - result.startTime.getTime(), step.location?.line ?? null]);
-        if (depth < 2) walk(step.steps, depth + 1);
+        if (depth < Number(process.env["T876_STEPS_DEPTH"] ?? "2")) walk(step.steps, depth + 1);
       }
     };
     walk(result.steps, 0);

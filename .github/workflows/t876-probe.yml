@@ -1,6 +1,7 @@
 # T-876 probe. A measurement on a throwaway branch, never to be merged. This
-# round: the planner's arrival under the CPU profiler, as CI draws, from the
-# canvas showing to two seconds after the first press. It gates nothing.
+# round: the whole CPU browser suite as CI runs it, shard for shard, with
+# every case's steps timed, to list each check that runs near its limit and
+# what the planner's arrival costs across the suite. It gates nothing.
 name: T-876 probe
 
 on:
@@ -11,17 +12,20 @@ permissions:
   contents: read
 
 jobs:
-  profile:
-    name: The arrival under the profiler (sample ${{ matrix.sample }})
+  suite:
+    name: CPU suite, steps timed (${{ matrix.shard }}/8)
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        sample: [1, 2, 3, 4]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
     env:
+      E2E_CAPTURE_CACHE_DIR: /tmp/venviewer-e2e-captures-v1
+      PWTEST_SHARD_WEIGHTS: "117:20:37:67:31:49:97:27"
       T876_STEPS: "1"
-      T876_FRAMES: "1"
+      T876_STEPS_DEPTH: "0"
+      T876_LABEL: suite-${{ matrix.shard }}
     steps:
       - name: Checkout
         uses: actions/checkout@v5
@@ -40,6 +44,17 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      - name: Restore staged capture fixtures
+        id: capture-fixtures
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ env.E2E_CAPTURE_CACHE_DIR }}
+          key: e2e-capture-fixtures-v1-${{ hashFiles('packages/web/src/data/generated/trades-hall-splat-bundles.ts', 'packages/web/e2e/support/capture-fixture-cache.ts', 'packages/web/scripts/stage-e2e-captures.mjs') }}
+
+      - name: Stage capture fixtures (cache miss only)
+        if: steps.capture-fixtures.outputs.cache-hit != 'true'
+        run: pnpm --filter @omnitwin/web e2e:stage-captures
+
       - name: Build @omnitwin/types (required by the Vite dev server Playwright boots)
         run: pnpm --filter @omnitwin/types build
 
@@ -51,33 +66,15 @@ jobs:
           lscpu | grep -E 'Model name|^CPU\(s\)|BogoMIPS' || true
           free -m
 
-      - name: A plain case first, so the server is warm as it is mid-shard
+      - name: Run E2E tests, each once
         continue-on-error: true
-        working-directory: packages/web
-        env:
-          T876_LABEL: warm-the-server
-        run: >-
-          xvfb-run --auto-servernum pnpm exec playwright test e2e/editor.spec.ts
-          -g "all core toolbar buttons are present" --retries=0 --trace=off --output=test-results-warm
+        run: xvfb-run --auto-servernum pnpm --filter @omnitwin/web e2e --test-list-invert=../../.github/gpu/gpu-tests.txt --shard=${{ matrix.shard }}/8 --update-snapshots=none --retries=0 --trace=off --grep-invert "T-876 probe"
 
-      - name: The arrival under the profiler, desktop and phone, twice each
-        continue-on-error: true
-        working-directory: packages/web
-        env:
-          T876_LABEL: profile
-        run: >-
-          xvfb-run --auto-servernum pnpm exec playwright test e2e/editor-mobile-shell.spec.ts
-          -g "T-876 probe" --repeat-each=2 --retries=0 --trace=off --output=test-results-profile
-
-      - name: Upload the profiles
+      - name: Upload the step times
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: t876-profile-${{ github.run_id }}-sample-${{ matrix.sample }}
-          path: |
-            packages/web/t876-profile.ndjson
-            packages/web/t876-frames.ndjson
-            packages/web/t876-steps.ndjson
-            packages/web/test-results-profile/**/*.cpuprofile
-          if-no-files-found: ignore
+          name: t876-suite-steps-${{ github.run_id }}-shard-${{ matrix.shard }}
+          path: packages/web/t876-steps.ndjson
+          if-no-files-found: warn
           retention-days: 7
