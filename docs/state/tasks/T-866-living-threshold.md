@@ -85,6 +85,7 @@ Since 14 December 2026 it starts none of the Grand Hall's survey files. The plan
   - An event's link to the Grand Hall (`/plan?eventId=…&space=grand-hall`, then `/plan/CODE` with that search) and a cold `/plan/CODE?space=grand-hall` lose theirs too: the route start skips event links and saved layouts. A recovery is the route start reading the event's room or the room memory.
 - **Overlap with T-875 PR1.** PR1 edits the same `index.html` block, and its slow-link check gates the boot survey prefetch. With the boot copy gone, the boot side needs no check.
 - **Part 2's first items**, the rest of the ledger's item 5, by the release lead's rulings of 14 December 2026: AL5's test of the slate's room switch (#585's existing behaviour), #592's frame nudge, and #592's deferred first capture.
+- **A Grand Hall twin of AL1's browser case**, on the product path with #615's opt-in splat refusal. There the hall's first compile happens under the curtain on software-drawn frames, so the twin is timed on the slowest hosted runners before its shape is settled. It keeps to the arrival's own checks: the hold, the lift by the gate, the surfaces and the owed reflection. Any time limit of its own comes with its measured reason.
 - **Browser evidence still owed:**
   - the lift's GPU timestamps and a canvas grab at the lift (AX7);
   - a background tab (AH2);
