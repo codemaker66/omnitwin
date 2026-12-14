@@ -1,8 +1,8 @@
 # T-876 probe. A measurement on a throwaway branch, never to be merged. This
-# round: where the cases nearest their time limit spend their time, step by
-# step, as CI draws; and how long the staff desk's first load takes on a
-# freshly started development server, with and without its files warmed.
-# It gates nothing.
+# round: what the first action of a planner case waits for after the room
+# appears; the staff desk's first load after a planner case, with and without
+# its files warmed; and the credit-runner Ctrl-C case with its stand-in
+# parent waiting for the launcher's own word. It gates nothing.
 name: T-876 probe
 
 on:
@@ -13,8 +13,8 @@ permissions:
   contents: read
 
 jobs:
-  steps:
-    name: Where the time goes (sample ${{ matrix.sample }})
+  first-action:
+    name: The first action (sample ${{ matrix.sample }})
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
@@ -52,7 +52,19 @@ jobs:
           lscpu | grep -E 'Model name|^CPU\(s\)|BogoMIPS' || true
           free -m
 
-      - name: The staff desk's first load, plain and warmed, twice each
+      - name: What the first action waits for, twice each
+        continue-on-error: true
+        working-directory: packages/web
+        env:
+          T876_LABEL: first-action
+          T876_FRAMES: "1"
+          DEBUG: pw:api
+        run: >-
+          xvfb-run --auto-servernum pnpm exec playwright test e2e/editor-mobile-shell.spec.ts
+          -g "desktop keeps keyboard shortcut hints|a signed-out visitor places and saves a table through touch"
+          --repeat-each=2 --retries=0 --trace=off --output=test-results-first-action
+
+      - name: The staff desk's first load after a planner case, plain and warmed, twice each
         continue-on-error: true
         working-directory: packages/web
         run: |
@@ -62,25 +74,79 @@ jobs:
             round=$((round+1))
             rm -rf node_modules/.vite
             if [ "$kind" = warm ]; then export T876_WARM=1; else unset T876_WARM; fi
-            T876_LABEL="desk-$kind-$round" xvfb-run --auto-servernum pnpm exec playwright test e2e/reviews-desk.spec.ts \
-              -g "a reviewer triages three layouts" --retries=0 --trace=off --output=test-results-desk || true
+            T876_LABEL="desk-after-planner-$kind-$round" xvfb-run --auto-servernum pnpm exec playwright test e2e/editor.spec.ts e2e/reviews-desk.spec.ts \
+              -g "all core toolbar buttons are present|a reviewer triages three layouts" --retries=0 --trace=off --output=test-results-desk || true
           done
 
-      - name: The cases nearest their limit, three times each
-        continue-on-error: true
-        working-directory: packages/web
-        env:
-          T876_LABEL: near-limit
-        run: >-
-          xvfb-run --auto-servernum pnpm exec playwright test e2e/editor-mobile-shell.spec.ts
-          -g "desktop keeps keyboard shortcut hints|a signed-out visitor places and saves a table through touch|keeps a roomy planner layout"
-          --repeat-each=3 --retries=0 --trace=off --output=test-results-steps
-
-      - name: Upload the step times
+      - name: Upload the step times and the page's record
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: t876-steps-${{ github.run_id }}-sample-${{ matrix.sample }}
-          path: packages/web/t876-steps.ndjson
+          path: |
+            packages/web/t876-steps.ndjson
+            packages/web/t876-frames.ndjson
           if-no-files-found: ignore
           retention-days: 7
+
+  ctrl-c:
+    name: Ctrl-C case (sample ${{ matrix.sample }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        sample: [1, 2, 3]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v4.4.0
+        with:
+          version: 9.15.4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build @omnitwin/types
+        run: pnpm --filter @omnitwin/types build
+
+      - name: The runner
+        run: |
+          lscpu | grep -E 'Model name|^CPU\(s\)|BogoMIPS' || true
+          free -m
+
+      - name: The case twenty times on a quiet runner
+        continue-on-error: true
+        working-directory: tools/credit-runner
+        run: |
+          fail=0
+          for round in $(seq 1 20); do
+            pnpm exec vitest run src/__tests__/sandbox-cli.test.ts -t "takes one Ctrl-C" > "/tmp/quiet-$round.txt" 2>&1 || { fail=$((fail+1)); grep -E "AssertionError|Error:" "/tmp/quiet-$round.txt" | head -n 2; }
+          done
+          echo "RESULT quiet: $fail failed of 20"
+          grep -E "Tests +[0-9]" /tmp/quiet-1.txt || tail -n 15 /tmp/quiet-1.txt
+
+      - name: The case sixty times with every core busy
+        continue-on-error: true
+        working-directory: tools/credit-runner
+        run: |
+          for core in $(seq 1 "$(nproc)"); do (while :; do :; done) & done
+          fail=0
+          for round in $(seq 1 60); do
+            pnpm exec vitest run src/__tests__/sandbox-cli.test.ts -t "takes one Ctrl-C" > "/tmp/busy-$round.txt" 2>&1 || { fail=$((fail+1)); grep -E "AssertionError|Error:" "/tmp/busy-$round.txt" | head -n 2; }
+          done
+          echo "RESULT busy: $fail failed of 60"
+          kill $(jobs -p) || true
+
+      - name: The whole file once, as CI runs it
+        continue-on-error: true
+        working-directory: tools/credit-runner
+        run: pnpm exec vitest run src/__tests__/sandbox-cli.test.ts

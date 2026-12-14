@@ -252,6 +252,55 @@ test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => { window.localStorage.setItem("venviewer.assembly", "off"); });
 });
 
+// T-876 probe only: what the page does between the room appearing and the first action landing. Never to be merged.
+test.beforeEach(async ({ page }) => {
+  if (process.env["T876_FRAMES"] === undefined) return;
+  await page.addInitScript(() => {
+    const record = {
+      frames: [] as number[], long: [] as [number, number][], boxes: [] as [number, string][], events: [] as [number, string][],
+      canvasAt: null as number | null, animations: [] as [number, number][],
+    };
+    (window as unknown as { __t876frames: typeof record }).__t876frames = record;
+    try {
+      new PerformanceObserver((list) => {
+        for (const entry of list.getEntries()) record.long.push([Math.round(entry.startTime), Math.round(entry.duration)]);
+      }).observe({ entryTypes: ["longtask"] });
+    } catch { /* no long tasks here */ }
+    for (const type of ["pointerdown", "touchstart", "click"]) {
+      window.addEventListener(type, () => { record.events.push([Math.round(performance.now()), type]); }, true);
+    }
+    const describe = (element: Element | null): string => {
+      if (element === null) return "none";
+      const box = element.getBoundingClientRect();
+      const style = getComputedStyle(element);
+      const over = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+      const top = over === null ? "nothing" : element.contains(over) ? "itself"
+        : `${over.tagName.toLowerCase()}.${String(over.getAttribute("data-testid") ?? over.className).slice(0, 40)}`;
+      return `${box.x.toFixed(0)},${box.y.toFixed(0)},${box.width.toFixed(0)},${box.height.toFixed(0)} o${Number(style.opacity).toFixed(2)} ${style.visibility} pe:${style.pointerEvents} top:${top}`;
+    };
+    let last = "";
+    const frame = (): void => {
+      const now = Math.round(performance.now());
+      if (record.frames.length < 500) record.frames.push(now);
+      if (record.canvasAt === null && document.querySelector("canvas") !== null) record.canvasAt = now;
+      const buttons = Array.from(document.querySelectorAll("button"));
+      const named = (name: string): Element | null => buttons.find((button) => (button.getAttribute("aria-label") ?? button.textContent ?? "").trim() === name) ?? null;
+      const state = `more[${describe(named("More planner tools"))}] add[${describe(named("Add"))}] toolbar[${describe(document.querySelector('[data-testid="planner-toolbar"]'))}]`;
+      if (state !== last && record.boxes.length < 400) { record.boxes.push([now, state]); last = state; }
+      const running = document.getAnimations().filter((animation) => animation.playState === "running").length;
+      const before = record.animations.at(-1);
+      if ((before === undefined || before[1] !== running) && record.animations.length < 300) record.animations.push([now, running]);
+      requestAnimationFrame(frame);
+    };
+    requestAnimationFrame(frame);
+  });
+});
+test.afterEach(async ({ page }, testInfo) => {
+  if (process.env["T876_FRAMES"] === undefined) return;
+  const record = await page.evaluate(() => (window as unknown as { __t876frames?: unknown }).__t876frames ?? null).catch(() => null);
+  (await import("node:fs")).appendFileSync("t876-frames.ndjson", `${JSON.stringify({ label: process.env["T876_LABEL"] ?? "", title: testInfo.title, status: testInfo.status, duration: testInfo.duration, record })}\n`);
+});
+
 test.describe("3D planner mobile shell", () => {
   for (const viewport of PHONE_VIEWPORTS) {
     test(`${viewport.name} uses touch-native chrome without clipped controls`, async ({ page }, testInfo) => {
