@@ -161,6 +161,7 @@ describe("a browser test may refuse splats, and can do nothing else (T-868)", ()
   it.each(["on", "true", "1", "", "OFF", " off"])("does nothing with the value %j", (value) => {
     window.localStorage.setItem(E2E_SPLAT_REFUSAL_KEY, value);
     expect(gaussianSplatsAvailable(LOCAL)).toBe(true);
+    expect(gaussianSplatsAvailable(PREVIEW)).toBe(true);
     expect(gaussianSplatsAvailable({ DEV: false, VITE_DEPLOY_ENV: "production", HOST: "localhost" })).toBe(false);
     expect(gaussianSplatsAvailable({ DEV: false, VITE_DEPLOY_ENV: "", HOST: "localhost" })).toBe(false);
     expect(gaussianSplatsAvailable({ DEV: true, VITE_DEPLOY_ENV: "", HOST: "venviewer.com" })).toBe(false);
@@ -179,11 +180,47 @@ describe("a browser test may refuse splats, and can do nothing else (T-868)", ()
     expect(getItem).toHaveBeenCalledWith(E2E_SPLAT_REFUSAL_KEY);
   });
 
+  it("is read only by a build that would allow splats", () => {
+    const getItem = vi.fn((): string | null => "off");
+    vi.stubGlobal("localStorage", { getItem });
+    // A build that refuses anyway, on a host that is not the product's: the local preview server, a deployment's own address.
+    for (const host of ["localhost", "127.0.0.1", "omnitwin-abc123-codemaker66.vercel.app"]) {
+      expect(gaussianSplatsAvailable({ DEV: false, VITE_DEPLOY_ENV: "production", HOST: host })).toBe(false);
+      expect(gaussianSplatsAvailable({ DEV: false, VITE_DEPLOY_ENV: "development", HOST: host })).toBe(false);
+      expect(gaussianSplatsAvailable({ DEV: false, VITE_DEPLOY_ENV: "", HOST: host })).toBe(false);
+    }
+    expect(getItem).not.toHaveBeenCalled();
+    // A preview build does read it, which is what shows the stand-in would have counted a read above.
+    expect(gaussianSplatsAvailable(PREVIEW)).toBe(false);
+    expect(getItem).toHaveBeenCalledTimes(1);
+  });
+
   it("takes storage that cannot be read as an absent key", () => {
     const getItem = vi.fn((): string | null => { throw new Error("storage is denied to this page"); });
     vi.stubGlobal("localStorage", { getItem });
     expect(gaussianSplatsAvailable(LOCAL)).toBe(true);
     expect(getItem).toHaveBeenCalledWith(E2E_SPLAT_REFUSAL_KEY);
     expect(gaussianSplatsAvailable({ DEV: false, VITE_DEPLOY_ENV: "production", HOST: "localhost" })).toBe(false);
+  });
+
+  // The router asks at module load, so a throw here would stop the app from starting where site data is blocked.
+  it("neither throws nor refuses where the page's storage cannot be reached at all", () => {
+    const original = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+    Object.defineProperty(globalThis, "localStorage", {
+      configurable: true,
+      get: (): Storage => { throw new Error("The operation is insecure."); },
+    });
+    try {
+      expect(() => gaussianSplatsAvailable(LOCAL)).not.toThrow();
+      expect(gaussianSplatsAvailable(LOCAL)).toBe(true);
+      expect(gaussianSplatsAvailable(PREVIEW)).toBe(true);
+    } finally {
+      if (original === undefined) Reflect.deleteProperty(globalThis, "localStorage");
+      else Object.defineProperty(globalThis, "localStorage", original);
+    }
+    vi.stubGlobal("localStorage", undefined);
+    expect(() => gaussianSplatsAvailable(LOCAL)).not.toThrow();
+    expect(gaussianSplatsAvailable(LOCAL)).toBe(true);
+    expect(gaussianSplatsAvailable(PREVIEW)).toBe(true);
   });
 });
