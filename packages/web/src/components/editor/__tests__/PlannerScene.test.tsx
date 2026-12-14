@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { readFile } from "node:fs/promises";
 import { CANONICAL_LAYOUT_SNAPSHOT_V0_FIXTURE, SpaceSchema } from "@omnitwin/types";
-import { Children, cloneElement, isValidElement, type ReactElement, type ReactNode } from "react";
+import { Children, cloneElement, isValidElement, useLayoutEffect, type ReactElement, type ReactNode } from "react";
 import { PerspectiveCamera, Scene, type Camera } from "three";
 import { useChunkArrivals } from "../../../hooks/use-chunk-arrivals.js";
 
@@ -11,12 +11,25 @@ type CanvasMockProps = Readonly<{
   dpr?: unknown;
   frameloop?: unknown;
   children?: ReactNode;
-  onCreated?: () => void;
+  /** R3F hands the new root's state, as NativeCanvas does: the scene keeps its invalidate for the arrival. */
+  onCreated?: (state: { readonly invalidate: () => void }) => void;
   onUnavailable?: () => void;
+  /** A main draw whose GPU work completed: when its work began, and the renderer that drew it (NativeLiveFrame). */
+  onLiveFrame?: (frame: { readonly createdAt: number; readonly renderer: object }) => boolean;
 }>;
 const canvasChildren = vi.hoisted(() => ({ current: null as ReactNode }));
 const canvasCreated = vi.hoisted(() => ({ current: null as (() => void) | null }));
 const canvasUnavailable = vi.hoisted(() => ({ current: null as (() => void) | null }));
+// The frame callback the canvas holds now: the real NativeCanvas reads it through a ref on every render.
+const canvasLiveFrame = vi.hoisted(() => ({
+  current: null as ((frame: { readonly createdAt: number; readonly renderer: object }) => boolean) | null,
+}));
+/** The one renderer these tests' frames come from. */
+const TEST_RENDERER = {};
+/** A frame drawn now, its GPU work complete: what NativeCanvas reports to the scene. */
+function liveFrameNow(): boolean | undefined {
+  return canvasLiveFrame.current?.({ createdAt: performance.now(), renderer: TEST_RENDERER });
+}
 const precompiler = vi.hoisted(() => ({
   gl: { compileAsync: vi.fn((_scene: Scene, _camera: Camera) => Promise.resolve()) },
   scene: null as Scene | null,
@@ -32,6 +45,18 @@ const precompiler = vi.hoisted(() => ({
 // smoke test that PlannerScene mounts its canvas host.
 vi.mock("@react-three/fiber", async () => {
   const React = await import("react");
+  // One caller per onCreated, so a test can still tell whether the scene handed the canvas a new callback.
+  type Created = NonNullable<CanvasMockProps["onCreated"]>;
+  const callers = new WeakMap<Created, () => void>();
+  const callerFor = (onCreated: Created): (() => void) => {
+    let caller = callers.get(onCreated);
+    if (caller === undefined) {
+      // The root's state is the one useThree reads here, so its invalidate is the same spy.
+      caller = () => { onCreated({ invalidate: precompiler.invalidate }); };
+      callers.set(onCreated, caller);
+    }
+    return caller;
+  };
   return {
   useThree: (selector: (state: typeof precompiler) => unknown) => selector(precompiler),
   useFrame: (callback: () => void, priority?: number) => {
@@ -43,10 +68,11 @@ vi.mock("@react-three/fiber", async () => {
       return () => { precompiler.frame = null; };
     }, []);
   },
-  Canvas: ({ dpr, frameloop, children, onCreated, onUnavailable }: CanvasMockProps) => {
+  Canvas: ({ dpr, frameloop, children, onCreated, onUnavailable, onLiveFrame }: CanvasMockProps) => {
     canvasChildren.current = children;
-    canvasCreated.current = onCreated ?? null;
+    canvasCreated.current = onCreated === undefined ? null : callerFor(onCreated);
     canvasUnavailable.current = onUnavailable ?? null;
+    canvasLiveFrame.current = onLiveFrame ?? null;
     return (
     <div
       data-testid="r3f-canvas"
@@ -116,10 +142,14 @@ const { useEditorStore } = await import("../../../stores/editor-store.js");
 const { useBookmarkStore } = await import("../../../stores/bookmark-store.js");
 const { recordPlannerArrivalChoice } = await import("../../../lib/planner-room-arrival.js");
 const { useLayoutTimelinePreviewStore } = await import("../../../stores/layout-timeline-preview-store.js");
+const { usePlannerArrivalStore, THRESHOLD_SAFETY_CAP_MS } = await import("../../../stores/planner-arrival-store.js");
 const { frozenLayoutRoomModel } = await import("../../../lib/frozen-layout-room.js");
 const recall = await import("../../../floor/assembly/recall.js");
 const { currentFurniturePresentation } = await import("../../../floor/presentation-channel.js");
 const { probeGpu } = await import("../../../lib/gpu-class.js");
+const { clearNativePrecompiles, requestNativePrecompile } = await import("../../../lib/native-precompile.js");
+const { useSurveyedRoomStore } = await import("../../../stores/surveyed-room-store.js");
+const { useHallViewStore } = await import("../../../stores/hall-view-store.js");
 const { placedItemToEditor } = await import("../EditorBridge.js");
 const { grandHallDinner180 } = await import("../../../floor/assembly/fixture.js");
 
@@ -144,12 +174,13 @@ beforeEach(() => {
   precompiler.frame = null;
   precompiler.priority = undefined;
   canvasCreated.current = null;
+  canvasLiveFrame.current = null;
   vi.mocked(useChunkArrivals).mockImplementation(() => arrivals);
   // happy-dom does not implement native modal top-layer behavior.
   vi.spyOn(HTMLDialogElement.prototype, "showModal").mockImplementation(function (this: HTMLDialogElement) { this.open = true; });
   vi.spyOn(HTMLDialogElement.prototype, "close").mockImplementation(function (this: HTMLDialogElement) { this.open = false; });
   useCockpitStore.getState().reset();
-  useEditorStore.setState({ space: null, configId: null });
+  useEditorStore.setState({ space: null, configId: null, spaceLoadFailed: false });
   useBookmarkStore.setState({ pendingNavigationId: null, activeReferenceId: null, transition: null, tour: null });
   useLayoutTimelinePreviewStore.getState().clear();
   arrivals.loadedCount = 0;
@@ -609,6 +640,18 @@ function chooseGrandHall(): void {
 function readyGrandHall(): void {
   mockSplat({ roomSlug: "grand-hall", status: "loaded", hasAsset: true, splatUrls: ["/a.sog"] });
 }
+/** A room of no plate, survey or modelled hall: only the room's being known can hold its arrival. */
+function chooseRoom(slug: string, name: string): void {
+  arrivalFixtureId += 1;
+  const id = `00000000-0000-4000-8000-${String(arrivalFixtureId).padStart(12, "0")}`;
+  useEditorStore.setState({ configId: id, space: SpaceSchema.parse({
+    id, venueId: "00000000-0000-4000-8000-000000000099", name, slug,
+    description: null, widthM: "12", lengthM: "18", heightM: "5",
+    floorPlanOutline: [{ x: -6, y: -9 }, { x: 6, y: -9 }, { x: 6, y: 9 }, { x: -6, y: 9 }],
+    meshUrl: null, thumbnailUrl: null, sortOrder: 0,
+    createdAt: "2026-09-06T00:00:00.000Z", updatedAt: "2026-09-06T00:00:00.000Z",
+  }) });
+}
 
 describe("PlannerScene interior arrival", () => {
   it("keeps native resolution across camera motion, layer changes, progress and remount", () => {
@@ -771,6 +814,21 @@ describe("PlannerScene and the Grand Assembly's hold", () => {
     await act(async () => { await import("../../../floor/assembly/GrandAssembly.js"); });
   }
 
+  it("marks an opening as asked for when its own link names the show, and not when the device only remembers it", async () => {
+    const first = render(<PlannerScene />);
+    await act(async () => { await import("../../../floor/assembly/GrandAssembly.js"); });
+    expect(recall.useAssemblyRecallStore.getState().request).toMatchObject({ reason: "open", asked: true });
+    first.unmount();
+    // The same device later, on a plain link: it still plays every open (remembered), but nobody asked this time.
+    // The layout counts as seen by now, so only the remembered choice can announce this opening.
+    const opened = useEditorStore.getState().configId;
+    if (opened === null) throw new Error("no layout is open");
+    recall.markLayoutSeen(opened);
+    window.history.replaceState(null, "", "/plan/layout");
+    await openWithAssemblyCode();
+    expect(recall.useAssemblyRecallStore.getState().request).toMatchObject({ reason: "open", asked: false });
+  });
+
   it("holds the layout while the 3D view is still building the hall, past the hold's limit, and never for good", async () => {
     await openWithAssemblyCode();
     expect(recall.useAssemblyRecallStore.getState().request).toMatchObject({ reason: "open" });
@@ -811,5 +869,275 @@ describe("PlannerScene's camera bounds (T-724)", () => {
   it("gives no box when no room is chosen: the camera bounds the hall drawn about its origin", () => {
     render(<PlannerScene />);
     expect(sceneComponent("CameraRig")?.props.footprint).toBeNull();
+  });
+});
+
+// #595's re-cover: after a screen's lift (an access card, an event link's chooser) the room covers again when it
+// mounts, in the layout phase, and its own 16 s cap lifts that arrival; the timeline preview keeps its dismissal.
+describe("PlannerScene after a screen lifted the arrival curtain", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    usePlannerArrivalStore.getState().reset();
+  });
+
+  it("covers its room before the first paint, and its cap lifts that arrival", () => {
+    usePlannerArrivalStore.getState().reset();
+    usePlannerArrivalStore.getState().beginArrival({ stage: "bootstrap", roomSlug: "grand-hall", roomName: "Grand Hall", isTradesHall: true });
+    usePlannerArrivalStore.getState().liftForScreen();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    const phases: string[] = [];
+    // A sibling after the scene: its first layout effect runs after the scene's own, still before paint.
+    function Probe(): null {
+      useLayoutEffect(() => { phases.push(usePlannerArrivalStore.getState().phase); });
+      return null;
+    }
+    render(<><PlannerScene /><Probe /></>);
+    expect(phases[0]).toBe("covering");
+    expect(usePlannerArrivalStore.getState()).toMatchObject({ phase: "covering", stage: "gpu", liftedForScreen: false });
+    act(() => { vi.advanceTimersByTime(THRESHOLD_SAFETY_CAP_MS); });
+    expect(usePlannerArrivalStore.getState()).toMatchObject({ phase: "revealing", liftCause: "ceiling" });
+  });
+
+  it("lets the room's own first frames lift that arrival, well before its cap", async () => {
+    await probeGpu();
+    usePlannerArrivalStore.getState().reset();
+    usePlannerArrivalStore.getState().beginArrival({ stage: "bootstrap" });
+    usePlannerArrivalStore.getState().liftForScreen();
+    // The room is known (T-866's AL1: no frame of a room not yet read lifts the curtain).
+    chooseRoom("north-gallery", "North Gallery");
+    vi.useFakeTimers({ toFake: ["requestAnimationFrame", "cancelAnimationFrame", "setTimeout", "clearTimeout", "Date"] });
+    render(<PlannerScene />);
+    const session = usePlannerArrivalStore.getState().sessionId;
+    expect(usePlannerArrivalStore.getState().phase).toBe("covering");
+    // The lifted first render handed the canvas no frame callback; the re-cover's re-render hands it the scene's own.
+    expect(canvasLiveFrame.current).toBeTypeOf("function");
+    act(() => { liveFrameNow(); liveFrameNow(); });
+    // Two animation frames, 50 ms of fake time in all: the 16 s cap (THRESHOLD_SAFETY_CAP_MS) cannot have fired.
+    act(() => { vi.advanceTimersByTime(50); });
+    expect(usePlannerArrivalStore.getState()).toMatchObject({ phase: "revealing", sessionId: session, liftCause: "gate" });
+  });
+
+  it("holds the curtain while the room is still unknown, whatever frames draw, then lifts on the known room's own (AL1)", async () => {
+    await probeGpu();
+    usePlannerArrivalStore.getState().reset();
+    usePlannerArrivalStore.getState().beginArrival({ stage: "layout" });
+    vi.useFakeTimers({ toFake: ["requestAnimationFrame", "cancelAnimationFrame", "setTimeout", "clearTimeout", "Date"] });
+    render(<PlannerScene />);
+    // A saved layout's room is read after the layout: these frames show the plain fallback scene.
+    act(() => { liveFrameNow(); liveFrameNow(); });
+    act(() => { vi.advanceTimersByTime(50); });
+    expect(usePlannerArrivalStore.getState()).toMatchObject({ phase: "covering", stage: "gpu", roomName: null });
+    // The room is read: the count starts again, and only the room's own frames lift the curtain.
+    act(() => { chooseRoom("north-gallery", "North Gallery"); });
+    act(() => { vi.advanceTimersByTime(50); });
+    expect(usePlannerArrivalStore.getState().phase).toBe("covering");
+    act(() => { liveFrameNow(); liveFrameNow(); });
+    act(() => { vi.advanceTimersByTime(50); });
+    expect(usePlannerArrivalStore.getState()).toMatchObject({ phase: "revealing", roomName: "North Gallery" });
+  });
+
+  it("does not hold the curtain on a room whose read failed: the fallback's frames lift it, and the planner shows its way on (AL1)", async () => {
+    await probeGpu();
+    usePlannerArrivalStore.getState().reset();
+    usePlannerArrivalStore.getState().beginArrival({ stage: "layout" });
+    vi.useFakeTimers({ toFake: ["requestAnimationFrame", "cancelAnimationFrame", "setTimeout", "clearTimeout", "Date"] });
+    render(<PlannerScene />);
+    act(() => { useEditorStore.setState({ spaceLoadFailed: true }); });
+    act(() => { liveFrameNow(); liveFrameNow(); });
+    act(() => { vi.advanceTimersByTime(50); });
+    expect(usePlannerArrivalStore.getState().phase).toBe("revealing");
+  });
+
+  it("leaves the timeline preview's dismissal in place, with no mark left behind", () => {
+    usePlannerArrivalStore.getState().reset();
+    usePlannerArrivalStore.getState().beginArrival({ stage: "bootstrap" });
+    usePlannerArrivalStore.getState().liftForScreen();
+    act(() => { useLayoutTimelinePreviewStore.getState().showScheduleGap("Room flip"); });
+    render(<PlannerScene />);
+    expect(usePlannerArrivalStore.getState()).toMatchObject({ phase: "revealed", liftedForScreen: false });
+  });
+});
+
+// T-866: what counts toward the lift, as the scene feeds the gate (planner-arrival-gate.ts).
+describe("PlannerScene's arrival lift: the frames that count", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    clearNativePrecompiles(TEST_RENDERER);
+    useSurveyedRoomStore.setState({ status: null });
+    usePlannerArrivalStore.getState().reset();
+  });
+
+  /** A saved layout opening on a room of no plate, survey or modelled hall, under the curtain. */
+  async function coverKnownRoom(): Promise<void> {
+    await probeGpu();
+    usePlannerArrivalStore.getState().reset();
+    usePlannerArrivalStore.getState().beginArrival({ stage: "layout" });
+    chooseRoom("north-gallery", "North Gallery");
+    vi.useFakeTimers({ toFake: ["requestAnimationFrame", "cancelAnimationFrame", "setTimeout", "clearTimeout", "Date"] });
+    render(<PlannerScene />);
+  }
+
+  function phaseAfterFrames(frames: () => void): string {
+    act(frames);
+    act(() => { vi.advanceTimersByTime(50); });
+    return usePlannerArrivalStore.getState().phase;
+  }
+
+  it("does not count a frame whose work began before the last change, however late its work completes (AL2)", async () => {
+    await coverKnownRoom();
+    const before = performance.now();
+    // Another room: the epoch moves past those frames' start, whenever their GPU work is acknowledged.
+    act(() => { chooseRoom("south-gallery", "South Gallery"); });
+    expect(phaseAfterFrames(() => {
+      canvasLiveFrame.current?.({ createdAt: before, renderer: TEST_RENDERER });
+      canvasLiveFrame.current?.({ createdAt: before, renderer: TEST_RENDERER });
+    })).toBe("covering");
+    expect(phaseAfterFrames(() => { liveFrameNow(); liveFrameNow(); })).toBe("revealing");
+  });
+
+  it("does not lift while a precompile is pending, and lifts on the frames after it", async () => {
+    await coverKnownRoom();
+    // The scene learns its renderer from its first frame.
+    act(() => { liveFrameNow(); });
+    act(() => { void requestNativePrecompile(TEST_RENDERER, () => new Promise<void>(() => undefined)); });
+    expect(phaseAfterFrames(() => { liveFrameNow(); liveFrameNow(); })).toBe("covering");
+    act(() => { clearNativePrecompiles(TEST_RENDERER); });
+    expect(phaseAfterFrames(() => { liveFrameNow(); liveFrameNow(); })).toBe("revealing");
+  });
+
+  it("starts the count again for a new renderer (a lost context's replacement never calls onCreated)", async () => {
+    await coverKnownRoom();
+    const replacement = {};
+    expect(phaseAfterFrames(() => {
+      liveFrameNow();
+      canvasLiveFrame.current?.({ createdAt: performance.now(), renderer: replacement });
+    })).toBe("covering");
+    expect(phaseAfterFrames(() => {
+      canvasLiveFrame.current?.({ createdAt: performance.now(), renderer: replacement });
+    })).toBe("revealing");
+  });
+
+  it("waits for a surveyed room's model while it loads (AH8)", async () => {
+    await coverKnownRoom();
+    act(() => {
+      useSurveyedRoomStore.setState({
+        status: { roomName: "North Gallery", phase: "loading", files: { settled: 0, expected: null }, photos: null, failure: null },
+      });
+    });
+    expect(phaseAfterFrames(() => { liveFrameNow(); liveFrameNow(); })).toBe("covering");
+    act(() => {
+      useSurveyedRoomStore.setState({
+        status: { roomName: "North Gallery", phase: "ready", files: { settled: 3, expected: 3 }, photos: null, failure: null },
+      });
+    });
+    expect(phaseAfterFrames(() => { liveFrameNow(); liveFrameNow(); })).toBe("revealing");
+  });
+
+  it("draws the fallback room under the curtain once the room's read has failed, so the frames that lift it show it", () => {
+    usePlannerArrivalStore.getState().beginArrival({ stage: "layout" });
+    render(<PlannerScene />);
+    // Before the read is answered the curtain covers an empty scene.
+    expect(sceneComponent("GrandHallRoom")).toBeUndefined();
+    act(() => { useEditorStore.setState({ spaceLoadFailed: true }); });
+    expect(sceneComponent("GrandHallRoom")).toBeDefined();
+  });
+});
+
+// T-866, ledger item 5: the drawn Grand Hall's path through the scene, driven as the hall's view store reports it.
+// No capture is in play here (the product path): the hall is drawn as modelled. The hall's own side is pinned at
+// its narrowest seams: hall-view-store.test.ts (an arriving surface owes its capture in the same update that counts
+// it) and hall-reflection-capture.test.ts (a capture, taken or failed, settles what is owed).
+describe("PlannerScene's arrival lift on the drawn Grand Hall", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    useHallViewStore.setState({ surfaces: null, reflection: "none" });
+    usePlannerArrivalStore.getState().reset();
+  });
+
+  /** A saved layout opening on the Grand Hall, drawn with or without live light, with `surfaces` still to arrive. */
+  async function coverGrandHall(liveLight: boolean, surfaces: number): Promise<void> {
+    await probeGpu();
+    usePlannerArrivalStore.getState().reset();
+    usePlannerArrivalStore.getState().beginArrival({ stage: "layout" });
+    chooseGrandHall();
+    useHallViewStore.getState().planReflections(liveLight);
+    useHallViewStore.getState().startSurfaces(surfaces);
+    vi.useFakeTimers({ toFake: ["requestAnimationFrame", "cancelAnimationFrame", "setTimeout", "clearTimeout", "Date"] });
+    render(<PlannerScene />);
+  }
+
+  function phaseAfterFrames(): string {
+    act(() => { liveFrameNow(); liveFrameNow(); });
+    act(() => { vi.advanceTimersByTime(50); });
+    return usePlannerArrivalStore.getState().phase;
+  }
+
+  it("holds while the hall's surfaces arrive, and lifts on the frames after the last one", async () => {
+    await coverGrandHall(false, 2);
+    expect(phaseAfterFrames()).toBe("covering");
+    act(() => { useHallViewStore.getState().settleSurface(true); });
+    expect(phaseAfterFrames()).toBe("covering");
+    // A failed surface settles too: the hall goes on without it.
+    act(() => { useHallViewStore.getState().settleSurface(false); });
+    expect(phaseAfterFrames()).toBe("revealing");
+  });
+
+  it("holds while a capture is owed for the settled surfaces, and lifts only on the frames after it is taken", async () => {
+    await coverGrandHall(true, 1);
+    act(() => { useHallViewStore.getState().settleSurface(true); });
+    expect(useHallViewStore.getState().reflection).toBe("owed");
+    expect(phaseAfterFrames()).toBe("covering");
+    act(() => { useHallViewStore.getState().takeReflection(); });
+    expect(phaseAfterFrames()).toBe("revealing");
+  });
+
+  it("goes on after a 1.8 s grace when the capture stalls", async () => {
+    await coverGrandHall(true, 1);
+    act(() => { useHallViewStore.getState().settleSurface(true); });
+    expect(phaseAfterFrames()).toBe("covering");
+    act(() => { vi.advanceTimersByTime(1_700); });
+    expect(phaseAfterFrames()).toBe("covering");
+    act(() => { vi.advanceTimersByTime(100); });
+    expect(phaseAfterFrames()).toBe("revealing");
+  });
+
+  it("waits for no capture where no light is live: the frames after the last surface lift it", async () => {
+    await coverGrandHall(false, 1);
+    act(() => { useHallViewStore.getState().settleSurface(true); });
+    expect(useHallViewStore.getState().reflection).toBe("none");
+    expect(phaseAfterFrames()).toBe("revealing");
+  });
+
+  it("moves the work line's stage forward only: gpu until the known room's own frames, then surfaces, never back", async () => {
+    await probeGpu();
+    usePlannerArrivalStore.getState().reset();
+    usePlannerArrivalStore.getState().beginArrival({ stage: "layout" });
+    useHallViewStore.getState().planReflections(false);
+    useHallViewStore.getState().startSurfaces(2);
+    vi.useFakeTimers({ toFake: ["requestAnimationFrame", "cancelAnimationFrame", "setTimeout", "clearTimeout", "Date"] });
+    const stages: string[] = [];
+    const stop = usePlannerArrivalStore.subscribe((state, previous) => {
+      if (state.stage !== previous.stage) stages.push(state.stage);
+    });
+    render(<PlannerScene />);
+    // The layout's room is read after its first frames, as on /plan/:code (AL1).
+    act(() => { liveFrameNow(); liveFrameNow(); });
+    act(() => { vi.advanceTimersByTime(50); });
+    act(() => { chooseGrandHall(); });
+    act(() => { liveFrameNow(); });
+    act(() => { useHallViewStore.getState().settleSurface(true); });
+    act(() => { liveFrameNow(); });
+    expect(usePlannerArrivalStore.getState().stage).toBe("surfaces");
+    // The last surface settles after the room's own frames: the epoch bumps and the count is nought again, but the
+    // room has drawn, so the line stays on its surfaces while the frames after it are asked for.
+    act(() => { useHallViewStore.getState().settleSurface(true); });
+    expect(usePlannerArrivalStore.getState().phase).toBe("covering");
+    expect(usePlannerArrivalStore.getState().stage).toBe("surfaces");
+    act(() => { liveFrameNow(); });
+    stop();
+    expect(stages[0]).toBe("gpu");
+    expect(stages.at(-1)).toBe("surfaces");
+    // Neither the room's arrival nor its last surface may send the line back: no "gpu" after the first "surfaces".
+    expect(stages.slice(stages.indexOf("surfaces"))).not.toContain("gpu");
   });
 });

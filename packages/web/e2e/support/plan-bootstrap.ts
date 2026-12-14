@@ -147,6 +147,16 @@ export async function settleCockpit(page: Page): Promise<void> {
     .toBe("1|1");
 }
 
+/**
+ * Waits until the arrival's curtain has gone, as a person waits to see the planner before using it (T-866). While
+ * the curtain covers, and through its 820 ms dissolve, the planner's keys are held as a dialog holds them, so a key
+ * pressed earlier is dropped. A shell or canvas being "visible" proves nothing here: both mount under the curtain.
+ * The curtain lifts once the room has drawn, at the latest at its 16 s ceiling.
+ */
+export async function waitForCurtainGone(page: Page): Promise<void> {
+  await expect(page.getByTestId("planner-threshold"), "waiting for the arrival's curtain to go").toHaveCount(0, { timeout: 60_000 });
+}
+
 export async function stubPlannerBootstrap(page: Page, uncaptured = false): Promise<void> {
   const space = uncaptured ? { ...RECEPTION_ROOM_SPACE, name: "Uncaptured room", slug: "uncaptured-room" } : RECEPTION_ROOM_SPACE;
   await page.route(`${API}/venues/${VENUE.id}`, (route) => route.fulfill({ json: { data: { ...VENUE, spaces: [GRAND_HALL_SPACE, space] } } }));

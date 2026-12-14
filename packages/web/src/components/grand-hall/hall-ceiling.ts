@@ -14,6 +14,7 @@
 import type { MeshBuilder, V3 } from "./mesh-builder.js";
 import { vec } from "./mesh-builder.js";
 import type { HallBuilders } from "./hall-builders.js";
+import { drain, type Steps } from "./hall-slices.js";
 import { HALL_DOME, HALL_HALF_LENGTH, HALL_HALF_WIDTH, HALL_HEIGHT, domeHeightAt } from "./hall-spec.js";
 
 const DOWN: V3 = [0, -1, 0];
@@ -31,15 +32,17 @@ export function ceilingUv(x: number, z: number): [number, number] {
  * Emits a grid of vertices (columns × rows, row-major) and its triangles,
  * wound to face `facing` at its first cell.
  */
-function grid(b: MeshBuilder, columns: number, rows: number, at: (i: number, j: number) => { readonly position: V3; readonly normal: V3; readonly uv: readonly [number, number] }, facing: (i: number, j: number) => V3): void {
+function* gridSteps(b: MeshBuilder, columns: number, rows: number, at: (i: number, j: number) => { readonly position: V3; readonly normal: V3; readonly uv: readonly [number, number] }, facing: (i: number, j: number) => V3): Steps<void> {
   const first = b.vertices;
   for (let j = 0; j < rows; j++) {
+    if (j > 0 && j % 2 === 0) yield;
     for (let i = 0; i < columns; i++) {
       const vertex = at(i, j);
       b.vertex(vertex.position, vertex.normal, vertex.uv);
     }
   }
   for (let j = 0; j < rows - 1; j++) {
+    if (j > 0 && j % 4 === 0) yield;
     for (let i = 0; i < columns - 1; i++) {
       const a = first + j * columns + i;
       const c = a + 1;
@@ -64,7 +67,7 @@ function grid(b: MeshBuilder, columns: number, rows: number, at: (i: number, j: 
  * that the sun and moon shone through onto the floor (hall-sun.ts). A
  * triangle from those two points to the corner fills it.
  */
-function buildCeilingField(b: MeshBuilder): void {
+function* buildCeilingFieldSteps(b: MeshBuilder): Steps<void> {
   const segments = 192;
   const rings = 16;
   const y = HALL_HEIGHT;
@@ -78,7 +81,7 @@ function buildCeilingField(b: MeshBuilder): void {
     const r = radius + (t - radius) * Math.pow(k / rings, 1.2);
     return [dx * r, y, dz * r];
   };
-  grid(b, segments + 1, rings + 1, (i, k) => {
+  yield* gridSteps(b, segments + 1, rings + 1, (i, k) => {
     const position = point(i, k);
     return { position, normal: DOWN, uv: ceilingUv(position[0], position[2]) };
   }, () => DOWN);
@@ -148,7 +151,7 @@ export function domeUv(theta: number, arc: number): [number, number] {
   return [u, 1 - arc / DOME_ARC];
 }
 
-function buildDomeShell(b: MeshBuilder): void {
+function* buildDomeShellSteps(b: MeshBuilder): Steps<void> {
   const segments = 160;
   const profile = DOME_PROFILE;
   // Inward (toward the hall) normal of the profile at each of its points, in
@@ -178,7 +181,7 @@ function buildDomeShell(b: MeshBuilder): void {
       uv: uvAt,
     };
   };
-  grid(b, segments + 1, profile.length, at, (i, j) => at(i, j).normal);
+  yield* gridSteps(b, segments + 1, profile.length, at, (i, j) => at(i, j).normal);
 }
 
 /** The gilt ring at the dome's foot. */
@@ -192,14 +195,24 @@ function buildDomeRing(b: MeshBuilder): void {
   b.tube(path, path.map(() => 0.045), 10);
 }
 
+export function* buildHallCeilingSteps(hb: HallBuilders): Steps<void> {
+  const previousWall = hb.wall;
+  const previousRole = hb.role;
+  hb.wall = CEILING_CUT_ID;
+  try {
+    hb.role = "ceiling";
+    yield* buildCeilingFieldSteps(hb.get("ceilingPhoto"));
+    yield;
+    hb.role = "dome";
+    yield* buildDomeShellSteps(hb.get("domePhoto"));
+    yield;
+    buildDomeRing(hb.get("gilt"));
+  } finally {
+    hb.wall = previousWall;
+    hb.role = previousRole;
+  }
+}
+
 export function buildHallCeiling(hb: HallBuilders): void {
-  hb.onWall(CEILING_CUT_ID, () => {
-    hb.withRole("ceiling", () => {
-      buildCeilingField(hb.get("ceilingPhoto"));
-    });
-    hb.withRole("dome", () => {
-      buildDomeShell(hb.get("domePhoto"));
-      buildDomeRing(hb.get("gilt"));
-    });
-  });
+  drain(buildHallCeilingSteps(hb));
 }
