@@ -14,21 +14,40 @@ import { REPOSITORY, contextFromEnvironment, makeRequest, validateRequest, valid
 // Every wait these tests start in this process is bounded twice, so that a wait that would never
 // end fails its test instead of hanging the file: its GitHub refuses a read beyond a count, and
 // its pause refuses beyond a count. The count of reads would not do it alone: a waiter that
-// swallowed a failed read would swallow that refusal with it. A test that gives no pause of its
-// own gets one that refuses at once, so no test here sleeps for real. A request lives 25
-// minutes and is polled every 20 s, and preparation makes 61 readings: far inside the bound.
-const BOUND = 400;
+// swallowed a failed read would swallow that refusal with it. A waiter that swallowed every
+// failure of a poll would swallow both refusals, so a little past the bound the read and the
+// pause stop answering at all: nothing can catch that, and the test ends as one whose promise
+// never settled. A test that gives no pause of its own gets one that refuses at once, so no test
+// here sleeps for real. A request lives 25 minutes and is polled every 20 s, and preparation
+// makes 61 readings: far inside the bound.
+const BOUND = 400, PAST_THE_BOUND = BOUND + 20;
+const never = () => new Promise(() => {});
 const bounded = (wait) => ({ api, sleep, ...rest }) => {
   let reads = 0, pauses = 0;
   return wait({ ...rest,
-    api: { ...api, get: async (...asked) => { assert.ok(++reads <= BOUND, `The wait read GitHub more than ${BOUND} times`); return api.get(...asked); } },
+    api: { ...api, get: async (...asked) => {
+      if (++reads > PAST_THE_BOUND) return never();
+      assert.ok(reads <= BOUND, `The wait read GitHub more than ${BOUND} times`); return api.get(...asked);
+    } },
     sleep: async (ms) => {
-      assert.ok(++pauses <= BOUND, `The wait paused more than ${BOUND} times`);
+      if (++pauses > PAST_THE_BOUND) return never();
+      assert.ok(pauses <= BOUND, `The wait paused more than ${BOUND} times`);
       if (sleep === undefined) throw new Error('The wait paused, and its test gave it no pause');
       return sleep(ms);
     } });
 };
 const waitForEvidence = bounded(evidenceWait), waitForRunStart = bounded(runStartWait);
+
+test('a wait that swallows every failure of a poll is stopped all the same: past the bound its GitHub stops answering', async () => {
+  // A stand-in for a waiter that catches whatever a poll throws and polls again. It swallows the
+  // bound's refusals with everything else, and it never lets a timer fire.
+  let polls = 0; let ended = false;
+  const swallowing = bounded(async ({ api, sleep }) => { for (;;) { polls++; try { await api.get('run'); await sleep(1); } catch { /* held back */ } } });
+  swallowing({ api: { get: async () => ({}) }, sleep: async () => {} }).then(() => { ended = true; }, () => { ended = true; });
+  for (let turn = 0; turn < 5; turn++) await new Promise((next) => { setImmediate(next); });
+  // It read to the bound, was refused a few times more, and then waits on a read that never answers.
+  assert.deepEqual({ polls, ended }, { polls: PAST_THE_BOUND + 1, ended: false });
+});
 
 // Synthetic authentication/source envelopes around unchanged retained samples.
 // No test publishes a status, calls GitHub, or establishes real qualification.
@@ -235,7 +254,7 @@ test('preparation bounds persistent queued state by elapsed time and by poll cou
   assert.equal(calls, PREPARATION_WINDOW_MS / 10_000 + 1); assert.equal(sleeps.length, PREPARATION_WINDOW_MS / 10_000);
 });
 
-test('preparation fails closed on a clock that gives no time, without reading on', async () => {
+test('preparation fails closed on a clock that answers no number (NaN), without reading on', async () => {
   // The real clock cannot answer so. A wait that compared the other way round would read on and
   // return on the next in_progress reading, and a request would be issued outside any window.
   const f = fixture(); const times = [0, 0, Number.NaN]; let calls = 0; let sleeps = 0;
