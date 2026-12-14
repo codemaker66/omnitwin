@@ -83,6 +83,7 @@ async function storeHolding(list: GuestList, backend: CacheBackend = memoryBacke
 function photoStoreSpy(): GuestPhotoStore & { readonly prunePlan: Mock<GuestPhotoStore["prunePlan"]> } {
   return {
     put: vi.fn<GuestPhotoStore["put"]>().mockResolvedValue(true),
+    putSince: vi.fn<GuestPhotoStore["putSince"]>().mockResolvedValue("kept"),
     get: vi.fn<GuestPhotoStore["get"]>().mockResolvedValue(null),
     remove: vi.fn<GuestPhotoStore["remove"]>().mockResolvedValue(undefined),
     release: vi.fn<GuestPhotoStore["release"]>().mockResolvedValue(undefined),
@@ -219,7 +220,9 @@ describe("the guest list page and the portraits kept on the device", () => {
     const photos = createGuestPhotoStore(withBackend<unknown>(photoBackend));
     let prepared: (result: NormalizePhotoResult) => void = () => undefined;
     mocks.normalize.mockImplementationOnce(() => new Promise<NormalizePhotoResult>((resolve) => { prepared = resolve; }));
-    const store = await storeHolding(listWithPortraits());
+    // The list store and the desk share one portrait store, as on the device: Delete runs through its erase.
+    const store = createGuestListStore(withBackend<unknown>(memoryBackend()), undefined, photos);
+    expect((await store.save(listWithPortraits(), null)).kind).toBe("saved");
     open(store, photos);
     await screen.findByTestId("guest-list-desk");
 
@@ -235,6 +238,7 @@ describe("the guest list page and the portraits kept on the device", () => {
     expect(await screen.findByText("There are no guests on this list yet.")).toBeTruthy();
     expect((await store.open(PLAN_ID)).kind).toBe("new");
     await new Promise((resolve) => { setTimeout(resolve, 50); });
-    expect(await photoBackend.list()).toEqual([]);
+    // Nothing of the list is left: no portrait of the plan, only its mark of erasure.
+    expect((await photoBackend.list()).map((row) => row.key)).toEqual([`#erased:${PLAN_ID}`]);
   });
 });

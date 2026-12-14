@@ -1485,7 +1485,75 @@ describe("GuestPhotoStore and atomic retention sweep", () => {
     await photoStore.release(PLAN_A, uuid(53));
     expect(await erase).toBe(true);
     await photoStore.release(PLAN_A, uuid(54));
-    expect(await backend.list()).toEqual([]);
+    // Only the plan's mark of erasure is left: no portrait and no mark of release.
+    expect((await backend.list()).map((row) => row.key)).toEqual([`#erased:${PLAN_A}`]);
+  });
+
+  it("a portrait begun in another tab before an erase is refused by the erase's mark, though its write is held across the erase", async () => {
+    const shared = memoryBackend();
+    let go = (): void => undefined;
+    const held = new Promise<void>((resolve) => { go = resolve; });
+    // Tab B's write waits at the store's door, as a slow device's would, while tab A erases.
+    const slowB: CacheBackend = {
+      get: (key) => shared.get(key),
+      put: (key, value) => shared.put(key, value),
+      delete: (key) => shared.delete(key),
+      deleteIf: (key, matches) => shared.deleteIf(key, matches),
+      upsert: (key, compute) => shared.upsert(key, compute),
+      list: () => shared.list(),
+      deletePrefix: (prefix, mark) => shared.deletePrefix?.(prefix, mark) ?? Promise.resolve(),
+      putUnless: async (key, value, guardKey, refuse) => {
+        await held;
+        return shared.putUnless?.(key, value, guardKey, refuse) ?? false;
+      },
+    };
+    const tabA = createGuestPhotoStore(withBackend<unknown>(shared));
+    const tabB = createGuestPhotoStore(withBackend<unknown>(slowB));
+    await tabA.put(PLAN_A, uuid(90), { bytes: new Uint8Array([1, 2, 3]), contentType: "image/webp" });
+
+    const beganAt = Date.now();
+    const landing = tabB.putSince(PLAN_A, uuid(91), { bytes: new Uint8Array([4, 5, 6]), contentType: "image/webp" }, beganAt);
+    expect(await tabA.erasePlan(PLAN_A)).toBe(true);
+    go();
+    expect(await landing).toBe("erased");
+    expect((await shared.list()).filter((row) => row.key.startsWith(`${PLAN_A}:`))).toEqual([]);
+  });
+
+  it("a portrait begun after an erase is kept, so a new list for the plan keeps its portraits", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      const photoStore = createGuestPhotoStore(withBackend<unknown>(memoryBackend()));
+      vi.setSystemTime(new Date("2026-12-14T10:00:00.000Z"));
+      expect(await photoStore.erasePlan(PLAN_A)).toBe(true);
+      vi.setSystemTime(new Date("2026-12-14T10:00:05.000Z"));
+      expect(await photoStore.putSince(PLAN_A, uuid(92), { bytes: new Uint8Array([1, 2, 3]), contentType: "image/webp" }, Date.now())).toBe("kept");
+      expect(await photoStore.get(PLAN_A, uuid(92))).not.toBeNull();
+      // Begun the very moment of an erase counts as before it: refused, never kept by a tie.
+      vi.setSystemTime(new Date("2026-12-14T10:01:00.000Z"));
+      const tie = Date.now();
+      expect(await photoStore.erasePlan(PLAN_A)).toBe(true);
+      expect(await photoStore.putSince(PLAN_A, uuid(93), { bytes: new Uint8Array([1, 2, 3]), contentType: "image/webp" }, tie)).toBe("erased");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("an erase's mark leaves with the other orphans once the grace has passed, and holds no picture", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      const backend = memoryBackend();
+      const photoStore = createGuestPhotoStore(withBackend<unknown>(backend));
+      vi.setSystemTime(new Date("2026-12-14T10:00:00.000Z"));
+      await photoStore.erasePlan(PLAN_A);
+      const keys = (await backend.list()).map((row) => row.key);
+      expect(keys).toEqual([`#erased:${PLAN_A}`]);
+      await photoStore.sweepOrphans(new Set([PLAN_A]), Date.parse("2026-12-14T09:30:00.000Z"));
+      expect((await backend.list()).map((row) => row.key)).toEqual([`#erased:${PLAN_A}`]);
+      await photoStore.sweepOrphans(new Set([PLAN_A]), Date.parse("2026-12-14T11:00:00.000Z"));
+      expect(await backend.list()).toEqual([]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("an erase takes a portrait whose put was still under way when it began", async () => {
@@ -1507,7 +1575,7 @@ describe("GuestPhotoStore and atomic retention sweep", () => {
     expect(await put).toBe(true);
     expect(await erase).toBe(true);
     expect(await photoStore.get(PLAN_A, uuid(61))).toBeNull();
-    expect(await inner.list()).toEqual([]);
+    expect((await inner.list()).map((row) => row.key)).toEqual([`#erased:${PLAN_A}`]);
   });
 
   it("a list whose portraits the store refuses to erase is kept, so its Delete can be pressed again", async () => {

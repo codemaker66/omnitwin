@@ -175,9 +175,10 @@ describe("seat labels", () => {
     }
   });
 
-  it("keep an Initials round table narrow enough for a phone: every round of 1 to 12 seats fits 300 px at three quarters of its size", () => {
+  it("keep an Initials round table narrow enough for a 360 px phone: every round of 1 to 12 seats fits its 299 px stage at three quarters of its size", () => {
+    // 360 px less the sheet (12 + 12), the open row (8 + 8 and its 3 px border) and the ring card (8 + 8 and its border): GuestListPage.css.
     for (let count = 1; count <= ROUND_SEATS_MAX; count += 1) {
-      expect(computeTableRingLayout("round", count, { avatarSize: 44 }).width * 0.75, `round ${String(count)}`).toBeLessThanOrEqual(300);
+      expect(computeTableRingLayout("round", count, { avatarSize: 44 }).width * 0.75, `round ${String(count)}`).toBeLessThanOrEqual(299);
     }
   });
 });

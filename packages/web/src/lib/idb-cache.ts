@@ -20,8 +20,12 @@
 //   - `handle.upsert(key, compute)`   — writes what `compute` makes of the
 //     entry the key holds now, read and written in one step of the store.
 //   - `handle.list()`            — iterate all keys (sync queue).
-//   - `handle.deletePrefix(p)`   — deletes every key that starts with `p`,
-//     in one step of the store where the backend can.
+//   - `handle.deletePrefix(p, mark)` — deletes every key that starts with `p`
+//     (and writes `mark`, if given), in one step of the store where the
+//     backend can.
+//   - `handle.putUnless(key, value, guardKey, refuse)` — writes unless
+//     `refuse` holds for what `guardKey` stores, read and written in one
+//     step of the store where the backend can.
 //
 // `StoredValue<T>` wraps the payload with a `storedAt` ISO-8601 string
 // so a TTL-aware consumer can decide whether to serve stale or fetch.
@@ -51,10 +55,18 @@ export interface CacheBackend {
    *  (another tab's included) can come between the read and the write. */
   upsert(key: string, compute: (value: unknown) => unknown): Promise<void>;
   list(): Promise<{ key: string; value: unknown }[]>;
-  /** Deletes every entry whose key starts with `prefix`, as one step that
-   *  reads no values (one readwrite transaction on IndexedDB). Optional: a
-   *  handle over a backend without it deletes the entries one by one. */
-  deletePrefix?(prefix: string): Promise<void>;
+  /** Deletes every entry whose key starts with `prefix`, then writes `mark`
+   *  (if given) under its own key, as one step that reads no values (one
+   *  readwrite transaction on IndexedDB): the mark is stored exactly when the
+   *  entries are gone. Optional: a handle over a backend without it deletes
+   *  the entries one by one, then writes the mark. */
+  deletePrefix?(prefix: string, mark?: { readonly key: string; readonly value: unknown }): Promise<void>;
+  /** Writes `value` under `key` unless `refuse` holds for what `guardKey`
+   *  stores now (undefined for nothing), read and written as one step: no
+   *  other write (another tab's included) can come between the read and the
+   *  write. Resolves whether it wrote. Optional: a handle over a backend
+   *  without it reads, then writes. */
+  putUnless?(key: string, value: unknown, guardKey: string, refuse: (guard: unknown) => boolean): Promise<boolean>;
 }
 
 export interface CacheHandle<T> {
@@ -68,10 +80,15 @@ export interface CacheHandle<T> {
    *  for none), read and written as one step of the store. */
   upsert(key: string, compute: (stored: StoredValue<T> | null) => T): Promise<void>;
   list(): Promise<{ key: string; stored: StoredValue<T> }[]>;
-  /** Deletes every entry whose key starts with `prefix`: in one step of the
-   *  store where the backend can, otherwise one by one. Rejects when the store
-   *  refuses, so the caller knows some entries may remain. */
-  deletePrefix(prefix: string): Promise<void>;
+  /** Deletes every entry whose key starts with `prefix`, then stores `mark`
+   *  (if given): in one step of the store where the backend can, otherwise one
+   *  by one. Rejects when the store refuses, so the caller knows some entries
+   *  may remain. */
+  deletePrefix(prefix: string, mark?: { readonly key: string; readonly value: T }): Promise<void>;
+  /** Writes `value` under `key` unless `refuse` holds for the entry
+   *  `guardKey` holds now (null for none), read and written as one step of
+   *  the store where the backend can. Resolves whether it wrote. */
+  putUnless(key: string, value: T, guardKey: string, refuse: (guard: StoredValue<T> | null) => boolean): Promise<boolean>;
 }
 
 /**
@@ -110,12 +127,19 @@ export function memoryBackend(): CacheBackend {
     async list() {
       return Array.from(store.entries()).map(([key, value]) => ({ key, value }));
     },
-    // Every matching key in one step of the event loop.
-    deletePrefix(prefix) {
+    // Every matching key, then the mark, in one step of the event loop.
+    deletePrefix(prefix, mark) {
       for (const key of [...store.keys()]) {
         if (key.startsWith(prefix)) store.delete(key);
       }
+      if (mark !== undefined) store.set(mark.key, mark.value);
       return Promise.resolve();
+    },
+    // The guard's read and the write in one step of the event loop.
+    putUnless(key, value, guardKey, refuse) {
+      if (refuse(store.get(guardKey))) return Promise.resolve(false);
+      store.set(key, value);
+      return Promise.resolve(true);
     },
   };
 }
@@ -252,13 +276,15 @@ function idbBackend(dbName: string, storeName: string): CacheBackend {
         };
       });
     },
-    // One readwrite transaction deletes the whole key range: it lands whole or
-    // not at all, and it reads no value.
-    async deletePrefix(prefix) {
+    // One readwrite transaction deletes the whole key range and writes the
+    // mark after it: both land or neither does, and it reads no value.
+    async deletePrefix(prefix, mark) {
       const db = await openDb();
       return new Promise<void>((resolve, reject) => {
         const transaction = db.transaction(storeName, "readwrite");
-        transaction.objectStore(storeName).delete(IDBKeyRange.bound(prefix, `${prefix}\uffff`));
+        const store = transaction.objectStore(storeName);
+        store.delete(IDBKeyRange.bound(prefix, `${prefix}\uffff`));
+        if (mark !== undefined) store.put(mark.value, mark.key);
         transaction.oncomplete = () => {
           resolve();
         };
@@ -267,6 +293,34 @@ function idbBackend(dbName: string, storeName: string): CacheBackend {
         };
         transaction.onabort = () => {
           reject(transaction.error ?? new Error("indexedDB range delete aborted"));
+        };
+      });
+    },
+    // The guard's read and the write share one readwrite transaction, as
+    // upsert's do. Readwrite transactions on one store run one at a time, in
+    // every tab, so a write a guard refuses can never land after the guard was
+    // written. `refuse` runs inside the read's success callback; if it throws,
+    // the transaction aborts and nothing is written.
+    async putUnless(key, value, guardKey, refuse) {
+      const db = await openDb();
+      return new Promise<boolean>((resolve, reject) => {
+        const transaction = db.transaction(storeName, "readwrite");
+        const store = transaction.objectStore(storeName);
+        let wrote = false;
+        const read = store.get(guardKey) as IDBRequest<unknown>;
+        read.onsuccess = () => {
+          if (refuse(read.result)) return;
+          store.put(value, key);
+          wrote = true;
+        };
+        transaction.oncomplete = () => {
+          resolve(wrote);
+        };
+        transaction.onerror = () => {
+          reject(transaction.error ?? new Error("indexedDB guarded write failed"));
+        };
+        transaction.onabort = () => {
+          reject(transaction.error ?? new Error("indexedDB guarded write aborted"));
         };
       });
     },
@@ -334,14 +388,26 @@ export function withBackend<T>(backend: CacheBackend): CacheHandle<T> {
         })
         .map((row) => ({ key: row.key, stored: row.value }));
     },
-    async deletePrefix(prefix) {
+    async deletePrefix(prefix, mark) {
+      const stored = mark === undefined
+        ? undefined
+        : { key: mark.key, value: { storedAt: new Date().toISOString(), value: mark.value } satisfies StoredValue<T> };
       if (backend.deletePrefix !== undefined) {
-        await backend.deletePrefix(prefix);
+        await backend.deletePrefix(prefix, stored);
         return;
       }
       for (const row of await backend.list()) {
         if (row.key.startsWith(prefix)) await backend.delete(row.key);
       }
+      if (stored !== undefined) await backend.put(stored.key, stored.value);
+    },
+    async putUnless(key, value, guardKey, refuse) {
+      const stored: StoredValue<T> = { storedAt: new Date().toISOString(), value };
+      const decide = (raw: unknown): boolean => refuse(asStoredValue<T>(raw));
+      if (backend.putUnless !== undefined) return backend.putUnless(key, stored, guardKey, decide);
+      if (decide(await backend.get(guardKey))) return false;
+      await backend.put(key, stored);
+      return true;
     },
   };
 }

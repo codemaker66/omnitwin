@@ -1,3 +1,4 @@
+import { deflateSync } from "node:zlib";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   MAX_NORMALIZED_PHOTO_BYTES,
@@ -8,6 +9,7 @@ import {
   isSupportedRasterHeader,
   matchPhotoFilenames,
   normalizeGuestPhoto,
+  PORTRAIT_PAPER,
 } from "../photo-normalize.js";
 
 function bytesOf(values: readonly number[]): Uint8Array {
@@ -72,6 +74,42 @@ describe("computeSquareCrop", () => {
   });
 });
 
+/** CRC-32 of a PNG chunk's type and data. */
+function crc32(bytes: Uint8Array): number {
+  let crc = 0xffffffff;
+  for (const byte of bytes) {
+    crc ^= byte;
+    for (let bit = 0; bit < 8; bit += 1) crc = (crc >>> 1) ^ (0xedb88320 & -(crc & 1));
+  }
+  return (crc ^ 0xffffffff) >>> 0;
+}
+
+/** A real 1 x 1 PNG with an alpha channel (colour type 6) whose one pixel is fully transparent. */
+function transparentPng(): Uint8Array {
+  const chunk = (type: string, data: Uint8Array): Uint8Array => {
+    const body = new Uint8Array([...new TextEncoder().encode(type), ...data]);
+    const out = new Uint8Array(12 + data.length);
+    const view = new DataView(out.buffer);
+    view.setUint32(0, data.length);
+    out.set(body, 4);
+    view.setUint32(8 + data.length, crc32(body));
+    return out;
+  };
+  const header = new Uint8Array(13);
+  const headerView = new DataView(header.buffer);
+  headerView.setUint32(0, 1);
+  headerView.setUint32(4, 1);
+  header.set([8, 6, 0, 0, 0], 8);
+  // One scanline: filter 0, then red, green, blue and alpha all 0.
+  const pixels = new Uint8Array(deflateSync(new Uint8Array([0, 0, 0, 0, 0])));
+  return new Uint8Array([
+    ...[0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a],
+    ...chunk("IHDR", header),
+    ...chunk("IDAT", pixels),
+    ...chunk("IEND", new Uint8Array()),
+  ]);
+}
+
 describe("normalizeGuestPhoto", () => {
   it("refuses empty, oversized and non-image blobs with fixed reasons", async () => {
     expect(await normalizeGuestPhoto(new Blob([]))).toEqual({ ok: false, reason: "not-an-image" });
@@ -87,7 +125,7 @@ describe("normalizeGuestPhoto", () => {
 
   it("re-encodes through a 256x256 canvas, stripping all EXIF and GPS metadata", async () => {
     const drawImage = vi.fn();
-    const clearRect = vi.fn();
+    const fillRect = vi.fn();
     const close = vi.fn();
     const cleanWebp = new TextEncoder().encode("RIFF____WEBPVP8_clean-pixels-only");
 
@@ -99,7 +137,7 @@ describe("normalizeGuestPhoto", () => {
         this.height = height;
       }
       getContext(): unknown {
-        return { imageSmoothingEnabled: false, imageSmoothingQuality: "low", clearRect, drawImage };
+        return { imageSmoothingEnabled: false, imageSmoothingQuality: "low", fillStyle: "", fillRect, drawImage };
       }
       convertToBlob(): Promise<Blob> {
         return Promise.resolve(new Blob([cleanWebp], { type: "image/webp" }));
@@ -128,6 +166,40 @@ describe("normalizeGuestPhoto", () => {
     }
     expect(drawImage).toHaveBeenCalledTimes(1);
     expect(close).toHaveBeenCalledTimes(1);
+  });
+
+  it("lays a transparent picture on opaque paper before drawing it, so no part of a portrait is see-through", async () => {
+    const calls: string[] = [];
+    const context = {
+      imageSmoothingEnabled: false,
+      imageSmoothingQuality: "low",
+      fillStyle: "",
+      fillRect: vi.fn((x: number, y: number, w: number, h: number) => { calls.push(`fill ${context.fillStyle} ${String(x)},${String(y)},${String(w)},${String(h)}`); }),
+      clearRect: vi.fn(() => { calls.push("clear"); }),
+      drawImage: vi.fn(() => { calls.push("draw"); }),
+    };
+    class MockOffscreenCanvas {
+      width: number;
+      height: number;
+      constructor(width: number, height: number) {
+        this.width = width;
+        this.height = height;
+      }
+      getContext(): unknown {
+        return context;
+      }
+      convertToBlob(): Promise<Blob> {
+        return Promise.resolve(new Blob([new TextEncoder().encode("RIFF____WEBPVP8_opaque")], { type: "image/webp" }));
+      }
+    }
+    vi.stubGlobal("OffscreenCanvas", MockOffscreenCanvas);
+    vi.stubGlobal("createImageBitmap", vi.fn().mockResolvedValue({ width: 512, height: 512, close: vi.fn() }));
+
+    const result = await normalizeGuestPhoto(new Blob([transparentPng()], { type: "image/png" }));
+
+    expect(result.ok).toBe(true);
+    expect(calls).toEqual([`fill ${PORTRAIT_PAPER} 0,0,${String(PORTRAIT_PX)},${String(PORTRAIT_PX)}`, "draw"]);
+    expect(PORTRAIT_PAPER).toMatch(/^#[0-9a-f]{6}$/u);
   });
 });
 

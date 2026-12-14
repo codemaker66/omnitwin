@@ -7,7 +7,8 @@
  *
  * Every attach belongs to the desk that started it. `stopAll`, pressed as a delete begins, and the
  * desk going away stop them: an attach looks before it prepares the picture and before it stores it,
- * and takes back a record it stored after the stop, so no portrait outlives the list it was meant for.
+ * and takes back a record it stored after the stop. A delete in another tab is met in the store
+ * itself: an attach stores its portrait only if the plan was not erased after the attach began.
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -160,6 +161,8 @@ export function useGuestPhotos(
   const attach = useCallback((input: Blob, adjust?: CropAdjust): Promise<PhotoSaveOutcome> => {
     const signal = stopRef.current.signal;
     const stopped = (): boolean => signal.aborted || goneRef.current;
+    // When the attach began: the store refuses its portrait if the plan is erased after this, in any tab.
+    const beganAt = Date.now();
     const work = (async (): Promise<PhotoSaveOutcome> => {
       if (stopped()) return STOPPED;
       const normalized = await normalizeGuestPhoto(input, adjust);
@@ -170,7 +173,10 @@ export function useGuestPhotos(
         bytes: normalized.photo.bytes,
         contentType: normalized.photo.contentType,
       };
-      const kept = await resolvedStore.put(planId, photoId, record);
+      const stored = await resolvedStore.putSince(planId, photoId, record, beganAt);
+      // Its list was erased while it was prepared, here or in another tab: nothing was written.
+      if (stored === "erased") return STOPPED;
+      const kept = stored === "kept";
       if (stopped()) {
         // Stopped while it was being stored: what was stored is taken back.
         await resolvedStore.remove(planId, photoId);

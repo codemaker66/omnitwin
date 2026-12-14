@@ -166,6 +166,13 @@ function makeSquareCanvas(size: number): OffscreenCanvas | HTMLCanvasElement | n
 
 const QUALITY_LADDER = [0.82, 0.72, 0.6, 0.48] as const;
 
+/**
+ * Under every portrait: white, as the printed seat is. A picture with transparent parts is laid on
+ * it, so the JPEG fallback (which has no alpha) never turns them black, and the monogram printed
+ * under a portrait never shows through them.
+ */
+export const PORTRAIT_PAPER = "#ffffff";
+
 async function encodeCompact(canvas: OffscreenCanvas | HTMLCanvasElement): Promise<NormalizedPhoto | null> {
   const types: readonly NormalizedPhotoType[] = ["image/webp", "image/jpeg"];
   for (const preferred of types) {
@@ -224,7 +231,8 @@ export async function normalizeGuestPhoto(
     const crop = computeSquareCrop(bitmap.width, bitmap.height, adjust);
     ctx.imageSmoothingEnabled = true;
     ctx.imageSmoothingQuality = "high";
-    ctx.clearRect(0, 0, PORTRAIT_PX, PORTRAIT_PX);
+    ctx.fillStyle = PORTRAIT_PAPER;
+    ctx.fillRect(0, 0, PORTRAIT_PX, PORTRAIT_PX);
     ctx.drawImage(bitmap, crop.sx, crop.sy, crop.size, crop.size, 0, 0, PORTRAIT_PX, PORTRAIT_PX);
 
     const encoded = await encodeCompact(canvas);

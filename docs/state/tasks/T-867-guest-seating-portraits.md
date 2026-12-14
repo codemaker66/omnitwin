@@ -40,14 +40,14 @@ The release review did not pass the head a530b608, nor the head that only merged
 ### Attaching portraits in bulk
 
 - While a run works, files dropped or picked are not taken, and the panel says so. The count is the run's own, fixed when it starts.
-- Each portrait goes on its guest as it lands, so a run that is stopped or left keeps what it made. One Undo takes the whole run back.
+- Each portrait goes on its guest as it lands, so a run that is stopped or left keeps what it made. One Undo takes the whole run back, but only if nothing else is edited while the run works: an edit or an Undo during a run splits it (a follow-up).
 - The outcome counts only portraits that landed on a guest still on the list. It names each reason a file was left out: over 15 MB, not a picture, could not be opened, or could not be prepared. It also says which portraits last only for this visit.
 - Stop takes Attach's place and the keyboard with it. The panel opens on its heading, and the keyboard returns to Match photos when it closes.
 
 ### Phones and touch
 
 - On a screen 520 px wide or less, an open table gives its ring, seats and tools the row's full width.
-- In Initials mode the label margins are sized to initials (46 layout units instead of 74). Every round table of 1 to 12 seats then fits a 300 px stage at three quarters of its size.
+- In Initials mode the label margins are sized to initials (46 layout units instead of 74). Every round table of 1 to 12 seats then fits a 300 px stage at three quarters of its size, which a 390 px phone gives it; a 360 px phone needed the padding trim of 14 December.
 - A ring wider than its card still scrolls sideways, and a line under it now says so.
 - On a touch screen each seat takes touches across a circle of at least 44 px. The shape, label and seat-count buttons are 44 px or more. The seat inspector's actions are 44 px on every screen.
 - The hidden file inputs are no longer tab stops. The segmented controls draw their focus ring inside their buttons.
@@ -85,22 +85,18 @@ Any revert of the interface must keep the version-2 reader and the portrait eras
 
 The 10 December section stays as it was merged. These notes correct it:
 
-- **The Vitest evidence.** It says the Vitest workers could not start locally, so the unit suites were proven by CI only. Later that day the affected Vitest files did run locally: 25 files and 988 tests passed, on the code of the review fixes (6492738c9). CI then failed one check: the seat-truth guard refused the words "up to 24 seats" in a notice and a comment. The words were changed (a530b608), and the guard passed 51 of 51.
+- **The Vitest evidence.** It says the Vitest workers could not start locally, so the unit suites were proven by CI only. In order, that day: CI on cb47c1976 failed the seat-truth guard, which refused the words "up to 24 seats" in a notice and a comment. Later, the affected Vitest files (25 files and 988 tests, not including seat-truth) passed locally on the code of the review fixes (6492738c9). Then a530b608 changed the words, and the guard passed 51 of 51 in CI.
 - **The earlier kit.** The pull request said a tab on the earlier kit would "write nothing over the list, and erase nothing". It writes nothing over a version-2 list, and removes nothing that it cannot read. But a Delete pressed there still deletes the list, and leaves its portraits until the new kit's next sweep.
 
 ### The browser gate and #501
 
-#573 and #501 each admit one browser case to the reviewed inventory. Whichever lands second must do three things:
-
-- set the gate test's expected count of admissions to 64;
-- move its own admission's assertion to index 63;
-- run `node --test .github/gpu` on the merged tree.
+#573 and #501 each admit one browser case to the reviewed inventory (and, since, #613 and T-876 too). The merges chat's rule, stated on 14 December, applies: whichever lands later merges master at push time, takes the next free admission index, sets the admission count and `BROWSER_POLICY` by everything already on master, and runs `node --test .github/gpu` on the merged tree. (An earlier version of this note said 64 and index 63, which held only while #573 and #501 were alone.)
 
 This round re-admits the T-867 case, because its file changed: it now checks the guide in print media and that the list's own store record is gone after Delete.
 
 ## 13 December 2026: master merged, the case re-admitted, the evidence
 
-- Master was merged in (7a1a3a31c: #571, #583, #584, #585, #592, #596, #597, #600). Two conflicts, both resolved by keeping both sides: the gate's inventory (451 cases, 446 on CPU) with master's eight CPU shards, in `reconcile-browser.mjs` and the gate README. The 10 December log keeps master's text whole and this task's section unchanged.
+- Master was merged in (7a1a3a31c: #557, #571, #582, #583, #584, #585, #592, #596, #597, #600). Two conflicts, both resolved by keeping both sides: the gate's inventory (451 cases, 446 on CPU) with master's eight CPU shards, in `reconcile-browser.mjs` and the gate README. The 10 December log keeps master's text whole and this task's section unchanged.
 - The browser case was re-admitted under the commit that changed it (ce713c0f8), dated 13 December.
 - Checks on the merged tree:
   - TypeScript for the app and for the browser tests: clean.
@@ -122,3 +118,19 @@ This round re-admits the T-867 case, because its file changed: it now checks the
   - The full browser listing matches the reviewed inventory: 457 cases, none missing or extra.
   - `node --test .github/gpu`: 461 of 461.
   - The web build, then CI's bundle checks on it (chunk budget, the public copy sweep, HUD chunk isolation): pass. The bulk panel's tests and no-names-leave: pass.
+
+## 14 December 2026: the release review's second round
+
+The release review did not pass 3178bab9b: one blocker, and five smaller items owed in the same push. The Build failure it also named was fixed on 14 December (cb95348c8).
+
+- **A delete and another tab's attach.** A portrait attached in a second tab of the same plan while Delete ran was stored after the range delete, and kept for an hour or more. Now the erase leaves the plan's mark of erasure (`#erased:<plan>`, outside the plan's own keys) in the same IndexedDB transaction as its range delete. Each attach stores its portrait through one transaction that reads that mark and writes only if the plan was not erased at or after the moment the attach began. Readwrite transactions on one store run one at a time in every tab, so a portrait begun before an erase never lands after it. The attach then answers "stopped", and nothing is kept or shown. The mark holds no picture and leaves with the boot sweep once the hour's grace has passed. Tests: two stores over one backend, a write held across the other tab's erase, leave 0 rows; two desks, an attach begun before the other tab's Delete, is stopped with 0 rows.
+- **Transparent portraits.** A portrait is now drawn on opaque white, as the printed seat is, so the printed monogram no longer shows through its transparent parts, and the JPEG fallback no longer turns them black. Test: a real transparent PNG (made at test time) is laid on paper before it is drawn.
+- **360 px phones.** At 400 px and below, the sheet, an open table's row and the ring card give up 30 px of side padding between them. A 360 px phone then gives the ring a 299 px stage, which every Initials round of 1 to 12 seats fits at three quarters of its size (the layout test pins it).
+- **The hook's guarantees, tested.** A write that lands after the desk has gone is taken back; a picture still being made when the desk goes stores nothing; an id leaving the list leaves its mark of release; and a portrait this browser could not keep comes back on Undo from the visit's own copy.
+- **The record.** The merge of 7a1a3a31c is listed with all ten pull requests it brought in, the Vitest correction above is in its real order, and the claim that one Undo takes back a bulk run is narrowed: it holds only if nothing else is edited while the run works.
+- Checks, local, on this code:
+  - ESLint clean on every file this round touched; TypeScript clean.
+  - Vitest, the guest-list suites with the house guards: 1103 of 1103 in 31 files. The Delete page test now runs through the portrait store the desk shares, as on the device.
+  - The web build, then CI's bundle checks on it: 54 of 54. `node --test .github/gpu`: 461 of 461.
+  - Red checks: each guarantee above undone on purpose fails its test (6 of 6); the files restored byte for byte.
+  - In Chrome as a touch phone, a 12-seat Initials round fits its card at 360 px (a 299 px stage), 375 px (314) and 390 px (329), its seats taking 44 px touches and no label meeting another or a seat. Names rings still scroll sideways there, with the line saying so.

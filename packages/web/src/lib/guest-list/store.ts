@@ -28,20 +28,33 @@ export interface GuestPhotoRecord {
   readonly contentType: NormalizedPhotoType;
 }
 
+/** What became of a portrait handed to the store for keeping. */
+export type PhotoPutOutcome = "kept" | "not-kept" | "erased";
+
 export interface GuestPhotoStore {
   /** Stores a portrait, after any erase of its plan under way, so it never lands inside one. Resolves whether it was kept. */
   put(planId: string, photoId: string, record: GuestPhotoRecord): Promise<boolean>;
+  /**
+   * Stores a portrait whose attach began at `beganAt` (ms), unless its plan has been erased since then
+   * in any tab: the erase's mark is read in the same step of the store as the write, so a portrait
+   * begun before an erase never lands after it. "erased" means nothing was written.
+   */
+  putSince(planId: string, photoId: string, record: GuestPhotoRecord, beganAt: number): Promise<PhotoPutOutcome>;
   get(planId: string, photoId: string): Promise<GuestPhotoRecord | null>;
   remove(planId: string, photoId: string): Promise<void>;
   /**
    * Marks a portrait as no longer named by its list, now. A tidy-up keeps it for the grace counted from
-   * this moment, so Undo in any tab can still bring it back. The mark holds no picture, and is written
-   * only beside a portrait still stored (after any erase of its plan under way here).
+   * this moment, so Undo in any tab can still bring it back. The mark holds no picture. It is written
+   * after any erase of its plan under way here and only while the portrait is stored, but an erase
+   * that lands between that read and the write can leave it behind: a mark whose portrait has gone is
+   * dropped by the next tidy-up.
    */
   release(planId: string, photoId: string): Promise<void>;
   /**
-   * Removes every portrait of `planId`, and every mark, once the puts already under way for it have
-   * landed, in one step of the store. Resolves whether they are gone: false when the store refused.
+   * Removes every portrait of `planId`, and every mark, once the puts already under way here have
+   * landed, in one step of the store, and in that same step leaves the plan's mark of erasure, which
+   * refuses any portrait begun before it, in any tab. Resolves whether they are gone: false when the
+   * store refused.
    */
   erasePlan(planId: string): Promise<boolean>;
   /**
@@ -58,6 +71,19 @@ export interface GuestPhotoStore {
 
 /** A portrait's mark of release is kept beside it, under its key and this. */
 const RELEASED = "#released";
+
+/**
+ * A plan's mark of erasure, kept outside the plan's own keys so its range delete leaves it standing.
+ * The boot sweep drops it with other orphans once the grace has passed; no attach is held that long.
+ */
+function erasedKey(planId: string): string {
+  return `#erased:${planId}`;
+}
+
+/** Refuses a portrait begun at `beganAt` when its plan was erased then or later, or at a moment that cannot be read. */
+function erasedSince(mark: { readonly storedAt: string } | null, beganAt: number): boolean {
+  return mark !== null && !(Date.parse(mark.storedAt) < beganAt);
+}
 
 export function photoRecordKey(planId: string, photoId: string): string {
   return `${planId}:${photoId}`;
@@ -78,7 +104,17 @@ function storedSince(storedAt: string, cutoffMs: number | undefined): boolean {
 
 export function createGuestPhotoStore(handle: CacheHandle<unknown>): GuestPhotoStore {
   /** Puts under way, by plan: an erase waits for those that began before it, so none lands after it. */
-  const putsUnderWay = new Map<string, Set<Promise<boolean>>>();
+  const putsUnderWay = new Map<string, Set<Promise<unknown>>>();
+  const track = (planId: string, work: Promise<unknown>): void => {
+    const underWay = putsUnderWay.get(planId) ?? new Set<Promise<unknown>>();
+    underWay.add(work);
+    putsUnderWay.set(planId, underWay);
+    const settle = (): void => {
+      underWay.delete(work);
+      if (underWay.size === 0 && putsUnderWay.get(planId) === underWay) putsUnderWay.delete(planId);
+    };
+    void work.then(settle, settle);
+  };
   /** The erase under way, by plan: a put that begins during it waits for it, so it never lands inside it. */
   const erasesUnderWay = new Map<string, Promise<boolean>>();
 
@@ -97,14 +133,25 @@ export function createGuestPhotoStore(handle: CacheHandle<unknown>): GuestPhotoS
           return false;
         }
       })();
-      const underWay = putsUnderWay.get(planId) ?? new Set<Promise<boolean>>();
-      underWay.add(work);
-      putsUnderWay.set(planId, underWay);
-      const settle = (): void => {
-        underWay.delete(work);
-        if (underWay.size === 0 && putsUnderWay.get(planId) === underWay) putsUnderWay.delete(planId);
-      };
-      void work.then(settle, settle);
+      track(planId, work);
+      return work;
+    },
+    putSince(planId, photoId, record, beganAt) {
+      if (!isPhotoRecord(record)) return Promise.resolve("not-kept");
+      const erase = erasesUnderWay.get(planId);
+      const work = (async (): Promise<PhotoPutOutcome> => {
+        if (erase !== undefined) await erase;
+        try {
+          const key = photoRecordKey(planId, photoId);
+          const wrote = await handle.putUnless(key, record, erasedKey(planId), (mark) => erasedSince(mark, beganAt));
+          if (!wrote) return "erased";
+          const back = await handle.get(key);
+          return back !== null && isPhotoRecord(back.value) ? "kept" : "not-kept";
+        } catch {
+          return "not-kept";
+        }
+      })();
+      track(planId, work);
       return work;
     },
     async get(planId, photoId) {
@@ -140,7 +187,7 @@ export function createGuestPhotoStore(handle: CacheHandle<unknown>): GuestPhotoS
       const work = (async (): Promise<boolean> => {
         await Promise.allSettled(before);
         try {
-          await handle.deletePrefix(`${planId}:`);
+          await handle.deletePrefix(`${planId}:`, { key: erasedKey(planId), value: { erased: true } });
           return true;
         } catch {
           return false;
@@ -200,6 +247,7 @@ export function createGuestPhotoStore(handle: CacheHandle<unknown>): GuestPhotoS
 function noStoragePhotoStore(): GuestPhotoStore {
   return {
     put: () => Promise.resolve(false),
+    putSince: () => Promise.resolve("not-kept"),
     get: () => Promise.resolve(null),
     remove: () => Promise.resolve(),
     release: () => Promise.resolve(),
@@ -236,6 +284,7 @@ export function guestPhotoStore(): GuestPhotoStore {
   const inner = createGuestPhotoStore(openCache<unknown>({ dbName: GUEST_PHOTOS_DB, storeName: GUEST_PHOTOS_STORE }));
   cachedPhotoStore = {
     put: (planId, photoId, record) => inner.put(planId, photoId, record),
+    putSince: (planId, photoId, record, beganAt) => inner.putSince(planId, photoId, record, beganAt),
     get: async (planId, photoId) => ((await photoDatabaseMayExist()) ? inner.get(planId, photoId) : null),
     remove: async (planId, photoId) => {
       if (await photoDatabaseMayExist()) await inner.remove(planId, photoId);
