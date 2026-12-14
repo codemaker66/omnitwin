@@ -68,7 +68,10 @@ Since 14 December 2026 it starts none of the Grand Hall's survey files. The plan
 - **AP7, with the clip.** Keep a clip's failure for the whole arrival, and clear its source when the curtain unmounts.
 - **AH10.** Record the arrival's exception in the activity convention: scenery behind the shared indicator, at the founder's direction, with its keyframe list. Give the event link's loading screens the arrival's dark look.
 - **AL5.** #585 begins a new arrival for each bootstrap and layout load in the same page. A test of the slate's room switch is still owed.
-- **Early hall files on a saved layout's address.** The route start skips `/plan/:code` by design. So a saved Grand Hall layout now loads its survey files once the hall is drawn, where the boot copy started them from this browser's memory. If that case matters, the route start can read the same memory (T-685's follow-up).
+- **What dropping the boot copy of the hall's survey files costs.** Both costs go to the T-685 lane's follow-up.
+  - Desktops without WebGPU lose their early start: #599 starts nothing there, because only the canvas's own context can read the renderer string that picks the set. In the release lead's live runs that is about 0.1 to 0.5 s on fast broadband, and more on slower links. It lasts until a renderer probe in the route start is measured and pays for its main-thread cost.
+  - A saved layout's address whose remembered room is the Grand Hall loses its boot start, because the route start skips `/plan/:code` by design. It lasts until the route start reads the room memory (`readRememberedArrivalRoom`).
+- **Overlap with T-875 PR1.** PR1 edits the same `index.html` block, and its slow-link check gates the boot survey prefetch. With the boot copy gone, the boot side needs no check.
 - **Tests still owed** (the release lead's ledger, item 5).
   - Tested: the scene's side of the gate, which covers the room term, frames from before a change, a pending precompile, a new renderer, a surveyed room, and the fallback after a failed read.
   - Not yet tested: the Grand Hall's path through the scene (its surfaces, the owed reflection and the grace).
