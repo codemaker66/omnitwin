@@ -1046,7 +1046,7 @@
       "sourceFile": "packages/web/e2e/guest-list-portraits.spec.ts",
       "sourceFileGitBlobSha256": "36b639a98ac25f6812aff81bb86f48f052005048637b558b8105b72c1820d066",
       "inventoryCommand": "pnpm --filter @omnitwin/web exec playwright test --list --project=chromium --update-snapshots=none --reporter=json",
-      "inventorySha256": "69132470b1bef2b78126c3450c87080389693a0a335023d879c8eb607de7956c",
+      "inventorySha256": "087cce3a22940f85d509cca13975be72e89148bb8b5a354a060d617a668e09d7",
       "caseIds": [
         "d93e3c383c6d89c7f27e-7e89bd1713825fe84d61"
       ],
