@@ -14,10 +14,14 @@
  * (data/device-day-splat-bundles.ts), which the planner draws in any build.
  *
  * A browser test may refuse splats where this function would allow them (T-868),
- * so that a case can open the planner the way a product host does. It sets
- * `E2E_SPLAT_REFUSAL_KEY` to "off" in the page's storage. The key can only
- * refuse: no value of it allows anything, and a product host has refused before
- * the key is read. */
+ * so that a case can open the planner as a product host does for its splats. It
+ * sets `E2E_SPLAT_REFUSAL_KEY` to "off" in the page's storage before the page's
+ * first script runs (`page.addInitScript`, as public-config-flow.spec.ts does
+ * for `venviewer.assembly`): the router asks this function as its module loads,
+ * so a key changed on an open page takes effect only after a reload. The key can
+ * only refuse. No value of it allows anything, and it is read only where the
+ * answer would otherwise be yes: never on a product host, and never by a build
+ * that refuses anyway. */
 export interface SplatAccessEnv {
   readonly DEV: boolean;
   /** Vercel's VERCEL_ENV baked in at build time: "production", "preview" or
@@ -58,6 +62,6 @@ export function gaussianSplatsAvailable(
 ): boolean {
   const host = env.HOST ?? currentHost();
   if (host !== undefined && isProductHost(host)) return false;
-  if (refusedByBrowserTest()) return false;
-  return env.DEV || env.VITE_DEPLOY_ENV === "preview";
+  if (!env.DEV && env.VITE_DEPLOY_ENV !== "preview") return false;
+  return !refusedByBrowserTest();
 }
