@@ -54,6 +54,10 @@ export function validateProfile(profile) {
     && /^[^\x00-\x1f]{1,512}$/u.test(profile.runtime[field]), 'Invalid runtime identity');
 }
 
+// The longest a request may live. The publisher bounds a wait by the same number, at a point
+// where it cannot yet rely on the request's own expiry, so it is said once, here.
+export const LONGEST_REQUEST_MS = 30 * 60_000;
+
 export function validateRequest({ request, trusted, requestBytes, expected = {} }) {
   keys(request, REQUEST_KEYS);
   keys(request.operator, ['id', 'login']);
@@ -66,7 +70,7 @@ export function validateRequest({ request, trusted, requestBytes, expected = {} 
   for (const field of ['trustedSha256', 'verifierSha256', 'profileSha256']) assert(digest(request[field]), 'Invalid request digest');
   assert(request.statusContext === `venviewer-gpu/${request.runId}/${request.runAttempt}/${request.runNonce}`, 'Wrong status context');
   const start = instant(request.issuedAt), end = instant(request.expiresAt);
-  assert(end > start && end - start <= 30 * 60_000, 'Invalid request lifetime');
+  assert(end > start && end - start <= LONGEST_REQUEST_MS, 'Invalid request lifetime');
   keys(trusted, ['schemaVersion', 'source', 'runNonce', 'renderer', 'runtime']);
   assert(trusted.schemaVersion === 1 && object(trusted.source), 'Invalid trusted input');
   assert(trusted.runNonce === request.runNonce && trusted.source.repository === REPOSITORY
@@ -205,28 +209,35 @@ async function attemptIsRunning(api, request) {
 
 // How long preparation waits for the run to read in_progress before it issues a request.
 // GitHub has been observed to report the whole run as queued for as long as a job that has
-// been created waits for a runner: 82 seconds for a browser shard with two runs in flight
-// (run 49126655113, attempt 1, 13 December 2026), which the one minute allowed until then did
-// not outlast. Five minutes leave the job's time limit room for the request's whole life after
-// them; a test holds that sum to the workflow.
+// been created waits for a runner. In run 49126655113, attempt 1 (13 December 2026), a browser
+// shard waited 82 seconds with one other run in flight, and preparation read queued for the
+// whole of the one minute allowed until then, giving up two seconds before the shard started.
+// Five minutes leave the job's time limit room for the request's whole life after them: the
+// window, the limit of the step that waits for evidence and two minutes for the rest must fit
+// in the job's time limit, and a test holds that sum to the workflow.
 export const PREPARATION_WINDOW_MS = 5 * 60_000;
 const PREPARATION_POLL_MS = 5_000;
+const WAITING_FOR_THE_RUN = `The CI run reads queued, so no GPU request is issued yet. Waiting up to ${PREPARATION_WINDOW_MS / 60_000} minutes for it to read in_progress.`;
 
 export async function waitForRunStart({ api, assignment, now = Date.now,
   sleep = (ms) => new Promise((done) => setTimeout(done, ms)),
   note = (line) => { process.stdout.write(`${line}\n`); } }) {
-  const deadline = now() + PREPARATION_WINDOW_MS, polls = PREPARATION_WINDOW_MS / PREPARATION_POLL_MS;
+  const deadline = now() + PREPARATION_WINDOW_MS, polls = Math.ceil(PREPARATION_WINDOW_MS / PREPARATION_POLL_MS);
   // No request is issued on a queued reading: preparation waits, within its window, for the
   // same run and attempt to read in_progress, and says once in the job's log that it is waiting.
+  // The wait is bounded by its count of readings as well as by the clock, and it goes on only
+  // while both say so: a clock that gives no time ends it. However it ends, a run that has not
+  // read in_progress is refused below: nothing returns from here on a queued reading.
   for (let poll = 0; poll <= polls; poll++) {
     const run = await assignedRun(api, assignment);
     assert(now() <= deadline, 'CI run did not become in_progress within the preparation window');
     if (run.status === 'in_progress') return;
     assert(run.status === 'queued', 'CI run is no longer the active assigned attempt');
-    assert(poll < polls && now() < deadline, 'CI run did not become in_progress within the preparation window');
-    if (poll === 0) { try { note('The CI run reads queued, so no GPU request is issued yet. Waiting up to 5 minutes for it to read in_progress.'); } catch { /* the wait goes on */ } }
+    if (!(poll < polls && now() < deadline)) break;
+    if (poll === 0) { try { note(WAITING_FOR_THE_RUN); } catch { /* the wait goes on */ } }
     await sleep(Math.min(PREPARATION_POLL_MS, deadline - now()));
   }
+  throw new Error('CI run did not become in_progress within the preparation window');
 }
 
 export async function prepareDirectory(directory, prepared) {
@@ -244,8 +255,9 @@ export async function waitForEvidence({ api, request, requestBytes, trusted, now
   note = (line) => { process.stdout.write(`${line}\n`); } }) {
   // GitHub has been observed to report the whole run as queued from the moment a later
   // job of the same attempt is created until that job starts, while this job is still
-  // running (13 December 2026: two to three seconds; how long it lasts when the new job
-  // waits for a runner is not measured). A queued reading therefore holds the poll back
+  // running: for as long as the new job waits for a runner. That is two to three seconds
+  // when runners are free, and was over a minute in run 49126655113, attempt 1 (13 December
+  // 2026), where a browser shard waited 82 seconds. A queued reading therefore holds the poll back
   // and is not a failure: no status and no receipt is fetched on it, and nothing is
   // accepted on it. The condition for acceptance is unchanged: evidence is returned only
   // between two in_progress readings of one poll, one before the status is looked up and

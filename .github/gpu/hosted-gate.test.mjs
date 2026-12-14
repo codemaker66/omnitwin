@@ -8,7 +8,46 @@ import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { POLICY, parseJson, sha256 } from './verify-receipt.mjs';
 import { REPOSITORY, contextFromEnvironment, makeRequest, validateRequest, validateStatus,
-  verifyEvidenceBundle, matchingStatus, waitForEvidence, waitForRunStart, GitHubReader, prepareDirectory, PREPARATION_WINDOW_MS } from './hosted-gate.mjs';
+  verifyEvidenceBundle, matchingStatus, waitForEvidence as evidenceWait, waitForRunStart as runStartWait,
+  GitHubReader, prepareDirectory, PREPARATION_WINDOW_MS, LONGEST_REQUEST_MS } from './hosted-gate.mjs';
+
+// Every wait these tests start in this process is bounded twice, so that a wait that would never
+// end fails its test instead of hanging the file: its GitHub refuses a read beyond a count, and
+// its pause refuses beyond a count. The count of reads would not do it alone: a waiter that
+// swallowed a failed read would swallow that refusal with it. A waiter that swallowed every
+// failure of a poll would swallow both refusals, so a little past the bound the read and the
+// pause stop answering at all: nothing can catch that, and the test ends as one whose promise
+// never settled. A test that gives no pause of its own gets one that refuses at once, so no test
+// here sleeps for real. A request lives 25 minutes and is polled every 20 s, and preparation
+// makes 61 readings: far inside the bound.
+const BOUND = 400, PAST_THE_BOUND = BOUND + 20;
+const never = () => new Promise(() => {});
+const bounded = (wait) => ({ api, sleep, ...rest }) => {
+  let reads = 0, pauses = 0;
+  return wait({ ...rest,
+    api: { ...api, get: async (...asked) => {
+      if (++reads > PAST_THE_BOUND) return never();
+      assert.ok(reads <= BOUND, `The wait read GitHub more than ${BOUND} times`); return api.get(...asked);
+    } },
+    sleep: async (ms) => {
+      if (++pauses > PAST_THE_BOUND) return never();
+      assert.ok(pauses <= BOUND, `The wait paused more than ${BOUND} times`);
+      if (sleep === undefined) throw new Error('The wait paused, and its test gave it no pause');
+      return sleep(ms);
+    } });
+};
+const waitForEvidence = bounded(evidenceWait), waitForRunStart = bounded(runStartWait);
+
+test('a wait that swallows every failure of a poll is stopped all the same: past the bound its GitHub stops answering', async () => {
+  // A stand-in for a waiter that catches whatever a poll throws and polls again. It swallows the
+  // bound's refusals with everything else, and it never lets a timer fire.
+  let polls = 0; let ended = false;
+  const swallowing = bounded(async ({ api, sleep }) => { for (;;) { polls++; try { await api.get('run'); await sleep(1); } catch { /* held back */ } } });
+  swallowing({ api: { get: async () => ({}) }, sleep: async () => {} }).then(() => { ended = true; }, () => { ended = true; });
+  for (let turn = 0; turn < 5; turn++) await new Promise((next) => { setImmediate(next); });
+  // It read to the bound, was refused a few times more, and then waits on a read that never answers.
+  assert.deepEqual({ polls, ended }, { polls: PAST_THE_BOUND + 1, ended: false });
+});
 
 // Synthetic authentication/source envelopes around unchanged retained samples.
 // No test publishes a status, calls GitHub, or establishes real qualification.
@@ -53,6 +92,8 @@ function repack(f) {
 }
 // Preparation says in the job's log that it is waiting; the tests that do not ask what it says keep it quiet.
 const QUIET = { note: () => {} };
+// What preparation says once while it waits: its length is the window's, not a number of its own.
+const WAITING_NOTE = `The CI run reads queued, so no GPU request is issued yet. Waiting up to ${PREPARATION_WINDOW_MS / 60_000} minutes for it to read in_progress.`;
 function fakeApi(f, status = f.status) {
   let calls = 0;
   return { get: async (path) => {
@@ -72,6 +113,17 @@ test('request binds checkout, run attempt and exact independently generated trus
   validateRequest({ ...f, expected: { source: f.source, runId: '12345', runAttempt: '2', operatorId: 456 } });
   assert.throws(() => validateRequest({ ...f, expected: { runAttempt: '1' } }), /runAttempt/u);
   assert.throws(() => validateRequest({ ...f, expected: { source: { ...f.source, commitSha: '3'.repeat(40) } } }), /Independent source/u);
+});
+test('a request may live as long as the one limit the waiter and the publisher share, and not a millisecond longer', () => {
+  assert.equal(LONGEST_REQUEST_MS, 30 * 60_000);
+  const f = fixture(); const issued = Date.parse(f.request.issuedAt);
+  const living = (ms) => ({ request: { ...f.request, expiresAt: new Date(issued + ms).toISOString() }, trusted: f.trusted });
+  validateRequest(living(LONGEST_REQUEST_MS));
+  assert.throws(() => validateRequest(living(LONGEST_REQUEST_MS + 1)), /^Error: Invalid request lifetime$/u);
+  // A request that expires as it is issued, or before, has no life at all.
+  for (const ms of [0, -1, -60_000]) assert.throws(() => validateRequest(living(ms)), /^Error: Invalid request lifetime$/u, String(ms));
+  // The request the job issues lives inside that limit.
+  assert.ok(Date.parse(f.request.expiresAt) - issued < LONGEST_REQUEST_MS);
 });
 test('requires explicit repository/SHA/run/attempt from hosted environment', () => {
   const env = { GITHUB_REPOSITORY: REPOSITORY, GITHUB_SHA: '1'.repeat(40), GITHUB_RUN_ID: '2', GITHUB_RUN_ATTEMPT: '1' };
@@ -193,6 +245,23 @@ test('preparation bounds persistent queued state by elapsed time and by poll cou
     assert.equal(calls, polls + 1); assert.equal(sleeps.length, polls);
     assert.equal(sleeps.reduce((sum, ms) => sum + ms, 0), PREPARATION_WINDOW_MS);
   }
+  // A clock that runs ahead of the pauses reaches the end of the window with readings to spare:
+  // preparation stops there, without another reading.
+  let now = 0; let calls = 0; const sleeps = [];
+  await assert.rejects(waitForRunStart({ ...QUIET, assignment: f.request, now: () => now,
+    api: { get: async () => { calls++; return { id: 12345, run_attempt: 2, repository: { id: 123 }, status: 'queued' }; } },
+    sleep: async (ms) => { sleeps.push(ms); now += 2 * ms; } }), /preparation window/u);
+  assert.equal(calls, PREPARATION_WINDOW_MS / 10_000 + 1); assert.equal(sleeps.length, PREPARATION_WINDOW_MS / 10_000);
+});
+
+test('preparation fails closed on a clock that answers no number (NaN), without reading on', async () => {
+  // The real clock cannot answer so. A wait that compared the other way round would read on and
+  // return on the next in_progress reading, and a request would be issued outside any window.
+  const f = fixture(); const times = [0, 0, Number.NaN]; let calls = 0; let sleeps = 0;
+  await assert.rejects(waitForRunStart({ ...QUIET, assignment: f.request, now: () => (times.length > 0 ? times.shift() : 0),
+    api: { get: async () => ({ id: 12345, run_attempt: 2, repository: { id: 123 }, status: ++calls < 2 ? 'queued' : 'in_progress' }) },
+    sleep: async () => { sleeps++; } }), /preparation window/u);
+  assert.equal(calls, 1); assert.equal(sleeps, 0);
 });
 
 // GitHub reports the whole run as queued while a job that has been created waits for a runner.
@@ -205,7 +274,7 @@ test('preparation waits out a job that takes over a minute to get a runner', asy
     sleep: async (ms) => { sleeps.push(ms); now += ms; } });
   assert.equal(calls, 18); assert.equal(sleeps.length, 17); assert.ok(sleeps.every((ms) => ms === 5_000));
   // The job's log says once why no request has been issued yet.
-  assert.deepEqual(notes, ['The CI run reads queued, so no GPU request is issued yet. Waiting up to 5 minutes for it to read in_progress.']);
+  assert.deepEqual(notes, [WAITING_NOTE]);
 });
 
 test('preparation says nothing for a run that is already in progress, and a note that cannot be written does not end it', async () => {
@@ -226,7 +295,7 @@ test('with no note given, preparation says that it is waiting in one line on the
       .catch((error) => { process.stderr.write(error.message); });`;
   const run = spawnSync(process.execPath, ['--input-type=module', '-e', script], { encoding: 'utf8', timeout: 30_000 });
   assert.deepEqual({ status: run.status, stdout: run.stdout, stderr: run.stderr },
-    { status: 0, stdout: 'The CI run reads queued, so no GPU request is issued yet. Waiting up to 5 minutes for it to read in_progress.\n', stderr: 'stop after the note' });
+    { status: 0, stdout: `${WAITING_NOTE}\n`, stderr: 'stop after the note' });
 });
 
 test('the window is five minutes, and the GPU job\'s time limit leaves room for it and for the request\'s whole life', () => {
@@ -236,10 +305,17 @@ test('the window is five minutes, and the GPU job\'s time limit leaves room for 
   const jobLimit = Number(/^    timeout-minutes: (\d+)$/mu.exec(job)[1]);
   const waitLimit = Number(/name: Require authenticated GPU evidence before expiry\n        timeout-minutes: (\d+)$/mu.exec(job)[1]);
   const f = fixture(); const requestLife = (Date.parse(f.request.expiresAt) - Date.parse(f.request.issuedAt)) / 60_000;
-  // The wait step outlasts the request, and the job outlasts the window, the wait step and two
-  // minutes for the checkout, the uploads and the verification.
-  assert.deepEqual({ requestLife, waitOutlastsRequest: waitLimit >= requestLife, roomInTheJob: PREPARATION_WINDOW_MS / 60_000 + waitLimit + 2 <= jobLimit },
-    { requestLife: 25, waitOutlastsRequest: true, roomInTheJob: true });
+  // The wait step outlasts the request by two minutes. A poll that begins at the request's
+  // expiry, or just before it, still reads the run and then each page of statuses, each read of
+  // up to twenty seconds, before the expiry refuses it: about forty seconds past expiry where
+  // the statuses fit one page. A step that ended with the request can be cut off in the middle
+  // of that poll, with no line from the waiter. Two minutes is that with room to spare.
+  // The job outlasts the window, the wait step and two minutes for the checkout, the uploads and
+  // the verification, which took 111 seconds at most over 42 measured jobs. The waiter stops
+  // within about a minute of the request's expiry, before the step's limit, so more than that
+  // is left in practice.
+  assert.deepEqual({ requestLife, roomForTheLastPoll: waitLimit >= requestLife + 2, roomInTheJob: PREPARATION_WINDOW_MS / 60_000 + waitLimit + 2 <= jobLimit },
+    { requestLife: 25, roomForTheLastPoll: true, roomInTheJob: true });
 });
 
 test('preparation cannot accept an active response returned after its bounded window', async () => {
@@ -253,9 +329,11 @@ test('preparation cannot accept an active response returned after its bounded wi
 // A GitHub whose run reads follow the given list, one entry per read: the last entry repeats,
 // or with `cycle` the whole list does.
 // An entry is a status, the fields of a reading that differ from the assigned attempt's, or an
-// error for a read that fails. `asked` records, in order, what the waiter asked for.
-function scriptedApi(f, readings, { status = f.status, onRead = () => {}, cycle = false } = {}) {
-  const asked = []; let reads = 0;
+// error for a read that fails. The statuses under the request's context follow `statuses` in the
+// same way, one entry per lookup, the last repeating, and so do the bytes served for a receipt
+// (`receipts`). `asked` records, in order, what the waiter asked for.
+function scriptedApi(f, readings, { status = f.status, statuses = [status], receipts = [f.bundleBytes], onRead = () => {}, cycle = false } = {}) {
+  const asked = []; let reads = 0; let lookups = 0; let fetches = 0;
   return { asked, get: async (path) => {
     // A request lives 25 minutes, and a poll is at most four calls every 20 s: under 400 calls.
     // A wait that never pauses in the code under test ends here instead of spinning.
@@ -265,8 +343,8 @@ function scriptedApi(f, readings, { status = f.status, onRead = () => {}, cycle 
       if (entry instanceof Error) throw entry;
       return { id: 12345, run_attempt: 2, repository: { id: 123 }, ...(typeof entry === 'object' ? entry : { status: entry }) };
     }
-    if (path.includes('/statuses?')) { asked.push('statuses'); return status === null ? [] : [status]; }
-    if (path.includes('/git/blobs/')) { asked.push('receipt'); return f.bundleBytes; }
+    if (path.includes('/statuses?')) { asked.push('statuses'); const served = statuses[Math.min(lookups++, statuses.length - 1)]; return served === null ? [] : [served]; }
+    if (path.includes('/git/blobs/')) { asked.push('receipt'); return receipts[Math.min(fetches++, receipts.length - 1)]; }
     throw new Error('Unexpected API call');
   } };
 }
@@ -294,6 +372,27 @@ test('evidence wait holds a poll back on a queued reading, asking for no status 
   assert.deepEqual(outcome, ACCEPTED);
   assert.deepEqual(asked, ['run', 'run', ...ONE_POLL]);
   assert.deepEqual(sleeps, [20_000, 20_000]);
+});
+
+test('a poll after a held-back one verifies afresh what it fetches: a status that has changed is not accepted on the earlier verification', async () => {
+  // Between the two polls the status under the context changes to one whose digest is not the
+  // bundle's. A waiter that fetched again and kept the first poll's verification would accept it.
+  const f = fixture(); const changed = { ...f.status, description: `sha256:${'0'.repeat(64)}` };
+  const { outcome, asked } = await scriptedWait(f, ['in_progress', 'queued', 'in_progress', 'in_progress'], { statuses: [f.status, changed] });
+  assert.deepEqual(outcome, { refusal: 'Error: Evidence bundle digest mismatch' });
+  assert.deepEqual(asked, ['run', 'statuses', 'receipt', 'run', 'run', 'statuses', 'receipt']);
+});
+
+test('a poll after a held-back one verifies afresh also when the status keeps its digest and names other bytes', async () => {
+  // Between the two polls the status comes to name another blob under the same digest, and that
+  // blob's bytes are served. A waiter that kept its verification for as long as the digest
+  // stayed the same would return bytes it never verified.
+  const f = fixture(); const other = Buffer.from('{"not":"the bundle that was verified"}');
+  const otherSha = createHash('sha1').update(`blob ${other.length}\0`).update(other).digest('hex');
+  const moved = { ...f.status, target_url: `https://api.github.com/repos/${REPOSITORY}/git/blobs/${otherSha}` };
+  const { outcome, asked } = await scriptedWait(f, ['in_progress', 'queued', 'in_progress', 'in_progress'], { statuses: [f.status, moved], receipts: [f.bundleBytes, other] });
+  assert.deepEqual(outcome, { refusal: 'Error: Evidence bundle digest mismatch' });
+  assert.deepEqual(asked, ['run', 'statuses', 'receipt', 'run', 'run', 'statuses', 'receipt']);
 });
 
 test('evidence verified before a queued reading is not accepted on it: the whole poll is made again', async () => {

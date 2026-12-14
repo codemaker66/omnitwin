@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { POLICY, parseJson, sha256 } from './verify-receipt.mjs';
-import { makeRequest, REPOSITORY } from './hosted-gate.mjs';
+import { makeRequest, REPOSITORY, LONGEST_REQUEST_MS } from './hosted-gate.mjs';
 import { authenticateMetadata, compareRequestFiles, requestArtifact, validateWorkerEvidence, publishResult, githubClient,
   READ_TIMEOUT_MS, BLOB_POST_TIMEOUT_MS, STATUS_POST_TIMEOUT_MS } from './publish-result.mjs';
 
@@ -163,7 +163,9 @@ async function publicationFixture(parent, { blob = [], status = [], readFaults =
     statusPosts: () => posts.filter((post) => post.path.includes('/statuses/')),
     blobPosts: () => posts.filter((post) => post.path.endsWith('/git/blobs')),
     options: { requestDir, workerOutput, repo, runId: '12345', attempt: '2', source: f.source.commitSha },
-    dependencies: { api, now: () => clock.ms, sleep: async (ms) => { sleeps.push(ms); clock.ms += ms; },
+    // The pause counts as well as the fake GitHub: a publisher that read a failed read again without end would
+    // swallow that GitHub's refusal with the failure, and no request lives long enough for a thousand pauses.
+    dependencies: { api, now: () => clock.ms, sleep: async (ms) => { assert.ok(sleeps.length < 1_000, 'The publisher paused more often than any request allows'); sleeps.push(ms); clock.ms += ms; },
       independentSource: async () => ({ source: f.source, nonceDirectory: nonces }), decodeArchive: async () => f.local } };
 }
 const evidence = (f, name) => join(f.options.workerOutput, 'publisher-evidence', name);
@@ -575,7 +577,8 @@ test('a queued wait before the request is validated cannot outlast the longest l
   await writeFile(join(f.options.requestDir, 'request.json'), encode({ ...f.f.request, expiresAt: '2099-01-01T00:00:00.000Z' }));
   scriptRun(f, ['queued']);
   assert.equal(await refusalOf(f), 'Error: Request expired while the CI run still read queued; publication was not prepared');
-  assert.equal(f.github.clock.ms, f.f.nowMs + 30 * 60_000);
+  // The publisher's bound is the waiter's limit on a request's life.
+  assert.equal(f.github.clock.ms, f.f.nowMs + LONGEST_REQUEST_MS);
   assert.equal(f.posts.length, 0); assert.equal(await exists(f.nonces), false);
 }));
 
