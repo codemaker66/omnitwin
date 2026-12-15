@@ -43,13 +43,35 @@ export type OpsStatusUpdateKind = z.infer<typeof OpsStatusUpdateKindSchema>;
 export const EventDaySafeTextSchema = SafeOpsTextSchema;
 export type EventDaySafeText = z.infer<typeof EventDaySafeTextSchema>;
 
+/**
+ * Staff's own words to each other on the event day: an issue's detail and a
+ * task's note. They are internal reports, read only by the venue's own team,
+ * so they are not held to the rule that stops the venue making claims in
+ * public (the owner's decision of 5 December 2026): plain text, trimmed, 1 to
+ * 4,000 characters, taken and served as written. Everything else on the board
+ * a client, a supplier or the public could come to read keeps
+ * EventDaySafeTextSchema, an issue's escalation note included.
+ *
+ * Pages from before this rule read these words with EventDaySafeTextSchema,
+ * and refuse a whole board that holds one such word. The API serves them as
+ * written only to a page that asks for them so (the header STAFF_WORDS_HEADER
+ * names); any other reader is given the house's public wording of them, which
+ * an older page can read.
+ */
+export const EventDayStaffTextSchema = z.string().trim().min(1).max(4000);
+
+/** The request header a page sends to be served staff's own words as written
+ *  (EventDayStaffTextSchema), with its one value. */
+export const STAFF_WORDS_HEADER = "x-staff-words";
+export const STAFF_WORDS_AS_WRITTEN = "as-written";
+
 export const EventDayIssueSchema = z.object({
   id: EventDayIssueIdSchema,
   eventId: EventIdSchema,
   phaseId: EventPhaseIdSchema.nullable(),
   opsTaskId: OpsTaskIdSchema.nullable(),
   title: z.string().trim().min(1).max(180),
-  detail: EventDaySafeTextSchema,
+  detail: EventDayStaffTextSchema,
   status: EventDayIssueStatusSchema,
   severity: EventDayIssueSeveritySchema,
   source: EventDayIssueSourceSchema,
@@ -83,7 +105,7 @@ export const TaskCompletionEventSchema = z.object({
   fromStatus: OpsTaskStatusSchema,
   toStatus: OpsTaskStatusSchema,
   idempotencyKey: z.string().trim().min(1).max(160).nullable(),
-  note: EventDaySafeTextSchema.nullable(),
+  note: EventDayStaffTextSchema.nullable(),
   createdAt: z.iso.datetime(),
 }).strict();
 export type TaskCompletionEvent = z.infer<typeof TaskCompletionEventSchema>;
@@ -159,7 +181,7 @@ const IdempotencyKeySchema = z.string().trim().min(1).max(160);
 export const UpdateOpsTaskStatusInputSchema = z.object({
   status: OpsTaskStatusSchema,
   idempotencyKey: IdempotencyKeySchema.optional(),
-  note: EventDaySafeTextSchema.nullable().optional(),
+  note: EventDayStaffTextSchema.nullable().optional(),
   /** The status the server last held, as the event-day board knew it, when
    *  this status was pressed: moved on only by the board's own earlier
    *  presses that have landed, never the board's drawn, unconfirmed status
@@ -188,10 +210,16 @@ export const UpdateOpsTaskStatusConflictSchema = z.object({
 export type UpdateOpsTaskStatusConflict = z.infer<typeof UpdateOpsTaskStatusConflictSchema>;
 
 export const CreateEventDayIssueInputSchema = z.object({
+  /** The issue's own id, made on the device when the issue was logged. A
+   *  report sent again because its answer never came (the page queues it
+   *  then) carries the same id, and the server answers it with the issue it
+   *  already holds instead of logging it twice. Absent, the server makes one:
+   *  a page or a queued row from before reports carried it. */
+  id: EventDayIssueIdSchema.optional(),
   phaseId: EventPhaseIdSchema.nullable().optional(),
   opsTaskId: OpsTaskIdSchema.nullable().optional(),
   title: z.string().trim().min(1).max(180),
-  detail: EventDaySafeTextSchema,
+  detail: EventDayStaffTextSchema,
   severity: EventDayIssueSeveritySchema.default("attention"),
   escalationNote: EventDaySafeTextSchema.nullable().optional(),
 }).strict();
@@ -201,7 +229,7 @@ export const UpdateEventDayIssueInputSchema = z.object({
   status: EventDayIssueStatusSchema.optional(),
   severity: EventDayIssueSeveritySchema.optional(),
   title: z.string().trim().min(1).max(180).optional(),
-  detail: EventDaySafeTextSchema.optional(),
+  detail: EventDayStaffTextSchema.optional(),
   assignedTo: UserIdSchema.nullable().optional(),
   escalationNote: EventDaySafeTextSchema.nullable().optional(),
 }).strict().refine((input) => Object.keys(input).length > 0, {

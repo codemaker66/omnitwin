@@ -101,6 +101,10 @@ export interface UpdateOpsTaskStatusResult {
 export class EventDayTaskNotFoundError extends Error {}
 export class EventDayIssueNotFoundError extends Error {}
 
+/** A new issue whose id, made on the device, is already another event's
+ *  issue: nothing was written. */
+export class EventDayIssueIdTakenError extends Error {}
+
 /** A replayed status pressed against a status the task no longer holds
  *  (#418): nothing was written, and `task` is the task as it stands. */
 export class EventDayTaskStatusConflictError extends Error {
@@ -122,6 +126,26 @@ function safeEventDayText(text: string, maxLength = 3600): string {
   const fallback = cleaned.length > 0 ? cleaned : "No event-day note was captured.";
   const bounded = fallback.length <= maxLength ? fallback : `${fallback.slice(0, maxLength - 3).trim()}...`;
   return EventDaySafeTextSchema.parse(bounded);
+}
+
+/**
+ * An issue as a page from before staff's own words can read it. Such a page
+ * reads an issue's detail with the public-wording rule and refuses the whole
+ * board over one detail it fails, so the API serves staff's words as written
+ * only to a page that asks for them so (STAFF_WORDS_HEADER, routes); any
+ * other reader is given the detail in the house's public wording, the words
+ * this board's escalation notes already give it (safeEventDayText). A tablet
+ * can keep yesterday's page open all day, so this holds for as long as such a
+ * page may still be open. Nothing stored is changed.
+ */
+export function issueForOlderPages(issue: EventDayIssue): EventDayIssue {
+  if (EventDaySafeTextSchema.safeParse(issue.detail).success) return issue;
+  return { ...issue, detail: safeEventDayText(issue.detail, 4000) };
+}
+
+/** The board as a page from before staff's own words can read it (issueForOlderPages). */
+export function boardForOlderPages(board: EventDayOpsBoard): EventDayOpsBoard {
+  return { ...board, issues: board.issues.map(issueForOlderPages) };
 }
 
 export function resolveTaskStatusTransition(
@@ -652,6 +676,14 @@ export async function updateOpsTaskStatus(
  */
 export const EVENT_DAY_ISSUE_AUDIENCE: readonly EventPlanAudienceRole[] = ["staff", "hallkeeper"];
 
+/** A logged issue, and whether it was already held: a report sent again
+ *  under the id the device made for it (replayed), answered with the issue
+ *  as it stands and nothing written. */
+export interface LoggedEventDayIssue {
+  readonly issue: EventDayIssue;
+  readonly replayed: boolean;
+}
+
 export async function createEventDayIssue(
   db: Database,
   input: CreateEventDayIssueInput & {
@@ -660,7 +692,29 @@ export async function createEventDayIssue(
     readonly changeActor?: EventDayChangeActor;
   },
 ): Promise<EventDayIssue> {
+  return (await logEventDayIssue(db, input)).issue;
+}
+
+/**
+ * Logs an issue, with its board line and its change-feed copy, in one
+ * transaction. An issue sent with the id the device made for it, which this
+ * event already holds, is that same report sent again (its answer never came
+ * and the page queued it, or two syncs sent it at once): it is answered with
+ * the issue as it stands, and nothing more is written, so the floor is not
+ * told twice. The primary key decides, so two such sends at once write one
+ * issue: the second waits on the first's insert and finds it. An id another
+ * event holds is refused (EventDayIssueIdTakenError), with nothing written.
+ */
+export async function logEventDayIssue(
+  db: Database,
+  input: CreateEventDayIssueInput & {
+    readonly eventId: string;
+    readonly actorUserId: string | null;
+    readonly changeActor?: EventDayChangeActor;
+  },
+): Promise<LoggedEventDayIssue> {
   const parsed = CreateEventDayIssueInputSchema.parse({
+    id: input.id,
     phaseId: input.phaseId,
     opsTaskId: input.opsTaskId,
     title: input.title,
@@ -678,6 +732,7 @@ export async function createEventDayIssue(
       .where(eq(events.id, input.eventId)).for("key share");
     if (event === undefined) throw new Error("The event-day issue's event no longer exists.");
     const [created] = await tx.insert(eventDayIssues).values({
+      ...(parsed.id === undefined ? {} : { id: parsed.id }),
       eventId: input.eventId,
       phaseId: parsed.phaseId ?? null,
       opsTaskId: parsed.opsTaskId ?? null,
@@ -689,8 +744,17 @@ export async function createEventDayIssue(
       reportedBy: input.actorUserId,
       assignedTo: null,
       escalationNote: parsed.escalationNote ?? null,
-    }).returning();
-    if (created === undefined) throw new Error("Event-day issue insertion returned no row.");
+    }).onConflictDoNothing({ target: eventDayIssues.id }).returning();
+    if (created === undefined) {
+      // Only an id the device made can meet one already held.
+      const [held] = parsed.id === undefined
+        ? []
+        : await tx.select().from(eventDayIssues).where(eq(eventDayIssues.id, parsed.id)).limit(1);
+      if (held === undefined || held.eventId !== event.id) {
+        throw new EventDayIssueIdTakenError("This issue's id is already another issue's.");
+      }
+      return { issue: serializeIssue(held), replayed: true };
+    }
 
     await tx.insert(opsStatusUpdates).values({
       eventId: input.eventId,
@@ -720,7 +784,7 @@ export async function createEventDayIssue(
       });
     }
 
-    return issue;
+    return { issue, replayed: false };
   });
 }
 
