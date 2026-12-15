@@ -295,17 +295,17 @@ is left (`warm-the-server.spec.ts`); this changes the inventory from 457 to
 
 On 10 December 2026 one ordinary case is admitted in a new spec for named
 guest seating and portraits on the guest list, and re-admitted on 14 December,
-placed after the last admission above, when it gained its print and
-list-store checks: twelve guests are seated at a 12-seat round table, their
-portrait files are matched by name while a file that names no guest is never
-guessed, the table's ring shows the portraits kept on the device and switches
-to Names and to the ivory card, a round table stops at 12 seats, one click
-swaps two seats and the swap survives a reload, the Host & VIP guide draws its
-twelve portraits on screen and in print media, each decoded over its guest's
-monogram, while Covers holds no name or picture, and deleting the list removes
-its record and every portrait of the plan from the device
-(`guest-list-portraits.spec.ts`); this changes the inventory from 460 to 461
-and the CPU partition from 455 to 456.
+when it gained its print and list-store checks, and on 15 December, placed
+after the last admission above: twelve guests are seated at a 12-seat round
+table, their portrait files are matched by name while a file that names no
+guest is never guessed, the table's ring shows the portraits kept on the
+device and switches to Names and to the ivory card, a round table stops at 12
+seats, one click swaps two seats and the swap survives a reload, the Host &
+VIP guide draws its twelve portraits on screen and in print media, each
+decoded over its guest's monogram, while Covers holds no name or picture, and
+deleting the list removes its record and every portrait of the plan from the
+device (`guest-list-portraits.spec.ts`); this changes the inventory from 460
+to 461 and the CPU partition from 455 to 456.
 
 The 30 September admission follows Blake's replacement of the Craft quiz with
 The Amissing Book (T-641). The old quiz's 26 threshold, questionnaire and result

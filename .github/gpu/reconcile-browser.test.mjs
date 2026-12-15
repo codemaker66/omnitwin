@@ -1777,7 +1777,7 @@ test('the shard warm-up admission adds three ordinary cases in a spec of their o
 const guestPortraitsCase = 'd93e3c383c6d89c7f27e-7e89bd1713825fe84d61';
 test('the guest seating and portraits admission adds one ordinary case in its own new spec', () => {
   const admission = baseline.inventoryAdmissions[65];
-  assert.equal(admission.date, '2026-12-14');
+  assert.equal(admission.date, '2026-12-15');
   assert.equal(admission.sourceFile, 'packages/web/e2e/guest-list-portraits.spec.ts');
   assert.match(admission.sourceCommit, /^[0-9a-f]{40}$/u);
   assert.match(admission.sourceFileGitBlobSha256, /^[0-9a-f]{64}$/u);
