@@ -20,6 +20,7 @@ import {
 import { BOARD_COPY } from "../board-copy.js";
 import { ActivityStatus } from "../../../components/shared/Activity.js";
 import { DIARY_WRITE_ROLES, PLANNER_ROLES, hasRole } from "../../../lib/role-capabilities.js";
+import { statedGuestCount } from "../../../lib/stated-guest-count.js";
 import { formatInlineDay, formatWallDay, formatWallTime, msToWallInput, wallInputToMs } from "../lib/board-time.js";
 import { bookingStateLabel, bookingTimeLabel } from "../lib/board-overview.js";
 import { extendedDecisionMs } from "../lib/extend-decision.js";
@@ -619,9 +620,9 @@ export function BookingDrawer(props: BookingDrawerProps): ReactElement {
             <dt>{BOARD_COPY.drawer.eventLabel}</dt>
             <dd>{detailOrNull(mode.booking.eventName)}</dd>
           </>}
-          {mode.booking.guestCount === null || mode.booking.guestCount === undefined ? null : <>
+          {statedGuestCount(mode.booking.guestCount) === null ? null : <>
             <dt>{BOARD_COPY.drawer.guestsLabel}</dt>
-            <dd>{String(mode.booking.guestCount)}</dd>
+            <dd>{String(statedGuestCount(mode.booking.guestCount))}</dd>
           </>}
         </dl>
       </section> : null}

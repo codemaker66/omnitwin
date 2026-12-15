@@ -2,6 +2,7 @@ import { memo, useCallback, useMemo, useState, type CSSProperties, type FocusEve
 import { AlertTriangle, ArrowRight, CalendarDays, Plus } from "lucide-react";
 import type { CalendarBookingEntry, CalendarEntry, CalendarRoom, ConflictSeverity } from "@omnitwin/types";
 import { diaryRoomPhoto, DIARY_ROOM_PHOTO_SIZES } from "../../../lib/diary-room-photos.js";
+import { statedGuestCount } from "../../../lib/stated-guest-count.js";
 import { TRADES_HALL_ROOM_CAPACITIES, type PublishedRoomSlug } from "@omnitwin/types";
 import { dayColumns, msToWallInput, type BoardRange } from "../lib/board-time.js";
 import { buildOverviewIndex, type OverviewItem } from "../lib/board-overview.js";
@@ -135,7 +136,8 @@ export const BoardOverview = memo(function BoardOverview({ rooms, entries, range
                 // (roadmap N3's encoding by luminance).
                 const age = entry.status === "active" && entry.kind === "hold" ? decisionAge(entry.decisionAt, nowMs) : null;
                 const client = entry.clientName ?? "";
-                const guests = entry.guestCount === null || entry.guestCount === undefined ? "" : `${String(entry.guestCount)} guests`;
+                const stated = statedGuestCount(entry.guestCount);
+                const guests = stated === null ? "" : `${String(stated)} guests`;
                 const detail = [entry.title, timeLabel, stateLabel, client, guests].filter(Boolean).join(" · ");
                 return <button type="button" key={entry.id} {...nav(bookingKey(entry.id, day.startMs), row, col, bookings.indexOf(item))}
                   id={item.anchorDayMs === day.startMs ? `diary-block-${entry.id}` : `diary-block-${entry.id}-${String(day.startMs)}`}

@@ -1,0 +1,13 @@
+src/__tests__/action-log-contract.test.tsx
+src/api/__tests__/action-log-api.test.ts
+src/components/dashboard/__tests__/DashboardLayout.test.tsx
+src/components/editor/__tests__/EventDetailsPanel.action-log.test.tsx
+src/components/editor/__tests__/EventDetailsPanel.whole-characters.test.tsx
+src/components/editor/__tests__/ObjectNotePanel.test.tsx
+src/hooks/__tests__/use-change-history.test.tsx
+src/lib/__tests__/action-log-replay-bridge.test.ts
+src/stores/__tests__/action-log-sync-server.test.ts
+src/stores/__tests__/action-log-sync.test.ts
+src/stores/__tests__/editor-store-action-log.test.ts
+src/stores/__tests__/editor-store-whole-characters.test.ts
+src/stores/__tests__/placement-store.test.ts
