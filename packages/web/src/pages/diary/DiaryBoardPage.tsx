@@ -2,7 +2,7 @@ import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useSta
 import type { ReactElement } from "react";
 import { useSearchParams } from "react-router-dom";
 import { ChevronLeft, ChevronRight } from "lucide-react";
-import { isBookingEnquiry } from "@omnitwin/types";
+import { BOOKING_CHANGED_SINCE_SEEN, isBookingEnquiry } from "@omnitwin/types";
 import type {
   CalendarBookingEntry,
   CalendarEntry,
@@ -11,7 +11,7 @@ import type {
 import { useAuthStore } from "../../stores/auth-store.js";
 import { DIARY_WRITE_ROLES, VENUE_ADMIN_ROLES, awaitsVenue, hasRole } from "../../lib/role-capabilities.js";
 import { ApiError } from "../../api/client.js";
-import { moveBooking } from "../../api/diary.js";
+import { updateBookingAsSeen } from "../../api/diary.js";
 import { BOARD_COPY } from "./board-copy.js";
 import {
   dayColumns,
@@ -537,11 +537,15 @@ export function DiaryBoardPage(): ReactElement {
     ? BOARD_COPY.goTo.notADate
     : goTo.otherWeekday === null ? null : BOARD_COPY.goTo.otherWeekday(goTo.otherWeekday.actual, goTo.otherWeekday.said);
 
+  /** Moves a booking from where this board shows it (`seen`): a drag, a
+   *  keyboard move or an Undo. One that someone else has moved since the
+   *  board last read it is refused and changes nothing (the owner's decision
+   *  of 5 December 2026), and the board says so and reads again. */
   const applyMove = useCallback(
-    (bookingId: string, patch: MoveSnapshot, undoEntry: UndoEntry | null) => {
+    (bookingId: string, title: string, seen: MoveSnapshot, patch: MoveSnapshot, undoEntry: UndoEntry | null) => {
       setPendingMoves((count) => count + 1);
       setOverrides((previous) => new Map(previous).set(bookingId, patch));
-      moveBooking(bookingId, patch)
+      updateBookingAsSeen(bookingId, { ...patch, seen: { ...seen } })
         .then(() => {
           if (undoEntry !== null) {
             setUndoStack((stack) => pushMove(stack, undoEntry));
@@ -559,15 +563,16 @@ export function DiaryBoardPage(): ReactElement {
           // Compare-and-delete (review P1): only roll back the override THIS
           // call wrote — a newer move on the same booking must survive.
           setOverrides((previous) => rollbackOverride(previous, bookingId, patch));
+          const movedSince = caught instanceof ApiError && caught.code === BOOKING_CHANGED_SINCE_SEEN;
           const raced =
             caught instanceof ApiError &&
             (caught.code === "INK_SLOT_TAKEN" || caught.code === "BOOKING_STATE_CHANGED");
           setToast({
             key: Date.now(),
-            message: raced ? BOARD_COPY.undo.slotTaken : BOARD_COPY.undo.failed,
+            message: movedSince ? BOARD_COPY.undo.movedSince(title) : raced ? BOARD_COPY.undo.slotTaken : BOARD_COPY.undo.failed,
             showUndo: false,
           });
-          if (raced) refetch();
+          if (raced || movedSince) refetch();
         })
         .finally(() => { setPendingMoves((count) => count - 1); });
     },
@@ -588,7 +593,7 @@ export function DiaryBoardPage(): ReactElement {
         startsAt: payload.patch.startsAt ?? before.startsAt,
         endsAt: payload.patch.endsAt ?? before.endsAt,
       };
-      applyMove(payload.bookingId, after, {
+      applyMove(payload.bookingId, entry.title, before, after, {
         bookingId: payload.bookingId,
         title: entry.title,
         before,
@@ -909,7 +914,9 @@ export function DiaryBoardPage(): ReactElement {
     if (entry === null) return;
     setUndoStack(stack);
     setToast(null);
-    applyMove(entry.bookingId, entry.before, null);
+    // From where this board's own move left it: one moved since by someone
+    // else stays where they put it.
+    applyMove(entry.bookingId, entry.title, entry.after, entry.before, null);
   }, [applyMove, undoStack]);
 
   const cancelTimelineDrag = drag.cancel;
@@ -1438,6 +1445,8 @@ export function DiaryBoardPage(): ReactElement {
           ladderPlace={placeOnLadder}
           contested={drawerContested}
           ladderRead={drawerLadderRead}
+          boardCopy={drawerBooking === null ? undefined : bookingById.get(drawerBooking.id)}
+          onChangedElsewhere={refetch}
         />
       ) : null}
 

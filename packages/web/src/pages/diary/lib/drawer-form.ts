@@ -5,9 +5,13 @@ import {
   TransitionHoldSchema,
   UpdateBookingSchema,
   VALID_BOOKING_TRANSITIONS,
+  bookingFieldsChangedSinceSeen,
   occasionLabel,
   type BookViewingInput,
+  type Booking,
   type BookingKind,
+  type BookingSeen,
+  type BookingSeenField,
   type BookingState,
   type CalendarBookingEntry,
   type ConvertEnquiryInput,
@@ -367,6 +371,212 @@ export function formToUpdatePayload(
   const parsed = UpdateBookingSchema.safeParse(patch);
   if (!parsed.success) return { ok: false, fieldErrors: issuesToFieldErrors(parsed.error.issues) };
   return { ok: true, payload: parsed.data, changed: Object.keys(patch).length > 0 };
+}
+
+// ---------------------------------------------------------------------------
+// What the person saw (the owner's decision of 5 December 2026: "Show both
+// notes, let them choose"). A change says what each of its fields showed in
+// the drawer; refused because someone else has changed one since, the drawer
+// takes the booking as it stands, keeps the person's draft, and shows what
+// was saved beside it.
+// ---------------------------------------------------------------------------
+
+/** An entry's fields as the API judges them: a note missing from an older
+ *  server's entry reads as no note, as the form reads it. */
+export function shownFields(entry: CalendarBookingEntry): Pick<Booking, BookingSeenField> {
+  return {
+    state: entry.state,
+    spaceId: entry.spaceId,
+    eventId: entry.eventId,
+    title: entry.title,
+    eventType: entry.eventType,
+    startsAt: entry.startsAt,
+    endsAt: entry.endsAt,
+    rank: entry.rank,
+    jointFlag: entry.jointFlag,
+    decisionAt: entry.decisionAt,
+    ownerUserId: entry.ownerUserId,
+    nextAction: entry.nextAction,
+    nextActionDueAt: entry.nextActionDueAt,
+    seriesId: entry.seriesId,
+    notes: entry.notes ?? null,
+  };
+}
+
+/** What the drawer showed of exactly the fields a change makes. */
+export function seenForChange(change: UpdateBookingInput, shown: CalendarBookingEntry): BookingSeen {
+  const was = shownFields(shown);
+  const seen: BookingSeen = {};
+  if (change.spaceId !== undefined) seen.spaceId = was.spaceId;
+  if (change.eventId !== undefined) seen.eventId = was.eventId;
+  if (change.title !== undefined) seen.title = was.title;
+  if (change.eventType !== undefined) seen.eventType = was.eventType;
+  if (change.startsAt !== undefined) seen.startsAt = was.startsAt;
+  if (change.endsAt !== undefined) seen.endsAt = was.endsAt;
+  if (change.rank !== undefined) seen.rank = was.rank;
+  if (change.jointFlag !== undefined) seen.jointFlag = was.jointFlag;
+  if (change.decisionAt !== undefined) seen.decisionAt = was.decisionAt;
+  if (change.ownerUserId !== undefined) seen.ownerUserId = was.ownerUserId;
+  if (change.nextAction !== undefined) seen.nextAction = was.nextAction;
+  if (change.nextActionDueAt !== undefined) seen.nextActionDueAt = was.nextActionDueAt;
+  if (change.seriesId !== undefined) seen.seriesId = was.seriesId;
+  if (change.notes !== undefined) seen.notes = was.notes;
+  return seen;
+}
+
+/** The standing, room and hours a step that ends or changes a booking is
+ *  pressed on. */
+export function standingSeen(shown: CalendarBookingEntry): BookingSeen {
+  return { state: shown.state, spaceId: shown.spaceId, startsAt: shown.startsAt, endsAt: shown.endsAt };
+}
+
+/** The hold details a step to provisional gives, without those the booking
+ *  already holds as given: a detail left as it was shown stays whatever it is
+ *  when the step lands, so a colleague's newer words are not written over by
+ *  words nobody changed. */
+export function changedHoldDetails(hold: TransitionHoldInput, shown: CalendarBookingEntry): TransitionHoldInput {
+  const sameInstant = (given: string | undefined, had: string | null): boolean =>
+    given !== undefined && had !== null && Date.parse(given) === Date.parse(had);
+  const changed: TransitionHoldInput = { ...hold };
+  if (sameInstant(hold.decisionAt, shown.decisionAt)) delete changed.decisionAt;
+  if (hold.nextAction !== undefined && hold.nextAction === shown.nextAction) delete changed.nextAction;
+  if (sameInstant(hold.nextActionDueAt, shown.nextActionDueAt)) delete changed.nextActionDueAt;
+  if (hold.rank !== undefined && hold.rank === shown.rank) delete changed.rank;
+  if (hold.ownerUserId !== undefined && hold.ownerUserId === shown.ownerUserId) delete changed.ownerUserId;
+  if (hold.jointFlag !== undefined && hold.jointFlag === shown.jointFlag) delete changed.jointFlag;
+  return changed;
+}
+
+/** A step to provisional: its standing, and what the drawer showed of each
+ *  hold detail it gives. */
+export function promotionSeen(hold: TransitionHoldInput, shown: CalendarBookingEntry): BookingSeen {
+  const was = shownFields(shown);
+  const seen = standingSeen(shown);
+  if (hold.decisionAt !== undefined) seen.decisionAt = was.decisionAt;
+  if (hold.ownerUserId !== undefined) seen.ownerUserId = was.ownerUserId;
+  if (hold.nextAction !== undefined) seen.nextAction = was.nextAction;
+  if (hold.nextActionDueAt !== undefined) seen.nextActionDueAt = was.nextActionDueAt;
+  if (hold.rank !== undefined) seen.rank = was.rank;
+  if (hold.jointFlag !== undefined) seen.jointFlag = was.jointFlag;
+  return seen;
+}
+
+/** The drawer's fields a person can change, which a change from elsewhere can meet. */
+export type DrawerField = Exclude<keyof DrawerForm, "kind">;
+const STRING_DRAWER_FIELDS = [
+  "spaceId",
+  "title",
+  "eventType",
+  "startsAt",
+  "endsAt",
+  "rank",
+  "decisionAt",
+  "ownerUserId",
+  "nextAction",
+  "nextActionDueAt",
+  "notes",
+] as const satisfies readonly DrawerField[];
+
+/** The fields a form changes against a copy of its booking: those its save
+ *  would send, or, for a form that cannot be sent as it stands, those it
+ *  reads differently from that copy. */
+function fieldsChangedAgainst(form: DrawerForm, against: CalendarBookingEntry): ReadonlySet<string> {
+  const result = formToUpdatePayload(form, against);
+  if (result.ok) return new Set(Object.keys(result.payload));
+  const copy = initialDrawerForm({ kind: "edit", booking: against });
+  const changed = new Set<string>();
+  for (const field of STRING_DRAWER_FIELDS) {
+    if (form[field].trim() !== copy[field].trim()) changed.add(field);
+  }
+  if (form.jointFlag !== copy.jointFlag) changed.add("jointFlag");
+  return changed;
+}
+
+/**
+ * The form against a newer copy of its booking. A field the person has not
+ * changed takes the newer value, so their next save cannot put the old one
+ * back. A field they changed keeps their draft; where someone else has
+ * changed it too, to something else, it is contested: the drawer shows what
+ * was saved beside it, and a note is the person's to choose.
+ */
+export function rebaseDrawerForm(
+  form: DrawerForm,
+  was: CalendarBookingEntry,
+  now: CalendarBookingEntry,
+): { readonly form: DrawerForm; readonly contested: readonly DrawerField[] } {
+  const mine = fieldsChangedAgainst(form, was);
+  const apart = fieldsChangedAgainst(form, now);
+  const elsewhere = new Set<string>(bookingFieldsChangedSinceSeen(shownFields(now), shownFields(was), {}));
+  const theirs = initialDrawerForm({ kind: "edit", booking: now });
+  const taken: Partial<Record<(typeof STRING_DRAWER_FIELDS)[number], string>> = {};
+  const contested: DrawerField[] = [];
+  for (const field of STRING_DRAWER_FIELDS) {
+    if (!mine.has(field)) taken[field] = theirs[field];
+    else if (elsewhere.has(field) && apart.has(field)) contested.push(field);
+  }
+  let jointFlag = form.jointFlag;
+  if (!mine.has("jointFlag")) jointFlag = theirs.jointFlag;
+  else if (elsewhere.has("jointFlag") && apart.has("jointFlag")) contested.push("jointFlag");
+  // What the booking is cannot be changed here: it is what it is now.
+  return { form: { ...form, ...taken, jointFlag, kind: theirs.kind }, contested };
+}
+
+/** "Keep both" for a note: theirs, then each line of mine that is in neither
+ *  theirs nor the note mine began as, in its order. A line mine took from the
+ *  note it began as, and someone else has since taken out, stays out; every
+ *  line either of them wrote stays in. */
+export function combinedNote(theirs: string, mine: string, began: string): string {
+  const known = new Set([...theirs.split("\n"), ...began.split("\n")].map((line) => line.trim()));
+  const added = mine.split("\n").filter((line) => line.trim() !== "" && !known.has(line.trim()));
+  return [theirs.trimEnd(), ...added].filter((part) => part.trim() !== "").join("\n");
+}
+
+/** The calendar entry for a booking as the API now gives it: every field the
+ *  booking has, and the board's own words for its owner and event kept only
+ *  while they still name the same person and event. */
+export function entryAsItStands(was: CalendarBookingEntry, now: Booking): CalendarBookingEntry {
+  const sameOwner = now.ownerUserId === was.ownerUserId;
+  const sameEvent = now.eventId === was.eventId;
+  return {
+    ...was,
+    spaceId: now.spaceId,
+    kind: now.kind,
+    status: now.status,
+    state: now.state,
+    title: now.title,
+    eventType: now.eventType,
+    startsAt: now.startsAt,
+    endsAt: now.endsAt,
+    rank: now.rank,
+    jointFlag: now.jointFlag,
+    decisionAt: now.decisionAt,
+    ownerUserId: now.ownerUserId,
+    nextAction: now.nextAction,
+    nextActionDueAt: now.nextActionDueAt,
+    eventId: now.eventId,
+    seriesId: now.seriesId,
+    notes: now.notes,
+    ownerName: sameOwner ? was.ownerName : undefined,
+    eventName: sameEvent ? was.eventName : undefined,
+    clientName: sameEvent ? was.clientName : undefined,
+    guestCount: sameEvent ? was.guestCount : undefined,
+  };
+}
+
+/** An entry with the board's words for its owner and event, from the board's
+ *  own newer read of the same booking, where the entry has none and that read
+ *  names the same person and event. */
+export function namedFromBoard(entry: CalendarBookingEntry, board: CalendarBookingEntry | undefined): CalendarBookingEntry {
+  if (board?.id !== entry.id) return entry;
+  const sameOwner = board.ownerUserId === entry.ownerUserId;
+  const sameEvent = board.eventId === entry.eventId;
+  return {
+    ...entry,
+    ownerName: entry.ownerName === undefined && sameOwner ? board.ownerName : entry.ownerName,
+    eventName: entry.eventName === undefined && sameEvent ? board.eventName : entry.eventName,
+    clientName: entry.clientName === undefined && sameEvent ? board.clientName : entry.clientName,
+    guestCount: entry.guestCount === undefined && sameEvent ? board.guestCount : entry.guestCount,
+  };
 }
 
 export function formToConvertPayload(
