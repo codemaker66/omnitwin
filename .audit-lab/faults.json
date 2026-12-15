@@ -1,141 +1,241 @@
 {
-  "restore-writes-the-note-under-another-member": {
-    "what": "the time machine's restore writes each piece's note under the member name note instead of notes",
-    "edits": [
-      {
-        "file": "packages/web/src/lib/time-machine.ts",
-        "from": "    payload: asJson(forward),",
-        "to": "    payload: JSON.parse(JSON.stringify(asJson(forward)).split(\"\\\"notes\\\":\").join(\"\\\"note\\\":\")) as JsonValue,"
-      }
-    ]
-  },
-  "restore-written-as-a-new-kind": {
-    "what": "the time machine's restore is written as a new kind of action, layout.rewind, that the nightly pass does not know",
-    "edits": [
-      {
-        "file": "packages/web/src/lib/action-log-intents.ts",
-        "from": "export const LAYOUT_RESTORE_INTENT = \"layout.restore\";",
-        "to": "export const LAYOUT_RESTORE_INTENT = \"layout.rewind\";"
-      }
-    ]
-  },
-  "a-note-on-one-piece-only": {
-    "what": "the contract scenario puts a note on one piece only, not on every piece it lays out",
-    "edits": [
-      {
-        "file": "packages/web/src/__tests__/action-log-contract.test.tsx",
-        "from": "    for (const object of useEditorStore.getState().objects) {\n      if (occurrences(object.notes, PIECE_NOTE) === 0)",
-        "to": "    for (const object of useEditorStore.getState().objects.slice(0, 1)) {\n      if (occurrences(object.notes, PIECE_NOTE) === 0)"
-      }
-    ]
-  },
-  "note-start-copied-into-the-label": {
-    "what": "an undo step's label carries the first twenty characters of the note of the first piece it takes away",
+  "note-used-as-a-member-name": {
+    "what": "an undo step's record names one of its own members by the note of the first piece the step takes away",
     "edits": [
       {
         "file": "packages/web/src/lib/action-log.ts",
         "from": "    payload: asJson({\n      label: entry.label,",
-        "to": "    payload: asJson({\n      label: `${entry.label} ${String((entry.removed[0]?.object as { notes?: unknown } | undefined)?.notes ?? \"\").slice(0, 20)}`,"
+        "to": "    payload: asJson({\n      ...Object.fromEntries(entry.removed.slice(0, 1).map((placed) => [String((placed.object as { notes?: unknown }).notes ?? \"\"), placed.index]).filter(([name]) => name !== \"\")),\n      label: entry.label,"
       }
     ]
   },
-  "replace-hands-its-note-to-another-member": {
-    "what": "Replace hands each old table's note to another member of the new table, remark, which the placement and its fit never read, instead of its note",
+  "changed-piece-recorded-whole": {
+    "what": "a changed piece is recorded with every member before and after, not only those that changed, so a move writes the moved piece's note into the change history",
+    "edits": [
+      {
+        "file": "packages/web/src/lib/editor-history.ts",
+        "from": "    if (!Object.is(before[key], after[key])) {\n      changed = true;\n      changedBefore[key] = before[key];\n      changedAfter[key] = after[key];\n    }",
+        "to": "    if (!Object.is(before[key], after[key])) changed = true;\n    changedBefore[key] = before[key];\n    changedAfter[key] = after[key];"
+      }
+    ]
+  },
+  "clearing-a-note-is-kept-out-of-the-history": {
+    "what": "clearing a piece's note changes the layout but makes no undo step, so the change history never hears of it",
+    "edits": [
+      {
+        "file": "packages/web/src/stores/editor-store.ts",
+        "from": "    const after = s.objects.map((o) => o.id === objectId ? { ...o, notes } : o);\n    set({\n      objects: after,\n      isDirty: true,\n      history: recordedHistory(s.history, s.selectedObjectId, s.objects, after) ?? s.history,",
+        "to": "    const after = s.objects.map((o) => o.id === objectId ? { ...o, notes } : o);\n    set({\n      objects: after,\n      isDirty: true,\n      history: notes === \"\" ? s.history : recordedHistory(s.history, s.selectedObjectId, s.objects, after) ?? s.history,"
+      }
+    ]
+  },
+  "clearing-a-note-does-nothing": {
+    "what": "clearing a piece's note does nothing at all: the note stays on the piece and nothing is recorded",
+    "edits": [
+      {
+        "file": "packages/web/src/stores/editor-store.ts",
+        "from": "    const after = s.objects.map((o) => o.id === objectId ? { ...o, notes } : o);",
+        "to": "    if (notes === \"\") return;\n    const after = s.objects.map((o) => o.id === objectId ? { ...o, notes } : o);"
+      }
+    ]
+  },
+  "replace-carries-no-note": {
+    "what": "Replace hands no old table's note to a new table: the notes are gone from the layout",
+    "edits": [
+      {
+        "file": "packages/web/src/lib/planner-edit-commands.ts",
+        "from": "  withNoteSeeds(carriedNotes(plan), () => { landChange(plan.removeIds, plan.add); });",
+        "to": "  withNoteSeeds(new Map<string, string>(), () => { landChange(plan.removeIds, plan.add); });"
+      }
+    ]
+  },
+  "moved-piece-loses-its-note": {
+    "what": "a piece moved in the scene loses its note as the move reaches the layout",
     "edits": [
       {
         "file": "packages/web/src/components/editor/EditorBridge.tsx",
         "from": "    notes: seededNote(item.id) ?? existing?.notes ?? \"\",",
-        "to": "    notes: existing?.notes ?? \"\",\n    ...(seededNote(item.id) === undefined ? {} : { remark: seededNote(item.id) }),"
+        "to": "    notes: seededNote(item.id) ?? (existing !== undefined && existing.positionX !== item.x ? \"\" : existing?.notes) ?? \"\","
       }
     ]
   },
-  "duplicate-carries-the-note": {
-    "what": "a duplicate made with Ctrl D gives each copy its original piece's note",
+  "listed-kind-never-made": {
+    "what": "the planner's list of kinds of action names one that no step of the contract scenario makes",
     "edits": [
       {
-        "file": "packages/web/src/lib/planner-keymap.ts",
-        "from": "  const offset = landEdit(planDuplicate(ids, editWorld(), last));",
-        "to": "  const plan = planDuplicate(ids, editWorld(), last);\n  const offset = landEdit(plan);\n  if (offset !== null && plan.ok) {\n    for (const [from, to] of plan.idMap) useEditorStore.getState().setObjectNotes(to, useEditorStore.getState().objects.find((object) => object.id === from)?.notes ?? \"\");\n  }"
+        "file": "packages/web/src/lib/action-log-intents.ts",
+        "from": "  \"object.batch\",\n  \"history.undo\",",
+        "to": "  \"object.batch\",\n  \"object.restyle\",\n  \"history.undo\","
       }
     ]
   },
-  "fold-keeps-its-first-payload": {
-    "what": "the summary that stands for a full log's oldest actions keeps the payload of the first action it folds",
+  "kept-copies-must-all-be-from-a-closed-log": {
+    "what": "what a save kept during an upload gets a request of its own only when every kept copy comes from a log no longer open, not when one does",
     "edits": [
       {
-        "file": "packages/web/src/lib/action-log-overflow.ts",
-        "from": "      to: spanEndOf(last),\n    },",
-        "to": "      to: spanEndOf(last),\n      kept: first.payload,\n    },"
+        "file": "packages/web/src/stores/action-log-sync.ts",
+        "from": "[...flight.kept.keys()].some((generation) =>",
+        "to": "[...flight.kept.keys()].every((generation) =>"
       }
     ]
   },
-  "piece-note-rule-without-the-time-machine-restore": {
-    "what": "the nightly pass's rule for actions that carry a piece's note no longer names the time machine's restore",
-    "edits": [
-      {
-        "file": "packages/api/src/services/piece-note-retention.ts",
-        "from": "export const logHasPieceNote = sql`(${actionLog.intent} like 'object.%' or ${actionLog.intent} = 'layout.restore')",
-        "to": "export const logHasPieceNote = sql`(${actionLog.intent} like 'object.%')"
-      }
-    ]
-  },
-  "redactor-blind-to-the-inverse": {
-    "what": "the nightly pass takes the note out of an action's payload but never out of its inverse",
+  "redactor-takes-only-the-first-of-a-list": {
+    "what": "the nightly pass clears the note from the first item of a list and leaves every later item as it was",
     "edits": [
       {
         "file": "packages/api/src/services/piece-note-retention.ts",
-        "from": "        const inverse = loggedDeltaWithoutPieceNotes(row.inverse);",
-        "to": "        const inverse: unknown = null;"
+        "from": "  if (Array.isArray(value)) return value.map((item: unknown) => withoutLoggedNotes(item, found));",
+        "to": "  if (Array.isArray(value)) return value.map((item: unknown, index) => (index === 0 ? withoutLoggedNotes(item, found) : item));"
       }
     ]
   },
-  "nightly-choice-without-the-piece-note-clause": {
-    "what": "the nightly pass chooses lapsed layouts only by their allergy notes, not by the notes on their pieces",
-    "edits": [
-      {
-        "file": "packages/api/src/services/dietary-retention.ts",
-        "from": "\n        or ${pieceNotesHeld(configurations.id)}",
-        "to": ""
-      }
-    ]
-  },
-  "piece-notes-held-without-the-change-history": {
-    "what": "whether a layout still holds a piece's note no longer looks in its change history",
+  "redactor-stops-where-todays-notes-stand": {
+    "what": "the nightly pass looks for notes no deeper in an action than the planner writes them today",
     "edits": [
       {
         "file": "packages/api/src/services/piece-note-retention.ts",
-        "from": "    or exists (select 1 from ${actionLog} where ${actionLog.configurationId} = ${configurationId} and ${logHasPieceNote})\n",
-        "to": ""
+        "from": "function withoutLoggedNotes(value: unknown, found: { note: boolean }): unknown {",
+        "to": "function withoutLoggedNotes(value: unknown, found: { note: boolean }, level = 0): unknown {\n  if (level > 3) return value;"
+      },
+      {
+        "file": "packages/api/src/services/piece-note-retention.ts",
+        "from": "return value.map((item: unknown) => withoutLoggedNotes(item, found));",
+        "to": "return value.map((item: unknown) => withoutLoggedNotes(item, found, level + 1));"
+      },
+      {
+        "file": "packages/api/src/services/piece-note-retention.ts",
+        "from": "    .map(([key, item]) => [key, withoutLoggedNotes(item, found)] as const);",
+        "to": "    .map(([key, item]) => [key, withoutLoggedNotes(item, found, level + 1)] as const);"
       }
     ]
   },
-  "file-records-the-restore-note-under-another-member": {
-    "what": "the file of note places says the restore keeps a piece it puts back with its note under the member name note",
+  "redactor-keeps-the-side-before-a-change": {
+    "what": "the nightly pass leaves the note in the before side of a change",
     "edits": [
       {
-        "file": "packages/web/src/__tests__/fixtures/planner-note-places.json",
-        "from": "    \"layout.restore\": {\n      \"payload\": [\n        [\"added\", 0, \"object\", \"notes\"],",
-        "to": "    \"layout.restore\": {\n      \"payload\": [\n        [\"added\", 0, \"object\", \"note\"],"
+        "file": "packages/api/src/services/piece-note-retention.ts",
+        "from": "    .map(([key, item]) => [key, withoutLoggedNotes(item, found)] as const);",
+        "to": "    .map(([key, item]) => [key, key === \"before\" ? item : withoutLoggedNotes(item, found)] as const);"
       }
     ]
   },
-  "file-records-the-restore-as-a-new-kind": {
-    "what": "the file of note places names the restore as a new kind, layout.rewind",
+  "pass-looks-only-in-the-payload": {
+    "what": "the nightly pass finds an action by a note in its payload, never by one that stands only in its inverse",
     "edits": [
       {
-        "file": "packages/web/src/__tests__/fixtures/planner-note-places.json",
-        "from": "\"layout.restore\": {",
-        "to": "\"layout.rewind\": {"
+        "file": "packages/api/src/services/piece-note-retention.ts",
+        "from": "  and (${holdsLoggedNote(actionLog.payload)} or ${holdsLoggedNote(sql`coalesce(${actionLog.inverse}, 'null'::jsonb)`)})`;",
+        "to": "  and ${holdsLoggedNote(actionLog.payload)}`;"
       }
     ]
   },
-  "walk-step-reads-from-the-layout-start": {
-    "what": "each step of a read page's walk reads the layout from its first row, its ordinal no longer searched through the index",
+  "write-route-keeps-no-inverse": {
+    "what": "the change history's write route stores no action's inverse",
     "edits": [
+      {
+        "file": "packages/api/src/routes/action-log.ts",
+        "from": "      inverse: redactAllergyNote(entry.inverse),",
+        "to": "      inverse: null,"
+      }
+    ]
+  },
+  "page-rows-read-back-by-a-join": {
+    "what": "a read page joins its walk back to the table instead of reading one range of ordinals",
+    "edits": [
+      {
+        "file": "packages/api/src/routes/action-log.ts",
+        "from": "        FROM action_log a\n       WHERE a.configuration_id = ${configId}\n         AND a.ordinal >= (SELECT min(ordinal) FROM page)\n         AND a.ordinal <= (SELECT max(ordinal) FROM page)\n",
+        "to": "        FROM action_log a\n        JOIN page ON page.ordinal = a.ordinal\n       WHERE a.configuration_id = ${configId}\n"
+      }
+    ]
+  },
+  "page-range-from-the-cursor": {
+    "what": "a read page's range of ordinals starts at the caller's cursor, not at the page's own first row",
+    "edits": [
+      {
+        "file": "packages/api/src/routes/action-log.ts",
+        "from": "         AND a.ordinal >= (SELECT min(ordinal) FROM page)\n",
+        "to": "         AND a.ordinal > ${after}\n"
+      }
+    ]
+  },
+  "statistics-gathered-before-the-middle-page": {
+    "what": "the suite's long-layout case gathers the table's statistics just before it reads the page from the middle",
+    "edits": [
+      {
+        "file": "packages/api/src/__tests__/action-log-postgres.test.ts",
+        "from": "    const after = Number(middle.rows[0]?.ordinal);",
+        "to": "    const after = Number(middle.rows[0]?.ordinal); await pool.query(\"ANALYZE action_log\");"
+      }
+    ]
+  },
+  "walk-from-the-start-with-fresh-statistics": {
+    "what": "each step of the walk reads the layout from its first row, and the long-layout case gathers the table's statistics before its middle page",
+    "edits": [
+      {
+        "file": "packages/api/src/__tests__/action-log-postgres.test.ts",
+        "from": "    const after = Number(middle.rows[0]?.ordinal);",
+        "to": "    const after = Number(middle.rows[0]?.ordinal); await pool.query(\"ANALYZE action_log\");"
+      },
       {
         "file": "packages/api/src/routes/action-log.ts",
         "from": "WHERE a.configuration_id = ${configId} AND a.ordinal > w.ordinal",
         "to": "WHERE a.configuration_id = ${configId} AND a.ordinal + 0 > w.ordinal"
+      }
+    ]
+  },
+  "rows-numbered-across-ten-thousand": {
+    "what": "nothing is broken: the long-layout case only has its 3,000 rows numbered from 8,500, as they are once on any database in use",
+    "edits": [
+      {
+        "file": "packages/api/src/__tests__/action-log-postgres.test.ts",
+        "from": "no step on the log returns more than the limit and one\", async () => {\n    const { planner, configId } = await plannersLayout();",
+        "to": "no step on the log returns more than the limit and one\", async () => {\n    const { planner, configId } = await plannersLayout(); await pool.query(\"SELECT setval(pg_get_serial_sequence('action_log', 'ordinal'), 8499)\");"
+      }
+    ]
+  },
+  "rows-numbered-across-ten-thousand-cursor-by-number": {
+    "what": "the same numbering, with the case's middle row taken in the order of the numbers and not of their text",
+    "edits": [
+      {
+        "file": "packages/api/src/__tests__/action-log-postgres.test.ts",
+        "from": "no step on the log returns more than the limit and one\", async () => {\n    const { planner, configId } = await plannersLayout();",
+        "to": "no step on the log returns more than the limit and one\", async () => {\n    const { planner, configId } = await plannersLayout(); await pool.query(\"SELECT setval(pg_get_serial_sequence('action_log', 'ordinal'), 8499)\");"
+      },
+      {
+        "file": "packages/api/src/__tests__/action-log-postgres.test.ts",
+        "from": "WHERE configuration_id = $1 ORDER BY ordinal OFFSET 1499 LIMIT 1",
+        "to": "WHERE configuration_id = $1 ORDER BY action_log.ordinal OFFSET 1499 LIMIT 1"
+      }
+    ]
+  },
+  "fixture-missing-from-the-full-scope-list": {
+    "what": "the file of note places is not on the list of files whose change runs both packages' jobs",
+    "edits": [
+      {
+        "file": ".github/scripts/package-scope.mjs",
+        "from": "    'packages/web/src/__tests__/fixtures/planner-note-places.json',\n",
+        "to": ""
+      }
+    ]
+  },
+  "reader-missing-from-the-known-reads": {
+    "what": "the retention suite's read of the file of note places is not on the list of reads that have been looked at",
+    "edits": [
+      {
+        "file": ".github/scripts/package-scope.known-reads.json",
+        "from": "    \"packages/api/src/__tests__/dietary-retention-postgres.test.ts\": {\n      \"why\": \"Reads the file of places where the planner writes a piece's note, which the web app's action-log contract test holds to what the planner sends, and runs the real retention pass over an action of each kind with a note at each place.\",\n      \"reads\": [\n        \"packages/web/src/__tests__/fixtures/planner-note-places.json\"\n      ],\n      \"lines\": [\n        \"const file: unknown = JSON.parse(readFileSync(new URL(\\\"../../../web/src/__tests__/fixtures/planner-note-places.json\\\", import.meta.url), \\\"utf8\\\"));\"\n      ]\n    },\n",
+        "to": ""
+      }
+    ]
+  },
+  "fixture-sentence-names-an-api-path": {
+    "what": "the sentence at the head of the file of note places names a path of the API",
+    "edits": [
+      {
+        "file": "packages/web/src/__tests__/fixtures/planner-note-places.json",
+        "from": "  \"about\": \"Where the planner writes",
+        "to": "  \"about\": \"See packages/api/src/services/piece-note-retention.ts. Where the planner writes"
       }
     ]
   }
