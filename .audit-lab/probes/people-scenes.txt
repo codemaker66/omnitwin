@@ -1,0 +1,913 @@
+
+// ---- scenes: what two people do with one event on a bad connection. Each case says what the person should get. ----
+describe("two people, two bookings and a bad connection", () => {
+  type Mode = "ok" | "fails" | "hangs" | "held back";
+  type Fate = "ok" | "lost on the way" | "lost after it landed" | "never answered" | "held back";
+  /** What becomes of each kind of request; `wide` is the calendar read over months, when it fares worse than the week's. */
+  let net: { calendar: Mode; wide: Mode; phases: Mode; booking: Fate; save: Fate; confirm: Fate };
+  /** Answers the case holds back, oldest first: of writes, and of reads. */
+  let heldBack: (() => void)[];
+  let heldReads: (() => void)[];
+
+  const answered = <T,>(mode: Mode, read: () => T): Promise<T> => {
+    if (mode === "fails") return Promise.reject(offline());
+    if (mode === "hangs") return new Promise<T>(() => {});
+    const value = read();
+    if (mode === "held back") return new Promise<T>((resolve) => { heldReads.push(() => { resolve(value); }); });
+    return Promise.resolve(value);
+  };
+  const written = <T,>(fate: Fate, run: () => T): Promise<T> => {
+    if (fate === "lost on the way") return Promise.reject(offline());
+    let answer: Promise<T>;
+    try { answer = Promise.resolve(run()); } catch (error) { answer = Promise.reject(error as Error); }
+    answer.catch(() => undefined);
+    if (fate === "lost after it landed") return Promise.reject(offline());
+    if (fate === "never answered") return new Promise<T>(() => {});
+    if (fate === "held back") return new Promise<T>((resolve, reject) => { heldBack.push(() => { answer.then(resolve, reject); }); });
+    return answer;
+  };
+
+  const daysAsked = (from: string, to: string): number => Math.round((Date.parse(to) - Date.parse(from)) / DAY);
+  const lastSearch = (): number => {
+    const call = getCalendarMock.mock.calls[getCalendarMock.mock.calls.length - 1] as unknown[] | undefined;
+    return call === undefined ? 0 : daysAsked(String(call[1]), String(call[2]));
+  };
+
+  /** Puts the venue behind the ribbon; `meet` also opens the planner on it. */
+  function standIn(venue: Venue): void {
+    linked.phases = venue.phases();
+    getCalendarMock.mockImplementation((_venue: string, from: string, to: string) =>
+      answered(net.wide !== "ok" && daysAsked(from, to) > 20 ? net.wide : net.calendar, () => venue.calendar(from, to)));
+    getPhaseGraphMock.mockImplementation(() => answered(net.phases, () => venue.graph()));
+    moveBookingMock.mockImplementation((id: string, span: { readonly startsAt: string; readonly endsAt: string }) => written(net.booking, () => {
+      if (!venue.change(id, { startMs: Date.parse(span.startsAt), endMs: Date.parse(span.endsAt) })) throw notActive();
+      return {};
+    }));
+    moveMock.mockImplementation((_event: string, body: EventPhaseMove) => written(net.save, () => venue.phaseMove(body)));
+    transitionBookingMock.mockImplementation((id: string) => written(net.confirm, () => confirmSlot(venue, id)));
+  }
+  function meet(venue: Venue): void { standIn(venue); renderRibbon(); }
+
+  const settled = async (): Promise<void> => { await act(async () => { await new Promise((resolve) => { setTimeout(resolve, 0); }); }); };
+  const quiet = async (): Promise<void> => { await waitFor(() => { expect(busyNow()).toEqual([]); }); await settled(); };
+  const tell = async (): Promise<void> => { act(() => { live.refetch?.(); }); await settled(); };
+  const ownClock = (): void => { vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"], shouldAdvanceTime: true }); };
+  /** The case's clock, a quarter of a second at a time, so a timer a render sets is armed before the next step. */
+  const letGoBy = async (ms: number): Promise<void> => {
+    for (let done = 0; done < ms; done += 250) await act(async () => { await vi.advanceTimersByTimeAsync(250); });
+  };
+  const turns = async (count = 20): Promise<void> => { for (let index = 0; index < count; index += 1) await Promise.resolve(); };
+  const theAnswerComes = async (): Promise<void> => { await act(async () => { heldBack.shift()?.(); await turns(); }); };
+  const theReadsCome = async (): Promise<void> => { await act(async () => { while (heldReads.length > 0) heldReads.shift()?.(); await turns(); }); };
+  /** The bar lands as soon as it is let go, as for a person who asks for less motion. */
+  const withNoSpring = async (run: () => Promise<void>): Promise<void> => {
+    vi.stubGlobal("requestAnimationFrame", undefined);
+    try { await run(); } finally { vi.unstubAllGlobals(); }
+  };
+
+  const bar = (): HTMLElement => screen.getByTestId("when-ribbon-ingot");
+  const press = (target: Element, key: string, more: Record<string, unknown> = {}): void => { fireEvent.keyDown(target, { key, code: key, ...more }); };
+  /** A button taken with the keyboard, as a browser does it: it has the focus, Enter goes down on it, and that is its click. */
+  const pressButton = (button: HTMLElement): void => { act(() => { button.focus(); }); press(button, "Enter"); fireEvent.click(button); };
+  async function opened(): Promise<void> { await screen.findByTestId("when-ribbon-ingot"); await settled(); }
+  /** The bar a number of quarter hours along, and Enter. */
+  function moveBar(key: "ArrowLeft" | "ArrowRight", times = 1): void {
+    for (let step = 0; step < times; step += 1) press(bar(), key);
+    press(bar(), "Enter");
+  }
+  function marker(name: string): HTMLElement { return screen.getByTestId(`when-ribbon-grip-${name}`); }
+  async function setMarker(name: string, key: "ArrowLeft" | "ArrowRight"): Promise<string | null> {
+    const one = marker(name);
+    press(one, key);
+    press(one, "Enter");
+    await quiet();
+    return saidNow();
+  }
+  function type(text: string): HTMLInputElement {
+    const field = screen.getByTestId("when-ribbon-entry");
+    const form = field.closest("form");
+    if (!(field instanceof HTMLInputElement) || form === null) throw new Error("the time field is an input in a form");
+    fireEvent.change(field, { target: { value: text } });
+    fireEvent.submit(form);
+    return field;
+  }
+  const moveQuestion = (): string | null => screen.queryByTestId("when-ribbon-confirm")?.textContent ?? null;
+  const confirmQuestion = (): string | null => screen.queryByTestId("when-ribbon-confirm-time")?.textContent ?? null;
+  const confirmOffer = (): HTMLButtonElement | null => {
+    const offer = screen.queryByTestId("when-ribbon-confirm-hold");
+    return offer instanceof HTMLButtonElement ? offer : null;
+  };
+  const askToConfirm = (): void => { fireEvent.click(screen.getByTestId("when-ribbon-confirm-hold")); };
+  const confirmIt = (): void => { fireEvent.click(screen.getByText("Confirm it")); };
+  const undoOffered = async (): Promise<void> => { await waitFor(() => { expect(undoNow()).toHaveProperty("disabled", false); }); };
+
+  const room = (id: string | null): string => (id === HALL ? "hall" : id === SALOON ? "saloon" : "no room");
+  const placed = (venue: Venue): readonly string[] => venue.phases().flatMap((phase) => {
+    const span = venue.phaseSpan(phase);
+    return span === null ? [] : [`${phase.name}, ${room(span.spaceId)}, ${hoursText(span.startMs, span.endMs)}`];
+  });
+  const askedOfBookings = (): readonly string[] => moveBookingMock.mock.calls.map((call: unknown[]) => {
+    const span = call[1] as { readonly startsAt: string; readonly endsAt: string };
+    return `${call[0] === FIRST ? "first" : "second"} to ${hoursText(Date.parse(span.startsAt), Date.parse(span.endsAt))}`;
+  });
+  const screenNow = (): Record<string, unknown> => ({ bar: barNow(), day: dayNow(), said: saidNow(), undo: undoNow() !== null, busy: busyNow() });
+
+  const WEEK = 7 * 24 * 60;
+  const hallBooking = (kind: "hold" | "ink" = "hold"): Slot => slotAt(FIRST, "Hall booking", HALL, 0, 300, kind);
+  const hallOption = (): Slot => slotAt(FIRST, "Hall option", HALL, 0, 300);
+  const saloonOption = (): Slot => slotAt(SECOND, "Saloon option", SALOON, 0, 300);
+
+  beforeEach(() => {
+    net = { calendar: "ok", wide: "ok", phases: "ok", booking: "ok", save: "ok", confirm: "ok" };
+    heldBack = [];
+    heldReads = [];
+    getCalendarMock.mockReset();
+    moveBookingMock.mockReset();
+    transitionBookingMock.mockReset();
+    estimatePriceMock.mockResolvedValue({ lineItems: [], subtotal: 0, modifiers: [], total: 0, currency: "GBP" });
+    live.refetch = null;
+  });
+  afterEach(() => { vi.useRealTimers(); });
+
+  // --- the markers of an option that is given up ------------------------------------------------
+
+  it("an event with two options in two rooms, Doors and Clear-down set on the first, the first then released: the option that stays takes its own Doors and Clear-down", async () => {
+    const venue = openVenue([hallOption(), saloonOption()]);
+    meet(venue);
+    await opened();
+    const out: Record<string, unknown> = { opened: barNow() };
+    out.doorsOnTheFirst = await setMarker("doors", "ArrowLeft");
+    out.clearDownOnTheFirst = await setMarker("clear-down", "ArrowLeft");
+    const before = moveMock.mock.calls.length;
+    venue.change(FIRST, { status: "released" });
+    await tell();
+    await waitFor(() => { expect(barNow()?.title).toBe("Saloon option"); });
+    await quiet();
+    out.afterTheRelease = { legend: legendNow(), phases: placed(venue) };
+    const doors = await setMarker("doors", "ArrowLeft");
+    const clearDown = await setMarker("clear-down", "ArrowLeft");
+    out.onTheOptionThatStays = { doors, clearDown, requests: moveMock.mock.calls.length - before, phases: placed(venue) };
+    note("released-option", out);
+    expect([doors, clearDown]).toEqual(["Phases saved.", "Phases saved."]);
+  });
+
+  it("a booking released after its Doors were set, and the event booked again in another room: the new booking takes its Doors", async () => {
+    const venue = openVenue([hallBooking()]);
+    meet(venue);
+    await opened();
+    const out: Record<string, unknown> = { doorsOnTheFirst: await setMarker("doors", "ArrowLeft") };
+    venue.change(FIRST, { status: "released" });
+    venue.add(slotAt(THIRD, "Saloon booking", SALOON, 0, 300));
+    await tell();
+    await waitFor(() => { expect(barNow()?.title).toBe("Saloon booking"); });
+    await quiet();
+    const doors = await setMarker("doors", "ArrowLeft");
+    note("booked-again-elsewhere", { ...out, doors, phases: placed(venue) });
+    expect(doors).toBe("Phases saved.");
+  });
+
+  // --- the question that confirms a time, and the sentence after it ---------------------------------
+
+  it("the question that confirms a provisional time is answered for the booking it asked about, or closes: its option is released while the question is open", async () => {
+    const venue = openVenue([slotAt(FIRST, "Wedding option", HALL, 0, 300), slotAt(SECOND, "Wedding option", SALOON, 0, 300)]);
+    meet(venue);
+    await opened();
+    askToConfirm();
+    const asked = confirmQuestion();
+    venue.change(FIRST, { status: "released" });
+    await tell();
+    await quiet();
+    const stillAsked = confirmQuestion();
+    if (screen.queryByText("Confirm it") !== null) { confirmIt(); await quiet(); }
+    const confirmed = transitionBookingMock.mock.calls.map((call: unknown[]) => (call[0] === FIRST ? "the option asked about" : "the other option"));
+    note("confirm-question-on-a-released-option", { asked, stillAsked, confirmed, said: saidNow() });
+    expect(confirmed).not.toContain("the other option");
+  });
+
+  it("the question that confirms a provisional time closes when a colleague has confirmed it: nothing says the time stays provisional, and it is not offered again", async () => {
+    const venue = openVenue([hallOption()]);
+    meet(venue);
+    await opened();
+    askToConfirm();
+    venue.change(FIRST, { kind: "ink" });
+    await tell();
+    await quiet();
+    const stillAsked = confirmQuestion();
+    if (screen.queryByText("Confirm it") !== null) { confirmIt(); await quiet(); }
+    note("confirm-question-after-a-colleague-confirmed", { stillAsked, offered: confirmOffer() !== null, said: saidNow() });
+    expect(saidNow() ?? "").not.toContain("stays provisional");
+    expect([stillAsked, confirmOffer() === null]).toEqual([null, true]);
+  });
+
+  it("a bar move made while the confirming of its booking is still out is asked about, or waits: it does not go out unasked", async () => {
+    const venue = openVenue([hallOption()]);
+    meet(venue);
+    await opened();
+    net.confirm = "held back";
+    askToConfirm();
+    confirmIt();
+    await settled();
+    moveBar("ArrowRight", 2);
+    await settled();
+    const unasked = askedOfBookings();
+    const question = moveQuestion();
+    await theAnswerComes();
+    await quiet();
+    note("bar-move-while-confirming", { unasked, question, atTheEnd: screenNow() });
+    expect(unasked).toEqual([]);
+  });
+
+  it("a time confirmed while the calendar is slow is not offered to be confirmed again, and a move of the bar asks first", async () => {
+    const venue = openVenue([hallOption()]);
+    meet(venue);
+    await opened();
+    net.calendar = "hangs";
+    askToConfirm();
+    confirmIt();
+    await settled();
+    await settled();
+    const said = saidNow();
+    const offered = confirmOffer() !== null;
+    moveBar("ArrowRight");
+    await settled();
+    note("confirmed-on-a-slow-calendar", { said, offered, question: moveQuestion(), bookingWrites: askedOfBookings() });
+    expect([said, offered, moveQuestion() !== null, askedOfBookings()]).toEqual(["Confirmed 18:30 – 23:30.", false, true, []]);
+  });
+
+  it("a confirmation that lands and is never answered: within half a minute the calendar has told it, the controls are back, and a move of the bar asks first", async () => {
+    const venue = openVenue([hallOption()]);
+    meet(venue);
+    await opened();
+    ownClock();
+    net.confirm = "never answered";
+    askToConfirm();
+    confirmIt();
+    await settled();
+    const meanwhile = screenNow();
+    await letGoBy(26_000);
+    const told = screenNow();
+    moveBar("ArrowRight");
+    await settled();
+    note("confirmation-never-answered", { meanwhile, told, question: moveQuestion(), bookingWrites: askedOfBookings() });
+    expect([told.said, told.busy, moveQuestion() !== null, askedOfBookings()]).toEqual(["Confirmed 18:30 – 23:30.", [], true, []]);
+  }, 60_000);
+
+  it.each([["answered", "ok"], ["with its answer lost", "lost after it landed"]] as const)(
+    "a colleague moves the booking an hour on, nobody is told, and the time is then confirmed (%s): the sentence names the time it was confirmed at", async (how, fate) => {
+      const venue = openVenue([hallOption()]);
+      meet(venue);
+      await opened();
+      askToConfirm();
+      venue.change(FIRST, { startMs: after(60), endMs: after(360) });
+      net.confirm = fate;
+      confirmIt();
+      await quiet();
+      note("confirmed-at-the-colleagues-time", { how, atTheEnd: screenNow() });
+      expect([saidNow(), barNow()?.hours]).toEqual(["Confirmed 19:30 – 00:30.", "19:30 – 00:30"]);
+    });
+
+  it("a time confirmed here, then moved an hour on by a colleague: no sentence names the old time beside the bar at the new one", async () => {
+    const venue = openVenue([hallOption()]);
+    meet(venue);
+    await opened();
+    askToConfirm();
+    confirmIt();
+    await quiet();
+    const first = screenNow();
+    venue.change(FIRST, { startMs: after(60), endMs: after(360) });
+    await tell();
+    await quiet();
+    note("confirmed-then-moved-by-a-colleague", { first, then: screenNow() });
+    expect(first.said).toBe("Confirmed 18:30 – 23:30.");
+    expect(barNow()?.hours).toBe("19:30 – 00:30");
+    expect(saidNow() ?? "").not.toContain("18:30 – 23:30");
+  });
+
+  it("a time confirmed here, its booking then called off by a colleague: nothing says Confirmed beside the event's other option, which is provisional", async () => {
+    const venue = openVenue([hallOption(), saloonOption()]);
+    meet(venue);
+    await opened();
+    askToConfirm();
+    confirmIt();
+    await quiet();
+    const first = screenNow();
+    venue.change(FIRST, { status: "released" });
+    await tell();
+    await waitFor(() => { expect(barNow()?.title).toBe("Saloon option"); });
+    await quiet();
+    note("confirmed-then-called-off", { first, then: screenNow(), offered: confirmOffer() !== null });
+    expect(saidNow() ?? "").not.toContain("Confirmed");
+  });
+
+  it("a confirming that did not go through, the time then confirmed by a colleague: nothing still says it stays provisional", async () => {
+    const venue = openVenue([hallOption()]);
+    meet(venue);
+    await opened();
+    net.confirm = "lost on the way";
+    askToConfirm();
+    confirmIt();
+    await quiet();
+    const first = saidNow();
+    venue.change(FIRST, { kind: "ink" });
+    await tell();
+    await quiet();
+    note("not-confirmed-then-confirmed-by-a-colleague", { first, then: screenNow(), offered: confirmOffer() !== null });
+    expect(first).toBe("The Diary could not confirm that. The time stays provisional.");
+    expect(saidNow() ?? "").not.toContain("stays provisional");
+  });
+
+  // --- the bar, its Undo and a slow calendar ---------------------------------------------------------
+
+  /** Every calendar read after the first is answered when the case says, with what the Diary held as it set out. */
+  function slowCalendar(venue: Venue): (() => void)[] {
+    const reads: (() => void)[] = [];
+    let first = true;
+    getCalendarMock.mockImplementation((_venue: string, from: string, to: string) => {
+      const held = venue.calendar(from, to);
+      if (first) { first = false; return Promise.resolve(held); }
+      return new Promise<CalendarResponse>((resolve) => { reads.push(() => { resolve(held); }); });
+    });
+    return reads;
+  }
+
+  it("three quarter-hour nudges while the calendar is slow: each starts from where the last one left the bar", async () => {
+    const venue = openVenue([hallBooking()]);
+    standIn(venue);
+    const reads = slowCalendar(venue);
+    renderRibbon();
+    await opened();
+    const out: Record<string, unknown> = {};
+    moveBar("ArrowRight");
+    await undoOffered();
+    out.afterTheFirst = barNow();
+    // The second move is on its way; the calendar read the first one sent lands meanwhile.
+    net.booking = "held back";
+    moveBar("ArrowRight");
+    await settled();
+    out.whileTheSecondIsOut = barNow();
+    await act(async () => { reads.shift()?.(); await turns(); });
+    await settled();
+    out.onceTheFirstMovesReadLands = barNow();
+    await theAnswerComes();
+    await undoOffered();
+    out.onceTheSecondIsAnswered = { bar: barNow(), said: saidNow() };
+    net.booking = "ok";
+    moveBar("ArrowRight");
+    await settled();
+    out.asked = askedOfBookings();
+    note("three-quick-nudges", out);
+    expect(out.onceTheFirstMovesReadLands).toEqual({ title: "Hall booking", hours: "19:00 – 00:00" });
+    expect(askedOfBookings()).toEqual(["first to 18:45 – 23:45", "first to 19:00 – 00:00", "first to 19:15 – 00:15"]);
+  });
+
+  it("a calendar read that set out before the bar's move and lands just after its answer does not take away the sentence and the Undo of a move that stands", async () => {
+    const venue = openVenue([hallBooking()]);
+    standIn(venue);
+    const reads = slowCalendar(venue);
+    renderRibbon();
+    await opened();
+    // Somebody changes another booking: this planner reads the calendar, with this booking where it was.
+    await tell();
+    net.booking = "held back";
+    moveBar("ArrowRight");
+    await settled();
+    await act(async () => { heldBack.shift()?.(); await turns(); reads.shift()?.(); await turns(); });
+    await settled();
+    const justAfter = screenNow();
+    await act(async () => { while (reads.length > 0) reads.shift()?.(); await turns(); });
+    await settled();
+    await settled();
+    note("older-read-just-after-the-answer", { justAfter, atTheEnd: screenNow() });
+    expect(saidNow() ?? "").toContain("Moved to 18:45 – 23:45.");
+    expect(undoNow()).not.toBeNull();
+  });
+
+  it("a colleague's move read while this planner's own is still unanswered: once the answer is in, the bar stands where the colleague put it, and no sentence or Undo speaks for the move that no longer stands", async () => {
+    const venue = openVenue([hallBooking()]);
+    meet(venue);
+    await opened();
+    net.booking = "held back";
+    moveBar("ArrowRight");
+    await settled();
+    venue.change(FIRST, { startMs: after(127), endMs: after(427) });
+    await tell();
+    const whileItIsOut = screenNow();
+    await theAnswerComes();
+    await quiet();
+    note("colleagues-move-read-before-the-answer", { whileItIsOut, atTheEnd: screenNow() });
+    expect([barNow()?.hours, undoNow() === null, saidNow()]).toEqual(["20:37 – 01:37", true, null]);
+  });
+
+  it("the option on the bar is released while its own move is still unanswered: the answer then says nothing beside the event's other option, and offers it no Undo", async () => {
+    const venue = openVenue([hallOption(), saloonOption()]);
+    meet(venue);
+    await opened();
+    net.booking = "held back";
+    moveBar("ArrowRight");
+    await settled();
+    venue.change(FIRST, { status: "released" });
+    await tell();
+    await waitFor(() => { expect(barNow()?.title).toBe("Saloon option"); });
+    const beforeTheAnswer = screenNow();
+    await theAnswerComes();
+    await quiet();
+    note("released-while-its-move-was-out", { beforeTheAnswer, atTheEnd: screenNow() });
+    expect(saidNow() ?? "").not.toContain("Moved to");
+    expect(undoNow() === null).toBe(true);
+  });
+
+  it("a colleague puts off the booking on the bar by two weeks while the event's other booking stays, then brings it back to the next day: the bar keeps its booking throughout, and the search ends on the two weeks round the event", async () => {
+    const venue = openVenue([hallBooking(), slotAt(SECOND, "Saloon booking", SALOON, 0, 300)]);
+    meet(venue);
+    await opened();
+    const before = screenNow();
+    venue.change(FIRST, { startMs: after(2 * WEEK), endMs: after(2 * WEEK + 300) });
+    await tell();
+    await quiet();
+    const away = screenNow();
+    venue.change(FIRST, { startMs: after(24 * 60 + 60), endMs: after(24 * 60 + 360) });
+    await tell();
+    await quiet();
+    note("put-off-and-brought-back", { before, away, back: screenNow(), lastSearchInDays: lastSearch() });
+    expect([(away.bar as { readonly title: string } | null)?.title, away.day]).toEqual(["Hall booking", dayOf(after(2 * WEEK))]);
+    expect([barNow(), dayNow(), lastSearch()]).toEqual([{ title: "Hall booking", hours: "19:30 – 00:30" }, dayOf(after(24 * 60 + 60)), 14]);
+  });
+
+  it("a colleague puts the booking off by two weeks and the wider search fails for twenty seconds: nothing is sent from the old place meanwhile, and the bar comes to the booking by itself", async () => {
+    const venue = openVenue([hallBooking()]);
+    meet(venue);
+    await opened();
+    ownClock();
+    net.wide = "fails";
+    venue.change(FIRST, { startMs: after(2 * WEEK), endMs: after(2 * WEEK + 300) });
+    await tell();
+    await settled();
+    const meanwhile = screenNow();
+    // The bar is there to be taken, if it is there at all.
+    if (screen.queryByTestId("when-ribbon-ingot") !== null) moveBar("ArrowRight");
+    await letGoBy(20_000);
+    const asked = askedOfBookings();
+    net.wide = "ok";
+    await letGoBy(12_000);
+    note("wider-search-fails-for-a-while", { meanwhile, asked, atTheEnd: screenNow() });
+    expect([asked, dayNow(), busyNow()]).toEqual([[], dayOf(after(2 * WEEK)), []]);
+  }, 60_000);
+
+  it("the bar's own unanswered move takes its booking past the week the calendar is first searched for, where the event's other booking is: the bar never goes to the other one, and the move is told as made, with its Undo", async () => {
+    // It ends ten minutes into the fortnight first searched; a quarter hour earlier it lies outside.
+    const start = -WEEK - 330 + 10 - 300;
+    const venue = openVenue([slotAt(FIRST, "Hall booking", HALL, start, start + 300), slotAt(SECOND, "Saloon booking", SALOON, 0, 300)]);
+    meet(venue);
+    await opened();
+    const before = screenNow();
+    net.booking = "lost after it landed";
+    const seen: (readonly [string | null, string | null])[] = [];
+    moveBar("ArrowLeft");
+    for (let left = 6; left > 0; left -= 1) { await settled(); seen.push([barNow()?.title ?? null, saidNow()]); }
+    await quiet();
+    note("own-move-past-the-week", { before, seen, atTheEnd: screenNow() });
+    expect(seen.map((one) => one[0])).not.toContain("Saloon booking");
+    expect([barNow(), (saidNow() ?? "").startsWith("Moved to 08:00 – 13:00."), undoNow() !== null]).toEqual([{ title: "Hall booking", hours: "08:00 – 13:00" }, true, true]);
+  });
+
+  it("a colleague puts the booking back where it was after this planner's own move, whose calendar read failed: the markers show the saved times", async () => {
+    const venue = openVenue([hallBooking()]);
+    meet(venue);
+    await opened();
+    await setMarker("doors", "ArrowLeft");
+    net.calendar = "fails";
+    moveBar("ArrowRight", 4);
+    await undoOffered();
+    await settled();
+    const afterTheOwnMove = { ...screenNow(), legend: legendNow() };
+    venue.change(FIRST, { startMs: after(0), endMs: after(300) });
+    net.calendar = "ok";
+    await tell();
+    await quiet();
+    const stands = venue.bySlot(FIRST);
+    const saved = stands === undefined ? null : venue.legendFor(stands);
+    note("put-back-by-a-colleague", { afterTheOwnMove, atTheEnd: screenNow(), legend: legendNow(), saved });
+    expect(legendNow()).toBe(saved);
+  });
+
+  it("this planner's own move is answered, the calendar read after it fails, and a colleague then moves the booking with nobody told: the bar comes to the colleague's time by itself", async () => {
+    const venue = openVenue([hallBooking()]);
+    meet(venue);
+    await opened();
+    ownClock();
+    net.calendar = "fails";
+    moveBar("ArrowRight");
+    await settled();
+    await settled();
+    const then = screenNow();
+    venue.change(FIRST, { startMs: after(127), endMs: after(427) });
+    net.calendar = "ok";
+    await letGoBy(12_000);
+    note("the-read-owed-after-an-answer", { then, atTheEnd: screenNow() });
+    expect([barNow()?.hours, undoNow() === null, busyNow()]).toEqual(["20:37 – 01:37", true, []]);
+  }, 60_000);
+
+  /** The bar in the hand as its booking is put off by two weeks, and let go while the wider search is out. */
+  async function letGoWhileTheSearchIsOut(): Promise<{ readonly justAfter: Record<string, unknown>; readonly asked: readonly string[] }> {
+    const venue = openVenue([hallBooking()]);
+    meet(venue);
+    await opened();
+    net.wide = "held back";
+    const held = bar();
+    fireEvent.pointerDown(held, { pointerId: 7, clientX: 400 });
+    fireEvent.pointerMove(held, { pointerId: 7, clientX: 440 });
+    venue.change(FIRST, { startMs: after(2 * WEEK), endMs: after(2 * WEEK + 300) });
+    await tell();
+    fireEvent.pointerUp(held, { pointerId: 7, clientX: 440 });
+    await settled();
+    const justAfter = screenNow();
+    net.wide = "ok";
+    await theReadsCome();
+    await quiet();
+    return { justAfter, asked: askedOfBookings() };
+  }
+
+  it("the bar let go while the wider search for its booking is out: nothing is sent from the old place, and the bar then goes to its booking", async () => {
+    await withNoSpring(async () => {
+      const seen = await letGoWhileTheSearchIsOut();
+      note("bar-let-go-while-the-search-is-out", { ...seen, atTheEnd: screenNow() });
+      expect([seen.asked, dayNow()]).toEqual([[], dayOf(after(2 * WEEK))]);
+    });
+  });
+
+  it("the bar let go while the wider search for its booking is out: the person is told that the move was not made", async () => {
+    await withNoSpring(async () => {
+      const seen = await letGoWhileTheSearchIsOut();
+      note("told-of-a-drop-not-taken", { ...seen, atTheEnd: screenNow() });
+      expect(`${String(seen.justAfter.said)} ${String(saidNow())}`).toContain("could not record that change");
+    });
+  });
+
+  it("Doors let go while the wider search for its booking is out: it says the phases could not be saved, and nothing is written", async () => {
+    const venue = openVenue([hallBooking()]);
+    meet(venue);
+    await opened();
+    net.wide = "held back";
+    const held = marker("doors");
+    fireEvent.pointerDown(held, { pointerId: 8, clientX: 300 });
+    fireEvent.pointerMove(held, { pointerId: 8, clientX: 280 });
+    venue.change(FIRST, { startMs: after(2 * WEEK), endMs: after(2 * WEEK + 300) });
+    await tell();
+    fireEvent.pointerUp(held, { pointerId: 8, clientX: 280 });
+    await settled();
+    await settled();
+    const justAfter = screenNow();
+    net.wide = "ok";
+    await theReadsCome();
+    await quiet();
+    note("doors-let-go-while-the-search-is-out", { justAfter, atTheEnd: screenNow(), phases: placed(venue) });
+    expect([justAfter.said, venue.phaseSaves(), dayNow()]).toEqual(["The phases could not be saved.", 0, dayOf(after(2 * WEEK))]);
+  });
+
+  // --- a marker move refused because the booking moved --------------------------------------------
+
+  it("a marker move refused because a colleague moved the booking, and the calendar cannot be read for a while: nothing goes out from the old place by keys, by hand or typed; the bar then comes to the booking by itself, and the typed time is done there", async () => {
+    await withNoSpring(async () => {
+      const venue = openVenue([hallBooking()]);
+      meet(venue);
+      await opened();
+      ownClock();
+      venue.change(FIRST, { startMs: after(120), endMs: after(420) });
+      net.calendar = "fails";
+      press(marker("doors"), "ArrowLeft");
+      press(marker("doors"), "Enter");
+      await settled();
+      await settled();
+      const refused = screenNow();
+      moveBar("ArrowRight");
+      fireEvent.pointerDown(bar(), { pointerId: 7, clientX: 400 });
+      fireEvent.pointerMove(bar(), { pointerId: 7, clientX: 440 });
+      fireEvent.pointerUp(bar(), { pointerId: 7, clientX: 440 });
+      const field = type("20:00-23:00");
+      await letGoBy(8_000);
+      const meanwhile = { ...screenNow(), asked: askedOfBookings() };
+      net.calendar = "ok";
+      await letGoBy(12_000);
+      note("refused-because-the-booking-moved", { refused, meanwhile, atTheEnd: screenNow(), asked: askedOfBookings(), field: field.value });
+      expect([refused.said, meanwhile.asked]).toEqual(["The phases could not be saved.", []]);
+      expect([askedOfBookings(), barNow()?.hours, busyNow()]).toEqual([["first to 20:00 – 23:00"], "20:00 – 23:00", []]);
+    });
+  }, 60_000);
+
+  it("a time typed while the calendar is read after such a refusal is for the day it was typed on: the booking turns out to stand on the next day, and nothing is sent", async () => {
+    const venue = openVenue([hallBooking()]);
+    meet(venue);
+    await opened();
+    ownClock();
+    venue.change(FIRST, { startMs: after(24 * 60), endMs: after(24 * 60 + 300) });
+    net.calendar = "fails";
+    press(marker("doors"), "ArrowLeft");
+    press(marker("doors"), "Enter");
+    await settled();
+    await settled();
+    const field = type("13:00-17:00");
+    net.calendar = "ok";
+    await letGoBy(12_000);
+    note("typed-for-another-day", { atTheEnd: screenNow(), asked: askedOfBookings(), field: field.value });
+    expect([askedOfBookings(), dayNow(), field.value]).toEqual([[], dayOf(after(24 * 60)), "13:00-17:00"]);
+  }, 60_000);
+
+  // --- keys -------------------------------------------------------------------------------------------
+
+  const RIBBON_KEYS = ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End", "PageUp", "PageDown"];
+  /** The planner's own keys, as its one listener runs them: they nudge the selected furniture. */
+  function plannerKeys(): { readonly count: () => number; readonly stop: () => void } {
+    let nudges = 0;
+    const stop = registerKeyBindings([{ keys: RIBBON_KEYS.map((code) => ({ code })), run: () => { nudges += 1; } }]);
+    return { count: () => nudges, stop };
+  }
+  /** A key given where a browser gives it: to the focused element, or to the page's body when there is none. */
+  const pressWhereTheFocusIs = (key: string): void => {
+    const focused = document.activeElement;
+    press(focused instanceof HTMLElement && focused.isConnected ? focused : document.body, key);
+  };
+  const focusNow = (): string => {
+    const focused = document.activeElement;
+    return focused === null || focused === document.body ? "the page" : (focused.getAttribute("data-testid") ?? focused.textContent ?? focused.tagName).slice(0, 40);
+  };
+
+  it.each(["Undo", "Move it", "Leave it", "Confirm it", "Not yet"] as const)("after \"%s\" is pressed from the keyboard the next arrow is the bar's, not the planner's", async (button) => {
+    const venue = openVenue([hallBooking(button === "Move it" || button === "Leave it" ? "ink" : "hold")]);
+    meet(venue);
+    await opened();
+    const planner = plannerKeys();
+    try {
+      if (button === "Confirm it" || button === "Not yet") pressButton(screen.getByTestId("when-ribbon-confirm-hold"));
+      else moveBar("ArrowRight");
+      if (button === "Undo") await undoOffered();
+      pressButton(await screen.findByText(button));
+      await quiet();
+      const focus = focusNow();
+      pressWhereTheFocusIs("ArrowRight");
+      note("focus-after-a-button", { button, focus, plannerNudges: planner.count() });
+      expect([focus, planner.count()]).toEqual(["when-ribbon-ingot", 0]);
+    } finally {
+      planner.stop();
+    }
+  });
+
+  it("after Undo is pressed with the mouse the next arrow is the room's, as after any press of the mouse", async () => {
+    const venue = openVenue([hallBooking()]);
+    meet(venue);
+    await opened();
+    const planner = plannerKeys();
+    try {
+      moveBar("ArrowRight");
+      await undoOffered();
+      const undo = screen.getByText("Undo");
+      fireEvent.pointerDown(undo);
+      act(() => { undo.focus(); });
+      fireEvent.click(undo);
+      await quiet();
+      const focus = focusNow();
+      pressWhereTheFocusIs("ArrowRight");
+      note("focus-after-a-press-of-the-mouse", { focus, plannerNudges: planner.count() });
+      expect(planner.count()).toBe(1);
+    } finally {
+      planner.stop();
+    }
+  });
+
+  it("the arrows, Home, End, Page Up and Page Down on the bar and on the markers are not the planner's, at rest and while a write is out", async () => {
+    const venue = openVenue([hallBooking()]);
+    meet(venue);
+    await opened();
+    const planner = plannerKeys();
+    try {
+      const reached: string[] = [];
+      const tryAll = (when: string): void => {
+        for (const [name, target] of [["doors", marker("doors")], ["the bar", bar()]] as const) {
+          for (const key of RIBBON_KEYS) {
+            const before = planner.count();
+            press(target, key);
+            if (planner.count() > before) reached.push(`${key} on ${name}, ${when}`);
+          }
+        }
+      };
+      net.save = "held back";
+      press(marker("doors"), "ArrowLeft");
+      press(marker("doors"), "Enter");
+      await settled();
+      tryAll("a save being out");
+      await theAnswerComes();
+      await quiet();
+      tryAll("at rest");
+      note("keys-that-reached-the-planner", { reached });
+      expect(reached).toEqual([]);
+    } finally {
+      planner.stop();
+    }
+  });
+
+  it("a time typed right after another is sent as it was typed, though the first is still being saved as the typing starts", async () => {
+    const venue = openVenue([hallBooking()]);
+    meet(venue);
+    await opened();
+    const field = screen.getByTestId("when-ribbon-entry");
+    const form = field.closest("form");
+    if (!(field instanceof HTMLInputElement) || form === null) throw new Error("the time field is an input in a form");
+    act(() => { field.focus(); });
+    /** As a browser types: a read-only or disabled field takes no character. */
+    const letters = (characters: string): void => {
+      for (const character of characters) if (!field.readOnly && !field.disabled) fireEvent.change(field, { target: { value: field.value + character } });
+    };
+    net.booking = "held back";
+    letters("12-4pm");
+    fireEvent.submit(form);
+    await settled();
+    letters("1-");
+    await theAnswerComes();
+    net.booking = "ok";
+    await quiet();
+    letters("5pm");
+    const shown = field.value;
+    fireEvent.submit(form);
+    await settled();
+    note("typed-right-after-another", { typed: "1-5pm", shown, asked: askedOfBookings() });
+    expect(askedOfBookings()[1]).toBe("first to 13:00 – 17:00");
+  });
+
+  it("an hour held from the keyboard, the bar then taken by hand, and the question that follows left: the bar stands at its booking with its markers, and Enter sends nothing", async () => {
+    await withNoSpring(async () => {
+      const venue = openVenue([hallBooking("ink")]);
+      meet(venue);
+      await opened();
+      press(bar(), "ArrowRight");
+      press(bar(), "ArrowRight");
+      fireEvent.pointerDown(bar(), { pointerId: 7, clientX: 400 });
+      fireEvent.pointerMove(bar(), { pointerId: 7, clientX: 440 });
+      fireEvent.pointerUp(bar(), { pointerId: 7, clientX: 440 });
+      const asked = moveQuestion();
+      fireEvent.click(screen.getByText("Leave it"));
+      await settled();
+      const left = { ...screenNow(), markers: screen.queryByTestId("when-ribbon-grip-doors") !== null };
+      press(bar(), "Enter");
+      await settled();
+      note("held-by-keys-then-by-hand", { asked, left, questionAfterEnter: moveQuestion(), bookingWrites: askedOfBookings() });
+      expect([(asked ?? "").includes("19:30 – 00:30"), barNow()?.hours, left.markers, moveQuestion(), askedOfBookings()]).toEqual([true, "18:30 – 23:30", true, null, []]);
+    });
+  });
+
+  // --- the phases behind, and what the person holds meanwhile ------------------------------------------
+
+  /** A colleague has moved the booking an hour on and its phases could not be read; they are still to be read again. */
+  async function phasesBehind(kind: "hold" | "ink"): Promise<void> {
+    const venue = openVenue([hallBooking(kind)]);
+    meet(venue);
+    await opened();
+    ownClock();
+    net.phases = "fails";
+    venue.change(FIRST, { startMs: after(60), endMs: after(360) });
+    await tell();
+    await settled();
+  }
+
+  it("an hour held from the keyboard for twenty seconds while the phases are still to be read: Enter moves the booking", async () => {
+    await phasesBehind("hold");
+    press(bar(), "ArrowRight");
+    net.phases = "hangs";
+    await letGoBy(20_000);
+    press(bar(), "Enter");
+    await settled();
+    note("enter-with-the-phases-behind", { atTheEnd: screenNow(), asked: askedOfBookings(), phaseReads: getPhaseGraphMock.mock.calls.length });
+    expect(askedOfBookings()).toEqual(["first to 19:45 – 00:45"]);
+  }, 60_000);
+
+  it("a move's question open for twenty seconds while the phases are still to be read: \"Move it\" keeps the focus and works, and the phases are read after", async () => {
+    await phasesBehind("ink");
+    moveBar("ArrowRight");
+    const yes = screen.getByText("Move it");
+    act(() => { yes.focus(); });
+    net.phases = "ok";
+    await letGoBy(20_000);
+    const still = { focus: focusNow(), disabled: yes instanceof HTMLButtonElement ? yes.disabled : null };
+    pressButton(screen.getByText("Move it"));
+    await letGoBy(3_000);
+    note("move-it-with-the-phases-behind", { still, atTheEnd: screenNow(), asked: askedOfBookings() });
+    expect([still, askedOfBookings(), busyNow()]).toEqual([{ focus: "Move it", disabled: false }, ["first to 19:45 – 00:45"], []]);
+  }, 60_000);
+
+  it("the bar's hold on the pointer is lost with no release: within half a minute the phases are read, and a plain click on the bar sends nothing", async () => {
+    await withNoSpring(async () => {
+      await phasesBehind("hold");
+      fireEvent.pointerDown(bar(), { pointerId: 7, clientX: 400 });
+      fireEvent.pointerMove(bar(), { pointerId: 7, clientX: 440 });
+      fireEvent.lostPointerCapture(bar(), { pointerId: 7 });
+      net.phases = "ok";
+      const readsThen = getPhaseGraphMock.mock.calls.length;
+      await letGoBy(30_000);
+      const phaseReads = getPhaseGraphMock.mock.calls.length - readsThen;
+      const halfAMinuteOn = screenNow();
+      fireEvent.pointerDown(bar(), { pointerId: 7, clientX: 400 });
+      fireEvent.pointerUp(bar(), { pointerId: 7, clientX: 400 });
+      await settled();
+      await settled();
+      note("pointer-lost-with-no-release", { phaseReads, halfAMinuteOn, afterAPlainClick: screenNow(), asked: askedOfBookings() });
+      expect([phaseReads > 0, halfAMinuteOn.busy, askedOfBookings(), barNow()?.hours]).toEqual([true, [], [], "19:30 – 00:30"]);
+    });
+  }, 60_000);
+
+  it("the mouse button let go where the page never hears of it: the mouse then passes over the bar with no button down and clicks it once, and nothing is sent", async () => {
+    await withNoSpring(async () => {
+      const venue = openVenue([hallBooking()]);
+      meet(venue);
+      await opened();
+      const mouse = { pointerId: 1, pointerType: "mouse", isPrimary: true };
+      fireEvent.pointerDown(bar(), { ...mouse, clientX: 400, button: 0, buttons: 1 });
+      fireEvent.pointerMove(bar(), { ...mouse, clientX: 440, button: -1, buttons: 1 });
+      // The button comes up over another window. Back on the page the mouse moves with no button down, then clicks.
+      fireEvent.pointerMove(bar(), { ...mouse, clientX: 460, button: -1, buttons: 0 });
+      const passingOver = screenNow();
+      fireEvent.pointerDown(bar(), { ...mouse, clientX: 460, button: 0, buttons: 1 });
+      fireEvent.pointerUp(bar(), { ...mouse, clientX: 460, button: 0, buttons: 0 });
+      await settled();
+      await settled();
+      note("release-the-page-never-saw", { passingOver, afterAPlainClick: screenNow(), asked: askedOfBookings() });
+      expect(askedOfBookings()).toEqual([]);
+    });
+  });
+
+  it("a save with its answer lost, and a read of the phases that never comes back: a touch of the marker reads them, and the save is told as made", async () => {
+    const venue = openVenue([hallBooking()]);
+    meet(venue);
+    await opened();
+    ownClock();
+    net.save = "lost after it landed";
+    net.phases = "hangs";
+    press(marker("doors"), "ArrowLeft");
+    press(marker("doors"), "Enter");
+    await settled();
+    await letGoBy(6_000);
+    const early = { ...screenNow(), phaseReads: getPhaseGraphMock.mock.calls.length };
+    await letGoBy(60_000);
+    const aMinuteOn = { ...screenNow(), phaseReads: getPhaseGraphMock.mock.calls.length };
+    net.phases = "ok";
+    press(marker("doors"), "ArrowLeft");
+    await settled();
+    await settled();
+    note("phases-read-that-never-comes-back", { early, aMinuteOn, afterATouch: screenNow() });
+    expect(saidNow()).toBe("Phases saved.");
+  }, 60_000);
+
+  // --- recorded, not judged here ----------------------------------------------------------------------
+
+  it("Escape while a question is open, and an option released by mistake and put back: what the person sees", async () => {
+    const venue = openVenue([hallBooking("ink"), slotAt(SECOND, "Saloon booking", SALOON, 0, 300)]);
+    meet(venue);
+    await opened();
+    moveBar("ArrowRight");
+    const asked = moveQuestion() !== null;
+    press(bar(), "Escape");
+    const stillAsked = moveQuestion() !== null;
+    const no = screen.queryByText("Leave it");
+    if (no !== null) fireEvent.click(no);
+    venue.change(FIRST, { status: "released" });
+    await tell();
+    await quiet();
+    const whileReleased = barNow();
+    venue.restore(FIRST);
+    await tell();
+    await quiet();
+    note("escape-and-a-release-taken-back", { asked, stillAskedAfterEscape: stillAsked, whileReleased, oncePutBack: barNow() });
+    expect(barNow()).not.toBeNull();
+  });
+
+  it("a provisional booking moved here and then confirmed by a colleague: whether Undo asks before it moves the confirmed time", async () => {
+    const venue = openVenue([hallBooking()]);
+    meet(venue);
+    await opened();
+    moveBar("ArrowRight");
+    await undoOffered();
+    await quiet();
+    venue.change(FIRST, { kind: "ink" });
+    await tell();
+    await quiet();
+    const before = screenNow();
+    const undo = undoNow();
+    if (undo !== null) fireEvent.click(undo);
+    await settled();
+    note("undo-of-a-time-since-confirmed", { before, question: moveQuestion(), asked: askedOfBookings() });
+    expect(barNow()).not.toBeNull();
+  });
+
+  it("the bar moved a moment after a colleague moved the same booking in the Diary, before this planner has read it: what each is left with", async () => {
+    const venue = openVenue([hallBooking()]);
+    meet(venue);
+    await opened();
+    venue.change(FIRST, { startMs: after(120), endMs: after(420) });
+    moveBar("ArrowRight");
+    await undoOffered();
+    await quiet();
+    const afterTheMove = screenNow();
+    const undo = undoNow();
+    if (undo !== null) fireEvent.click(undo);
+    await quiet();
+    note("two-moves-at-once", { colleagueAskedFor: "20:30 – 01:30", afterTheMove, afterUndo: screenNow() });
+    expect(barNow()).not.toBeNull();
+  });
+});

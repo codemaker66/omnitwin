@@ -1,0 +1,54 @@
+
+  // ---- the lab's cases, added to a temporary copy of the suite: what is left of an option that is given up ----
+  it("an option whose Doors were set is called off while the event keeps its booking in another room: where its phases stand, what the Diary shows, and what the route takes", async () => {
+    const { calendarRoutes } = await import("../routes/calendar.js");
+    const f = await venueWithEvent();
+    const stays = await alsoBooked(f, f.saloon, at("18:30"), at("23:30"), "TEST ONLY the option that stays");
+    const diary = Fastify();
+    await diary.register(calendarRoutes, { db, prefix: "/calendar" });
+    await diary.ready();
+    interface Entry { readonly entryType: string; readonly spaceId: string; readonly eventId: string | null; readonly name?: string; readonly title?: string; readonly status?: string; readonly startsAt: string }
+    interface Read { readonly entries: readonly Entry[]; readonly conflicts: { readonly conflicts: readonly unknown[] } }
+    const evening = async (): Promise<Read> => {
+      const response = await diary.inject({ method: "GET", headers: f.headers,
+        url: `/calendar?venueId=${f.venueId}&from=${encodeURIComponent(at("12:00"))}&to=${encodeURIComponent(nextDay("06:00"))}` });
+      expect(response.statusCode, response.body).toBe(200);
+      const parsed = JSON.parse(response.body) as Read & { readonly data?: Read };
+      return parsed.data ?? parsed;
+    };
+    const inTheHall = (read: Read): readonly string[] => read.entries.filter((entry) => entry.spaceId === f.hall)
+      .map((entry) => `${entry.entryType}: ${entry.name ?? entry.title ?? ""}${entry.status === undefined ? "" : ` (${entry.status})`}`);
+    try {
+      const doors = await move(server, f.eventId, f.headers, doorsMove(f));
+      expect(doors.statusCode, doors.body).toBe(200);
+      const calledOff = await transitionBookingCore(db, f.actor, f.ink.id, { toState: "cancelled" });
+      expect(calledOff.ok).toBe(true);
+      const left = (await placements(f.eventId)).filter((phase) => phase.startsAt !== null)
+        .map((phase) => `${phase.name}, ${phase.spaceId === f.hall ? "hall" : phase.spaceId === f.saloon ? "saloon" : "no room"}, ${String(phase.startsAt)}`);
+      const afterwards = inTheHall(await evening());
+      // Somebody else takes the hall for that evening.
+      await insertBoundBookings(db, [{ venueId: f.venueId, spaceId: f.hall, kind: "ink", title: "TEST ONLY another party", eventType: "dinner",
+        createdBy: f.adminId, startsAt: new Date(at("18:00")), endsAt: new Date(at("23:00")) }]);
+      const withAnother = await evening();
+      // The Doors of the booking that stays, as its ribbon could ask for them: in its own room, or where the phase stands.
+      const arrival = (await rows(f.eventId)).find((phase) => phase.templateKey === "arrival");
+      if (arrival === undefined) throw new Error("the event has its arrival");
+      const ask = (spaceId: string) => move(server, f.eventId, f.headers, {
+        booking: plannedFrom(stays),
+        changes: [{ phaseId: arrival.id, before: held(arrival), write: { startsAt: at("19:15"), durationMinutes: 45, spaceId } }],
+      });
+      const intoItsRoom = await ask(f.saloon);
+      note("called-off-option", {
+        phasesLeft: left, inTheHallAfterwards: afterwards,
+        conflictsOnceAnotherTakesTheHall: withAnother.conflicts.conflicts,
+        doorsOfTheBookingThatStays: { status: intoItsRoom.statusCode, code: body(intoItsRoom).code ?? null,
+          arrivalNow: (await placements(f.eventId)).filter((phase) => phase.templateKey === "arrival").map((phase) => `${phase.spaceId === f.saloon ? "saloon" : "elsewhere"}, ${String(phase.startsAt)}`) },
+      });
+      // The route takes the Doors of the booking that stays: no live booking of the event holds that arrival.
+      expect(intoItsRoom.statusCode, intoItsRoom.body).toBe(200);
+      // The room the event has given up shows nothing of it.
+      expect(afterwards.filter((line) => line.startsWith("phase:"))).toEqual([]);
+    } finally {
+      await diary.close();
+    }
+  });

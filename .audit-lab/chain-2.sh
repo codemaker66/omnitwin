@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
-# The whole web suite's second half, then the ribbon's folder five times over: one case could end on an error that no
-# test owned, and only now and then. Every step must exit 0.
+# Evenings drawn at random on one booking, moved by hours and put off by weeks: the ribbon must stay true, come to rest
+# and work. Some of the same evenings on the ribbon before show what such evenings are able to find.
 set -u
 . .audit-lab/lib.sh
-lab_step web-suite-second-half - packages/web npx vitest run --shard=2/2
-for n in one two three four five; do
-  lab_step "cockpit-folder-$n" - packages/web timeout -k 15 1500 npx vitest run src/components/editor/cockpit
-done
+. .audit-lab/steps.sh
+
+evenings one-booking "one booking" 480
+evenings put-off-by-weeks "a booking put off by weeks and brought back" 480
+evenings one-booking-before "one booking" 100 before
+evenings put-off-by-weeks-before "a booking put off by weeks and brought back" 100 before

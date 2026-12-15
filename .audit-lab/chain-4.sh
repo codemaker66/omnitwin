@@ -1,5 +1,10 @@
 #!/usr/bin/env bash
-# The API's whole suite on the branch as it goes out, the tests that read the source tree included. It must exit 0.
+# Evenings drawn at random on options that are released, booked again and confirmed while the person works, and on one
+# confirmed booking that changes rooms.
 set -u
 . .audit-lab/lib.sh
-lab_step api-whole-suite - packages/api timeout -k 15 2400 npx vitest run
+. .audit-lab/steps.sh
+
+evenings options-come-and-go "options that come and go" 660
+evenings changing-rooms "one confirmed booking that changes rooms" 400
+evenings options-come-and-go-before "options that come and go" 150 before

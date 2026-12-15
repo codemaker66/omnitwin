@@ -1,0 +1,775 @@
+
+// ---- evenings drawn at random: one person at the ribbon, a colleague at the Diary, and a connection that fails ----
+// Nothing here knows how the ribbon is built. Each evening draws a few dozen things people do and the order the
+// answers come back in. Every sentence is checked against what the venue holds, every request against what the bar
+// showed, and whenever nothing is under way the screen is checked against what this planner has been told. Then the
+// connection recovers, the person lets go of everything, and the bar, the markers, Undo, the time field and the
+// confirming are tried once more with nobody else at work: they must be where the venue is, and they must work.
+describe("evenings drawn at random", () => {
+  type Deed = "moves" | "cuts the end" | "changes the room" | "releases" | "books again" | "sets Live" | "confirms" | "puts it off" | "brings it back";
+  interface Plan {
+    readonly name: string;
+    readonly slots: () => readonly Slot[];
+    /** What the colleague may do, as often as it is listed. */
+    readonly colleague: readonly Deed[];
+    readonly confirms: boolean;
+  }
+  const PLANS: readonly Plan[] = [
+    {
+      name: "one booking", confirms: false,
+      slots: () => [slotAt(FIRST, "Hall booking", HALL, 0, 300)],
+      colleague: ["moves", "moves", "cuts the end", "sets Live"],
+    },
+    {
+      name: "one confirmed booking that changes rooms", confirms: false,
+      slots: () => [slotAt(FIRST, "Hall booking", HALL, 0, 300, "ink")],
+      colleague: ["moves", "changes the room", "cuts the end", "sets Live"],
+    },
+    {
+      name: "two rooms at the same hours", confirms: false,
+      slots: () => [slotAt(FIRST, "Hall booking", HALL, 0, 300), slotAt(SECOND, "Saloon booking", SALOON, 0, 300)],
+      colleague: ["moves", "moves", "cuts the end", "sets Live"],
+    },
+    {
+      name: "two bookings in one room", confirms: false,
+      slots: () => [slotAt(FIRST, "Afternoon booking", HALL, -300, -120), slotAt(SECOND, "Evening booking", HALL, 0, 300)],
+      colleague: ["cuts the end", "sets Live", "moves"],
+    },
+    {
+      name: "options that come and go", confirms: true,
+      slots: () => [slotAt(FIRST, "Hall option", HALL, 0, 300), slotAt(SECOND, "Saloon option", SALOON, 0, 300)],
+      colleague: ["releases", "books again", "confirms", "moves"],
+    },
+    {
+      name: "a booking put off by weeks and brought back", confirms: true,
+      slots: () => [slotAt(FIRST, "Hall booking", HALL, 0, 300)],
+      colleague: ["puts it off", "brings it back", "brings it back", "moves", "sets Live"],
+    },
+    {
+      name: "one of two bookings put off by weeks and brought back", confirms: false,
+      slots: () => [slotAt(FIRST, "Hall booking", HALL, 0, 300), slotAt(SECOND, "Saloon booking", SALOON, 0, 300)],
+      colleague: ["puts it off", "brings it back", "brings it back", "moves"],
+    },
+  ];
+
+  function drawsFrom(seed: number) {
+    let state = Math.imul(seed, 1_566_083_941) >>> 0;
+    const next = (): number => {
+      state = (state + 1_831_565_813) >>> 0;
+      let mixed = state;
+      mixed = Math.imul(mixed ^ (mixed >>> 15), mixed | 1);
+      mixed ^= mixed + Math.imul(mixed ^ (mixed >>> 7), mixed | 61);
+      return ((mixed ^ (mixed >>> 14)) >>> 0) / 4_294_967_296;
+    };
+    return {
+      chance: (odds: number): boolean => next() < odds,
+      pick: <T,>(from: readonly T[]): T => from[Math.floor(next() * from.length)] as T,
+      whole: (low: number, high: number): number => low + Math.floor(next() * (high - low + 1)),
+    };
+  }
+
+  const MOVED = /^Moved to ([0-9]{2}:[0-9]{2} – [0-9]{2}:[0-9]{2})\./u;
+  const CONFIRMED = /^Confirmed ([0-9]{2}:[0-9]{2} – [0-9]{2}:[0-9]{2})\./u;
+  /** How long the booking's own write, or its confirming, is waited for before it counts as unanswered. */
+  const GIVEN_UP_MS = COMMAND_ACK_TIMEOUT_MS + 11_000;
+  const ALL_KEYS = ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End", "PageUp", "PageDown"];
+
+  /** A booking write as the ribbon sent it, with the hours the booking had by what this planner had been told. */
+  interface Sent { readonly title: string; readonly asked: string; readonly from: string; landed: boolean }
+  /** A booking as this planner has last been told of it. */
+  interface Told { readonly startMs: number; readonly endMs: number; readonly kind: "hold" | "ink"; readonly live: boolean }
+  const hoursOf = (one: { readonly startMs: number; readonly endMs: number } | undefined): string => (one === undefined ? "" : hoursText(one.startMs, one.endMs));
+
+  async function oneEvening(seed: number, plan: Plan): Promise<{ readonly wrong: readonly string[]; readonly trace: readonly string[] }> {
+    for (const mock of [getCalendarMock, moveBookingMock, transitionBookingMock, moveMock, getPhaseGraphMock, estimatePriceMock]) mock.mockClear();
+    const draw = drawsFrom(seed);
+    const venue = openVenue(plan.slots());
+    const trace: string[] = [];
+    const wrong: string[] = [];
+    const flag = (what: string): void => { if (!wrong.includes(what)) { wrong.push(what); trace.push(`!!  ${what}`); } };
+    let weather = { readFails: draw.pick([0, 0.2, 0.6]), writeLost: draw.pick([0, 0.2, 0.5]), told: draw.pick([1, 0.6, 0.2]) };
+    const waits: readonly number[] = draw.pick([[20, 60, 150], [60, 400, 1_200], [150, 1_200, 3_000, 6_000]]);
+    trace.push(`evening ${String(seed)}, ${plan.name}: reads fail ${String(weather.readFails)}, writes lost ${String(weather.writeLost)}, told ${String(weather.told)}, waits up to ${String(waits[waits.length - 1])} ms`);
+
+    // --- the connection ---
+    const read = <T,>(snapshot: () => T, delivered: () => void = () => undefined): Promise<T> => {
+      const fails = draw.chance(weather.readFails);
+      const out = draw.pick(waits);
+      const back = draw.pick(waits);
+      return new Promise<T>((resolve, reject) => {
+        setTimeout(() => {
+          const held = fails ? null : snapshot();
+          setTimeout(() => {
+            if (held === null) { reject(offline()); return; }
+            delivered();
+            resolve(held);
+          }, back);
+        }, out);
+      });
+    };
+    /** `delivered` is told of an answer, with what refused it or null; `lost` of a write given up with no answer. */
+    const write = <T,>(what: string, run: () => T, delivered: (refusal: unknown) => void, lost: () => void = () => undefined): Promise<T> => {
+      const fate = draw.chance(weather.writeLost) ? draw.pick(["lost on the way", "lost after it landed", "never answered"] as const) : "answered";
+      const out = Math.min(draw.pick(waits), 3_000);
+      const back = draw.pick(waits);
+      trace.push(`    ${what}: ${fate}`);
+      return new Promise<T>((resolve, reject) => {
+        if (fate === "lost on the way") { setTimeout(() => { lost(); reject(offline()); }, out); return; }
+        if (fate === "never answered") setTimeout(lost, GIVEN_UP_MS - 1);
+        setTimeout(() => {
+          let answer: { readonly value: T } | { readonly error: unknown };
+          try { answer = { value: run() }; } catch (error) { answer = { error }; }
+          if (fate === "never answered") return;
+          setTimeout(() => {
+            if (fate === "lost after it landed") { lost(); reject(offline()); return; }
+            if ("error" in answer) { delivered(answer.error); reject(answer.error as Error); return; }
+            delivered(null);
+            resolve(answer.value);
+          }, back);
+        }, out);
+      });
+    };
+
+    // --- what this planner has been told, in the order things set out and came back ---
+    let order = 0;
+    const tick = (): number => { order += 1; return order; };
+    const told = new Map<string, Told>();
+    /** When the planner's own move of a booking was answered: a read that set out before it tells nothing of that booking. */
+    const ownAnswerAt = new Map<string, number>();
+    /** Bookings the last read did not show as live. */
+    const notShown = new Set<string>();
+    /** A refusal that told the booking had moved, and an own move given up with no answer, until a later read lands. */
+    let refusedAsMoved: number | null = null;
+    let ownMoveLost: number | null = null;
+    const hoursTold = (title: string): string => hoursOf(told.get(title));
+    // What the phases' reads and answers have brought, against a colleague's own marker saves (which nothing tells).
+    let moment = 0;
+    let phasesSeenAt = 0;
+    let colleagueSetAt = 0;
+    /** Every span a booking has had while it was confirmed. */
+    const confirmedHours = new Map<string, Set<string>>();
+    const rememberConfirmed = (): void => {
+      for (const one of venue.live()) {
+        if (one.kind !== "ink") continue;
+        const all = confirmedHours.get(one.title) ?? new Set<string>();
+        all.add(hoursOf(one));
+        confirmedHours.set(one.title, all);
+      }
+    };
+    rememberConfirmed();
+
+    /** Set while the person is doing something: a booking write outside it must be a time kept from the field. */
+    let acting = false;
+    const doing = (run: () => void): void => { acting = true; try { run(); } finally { acting = false; } };
+    let kept: { readonly title: string; readonly hours: string; readonly text: string } | null = null;
+    const moves: Sent[] = [];
+    const saves: { landed: boolean }[] = [];
+    const confirms: { readonly title: string; landed: boolean }[] = [];
+    const titleOf = (id: string): string => venue.slots().find((one) => one.id === id)?.title ?? "nobody's booking";
+
+    linked.phases = venue.phases();
+    getCalendarMock.mockImplementation((_venue: string, from: string, to: string, signal?: AbortSignal) => {
+      const setOut = tick();
+      let seen: readonly Slot[] = [];
+      return read(() => { seen = venue.slots(); return venue.calendar(from, to); }, () => {
+        if (signal?.aborted === true) return;
+        for (const one of seen) {
+          if (setOut < (ownAnswerAt.get(one.title) ?? 0)) continue;
+          if (one.status === "active" && one.startMs < Date.parse(to) && one.endMs > Date.parse(from)) {
+            notShown.delete(one.title);
+            told.set(one.title, { startMs: one.startMs, endMs: one.endMs, kind: one.kind, live: true });
+          } else {
+            notShown.add(one.title);
+            if (one.status !== "active") told.set(one.title, { startMs: one.startMs, endMs: one.endMs, kind: one.kind, live: false });
+          }
+        }
+        if (refusedAsMoved !== null && setOut > refusedAsMoved) refusedAsMoved = null;
+        if (ownMoveLost !== null && setOut > ownMoveLost) ownMoveLost = null;
+      });
+    });
+    getPhaseGraphMock.mockImplementation(() => {
+      let at = 0;
+      return read(() => { moment += 1; at = moment; return venue.graph(); }, () => { phasesSeenAt = Math.max(phasesSeenAt, at); });
+    });
+    moveBookingMock.mockImplementation((id: string, span: { readonly startsAt: string; readonly endsAt: string }) => {
+      const title = titleOf(id);
+      const startMs = Date.parse(span.startsAt);
+      const endMs = Date.parse(span.endsAt);
+      const sent: Sent = { title, asked: hoursText(startMs, endMs), from: hoursTold(title), landed: false };
+      moves.push(sent);
+      if (notShown.has(title)) flag("a booking write goes out for a booking the last read did not show");
+      if (refusedAsMoved !== null) {
+        flag(ownMoveLost === null
+          ? "a booking write goes out from a place a refusal has told is old"
+          : "a booking write goes out from a place a refusal has told is old, an own move being untold");
+      }
+      if (!acting) {
+        if (kept === null) flag("a booking write goes out though nobody asked for it");
+        else if (kept.title !== title || kept.hours !== sent.asked) flag("a time kept from the field is sent for another booking or at other hours");
+        kept = null;
+      }
+      refusedAsMoved = null;
+      ownMoveLost = null;
+      let kind: "hold" | "ink" = "hold";
+      return write(`${title} to ${sent.asked}`, () => {
+        if (!venue.change(id, { startMs, endMs })) throw notActive();
+        sent.landed = true;
+        kind = venue.bySlot(id)?.kind ?? "hold";
+        rememberConfirmed();
+        return {};
+      }, (refusal) => {
+        if (refusal !== null) return;
+        ownAnswerAt.set(title, tick());
+        notShown.delete(title);
+        told.set(title, { startMs, endMs, kind, live: true });
+      }, () => { ownMoveLost = tick(); });
+    });
+    moveMock.mockImplementation((_event: string, body: EventPhaseMove) => {
+      const sent = { landed: false };
+      saves.push(sent);
+      let at = 0;
+      return write("the phases", () => {
+        moment += 1;
+        at = moment;
+        const answer = venue.phaseMove(body);
+        sent.landed = true;
+        return answer;
+      }, (refusal) => {
+        phasesSeenAt = Math.max(phasesSeenAt, at);
+        if (refusal instanceof ApiError && refusal.code === "EVENT_BOOKING_MOVED") refusedAsMoved = tick();
+      });
+    });
+    transitionBookingMock.mockImplementation((id: string) => {
+      const sent = { title: titleOf(id), landed: false };
+      confirms.push(sent);
+      return write(`confirming ${sent.title}`, () => {
+        const answer = confirmSlot(venue, id);
+        sent.landed = true;
+        rememberConfirmed();
+        return answer;
+      }, () => undefined);
+    });
+
+    // --- what the person reads ---
+    const find = (id: string): HTMLElement | null => screen.queryByTestId(id);
+    /** A sentence as it appears: is it true of what the venue holds? */
+    const judge = (said: string, late: boolean): void => {
+      const save = saves[saves.length - 1];
+      const move = moves[moves.length - 1];
+      const confirm = confirms[confirms.length - 1];
+      if (said.startsWith("Phases saved.") && save?.landed !== true) flag("untrue: says the phases were saved, and they were not");
+      if (late && said.startsWith("The phases could not be saved.") && save?.landed === true) flag("untrue: says the phases could not be saved, and they were");
+      const moved = MOVED.exec(said);
+      if (moved !== null && !moves.some((one) => one.landed && one.asked === moved[1])) flag("untrue: says the booking moved, and it did not");
+      if (late && said.startsWith("The Diary could not record that change.") && move?.landed === true) {
+        // A read cannot tell a move that was put back exactly from one that never landed.
+        if (hoursTold(move.title) === move.from) trace.push("    (it landed, and the booking was then put back exactly where it was)");
+        else flag("untrue: says the move was not recorded, and it was");
+      }
+      if (late && said.startsWith("The Diary could not confirm that.") && confirm !== undefined
+        && (confirm.landed || told.get(confirm.title)?.kind === "ink")) flag("untrue: says the time stays provisional, and it is confirmed");
+      const confirmed = CONFIRMED.exec(said);
+      if (confirmed !== null && confirm !== undefined && confirmedHours.get(confirm.title)?.has(confirmed[1] ?? "") !== true) {
+        flag("untrue: says Confirmed at hours the booking never had while it was confirmed");
+      }
+    };
+    /** With nothing under way and nothing held: does the screen agree with itself, and with what has been told? */
+    const screenAgrees = (): void => {
+      const ingot = find("when-ribbon-ingot");
+      const shown = barNow();
+      if (ingot === null || shown === null || busyNow().length > 0 || ingot.classList.contains("is-active") || find("when-ribbon-confirm") !== null) return;
+      const at = told.get(shown.title);
+      if (at !== undefined && (!at.live || shown.hours !== hoursOf(at))) flag("with nothing under way, the bar does not stand where the Diary has told");
+      const said = saidNow() ?? "";
+      const moved = MOVED.exec(said)?.[1];
+      if (moved !== undefined) {
+        const mine = [...moves].reverse().find((one) => one.landed && one.asked === moved)?.title;
+        if (moved !== shown.hours || (mine !== undefined && mine !== shown.title)) {
+          flag(undoNow() === null ? "\"Moved to\" stands beside a bar it is not true of" : "Undo is offered for a move that no longer stands");
+        }
+      }
+      const confirmed = CONFIRMED.exec(said)?.[1];
+      if (confirmed !== undefined && (confirmed !== shown.hours || confirms[confirms.length - 1]?.title !== shown.title)) flag("\"Confirmed\" stands beside a bar it is not true of");
+      if (said.startsWith("The Diary could not confirm that.") && at?.kind === "ink") flag("\"The time stays provisional\" stands beside a booking told as confirmed");
+    };
+    let lastSaid: string | null = null;
+    let onBar: string | null = null;
+    const look = (when: "with the gesture" | "as time passed" = "with the gesture"): void => {
+      const title = barNow()?.title ?? null;
+      if (title !== null) {
+        if (onBar !== null && title !== onBar && venue.live().some((one) => one.title === onBar)) flag("the bar leaves a booking that is still live on the event");
+        onBar = title;
+      }
+      if (kept !== null) {
+        const field = find("when-ribbon-entry");
+        if (!(field instanceof HTMLInputElement) || field.value !== kept.text) kept = null;
+      }
+      const said = saidNow();
+      if (said !== lastSaid) {
+        lastSaid = said;
+        if (said !== null) { trace.push(`    says: ${said}`); judge(said, when === "as time passed"); }
+      }
+      screenAgrees();
+    };
+    /** The next thing that was waiting for time to pass happens, alone, and reaches the screen. */
+    const nextThing = async (): Promise<void> => {
+      if (vi.getTimerCount() === 0) return;
+      await act(async () => { await vi.advanceTimersToNextTimerAsync(); });
+      look("as time passed");
+    };
+    const aFewThings = async (most: number): Promise<void> => { for (let left = draw.whole(0, most); left > 0; left -= 1) await nextThing(); };
+
+    // --- what the person does ---
+    const press = (target: Element, key: string, more: Record<string, unknown> = {}): void => { doing(() => { fireEvent.keyDown(target, { key, code: key, ...more }); }); };
+    /** A button taken with the mouse, or with the keyboard: then it has the focus, and what it leaves must not be the page's. */
+    const pushButton = (button: HTMLElement): void => {
+      if (draw.chance(0.5)) { doing(() => { fireEvent.pointerDown(button); fireEvent.click(button); }); return; }
+      act(() => { button.focus(); });
+      press(button, "Enter");
+      doing(() => { fireEvent.click(button); });
+      const focused = document.activeElement;
+      if (find("when-ribbon-ingot") !== null && (focused === null || focused === document.body)) flag("a button pressed from the keyboard leaves the focus on the page");
+    };
+    /** The booking writes a gesture sent, against what the bar showed as it was made. */
+    const sentAsShown = (since: number, shown: ReturnType<typeof barNow>): void => {
+      const sent = moves.slice(since);
+      if (sent.length > 1) flag("one gesture sends two booking writes");
+      const one = sent[0];
+      if (one === undefined || shown === null) return;
+      if (one.title !== shown.title) flag("sent to another booking than the bar showed");
+      if (one.asked !== shown.hours) flag("sent other hours than the bar showed");
+    };
+    const answerTheMoveQuestion = (): void => {
+      if (find("when-ribbon-confirm") === null) return;
+      const answer = draw.pick(["Move it", "Move it", "Move it", "Leave it", "left open"]);
+      trace.push(`person: the question about the move: ${answer}`);
+      if (answer === "left open") return;
+      const button = screen.getByText(answer);
+      if (button instanceof HTMLButtonElement && button.disabled) { trace.push("    it waits"); return; }
+      const shown = barNow();
+      const since = moves.length;
+      pushButton(button);
+      if (answer === "Move it") sentAsShown(since, shown);
+      else if (moves.length > since) flag("\"Leave it\" sends a booking write");
+    };
+
+    let confirmAsked = "";
+    const personDeeds: Record<string, () => Promise<void> | void> = {
+      "the bar by keys": () => {
+        const ingot = find("when-ribbon-ingot");
+        if (ingot === null) return;
+        const key = draw.pick(["ArrowLeft", "ArrowRight"]);
+        const times = draw.whole(1, 3);
+        const altKey = draw.chance(0.2);
+        for (let step = 0; step < times; step += 1) press(ingot, key, { altKey });
+        const shown = barNow();
+        const since = moves.length;
+        trace.push(`person: the bar, ${key}${altKey ? " with Alt" : ""}, ${String(times)} times, and Enter at ${shown?.title ?? "-"} ${shown?.hours ?? "-"}`);
+        press(ingot, "Enter");
+        sentAsShown(since, shown);
+        answerTheMoveQuestion();
+      },
+      "the bar by hand": async () => {
+        const ingot = find("when-ribbon-ingot");
+        if (ingot === null) return;
+        const by = draw.pick([-60, -30, -10, 10, 30, 60]);
+        trace.push(`person: the bar taken by hand, ${String(by)} pixels`);
+        doing(() => { fireEvent.pointerDown(ingot, { pointerId: 7, clientX: 400 }); });
+        await aFewThings(2);
+        const held = find("when-ribbon-ingot");
+        if (held === null) return;
+        doing(() => { fireEvent.pointerMove(held, { pointerId: 7, clientX: 400 + by }); });
+        await aFewThings(2);
+        const still = find("when-ribbon-ingot");
+        if (still === null) return;
+        const shown = barNow();
+        const since = moves.length;
+        if (draw.chance(0.15)) {
+          trace.push("person: the pointer is lost, with no release");
+          const asking = find("when-ribbon-confirm") !== null;
+          doing(() => { fireEvent.lostPointerCapture(still, { pointerId: 7 }); });
+          if (moves.length > since || (!asking && find("when-ribbon-confirm") !== null)) flag("a drag whose pointer was lost is taken as let go");
+          return;
+        }
+        trace.push("person: lets the bar go");
+        doing(() => { fireEvent.pointerUp(still, { pointerId: 7, clientX: 400 + by }); });
+        if (moves.length > since && moves[since]?.title !== shown?.title) flag("sent to another booking than the bar showed");
+        answerTheMoveQuestion();
+      },
+      "a marker by keys": () => {
+        const name = draw.pick(["doors", "doors", "live", "clear-down"]);
+        const marker = find(`when-ribbon-grip-${name}`);
+        if (marker === null) return;
+        const key = draw.pick(["ArrowLeft", "ArrowRight"]);
+        for (let step = draw.whole(1, 2); step > 0; step -= 1) press(marker, key);
+        trace.push(`person: ${name}, ${key}, and Enter, the legend at ${legendNow() ?? "-"}`);
+        press(marker, "Enter");
+      },
+      "a marker by hand": async () => {
+        const name = draw.pick(["doors", "live", "clear-down"]);
+        const marker = find(`when-ribbon-grip-${name}`);
+        if (marker === null) return;
+        const by = draw.pick([-20, -10, 10, 20]);
+        trace.push(`person: ${name} taken by hand, ${String(by)} pixels`);
+        doing(() => {
+          fireEvent.pointerDown(marker, { pointerId: 8, clientX: 300 });
+          fireEvent.pointerMove(marker, { pointerId: 8, clientX: 300 + by });
+        });
+        await aFewThings(3);
+        const still = find(`when-ribbon-grip-${name}`);
+        if (still === null) return;
+        const since = saves.length;
+        if (draw.chance(0.15)) {
+          trace.push("person: the pointer is lost, with no release");
+          doing(() => { fireEvent.lostPointerCapture(still, { pointerId: 8 }); });
+          if (saves.length > since) flag("a drag whose pointer was lost is taken as let go");
+          return;
+        }
+        trace.push(`person: lets ${name} go, the legend at ${legendNow() ?? "-"}`);
+        doing(() => { fireEvent.pointerUp(still, { pointerId: 8, clientX: 300 + by }); });
+      },
+      "a hold left on the bar": () => {
+        const ingot = find("when-ribbon-ingot");
+        if (ingot === null) return;
+        trace.push("person: the bar held a quarter hour on, no Enter");
+        press(ingot, "ArrowRight");
+      },
+      "a hold left on a marker": () => {
+        const marker = find(`when-ribbon-grip-${draw.pick(["doors", "live", "clear-down"])}`);
+        if (marker === null) return;
+        trace.push("person: a marker moved a quarter hour, no Enter");
+        press(marker, draw.pick(["ArrowLeft", "ArrowRight"]));
+      },
+      "a stray key": () => {
+        const target = find(draw.pick(["when-ribbon-ingot", "when-ribbon-grip-doors", "when-ribbon-grip-clear-down"]));
+        if (target === null) return;
+        const key = draw.pick(["ArrowUp", "ArrowDown", "Home", "End", "PageUp", "PageDown"]);
+        trace.push(`person: ${key} by mistake`);
+        press(target, key);
+      },
+      "Escape": () => {
+        const ingot = find("when-ribbon-ingot");
+        if (ingot === null) return;
+        trace.push("person: Escape");
+        press(ingot, "Escape");
+      },
+      "Undo": () => {
+        const undo = undoNow();
+        if (undo === null || undo.disabled) return;
+        const shown = barNow();
+        const says = saidNow() ?? "";
+        const about = MOVED.exec(says)?.[1];
+        const mine = [...moves].reverse().find((one) => one.landed && one.asked === about);
+        const since = moves.length;
+        trace.push(`person: Undo, with "${says}" and the bar at ${shown?.title ?? "-"} ${shown?.hours ?? "-"}`);
+        pushButton(undo);
+        const sent = moves[since];
+        if (sent === undefined) return;
+        if (sent.title !== shown?.title) flag("Undo sent to another booking than the bar showed");
+        if (mine !== undefined && sent.asked !== mine.from) flag("Undo asks for other hours than the booking had before the move");
+      },
+      "a typed time": () => {
+        const field = find("when-ribbon-entry");
+        const form = field?.closest("form") ?? null;
+        if (!(field instanceof HTMLInputElement) || form === null || field.readOnly || field.disabled) return;
+        const text = draw.pick(["18:00-23:00", "19:00-22:30", "17:15-23:45"]);
+        const hours = text.replace("-", " – ");
+        const since = moves.length;
+        trace.push(`person: types ${text}, and Enter`);
+        kept = null;
+        doing(() => { fireEvent.change(field, { target: { value: text } }); fireEvent.submit(form); });
+        const sent = moves[since];
+        if (sent !== undefined && sent.asked !== hours) flag("sent other hours than were typed");
+        if (sent === undefined && field.value === text) { kept = { title: barNow()?.title ?? "", hours, text }; trace.push("    it waits in the field"); }
+        answerTheMoveQuestion();
+      },
+      "the open question": () => { answerTheMoveQuestion(); },
+      "confirming the time": () => {
+        const yes = screen.queryByText("Confirm it");
+        if (yes instanceof HTMLButtonElement) {
+          if (draw.chance(0.2)) { trace.push("person: Not yet"); pushButton(screen.getByText("Not yet")); return; }
+          if (yes.disabled) return;
+          const since = confirms.length;
+          trace.push(`person: Confirm it, asked for ${confirmAsked}, the bar on ${barNow()?.title ?? "-"}`);
+          pushButton(yes);
+          const sent = confirms[since];
+          if (sent !== undefined && sent.title !== confirmAsked) flag("confirmed another booking than the one asked about");
+          return;
+        }
+        const offered = find("when-ribbon-confirm-hold");
+        if (!(offered instanceof HTMLButtonElement) || offered.disabled) return;
+        confirmAsked = barNow()?.title ?? "";
+        trace.push(`person: Confirm this time, for ${confirmAsked}`);
+        pushButton(offered);
+      },
+    };
+    const personMay = ["the bar by keys", "the bar by keys", "the bar by hand", "a marker by keys", "a marker by keys", "a marker by hand", "a hold left on the bar",
+      "a hold left on a marker", "a stray key", "Escape", "Undo", "Undo", "a typed time", "the open question", ...(plan.confirms ? ["confirming the time", "confirming the time"] : [])];
+
+    // --- what the colleague does: always seven minutes off the quarter hours, so a booking is hardly ever put back
+    // exactly where it stood before (that case has a scene of its own) ---
+    const colleagueDoes = (): void => {
+      const deed = draw.pick(plan.colleague);
+      const all = venue.live();
+      if (deed === "books again") {
+        if (all.length > 1) return;
+        const spare = [slotAt(SECOND, "Saloon option", SALOON, 0, 300), slotAt(THIRD, "Saloon option again", SALOON, draw.whole(1, 200), 300)]
+          .find((one) => !venue.slots().some((held) => held.id === one.id));
+        if (spare === undefined) return;
+        venue.add(spare);
+        trace.push(`colleague: books ${spare.title}`);
+      } else {
+        if (all.length === 0) return;
+        const one = draw.pick(all);
+        if (deed === "moves") {
+          const by = (15 * draw.whole(-10, 10) + 7) * MIN;
+          venue.change(one.id, { startMs: one.startMs + by, endMs: one.endMs + by });
+        } else if (deed === "puts it off" || deed === "brings it back") {
+          const to = deed === "puts it off"
+            ? one.startMs + (draw.pick([8, 9, 15, 30]) * (draw.chance(0.3) ? -1 : 1) * 24 * 60 + 7) * MIN
+            : after(draw.pick([0, 0, 1, -2]) * 24 * 60 + 15 * draw.whole(-8, 8) + 7);
+          if (Math.abs(to - EVENING_START) > 80 * DAY) return;
+          venue.change(one.id, { startMs: to, endMs: to + one.endMs - one.startMs });
+        } else if (deed === "cuts the end") {
+          const endMs = one.endMs - (15 * draw.whole(1, 6) + 7) * MIN;
+          if (endMs - one.startMs < 60 * MIN) return;
+          venue.change(one.id, { endMs });
+        } else if (deed === "changes the room") {
+          venue.change(one.id, { spaceId: one.spaceId === HALL ? SALOON : HALL });
+        } else if (deed === "releases") {
+          venue.change(one.id, { status: "released" });
+        } else if (deed === "confirms") {
+          if (one.kind === "ink") return;
+          venue.change(one.id, { kind: "ink" });
+        } else {
+          const arrival = venue.keyed("arrival");
+          if (arrival === undefined || arrival.startsAt === null) return;
+          moment += 1;
+          colleagueSetAt = moment;
+          venue.setPhase(arrival.id, { durationMinutes: arrival.durationMinutes + draw.whole(1, 13) });
+          trace.push("colleague: sets Live from another planner");
+          return;
+        }
+        rememberConfirmed();
+        const now = venue.slots().find((held) => held.id === one.id);
+        trace.push(`colleague: ${deed}: ${one.title}, now ${now === undefined ? "-" : `${dayOf(now.startMs)} ${hoursOf(now)} ${now.status} ${now.kind}`}`);
+      }
+      if (!draw.chance(weather.told)) { trace.push("    nobody is told"); return; }
+      setTimeout(() => { live.refetch?.(); }, draw.pick(waits));
+    };
+
+    // --- the evening ---
+    const untilNothingWaits = async (): Promise<void> => {
+      for (let left = 500; left > 0 && vi.getTimerCount() > 0; left -= 1) await nextThing();
+      if (vi.getTimerCount() > 0) flag(`never at rest: ${busyNow().join(", ")}`);
+      look("as time passed");
+    };
+    /** Escape for an hour held on the bar or a marker, and no to every question; Escape again for what a question hid. */
+    const letGoOfEverything = (): void => {
+      for (let round = 2; round > 0; round -= 1) {
+        const ingot = find("when-ribbon-ingot");
+        for (let left = 3; left > 0 && ingot !== null; left -= 1) press(ingot, "Escape");
+        for (const no of ["Leave it", "Not yet"]) { const button = screen.queryByText(no); if (button !== null) doing(() => { fireEvent.click(button); }); }
+      }
+    };
+    const tellAgain = async (): Promise<void> => { act(() => { live.refetch?.(); }); await untilNothingWaits(); };
+
+    renderRibbon();
+    for (let left = 60; left > 0 && find("when-ribbon-ingot") === null; left -= 1) {
+      if (vi.getTimerCount() === 0) act(() => { live.refetch?.(); });
+      await nextThing();
+    }
+    let passedOn = 0;
+    const planner = registerKeyBindings([{ keys: ALL_KEYS.map((code) => ({ code })), run: () => { passedOn += 1; } }]);
+    try {
+      for (let left = draw.whole(8, 22); left > 0; left -= 1) {
+        if (draw.chance(0.7)) {
+          const deed = draw.pick(personMay);
+          await personDeeds[deed]?.();
+        } else {
+          colleagueDoes();
+        }
+        look();
+        await aFewThings(5);
+      }
+
+      // --- the connection comes back, the person lets go of everything, and the planner is told once more ---
+      trace.push("the connection comes back");
+      weather = { readFails: 0, writeLost: 0, told: 1 };
+      letGoOfEverything();
+      await tellAgain();
+      // A time kept in the field may have been done meanwhile, or have asked its question.
+      letGoOfEverything();
+      await tellAgain();
+
+      const all = venue.live();
+      const shown = barNow();
+      const one = all.find((held) => held.title === shown?.title);
+      if (all.length === 0) {
+        if (shown !== null) flag("shows a booking that is gone");
+      } else if (shown === null) {
+        flag("shows no booking though one is live");
+      } else if (one === undefined) {
+        flag("shows a booking that is not live");
+      } else {
+        trace.push(`at rest: the bar at ${shown.title} ${dayNow() ?? "-"} ${shown.hours}, the legend at ${legendNow() ?? "-"}`);
+        if (shown.hours !== hoursOf(one)) flag("the bar is not where the booking stands");
+        if (dayNow() !== dayOf(one.startMs)) flag("the strip shows another day than the booking's");
+        if (busyNow().length > 0) flag(`busy though nothing is out: ${busyNow().join(", ")}`);
+        const untold = colleagueSetAt > phasesSeenAt;
+        if (legendNow() !== venue.legendFor(one) && !untold) {
+          trace.push(`    saved: ${venue.legendFor(one)}`);
+          flag("the markers do not show what is saved");
+        }
+        await theControlsWork(one);
+      }
+      if (passedOn > 0) flag("a key pressed on the ribbon reached the planner");
+    } finally {
+      planner();
+      cleanup();
+    }
+    return { wrong, trace };
+
+    /** With nobody else at work and nothing lost: Doors, the bar, its Undo, a typed time and the confirming each do what they say. */
+    async function theControlsWork(one: Slot): Promise<void> {
+      const now = (): Slot | undefined => venue.bySlot(one.id);
+      const yesToTheMove = (): void => { const yes = screen.queryByText("Move it"); if (yes !== null) doing(() => { fireEvent.click(yes); }); };
+
+      // Doors. The first touch may only read the phases, when they are not known.
+      for (let tries = 2; tries > 0; tries -= 1) {
+        const doors = find("when-ribbon-grip-doors");
+        if (doors === null) { flag("no marker to take"); break; }
+        const stands = legendNow();
+        const since = saves.length;
+        press(doors, "ArrowLeft");
+        if (legendNow() === stands) press(doors, "ArrowRight");
+        const moved = legendNow() !== stands;
+        trace.push(`person: Doors once more, the legend at ${legendNow() ?? "-"}`);
+        press(doors, "Enter");
+        await untilNothingWaits();
+        if (!moved) continue;
+        const sent = saves[since];
+        if (sent?.landed === true) {
+          const stood = now();
+          if (stood !== undefined && legendNow() !== venue.legendFor(stood)) flag("after a saved marker the legend is not what is saved");
+          break;
+        }
+        if (sent !== undefined) { if (tries === 1) flag("a marker move is refused twice with nobody else at work"); continue; }
+        // Nothing was sent: right only while the arrival is another booking's of this event.
+        const arrival = venue.keyed("arrival");
+        const span = arrival === undefined ? null : venue.phaseSpan(arrival);
+        const others = venue.live().filter((other) => other.id !== one.id);
+        const elsewhere = arrival !== undefined && arrival.spaceId !== null && arrival.spaceId !== one.spaceId;
+        const theirs = elsewhere
+          ? others.some((other) => other.spaceId === arrival.spaceId)
+          : span !== null && !bookingHoldsPhase(one, span) && others.some((other) => bookingHoldsPhase(other, span));
+        if (!theirs) flag("dead end: Doors cannot be set, though no other booking of the event has its arrival");
+        break;
+      }
+
+      // Two confirmed bookings in one room are walls to each other: the bar may rightly stay.
+      if (one.kind === "ink" && venue.live().some((other) => other.id !== one.id && other.spaceId === one.spaceId && other.kind === "ink")) return;
+
+      const from = now();
+      const bar = find("when-ribbon-ingot");
+      if (from === undefined || bar === null) { flag("no bar to take"); return; }
+      trace.push("person: the bar once more, a quarter hour on");
+      press(bar, "ArrowRight");
+      press(bar, "Enter");
+      yesToTheMove();
+      await untilNothingWaits();
+      const stepped = now();
+      const on = (stepped?.startMs ?? 0) - from.startMs;
+      if (stepped === undefined || on <= 0 || on > 23 * MIN || stepped.startMs % (15 * MIN) !== 0 || stepped.endMs - stepped.startMs !== from.endMs - from.startMs) {
+        flag("the bar does not move its booking on to the next quarter hour");
+      }
+      if (barNow()?.hours !== hoursOf(stepped)) flag("after a move the bar is not where the booking stands");
+      if (!(saidNow() ?? "").startsWith(`Moved to ${hoursOf(stepped)}.`)) flag("a move that landed is not told as made");
+
+      const undo = undoNow();
+      if (undo === null || undo.disabled) {
+        flag("no Undo after a move at rest");
+      } else {
+        trace.push("person: Undo once more");
+        doing(() => { fireEvent.click(undo); });
+        await untilNothingWaits();
+        const back = now();
+        if (back?.startMs !== from.startMs || back.endMs !== from.endMs) flag("Undo does not put the booking back where it stood");
+        if (barNow()?.hours !== hoursOf(back)) flag("after Undo the bar is not where the booking stands");
+      }
+
+      const field = find("when-ribbon-entry");
+      const form = field?.closest("form") ?? null;
+      if (!(field instanceof HTMLInputElement) || form === null) { flag("no field to type a time in"); return; }
+      const text = hoursOf(now()) === "19:00 – 22:30" ? "18:00-23:00" : "19:00-22:30";
+      trace.push(`person: types ${text} once more`);
+      doing(() => { fireEvent.change(field, { target: { value: text } }); fireEvent.submit(form); });
+      yesToTheMove();
+      await untilNothingWaits();
+      if (hoursOf(now()) !== text.replace("-", " – ")) flag("a typed time at rest does not move the booking there");
+      if (barNow()?.hours !== hoursOf(now())) flag("after a typed time the bar is not where the booking stands");
+
+      if (!plan.confirms) return;
+      const offered = find("when-ribbon-confirm-hold");
+      if (now()?.kind !== "hold") { if (offered !== null) flag("a confirmed time is offered to be confirmed"); return; }
+      if (!(offered instanceof HTMLButtonElement) || offered.disabled) { flag("a provisional time at rest is not offered to be confirmed"); return; }
+      trace.push("person: Confirm this time, and Confirm it, once more");
+      doing(() => { fireEvent.click(offered); });
+      doing(() => { fireEvent.click(screen.getByText("Confirm it")); });
+      await untilNothingWaits();
+      if (now()?.kind !== "ink") flag("a time confirmed at rest is not confirmed");
+      if (saidNow() !== `Confirmed ${hoursOf(now())}.`) flag("a confirming that landed is not told as made");
+    }
+  }
+
+  beforeEach(() => {
+    getCalendarMock.mockReset();
+    moveBookingMock.mockReset();
+    transitionBookingMock.mockReset();
+    estimatePriceMock.mockResolvedValue({ lineItems: [], subtotal: 0, modifiers: [], total: 0, currency: "GBP" });
+    live.refetch = null;
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    // The bar lands at once, as for a person who asks for less motion: its spring is the model's own business.
+    vi.stubGlobal("requestAnimationFrame", undefined);
+  });
+  afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); });
+
+  const named = process.env.LAB_EVENINGS_PLAN ?? "one booking";
+  /** This file's share of the evenings, by the number in its name: each share draws from seeds of its own. */
+  const share = Number(/evenings-([0-9]+)\.test/u.exec(import.meta.url)?.[1] ?? "1");
+  const firstSeed = Number(process.env.LAB_EVENINGS_FROM ?? "1") + (share - 1) * 1_000_000;
+  /** Real seconds after which no further evening is begun. */
+  const atMost = Number(process.env.LAB_EVENINGS_SECONDS ?? "420");
+
+  it(`${named}: evenings end with the ribbon true, at rest and working`, async () => {
+    const plan = PLANS.find((one) => one.name === named);
+    if (plan === undefined) throw new Error(`no such plan: ${named}`);
+    const kinds: Record<string, { evenings: number; seeds: number[] }> = {};
+    let written = 0;
+    let done = 0;
+    const begun = performance.now();
+    for (let seed = firstSeed; performance.now() - begun < atMost * 1_000; seed += 1) {
+      done += 1;
+      let result: { readonly wrong: readonly string[]; readonly trace: readonly string[] };
+      try {
+        result = await oneEvening(seed, plan);
+      } catch (error) {
+        cleanup();
+        result = { wrong: [`the evening itself failed: ${error instanceof Error ? error.message.slice(0, 200) : String(error)}`], trace: [error instanceof Error ? (error.stack ?? "").slice(0, 900) : ""] };
+      }
+      vi.clearAllTimers();
+      for (const what of result.wrong) {
+        const kind = (kinds[what] ??= { evenings: 0, seeds: [] });
+        kind.evenings += 1;
+        if (kind.seeds.length < 12) kind.seeds.push(seed);
+        // The first few evenings of each kind are kept whole.
+        if (kind.evenings <= 3 && written < 40) { written += 1; note("evening", { plan: plan.name, seed, what, trace: result.trace }); }
+      }
+    }
+    const seconds = Math.round((performance.now() - begun) / 1_000);
+    note("evenings", { plan: plan.name, from: firstSeed, done, seconds, kinds });
+    console.log(JSON.stringify({ plan: plan.name, from: firstSeed, done, seconds, kinds }, null, 1));
+    expect(done).toBeGreaterThan(20);
+    expect(kinds).toEqual({});
+  }, 1_500_000);
+});
