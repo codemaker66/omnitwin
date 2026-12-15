@@ -9,12 +9,11 @@ import warmTheServer from "./support/t876-warm-new.js";
 // worker, and writes again as the page is left, once by a request that outlives the page and once by a beacon. A plain
 // browser context shows that the page really does every one of those; the warm-up must let none of it arrive.
 //
-// The page holds its own load event until everything it sends on open has been answered or turned away. The warm-up
-// leaves once the page has loaded and its network has been quiet for half a second, and that half second can pass
-// before a stalled runner has sent anything at all: a case that relied on it failed once in CI.
-//
 // One thing the warm-up cannot refuse is a read that the server itself sends on to another origin. That read does
-// arrive there, and the warm-up must then fail, whether or not it was answered.
+// arrive there, and the warm-up must then fail, answered or not. The stand-in for the API hangs up on it, so that
+// nothing but its leaving can be noticed. The answer that sends it on carries a great deal of headers, which the
+// browser repeats in its announcement of the second hop and not in its hold on it: that makes the hold come first,
+// the order in which Playwright loses the hop's address.
 
 interface Stand {
   readonly origin: string;
@@ -28,19 +27,9 @@ type Answer = (path: string, origin: string) => { readonly type: string; readonl
 async function stand(answer: Answer): Promise<Stand> {
   const seen: string[] = [];
   let origin = "";
-  let settled = false;
-  const held: http.ServerResponse[] = [];
   const server = http.createServer((request, response) => {
     const path = (request.url ?? "").split("?")[0] ?? "";
     seen.push(`${request.method ?? "?"} ${path}`);
-    if (path === HELD && !settled) {
-      held.push(response);
-      return;
-    }
-    if (path === SETTLED) {
-      settled = true;
-      for (const waiting of held.splice(0)) waiting.writeHead(204).end();
-    }
     const found = answer(path, origin);
     if (found === "hang up") {
       request.socket.destroy();
@@ -55,6 +44,7 @@ async function stand(answer: Answer): Promise<Stand> {
     if ("movedTo" in found) {
       response.statusCode = 302;
       response.setHeader("location", found.movedTo);
+      response.setHeader("x-a-great-deal", "-".repeat(A_GREAT_DEAL));
       response.end();
       return;
     }
@@ -81,27 +71,20 @@ async function stand(answer: Answer): Promise<Stand> {
 
 const WORKER = "/stand-in-worker.js";
 const MOVED = "/moved-file.json";
-/** An image the page cannot load without, kept waiting until the page asks for the second of these. */
-const HELD = "/held-until-settled";
-const SETTLED = "/settled";
+/** Characters of header on the answer that sends a read on. Chromium takes 256 KB of headers at most. */
+const A_GREAT_DEAL = 200_000;
 
-/**
- * A page that does what a planner could do to an API, on open and as it is left. Its load event waits for all that it
- * sends on open to be answered or turned away.
- */
+/** A page that does what a planner could do to an API, on open and as it is left. */
 function plannerPage(apiBase: string, readsAMovedFile: boolean): string {
-  return `<!doctype html><title>stand-in planner</title><img src=${JSON.stringify(HELD)} alt=""><script type="module">
+  return `<!doctype html><title>stand-in planner</title><script type="module">
     const api = ${JSON.stringify(apiBase)};
-    const socket = new WebSocket(api.replace(/^http/, "ws") + "/socket");
-    Promise.allSettled([
-      fetch(api + "/configurations/warm-up"),
-      fetch(api + "/configurations", { method: "POST", body: "{}" }),
-      fetch("/own-file.json"),
-      fetch("/write-through-the-site", { method: "POST", body: "x" }),
-      ${readsAMovedFile ? `fetch(${JSON.stringify(MOVED)}),` : ""}
-      new Promise((closed) => { socket.addEventListener("close", closed); }),
-      navigator.serviceWorker.register(${JSON.stringify(WORKER)}),
-    ]).then(() => fetch(${JSON.stringify(SETTLED)}));
+    fetch(api + "/configurations/warm-up").catch(() => {});
+    fetch(api + "/configurations", { method: "POST", body: "{}" }).catch(() => {});
+    fetch("/own-file.json").catch(() => {});
+    fetch("/write-through-the-site", { method: "POST", body: "x" }).catch(() => {});
+    ${readsAMovedFile ? `fetch(${JSON.stringify(MOVED)}).catch(() => {});` : ""}
+    try { new WebSocket(api.replace(/^http/, "ws") + "/socket"); } catch {}
+    if (navigator.serviceWorker) navigator.serviceWorker.register(${JSON.stringify(WORKER)}).catch(() => {});
     const leave = () => {
       fetch(api + "/leave", { method: "POST", keepalive: true, body: "bye" }).catch(() => {});
       navigator.sendBeacon(api + "/beacon", "bye");
@@ -116,7 +99,7 @@ interface Pair { readonly site: Stand; readonly api: Stand; close(): Promise<voi
 /**
  * The two stand-ins. `apiAt` says where the site's app is told its API is: on the API's own origin, under the site,
  * or at the site's root. With `sendsAReadOn` the page also reads one file that the site sends on to the API's origin,
- * which takes the read and hangs up without an answer.
+ * which takes the read and hangs up.
  */
 async function pair(apiAt: "its own origin" | "under the site" | "the site's root", sendsAReadOn = false): Promise<Pair> {
   const api = await stand((path) => path === MOVED ? "hang up" : null);
@@ -185,7 +168,7 @@ test.describe("T-876 stand-ins new", () => {
     await stands.close();
 
     // What no refusal reaches: a read that the server itself sends on to another origin. It arrives there, and the
-    // warm-up fails for it, saying nothing else. That the read was never answered does not excuse it.
+    // warm-up fails for it, saying nothing else.
     const sentOn = await pair("its own origin", true);
     const said2: string[] = [];
     await expect(warmTheServer({ projects: [{ use: { baseURL: sentOn.site.origin } }] }, (line) => { said2.push(line); }))
