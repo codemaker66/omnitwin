@@ -775,8 +775,8 @@ describe.skipIf(target === undefined)("dietary note retention on migrated Postgr
    *  and closes one that asks to begin a transaction for as long as `state.refusing`. All else passes unchanged. */
   async function pooler(): Promise<{ url: string; state: { refusing: boolean; refused: number }; close: () => Promise<void> }> {
     if (target === undefined) throw new Error("Explicit test database required");
-    const url = new URL(target);
-    const database = { host: url.hostname, port: Number(url.port) };
+    // The only address the check at the top of this file lets through.
+    const database = { host: "127.0.0.1", port: 55477 };
     const state = { refusing: true, refused: 0 };
     const open = new Set<Socket>();
     const listener = createServer((near) => {
@@ -799,6 +799,7 @@ describe.skipIf(target === undefined)("dietary note retention on migrated Postgr
     await new Promise<void>((resolve) => { listener.listen(0, database.host, () => { resolve(); }); });
     const address = listener.address();
     if (address === null || typeof address === "string") throw new Error("the pooler has no port");
+    const url = new URL(target);
     url.port = String(address.port);
     return { url: url.href, state, close: async () => {
       for (const socket of open) socket.destroy();
