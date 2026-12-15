@@ -1,0 +1,129 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "near",
+     "tests": "near.txt",
+     "workers": 4
+    },
+    {
+     "name": "eslint",
+     "dir": "packages/web",
+     "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/pages/EditorPage.tsx src/stores/editor-store.ts src/__tests__/EditorPage.load-failure.test.tsx src/__tests__/EditorPage.load-failure-bridge.test.tsx src/__tests__/EditorPage.arrival-curtain.test.tsx src/__tests__/EditorPage.startup-requests.test.tsx src/__tests__/EditorPage.sign-in-claim.test.tsx src/__tests__/editor-store.test.ts"
+    },
+    {
+     "name": "web-typecheck",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/web typecheck"
+    },
+    {
+     "name": "listening-typecheck",
+     "dir": ".",
+     "run": "node packages/web/node_modules/typescript/bin/tsc -p tools/set-down-listening/tsconfig.json"
+    },
+    {
+     "name": "listening-eslint",
+     "dir": ".",
+     "run": "pnpm exec eslint tools/set-down-listening/page.ts"
+    }
+   ],
+   "faults": {
+    "against": "against.txt",
+    "workers": 4,
+    "names": [
+     "no-new-flag",
+     "replace-not-push",
+     "new-plan-button-does-nothing",
+     "sign-in-always",
+     "sign-in-never",
+     "sign-in-returns-without-the-search",
+     "sign-in-returns-to-the-planner",
+     "try-again-does-nothing",
+     "try-again-as-a-guest",
+     "keyboard-not-returned-after-try-again",
+     "keyboard-taken-on-arrival",
+     "try-again-mark-names-no-plan"
+    ]
+   }
+  },
+  "2": {
+   "steps": [
+    {
+     "name": "wide",
+     "tests": "wide.txt",
+     "workers": 4
+    }
+   ],
+   "faults": {
+    "against": "against.txt",
+    "workers": 4,
+    "names": [
+     "try-again-mark-never-spent",
+     "heading-cannot-take-the-keyboard",
+     "the-requests-own-words",
+     "ignore-offline",
+     "link-words-always",
+     "was-open-always",
+     "heading-always-open"
+    ]
+   }
+  },
+  "3": {
+   "faults": {
+    "against": "against.txt",
+    "workers": 4,
+    "names": [
+     "another-account-to-everyone",
+     "another-account-when-open",
+     "no-another-account-words",
+     "sign-in-words-always",
+     "no-sign-in-words",
+     "any-failure-shown",
+     "failure-shown-while-loading",
+     "failed-before-sign-in-known",
+     "sign-in-change-not-pending",
+     "auth-loading-not-pending",
+     "sign-in-wait-never-ends",
+     "sign-in-wait-halved",
+     "overdue-never-reset",
+     "old-failure-shown-first",
+     "read-never-noted-as-begun",
+     "read-noted-as-begun-for-good",
+     "open-plan-never-read-again",
+     "reload-due-not-pending",
+     "reload-due-before-the-sign-in-is-known",
+     "reload-due-on-any-return"
+    ]
+   }
+  },
+  "4": {
+   "faults": {
+    "against": "against.txt",
+    "workers": 4,
+    "names": [
+     "failed-plan-claimed-at-once",
+     "plan-claimed-while-being-read",
+     "screen-without-the-curtain-lift",
+     "failure-does-not-dismiss-the-curtain",
+     "no-revert",
+     "unsaved-flag-left",
+     "history-kept",
+     "clash-left-standing",
+     "told-the-room",
+     "gestures-not-sealed",
+     "recorder-left-deaf",
+     "drag-left-current",
+     "save-in-flight-not-spared",
+     "other-layouts-note-dropped",
+     "failure-not-recorded",
+     "failure-recorded-as-signed-in",
+     "failure-kept-into-the-next-read",
+     "failure-kept-into-a-new-plan",
+     "no-syncing-guard",
+     "echoes-every-copy"
+    ]
+   }
+  }
+ }
+}

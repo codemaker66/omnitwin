@@ -1,0 +1,100 @@
+// Planner checks lab: runs one part of plan.json on a hosted runner. Never anywhere else, because putting the
+// checkout back after a planted fault discards every change under packages/.
+//   node .checks-lab/run.mjs <part>
+// plan.json: { "parts": { "<n>": { "steps": [ ... ], "faults": { "against": "<list file>", "names": [ ... ] } } } }
+//   a step is { "name", "dir", "run" } (a command line) or { "name", "tests": "<list file>", "workers": <n> }
+//   (a Vitest run of the files named there, relative to packages/web, with a JSON report).
+// faults.json: { "<name>": { "file": "<path from the root>", "from": "<exact text, found once>", "to": "<text>" } }
+// Writes to $LAB_OUT: results-<part>.txt (one line per step and per fault), a log for each, and the JSON reports.
+// A fault's line reads "<name> killed <failed> of <ran>: <first cases>", "<name> SURVIVED <ran>" or "<name> unclear
+// <why>", after a control line for the same files with nothing planted.
+import { spawnSync } from "node:child_process";
+import { appendFileSync, closeSync, existsSync, openSync, readFileSync, writeFileSync } from "node:fs";
+import { join, resolve } from "node:path";
+
+if (process.env.GITHUB_ACTIONS !== "true") { console.log("this runs only on a hosted runner"); process.exit(4); }
+const part = process.argv[2] ?? "";
+const OUT = process.env.LAB_OUT ?? "";
+const ROOT = process.cwd();
+const WEB = join(ROOT, "packages", "web");
+const plan = JSON.parse(readFileSync(".checks-lab/plan.json", "utf8"));
+const mine = plan.parts[part];
+const results = join(OUT, `results-${part}.txt`);
+writeFileSync(results, "");
+const say = (line) => { console.log(line); appendFileSync(results, `${line}\n`); };
+if (mine === undefined) { say(`part ${part}: nothing to do`); process.exit(0); }
+
+const listed = (file) => readFileSync(join(".checks-lab", file), "utf8").split("\n").map((line) => line.trim()).filter((line) => line !== "");
+
+/** Runs a command with its output in a log file. Returns its exit status. */
+function run(command, args, cwd, log) {
+  const out = openSync(join(OUT, log), "w");
+  const done = spawnSync(command, args, { cwd, stdio: ["ignore", out, out], env: { ...process.env, TZ: "UTC" } });
+  closeSync(out);
+  return done.status ?? 1;
+}
+
+/** Vitest over the files given. Returns { status, ran, failed, other, files, first }. */
+function vitest(files, name, workers) {
+  const report = join(OUT, `${name}.json`);
+  const status = run(process.execPath, ["node_modules/vitest/vitest.mjs", "run", ...files, `--maxWorkers=${String(workers)}`, "--reporter=default", "--reporter=json", `--outputFile.json=${report}`], WEB, `${name}.log`);
+  if (!existsSync(report)) return { status, ran: 0, failed: 0, other: 0, files: 0, first: "no report was written" };
+  const suites = JSON.parse(readFileSync(report, "utf8")).testResults ?? [];
+  const cases = suites.flatMap((suite) => suite.assertionResults ?? []);
+  const bad = cases.filter((one) => one.status === "failed");
+  return {
+    status, ran: cases.length, failed: bad.length, other: cases.filter((one) => one.status !== "passed" && one.status !== "failed").length,
+    files: suites.filter((suite) => (suite.assertionResults ?? []).length > 0).length,
+    first: bad.map((one) => one.fullName.slice(0, 90)).slice(0, 3).join(" | "),
+  };
+}
+
+const git = (...args) => spawnSync("git", args, { cwd: ROOT, encoding: "utf8" });
+const changed = () => git("status", "--porcelain", "--", "packages").stdout.trim();
+const putBack = () => { git("checkout", "--quiet", "--", "packages"); };
+
+say(`commit ${git("rev-parse", "HEAD").stdout.trim()} on ${process.env.RUNNER_OS ?? "?"} ${process.env.RUNNER_ARCH ?? "?"}, Node ${process.version}`);
+let worst = 0;
+for (const step of mine.steps ?? []) {
+  const began = Date.now();
+  const took = () => `${String(Math.round((Date.now() - began) / 1000))} s`;
+  if (step.tests !== undefined) {
+    const files = listed(step.tests);
+    const r = vitest(files, step.name, step.workers ?? 4);
+    say(`${step.name} exit=${String(r.status)}: ${String(r.files)} files of ${String(files.length)} asked, ${String(r.ran)} cases: ${String(r.ran - r.failed - r.other)} passed, ${String(r.failed)} failed, ${String(r.other)} other (${took()})${r.first === "" ? "" : ` ${r.first}`}`);
+    if (r.status !== 0 || r.files !== files.length) worst = 1;
+  } else {
+    const status = run("bash", ["-c", step.run], resolve(ROOT, step.dir ?? "."), `${step.name}.log`);
+    say(`${step.name} exit=${String(status)} (${took()})`);
+    if (status !== 0) worst = 1;
+  }
+}
+
+if (mine.faults !== undefined) {
+  const against = listed(mine.faults.against);
+  const faults = JSON.parse(readFileSync(".checks-lab/faults.json", "utf8"));
+  const workers = mine.faults.workers ?? 4;
+  const control = vitest(against, `control-${part}`, workers);
+  if (control.status !== 0 || control.failed > 0 || control.ran === 0) {
+    say(`control FAILED: ${String(control.ran)} ran, ${String(control.failed)} failed ${control.first}`);
+    process.exit(1);
+  }
+  say(`control passed ${String(control.ran)}`);
+  for (const name of mine.faults.names) {
+    const fault = faults[name];
+    if (fault === undefined) { say(`${name} unclear no fault of that name`); worst = 1; continue; }
+    const path = join(ROOT, fault.file);
+    const text = readFileSync(path, "utf8");
+    const at = text.indexOf(fault.from);
+    if (at < 0 || text.indexOf(fault.from, at + 1) >= 0) { say(`${name} unclear the text to change is ${at < 0 ? "not found" : "found more than once"}`); worst = 1; continue; }
+    writeFileSync(path, text.slice(0, at) + fault.to + text.slice(at + fault.from.length));
+    if (changed() === "") { say(`${name} unclear nothing changed`); worst = 1; continue; }
+    const r = vitest(against, `fault-${name}`, workers);
+    putBack();
+    if (r.ran === 0) { say(`${name} unclear ${r.first}`); worst = 1; } else if (r.failed > 0) say(`${name} killed ${String(r.failed)} of ${String(r.ran)}: ${r.first}`);
+    else say(`${name} SURVIVED ${String(r.ran)}`);
+    if (changed() !== "") { say("!!! the checkout could not be put back: stopped"); process.exit(1); }
+  }
+}
+say(`part ${part} done`);
+process.exit(worst);

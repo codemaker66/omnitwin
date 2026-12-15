@@ -1,0 +1,7 @@
+src/__tests__/EditorPage.load-failure.test.tsx
+src/__tests__/EditorPage.load-failure-bridge.test.tsx
+src/__tests__/EditorPage.arrival-curtain.test.tsx
+src/__tests__/EditorPage.room-switch.test.tsx
+src/__tests__/EditorPage.sign-in-claim.test.tsx
+src/__tests__/editor-store.test.ts
+src/__tests__/editor-bridge.test.ts

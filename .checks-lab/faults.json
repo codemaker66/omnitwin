@@ -1,0 +1,297 @@
+{
+ "no-new-flag": {
+  "file": "packages/web/src/pages/EditorPage.tsx",
+  "from": "  const startNewPlan = (): void => { void navigate({ pathname: \"/plan\", search: \"?new=1\" }); };",
+  "to": "  const startNewPlan = (): void => { void navigate({ pathname: \"/plan\", search: \"\" }); };"
+ },
+ "replace-not-push": {
+  "file": "packages/web/src/pages/EditorPage.tsx",
+  "from": "  const startNewPlan = (): void => { void navigate({ pathname: \"/plan\", search: \"?new=1\" }); };",
+  "to": "  const startNewPlan = (): void => { void navigate({ pathname: \"/plan\", search: \"?new=1\" }, { replace: true }); };"
+ },
+ "new-plan-button-does-nothing": {
+  "file": "packages/web/src/pages/EditorPage.tsx",
+  "from": "  const startNewPlan = (): void => { void navigate({ pathname: \"/plan\", search: \"?new=1\" }); };",
+  "to": "  const startNewPlan = (): void => { void navigate; };"
+ },
+ "sign-in-always": {
+  "file": "packages/web/src/pages/EditorPage.tsx",
+  "from": "          {signInKnown && !signedIn && (",
+  "to": "          {(signInKnown || !signInKnown) && ("
+ },
+ "sign-in-never": {
+  "file": "packages/web/src/pages/EditorPage.tsx",
+  "from": "          {signInKnown && !signedIn && (",
+  "to": "          {signInKnown && !signInKnown && ("
+ },
+ "sign-in-returns-without-the-search": {
+  "file": "packages/web/src/pages/EditorPage.tsx",
+  "from": "  const planAddress = location.pathname + location.search + location.hash;",
+  "to": "  const planAddress = location.pathname;"
+ },
+ "sign-in-returns-to-the-planner": {
+  "file": "packages/web/src/pages/EditorPage.tsx",
+  "from": "  const planAddress = location.pathname + location.search + location.hash;",
+  "to": "  const planAddress = \"/plan\";"
+ },
+ "try-again-does-nothing": {
+  "file": "packages/web/src/pages/EditorPage.tsx",
+  "from": "    void useEditorStore.getState().loadConfiguration(planId, useAuthStore.getState().isAuthenticated);",
+  "to": "    void planId;"
+ },
+ "try-again-as-a-guest": {
+  "file": "packages/web/src/pages/EditorPage.tsx",
+  "from": "    void useEditorStore.getState().loadConfiguration(planId, useAuthStore.getState().isAuthenticated);",
+  "to": "    void useEditorStore.getState().loadConfiguration(planId, false);"
+ },
+ "keyboard-not-returned-after-try-again": {
+  "file": "packages/web/src/pages/EditorPage.tsx",
+  "from": "  const tryAgain = (): void => {\n    triedAgain.current = planId;\n    void useEditorStore.getState().loadConfiguration(planId, useAuthStore.getState().isAuthenticated);",
+  "to": "  const tryAgain = (): void => {\n    void useEditorStore.getState().loadConfiguration(planId, useAuthStore.getState().isAuthenticated);"
+ },
+ "keyboard-taken-on-arrival": {
+  "file": "packages/web/src/pages/EditorPage.tsx",
+  "from": "    if (triedAgain.current === planId) heading.current?.focus();",
+  "to": "    heading.current?.focus();"
+ },
+ "try-again-mark-names-no-plan": {
+  "file": "packages/web/src/pages/EditorPage.tsx",
+  "from": "    if (triedAgain.current === planId) heading.current?.focus();",
+  "to": "    if (triedAgain.current !== null) heading.current?.focus();"
+ },
+ "try-again-mark-never-spent": {
+  "file": "packages/web/src/pages/EditorPage.tsx",
+  "from": "    if (failedHere === null && !isLoading && !requestedConfigIsPending) triedAgain.current = null;",
+  "to": "    void failedHere;"
+ },
+ "heading-cannot-take-the-keyboard": {
+  "file": "packages/web/src/pages/EditorPage.tsx",
+  "from": "        <h1 ref={heading} tabIndex={-1}>{wasOpen ? \"This plan would not load again\" : \"This plan would not open\"}</h1>",
+  "to": "        <h1 ref={heading}>{wasOpen ? \"This plan would not load again\" : \"This plan would not open\"}</h1>"
+ },
+ "the-requests-own-words": {
+  "file": "packages/web/src/pages/EditorPage.tsx",
+  "from": "        <p>{planLoadFailureWords({ online, signInKnown, signedIn, ownPlansOnly, wasOpen })}</p>",
+  "to": "        <p>{useEditorStore.getState().error}</p>"
+ },
+ "ignore-offline": {
+  "file": "packages/web/src/pages/EditorPage.tsx",
+  "from": "  if (!online) return \"This device is offline. Try again once it is back online.\";",
+  "to": "  if (!online && online) return \"This device is offline. Try again once it is back online.\";"
+ },
+ "link-words-always": {
+  "file": "packages/web/src/pages/EditorPage.tsx",
+  "from": "  const first = wasOpen ? \"Check your connection, then try again.\" : \"Check the link and your connection, then try again.\";",
+  "to": "  const first = wasOpen && !wasOpen ? \"Check your connection, then try again.\" : \"Check the link and your connection, then try again.\";"
+ },
+ "was-open-always": {
+  "file": "packages/web/src/pages/EditorPage.tsx",
+  "from": "  const wasOpen = useEditorStore((s) => s.configId === planId);",
+  "to": "  const wasOpen = useEditorStore((s) => s.configId === planId || s.configId !== planId);"
+ },
+ "heading-always-open": {
+  "file": "packages/web/src/pages/EditorPage.tsx",
+  "from": "        <h1 ref={heading} tabIndex={-1}>{wasOpen ? \"This plan would not load again\" : \"This plan would not open\"}</h1>",
+  "to": "        <h1 ref={heading} tabIndex={-1}>{wasOpen && !wasOpen ? \"This plan would not load again\" : \"This plan would not open\"}</h1>"
+ },
+ "another-account-to-everyone": {
+  "file": "packages/web/src/pages/EditorPage.tsx",
+  "from": "  if (signedIn) return ownPlansOnly && !wasOpen ? `${first} If the plan is on another account, it cannot be opened from this one.` : first;",
+  "to": "  if (signedIn) return !wasOpen ? `${first} If the plan is on another account, it cannot be opened from this one.` : first;"
+ },
+ "another-account-when-open": {
+  "file": "packages/web/src/pages/EditorPage.tsx",
+  "from": "  if (signedIn) return ownPlansOnly && !wasOpen ? `${first} If the plan is on another account, it cannot be opened from this one.` : first;",
+  "to": "  if (signedIn) return ownPlansOnly ? `${first} If the plan is on another account, it cannot be opened from this one.` : first;"
+ },
+ "no-another-account-words": {
+  "file": "packages/web/src/pages/EditorPage.tsx",
+  "from": "  if (signedIn) return ownPlansOnly && !wasOpen ? `${first} If the plan is on another account, it cannot be opened from this one.` : first;",
+  "to": "  if (signedIn) return ownPlansOnly && !wasOpen && wasOpen ? `${first} If the plan is on another account, it cannot be opened from this one.` : first;"
+ },
+ "sign-in-words-always": {
+  "file": "packages/web/src/pages/EditorPage.tsx",
+  "from": "  return signInKnown ? `${first} If the plan is on your account, sign in to open it.` : first;",
+  "to": "  return signInKnown || !signInKnown ? `${first} If the plan is on your account, sign in to open it.` : first;"
+ },
+ "no-sign-in-words": {
+  "file": "packages/web/src/pages/EditorPage.tsx",
+  "from": "  return signInKnown ? `${first} If the plan is on your account, sign in to open it.` : first;",
+  "to": "  return signInKnown && !signInKnown ? `${first} If the plan is on your account, sign in to open it.` : first;"
+ },
+ "any-failure-shown": {
+  "file": "packages/web/src/pages/EditorPage.tsx",
+  "from": "  const failedHere = failedRead !== null && failedRead.configId === urlConfigId ? failedRead : null;",
+  "to": "  const failedHere = failedRead;"
+ },
+ "failure-shown-while-loading": {
+  "file": "packages/web/src/pages/EditorPage.tsx",
+  "from": "  const shownFailure = !isEventBootstrap && !isBootstrapBlocker && !isBootstrapPending && !isConfigLoading ? failedHere : null;",
+  "to": "  const shownFailure = !isEventBootstrap && !isBootstrapBlocker && !isBootstrapPending ? failedHere : null;"
+ },
+ "failed-before-sign-in-known": {
+  "file": "packages/web/src/pages/EditorPage.tsx",
+  "from": "      && (readBegun !== urlConfigId || failedHere === null || (authLoading && !signInOverdue) || failedHere.signedIn !== isAuthenticated)));",
+  "to": "      && (readBegun !== urlConfigId || failedHere === null || false)));"
+ },
+ "sign-in-change-not-pending": {
+  "file": "packages/web/src/pages/EditorPage.tsx",
+  "from": "      && (readBegun !== urlConfigId || failedHere === null || (authLoading && !signInOverdue) || failedHere.signedIn !== isAuthenticated)));",
+  "to": "      && (readBegun !== urlConfigId || failedHere === null || (authLoading && !signInOverdue))));"
+ },
+ "auth-loading-not-pending": {
+  "file": "packages/web/src/pages/EditorPage.tsx",
+  "from": "      && (readBegun !== urlConfigId || failedHere === null || (authLoading && !signInOverdue) || failedHere.signedIn !== isAuthenticated)));",
+  "to": "      && (readBegun !== urlConfigId || failedHere === null || failedHere.signedIn !== isAuthenticated)));"
+ },
+ "sign-in-wait-never-ends": {
+  "file": "packages/web/src/pages/EditorPage.tsx",
+  "from": "      && (readBegun !== urlConfigId || failedHere === null || (authLoading && !signInOverdue) || failedHere.signedIn !== isAuthenticated)));",
+  "to": "      && (readBegun !== urlConfigId || failedHere === null || (authLoading) || failedHere.signedIn !== isAuthenticated)));"
+ },
+ "sign-in-wait-halved": {
+  "file": "packages/web/src/pages/EditorPage.tsx",
+  "from": "const SIGN_IN_WAIT_MS = 8000;",
+  "to": "const SIGN_IN_WAIT_MS = 4000;"
+ },
+ "overdue-never-reset": {
+  "file": "packages/web/src/pages/EditorPage.tsx",
+  "from": "    if (!waiting) {\n      setOverdue(false);\n      return;",
+  "to": "    if (!waiting) {\n      return;"
+ },
+ "old-failure-shown-first": {
+  "file": "packages/web/src/pages/EditorPage.tsx",
+  "from": "      && (readBegun !== urlConfigId || failedHere === null || (authLoading && !signInOverdue) || failedHere.signedIn !== isAuthenticated)));",
+  "to": "      && (failedHere === null || (authLoading && !signInOverdue) || failedHere.signedIn !== isAuthenticated)));"
+ },
+ "read-never-noted-as-begun": {
+  "file": "packages/web/src/pages/EditorPage.tsx",
+  "from": "    void useEditorStore.getState().loadConfiguration(urlConfigId, isAuthenticated);\n    setReadBegun(urlConfigId);\n    return () => { setReadBegun(null); };",
+  "to": "    void useEditorStore.getState().loadConfiguration(urlConfigId, isAuthenticated);\n    return () => { setReadBegun(null); };"
+ },
+ "read-noted-as-begun-for-good": {
+  "file": "packages/web/src/pages/EditorPage.tsx",
+  "from": "    setReadBegun(urlConfigId);\n    return () => { setReadBegun(null); };\n  }, [urlConfigId, storeConfigId, isAuthenticated, reloadDueAsSomeoneElse]);",
+  "to": "    setReadBegun(urlConfigId);\n  }, [urlConfigId, storeConfigId, isAuthenticated, reloadDueAsSomeoneElse]);"
+ },
+ "open-plan-never-read-again": {
+  "file": "packages/web/src/pages/EditorPage.tsx",
+  "from": "    if (urlConfigId === undefined || (urlConfigId === storeConfigId && !reloadDueAsSomeoneElse)) return;",
+  "to": "    if (urlConfigId === undefined || urlConfigId === storeConfigId) return;"
+ },
+ "reload-due-not-pending": {
+  "file": "packages/web/src/pages/EditorPage.tsx",
+  "from": "  const requestedConfigIsPending = urlConfigId !== undefined && (reloadDueAsSomeoneElse",
+  "to": "  const requestedConfigIsPending = urlConfigId !== undefined && (false"
+ },
+ "reload-due-before-the-sign-in-is-known": {
+  "file": "packages/web/src/pages/EditorPage.tsx",
+  "from": "    && failedHere !== null && !authLoading && failedHere.signedIn !== isAuthenticated;",
+  "to": "    && failedHere !== null && failedHere.signedIn !== isAuthenticated;"
+ },
+ "reload-due-on-any-return": {
+  "file": "packages/web/src/pages/EditorPage.tsx",
+  "from": "    && failedHere !== null && !authLoading && failedHere.signedIn !== isAuthenticated;",
+  "to": "    && failedHere !== null && !authLoading;"
+ },
+ "failed-plan-claimed-at-once": {
+  "file": "packages/web/src/pages/EditorPage.tsx",
+  "from": "  usePlannerDraftClaim(urlConfigId !== undefined && urlConfigId === storeConfigId && failedHere === null && !isLoading);",
+  "to": "  usePlannerDraftClaim(urlConfigId !== undefined && urlConfigId === storeConfigId && !isLoading);"
+ },
+ "plan-claimed-while-being-read": {
+  "file": "packages/web/src/pages/EditorPage.tsx",
+  "from": "  usePlannerDraftClaim(urlConfigId !== undefined && urlConfigId === storeConfigId && failedHere === null && !isLoading);",
+  "to": "  usePlannerDraftClaim(urlConfigId !== undefined && urlConfigId === storeConfigId && failedHere === null);"
+ },
+ "screen-without-the-curtain-lift": {
+  "file": "packages/web/src/pages/EditorPage.tsx",
+  "from": "    <div className=\"vv-route-state\">\n      <ArrivalCurtainLift />\n      <section className=\"vv-state-panel\" role=\"alert\">",
+  "to": "    <div className=\"vv-route-state\">\n      <section className=\"vv-state-panel\" role=\"alert\">"
+ },
+ "failure-does-not-dismiss-the-curtain": {
+  "file": "packages/web/src/pages/EditorPage.tsx",
+  "from": "  const isConfigError = shownFailure !== null;",
+  "to": "  const isConfigError = shownFailure !== null && shownFailure === null;"
+ },
+ "no-revert": {
+  "file": "packages/web/src/stores/editor-store.ts",
+  "from": "        saveConflict: null,\n        objects: before.baseObjects,\n        isDirty: false,\n        history: emptyHistory<EditorObject>(),\n        leftBehind: before.leftBehind,",
+  "to": "        saveConflict: null,\n        leftBehind: before.leftBehind,"
+ },
+ "unsaved-flag-left": {
+  "file": "packages/web/src/stores/editor-store.ts",
+  "from": "        objects: before.baseObjects,\n        isDirty: false,\n        history: emptyHistory<EditorObject>(),",
+  "to": "        objects: before.baseObjects,\n        history: emptyHistory<EditorObject>(),"
+ },
+ "history-kept": {
+  "file": "packages/web/src/stores/editor-store.ts",
+  "from": "        isDirty: false,\n        history: emptyHistory<EditorObject>(),\n        leftBehind: before.leftBehind,",
+  "to": "        isDirty: false,\n        leftBehind: before.leftBehind,"
+ },
+ "clash-left-standing": {
+  "file": "packages/web/src/stores/editor-store.ts",
+  "from": "        saveErrorCode: null,\n        saveConflict: null,\n        objects: before.baseObjects,",
+  "to": "        saveErrorCode: null,\n        objects: before.baseObjects,"
+ },
+ "told-the-room": {
+  "file": "packages/web/src/stores/editor-store.ts",
+  "from": "      });\n      actionEmitter.reset();",
+  "to": "      });\n      notifyLocalChange(before.objects, before.baseObjects);\n      actionEmitter.reset();"
+ },
+ "gestures-not-sealed": {
+  "file": "packages/web/src/stores/editor-store.ts",
+  "from": "      activeHistoryGesture = null;\n      actionEmitter.flush(before.history);\n      set({",
+  "to": "      activeHistoryGesture = null;\n      set({"
+ },
+ "recorder-left-deaf": {
+  "file": "packages/web/src/stores/editor-store.ts",
+  "from": "      });\n      actionEmitter.reset();\n    }",
+  "to": "      });\n    }"
+ },
+ "drag-left-current": {
+  "file": "packages/web/src/stores/editor-store.ts",
+  "from": "      // The note about another layout's work is not this one's to put away.\n      activeHistoryGesture = null;\n      actionEmitter.flush(before.history);",
+  "to": "      // The note about another layout's work is not this one's to put away.\n      actionEmitter.flush(before.history);"
+ },
+ "save-in-flight-not-spared": {
+  "file": "packages/web/src/stores/editor-store.ts",
+  "from": "    if (before.isSaving) {",
+  "to": "    if (before.isSaving && before.configId === null) {"
+ },
+ "other-layouts-note-dropped": {
+  "file": "packages/web/src/stores/editor-store.ts",
+  "from": "        history: emptyHistory<EditorObject>(),\n        leftBehind: before.leftBehind,\n      });",
+  "to": "        history: emptyHistory<EditorObject>(),\n      });"
+ },
+ "failure-not-recorded": {
+  "file": "packages/web/src/stores/editor-store.ts",
+  "from": "      set({ isLoading: false, error: message, failedRead: { configId, signedIn: isAuthenticated === true } });",
+  "to": "      set({ isLoading: false, error: message, failedRead: null });"
+ },
+ "failure-recorded-as-signed-in": {
+  "file": "packages/web/src/stores/editor-store.ts",
+  "from": "      set({ isLoading: false, error: message, failedRead: { configId, signedIn: isAuthenticated === true } });",
+  "to": "      set({ isLoading: false, error: message, failedRead: { configId, signedIn: true } });"
+ },
+ "failure-kept-into-the-next-read": {
+  "file": "packages/web/src/stores/editor-store.ts",
+  "from": "    const handedOff = publicConfigurationHandoff.take(configId);\n    set({ isLoading: true, error: null, failedRead: null });\n    // Another layout is opening in this page (QoL D-X3): the open one's",
+  "to": "    const handedOff = publicConfigurationHandoff.take(configId);\n    set({ isLoading: true, error: null });\n    // Another layout is opening in this page (QoL D-X3): the open one's"
+ },
+ "failure-kept-into-a-new-plan": {
+  "file": "packages/web/src/stores/editor-store.ts",
+  "from": "    const request = ++configurationLoadRequest;\n    set({ isLoading: true, error: null, failedRead: null });\n    try {",
+  "to": "    const request = ++configurationLoadRequest;\n    set({ isLoading: true, error: null });\n    try {"
+ },
+ "no-syncing-guard": {
+  "file": "packages/web/src/components/editor/EditorBridge.tsx",
+  "from": "      if (syncing.current || configId === null) return;",
+  "to": "      if (configId === null) return;"
+ },
+ "echoes-every-copy": {
+  "file": "packages/web/src/components/editor/EditorBridge.tsx",
+  "from": "      if (syncing.current || configId === null) return;\n      syncing.current = true;\n\n      const editorState = useEditorStore.getState();\n      const liveOverlay = useLayoutLiveStore.getState().overlay;\n      const existingById = new Map(editorState.objects.map((o) => [o.id, o]));\n      const newEditorObjects = liveOverlay.size === 0\n        ? state.placedItems.map((item) => placedItemToEditor(item, existingById.get(item.id)))\n        : decomposeSceneItems(state.placedItems, editorState.objects, liveOverlay);\n      const shown = composeWithOverlay(editorState.objects, liveOverlay);\n\n      // Only update if actually different\n      if (!itemsMatch(state.placedItems, shown)) {",
+  "to": "      if (configId === null) return;\n      syncing.current = true;\n\n      const editorState = useEditorStore.getState();\n      const liveOverlay = useLayoutLiveStore.getState().overlay;\n      const existingById = new Map(editorState.objects.map((o) => [o.id, o]));\n      const newEditorObjects = liveOverlay.size === 0\n        ? state.placedItems.map((item) => placedItemToEditor(item, existingById.get(item.id)))\n        : decomposeSceneItems(state.placedItems, editorState.objects, liveOverlay);\n      const shown = composeWithOverlay(editorState.objects, liveOverlay);\n\n      // Only update if actually different\n      if (state.placedItems.length >= 0) {"
+ }
+}
