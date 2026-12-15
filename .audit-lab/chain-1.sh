@@ -1,13 +1,16 @@
 #!/usr/bin/env bash
-# The change history's branch and the note removal's branch together, the one test file both change resolved by
-# keeping both: the suites of either side that meet there, the typecheck, eslint on the files, the tooling tests.
-# Every step here must exit 0.
+# The one case that names the database's address, the API tests that read the test folder's own sources, the whole
+# retention suite, the typecheck and the linter. Every step must exit 0, but the one marked.
 set -u
 . .audit-lab/lib.sh
-lab_step retention-suite - packages/api npx vitest run src/__tests__/dietary-retention-postgres.test.ts
-lab_step retention-beside-it - packages/api npx vitest run src/__tests__/dietary-retention-errors.test.ts src/__tests__/admin-dietary-retention.test.ts src/__tests__/run-cleanup.test.ts src/__tests__/signed-in-guest-notes-postgres.test.ts
-lab_step action-log-postgres - packages/api npx vitest run src/__tests__/action-log-postgres.test.ts
-lab_step action-log-routes - packages/api npx vitest run src/__tests__/action-log-routes.test.ts
+SUITE=src/__tests__/dietary-retention-postgres.test.ts
+WALK='readdirSync|readdir\(|globSync|fast-glob|walkSync|listFiles'
+API_WALKERS=$(git grep -l -E "$WALK" -- 'packages/api/src' | grep -E '\.test\.ts$' | grep -v -- '-postgres\.test\.ts$' | sed 's|^packages/api/||' | tr '\n' ' ')
+lab_note "API tests that walk the source: $(echo $API_WALKERS | wc -w) files"
+lab_step api-source-walkers - packages/api npx vitest run --reporter=verbose $API_WALKERS
+lab_step retention-suite - packages/api npx vitest run --reporter=verbose "$SUITE"
 lab_step api-typecheck - . pnpm --filter @omnitwin/api typecheck
-lab_step api-eslint - packages/api node ./node_modules/eslint/bin/eslint.js src/__tests__/dietary-retention-postgres.test.ts src/__tests__/action-log-postgres.test.ts src/routes/action-log.ts src/services/dietary-retention.ts src/services/piece-note-retention.ts
-lab_step tooling-tests - . node --test .github/scripts/*.test.mjs
+lab_step api-eslint-changed-files - packages/api node ./node_modules/eslint/bin/eslint.js "$SUITE" src/services/dietary-retention.ts src/scripts/run-cleanup.ts
+lab_note "the next step fails: the suite as it was one commit earlier, refused by the rule on test addresses"
+lab_old 77778f5058fa6d235fe54fb18aa5c8616df3b3d8 packages/api/src/__tests__/dietary-retention-postgres.test.ts
+lab_step guards-on-the-suite-before - packages/api npx vitest run src/__tests__/postgres-test-target-guards.test.ts

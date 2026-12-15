@@ -50,21 +50,19 @@ async function runReplay(configId?: string): Promise<ReplayBridgeReport | null> 
 
   const entries: AuditLogEntry[] = [];
   let after = 0;
-  let sawEnd = false;
+  let sawShortPage = false;
   for (let page = 0; page < MAX_PAGES; page += 1) {
     const result = await getActionLog(target, after, PAGE_LIMIT);
     entries.push(...result.entries);
-    // The API says whether more is stored (a page also ends at a byte
-    // budget); an older API does not, and there a short page is the end.
-    if (!(result.hasMore ?? result.entries.length === PAGE_LIMIT)) {
-      sawEnd = true;
+    if (result.entries.length < PAGE_LIMIT) {
+      sawShortPage = true;
       break;
     }
     after = result.nextAfter;
   }
 
   const caveats: string[] = [];
-  if (!sawEnd) {
+  if (!sawShortPage) {
     caveats.push(
       `trail truncated at ${String(entries.length)} entries (page budget) — the reconstruction is a prefix, not the full session`,
     );

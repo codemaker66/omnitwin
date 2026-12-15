@@ -1,5 +1,4 @@
 import type { Action } from "@omnitwin/types";
-import { LOG_SUMMARY_INTENT } from "./action-log-intents.js";
 
 // G4 Slice 1: bounded append for the action log. When the log exceeds its
 // cap, the oldest entries fold into ONE explicit `log.summarized` action —
@@ -62,7 +61,7 @@ export function appendWithOverflow(
   const summary: Action = {
     id: limits.makeId(),
     actor: { kind: "system" },
-    intent: LOG_SUMMARY_INTENT,
+    intent: "log.summarized",
     payload: {
       folded: folded.reduce((sum, entry) => sum + foldedCountOf(entry), 0),
       from: spanStartOf(first),

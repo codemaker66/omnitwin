@@ -229,6 +229,12 @@ async function main(): Promise<void> {
 
   const db = createDb(databaseUrl);
 
+  // Red until the last pass has run: only the exit below says otherwise. A
+  // pass can wait for a connection that never comes (a database that refuses
+  // BEGIN costs the driver one of its ten connections each time). Node then
+  // has nothing left to wait for and ends with this code, where it would
+  // have ended with 0, having removed nothing and said nothing.
+  process.exitCode = 1;
   console.log("[cleanup] Starting scheduled cleanup...");
   await runScheduledCleanup(db);
   console.log("[cleanup] Done");

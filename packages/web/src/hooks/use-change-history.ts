@@ -4,9 +4,7 @@ import { getActionLog, type AuditLogEntry } from "../api/action-log.js";
 // ---------------------------------------------------------------------------
 // useChangeHistory — G4 Slice 4. Pages the config's audit trail (oldest
 // first, the server's ordinal order) and accumulates entries for the
-// Evidence lens. Whether there is more to load is the API's own hasMore: a page
-// can end at its byte budget with fewer rows than asked for. Only an older API
-// that does not say is judged by its page: a full one means more may exist.
+// Evidence lens. A full page means more may exist (hasMore → Load more).
 // Config switches mid-fetch are the programme's recurring race class: every
 // continuation checks it still serves the config it started for.
 // ---------------------------------------------------------------------------
@@ -44,10 +42,7 @@ export function useChangeHistory(configId: string | null, enabled: boolean): Cha
         if (generationRef.current !== generation) return; // superseded run
         cursorRef.current = page.nextAfter;
         setEntries((previous) => (append ? [...previous, ...page.entries] : page.entries));
-        // A page ends at a byte budget as well as at its row limit, so the
-        // API says whether more is stored; an older API does not, and there
-        // a full page is the only sign of more.
-        setHasMore(page.hasMore ?? page.entries.length === PAGE_LIMIT);
+        setHasMore(page.entries.length === PAGE_LIMIT);
         setLoading(false);
       })
       .catch(() => {
