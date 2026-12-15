@@ -17,7 +17,7 @@ import { useAuthStore } from "./auth-store.js";
 // A try without a save and an absorbed save's attempt, both below, send nothing
 // after the last entry the log held when their save asked. What was recorded
 // since may never be saved, if the person takes someone else's version or the
-// page closes: it goes with its own save. When a fold has taken that last entry
+// page closes: it goes with the next save. When a fold has taken that last entry
 // into a summary, which may hold later ones too, a try sends nothing and the
 // tries end; an absorbed save's attempt sends the copy kept for it, entry by
 // entry as they were before the fold.
@@ -49,7 +49,10 @@ import { useAuthStore } from "./auth-store.js";
 // oldest entries. A log after a fold, or a new log of a layout opened again,
 // holds nothing of what the earlier requests carry (an absorbed save's copy
 // from before the fold among them), so what it has to send waits until each of
-// those has been answered or given up.
+// those has been answered or given up. A request given up may still land. Within
+// one log that changes nothing: it adds the next entries in order, or none. An
+// earlier log's may then land after the new log's first, out of turn; nothing
+// here can tell that it will.
 //
 // What can never be recorded is the server's word, not this file's: an entry
 // a 400 names, or one refused when sent alone (400 or 413), is set aside in

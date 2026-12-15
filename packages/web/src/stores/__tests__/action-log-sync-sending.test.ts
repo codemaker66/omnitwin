@@ -775,7 +775,7 @@ describe("what goes without a save of its own ends where its save found the log'
   });
 });
 
-describe("one person's changes are not sent in another's session", () => {
+describe("what one person's save found is not sent in another's session", () => {
   it("gives an absorbed save no attempt once someone else has signed in", async () => {
     const server = standIn();
     useAuthStore.getState().setUser(FIONA);
