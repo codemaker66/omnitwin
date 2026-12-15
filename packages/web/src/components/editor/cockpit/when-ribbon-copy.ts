@@ -75,6 +75,7 @@ export const RIBBON_COPY = {
   confirmNo: "Not yet",
   confirmed: (range: string): string => `Confirmed ${range}.`,
   confirmFailed: "The Diary could not confirm that. The time stays provisional.",
+  confirming: "Confirming the booking…",
   handleHint: "Drag a marker to set setup, doors, live and clear-down. The bar's edges stay the booking.",
   handleSetup: "Setup",
   handleDoors: "Doors",
