@@ -444,6 +444,20 @@ describe("the link verdict with nothing to measure", () => {
     expect(verdict()).toEqual({ link: "full", reason: "no-reading", rate: undefined });
   });
 
+  it("decides at a plate revalidated with a 304 as at a cached one, with the planner's chunk still on its way", () => {
+    // A returning visitor: the plate revalidated (its 304 sends headers, not its 193 KB), the entry and react-vendor
+    // from the cache, and the planner's chunk, not yet in the cache, still coming at 200 B/ms. The repeat visit is
+    // decided at the plate, not held for that chunk's reading or the deadline, as a plate from the cache is.
+    const revalidated: FakeEntry = { name: `${location.origin}${POSTER}`, transferSize: 350, encodedBodySize: 193_000, responseStart: 370, responseEnd: 380 };
+    boot({ entries: [revalidated, ...REPEAT.slice(1), net("/assets/EditorPage-c.js", 459_799, 400, 2_699)] });
+    advanceTo(385);
+    expect(verdict().link).toBe("pending");
+    advanceTo(390);
+    expect(verdict()).toEqual({ link: "full", reason: "no-reading", rate: undefined });
+    advanceTo(5_000);
+    expect(page.events).toBe(1);
+  });
+
   it("decides full at the plate where the engine reports no sizes, rather than waiting for the deadline", () => {
     const unsized = (path: string, start: number, end: number): FakeEntry => ({ name: `${location.origin}${path}`, responseStart: start, responseEnd: end });
     boot({ entries: [unsized("/assets/index-a.js", 100, 400), unsized(POSTER, 300, 600)] });
