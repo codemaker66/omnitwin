@@ -5,6 +5,7 @@ import { useActionLogStore } from "../action-log-store.js";
 import { useSelectionStore } from "../selection-store.js";
 import { applyDelta, replayActions, ReplayDeltaSchema, type ReplayObject } from "../../lib/action-log-replay.js";
 import { MAX_HISTORY_ENTRIES } from "../../lib/editor-history.js";
+import { getCatalogueItem } from "../../lib/catalogue.js";
 import type { AuditLogEntry } from "../../api/action-log.js";
 import { authBatchSave, type BatchObjectInput, type PlacedObject } from "../../api/configurations.js";
 
@@ -59,7 +60,13 @@ vi.mock("../../lib/anonymous-planner-draft.js", () => ({
 }));
 
 const LAYOUT = "00000000-0000-4000-8000-0000000000e1";
-const TABLE = "round-table-6ft";
+/** A round table, under the catalogue's id: the planner places a piece under it
+ *  and a save sends it, so the server holds it and opens a layout with it. */
+const TABLE = ((): string => {
+  const item = getCatalogueItem("round-table-6ft");
+  if (item === undefined) throw new Error("the catalogue has no round table");
+  return item.id;
+})();
 const NOTE_WORDS = ["Table", "5,", "seat", "4:", "severe", "peanut", "allergy"] as const;
 const SEQUENCE_LENGTH = 300;
 const ALONE = 150;
@@ -169,7 +176,7 @@ interface Run {
   readonly sent: readonly Action[];
   readonly onScreen: readonly EditorObject[];
   readonly theirs: readonly TheirChange[];
-  readonly timeline: string;
+  readonly timeline: unknown;
   /** The most steps the undo timeline held at once. */
   readonly peak: number;
 }
@@ -311,17 +318,18 @@ async function run(ops: readonly Op[], options: { readonly saves: boolean }): Pr
 }
 
 /** The undo timeline with every id named by the order it first appears in. */
-function canonicalTimeline(): string {
+function canonicalTimeline(): unknown {
   const { past, future } = store().history;
   const shape = (entry: (typeof past)[number]): unknown => ({ seq: entry.seq, label: entry.label, added: entry.added, removed: entry.removed,
     updated: entry.updated, selectionBefore: entry.selectionBefore, selectionAfter: entry.selectionAfter });
   const text = JSON.stringify({ past: past.map(shape), future: future.map(shape) });
   const names = new Map<string, string>();
-  return text.replace(/"(local-[^"]+|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})"/gu, (_match, id: string) => {
+  const named = text.replace(/"(local-[^"]+|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})"/gu, (_match, id: string) => {
     const name = names.get(id) ?? `piece ${String(names.size + 1)}`;
     names.set(id, name);
     return `"${name}"`;
   });
+  return JSON.parse(named) as unknown;
 }
 
 function asAudit(sent: readonly Action[]): AuditLogEntry[] {
@@ -393,26 +401,73 @@ function replayShared(sent: readonly Action[], theirs: readonly TheirChange[], o
   return { objects, issues };
 }
 
-function sortedKeys(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(sortedKeys);
-  if (typeof value === "object" && value !== null) {
-    return Object.fromEntries(Object.entries(value).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([key, item]) => [key, sortedKeys(item)]));
-  }
-  return value;
+interface Parting {
+  /** Where the two first differ, with list positions left out, so sequences parting the same way count together. */
+  readonly cause: string;
+  /** Where exactly, and the two values. */
+  readonly detail: string;
 }
 
-/** Where the replayed layout and the one on screen part, or null when they are the same. */
-function difference(replayed: readonly ReplayObject[], onScreen: readonly EditorObject[]): string | null {
-  const plain = (object: object): string => JSON.stringify(sortedKeys(JSON.parse(JSON.stringify(object))));
-  const fromHistory = new Map(replayed.map((object) => [object.id, plain(object)]));
-  const shown = new Map(onScreen.map((object) => [object.id, plain(object)]));
-  for (const [id, piece] of shown) {
-    const again = fromHistory.get(id);
-    if (again === undefined) return `${id} stands on screen and not in the replay`;
-    if (again !== piece) return `${id} is ${piece} on screen and ${again} in the replay`;
+function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/** The first place two plain values differ: its path and the two values, or null when they are the same. */
+function firstDifference(a: unknown, b: unknown, path: string): { readonly path: string; readonly a: unknown; readonly b: unknown } | null {
+  if (Object.is(a, b)) return null;
+  if (Array.isArray(a) && Array.isArray(b)) {
+    for (let index = 0; index < Math.max(a.length, b.length); index += 1) {
+      const at = `${path}[${String(index)}]`;
+      if (index >= a.length || index >= b.length) return { path: at, a: a[index], b: b[index] };
+      const found = firstDifference(a[index], b[index], at);
+      if (found !== null) return found;
+    }
+    return null;
   }
-  for (const id of fromHistory.keys()) if (!shown.has(id)) return `${id} stands in the replay and not on screen`;
-  return null;
+  if (isRecord(a) && isRecord(b)) {
+    for (const key of [...new Set([...Object.keys(a), ...Object.keys(b)])].sort()) {
+      const found = firstDifference(a[key], b[key], path === "" ? key : `${path}.${key}`);
+      if (found !== null) return found;
+    }
+    return null;
+  }
+  return { path, a, b };
+}
+
+const plain = (value: unknown): unknown => JSON.parse(JSON.stringify(value) ?? "null") as unknown;
+const shown = (value: unknown): string => JSON.stringify(value) ?? "nothing";
+const PIECE_ID = /local-[\w-]+|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gu;
+
+/** Every way the replayed layout and the one on screen part, each with the first field that differs. */
+function partings(replayed: readonly ReplayObject[], onScreen: readonly EditorObject[], issues: readonly string[]): readonly Parting[] {
+  const found: Parting[] = issues.map((issue) => ({
+    cause: `the replay says: ${issue.replace(PIECE_ID, "a piece").replace(/(ordinal )?\d+:? ?/u, "")}`,
+    detail: issue,
+  }));
+  const fromHistory = new Map(replayed.map((object) => [object.id, plain(object)]));
+  const onScreenById = new Map(onScreen.map((object) => [object.id, plain(object)]));
+  for (const [id, piece] of onScreenById) {
+    const again = fromHistory.get(id);
+    if (again === undefined) {
+      found.push({ cause: "a piece on screen is not in the replay", detail: id });
+      continue;
+    }
+    const difference = firstDifference(piece, again, "");
+    if (difference !== null) {
+      found.push({ cause: `field ${difference.path}`, detail: `${id} ${difference.path}: on screen ${shown(difference.a)}, in the replay ${shown(difference.b)}` });
+    }
+  }
+  for (const id of fromHistory.keys()) {
+    if (!onScreenById.has(id)) found.push({ cause: "a piece in the replay is not on screen", detail: id });
+  }
+  return found;
+}
+
+/** How many sequences part each way: a sequence counts once for every way it parts. */
+function byCause(failures: readonly { readonly causes: readonly string[] }[]): Readonly<Record<string, number>> {
+  const counts: Record<string, number> = {};
+  for (const failure of failures) for (const cause of new Set(failure.causes)) counts[cause] = (counts[cause] ?? 0) + 1;
+  return counts;
 }
 
 beforeAll(() => {
@@ -438,7 +493,7 @@ afterAll(() => {
 describe("the change history, replayed, gives the layout on screen", () => {
   it("for seeded sequences of a planner's work, alone and with someone else in the layout", async () => {
     const opened: readonly ReplayObject[] = OPENED.map((wired) => ({ ...placedObjectToEditor(wired) }));
-    const failures: string[] = [];
+    const failures: { readonly seed: number; readonly shared: boolean; readonly causes: readonly string[]; readonly first: string }[] = [];
     let steps = 0;
     let actions = 0;
     let pastTheCap = 0;
@@ -450,27 +505,42 @@ describe("the change history, replayed, gives the layout on screen", () => {
       actions += outcome.sent.length;
       if (outcome.peak >= MAX_HISTORY_ENTRIES) pastTheCap += 1;
       const replayed = shared ? replayShared(outcome.sent, outcome.theirs, opened) : replayActions(asAudit(outcome.sent), opened);
-      const parted = difference(replayed.objects, outcome.onScreen);
-      if (parted !== null || replayed.issues.length > 0) {
-        failures.push(`seed ${String(seed)} (${shared ? "with someone else" : "alone"}): ${parted ?? replayed.issues.slice(0, 2).join("; ")}`);
-      }
+      const parted = partings(replayed.objects, outcome.onScreen, replayed.issues);
+      const first = parted[0];
+      if (first !== undefined) failures.push({ seed, shared, causes: parted.map((parting) => parting.cause), first: first.detail });
     }
-    const alone = failures.filter((failure) => failure.includes("(alone)")).length;
+    const alone = failures.filter((failure) => !failure.shared).length;
+    const causes = byCause(failures);
     console.log(`replayed ${String(ALONE + SHARED)} sequences (${String(ALONE)} alone, ${String(SHARED)} with someone else), `
       + `${String(steps)} steps, ${String(actions)} actions sent; failed ${String(failures.length)} (${String(alone)} alone, `
       + `${String(failures.length - alone)} with someone else); ${String(pastTheCap)} reached the undo timeline's cap of ${String(MAX_HISTORY_ENTRIES)} steps`);
-    expect(failures).toEqual([]);
+    console.log(`sequences per way the replay parts from the screen: ${JSON.stringify(causes)}`);
+    expect({
+      causes,
+      failures: failures.map((failure) => `seed ${String(failure.seed)} (${failure.shared ? "with someone else" : "alone"}): ${failure.first}`),
+    }).toEqual({ causes: {}, failures: [] });
   }, 900_000);
 
   it("gives the same undo steps with and without the saves in a sequence", async () => {
-    const failures: string[] = [];
+    const failures: { readonly seed: number; readonly causes: readonly string[]; readonly first: string }[] = [];
     for (let seed = 1; seed <= WITHOUT_SAVES; seed += 1) {
       const ops = script(seed, false);
       const withSaves = await run(ops, { saves: true });
       const withoutSaves = await run(ops, { saves: false });
-      if (withSaves.timeline !== withoutSaves.timeline) failures.push(`seed ${String(seed)}`);
+      const difference = firstDifference(withSaves.timeline, withoutSaves.timeline, "");
+      if (difference !== null) {
+        failures.push({
+          seed,
+          causes: [`timeline ${difference.path.replace(/\[\d+\]/gu, "[]")}`],
+          first: `${difference.path}: with saves ${shown(difference.a)}, without ${shown(difference.b)}`,
+        });
+      }
     }
-    console.log(`compared ${String(WITHOUT_SAVES)} sequences with and without their saves; differing ${String(failures.length)}`);
-    expect(failures).toEqual([]);
+    const causes = byCause(failures);
+    console.log(`compared ${String(WITHOUT_SAVES)} sequences with and without their saves; differing ${String(failures.length)}; per place they part: ${JSON.stringify(causes)}`);
+    expect({
+      causes,
+      failures: failures.map((failure) => `seed ${String(failure.seed)}: ${failure.first}`),
+    }).toEqual({ causes: {}, failures: [] });
   }, 900_000);
 });

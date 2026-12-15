@@ -65,7 +65,10 @@ async function serverAnswers(pieces: readonly PlacedObject[]): Promise<void> {
 
 /** Every gesture the change history holds, in order: its kind and its label. */
 function recorded(): readonly string[] {
-  return useActionLogStore.getState().entries.map((entry) => `${entry.intent}: ${String((entry.payload as { label?: unknown } | null)?.label ?? "")}`);
+  return useActionLogStore.getState().entries.map((entry) => {
+    const label = (entry.payload as { label?: unknown } | null)?.label;
+    return `${entry.intent}: ${typeof label === "string" ? label : ""}`;
+  });
 }
 
 /** The kinds alone. */

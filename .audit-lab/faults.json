@@ -158,5 +158,25 @@
         "to": "const REMOVES_SAVED_PIECES = true;\n"
       }
     ]
+  },
+  "many-more-sequences": {
+    "what": "not a fault: the same generated tests over twenty times as many sequences",
+    "edits": [
+      {
+        "file": "packages/web/src/stores/__tests__/editor-store-history-replay.test.ts",
+        "from": "const ALONE = 150;",
+        "to": "const ALONE = 3000;"
+      },
+      {
+        "file": "packages/web/src/stores/__tests__/editor-store-history-replay.test.ts",
+        "from": "const SHARED = 50;",
+        "to": "const SHARED = 1000;"
+      },
+      {
+        "file": "packages/web/src/stores/__tests__/editor-store-history-replay.test.ts",
+        "from": "const WITHOUT_SAVES = 60;",
+        "to": "const WITHOUT_SAVES = 600;"
+      }
+    ]
   }
 }

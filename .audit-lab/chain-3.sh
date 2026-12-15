@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Every web test file on the change: the store, the co-editing and live tests, the replay and time machine,
-# the contract with the API, the sender, and the tests that walk the source.
+# The generated replay over many more sequences than the suite runs, to meet rarer orders of events.
+# The whole web suite ran on the code of this change before; only test files differ since.
 set -u
 . .audit-lab/lib.sh
-lab_step web-suite - packages/web npx vitest run
+lab_step many-more-sequences many-more-sequences packages/web npx vitest run src/stores/__tests__/editor-store-history-replay.test.ts

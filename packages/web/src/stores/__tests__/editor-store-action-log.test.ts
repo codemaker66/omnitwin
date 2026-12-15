@@ -129,7 +129,16 @@ describe("editor-store action log emission", () => {
       const saveMock = vi.mocked(
         (await import("../../api/configurations.js")).authBatchSave,
       );
-      saveMock.mockResolvedValue({ revision: 8, objects: [] } as never);
+      // The server takes the piece the save sends and gives it its own id.
+      saveMock.mockImplementation((configId, batch) => Promise.resolve({
+        revision: 8,
+        objects: batch.map((sent): PlacedObject => ({
+          id: "11111111-1111-4111-8111-111111111111", configurationId: configId, assetDefinitionId: sent.assetDefinitionId,
+          positionX: String(sent.positionX), positionY: String(sent.positionY), positionZ: String(sent.positionZ),
+          rotationX: String(sent.rotationX), rotationY: String(sent.rotationY), rotationZ: String(sent.rotationZ),
+          scale: String(sent.scale), sortOrder: sent.sortOrder, metadata: sent.metadata ?? null,
+        })),
+      }));
 
       store().addObject(TABLE_ID, 1, 0, 2);
       store().bumpHistoryEpoch();
