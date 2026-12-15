@@ -178,5 +178,90 @@
         "to": "const WITHOUT_SAVES = 600;"
       }
     ]
+  },
+  "expose-the-recorders-cursor-to-a-probe": {
+    "what": "not a fault: the recorder tells a probe the last step number it sent",
+    "edits": [
+      {
+        "file": "packages/web/src/lib/action-log.ts",
+        "from": "  readonly reset: () => void;\n}\n\nexport function createActionEmitter",
+        "to": "  readonly reset: () => void;\n  readonly sealedThrough: () => number;\n}\n\nexport function createActionEmitter"
+      },
+      {
+        "file": "packages/web/src/lib/action-log.ts",
+        "from": "    reset: () => {\n      lastSealedSeq = 0;\n    },\n  };\n}",
+        "to": "    reset: () => {\n      lastSealedSeq = 0;\n    },\n    sealedThrough: () => lastSealedSeq,\n  };\n}"
+      },
+      {
+        "file": "packages/web/src/stores/editor-store.ts",
+        "from": "export function beginActionLogForConfig(configId: string): void {\n",
+        "to": "export const recorderCursorForProbe = (): number => actionEmitter.sealedThrough();\n\nexport function beginActionLogForConfig(configId: string): void {\n"
+      }
+    ]
+  },
+  "try-steps-sent-in-order-once-closed": {
+    "what": "not a fault: a trial rule, the recorder sends steps in timeline order and stops at the first that the planner can still fold into, over the larger run",
+    "edits": [
+      {
+        "file": "packages/web/src/lib/action-log.ts",
+        "from": "    settle: (history, topCanStillChange) => {\n      sealBelowTop(history);\n      const top = history.past.at(-1);\n      if (top !== undefined && !topCanStillChange) seal(top);\n    },\n",
+        "to": "    settle: (history, canStillChange) => {\n      for (const entry of history.past) {\n        if (canStillChange(entry)) return;\n        seal(entry);\n      }\n    },\n"
+      },
+      {
+        "file": "packages/web/src/stores/editor-store.ts",
+        "from": "function openStepCanStillChange(history: EditorHistory<EditorObject>): boolean {\n  const top = history.future.length === 0 ? history.past.at(-1) : undefined;\n  if (top === undefined || top.added.length > 0 || top.removed.length > 0) return false;\n  if (gestureOwnsCurrentDocument() && activeHistoryGesture !== null) return top.epoch === activeHistoryGesture.epoch;\n  return top.epoch === interactionEpoch && Date.now() - lastRecordAt <= HISTORY_COALESCE_WINDOW_MS;\n}\n",
+        "to": "function openStepCanStillChange(history: EditorHistory<EditorObject>): (entry: EditorHistory<EditorObject>[\"past\"][number]) => boolean {\n  if (history.future.length > 0) return () => false;\n  const live = gestureOwnsCurrentDocument() && activeHistoryGesture !== null\n    ? activeHistoryGesture.epoch\n    : Date.now() - lastRecordAt <= HISTORY_COALESCE_WINDOW_MS ? interactionEpoch : null;\n  return (entry) => live !== null && entry.epoch === live && entry.added.length === 0 && entry.removed.length === 0;\n}\n"
+      },
+      {
+        "file": "packages/web/src/stores/editor-store.ts",
+        "from": "  actionEmitter.afterRecord(history, next);\n",
+        "to": "  actionEmitter.settle(next, openStepCanStillChange(next));\n"
+      },
+      {
+        "file": "packages/web/src/stores/editor-store.ts",
+        "from": "  const top = history.past.at(-1);\n  const goes = top !== undefined && !next.past.some((entry) => entry.seq === top.seq);\n  if (goes) actionEmitter.flush(history);\n  else actionEmitter.settle(history, openStepCanStillChange(history));\n  return next;\n",
+        "to": "  const kept = new Set(next.past.map((entry) => entry.seq));\n  const canStillChange = openStepCanStillChange(history);\n  actionEmitter.settle(history, (entry) => kept.has(entry.seq) && canStillChange(entry));\n  return next;\n"
+      },
+      {
+        "file": "packages/web/src/stores/__tests__/editor-store-history-replay.test.ts",
+        "from": "const ALONE = 150;",
+        "to": "const ALONE = 3000;"
+      },
+      {
+        "file": "packages/web/src/stores/__tests__/editor-store-history-replay.test.ts",
+        "from": "const SHARED = 50;",
+        "to": "const SHARED = 1000;"
+      },
+      {
+        "file": "packages/web/src/stores/__tests__/editor-store-history-replay.test.ts",
+        "from": "const WITHOUT_SAVES = 60;",
+        "to": "const WITHOUT_SAVES = 600;"
+      }
+    ]
+  },
+  "try-steps-sent-in-order-once-closed-named-cases": {
+    "what": "not a fault: the same trial rule, for the named cases",
+    "edits": [
+      {
+        "file": "packages/web/src/lib/action-log.ts",
+        "from": "    settle: (history, topCanStillChange) => {\n      sealBelowTop(history);\n      const top = history.past.at(-1);\n      if (top !== undefined && !topCanStillChange) seal(top);\n    },\n",
+        "to": "    settle: (history, canStillChange) => {\n      for (const entry of history.past) {\n        if (canStillChange(entry)) return;\n        seal(entry);\n      }\n    },\n"
+      },
+      {
+        "file": "packages/web/src/stores/editor-store.ts",
+        "from": "function openStepCanStillChange(history: EditorHistory<EditorObject>): boolean {\n  const top = history.future.length === 0 ? history.past.at(-1) : undefined;\n  if (top === undefined || top.added.length > 0 || top.removed.length > 0) return false;\n  if (gestureOwnsCurrentDocument() && activeHistoryGesture !== null) return top.epoch === activeHistoryGesture.epoch;\n  return top.epoch === interactionEpoch && Date.now() - lastRecordAt <= HISTORY_COALESCE_WINDOW_MS;\n}\n",
+        "to": "function openStepCanStillChange(history: EditorHistory<EditorObject>): (entry: EditorHistory<EditorObject>[\"past\"][number]) => boolean {\n  if (history.future.length > 0) return () => false;\n  const live = gestureOwnsCurrentDocument() && activeHistoryGesture !== null\n    ? activeHistoryGesture.epoch\n    : Date.now() - lastRecordAt <= HISTORY_COALESCE_WINDOW_MS ? interactionEpoch : null;\n  return (entry) => live !== null && entry.epoch === live && entry.added.length === 0 && entry.removed.length === 0;\n}\n"
+      },
+      {
+        "file": "packages/web/src/stores/editor-store.ts",
+        "from": "  actionEmitter.afterRecord(history, next);\n",
+        "to": "  actionEmitter.settle(next, openStepCanStillChange(next));\n"
+      },
+      {
+        "file": "packages/web/src/stores/editor-store.ts",
+        "from": "  const top = history.past.at(-1);\n  const goes = top !== undefined && !next.past.some((entry) => entry.seq === top.seq);\n  if (goes) actionEmitter.flush(history);\n  else actionEmitter.settle(history, openStepCanStillChange(history));\n  return next;\n",
+        "to": "  const kept = new Set(next.past.map((entry) => entry.seq));\n  const canStillChange = openStepCanStillChange(history);\n  actionEmitter.settle(history, (entry) => kept.has(entry.seq) && canStillChange(entry));\n  return next;\n"
+      }
+    ]
   }
 }

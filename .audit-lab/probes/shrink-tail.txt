@@ -1,0 +1,179 @@
+import * as editorStoreForProbe from "../editor-store.js";
+import { appendFileSync, mkdirSync } from "node:fs";
+import { join } from "node:path";
+
+// ---------------------------------------------------------------------------
+// The sequences that parted in the larger run, each made as small as it can be
+// while it still parts the same way, then printed step by step.
+// ---------------------------------------------------------------------------
+
+interface Target {
+  readonly seed: number;
+  readonly shared: boolean;
+  readonly kind: "replay" | "undo-steps";
+  readonly expected: string;
+}
+
+const TARGETS: readonly Target[] = [
+  { seed: 460, shared: false, kind: "replay", expected: "field rotationY" },
+  { seed: 2422, shared: false, kind: "replay", expected: "field rotationY" },
+  { seed: 2927, shared: false, kind: "replay", expected: "field positionX" },
+  { seed: 3563, shared: true, kind: "replay", expected: "field positionX" },
+  { seed: 3664, shared: true, kind: "replay", expected: "field positionX" },
+  { seed: 268, shared: false, kind: "undo-steps", expected: "timeline past[].updated[].after.positionZ" },
+];
+const CHECKS_PER_TARGET = 1500;
+
+const notesDir = process.env.LAB_OUT === undefined ? null : join(process.env.LAB_OUT, "notes");
+function say(file: string, line: string): void {
+  console.log(line);
+  if (notesDir === null) return;
+  mkdirSync(notesDir, { recursive: true });
+  appendFileSync(join(notesDir, file), `${line}\n`);
+}
+
+const openedForReplay = (): readonly ReplayObject[] => OPENED.map((wired) => ({ ...placedObjectToEditor(wired) }));
+
+async function partingsOf(ops: readonly Op[], target: Target): Promise<readonly Parting[]> {
+  if (target.kind === "replay") {
+    const outcome = await run(ops, { saves: true });
+    const replayed = target.shared
+      ? replayShared(outcome.sent, outcome.theirs, openedForReplay())
+      : replayActions(asAudit(outcome.sent), openedForReplay());
+    return partings(replayed.objects, outcome.onScreen, replayed.issues);
+  }
+  const withSaves = await run(ops, { saves: true });
+  const withoutSaves = await run(ops, { saves: false });
+  const difference = firstDifference(withSaves.timeline, withoutSaves.timeline, "");
+  return difference === null ? [] : [{
+    cause: `timeline ${difference.path.replace(/\[\d+\]/gu, "[]")}`,
+    detail: `${difference.path}: with saves ${shown(difference.a)}, without ${shown(difference.b)}`,
+  }];
+}
+
+async function shrink(ops: readonly Op[], target: Target, cause: string): Promise<{ readonly ops: readonly Op[]; readonly checks: number }> {
+  let current = ops;
+  let checks = 0;
+  const stillParts = async (candidate: readonly Op[]): Promise<boolean> => {
+    checks += 1;
+    return (await partingsOf(candidate, target)).some((parting) => parting.cause === cause);
+  };
+  let parts = 2;
+  while (current.length >= 2 && checks < CHECKS_PER_TARGET) {
+    const size = Math.ceil(current.length / parts);
+    let reduced = false;
+    for (let start = 0; start < current.length && checks < CHECKS_PER_TARGET; start += size) {
+      const candidate = [...current.slice(0, start), ...current.slice(start + size)];
+      if (candidate.length > 0 && await stillParts(candidate)) {
+        current = candidate;
+        parts = Math.max(parts - 1, 2);
+        reduced = true;
+        break;
+      }
+    }
+    if (!reduced) {
+      if (size === 1) break;
+      parts = Math.min(current.length, parts * 2);
+    }
+  }
+  let removed = true;
+  while (removed && checks < CHECKS_PER_TARGET) {
+    removed = false;
+    for (let index = current.length - 1; index >= 0 && checks < CHECKS_PER_TARGET; index -= 1) {
+      const candidate = [...current.slice(0, index), ...current.slice(index + 1)];
+      if (candidate.length > 0 && await stillParts(candidate)) {
+        current = candidate;
+        removed = true;
+      }
+    }
+  }
+  return { ops: current, checks };
+}
+
+/** Short names for pieces, in the order they first appear. */
+function namer(): (id: string) => string {
+  const names = new Map<string, string>();
+  return (id) => {
+    const known = names.get(id);
+    if (known !== undefined) return known;
+    const name = `p${String(names.size + 1)}`;
+    names.set(id, name);
+    return name;
+  };
+}
+
+const short = (value: unknown): string => (typeof value === "number" ? String(Object.is(value, -0) ? "-0" : value) : JSON.stringify(value) ?? "nothing");
+
+function deltaText(delta: { readonly added: readonly { readonly object: { readonly id: string } }[]; readonly removed: readonly { readonly object: { readonly id: string } }[];
+  readonly updated: readonly { readonly id: string; readonly before: Readonly<Record<string, unknown>>; readonly after: Readonly<Record<string, unknown>> }[] }, name: (id: string) => string): string {
+  const parts = [
+    ...delta.added.map((placed) => `+${name(placed.object.id)}`),
+    ...delta.removed.map((placed) => `-${name(placed.object.id)}`),
+    ...delta.updated.map((patch) => `${name(patch.id)}{${Object.keys(patch.after).map((key) => `${key} ${short(patch.before[key])}>${short(patch.after[key])}`).join(", ")}}`),
+  ];
+  return parts.join(" ");
+}
+
+function cursor(): string {
+  const read = (editorStoreForProbe as unknown as Record<string, unknown>).recorderCursorForProbe;
+  return typeof read === "function" ? String((read as () => number)()) : "not exposed";
+}
+
+function timelineText(name: (id: string) => string): string {
+  const { past, future } = store().history;
+  const entry = (step: (typeof past)[number]): string =>
+    `#${String(step.seq)} e${String(step.epoch)} ${step.label} [${deltaText(step as never, name)}]`;
+  return `past ${past.length > 4 ? `(${String(past.length - 4)} earlier) ` : ""}${past.slice(-4).map(entry).join(" | ")} || future ${future.slice(-2).map(entry).join(" | ")}`;
+}
+
+async function trace(file: string, ops: readonly Op[], saves: boolean): Promise<void> {
+  const name = namer();
+  let sentBefore = 0;
+  let started = Date.now();
+  let first = true;
+  say(file, `-- step by step, ${saves ? "with" : "without"} the saves`);
+  const outcome = await run(ops, {
+    saves,
+    onStep: (index, op) => {
+      if (first) {
+        started = Date.now();
+        first = false;
+      }
+      const entries = useActionLogStore.getState().entries;
+      const sent = entries.slice(sentBefore).map((action) => {
+        if (action.intent.startsWith("history.")) return action.intent;
+        const parsed = ReplayDeltaSchema.safeParse(action.payload);
+        return `${action.intent} ${parsed.success ? deltaText(parsed.data, name) : "?"}`;
+      });
+      sentBefore = entries.length;
+      say(file, `${index < 0 ? "settled" : `step ${String(index)}`} ${JSON.stringify(op)} at ${String(Date.now() - started)} ms`);
+      say(file, `   timeline: ${timelineText(name)}`);
+      say(file, `   cursor ${cursor()}; sent now: ${sent.length === 0 ? "nothing" : sent.join(" ; ")}`);
+    },
+  });
+  const late = outcome.sent.slice(sentBefore).map((action) => action.intent);
+  say(file, `   at the close: ${late.length === 0 ? "nothing more" : late.join(" ; ")}`);
+}
+
+describe("the sequences that parted, made small", () => {
+  it("shrinks each and prints it step by step", async () => {
+    for (const target of TARGETS) {
+      const file = `shrink-${target.kind}-seed-${String(target.seed)}.txt`;
+      const ops = script(target.seed, target.shared);
+      const found = await partingsOf(ops, target);
+      say(file, `== seed ${String(target.seed)} (${target.shared ? "with someone else" : "alone"}, ${target.kind}): ${String(ops.length)} steps`);
+      say(file, `   parts as: ${found.length === 0 ? "it does not part here" : found.map((parting) => `${parting.cause}: ${parting.detail}`).join(" ; ")}`);
+      const cause = found.some((parting) => parting.cause === target.expected) ? target.expected : found[0]?.cause;
+      if (cause === undefined) continue;
+      if (cause !== target.expected) say(file, `   (not the parting the larger run saw: shrinking on ${cause})`);
+      const small = await shrink(ops, target, cause);
+      say(file, `   smallest: ${String(small.ops.length)} steps after ${String(small.checks)} checks`);
+      say(file, `   steps: ${JSON.stringify(small.ops)}`);
+      const after = await partingsOf(small.ops, target);
+      say(file, `   parts as: ${after.map((parting) => `${parting.cause}: ${parting.detail}`).join(" ; ")}`);
+      await trace(file, small.ops, true);
+      if (target.kind === "undo-steps") await trace(file, small.ops, false);
+    }
+    expect(true).toBe(true);
+  }, 2_400_000);
+});
