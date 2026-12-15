@@ -423,7 +423,19 @@ export async function placedObjectRoutes(
   });
 
   // POST /configurations/:configId/objects/batch — owner, upsert multiple
-  server.post("/batch", { preHandler: [authenticate, requireEditableConfig(db, { paramName: "configId" })] }, async (request, reply) => {
+  //
+  // The layout's saves have an allowance of their own, apart from the hundred
+  // a minute everything else a person does draws on, so working in a layout
+  // with someone else cannot spend that hundred and nothing else can spend
+  // this. With someone else in the layout the planner saves 400 ms after each
+  // change, so its fastest steady saving (a change every 420 ms) is about 140
+  // saves a minute; 180 is that with room to spare. Each save is kept whole
+  // in the layout's revision log, so this is also the most one account can
+  // store here in a minute.
+  server.post("/batch", {
+    preHandler: [authenticate, requireEditableConfig(db, { paramName: "configId" })],
+    config: { rateLimit: { max: 180, timeWindow: "1 minute" } },
+  }, async (request, reply) => {
     const params = ConfigIdParam.safeParse(request.params);
     if (!params.success) {
       return reply.status(400).send({ error: "Invalid config ID", code: "VALIDATION_ERROR" });

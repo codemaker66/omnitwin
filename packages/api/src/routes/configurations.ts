@@ -148,7 +148,17 @@ export async function configurationRoutes(
   });
 
   // GET /configurations/:id — authenticated, owner/venue-admin/admin
-  server.get("/:id", { preHandler: [authenticate] }, async (request, reply) => {
+  //
+  // Reading a layout whole has an allowance of its own, apart from the
+  // hundred a minute everything else a person does draws on. The planner
+  // reads the layout when it opens it, once for each save by someone else in
+  // it, and when its own save meets a newer revision. 240 lets one account
+  // follow a colleague saving at the planner's fastest steady pace (about
+  // 140 a minute) with room for opening layouts and settling conflicts.
+  server.get("/:id", {
+    preHandler: [authenticate],
+    config: { rateLimit: { max: 240, timeWindow: "1 minute" } },
+  }, async (request, reply) => {
     const params = IdParam.safeParse(request.params);
     if (!params.success) {
       return reply.status(400).send({ error: "Invalid ID", code: "VALIDATION_ERROR" });
