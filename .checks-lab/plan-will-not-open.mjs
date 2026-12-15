@@ -191,7 +191,7 @@ try {
     }
     await page.waitForTimeout(400);
     const size = page.viewportSize();
-    const spot = [Math.round(size.width * 0.5), Math.round(size.height * (TOUCH ? 0.3 : 0.42))];
+    const spot = [Math.round(size.width * 0.5), Math.round(size.height * (TOUCH ? 0.65 : 0.42))];
     if (TOUCH) await page.touchscreen.tap(spot[0], spot[1]); else await page.mouse.click(spot[0], spot[1]);
     const question = page.locator("[data-testid=chair-count-dialog]");
     await question.waitFor({ state: "visible", timeout: 10000 });

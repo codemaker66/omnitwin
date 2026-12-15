@@ -22,6 +22,14 @@ const LABEL = option("label", `matrix-${DEVICE}`);
 mkdirSync(OUT, { recursive: true });
 
 const ID = "qol-matrix";
+/**
+ * Points on the open floor, as shares of a laptop window, clear of the panels. A plan opens at eye level, and setting
+ * a first table down moves the camera to the overview, so a later table needs a point of the overview.
+ */
+const AT_EYE_LEVEL = [0.5, 0.42];
+const AT_EYE_LEVEL_NEARER = [0.62, 0.56];
+const IN_THE_OVERVIEW = [0.6, 0.56];
+const IN_THE_OVERVIEW_TOO = [0.7, 0.62];
 const sleep = (ms) => new Promise((wake) => { setTimeout(wake, ms); });
 
 /**
@@ -91,6 +99,14 @@ class Stage {
     await page.keyboard.press("Escape");
   }
 
+  /** Ends the furniture's opening show, if one is playing, so the room is the person's. */
+  async skipTheShow(page = this.page) {
+    const skip = page.getByRole("button", { name: "Skip", exact: true }).first();
+    if (await skip.isVisible().catch(() => false)) { await skip.click(); await page.waitForTimeout(1500); }
+  }
+
+  positions() { return JSON.stringify((this.api.layouts.get(ID)?.objects ?? []).map((one) => [one.id, one.positionX, one.positionZ])); }
+
   /** Everything the planner says about saving, and the buttons beside it, copied as it stands. */
   async says(stage, page = this.page) {
     const seen = await page.evaluate(() => {
@@ -124,11 +140,11 @@ const CASES = {
     what: "Every answer takes 6 seconds; a second table goes down while the first save is still out.",
     async run(s) {
       s.api.latencyMs = 6000;
-      await s.placeTable(0.6, 0.42);
+      await s.placeTable(...IN_THE_OVERVIEW);
       await sleep(4500);
       await s.says("while the save is out");
       await s.shot("saving");
-      await s.placeTable(0.42, 0.5);
+      await s.placeTable(...IN_THE_OVERVIEW_TOO);
       const afterMs = await s.serverHolds(3, 40000);
       s.api.latencyMs = 0;
       await sleep(1500);
@@ -140,7 +156,7 @@ const CASES = {
     what: "The server answers one save with an error (500). The person does nothing for 20 seconds, then presses what is offered.",
     async run(s) {
       s.api.failSaves = 1;
-      await s.placeTable(0.6, 0.42);
+      await s.placeTable(...IN_THE_OVERVIEW);
       await sleep(4500);
       await s.says("after the failure");
       await s.shot("failed");
@@ -156,7 +172,7 @@ const CASES = {
     what: "The device goes offline, the table is set down, and 8 seconds later the connection is back.",
     async run(s) {
       await s.run.context.setOffline(true);
-      await s.placeTable(0.6, 0.42);
+      await s.placeTable(...IN_THE_OVERVIEW);
       await sleep(8000);
       await s.says("while offline");
       await s.shot("offline");
@@ -171,7 +187,7 @@ const CASES = {
     what: "The browser believes it is online but every save's connection is cut (a poor venue Wi-Fi). After 10 seconds saves get through again.",
     async run(s) {
       s.api.dropSaves = true;
-      await s.placeTable(0.6, 0.42);
+      await s.placeTable(...IN_THE_OVERVIEW);
       await sleep(10000);
       await s.says("while saves are cut");
       await s.shot("cut");
@@ -188,7 +204,7 @@ const CASES = {
     what: "A save fails, and the person reloads the page. The server is well again by then.",
     async run(s) {
       s.api.dropSaves = true;
-      await s.placeTable(0.6, 0.42);
+      await s.placeTable(...IN_THE_OVERVIEW);
       await sleep(5000);
       await s.says("before the reload");
       s.api.dropSaves = false;
@@ -204,7 +220,7 @@ const CASES = {
   "reload-at-once": {
     what: "The page is reloaded a third of a second after the table goes down, before any save was due.",
     async run(s) {
-      await s.placeTable(0.6, 0.42);
+      await s.placeTable(...IN_THE_OVERVIEW);
       await sleep(330);
       await s.page.reload({ waitUntil: "domcontentloaded", timeout: 60000 });
       await s.ready();
@@ -216,7 +232,7 @@ const CASES = {
   "tab-closed-at-once": {
     what: "The tab is closed a third of a second after the table goes down; the plan is opened again in a new tab.",
     async run(s) {
-      await s.placeTable(0.6, 0.42);
+      await s.placeTable(...IN_THE_OVERVIEW);
       await sleep(330);
       await s.page.close({ runBeforeUnload: true });
       await sleep(2500);
@@ -259,12 +275,12 @@ const CASES = {
       s.watch(second);
       await s.open(second);
       await s.page.bringToFront();
-      await s.placeTable(0.6, 0.42);
+      await s.placeTable(...IN_THE_OVERVIEW);
       const firstSaved = await s.serverHolds(2, 15000);
       await second.bringToFront();
       await sleep(1500);
       await s.says("second tab, before its own change", second);
-      await s.placeTable(0.42, 0.5, second);
+      await s.placeTable(...AT_EYE_LEVEL_NEARER, second);
       const alone = await s.serverHolds(3, 12000);
       const clash = await s.says("second tab, after its change", second);
       await s.shot("clash", second);
@@ -282,11 +298,11 @@ const CASES = {
     what: "Someone else saved first. The person does not press the notice: they set down another table and wait.",
     async run(s) {
       s.api.conflictNext = true;
-      await s.placeTable(0.6, 0.42);
+      await s.placeTable(...IN_THE_OVERVIEW);
       await sleep(4500);
       await s.says("at the clash");
       await s.shot("clash");
-      await s.placeTable(0.42, 0.5);
+      await s.placeTable(...IN_THE_OVERVIEW_TOO);
       const afterMs = await s.serverHolds(3, 15000);
       await s.says("after carrying on");
       return { kept: afterMs !== null, byItself: afterMs !== null, afterMs, pressed: [], note: "kept = the server holds both tables without a press" };
@@ -297,7 +313,7 @@ const CASES = {
     async run(s) {
       await s.page.evaluate(() => { Storage.prototype.setItem = () => { throw new DOMException("full", "QuotaExceededError"); }; });
       s.api.dropSaves = true;
-      await s.placeTable(0.6, 0.42);
+      await s.placeTable(...IN_THE_OVERVIEW);
       await sleep(5000);
       await s.says("before the reload");
       await s.shot("before");
@@ -311,15 +327,21 @@ const CASES = {
   },
   "large-plan": {
     full: true,
-    what: "The plan already holds 20 rounds of ten (220 pieces, the hall's limit of guests); one more table goes down at the free end.",
+    what: "The plan already holds 20 rounds of ten (220 pieces, the hall's limit of guests); one table is chosen from the list and moved one step with an arrow key, its chairs with it.",
     async run(s) {
       const had = s.held();
+      const before = s.positions();
+      await s.skipTheShow();
       await s.shot("start");
-      await s.placeTable(0.76, 0.46);
-      const afterMs = await s.serverHolds(had + 1, 20000);
+      await s.page.getByText("Table 1", { exact: true }).first().click();
+      await s.page.waitForTimeout(600);
+      await s.page.keyboard.press("ArrowRight");
+      const began = Date.now();
+      let afterMs = null;
+      while (afterMs === null && Date.now() - began < 20000) { if (s.positions() !== before) afterMs = Date.now() - began; else await sleep(100); }
       await s.says("at the end");
       await s.shot("end");
-      return { kept: afterMs !== null, byItself: true, afterMs, pressed: [], note: `${String(had)} pieces before` };
+      return { kept: afterMs !== null, byItself: true, afterMs, pressed: [], note: `${String(had)} pieces; the save followed the key by ${String(afterMs)} ms` };
     },
   },
 };
@@ -345,7 +367,7 @@ for (const name of names) {
     await stage.open();
     await run.settle(500, 30000);
     if (spec.full !== true) {
-      await stage.placeTable(0.5, 0.42);
+      await stage.placeTable(...AT_EYE_LEVEL);
       if (await stage.serverHolds(had + 1, 15000) === null) throw new Error("the first table was not saved: the case cannot go on");
       await sleep(600);
     }

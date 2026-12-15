@@ -6,8 +6,10 @@
 //   (a Vitest run of the files named there, relative to packages/web, with a JSON report).
 // faults.json: { "<name>": { "file": "<path from the root>", "from": "<exact text, found once>", "to": "<text>" } }
 // Writes to $LAB_OUT: results-<part>.txt (one line per step and per fault), a log for each, and the JSON reports.
-// A fault's line reads "<name> killed <failed> of <ran>: <first cases>", "<name> SURVIVED <ran>" or "<name> unclear
-// <why>", after a control line for the same files with nothing planted.
+// A fault's line reads "<name> killed <failed> of <ran>: <first cases>", "<name> killed by the time limit (<n> s)",
+// "<name> SURVIVED <ran>" or "<name> unclear <why>", after a control line for the same files with nothing planted.
+// A fault can make the page work without end, which no test's own time limit can interrupt: the run is then stopped
+// from outside after TIME_LIMIT_S, many times what the same files need with nothing planted.
 import { spawnSync } from "node:child_process";
 import { appendFileSync, closeSync, existsSync, openSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -24,6 +26,7 @@ writeFileSync(results, "");
 const say = (line) => { console.log(line); appendFileSync(results, `${line}\n`); };
 if (mine === undefined) { say(`part ${part}: nothing to do`); process.exit(0); }
 
+const TIME_LIMIT_S = 180;
 const listed = (file) => readFileSync(join(".checks-lab", file), "utf8").split("\n").map((line) => line.trim()).filter((line) => line !== "");
 
 /** Runs a command with its output in a log file. Returns its exit status. */
@@ -34,10 +37,13 @@ function run(command, args, cwd, log) {
   return done.status ?? 1;
 }
 
-/** Vitest over the files given. Returns { status, ran, failed, other, files, first }. */
-function vitest(files, name, workers) {
+/** Vitest over the files given, stopped with everything it started after `limit` seconds (0: never). Returns
+ *  { status, ran, failed, other, files, first, stopped }. */
+function vitest(files, name, workers, limit = 0) {
   const report = join(OUT, `${name}.json`);
-  const status = run(process.execPath, ["node_modules/vitest/vitest.mjs", "run", ...files, `--maxWorkers=${String(workers)}`, "--reporter=default", "--reporter=json", `--outputFile.json=${report}`], WEB, `${name}.log`);
+  // GNU timeout runs the command in a process group of its own and ends the whole group.
+  const status = run(limit > 0 ? "timeout" : process.execPath, [...(limit > 0 ? ["--kill-after=10", String(limit), process.execPath] : []), "node_modules/vitest/vitest.mjs", "run", ...files, `--maxWorkers=${String(workers)}`, "--reporter=default", "--reporter=json", `--outputFile.json=${report}`], WEB, `${name}.log`);
+  if (limit > 0 && (status === 124 || status === 137)) return { status, ran: 0, failed: 0, other: 0, files: 0, first: "", stopped: true };
   if (!existsSync(report)) return { status, ran: 0, failed: 0, other: 0, files: 0, first: "no report was written" };
   const suites = JSON.parse(readFileSync(report, "utf8")).testResults ?? [];
   const cases = suites.flatMap((suite) => suite.assertionResults ?? []);
@@ -89,9 +95,10 @@ if (mine.faults !== undefined) {
     if (at < 0 || text.indexOf(fault.from, at + 1) >= 0) { say(`${name} unclear the text to change is ${at < 0 ? "not found" : "found more than once"}`); worst = 1; continue; }
     writeFileSync(path, text.slice(0, at) + fault.to + text.slice(at + fault.from.length));
     if (changed() === "") { say(`${name} unclear nothing changed`); worst = 1; continue; }
-    const r = vitest(against, `fault-${name}`, workers);
+    const r = vitest(against, `fault-${name}`, workers, TIME_LIMIT_S);
     putBack();
-    if (r.ran === 0) { say(`${name} unclear ${r.first}`); worst = 1; } else if (r.failed > 0) say(`${name} killed ${String(r.failed)} of ${String(r.ran)}: ${r.first}`);
+    if (r.stopped === true) say(`${name} killed by the time limit (${String(TIME_LIMIT_S)} s)`);
+    else if (r.ran === 0) { say(`${name} unclear ${r.first}`); worst = 1; } else if (r.failed > 0) say(`${name} killed ${String(r.failed)} of ${String(r.ran)}: ${r.first}`);
     else say(`${name} SURVIVED ${String(r.ran)}`);
     if (changed() !== "") { say("!!! the checkout could not be put back: stopped"); process.exit(1); }
   }
