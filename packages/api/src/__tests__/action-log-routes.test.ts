@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import type { FastifyInstance } from "fastify";
-import { ACTION_LOG_MAX_BATCH, ACTION_MAX_DEPTH } from "@omnitwin/types";
+import { ACTION_LOG_MAX_BATCH, ACTION_LOG_MAX_REQUEST_BYTES, ACTION_MAX_BYTES, ACTION_MAX_DEPTH } from "@omnitwin/types";
 
 process.env["DATABASE_URL"] = "postgresql://mock:mock@localhost/mock";
 process.env["JWT_SECRET"] = "test-jwt-secret-that-is-at-least-32-characters-long";
@@ -136,8 +136,37 @@ describe("action-log routes: ingestion bounds run before any db touch", () => {
     expect(polluted.statusCode).toBe(400);
   });
 
+  it("takes a body of exactly its stated request limit in multi-byte text, refuses one byte more as too large, and states its limits either way", async () => {
+    // A batch the schema refuses at once (actions is a string), so the body
+    // limit is what is tested, before any database work.
+    const body = (bytes: number): string => {
+      const head = '{"batchId":"not-a-uuid","revision":3,"actions":"';
+      const room = bytes - Buffer.byteLength(`${head}"}`);
+      return `${head}${"é".repeat(Math.floor(room / 2))}${"a".repeat(room % 2)}"}`;
+    };
+    const post = (payload: string) => server.inject({
+      method: "POST",
+      url: `/configurations/${CONFIG_ID}/actions`,
+      headers: { authorization: `Bearer ${token()}`, "content-type": "application/json" },
+      payload,
+    });
+    const limits = { actionBytes: ACTION_MAX_BYTES, requestBytes: ACTION_LOG_MAX_REQUEST_BYTES, batchActions: ACTION_LOG_MAX_BATCH };
+
+    const atLimit = body(ACTION_LOG_MAX_REQUEST_BYTES);
+    expect(Buffer.byteLength(atLimit)).toBe(ACTION_LOG_MAX_REQUEST_BYTES);
+    const taken = await post(atLimit);
+    expect(taken.statusCode).toBe(400);
+    expect(taken.json<{ code: string; limits: unknown }>()).toMatchObject({ code: "VALIDATION_ERROR", limits });
+
+    const overLimit = body(ACTION_LOG_MAX_REQUEST_BYTES + 1);
+    expect(Buffer.byteLength(overLimit)).toBe(ACTION_LOG_MAX_REQUEST_BYTES + 1);
+    const refused = await post(overLimit);
+    expect(refused.statusCode).toBe(413);
+    expect(refused.json<{ limits: unknown }>().limits).toEqual(limits);
+  });
+
   it("bounds the read query (limit and cursor)", async () => {
-    for (const query of ["?limit=0", "?limit=501", "?after=-1", "?after=NaN"]) {
+    for (const query of ["?limit=0", "?limit=101", "?limit=501", "?after=-1", "?after=NaN"]) {
       const res = await server.inject({
         method: "GET",
         url: `/configurations/${CONFIG_ID}/actions${query}`,
@@ -153,8 +182,18 @@ describe("action-log routes: source contract (db-dependent invariants)", () => {
     const source = await readFile(resolve("src/routes/action-log.ts"), "utf8");
     // Idempotent retries: client action id is the conflict target, silently skipped.
     expect(source).toContain("onConflictDoNothing({ target: actionLog.id })");
-    // The audit read pages by the server-assigned ordinal, never client time.
-    expect(source).toMatch(/orderBy\(\s*actionLog\.ordinal\s*\)/);
+    // The audit read pages by the server-assigned ordinal, never client time
+    // (its ordering and byte budget are proven on PostgreSQL in
+    // action-log-postgres.test.ts).
+    expect(source).toMatch(/ORDER BY a\.ordinal\s*\n\s*`;/);
+    // The page's rows are read as one index range, never by joining the walk
+    // back to the log: on a large table such a join can choose a good plan and
+    // pass the plan case, and still read every row of the layout on another.
+    expect(source).not.toMatch(/JOIN\s+page\b/i);
+    // That range starts at the page's own first row, not at the caller's
+    // cursor: from the cursor, a plan through the ordinal index alone reads
+    // every earlier row of other layouts as well.
+    expect(source).toMatch(/AND a\.ordinal >= \(SELECT min\(ordinal\) FROM page\)\s*\n\s*AND a\.ordinal <= \(SELECT max\(ordinal\) FROM page\)/);
     // Append-only code contract: the route never updates or deletes.
     expect(source).not.toMatch(/\.update\(|\.delete\(/);
     // Access check runs in both handlers before touching the log.
@@ -175,5 +214,35 @@ describe("action-log routes: source contract (db-dependent invariants)", () => {
   it("pins the route registration prefix", async () => {
     const index = await readFile(resolve("src/index.ts"), "utf8");
     expect(index).toContain('prefix: "/configurations/:configId/actions"');
+  });
+});
+
+describe("action-log routes: the server's rate limit", () => {
+  it("answers 429 once a quick run of requests reaches the limit, to a read and to a write", async () => {
+    // A server of its own, so the limit counts from nothing.
+    const limited: FastifyInstance = await buildServer();
+    try {
+      const answers: { readonly status: number; readonly limited: boolean }[] = [];
+      for (let n = 0; n < 110 && !answers.some((answer) => answer.limited); n += 1) {
+        const answer = await limited.inject({ method: "GET", url: `/configurations/${CONFIG_ID}/actions` });
+        answers.push({ status: answer.statusCode, limited: answer.body.includes("RATE_LIMITED") });
+      }
+      const first = answers.find((answer) => answer.limited);
+      expect(first?.status).toBe(429);
+      expect(answers.filter((answer) => !answer.limited).every((answer) => answer.status === 401)).toBe(true);
+
+      const write = await limited.inject({
+        method: "POST",
+        url: `/configurations/${CONFIG_ID}/actions`,
+        headers: { authorization: `Bearer ${token()}` },
+        payload: batchBody([action("6f9619ff-8b86-4d01-b42d-00cf4fc964ff")]),
+      });
+      expect(write.statusCode).toBe(429);
+      expect(write.json<{ code: string }>().code).toBe("RATE_LIMITED");
+      // Only a 413 states the route's limits; a rate-limited answer does not.
+      expect(write.json<{ limits?: unknown }>().limits).toBeUndefined();
+    } finally {
+      await limited.close();
+    }
   });
 });
