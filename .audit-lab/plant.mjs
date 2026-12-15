@@ -11,16 +11,17 @@ const faults = JSON.parse(fs.readFileSync(".audit-lab/faults.json", "utf8"));
 const fault = faults[id];
 if (fault === undefined) { console.log(`plant: no fault named ${String(id)}`); process.exit(3); }
 const lf = (text) => text.split("\r\n").join("\n");
-const planned = [];
+// Edits are applied in order, each to the text the one before it left, so two edits to one file both stand.
+const texts = new Map();
 for (const edit of fault.edits) {
-  const text = lf(fs.readFileSync(edit.file, "utf8"));
+  const text = texts.get(edit.file) ?? lf(fs.readFileSync(edit.file, "utf8"));
   const from = lf(edit.from);
   const at = text.indexOf(from);
   if (at < 0 || text.indexOf(from, at + 1) >= 0) {
     console.log(`plant: ${id}: the text to change is ${at < 0 ? "not found" : "found more than once"} in ${edit.file}; nothing changed`);
     process.exit(3);
   }
-  planned.push({ file: edit.file, next: text.slice(0, at) + lf(edit.to) + text.slice(at + from.length) });
+  texts.set(edit.file, text.slice(0, at) + lf(edit.to) + text.slice(at + from.length));
 }
-for (const one of planned) fs.writeFileSync(one.file, one.next);
-console.log(`planted ${id}: ${fault.what} (${planned.map((one) => one.file).join(", ")})`);
+for (const [file, next] of texts) fs.writeFileSync(file, next);
+console.log(`planted ${id}: ${fault.what} (${[...texts.keys()].join(", ")})`);

@@ -1,7 +1,10 @@
 #!/usr/bin/env bash
-# Peak memory of the piece-note pass over one large layout: the code before this change against the
-# batched code, on the same data, each pass in its own fresh process. Alone in its job, so no other
-# step's rows share its database. Must exit 0; its numbers are under $LAB_OUT/memory/.
+# What one batch costs in memory by what its rows weigh, in this code's form and in two others, and what the pass
+# holds as a layout grows, before and after the change. Alone in its job: nothing else shares the machine or the
+# database. Must exit 0; the numbers are in notes/weights.txt and notes/weights.jsonl.
 set -u
 . .audit-lab/lib.sh
-lab_step memory-before-and-after - packages/api bash ../../.audit-lab/memory/run.sh
+. .audit-lab/before.sh
+beside_it
+lab_probe zz-lab-weights.ts "$SRC/scripts/zz-lab-weights.ts"
+lab_step what-a-batch-weighs - packages/api node --max-old-space-size=4096 --import tsx src/scripts/zz-lab-weights.ts plan
