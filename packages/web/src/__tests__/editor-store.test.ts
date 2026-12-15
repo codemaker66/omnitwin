@@ -836,6 +836,53 @@ describe("asking for the saved version after a save clash", () => {
   });
 });
 
+// A read that fails stays on record: which plan it was for, and whether it was
+// made as someone signed in. The planner's page says a plan would not open from
+// this record, and only at that plan's own address (T-837).
+describe("the record of a read that failed", () => {
+  it("names the plan, and says the read was made as a visitor", async () => {
+    configMock.getPublicConfig.mockRejectedValue(new Error("Network failed"));
+
+    await useEditorStore.getState().loadConfiguration("cfg-1", false);
+
+    expect(useEditorStore.getState()).toMatchObject({
+      isLoading: false, error: "Network failed", failedRead: { configId: "cfg-1", signedIn: false },
+    });
+  });
+
+  it("says when the read was made as someone signed in", async () => {
+    configMock.getConfig.mockRejectedValue(new Error("Network failed"));
+
+    await useEditorStore.getState().loadConfiguration("cfg-1", true);
+
+    expect(useEditorStore.getState().failedRead).toEqual({ configId: "cfg-1", signedIn: true });
+  });
+
+  it("is put away as the next read begins, before that read has its answer", async () => {
+    configMock.getPublicConfig.mockRejectedValue(new Error("Network failed"));
+    await useEditorStore.getState().loadConfiguration("cfg-1", false);
+    configMock.getPublicConfig.mockReturnValue(new Promise(() => undefined));
+
+    void useEditorStore.getState().loadConfiguration("cfg-2", false);
+
+    expect(useEditorStore.getState()).toMatchObject({ isLoading: true, failedRead: null });
+  });
+
+  it("is put away as a new plan is asked for, and none is made when that request fails", async () => {
+    configMock.getPublicConfig.mockRejectedValue(new Error("Network failed"));
+    await useEditorStore.getState().loadConfiguration("cfg-1", false);
+    let refuse: (reason: unknown) => void = () => undefined;
+    configMock.createPublicConfig.mockReturnValue(new Promise((_resolve, reject) => { refuse = reject; }));
+
+    const asked = useEditorStore.getState().createPublicConfig("s-1");
+    expect(useEditorStore.getState().failedRead).toBeNull();
+    refuse(new Error("No plan could be made"));
+    await expect(asked).rejects.toThrow("No plan could be made");
+
+    expect(useEditorStore.getState()).toMatchObject({ isLoading: false, error: "No plan could be made", failedRead: null });
+  });
+});
+
 describe("createPublicConfig", () => {
   it("creates config and stores in localStorage", async () => {
     configMock.createPublicConfig.mockResolvedValue({

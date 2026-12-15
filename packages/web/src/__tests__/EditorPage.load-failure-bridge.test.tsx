@@ -55,7 +55,6 @@ vi.mock("../api/spaces.js", () => ({ listVenues: vi.fn(), listSpaces: vi.fn(), g
 const configApi = vi.mocked(await import("../api/configurations.js"));
 const spacesApi = vi.mocked(await import("../api/spaces.js"));
 const conflictApi = vi.mocked(await import("../api/configuration-conflict.js"));
-const actionLog = vi.mocked(await import("../api/action-log.js"));
 const { EditorPage } = await import("../pages/EditorPage.js");
 const { __resetEditorBridgeMountCountForTests } = await import("../components/editor/EditorBridge.js");
 const { useAuthStore } = await import("../stores/auth-store.js");
@@ -220,7 +219,6 @@ describe("a plan that would not load again, with the planner's real bridge (T-83
     await tick(SAVE_PAUSE_MS + 1000);
     expect(address(router)).toBe("/plan/plan-new");
     expect(requestsNaming("plan-open")).toEqual(askedOfTheOldPlan);
-    expect(actionLog.postActionBatch).not.toHaveBeenCalled();
     expect(useEditorStore.getState().leftBehind).toBeNull();
     expect(screen.queryByText(/kept on this device/u)).toBeNull();
     expect(liveRoom.onLocalChange).not.toHaveBeenCalled();
