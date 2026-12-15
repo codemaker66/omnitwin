@@ -1,13 +1,18 @@
 #!/usr/bin/env bash
-# The generated replay on the change, and what it counts that the history cannot follow.
+# Generated sessions with saves that take time, a colleague in the same layout and saves that meet theirs. The judge
+# follows every piece through the history and says where the chain breaks.
 set -u
 . .audit-lab/lib.sh
-REPLAY=src/stores/__tests__/editor-store-history-replay.test.ts
-lab_step generated-replay - packages/web npx vitest run "$REPLAY"
-lab_note "not faults: each counts the replays that a change of a piece's id breaks, whatever is sent"
-lab_step count-server-given-ids count-replays-with-server-given-ids packages/web npx vitest run "$REPLAY" -t "for seeded"
-lab_step count-saved-pieces-removed count-replays-with-saved-pieces-removed packages/web npx vitest run "$REPLAY" -t "for seeded"
-lab_note "each cause put back alone: the generated replay must fail"
-lab_step generated-with-numbers-freed a-dropped-step-frees-its-number packages/web npx vitest run "$REPLAY" -t "for seeded"
-lab_note "the whole web suite on the change as it now stands, second half"
-lab_step web-suite-second-half - packages/web npx vitest run --shard=2/2
+OLD=ec5614608e5e99ece8aacd47d55ee7a91a506412
+SRC="packages/web/src/lib/editor-history.ts packages/web/src/lib/action-log.ts packages/web/src/stores/editor-store.ts packages/web/src/components/editor/EditorBridge.tsx"
+SESSIONS=src/stores/__tests__/zz-lab-history-without-a-break.test.ts
+put() { lab_probe history-without-a-break.test.ts "packages/web/$SESSIONS"; }
+put
+lab_step unbroken-chain - packages/web npx vitest run "$SESSIONS"
+put
+lab_step unbroken-chain-with-three-cures three-cures-together packages/web npx vitest run "$SESSIONS"
+put
+lab_step unbroken-chain-with-dropped-steps-unsent a-step-dropped-for-someone-else-is-never-sent packages/web npx vitest run "$SESSIONS"
+lab_old "$OLD" $SRC
+put
+lab_step unbroken-chain-before-the-change - packages/web npx vitest run "$SESSIONS"
