@@ -136,6 +136,34 @@ describe("action-log routes: ingestion bounds run before any db touch", () => {
     expect(polluted.statusCode).toBe(400);
   });
 
+  it("names what it refuses by code, path and message only, however deep the value it refused", async () => {
+    // Every branch of the JSON value's union refuses a forbidden key, level
+    // after level; zod's own issue carries all of those refusals, nested.
+    const raw = (levels: number): string => {
+      const payload = `${'{"next":'.repeat(levels)}{"constructor":{"x":1}}${"}".repeat(levels)}`;
+      const entry = JSON.stringify(action("6f9619ff-8b86-4d01-b42d-00cf4fc964ff", "PAYLOAD")).replace('"PAYLOAD"', payload);
+      return `{"batchId":"0d4d0b6e-3a63-4a5d-9c1e-2f6b8a7c5d4e","revision":3,"actions":[${entry}]}`;
+    };
+    const refuse = async (levels: number) => {
+      const res = await server.inject({
+        method: "POST",
+        url: `/configurations/${CONFIG_ID}/actions`,
+        headers: { authorization: `Bearer ${token()}`, "content-type": "application/json" },
+        payload: raw(levels),
+      });
+      expect(res.statusCode, res.body.slice(0, 300)).toBe(400);
+      return { details: res.json<{ details: readonly Record<string, unknown>[] }>().details, bytes: Buffer.byteLength(res.body) };
+    };
+    const shallow = await refuse(1);
+    const deep = await refuse(20);
+    for (const { details } of [shallow, deep]) {
+      expect(details).toHaveLength(1);
+      expect(details.map((issue) => Object.keys(issue).sort())).toEqual([["code", "message", "path"]]);
+      expect(details[0]?.["path"]).toEqual(["actions", 0, "payload"]);
+    }
+    expect(deep.bytes).toBe(shallow.bytes);
+  });
+
   it("takes a body of exactly its stated request limit in multi-byte text, refuses one byte more as too large, and states its limits either way", async () => {
     // A batch the schema refuses at once (actions is a string), so the body
     // limit is what is tested, before any database work.
@@ -218,7 +246,7 @@ describe("action-log routes: source contract (db-dependent invariants)", () => {
 });
 
 describe("action-log routes: the server's rate limit", () => {
-  it("answers 429 once a quick run of requests reaches the limit, to a read and to a write", async () => {
+  it("answers 429 once a quick run of requests reaches the limit, reads and writes each on an allowance of their own", async () => {
     // A server of its own, so the limit counts from nothing.
     const limited: FastifyInstance = await buildServer();
     try {
@@ -231,16 +259,17 @@ describe("action-log routes: the server's rate limit", () => {
       expect(first?.status).toBe(429);
       expect(answers.filter((answer) => !answer.limited).every((answer) => answer.status === 401)).toBe(true);
 
-      const write = await limited.inject({
-        method: "POST",
-        url: `/configurations/${CONFIG_ID}/actions`,
-        headers: { authorization: `Bearer ${token()}` },
-        payload: batchBody([action("6f9619ff-8b86-4d01-b42d-00cf4fc964ff")]),
-      });
-      expect(write.statusCode).toBe(429);
-      expect(write.json<{ code: string }>().code).toBe("RATE_LIMITED");
+      // With the reads' allowance used up, a write from the same address is
+      // still answered, until as many writes have been sent.
+      const write = () => limited.inject({ method: "POST", url: `/configurations/${CONFIG_ID}/actions`, payload: {} });
+      const written: number[] = [];
+      for (let n = 0; n < 100; n += 1) written.push((await write()).statusCode);
+      expect(written).toEqual(Array(100).fill(401));
+      const over = await write();
+      expect(over.statusCode).toBe(429);
+      expect(over.json<{ code: string }>().code).toBe("RATE_LIMITED");
       // Only a 413 states the route's limits; a rate-limited answer does not.
-      expect(write.json<{ limits?: unknown }>().limits).toBeUndefined();
+      expect(over.json<{ limits?: unknown }>().limits).toBeUndefined();
     } finally {
       await limited.close();
     }

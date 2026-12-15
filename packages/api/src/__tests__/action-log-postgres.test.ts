@@ -6,6 +6,7 @@ import { eq, inArray, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { ACTION_LOG_MAX_BATCH, ACTION_LOG_MAX_REQUEST_BYTES, ACTION_MAX_BYTES, storedJsonBytes, utf8ByteLength } from "@omnitwin/types";
 import * as schema from "../db/schema.js";
+import { validateEnv } from "../env.js";
 import { ACTION_LOG_READ_PAGE_BYTES, actionLogRoutes, readPageStatement } from "../routes/action-log.js";
 
 /** One node of a plan from EXPLAIN (ANALYZE, FORMAT JSON). */
@@ -548,8 +549,8 @@ describe.skipIf(target === undefined)("the action log on migrated PostgreSQL: wh
     // A page from the middle steps through the index as the first does: the
     // rows the walk's step reads and throws away, over all its loops, stay
     // within the limit and one. The step is the one scan on the log that runs
-    // once per row of the page. The has-more probe runs once, and with fresh
-    // statistics PostgreSQL may answer it with a scan of the table, which
+    // once per row of the page. Whether more is stored is asked once, and with
+    // fresh statistics PostgreSQL may answer it with a scan of the table, which
     // throws away the layout's own earlier rows and says nothing about the
     // walk. The middle row is found by its number, not by its text: in text
     // order a layout numbered across a power of ten puts "10000" before "9999".
@@ -562,6 +563,40 @@ describe.skipIf(target === undefined)("the action log on migrated PostgreSQL: wh
     const discarded = walkSteps.reduce((sum, node) => sum + (node["Rows Removed by Filter"] ?? 0) * node["Actual Loops"], 0);
     expect(discarded).toBeLessThanOrEqual(101);
   });
+
+  it("counts the history's writes apart from the layout's saves: either allowance used up, the other still answers", async () => {
+    if (target === undefined) throw new Error("Explicit test database required");
+    // The whole server, with the limiter it runs with.
+    process.env["JWT_SECRET"] = "test-jwt-secret-that-is-at-least-32-characters-long";
+    const { buildServer } = await import("../index.js");
+    const whole = await buildServer(validateEnv({ NODE_ENV: "test", DATABASE_URL: target, JWT_SECRET: process.env["JWT_SECRET"] }));
+    try {
+      const send = async (planner: Actor, method: "GET" | "POST", url: string, payload?: object) =>
+        (await whole.inject({ method, url, headers: bearer(planner), ...(payload === undefined ? {} : { payload }) })).statusCode;
+      const chair = { assetDefinitionId: CHAIR, positionX: 0.5, positionY: 0, positionZ: 1, rotationX: 0, rotationY: 0, rotationZ: 0, scale: 1, sortOrder: 0 };
+      const saveLayout = (planner: Actor, configId: string) =>
+        send(planner, "POST", `/configurations/${configId}/objects/batch`, { expectedRevision: 1, objects: [chair] });
+      const writeHistory = (planner: Actor, configId: string) =>
+        send(planner, "POST", `/configurations/${configId}/actions`, { batchId: randomUUID(), revision: 1, actions: [gesture(planner.id, "Place", [piece(1, 0)], [])] });
+
+      // A person's first request is counted by its address, before the server
+      // knows whose it is; the hundred after it are theirs.
+      const first = await plannersLayout();
+      const history: number[] = [];
+      for (let n = 0; n < 102; n += 1) history.push(await writeHistory(first.planner, first.configId));
+      expect(history).toEqual([...Array<number>(101).fill(200), 429]);
+      expect(await saveLayout(first.planner, first.configId)).toBe(200);
+
+      const second = await plannersLayout();
+      const reads: number[] = [];
+      for (let n = 0; n < 102; n += 1) reads.push(await send(second.planner, "GET", `/configurations/${second.configId}/objects`));
+      expect(reads).toEqual([...Array<number>(101).fill(200), 429]);
+      expect(await saveLayout(second.planner, second.configId)).toBe(429);
+      expect(await writeHistory(second.planner, second.configId)).toBe(200);
+    } finally {
+      await whole.close();
+    }
+  }, 180_000);
 
   it("stops weighing at the first row past the budget: behind 62 heavy rows the walk visits two", async () => {
     // Rows as heavy as numbers made them before the cap counted the stored
