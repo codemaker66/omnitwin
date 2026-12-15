@@ -139,8 +139,11 @@ exception, the Grand Hall's, stated exactly below:
     the row;
   - the modelled hall (`GrandHallModel`) with its light, views, moods, walk,
     stage, Assembly, Present and captions: `isModelledGrandHall` and
-    `useModelledGrandHall` (`components/grand-hall/hall-space.ts`), which read
-    the planner space's name and stored outline;
+    `useModelledGrandHall` (`components/grand-hall/hall-identity.ts` and
+    `hall-space.ts`), which read the planner space's name and stored outline;
+  - the hall's photographs and relief fetched as the planner's route matches
+    (`lib/planner-route-start.ts`), which asks the same test of the row it has
+    just read, before the editor loads;
   - its capture, floor skin and capture arrival (`plannerCaptureRoom` in
     `hooks/use-room-runtime-splat.ts`), which the scene, the layer controls and
     the outliner read;
@@ -157,6 +160,8 @@ exception, the Grand Hall's, stated exactly below:
   that row, the floor it shows. The one thing still keyed on the name is the
   procedural shell's styling (parquet and the hall's ornaments), T-815.
   Production's one Grand Hall holds the recorded row, so nothing changes live.
+  The arrival curtain's picture is not part of this: it is the room's arrival
+  image, chosen by the room's slug and the venue, and claims nothing of a floor.
 - **Pier runs** (`pierRunsFor` in `lib/room-floor.ts`) come from the room's
   record, by its slug, only while its stored outline equals the record's point
   for point (to 1e-9, in the record's order) and the venue read is not false
