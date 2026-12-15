@@ -53,10 +53,13 @@ import {
 // Never loads .env or falls back to DATABASE_URL.
 // ---------------------------------------------------------------------------
 
+/** The one address this suite accepts, and the one the outage case's listener passes on to. */
+const TEST_HOST = "127.0.0.1";
+const TEST_PORT = 55477;
 const target = process.env["VENVIEWER_PLATFORM_TEST_DATABASE_URL"];
 if (target !== undefined) {
   const parsed = new URL(target);
-  if (parsed.protocol !== "postgresql:" || parsed.hostname !== "127.0.0.1" || parsed.port !== "55477"
+  if (parsed.protocol !== "postgresql:" || parsed.hostname !== TEST_HOST || parsed.port !== String(TEST_PORT)
     || parsed.pathname !== "/venviewer_platform_test" || parsed.search || parsed.hash) {
     throw new Error("Dietary retention tests require the explicit disposable platform database");
   }
@@ -775,12 +778,10 @@ describe.skipIf(target === undefined)("dietary note retention on migrated Postgr
    *  and closes one that asks to begin a transaction for as long as `state.refusing`. All else passes unchanged. */
   async function pooler(): Promise<{ url: string; state: { refusing: boolean; refused: number }; close: () => Promise<void> }> {
     if (target === undefined) throw new Error("Explicit test database required");
-    // The only address the check at the top of this file lets through.
-    const database = { host: "127.0.0.1", port: 55477 };
     const state = { refusing: true, refused: 0 };
     const open = new Set<Socket>();
     const listener = createServer((near) => {
-      const far = connect(database);
+      const far = connect({ host: TEST_HOST, port: TEST_PORT });
       for (const socket of [near, far]) {
         open.add(socket);
         socket.on("error", () => undefined);
@@ -796,7 +797,7 @@ describe.skipIf(target === undefined)("dietary note retention on migrated Postgr
         }
       });
     });
-    await new Promise<void>((resolve) => { listener.listen(0, database.host, () => { resolve(); }); });
+    await new Promise<void>((resolve) => { listener.listen(0, TEST_HOST, () => { resolve(); }); });
     const address = listener.address();
     if (address === null || typeof address === "string") throw new Error("the pooler has no port");
     const url = new URL(target);
