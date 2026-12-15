@@ -425,7 +425,7 @@ function VenueWhenRibbon(): ReactElement | null {
   // useCalendar retains the previous response while a new range starts. An
   // empty narrow response cannot establish that the expanded search is empty,
   // nor can a read kept from an earlier visit to the expanded range.
-  const expandedSearchComplete = windowDays === 90 && ownRead && data !== null &&
+  const expandedSearchComplete = windowDays === 90 && ownRead &&
     data.venueId === venueId &&
     Date.parse(data.range.from) === range.fromMs &&
     Date.parse(data.range.to) === range.toMs;

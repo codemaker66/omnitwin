@@ -357,6 +357,9 @@ describe("WhenRibbon", () => {
       expect(activity.closest('[role="status"]')?.querySelector("[data-activity-indicator]")).not.toBeNull();
       expect(screen.getByTestId("when-ribbon-ingot")).toBe(ingot);
 
+      // The activity can be up a moment before the read itself has set out, and a read nobody has asked for
+      // yet must not fail here.
+      await waitFor(() => { expect(getCalendarMock).toHaveBeenCalledTimes(2); });
       await act(() => {
         if (outcome === "answers") resolveRefresh?.(moved);
         else rejectRefresh?.(new Error("Calendar unavailable"));
@@ -2715,12 +2718,12 @@ describe("WhenRibbon phase markers on an event the product made", () => {
     expect(screen.queryByTestId("when-ribbon-ingot")).not.toBeNull();
     expect(screen.queryByText("Loading event times…")).toBeNull();
     expect(screen.getByText("Refreshing event times…")).toBeTruthy();
-    expect((screen.getByTestId("when-ribbon-confirm-hold") as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByTestId<HTMLButtonElement>("when-ribbon-confirm-hold").disabled).toBe(true);
     for (let step = 0; step < 24; step += 1) await advance(250);
     await untilQuiet();
     expect(bar()).toContain("19:30");
     expect(document.querySelector(".when-ribbon__day")?.textContent).toBe(firstDay);
-    expect((screen.getByTestId("when-ribbon-confirm-hold") as HTMLButtonElement).disabled).toBe(false);
+    expect(screen.getByTestId<HTMLButtonElement>("when-ribbon-confirm-hold").disabled).toBe(false);
   }, 25_000);
 
   it("a move's question asked before the bar was held waits while it is held: \"Move it\" sends nothing until a read shows where the booking is", async () => {
@@ -2742,7 +2745,7 @@ describe("WhenRibbon phase markers on an event the product made", () => {
     // A colleague puts it off past the week: the narrow read no longer holds it, and the bar is held.
     away = true;
     act(() => { live.refetch?.(); });
-    await waitFor(() => { expect((screen.getByText("Move it") as HTMLButtonElement).disabled).toBe(true); });
+    await waitFor(() => { expect(screen.getByText<HTMLButtonElement>("Move it").disabled).toBe(true); });
     fireEvent.click(screen.getByText("Move it"));
     await settle();
     expect(moveBookingMock).not.toHaveBeenCalled();
