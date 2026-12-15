@@ -104,10 +104,10 @@ export const PIECE_NOTE_BATCH = 25;
 /**
  * The most JSON text, in characters, of one statement that writes rewritten
  * rows back: a batch goes in as many statements as its rewritten rows' text
- * needs at this much each. It is the size of the largest request the API
- * takes (a save, and so a saved revision, is at most 2,000,000 bytes), so no
- * write sends the database more than a save already does. A row whose own
- * text passes it goes alone, in a statement the size of that row.
+ * needs at this much each. It is the size of the largest request a planner's
+ * save can send (2,000,000 bytes), so a statement that carries several rows
+ * is about what a save already sends the database. A row whose own text
+ * passes it goes alone, in a statement the size of that row.
  */
 export const PIECE_NOTE_WRITE_CHARS = 2_000_000;
 
@@ -316,11 +316,12 @@ interface Limits {
  * read twice. The loop ends: each read starts after a larger key than the one
  * before, and a batch shorter than the limit is the last.
  *
- * A batch of the log is read with LIMIT and FOR UPDATE in one statement.
- * PostgreSQL then passes over a row that another writer changed meanwhile so
- * that the filter no longer finds it, and goes on locking rows beyond it
- * until the batch is full or none is left, so a short batch there still
- * means that no noted row is left after it.
+ * A run that writes reads a batch of the log, of the saved revisions or of
+ * the sheets with LIMIT and a row lock in one statement. PostgreSQL then
+ * passes over a row that another writer changed meanwhile so that the filter
+ * no longer finds it, and goes on locking rows beyond it until the batch is
+ * full or none is left, so a short batch there still means that no noted row
+ * is left after it.
  */
 async function inBatches<Row, Key>(
   limit: number,
