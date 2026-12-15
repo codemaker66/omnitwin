@@ -10,7 +10,10 @@ import warmTheServer from "./support/warm-the-server.js";
 // browser context shows that the page really does every one of those; the warm-up must let none of it arrive.
 //
 // One thing the warm-up cannot refuse is a read that the server itself sends on to another origin. That read does
-// arrive there, and the warm-up must then fail.
+// arrive there, and the warm-up must then fail, answered or not. The stand-in for the API hangs up on it, so that
+// nothing but its leaving can be noticed. The answer that sends it on carries a great deal of headers, which the
+// browser repeats in its announcement of the second hop and not in its hold on it: that makes the hold come first,
+// the order in which Playwright loses the hop's address.
 
 interface Stand {
   readonly origin: string;
@@ -19,7 +22,7 @@ interface Stand {
   close(): Promise<void>;
 }
 
-type Answer = (path: string, origin: string) => { readonly type: string; readonly body: string } | { readonly movedTo: string } | null;
+type Answer = (path: string, origin: string) => { readonly type: string; readonly body: string } | { readonly movedTo: string } | "hang up" | null;
 
 async function stand(answer: Answer): Promise<Stand> {
   const seen: string[] = [];
@@ -28,6 +31,10 @@ async function stand(answer: Answer): Promise<Stand> {
     const path = (request.url ?? "").split("?")[0] ?? "";
     seen.push(`${request.method ?? "?"} ${path}`);
     const found = answer(path, origin);
+    if (found === "hang up") {
+      request.socket.destroy();
+      return;
+    }
     response.setHeader("access-control-allow-origin", "*");
     if (found === null) {
       response.statusCode = 204;
@@ -37,6 +44,7 @@ async function stand(answer: Answer): Promise<Stand> {
     if ("movedTo" in found) {
       response.statusCode = 302;
       response.setHeader("location", found.movedTo);
+      response.setHeader("x-a-great-deal", "-".repeat(A_GREAT_DEAL));
       response.end();
       return;
     }
@@ -63,6 +71,8 @@ async function stand(answer: Answer): Promise<Stand> {
 
 const WORKER = "/stand-in-worker.js";
 const MOVED = "/moved-file.json";
+/** Characters of header on the answer that sends a read on. Chromium takes 256 KB of headers at most. */
+const A_GREAT_DEAL = 200_000;
 
 /** A page that does what a planner could do to an API, on open and as it is left. */
 function plannerPage(apiBase: string, readsAMovedFile: boolean): string {
@@ -88,10 +98,11 @@ interface Pair { readonly site: Stand; readonly api: Stand; close(): Promise<voi
 
 /**
  * The two stand-ins. `apiAt` says where the site's app is told its API is: on the API's own origin, under the site,
- * or at the site's root. With `sendsAReadOn` the page also reads one file that the site sends on to the API's origin.
+ * or at the site's root. With `sendsAReadOn` the page also reads one file that the site sends on to the API's origin,
+ * which takes the read and hangs up.
  */
 async function pair(apiAt: "its own origin" | "under the site" | "the site's root", sendsAReadOn = false): Promise<Pair> {
-  const api = await stand(() => null);
+  const api = await stand((path) => path === MOVED ? "hang up" : null);
   const site = await stand((path, origin) => {
     const apiBase = apiAt === "its own origin" ? api.origin : apiAt === "under the site" ? `${origin}/api` : origin;
     if (path === "/src/config/env.ts") return { type: "text/javascript", body: `export const API_URL = ${JSON.stringify(apiBase)};` };
@@ -161,7 +172,7 @@ test.describe("the browser shards' warm-up", () => {
     const sentOn = await pair("its own origin", true);
     const said2: string[] = [];
     await expect(warmTheServer({ projects: [{ use: { baseURL: sentOn.site.origin } }] }, (line) => { said2.push(line); }))
-      .rejects.toThrow(`was answered by something other than a read of the development server: GET ${sentOn.api.origin}. No case has run.`);
+      .rejects.toThrow(`reached something other than a read of the development server: GET ${sentOn.api.origin}. No case has run.`);
     await alreadyOnItsWay();
     expect(sentOn.api.seen).toEqual([`GET ${MOVED}`]);
     expect(sentOn.site.seen.filter(notAReading)).toEqual([]);
