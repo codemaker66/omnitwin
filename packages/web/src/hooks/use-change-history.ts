@@ -4,7 +4,9 @@ import { getActionLog, type AuditLogEntry } from "../api/action-log.js";
 // ---------------------------------------------------------------------------
 // useChangeHistory — G4 Slice 4. Pages the config's audit trail (oldest
 // first, the server's ordinal order) and accumulates entries for the
-// Evidence lens. A full page means more may exist (hasMore → Load more).
+// Evidence lens. Whether there is more to load is the API's own hasMore: a page
+// can end at its byte budget with fewer rows than asked for. Only an older API
+// that does not say is judged by its page: a full one means more may exist.
 // Config switches mid-fetch are the programme's recurring race class: every
 // continuation checks it still serves the config it started for.
 // ---------------------------------------------------------------------------
