@@ -268,9 +268,8 @@ async function removeLapsed(db: Database, options: DietaryRetentionOptions): Pro
   // it runs again one layout at a time, so a held or refused row keeps only
   // its own layout's copy; each layout that fails then is counted, recorded
   // in the audit log, and tried again the next night. The logged changes'
-  // statement stays whole: only this removal holds those rows, and, for a
-  // moment, the sweep that deletes an abandoned preview together with its
-  // log. Whatever fails, the rest runs, and the result says what failed.
+  // statement stays whole: no other code holds those rows. Whatever
+  // fails, the rest runs, and the result says what failed.
   const allergyFailures: AllergyNoteFailure[] = [];
   const attempt = async (run: (tx: RetentionTx) => Promise<number>): Promise<{ readonly count: number } | { readonly sqlState: string }> => {
     try {
