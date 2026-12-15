@@ -95,19 +95,25 @@ lab_step fault-confirm-no-lock confirmation-outside-the-lock packages/web npx vi
 lab_step fault-moved-refusal-once booking-moved-refusal-reads-once packages/web npx vitest run src/components/editor/cockpit/__tests__/WhenRibbon.test.tsx -t "after a refusal because the booking moved"
 # Fails: the case "taking the bar by hand ends an hour held".
 lab_step fault-hand-keeps-hold hand-leaves-the-keyboard-hold packages/web npx vitest run src/components/editor/cockpit/__tests__/WhenRibbon.test.tsx -t "taking the bar by hand ends an hour held"
-# Fails: the case "a pointer lost without a release".
+# Fails: the case "a pointer lost without a release", at expect(moveBookingMock).not.toHaveBeenCalled() after three seconds
+# (the drag kept from before the lost pointer lands and is sent).
 lab_step fault-lost-pointer lost-pointer-keeps-its-drag packages/web npx vitest run src/components/editor/cockpit/__tests__/WhenRibbon.test.tsx -t "a pointer lost without a release"
 # Fails: the case "the timed read of phases not known waits".
 lab_step fault-reread-under-keys timed-read-under-a-keyboard-hold packages/web npx vitest run src/components/editor/cockpit/__tests__/WhenRibbon.test.tsx -t "the timed read of phases not known waits"
+# The same fault: the case "while a move.s question is open, the timed read" fails at the first
+# expect(getPhaseGraphMock).toHaveBeenCalledTimes(1): received 2.
+lab_step fault-reread-under-a-question timed-read-under-a-keyboard-hold packages/web npx vitest run src/components/editor/cockpit/__tests__/WhenRibbon.test.tsx -t "while a move.s question is open, the timed read"
 # Fails: the case "a colleague puts the booking back".
 lab_step fault-answer-owes-nothing answered-move-owes-no-read packages/web npx vitest run src/components/editor/cockpit/__tests__/WhenRibbon.test.tsx -t "a colleague puts the booking back"
 # Fails: the case "a colleague puts the booking back".
 lab_step fault-phases-on-key-change phases-judged-only-on-a-changed-key packages/web npx vitest run src/components/editor/cockpit/__tests__/WhenRibbon.test.tsx -t "a colleague puts the booking back"
-# Fails: the case "read before this planner.s own answer".
-lab_step fault-answer-keeps-early-bar answer-leaves-the-bar-where-an-early-read-put-it packages/web npx vitest run src/components/editor/cockpit/__tests__/WhenRibbon.test.tsx -t "read before this planner.s own answer"
+# Fails: the case "read before this planner.s own answer" (the colleague's read moves the bar while the move is out, and the
+# "Moved to" sentence and its Undo stay beside it).
+lab_step fault-read-moves-the-bar-early read-during-own-move-moves-the-bar packages/web npx vitest run src/components/editor/cockpit/__tests__/WhenRibbon.test.tsx -t "read before this planner.s own answer"
 # Fails: the case "more than a week off".
 lab_step fault-narrow-read-gives-away narrow-read-gives-the-bar-away packages/web npx vitest run src/components/editor/cockpit/__tests__/WhenRibbon.test.tsx -t "more than a week off"
-# Fails: the case "after a refusal because the booking moved".
+# Fails: the case "after a refusal because the booking moved", at expect(screen.queryByTestId("when-ribbon-confirm")).toBeNull()
+# (the bar takes the move, and the confirmed booking asks first).
 lab_step fault-moved-refusal-holds-nothing moved-booking-refusal-holds-nothing packages/web npx vitest run src/components/editor/cockpit/__tests__/WhenRibbon.test.tsx -t "after a refusal because the booking moved"
 # Fails: the case "after an answered confirmation the booking counts as confirmed".
 lab_step fault-confirm-offered-again answered-confirmation-offers-confirm-again packages/web npx vitest run src/components/editor/cockpit/__tests__/WhenRibbon.test.tsx -t "after an answered confirmation the booking counts as confirmed"

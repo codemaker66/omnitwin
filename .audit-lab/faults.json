@@ -529,8 +529,8 @@
     "edits": [
       {
         "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
-        "from": "  const confirmWaits = work !== null || moveCheck !== null;",
-        "to": "  const confirmWaits = work !== null;"
+        "from": "  const confirmWaits = work !== null || (moveCheck !== null && moveCheck.tell.kind !== \"answered\") || held;",
+        "to": "  const confirmWaits = work !== null || held;"
       }
     ]
   },
@@ -539,8 +539,8 @@
     "edits": [
       {
         "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
-        "from": "    if (!beginWork(\"confirming\")) return;\n    const range = rangeLabel(asked.startMs, asked.endMs, timeZone);",
-        "to": "    if (!beginWork(\"confirming\")) return;\n    const range = day === null ? \"\" : rangeLabel(day.self.startMs, day.self.endMs, timeZone);"
+        "from": "      if (span !== null) setNotice({ kind: \"hint\", text: RIBBON_COPY.confirmed(rangeLabel(span.startMs, span.endMs, timeZone)) });",
+        "to": "      if (span !== null) setNotice({ kind: \"hint\", text: RIBBON_COPY.confirmed(dayRef.current === null ? \"\" : rangeLabel(dayRef.current.self.startMs, dayRef.current.self.endMs, timeZone)) });"
       }
     ]
   },
@@ -669,7 +669,7 @@
     "edits": [
       {
         "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
-        "from": "        afterFailedMove({ bookingId: asked.bookingId, tell: { kind: \"confirm\", range } });",
+        "from": "        afterFailedMove({ bookingId: asked.bookingId, tell: { kind: \"confirm\", answered: false } });",
         "to": "        setNotice({ kind: \"error\", text: RIBBON_COPY.confirmFailed });"
       }
     ]
@@ -744,22 +744,12 @@
       }
     ]
   },
-  "answer-leaves-the-bar-where-an-early-read-put-it": {
-    "what": "the answer of the ribbon's own move leaves the bar where a read begun before it put it",
-    "edits": [
-      {
-        "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
-        "from": "    setOverride(asked);\n    setMoveCheck({ bookingId, tell: { kind: \"answered\" }",
-        "to": "    setMoveCheck({ bookingId, tell: { kind: \"answered\" }"
-      }
-    ]
-  },
   "narrow-read-gives-the-bar-away": {
     "what": "a narrow read without the bar's booking moves the bar to the event's other booking",
     "edits": [
       {
         "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
-        "from": "    if (missing || waiting) return { day: shown, holdingBar: true };\n",
+        "from": "    if (narrow && shown !== null && built?.self.id !== keep) return { day: shown, holdingBar: true, widen: true };\n",
         "to": ""
       }
     ]
@@ -779,8 +769,153 @@
     "edits": [
       {
         "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
-        "from": "        setConfirmedAt({ bookingId: asked.bookingId, afterRead: latestCalendarReadNumber() });\n",
+        "from": "      setConfirmedAt({ bookingId: asked.bookingId, afterRead });\n",
         "to": ""
+      }
+    ]
+  },
+  "bar-held-only-on-the-way-out": {
+    "what": "a bar on screen is held only while the search widens: when the search narrows again the bar goes until the week's read lands",
+    "edits": [
+      {
+        "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+        "from": "    if (shown !== null && !ownRead) return { day: shown, holdingBar: true, widen: false };",
+        "to": "    if (shown !== null && !ownRead && windowDays === 90) return { day: shown, holdingBar: true, widen: false };"
+      }
+    ]
+  },
+  "held-bar-not-read-again": {
+    "what": "a bar held for its search's own read is not read again when that read fails",
+    "edits": [
+      {
+        "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+        "from": "    if ((moveCheck === null && !calendarHeld) || calendarReading) return;",
+        "to": "    if (moveCheck === null || calendarReading) return;"
+      }
+    ]
+  },
+  "confirm-does-not-wait-for-a-held-bar": {
+    "what": "Confirm this time can be pressed while the bar is held for a read of the calendar",
+    "edits": [
+      {
+        "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+        "from": "  const confirmWaits = work !== null || (moveCheck !== null && moveCheck.tell.kind !== \"answered\") || held;",
+        "to": "  const confirmWaits = work !== null || (moveCheck !== null && moveCheck.tell.kind !== \"answered\");"
+      }
+    ]
+  },
+  "held-bar-takes-a-move": {
+    "what": "Move it, or a drop, goes out while the bar is held for a read of the calendar",
+    "edits": [
+      {
+        "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+        "from": "              disabled={work !== null || held}\n              onClick={() => { commitSpan(pending.startsAt",
+        "to": "              disabled={work !== null}\n              onClick={() => { commitSpan(pending.startsAt"
+      },
+      {
+        "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+        "from": "      if (variant.kind === \"office\" && heldRef.current) {\n        setPending(null);\n        animateOffsetTo(0, INGOT_SETTLE);\n        return;\n      }\n",
+        "to": ""
+      }
+    ]
+  },
+  "kept-bar-outlives-its-event": {
+    "what": "the bar kept for its booking is kept across a change of event",
+    "edits": [
+      {
+        "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+        "from": "    const kept = shownRef.current !== null && shownRef.current.eventId === eventId ? shownRef.current : null;",
+        "to": "    const kept = shownRef.current;"
+      }
+    ]
+  },
+  "search-width-outlives-its-event": {
+    "what": "the search's width is carried to the next event opened",
+    "edits": [
+      {
+        "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+        "from": "  const windowDays = width.eventId === eventId ? width.days : 7;",
+        "to": "  const windowDays = width.days;"
+      }
+    ]
+  },
+  "answered-confirmation-owes-no-read": {
+    "what": "an answered confirmation reads the calendar once, and not again when that read fails",
+    "edits": [
+      {
+        "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+        "from": "      setMoveCheck({ bookingId: asked.bookingId, tell: span === null ? { kind: \"confirm\", answered: true } : { kind: \"answered\" }, openedAfterRead: afterRead });\n",
+        "to": ""
+      }
+    ]
+  },
+  "read-during-own-move-moves-the-bar": {
+    "what": "a calendar read that lands while the ribbon's own move is out moves the bar back",
+    "edits": [
+      {
+        "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+        "from": "    if (day !== null && day.self.id === movingRef.current) return;\n",
+        "to": ""
+      }
+    ]
+  },
+  "kept-enter-keyed-without-its-day": {
+    "what": "a kept Enter in the time field is sent though the booking has moved to another day",
+    "edits": [
+      {
+        "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+        "from": "  const typedBooking = self === null || day === null ? null : `${self.id}|${day.spaceId}|${String(day.range.fromMs)}`;",
+        "to": "  const typedBooking = self === null || day === null ? null : `${self.id}|${day.spaceId}`;"
+      }
+    ]
+  },
+  "moved-refusal-replaces-a-move-question": {
+    "what": "a refusal because the booking moved replaces a move's open question, which is then never told",
+    "edits": [
+      {
+        "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+        "from": "      if (check.tell.kind === \"booking-moved\" && open !== null && open.tell.kind === \"move\") return open;\n",
+        "to": ""
+      }
+    ]
+  },
+  "owed-read-holds-confirming": {
+    "what": "the calendar read owed after the ribbon's own answered move holds Confirm this time until it lands",
+    "edits": [
+      {
+        "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+        "from": "  const confirmWaits = work !== null || (moveCheck !== null && moveCheck.tell.kind !== \"answered\") || held;",
+        "to": "  const confirmWaits = work !== null || moveCheck !== null || held;"
+      }
+    ]
+  },
+  "bar-span-judged-by-a-new-picture": {
+    "what": "the span the ribbon's own move put on the bar goes only when a read brings a new calendar picture, not when a read numbered after the answer lands",
+    "edits": [
+      {
+        "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+        "from": "    setOverride(null);\n  }, [calendarReadNumber, day]);",
+        "to": "    setOverride(null);\n  }, [day]);"
+      }
+    ]
+  },
+  "confirmed-sentence-names-the-time-asked": {
+    "what": "an answered confirmation names the time asked about, not the time the Diary's answer holds the booking at",
+    "edits": [
+      {
+        "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+        "from": "      if (span !== null) setNotice({ kind: \"hint\", text: RIBBON_COPY.confirmed(rangeLabel(span.startMs, span.endMs, timeZone)) });",
+        "to": "      if (span !== null) setNotice({ kind: \"hint\", text: RIBBON_COPY.confirmed(rangeLabel(asked.startMs, asked.endMs, timeZone)) });"
+      }
+    ]
+  },
+  "untimed-confirmation-answer-told-by-no-read": {
+    "what": "a confirmation answered without a time it can read is never told: the read owed after it says nothing",
+    "edits": [
+      {
+        "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+        "from": "      setMoveCheck({ bookingId: asked.bookingId, tell: span === null ? { kind: \"confirm\", answered: true } : { kind: \"answered\" }, openedAfterRead: afterRead });\n",
+        "to": "      setMoveCheck({ bookingId: asked.bookingId, tell: { kind: \"answered\" }, openedAfterRead: afterRead });\n"
       }
     ]
   }

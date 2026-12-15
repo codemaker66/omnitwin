@@ -24,7 +24,7 @@ import { CLIENT_SIDE_ROLES, DIARY_WRITE_ROLES, hasRole } from "../../../lib/role
 import { useLinkedEvent } from "../../../hooks/use-linked-event.js";
 import { useClientEventSchedule } from "../../../hooks/use-client-event-schedule.js";
 import { useRoomDay } from "../../../hooks/use-room-day.js";
-import { useCalendar } from "../../../pages/diary/hooks/useCalendar.js";
+import { calendarKey, useCalendar } from "../../../pages/diary/hooks/useCalendar.js";
 import { useDiaryLive } from "../../../pages/diary/hooks/useDiaryLive.js";
 import {
   VENUE_TIME_ZONE,
@@ -144,11 +144,14 @@ type PhaseWork = "saving" | "checking" | "moving" | "reading" | "confirming";
  *    time before, it did not; anywhere else (someone else moved it) nothing is
  *    said;
  *  - a confirmation refused or not answered: the booking confirmed there, it
- *    is confirmed; still provisional, the confirmation did not go through;
+ *    is confirmed at the time the read shows; still provisional, the
+ *    confirmation did not go through;
  *  - a phase save refused because the booking moved: nothing is said, the
  *    bar goes where the booking is;
  *  - the ribbon's own answered move: nothing is said; the bar, its notice and
- *    Undo and the phases are judged by that read. */
+ *    Undo and the phases are judged by that read;
+ *  - the ribbon's own answered confirmation: nothing is said; the booking
+ *    counts as confirmed until that read. */
 type CalendarTell =
   | {
       readonly kind: "move";
@@ -158,7 +161,11 @@ type CalendarTell =
       /** What a landed move says, with its Undo; none for an Undo. */
       readonly landed: Notice | null;
     }
-  | { readonly kind: "confirm"; readonly range: string }
+  /** A confirmation refused or not answered (answered: false), or answered
+   *  with no time it can read (answered: true): the read names the time it
+   *  shows the booking confirmed at; still provisional, the first says the
+   *  confirmation did not go through, the second nothing. */
+  | { readonly kind: "confirm"; readonly answered: boolean }
   | { readonly kind: "booking-moved" }
   | { readonly kind: "answered" };
 
@@ -272,6 +279,20 @@ function iso(ms: number): string {
   return new Date(ms).toISOString();
 }
 
+/** What a confirmation came to: confirmed, with the booking's span as the
+ *  Diary's answer holds it (null when the answer holds no time that can be
+ *  read), or untold (refused, failed, or not answered in time). */
+type ConfirmAnswer =
+  | { readonly kind: "confirmed"; readonly span: { readonly startMs: number; readonly endMs: number } | null }
+  | { readonly kind: "untold" };
+
+/** The span a booking in an answer stands at, or null when it cannot be read. */
+function answeredSpan(booking: { readonly startsAt: string; readonly endsAt: string }): { readonly startMs: number; readonly endMs: number } | null {
+  const startMs = Date.parse(booking.startsAt);
+  const endMs = Date.parse(booking.endsAt);
+  return Number.isFinite(startMs) && Number.isFinite(endMs) && endMs > startMs ? { startMs, endMs } : null;
+}
+
 /** One key per gesture: a retry of the same proposal is the same proposal. */
 function newGestureKey(): string {
   if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") return crypto.randomUUID();
@@ -343,8 +364,10 @@ function VenueWhenRibbon(): ReactElement | null {
   // eventId (no lookup endpoint exists) — a ±7 day room-agnostic window
   // around the event, widened once to ±90 before concluding "not in the
   // Diary" (the booking may have been moved well away from the event's
-  // seeded date).
-  const [windowDays, setWindowDays] = useState(7);
+  // seeded date). The width belongs to the event it was set for: another
+  // event is searched over its own week first.
+  const [width, setWidth] = useState<{ readonly eventId: string | null; readonly days: number }>({ eventId, days: 7 });
+  const windowDays = width.eventId === eventId ? width.days : 7;
   const range = useMemo(
     () => ({
       // The view tag is descriptive only here — this is a search window, not
@@ -361,38 +384,48 @@ function VenueWhenRibbon(): ReactElement | null {
   // is live on the event (an event may hold several, even at the same hours
   // in two rooms), whoever moved it. Only a new read builds the day: the
   // day's identity is what clears the bar's optimistic span.
-  // When a narrow read does not hold the booking on the bar (put off past the
-  // week, or released), the bar stays as it is, held, and the search widens:
-  // only the widened read decides. There the bar follows its booking; without
-  // it, it goes to the event's other booking, as after a release.
-  const shownBookingRef = useRef<string | null>(null);
-  const shownDayRef = useRef<RibbonDay | null>(null);
-  const widenedForBarRef = useRef(false);
-  const { day, holdingBar } = useMemo(() => {
-    const keep = shownBookingRef.current;
+  // A range's own read is one that set out after the search came to that
+  // range: the hook may show at once a read kept from an earlier visit, from
+  // before the booking moved. This is the number of the latest read to have
+  // set out when the range last changed.
+  const searchKey = calendarKey(venueId, range);
+  const [searched, setSearched] = useState({ key: searchKey, afterRead: 0 });
+  let searchedAfterRead = searched.afterRead;
+  if (searched.key !== searchKey) {
+    searchedAfterRead = latestReadNumber();
+    setSearched({ key: searchKey, afterRead: searchedAfterRead });
+  }
+  const ownRead = data !== null && readNumber !== null && readNumber > searchedAfterRead;
+  // Whichever way the search changes, a bar on screen stays, held, until the
+  // range now searched has its own read. When a narrow read does not hold the
+  // booking on the bar (put off past the week, or released), the bar stays as
+  // it is, held, and the search widens: only the widened read decides. There
+  // the bar follows its booking; without it, it goes to the event's other
+  // booking, as after a release. What is kept belongs to its event.
+  const shownRef = useRef<{ readonly eventId: string; readonly bookingId: string | null; readonly day: RibbonDay | null } | null>(null);
+  const { day, holdingBar, widen } = useMemo(() => {
+    const kept = shownRef.current !== null && shownRef.current.eventId === eventId ? shownRef.current : null;
+    const shown = kept?.day ?? null;
+    const keep = kept?.bookingId ?? null;
+    if (shown !== null && !ownRead) return { day: shown, holdingBar: true, widen: false };
     const built = data === null || eventId === null ? null : buildRibbonDay(data, eventId, keep);
-    const shown = shownDayRef.current;
-    const missing = keep !== null && shown !== null && windowDays === 7 && data !== null && built?.self.id !== keep;
-    const waiting = keep !== null && shown !== null && windowDays === 90 && data === null && widenedForBarRef.current;
-    if (missing || waiting) return { day: shown, holdingBar: true };
-    widenedForBarRef.current = false;
-    if (built !== null) shownBookingRef.current = built.self.id;
-    shownDayRef.current = built;
-    return { day: built, holdingBar: false };
-  }, [data, eventId, windowDays]);
+    const narrow = windowDays === 7 && ownRead;
+    if (narrow && shown !== null && built?.self.id !== keep) return { day: shown, holdingBar: true, widen: true };
+    if (eventId !== null) shownRef.current = { eventId, bookingId: built?.self.id ?? keep, day: built };
+    return { day: built, holdingBar: false, widen: narrow && built === null };
+  }, [data, eventId, ownRead, windowDays]);
   useEffect(() => {
-    if (data === null || windowDays !== 7 || (day !== null && !holdingBar)) return;
-    widenedForBarRef.current = holdingBar;
-    setWindowDays(90);
-  }, [data, day, holdingBar, windowDays]);
+    if (widen) setWidth({ eventId, days: 90 });
+  }, [eventId, widen]);
   // Once the booking is inside the narrow window again, the search goes back to it.
   useEffect(() => {
     if (windowDays !== 90 || data === null || day === null || holdingBar) return;
-    if (day.self.startMs >= anchorMs - 7 * DAY_MS && day.self.endMs <= anchorMs + 7 * DAY_MS) setWindowDays(7);
-  }, [anchorMs, data, day, holdingBar, windowDays]);
+    if (day.self.startMs >= anchorMs - 7 * DAY_MS && day.self.endMs <= anchorMs + 7 * DAY_MS) setWidth({ eventId, days: 7 });
+  }, [anchorMs, data, day, eventId, holdingBar, windowDays]);
   // useCalendar retains the previous response while a new range starts. An
-  // empty narrow response cannot establish that the expanded search is empty.
-  const expandedSearchComplete = windowDays === 90 && data !== null &&
+  // empty narrow response cannot establish that the expanded search is empty,
+  // nor can a read kept from an earlier visit to the expanded range.
+  const expandedSearchComplete = windowDays === 90 && ownRead && data !== null &&
     data.venueId === venueId &&
     Date.parse(data.range.from) === range.fromMs &&
     Date.parse(data.range.to) === range.toMs;
@@ -410,6 +443,7 @@ function VenueWhenRibbon(): ReactElement | null {
       day={day}
       calendarStatus={status}
       calendarRefreshing={isRefreshing || searching || holdingBar}
+      calendarReading={status === "loading" || isRefreshing}
       calendarHeld={holdingBar}
       calendarReadNumber={holdingBar ? null : readNumber}
       latestCalendarReadNumber={latestReadNumber}
@@ -516,6 +550,7 @@ function RibbonBody({
   day,
   calendarStatus,
   calendarRefreshing,
+  calendarReading = false,
   calendarReadNumber = null,
   latestCalendarReadNumber = noCalendarRead,
   calendarHeld = false,
@@ -527,12 +562,15 @@ function RibbonBody({
   readonly day: RibbonDay | null;
   readonly calendarStatus: "loading" | "ready" | "error";
   readonly calendarRefreshing: boolean;
+  /** A read of the range searched is out. */
+  readonly calendarReading?: boolean;
   /** The number of the read that gave the calendar on screen (reads are
    *  numbered as they set out). */
   readonly calendarReadNumber?: number | null;
   /** The number of the latest calendar read to have set out, landed or not. */
   readonly latestCalendarReadNumber?: () => number;
-  /** The widened search for the booking on the bar is out: the bar stands as it was. */
+  /** The search for the booking on the bar has changed and its own read has
+   *  not landed: the bar stands as it was. */
   readonly calendarHeld?: boolean;
   /** When a read of the calendar last failed; each failure gives a new time. */
   readonly calendarRefreshFailedAtMs?: number | null;
@@ -586,8 +624,9 @@ function RibbonBody({
     return () => { observer.disconnect(); };
   }, [hasDay]);
   // Optimistic override: the one moved span we are waiting on the server
-  // for. Cleared whenever fresh data arrives (day identity turns over); a
-  // write that fails puts the bar back where it stood before it.
+  // for. Cleared whenever a calendar read lands, judged by the read's number
+  // and not by whether it brought a new picture; a write that fails puts the
+  // bar back where it stood before it.
   const [override, setOverride] = useState<{ startMs: number; endMs: number } | null>(null);
   // The ribbon's own last answered write, and the number of the latest
   // calendar read to have set out when it was answered: until a read with a
@@ -595,12 +634,17 @@ function RibbonBody({
   // already on screen (kept, so that a refused or unanswered move falls back
   // to it). Tied to its booking.
   const ownAnswerRef = useRef<{ readonly bookingId: string; readonly afterRead: number } | null>(null);
+  // The booking the ribbon's own booking write (a move or Undo) is out for.
+  // While it is out, a calendar read that lands is kept underneath (a refused
+  // or unanswered write falls back to it) and does not move the bar.
+  const movingRef = useRef<string | null>(null);
   useEffect(() => {
+    if (day !== null && day.self.id === movingRef.current) return;
     const own = ownAnswerRef.current;
     if (own !== null && day !== null && day.self.id === own.bookingId
       && (calendarReadNumber === null || calendarReadNumber <= own.afterRead)) return;
     setOverride(null);
-  }, [day]);
+  }, [calendarReadNumber, day]);
   /** The day on screen, for a write that ends after a calendar read may have landed. */
   const dayRef = useRef(day);
   dayRef.current = day;
@@ -843,19 +887,23 @@ function RibbonBody({
     });
     refetch();
   }, [bookingMoved, latestCalendarReadNumber, refetch]);
-  // The ribbon's own move or Undo was answered: the bar stands at the span
-  // asked until a calendar read that set out after the answer lands, and that
-  // read is owed: the calendar is read again until one lands.
-  const ownAnswered = useCallback((bookingId: string, asked: { readonly startMs: number; readonly endMs: number }): void => {
+  // The ribbon's own move or Undo was answered: the bar, at the span asked
+  // since the write went out, stands there until a calendar read that set out
+  // after the answer lands, and that read is owed: the calendar is read again
+  // until one lands. (A read that put another booking on the bar while the
+  // write was out has taken the span away: it is not put on that booking.)
+  const ownAnswered = useCallback((bookingId: string): void => {
     const afterRead = latestCalendarReadNumber();
     ownAnswerRef.current = { bookingId, afterRead };
-    setOverride(asked);
     setMoveCheck({ bookingId, tell: { kind: "answered" }, openedAfterRead: afterRead });
   }, [latestCalendarReadNumber]);
-  // While the widened search for the bar's booking is out, or the calendar is
-  // read after a refusal because the booking moved, the bar, the typed time,
-  // Undo and the markers are held: a change sent now carries no "as I saw it"
-  // and could undo a colleague's change.
+  // While the search for the bar's booking waits for its own read (widened,
+  // or back to the week), or the calendar is read after a refusal because the
+  // booking moved, the bar, the typed time, "Move it", Undo, "Confirm this
+  // time" and the markers are held: a change sent now carries no "as I saw
+  // it" and could undo a colleague's change. The hold ends when that read
+  // lands; how a read that never answers is ended is with the calendar's
+  // reads again, below.
   const held = calendarHeld || (moveCheck !== null && moveCheck.tell.kind === "booking-moved");
   const heldRef = useRef(held);
   useLayoutEffect(() => { heldRef.current = held; }, [held]);
@@ -872,9 +920,10 @@ function RibbonBody({
     const at = day.self;
     const tell = moveCheck.tell;
     if (tell.kind === "confirm") {
-      setNotice(at.kind === "hold"
-        ? { kind: "error", text: RIBBON_COPY.confirmFailed }
-        : { kind: "hint", text: RIBBON_COPY.confirmed(tell.range) });
+      // The time named is the one this read shows the booking confirmed at,
+      // wherever a colleague may have moved it since it was asked about.
+      if (at.kind !== "hold") setNotice({ kind: "hint", text: RIBBON_COPY.confirmed(rangeLabel(at.startMs, at.endMs, timeZone)) });
+      else if (!tell.answered) setNotice({ kind: "error", text: RIBBON_COPY.confirmFailed });
     } else if (tell.kind === "booking-moved" || tell.kind === "answered") {
       return;
     } else if (at.startMs === tell.asked.startMs && at.endMs === tell.asked.endMs) {
@@ -884,23 +933,29 @@ function RibbonBody({
     } else {
       setNotice(null);
     }
-  }, [calendarReadNumber, calendarRefreshing, day, moveCheck]);
-  // While that question is open, "Refreshing event times…" stays up and the
-  // calendar is read again every CALENDAR_REREAD_DELAY_MS when no read of it is
-  // out, until one that set out after the question lands and tells it. Each
-  // turn of the clock is counted, so the next is set whether or not the read
-  // it sent was ever seen under way.
-  const calendarRefreshingRef = useRef(calendarRefreshing);
-  useLayoutEffect(() => { calendarRefreshingRef.current = calendarRefreshing; }, [calendarRefreshing]);
+  }, [calendarReadNumber, calendarRefreshing, day, moveCheck, timeZone]);
+  // While that question is open, or the bar is held for its search's own
+  // read, "Refreshing event times…" stays up and the calendar is read again
+  // every CALENDAR_REREAD_DELAY_MS when no read of it is out, until one that
+  // set out after the question, or after the search changed, lands. Each turn
+  // of the clock is counted, so the next is set whether or not the read it
+  // sent was ever seen under way. A read that is out and never answers is not
+  // timed out here (an abort would starve a slow connection): the Diary's live
+  // channel reads the calendar again on every rejoin after a drop and on every
+  // colleague's change, and that read takes the hanging one's place (the
+  // calendar hook aborts it). A connection that dies without the browser
+  // noticing ends such a wait only once the browser gives its socket up.
+  const calendarReadingRef = useRef(calendarReading);
+  useLayoutEffect(() => { calendarReadingRef.current = calendarReading; }, [calendarReading]);
   const [calendarTries, setCalendarTries] = useState(0);
   useEffect(() => {
-    if (moveCheck === null || calendarRefreshing) return;
+    if ((moveCheck === null && !calendarHeld) || calendarReading) return;
     const timer = setTimeout(() => {
-      if (!calendarRefreshingRef.current) refetch();
+      if (!calendarReadingRef.current) refetch();
       setCalendarTries((count) => count + 1);
     }, CALENDAR_REREAD_DELAY_MS);
     return () => { clearTimeout(timer); };
-  }, [calendarRefreshFailedAtMs, calendarRefreshing, calendarTries, moveCheck, refetch]);
+  }, [calendarHeld, calendarReading, calendarRefreshFailedAtMs, calendarTries, moveCheck, refetch]);
   /** The office's own booking write, bounded in time. */
   const moveOwnBooking = useCallback((bookingId: string, span: { readonly startsAt: string; readonly endsAt: string }): Promise<BookingMoveOutcome> =>
     sendBookingMove(bookingId, span, WRITE_TIMEOUT_MS), []);
@@ -990,6 +1045,14 @@ function RibbonBody({
   const commitSpan = useCallback(
     (startsAt: string, endsAt: string, warning: string | null, assumptions: readonly string[] = []) => {
       if (day === null || self === null) return;
+      // A drop or a "Move it" while the bar is held for a read of the calendar
+      // is not taken: no read has shown where the booking now is, so the bar
+      // goes back and nothing is said while "Refreshing event times…" stands.
+      if (variant.kind === "office" && heldRef.current) {
+        setPending(null);
+        animateOffsetTo(0, INGOT_SETTLE);
+        return;
+      }
       // The office's move holds the one write until the phases it moved are
       // read. A drop made while another write is out is not taken: the bar
       // goes back to where it stands, and says so.
@@ -1059,10 +1122,12 @@ function RibbonBody({
           setPending(null);
           setNotice(warning === null ? null : { kind: "warning", text: warning });
           setPendingRequests((count) => count + 1);
+          movingRef.current = bookingId;
           let outcome: BookingMoveOutcome;
           try {
             outcome = await moveOwnBooking(bookingId, { startsAt, endsAt });
           } finally {
+            movingRef.current = null;
             setPendingRequests((count) => count - 1);
           }
           if (outcome.kind === "moved") {
@@ -1071,7 +1136,7 @@ function RibbonBody({
             // span asked starts no second one.
             lastBookingKeyRef.current = bookingKeyOf(bookingId, asked, spaceId);
             bookingMoved();
-            ownAnswered(bookingId, asked);
+            ownAnswered(bookingId);
             refetch();
             shiftWork("reading");
             await readAgain();
@@ -1107,16 +1172,18 @@ function RibbonBody({
         setNotice(null);
         setOverride(asked);
         setPendingRequests((count) => count + 1);
+        movingRef.current = undo.bookingId;
         let outcome: BookingMoveOutcome;
         try {
           outcome = await moveOwnBooking(undo.bookingId, undo.back);
         } finally {
+          movingRef.current = null;
           setPendingRequests((count) => count - 1);
         }
         if (outcome.kind === "moved") {
           lastBookingKeyRef.current = bookingKeyOf(undo.bookingId, asked, undo.spaceId);
           bookingMoved();
-          ownAnswered(undo.bookingId, asked);
+          ownAnswered(undo.bookingId);
           refetch();
           shiftWork("reading");
           await readAgain();
@@ -1138,28 +1205,40 @@ function RibbonBody({
   // Diary and the client's schedule follow through the live channel. It is
   // offered only while no booking write is out or untold, and the request
   // names the booking the question was asked of. It holds the one lock, bounded
-  // as a booking move is. A refusal or no answer is told by the first calendar
-  // read that set out after it (CalendarTell): confirmed there, it says so;
-  // still provisional, it did not go through; not there, nothing.
+  // as a booking move is. The sentence names the time the booking was
+  // confirmed at, which is not the time asked about when a colleague moved it
+  // after this planner's last read: the time the Diary's answer holds, or with
+  // no answer, the time the first calendar read that set out after it shows
+  // (CalendarTell): confirmed there, it says so; still provisional, it did not
+  // go through; not there, nothing.
   const confirmHold = useCallback(() => {
     const asked = confirmingRef.current;
     if (asked === null || office === null) return;
     if (!beginWork("confirming")) return;
-    const range = rangeLabel(asked.startMs, asked.endMs, timeZone);
     setConfirming(null);
     setNotice(null);
     void withinBound(
-      () => transitionBooking(asked.bookingId, "ink").then(() => "confirmed" as const, () => "untold" as const),
+      () => transitionBooking(asked.bookingId, "ink").then(
+        (answer): ConfirmAnswer => ({ kind: "confirmed", span: answeredSpan(answer.booking) }),
+        (): ConfirmAnswer => ({ kind: "untold" }),
+      ),
       bookingMoveLimitMs(WRITE_TIMEOUT_MS),
-      () => "untold" as const,
+      (): ConfirmAnswer => ({ kind: "untold" }),
     ).then((outcome) => {
-      if (outcome === "confirmed") {
-        setNotice({ kind: "hint", text: RIBBON_COPY.confirmed(range) });
-        setConfirmedAt({ bookingId: asked.bookingId, afterRead: latestCalendarReadNumber() });
-        refetch();
-      } else {
-        afterFailedMove({ bookingId: asked.bookingId, tell: { kind: "confirm", range } });
+      if (outcome.kind === "untold") {
+        afterFailedMove({ bookingId: asked.bookingId, tell: { kind: "confirm", answered: false } });
+        return;
       }
+      // The read after it is owed, as after the ribbon's own answered move:
+      // until one that set out after the answer lands, the booking counts as
+      // confirmed and the calendar is read again. An answer that holds no time
+      // it can read leaves the sentence to that read.
+      const afterRead = latestCalendarReadNumber();
+      setConfirmedAt({ bookingId: asked.bookingId, afterRead });
+      const span = outcome.span;
+      if (span !== null) setNotice({ kind: "hint", text: RIBBON_COPY.confirmed(rangeLabel(span.startMs, span.endMs, timeZone)) });
+      setMoveCheck({ bookingId: asked.bookingId, tell: span === null ? { kind: "confirm", answered: true } : { kind: "answered" }, openedAfterRead: afterRead });
+      refetch();
     }).finally(endWork);
   }, [afterFailedMove, beginWork, endWork, latestCalendarReadNumber, office, refetch, timeZone]);
   const settleDrop = useCallback(
@@ -1813,9 +1892,10 @@ function RibbonBody({
     : { question: RIBBON_COPY.inkConfirm, yes: RIBBON_COPY.inkConfirmYes, no: RIBBON_COPY.inkConfirmNo };
   const showGrips = office !== null && writable && handles !== null && drag === null && keyboardDrag === null && pending === null;
   const canConfirmHold = office !== null && writable && self.kind === "hold" && !isDraft && pending === null && confirming === null && !countsConfirmed;
-  // Confirming waits while a write is out or a booking move is untold, so it
-  // confirms the time it names.
-  const confirmWaits = work !== null || moveCheck !== null;
+  // Confirming waits while a write is out, a booking move is untold or the bar
+  // is held for a read of the calendar, so it confirms the time it names. The
+  // read owed after an answer does not hold it: the answer told the time.
+  const confirmWaits = work !== null || (moveCheck !== null && moveCheck.tell.kind !== "answered") || held;
   const offeredUndo = notice?.kind === "moved" ? notice.undo : null;
   const pendingRange = pending === null ? "" : rangeLabel(Date.parse(pending.startsAt), Date.parse(pending.endsAt), timeZone);
   return (
@@ -2008,7 +2088,7 @@ function RibbonBody({
             <button
               type="button"
               className="when-ribbon__button when-ribbon__button--primary"
-              disabled={work !== null}
+              disabled={work !== null || held}
               onClick={() => { commitSpan(pending.startsAt, pending.endsAt, pending.warning, pending.assumptions); }}
             >
               {confirmCopy.yes}

@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# The When ribbon, the booking a marker move names: chain 1, the route, its PostgreSQL suites and the types.
+# The When ribbon, the booking a marker move names: chain 1, the route, its PostgreSQL suites and the types; then the
+# held bar, the event a bar belongs to, the owed reads and the bar under its own move, on the code before and with faults.
 set -u
 . .audit-lab/lib.sh
 
@@ -163,3 +164,100 @@ lab_step fault-roomless-phase-not-held phase-in-no-room-held-by-no-booking packa
 lab_step fault-touching-edge-held phase-touching-an-edge-held packages/types npx vitest run src/__tests__/event-phase-graph.test.ts
 # "holds a phase of no length at a place in it, its edges included, and none outside it".
 lab_step fault-zero-length-edge-not-held phase-of-no-length-at-an-edge-not-held packages/types npx vitest run src/__tests__/event-phase-graph.test.ts
+
+# ---------------------------------------------------------------------------------------------------------------
+# The web cases new with the held bar, the event a bar belongs to, the owed reads and the bar under its own move.
+# On the code before (the ribbon as the branch had it before this change): each step exits 1 with exactly 1 failed,
+# on the line named.
+# ---------------------------------------------------------------------------------------------------------------
+RIBBON=packages/web/src/components/editor/cockpit/WhenRibbon.tsx
+CASES=src/components/editor/cockpit/__tests__/WhenRibbon.test.tsx
+BEFORE=33b3fc7156b29f87c94d9923b7b2c5c5ebc94002
+
+# Fails at expect(screen.queryByTestId("when-ribbon-ingot")).not.toBeNull(): received null (the search narrows
+# again, the week's read fails, and the bar is gone behind "The Diary could not be reached").
+lab_old $BEFORE $RIBBON
+lab_step before-bar-held-back-to-the-week - packages/web npx vitest run $CASES -t "goes out to ninety days and comes back"
+# Fails at the waitFor for the bar /^Booking b2/: the bar reads "Booking b1, 18:30 – 23:30" (the last event's
+# booking, held while a wider search that never answers is out).
+lab_old $BEFORE $RIBBON
+lab_step before-kept-bar-of-the-last-event - packages/web npx vitest run $CASES -t "kept for its booking belongs to its event"
+# Fails at expect(asked[0]).toBe(14): received 180 (the next event searched at the last one's width).
+lab_old $BEFORE $RIBBON
+lab_step before-width-of-the-last-event - packages/web npx vitest run $CASES -t "width of the search belongs to its event"
+# Fails at the waitFor for calls greater than 2: received 2 (one failed read after the answered confirmation, then
+# nothing reads again).
+lab_old $BEFORE $RIBBON
+lab_step before-confirmation-owes-a-read - packages/web npx vitest run $CASES -t "an answered confirmation owes a calendar read"
+# Fails at the first expect(bar()).toContain("19:00"): the bar reads "18:45 – 23:45" (the first move's read moved it
+# back while the second move was out).
+lab_old $BEFORE $RIBBON
+lab_step before-bar-under-its-own-move - packages/web npx vitest run $CASES -t "two quick moves on a slow calendar"
+# Fails at the waitFor for "Move it" disabled: received false.
+lab_old $BEFORE $RIBBON
+lab_step before-move-it-under-a-held-bar - packages/web npx vitest run $CASES -t "asked before the bar was held"
+# An existing case: fails at the waitFor for "Moved to" (the widened read fails once and, the bar being held, the
+# question's read is never sent again; wideReads stays 1).
+lab_old $BEFORE $RIBBON
+lab_step before-widened-read-fails - packages/web npx vitest run $CASES -t "a move with no answer whose widened read fails"
+
+# Pass on the code before by design (the rule was already there), each caught by its fault below:
+# "is for the day shown" (kept-enter-keyed-without-its-day) and "never replaces a move.s open question"
+# (moved-refusal-replaces-a-move-question).
+lab_old $BEFORE $RIBBON
+lab_step before-kept-enter-day - packages/web npx vitest run $CASES -t "is for the day shown"
+lab_old $BEFORE $RIBBON
+lab_step before-refusal-keeps-the-move-question - packages/web npx vitest run $CASES -t "never replaces a move.s open question"
+
+# ---------------------------------------------------------------------------------------------------------------
+# One planted fault per new rule, each on the clean code against its case: each step exits 1, 1 failed.
+# ---------------------------------------------------------------------------------------------------------------
+# Fails at expect(screen.queryByTestId("when-ribbon-ingot")).not.toBeNull(): received null.
+lab_step fault-held-only-on-the-way-out bar-held-only-on-the-way-out packages/web npx vitest run $CASES -t "goes out to ninety days and comes back"
+# Fails at the last untilQuiet: "Refreshing event times…" stays (the held bar's failed read is never sent again).
+lab_step fault-held-bar-not-read-again held-bar-not-read-again packages/web timeout -k 15 300 npx vitest run $CASES -t "goes out to ninety days and comes back"
+# Fails at expect(...confirm-hold...disabled).toBe(true) while the bar is held: received false.
+lab_step fault-confirm-under-a-held-bar confirm-does-not-wait-for-a-held-bar packages/web npx vitest run $CASES -t "goes out to ninety days and comes back"
+# Fails at the waitFor for "Move it" disabled: received false.
+lab_step fault-held-bar-takes-a-move held-bar-takes-a-move packages/web npx vitest run $CASES -t "asked before the bar was held"
+# Fails at the waitFor for the bar /^Booking b2/: it reads "Booking b1".
+lab_step fault-kept-bar-outlives-event kept-bar-outlives-its-event packages/web npx vitest run $CASES -t "kept for its booking belongs to its event"
+# Fails at expect(asked[0]).toBe(14): received 180.
+lab_step fault-width-outlives-event search-width-outlives-its-event packages/web npx vitest run $CASES -t "width of the search belongs to its event"
+# Fails at the waitFor for calls greater than 2: received 2.
+lab_step fault-confirmation-owes-no-read answered-confirmation-owes-no-read packages/web npx vitest run $CASES -t "an answered confirmation owes a calendar read"
+# Fails at the first expect(bar()).toContain("19:00"): it reads "18:45 – 23:45". (The same fault also fails "read
+# before this planner.s own answer", in chain 4.)
+lab_step fault-read-moves-the-bar read-during-own-move-moves-the-bar packages/web npx vitest run $CASES -t "two quick moves on a slow calendar"
+# Fails at expect(moveBookingMock).not.toHaveBeenCalled(): 13:00 - 17:00 is sent for the next day.
+lab_step fault-kept-enter-without-its-day kept-enter-keyed-without-its-day packages/web npx vitest run $CASES -t "is for the day shown"
+# Fails at the waitFor for "Moved to 18:45": the notice stays "The phases could not be saved.".
+lab_step fault-moved-refusal-replaces moved-refusal-replaces-a-move-question packages/web npx vitest run $CASES -t "never replaces a move.s open question"
+
+# An existing case, on the code before: fails at the waitFor for "Confirm this time" enabled (it stays disabled while
+# the calendar read owed after the answered move is out, and that read never answers in this case).
+lab_old $BEFORE $RIBBON
+lab_step before-confirm-after-an-answered-move - packages/web npx vitest run $CASES -t "names the time the Diary.s answer holds"
+# The same rule as a fault on the clean code: the same case fails at the same line.
+lab_step fault-owed-read-holds-confirming owed-read-holds-confirming packages/web npx vitest run $CASES -t "names the time the Diary.s answer holds"
+
+# An existing case, on the code before: fails at expect(screen.queryByText("Undo")).toBeNull() (the read after the
+# answer brings the same calendar as the one before it, so the bar's span and its Undo were never let go).
+lab_old $BEFORE $RIBBON
+lab_step before-early-colleague-read - packages/web npx vitest run $CASES -t "read before this planner.s own answer"
+# The rule as a fault on the clean code: the same case fails at the same line.
+lab_step fault-span-judged-by-a-new-picture bar-span-judged-by-a-new-picture packages/web npx vitest run $CASES -t "read before this planner.s own answer"
+
+# The time a confirmation names. On the code before: exit 1, 2 failed, both at the waitFor for
+# "Confirmed 19:30 – 00:30.": the notice names the time asked about, "Confirmed 18:30 – 23:30.", answered or not.
+lab_old $BEFORE $RIBBON
+lab_step before-confirmed-at-their-time - packages/web npx vitest run $CASES -t "names the time it was confirmed at, theirs"
+# On the code before: exit 1, 1 failed, at expect(noticeText()).toBeNull(): the answer without a time is told at once
+# as the time asked about.
+lab_old $BEFORE $RIBBON
+lab_step before-untimed-confirmation-answer - packages/web npx vitest run $CASES -t "answered without a time it can read"
+# Faults on the clean code. Exit 1, 1 failed: the variant "answered", at the waitFor for "Confirmed 19:30 – 00:30."
+# (it names 18:30 - 23:30); the variant "with no answer" passes.
+lab_step fault-confirmed-names-the-time-asked confirmed-sentence-names-the-time-asked packages/web npx vitest run $CASES -t "names the time it was confirmed at, theirs"
+# Exit 1, 1 failed: at the waitFor for "Confirmed 18:30 – 23:30." after the read lands (nothing is said).
+lab_step fault-untimed-answer-untold untimed-confirmation-answer-told-by-no-read packages/web npx vitest run $CASES -t "answered without a time it can read"

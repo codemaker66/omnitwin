@@ -64,9 +64,9 @@ lab_step old-bar-arrows-claimed - packages/web npx vitest run src/components/edi
 # Fails: the field is disabled while the move is out (expected disabled false).
 lab_old 56369129a5efa0681f0fff34c25172c174296558 packages/web/src/components/editor/cockpit/WhenRibbon.tsx packages/web/src/components/editor/cockpit/when-ribbon-model.ts packages/web/src/components/editor/cockpit/when-ribbon-phases.ts
 lab_step old-time-field-focus - packages/web npx vitest run src/components/editor/cockpit/__tests__/WhenRibbon.test.tsx -t "the time field keeps the focus"
-# Fails: the field is disabled while the phases are read (expected readOnly true).
+# Fails: the field is disabled while the phases are read (expected disabled false).
 lab_old 56369129a5efa0681f0fff34c25172c174296558 packages/web/src/components/editor/cockpit/WhenRibbon.tsx packages/web/src/components/editor/cockpit/when-ribbon-model.ts packages/web/src/components/editor/cockpit/when-ribbon-phases.ts
-lab_step old-time-field-read-only - packages/web npx vitest run src/components/editor/cockpit/__tests__/WhenRibbon.test.tsx -t "the typed time is read-only"
+lab_step old-time-field-read-only - packages/web npx vitest run src/components/editor/cockpit/__tests__/WhenRibbon.test.tsx -t "the typed time still takes every key"
 # Fails, both variants: a second read of the phases holds the lock, so Doors is not saved ("Phases saved." never shows,
 # or Undo stays disabled).
 lab_old 56369129a5efa0681f0fff34c25172c174296558 packages/web/src/components/editor/cockpit/WhenRibbon.tsx packages/web/src/components/editor/cockpit/when-ribbon-model.ts packages/web/src/components/editor/cockpit/when-ribbon-phases.ts
@@ -138,8 +138,8 @@ lab_step fault-keys-after-lock bar-lets-arrows-pass-while-held-up packages/web n
 lab_step fault-field-disabled time-field-disabled-while-a-write-is-out packages/web npx vitest run src/components/editor/cockpit/__tests__/WhenRibbon.test.tsx -t "the time field keeps the focus"
 # Fails: the case "in the pointer.s hand".
 lab_step fault-reread-under-hand phases-reread-while-the-bar-is-held packages/web npx vitest run src/components/editor/cockpit/__tests__/WhenRibbon.test.tsx -t "in the pointer.s hand"
-# Fails: the case "names the time asked about".
-lab_step fault-confirmed-span confirmed-sentence-names-the-calendar-span packages/web npx vitest run src/components/editor/cockpit/__tests__/WhenRibbon.test.tsx -t "names the time asked about"
+# Fails: the case "names the time the Diary.s answer holds" (the sentence names the calendar's 18:30 - 23:30).
+lab_step fault-confirmed-span confirmed-sentence-names-the-calendar-span packages/web npx vitest run src/components/editor/cockpit/__tests__/WhenRibbon.test.tsx -t "names the time the Diary.s answer holds"
 # Fails: the case "room the event no longer holds|no live booking left".
 lab_step fault-released-room-kept-plan keyed-phase-in-a-released-room-stays-kept packages/web timeout -k 15 900 npx vitest run src/components/editor/cockpit/__tests__/when-ribbon-plan.test.ts -t "room the event no longer holds|no live booking left"
 # Fails: the case "an arrival left in a room where the event no longer has a live booking".
