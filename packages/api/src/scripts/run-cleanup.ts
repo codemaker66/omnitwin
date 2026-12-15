@@ -136,6 +136,12 @@ export async function runScheduledCleanup(
     const result = await removeLapsedDietaryNotes(db);
     log(`[cleanup] Removed the allergy note from ${String(result.layouts)} layout(s) and ${String(result.sheets)} event sheet(s) past their retention, and from ${String(result.actionLog)} logged change(s)`);
     log(`[cleanup] Removed the notes on single pieces from ${String(result.pieceNotes.layouts)} layout(s) past their retention`);
+    if (result.pieceNotes.failed > 0) {
+      // Counts and SQLSTATEs only; each layout was rolled back alone, and the
+      // audit log names it for staff.
+      log(`[cleanup] ${String(result.pieceNotes.failed)} layout(s) failed their piece-note removal (SQLSTATE ${[...new Set(result.pieceNotes.failedStates)].join(", ")}); the next night tries them again`);
+      failures.push(new Error(`${String(result.pieceNotes.failed)} piece-note layout(s) failed`));
+    }
     return result;
   });
 

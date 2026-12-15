@@ -234,6 +234,17 @@ describe("runScheduledCleanup", () => {
     expect(lines).toContain("[cleanup] 2 person or enquiry step(s) failed (SQLSTATE 40P01); the next night tries them again");
   });
 
+  it("fails the job, after every pass, when a layout's piece notes could not be removed, logging counts and SQLSTATEs only", async () => {
+    lapsedMock.mockResolvedValue({ dryRun: false, layouts: 4, sheets: 5, actionLog: 6,
+      pieceNotes: { layouts: 2, pieces: 7, revisions: 3, sheets: 1, actionLog: 4, opsTasks: 2, failed: 3, failedStates: ["57014", "40P01", "57014"] } });
+    const lines: string[] = [];
+
+    await expect(runScheduledCleanup(db, (line) => { lines.push(line); })).rejects.toThrow("3 piece-note layout(s) failed");
+    for (const later of [rememberedMock, peopleMock, supplierMock, engagementMock, vitalsMock]) expect(later).toHaveBeenCalledTimes(1);
+    expect(lines).toContain("[cleanup] Removed the allergy note from 4 layout(s) and 5 event sheet(s) past their retention, and from 6 logged change(s)");
+    expect(lines).toContain("[cleanup] 3 layout(s) failed their piece-note removal (SQLSTATE 57014, 40P01); the next night tries them again");
+  });
+
   it("fails the job when the remembered-note pass fails, with nothing from the note in the error", async () => {
     const failure = new DietaryMemoryWriteError(
       Object.assign(new Error("Failing row contains (Two guests: sesame)"), { code: "23514" }),

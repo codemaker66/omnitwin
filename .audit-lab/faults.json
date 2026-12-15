@@ -1,0 +1,62 @@
+{
+  "per-layout-catch-removed": {
+    "what": "a layout whose removal fails throws out of the loop again, so the layouts after it and the allergy statements are never reached",
+    "edits": [
+      {
+        "file": "packages/api/src/services/piece-note-retention.ts",
+        "from": "    } catch (error) {\n      // Its SQLSTATE only",
+        "to": "    } catch (error) {\n      if (error !== null) throw error;\n      // Its SQLSTATE only"
+      }
+    ]
+  },
+  "allergy-note-skipped-after-a-layout-fails": {
+    "what": "the allergy statements are put back behind the piece pass: when any layout fails, the allergy note stays on every lapsed layout, sheet and logged change that night",
+    "edits": [
+      {
+        "file": "packages/api/src/services/dietary-retention.ts",
+        "from": "  const pieceNotes = ids.length === 0 ? NO_PIECE_NOTE_PASS : await removeLapsedPieceNotes(db, ids, dryRun);\n",
+        "to": "  const pieceNotes = ids.length === 0 ? NO_PIECE_NOTE_PASS : await removeLapsedPieceNotes(db, ids, dryRun);\n  if (pieceNotes.failed > 0) return { dryRun, layouts: 0, sheets: 0, actionLog: 0, pieceNotes };\n"
+      }
+    ]
+  },
+  "batch-loop-reads-everything": {
+    "what": "every table of a layout is read whole in one read again, whatever its size",
+    "edits": [
+      {
+        "file": "packages/api/src/services/piece-note-retention.ts",
+        "from": "  const limit = options.batch ?? PIECE_NOTE_BATCH;\n",
+        "to": "  const limit = Number.MAX_SAFE_INTEGER;\n"
+      }
+    ]
+  },
+  "cursor-never-moves-past-the-last-row": {
+    "what": "each read starts from the first row again instead of after the last row read",
+    "edits": [
+      {
+        "file": "packages/api/src/services/piece-note-retention.ts",
+        "from": "    after = key(last);\n",
+        "to": "    void key;\n"
+      }
+    ]
+  },
+  "log-row-lock-removed": {
+    "what": "the logged rows are read without FOR UPDATE, so two passes at once both rewrite and count them",
+    "edits": [
+      {
+        "file": "packages/api/src/services/piece-note-retention.ts",
+        "from": "      return dryRun ? await batch : await batch.for(\"update\");\n",
+        "to": "      return await batch;\n"
+      }
+    ]
+  },
+  "database-message-in-the-log-line": {
+    "what": "a failed layout is reported with the database error message beside its SQLSTATE, and so in the job log line",
+    "edits": [
+      {
+        "file": "packages/api/src/services/piece-note-retention.ts",
+        "from": "      failedStates.push(sqlState);\n",
+        "to": "      failedStates.push(error instanceof Error ? `${sqlState} ${error.message}` : sqlState);\n"
+      }
+    ]
+  }
+}

@@ -1,4 +1,4 @@
-import { and, eq, inArray, sql, type SQL } from "drizzle-orm";
+import { and, asc, count, eq, gt, inArray, sql, type SQL } from "drizzle-orm";
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import {
   actionLog,
@@ -11,6 +11,7 @@ import {
   placedObjects,
 } from "../db/schema.js";
 import type { Database } from "../db/client.js";
+import { sqlStateOf } from "../utils/sql-state.js";
 
 // ---------------------------------------------------------------------------
 // Retention for planners' notes on single pieces (card task_1cbeb4c5).
@@ -55,6 +56,16 @@ import type { Database } from "../db/client.js";
 // pass that removes something from a layout: a layout a later pass finds
 // more in gets another row. Idempotent: a copy already gone is not found
 // again.
+//
+// A layout that fails (a lock or statement timeout, a deadlock, a stored
+// shape the rewriter cannot take) rolls back whole and fails alone: it is
+// counted with its SQLSTATE, recorded in general_audit_log as
+// retention.piece_notes_failed with that SQLSTATE and nothing else, and the
+// pass goes on to the next layout. The next night tries it again.
+//
+// A layout's rows are read a batch at a time (PIECE_NOTE_BATCH), each batch
+// rewritten before the next is read, so a layout of any size is never held
+// in memory whole.
 // ---------------------------------------------------------------------------
 
 export interface PieceNoteCounts {
@@ -68,6 +79,32 @@ export interface PieceNoteCounts {
 }
 
 export const NO_PIECE_NOTES: PieceNoteCounts = { layouts: 0, pieces: 0, revisions: 0, sheets: 0, actionLog: 0, opsTasks: 0 };
+
+/** A pass over the lapsed layouts: what went, and the layouts that failed. */
+export interface PieceNotePass extends PieceNoteCounts {
+  /** Layouts whose removal failed and rolled back whole; the next night
+   *  tries each again. */
+  readonly failed: number;
+  /** Each failed layout's SQLSTATE, "unknown" when its error carried none. */
+  readonly failedStates: readonly string[];
+}
+
+export const NO_PIECE_NOTE_PASS: PieceNotePass = { ...NO_PIECE_NOTES, failed: 0, failedStates: [] };
+
+/**
+ * The most rows of one table the pass holds at a time. A logged action is at
+ * most ACTION_MAX_BYTES (@omnitwin/types, 64 KiB today) with its inverse, and
+ * a saved revision holds a whole layout (some 0.3 KB a piece, so about 300 KB
+ * for a thousand pieces): 25 of either is at most a few MB of JSON text,
+ * whatever the layout's size. A layout with ten thousand logged rows is read
+ * in 400 short, indexed reads.
+ */
+export const PIECE_NOTE_BATCH = 25;
+
+export interface PieceNoteOptions {
+  /** Rows of one table read at a time; PIECE_NOTE_BATCH unless a test sets it. */
+  readonly batch?: number;
+}
 
 const SETUP_NOTES_MARK = " Notes: ";
 
@@ -222,107 +259,202 @@ export function setupDetailWithoutNotes(detail: string): string | null {
   return at < 0 ? null : detail.slice(0, at);
 }
 
-/** Remove the piece notes of every lapsed layout, or count them on a dry run. */
+type PassTx = Parameters<Parameters<Database["transaction"]>[0]>[0];
+
+/** Rows read a batch at a time in the order of `key`, each batch handed to
+ *  `take` before the next is read. The next read starts after the last key
+ *  read, whatever `take` did with those rows, so a row the filter finds and
+ *  the rewriter leaves as it was is never read twice. It ends: each read
+ *  starts after a larger key than the one before, and a batch shorter than
+ *  the limit is the last. */
+async function inBatches<Row, Key>(
+  limit: number,
+  read: (after: Key | null) => Promise<readonly Row[]>,
+  key: (row: Row) => Key,
+  take: (rows: readonly Row[]) => Promise<void>,
+): Promise<void> {
+  let after: Key | null = null;
+  for (;;) {
+    const rows = await read(after);
+    await take(rows);
+    const last = rows.at(-1);
+    if (last === undefined || rows.length < limit) return;
+    after = key(last);
+  }
+}
+
+/** One layout's piece notes removed in `tx`, or counted on a dry run. */
+async function removeLayoutPieceNotes(tx: PassTx, configurationId: string, dryRun: boolean, limit: number): Promise<PieceNoteCounts> {
+  // The layout first (FOR KEY SHARE, which no planner edit waits on but an
+  // undeclared signed-in save of a guest plan, which holds the layout FOR
+  // UPDATE (routes/placed-objects.ts)), and every read after it: a writer
+  // holding the layout FOR UPDATE (an approval, an erasure, and that save)
+  // has committed before anything here is read, so
+  // nothing it changed is written back, and its row order never meets
+  // this one (people-erasure.ts). A dry run writes nothing back, so it
+  // takes no lock and waits on no one.
+  //
+  // A handoff compile reads the newest sheet in the statement that locks
+  // it (ops-compiler.ts), so one that waits on this pass's sheet copies it
+  // without the notes. One that took the sheet before this pass reaches
+  // it can still commit a pack whose setup tasks copy a note, after this
+  // read the tasks: the next pass finds those (pieceNotesHeld counts them).
+  //
+  // The tables go in the order they always have: pieces, revisions, sheets,
+  // the log, setup tasks. Each table's rows are rewritten a batch at a time.
+  if (!dryRun) {
+    await tx.select({ id: configurations.id }).from(configurations).where(eq(configurations.id, configurationId)).for("key share");
+  }
+  const found = { pieces: 0, revisions: 0, sheets: 0, actionLog: 0, opsTasks: 0 };
+
+  // The pieces in one statement each way, which returns a count and no rows.
+  const notedPieces = sql`${placedObjects.configurationId} = ${configurationId} and ${pieceHasNote}`;
+  if (dryRun) {
+    const [noted] = await tx.select({ n: count() }).from(placedObjects).where(notedPieces);
+    found.pieces = noted?.n ?? 0;
+  } else {
+    const removed = await tx.execute<{ n: number }>(sql`with removed as (
+      update ${placedObjects} set metadata = ${placedObjects.metadata} - 'notes' where ${notedPieces} returning 1
+    ) select count(*)::int as n from removed`);
+    found.pieces = removed.rows[0]?.n ?? 0;
+  }
+
+  const revisions = configurationLayoutRevisions;
+  await inBatches(limit,
+    async (after: number | null) => await tx.select({ id: revisions.id, revision: revisions.revision, payload: revisions.payload })
+      .from(revisions)
+      .where(and(eq(revisions.configurationId, configurationId), revisionHasNote, after === null ? undefined : gt(revisions.revision, after)))
+      .orderBy(asc(revisions.revision)).limit(limit),
+    (row) => row.revision,
+    async (rows) => {
+      for (const row of rows) {
+        const payload = revisionWithoutPieceNotes(row.payload);
+        if (payload === null) continue;
+        found.revisions += 1;
+        if (!dryRun) await tx.update(revisions).set({ payload }).where(eq(revisions.id, row.id));
+      }
+    });
+
+  const sheets = configurationSheetSnapshots;
+  await inBatches(limit,
+    async (after: number | null) => await tx.select({ id: sheets.id, version: sheets.version, payload: sheets.payload })
+      .from(sheets)
+      .where(and(eq(sheets.configurationId, configurationId), sheetHasPieceNote, after === null ? undefined : gt(sheets.version, after)))
+      .orderBy(asc(sheets.version)).limit(limit),
+    (row) => row.version,
+    async (rows) => {
+      for (const row of rows) {
+        const payload = sheetWithoutPieceNotes(row.payload);
+        if (payload === null) continue;
+        found.sheets += 1;
+        if (!dryRun) await tx.update(sheets).set({ payload }).where(eq(sheets.id, row.id));
+      }
+    });
+
+  // A real run takes the log's rows FOR UPDATE, a batch at a time in ordinal
+  // order. Another pass of this code on the same rows then waits until this
+  // one commits, and PostgreSQL checks the filter again on the rows as they
+  // are then: they hold no note, so that pass skips them (and fills its batch
+  // from the rows after them), and each row is rewritten and counted once.
+  // Both take the rows in the same order, so neither holds a row the other
+  // is waiting for while it waits. It does not stop a pass that reads the
+  // rows without this lock from writing back the value it read. The pieces,
+  // revisions, sheets and tasks are read without a row lock.
+  await inBatches(limit,
+    async (after: number | null) => {
+      const batch = tx.select({ id: actionLog.id, ordinal: actionLog.ordinal, payload: actionLog.payload, inverse: actionLog.inverse })
+        .from(actionLog)
+        .where(and(eq(actionLog.configurationId, configurationId), logHasPieceNote, after === null ? undefined : gt(actionLog.ordinal, after)))
+        .orderBy(asc(actionLog.ordinal)).limit(limit);
+      return dryRun ? await batch : await batch.for("update");
+    },
+    (row) => row.ordinal,
+    async (rows) => {
+      for (const row of rows) {
+        const payload = loggedDeltaWithoutPieceNotes(row.payload);
+        const inverse = loggedDeltaWithoutPieceNotes(row.inverse);
+        if (payload === null && inverse === null) continue;
+        found.actionLog += 1;
+        if (!dryRun) {
+          await tx.update(actionLog).set({ payload: payload ?? row.payload, inverse: inverse ?? row.inverse }).where(eq(actionLog.id, row.id));
+        }
+      }
+    });
+
+  const packs = tx.select({ id: handoffPacks.id }).from(handoffPacks).where(eq(handoffPacks.configId, configurationId));
+  await inBatches(limit,
+    async (after: string | null) => await tx.select({ id: opsTasks.id, detail: opsTasks.detail }).from(opsTasks)
+      .where(and(inArray(opsTasks.handoffPackId, packs), taskHasNotes, after === null ? undefined : gt(opsTasks.id, after)))
+      .orderBy(asc(opsTasks.id)).limit(limit),
+    (row) => row.id,
+    async (rows) => {
+      for (const row of rows) {
+        const detail = setupDetailWithoutNotes(row.detail);
+        if (detail === null) continue;
+        found.opsTasks += 1;
+        if (!dryRun) await tx.update(opsTasks).set({ detail }).where(eq(opsTasks.id, row.id));
+      }
+    });
+
+  const any = Object.values(found).some((n) => n > 0);
+  if (!dryRun && any) {
+    await tx.insert(generalAuditLog).values({
+      actorUserId: null,
+      action: "retention.piece_notes_removed",
+      targetType: "configuration",
+      targetId: configurationId,
+      summary: "Planner notes on single pieces removed on the layout's retention date",
+      metadata: found,
+    });
+  }
+  return { layouts: any ? 1 : 0, ...found };
+}
+
+/** The failed layout in the audit log, written after its rollback and
+ *  outside it: the layout as the target and its SQLSTATE, nothing else, so
+ *  staff can see which layout to look at while the public job log names
+ *  none. A row that cannot be written either is no second failure: the
+ *  pass's own count already says the layout failed. */
+async function recordFailure(db: Database, configurationId: string, sqlState: string): Promise<void> {
+  try {
+    await db.insert(generalAuditLog).values({
+      actorUserId: null,
+      action: "retention.piece_notes_failed",
+      targetType: "configuration",
+      targetId: configurationId,
+      summary: "Planner notes on single pieces could not be removed on the layout's retention date; the next pass tries again",
+      metadata: { sqlState },
+    });
+  } catch {
+    // Counted already; nothing more to do here.
+  }
+}
+
+/** Remove the piece notes of every lapsed layout, or count them on a dry
+ *  run. A layout that fails rolls back alone and is counted in `failed` with
+ *  its SQLSTATE; every other layout is still done. */
 export async function removeLapsedPieceNotes(
   db: Database,
   layoutIds: readonly string[],
   dryRun: boolean,
-): Promise<PieceNoteCounts> {
+  options: PieceNoteOptions = {},
+): Promise<PieceNotePass> {
+  const limit = options.batch ?? PIECE_NOTE_BATCH;
+  if (!Number.isInteger(limit) || limit < 1) throw new RangeError("A batch is a whole number of rows, at least one");
   let totals = NO_PIECE_NOTES;
+  const failedStates: string[] = [];
   for (const configurationId of layoutIds) {
-    const counts = await db.transaction(async (tx) => {
-      // The layout first (FOR KEY SHARE, which no planner edit waits on but an
-      // undeclared signed-in save of a guest plan, which holds the layout FOR
-      // UPDATE (routes/placed-objects.ts)), and every read after it: a writer
-      // holding the layout FOR UPDATE (an approval, an erasure, and that save)
-      // has committed before anything here is read, so
-      // nothing it changed is written back, and its row order never meets
-      // this one (people-erasure.ts). A dry run writes nothing back, so it
-      // takes no lock and waits on no one.
-      //
-      // A handoff compile reads the newest sheet in the statement that locks
-      // it (ops-compiler.ts), so one that waits on this pass's sheet copies it
-      // without the notes. One that took the sheet before this pass reaches
-      // it can still commit a pack whose setup tasks copy a note, after this
-      // read the tasks: the next pass finds those (pieceNotesHeld counts them).
-      if (!dryRun) {
-        await tx.select({ id: configurations.id }).from(configurations).where(eq(configurations.id, configurationId)).for("key share");
-      }
-      const pieces = await tx.select({ id: placedObjects.id }).from(placedObjects)
-        .where(and(eq(placedObjects.configurationId, configurationId), pieceHasNote));
-
-      const revisionRows = await tx.select({ id: configurationLayoutRevisions.id, payload: configurationLayoutRevisions.payload })
-        .from(configurationLayoutRevisions)
-        .where(and(eq(configurationLayoutRevisions.configurationId, configurationId), revisionHasNote));
-      const revisions = revisionRows.flatMap((row) => {
-        const payload = revisionWithoutPieceNotes(row.payload);
-        return payload === null ? [] : [{ id: row.id, payload }];
-      });
-
-      const sheetRows = await tx.select({ id: configurationSheetSnapshots.id, payload: configurationSheetSnapshots.payload })
-        .from(configurationSheetSnapshots)
-        .where(and(eq(configurationSheetSnapshots.configurationId, configurationId), sheetHasPieceNote));
-      const sheets = sheetRows.flatMap((row) => {
-        const payload = sheetWithoutPieceNotes(row.payload);
-        return payload === null ? [] : [{ id: row.id, payload }];
-      });
-
-      // A real run takes the log's rows FOR UPDATE. Another pass of this code
-      // on the same rows then waits until this one commits, and PostgreSQL
-      // checks the filter again on the rows as they are then: they hold no
-      // note, so that pass skips them, and each row is rewritten and counted
-      // once. It does not stop a pass that reads the rows without this lock
-      // from writing back the value it read. The pieces, revisions, sheets and
-      // tasks above and below are read without a row lock.
-      const loggedQuery = tx.select({ id: actionLog.id, payload: actionLog.payload, inverse: actionLog.inverse })
-        .from(actionLog)
-        .where(and(eq(actionLog.configurationId, configurationId), logHasPieceNote));
-      const loggedRows = dryRun ? await loggedQuery : await loggedQuery.for("update");
-      const logged = loggedRows.flatMap((row) => {
-        const payload = loggedDeltaWithoutPieceNotes(row.payload);
-        const inverse = loggedDeltaWithoutPieceNotes(row.inverse);
-        return payload === null && inverse === null ? [] : [{ id: row.id, payload: payload ?? row.payload, inverse: inverse ?? row.inverse }];
-      });
-
-      const packs = tx.select({ id: handoffPacks.id }).from(handoffPacks).where(eq(handoffPacks.configId, configurationId));
-      const taskRows = await tx.select({ id: opsTasks.id, detail: opsTasks.detail }).from(opsTasks)
-        .where(and(inArray(opsTasks.handoffPackId, packs), taskHasNotes));
-      const tasks = taskRows.flatMap((row) => {
-        const detail = setupDetailWithoutNotes(row.detail);
-        return detail === null ? [] : [{ id: row.id, detail }];
-      });
-
-      const found = { pieces: pieces.length, revisions: revisions.length, sheets: sheets.length, actionLog: logged.length, opsTasks: tasks.length };
-      const any = Object.values(found).some((count) => count > 0);
-      if (dryRun || !any) return { layouts: any ? 1 : 0, ...found };
-
-      if (pieces.length > 0) {
-        await tx.update(placedObjects)
-          .set({ metadata: sql`${placedObjects.metadata} - 'notes'` })
-          .where(inArray(placedObjects.id, pieces.map((piece) => piece.id)));
-      }
-      for (const row of revisions) {
-        await tx.update(configurationLayoutRevisions).set({ payload: row.payload }).where(eq(configurationLayoutRevisions.id, row.id));
-      }
-      for (const row of sheets) {
-        await tx.update(configurationSheetSnapshots).set({ payload: row.payload }).where(eq(configurationSheetSnapshots.id, row.id));
-      }
-      for (const row of logged) {
-        await tx.update(actionLog).set({ payload: row.payload, inverse: row.inverse }).where(eq(actionLog.id, row.id));
-      }
-      for (const row of tasks) {
-        await tx.update(opsTasks).set({ detail: row.detail }).where(eq(opsTasks.id, row.id));
-      }
-      await tx.insert(generalAuditLog).values({
-        actorUserId: null,
-        action: "retention.piece_notes_removed",
-        targetType: "configuration",
-        targetId: configurationId,
-        summary: "Planner notes on single pieces removed on the layout's retention date",
-        metadata: found,
-      });
-      return { layouts: 1, ...found };
-    });
+    let counts: PieceNoteCounts;
+    try {
+      counts = await db.transaction((tx) => removeLayoutPieceNotes(tx, configurationId, dryRun, limit));
+    } catch (error) {
+      // Its SQLSTATE only: the database's message can quote the row, note
+      // included, and the job's log is public.
+      const sqlState = sqlStateOf(error) ?? "unknown";
+      failedStates.push(sqlState);
+      if (!dryRun) await recordFailure(db, configurationId, sqlState);
+      continue;
+    }
     totals = {
       layouts: totals.layouts + counts.layouts,
       pieces: totals.pieces + counts.pieces,
@@ -332,5 +464,5 @@ export async function removeLapsedPieceNotes(
       opsTasks: totals.opsTasks + counts.opsTasks,
     };
   }
-  return totals;
+  return { ...totals, failed: failedStates.length, failedStates };
 }
