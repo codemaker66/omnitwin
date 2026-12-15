@@ -22,9 +22,10 @@ import { useActionLogStore } from "../action-log-store.js";
 
 // ---------------------------------------------------------------------------
 // Who decides that an entry can never be recorded: the server, by what it
-// answers, never the planner's own copy of the schema. And one upload at a
-// time per layout, packed small, with a console line for every entry the
-// planner gives up on.
+// answers, never the planner's own copy of the schema. And what a larger tail
+// does: one upload at a time per layout, packed small, with a console line for
+// every entry the planner gives up on. A tail that fits one request, and the
+// tries made without a save, are action-log-sync-sending.test.ts.
 // ---------------------------------------------------------------------------
 
 const LIMITS: ActionLogLimits = { actionBytes: ACTION_MAX_BYTES, requestBytes: ACTION_LOG_MAX_REQUEST_BYTES, batchActions: ACTION_LOG_MAX_BATCH };
@@ -41,6 +42,12 @@ function entry(n: number, payload: Action["payload"] = { n }): Action {
     provenance: { surface: "planner" },
     ts: "2026-12-10T10:00:00.000Z",
   };
+}
+
+/** An entry larger than one request's usual load: it goes alone, and a tail
+ *  that holds it goes one upload at a time. */
+function large(n: number): Action {
+  return entry(n, { pieces: "a".repeat(300_000) });
 }
 
 function open(configId: string, actions: readonly Action[]): void {
@@ -107,6 +114,8 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  // A failed upload leaves its next try waiting on a timer.
+  resetActionLogSyncForTests();
   vi.restoreAllMocks();
 });
 
@@ -327,7 +336,7 @@ describe("faults no earlier case caught", () => {
   });
 });
 
-describe("one upload at a time per layout", () => {
+describe("one upload of a larger tail at a time per layout", () => {
   function deferredPost(): { readonly post: ActionLogPost; readonly inFlight: () => number; readonly settle: (outcome: "ok" | "fail") => void } {
     let open = 0;
     let most = 0;
@@ -346,15 +355,15 @@ describe("one upload at a time per layout", () => {
     return { post, inFlight: () => most, settle: (outcome) => { waiting.shift()?.(outcome); } };
   }
 
-  it("starts no second upload for saves that arrive during one, then sends exactly one follow-up", async () => {
+  it("starts no second upload for larger saves that arrive during one, then sends exactly one follow-up", async () => {
     const { post, inFlight, settle } = deferredPost();
-    open(LAYOUT, [entry(1)]);
+    open(LAYOUT, [large(1)]);
     const first = flushActionLog({ revision: 1, post });
     useActionLogStore.getState().append(entry(2));
     void flushActionLog({ revision: 2, post });
     useActionLogStore.getState().append(entry(3));
     void flushActionLog({ revision: 3, post });
-    expect(requests(post)).toEqual([[entry(1).id]]);
+    expect(requests(post)).toEqual([[large(1).id]]);
 
     settle("ok");
     await vi.waitFor(() => { expect(requests(post)).toHaveLength(2); });
@@ -367,19 +376,22 @@ describe("one upload at a time per layout", () => {
     expect(useActionLogStore.getState().sentCount).toBe(3);
   });
 
-  it("releases the guard when an upload fails: the next save uploads at once", async () => {
+  it("gives the save it absorbed one attempt when an upload fails, then releases the guard: the next save uploads at once", async () => {
     const { post, settle } = deferredPost();
-    open(LAYOUT, [entry(1)]);
+    open(LAYOUT, [large(1)]);
     const failed = flushActionLog({ revision: 1, post });
     void flushActionLog({ revision: 2, post });
     settle("fail");
+    await vi.waitFor(() => { expect(requests(post)).toHaveLength(2); });
+    expect(vi.mocked(post).mock.calls[1]?.[1].revision).toBe(2);
+    settle("fail");
     await failed;
-    expect(requests(post)).toHaveLength(1);
-
-    const retry = flushActionLog({ revision: 3, post });
     expect(requests(post)).toHaveLength(2);
+
+    const next = flushActionLog({ revision: 3, post });
+    expect(requests(post)).toHaveLength(3);
     settle("ok");
-    await retry;
+    await next;
     expect(useActionLogStore.getState().sentCount).toBe(1);
   });
 
@@ -457,7 +469,7 @@ describe("an entry set aside is never silent", () => {
   });
 });
 
-describe("an upload in flight loses nothing, and never holds the layout for ever", () => {
+describe("a save during a larger upload: what it found is kept and gets one attempt after it, whatever became of it", () => {
   /** Uploads that wait for the test to answer them, in order. */
   function heldUploads(): { readonly post: ActionLogPost; readonly answer: () => void } {
     const waiting: (() => void)[] = [];
@@ -469,7 +481,7 @@ describe("an upload in flight loses nothing, and never holds the layout for ever
 
   it("keeps what a save absorbed during an upload, and sends it after another layout opens", async () => {
     const { post, answer } = heldUploads();
-    open(LAYOUT, [entry(1)]);
+    open(LAYOUT, [large(1)]);
     const flushing = flushActionLog({ revision: 1, post });
     useActionLogStore.getState().append(entry(2));
     useActionLogStore.getState().append(entry(3));
@@ -488,7 +500,7 @@ describe("an upload in flight loses nothing, and never holds the layout for ever
 
   it("keeps what a save absorbed even when the log store was reset before another layout opened", async () => {
     const { post, answer } = heldUploads();
-    open(LAYOUT, [entry(1)]);
+    open(LAYOUT, [large(1)]);
     const flushing = flushActionLog({ revision: 1, post });
     useActionLogStore.getState().append(entry(2));
     void flushActionLog({ revision: 2, post });
@@ -506,7 +518,7 @@ describe("an upload in flight loses nothing, and never holds the layout for ever
   });
 
   it("gives what a save handed over one attempt of its own when the upload in flight fails after another layout opened", async () => {
-    open(LAYOUT, [entry(1)]);
+    open(LAYOUT, [large(1)]);
     const recorded: string[] = [];
     const api = newApi(recorded);
     let failFirst: (() => void) | undefined;
@@ -525,15 +537,15 @@ describe("an upload in flight loses nothing, and never holds the layout for ever
 
     failFirst?.();
     await flushing;
-    expect(vi.mocked(post).mock.calls.map(([configId]) => configId)).toEqual([LAYOUT, LAYOUT]);
-    expect(requests(post)).toEqual([[entry(1).id], [entry(1).id, entry(2).id, entry(3).id]]);
+    expect(vi.mocked(post).mock.calls.map(([configId]) => configId)).toEqual([LAYOUT, LAYOUT, LAYOUT]);
+    expect(requests(post)).toEqual([[entry(1).id], [entry(1).id], [entry(2).id, entry(3).id]]);
     expect(recorded).toEqual([entry(1).id, entry(2).id, entry(3).id]);
   });
 
   it("gives it that attempt when the upload in flight never answers and the 30 seconds pass after another layout opened", async () => {
     vi.useFakeTimers();
     try {
-      open(LAYOUT, [entry(1)]);
+      open(LAYOUT, [large(1)]);
       const recorded: string[] = [];
       const api = newApi(recorded);
       let calls = 0;
@@ -549,14 +561,14 @@ describe("an upload in flight loses nothing, and never holds the layout for ever
 
       await vi.advanceTimersByTimeAsync(30_000);
       await vi.waitFor(() => { expect(recorded).toEqual([entry(1).id, entry(2).id, entry(3).id]); });
-      expect(vi.mocked(post).mock.calls.map(([configId]) => configId)).toEqual([LAYOUT, LAYOUT]);
+      expect(vi.mocked(post).mock.calls.map(([configId]) => configId)).toEqual([LAYOUT, LAYOUT, LAYOUT]);
     } finally {
       vi.useRealTimers();
     }
   });
 
-  it("makes that attempt once: when every request fails, exactly two are sent", async () => {
-    open(LAYOUT, [entry(1)]);
+  it("makes that attempt once when another layout has opened: when every request fails, exactly two are sent", async () => {
+    open(LAYOUT, [large(1)]);
     let failFirst: (() => void) | undefined;
     let calls = 0;
     const post = vi.fn<ActionLogPost>(() => {
@@ -577,7 +589,7 @@ describe("an upload in flight loses nothing, and never holds the layout for ever
 
   it("sends what a save kept from a layout's first log after that layout was reopened as a new log", async () => {
     const { post, answer } = heldUploads();
-    open(LAYOUT, [entry(1)]);
+    open(LAYOUT, [large(1)]);
     const flushing = flushActionLog({ revision: 1, post });
     useActionLogStore.getState().append(entry(2));
     useActionLogStore.getState().append(entry(3));
@@ -596,8 +608,8 @@ describe("an upload in flight loses nothing, and never holds the layout for ever
 
   it("gives a request of its own to what a save kept from a layout's first log even when the same layout is open again and the upload fails", async () => {
     // One kept copy comes from a log no longer open, the other from the log
-    // open now: the first is enough to send them.
-    open(LAYOUT, [entry(1)]);
+    // open now: both go, the earlier log's first.
+    open(LAYOUT, [large(1)]);
     const recorded: string[] = [];
     const api = newApi(recorded);
     let failFirst: (() => void) | undefined;
@@ -618,13 +630,13 @@ describe("an upload in flight loses nothing, and never holds the layout for ever
 
     failFirst?.();
     await flushing;
-    expect(requests(post)).toEqual([[entry(1).id], [entry(1).id, entry(2).id, entry(3).id, entry(4).id]]);
+    expect(requests(post)).toEqual([[entry(1).id], [entry(1).id], [entry(2).id, entry(3).id, entry(4).id]]);
     expect(recorded).toEqual([entry(1).id, entry(2).id, entry(3).id, entry(4).id]);
   });
 
   it("sends what the latest of two saves during one upload found, after another layout opened", async () => {
     const { post, answer } = heldUploads();
-    open(LAYOUT, [entry(1)]);
+    open(LAYOUT, [large(1)]);
     const flushing = flushActionLog({ revision: 1, post });
     useActionLogStore.getState().append(entry(2));
     void flushActionLog({ revision: 2, post });
@@ -641,7 +653,7 @@ describe("an upload in flight loses nothing, and never holds the layout for ever
 
   it("keeps what a save absorbed when the log store was reset and the same layout reopened", async () => {
     const { post, answer } = heldUploads();
-    open(LAYOUT, [entry(1)]);
+    open(LAYOUT, [large(1)]);
     const flushing = flushActionLog({ revision: 1, post });
     useActionLogStore.getState().append(entry(2));
     void flushActionLog({ revision: 2, post });
@@ -655,7 +667,7 @@ describe("an upload in flight loses nothing, and never holds the layout for ever
     await flushing;
   });
 
-  it("leaves no timer behind after an answer, a failure, the 30 seconds, or a post that throws at once", async () => {
+  it("leaves no timer of an upload behind: none after an answer or a refusal, and after a failure only the next try's", async () => {
     vi.useFakeTimers();
     try {
       open(LAYOUT, [entry(1)]);
@@ -663,22 +675,26 @@ describe("an upload in flight loses nothing, and never holds the layout for ever
       expect(vi.getTimerCount()).toBe(0);
       useActionLogStore.getState().append(entry(2));
       await flushActionLog({ revision: 2, post: vi.fn<ActionLogPost>(() => Promise.reject(new ApiError(503, "Unavailable", "UNAVAILABLE"))) });
-      expect(vi.getTimerCount()).toBe(0);
+      expect(vi.getTimerCount()).toBe(1);
+      // This save takes the waiting try's place, and its own wait runs out.
       void flushActionLog({ revision: 3, post: vi.fn<ActionLogPost>(() => new Promise(() => undefined)) });
-      await vi.advanceTimersByTimeAsync(30_000);
-      expect(vi.getTimerCount()).toBe(0);
+      expect(vi.getTimerCount()).toBe(1);
+      await vi.advanceTimersByTimeAsync(8_100);
+      expect(vi.getTimerCount()).toBe(1);
       await flushActionLog({ revision: 4, post: vi.fn<ActionLogPost>(() => { throw new Error("thrown at once"); }) });
+      expect(vi.getTimerCount()).toBe(1);
+      await flushActionLog({ revision: 5, post: vi.fn<ActionLogPost>(() => Promise.reject(new ApiError(403, "No", "FORBIDDEN"))) });
       expect(vi.getTimerCount()).toBe(0);
     } finally {
       vi.useRealTimers();
     }
   });
 
-  it("bounds an upload at 30 seconds, aborts it, and treats it as a network failure: the next save sends the same entries", async () => {
+  it("bounds a large upload at 30 seconds, aborts it, and treats it as a network failure: the next save sends the same entries", async () => {
     expect(ACTION_LOG_UPLOAD_TIMEOUT_MS).toBe(30_000);
     vi.useFakeTimers();
     try {
-      open(LAYOUT, [entry(1), entry(2)]);
+      open(LAYOUT, [large(1), entry(2)]);
       const never = vi.fn<ActionLogPost>(() => new Promise(() => undefined));
       void flushActionLog({ revision: 1, post: never });
       await vi.advanceTimersByTimeAsync(30_000);
@@ -712,7 +728,7 @@ describe("an upload in flight loses nothing, and never holds the layout for ever
       });
       open(LAYOUT, [entry(1), entry(2)]);
       void flushActionLog({ revision: 1, post: landedThenSilent });
-      await vi.advanceTimersByTimeAsync(30_000);
+      await vi.advanceTimersByTimeAsync(9_000);
 
       void flushActionLog({ revision: 2, post: server });
       await vi.waitFor(() => { expect(useActionLogStore.getState().sentCount).toBe(2); });
