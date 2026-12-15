@@ -23,6 +23,7 @@ import {
   type StaffRecord,
 } from "@omnitwin/types";
 import { BOARD_COPY } from "../../../pages/diary/board-copy.js";
+import { statedGuestCount } from "../../../lib/stated-guest-count.js";
 
 // ---------------------------------------------------------------------------
 // Words and plans for the Rota view (T-637 slice B). Pure: the view renders
@@ -276,6 +277,7 @@ export interface FunctionLine {
   readonly startsAt: string;
   readonly endsAt: string;
   readonly times: string;
+  /** The event's guest count as stated, or null while nobody has given one. */
   readonly guests: number | null;
   /** For likely demand, in the Diary's words: "Provisional", "1st option", "Joint 1st". */
   readonly hold: string | null;
@@ -314,7 +316,7 @@ export function functionsByDay(calendar: CalendarResponse, timeZone: string): Re
       startsAt: entry.startsAt,
       endsAt: entry.endsAt,
       times: shiftTimes(entry, timeZone).text,
-      guests: entry.guestCount ?? null,
+      guests: statedGuestCount(entry.guestCount),
       hold: confirmed ? null : holdWords(entry),
     };
     const day = days.get(date) ?? { confirmed: [], likely: [] };

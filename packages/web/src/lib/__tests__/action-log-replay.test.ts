@@ -178,6 +178,32 @@ describe("replayActions", () => {
     expect(result.objects.map((o) => o.id)).toEqual(["obj-a", "obj-c", "obj-1"]);
   });
 
+  it("replays a trail whose pieces' notes the retention pass removed", () => {
+    // On a layout's allergy-note date the API takes each piece's note out of
+    // every logged action and marks the record that held it notesRedacted:
+    // true (api services/piece-note-retention.ts). The trail still replays:
+    // the piece stands where it stood, without its note, and undo still works.
+    const redacted = { ...TABLE, label: "Table 5", notesRedacted: true };
+    const result = replayActions([
+      entry(1, {
+        intent: "object.place",
+        payload: { label: "Place", added: [{ object: redacted, index: 0 }], removed: [], updated: [] },
+        inverse: { label: "Place", added: [], removed: [{ object: redacted, index: 0 }], updated: [] },
+      }),
+      entry(2, {
+        intent: "object.update",
+        payload: { label: "Edit note", added: [], removed: [], updated: [{ id: "obj-1", before: { notes: "" }, after: { notesRedacted: true } }] },
+        inverse: { label: "Edit note", added: [], removed: [], updated: [{ id: "obj-1", before: { notesRedacted: true }, after: { notes: "" } }] },
+      }),
+      move(3, 1, 5),
+      meta(4, "history.undo"),
+    ]);
+    expect(result.issues).toEqual([]);
+    expect(result.applied).toBe(3);
+    expect(result.undone).toBe(1);
+    expect(result.objects).toEqual([{ ...redacted, positionX: 1 }]);
+  });
+
   it("an undo with nothing to undo is an issue, not a crash", () => {
     const result = replayActions([meta(1, "history.undo"), place(2)]);
     expect(result.objects).toEqual([TABLE]);

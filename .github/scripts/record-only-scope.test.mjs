@@ -905,6 +905,10 @@ test('the browser shards are the number the release gate requires, in the job, t
   const each = shares[0].split(':');
   assert.equal(each.length, count);
   for (const share of each) assert.match(share, /^[1-9]\d*$/u);
+  // The warm-up's switch is on the step that runs the cases and nowhere else in the workflow: a listing launches no
+  // browser, and no other job's run is given it.
+  assert.ok(stepOf(job, 'Run E2E tests').includes('          E2E_WARM_UP: "1"'), 'the run step asks for the warm-up');
+  assert.equal(WORKFLOW.split('E2E_WARM_UP').length, 2, 'nothing else in the workflow names the warm-up');
   // The gate takes the artifacts of this run attempt by the name the shards upload them under.
   assert.ok(stepOf(job, 'Upload Playwright results and evidence').includes(
     '          name: playwright-results-${{ github.run_id }}-${{ github.run_attempt }}-shard-${{ matrix.shard }}'));

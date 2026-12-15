@@ -7,6 +7,7 @@ import { useClientHome, type ClientHomeResult } from "../hooks/use-client-home.j
 import { useAuthStore } from "../stores/auth-store.js";
 import { isE2EAuthBypassEnabled } from "../lib/e2e-auth-bypass.js";
 import { authRouteWithReturnTo } from "../lib/auth-return.js";
+import { statedGuestCount } from "../lib/stated-guest-count.js";
 import { useSignOutLayouts } from "../components/auth/sign-out-layouts.js";
 import "./ClientHomePage.css";
 
@@ -74,10 +75,11 @@ function shownName(event: ClientHomeEvent): string {
 }
 
 function eventFacts(event: ClientHomeEvent, when: EventWhen | null): string {
+  const guests = statedGuestCount(event.guestCount);
   return [
     when === null ? null : `${when.weekday}, ${when.time}`,
     event.venue.name,
-    plural(event.guestCount, "guest", "guests"),
+    guests === null ? null : plural(guests, "guest", "guests"),
   ].filter((fact): fact is string => fact !== null).join(" · ");
 }
 
