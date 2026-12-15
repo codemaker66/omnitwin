@@ -130,8 +130,10 @@ class ScriptedApi {
   failNextSave = false;
   /** Every save fails at the server, committing nothing. */
   saveFails = false;
-  /** Says, as each read is sent, the status it fails with, or null when it answers. */
-  readFails: () => number | null = () => null;
+  /** Says, as each read is sent, the status it fails with, an answer this page cannot read, or null when it answers. */
+  readFails: () => number | "unreadable" | null = () => null;
+  /** The next read takes this long instead. */
+  slowNextReadMs: number | null = null;
 
   startCounting(): void {
     this.counts.save = 0;
@@ -167,6 +169,8 @@ class ScriptedApi {
   read(): Promise<Configuration> {
     this.#count("read");
     const failsWith = this.readFails();
+    const takesMs = this.slowNextReadMs ?? this.timing.readMs;
+    this.slowNextReadMs = null;
     const config: Configuration = {
       id: CONFIG, spaceId: SPACE, venueId: VENUE, userId: null, name: "Spring dinner",
       isPublicPreview: false, revision: this.revision, objects: [...this.objects], notesIncluded: true,
@@ -174,8 +178,9 @@ class ScriptedApi {
     return new Promise((resolve, reject) => {
       setTimeout(() => {
         if (failsWith === null) resolve(config);
+        else if (failsWith === "unreadable") reject(new ApiError(0, "Server returned an unexpected response shape", "RESPONSE_VALIDATION_ERROR"));
         else reject(new ApiError(failsWith, "The read did not answer", failsWith === 403 ? "FORBIDDEN" : "SERVICE_UNAVAILABLE"));
-      }, this.timing.readMs);
+      }, takesMs);
     });
   }
 
@@ -755,5 +760,101 @@ describe("the room drops", () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(revisionHeld()).toBe(START_REVISION + 1);
     expectCounts({ save: 0, history: 0, read: 1 });
+  });
+});
+
+describe("news that comes while a read is out or waiting", () => {
+  it("reads once more when a colleague's save was announced while a read that is refused was out", async () => {
+    await join({ ...QUICK, readMs: 400 });
+    let refusals = 1;
+    api.readFails = () => (refusals-- > 0 ? 403 : null);
+    api.colleagueSaves();
+    await until(200);
+    api.colleagueSaves();
+    await until(1_000);
+    expect(revisionHeld()).toBe(START_REVISION + 2);
+    expectCounts({ save: 0, history: 0, read: 2 });
+  });
+
+  it("reads at once on rejoining though an older read is still out, and that read's failure later says nothing", async () => {
+    await join(QUICK);
+    let failures = 1;
+    api.readFails = () => (failures-- > 0 ? 503 : null);
+    api.slowNextReadMs = 20_000;
+    api.colleagueSaves();
+    await until(100);
+    sockets[0]?.close();
+    await until(1_500);
+    const again = sockets[1];
+    if (again === undefined) throw new Error("no second socket");
+    api.socket = again;
+    again.open();
+    await vi.advanceTimersByTimeAsync(0);
+    hello(again);
+    await until(2_000);
+    expect(revisionHeld()).toBe(START_REVISION + 1);
+    // The older read fails at 20 s; a save announced after it is read at once.
+    await until(21_000);
+    api.colleagueSaves();
+    await until(21_300);
+    expect(revisionHeld()).toBe(START_REVISION + 2);
+    expectCounts({ save: 0, history: 0, read: 3 });
+  });
+
+  it("starts the waits from the beginning on rejoining: one failure then costs two seconds, not thirty", async () => {
+    await join(QUICK);
+    let failures = 6;
+    api.readFails = () => (failures-- > 0 ? 503 : null);
+    api.colleagueSaves();
+    // Five reads fail, at about 0, 3, 8, 17 and 34 s; the next would wait 30 s.
+    await until(39_000);
+    expect(api.counts.read).toBe(5);
+    sockets[0]?.close();
+    await until(40_100);
+    const again = sockets[1];
+    if (again === undefined) throw new Error("no second socket");
+    api.socket = again;
+    again.open();
+    await vi.advanceTimersByTimeAsync(0);
+    hello(again);
+    // The join's own read fails too; the next goes after two seconds and answers.
+    await until(45_000);
+    expect(revisionHeld()).toBe(START_REVISION + 1);
+    expectCounts({ save: 0, history: 0, read: 7 });
+  });
+
+  it("does not let a clock set back hold reads up", async () => {
+    await join(QUICK);
+    let failures = 1;
+    api.readFails = () => (failures-- > 0 ? 503 : null);
+    api.colleagueSaves();
+    await until(1_000);
+    vi.setSystemTime(Date.now() - 600_000);
+    await vi.advanceTimersByTimeAsync(1_500);
+    expect(revisionHeld()).toBe(START_REVISION + 1);
+    expect(api.counts.read).toBe(2);
+  });
+
+  it("does not ask again by itself for an answer this page cannot read; the next announcement asks once", async () => {
+    await join(QUICK);
+    api.readFails = () => "unreadable";
+    api.colleagueSaves();
+    await until(60_000);
+    expectCounts({ save: 0, history: 0, read: 1 });
+    api.colleagueSaves();
+    await until(61_000);
+    expectCounts({ save: 0, history: 0, read: 2 });
+  });
+
+  it("is caught up within a few seconds of a 35-second bad patch while colleagues save, without a stream of reads", async () => {
+    await join(QUICK);
+    api.readFails = () => (Date.now() - api.startedAtMs < 35_000 ? 503 : null);
+    for (let index = 0; index < 20; index += 1) {
+      await until(index * 2_000);
+      api.colleagueSaves();
+    }
+    await until(39_500);
+    expect(revisionHeld(), api.timeline.join(", ")).toBe(api.revision);
+    expect(api.counts.read).toBeLessThanOrEqual(20);
   });
 });

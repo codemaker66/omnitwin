@@ -90,10 +90,15 @@ Code: `packages/web/src/lib/layout-live/` (pure core and the socket client),
    else from the server (`rebaseOntoServer`). An object this person changed that
    someone else deleted is dropped with a notice, not resurrected (the batch cannot
    update a deleted row). A read that fails stays owed: none goes out until a wait is
-   over (2 s, then 4, 8, 16 and 30 s each time); only rejoining the room shortens it,
-   and an answer starts the waits again. A 401, 403 or 404 is not tried again by
-   itself; the next announcement or join asks once. While live, a 409 rebases and
-   retries once instead of asking for a reload. The layout's save
+   over (2 s, then 4, 8, 16 and 30 s each time). News (an announcement or a join) ends
+   a wait once 2 s have passed since the failure; a dead link brings none. A wait
+   longer than the longest (a clock set back) is over, and an answer starts the waits
+   again. Joining the room starts them again too, and its read goes at once: a read
+   still out no longer counts, though its answer is a copy like any other. A refusal
+   time does not cure (401, 403, 404, or an answer the page cannot read) is not tried
+   again by itself, and holds back only what was known when its read was sent: news
+   since then asks once. While live, a 409 rebases and retries once instead of
+   asking for a reload. The layout's save
    (`POST /configurations/:configId/objects/batch`, 120 a minute) and its whole read
    (`GET /configurations/:id`, 180 a minute, no HEAD) each have an allowance of
    their own per person, apart from the 100 a minute everything else draws on.

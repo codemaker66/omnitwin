@@ -58,10 +58,16 @@ import {
 //     one fresh read follows for anything announced since;
 //   - what is owed stays owed until a read answers: the revisions announced
 //     and the read owed on joining. After a read that fails, none goes out
-//     until a wait is over: 2 s, then 4, 8, 16 and 30 s each time; only
-//     joining the room again shortens it, and an answer starts the waits
-//     from the beginning. A refusal time does not cure (401, 403, 404) is
-//     not tried again by itself: the next announcement or joining asks once.
+//     until a wait is over: 2 s, then 4, 8, 16 and 30 s each time. News (an
+//     announcement or a join) ends a wait once 2 s have passed since the
+//     failure; a dead link brings none. A wait longer than the longest (a
+//     clock set back) is over. An answer starts the waits from the beginning;
+//   - joining the room starts them from the beginning too, and its read goes
+//     at once: a read still out no longer counts, though its answer, if it
+//     comes, is a copy like any other;
+//   - a refusal time does not cure (401, 403, 404, or an answer this page
+//     cannot read) is not tried again by itself. It holds back only what was
+//     known when its read was sent: news since then, or later, asks once.
 // Whether the document is free, or a wait over, is asked on every change to
 // the editor's store and on the overlay's sweep, never by a timer of its own.
 // ---------------------------------------------------------------------------
@@ -77,6 +83,10 @@ const CLIENT_PING_MS = 15_000;
 const OVERLAY_SWEEP_MS = 1_000;
 /** The waits after reads that fail in a row; the last repeats. */
 const READ_RETRY_MS: readonly number[] = [2_000, 4_000, 8_000, 16_000, 30_000];
+/** No wait is longer: one that claims to be (a clock set back) is over. */
+const LONGEST_READ_WAIT_MS = 30_000;
+/** News ends a wait once this long has passed since the failure. */
+const NEWS_ENDS_WAIT_AFTER_MS = 2_000;
 /** An op not echoed within this window was dropped by the hub (rate or size)
  *  and no longer counts as the later write. A local echo takes milliseconds. */
 const PENDING_ECHO_MS = 2_000;
@@ -157,7 +167,10 @@ export function chunkOps(ops: readonly LiveOp[]): OpsFrame[] {
 
 /** A refused read that time does not cure: signed out, no longer allowed, or the layout gone. */
 function refusedForGood(error: unknown): boolean {
-  return error instanceof ApiError && (error.status === 401 || error.status === 403 || error.status === 404);
+  if (!(error instanceof ApiError)) return false;
+  // An answer this page cannot read (a newer API) is not cured by asking again.
+  if (error.code === "RESPONSE_VALIDATION_ERROR") return true;
+  return error.status === 401 || error.status === 403 || error.status === 404;
 }
 
 export class LayoutLiveClient {
@@ -183,15 +196,21 @@ export class LayoutLiveClient {
   readonly #unechoed = new Map<string, { count: number; lastSentAtMs: number }>();
   /** The highest revision announced on the socket. */
   #announced = 0;
-  /** The highest revision a read has brought, or given up on after failing. */
+  /** The highest revision a read has brought. */
   #readThrough = 0;
   /** Joining or rejoining the room: one read is owed whatever was announced. */
   #resyncOwed = false;
-  #reading = false;
+  /** The number of the read out whose answer or failure counts; null when none is. */
+  #readOut: number | null = null;
+  #readsSent = 0;
   /** A read that answered while a save or a gesture owned the document. */
   #inHand: Configuration | null = null;
-  /** Reads that have failed in a row, and when the next may go. */
+  /** Announcements and joins so far: what a failed read had not yet heard. */
+  #news = 0;
+  /** Reads that have failed in a row; when the last failed, the news it had heard, and when the next may go. */
   #failedReads = 0;
+  #failedAtMs = Number.NEGATIVE_INFINITY;
+  #newsAtFailedRead = 0;
   #nextReadAtMs = Number.NEGATIVE_INFINITY;
   /** A read was refused in a way time does not cure: wait for news. */
   #refused = false;
@@ -329,10 +348,14 @@ export class LayoutLiveClient {
         this.#sendView();
         // Joining (or rejoining) is a resync: whatever was missed is in the
         // server's document, never in a replay of ops.
-        // The connection is back: a wait after a failed read ends here.
         this.#resyncOwed = true;
+        this.#news += 1;
         this.#refused = false;
+        // The connection is back: the waits start from the beginning.
+        this.#failedReads = 0;
         this.#nextReadAtMs = Number.NEGATIVE_INFINITY;
+        // The join's read does not wait behind one still out: that one no longer counts.
+        this.#readOut = null;
         this.#pump();
         return;
       case "live.presence":
@@ -359,6 +382,7 @@ export class LayoutLiveClient {
       }
       case "layout.changed":
         this.#announced = Math.max(this.#announced, frame.revision);
+        this.#news += 1;
         this.#refused = false;
         this.#pump();
         return;
@@ -510,7 +534,7 @@ export class LayoutLiveClient {
 
   /** Adopt the copy in hand, or send the one read owed, when the moment has come. */
   #pump(): void {
-    if (this.#stopped || this.#reading) return;
+    if (this.#stopped || this.#readOut !== null) return;
     const editor = useEditorStore.getState();
     if (editor.configId !== this.#options.configId) return;
     const free = !editor.isSaving && !isEditorGestureActive();
@@ -529,30 +553,49 @@ export class LayoutLiveClient {
     const held = useEditorStore.getState().configRevision ?? 0;
     const behind = this.#announced > Math.max(held, this.#readThrough);
     if (!this.#resyncOwed && !behind) return;
-    if (this.#refused || this.#now() < this.#nextReadAtMs) return;
+    if (this.#refused || !this.#waitOver()) return;
     const resync = this.#resyncOwed;
     this.#resyncOwed = false;
     void this.#read(resync);
   }
 
+  /** Whether a read may go after the last failure. */
+  #waitOver(): boolean {
+    if (this.#failedReads === 0) return true;
+    const now = this.#now();
+    const remainingMs = this.#nextReadAtMs - now;
+    if (remainingMs <= 0 || remainingMs > LONGEST_READ_WAIT_MS) return true;
+    return this.#news !== this.#newsAtFailedRead && now - this.#failedAtMs >= NEWS_ENDS_WAIT_AFTER_MS;
+  }
+
   async #read(resync: boolean): Promise<void> {
-    this.#reading = true;
+    this.#readsSent += 1;
+    const id = this.#readsSent;
+    const newsAtSend = this.#news;
+    this.#readOut = id;
     const answer = await this.#options.fetchConfig(this.#options.configId)
       .then((config) => ({ config }), (error: unknown) => ({ error }));
-    this.#reading = false;
+    const counts = this.#readOut === id;
+    if (counts) this.#readOut = null;
     if (this.#stopped) return;
     if ("error" in answer) {
+      // A join has sent a read of its own since: this failure says nothing.
+      if (!counts) return;
       // Owed until a read answers; saves still guard themselves with the revision.
       if (resync) this.#resyncOwed = true;
       if (refusedForGood(answer.error)) {
-        this.#refused = true;
         this.#failedReads = 0;
         this.#nextReadAtMs = Number.NEGATIVE_INFINITY;
+        // Only what was known when this read was sent is held back.
+        this.#refused = this.#news === newsAtSend;
       } else {
         this.#failedReads += 1;
+        this.#failedAtMs = this.#now();
+        this.#newsAtFailedRead = newsAtSend;
         const waitMs = READ_RETRY_MS[Math.min(this.#failedReads, READ_RETRY_MS.length) - 1] ?? 0;
-        this.#nextReadAtMs = this.#now() + waitMs;
+        this.#nextReadAtMs = this.#failedAtMs + waitMs;
       }
+      this.#pump();
       return;
     }
     this.#failedReads = 0;
@@ -567,8 +610,9 @@ export class LayoutLiveClient {
   #settle(config: Configuration): boolean {
     const outcome = useEditorStore.getState().adoptServerConfiguration(config);
     if (outcome.status === "busy") {
-      // A save or a gesture owns the document: keep the copy until it is free.
-      this.#inHand = config;
+      // A save or a gesture owns the document: keep the copy until it is
+      // free (the newer, if a read no longer counted answers after another).
+      if (this.#inHand === null || config.revision >= this.#inHand.revision) this.#inHand = config;
       return true;
     }
     if (outcome.status !== "adopted" && outcome.status !== "rebased") return false;
