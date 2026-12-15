@@ -1,14 +1,16 @@
 #!/usr/bin/env bash
-# The counting test again with its cases in another order (the counts must not depend on it), the editor store's
-# live suites, eslint on the counting test and the web typecheck.
+# The counting test on the code as the default branch has it (it must fail, and the log shows what each case
+# cost there), two more planted faults, the web typecheck and eslint on the changed web files.
 set -u
 . .audit-lab/lib.sh
 MASTER=27c17a0b291e02cb71f9b199e312bbb680500f93
-SRC="packages/web/src/lib/layout-live/live-client.ts packages/web/src/lib/layout-live/live-document.ts packages/web/src/stores/editor-store.ts packages/web/src/components/editor/EditorBridge.tsx"
 COUNT=src/lib/layout-live/__tests__/live-client-requests.test.ts
-lab_note "the counting test in another order, the source files taken as the default branch has them"
-lab_old "$MASTER" $SRC
-lab_step requests-in-another-order - packages/web npx vitest run --reporter=verbose --sequence.shuffle --sequence.seed=20261215 "$COUNT"
-lab_step editor-store-live - packages/web npx vitest run --reporter=verbose src/stores/__tests__/editor-store-live.test.ts src/stores/__tests__/editor-store-conflict-choice.test.ts
-lab_step web-eslint-counting-test - packages/web node --max-old-space-size=4096 ./node_modules/eslint/bin/eslint.js "$COUNT"
+lab_note "the live client as the default branch has it: the step must fail"
+lab_old "$MASTER" packages/web/src/lib/layout-live/live-client.ts
+lab_step requests-on-the-default-branch - packages/web npx vitest run --reporter=verbose "$COUNT"
+lab_note "each fault must fail the case named for it"
+lab_step fault-read-during-a-drag a-read-sent-during-a-drag packages/web npx vitest run --reporter=verbose "$COUNT" -t "cancelled with nothing moved"
+lab_step fault-sweep-not-asking the-sweep-not-asking packages/web npx vitest run --reporter=verbose "$COUNT" -t "key press that changes nothing"
+lab_note "the change: every step exits 0"
 lab_step web-typecheck - . pnpm --filter @omnitwin/web typecheck
+lab_step web-eslint-changed - packages/web node --max-old-space-size=4096 ./node_modules/eslint/bin/eslint.js src/lib/layout-live/live-client.ts "$COUNT"

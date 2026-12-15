@@ -1,0 +1,72 @@
+{
+  "copy-kept-although-a-later-revision-was-announced": {
+    "what": "a copy that answered while the document was busy is adopted when the document comes free even though a later revision was announced meanwhile, so local edits are rebased onto a version already gone",
+    "edits": [
+      {
+        "file": "packages/web/src/lib/layout-live/live-client.ts",
+        "from": "      if (this.#announced <= copy.revision) this.#settle(copy);",
+        "to": "      this.#settle(copy);"
+      }
+    ]
+  },
+  "every-busy-copy-dropped": {
+    "what": "a read that answers while a save or a gesture owns the document is thrown away and read again once the document is free, so quick drags on a slow link cost a read per pause",
+    "edits": [
+      {
+        "file": "packages/web/src/lib/layout-live/live-client.ts",
+        "from": "      this.#inHand = config;",
+        "to": "      this.#readThrough = Math.min(this.#readThrough, config.revision - 1);"
+      }
+    ]
+  },
+  "a-read-sent-during-the-own-save": {
+    "what": "the layout is read while this planner's own save is still out, so the announcement of its own save costs a read",
+    "edits": [
+      {
+        "file": "packages/web/src/lib/layout-live/live-client.ts",
+        "from": "    const free = !editor.isSaving && !isEditorGestureActive();",
+        "to": "    const free = !isEditorGestureActive();"
+      }
+    ]
+  },
+  "a-read-sent-during-a-drag": {
+    "what": "the layout is read while a pointer gesture of this planner owns the document",
+    "edits": [
+      {
+        "file": "packages/web/src/lib/layout-live/live-client.ts",
+        "from": "    const free = !editor.isSaving && !isEditorGestureActive();",
+        "to": "    const free = !editor.isSaving;"
+      }
+    ]
+  },
+  "the-sweep-not-asking": {
+    "what": "the one-second sweep no longer asks whether the document is free, so a gesture let go without a change to the store leaves the colleague's change unread",
+    "edits": [
+      {
+        "file": "packages/web/src/lib/layout-live/live-client.ts",
+        "from": "    // A gesture can be cleared without a change to the store; the sweep finds it.\n    this.#pump();\n",
+        "to": ""
+      }
+    ]
+  },
+  "saves-back-on-the-shared-allowance": {
+    "what": "the layout save route loses its own allowance and draws on the shared hundred a minute again",
+    "edits": [
+      {
+        "file": "packages/api/src/routes/placed-objects.ts",
+        "from": "    config: { rateLimit: { max: 120, timeWindow: \"1 minute\" } },\n",
+        "to": ""
+      }
+    ]
+  },
+  "reads-back-on-the-shared-allowance": {
+    "what": "the layout read route loses its own allowance and draws on the shared hundred a minute again",
+    "edits": [
+      {
+        "file": "packages/api/src/routes/configurations.ts",
+        "from": "    config: { rateLimit: { max: 180, timeWindow: \"1 minute\" } },\n",
+        "to": ""
+      }
+    ]
+  }
+}

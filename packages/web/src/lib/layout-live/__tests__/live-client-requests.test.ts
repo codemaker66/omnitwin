@@ -72,6 +72,10 @@ function stored(input: BatchObjectInput, index: number): PlacedObject {
   };
 }
 
+function movedThird(objects: readonly PlacedObject[]): PlacedObject[] {
+  return objects.map((object) => object.id === T3 ? { ...object, positionX: String(Number(object.positionX) + 1) } : object);
+}
+
 type RequestKind = "save" | "history" | "read";
 type Counts = Record<RequestKind, number>;
 
@@ -120,6 +124,8 @@ class ScriptedApi {
   readonly counts: Counts = { save: 0, history: 0, read: 0 };
   readonly timeline: string[] = [];
   startedAtMs = 0;
+  /** The next save fails at the server, committing nothing. */
+  failNextSave = false;
 
   startCounting(): void {
     this.counts.save = 0;
@@ -133,6 +139,11 @@ class ScriptedApi {
     this.#count("save");
     return new Promise((resolve, reject) => {
       setTimeout(() => {
+        if (this.failNextSave) {
+          this.failNextSave = false;
+          setTimeout(() => { reject(new ApiError(503, "Service unavailable", "SERVICE_UNAVAILABLE")); }, this.timing.answerMs);
+          return;
+        }
         if (expectedRevision !== this.revision) {
           const details = { expectedRevision, currentRevision: this.revision, changedBy: null, changedAt: null };
           setTimeout(() => { reject(new ApiError(409, "The layout has changed", "REVISION_CONFLICT", details)); }, this.timing.answerMs);
@@ -161,12 +172,10 @@ class ScriptedApi {
     return Promise.resolve({ accepted: batch.actions.length, duplicates: 0 });
   }
 
-  /** A colleague's save commits a move of the third table and is announced. */
-  colleagueSaves(): void {
+  /** A colleague's save commits (by default a move of the third table) and is announced. */
+  colleagueSaves(edit: (objects: readonly PlacedObject[]) => PlacedObject[] = movedThird): void {
     this.revision += 1;
-    this.objects = this.objects.map((object) => object.id === T3
-      ? { ...object, positionX: String(Number(object.positionX) + 1) }
-      : object);
+    this.objects = edit(this.objects);
     this.#announce(this.revision, "u-there");
   }
 
@@ -187,11 +196,18 @@ const THERE = { connectionId: "c-there", userId: "u-there", name: "Planner There
 
 let api = new ScriptedApi();
 let client: LayoutLiveClient | null = null;
+let sockets: ScriptedSocket[] = [];
+
+/** The live room's welcome, with the colleague in it. */
+function hello(socket: ScriptedSocket): void {
+  socket.receive({ type: "authenticated" });
+  socket.receive({ type: "live.hello", connectionId: HERE.connectionId, participants: [HERE, THERE], seq: 0 });
+}
 
 /** This planner opens the layout with a colleague in it; counting starts once the join has settled. */
 async function join(timing: LinkTiming): Promise<void> {
   api.timing = timing;
-  const sockets: ScriptedSocket[] = [];
+  sockets = [];
   client = new LayoutLiveClient({
     configId: CONFIG,
     url: "ws://test/ws/configurations/x",
@@ -212,10 +228,17 @@ async function join(timing: LinkTiming): Promise<void> {
   api.socket = socket;
   socket.open();
   await vi.advanceTimersByTimeAsync(0);
-  socket.receive({ type: "authenticated" });
-  socket.receive({ type: "live.hello", connectionId: HERE.connectionId, participants: [HERE, THERE], seq: 0 });
+  hello(socket);
   await vi.advanceTimersByTimeAsync(1_000);
   api.startCounting();
+}
+
+function revisionHeld(): number | null {
+  return useEditorStore.getState().configRevision;
+}
+
+function positionOf(id: string): number | undefined {
+  return useEditorStore.getState().objects.find((object) => object.id === id)?.positionX;
 }
 
 /** Let the fake clock run to this many milliseconds after counting started. */
@@ -335,5 +358,226 @@ describe("what a change in a shared layout costs this planner, by request", () =
     }
     await until(65_000);
     expectCounts({ save: 30, history: 30, read: 30 });
+  });
+});
+
+/** The announcement first, the save's answer well after a read would have come back. */
+const SLOW_ANSWER: LinkTiming = { commitMs: 60, answerMs: 450, announceMs: 0, readMs: 120 };
+/** A read longer than the pause between two drags. */
+const SLOW_READ: LinkTiming = { commitMs: 60, answerMs: 5, announceMs: 0, readMs: 300 };
+
+/** A pointer gesture begins at `fromMs` and moves the piece. */
+async function dragStart(fromMs: number, id: string, positionX: number): Promise<symbol | null> {
+  await until(fromMs);
+  const token = useEditorStore.getState().beginHistoryGesture();
+  useEditorStore.getState().updateObject(id, { positionX });
+  return token;
+}
+
+/** A pointer gesture from `fromMs` to `toMs` that moves the piece. */
+async function drag(fromMs: number, toMs: number, id: string, positionX: number): Promise<void> {
+  const token = await dragStart(fromMs, id, positionX);
+  await until(toMs);
+  if (token !== null) useEditorStore.getState().endHistoryGesture(token);
+}
+
+describe("a read that waits for the document misses nothing", () => {
+  it("reads a colleague's save announced while this planner's own save is out, once that save settles", async () => {
+    await join(SLOW_ANSWER);
+    change(T1, 5);
+    await until(600);
+    api.colleagueSaves();
+    await until(5_000);
+    expectCounts({ save: 1, history: 1, read: 1 });
+    expect(revisionHeld()).toBe(START_REVISION + 2);
+  });
+
+  it("reads once for two colleague's saves announced while its own save is out", async () => {
+    await join(SLOW_ANSWER);
+    change(T1, 5);
+    await until(600);
+    api.colleagueSaves();
+    await until(700);
+    api.colleagueSaves();
+    await until(5_000);
+    expectCounts({ save: 1, history: 1, read: 1 });
+    expect(revisionHeld()).toBe(START_REVISION + 3);
+  });
+
+  it("reads after its own save fails, when a colleague's save was announced meanwhile, and saves the work on it", async () => {
+    await join(SLOW_ANSWER);
+    api.failNextSave = true;
+    change(T1, 5);
+    await until(600);
+    api.colleagueSaves();
+    await until(6_000);
+    expectCounts({ save: 2, history: 1, read: 1 });
+    expect(revisionHeld()).toBe(START_REVISION + 2);
+    expect(useEditorStore.getState().isDirty).toBe(false);
+    expect(positionOf(T1)).toBeCloseTo(5);
+  });
+
+  it("reads once when its own save meets a conflict: the store's own read, and no other", async () => {
+    await join(QUICK);
+    change(T1, 5);
+    // The colleague's save commits while this planner's save is on its way.
+    await until(430);
+    api.colleagueSaves();
+    await until(5_000);
+    expectCounts({ save: 2, history: 1, read: 1 });
+    expect(revisionHeld()).toBe(START_REVISION + 2);
+  });
+
+  it("reads once a gesture is cancelled with nothing moved, and nothing while it is held", async () => {
+    await join(QUICK);
+    const token = useEditorStore.getState().beginHistoryGesture();
+    await until(100);
+    api.colleagueSaves();
+    await until(1_000);
+    expectCounts({ save: 0, history: 0, read: 0 });
+    if (token !== null) useEditorStore.getState().endHistoryGesture(token);
+    await until(1_200);
+    expect(revisionHeld()).toBe(START_REVISION + 1);
+    await until(5_000);
+    expectCounts({ save: 0, history: 0, read: 1 });
+  });
+
+  it("finds within a second a gesture cleared by a key press that changes nothing, where the store does not change", async () => {
+    await join(QUICK);
+    useEditorStore.getState().beginHistoryGesture();
+    await until(100);
+    api.colleagueSaves();
+    await until(1_000);
+    // As a keyboard edit's fence does: the gesture is let go without a word to the store.
+    useEditorStore.getState().bumpHistoryEpoch();
+    await vi.advanceTimersByTimeAsync(0);
+    expectCounts({ save: 0, history: 0, read: 0 });
+    await until(2_200);
+    expect(revisionHeld()).toBe(START_REVISION + 1);
+    await until(5_000);
+    expectCounts({ save: 0, history: 0, read: 1 });
+  });
+
+  it("holds a piece for a minute while a colleague saves thirty times: no read then, one when it is let go", async () => {
+    await join(QUICK);
+    const token = useEditorStore.getState().beginHistoryGesture();
+    useEditorStore.getState().updateObject(T1, { positionX: 5 });
+    for (let index = 0; index < 30; index += 1) {
+      await until(100 + index * 2_000);
+      api.colleagueSaves();
+    }
+    await until(60_000);
+    expectCounts({ save: 0, history: 0, read: 0 });
+    if (token !== null) useEditorStore.getState().endHistoryGesture(token);
+    await until(65_000);
+    expectCounts({ save: 1, history: 1, read: 1 });
+    expect(revisionHeld()).toBe(START_REVISION + 31);
+    expect(positionOf(T1)).toBeCloseTo(5);
+  });
+
+  it("keeps a copy that answers while its own save is out, and drops it once a later revision is held", async () => {
+    await join(QUICK);
+    change(T1, 5);
+    // Read at once; it answers while this planner's save is out, and that save meets a conflict and is sent again.
+    await until(300);
+    api.colleagueSaves();
+    await until(5_000);
+    expectCounts({ save: 2, history: 1, read: 2 });
+    expect(revisionHeld()).toBe(START_REVISION + 2);
+    expect(positionOf(T1)).toBeCloseTo(5);
+  });
+
+  it("adopts a copy that answered during the next drag when that drag ends, without reading again", async () => {
+    await join(SLOW_READ);
+    const first = await dragStart(0, T1, 5);
+    // Announced during the first drag; read as it ends; answers during the second.
+    await until(100);
+    api.colleagueSaves();
+    await until(900);
+    if (first !== null) useEditorStore.getState().endHistoryGesture(first);
+    for (let index = 1; index < 5; index += 1) await drag(index * 1_000, index * 1_000 + 900, T1, 5 + index);
+    await until(8_000);
+    expect(api.counts.read).toBe(1);
+    expect(revisionHeld()).toBe(START_REVISION + 2);
+    expect(positionOf(T1)).toBeCloseTo(9);
+  });
+
+  it("drops a kept copy a later announcement has outdated for one fresh read, and saves the drag on the latest revision", async () => {
+    await join(SLOW_READ);
+    const first = await dragStart(0, T1, 5);
+    await until(100);
+    api.colleagueSaves();
+    await until(900);
+    if (first !== null) useEditorStore.getState().endHistoryGesture(first);
+    const second = await dragStart(1_000, T1, 6);
+    // The copy came back at 1200, during the second drag; this save is announced after it.
+    await until(1_600);
+    api.colleagueSaves();
+    await until(1_900);
+    if (second !== null) useEditorStore.getState().endHistoryGesture(second);
+    await until(8_000);
+    expectCounts({ save: 1, history: 1, read: 2 });
+    expect(revisionHeld()).toBe(START_REVISION + 3);
+    expect(positionOf(T1)).toBeCloseTo(6);
+  });
+
+  it("keeps an edit on a piece a colleague removed and put back while a copy waited", async () => {
+    await join(SLOW_READ);
+    const first = await dragStart(0, T1, 5);
+    await until(100);
+    api.colleagueSaves((objects) => objects.filter((object) => object.id !== T2));
+    await until(900);
+    if (first !== null) useEditorStore.getState().endHistoryGesture(first);
+    const token = await dragStart(1_000, T2, 7);
+    // The copy without the piece came back at 1200; the piece is put back after it.
+    await until(1_600);
+    api.colleagueSaves((objects) => [...objects, wire(T2, 2)]);
+    await until(1_900);
+    if (token !== null) useEditorStore.getState().endHistoryGesture(token);
+    await until(2_300);
+    expect(revisionHeld()).toBe(START_REVISION + 2);
+    expect(positionOf(T2)).toBe(7);
+    expect(useLayoutLiveStore.getState().notice).toBeNull();
+  });
+
+  it("reads afresh, once, when the room comes back during a held gesture and the gesture ends", async () => {
+    await join(QUICK);
+    const token = useEditorStore.getState().beginHistoryGesture();
+    useEditorStore.getState().updateObject(T1, { positionX: 5 });
+    await until(100);
+    api.colleagueSaves();
+    await until(500);
+    sockets[0]?.close();
+    await until(1_600);
+    const again = sockets[1];
+    if (again === undefined) throw new Error("no second socket");
+    api.socket = again;
+    again.open();
+    await vi.advanceTimersByTimeAsync(0);
+    hello(again);
+    await until(3_000);
+    expectCounts({ save: 0, history: 0, read: 0 });
+    if (token !== null) useEditorStore.getState().endHistoryGesture(token);
+    await until(6_000);
+    expectCounts({ save: 1, history: 1, read: 1 });
+    expect(revisionHeld()).toBe(START_REVISION + 2);
+  });
+
+  it("reads and adopts nothing once the layout is closed while a read waits", async () => {
+    await join(QUICK);
+    const token = useEditorStore.getState().beginHistoryGesture();
+    useEditorStore.getState().updateObject(T1, { positionX: 5 });
+    await until(100);
+    api.colleagueSaves();
+    await until(500);
+    client?.stop();
+    client = null;
+    await until(1_000);
+    if (token !== null) useEditorStore.getState().endHistoryGesture(token);
+    await until(2_000);
+    api.colleagueSaves();
+    await until(2_500);
+    expectCounts({ save: 0, history: 0, read: 0 });
+    expect(revisionHeld()).toBe(START_REVISION);
   });
 });
