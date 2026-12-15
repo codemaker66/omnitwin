@@ -104,22 +104,23 @@ export const PIECE_NOTE_BATCH = 25;
 /**
  * The most JSON text, in characters, of one statement that writes rewritten
  * rows back: a batch goes in as many statements as its rewritten rows' text
- * needs at this much each. It is the size of the largest request the API
- * takes (a save, and so a saved revision, is at most 2,000,000 bytes), so no
- * write sends the database more than a save already does. A row whose own
- * text passes it goes alone, in a statement the size of that row.
+ * needs at this much each. It is the size of the largest request a planner's
+ * save can send (2,000,000 bytes), so a statement that carries several rows
+ * is about what a save already sends the database. A row whose own text
+ * passes it goes alone, in a statement the size of that row.
  */
 export const PIECE_NOTE_WRITE_CHARS = 2_000_000;
 
 /**
  * How long a statement of the retention pass waits for a row another writer
- * holds before it fails with SQLSTATE 55P03: each allergy statement, and each
- * statement of a layout's transaction, which then fails that layout alone. A
- * planner's save holds its rows for milliseconds; five seconds is far longer
- * than that, and costs the night at most five seconds a wait. A second run
- * that meets the first on a layout counts that layout as failed once it has
- * waited this long, though the first run is removing its notes; the next
- * night finds none there.
+ * holds before it fails with SQLSTATE 55P03: each allergy statement (one that
+ * fails runs again one layout at a time, so a held row keeps only its own
+ * layout's copy), and each statement of a layout's transaction, which then
+ * fails that layout alone. A planner's save holds its rows for milliseconds;
+ * five seconds is far longer than that, and costs the night at most five
+ * seconds a wait. A second run that meets the first on a layout counts that
+ * layout as failed once it has waited this long, though the first run is
+ * removing its notes; the next night finds none there.
  */
 export const RETENTION_LOCK_TIMEOUT_MS = 5000;
 
@@ -316,11 +317,12 @@ interface Limits {
  * read twice. The loop ends: each read starts after a larger key than the one
  * before, and a batch shorter than the limit is the last.
  *
- * A batch of the log is read with LIMIT and FOR UPDATE in one statement.
- * PostgreSQL then passes over a row that another writer changed meanwhile so
- * that the filter no longer finds it, and goes on locking rows beyond it
- * until the batch is full or none is left, so a short batch there still
- * means that no noted row is left after it.
+ * A run that writes reads a batch of the log, of the saved revisions or of
+ * the sheets with LIMIT and a row lock in one statement. PostgreSQL then
+ * passes over a row that another writer changed meanwhile so that the filter
+ * no longer finds it, and goes on locking rows beyond it until the batch is
+ * full or none is left, so a short batch there still means that no noted row
+ * is left after it.
  */
 async function inBatches<Row, Key>(
   limit: number,
@@ -423,9 +425,8 @@ async function removeLayoutPieceNotes(
   //
   // A handoff compile reads the newest sheet in the statement that locks
   // it (ops-compiler.ts), so one that waits on this pass's sheet copies it
-  // without the notes. One that took the sheet before this pass reaches
-  // it can still commit a pack whose setup tasks copy a note, after this
-  // read the tasks: the next pass finds those (pieceNotesHeld counts them).
+  // without the notes, and one that took the sheet first has committed its
+  // pack before this pass reads the sheet, and so before it reads the tasks.
   if (!dryRun) {
     await setLockTimeout(tx, lockTimeoutMs);
     await tx.select({ id: configurations.id }).from(configurations).where(eq(configurations.id, configurationId)).for("key share");

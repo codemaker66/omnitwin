@@ -7,6 +7,7 @@ import {
   enquiries,
   eventConfigurationLinks,
   events,
+  generalAuditLog,
 } from "../db/schema.js";
 import type { Database } from "../db/client.js";
 import { outerColumn } from "../utils/outer-column.js";
@@ -92,6 +93,20 @@ export interface DietaryRetentionOptions {
   readonly lockTimeoutMs?: number;
 }
 
+/** A copy of the guests' allergy note: the layouts', the event sheets' or
+ *  the logged changes'. */
+export type AllergyCopy = "layouts" | "sheets" | "actionLog";
+
+/** A copy that kept the allergy note this night, the next night tries again. */
+export interface AllergyNoteFailure {
+  readonly copy: AllergyCopy;
+  /** Layouts whose copy kept the note; null for the logged changes, which
+   *  go in one statement for every layout. */
+  readonly layouts: number | null;
+  /** Each failure's SQLSTATE, "unknown" when it carried none. */
+  readonly failedStates: readonly string[];
+}
+
 export interface DietaryRetentionResult {
   readonly dryRun: boolean;
   /** Layouts whose note was (or would be) removed. */
@@ -100,10 +115,25 @@ export interface DietaryRetentionResult {
   readonly sheets: number;
   /** Action log entries whose copy was (or would be) removed. */
   readonly actionLog: number;
+  /** The copies that kept the allergy note; empty on a clean night. */
+  readonly allergyFailures: readonly AllergyNoteFailure[];
   /** Planners' notes on single pieces, by where they were copied, and the
    *  layouts whose removal failed (each rolled back alone, tried again the
    *  next night). */
   readonly pieceNotes: PieceNotePass;
+}
+
+/** The scheduled job's sentence for each copy that kept the allergy note:
+ *  counts, the kind of copy and SQLSTATEs, never a layout or a message. */
+export function allergyFailureSentences(result: Pick<DietaryRetentionResult, "allergyFailures">): string[] {
+  return result.allergyFailures.map((failure) => {
+    const states = [...new Set(failure.failedStates)].join(", ");
+    if (failure.copy === "actionLog") return `The logged changes kept their allergy notes (SQLSTATE ${states}); the next night tries them again`;
+    const layouts = String(failure.layouts ?? 0);
+    return failure.copy === "layouts"
+      ? `${layouts} layout(s) kept their allergy note (SQLSTATE ${states}); the next night tries them again`
+      : `${layouts} layout(s) kept the allergy note on their event sheets (SQLSTATE ${states}); the next night tries them again`;
+  });
 }
 
 type NoteColumn =
@@ -187,9 +217,11 @@ async function lapsedLayoutIds(db: Database, now: Date): Promise<readonly string
   return rows.map((row) => row.id);
 }
 
-/** The retention pass failed. Carries the SQLSTATE and nothing else: the
- *  database's own error can quote the failing row ("Failing row contains …"),
- *  note included, and the nightly job's log is public with the repository. */
+/** The retention pass could not run (the lapsed layouts could not be
+ *  listed). Carries the SQLSTATE and nothing else: the database's own error
+ *  can quote the failing row ("Failing row contains …"), note included, and
+ *  the nightly job's log is public with the repository. A copy that fails is
+ *  no such error: it is in the result's allergyFailures. */
 export class DietaryRetentionError extends Error {
   readonly sqlState: string | null;
   constructor(cause: unknown) {
@@ -216,62 +248,105 @@ async function removeLapsed(db: Database, options: DietaryRetentionOptions): Pro
   const dryRun = options.dryRun ?? false;
   const lockTimeoutMs = options.lockTimeoutMs ?? RETENTION_LOCK_TIMEOUT_MS;
   const ids = await lapsedLayoutIds(db, now);
-  const lapsed = ids.length === 0 ? null : {
-    layouts: and(inArray(configurations.id, [...ids]), isNotNull(configurations.metadata), hasNote(configurations.metadata)),
-    sheets: and(inArray(configurationSheetSnapshots.configurationId, [...ids]), hasNote(configurationSheetSnapshots.payload)),
-  };
   // Every logged copy, whatever its layout's dates.
-  const logged = or(hasNote(actionLog.payload), hasNote(actionLog.inverse));
+  const loggedCopies = or(hasNote(actionLog.payload), hasNote(actionLog.inverse));
 
   // The guests' allergy note first: three statements, whatever the piece
   // notes then take. The piece notes go from the same layouts, the list taken
   // above before anything was removed. Each statement runs in a transaction
-  // of its own with the pass's lock timeout, and each step runs whatever
-  // happened to another: one that fails (a row held past the timeout, a
-  // deadlock) is kept, the others and the piece notes still run, and the pass
-  // then fails with the first failure, once everything it could do is done.
-  const failures: unknown[] = [];
-  const step = async (run: (tx: RetentionTx) => Promise<number>): Promise<number> => {
+  // of its own with the pass's lock timeout. When the layouts' or the sheets'
+  // statement fails (a row held past the timeout, a deadlock, a row refused),
+  // it runs again one layout at a time, so a held or refused row keeps only
+  // its own layout's copy; each layout that fails then is counted, recorded
+  // in the audit log, and tried again the next night. The logged changes'
+  // statement stays whole: only this pass ever holds those rows. Whatever
+  // fails, the rest runs, and the result says what failed.
+  const allergyFailures: AllergyNoteFailure[] = [];
+  const attempt = async (run: (tx: RetentionTx) => Promise<number>): Promise<{ readonly count: number } | { readonly sqlState: string }> => {
     try {
-      return await db.transaction(async (tx) => {
+      return { count: await db.transaction(async (tx) => {
         await setLockTimeout(tx, lockTimeoutMs);
         return await run(tx);
-      });
+      }) };
     } catch (error) {
-      failures.push(error);
-      return 0;
+      return { sqlState: sqlStateOf(error) ?? "unknown" };
     }
   };
+  /** One copy for all the lapsed layouts in one statement, or, when that
+   *  fails, one layout at a time. */
+  const eachLayout = async (copy: "layouts" | "sheets", run: (tx: RetentionTx, layoutIds: readonly string[]) => Promise<number>): Promise<number> => {
+    if (ids.length === 0) return 0;
+    const all = await attempt((tx) => run(tx, ids));
+    if ("count" in all) return all.count;
+    let count = 0;
+    const failedStates: string[] = [];
+    for (const layoutId of ids) {
+      const one = await attempt((tx) => run(tx, [layoutId]));
+      if ("count" in one) {
+        count += one.count;
+        continue;
+      }
+      failedStates.push(one.sqlState);
+      if (!dryRun) await recordAllergyFailure(db, layoutId, copy, one.sqlState);
+    }
+    if (failedStates.length > 0) allergyFailures.push({ copy, layouts: failedStates.length, failedStates });
+    return count;
+  };
 
-  const layouts = lapsed === null ? 0 : await step(async (tx) => (dryRun
-    ? await tx.select({ id: configurations.id }).from(configurations).where(lapsed.layouts)
-    : await tx.update(configurations)
-      .set({ metadata: sql`jsonb_set(${configurations.metadata}, ${NOTE_PATH}, '""'::jsonb)` })
-      .where(lapsed.layouts)
-      .returning({ id: configurations.id })).length);
+  const layouts = await eachLayout("layouts", async (tx, layoutIds) => {
+    const due = and(inArray(configurations.id, [...layoutIds]), isNotNull(configurations.metadata), hasNote(configurations.metadata));
+    return (dryRun
+      ? await tx.select({ id: configurations.id }).from(configurations).where(due)
+      : await tx.update(configurations)
+        .set({ metadata: sql`jsonb_set(${configurations.metadata}, ${NOTE_PATH}, '""'::jsonb)` })
+        .where(due)
+        .returning({ id: configurations.id })).length;
+  });
 
-  const sheets = lapsed === null ? 0 : await step(async (tx) => (dryRun
-    ? await tx.select({ id: configurationSheetSnapshots.id }).from(configurationSheetSnapshots).where(lapsed.sheets)
-    : await tx.update(configurationSheetSnapshots)
-      .set({
-        payload: sql`jsonb_set(${configurationSheetSnapshots.payload}, ${NOTE_PATH}, '""'::jsonb)`,
-        // A legacy row's public PDF address goes with the note; the sheet
-        // renders again, without it, when someone signed in next opens it.
-        pdfUrl: null,
-      })
-      .where(lapsed.sheets)
-      .returning({ id: configurationSheetSnapshots.id })).length);
+  const sheets = await eachLayout("sheets", async (tx, layoutIds) => {
+    const due = and(inArray(configurationSheetSnapshots.configurationId, [...layoutIds]), hasNote(configurationSheetSnapshots.payload));
+    return (dryRun
+      ? await tx.select({ id: configurationSheetSnapshots.id }).from(configurationSheetSnapshots).where(due)
+      : await tx.update(configurationSheetSnapshots)
+        .set({
+          payload: sql`jsonb_set(${configurationSheetSnapshots.payload}, ${NOTE_PATH}, '""'::jsonb)`,
+          // A legacy row's public PDF address goes with the note; the sheet
+          // renders again, without it, when someone signed in next opens it.
+          pdfUrl: null,
+        })
+        .where(due)
+        .returning({ id: configurationSheetSnapshots.id })).length;
+  });
 
-  const entries = await step(async (tx) => (dryRun
-    ? await tx.select({ id: actionLog.id }).from(actionLog).where(logged)
+  const logged = await attempt(async (tx) => (dryRun
+    ? await tx.select({ id: actionLog.id }).from(actionLog).where(loggedCopies)
     : await tx.update(actionLog)
       .set({ payload: redactedEntry(actionLog.payload), inverse: redactedEntry(actionLog.inverse) })
-      .where(logged)
+      .where(loggedCopies)
       .returning({ id: actionLog.id })).length);
+  if (!("count" in logged)) allergyFailures.push({ copy: "actionLog", layouts: null, failedStates: [logged.sqlState] });
 
   const pieceNotes = await pieceNotesOf(db, ids, dryRun, lockTimeoutMs);
-  if (failures.length > 0) throw failures[0];
-  return { dryRun, layouts, sheets, actionLog: entries, pieceNotes };
+  return { dryRun, layouts, sheets, actionLog: "count" in logged ? logged.count : 0, allergyFailures, pieceNotes };
+}
+
+/** A layout whose copy kept the allergy note, in the audit log, written after
+ *  its rollback and outside it: the layout as the target, the copy and its
+ *  SQLSTATE, nothing else. A row that cannot be written either is no second
+ *  failure: the result already counts the layout. */
+async function recordAllergyFailure(db: Database, configurationId: string, copy: AllergyCopy, sqlState: string): Promise<void> {
+  try {
+    await db.insert(generalAuditLog).values({
+      actorUserId: null,
+      action: "retention.allergy_note_failed",
+      targetType: "configuration",
+      targetId: configurationId,
+      summary: "The guests' allergy note could not be removed from one copy on the layout's retention date; the next pass tries again",
+      metadata: { copy, sqlState },
+    });
+  } catch {
+    // Counted already; nothing more to do here.
+  }
 }
 
 /** The lapsed layouts' piece notes. A layout whose removal fails is counted

@@ -7,13 +7,20 @@ import Fastify, { type FastifyInstance } from "fastify";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import * as schema from "../db/schema.js";
 import { actionLogRoutes } from "../routes/action-log.js";
+import { adminRoutes } from "../routes/admin.js";
 import {
   DIETARY_NOTE_DAYS_AFTER_EVENT,
   DIETARY_NOTE_DAYS_WITHOUT_EVENT,
-  DietaryRetentionError,
   removeLapsedDietaryNotes,
 } from "../services/dietary-retention.js";
-import { logHasPieceNote, pieceNotesHeld, removeLapsedPieceNotes } from "../services/piece-note-retention.js";
+import {
+  logHasPieceNote,
+  PIECE_NOTE_BATCH,
+  PIECE_NOTE_WRITE_CHARS,
+  pieceNotesHeld,
+  removeLapsedPieceNotes,
+  RETENTION_LOCK_TIMEOUT_MS,
+} from "../services/piece-note-retention.js";
 import { sqlStateOf } from "../utils/sql-state.js";
 import { describeFailure, runScheduledCleanup } from "../scripts/run-cleanup.js";
 import {
@@ -860,7 +867,10 @@ describe.skipIf(target === undefined)("dietary note retention on migrated Postgr
     return watched;
   }
 
-  it("reads a large layout a batch at a time, writes each batch back in one statement, and counts and records it as an unbatched pass does", async () => {
+  it("reads a large layout a batch at a time at the night's own settings, writes each batch back in one statement, and counts and records it as an unbatched pass does", async () => {
+    // The night runs with these; the case below runs at them.
+    expect({ PIECE_NOTE_BATCH, PIECE_NOTE_WRITE_CHARS, RETENTION_LOCK_TIMEOUT_MS })
+      .toEqual({ PIECE_NOTE_BATCH: 25, PIECE_NOTE_WRITE_CHARS: 2_000_000, RETENTION_LOCK_TIMEOUT_MS: 5000 });
     // More than two batches of rows in every table, the last one part-full.
     const BATCH = 25;
     const ROWS = 2 * BATCH + 3;
@@ -874,8 +884,8 @@ describe.skipIf(target === undefined)("dietary note retention on migrated Postgr
     const results: Record<string, unknown> = {};
     try {
       const through = drizzle(watched, { schema });
-      results["rehearsal"] = await removeLapsedPieceNotes(through, [big.configId], true, { batch: BATCH });
-      results["pass"] = await removeLapsedPieceNotes(through, [big.configId], false, { batch: BATCH });
+      results["rehearsal"] = await removeLapsedPieceNotes(through, [big.configId], true);
+      results["pass"] = await removeLapsedPieceNotes(through, [big.configId], false);
     } finally {
       await watched.end();
     }
@@ -1127,27 +1137,35 @@ describe.skipIf(target === undefined)("dietary note retention on migrated Postgr
     };
   }
 
-  it("still removes the other allergy copies and the piece notes when one allergy statement fails, then fails the pass", async () => {
+  /** Clear what a case left due, as the next night does, and say what it found. */
+  async function nextNight(): Promise<Awaited<ReturnType<typeof removeLapsedDietaryNotes>>> {
+    return await removeLapsedDietaryNotes(db, { now: NOW });
+  }
+
+  it("keeps only the refused copy of one layout's allergy note, says which, and still removes the rest and the piece notes", async () => {
     for (const refused of ["layouts", "sheets", "logged changes"] as const) {
       const f = await layout({ events: [daysBefore(DIETARY_NOTE_DAYS_AFTER_EVENT + 1)] });
+      const beside = await layout({ events: [daysBefore(DIETARY_NOTE_DAYS_AFTER_EVENT + 1)] });
       const copies = await pieceNotes(f, `SECRET-ONE-REFUSED ${refused} seat`);
       const allergyLogId = await loggedAllergyNote(f, `SECRET-ONE-REFUSED ${refused} allergy`);
       for (const id of [f.configId, f.sheetId, allergyLogId]) if (!/^[0-9a-f-]{36}$/u.test(id)) throw new Error("not an id");
       const drop = refused === "layouts" ? await refuseUpdates("configurations", `old.id = '${f.configId}'`)
         : refused === "sheets" ? await refuseUpdates("configuration_sheet_snapshots", `old.id = '${f.sheetId}'`)
           : await refuseUpdates("action_log", `old.id = '${allergyLogId}'`);
-      const outcome: { failure: unknown } = { failure: null };
+      const ran: { result: Awaited<ReturnType<typeof removeLapsedDietaryNotes>> | null } = { result: null };
       try {
-        await removeLapsedDietaryNotes(db, { now: NOW });
-      } catch (error) {
-        outcome.failure = error;
+        ran.result = await removeLapsedDietaryNotes(db, { now: NOW });
       } finally {
         await drop();
       }
-      // The pass failed, with the refused statement's SQLSTATE and nothing more.
-      expect(outcome.failure, refused).toBeInstanceOf(DietaryRetentionError);
-      expect(outcome.failure, refused).toMatchObject({ sqlState: "P0001", message: "Allergy note retention pass failed (SQLSTATE P0001)" });
-      // The refused copy keeps its note; the other two copies and the piece notes went.
+      // The pass goes on; its result names the copy and the SQLSTATE, and nothing more. The logged changes go
+      // in one statement for every layout, so no layout is counted there.
+      expect(ran.result?.allergyFailures, refused).toEqual([refused === "logged changes"
+        ? { copy: "actionLog", layouts: null, failedStates: ["P0001"] }
+        : { copy: refused, layouts: 1, failedStates: ["P0001"] }]);
+      expect(JSON.stringify(ran.result), refused).not.toMatch(/SECRET/u);
+      // The refused copy keeps its note; the other two copies and the piece notes went, and the layout beside
+      // it lost its note in every copy that night.
       const { config, sheet } = await stored(f);
       const logged = JSON.stringify(await loggedRows([allergyLogId]));
       expect({
@@ -1155,9 +1173,129 @@ describe.skipIf(target === undefined)("dietary note retention on migrated Postgr
         sheet: JSON.stringify(sheet.payload).includes(NOTE),
         loggedChange: logged.includes(`SECRET-ONE-REFUSED ${refused} allergy`),
       }, refused).toEqual({ layout: refused === "layouts", sheet: refused === "sheets", loggedChange: refused === "logged changes" });
+      const near = await stored(beside);
+      expect({ layout: near.config.metadata, sheet: near.sheet.payload }, refused).toEqual({ layout: metadataWith(""), sheet: metadataWith("") });
       expect(JSON.stringify(await pieceCopies(f, copies)), refused).not.toContain("SECRET-ONE-REFUSED");
+      // The audit log names the layout and the copy, and nothing more.
+      expect((await auditRows(f.configId)).filter((row) => row.action === "retention.allergy_note_failed").map((row) => row.metadata), refused)
+        .toEqual(refused === "logged changes" ? [] : [{ copy: refused, sqlState: "P0001" }]);
+      // The next night clears it.
+      expect((await nextNight()).allergyFailures, refused).toEqual([]);
+      expect(JSON.stringify(await stored(f)) + JSON.stringify(await loggedRows([allergyLogId])), refused).not.toContain("SECRET-ONE-REFUSED");
     }
   }, 30_000);
+
+  /** Three lapsed layouts with the guests' allergy note on the layout and its sheet; the middle one's `row`
+   *  held FOR NO KEY UPDATE, as an update holds it, while the pass runs with a 200 ms lock timeout. */
+  async function withMiddleHeld(row: "layout" | "sheet") {
+    const three: Awaited<ReturnType<typeof layout>>[] = [];
+    for (let n = 0; n < 3; n += 1) three.push(await layout({ events: [daysBefore(DIETARY_NOTE_DAYS_AFTER_EVENT + 1)] }));
+    const [first, held, last] = three;
+    if (first === undefined || held === undefined || last === undefined) throw new Error("fixtures missing");
+    // What a night would remove, counted without a lock.
+    const due = await removeLapsedDietaryNotes(db, { now: NOW, dryRun: true });
+    const gate = await pool.connect();
+    let release: ReturnType<typeof setTimeout> | undefined;
+    const ran: { result: Awaited<ReturnType<typeof removeLapsedDietaryNotes>> | null } = { result: null };
+    try {
+      await gate.query("begin");
+      await gate.query(row === "layout" ? "select id from configurations where id = $1 for no key update"
+        : "select id from configuration_sheet_snapshots where id = $1 for no key update", [row === "layout" ? held.configId : held.sheetId]);
+      // A statement that waited for the row would have it after three seconds.
+      release = setTimeout(() => { void gate.query("commit").catch(() => undefined); }, 3000);
+      ran.result = await removeLapsedDietaryNotes(db, { now: NOW, lockTimeoutMs: 200 });
+    } finally {
+      clearTimeout(release);
+      await gate.query("rollback").catch(() => undefined);
+      gate.release();
+    }
+    if (ran.result === null) throw new Error("the pass returned nothing");
+    return { first, held, last, due, result: ran.result };
+  }
+
+  it("keeps only the held layout's own allergy note when its row is held past the lock timeout, and clears the layouts beside it", async () => {
+    const { first, held, last, due, result } = await withMiddleHeld("layout");
+    // The layouts' statement failed whole, then ran one layout at a time: only the held one failed.
+    expect(result.allergyFailures).toEqual([{ copy: "layouts", layouts: 1, failedStates: ["55P03"] }]);
+    // The counts add up: everything due but the held layout's own copy.
+    expect({ layouts: result.layouts, sheets: result.sheets }).toEqual({ layouts: due.layouts - 1, sheets: due.sheets });
+    for (const one of [first, last]) expect((await stored(one)).config.metadata).toEqual(metadataWith(""));
+    expect((await stored(held)).config.metadata).toEqual(metadataWith(NOTE));
+    for (const one of [first, held, last]) expect((await stored(one)).sheet.payload).toEqual(metadataWith(""));
+    expect((await auditRows(held.configId)).map((row) => [row.action, row.metadata]))
+      .toEqual([["retention.allergy_note_failed", { copy: "layouts", sqlState: "55P03" }]]);
+    // The next night clears it.
+    expect((await nextNight()).allergyFailures).toEqual([]);
+    expect((await stored(held)).config.metadata).toEqual(metadataWith(""));
+  }, 30_000);
+
+  it("keeps only the held sheet's allergy note when it is held past the lock timeout, and clears the sheets beside it", async () => {
+    const { first, held, last, due, result } = await withMiddleHeld("sheet");
+    expect(result.allergyFailures).toEqual([{ copy: "sheets", layouts: 1, failedStates: ["55P03"] }]);
+    expect({ layouts: result.layouts, sheets: result.sheets }).toEqual({ layouts: due.layouts, sheets: due.sheets - 1 });
+    for (const one of [first, last]) expect((await stored(one)).sheet.payload).toEqual(metadataWith(""));
+    expect((await stored(held)).sheet.payload).toEqual(metadataWith(NOTE));
+    for (const one of [first, held, last]) expect((await stored(one)).config.metadata).toEqual(metadataWith(""));
+    expect((await auditRows(held.configId)).map((row) => [row.action, row.metadata]))
+      .toEqual([["retention.allergy_note_failed", { copy: "sheets", sqlState: "55P03" }]]);
+    expect((await nextNight()).allergyFailures).toEqual([]);
+    expect((await stored(held)).sheet.payload).toEqual(metadataWith(""));
+  }, 30_000);
+
+  it("says, when an allergy copy and a layout's piece notes both fail in one night, both failures and the counts, in the job's log and in the clean-up's answer", async () => {
+    // The scheduled job and the route run at the real time, so these layouts lapse by the real date.
+    const realDaysBefore = (days: number): Date => new Date(Date.now() - days * DAY_MS);
+    const kept = await layout({ events: [realDaysBefore(DIETARY_NOTE_DAYS_AFTER_EVENT + 2)] });
+    const failing = await layout({ events: [realDaysBefore(DIETARY_NOTE_DAYS_AFTER_EVENT + 3)] });
+    await pieceNotes(failing, "SECRET-BOTH seat 2");
+    if (!/^[0-9a-f-]{36}$/u.test(kept.configId)) throw new Error("not an id");
+    const dropAllergy = await refuseUpdates("configurations", `old.id = '${kept.configId}'`);
+    const dropPieces = await refuseLoggedRewrites(failing.configId);
+    const app = Fastify();
+    await app.register(adminRoutes, { db, prefix: "/admin" });
+    await app.ready();
+    const lines: string[] = [];
+    const night: { failure: unknown } = { failure: null };
+    const answered: { status: number; message: string; data: unknown } = { status: 0, message: "", data: null };
+    try {
+      await runScheduledCleanup(db, (line) => { lines.push(line); }).catch((error: unknown) => { night.failure = error; });
+      const res = await app.inject({ method: "POST", url: "/admin/cleanup", headers: { authorization: `Bearer ${JSON.stringify({
+        id: randomUUID(), email: "admin@example.test", role: "admin", platformRole: "admin", venueId: null })}` } });
+      answered.status = res.statusCode;
+      const body = res.json<{ data: { message: string } }>();
+      answered.message = body.data.message;
+      answered.data = body.data;
+    } finally {
+      await dropPieces();
+      await dropAllergy();
+      await app.close();
+    }
+    const kept1 = "1 layout(s) kept their allergy note (SQLSTATE P0001); the next night tries them again";
+    const failed1 = "1 layout(s) failed their piece-note removal (SQLSTATE P0001); the next night tries them again";
+    // The job's log: the usual count lines, both sentences, and the job ends red.
+    expect(lines.some((line) => line.startsWith("[cleanup] Removed the allergy note from "))).toBe(true);
+    expect(lines.some((line) => line.startsWith("[cleanup] Removed the notes on single pieces from "))).toBe(true);
+    expect(lines).toContain(`[cleanup] ${kept1}`);
+    expect(lines).toContain(`[cleanup] ${failed1}`);
+    expect(night.failure).not.toBeNull();
+    // The clean-up's answer: 200, both sentences, and the passes behind them ran.
+    expect(answered.status).toBe(200);
+    expect(answered.message).toContain(`; ${kept1};`);
+    expect(answered.message).toContain(`; ${failed1};`);
+    expect(answered.message).toContain("remembered note(s) unused for the agreed period");
+    expect(answered.data).toMatchObject({ dietaryNotes: { allergyFailures: [{ copy: "layouts", layouts: 1, failedStates: ["P0001"] }],
+      pieceNotes: { failed: 1, failedStates: ["P0001"] } } });
+    // Counts, the kind of copy and SQLSTATEs only.
+    expect(`${lines.join("\n")}\n${describeFailure(night.failure)}\n${answered.message}`).not.toMatch(/SECRET|[0-9a-f]{8}-[0-9a-f]{4}-/u);
+    // One audit row a night for each: the layout's kept copy, and the layout whose piece notes failed.
+    expect((await auditRows(kept.configId)).filter((row) => row.action === "retention.allergy_note_failed").map((row) => row.metadata))
+      .toEqual([{ copy: "layouts", sqlState: "P0001" }, { copy: "layouts", sqlState: "P0001" }]);
+    expect((await auditRows(failing.configId)).filter((row) => row.action === "retention.piece_notes_failed").map((row) => row.metadata))
+      .toEqual([{ sqlState: "P0001" }, { sqlState: "P0001" }]);
+    // The next night, by the real date, clears both.
+    await removeLapsedDietaryNotes(db);
+    expect((await stored(kept)).config.metadata).toEqual(metadataWith(""));
+  }, 60_000);
 
   it("rewrites and counts a layout's revisions and sheets once when two passes first meet at its saved revisions", async () => {
     // No noted logged row or piece: the two passes meet first at the saved revisions.
@@ -1233,35 +1371,6 @@ describe.skipIf(target === undefined)("dietary note retention on migrated Postgr
     expect(ran.pass).toMatchObject({ sheets: 1, failed: 0 });
   });
 
-  it("fails an allergy statement that waits past the lock timeout, and still runs the others and the piece notes", async () => {
-    const f = await layout({ events: [daysBefore(DIETARY_NOTE_DAYS_AFTER_EVENT + 1)] });
-    const copies = await pieceNotes(f, "SECRET-ALLERGY-WAIT seat");
-    const allergyLogId = await loggedAllergyNote(f, "SECRET-ALLERGY-WAIT allergy");
-    const gate = await pool.connect();
-    let release: ReturnType<typeof setTimeout> | undefined;
-    const outcome: { failure: unknown } = { failure: null };
-    try {
-      await gate.query("begin");
-      // Another writer holds the layout's row as an update does: the allergy statement on the layouts waits for it.
-      await gate.query("select id from configurations where id = $1 for no key update", [f.configId]);
-      // A statement that waited for the row would have it after three seconds.
-      release = setTimeout(() => { void gate.query("commit").catch(() => undefined); }, 3000);
-      await removeLapsedDietaryNotes(db, { now: NOW, lockTimeoutMs: 200 }).catch((error: unknown) => { outcome.failure = error; });
-    } finally {
-      clearTimeout(release);
-      await gate.query("rollback").catch(() => undefined);
-      gate.release();
-    }
-    expect(outcome.failure).toBeInstanceOf(DietaryRetentionError);
-    expect(outcome.failure).toMatchObject({ sqlState: "55P03" });
-    // The held layout keeps its own copy for the next night; the sheet's, the log's and the piece notes went.
-    const { config, sheet } = await stored(f);
-    expect(config.metadata).toEqual(metadataWith(NOTE));
-    expect(sheet.payload).toEqual(metadataWith(""));
-    expect(JSON.stringify(await loggedRows([allergyLogId]))).not.toContain("SECRET-ALLERGY-WAIT allergy");
-    expect(JSON.stringify(await pieceCopies(f, copies))).not.toContain("SECRET-ALLERGY-WAIT");
-  }, 30_000);
-
   it("writes a layout's saved revisions back touching no more blocks beside twice as many other layouts' saved revisions", async () => {
     const f = await layout({ events: [daysBefore(DIETARY_NOTE_DAYS_AFTER_EVENT + 1)] });
     const room = (note: string | null) => ({ objects: Array.from({ length: 500 }, (_, n) => ({ id: randomUUID(), assetDefinitionId: randomUUID(),
@@ -1310,6 +1419,94 @@ describe.skipIf(target === undefined)("dietary note retention on migrated Postgr
       `blocks the write touches beside 300 other saved revisions: ${String(besideThreeHundred)}; beside 600: ${String(besideSixHundred)}`)
       .toBeLessThan(100);
   }, 60_000);
+
+  it("fails a layout whose own row another writer holds FOR UPDATE past the lock timeout, and cleans the layout beside it", async () => {
+    const held = await layout({ events: [daysBefore(DIETARY_NOTE_DAYS_AFTER_EVENT + 1)] });
+    const next = await layout({ events: [daysBefore(DIETARY_NOTE_DAYS_AFTER_EVENT + 1)] });
+    const heldCopies = await pieceNotes(held, "SECRET-LAYOUT-HELD seat 1");
+    const nextCopies = await pieceNotes(next, "SECRET-LAYOUT-HELD seat 2");
+    const before = await pieceCopies(held, heldCopies);
+    const gate = await pool.connect();
+    let release: ReturnType<typeof setTimeout> | undefined;
+    const ran: { pass: Awaited<ReturnType<typeof removeLapsedPieceNotes>> | null } = { pass: null };
+    try {
+      await gate.query("begin");
+      // As an approval, an erasure or a guest plan's save holds it.
+      await gate.query("select id from configurations where id = $1 for update", [held.configId]);
+      // A pass that waited for the layout would have it after three seconds.
+      release = setTimeout(() => { void gate.query("commit").catch(() => undefined); }, 3000);
+      ran.pass = await removeLapsedPieceNotes(db, [held.configId, next.configId], false, { lockTimeoutMs: 200 });
+    } finally {
+      clearTimeout(release);
+      await gate.query("rollback").catch(() => undefined);
+      gate.release();
+    }
+    expect({ layouts: ran.pass?.layouts, failed: ran.pass?.failed, failedStates: ran.pass?.failedStates })
+      .toEqual({ layouts: 1, failed: 1, failedStates: ["55P03"] });
+    expect(await pieceCopies(held, heldCopies)).toEqual(before);
+    expect(JSON.stringify(await pieceCopies(next, nextCopies))).not.toContain("SECRET-LAYOUT-HELD");
+    // The next night clears the held one.
+    expect(await removeLapsedPieceNotes(db, [held.configId], false)).toMatchObject({ layouts: 1, failed: 0 });
+  });
+
+  it("rewrites and counts a layout's setup tasks once when two passes first meet at them", async () => {
+    // No noted logged row, piece, revision or sheet: the two passes meet first where they write the tasks back.
+    const f = await layout({ events: [daysBefore(DIETARY_NOTE_DAYS_AFTER_EVENT + 1)] });
+    const [pack] = await db.insert(schema.handoffPacks).values({ configId: f.configId, snapshotId: f.sheetId, snapshotHash: "a".repeat(64),
+      sourceLabel: "TEST ONLY", summary: "TEST ONLY pack" }).returning({ id: schema.handoffPacks.id });
+    if (pack === undefined) throw new Error("pack fixture missing");
+    await db.insert(schema.opsTasks).values(Array.from({ length: 3 }, (_, n) => ({ handoffPackId: pack.id, kind: "setup", title: `Set table ${String(n)}`,
+      detail: `Place in Main during Setup. Notes: SECRET-TASKS-MEET ${String(n)}` })));
+    const gate = await pool.connect();
+    const passes: Promise<unknown>[] = [];
+    try {
+      await gate.query("begin");
+      await gate.query("select id from ops_tasks where handoff_pack_id = $1 for update", [pack.id]);
+      const both = Promise.all([removeLapsedPieceNotes(db, [f.configId], false), removeLapsedPieceNotes(db, [f.configId], false)]);
+      passes.push(both);
+      // Both have read the tasks, which are read without a lock, and wait to write them back.
+      await lockWaits(2);
+      await gate.query("commit");
+      const [first, second] = await both;
+      expect({ opsTasks: first.opsTasks + second.opsTasks, layouts: first.layouts + second.layouts, failed: first.failed + second.failed })
+        .toEqual({ opsTasks: 3, layouts: 1, failed: 0 });
+    } finally {
+      await gate.query("rollback").catch(() => undefined);
+      gate.release();
+      await Promise.allSettled(passes);
+    }
+    expect((await auditRows(f.configId)).map((row) => row.metadata)).toEqual([{ pieces: 0, revisions: 0, sheets: 0, actionLog: 0, opsTasks: 3 }]);
+    expect(JSON.stringify(await layoutRows(f.configId))).not.toContain("SECRET-TASKS-MEET");
+  });
+
+  it("counts a layout on a dry run while another writer holds its rows, and waits for none of them", async () => {
+    const f = await layout({ events: [daysBefore(DIETARY_NOTE_DAYS_AFTER_EVENT + 1)] });
+    const copies = await pieceNotes(f, "SECRET-DRY-HELD seat 1");
+    const gate = await pool.connect();
+    const dry: { pass: Promise<unknown> | null } = { pass: null };
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      await gate.query("begin");
+      // The layout and every row that holds the note, as writers hold them.
+      await gate.query("select id from configurations where id = $1 for update", [f.configId]);
+      await gate.query("select id from placed_objects where id = $1 for update", [copies.pieceId]);
+      await gate.query("select id from configuration_layout_revisions where configuration_id = $1 for update", [f.configId]);
+      await gate.query("select id from configuration_sheet_snapshots where id = $1 for update", [copies.sheetId]);
+      await gate.query("select id from action_log where id = $1 for update", [copies.logId]);
+      await gate.query("select id from ops_tasks where id = $1 for update", [copies.taskId]);
+      dry.pass = removeLapsedPieceNotes(db, [f.configId], true);
+      const counted = await Promise.race([dry.pass, new Promise((resolve) => { timer = setTimeout(() => { resolve("it waited"); }, 3000); })]);
+      expect(counted).toEqual({ layouts: 1, pieces: 1, revisions: 1, sheets: 1, actionLog: 1, opsTasks: 1, failed: 0, failedStates: [] });
+    } finally {
+      clearTimeout(timer);
+      await gate.query("rollback").catch(() => undefined);
+      gate.release();
+      await Promise.allSettled(dry.pass === null ? [] : [dry.pass]);
+    }
+    // It wrote nothing either; the next night removes them.
+    expect(JSON.stringify(await pieceCopies(f, copies))).toContain("SECRET-DRY-HELD");
+    expect(await removeLapsedPieceNotes(db, [f.configId], false)).toMatchObject({ layouts: 1, failed: 0 });
+  });
 
   /** Three lapsed layouts, each with a piece's note in every copy. */
   async function threeWithPieceNotes(note: string) {

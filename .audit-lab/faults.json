@@ -1,11 +1,111 @@
 {
+  "allergy-copies-not-run-again-one-layout-at-a-time": {
+    "what": "a failed layouts' or sheets' allergy statement is not run again one layout at a time, so one held row keeps that copy on every due layout",
+    "edits": [
+      {
+        "file": "packages/api/src/services/dietary-retention.ts",
+        "from": "    if (\"count\" in all) return all.count;\n",
+        "to": "    if (\"count\" in all) return all.count;\n    allergyFailures.push({ copy, layouts: ids.length, failedStates: [all.sqlState] });\n    return 0;\n"
+      }
+    ]
+  },
+  "allergy-failure-not-recorded": {
+    "what": "a layout whose allergy copy kept its note gets no row in the audit log",
+    "edits": [
+      {
+        "file": "packages/api/src/services/dietary-retention.ts",
+        "from": "      if (!dryRun) await recordAllergyFailure(db, layoutId, copy, one.sqlState);\n",
+        "to": ""
+      }
+    ]
+  },
+  "allergy-failure-ends-the-pass": {
+    "what": "a copy that kept its allergy note ends the pass with an error again, so what else the night did is not said",
+    "edits": [
+      {
+        "file": "packages/api/src/services/dietary-retention.ts",
+        "from": "  const pieceNotes = await pieceNotesOf(db, ids, dryRun, lockTimeoutMs);\n",
+        "to": "  const pieceNotes = await pieceNotesOf(db, ids, dryRun, lockTimeoutMs);\n  if (allergyFailures.length > 0) throw new Error(\"an allergy copy kept its note\");\n"
+      }
+    ]
+  },
+  "allergy-failures-missing-from-the-job-log": {
+    "what": "the scheduled job does not say which allergy copies kept their note",
+    "edits": [
+      {
+        "file": "packages/api/src/scripts/run-cleanup.ts",
+        "from": "    for (const kept of keptCopies) log(`[cleanup] ${kept}`);\n",
+        "to": ""
+      }
+    ]
+  },
+  "allergy-failures-not-failing-the-job": {
+    "what": "the scheduled job ends green although an allergy copy kept its note",
+    "edits": [
+      {
+        "file": "packages/api/src/scripts/run-cleanup.ts",
+        "from": "    if (keptCopies.length > 0) failures.push(new Error(`${String(keptCopies.length)} allergy note cop(ies) kept their note`));\n",
+        "to": ""
+      }
+    ]
+  },
+  "allergy-failures-missing-from-the-clean-up-answer": {
+    "what": "the manual clean-up's message does not say which allergy copies kept their note",
+    "edits": [
+      {
+        "file": "packages/api/src/routes/admin.ts",
+        "from": "          + allergyFailureSentences(dietaryNotes).map((kept) => `; ${kept}`).join(\"\")\n",
+        "to": ""
+      }
+    ]
+  },
+  "default-batch-not-applied": {
+    "what": "the night reads a thousand rows of a table at a time instead of its own batch of 25",
+    "edits": [
+      {
+        "file": "packages/api/src/services/piece-note-retention.ts",
+        "from": "  const limits: Limits = { batch: options.batch ?? PIECE_NOTE_BATCH, writeChars: options.writeChars ?? PIECE_NOTE_WRITE_CHARS };\n",
+        "to": "  const limits: Limits = { batch: options.batch ?? 1000, writeChars: options.writeChars ?? PIECE_NOTE_WRITE_CHARS };\n"
+      }
+    ]
+  },
+  "lock-timeout-set-after-the-layout-lock": {
+    "what": "a layout's transaction takes the layout before it sets its lock timeout, so a layout another writer holds holds the night",
+    "edits": [
+      {
+        "file": "packages/api/src/services/piece-note-retention.ts",
+        "from": "    await setLockTimeout(tx, lockTimeoutMs);\n    await tx.select({ id: configurations.id }).from(configurations).where(eq(configurations.id, configurationId)).for(\"key share\");\n",
+        "to": "    await tx.select({ id: configurations.id }).from(configurations).where(eq(configurations.id, configurationId)).for(\"key share\");\n    await setLockTimeout(tx, lockTimeoutMs);\n"
+      }
+    ]
+  },
+  "task-write-without-the-note-check": {
+    "what": "the setup tasks' write changes its rows whether or not they still hold notes, so a second pass writes and counts them again",
+    "edits": [
+      {
+        "file": "packages/api/src/services/piece-note-retention.ts",
+        "from": "          where ${opsTasks.id} = b.id and ${taskHasNotes}`)));\n",
+        "to": "          where ${opsTasks.id} = b.id`)));\n"
+      }
+    ]
+  },
+  "dry-run-takes-row-locks": {
+    "what": "a dry run locks the logged rows it reads, so it waits for a writer that holds them",
+    "edits": [
+      {
+        "file": "packages/api/src/services/piece-note-retention.ts",
+        "from": "      return dryRun ? await batch : await batch.for(\"update\");\n",
+        "to": "      return await batch.for(\"update\");\n"
+      }
+    ]
+  },
   "allergy-note-after-the-piece-notes": {
     "what": "the piece notes are removed before the guests' allergy note again, so a layout that holds the night holds the allergy note's removal too",
     "edits": [
       {
         "file": "packages/api/src/services/dietary-retention.ts",
-        "from": "  const layouts = lapsed === null ? 0 : await step(async (tx) => (dryRun\n",
-        "to": "  await pieceNotesOf(db, ids, dryRun);\n  const layouts = lapsed === null ? 0 : await step(async (tx) => (dryRun\n"
+        "from": "  const layouts = await eachLayout(\"layouts\", async (tx, layoutIds) => {\n",
+        "to": "  await pieceNotesOf(db, ids, dryRun, lockTimeoutMs);\n  const layouts = await eachLayout(\"layouts\", async (tx, layoutIds) => {\n"
       }
     ]
   },
@@ -76,16 +176,6 @@
         "file": "packages/api/src/services/piece-note-retention.ts",
         "from": "    await setLockTimeout(tx, lockTimeoutMs);\n",
         "to": ""
-      }
-    ]
-  },
-  "allergy-statements-not-contained": {
-    "what": "an allergy statement that fails ends the pass at once, before the other allergy statements and the piece notes",
-    "edits": [
-      {
-        "file": "packages/api/src/services/dietary-retention.ts",
-        "from": "    } catch (error) {\n      failures.push(error);\n      return 0;\n    }\n",
-        "to": "    } catch (error) {\n      throw error;\n    }\n"
       }
     ]
   },

@@ -11,7 +11,7 @@ import {
 } from "../services/sheet-snapshot.js";
 import { runHoldReminderPass } from "../services/hold-reminders.js";
 import { isEmailDeliveryConfigured } from "../services/email.js";
-import { removeLapsedDietaryNotes } from "../services/dietary-retention.js";
+import { allergyFailureSentences, removeLapsedDietaryNotes } from "../services/dietary-retention.js";
 import {
   describePeopleRetentionStart,
   eraseLapsedPeople,
@@ -122,6 +122,7 @@ export async function adminRoutes(
         message: `Cleaned up ${String(deletedConfigs)} stale preview configuration(s) and ${String(deletedFiles)} orphaned file(s); `
           + `removed the allergy note from ${String(dietaryNotes.layouts)} layout(s) and ${String(dietaryNotes.sheets)} event sheet(s)`
           + ` past their retention, and from ${String(dietaryNotes.actionLog)} logged change(s)`
+          + allergyFailureSentences(dietaryNotes).map((kept) => `; ${kept}`).join("")
           + `; removed the notes on single pieces from ${String(dietaryNotes.pieceNotes.layouts)} layout(s)`
           + sentence(pieceNoteFailureSentence(dietaryNotes.pieceNotes))
           + `; removed ${String(rememberedNotes.removed)} remembered note(s) unused for the agreed period`

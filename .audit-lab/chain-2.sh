@@ -1,16 +1,20 @@
 #!/usr/bin/env bash
-# Is the write-cost case steady? Alone, three times in the same database; then with this round's other new cases,
-# three times; every one of those must exit 0. Last, the case with the revisions' write asking each stored row
-# again whether it holds a note: it must FAIL, and its message gives both block counts.
+# This round's new cases on the code before it (the four source files as the pushed head before this round had
+# them, the tests as committed). Every step here must FAIL, each on its own case's line (see the hand-back).
 set -u
 . .audit-lab/lib.sh
+BEFORE_CHANGE=56b8a3d7db0b6b9c8960b878c9fe6723692d8230
+CODE=(packages/api/src/services/dietary-retention.ts packages/api/src/services/piece-note-retention.ts packages/api/src/scripts/run-cleanup.ts packages/api/src/routes/admin.ts)
 SUITE=src/__tests__/dietary-retention-postgres.test.ts
-COST="touching no more blocks"
-NEW="first meet at its saved revisions|blanks it between|allergy statement that waits past|touching no more blocks"
-for n in 1 2 3; do
-  lab_step "write-cost-alone-$n" - packages/api npx vitest run "$SUITE" -t "$COST"
-done
-for n in 1 2 3; do
-  lab_step "new-cases-$n" - packages/api npx vitest run "$SUITE" -t "$NEW"
-done
-lab_step write-cost-with-the-write-asking-again revisions-write-checks-the-note-again packages/api npx vitest run "$SUITE" -t "$COST"
+before_change() {
+  local label="$1"; shift
+  lab_old "$BEFORE_CHANGE" "${CODE[@]}"
+  lab_step "before-change-$label" - packages/api npx vitest run "$@"
+}
+before_change refused-copy-kept-alone "$SUITE" -t "keeps only the refused copy"
+before_change held-layout-kept-alone "$SUITE" -t "held layout's own allergy note"
+before_change held-sheet-kept-alone "$SUITE" -t "held sheet's allergy note"
+before_change both-failures-said "$SUITE" -t "both fail in one night"
+before_change job-says-the-kept-copies src/__tests__/run-cleanup.test.ts -t "allergy copy kept its note"
+before_change clean-up-says-the-kept-copies src/__tests__/admin-dietary-retention.test.ts -t "which allergy copies kept their note"
+before_change pass-goes-on-past-a-kept-copy src/__tests__/dietary-retention-errors.test.ts -t "when clearing a note fails"
