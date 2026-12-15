@@ -2,8 +2,8 @@ import { describe, expect, it } from "vitest";
 import type { ProposalFacts, ProposalNextVersion, ProposalVersionPayload } from "@omnitwin/types";
 import type { DeskProposal, ProposalHistoryEntry } from "../../../../api/proposals.js";
 import {
-  composerLayoutLine, composerStartWords, draftChanges, draftDiffers, draftFromVersion, groupOf, layoutChoice, layoutFact, groupRows, historyMoments,
-  linkVersionWords, savedLayoutWords,
+  composerLayoutLine, composerStartWords, draftChanges, draftDiffers, draftFromVersion, dueSentences, groupOf, layoutChoice, layoutFact, groupRows, historyMoments,
+  linkVersionWords, recordsShown, savedLayoutWords,
   listWords, droppedChanges, notCarriedWords, proposalTone, proposalsSummary, putAsideWords, rowDetails, rowWhen, sameWords, startedAgainWords,
   takenChanges, aiWordsWatch,
 } from "../proposals-desk-format.js";
@@ -427,5 +427,28 @@ describe("AI words coming back into the message", () => {
     expect(watch(AI, `${AI} The Grand Hall seats 160 at rounds, with a dance floor beneath the dome.`)).toBe(true);
     // A short text held in what was read is not watched.
     expect(aiWordsWatch(["Thank you so much, Elaine."], ["Thank you so much, Elaine. See you."])("", "Thank you so much, Elaine.")).toBe(false);
+  });
+});
+
+describe("the contract and the deposit, and what keeps a proposal accepted", () => {
+  it("shows them to work on while accepted, read only once archived from acceptance, and not otherwise", () => {
+    expect(recordsShown({ status: "accepted", linkOpen: true })).toBe("open");
+    expect(recordsShown({ status: "archived", linkOpen: true })).toBe("read only");
+    // Archived from anything but accepted: the client's link no longer opens, and nothing was accepted to keep.
+    expect(recordsShown({ status: "archived", linkOpen: false })).toBeNull();
+    expect(recordsShown({ status: "withdrawn", linkOpen: false })).toBeNull();
+    expect(recordsShown({ status: "sent", linkOpen: true })).toBeNull();
+  });
+
+  it("says why it was not archived in one sentence for each thing still due", () => {
+    const unpaid = "Not archived while the deposit asked for is unpaid.";
+    const unsettled = "Not archived while the deposit is not settled in Stripe.";
+    const unsigned = "Not archived until the client signs the contract.";
+    expect(dueSentences({ deposit: "unpaid", contract: null })).toEqual([unpaid]);
+    expect(dueSentences({ deposit: "paying", contract: null })).toEqual([unsettled]);
+    expect(dueSentences({ deposit: "mismatch", contract: null })).toEqual([unsettled]);
+    expect(dueSentences({ deposit: null, contract: "unsigned" })).toEqual([unsigned]);
+    expect(dueSentences({ deposit: "unpaid", contract: "unsigned" })).toEqual([unpaid, unsigned]);
+    expect(dueSentences({ deposit: null, contract: null })).toEqual([]);
   });
 });

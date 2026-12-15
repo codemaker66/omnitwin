@@ -85,3 +85,40 @@ describe("the contract on the desk", () => {
     expect(screen.queryByTestId("contract-change")).toBeNull();
   });
 });
+
+describe("the contract on a proposal archived from acceptance", () => {
+  const ARCHIVED: DeskProposal = { ...PROPOSAL, status: "archived" };
+
+  it("shows the signed version and its record, read only: nothing to change or prepare", async () => {
+    mockGet.mockResolvedValue(view([SIGNED], { acceptedVersion: null }));
+    render(<ContractPanel proposal={ARCHIVED} readOnly />);
+    expect((await screen.findByTestId("contract-signature")).textContent).toMatch(/^Signed as Ada Client/u);
+    expect(screen.getByTestId("signature-record").textContent).toContain("c".repeat(64));
+    expect(screen.queryByTestId("contract-change")).toBeNull();
+    expect(screen.queryByTestId("contract-prepare")).toBeNull();
+    expect(screen.queryByTestId("contract-blocked")).toBeNull();
+  });
+
+  it("says a version on record was not signed, and when none was prepared", async () => {
+    mockGet.mockResolvedValue(view([VERSION], { acceptedVersion: null }));
+    render(<ContractPanel proposal={ARCHIVED} readOnly />);
+    expect((await screen.findByTestId("contract-signature")).textContent).toBe("Not signed.");
+    cleanup();
+
+    mockGet.mockResolvedValue(view([], { acceptedVersion: null }));
+    render(<ContractPanel proposal={ARCHIVED} readOnly />);
+    expect((await screen.findByTestId("contract-none")).textContent).toBe("No contract was prepared.");
+    expect(screen.queryByTestId("contract-prepare")).toBeNull();
+  });
+
+  it("reads the contract again when asked, keeping terms being written", async () => {
+    mockGet.mockResolvedValueOnce(view([VERSION])).mockResolvedValue(view([SIGNED]));
+    const { rerender } = render(<ContractPanel proposal={PROPOSAL} readKey={0} />);
+    fireEvent.click(await screen.findByTestId("contract-change"));
+    fireEvent.change(screen.getByTestId("contract-terms"), { target: { value: "1. Deposit 30%." } });
+    rerender(<ContractPanel proposal={PROPOSAL} readKey={1} />);
+    await waitFor(() => { expect(screen.getByTestId("contract-signature").textContent).toMatch(/^Signed as Ada Client/u); });
+    const terms = screen.getByTestId("contract-terms");
+    expect(terms instanceof HTMLTextAreaElement && terms.value).toBe("1. Deposit 30%.");
+  });
+});

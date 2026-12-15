@@ -90,3 +90,54 @@ describe("the deposit on the desk", () => {
     expect(screen.queryByTestId("deposit-ask")).toBeNull();
   });
 });
+
+describe("the deposit on a proposal archived from acceptance", () => {
+  const ARCHIVED: DeskProposal = { ...PROPOSAL, status: "archived" };
+  const PAID_ATTEMPT = {
+    id: "2a6d4f7e-1d0b-4e37-9a38-7b1f2f0c9d11", state: "paid" as const, amountMinor: 62_500, currency: "GBP" as const, amountReceivedMinor: 62_500,
+    amountRefundedMinor: 0, failureMessage: null, createdAt: "2026-10-27T11:00:00.000Z", paidAt: "2026-10-27T11:05:00.000Z", lastEventAt: null,
+  };
+
+  it("shows what is on record, read only: no withdrawal and nothing to ask for", async () => {
+    mockGet.mockResolvedValue(view([{ ...REQUEST, state: "paid", payments: [PAID_ATTEMPT] }]));
+    render(<DepositPanel proposal={ARCHIVED} readOnly />);
+    expect((await screen.findByTestId("deposit-state")).textContent).toMatch(/^Paid/u);
+    expect(screen.getByTestId("deposit-asked").textContent).toBe("£625.00, 25% of version 1's £2,500.00");
+    expect(screen.queryByTestId("deposit-withdraw")).toBeNull();
+    expect(screen.queryByTestId("deposit-ask")).toBeNull();
+  });
+
+  it("says a request on record was not paid, offering no withdrawal, and says when none was asked for", async () => {
+    mockGet.mockResolvedValue(view([REQUEST]));
+    render(<DepositPanel proposal={ARCHIVED} readOnly />);
+    expect((await screen.findByTestId("deposit-state")).textContent).toBe("Not paid.");
+    expect(screen.queryByTestId("deposit-withdraw")).toBeNull();
+    cleanup();
+
+    mockGet.mockResolvedValue(view([], "off"));
+    render(<DepositPanel proposal={ARCHIVED} readOnly />);
+    expect((await screen.findByTestId("deposit-none")).textContent).toBe("No deposit was asked for.");
+    expect(screen.queryByTestId("deposit-ask")).toBeNull();
+    expect(screen.queryByText(/Deposits are not set up/u)).toBeNull();
+  });
+
+  it("shows a withdrawn request that a payment settled on unfolded, so the payment is in sight", async () => {
+    mockGet.mockResolvedValue(view([{ ...REQUEST, state: "paid", cancelledAt: "2026-10-27T11:04:00.000Z", payments: [PAID_ATTEMPT] }]));
+    render(<DepositPanel proposal={ARCHIVED} readOnly />);
+    const earlier = (await screen.findByText("Earlier requests (1)")).closest("details");
+    expect(earlier?.open).toBe(true);
+    expect(earlier?.textContent).toMatch(/Paid/u);
+  });
+
+  it("reads the deposit again when asked, keeping what is on screen meanwhile", async () => {
+    let answer: (value: StaffDepositView) => void = () => undefined;
+    mockGet.mockResolvedValueOnce(view([REQUEST])).mockReturnValueOnce(new Promise<StaffDepositView>((resolve) => { answer = resolve; }));
+    const { rerender } = render(<DepositPanel proposal={PROPOSAL} readKey={0} />);
+    expect((await screen.findByTestId("deposit-state")).textContent).toContain("Waiting for the client");
+    rerender(<DepositPanel proposal={PROPOSAL} readKey={1} />);
+    await waitFor(() => { expect(mockGet).toHaveBeenCalledTimes(2); });
+    expect(screen.getByTestId("deposit-state").textContent).toContain("Waiting for the client");
+    answer(view([{ ...REQUEST, state: "paid", payments: [PAID_ATTEMPT] }]));
+    await waitFor(() => { expect(screen.getByTestId("deposit-state").textContent).toMatch(/^Paid/u); });
+  });
+});

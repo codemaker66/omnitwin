@@ -1,4 +1,4 @@
-import { occasionLabel, type PricingType, type ProposalNextVersion, type ProposalVersionPayload } from "@omnitwin/types";
+import { occasionLabel, type AcceptedDue, type PricingType, type ProposalNextVersion, type ProposalVersionPayload } from "@omnitwin/types";
 import type { DeskProposal, ProposalDeskGroup, ProposalHistoryEntry } from "../../../api/proposals.js";
 import { formatMinorAsCurrency, parsePoundsToMinor } from "../../../lib/money-input.js";
 import { documentFacts } from "../../proposal/proposal-document-format.js";
@@ -549,6 +549,33 @@ export function notCarriedWords(from: ProposalVersionPayload | null): string | n
   else if (layout) sentences.push("Its description of the layout is not carried over.");
   if (included) sentences.push("Its list of what is included is not carried over.");
   return sentences.length === 0 ? null : sentences.join(" ");
+}
+
+// ---------------------------------------------------------------------------
+// The contract and the deposit once accepted, and what keeps it accepted
+// ---------------------------------------------------------------------------
+
+/**
+ * How the contract and the deposit show: to work on while the proposal is
+ * accepted; read only once it is archived from acceptance, as the client's
+ * link still shows them (an archived proposal's link opens only when it was
+ * archived from accepted, which is what `linkOpen` says of it); else not at
+ * all.
+ */
+export function recordsShown(row: Pick<DeskProposal, "status" | "linkOpen">): "open" | "read only" | null {
+  if (row.status === "accepted") return "open";
+  return row.status === "archived" && row.linkOpen ? "read only" : null;
+}
+
+/** Why it was not archived, one sentence for each thing still due, as the API said it. */
+export function dueSentences(due: AcceptedDue): readonly string[] {
+  const sentences: string[] = [];
+  if (due.deposit === "unpaid") sentences.push("Not archived while the deposit asked for is unpaid.");
+  // A bank payment Stripe has not confirmed, or a payment at another amount:
+  // the deposit section below says which.
+  else if (due.deposit !== null) sentences.push("Not archived while the deposit is not settled in Stripe.");
+  if (due.contract === "unsigned") sentences.push("Not archived until the client signs the contract.");
+  return sentences;
 }
 
 // ---------------------------------------------------------------------------

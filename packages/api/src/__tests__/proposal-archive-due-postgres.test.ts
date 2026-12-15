@@ -1,0 +1,429 @@
+import Fastify, { type FastifyInstance } from "fastify";
+import rawBody from "fastify-raw-body";
+import { randomUUID } from "node:crypto";
+import type { Pool } from "pg";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import {
+  ACCEPTED_DUE_CODE,
+  CONTRACT_CONSENT_STATEMENT,
+  type AcceptedDue,
+  type ClientContractView,
+  type ClientDepositView,
+  type DepositRequestView,
+  type StaffContractVersion,
+  type StaffContractView,
+  type StaffDepositView,
+} from "@omnitwin/types";
+import { proposalRoutes } from "../routes/proposals.js";
+import { proposalDepositRoutes, proposalShareDepositRoutes } from "../routes/deposits.js";
+import { proposalContractRoutes, proposalShareContractRoutes } from "../routes/contracts.js";
+import { stripeWebhookRoutes } from "../routes/stripe-webhook.js";
+import {
+  TestDepositGateway,
+  openPaymentsDatabase,
+  paymentsTestUrl,
+  seedAcceptedProposal,
+  stripeEvent,
+  stripeSignature,
+  type AcceptedProposalFixture,
+} from "./helpers/payments-db.js";
+
+// ---------------------------------------------------------------------------
+// An accepted proposal is not archived, nor moved anywhere else, while a
+// deposit asked for is unpaid or a contract prepared is unsigned: the client
+// would be left with a payment and a signature their link refuses. Through
+// the real routes on migrated PostgreSQL, Stripe answered at the gateway:
+//
+//   - the move is refused with what is due, and nothing changes;
+//   - once nothing is due it goes through, and the deposit and the contract
+//     stay readable to the venue and to the client;
+//   - a deposit asked for, a contract prepared, a payment landing, a
+//     signature given or a request withdrawn at the moment of the archive,
+//     in either order, never ends with an archived proposal that has
+//     something due, and never refuses for ever;
+//   - the admin's override and the platform admin's delete wait the same.
+// ---------------------------------------------------------------------------
+
+process.env["NODE_ENV"] = "test";
+
+interface Reply<T> { readonly status: number; readonly body: { readonly data?: T; readonly code?: string; readonly details?: unknown } }
+
+const TERMS = "1. A deposit of 20% of the hire fee secures the date.\n2. Cancellation within 90 days forfeits the deposit.";
+
+describe.skipIf(paymentsTestUrl === undefined)("an accepted proposal leaves accepted only with nothing due on it", () => {
+  let pool: Pool;
+  let server: FastifyInstance;
+  // The routes' own connections carry this name, so a test can see them wait.
+  const connectionName = `archive_due_${randomUUID().replaceAll("-", "")}`;
+  const gateway = new TestDepositGateway();
+  const payments = { status: "ready" as const, gateway, venueSlug: "unset", frontendUrl: "https://venviewer.test" };
+
+  beforeAll(async () => {
+    const opened = await openPaymentsDatabase(connectionName);
+    pool = opened.pool;
+    server = Fastify();
+    await server.register(rawBody, { field: "rawBody", global: false, runFirst: true, encoding: false });
+    await server.register(proposalRoutes, { db: opened.db, prefix: "/proposals" });
+    await server.register(proposalDepositRoutes, { db: opened.db, payments, prefix: "/proposals" });
+    await server.register(proposalContractRoutes, { db: opened.db, prefix: "/proposals" });
+    await server.register(proposalShareDepositRoutes, { db: opened.db, payments, prefix: "/proposal-share" });
+    await server.register(proposalShareContractRoutes, { db: opened.db, prefix: "/proposal-share" });
+    await server.register(stripeWebhookRoutes, { db: opened.db, payments, prefix: "/webhooks" });
+    await server.ready();
+  }, 180_000);
+
+  afterAll(async () => {
+    await server?.close();
+    await pool?.end();
+  });
+
+  async function call<T>(method: "GET" | "POST" | "DELETE", url: string, headers: Record<string, string> = {}, payload?: unknown): Promise<Reply<T>> {
+    const res = await server.inject({ method, url, headers, ...(payload === undefined ? {} : { payload: payload as Record<string, unknown> }) });
+    return { status: res.statusCode, body: res.body === "" ? {} : res.json() };
+  }
+
+  /** An accepted proposal at the venue the Stripe key belongs to. */
+  async function accepted(): Promise<AcceptedProposalFixture> {
+    const slug = `th-${randomUUID().slice(0, 12)}`;
+    payments.venueSlug = slug;
+    return seedAcceptedProposal(pool, { venueSlug: slug });
+  }
+
+  const move = (f: AcceptedProposalFixture, status: string, headers = f.staff) =>
+    call<Record<string, unknown>>("POST", `/proposals/${f.proposalId}/transition`, headers, { status });
+  const archive = (f: AcceptedProposalFixture) => move(f, "archived");
+  const ask = (f: AcceptedProposalFixture) =>
+    call<DepositRequestView>("POST", `/proposals/${f.proposalId}/deposit`, f.staff, { basis: "amount", amountMinor: 50_000, version: 1 });
+  const withdraw = (f: AcceptedProposalFixture, requestId: string) =>
+    call<DepositRequestView>("POST", `/proposals/${f.proposalId}/deposit/${requestId}/cancel`, f.staff);
+  const prepare = (f: AcceptedProposalFixture, terms = TERMS) =>
+    call<StaffContractVersion>("POST", `/proposals/${f.proposalId}/contract`, f.staff, { terms, version: 1 });
+  const sign = (f: AcceptedProposalFixture, version: StaffContractVersion) =>
+    call<{ signerName: string }>("POST", `/proposal-share/${f.token}/contract/sign`, {}, {
+      contractVersion: version.version, documentHash: version.documentHash, signerName: "Ada Client", consent: true, consentStatement: CONTRACT_CONSENT_STATEMENT,
+    });
+  const staffDeposit = (f: AcceptedProposalFixture) => call<StaffDepositView>("GET", `/proposals/${f.proposalId}/deposit`, f.staff);
+  const clientDeposit = (f: AcceptedProposalFixture) => call<ClientDepositView>("GET", `/proposal-share/${f.token}/deposit`);
+  const staffContract = (f: AcceptedProposalFixture) => call<StaffContractView>("GET", `/proposals/${f.proposalId}/contract`, f.staff);
+  const clientContract = (f: AcceptedProposalFixture) => call<ClientContractView>("GET", `/proposal-share/${f.token}/contract`);
+
+  async function askedFor(f: AcceptedProposalFixture): Promise<string> {
+    const asked = await ask(f);
+    expect(asked.status, JSON.stringify(asked.body)).toBe(201);
+    return asked.body.data?.id ?? "";
+  }
+
+  async function prepared(f: AcceptedProposalFixture, terms = TERMS): Promise<StaffContractVersion> {
+    const made = await prepare(f, terms);
+    expect(made.status, JSON.stringify(made.body)).toBe(201);
+    return made.body.data as StaffContractVersion;
+  }
+
+  /** Where the proposal stands, and the moves recorded for it. */
+  async function stored(f: AcceptedProposalFixture): Promise<{ readonly status: string; readonly deleted: boolean; readonly moves: readonly string[] }> {
+    const [row] = (await pool.query<{ status: string; deleted: boolean }>("SELECT status, deleted_at IS NOT NULL AS deleted FROM proposals WHERE id = $1", [f.proposalId])).rows;
+    const moves = (await pool.query<{ to_status: string }>("SELECT to_status FROM proposal_status_history WHERE proposal_id = $1 ORDER BY created_at", [f.proposalId])).rows;
+    return { status: row?.status ?? "", deleted: row?.deleted ?? false, moves: moves.map((move) => move.to_status) };
+  }
+
+  function refused(res: Reply<unknown> | undefined, due: AcceptedDue): void {
+    expect(res?.status, JSON.stringify(res?.body)).toBe(409);
+    expect(res?.body.code).toBe(ACCEPTED_DUE_CODE);
+    expect(res?.body.details).toEqual(due);
+  }
+
+  async function archived(f: AcceptedProposalFixture): Promise<void> {
+    const res = await archive(f);
+    expect(res.status, JSON.stringify(res.body)).toBe(200);
+    // Archived from accepted, the client's link still opens, read only.
+    expect(res.body.data).toMatchObject({ status: "archived", linkOpen: true });
+  }
+
+  async function stripeReports(type: string, object: Record<string, unknown>): Promise<string | undefined> {
+    const body = stripeEvent(type, object);
+    const res = await server.inject({ method: "POST", url: "/webhooks/stripe", payload: body, headers: { "content-type": "application/json", "stripe-signature": stripeSignature(body) } });
+    return res.json<{ outcome?: string }>().outcome;
+  }
+
+  interface Page { readonly session: string; readonly metadata: unknown; readonly intent: string }
+
+  /** The client presses Pay: a checkout page opened at Stripe. */
+  async function opened(f: AcceptedProposalFixture, requestId: string): Promise<Page> {
+    const pressed = await call<{ url: string }>("POST", `/proposal-share/${f.token}/deposit/checkout`, {}, { requestId });
+    expect(pressed.status, JSON.stringify(pressed.body)).toBe(200);
+    const { rows } = await pool.query<{ session: string }>(
+      "SELECT stripe_checkout_session_id AS session FROM deposit_payments WHERE deposit_request_id = $1 ORDER BY created_at DESC LIMIT 1", [requestId]);
+    return { session: rows[0]?.session ?? "", metadata: gateway.created.at(-1)?.metadata, intent: `pi_${randomUUID().replaceAll("-", "")}` };
+  }
+
+  const session = (page: Page, paymentStatus: "paid" | "unpaid", amount = 50_000) => ({
+    id: page.session, payment_status: paymentStatus, amount_total: amount, currency: "gbp", payment_intent: page.intent, metadata: page.metadata,
+  });
+  const refund = (page: Page, amount: number) => ({
+    id: `ch_${randomUUID().replaceAll("-", "")}`, payment_intent: page.intent, amount_captured: 50_000, amount_refunded: amount,
+    currency: "gbp", created: Math.floor(Date.now() / 1000), paid: true,
+  });
+
+  /** How many of the routes' own connections are waiting on a lock. */
+  async function waiting(): Promise<number> {
+    const { rows } = await pool.query<{ n: number }>(
+      "SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname = current_database() AND application_name = $1 AND wait_event_type = 'Lock'",
+      [connectionName]);
+    return rows[0]?.n ?? 0;
+  }
+
+  /**
+   * Holds a row as another writer would, starts the requests one after
+   * another, each waiting behind the hold before the next starts, runs
+   * `meanwhile` while they wait, then lets go and returns their answers.
+   */
+  async function behindAHold(lock: { readonly sql: string; readonly id: string }, requests: readonly (() => Promise<Reply<unknown>>)[],
+    meanwhile: () => Promise<void> = () => Promise.resolve()): Promise<Reply<unknown>[]> {
+    const holder = await pool.connect();
+    const pending: Promise<Reply<unknown>>[] = [];
+    try {
+      await holder.query("BEGIN");
+      await holder.query(lock.sql, [lock.id]);
+      for (const request of requests) {
+        pending.push(request());
+        await expect.poll(waiting, { timeout: 10_000 }).toBe(pending.length);
+      }
+      await meanwhile();
+      await holder.query("COMMIT");
+      return await Promise.all(pending);
+    } finally {
+      await holder.query("ROLLBACK").catch(() => undefined);
+      holder.release();
+      await Promise.allSettled(pending);
+    }
+  }
+
+  const theProposal = (f: AcceptedProposalFixture) => ({ sql: "SELECT id FROM proposals WHERE id = $1 FOR UPDATE", id: f.proposalId });
+
+  describe("refused with what is due, and nothing changed", () => {
+    it("archives as before when nothing was asked for or prepared", async () => {
+      const f = await accepted();
+      await archived(f);
+      expect(await stored(f)).toEqual({ status: "archived", deleted: false, moves: ["archived"] });
+    });
+
+    it("while a deposit asked for is unpaid, whatever its pages did, and archives once the request is withdrawn", async () => {
+      const f = await accepted();
+      const requestId = await askedFor(f);
+      refused(await archive(f), { deposit: "unpaid", contract: null });
+      expect(await stored(f)).toEqual({ status: "accepted", deleted: false, moves: [] });
+      // The client's link is as it was: they can still pay.
+      expect((await clientDeposit(f)).body.data).toMatchObject({ payable: true, request: { id: requestId, state: "requested" } });
+
+      // A page opened and left to lapse is still nothing paid.
+      const page = await opened(f, requestId);
+      expect(await stripeReports("checkout.session.expired", session(page, "unpaid"))).toBe("applied");
+      refused(await archive(f), { deposit: "unpaid", contract: null });
+
+      // The way on the desk offers: the deposit's own withdraw.
+      expect((await withdraw(f, requestId)).status).toBe(200);
+      await archived(f);
+      expect(await stored(f)).toEqual({ status: "archived", deleted: false, moves: ["archived"] });
+    });
+
+    it("while a bank payment waits for Stripe, and archives once Stripe confirms it", async () => {
+      const f = await accepted();
+      const requestId = await askedFor(f);
+      const page = await opened(f, requestId);
+      expect(await stripeReports("checkout.session.completed", session(page, "unpaid"))).toBe("applied");
+      refused(await archive(f), { deposit: "paying", contract: null });
+      // Money on its way cannot be withdrawn either: it waits for Stripe.
+      expect((await withdraw(f, requestId)).body.code).toBe("DEPOSIT_SETTLING");
+      expect(await stripeReports("checkout.session.async_payment_succeeded", session(page, "paid"))).toBe("applied");
+      await archived(f);
+    });
+
+    it("again once a bank payment fails, as the client can pay again", async () => {
+      const f = await accepted();
+      const requestId = await askedFor(f);
+      const page = await opened(f, requestId);
+      expect(await stripeReports("checkout.session.completed", session(page, "unpaid"))).toBe("applied");
+      expect(await stripeReports("checkout.session.async_payment_failed", session(page, "unpaid"))).toBe("applied");
+      refused(await archive(f), { deposit: "unpaid", contract: null });
+      expect((await clientDeposit(f)).body.data?.payable).toBe(true);
+    });
+
+    it("while Stripe reports another amount than the one asked for, until the venue withdraws the request", async () => {
+      const f = await accepted();
+      const requestId = await askedFor(f);
+      const page = await opened(f, requestId);
+      expect(await stripeReports("checkout.session.completed", session(page, "paid", 40_000))).toBe("applied");
+      refused(await archive(f), { deposit: "mismatch", contract: null });
+      expect((await withdraw(f, requestId)).status).toBe(200);
+      await archived(f);
+      // What Stripe reported stays on record for the venue and the client.
+      expect((await staffDeposit(f)).body.data?.requests[0]).toMatchObject({ id: requestId, state: "mismatch" });
+      expect((await clientDeposit(f)).body.data).toMatchObject({ payable: false, request: { id: requestId, state: "mismatch" } });
+    });
+
+    it("while the contract is unsigned, and archives once the client signs it", async () => {
+      const f = await accepted();
+      const version = await prepared(f);
+      refused(await archive(f), { deposit: null, contract: "unsigned" });
+      expect((await clientContract(f)).body.data?.contract).toMatchObject({ signature: null, signable: true });
+      expect((await sign(f, version)).status).toBe(201);
+      await archived(f);
+    });
+
+    it("while a later version is unsigned, though an earlier one was signed", async () => {
+      const f = await accepted();
+      const first = await prepared(f);
+      expect((await sign(f, first)).status).toBe(201);
+      const second = await prepared(f, `${TERMS}\n3. Music ends at midnight.`);
+      refused(await archive(f), { deposit: null, contract: "unsigned" });
+      expect((await sign(f, second)).status).toBe(201);
+      await archived(f);
+    });
+
+    it("naming both when both are due", async () => {
+      const f = await accepted();
+      await askedFor(f);
+      await prepared(f);
+      refused(await archive(f), { deposit: "unpaid", contract: "unsigned" });
+      expect(await stored(f)).toEqual({ status: "accepted", deleted: false, moves: [] });
+    });
+  });
+
+  describe("once nothing is due, the records stay readable", () => {
+    it.each<[string, number]>([
+      ["paid", 0],
+      ["paid and then refunded in part", 20_000],
+      ["paid and then refunded in full", 50_000],
+    ])("archives a deposit %s, and the venue and the client still read it", async (_, refunded) => {
+      const f = await accepted();
+      const requestId = await askedFor(f);
+      const page = await opened(f, requestId);
+      expect(await stripeReports("checkout.session.completed", session(page, "paid"))).toBe("applied");
+      if (refunded > 0) expect(await stripeReports("charge.refunded", refund(page, refunded))).toBe("applied");
+      const version = await prepared(f);
+      expect((await sign(f, version)).status).toBe(201);
+      await archived(f);
+
+      const state = refunded === 0 ? "paid" : refunded < 50_000 ? "partially_refunded" : "refunded";
+      const staff = (await staffDeposit(f)).body.data?.requests[0];
+      expect(staff).toMatchObject({ id: requestId, state, amountMinor: 50_000 });
+      expect(staff?.payments[0]?.paidAt).not.toBeNull();
+      expect((await clientDeposit(f)).body.data).toMatchObject({ payable: false, request: { id: requestId, state } });
+      expect((await staffContract(f)).body.data?.versions[0]?.signature).toMatchObject({ signerName: "Ada Client", documentHash: version.documentHash });
+      expect((await clientContract(f)).body.data?.contract).toMatchObject({ signature: { signerName: "Ada Client" }, signable: false });
+    });
+
+    it("keeps recording what Stripe reports after the archive", async () => {
+      const f = await accepted();
+      const requestId = await askedFor(f);
+      const page = await opened(f, requestId);
+      expect(await stripeReports("checkout.session.completed", session(page, "paid"))).toBe("applied");
+      await archived(f);
+      expect(await stripeReports("charge.refunded", refund(page, 50_000))).toBe("applied");
+      expect((await staffDeposit(f)).body.data?.requests[0]).toMatchObject({ id: requestId, state: "refunded" });
+    });
+  });
+
+  describe("every other way out of accepted waits the same", () => {
+    it.each(["withdrawn", "declined", "expired", "sent", "changes_requested", "draft"])("the admin's override to %s", async (status) => {
+      const f = await accepted();
+      const requestId = await askedFor(f);
+      refused(await move(f, status, f.platformAdmin), { deposit: "unpaid", contract: null });
+      expect(await stored(f)).toEqual({ status: "accepted", deleted: false, moves: [] });
+      expect((await withdraw(f, requestId)).status).toBe(200);
+      expect((await move(f, status, f.platformAdmin)).status).toBe(200);
+    });
+
+    it("the platform admin's delete, which the venue's own team never has", async () => {
+      const f = await accepted();
+      await prepared(f);
+      expect((await call("DELETE", `/proposals/${f.proposalId}`, f.staff)).body.code).toBe("PROPOSAL_ACCEPTED_LOCKED");
+      refused(await call("DELETE", `/proposals/${f.proposalId}`, f.platformAdmin), { deposit: null, contract: "unsigned" });
+      expect(await stored(f)).toEqual({ status: "accepted", deleted: false, moves: [] });
+
+      const clear = await accepted();
+      expect((await call("DELETE", `/proposals/${clear.proposalId}`, clear.platformAdmin)).status).toBe(204);
+      expect((await stored(clear)).deleted).toBe(true);
+    });
+  });
+
+  describe("at the same moment as the archive, in either order", () => {
+    it("a deposit asked for: whichever holds the proposal first decides, and it is never archived unpaid", async () => {
+      // The archive first: archived, and the request refused.
+      const first = await accepted();
+      const [archivedFirst, askedSecond] = await behindAHold(theProposal(first), [() => archive(first), () => ask(first)]);
+      expect(archivedFirst?.status, JSON.stringify(archivedFirst?.body)).toBe(200);
+      expect(askedSecond?.status).toBe(409);
+      expect((await staffDeposit(first)).body.data?.requests).toEqual([]);
+
+      // The request first: asked for, and the archive refused with it.
+      const second = await accepted();
+      const [askedFirst, archivedSecond] = await behindAHold(theProposal(second), [() => ask(second), () => archive(second)]);
+      expect(askedFirst?.status, JSON.stringify(askedFirst?.body)).toBe(201);
+      refused(archivedSecond, { deposit: "unpaid", contract: null });
+      expect((await stored(second)).status).toBe("accepted");
+    }, 30_000);
+
+    it("a contract prepared: whichever holds the proposal first decides, and it is never archived unsigned", async () => {
+      const first = await accepted();
+      const [archivedFirst, preparedSecond] = await behindAHold(theProposal(first), [() => archive(first), () => prepare(first)]);
+      expect(archivedFirst?.status, JSON.stringify(archivedFirst?.body)).toBe(200);
+      expect(preparedSecond?.status).toBe(409);
+      expect((await staffContract(first)).body.data?.versions).toEqual([]);
+
+      const second = await accepted();
+      const [preparedFirst, archivedSecond] = await behindAHold(theProposal(second), [() => prepare(second), () => archive(second)]);
+      expect(preparedFirst?.status, JSON.stringify(preparedFirst?.body)).toBe(201);
+      refused(archivedSecond, { deposit: null, contract: "unsigned" });
+      expect((await stored(second)).status).toBe("accepted");
+    }, 30_000);
+
+    it("a payment landing: refused while it is on its way, archived once it lands, never archived unpaid", async () => {
+      // Landed first: the archive goes through.
+      const first = await accepted();
+      const firstPage = await opened(first, await askedFor(first));
+      expect(await stripeReports("checkout.session.completed", session(firstPage, "paid"))).toBe("applied");
+      await archived(first);
+
+      // Still on its way as the archive is pressed (Stripe's report waits on
+      // the payment's row): refused, and once it lands the next press archives.
+      const second = await accepted();
+      const page = await opened(second, await askedFor(second));
+      const [landed] = await behindAHold({ sql: "SELECT id FROM deposit_payments WHERE stripe_checkout_session_id = $1 FOR UPDATE", id: page.session },
+        [async () => ({ status: 200, body: { data: await stripeReports("checkout.session.completed", session(page, "paid")) } })],
+        async () => { refused(await archive(second), { deposit: "unpaid", contract: null }); });
+      expect(landed?.body.data).toBe("applied");
+      await archived(second);
+    }, 30_000);
+
+    it("a signature given: refused while it is on its way, archived once it is kept, never archived unsigned", async () => {
+      const first = await accepted();
+      expect((await sign(first, await prepared(first))).status).toBe(201);
+      await archived(first);
+
+      // The signature waits on its version's row as the archive is pressed.
+      const second = await accepted();
+      const version = await prepared(second);
+      const [signed] = await behindAHold({ sql: "SELECT id FROM proposal_contract_versions WHERE id = $1 FOR UPDATE", id: version.id },
+        [() => sign(second, version)],
+        async () => { refused(await archive(second), { deposit: null, contract: "unsigned" }); });
+      expect(signed?.status, JSON.stringify(signed?.body)).toBe(201);
+      await archived(second);
+    }, 30_000);
+
+    it("a request withdrawn: refused while the withdrawal is on its way, archived once it is made", async () => {
+      const first = await accepted();
+      expect((await withdraw(first, await askedFor(first))).status).toBe(200);
+      await archived(first);
+
+      // The withdrawal waits on the request's row as the archive is pressed.
+      const second = await accepted();
+      const requestId = await askedFor(second);
+      const [withdrawn] = await behindAHold({ sql: "SELECT id FROM proposal_deposit_requests WHERE id = $1 FOR UPDATE", id: requestId },
+        [() => withdraw(second, requestId)],
+        async () => { refused(await archive(second), { deposit: "unpaid", contract: null }); });
+      expect(withdrawn?.status, JSON.stringify(withdrawn?.body)).toBe(200);
+      await archived(second);
+    }, 30_000);
+  });
+});

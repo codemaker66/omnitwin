@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactElement, type RefObject } from "react";
-import { LAYOUT_STYLES, MAX_CLIENT_MESSAGE_LENGTH, occasionLabel, type LayoutStyle, type ProposalNextVersion } from "@omnitwin/types";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactElement, type RefObject } from "react";
+import { LAYOUT_STYLES, MAX_CLIENT_MESSAGE_LENGTH, occasionLabel, type AcceptedDue, type LayoutStyle, type ProposalNextVersion } from "@omnitwin/types";
 import { ArrowLeft, ArrowUpRight, ChevronDown, ChevronUp, Sparkles, X } from "lucide-react";
 import type { DeskProposal, ProposalCommentRow, ProposalHistoryEntry, StaffProposalVersion } from "../../../api/proposals.js";
 import type { Space } from "../../../api/spaces.js";
@@ -12,8 +12,8 @@ import { ActivityIndicator, ActivityStatus } from "../../shared/Activity.js";
 import { commentAuthor } from "../../proposal/proposal-document-format.js";
 import { eventDateParts, eventLead, eventWeekday, venueMoment } from "../enquiries/enquiry-desk-format.js";
 import {
-  EMPTY_LINE, aiWordsWatch, checkIsFor, lineHasWords, composerLayoutLine, composerStartWords, draftChanges, draftDiffers, draftFromVersion, droppedChanges, historyMoments,
-  layoutChoice, layoutFact, linkOpenedSentence, linkVersionWords, notCarriedWords, putAsideWords, savedLayoutWords, type ComposerDraft,
+  EMPTY_LINE, aiWordsWatch, checkIsFor, lineHasWords, composerLayoutLine, composerStartWords, draftChanges, draftDiffers, draftFromVersion, droppedChanges, dueSentences, historyMoments,
+  layoutChoice, layoutFact, linkOpenedSentence, linkVersionWords, notCarriedWords, putAsideWords, recordsShown, savedLayoutWords, type ComposerDraft,
   type KeptVersion, type LayoutChoice, type QuoteLineDraft, type TakenCheck,
 } from "./proposals-desk-format.js";
 import { ProposalChip } from "./ProposalsStages.js";
@@ -58,6 +58,8 @@ export type ProposalWork = "link" | "withdraw" | "archive" | "version" | "reply"
 export interface ProposalFailure {
   readonly where: "step" | "version" | "reply" | "layout";
   readonly message: string;
+  /** A step refused because a deposit or a signature is still due: what is due. */
+  readonly due?: AcceptedDue;
   /** For a version: the composer whose save failed. */
   readonly composer?: number;
   /** The proposal had moved on, so it is being read again. */
@@ -137,6 +139,9 @@ export interface ProposalPanelProps {
   readonly onRetryHistory: () => void;
   readonly onRetryComments: () => void;
   readonly onOpenDeal: ((opportunityId: string) => void) | null;
+  /** Counts each time the contract and the deposit are to be read again: a
+   *  step refused for what is due on them, or a move made. */
+  readonly recordsRead: number;
 }
 
 const LINKABLE = ["draft", "changes_requested", "sent"];
@@ -181,6 +186,7 @@ export function ProposalPanel(props: ProposalPanelProps): ReactElement {
   const occasion = occasionLabel(proposal.eventType);
   const context = proposal.dealTitle ?? occasion;
   const sectionRef = useRef<HTMLElement>(null);
+  const records = recordsShown(proposal);
 
   // Words written in a composer the proposal then moves on from (a version
   // saved elsewhere, or the proposal sent or closed meanwhile) are kept to
@@ -315,9 +321,12 @@ export function ProposalPanel(props: ProposalPanelProps): ReactElement {
         )}
 
         <NextStep {...props} templateWork={templateWork} />
-        {/* Once accepted, the contract and the deposit (Plan 19 L5). */}
-        {proposal.status === "accepted" && <ContractPanel key={`contract-${proposal.id}`} proposal={proposal} />}
-        {proposal.status === "accepted" && <DepositPanel key={proposal.id} proposal={proposal} />}
+        {/* The contract and the deposit (Plan 19 L5): worked on once accepted,
+            and read only once archived from acceptance. */}
+        {records !== null && (
+          <ContractPanel key={`contract-${proposal.id}`} proposal={proposal} readOnly={records === "read only"} readKey={props.recordsRead} />
+        )}
+        {records !== null && <DepositPanel key={proposal.id} proposal={proposal} readOnly={records === "read only"} readKey={props.recordsRead} />}
         {start === "closed" ? <KeptDraft {...props} holder={null} /> : <Composer {...props} start={start} report={report} onGoing={onFormGoing} onTemplateWork={setTemplateWork} />}
         <LatestQuote {...props} />
         <Conversation {...props} />
@@ -550,9 +559,31 @@ function NextStep({ proposal, shareUrl, working, failure, onMakeLink, onTransiti
           </div>
         </div>
       )}
-      {failure?.where === "step" && <p className="enq-confirm__error" role="alert">{failure.message}</p>}
+      {failure?.where === "step" && failure.due === undefined && <p className="enq-confirm__error" role="alert">{failure.message}</p>}
+      {/* Refused for what is still due: why, one sentence each, and the way
+          on that is already there (the deposit's own section, below). */}
+      {failure?.where === "step" && failure.due !== undefined && (
+        <>
+          <div role="alert" data-testid="archive-due">
+            {dueSentences(failure.due).map((sentence) => <p key={sentence} className="enq-confirm__error">{sentence}</p>)}
+          </div>
+          {failure.due.deposit !== null && (
+            <div className="enq-actions">
+              <button type="button" className="enq-quiet" data-testid="show-deposit" onClick={showDeposit}>Show the deposit</button>
+            </div>
+          )}
+        </>
+      )}
     </section>
   );
+}
+
+/** Brings the deposit's own section into view, with focus on its Withdraw when it has one. */
+function showDeposit(event: MouseEvent<HTMLButtonElement>): void {
+  const section = event.currentTarget.closest(".pr-panel")?.querySelector<HTMLElement>("[data-testid='deposit-panel']") ?? null;
+  if (section === null) return;
+  section.scrollIntoView({ block: "center" });
+  (section.querySelector<HTMLElement>("[data-testid='deposit-withdraw']") ?? section).focus();
 }
 
 // ---------------------------------------------------------------------------
