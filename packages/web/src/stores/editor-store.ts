@@ -1462,7 +1462,9 @@ export const useEditorStore = create<EditorStore>()(withSaveFacts((set, get) => 
       // history, and a stale snapshot would lose it (reviewer HIGH).
       const previousHistory = get().history;
       const previousRevision = get().configRevision;
-      const previousWasPublic = get().isPublicPreview;
+      // The route a save of the layout left behind takes: a guest's draft that
+      // venue staff are working on included, as when a layout closes.
+      const previousIsSent = usesSignedInRoutes(get(), useAuthStore.getState().isAuthenticated);
       // A kept copy that restores nothing has done its work.
       if (localDraft !== null && restoredDraft === null) forgetPlannerDraft(localDraft);
       const restoreBase = staleDraftBase ?? serverObjects;
@@ -1513,7 +1515,7 @@ export const useEditorStore = create<EditorStore>()(withSaveFacts((set, get) => 
       // store before beginLog wipes it; late acks are config-guarded),
       // then open the new configuration's log.
       actionEmitter.flush(previousHistory);
-      if (previousRevision !== null && !previousWasPublic) {
+      if (previousRevision !== null && previousIsSent) {
         flushActionLogToServer(previousRevision);
       }
       beginActionLogForConfig(config.id);

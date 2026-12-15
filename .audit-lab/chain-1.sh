@@ -1,26 +1,17 @@
 #!/usr/bin/env bash
-# The cases that were lost and the rules that keep them, on the change and on the code before it.
+# Two planners in one layout, each with the planner's own store, autosave and live client, one of them taking a table
+# away that the other is moving: do both screens and the saved layout end in agreement, and does the last change win?
+# On the change as it stands, and with the rule taken out that a piece taken away is no longer yielded.
 set -u
 . .audit-lab/lib.sh
-STEPS=src/stores/__tests__/editor-store-history-steps.test.ts
-UNITS="src/lib/__tests__/editor-history.test.ts src/lib/__tests__/action-log.test.ts"
-LEAVE=src/components/editor/__tests__/editor-bridge-leave.test.tsx
-REPLAY=src/stores/__tests__/editor-store-history-replay.test.ts
-OLD=ec5614608e5e99ece8aacd47d55ee7a91a506412
-SRC="packages/web/src/lib/editor-history.ts packages/web/src/lib/action-log.ts packages/web/src/stores/editor-store.ts packages/web/src/components/editor/EditorBridge.tsx"
-lab_note "the change"
-lab_step history-steps - packages/web npx vitest run "$STEPS"
-lab_step timeline-and-recorder - packages/web npx vitest run $UNITS
-lab_step page-leave - packages/web npx vitest run "$LEAVE"
-lab_step store-action-log - packages/web npx vitest run src/stores/__tests__/editor-store-action-log.test.ts src/stores/__tests__/editor-store-recorder-reset.test.ts src/stores/__tests__/editor-store-history.test.ts
-lab_note "the code before the change: the same tests, the source files taken as they were"
-lab_old "$OLD" $SRC
-lab_step before-history-steps - packages/web npx vitest run "$STEPS"
-lab_old "$OLD" $SRC
-lab_step before-timeline-and-recorder - packages/web npx vitest run $UNITS
-lab_old "$OLD" $SRC
-lab_step before-page-leave - packages/web npx vitest run "$LEAVE"
-lab_old "$OLD" $SRC
-lab_step before-generated-replay - packages/web npx vitest run "$REPLAY"
-lab_note "the whole web suite on the change as it now stands, first half"
-lab_step web-suite-first-half - packages/web npx vitest run --shard=1/2
+CASES=src/lib/layout-live/__tests__/zz-lab-two-planners.test.ts
+put() { lab_probe two-planners.test.ts "packages/web/$CASES"; }
+put
+lab_step named - packages/web env LAB_STEP=named npx vitest run "$CASES" -t "a table one planner takes away"
+put
+lab_step generated - packages/web env LAB_STEP=generated npx vitest run "$CASES" -t "generated sessions"
+lab_note "the rule taken out: the named cases must fail where a newer save is met, and the generated figures are to be compared"
+put
+lab_step named-still-yielded taking-away-a-piece-leaves-it-yielded packages/web env LAB_STEP=named-still-yielded npx vitest run "$CASES" -t "a table one planner takes away"
+put
+lab_step generated-still-yielded taking-away-a-piece-leaves-it-yielded packages/web env LAB_STEP=generated-still-yielded npx vitest run "$CASES" -t "generated sessions"

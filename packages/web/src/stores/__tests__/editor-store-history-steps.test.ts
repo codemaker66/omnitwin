@@ -561,7 +561,7 @@ describe("leaving the page and saving for a guest", () => {
   });
 
   it("sends the last edit of venue staff on a guest's draft as they close it", async () => {
-    useAuthStore.getState().setUser({ id: "user-staff", email: "staff@example.test", role: "staff", platformRole: "none", venueId: VENUE, name: "Staff" });
+    useAuthStore.getState().setUser({ id: "user-staff", email: "", role: "staff", platformRole: "none", venueId: VENUE, name: "Staff" });
     open([wire(FIRST, 1, ""), wire(SECOND, 4, "")]);
     useEditorStore.setState({ venueId: VENUE, isPublicPreview: true, notesIncluded: true });
     store().updateObject(FIRST, { positionX: 2 });
@@ -572,7 +572,7 @@ describe("leaving the page and saving for a guest", () => {
   });
 
   it("sends the last edit of venue staff on a guest's draft, saved while it could still change", async () => {
-    useAuthStore.getState().setUser({ id: "user-staff", email: "staff@example.test", role: "staff", platformRole: "none", venueId: VENUE, name: "Staff" });
+    useAuthStore.getState().setUser({ id: "user-staff", email: "", role: "staff", platformRole: "none", venueId: VENUE, name: "Staff" });
     open([wire(FIRST, 1, ""), wire(SECOND, 4, "")]);
     useEditorStore.setState({ venueId: VENUE, isPublicPreview: true, notesIncluded: true });
     store().updateObject(FIRST, { positionX: 2 });
