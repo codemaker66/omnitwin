@@ -1,0 +1,302 @@
+{
+  "second-try-only-where-the-note-is": {
+    "what": "a correction, not a fault: the second try goes through the layouts that held this copy when they were listed, so a cause that stops every statement is said of those alone",
+    "edits": [
+      {
+        "file": "packages/api/src/services/dietary-retention.ts",
+        "from": "/** The layouts whose notes have outlived their purpose at `now` and that\n *  still hold one: the allergy note, or a piece's note in any of its copies. */\nasync function lapsedLayoutIds(db: Database, now: Date): Promise<readonly string[]> {\n",
+        "to": "/** A layout whose notes have outlived their purpose, and whether its own copy\n *  of the allergy note, and its event sheets' copies, still hold it. */\ninterface LapsedLayout {\n  readonly id: string;\n  readonly layouts: boolean;\n  readonly sheets: boolean;\n}\n\n/** The layouts whose notes have outlived their purpose at `now` and that\n *  still hold one: the allergy note, or a piece's note in any of its copies. */\nasync function lapsedLayouts(db: Database, now: Date): Promise<readonly LapsedLayout[]> {\n"
+      },
+      {
+        "file": "packages/api/src/services/dietary-retention.ts",
+        "from": "  const rows = await db\n    .select({ id: configurations.id })\n    .from(configurations)\n",
+        "to": "  const onSheets = sql`exists (\n    select 1 from ${configurationSheetSnapshots}\n    where ${configurationSheetSnapshots.configurationId} = ${outerColumn(configurations.id)}\n      and ${hasNote(configurationSheetSnapshots.payload)}\n  )`;\n  return await db\n    .select({ id: configurations.id, layouts: sql<boolean>`${hasNote(configurations.metadata)}`, sheets: sql<boolean>`${onSheets}` })\n    .from(configurations)\n"
+      },
+      {
+        "file": "packages/api/src/services/dietary-retention.ts",
+        "from": "        or exists (\n          select 1 from ${configurationSheetSnapshots}\n          where ${configurationSheetSnapshots.configurationId} = ${outerColumn(configurations.id)}\n            and ${hasNote(configurationSheetSnapshots.payload)}\n        )\n",
+        "to": "        or ${onSheets}\n"
+      },
+      {
+        "file": "packages/api/src/services/dietary-retention.ts",
+        "from": "    ));\n  return rows.map((row) => row.id);\n}\n",
+        "to": "    ));\n}\n"
+      },
+      {
+        "file": "packages/api/src/services/dietary-retention.ts",
+        "from": "  const ids = await lapsedLayoutIds(db, now);\n",
+        "to": "  const lapsed = await lapsedLayouts(db, now);\n  const ids = lapsed.map((layout) => layout.id);\n"
+      },
+      {
+        "file": "packages/api/src/services/dietary-retention.ts",
+        "from": "    for (const layoutId of ids) {\n",
+        "to": "    // Only the layouts that held this copy when they were listed. A cause common\n    // to all (a lock on the table) stops the statement of a layout without the\n    // note too, and that layout kept nothing.\n    for (const { id: layoutId } of lapsed.filter((layout) => layout[copy])) {\n"
+      },
+      {
+        "file": "packages/api/src/__tests__/dietary-retention-errors.test.ts",
+        "from": "    select: () => chain([{ id: \"00000000-0000-4000-8000-000000000001\" }]),\n",
+        "to": "    select: () => chain([{ id: \"00000000-0000-4000-8000-000000000001\", layouts: true, sheets: true }]),\n"
+      }
+    ]
+  },
+  "kept-copy-recorded-on-a-dry-run": {
+    "what": "a rehearsal writes the audit row of a layout that kept its allergy note, though it is to write nothing",
+    "edits": [
+      {
+        "file": "packages/api/src/services/dietary-retention.ts",
+        "from": "      if (!dryRun) await recordAllergyFailure(db, layoutId, copy, one.sqlState);\n",
+        "to": "      await recordAllergyFailure(db, layoutId, copy, one.sqlState);\n"
+      }
+    ]
+  },
+  "second-try-after-the-piece-notes": {
+    "what": "when an allergy statement fails, the piece notes of every layout are removed before its second try, so a long layout holds the guests' note again",
+    "edits": [
+      {
+        "file": "packages/api/src/services/dietary-retention.ts",
+        "from": "  const allergyFailures: AllergyNoteFailure[] = [];\n",
+        "to": "  const allergyFailures: AllergyNoteFailure[] = [];\n  const early: { pieces: PieceNotePass | null } = { pieces: null };\n  const piecesOnce = async (): Promise<PieceNotePass> => (early.pieces ??= await pieceNotesOf(db, ids, dryRun, lockTimeoutMs));\n"
+      },
+      {
+        "file": "packages/api/src/services/dietary-retention.ts",
+        "from": "    if (\"count\" in all) return all.count;\n",
+        "to": "    if (\"count\" in all) return all.count;\n    await piecesOnce();\n"
+      },
+      {
+        "file": "packages/api/src/services/dietary-retention.ts",
+        "from": "  const pieceNotes = await pieceNotesOf(db, ids, dryRun, lockTimeoutMs);\n",
+        "to": "  const pieceNotes = await piecesOnce();\n"
+      }
+    ]
+  },
+  "answer-read-with-care": {
+    "what": "a repair of a test, not a fault: the case reads a clean-up's answer that has no data without failing to read it, so its own lines say what is missing",
+    "edits": [
+      {
+        "file": "packages/api/src/__tests__/dietary-retention-postgres.test.ts",
+        "from": "      const body = res.json<{ data: { message: string } }>();\n      answered.message = body.data.message;\n      answered.data = body.data;\n",
+        "to": "      // A clean-up that fails answers without data; the lines below then say what is missing.\n      const body = res.json<{ data?: { message: string } }>();\n      answered.message = body.data?.message ?? \"\";\n      answered.data = body.data;\n"
+      }
+    ]
+  },
+  "three-cases-added": {
+    "what": "three cases more in the committed suite, the service as it is",
+    "edits": [
+      {
+        "file": "packages/api/src/__tests__/dietary-retention-postgres.test.ts",
+        "from": "  /** Wait until `count` connections of this suite are waiting on a lock. */\n  async function lockWaits(count: number): Promise<void> {\n",
+        "to": "  /** Wait until `count` connections of this suite are waiting on a lock, each in a statement that holds `words`. */\n  async function lockWaits(count: number, words = \"\"): Promise<void> {\n"
+      },
+      {
+        "file": "packages/api/src/__tests__/dietary-retention-postgres.test.ts",
+        "from": "where application_name = $1 and wait_event_type = 'Lock'\", [APP_NAME]);\n",
+        "to": "where application_name = $1 and wait_event_type = 'Lock' and position($2 in query) > 0\", [APP_NAME, words]);\n"
+      },
+      {
+        "file": "packages/api/src/__tests__/dietary-retention-postgres.test.ts",
+        "from": "  it(\"rewrites and counts a layout's revisions and sheets once when two passes first meet at its saved revisions\", async () => {\n",
+        "to": "  it(\"says only the layouts that held the note when one cause stops every layout's allergy statement\", async () => {\n    await nextNight();\n    const noted = await layout({ events: [daysBefore(DIETARY_NOTE_DAYS_AFTER_EVENT + 1)] });\n    const piecesOnly = await layout({ events: [daysBefore(DIETARY_NOTE_DAYS_AFTER_EVENT + 1)] });\n    await pieceNotes(piecesOnly, \"SECRET-ONE-CAUSE seat 1\");\n    await db.update(schema.configurations).set({ metadata: metadataWith(\"\") }).where(eq(schema.configurations.id, piecesOnly.configId));\n    const gate = await pool.connect();\n    const ran: { result: Awaited<ReturnType<typeof removeLapsedDietaryNotes>> | null } = { result: null };\n    try {\n      await gate.query(\"begin\");\n      // As building an index holds the table: every layout's statement waits for it, whatever the layout holds.\n      await gate.query(\"lock table configurations in share mode\");\n      ran.result = await removeLapsedDietaryNotes(db, { now: NOW, lockTimeoutMs: 200 });\n    } finally {\n      await gate.query(\"rollback\").catch(() => undefined);\n      gate.release();\n    }\n    expect(ran.result?.allergyFailures).toEqual([{ copy: \"layouts\", layouts: 1, failedStates: [\"55P03\"] }]);\n    const recorded = async (id: string) => (await auditRows(id)).filter((row) => row.action === \"retention.allergy_note_failed\").map((row) => row.metadata);\n    expect(await recorded(noted.configId)).toEqual([{ copy: \"layouts\", sqlState: \"55P03\" }]);\n    expect(await recorded(piecesOnly.configId)).toEqual([]);\n    expect((await nextNight()).allergyFailures).toEqual([]);\n  });\n\n  it(\"says on a dry run which allergy copy could not be counted, and writes nothing for it, not even its failure row\", async () => {\n    await nextNight();\n    const f = await layout({ events: [daysBefore(DIETARY_NOTE_DAYS_AFTER_EVENT + 1)] });\n    const watched = watchedPool({ reads: [], writes: [] }, (text) => text.startsWith(\"select\") && text.includes('\"configurations\".\"id\" in ('));\n    try {\n      const rehearsal = await removeLapsedDietaryNotes(drizzle(watched, { schema }), { now: NOW, dryRun: true });\n      expect(rehearsal).toMatchObject({ dryRun: true, layouts: 0, sheets: 1, allergyFailures: [{ copy: \"layouts\", layouts: 1, failedStates: [\"57014\"] }] });\n      expect(JSON.stringify(rehearsal)).not.toContain(\"SECRET\");\n    } finally {\n      await watched.end();\n    }\n    expect((await stored(f)).config.metadata).toEqual(metadataWith(NOTE));\n    expect(await auditRows(f.configId)).toEqual([]);\n    expect((await nextNight()).allergyFailures).toEqual([]);\n  });\n\n  it(\"has the allergy note off every layout nobody holds before it waits for a piece note, when the first try failed\", async () => {\n    await nextNight();\n    const held = await layout({ events: [daysBefore(DIETARY_NOTE_DAYS_AFTER_EVENT + 1)] });\n    const beside = await layout({ events: [daysBefore(DIETARY_NOTE_DAYS_AFTER_EVENT + 1)] });\n    const copies = await pieceNotes(beside, \"SECRET-SECOND-TRY seat 1\");\n    const gate = await pool.connect();\n    const passes: Promise<unknown>[] = [];\n    try {\n      await gate.query(\"begin\");\n      await gate.query(\"select id from configurations where id = $1 for no key update\", [held.configId]);\n      await gate.query(\"select id from action_log where id = $1 for update\", [copies.logId]);\n      const pass = removeLapsedDietaryNotes(db, { now: NOW, lockTimeoutMs: 1000 });\n      passes.push(pass);\n      // The layouts' statement waits for the held one, then that layout alone; after that a piece note is waited for.\n      await lockWaits(1, 'from \"action_log\"');\n      const near = await stored(beside);\n      expect({ layout: near.config.metadata, sheet: near.sheet.payload }).toEqual({ layout: metadataWith(\"\"), sheet: metadataWith(\"\") });\n      await gate.query(\"commit\");\n      expect(await pass).toMatchObject({ allergyFailures: [{ copy: \"layouts\", layouts: 1, failedStates: [\"55P03\"] }], pieceNotes: { failed: 0 } });\n    } finally {\n      await gate.query(\"rollback\").catch(() => undefined);\n      gate.release();\n      await Promise.allSettled(passes);\n    }\n    expect((await nextNight()).allergyFailures).toEqual([]);\n    expect((await stored(held)).config.metadata).toEqual(metadataWith(\"\"));\n  });\n\n  it(\"rewrites and counts a layout's revisions and sheets once when two passes first meet at its saved revisions\", async () => {\n"
+      }
+    ]
+  },
+  "correction-with-its-cases": {
+    "what": "a correction, not a fault: the second try only where the note is, the three cases, and the answer read with care",
+    "edits": [
+      {
+        "file": "packages/api/src/services/dietary-retention.ts",
+        "from": "/** The layouts whose notes have outlived their purpose at `now` and that\n *  still hold one: the allergy note, or a piece's note in any of its copies. */\nasync function lapsedLayoutIds(db: Database, now: Date): Promise<readonly string[]> {\n",
+        "to": "/** A layout whose notes have outlived their purpose, and whether its own copy\n *  of the allergy note, and its event sheets' copies, still hold it. */\ninterface LapsedLayout {\n  readonly id: string;\n  readonly layouts: boolean;\n  readonly sheets: boolean;\n}\n\n/** The layouts whose notes have outlived their purpose at `now` and that\n *  still hold one: the allergy note, or a piece's note in any of its copies. */\nasync function lapsedLayouts(db: Database, now: Date): Promise<readonly LapsedLayout[]> {\n"
+      },
+      {
+        "file": "packages/api/src/services/dietary-retention.ts",
+        "from": "  const rows = await db\n    .select({ id: configurations.id })\n    .from(configurations)\n",
+        "to": "  const onSheets = sql`exists (\n    select 1 from ${configurationSheetSnapshots}\n    where ${configurationSheetSnapshots.configurationId} = ${outerColumn(configurations.id)}\n      and ${hasNote(configurationSheetSnapshots.payload)}\n  )`;\n  return await db\n    .select({ id: configurations.id, layouts: sql<boolean>`${hasNote(configurations.metadata)}`, sheets: sql<boolean>`${onSheets}` })\n    .from(configurations)\n"
+      },
+      {
+        "file": "packages/api/src/services/dietary-retention.ts",
+        "from": "        or exists (\n          select 1 from ${configurationSheetSnapshots}\n          where ${configurationSheetSnapshots.configurationId} = ${outerColumn(configurations.id)}\n            and ${hasNote(configurationSheetSnapshots.payload)}\n        )\n",
+        "to": "        or ${onSheets}\n"
+      },
+      {
+        "file": "packages/api/src/services/dietary-retention.ts",
+        "from": "    ));\n  return rows.map((row) => row.id);\n}\n",
+        "to": "    ));\n}\n"
+      },
+      {
+        "file": "packages/api/src/services/dietary-retention.ts",
+        "from": "  const ids = await lapsedLayoutIds(db, now);\n",
+        "to": "  const lapsed = await lapsedLayouts(db, now);\n  const ids = lapsed.map((layout) => layout.id);\n"
+      },
+      {
+        "file": "packages/api/src/services/dietary-retention.ts",
+        "from": "    for (const layoutId of ids) {\n",
+        "to": "    // Only the layouts that held this copy when they were listed. A cause common\n    // to all (a lock on the table) stops the statement of a layout without the\n    // note too, and that layout kept nothing.\n    for (const { id: layoutId } of lapsed.filter((layout) => layout[copy])) {\n"
+      },
+      {
+        "file": "packages/api/src/__tests__/dietary-retention-errors.test.ts",
+        "from": "    select: () => chain([{ id: \"00000000-0000-4000-8000-000000000001\" }]),\n",
+        "to": "    select: () => chain([{ id: \"00000000-0000-4000-8000-000000000001\", layouts: true, sheets: true }]),\n"
+      },
+      {
+        "file": "packages/api/src/__tests__/dietary-retention-postgres.test.ts",
+        "from": "  /** Wait until `count` connections of this suite are waiting on a lock. */\n  async function lockWaits(count: number): Promise<void> {\n",
+        "to": "  /** Wait until `count` connections of this suite are waiting on a lock, each in a statement that holds `words`. */\n  async function lockWaits(count: number, words = \"\"): Promise<void> {\n"
+      },
+      {
+        "file": "packages/api/src/__tests__/dietary-retention-postgres.test.ts",
+        "from": "where application_name = $1 and wait_event_type = 'Lock'\", [APP_NAME]);\n",
+        "to": "where application_name = $1 and wait_event_type = 'Lock' and position($2 in query) > 0\", [APP_NAME, words]);\n"
+      },
+      {
+        "file": "packages/api/src/__tests__/dietary-retention-postgres.test.ts",
+        "from": "  it(\"rewrites and counts a layout's revisions and sheets once when two passes first meet at its saved revisions\", async () => {\n",
+        "to": "  it(\"says only the layouts that held the note when one cause stops every layout's allergy statement\", async () => {\n    await nextNight();\n    const noted = await layout({ events: [daysBefore(DIETARY_NOTE_DAYS_AFTER_EVENT + 1)] });\n    const piecesOnly = await layout({ events: [daysBefore(DIETARY_NOTE_DAYS_AFTER_EVENT + 1)] });\n    await pieceNotes(piecesOnly, \"SECRET-ONE-CAUSE seat 1\");\n    await db.update(schema.configurations).set({ metadata: metadataWith(\"\") }).where(eq(schema.configurations.id, piecesOnly.configId));\n    const gate = await pool.connect();\n    const ran: { result: Awaited<ReturnType<typeof removeLapsedDietaryNotes>> | null } = { result: null };\n    try {\n      await gate.query(\"begin\");\n      // As building an index holds the table: every layout's statement waits for it, whatever the layout holds.\n      await gate.query(\"lock table configurations in share mode\");\n      ran.result = await removeLapsedDietaryNotes(db, { now: NOW, lockTimeoutMs: 200 });\n    } finally {\n      await gate.query(\"rollback\").catch(() => undefined);\n      gate.release();\n    }\n    expect(ran.result?.allergyFailures).toEqual([{ copy: \"layouts\", layouts: 1, failedStates: [\"55P03\"] }]);\n    const recorded = async (id: string) => (await auditRows(id)).filter((row) => row.action === \"retention.allergy_note_failed\").map((row) => row.metadata);\n    expect(await recorded(noted.configId)).toEqual([{ copy: \"layouts\", sqlState: \"55P03\" }]);\n    expect(await recorded(piecesOnly.configId)).toEqual([]);\n    expect((await nextNight()).allergyFailures).toEqual([]);\n  });\n\n  it(\"says on a dry run which allergy copy could not be counted, and writes nothing for it, not even its failure row\", async () => {\n    await nextNight();\n    const f = await layout({ events: [daysBefore(DIETARY_NOTE_DAYS_AFTER_EVENT + 1)] });\n    const watched = watchedPool({ reads: [], writes: [] }, (text) => text.startsWith(\"select\") && text.includes('\"configurations\".\"id\" in ('));\n    try {\n      const rehearsal = await removeLapsedDietaryNotes(drizzle(watched, { schema }), { now: NOW, dryRun: true });\n      expect(rehearsal).toMatchObject({ dryRun: true, layouts: 0, sheets: 1, allergyFailures: [{ copy: \"layouts\", layouts: 1, failedStates: [\"57014\"] }] });\n      expect(JSON.stringify(rehearsal)).not.toContain(\"SECRET\");\n    } finally {\n      await watched.end();\n    }\n    expect((await stored(f)).config.metadata).toEqual(metadataWith(NOTE));\n    expect(await auditRows(f.configId)).toEqual([]);\n    expect((await nextNight()).allergyFailures).toEqual([]);\n  });\n\n  it(\"has the allergy note off every layout nobody holds before it waits for a piece note, when the first try failed\", async () => {\n    await nextNight();\n    const held = await layout({ events: [daysBefore(DIETARY_NOTE_DAYS_AFTER_EVENT + 1)] });\n    const beside = await layout({ events: [daysBefore(DIETARY_NOTE_DAYS_AFTER_EVENT + 1)] });\n    const copies = await pieceNotes(beside, \"SECRET-SECOND-TRY seat 1\");\n    const gate = await pool.connect();\n    const passes: Promise<unknown>[] = [];\n    try {\n      await gate.query(\"begin\");\n      await gate.query(\"select id from configurations where id = $1 for no key update\", [held.configId]);\n      await gate.query(\"select id from action_log where id = $1 for update\", [copies.logId]);\n      const pass = removeLapsedDietaryNotes(db, { now: NOW, lockTimeoutMs: 1000 });\n      passes.push(pass);\n      // The layouts' statement waits for the held one, then that layout alone; after that a piece note is waited for.\n      await lockWaits(1, 'from \"action_log\"');\n      const near = await stored(beside);\n      expect({ layout: near.config.metadata, sheet: near.sheet.payload }).toEqual({ layout: metadataWith(\"\"), sheet: metadataWith(\"\") });\n      await gate.query(\"commit\");\n      expect(await pass).toMatchObject({ allergyFailures: [{ copy: \"layouts\", layouts: 1, failedStates: [\"55P03\"] }], pieceNotes: { failed: 0 } });\n    } finally {\n      await gate.query(\"rollback\").catch(() => undefined);\n      gate.release();\n      await Promise.allSettled(passes);\n    }\n    expect((await nextNight()).allergyFailures).toEqual([]);\n    expect((await stored(held)).config.metadata).toEqual(metadataWith(\"\"));\n  });\n\n  it(\"rewrites and counts a layout's revisions and sheets once when two passes first meet at its saved revisions\", async () => {\n"
+      },
+      {
+        "file": "packages/api/src/__tests__/dietary-retention-postgres.test.ts",
+        "from": "      const body = res.json<{ data: { message: string } }>();\n      answered.message = body.data.message;\n      answered.data = body.data;\n",
+        "to": "      // A clean-up that fails answers without data; the lines below then say what is missing.\n      const body = res.json<{ data?: { message: string } }>();\n      answered.message = body.data?.message ?? \"\";\n      answered.data = body.data;\n"
+      }
+    ]
+  },
+  "cases-beside-a-row-on-a-rehearsal": {
+    "what": "the corrected tree with its cases, and a rehearsal that writes the audit row of a layout that kept its note",
+    "edits": [
+      {
+        "file": "packages/api/src/services/dietary-retention.ts",
+        "from": "/** The layouts whose notes have outlived their purpose at `now` and that\n *  still hold one: the allergy note, or a piece's note in any of its copies. */\nasync function lapsedLayoutIds(db: Database, now: Date): Promise<readonly string[]> {\n",
+        "to": "/** A layout whose notes have outlived their purpose, and whether its own copy\n *  of the allergy note, and its event sheets' copies, still hold it. */\ninterface LapsedLayout {\n  readonly id: string;\n  readonly layouts: boolean;\n  readonly sheets: boolean;\n}\n\n/** The layouts whose notes have outlived their purpose at `now` and that\n *  still hold one: the allergy note, or a piece's note in any of its copies. */\nasync function lapsedLayouts(db: Database, now: Date): Promise<readonly LapsedLayout[]> {\n"
+      },
+      {
+        "file": "packages/api/src/services/dietary-retention.ts",
+        "from": "  const rows = await db\n    .select({ id: configurations.id })\n    .from(configurations)\n",
+        "to": "  const onSheets = sql`exists (\n    select 1 from ${configurationSheetSnapshots}\n    where ${configurationSheetSnapshots.configurationId} = ${outerColumn(configurations.id)}\n      and ${hasNote(configurationSheetSnapshots.payload)}\n  )`;\n  return await db\n    .select({ id: configurations.id, layouts: sql<boolean>`${hasNote(configurations.metadata)}`, sheets: sql<boolean>`${onSheets}` })\n    .from(configurations)\n"
+      },
+      {
+        "file": "packages/api/src/services/dietary-retention.ts",
+        "from": "        or exists (\n          select 1 from ${configurationSheetSnapshots}\n          where ${configurationSheetSnapshots.configurationId} = ${outerColumn(configurations.id)}\n            and ${hasNote(configurationSheetSnapshots.payload)}\n        )\n",
+        "to": "        or ${onSheets}\n"
+      },
+      {
+        "file": "packages/api/src/services/dietary-retention.ts",
+        "from": "    ));\n  return rows.map((row) => row.id);\n}\n",
+        "to": "    ));\n}\n"
+      },
+      {
+        "file": "packages/api/src/services/dietary-retention.ts",
+        "from": "  const ids = await lapsedLayoutIds(db, now);\n",
+        "to": "  const lapsed = await lapsedLayouts(db, now);\n  const ids = lapsed.map((layout) => layout.id);\n"
+      },
+      {
+        "file": "packages/api/src/services/dietary-retention.ts",
+        "from": "    for (const layoutId of ids) {\n",
+        "to": "    // Only the layouts that held this copy when they were listed. A cause common\n    // to all (a lock on the table) stops the statement of a layout without the\n    // note too, and that layout kept nothing.\n    for (const { id: layoutId } of lapsed.filter((layout) => layout[copy])) {\n"
+      },
+      {
+        "file": "packages/api/src/__tests__/dietary-retention-errors.test.ts",
+        "from": "    select: () => chain([{ id: \"00000000-0000-4000-8000-000000000001\" }]),\n",
+        "to": "    select: () => chain([{ id: \"00000000-0000-4000-8000-000000000001\", layouts: true, sheets: true }]),\n"
+      },
+      {
+        "file": "packages/api/src/__tests__/dietary-retention-postgres.test.ts",
+        "from": "  /** Wait until `count` connections of this suite are waiting on a lock. */\n  async function lockWaits(count: number): Promise<void> {\n",
+        "to": "  /** Wait until `count` connections of this suite are waiting on a lock, each in a statement that holds `words`. */\n  async function lockWaits(count: number, words = \"\"): Promise<void> {\n"
+      },
+      {
+        "file": "packages/api/src/__tests__/dietary-retention-postgres.test.ts",
+        "from": "where application_name = $1 and wait_event_type = 'Lock'\", [APP_NAME]);\n",
+        "to": "where application_name = $1 and wait_event_type = 'Lock' and position($2 in query) > 0\", [APP_NAME, words]);\n"
+      },
+      {
+        "file": "packages/api/src/__tests__/dietary-retention-postgres.test.ts",
+        "from": "  it(\"rewrites and counts a layout's revisions and sheets once when two passes first meet at its saved revisions\", async () => {\n",
+        "to": "  it(\"says only the layouts that held the note when one cause stops every layout's allergy statement\", async () => {\n    await nextNight();\n    const noted = await layout({ events: [daysBefore(DIETARY_NOTE_DAYS_AFTER_EVENT + 1)] });\n    const piecesOnly = await layout({ events: [daysBefore(DIETARY_NOTE_DAYS_AFTER_EVENT + 1)] });\n    await pieceNotes(piecesOnly, \"SECRET-ONE-CAUSE seat 1\");\n    await db.update(schema.configurations).set({ metadata: metadataWith(\"\") }).where(eq(schema.configurations.id, piecesOnly.configId));\n    const gate = await pool.connect();\n    const ran: { result: Awaited<ReturnType<typeof removeLapsedDietaryNotes>> | null } = { result: null };\n    try {\n      await gate.query(\"begin\");\n      // As building an index holds the table: every layout's statement waits for it, whatever the layout holds.\n      await gate.query(\"lock table configurations in share mode\");\n      ran.result = await removeLapsedDietaryNotes(db, { now: NOW, lockTimeoutMs: 200 });\n    } finally {\n      await gate.query(\"rollback\").catch(() => undefined);\n      gate.release();\n    }\n    expect(ran.result?.allergyFailures).toEqual([{ copy: \"layouts\", layouts: 1, failedStates: [\"55P03\"] }]);\n    const recorded = async (id: string) => (await auditRows(id)).filter((row) => row.action === \"retention.allergy_note_failed\").map((row) => row.metadata);\n    expect(await recorded(noted.configId)).toEqual([{ copy: \"layouts\", sqlState: \"55P03\" }]);\n    expect(await recorded(piecesOnly.configId)).toEqual([]);\n    expect((await nextNight()).allergyFailures).toEqual([]);\n  });\n\n  it(\"says on a dry run which allergy copy could not be counted, and writes nothing for it, not even its failure row\", async () => {\n    await nextNight();\n    const f = await layout({ events: [daysBefore(DIETARY_NOTE_DAYS_AFTER_EVENT + 1)] });\n    const watched = watchedPool({ reads: [], writes: [] }, (text) => text.startsWith(\"select\") && text.includes('\"configurations\".\"id\" in ('));\n    try {\n      const rehearsal = await removeLapsedDietaryNotes(drizzle(watched, { schema }), { now: NOW, dryRun: true });\n      expect(rehearsal).toMatchObject({ dryRun: true, layouts: 0, sheets: 1, allergyFailures: [{ copy: \"layouts\", layouts: 1, failedStates: [\"57014\"] }] });\n      expect(JSON.stringify(rehearsal)).not.toContain(\"SECRET\");\n    } finally {\n      await watched.end();\n    }\n    expect((await stored(f)).config.metadata).toEqual(metadataWith(NOTE));\n    expect(await auditRows(f.configId)).toEqual([]);\n    expect((await nextNight()).allergyFailures).toEqual([]);\n  });\n\n  it(\"has the allergy note off every layout nobody holds before it waits for a piece note, when the first try failed\", async () => {\n    await nextNight();\n    const held = await layout({ events: [daysBefore(DIETARY_NOTE_DAYS_AFTER_EVENT + 1)] });\n    const beside = await layout({ events: [daysBefore(DIETARY_NOTE_DAYS_AFTER_EVENT + 1)] });\n    const copies = await pieceNotes(beside, \"SECRET-SECOND-TRY seat 1\");\n    const gate = await pool.connect();\n    const passes: Promise<unknown>[] = [];\n    try {\n      await gate.query(\"begin\");\n      await gate.query(\"select id from configurations where id = $1 for no key update\", [held.configId]);\n      await gate.query(\"select id from action_log where id = $1 for update\", [copies.logId]);\n      const pass = removeLapsedDietaryNotes(db, { now: NOW, lockTimeoutMs: 1000 });\n      passes.push(pass);\n      // The layouts' statement waits for the held one, then that layout alone; after that a piece note is waited for.\n      await lockWaits(1, 'from \"action_log\"');\n      const near = await stored(beside);\n      expect({ layout: near.config.metadata, sheet: near.sheet.payload }).toEqual({ layout: metadataWith(\"\"), sheet: metadataWith(\"\") });\n      await gate.query(\"commit\");\n      expect(await pass).toMatchObject({ allergyFailures: [{ copy: \"layouts\", layouts: 1, failedStates: [\"55P03\"] }], pieceNotes: { failed: 0 } });\n    } finally {\n      await gate.query(\"rollback\").catch(() => undefined);\n      gate.release();\n      await Promise.allSettled(passes);\n    }\n    expect((await nextNight()).allergyFailures).toEqual([]);\n    expect((await stored(held)).config.metadata).toEqual(metadataWith(\"\"));\n  });\n\n  it(\"rewrites and counts a layout's revisions and sheets once when two passes first meet at its saved revisions\", async () => {\n"
+      },
+      {
+        "file": "packages/api/src/__tests__/dietary-retention-postgres.test.ts",
+        "from": "      const body = res.json<{ data: { message: string } }>();\n      answered.message = body.data.message;\n      answered.data = body.data;\n",
+        "to": "      // A clean-up that fails answers without data; the lines below then say what is missing.\n      const body = res.json<{ data?: { message: string } }>();\n      answered.message = body.data?.message ?? \"\";\n      answered.data = body.data;\n"
+      },
+      {
+        "file": "packages/api/src/services/dietary-retention.ts",
+        "from": "      if (!dryRun) await recordAllergyFailure(db, layoutId, copy, one.sqlState);\n",
+        "to": "      await recordAllergyFailure(db, layoutId, copy, one.sqlState);\n"
+      }
+    ]
+  },
+  "cases-beside-a-late-second-try": {
+    "what": "the corrected tree with its cases, and the piece notes removed before the second try",
+    "edits": [
+      {
+        "file": "packages/api/src/services/dietary-retention.ts",
+        "from": "/** The layouts whose notes have outlived their purpose at `now` and that\n *  still hold one: the allergy note, or a piece's note in any of its copies. */\nasync function lapsedLayoutIds(db: Database, now: Date): Promise<readonly string[]> {\n",
+        "to": "/** A layout whose notes have outlived their purpose, and whether its own copy\n *  of the allergy note, and its event sheets' copies, still hold it. */\ninterface LapsedLayout {\n  readonly id: string;\n  readonly layouts: boolean;\n  readonly sheets: boolean;\n}\n\n/** The layouts whose notes have outlived their purpose at `now` and that\n *  still hold one: the allergy note, or a piece's note in any of its copies. */\nasync function lapsedLayouts(db: Database, now: Date): Promise<readonly LapsedLayout[]> {\n"
+      },
+      {
+        "file": "packages/api/src/services/dietary-retention.ts",
+        "from": "  const rows = await db\n    .select({ id: configurations.id })\n    .from(configurations)\n",
+        "to": "  const onSheets = sql`exists (\n    select 1 from ${configurationSheetSnapshots}\n    where ${configurationSheetSnapshots.configurationId} = ${outerColumn(configurations.id)}\n      and ${hasNote(configurationSheetSnapshots.payload)}\n  )`;\n  return await db\n    .select({ id: configurations.id, layouts: sql<boolean>`${hasNote(configurations.metadata)}`, sheets: sql<boolean>`${onSheets}` })\n    .from(configurations)\n"
+      },
+      {
+        "file": "packages/api/src/services/dietary-retention.ts",
+        "from": "        or exists (\n          select 1 from ${configurationSheetSnapshots}\n          where ${configurationSheetSnapshots.configurationId} = ${outerColumn(configurations.id)}\n            and ${hasNote(configurationSheetSnapshots.payload)}\n        )\n",
+        "to": "        or ${onSheets}\n"
+      },
+      {
+        "file": "packages/api/src/services/dietary-retention.ts",
+        "from": "    ));\n  return rows.map((row) => row.id);\n}\n",
+        "to": "    ));\n}\n"
+      },
+      {
+        "file": "packages/api/src/services/dietary-retention.ts",
+        "from": "  const ids = await lapsedLayoutIds(db, now);\n",
+        "to": "  const lapsed = await lapsedLayouts(db, now);\n  const ids = lapsed.map((layout) => layout.id);\n"
+      },
+      {
+        "file": "packages/api/src/services/dietary-retention.ts",
+        "from": "    for (const layoutId of ids) {\n",
+        "to": "    // Only the layouts that held this copy when they were listed. A cause common\n    // to all (a lock on the table) stops the statement of a layout without the\n    // note too, and that layout kept nothing.\n    for (const { id: layoutId } of lapsed.filter((layout) => layout[copy])) {\n"
+      },
+      {
+        "file": "packages/api/src/__tests__/dietary-retention-errors.test.ts",
+        "from": "    select: () => chain([{ id: \"00000000-0000-4000-8000-000000000001\" }]),\n",
+        "to": "    select: () => chain([{ id: \"00000000-0000-4000-8000-000000000001\", layouts: true, sheets: true }]),\n"
+      },
+      {
+        "file": "packages/api/src/__tests__/dietary-retention-postgres.test.ts",
+        "from": "  /** Wait until `count` connections of this suite are waiting on a lock. */\n  async function lockWaits(count: number): Promise<void> {\n",
+        "to": "  /** Wait until `count` connections of this suite are waiting on a lock, each in a statement that holds `words`. */\n  async function lockWaits(count: number, words = \"\"): Promise<void> {\n"
+      },
+      {
+        "file": "packages/api/src/__tests__/dietary-retention-postgres.test.ts",
+        "from": "where application_name = $1 and wait_event_type = 'Lock'\", [APP_NAME]);\n",
+        "to": "where application_name = $1 and wait_event_type = 'Lock' and position($2 in query) > 0\", [APP_NAME, words]);\n"
+      },
+      {
+        "file": "packages/api/src/__tests__/dietary-retention-postgres.test.ts",
+        "from": "  it(\"rewrites and counts a layout's revisions and sheets once when two passes first meet at its saved revisions\", async () => {\n",
+        "to": "  it(\"says only the layouts that held the note when one cause stops every layout's allergy statement\", async () => {\n    await nextNight();\n    const noted = await layout({ events: [daysBefore(DIETARY_NOTE_DAYS_AFTER_EVENT + 1)] });\n    const piecesOnly = await layout({ events: [daysBefore(DIETARY_NOTE_DAYS_AFTER_EVENT + 1)] });\n    await pieceNotes(piecesOnly, \"SECRET-ONE-CAUSE seat 1\");\n    await db.update(schema.configurations).set({ metadata: metadataWith(\"\") }).where(eq(schema.configurations.id, piecesOnly.configId));\n    const gate = await pool.connect();\n    const ran: { result: Awaited<ReturnType<typeof removeLapsedDietaryNotes>> | null } = { result: null };\n    try {\n      await gate.query(\"begin\");\n      // As building an index holds the table: every layout's statement waits for it, whatever the layout holds.\n      await gate.query(\"lock table configurations in share mode\");\n      ran.result = await removeLapsedDietaryNotes(db, { now: NOW, lockTimeoutMs: 200 });\n    } finally {\n      await gate.query(\"rollback\").catch(() => undefined);\n      gate.release();\n    }\n    expect(ran.result?.allergyFailures).toEqual([{ copy: \"layouts\", layouts: 1, failedStates: [\"55P03\"] }]);\n    const recorded = async (id: string) => (await auditRows(id)).filter((row) => row.action === \"retention.allergy_note_failed\").map((row) => row.metadata);\n    expect(await recorded(noted.configId)).toEqual([{ copy: \"layouts\", sqlState: \"55P03\" }]);\n    expect(await recorded(piecesOnly.configId)).toEqual([]);\n    expect((await nextNight()).allergyFailures).toEqual([]);\n  });\n\n  it(\"says on a dry run which allergy copy could not be counted, and writes nothing for it, not even its failure row\", async () => {\n    await nextNight();\n    const f = await layout({ events: [daysBefore(DIETARY_NOTE_DAYS_AFTER_EVENT + 1)] });\n    const watched = watchedPool({ reads: [], writes: [] }, (text) => text.startsWith(\"select\") && text.includes('\"configurations\".\"id\" in ('));\n    try {\n      const rehearsal = await removeLapsedDietaryNotes(drizzle(watched, { schema }), { now: NOW, dryRun: true });\n      expect(rehearsal).toMatchObject({ dryRun: true, layouts: 0, sheets: 1, allergyFailures: [{ copy: \"layouts\", layouts: 1, failedStates: [\"57014\"] }] });\n      expect(JSON.stringify(rehearsal)).not.toContain(\"SECRET\");\n    } finally {\n      await watched.end();\n    }\n    expect((await stored(f)).config.metadata).toEqual(metadataWith(NOTE));\n    expect(await auditRows(f.configId)).toEqual([]);\n    expect((await nextNight()).allergyFailures).toEqual([]);\n  });\n\n  it(\"has the allergy note off every layout nobody holds before it waits for a piece note, when the first try failed\", async () => {\n    await nextNight();\n    const held = await layout({ events: [daysBefore(DIETARY_NOTE_DAYS_AFTER_EVENT + 1)] });\n    const beside = await layout({ events: [daysBefore(DIETARY_NOTE_DAYS_AFTER_EVENT + 1)] });\n    const copies = await pieceNotes(beside, \"SECRET-SECOND-TRY seat 1\");\n    const gate = await pool.connect();\n    const passes: Promise<unknown>[] = [];\n    try {\n      await gate.query(\"begin\");\n      await gate.query(\"select id from configurations where id = $1 for no key update\", [held.configId]);\n      await gate.query(\"select id from action_log where id = $1 for update\", [copies.logId]);\n      const pass = removeLapsedDietaryNotes(db, { now: NOW, lockTimeoutMs: 1000 });\n      passes.push(pass);\n      // The layouts' statement waits for the held one, then that layout alone; after that a piece note is waited for.\n      await lockWaits(1, 'from \"action_log\"');\n      const near = await stored(beside);\n      expect({ layout: near.config.metadata, sheet: near.sheet.payload }).toEqual({ layout: metadataWith(\"\"), sheet: metadataWith(\"\") });\n      await gate.query(\"commit\");\n      expect(await pass).toMatchObject({ allergyFailures: [{ copy: \"layouts\", layouts: 1, failedStates: [\"55P03\"] }], pieceNotes: { failed: 0 } });\n    } finally {\n      await gate.query(\"rollback\").catch(() => undefined);\n      gate.release();\n      await Promise.allSettled(passes);\n    }\n    expect((await nextNight()).allergyFailures).toEqual([]);\n    expect((await stored(held)).config.metadata).toEqual(metadataWith(\"\"));\n  });\n\n  it(\"rewrites and counts a layout's revisions and sheets once when two passes first meet at its saved revisions\", async () => {\n"
+      },
+      {
+        "file": "packages/api/src/__tests__/dietary-retention-postgres.test.ts",
+        "from": "      const body = res.json<{ data: { message: string } }>();\n      answered.message = body.data.message;\n      answered.data = body.data;\n",
+        "to": "      // A clean-up that fails answers without data; the lines below then say what is missing.\n      const body = res.json<{ data?: { message: string } }>();\n      answered.message = body.data?.message ?? \"\";\n      answered.data = body.data;\n"
+      },
+      {
+        "file": "packages/api/src/services/dietary-retention.ts",
+        "from": "  const allergyFailures: AllergyNoteFailure[] = [];\n",
+        "to": "  const allergyFailures: AllergyNoteFailure[] = [];\n  const early: { pieces: PieceNotePass | null } = { pieces: null };\n  const piecesOnce = async (): Promise<PieceNotePass> => (early.pieces ??= await pieceNotesOf(db, ids, dryRun, lockTimeoutMs));\n"
+      },
+      {
+        "file": "packages/api/src/services/dietary-retention.ts",
+        "from": "    if (\"count\" in all) return all.count;\n",
+        "to": "    if (\"count\" in all) return all.count;\n    await piecesOnce();\n"
+      },
+      {
+        "file": "packages/api/src/services/dietary-retention.ts",
+        "from": "  const pieceNotes = await pieceNotesOf(db, ids, dryRun, lockTimeoutMs);\n",
+        "to": "  const pieceNotes = await piecesOnce();\n"
+      }
+    ]
+  }
+}

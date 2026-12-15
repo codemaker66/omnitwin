@@ -2,15 +2,14 @@
 # OMNITWIN — Scheduled Cleanup
 # =============================================================================
 # Scheduled daily for 02:00 UTC. That is the schedule, not when it runs:
-# GitHub started the 20 runs to 14 December 2026 between 02:52 and 23:53 UTC,
-# most of them in the working day, so check the workflow's runs, not the
-# clock. It removes:
+# GitHub started the last 20 runs between 02:52 and 23:53 UTC, most of them in
+# the working day, so check the workflow's runs, not the clock. It removes:
 #   1. Stale preview configurations (unclaimed, >72h old, no enquiry)
 #   2. Orphaned file rows (loadout context, >24h old, no photo link)
-#   3. Guests' allergy notes past their retention (30 days after the event,
-#      as the privacy policy promises), from layouts, event sheets and logged
-#      changes; then the planners' notes on single pieces, one layout at a
-#      time
+#   3. Guests' allergy notes past their retention (30 days after the event),
+#      from layouts, event sheets and logged changes; then the planners'
+#      notes on single pieces, one layout at a time, as the privacy policy
+#      promises
 #   4. Remembered allergy notes unused for the period the client agreed to
 #   5. People and lone enquiries 24 months after our last contact, as the
 #      privacy page promises (services/people-retention.ts): erased, at most

@@ -57,8 +57,7 @@ measurement at the next drill.
   deferred numbers in the recovery record. The last run must also show **`data.dietaryNotes.allergyFailures`
   empty and `data.dietaryNotes.pieceNotes.failed` at 0** (and `data.people.failed` at 0 while the 24-month pass is
   on). An allergy failure names the copy that kept the guests' note (`layouts`, `sheets` or `actionLog`, the logged
-  changes) and on how many layouts; the logged changes go in one statement for every layout, so that failure has no
-  layout to count or name. A piece-note failure counts the layouts that kept their piece notes. The message
+  changes) and on how many layouts; a piece-note failure counts the layouts that kept their piece notes. The message
   says each by its count and SQLSTATE, the audit log names each layout (`retention.allergy_note_failed` with the
   copy, `retention.piece_notes_failed`), and every other layout and copy was cleared: run it again once the cause is
   cleared. A 500 from the route means a pass could not run at all (for the notes, the due layouts could not be

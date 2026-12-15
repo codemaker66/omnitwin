@@ -113,14 +113,14 @@ export const PIECE_NOTE_WRITE_CHARS = 2_000_000;
 
 /**
  * How long a statement of the retention pass waits for a row another writer
- * holds before it fails with SQLSTATE 55P03: each allergy statement (the
- * layouts' and the sheets' run again one layout at a time when they fail, so a
- * held row keeps only its own layout's copy), and each statement of a layout's
- * transaction, which then fails that layout alone. A planner's save holds its
- * rows for milliseconds; five seconds is far longer than that, and costs the
- * night at most five seconds a wait. A second run that meets the first on a
- * layout counts that layout as failed once it has waited this long, though the
- * first run is removing its notes; the next night finds none there.
+ * holds before it fails with SQLSTATE 55P03: each allergy statement (one that
+ * fails runs again one layout at a time, so a held row keeps only its own
+ * layout's copy), and each statement of a layout's transaction, which then
+ * fails that layout alone. A planner's save holds its rows for milliseconds;
+ * five seconds is far longer than that, and costs the night at most five
+ * seconds a wait. A second run that meets the first on a layout counts that
+ * layout as failed once it has waited this long, though the first run is
+ * removing its notes; the next night finds none there.
  */
 export const RETENTION_LOCK_TIMEOUT_MS = 5000;
 

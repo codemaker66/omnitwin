@@ -8,11 +8,11 @@
 // Runs daily from .github/workflows/cleanup.yml:
 //   1. Stale preview configurations (unclaimed, >72h old, no enquiry)
 //   2. Orphaned file rows (loadout context, >24h old, no reference_photos link)
-//   3. Guests' allergy notes past their retention
-//      (DIETARY_NOTE_RETENTION.daysAfterEvent days after the event, as the
-//      privacy policy and the planner say), from layouts, event sheets and
-//      logged changes; then the planners' notes on single pieces, one layout
-//      at a time (removeLapsedDietaryNotes).
+//   3. Guests' allergy notes past their retention, from layouts, event
+//      sheets and logged changes; then the planners' notes on single pieces,
+//      one layout at a time (removeLapsedDietaryNotes): DIETARY_NOTE_RETENTION.
+//      daysAfterEvent days after the event, as the privacy policy and the
+//      planner say.
 //   4. Remembered allergy notes unused for the period the client agreed to
 //      (DIETARY_MEMORY_RETENTION). The words beside the "remember" box promise
 //      this removal.
