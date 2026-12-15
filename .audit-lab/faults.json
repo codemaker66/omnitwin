@@ -4,8 +4,8 @@
     "edits": [
       {
         "file": "packages/web/src/stores/editor-store.ts",
-        "from": "      unheardSaves().failed(going, parseRevisionConflict(refused) === null && saveMayHaveLanded(refused));\n",
-        "to": "      unheardSaves().failed(going, false);\n"
+        "from": "    unheardSaves().failed(thisSave, conflict === null\n      ? saveMayHaveLanded(err)\n      : sentTwice(conflict, thisSave, useAuthStore.getState().user?.id ?? null));\n",
+        "to": "    unheardSaves().failed(thisSave, false);\n"
       }
     ]
   },
@@ -19,8 +19,18 @@
       }
     ]
   },
+  "a-save-sent-twice-forgotten": {
+    "what": "a save the browser sent twice by itself is forgotten when its second copy is refused, though its first was stored",
+    "edits": [
+      {
+        "file": "packages/web/src/lib/unheard-save.ts",
+        "from": "  return conflict.changedBy === null || (personId !== null && conflict.changedBy.userId === personId);\n",
+        "to": "  return false;\n"
+      }
+    ]
+  },
   "the-live-read-takes-a-copy-in-unlooked": {
-    "what": "the live room's read takes a newer copy in without looking for the planner's unanswered save in it",
+    "what": "the live room's read takes a newer copy in without looking for the planner's unanswered saves in it",
     "edits": [
       {
         "file": "packages/web/src/stores/editor-store.ts",
@@ -44,68 +54,103 @@
     "edits": [
       {
         "file": "packages/web/src/stores/editor-store.ts",
-        "from": "    history: forgetHistoryIds(remapHistoryIds(s.history, idMap), dropped),\n",
-        "to": "    history: forgetHistoryIds(s.history, dropped),\n"
+        "from": "    history: remapHistoryIds(s.history, idMap),\n    selectedObjectId: s.selectedObjectId === null ? null : named(s.selectedObjectId),\n",
+        "to": "    history: s.history,\n    selectedObjectId: s.selectedObjectId === null ? null : named(s.selectedObjectId),\n"
       }
     ]
   },
   "a-change-made-since-replaced-by-the-stored-row": {
-    "what": "a piece the person moved after the save went is replaced by the stored row, so the move is lost",
+    "what": "a piece the person moved or dressed after the save went is replaced by the stored row, so what they did is lost",
     "edits": [
       {
         "file": "packages/web/src/lib/unheard-save.ts",
-        "from": "    const stored = sent !== undefined && sameObjectState(piece, sent) ? storedAsSent(sent) : null;\n",
-        "to": "    const stored = sent !== undefined ? storedAsSent(sent) : null;\n"
+        "from": "    if (sent !== undefined && row !== undefined && sameObjectState(piece, sent) && sameSavedPiece(sent, row)) return row;\n",
+        "to": "    if (sent !== undefined && row !== undefined && sameSavedPiece(sent, row)) return row;\n"
+      },
+      {
+        "file": "packages/web/src/lib/unheard-save.ts",
+        "from": "    return sameSavedPiece(piece, isFound.row) ? isFound.row : { ...piece, id: isFound.row.id };\n",
+        "to": "    return isFound.row;\n"
       }
     ]
   },
   "a-piece-taken-away-since-confirmed-as-never-stored": {
-    "what": "the confirmed document stays the one before the save, so a piece the save stored and the person took away since is never removed on the server",
+    "what": "the confirmed document leaves out what the person took away since the save, so its stored row is never removed",
     "edits": [
       {
         "file": "packages/web/src/lib/unheard-save.ts",
-        "from": "  const base = copy.revision === held.revision + 1\n    ? copy.objects\n",
-        "to": "  const base = copy.revision === held.revision + 1\n    ? held.base\n"
+        "from": "  return { objects, base: copy.objects };\n",
+        "to": "  return { objects, base: copy.objects.filter((object) => objects.some((kept) => kept.id === object.id)) };\n"
       }
     ]
   },
-  "a-piece-changed-by-a-colleague-kept-as-new": {
-    "what": "a piece of the save that a colleague moved or removed since stays in the document as new work, beside its row or after its removal",
+  "one-found-piece-drops-the-rest-of-the-save": {
+    "what": "one piece found further on takes the whole save for landed: every other piece the person placed and still holds is dropped",
     "edits": [
       {
         "file": "packages/web/src/lib/unheard-save.ts",
-        "from": "    if (landed.changedSince.has(piece.id)) {\n      dropped.push(piece);\n      continue;\n    }\n",
+        "from": "  return { objects, base: [...base, ...[...found.values()].map((piece) => piece.row)] };\n",
+        "to": "  return { objects: found.size > 0 ? objects.filter((object) => !object.id.startsWith(\"local-\")) : objects, base: [...base, ...[...found.values()].map((piece) => piece.row)] };\n"
+      }
+    ]
+  },
+  "one-found-piece-confirms-the-whole-save": {
+    "what": "one piece found further on makes what the save sent the confirmed document, so the person's moves go back and what they took away returns",
+    "edits": [
+      {
+        "file": "packages/web/src/stores/editor-store.ts",
+        "from": "    answered = withFoundPieces(s.objects, s.baseObjects, found);\n",
+        "to": "    answered = withFoundPieces(s.objects, saves.at(-1)?.sent ?? s.baseObjects, found);\n"
+      }
+    ]
+  },
+  "found-piece-by-piece-only-further-on": {
+    "what": "one revision on, the pieces of a save that is not the copy whole are not looked for alone, so a colleague's identical table there stands beside the person's",
+    "edits": [
+      {
+        "file": "packages/web/src/stores/editor-store.ts",
+        "from": "    const found = findPlacedPieces(saves, held, server, isLocalId);\n",
+        "to": "    const found = copy.revision === held.revision + 1 ? new Map<string, never>() : findPlacedPieces(saves, held, server, isLocalId);\n"
+      }
+    ]
+  },
+  "a-piece-paired-only-by-its-latest-state": {
+    "what": "a piece is looked for only as the last unanswered save sent it, not as an earlier one did",
+    "edits": [
+      {
+        "file": "packages/web/src/lib/unheard-save.ts",
+        "from": "      sentStates.set(piece.id, [...(sentStates.get(piece.id) ?? []), piece]);\n",
+        "to": "      sentStates.set(piece.id, [piece]);\n"
+      }
+    ]
+  },
+  "no-second-look-by-kind-and-place": {
+    "what": "a piece whose row someone dressed since is not looked for by kind and place, so it stands twice on its spot",
+    "edits": [
+      {
+        "file": "packages/web/src/lib/unheard-save.ts",
+        "from": "  pass(samePlacedKind, false);\n",
         "to": ""
       }
     ]
   },
-  "a-colleague-move-taken-as-confirmed-by-the-save": {
-    "what": "a row a colleague changed after the save landed is confirmed as the save left it, so the planner's next save puts back the old place",
+  "one-of-two-notes-lost": {
+    "what": "where the stored row and the person both have a note, only the person's is kept",
     "edits": [
       {
         "file": "packages/web/src/lib/unheard-save.ts",
-        "from": "      return [storedAsSent(sent) ?? { ...sent, id: savedId(sent.id) }];\n",
-        "to": "      return [copyById.get(savedId(sent.id)) ?? { ...sent, id: savedId(sent.id) }];\n"
+        "from": "  return `${stored}\\n${own}`;\n",
+        "to": "  return own;\n"
       }
     ]
   },
-  "a-save-taken-as-landed-with-nothing-found": {
-    "what": "further on than the next revision a save counts as landed though none of its pieces is found, so its pieces are dropped",
+  "the-stored-cloth-lost": {
+    "what": "a cloth only the stored row has is not kept on the piece found by kind and place",
     "edits": [
       {
         "file": "packages/web/src/lib/unheard-save.ts",
-        "from": "newRows.length === pieces.length : placed.size > 0;\n",
-        "to": "newRows.length === pieces.length : placed.size >= 0;\n"
-      }
-    ]
-  },
-  "of-two-saves-the-one-that-placed-more-taken": {
-    "what": "between two unanswered saves that the copy shows equally, the one that placed more is taken, so a piece only it placed is dropped though it was never stored",
-    "edits": [
-      {
-        "file": "packages/web/src/lib/unheard-save.ts",
-        "from": "(placed.size === best.placed.size && pieces.length < best.pieces.length)",
-        "to": "(placed.size === best.placed.size && pieces.length > best.pieces.length)"
+        "from": "    clothed: own.clothed || row.clothed,\n    clothStyle: own.clothed ? own.clothStyle : row.clothStyle,\n",
+        "to": "    clothed: own.clothed,\n    clothStyle: own.clothStyle,\n"
       }
     ]
   },

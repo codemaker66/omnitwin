@@ -1,7 +1,8 @@
 import { ApiError } from "../api/client.js";
+import type { RevisionConflict } from "../api/configuration-conflict.js";
 import type { EditorObject } from "../stores/editor-store.js";
 import { sameObjectState } from "./layout-live/live-document.js";
-import { matchSavedLayout, pairSavedPieces, sameSavedPiece } from "./saved-layout-content.js";
+import { matchSavedLayout, pairOneToOne, samePlacedKind, sameSavedPiece } from "./saved-layout-content.js";
 
 // ---------------------------------------------------------------------------
 // A save whose answer never came.
@@ -13,16 +14,29 @@ import { matchSavedLayout, pairSavedPieces, sameSavedPiece } from "./saved-layou
 // gives up after the commit, the page is frozen as it hides), the planner
 // still holds every piece the save placed under a local id, at the old
 // revision. The next newer copy of the server's holds the same pieces under
-// the ids the server gave them. Taken in as someone else's work, each of them
-// would stand twice, in the same place, and be saved twice.
+// the ids the server gave them. Taken in as someone else's work, each would
+// stand twice on its spot, looking like one, and every count would be wrong.
 //
 // So a save that may have landed is remembered, piece by piece, until a newer
-// copy of the server's settles it. Before that copy is taken in, the pieces
-// the save placed are looked for among the copy's rows this planner was never
-// told of. Found, the save landed: its answer is taken from the copy, as if it
-// had come late, and the copy is then taken in over it by the usual rules.
-// Not found, it did not land (a newer revision exists, so it never can), and
-// its pieces are this planner's new work, as before.
+// copy of the server's settles it, and is looked for in that copy before the
+// copy is taken in:
+//
+// - The very next revision is the save when it holds the save's document
+//   whole. Its answer is then taken from the copy, as if it had come late.
+// - Otherwise each piece the remembered saves placed is looked for alone,
+//   among the copy's rows the planner was never told of, one to one: first as
+//   one of the saves sent it, then by kind and place alone (the same item at
+//   the place, turn and scale it was sent with). Found, it is that row: it
+//   takes its id, and the row is its confirmed state. Nothing else follows
+//   from it: every other piece stays the person's unsaved work, and the
+//   confirmed state of every other piece stays what it was. So nothing the
+//   person did is lost or changed. Two pieces of one kind on one spot are
+//   never meant, whoever placed them, so a colleague's piece there is taken
+//   for the person's: one stands, with both people's dressing.
+//
+// What cannot be told apart, and so remains: the save landed and, before this
+// planner read again, a colleague moved one of its pieces (then one stands at
+// each place) or removed it (then it comes back).
 // ---------------------------------------------------------------------------
 
 /**
@@ -50,6 +64,18 @@ export interface UnheardSave {
 }
 
 /**
+ * A refusal of a save that may still be that very save stored: a browser can
+ * send a request again by itself when a kept-open connection closes without an
+ * answer, and the second copy then meets the first. It is refused for a newer
+ * revision, the very one the first made, by this person or by nobody named.
+ * Every other refusal was answered before anything was stored.
+ */
+export function sentTwice(conflict: RevisionConflict, save: UnheardSave | null, personId: string | null): boolean {
+  if (save === null || conflict.currentRevision !== save.revision + 1) return false;
+  return conflict.changedBy === null || (personId !== null && conflict.changedBy.userId === personId);
+}
+
+/**
  * The open layout's saves whose answer has not come. A save is entered as it
  * goes and leaves when it is answered or refused; one that may have landed
  * stays until a newer copy of the server's settles it, or until the revision
@@ -66,8 +92,8 @@ export class UnheardSaves {
   }
 
   /** Its answer was a failure: forgotten unless the save may have landed. */
-  failed(save: UnheardSave, mayHaveLanded: boolean): void {
-    if (!mayHaveLanded) this.#saves = this.#saves.filter((one) => one !== save);
+  failed(save: UnheardSave | null, mayHaveLanded: boolean): void {
+    if (save !== null && !mayHaveLanded) this.#saves = this.#saves.filter((one) => one !== save);
   }
 
   /** Every one is settled. */
@@ -94,141 +120,186 @@ export interface HeldDocument {
   readonly base: readonly EditorObject[];
 }
 
-/** The save that landed, as the copy shows it. */
-export interface LandedSave {
+/** A save the next revision holds whole. */
+export interface SavedWhole {
   readonly save: UnheardSave;
-  /** Each piece it placed that the copy holds as it was sent: local id to the id the server gave it. */
+  /** Each piece it placed: local id to the id the server gave it. */
   readonly placed: ReadonlyMap<string, string>;
-  /** Each piece it placed (local id) that the copy no longer holds as it was sent: someone changed or removed it since. */
-  readonly changedSince: ReadonlySet<string>;
 }
 
 /**
- * Which of these saves, all sent against the revision held, the newer copy
- * shows landed; null for none.
- *
- * The copy one revision on holds the save that made it and nothing else, so
- * it is that save when it holds that document whole (matchSavedLayout). This
- * test, on its own, is for every planner, guests included: only the
- * planner's own document can meet it, or one identical to it.
- *
- * Further on, other people's saves stand between, and may have moved or
- * removed what the save placed. With `pieceByPiece`, its placed pieces are
- * looked for one to one (pairSavedPieces: two identical pieces are two) among
- * the rows the planner was never told of; one piece found means it landed,
- * for it is stored whole or not at all. One revision on, every placed piece
- * must be found and nothing else be new.
- *
- * At most one save can have landed. Each later save of a run usually holds
- * more: the one with the most pieces found is taken, and between equals the
- * one that placed fewest, so that a piece no copy shows is kept as new work
- * rather than taken for removed by someone else. A piece is never lost that
- * way; at worst one a colleague removed meanwhile comes back.
+ * The save, of those sent against the revision held, that the copy one
+ * revision on is: the copy holds its document whole (matchSavedLayout), and
+ * so nothing but it. The latest is looked at first. Null when none is, or the
+ * copy is not the next revision. This is for every planner, guests included.
  */
-export function findLandedSave(
+export function savedWhole(
   saves: readonly UnheardSave[],
   held: HeldDocument,
   copy: ServerCopy,
   isLocalId: (id: string) => boolean,
-  pieceByPiece: boolean,
-): LandedSave | null {
-  if (copy.revision <= held.revision) return null;
-  const candidates = saves.filter((save) => save.revision === held.revision);
-  const next = copy.revision === held.revision + 1;
-  if (next) {
-    for (const save of [...candidates].reverse()) {
-      const placed = matchSavedLayout(save.sent, copy.objects, isLocalId);
-      if (placed !== null) return { save, placed, changedSince: new Set<string>() };
-    }
+): SavedWhole | null {
+  if (copy.revision !== held.revision + 1) return null;
+  for (const save of [...saves].reverse()) {
+    if (save.revision !== held.revision) continue;
+    const placed = matchSavedLayout(save.sent, copy.objects, isLocalId);
+    if (placed !== null) return { save, placed };
   }
-  if (!pieceByPiece) return null;
-  const known = new Set(held.base.map((object) => object.id));
-  let best: { readonly save: UnheardSave; readonly placed: ReadonlyMap<string, string>; readonly pieces: readonly EditorObject[] } | null = null;
-  for (const save of candidates) {
-    const pieces = save.sent.filter((object) => isLocalId(object.id));
-    if (pieces.length === 0) continue;
-    const sentIds = new Set(save.sent.map((object) => object.id));
-    const newRows = copy.objects.filter((object) => !known.has(object.id) && !sentIds.has(object.id));
-    const placed = pairSavedPieces(pieces, newRows);
-    const landed = next ? placed.size === pieces.length && newRows.length === pieces.length : placed.size > 0;
-    if (!landed) continue;
-    if (best === null || placed.size > best.placed.size || (placed.size === best.placed.size && pieces.length < best.pieces.length)) {
-      best = { save, placed, pieces };
-    }
-  }
-  if (best === null) return null;
-  const found = best.placed;
-  return {
-    save: best.save,
-    placed: found,
-    changedSince: new Set(best.pieces.filter((piece) => !found.has(piece.id)).map((piece) => piece.id)),
-  };
+  return null;
 }
 
-/** The planner's document with the lost answer taken from the copy. */
-export interface AnsweredDocument {
-  /** The document now, pieces under the ids the server gave them. */
-  readonly objects: readonly EditorObject[];
-  /** What the server confirmed with that save, as far as the copy still shows it. */
-  readonly base: readonly EditorObject[];
-  /** Pieces the save placed that are taken out of the document: someone changed or removed them since, under ids the planner cannot name. */
-  readonly dropped: readonly EditorObject[];
+/** A piece a remembered save placed, found in the copy. */
+export interface FoundPiece {
+  /** The row it is. */
+  readonly row: EditorObject;
+  /** Found as one of the saves sent it; otherwise by kind and place alone. */
+  readonly asSent: boolean;
 }
 
 /**
- * The planner's document as the lost answer would have left it, before the
- * copy is taken in over it.
- *
- * Each piece the save placed takes the id the server gave it. Where the person
- * has not touched it since, it becomes the stored row itself, so nothing waits
- * to be saved for the server's rounding; where they have (moved, dressed), it
- * keeps what they did, which the next save sends as a change. A piece they
- * took away since stays away, and the next save removes its row.
- *
- * The confirmed document becomes what the save stored: the copy itself when it
- * is the next revision, and otherwise the document the save sent, with the
- * stored rows that are still as it sent them. Over that, the copy's later
- * changes by others take the pieces this person has not changed since, as
- * between any two planners.
- *
- * A placed piece the copy does not hold as it was sent was changed or removed
- * by someone since. Its row is not the planner's to name: it is taken out of
- * the document, and the copy brings the row in as it now stands, or not at
- * all. Kept, it would stand twice, or come back after its removal. What this
- * person did to it since the save is lost with it.
+ * Each piece the saves sent against the revision held placed, found alone in
+ * the copy: local id to the row it is. Looked for among the rows the planner
+ * was never told of (not in its confirmed document, and not sent by any of the
+ * saves under their own ids), one to one, in any state one of the saves sent:
+ * first as it was sent, dressing and all; then, of those left, by kind and
+ * place alone, for a row someone dressed since (a cloth, a setting, a label, a
+ * note). Two identical pieces are two, and find two rows or one.
  */
-export function answeredDocument(
-  landed: LandedSave,
-  document: readonly EditorObject[],
+export function findPlacedPieces(
+  saves: readonly UnheardSave[],
   held: HeldDocument,
   copy: ServerCopy,
   isLocalId: (id: string) => boolean,
+): ReadonlyMap<string, FoundPiece> {
+  const sentStates = new Map<string, EditorObject[]>();
+  const sentIds = new Set<string>();
+  for (const save of saves) {
+    if (save.revision !== held.revision) continue;
+    for (const piece of save.sent) {
+      if (!isLocalId(piece.id)) {
+        sentIds.add(piece.id);
+        continue;
+      }
+      sentStates.set(piece.id, [...(sentStates.get(piece.id) ?? []), piece]);
+    }
+  }
+  const known = new Set(held.base.map((object) => object.id));
+  let rows = copy.objects.filter((object) => !known.has(object.id) && !sentIds.has(object.id));
+  let pieces = [...sentStates.keys()];
+  const found = new Map<string, FoundPiece>();
+  const pass = (fits: (sent: EditorObject, row: EditorObject) => boolean, asSent: boolean): void => {
+    const pairs = pairOneToOne(pieces.length, rows.length, (piece, row) => {
+      const candidate = rows[row];
+      return candidate !== undefined && (sentStates.get(pieces[piece] ?? "") ?? []).some((sent) => fits(sent, candidate));
+    });
+    const taken = new Set<number>();
+    for (const [piece, row] of pairs) {
+      const id = pieces[piece];
+      const candidate = rows[row];
+      if (id === undefined || candidate === undefined) continue;
+      found.set(id, { row: candidate, asSent });
+      taken.add(row);
+    }
+    pieces = pieces.filter((id) => !found.has(id));
+    rows = rows.filter((_, row) => !taken.has(row));
+  };
+  pass(sameSavedPiece, true);
+  pass(samePlacedKind, false);
+  return found;
+}
+
+/** Notes on one piece from two people: both kept, the stored one first, since either can be what matters (an allergy). */
+function bothNotes(stored: string, own: string): string {
+  if (own === "" || own === stored) return stored;
+  if (stored === "") return own;
+  return `${stored}\n${own}`;
+}
+
+/**
+ * A piece found by kind and place, as its row and the person's own piece
+ * together, as for any piece two people changed: the person's place if they
+ * moved it since (else the stored one), and every dressing they gave it; what
+ * only the row has (a cloth, a setting, a centrepiece, a chair style, a group,
+ * a label) besides, and both notes.
+ */
+export function dressedTogether(row: EditorObject, own: EditorObject): EditorObject {
+  const place = samePlacedKind(own, row) ? row : own;
+  const label = (own.label ?? "").trim() !== "" ? own.label : row.label;
+  return {
+    id: row.id,
+    assetDefinitionId: own.assetDefinitionId,
+    positionX: place.positionX,
+    positionY: place.positionY,
+    positionZ: place.positionZ,
+    rotationX: place.rotationX,
+    rotationY: place.rotationY,
+    rotationZ: place.rotationZ,
+    scale: place.scale,
+    sortOrder: own.sortOrder,
+    clothed: own.clothed || row.clothed,
+    clothStyle: own.clothed ? own.clothStyle : row.clothStyle,
+    tableSetting: own.tableSetting ?? row.tableSetting,
+    chairStyle: own.chairStyle ?? row.chairStyle,
+    centerpiece: own.centerpiece ?? row.centerpiece,
+    groupId: own.groupId ?? row.groupId,
+    notes: bothNotes(row.notes, own.notes),
+    ...(label === undefined || label.trim() === "" ? {} : { label }),
+    ...(row.noteHeld === true ? { noteHeld: true } : {}),
+  };
+}
+
+/** The planner's document and confirmed document with an unheard save's answer taken from the copy. */
+export interface AnsweredDocument {
+  readonly objects: readonly EditorObject[];
+  readonly base: readonly EditorObject[];
+}
+
+/**
+ * The planner's document as the lost answer of a save the next revision holds
+ * whole would have left it, before the copy is taken in over it: the copy is
+ * the confirmed document. Each piece the save sent takes the id the server
+ * gave it; where the person has not touched it since, it becomes the stored
+ * row itself, so nothing waits to be saved for the server's rounding; where
+ * they have (moved, dressed), it keeps what they did, which the next save
+ * sends as a change. A piece they took away since stays away, and the next
+ * save removes its row.
+ */
+export function answeredDocument(
+  whole: SavedWhole,
+  document: readonly EditorObject[],
+  copy: ServerCopy,
 ): AnsweredDocument {
   const copyById = new Map(copy.objects.map((object) => [object.id, object]));
-  const sentById = new Map(landed.save.sent.map((object) => [object.id, object]));
-  const savedId = (id: string): string => landed.placed.get(id) ?? id;
-  /** The stored row of a piece as the save sent it, if the copy still holds it so. */
-  const storedAsSent = (sent: EditorObject): EditorObject | null => {
-    const row = copyById.get(savedId(sent.id));
-    return row !== undefined && sameSavedPiece(sent, row) ? row : null;
-  };
-  const base = copy.revision === held.revision + 1
-    ? copy.objects
-    : landed.save.sent.flatMap((sent) => {
-      if (isLocalId(sent.id) && !landed.placed.has(sent.id)) return [];
-      return [storedAsSent(sent) ?? { ...sent, id: savedId(sent.id) }];
-    });
-  const objects: EditorObject[] = [];
-  const dropped: EditorObject[] = [];
-  for (const piece of document) {
-    if (landed.changedSince.has(piece.id)) {
-      dropped.push(piece);
-      continue;
-    }
+  const sentById = new Map(whole.save.sent.map((object) => [object.id, object]));
+  const objects = document.map((piece) => {
+    const id = whole.placed.get(piece.id) ?? piece.id;
     const sent = sentById.get(piece.id);
-    const stored = sent !== undefined && sameObjectState(piece, sent) ? storedAsSent(sent) : null;
-    const id = savedId(piece.id);
-    objects.push(stored ?? (id === piece.id ? piece : { ...piece, id }));
-  }
-  return { objects, base, dropped };
+    const row = copyById.get(id);
+    if (sent !== undefined && row !== undefined && sameObjectState(piece, sent) && sameSavedPiece(sent, row)) return row;
+    return id === piece.id ? piece : { ...piece, id };
+  });
+  return { objects, base: copy.objects };
+}
+
+/**
+ * The planner's document and confirmed document with the pieces found alone
+ * (findPlacedPieces): each takes its row's id, and the row joins the confirmed
+ * document. A piece found as sent that the person has not changed since is
+ * the row itself; one they changed keeps their change, on that row. A piece
+ * found by kind and place has the row's dressing and theirs together
+ * (dressedTogether). One they took away since stays away, and the next save
+ * removes the row. Nothing else changes.
+ */
+export function withFoundPieces(
+  document: readonly EditorObject[],
+  base: readonly EditorObject[],
+  found: ReadonlyMap<string, FoundPiece>,
+): AnsweredDocument {
+  const objects = document.map((piece) => {
+    const isFound = found.get(piece.id);
+    if (isFound === undefined) return piece;
+    if (!isFound.asSent) return dressedTogether(isFound.row, piece);
+    return sameSavedPiece(piece, isFound.row) ? isFound.row : { ...piece, id: isFound.row.id };
+  });
+  return { objects, base: [...base, ...[...found.values()].map((piece) => piece.row)] };
 }

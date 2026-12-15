@@ -1,5 +1,5 @@
 import { vi } from "vitest";
-import type { BatchObjectInput, Configuration, PlacedObject } from "../../../api/configurations.js";
+import type { BatchObjectInput, Configuration, ObjectMetadata, PlacedObject } from "../../../api/configurations.js";
 import type { EditorObject } from "../../../stores/editor-store.js";
 import type { LayoutLiveClient, LiveSocket } from "../live-client.js";
 
@@ -8,9 +8,9 @@ import type { LayoutLiveClient, LiveSocket } from "../live-client.js";
 // API, the real editor store at the real autosave pace, and the real live
 // client in a stand-in of its room. The stand-in stores a save whole or not at
 // all, against the revision it names, gives each new piece an id as the API
-// does, rounds as the database's columns do, announces every commit to the
-// room, relays the room's live drawing, and can lose any answer: before the
-// commit, or after it.
+// does, rounds as the database's columns do, names who made the revision a
+// refused save met, announces every commit to the room, relays the room's
+// live drawing, and can lose any answer: before the commit, or after it.
 // ---------------------------------------------------------------------------
 
 export const CONFIG = "00000000-0000-4000-8000-00000000c0f1";
@@ -35,6 +35,8 @@ export type SaveFate =
   | "cut-off-after-commit"
   /** Stored; its answer is not of the shape this page reads. */
   | "misshapen-after-commit"
+  /** Stored; the browser sends it again by itself, and the second copy is refused for the revision the first made. */
+  | "sent-twice-after-commit"
   /** It never reaches the server: no answer. */
   | "dropped-before-commit"
   /** A gateway refuses it before the server stores anything (503). */
@@ -54,12 +56,21 @@ export interface Person {
   readonly name: string;
 }
 
-/** One stored revision: who made it, whether its answer reached them, and the rows it placed. */
+/** One stored revision: who made it, whether its answer reached them, the rows it placed, and the rows it moved or removed. */
 export interface Commit {
   readonly revision: number;
   readonly by: string;
   readonly heard: boolean;
   readonly placed: readonly string[];
+  readonly moved: readonly string[];
+  readonly removed: readonly string[];
+}
+
+/** Where a row was placed: the revision, who placed it, and where it stood across the room then. */
+export interface Placing {
+  readonly revision: number;
+  readonly by: string;
+  readonly positionX: number;
 }
 
 /** A table as the layout opens with it. */
@@ -95,6 +106,11 @@ function lostOnTheWay(): TypeError {
 }
 
 const ANSWER_LOST: ReadonlySet<SaveFate> = new Set(["dropped-after-commit", "dropped-before-commit"]);
+
+function samePlace(a: PlacedObject, b: PlacedObject): boolean {
+  return a.positionX === b.positionX && a.positionY === b.positionY && a.positionZ === b.positionZ
+    && a.rotationX === b.rotationX && a.rotationY === b.rotationY && a.rotationZ === b.rotationZ && a.scale === b.scale;
+}
 
 class StandInSocket implements LiveSocket {
   readyState = 0;
@@ -133,8 +149,8 @@ export class StandInServer {
   revision = START_REVISION;
   rows: PlacedObject[];
   readonly commits: Commit[] = [];
-  /** Revision each row was placed in, and by whom (the rows the layout opened with are not here). */
-  readonly placedIn = new Map<string, { readonly revision: number; readonly by: string }>();
+  /** Where each row was placed (the rows the layout opened with are not here). */
+  readonly placedIn = new Map<string, Placing>();
   readonly counts = { saves: 0, reads: 0 };
   timing: Timing;
   /** How the next save of this person's ends. */
@@ -185,12 +201,7 @@ export class StandInServer {
 
   /** A save of someone else's, made with another planner: it changes the stored rows and is announced. */
   commitAs(person: string, change: (rows: readonly PlacedObject[]) => PlacedObject[]): void {
-    const before = new Set(this.rows.map((row) => row.id));
-    this.rows = change(this.rows);
-    this.revision += 1;
-    const placed = this.rows.filter((row) => !before.has(row.id)).map((row) => row.id);
-    for (const id of placed) this.placedIn.set(id, { revision: this.revision, by: person });
-    this.commits.push({ revision: this.revision, by: person, heard: true, placed });
+    this.#commit(person, change(this.rows), true);
     this.#announce(this.revision, person);
   }
 
@@ -203,9 +214,37 @@ export class StandInServer {
     this.commitAs(person, (rows) => rows.filter((row) => row.id !== id));
   }
 
+  /** A row the colleague dresses where it stands: a cloth, a label, a note. */
+  colleagueDresses(person: string, id: string, dressing: ObjectMetadata): void {
+    this.commitAs(person, (rows) => rows.map((row) => (row.id === id ? { ...row, metadata: { ...(row.metadata ?? {}), ...dressing } } : row)));
+  }
+
   /** The stored rows standing at this x. */
   storedAt(positionX: number): PlacedObject[] {
     return this.rows.filter((row) => Math.abs(Number(row.positionX) - positionX) < 1e-6);
+  }
+
+  /** The revision that made the layout as it now is, and who made it; null for the layout as it opened. */
+  #author(): string | null {
+    return this.commits.at(-1)?.by ?? null;
+  }
+
+  #commit(person: string, rows: PlacedObject[], heard: boolean): number {
+    const before = new Map(this.rows.map((row) => [row.id, row]));
+    const after = new Set(rows.map((row) => row.id));
+    this.rows = rows;
+    this.revision += 1;
+    const placed = rows.filter((row) => !before.has(row.id)).map((row) => row.id);
+    const moved = rows.filter((row) => {
+      const was = before.get(row.id);
+      return was !== undefined && !samePlace(was, row);
+    }).map((row) => row.id);
+    const removed = [...before.keys()].filter((id) => !after.has(id));
+    for (const row of rows) {
+      if (placed.includes(row.id)) this.placedIn.set(row.id, { revision: this.revision, by: person, positionX: Number(row.positionX) });
+    }
+    this.commits.push({ revision: this.revision, by: person, heard, placed, moved, removed });
+    return this.revision;
   }
 
   async #save(person: string, body: { readonly expectedRevision: number; readonly objects: readonly BatchObjectInput[] }): Promise<Response> {
@@ -215,22 +254,14 @@ export class StandInServer {
     if (fate === "dropped-before-commit") throw lostOnTheWay();
     if (fate === "unavailable") return json(503, { error: "Service unavailable", code: "SERVICE_UNAVAILABLE" });
     if (body.expectedRevision !== this.revision) {
-      const currentRevision = this.revision;
+      const refusal = this.#conflict(body.expectedRevision);
       await wait(this.timing.answerMs);
       if (ANSWER_LOST.has(fate)) throw lostOnTheWay();
-      return json(409, {
-        error: "The layout has changed", code: "REVISION_CONFLICT",
-        details: { expectedRevision: body.expectedRevision, currentRevision, changedBy: null, changedAt: null },
-      });
+      return refusal;
     }
-    const stored = this.#store(body.objects);
-    this.rows = stored.rows;
-    this.revision += 1;
-    const revision = this.revision;
-    for (const id of stored.placed) this.placedIn.set(id, { revision, by: person });
-    this.commits.push({ revision, by: person, heard: fate === "answered", placed: stored.placed });
+    const revision = this.#commit(person, this.#store(body.objects), fate === "answered");
     this.#announce(revision, person);
-    const answer = [...stored.rows];
+    const answer = [...this.rows];
     await wait(this.timing.answerMs);
     switch (fate) {
       case "answered": return json(200, { data: { objects: answer, revision } });
@@ -238,11 +269,24 @@ export class StandInServer {
       case "gateway-after-commit": return unreadable(502);
       case "cut-off-after-commit": return unreadable(200);
       case "misshapen-after-commit": return json(200, { data: { revision: String(revision) } });
+      case "sent-twice-after-commit": return this.#conflict(body.expectedRevision);
     }
   }
 
+  /** The API's refusal of a save that met a newer revision: it names who made it, but never to a guest. */
+  #conflict(expectedRevision: number): Response {
+    const author = this.guest ? null : this.#author();
+    return json(409, {
+      error: "The layout has changed", code: "REVISION_CONFLICT",
+      details: {
+        expectedRevision, currentRevision: this.revision,
+        changedBy: author === null ? null : { userId: author, name: author }, changedAt: null,
+      },
+    });
+  }
+
   /** As the save route stores a batch: rows it still has are rewritten, pieces without an id are new rows, the rest go. */
-  #store(inputs: readonly BatchObjectInput[]): { readonly rows: PlacedObject[]; readonly placed: string[] } {
+  #store(inputs: readonly BatchObjectInput[]): PlacedObject[] {
     const existing = new Set(this.rows.map((row) => row.id));
     const row = (input: BatchObjectInput, id: string): PlacedObject => ({
       id, configurationId: CONFIG, assetDefinitionId: input.assetDefinitionId,
@@ -261,7 +305,7 @@ export class StandInServer {
         kept.set(input.id, row(input, input.id));
       }
     }
-    return { rows: [...kept.values(), ...added], placed: added.map((one) => one.id) };
+    return [...kept.values(), ...added];
   }
 
   async #read(person: string): Promise<Response> {
@@ -282,6 +326,11 @@ export class StandInServer {
       else socket.open();
     }, 30);
     return socket;
+  }
+
+  /** Whether this person's connection is up and in the room. */
+  inRoom(person: string): boolean {
+    return [...this.#joined].some((socket) => socket.person.userId === person);
   }
 
   /** This person's connection drops, and cannot come back until restored. */
@@ -355,6 +404,7 @@ export interface PlannerModules {
   readonly selection: typeof import("../../../stores/selection-store.js");
   readonly actionLog: typeof import("../../../stores/action-log-store.js");
   readonly authBridge: typeof import("../../../api/auth-bridge.js");
+  readonly auth: typeof import("../../../stores/auth-store.js");
   readonly configurations: typeof import("../../../api/configurations.js");
 }
 
@@ -370,6 +420,7 @@ export async function loadPlannerPage(): Promise<PlannerModules> {
     selection: await import("../../../stores/selection-store.js"),
     actionLog: await import("../../../stores/action-log-store.js"),
     authBridge: await import("../../../api/auth-bridge.js"),
+    auth: await import("../../../stores/auth-store.js"),
     configurations: await import("../../../api/configurations.js"),
   };
 }
@@ -382,10 +433,13 @@ export class Planner {
 
   constructor(readonly page: PlannerModules, readonly person: Person, readonly server: StandInServer) {}
 
-  /** Opens the layout as the server holds it now; in the live room unless a guest's. */
+  /** Opens the layout as the server holds it now, signed in and in the live room, unless a guest's. */
   open(): void {
-    const { store, bridge, live, liveStore, selection, actionLog, authBridge, configurations } = this.page;
+    const { store, bridge, live, liveStore, selection, actionLog, authBridge, auth, configurations } = this.page;
     authBridge.setTokenGetter(() => Promise.resolve(this.person.userId));
+    auth.useAuthStore.setState(this.server.guest
+      ? { user: null, isAuthenticated: false }
+      : { user: { id: this.person.userId, email: "", role: "planner", platformRole: "none", venueId: null, name: this.person.name }, isAuthenticated: true });
     store.useEditorStore.getState().reset();
     const base = this.server.rows.map(store.placedObjectToEditor);
     store.useEditorStore.setState({
@@ -426,10 +480,16 @@ export class Planner {
     this.page.store.setEditorAutosaveRequester(null);
     this.page.bridge.setAutoSaveDelayOverride(null);
     this.page.authBridge.setTokenGetter(null);
+    this.page.auth.useAuthStore.setState({ user: null, isAuthenticated: false });
   }
 
   get state(): ReturnType<PlannerModules["store"]["useEditorStore"]["getState"]> {
     return this.page.store.useEditorStore.getState();
+  }
+
+  /** The first revision at or past this one that the planner came to hold; null if it never did. */
+  heldFrom(revision: number): number | null {
+    return this.held.find((entry) => entry.revision >= revision)?.revision ?? null;
   }
 
   /** Places a piece, as a drop from the catalogue does, and the autosave follows. Its id. */
@@ -478,6 +538,17 @@ export class Planner {
     for (const id of stored.keys()) if (!seen.has(id)) differences.push(`stored only: ${id}`);
     return differences;
   }
+}
+
+/** Pieces of one kind standing on one spot, more than one: each such spot, with the ids standing there. */
+export function oneSpotTwice(pieces: readonly EditorObject[]): string[][] {
+  const bySpot = new Map<string, string[]>();
+  for (const piece of pieces) {
+    const spot = [piece.assetDefinitionId, piece.positionX, piece.positionY, piece.positionZ, piece.rotationY, piece.scale]
+      .map((value) => (typeof value === "number" ? value.toFixed(3) : value)).join("|");
+    bySpot.set(spot, [...(bySpot.get(spot) ?? []), piece.id]);
+  }
+  return [...bySpot.values()].filter((ids) => ids.length > 1);
 }
 
 /** Lets the stand-in's clock run until `ms` after `startMs`. */

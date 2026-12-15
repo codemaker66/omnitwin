@@ -40,8 +40,11 @@ function trimmedOrNull(value: string | null): string | null {
   return trimmed.length === 0 ? null : trimmed;
 }
 
-/** One piece as it would be stored, against one as it is stored. */
-export function sameSavedPiece(kept: EditorObject, stored: EditorObject): boolean {
+/**
+ * The same catalogue item at the same place, turn and scale, within the
+ * store's rounding: what a piece is and where it stands, its dressing aside.
+ */
+export function samePlacedKind(kept: EditorObject, stored: EditorObject): boolean {
   return savedAsset(kept) === savedAsset(stored)
     && within(kept.positionX, stored.positionX, METRE_TOLERANCE)
     && within(kept.positionY, stored.positionY, METRE_TOLERANCE)
@@ -49,7 +52,12 @@ export function sameSavedPiece(kept: EditorObject, stored: EditorObject): boolea
     && within(kept.rotationX, stored.rotationX, TURN_TOLERANCE)
     && within(kept.rotationY, stored.rotationY, TURN_TOLERANCE)
     && within(kept.rotationZ, stored.rotationZ, TURN_TOLERANCE)
-    && within(kept.scale, stored.scale, METRE_TOLERANCE)
+    && within(kept.scale, stored.scale, METRE_TOLERANCE);
+}
+
+/** One piece as it would be stored, against one as it is stored. */
+export function sameSavedPiece(kept: EditorObject, stored: EditorObject): boolean {
+  return samePlacedKind(kept, stored)
     && kept.clothed === stored.clothed
     && savedCloth(kept) === savedCloth(stored)
     && kept.tableSetting === stored.tableSetting
@@ -105,16 +113,35 @@ export function matchSavedLayout(
  * Pieces as they would be stored, each paired with a stored piece that is it
  * (kept id to stored id), one to one and as many as can be: two identical
  * pieces are two pieces, and pair with two rows or, if only one is stored,
- * one of them with it. Each stored piece is taken at most once. A first fit
- * can strand a piece the rounding lets match two rows; this never does
- * (each pairing that blocks another is moved aside when it can be).
+ * one of them with it.
  */
 export function pairSavedPieces(
   kept: readonly EditorObject[],
   stored: readonly EditorObject[],
 ): ReadonlyMap<string, string> {
-  const candidates = kept.map((piece) => stored.flatMap((row, index) => (sameSavedPiece(piece, row) ? [index] : [])));
-  const pairedTo: (number | undefined)[] = stored.map(() => undefined);
+  const pairs = pairOneToOne(kept.length, stored.length, (piece, row) => {
+    const keptPiece = kept[piece];
+    const storedPiece = stored[row];
+    return keptPiece !== undefined && storedPiece !== undefined && sameSavedPiece(keptPiece, storedPiece);
+  });
+  const ids = new Map<string, string>();
+  for (const [piece, row] of pairs) {
+    const keptPiece = kept[piece];
+    const storedPiece = stored[row];
+    if (keptPiece !== undefined && storedPiece !== undefined) ids.set(keptPiece.id, storedPiece.id);
+  }
+  return ids;
+}
+
+/**
+ * As many of `count` pieces as can be paired with `rows` rows that fit them,
+ * one to one (piece to row, by index): each row is taken at most once. A first
+ * fit can strand a piece the rounding lets match two rows; this never does,
+ * since a pairing that blocks another is moved aside when it can be.
+ */
+export function pairOneToOne(count: number, rows: number, fits: (piece: number, row: number) => boolean): ReadonlyMap<number, number> {
+  const candidates = Array.from({ length: count }, (_, piece) => Array.from({ length: rows }, (_, row) => row).filter((row) => fits(piece, row)));
+  const pairedTo: (number | undefined)[] = Array.from({ length: rows }, () => undefined);
   const place = (piece: number, tried: Set<number>): boolean => {
     for (const row of candidates[piece] ?? []) {
       if (tried.has(row)) continue;
@@ -127,12 +154,8 @@ export function pairSavedPieces(
     }
     return false;
   };
-  kept.forEach((_, piece) => { place(piece, new Set()); });
-  const pairs = new Map<string, string>();
-  pairedTo.forEach((piece, row) => {
-    const keptPiece = piece === undefined ? undefined : kept[piece];
-    const storedPiece = stored[row];
-    if (keptPiece !== undefined && storedPiece !== undefined) pairs.set(keptPiece.id, storedPiece.id);
-  });
+  for (let piece = 0; piece < count; piece += 1) place(piece, new Set());
+  const pairs = new Map<number, number>();
+  pairedTo.forEach((piece, row) => { if (piece !== undefined) pairs.set(piece, row); });
   return pairs;
 }

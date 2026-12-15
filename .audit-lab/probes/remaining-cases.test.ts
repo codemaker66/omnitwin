@@ -4,6 +4,7 @@ import * as authBridge from "../../../api/auth-bridge.js";
 import * as configurations from "../../../api/configurations.js";
 import * as bridge from "../../../components/editor/EditorBridge.js";
 import * as actionLog from "../../../stores/action-log-store.js";
+import * as auth from "../../../stores/auth-store.js";
 import * as store from "../../../stores/editor-store.js";
 import * as liveStore from "../../../stores/layout-live-store.js";
 import * as selection from "../../../stores/selection-store.js";
@@ -11,11 +12,13 @@ import * as live from "../live-client.js";
 import * as liveDocument from "../live-document.js";
 import { Planner, ROUND_TABLE, StandInServer, storedTable, until, type PlannerModules, type SaveFate } from "./stand-in-layout.js";
 
-// What the change leaves as it was, measured so that it can be said plainly.
-// Each case asserts what happens today: if one fails, the limit is not what
-// the hand-back says it is.
+// What the change leaves, measured so that it can be said plainly. Each case
+// asserts what happens now: if one fails, the limit is not what the hand-back
+// says it is. The first three cannot be told apart from the person's own work;
+// the fourth is the rule for two pieces of one kind on one spot; the last is
+// the guest's way, unchanged.
 
-const PAGE: PlannerModules = { store, bridge, live, liveDocument, liveStore, selection, actionLog, authBridge, configurations };
+const PAGE: PlannerModules = { store, bridge, live, liveDocument, liveStore, selection, actionLog, authBridge, auth, configurations };
 const ME = { userId: "planner-here", name: "Planner Here" };
 const COLLEAGUE = "planner-there";
 
@@ -52,7 +55,7 @@ afterEach(async () => {
 });
 
 describe("what remains", () => {
-  it("the only piece of a save stored unheard, moved by a colleague before the planner reads again, stands twice", async () => {
+  it("a piece of a save stored unheard, moved by a colleague before the planner reads again, stands at both places", async () => {
     const server = new StandInServer();
     const here = await open(server, ["dropped-after-commit"]);
     here.place(ROUND_TABLE, 6);
@@ -67,7 +70,7 @@ describe("what remains", () => {
     expect(server.storedAt(6).map((row) => Number(row.positionZ)).sort()).toEqual([1, 5]);
   });
 
-  it("the only piece of a save stored unheard, removed by a colleague before the planner reads again, comes back", async () => {
+  it("a piece of a save stored unheard, removed by a colleague before the planner reads again, comes back", async () => {
     const server = new StandInServer();
     const here = await open(server, ["dropped-after-commit"]);
     here.place(ROUND_TABLE, 6);
@@ -82,7 +85,7 @@ describe("what remains", () => {
     expect(server.storedAt(6)).toHaveLength(1);
   });
 
-  it("of two saves unheard in a row, the later stored, a piece only it placed and a colleague moved before the read stands twice", async () => {
+  it("of two saves unheard in a row, the later stored, a piece only it placed and a colleague moved before the read stands at both places", async () => {
     const server = new StandInServer();
     const here = await open(server, ["dropped-before-commit", "dropped-after-commit"]);
     here.place(ROUND_TABLE, 6);
@@ -100,7 +103,7 @@ describe("what remains", () => {
     expect(server.storedAt(8)).toHaveLength(2);
   });
 
-  it("a colleague's identical table in the same spot, stored while the planner's save never reached the store, is taken for the planner's", async () => {
+  it("a colleague's identical table on the same spot, stored while the planner's save never reached the store, is taken for the planner's: one stands", async () => {
     const server = new StandInServer();
     const here = await open(server, ["unavailable"]);
     here.place(ROUND_TABLE, 6);

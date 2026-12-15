@@ -93,7 +93,17 @@ import { isLayoutTimelineMutationLocked, onLayoutTimelineMutationLockChange } fr
 import { createOneShotHandoff } from "../lib/one-shot-handoff.js";
 import { changedBetween, locallyModifiedIds, rebaseOntoServer } from "../lib/layout-live/live-document.js";
 import { matchSavedLayout, serverHoldsLayout } from "../lib/saved-layout-content.js";
-import { UnheardSaves, answeredDocument, findLandedSave, saveMayHaveLanded } from "../lib/unheard-save.js";
+import {
+  UnheardSaves,
+  answeredDocument,
+  findPlacedPieces,
+  saveMayHaveLanded,
+  savedWhole,
+  sentTwice,
+  withFoundPieces,
+  type AnsweredDocument,
+  type UnheardSave,
+} from "../lib/unheard-save.js";
 import { openLayoutEventKind } from "../lib/event-kind-record.js";
 
 // ---------------------------------------------------------------------------
@@ -2370,6 +2380,8 @@ async function saveDocument(
   // savingChanges is captured from pendingChanges here (deriveSaveFacts). A
   // pending conflict stays until this save lands: only then is it settled.
   set({ isSaving: true, ...standingRefusal(get()) });
+  // The save of the document once it goes, settled by its answer (answerUnheardSave).
+  let thisSave: UnheardSave | null = null;
   try {
     const save = viaSignedIn ? configApi.authBatchSave : configApi.publicBatchSave;
     // The word that this document holds every note. Off the signed-in route,
@@ -2439,13 +2451,14 @@ async function saveDocument(
     let refusedWords: string | null = null;
     // Remembered until it is answered: an answer that never comes may hide a
     // save that landed, whose pieces the next newer copy holds (answerUnheardSave).
-    const going = unheardSaves().sending({ session, configId, revision, sent: objects });
+    thisSave = unheardSaves().sending({ session, configId, revision, sent: objects });
     try {
       saved = await send(batch, revision);
     } catch (refused) {
-      unheardSaves().failed(going, parseRevisionConflict(refused) === null && saveMayHaveLanded(refused));
       if (viaSignedIn || !(refused instanceof ApiError) || refused.code !== NOTE_HELD_CODE
         || ownWordsOverHeldNotes({ ...get(), objects, baseObjects: sentBase }).length > 0) throw refused;
+      // Refused for a held note, so not stored.
+      unheardSaves().failed(thisSave, false);
       const stale = await saveLeavingOutOfDateNotes(objects, batch, recordedNotes(sentBase), revision, send,
         () => session === configurationSession && get().configId === configId);
       if (stale === null) throw refused;
@@ -2590,6 +2603,11 @@ async function saveDocument(
   } catch (err) {
     if (session !== configurationSession || get().configId !== configId) return false;
     const conflict = parseRevisionConflict(err);
+    // A refusal was answered before anything was stored, unless the browser
+    // sent the save twice by itself and the second copy met the first (sentTwice).
+    unheardSaves().failed(thisSave, conflict === null
+      ? saveMayHaveLanded(err)
+      : sentTwice(conflict, thisSave, useAuthStore.getState().user?.id ?? null));
     if (conflict !== null) {
       // Someone committed first. Read their version: in the live room this
       // client rebases onto it and saves again (once); otherwise, and always
@@ -2720,19 +2738,20 @@ function adoptAsSaved(theirs: configApi.Configuration, sent: readonly EditorObje
 }
 
 /**
- * Before a newer copy of the server's is taken in: if a save of this page's
- * whose answer never came landed, the copy holds what it placed under the ids
- * the server gave it. That save is found in the copy (lib/unheard-save
- * findLandedSave; `pieceByPiece` looks beyond the copy that is that save and
- * nothing else, which only the live room's rebase can take in), and its answer
- * is taken from it as a normal answer is: the ids everywhere a piece is named
- * (the document, the confirmed copy, undo and redo, the selection, a held
- * gesture, words typed for it, the live room), and the stored rows as their
- * confirmed state. The revision is left to whoever takes the copy in. True
- * when a save was answered so.
+ * Before a newer copy of the server's is taken in: a save of this page's
+ * whose answer never came may be in it (lib/unheard-save). When the copy is
+ * the next revision and holds such a save whole, the save landed, and its
+ * answer is taken from the copy (answeredDocument). Otherwise, with
+ * `pieceByPiece` (only the live room's rebase can take such a copy in), each
+ * piece those saves placed is looked for alone (findPlacedPieces): one found
+ * takes its row's id, and nothing else changes (withFoundPieces). Either way
+ * every id is followed as a normal answer follows it: the document, the
+ * confirmed copy, undo and redo, the selection, a held gesture, words typed
+ * for a piece, and the live room. The revision is left to whoever takes the
+ * copy in. True when anything was answered so.
  *
- * Every save the copy settles is forgotten: one revision has been made past
- * the one they were sent against, so none of them can land any more.
+ * Every save the copy settles is forgotten: a revision has been made past the
+ * one they were sent against, so none of them can land any more.
  */
 function answerUnheardSave(copy: configApi.Configuration, pieceByPiece: boolean): boolean {
   const s = useEditorStore.getState();
@@ -2742,21 +2761,26 @@ function answerUnheardSave(copy: configApi.Configuration, pieceByPiece: boolean)
   const held = { revision: s.configRevision, base: s.baseObjects };
   const server = { revision: copy.revision, objects: (copy.objects ?? []).map(placedObjectToEditor) };
   const isLocalId = (id: string): boolean => EDITOR_HISTORY_IDS.isLocalId(id);
-  const landed = findLandedSave(saves, held, server, isLocalId, pieceByPiece);
+  const whole = savedWhole(saves, held, server, isLocalId);
   // Looked at whole only, a copy that is not a save of this page's may still
-  // hold one beside someone else's work: that is for the rebase to look for.
-  if (landed === null && !pieceByPiece) return false;
+  // hold its pieces beside someone else's work: that is for the rebase to look for.
+  if (whole === null && !pieceByPiece) return false;
   unheardSaves().forget();
-  if (landed === null) return false;
-  const answered = answeredDocument(landed, s.objects, held, server, isLocalId);
-  const idMap = landed.placed;
-  const dropped = new Set(answered.dropped.map((piece) => piece.id));
+  let answered: AnsweredDocument;
+  let idMap: ReadonlyMap<string, string>;
+  if (whole !== null) {
+    answered = answeredDocument(whole, s.objects, server);
+    idMap = whole.placed;
+  } else {
+    const found = findPlacedPieces(saves, held, server, isLocalId);
+    if (found.size === 0) return false;
+    answered = withFoundPieces(s.objects, s.baseObjects, found);
+    idMap = new Map([...found].map(([localId, piece]): [string, string] => [localId, piece.row.id]));
+  }
   const named = (id: string): string => idMap.get(id) ?? id;
   recordRenames(idMap);
   const selection = useSelectionStore.getState();
-  if ([...selection.selectedIds].some((id) => idMap.has(id) || dropped.has(id))) {
-    selection.selectMultiple([...selection.selectedIds].filter((id) => !dropped.has(id)).map(named));
-  }
+  if ([...selection.selectedIds].some((id) => idMap.has(id))) selection.selectMultiple([...selection.selectedIds].map(named));
   if (activeHistoryGesture !== null && gestureOwnsCurrentDocument()) {
     const objectIds = new Map(activeHistoryGesture.objectIds);
     for (const [original, current] of objectIds) objectIds.set(original, named(current));
@@ -2766,13 +2790,10 @@ function answerUnheardSave(copy: configApi.Configuration, pieceByPiece: boolean)
   useEditorStore.setState({
     objects: answered.objects,
     baseObjects: answered.base,
-    // A step that would put a dropped piece back would place it a second time.
-    history: forgetHistoryIds(remapHistoryIds(s.history, idMap), dropped),
-    selectedObjectId: s.selectedObjectId === null || dropped.has(s.selectedObjectId) ? null : named(s.selectedObjectId),
+    history: remapHistoryIds(s.history, idMap),
+    selectedObjectId: s.selectedObjectId === null ? null : named(s.selectedObjectId),
   });
-  // The room drew each dropped piece as this person's unsaved placement: it goes.
-  if (answered.dropped.length > 0) liveHooks?.onLocalChange(answered.dropped, []);
-  liveHooks?.onSaved(landed.save.revision + 1, idMap);
+  liveHooks?.onSaved(copy.revision, idMap);
   return true;
 }
 

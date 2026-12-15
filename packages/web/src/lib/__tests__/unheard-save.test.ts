@@ -1,16 +1,19 @@
 import { describe, expect, it } from "vitest";
 import { ApiError } from "../../api/client.js";
+import type { RevisionConflict } from "../../api/configuration-conflict.js";
 import type { PlacedObject } from "../../api/configurations.js";
 import { placedObjectToEditor, type EditorObject } from "../../stores/editor-store.js";
 import { matchSavedLayout, pairSavedPieces } from "../saved-layout-content.js";
 import {
-  UnheardSaves, answeredDocument, findLandedSave, saveMayHaveLanded, type HeldDocument, type UnheardSave,
+  UnheardSaves, answeredDocument, dressedTogether, findPlacedPieces, saveMayHaveLanded, savedWhole, sentTwice, withFoundPieces,
+  type HeldDocument, type UnheardSave,
 } from "../unheard-save.js";
 
 // ---------------------------------------------------------------------------
 // The rules of a save whose answer never came: which failures may follow a
-// stored save, which save a newer copy shows landed, and what the planner's
-// document becomes when its answer is taken from that copy.
+// stored save, which refusal may be the save sent twice, when the next
+// revision is the save, how each piece is found alone further on, and what the
+// planner's document becomes. Nothing the person did is lost or changed.
 // ---------------------------------------------------------------------------
 
 const CONFIG = "00000000-0000-4000-8000-00000000c0f1";
@@ -42,6 +45,13 @@ function save(sent: readonly EditorObject[], revision = 2): UnheardSave {
   return { session: 1, configId: CONFIG, revision, sent };
 }
 
+function conflict(currentRevision: number, changedBy: string | null): RevisionConflict {
+  return {
+    expectedRevision: 2, currentRevision, message: "changed", changedAt: null,
+    changedBy: changedBy === null ? null : { userId: changedBy, name: changedBy },
+  };
+}
+
 describe("a failure that may follow a stored save", () => {
   it("is no answer, a timeout, a server or gateway failure, or an answer this page cannot read", () => {
     expect(saveMayHaveLanded(new ApiError(0, "Network error", "NETWORK_ERROR"))).toBe(true);
@@ -58,6 +68,23 @@ describe("a failure that may follow a stored save", () => {
   });
 });
 
+describe("a refusal that may be the save itself, sent twice", () => {
+  const sent = save([...BASE, piece("local-1", 6)]);
+
+  it("names the very revision the save would have made, and this person or nobody", () => {
+    expect(sentTwice(conflict(3, "planner-here"), sent, "planner-here")).toBe(true);
+    expect(sentTwice(conflict(3, null), sent, "planner-here")).toBe(true);
+    expect(sentTwice(conflict(3, null), sent, null)).toBe(true);
+  });
+
+  it("is not a refusal naming someone else, or another revision", () => {
+    expect(sentTwice(conflict(3, "planner-there"), sent, "planner-here")).toBe(false);
+    expect(sentTwice(conflict(3, "planner-there"), sent, null)).toBe(false);
+    expect(sentTwice(conflict(4, "planner-here"), sent, "planner-here")).toBe(false);
+    expect(sentTwice(conflict(3, "planner-here"), null, "planner-here")).toBe(false);
+  });
+});
+
 describe("the saves kept unanswered", () => {
   it("keeps a save that may have landed, forgets one refused, and only for its own layout, session and revision", () => {
     const saves = new UnheardSaves();
@@ -65,6 +92,7 @@ describe("the saves kept unanswered", () => {
     const second = saves.sending(save([piece("local-1", 6), piece("local-2", 8)]));
     saves.failed(first, true);
     saves.failed(second, false);
+    saves.failed(null, false);
     expect(saves.heldAt(1, CONFIG, 2)).toEqual([first]);
     expect(saves.heldAt(2, CONFIG, 2)).toEqual([]);
     expect(saves.heldAt(1, CONFIG, 2)).toEqual([]);
@@ -78,106 +106,116 @@ describe("the saves kept unanswered", () => {
   });
 });
 
-describe("the save a newer copy shows landed", () => {
+describe("the next revision as the save", () => {
   const placing = save([...BASE, piece("local-1", 6)]);
 
-  it("is none in a copy no newer than the revision held", () => {
-    expect(findLandedSave([placing], HELD, { revision: 2, objects: [...BASE, piece(X, 6)] }, isLocalId, true)).toBeNull();
+  it("is the save when it holds the save's document whole, its placed piece under the server's id", () => {
+    const whole = savedWhole([placing], HELD, { revision: 3, objects: [...BASE, piece(X, 6)] }, isLocalId);
+    expect(whole?.save).toBe(placing);
+    expect([...(whole?.placed ?? [])]).toEqual([["local-1", X]]);
   });
 
-  it("is the save the next revision holds whole, its placed piece under the server's id, for a guest too", () => {
-    const copy = { revision: 3, objects: [...BASE, piece(X, 6)] };
-    for (const pieceByPiece of [false, true]) {
-      const landed = findLandedSave([placing], HELD, copy, isLocalId, pieceByPiece);
-      expect(landed?.save).toBe(placing);
-      expect([...(landed?.placed ?? [])]).toEqual([["local-1", X]]);
-      expect([...(landed?.changedSince ?? [])]).toEqual([]);
-    }
+  it("is not the save when anything else is in it, or it is further on", () => {
+    expect(savedWhole([placing], HELD, { revision: 3, objects: [piece(F, 1), piece(S, 2), piece(T, 9), piece(X, 6)] }, isLocalId)).toBeNull();
+    expect(savedWhole([placing], HELD, { revision: 4, objects: [...BASE, piece(X, 6)] }, isLocalId)).toBeNull();
+    expect(savedWhole([save([...BASE, piece("local-1", 6)], 1)], HELD, { revision: 3, objects: [...BASE, piece(X, 6)] }, isLocalId)).toBeNull();
   });
 
-  it("is taken from the next revision whole only, unless it is looked for piece by piece", () => {
-    const copy = { revision: 3, objects: [piece(F, 1), piece(S, 2), piece(T, 9), piece(X, 6)] };
-    expect(findLandedSave([placing], HELD, copy, isLocalId, false)).toBeNull();
-    expect([...(findLandedSave([placing], HELD, copy, isLocalId, true)?.placed ?? [])]).toEqual([["local-1", X]]);
-  });
-
-  it("needs every placed piece, and nothing else new, one revision on", () => {
-    const two = save([...BASE, piece("local-1", 6), piece("local-2", 8)]);
-    expect(findLandedSave([two], HELD, { revision: 3, objects: [...BASE, piece(X, 6)] }, isLocalId, true)).toBeNull();
-    expect(findLandedSave([placing], HELD, { revision: 3, objects: [...BASE, piece(X, 6), piece(Y, 9)] }, isLocalId, true)).toBeNull();
-  });
-
-  it("is found by one piece further on, the others changed or removed by someone since", () => {
-    const two = save([...BASE, piece("local-1", 6), piece("local-2", 8)]);
-    const landed = findLandedSave([two], HELD, { revision: 5, objects: [...BASE, piece(X, 6, 4), piece(Y, 8)] }, isLocalId, true);
-    expect([...(landed?.placed ?? [])]).toEqual([["local-2", Y]]);
-    expect([...(landed?.changedSince ?? [])]).toEqual(["local-1"]);
-  });
-
-  it("is none when nothing it placed is in the copy: it did not land", () => {
-    expect(findLandedSave([placing], HELD, { revision: 4, objects: [...BASE, piece(Y, 9)] }, isLocalId, true)).toBeNull();
-  });
-
-  it("never pairs a piece with a row the planner already knew, or one the save sent by its own id", () => {
-    const known = save([...BASE, piece("local-1", 1)]);
-    expect(findLandedSave([known], HELD, { revision: 4, objects: BASE }, isLocalId, true)).toBeNull();
-  });
-
-  it("pairs two identical pieces with two rows, never both with one", () => {
-    const twins = save([...BASE, piece("local-1", 6), piece("local-2", 6)]);
-    const both = findLandedSave([twins], HELD, { revision: 3, objects: [...BASE, piece(X, 6), piece(Y, 6)] }, isLocalId, true);
-    expect(new Set(both?.placed.values())).toEqual(new Set([X, Y]));
-    const one = findLandedSave([twins], HELD, { revision: 4, objects: [...BASE, piece(X, 6)] }, isLocalId, true);
-    expect(one?.placed.size).toBe(1);
-    expect(one?.changedSince.size).toBe(1);
-  });
-
-  it("is, of two saves in a row, the one each piece of the copy shows", () => {
+  it("is, of two saves in a row, the one whose document it holds", () => {
     const first = save([...BASE, piece("local-1", 6)]);
     const second = save([...BASE, piece("local-1", 6), piece("local-2", 8)]);
-    expect(findLandedSave([first, second], HELD, { revision: 3, objects: [...BASE, piece(X, 6)] }, isLocalId, true)?.save).toBe(first);
-    expect(findLandedSave([first, second], HELD, { revision: 3, objects: [...BASE, piece(X, 6), piece(Y, 8)] }, isLocalId, true)?.save).toBe(second);
-    expect(findLandedSave([first, second], HELD, { revision: 6, objects: [...BASE, piece(X, 6), piece(Y, 8)] }, isLocalId, true)?.save).toBe(second);
-    // Further on, the first placed only what both did: the piece only the second placed stays new work.
-    expect(findLandedSave([first, second], HELD, { revision: 6, objects: [...BASE, piece(X, 6), piece(Z, 1, 9)] }, isLocalId, true)?.save).toBe(first);
-  });
-
-  it("is none of the saves sent against another revision", () => {
-    expect(findLandedSave([save([...BASE, piece("local-1", 6)], 1)], HELD, { revision: 3, objects: [...BASE, piece(X, 6)] }, isLocalId, true)).toBeNull();
+    expect(savedWhole([first, second], HELD, { revision: 3, objects: [...BASE, piece(X, 6)] }, isLocalId)?.save).toBe(first);
+    expect(savedWhole([first, second], HELD, { revision: 3, objects: [...BASE, piece(X, 6), piece(Y, 8)] }, isLocalId)?.save).toBe(second);
   });
 });
 
-describe("the document with the lost answer taken from the copy", () => {
-  it("takes the stored rows for what was not touched since, keeps a move made since, and leaves out what was taken away since", () => {
+describe("each piece found alone", () => {
+  it("is found among the rows the planner never knew, as it was sent, one to one", () => {
+    const placing = save([...BASE, piece("local-1", 6), piece("local-2", 8)]);
+    const found = findPlacedPieces([placing], HELD, { revision: 5, objects: [...BASE, piece(X, 6), piece(Y, 9)] }, isLocalId);
+    expect([...found].map(([id, piece]) => [id, piece.row.id, piece.asSent])).toEqual([["local-1", X, true]]);
+  });
+
+  it("is never a row the planner knew, or one a save sent by its own id", () => {
+    const known = save([...BASE, piece("local-1", 1)]);
+    expect(findPlacedPieces([known], HELD, { revision: 4, objects: BASE }, isLocalId).size).toBe(0);
+  });
+
+  it("is found in any state one of the saves sent", () => {
+    const first = save([...BASE, piece("local-1", 6)]);
+    const second = save([...BASE, piece("local-1", 6, 4)]);
+    const found = findPlacedPieces([first, second], HELD, { revision: 4, objects: [...BASE, piece(X, 6)] }, isLocalId);
+    expect(found.get("local-1")?.row.id).toBe(X);
+  });
+
+  it("is found by kind and place when someone dressed its row since", () => {
+    const placing = save([...BASE, piece("local-1", 6)]);
+    const dressed = { ...piece(X, 6), clothed: true, clothStyle: "white" as const, label: "Top table" };
+    const found = findPlacedPieces([placing], HELD, { revision: 4, objects: [...BASE, dressed] }, isLocalId);
+    expect(found.get("local-1")).toEqual({ row: dressed, asSent: false });
+  });
+
+  it("is not found where someone moved its row since", () => {
+    const placing = save([...BASE, piece("local-1", 6)]);
+    expect(findPlacedPieces([placing], HELD, { revision: 4, objects: [...BASE, piece(X, 6, 5)] }, isLocalId).size).toBe(0);
+  });
+
+  it("pairs two identical pieces with two rows, never both with one, and takes a row found as sent before one by kind", () => {
+    const twins = save([...BASE, piece("local-1", 6), piece("local-2", 6)]);
+    const both = findPlacedPieces([twins], HELD, { revision: 4, objects: [...BASE, piece(X, 6), piece(Y, 6)] }, isLocalId);
+    expect(new Set([...both.values()].map((found) => found.row.id))).toEqual(new Set([X, Y]));
+    const one = findPlacedPieces([twins], HELD, { revision: 4, objects: [...BASE, piece(X, 6)] }, isLocalId);
+    expect(one.size).toBe(1);
+  });
+});
+
+describe("the document with what was found", () => {
+  it("with the next revision whole: the stored rows for what was not touched since, a move made since kept, what was taken away left out", () => {
     const sent = [...BASE, piece("local-1", 6), piece("local-2", 8), piece("local-3", 10)];
-    const placing = save(sent);
     const copy = { revision: 3, objects: [...BASE, piece(X, 6), piece(Y, 8), piece(Z, 10)] };
-    const landed = findLandedSave([placing], HELD, copy, isLocalId, false);
-    expect(landed).not.toBeNull();
-    if (landed === null) return;
+    const whole = savedWhole([save(sent)], HELD, copy, isLocalId);
+    expect(whole).not.toBeNull();
+    if (whole === null) return;
     // Since the save: the first piece moved, the second taken away, a fourth placed.
     const now = [...BASE, piece("local-1", 6, 4), piece("local-3", 10), piece("local-4", 12)];
-    const answered = answeredDocument(landed, now, HELD, copy, isLocalId);
+    const answered = answeredDocument(whole, now, copy);
     expect(answered.base).toBe(copy.objects);
     expect(answered.objects.map((object) => [object.id, object.positionZ])).toEqual([
       [F, 1], [S, 1], [T, 1], [X, 4], [Z, 1], ["local-4", 1],
     ]);
     expect(answered.objects[4]).toBe(copy.objects[5]);
-    expect(answered.dropped).toEqual([]);
   });
 
-  it("further on, confirms what the save stored, and drops a placed piece someone has changed since", () => {
-    const sent = [...BASE, piece("local-1", 6), piece("local-2", 8)];
-    const placing = save(sent);
-    // Since the save landed: a colleague moved the third table and the first placed piece.
-    const copy = { revision: 5, objects: [piece(F, 1), piece(S, 2), piece(T, 3, 7), piece(X, 6, 5), piece(Y, 8)] };
-    const landed = findLandedSave([placing], HELD, copy, isLocalId, true);
-    expect(landed).not.toBeNull();
-    if (landed === null) return;
-    const answered = answeredDocument(landed, sent, HELD, copy, isLocalId);
-    expect(answered.base.map((object) => [object.id, object.positionZ])).toEqual([[F, 1], [S, 1], [T, 1], [Y, 1]]);
-    expect(answered.objects.map((object) => object.id)).toEqual([F, S, T, Y]);
-    expect(answered.dropped.map((object) => object.id)).toEqual(["local-1"]);
+  it("further on: each piece found takes its row, nothing else changes, and the rest stays the person's work", () => {
+    const now = [piece(F, 1, 4), piece(T, 3), piece("local-1", 6), piece("local-2", 8)];
+    const colleagues = piece(X, 6);
+    const found = new Map([["local-1", { row: colleagues, asSent: true }]]);
+    const answered = withFoundPieces(now, BASE, found);
+    expect(answered.objects).toEqual([now[0], now[1], colleagues, now[3]]);
+    expect(answered.base).toEqual([...BASE, colleagues]);
+  });
+
+  it("further on: a piece the person changed since keeps their change on the row it is", () => {
+    const answered = withFoundPieces([piece("local-1", 6, 4)], BASE, new Map([["local-1", { row: piece(X, 6), asSent: true }]]));
+    expect(answered.objects.map((object) => [object.id, object.positionZ])).toEqual([[X, 4]]);
+  });
+});
+
+describe("a piece and its row, dressed by two people", () => {
+  const row = { ...piece(X, 6), clothed: true, clothStyle: "white" as const, label: "Top table", notes: "Vegan" };
+
+  it("keeps the person's place if they moved it since, else the stored one, and every dressing of both", () => {
+    const own = { ...piece("local-1", 6, 4), chairStyle: "Gold", notes: "Nut allergy" };
+    const together = dressedTogether(row, own);
+    expect(together).toMatchObject({
+      id: X, positionZ: 4, clothed: true, clothStyle: "white", chairStyle: "Gold", label: "Top table", notes: "Vegan\nNut allergy",
+    });
+    expect(dressedTogether(row, piece("local-1", 6.0004)).positionX).toBe(row.positionX);
+  });
+
+  it("keeps the person's own dressing where both gave one, and a note once when both are the same", () => {
+    const own = { ...piece("local-1", 6), clothed: true, clothStyle: "black" as const, label: "Table 7", notes: "Vegan" };
+    expect(dressedTogether(row, own)).toMatchObject({ clothStyle: "black", label: "Table 7", notes: "Vegan" });
   });
 });
 
