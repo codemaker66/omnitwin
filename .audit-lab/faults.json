@@ -39,13 +39,13 @@
       }
     ]
   },
-  "replace-hands-its-note-to-the-label": {
-    "what": "Replace hands each old table's note to the new table's label instead of its note",
+  "replace-hands-its-note-to-another-member": {
+    "what": "Replace hands each old table's note to another member of the new table, remark, which the placement and its fit never read, instead of its note",
     "edits": [
       {
         "file": "packages/web/src/components/editor/EditorBridge.tsx",
-        "from": "    notes: seededNote(item.id) ?? existing?.notes ?? \"\",\n    // The server's mark that the piece holds a note this browser is not shown\n    // is the piece's, not the scene's: it passes through unchanged, or the\n    // history would record every rebuild as taking it off.\n    ...(existing?.noteHeld === true ? { noteHeld: true } : {}),\n  };\n  const label = (item.label ?? \"\").trim();\n  return label.length > 0 ? { ...base, label } : base;",
-        "to": "    notes: existing?.notes ?? \"\",\n    // The server's mark that the piece holds a note this browser is not shown\n    // is the piece's, not the scene's: it passes through unchanged, or the\n    // history would record every rebuild as taking it off.\n    ...(existing?.noteHeld === true ? { noteHeld: true } : {}),\n  };\n  const label = (item.label ?? \"\").trim();\n  const handed = seededNote(item.id);\n  if (handed !== undefined) return { ...base, label: handed };\n  return label.length > 0 ? { ...base, label } : base;"
+        "from": "    notes: seededNote(item.id) ?? existing?.notes ?? \"\",",
+        "to": "    notes: existing?.notes ?? \"\",\n    ...(seededNote(item.id) === undefined ? {} : { remark: seededNote(item.id) }),"
       }
     ]
   },
