@@ -32,8 +32,8 @@ function readFails(error: Error): Database {
 }
 
 /** A database that finds one lapsed layout, then fails to clear its note.
- *  Its pieces hold no notes, so the piece-note pass (one transaction per
- *  layout) finds nothing and the allergy note's write is the one that fails. */
+ *  The allergy note's write runs first and is the one that fails; were it to
+ *  pass, the piece-note pass (one transaction per layout) would find nothing. */
 function writeFails(error: Error): Database {
   return Object.assign(drizzle.mock({ schema }), {
     select: () => chain([{ id: "00000000-0000-4000-8000-000000000001" }]),

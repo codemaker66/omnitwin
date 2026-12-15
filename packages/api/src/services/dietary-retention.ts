@@ -211,16 +211,15 @@ async function removeLapsed(db: Database, options: DietaryRetentionOptions): Pro
   };
   // Every logged copy, whatever its layout's dates.
   const logged = or(hasNote(actionLog.payload), hasNote(actionLog.inverse));
-  // A layout whose piece notes cannot be removed fails alone and is counted
-  // (removeLapsedPieceNotes never throws for one), so the allergy note below
-  // still goes from every lapsed layout, sheet and logged change.
-  const pieceNotes = ids.length === 0 ? NO_PIECE_NOTE_PASS : await removeLapsedPieceNotes(db, ids, dryRun);
 
+  // The guests' allergy note first: three statements, whatever the piece
+  // notes below then take. The piece notes go from the same layouts, the list
+  // taken above before anything was removed.
   if (dryRun) {
     const layouts = lapsed === null ? [] : await db.select({ id: configurations.id }).from(configurations).where(lapsed.layouts);
     const sheets = lapsed === null ? [] : await db.select({ id: configurationSheetSnapshots.id }).from(configurationSheetSnapshots).where(lapsed.sheets);
     const entries = await db.select({ id: actionLog.id }).from(actionLog).where(logged);
-    return { dryRun, layouts: layouts.length, sheets: sheets.length, actionLog: entries.length, pieceNotes };
+    return { dryRun, layouts: layouts.length, sheets: sheets.length, actionLog: entries.length, pieceNotes: await pieceNotesOf(db, ids, dryRun) };
   }
 
   const clearedLayouts = lapsed === null ? [] : await db.update(configurations)
@@ -243,5 +242,11 @@ async function removeLapsed(db: Database, options: DietaryRetentionOptions): Pro
     .where(logged)
     .returning({ id: actionLog.id });
 
-  return { dryRun, layouts: clearedLayouts.length, sheets: clearedSheets.length, actionLog: clearedEntries.length, pieceNotes };
+  return { dryRun, layouts: clearedLayouts.length, sheets: clearedSheets.length, actionLog: clearedEntries.length, pieceNotes: await pieceNotesOf(db, ids, dryRun) };
+}
+
+/** The lapsed layouts' piece notes. A layout whose removal fails is counted
+ *  and the pass goes on (removeLapsedPieceNotes never throws for one). */
+async function pieceNotesOf(db: Database, ids: readonly string[], dryRun: boolean): Promise<PieceNotePass> {
+  return ids.length === 0 ? NO_PIECE_NOTE_PASS : await removeLapsedPieceNotes(db, ids, dryRun);
 }
