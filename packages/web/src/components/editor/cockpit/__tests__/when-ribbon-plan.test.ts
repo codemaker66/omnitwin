@@ -246,12 +246,15 @@ function eventShapes(): readonly EventShape[] {
  *  shares some time with the booking. One in this room or in none that does
  *  not is written by its own marker, not shown, when it carries a key (one per
  *  event, so it can never be made again; the event has no other booking here
- *  to hold it), and kept when it is the key-less Setup. */
+ *  to hold it), and kept when it is the key-less Setup. A keyed phase in
+ *  another room, where the event has no live booking in these cases, is
+ *  written by its own marker into this room; a key-less one there is that
+ *  room's own. */
 function targetOf(shape: EventShape, key: RibbonHandleKey, slot: Slot): Target {
   const placement = shape.placements[key];
   const id = key === "setup" ? SETUP_ID : shape.phases.find((phase) => phase.templateKey === key)?.id ?? "";
   if (placement === null) return "create";
-  if (placement.spaceId === OTHER_ROOM) return key === "setup" ? "create" : "kept";
+  if (placement.spaceId === OTHER_ROOM) return key === "setup" ? "create" : { phaseId: id, timed: false };
   if (placement.startsAt === null) return { phaseId: id, timed: false };
   const startMs = Date.parse(placement.startsAt);
   const endMs = startMs + placement.durationMinutes * MIN;
@@ -427,7 +430,8 @@ describe("the ribbon's save as a plan, on every event shape its markers meet", (
     for (const one of cases()) {
       const expected: string[] = [];
       // Doors is the time guests arrive: a Doors move that cannot set the
-      // event's arrival (kept: another room) saves nothing, its Setup included.
+      // event's arrival (kept: held by another booking of the event) saves
+      // nothing, its Setup included.
       const doorsWithoutArrival = one.marker === "doors" && targetOf(one.shape, "arrival", one.slot) === "kept";
       for (const key of doorsWithoutArrival ? [] : BOUNDED[one.marker] ?? []) {
         const span = spanOf(one.after, key);
@@ -619,8 +623,16 @@ describe("Doors when the event's arrival cannot be written from this booking", (
     expect(doorsEarlier(withArrival(ROOM, untimedSetup), heldOnTheFirstDay)).toEqual([]);
   });
 
-  it("with the arrival in another room, plans nothing", () => {
-    expect(doorsEarlier(withArrival(OTHER_ROOM, null), [])).toEqual([]);
+  it("with the arrival in another room where the event has a live booking, plans nothing", () => {
+    const saloon = [{ spaceId: OTHER_ROOM, startMs: firstDay.startMs, endMs: firstDay.endMs }];
+    expect(doorsEarlier(withArrival(OTHER_ROOM, null), saloon)).toEqual([]);
+  });
+
+  it("with the arrival in a room the event no longer holds (its option there given up), sets the arrival again in this room", () => {
+    const phases = withArrival(OTHER_ROOM, null);
+    const writes = doorsEarlier(phases, []);
+    expect(writes.map((write) => `${write.op} ${write.templateKey}`)).toEqual(["update arrival", "create setup"]);
+    expect(moveOf(writes, phases, secondDay).changes.map((change) => change.write.spaceId)).toEqual([ROOM]);
   });
 });
 
@@ -680,7 +692,15 @@ describe("a phase left behind by its booking", () => {
       return ribbonPhaseWrites(moveRibbonHandle(handles, "doors", handles.doorsMs - 15 * MIN), inputs, cut).map((write) => `${write.op} ${write.templateKey}`);
     };
     expect(doorsWrites(setupBefore)).toEqual(["update arrival"]);
-    expect(clearDownEarlier(leftBehind(OTHER_ROOM))).toEqual([]);
+    const saloon = { spaceId: OTHER_ROOM, startMs: cut.startMs - 24 * 60 * MIN, endMs: cut.endMs - 24 * 60 * MIN };
+    expect(clearDownEarlier(leftBehind(OTHER_ROOM), [saloon])).toEqual([]);
+  });
+
+  it("a keyed phase in a room where the event has no live booking left is set again by its own marker, into the booking's room", () => {
+    const phases = leftBehind(OTHER_ROOM);
+    const writes = clearDownEarlier(phases);
+    expect(writes.map(describeWrite)).toEqual(["update breakdown (08) 21:15 +75m"]);
+    expect(moveOf(writes, phases, cut).changes.map((change) => change.write.spaceId)).toEqual([ROOM]);
   });
 
   it("an event with none of the three phases plans two to make, and the request carries neither rather than one", () => {

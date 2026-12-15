@@ -47,9 +47,10 @@ export function phaseInputsFor(phases: readonly EventPhase[]): readonly RibbonPh
 }
 
 /** The one request a save sends, from the planned writes, the phases as this
- *  copy holds them, and the booking the markers were planned on. A phase
- *  changed keeps its own room, or takes the booking's when it had none (the
- *  Diary then carries it when the booking moves); a collapsed one is written
+ *  copy holds them, and the booking the markers were planned on. Every phase
+ *  changed is written into the booking's room: its own already, none yet (the
+ *  Diary then carries it when the booking moves), or one the event no longer
+ *  holds a booking in; a collapsed one is written
  *  to no length. Null when the plan cannot be sent whole, so that no write of
  *  it is dropped on the way: it names a phase this copy does not hold, or it
  *  makes more than one phase (a request makes one, and no event the product
@@ -84,7 +85,7 @@ export function ribbonPhaseMove(
       write: {
         startsAt: write.startsAt,
         durationMinutes: write.op === "delete" ? 0 : write.durationMinutes,
-        spaceId: stored.spaceId ?? booking.spaceId,
+        spaceId: booking.spaceId,
       },
     });
   }

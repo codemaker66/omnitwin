@@ -1056,15 +1056,32 @@ describe("WhenRibbon phase markers on an event the product made", () => {
   });
 
   it("a move over only a phase this booking does not show writes nothing and says only that the phases could not be saved", async () => {
-    // The arrival is placed in another room: the Live marker stands for nothing this booking may write.
+    // The arrival is placed in another room, where the event has a live booking: the Live marker stands for
+    // nothing this booking may write.
     const phases = apiDefaultPhases(EVENT).map((phase) =>
       (phase.templateKey === "arrival" ? { ...phase, spaceId: OTHER_ROOM, startsAt: atEvening(60), durationMinutes: 30 } : phase));
     serve(phases);
+    getCalendarMock.mockResolvedValue(calendarFixture([
+      bookingAt(0, 300),
+      booking(OTHER_BOOKING, EVENING - 24 * 60 * MIN, EVENING - 24 * 60 * MIN + 180 * MIN, { eventId: EVENT, spaceId: OTHER_ROOM }),
+    ]));
     renderEvening(phases);
     await moveAndSave("live", "ArrowLeft");
     expect(moveMock).not.toHaveBeenCalled();
     expect(screen.getByRole("alert").textContent).toBe(NOT_SAVED);
     expect(legend()).toBe(DEFAULT_LEGEND);
+  });
+
+  it("an arrival left in a room where the event no longer has a live booking (its option there given up) is set again by its own marker, into this booking's room", async () => {
+    const phases = apiDefaultPhases(EVENT).map((phase) =>
+      (phase.templateKey === "arrival" ? { ...phase, spaceId: OTHER_ROOM, startsAt: atEvening(60), durationMinutes: 30 } : phase));
+    serve(phases);
+    renderEvening(phases);
+    expect(await screen.findByTestId("when-ribbon-grip-live")).toBeTruthy();
+    await moveAndSave("live", "ArrowLeft");
+    expect(moveMock).toHaveBeenCalledTimes(1);
+    expect(sentChanges().map(([id, write]) => [id, write.spaceId])).toEqual([[ARRIVAL_ID, ROOM]]);
+    expect(screen.getByText("Phases saved.")).toBeTruthy();
   });
 
   // --- how a save ends ------------------------------------------------------------
@@ -2245,23 +2262,35 @@ describe("WhenRibbon phase markers on an event the product made", () => {
     expect(screen.queryByText("Loading event times…")).toBeNull();
   }, 25_000);
 
+  /** Minutes after the evening's start at which a booking starts ten minutes
+   *  before the narrow window's end: one quarter-hour move to the right takes
+   *  its start past that end. */
+  const EDGE = 7 * 24 * 60 - 330 - 10;
+  /** The calendar as the server reads it: the bookings that share time with the range asked for. */
+  const overlapping = (entries: CalendarResponse["entries"], from: string, to: string): CalendarResponse => ({
+    ...calendarFixture(entries.filter((entry) => Date.parse(entry.startsAt) < Date.parse(to) && Date.parse(entry.endsAt) > Date.parse(from))),
+    range: { from, to },
+  });
+
   /** How many days a calendar read asked for: the narrow range is 14, the widened one 180. */
   const daysAsked = (from: string, to: string): number => Math.round((Date.parse(to) - Date.parse(from)) / (24 * 60 * MIN));
 
   it("a move with no answer whose booking then lies outside the narrow range: the first read after it holds no booking, and the widened read tells the move, with its Undo", async () => {
     serve(apiDefaultPhases(EVENT));
-    let written = false;
     const rangesAsked: number[] = [];
-    // Each read answers for the range it asked for. Once the write has landed,
-    // only the widened range holds the booking, at the time asked.
+    let movedTo: { readonly startsAt: string; readonly endsAt: string } | null = null;
+    // The booking starts just inside the narrow window; the move, which lands
+    // with its answer lost, takes its start past the window's end.
     getCalendarMock.mockImplementation((_venueId: string, from: string, to: string) => {
-      const days = daysAsked(from, to);
-      rangesAsked.push(days);
-      const entries = !written ? [bookingAt(0, 300, "hold")] : days > 14 ? [bookingAt(15, 315, "hold")] : [];
-      return Promise.resolve({ ...calendarFixture(entries), range: { from, to } });
+      rangesAsked.push(daysAsked(from, to));
+      const stands = { ...bookingAt(EDGE, EDGE + 300, "hold"), ...(movedTo ?? {}) };
+      return Promise.resolve(overlapping([stands], from, to));
     });
-    moveBookingMock.mockImplementation(() => { written = true; return Promise.reject(network()); });
-    renderEvening(apiDefaultPhases(EVENT), bookingAt(0, 300, "hold"));
+    moveBookingMock.mockImplementation((_id: string, span: { readonly startsAt: string; readonly endsAt: string }) => {
+      movedTo = span;
+      return Promise.reject(network());
+    });
+    renderEvening(apiDefaultPhases(EVENT), bookingAt(EDGE, EDGE + 300, "hold"));
     const ingot = await screen.findByTestId("when-ribbon-ingot");
     await settle();
     ownClock();
@@ -2281,17 +2310,21 @@ describe("WhenRibbon phase markers on an event the product made", () => {
     serve(apiDefaultPhases(EVENT));
     let written = false;
     let wideReads = 0;
+    let movedTo: { readonly startsAt: string; readonly endsAt: string } | null = null;
     getCalendarMock.mockImplementation((_venueId: string, from: string, to: string) => {
-      const days = daysAsked(from, to);
-      if (written && days > 14) {
+      if (written && daysAsked(from, to) > 14) {
         wideReads += 1;
         if (wideReads === 1) return Promise.reject(network());
       }
-      const entries = !written ? [bookingAt(0, 300, "hold")] : days > 14 ? [bookingAt(15, 315, "hold")] : [];
-      return Promise.resolve({ ...calendarFixture(entries), range: { from, to } });
+      const stands = { ...bookingAt(EDGE, EDGE + 300, "hold"), ...(movedTo ?? {}) };
+      return Promise.resolve(overlapping([stands], from, to));
     });
-    moveBookingMock.mockImplementation(() => { written = true; return Promise.reject(network()); });
-    renderEvening(apiDefaultPhases(EVENT), bookingAt(0, 300, "hold"));
+    moveBookingMock.mockImplementation((_id: string, span: { readonly startsAt: string; readonly endsAt: string }) => {
+      written = true;
+      movedTo = span;
+      return Promise.reject(network());
+    });
+    renderEvening(apiDefaultPhases(EVENT), bookingAt(EDGE, EDGE + 300, "hold"));
     const ingot = await screen.findByTestId("when-ribbon-ingot");
     await settle();
     ownClock();
@@ -2445,6 +2478,121 @@ describe("WhenRibbon phase markers on an event the product made", () => {
     expect(getCalendarMock.mock.calls.length).toBeGreaterThan(calendarReads);
     expect(bar()).toContain("20:30");
     expect(legend()).toBe("Setup 20:30 · Doors 21:30 · Live 22:00 · Clear-down 00:30 · Ends 01:30");
+  });
+
+  it("after a refusal because the booking moved, a calendar read that fails is followed by another until one lands, and the bar goes where the booking is", async () => {
+    const before = apiDefaultPhases(EVENT);
+    const server = serve(before);
+    server.standAt(0, 300);
+    let calls = 0;
+    let offline = false;
+    getCalendarMock.mockImplementation(() => {
+      calls += 1;
+      if (offline) return Promise.reject(network());
+      return Promise.resolve(calendarFixture([calls === 1 ? bookingAt(0, 300) : bookingAt(120, 420)]));
+    });
+    renderEvening(before);
+    const doors = await screen.findByTestId("when-ribbon-grip-doors");
+    await settle();
+    // Two hours later in the Diary, and the connection to the calendar drops.
+    server.standAt(120, 420);
+    offline = true;
+    ownClock();
+    fireEvent.keyDown(doors, { key: "ArrowLeft" });
+    fireEvent.keyDown(doors, { key: "Enter" });
+    await waitFor(() => { expect(alertText()).toBe(NOT_SAVED); });
+    // Until a read tells where the booking is, the bar takes no move.
+    fireEvent.keyDown(screen.getByTestId("when-ribbon-ingot"), { key: "ArrowRight" });
+    fireEvent.keyDown(screen.getByTestId("when-ribbon-ingot"), { key: "Enter" });
+    expect(moveBookingMock).not.toHaveBeenCalled();
+    const readsSoFar = calls;
+    offline = false;
+    for (let step = 0; step < 24; step += 1) await advance(250);
+    await waitFor(() => { expect(bar()).toContain("20:30"); });
+    expect(calls).toBeGreaterThan(readsSoFar);
+  });
+
+  it("a colleague's move read before this planner's own answer: once the read after the answer lands, the bar shows their time, and the \"Moved to\" sentence and its Undo go", async () => {
+    serve(apiDefaultPhases(EVENT));
+    const answer = deferred<Record<string, never>>();
+    moveBookingMock.mockImplementation(() => answer.promise);
+    renderEvening(apiDefaultPhases(EVENT), bookingAt(0, 300, "hold"));
+    const ingot = await screen.findByTestId("when-ribbon-ingot");
+    await settle();
+    fireEvent.keyDown(ingot, { key: "ArrowRight" });
+    fireEvent.keyDown(ingot, { key: "Enter" });
+    await waitFor(() => { expect(moveBookingMock).toHaveBeenCalledTimes(1); });
+    // A colleague's move to 20:37 is read first.
+    getCalendarMock.mockResolvedValue(calendarFixture([bookingAt(127, 427, "hold")]));
+    act(() => { live.refetch?.(); });
+    await settle();
+    await act(async () => { answer.resolve({}); await answer.promise; });
+    await untilQuiet();
+    expect(screen.queryByText("Undo")).toBeNull();
+    expect(noticeText()).toBeNull();
+    expect(bar()).toContain("20:37");
+  });
+
+  it("a colleague puts the booking back after this planner's own move, with the read between them failed: the read that lands puts the bar back and the phases are read again", async () => {
+    serve(apiDefaultPhases(EVENT));
+    moveBookingMock.mockResolvedValue({});
+    let offline = false;
+    getCalendarMock.mockImplementation(() => (offline ? Promise.reject(network()) : Promise.resolve(calendarFixture([bookingAt(0, 300, "hold")]))));
+    renderEvening(apiDefaultPhases(EVENT), bookingAt(0, 300, "hold"));
+    const ingot = await screen.findByTestId("when-ribbon-ingot");
+    await settle();
+    ownClock();
+    offline = true;
+    fireEvent.keyDown(ingot, { key: "ArrowRight" });
+    fireEvent.keyDown(ingot, { key: "Enter" });
+    await waitFor(() => { expect(moveBookingMock).toHaveBeenCalledTimes(1); });
+    await settle();
+    await settle();
+    const phaseReads = getPhaseGraphMock.mock.calls.length;
+    // Put back by a colleague: the next read shows the booking where it stood.
+    offline = false;
+    for (let step = 0; step < 24; step += 1) await advance(250);
+    await waitFor(() => { expect(getPhaseGraphMock.mock.calls.length).toBeGreaterThan(phaseReads); });
+    expect(bar()).toContain("18:30");
+  }, 25_000);
+
+  it("a colleague puts the booking on the bar more than a week off: the bar keeps that booking, held, and the widened read shows where it went", async () => {
+    serve(apiDefaultPhases(EVENT));
+    let moved = false;
+    getCalendarMock.mockImplementation((_venueId: string, from: string, to: string) => {
+      const self = moved ? bookingAt(8 * 24 * 60, 8 * 24 * 60 + 300) : bookingAt(0, 300);
+      const other = booking(OTHER_BOOKING, EVENING + 60 * MIN, EVENING + 240 * MIN, { eventId: EVENT, spaceId: OTHER_ROOM });
+      return Promise.resolve(overlapping([self, other], from, to));
+    });
+    renderEvening(apiDefaultPhases(EVENT));
+    await screen.findByTestId("when-ribbon-ingot");
+    await settle();
+    expect(bar()).toMatch(/^Booking b1/u);
+    moved = true;
+    act(() => { live.refetch?.(); });
+    await waitFor(() => { expect(getCalendarMock.mock.calls.some((call: unknown[]) => daysAsked(String(call[1]), String(call[2])) > 14)).toBe(true); });
+    await untilQuiet();
+    expect(bar()).toMatch(/^Booking b1/u);
+  });
+
+  it("after an answered confirmation the booking counts as confirmed until the calendar has told it: no second \"Confirm this time\", and a move of the bar asks first", async () => {
+    serve(apiDefaultPhases(EVENT));
+    transitionBookingMock.mockResolvedValue({ booking: {}, promotedToFirst: [] });
+    let calls = 0;
+    const told = deferred<CalendarResponse>();
+    getCalendarMock.mockImplementation(() => { calls += 1; return calls === 1 ? Promise.resolve(calendarFixture([bookingAt(0, 300, "hold")])) : told.promise; });
+    renderEvening(apiDefaultPhases(EVENT), bookingAt(0, 300, "hold"));
+    const ingot = await screen.findByTestId("when-ribbon-ingot");
+    await settle();
+    fireEvent.click(screen.getByTestId("when-ribbon-confirm-hold"));
+    fireEvent.click(screen.getByText("Confirm it"));
+    await waitFor(() => { expect(noticeText()).toBe("Confirmed 18:30 – 23:30."); });
+    expect(screen.queryByTestId("when-ribbon-confirm-hold")).toBeNull();
+    fireEvent.keyDown(screen.getByTestId("when-ribbon-ingot"), { key: "ArrowRight" });
+    fireEvent.keyDown(screen.getByTestId("when-ribbon-ingot"), { key: "Enter" });
+    expect(screen.getByTestId("when-ribbon-confirm")).toBeTruthy();
+    expect(moveBookingMock).not.toHaveBeenCalled();
+    expect(ingot).toBeTruthy();
   });
 
   // --- a phase left behind by its booking ---------------------------------------
@@ -2775,7 +2923,97 @@ describe("WhenRibbon phase markers on an event the product made", () => {
     fireEvent.keyDown(target, { key, code: key });
   }
 
-  it("the time field keeps the focus, read-only and never disabled, through a typed commit and after it, and Backspace there removes no selected piece", async () => {
+  it.each(["keys", "the mouse"] as const)("a ribbon control that goes away holding the focus hands it to the bar after a key press, not after a press of %s, and the bar and the markers keep the arrows, Home, End, Page Up and Page Down", async (lastInput) => {
+    serve(apiDefaultPhases(EVENT));
+    renderEvening(apiDefaultPhases(EVENT));
+    const ingot = await screen.findByTestId("when-ribbon-ingot");
+    const unclaimed: string[] = [];
+    const watch = (event: KeyboardEvent): void => { if (!event.defaultPrevented) unclaimed.push(event.key); };
+    // The planner's own keys are bound, as on the page.
+    const unbind = registerKeyBindings([{ keys: [{ code: "Backspace" }], run: () => undefined }]);
+    window.addEventListener("keydown", watch);
+    try {
+      for (const key of ["ArrowUp", "ArrowDown", "Home", "End", "PageUp", "PageDown"]) {
+        fireEvent.keyDown(ingot, { key });
+        fireEvent.keyDown(screen.getByTestId("when-ribbon-grip-doors"), { key });
+      }
+      expect(unclaimed).toEqual([]);
+      // A confirmed booking's move asks first; "Leave it" has the focus when it is pressed, and goes.
+      fireEvent.keyDown(ingot, { key: "ArrowRight" });
+      fireEvent.keyDown(ingot, { key: "Enter" });
+      const leave = screen.getByText("Leave it");
+      act(() => { leave.focus(); });
+      if (lastInput === "the mouse") fireEvent.pointerDown(leave);
+      fireEvent.click(leave);
+      await waitFor(() => { expect(screen.queryByText("Leave it")).toBeNull(); });
+      if (lastInput === "the mouse") {
+        // After a press of the mouse the arrows are the room's again.
+        expect(document.activeElement).not.toBe(screen.getByTestId("when-ribbon-ingot"));
+        return;
+      }
+      expect(document.activeElement).toBe(screen.getByTestId("when-ribbon-ingot"));
+      fireEvent.keyDown(document.activeElement ?? document.body, { key: "ArrowRight" });
+      expect(unclaimed).toEqual([]);
+    } finally {
+      window.removeEventListener("keydown", watch);
+      unbind();
+    }
+  });
+
+  it("taking the bar by hand ends an hour held from the keyboard: Enter after it moves nothing", async () => {
+    serve(apiDefaultPhases(EVENT));
+    moveBookingMock.mockResolvedValue({});
+    renderEvening(apiDefaultPhases(EVENT), bookingAt(0, 300, "hold"));
+    const ingot = await screen.findByTestId("when-ribbon-ingot");
+    await settle();
+    fireEvent.keyDown(ingot, { key: "ArrowRight" });
+    fireEvent.pointerDown(ingot, { pointerId: 1, clientX: 100, button: 0 });
+    fireEvent.pointerUp(ingot, { pointerId: 1, clientX: 100, button: 0 });
+    await settle();
+    fireEvent.keyDown(screen.getByTestId("when-ribbon-ingot"), { key: "Enter" });
+    await settle();
+    expect(moveBookingMock).not.toHaveBeenCalled();
+  });
+
+  it("a pointer lost without a release cancels its drag: the next plain press of the bar moves nothing", async () => {
+    serve(apiDefaultPhases(EVENT));
+    moveBookingMock.mockResolvedValue({});
+    renderEvening(apiDefaultPhases(EVENT), bookingAt(0, 300, "hold"));
+    const ingot = await screen.findByTestId("when-ribbon-ingot");
+    await settle();
+    fireEvent.pointerDown(ingot, { pointerId: 1, clientX: 100, button: 0 });
+    fireEvent.pointerMove(ingot, { pointerId: 1, clientX: 300, button: 0 });
+    // The window is switched mid-drag: the pointer is lost with no release.
+    fireEvent.lostPointerCapture(ingot, { pointerId: 1 });
+    fireEvent.pointerDown(ingot, { pointerId: 1, clientX: 300, button: 0 });
+    fireEvent.pointerUp(ingot, { pointerId: 1, clientX: 300, button: 0 });
+    await settle();
+    await settle();
+    expect(moveBookingMock).not.toHaveBeenCalled();
+  });
+
+  it("the timed read of phases not known waits while an hour is held from the keyboard, and Enter then moves the booking", async () => {
+    serve(apiDefaultPhases(EVENT));
+    moveBookingMock.mockResolvedValue({});
+    renderEvening(apiDefaultPhases(EVENT), bookingAt(0, 300, "hold"));
+    const ingot = await screen.findByTestId("when-ribbon-ingot");
+    await settle();
+    getPhaseGraphMock.mockImplementation(() => Promise.reject(network()));
+    ownClock();
+    fireEvent.keyDown(ingot, { key: "ArrowRight" });
+    fireEvent.keyDown(ingot, { key: "Enter" });
+    await waitFor(() => { expect(moveBookingMock).toHaveBeenCalledTimes(1); });
+    await settle();
+    await settle();
+    const reads = getPhaseGraphMock.mock.calls.length;
+    fireEvent.keyDown(screen.getByTestId("when-ribbon-ingot"), { key: "ArrowRight" });
+    for (let step = 0; step < 28; step += 1) await advance(250);
+    expect(getPhaseGraphMock.mock.calls.length).toBe(reads);
+    fireEvent.keyDown(screen.getByTestId("when-ribbon-ingot"), { key: "Enter" });
+    await waitFor(() => { expect(moveBookingMock).toHaveBeenCalledTimes(2); });
+  }, 25_000);
+
+  it("the time field keeps the focus, never disabled or read-only, through a typed commit and after it, and Backspace there removes no selected piece", async () => {
     serve(apiDefaultPhases(EVENT));
     const answer = deferred<Record<string, never>>();
     moveBookingMock.mockImplementation(() => {
@@ -2794,9 +3032,9 @@ describe("WhenRibbon phase markers on an event the product made", () => {
       fireEvent.change(field, { target: { value: "20:00-23:00" } });
       fireEvent.submit(field.closest("form") ?? field);
       await waitFor(() => { expect(moveBookingMock).toHaveBeenCalledTimes(1); });
-      // The move is out.
+      // The move is out: the field still takes every key.
       expect(field.disabled).toBe(false);
-      expect(field.readOnly).toBe(true);
+      expect(field.readOnly).toBe(false);
       expect(document.activeElement).toBe(field);
       pressWhereFocusIs("Backspace");
       expect(removed).toBe(0);
@@ -2810,6 +3048,65 @@ describe("WhenRibbon phase markers on an event the product made", () => {
     } finally {
       unbind();
     }
+  });
+
+  it("an Enter in the time field while a write is out is kept and done once the lock is given back; typing on sets it aside", async () => {
+    serve(apiDefaultPhases(EVENT));
+    const answer = deferred<Record<string, never>>();
+    let writes = 0;
+    moveBookingMock.mockImplementation(() => { writes += 1; return writes === 1 ? answer.promise : Promise.resolve({}); });
+    renderEvening(apiDefaultPhases(EVENT), bookingAt(0, 300, "hold"));
+    const ingot = await screen.findByTestId("when-ribbon-ingot");
+    fireEvent.keyDown(ingot, { key: "ArrowRight" });
+    fireEvent.keyDown(ingot, { key: "Enter" });
+    await waitFor(() => { expect(moveBookingMock).toHaveBeenCalledTimes(1); });
+    const field = screen.getByTestId("when-ribbon-entry");
+    if (!(field instanceof HTMLInputElement)) throw new Error("the time field is an input");
+    // Typed and entered while the bar's move is out: kept, nothing sent yet.
+    fireEvent.change(field, { target: { value: "20:00-23:00" } });
+    fireEvent.submit(field.closest("form") ?? field);
+    expect(moveBookingMock).toHaveBeenCalledTimes(1);
+    await act(async () => { answer.resolve({}); await answer.promise; });
+    await waitFor(() => { expect(moveBookingMock).toHaveBeenCalledTimes(2); });
+    expect(moveBookingMock.mock.calls[1]?.[1]).toEqual({ startsAt: atEvening(90), endsAt: atEvening(270) });
+  });
+
+  it("an Enter in the time field, then more typing while the write is out: the kept entry is set aside", async () => {
+    serve(apiDefaultPhases(EVENT));
+    const answer = deferred<Record<string, never>>();
+    moveBookingMock.mockImplementation(() => answer.promise);
+    renderEvening(apiDefaultPhases(EVENT), bookingAt(0, 300, "hold"));
+    const ingot = await screen.findByTestId("when-ribbon-ingot");
+    fireEvent.keyDown(ingot, { key: "ArrowRight" });
+    fireEvent.keyDown(ingot, { key: "Enter" });
+    await waitFor(() => { expect(moveBookingMock).toHaveBeenCalledTimes(1); });
+    const field = screen.getByTestId("when-ribbon-entry");
+    fireEvent.change(field, { target: { value: "20:00-23:00" } });
+    fireEvent.submit(field.closest("form") ?? field);
+    // Typing on, even back to the same words, sets the kept Enter aside.
+    fireEvent.change(field, { target: { value: "20:00-23:0" } });
+    fireEvent.change(field, { target: { value: "20:00-23:00" } });
+    await act(async () => { answer.resolve({}); await answer.promise; });
+    await untilQuiet();
+    expect(moveBookingMock).toHaveBeenCalledTimes(1);
+    expect((field as HTMLInputElement).value).toBe("20:00-23:00");
+  });
+
+  it("an Enter in the time field while a move's question is open puts the typed time in its place", async () => {
+    serve(apiDefaultPhases(EVENT));
+    moveBookingMock.mockResolvedValue({});
+    renderEvening(apiDefaultPhases(EVENT));
+    const ingot = await screen.findByTestId("when-ribbon-ingot");
+    // A confirmed booking: its move asks first.
+    fireEvent.keyDown(ingot, { key: "ArrowRight" });
+    fireEvent.keyDown(ingot, { key: "Enter" });
+    expect(screen.getByTestId("when-ribbon-confirm")).toBeTruthy();
+    const field = screen.getByTestId("when-ribbon-entry");
+    fireEvent.change(field, { target: { value: "20:00-01:00" } });
+    fireEvent.submit(field.closest("form") ?? field);
+    // The question that stands now is the typed time's.
+    await waitFor(() => { expect(screen.getByTestId("when-ribbon-confirm").textContent).toContain("20:00"); });
+    expect(moveBookingMock).not.toHaveBeenCalled();
   });
 
   // --- what a change of the booking leaves behind -------------------------------------
@@ -2960,6 +3257,55 @@ describe("WhenRibbon phase markers on an event the product made", () => {
     await waitFor(() => { expect(screen.getByTestId("when-ribbon-confirm-hold")).toHaveProperty("disabled", false); });
     fireEvent.click(screen.getByTestId("when-ribbon-confirm-hold"));
     expect(screen.getByTestId("when-ribbon-confirm-time").textContent).toContain("Confirm 19:30 – 00:30 for Booking b1?");
+  });
+
+  it("a \"Confirm this time\" question closes when a colleague moves its booking, and nothing is confirmed", async () => {
+    serve(apiDefaultPhases(EVENT));
+    transitionBookingMock.mockResolvedValue({ booking: {}, promotedToFirst: [] });
+    renderEvening(apiDefaultPhases(EVENT), bookingAt(0, 300, "hold"));
+    await screen.findByTestId("when-ribbon-ingot");
+    await settle();
+    fireEvent.click(screen.getByTestId("when-ribbon-confirm-hold"));
+    expect(screen.getByTestId("when-ribbon-confirm-time")).toBeTruthy();
+    getCalendarMock.mockResolvedValue(calendarFixture([bookingAt(60, 360, "hold")]));
+    act(() => { live.refetch?.(); });
+    await waitFor(() => { expect(screen.queryByTestId("when-ribbon-confirm-time")).toBeNull(); });
+    expect(transitionBookingMock).not.toHaveBeenCalled();
+  });
+
+  it.each([["ink", "Confirmed 18:30 – 23:30."], ["hold", "The Diary could not confirm that. The time stays provisional."]] as const)("a confirmation that gets no answer is told by the calendar read after it: the booking there as %s", async (kind, said) => {
+    serve(apiDefaultPhases(EVENT));
+    transitionBookingMock.mockImplementation(() => Promise.reject(network()));
+    let calls = 0;
+    getCalendarMock.mockImplementation(() => {
+      calls += 1;
+      return Promise.resolve(calendarFixture([bookingAt(0, 300, calls === 1 ? "hold" : kind)]));
+    });
+    renderEvening(apiDefaultPhases(EVENT), bookingAt(0, 300, "hold"));
+    await screen.findByTestId("when-ribbon-ingot");
+    await settle();
+    fireEvent.click(screen.getByTestId("when-ribbon-confirm-hold"));
+    fireEvent.click(screen.getByText("Confirm it"));
+    await waitFor(() => { expect(calls).toBeGreaterThanOrEqual(2); });
+    await waitFor(() => { expect(noticeText()).toBe(said); });
+    expect(transitionBookingMock.mock.calls[0]?.[0]).toBe(SELF);
+  });
+
+  it("a confirmation holds the one lock: while it is out the activity line says so, and the bar's move does not start", async () => {
+    serve(apiDefaultPhases(EVENT));
+    const answer = deferred<unknown>();
+    transitionBookingMock.mockImplementation(() => answer.promise);
+    renderEvening(apiDefaultPhases(EVENT), bookingAt(0, 300, "hold"));
+    const ingot = await screen.findByTestId("when-ribbon-ingot");
+    await settle();
+    fireEvent.click(screen.getByTestId("when-ribbon-confirm-hold"));
+    fireEvent.click(screen.getByText("Confirm it"));
+    expect(screen.getByText("Saving event times…")).toBeTruthy();
+    fireEvent.keyDown(ingot, { key: "ArrowRight" });
+    fireEvent.keyDown(ingot, { key: "Enter" });
+    expect(moveBookingMock).not.toHaveBeenCalled();
+    await act(async () => { answer.resolve({ booking: {}, promotedToFirst: [] }); await answer.promise; });
+    await untilQuiet();
   });
 
   it("confirming right after the bar's own answered move, before the calendar has told it, names the time asked about", async () => {
