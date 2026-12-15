@@ -531,6 +531,13 @@ async function recordOneOfEveryKind(configId: string): Promise<{
   await step(notes, "Lay out for 220", () => { layOutRounds(220); }); // object.batch: the rows become the room's most rounds
   await noteEveryPiece(notes);
 
+  // A note reworded and a note cleared, as the note panel sets them
+  // (object.update). The cleared piece is noted again only after other work:
+  // the timeline folds a piece's next edit of the same field into the same
+  // undo step, so a note cleared and put straight back is no step at all.
+  await step(notes, "Reword in the note panel", () => { editor().setObjectNotes(piece(editor().objects, 3).id, REWORDED_NOTE); });
+  await step(notes, "Clear in the note panel", () => { editor().setObjectNotes(piece(editor().objects, 4).id, ""); });
+
   // Every place the undo step's builder writes a note, through the store's
   // own entry for a scene change: a noted piece set down; a note reworded;
   // and a piece set down, one taken away and a note reworded, at once.
@@ -551,9 +558,6 @@ async function recordOneOfEveryKind(configId: string): Promise<{
     ]);
   }); // object.batch
 
-  // A note reworded and a note cleared, as the note panel sets them (object.update).
-  await step(notes, "Reword in the note panel", () => { editor().setObjectNotes(piece(editor().objects, 3).id, REWORDED_NOTE); });
-  await step(notes, "Clear in the note panel", () => { editor().setObjectNotes(piece(editor().objects, 4).id, ""); });
   await noteEveryPiece(notes);
 
   // A restore the time machine builds that takes a piece away, puts an
