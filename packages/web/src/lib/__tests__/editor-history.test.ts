@@ -470,6 +470,17 @@ describe("step numbers", () => {
   });
 });
 
+describe("minus zero", () => {
+  it("is the same value as zero: a change between them is no step", () => {
+    expect(diffObjects([obj("a", { x: -0 })], [obj("a", { x: 0 })])).toBeNull();
+    expect(recordChange(emptyHistory<Obj>(), change([obj("a", { x: -0 })], [obj("a", { x: 0 })])).past).toHaveLength(0);
+    // A move from 0 that comes back to -0 ends where it began.
+    let history = recordChange(emptyHistory<Obj>(), change([obj("a", { x: 0 })], [obj("a", { x: 1 })], { epoch: 1 }));
+    history = recordChange(history, change([obj("a", { x: 1 })], [obj("a", { x: -0 })], { epoch: 1 }));
+    expect(history.past).toHaveLength(0);
+  });
+});
+
 // ---------------------------------------------------------------------------
 // remapHistoryIds — surviving a server save
 //

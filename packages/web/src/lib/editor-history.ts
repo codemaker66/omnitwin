@@ -7,7 +7,8 @@
 // server saves via whole-history ID remapping.
 //
 // The engine is generic over any flat object with a string `id` whose
-// remaining fields are primitives (shallow Object.is comparison). It has
+// remaining fields are primitives (shallow comparison: Object.is, except that
+// -0 and 0 are one value, as a person sees them). It has
 // zero dependencies and performs no I/O — the editor store owns wiring.
 // ---------------------------------------------------------------------------
 
@@ -385,13 +386,23 @@ function asUnknownRecord(value: object): Record<string, unknown> {
   return value as Record<string, unknown>;
 }
 
+/**
+ * Whether a field holds the same value before and after. -0 and 0 are one
+ * value: nothing a person can see tells them apart, and a save writes -0 as 0,
+ * so a step between them would change nothing on screen and would come and go
+ * with a save. Anything else compares as Object.is does (NaN is itself).
+ */
+function sameValue(a: unknown, b: unknown): boolean {
+  return a === b || Object.is(a, b);
+}
+
 /** True when every patch in the entry changes nothing end-to-end. */
 function isIdentityEntry<T extends HistoryObject>(entry: HistoryEntry<T>): boolean {
   return (
     isUpdateOnly(entry) &&
     entry.updated.every((patch) =>
       patchKeys(patch).every((key) =>
-        Object.is(asUnknownRecord(patch.before)[key], asUnknownRecord(patch.after)[key]),
+        sameValue(asUnknownRecord(patch.before)[key], asUnknownRecord(patch.after)[key]),
       ),
     )
   );
@@ -498,7 +509,7 @@ function shallowFieldPatch<T extends HistoryObject>(
   const changedAfter: Partial<T> = {};
   let changed = false;
   for (const key of keys) {
-    if (!Object.is(before[key], after[key])) {
+    if (!sameValue(before[key], after[key])) {
       changed = true;
       changedBefore[key] = before[key];
       changedAfter[key] = after[key];

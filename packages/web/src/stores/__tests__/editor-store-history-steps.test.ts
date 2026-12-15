@@ -217,6 +217,37 @@ describe("every change reaches the change history once and whole", () => {
     expect(valuesSent("positionX")).toEqual([2]);
   });
 
+  it("records a nudge made again just after a note was retyped to the words it already held", () => {
+    // A nudge; the note retyped word by word to what it was, a step that ends
+    // where it began and goes; the same nudge again, quickly. The first nudge
+    // was sent when the note's step began over it, so the second is a step of
+    // its own: the history holds both, and so does undo.
+    open([wire(FIRST, 1, ""), wire(SECOND, 4, NOTE)]);
+    store().updateObject(FIRST, { positionX: 1.25 });
+    const words = NOTE.split(" ");
+    for (let count = 1; count <= words.length; count += 1) store().setObjectNotes(SECOND, words.slice(0, count).join(" "));
+    expect(store().objects.find((object) => object.id === SECOND)?.notes).toBe(NOTE);
+    store().updateObject(FIRST, { positionX: 1.5 });
+    expect(store().history.past).toHaveLength(2);
+
+    setDownATableAndGoOn(SECOND);
+    expect(valuesSent("positionX"), recorded().join(" | ")).toEqual([1.25, 1.5, 7]);
+    expect(kinds()).toEqual(["object.update", "object.update", "object.place", "object.update", "history.undo"]);
+  });
+
+  it("records a nudge made again just after someone else's change emptied the step above it", () => {
+    open([wire(FIRST, 1, ""), wire(SECOND, 4, "")]);
+    store().updateObject(FIRST, { positionX: 1.25 });
+    store().updateObject(SECOND, { positionX: 5 });
+    store().yieldObjectsToRemote([SECOND]);
+    store().updateObject(FIRST, { positionX: 1.5 });
+    expect(store().history.past).toHaveLength(2);
+
+    setDownATableAndGoOn(SECOND);
+    expect(valuesSent("positionX"), recorded().join(" | ")).toEqual([1.25, 5, 1.5, 7]);
+    expect(kinds()).toEqual(["object.update", "object.update", "object.update", "object.place", "object.update", "history.undo"]);
+  });
+
   it("keeps a group drag one step and one entry when someone else changes one of its pieces mid-drag, without that piece", () => {
     // The drag's movement of the piece they changed is replaced on screen by
     // their change and is not in the history: sending it would make one undo

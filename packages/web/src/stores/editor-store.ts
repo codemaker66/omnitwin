@@ -757,6 +757,12 @@ function currentEpoch(): number {
   return interactionEpoch;
 }
 
+/** The next edit starts a step of its own, whenever it comes (a held pointer
+ *  gesture keeps its own interaction until it ends). */
+function closeTheInteraction(): void {
+  interactionEpoch++;
+}
+
 /**
  * Whether the planner can still fold more into the step at the top of the
  * timeline (lib/editor-history canCoalesce): it changes fields only, nothing
@@ -831,8 +837,14 @@ function forgettingSteps(history: EditorHistory<EditorObject>, ids: ReadonlySet<
   const next = forgetHistoryIds(history, ids);
   const top = history.past.at(-1);
   const goes = top !== undefined && !next.past.some((entry) => entry.seq === top.seq);
-  if (goes) actionEmitter.flush(history);
-  else actionEmitter.settle(history, openStepCanStillChange(history));
+  if (goes) {
+    actionEmitter.flush(history);
+    // The step beneath, already sent, is the top again: the interaction
+    // closes, so nothing folds into it (as when a step cancels itself out).
+    closeTheInteraction();
+  } else {
+    actionEmitter.settle(history, openStepCanStillChange(history));
+  }
   return next;
 }
 
@@ -924,6 +936,7 @@ function recordedHistory(
     return null;
   }
   const selection = captureSelection(selectedObjectId);
+  const top = history.future.length === 0 ? history.past.at(-1) : undefined;
   const next = recordChange(history, {
     before,
     after,
@@ -935,6 +948,13 @@ function recordedHistory(
   });
   // G4: an append over the previous top seals that gesture into the log.
   actionEmitter.afterRecord(history, next);
+  // The top ended where it began and went: the step beneath it, sent when the
+  // one above began, is the top again. Nothing may fold into a step already
+  // sent, so the interaction closes and the next edit starts a step of its
+  // own. Undo is therefore not quite as before: after a change that cancelled
+  // itself out, a quick edit is its own undo step rather than joining the step
+  // before. A held pointer gesture keeps its own interaction.
+  if (top !== undefined && (next.past.at(-1)?.seq ?? 0) < top.seq) closeTheInteraction();
   // The new top goes to the log once it can no longer change, save or none.
   settleWhenStepCanNoLongerChange();
   return next;

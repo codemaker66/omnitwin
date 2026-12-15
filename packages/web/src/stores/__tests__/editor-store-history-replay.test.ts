@@ -73,6 +73,19 @@ const ALONE = 150;
 const SHARED = 50;
 const WITHOUT_SAVES = 60;
 
+// Sequences that once parted, met in a run of many more: kept among the seeds
+// whatever the counts above. A sequence depends only on its seed and on
+// whether someone else is in the layout.
+const ALONE_KEPT: readonly number[] = [268, 460, 2422, 2927];
+const SHARED_KEPT: readonly number[] = [3563, 3664];
+
+/** The kept seeds, then seeds counted up from `from`, until there are `count`. */
+function seedsOf(count: number, kept: readonly number[], from: number): readonly number[] {
+  const seeds = [...kept];
+  for (let seed = from; seeds.length < count; seed += 1) if (!kept.includes(seed)) seeds.push(seed);
+  return seeds.slice(0, count);
+}
+
 // Two ways a piece changes its id are not in the history, whatever is sent,
 // and are left out here: a server that gives a new piece an id of its own
 // (the history keeps the id the piece was placed under), and a saved piece
@@ -497,8 +510,11 @@ describe("the change history, replayed, gives the layout on screen", () => {
     let steps = 0;
     let actions = 0;
     let pastTheCap = 0;
-    for (let seed = 1; seed <= ALONE + SHARED; seed += 1) {
-      const shared = seed > ALONE;
+    const sequences = [
+      ...seedsOf(ALONE, ALONE_KEPT, 1).map((seed) => ({ seed, shared: false })),
+      ...seedsOf(SHARED, SHARED_KEPT, ALONE + 1).map((seed) => ({ seed, shared: true })),
+    ];
+    for (const { seed, shared } of sequences) {
       const ops = script(seed, shared);
       steps += ops.length;
       const outcome = await run(ops, { saves: true });
@@ -523,7 +539,7 @@ describe("the change history, replayed, gives the layout on screen", () => {
 
   it("gives the same undo steps with and without the saves in a sequence", async () => {
     const failures: { readonly seed: number; readonly causes: readonly string[]; readonly first: string }[] = [];
-    for (let seed = 1; seed <= WITHOUT_SAVES; seed += 1) {
+    for (const seed of seedsOf(WITHOUT_SAVES, ALONE_KEPT, 1)) {
       const ops = script(seed, false);
       const withSaves = await run(ops, { saves: true });
       const withoutSaves = await run(ops, { saves: false });
