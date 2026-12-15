@@ -8,6 +8,7 @@ import type {
 } from "@omnitwin/types";
 import { BOARD_COPY, ordinal } from "../board-copy.js";
 import { diaryRoomPhoto, DIARY_ROOM_PHOTO_SIZES } from "../../../lib/diary-room-photos.js";
+import { statedGuestCount } from "../../../lib/stated-guest-count.js";
 import {
   TRADES_HALL_ROOM_CAPACITIES,
   VENUE_TRUTH_PROVENANCE,
@@ -198,10 +199,10 @@ const BoardBlock = memo(function BoardBlock({
   const handlers = isActive ? handlersFor(descriptor) : { onClick: () => { onOpenBlock?.(block.entry.id); } };
   const timeLabel = `${formatWallTime(block.startMs)}–${formatWallTime(block.endMs)}`;
   const clientName = block.entry.clientName ?? null;
-  const guestCount = block.entry.guestCount ?? null;
+  const guestCount = statedGuestCount(block.entry.guestCount);
   const faceParts = [
     clientName,
-    guestCount === null || guestCount === 0 ? null : BOARD_COPY.card.guests(guestCount),
+    guestCount === null ? null : BOARD_COPY.card.guests(guestCount),
   ].filter((part): part is string => part !== null);
   const stateClass = `is-${block.entry.status === "active" ? block.entry.kind : "exited"}`;
   const ariaLabel = `${block.entry.title} — ${BOARD_COPY.legend[block.entry.kind]}, ${timeLabel}, ${roomName}${faceParts.length === 0 ? "" : `, ${faceParts.join(", ")}`}${countdown === null ? "" : `, ${countdown}`}${option === null ? "" : `, ${option}`}${decision === null ? "" : `, ${decision}`}${severity === undefined ? "" : ", has a conflict"}${writable && isActive ? `. ${BOARD_COPY.drag.grabHint}` : ""}`;
