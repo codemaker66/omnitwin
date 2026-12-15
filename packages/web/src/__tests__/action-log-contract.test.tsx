@@ -80,7 +80,8 @@ const { useSelectionStore } = await import("../stores/selection-store.js");
 const { useAuthStore } = await import("../stores/auth-store.js");
 const { copySelection, duplicateSelection, pasteAt, resetEditingMemoryForTesting } = await import("../lib/planner-keymap.js");
 const { replaceSelection } = await import("../lib/planner-edit-commands.js");
-const { cardParamsFor } = await import("../lib/setup-cards.js");
+const { cardParamsFor, stampSetup } = await import("../lib/setup-cards.js");
+const { settleOnSurfaces } = await import("../lib/placement.js");
 
 function tick(): Promise<void> {
   return new Promise((resolve) => { setTimeout(resolve, 0); });
@@ -382,24 +383,18 @@ function piece<T>(pieces: readonly T[], index: number): T {
   return found;
 }
 
-/** The round tables standing, as placed pieces. */
-function roundsStanding(): readonly string[] {
-  const round = getCatalogueItemBySlug(DEFAULT_PLANNER_ROUND_TABLE_SLUG);
-  return usePlacementStore.getState().placedItems.filter((item) => item.catalogueItemId === round?.id).map((item) => item.id);
-}
-
-/** The two rounds standing nearest each other, for a Replace. */
-function nearestTwoRounds(): readonly string[] {
+/** The two tables standing nearest each other, for a Replace. */
+function nearestTwoTables(): readonly string[] {
   const items = usePlacementStore.getState().placedItems;
-  const rounds = roundsStanding().flatMap((id) => items.filter((item) => item.id === id));
+  const tables = tablesAmong(items.map((item) => item.id)).flatMap((id) => items.filter((item) => item.id === id));
   let best: { readonly pair: readonly string[]; readonly distance: number } | null = null;
-  for (const [index, a] of rounds.entries()) {
-    for (const b of rounds.slice(index + 1)) {
+  for (const [index, a] of tables.entries()) {
+    for (const b of tables.slice(index + 1)) {
       const distance = Math.hypot(a.x - b.x, a.z - b.z);
       if (best === null || distance < best.distance) best = { pair: [a.id, b.id], distance };
     }
   }
-  if (best === null) throw new Error("fewer than two rounds stand");
+  if (best === null) throw new Error("fewer than two tables stand");
   return best.pair;
 }
 
@@ -479,28 +474,31 @@ async function recordOneOfEveryKind(configId: string): Promise<{
   const { unmount } = render(React.createElement(EditorBridge));
   const editor = (): ReturnType<typeof useEditorStore.getState> => useEditorStore.getState();
 
-  // The undo timeline's kinds, from real layout work in the Grand Hall.
-  await step(notes, "Lay out for 90", () => { layOutRounds(90); }); // object.place: 9 rounds and 90 chairs
-  await noteEveryPiece(notes); // object.update, one per piece
-  const laidOut = replayObjects();
-
-  // A copy starts without its original's note: Ctrl D, and a copy pasted (object.place).
+  // A round set down from its card in the empty hall and noted (object.place,
+  // then object.update, one per piece). A copy starts without its original's
+  // note: Ctrl D, and a copy pasted (object.place). Each lands where there is
+  // room for it, as a planner copies a table: beside it, or on a clear floor.
   setPlannerFeaturesForTesting({ editingKeys: true, tableSets: true, replace: true });
-  const noted = piece(roundsStanding(), 0);
+  await step(notes, "Set down a round", () => {
+    usePlacementStore.getState().placeSetup(settleOnSurfaces(stampSetup(card("round"), { x: -5, z: 0 }, 0), usePlacementStore.getState().placedItems));
+  });
+  await noteEveryPiece(notes);
+  const noted = piece(tablesAmong(usePlacementStore.getState().placedItems.map((item) => item.id)), 0);
   useSelectionStore.getState().select(noted);
   await step(notes, "Duplicate", () => { if (!duplicateSelection()) throw new Error("the duplicate was refused"); }, { copies: true });
   useSelectionStore.getState().select(noted);
   if (!copySelection()) throw new Error("nothing was copied");
   await step(notes, "Paste", () => {
-    // The first floor point, row by row across the hall, where the copied round and its chairs land clear.
-    const spots = Array.from({ length: 7 * 17 }, (_, n) => ({ x: -8 + (n % 17), z: -3.3 + Math.floor(n / 17) * 1.1 }));
+    // The first floor point, row by row from the hall's far end, where the copied round and its chairs land clear.
+    const spots = Array.from({ length: 7 * 17 }, (_, n) => ({ x: 8 - (n % 17), z: -3.3 + Math.floor(n / 17) * 1.1 }));
     if (!spots.some((at) => pasteAt(at))) throw new Error("every paste was refused");
   }, { copies: true });
   await noteEveryPiece(notes);
 
-  // Replace: two noted rounds by a long table, each round's note carried to
-  // it, and the long table by a round again (object.batch).
-  useSelectionStore.getState().selectMultiple(nearestTwoRounds());
+  // Replace: two noted rounds side by side (the round and its copy) by a
+  // long table, each round's note carried to it, and the long table by a
+  // round again (object.batch).
+  useSelectionStore.getState().selectMultiple(nearestTwoTables());
   let longTable: readonly string[] = [];
   await step(notes, "Replace by a long table", () => {
     const replaced = replaceSelection(card("long-table"));
@@ -516,6 +514,12 @@ async function recordOneOfEveryKind(configId: string): Promise<{
   await noteEveryPiece(notes);
   setPlannerFeaturesForTesting(null);
   useSelectionStore.getState().clearSelection();
+
+  // The undo timeline's kinds, from real layout work in the Grand Hall: Lay
+  // out over what stands (object.batch), its 9 rounds and 90 chairs noted.
+  await step(notes, "Lay out for 90", () => { layOutRounds(90); });
+  await noteEveryPiece(notes);
+  const laidOut = replayObjects();
 
   const firstTable = usePlacementStore.getState().placedItems[0];
   if (firstTable === undefined) throw new Error("nothing laid out");
