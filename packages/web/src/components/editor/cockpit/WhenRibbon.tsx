@@ -1217,12 +1217,11 @@ function RibbonBody({
   });
   // Typed entry lands on the same drop path as a drag: exact, refused on a
   // wall, warned inside a guideline, questioned where a drag would be.
-  const submitTyped = useCallback(
-    (event: React.FormEvent<HTMLFormElement>) => {
-      event.preventDefault();
-      if (day === null || self === null || !writable || pending !== null || workRef.current !== null) return;
+  const enterTyped = useCallback(
+    (text: string) => {
+      if (day === null || self === null || !writable) return;
       const date = rotaLocalDate(day.range.fromMs + 12 * HOUR_MS, timeZone);
-      const parsed = parseWhenEntry(typed, {
+      const parsed = parseWhenEntry(text, {
         date,
         timeZone,
         current: { startMs: self.startMs, endMs: self.endMs },
@@ -1250,8 +1249,40 @@ function RibbonBody({
         commitSpan(drop.startsAt, drop.endsAt, drop.warning, parsed.assumptions);
       }
     },
-    [commitSpan, day, needsConfirm, pending, self, timeZone, typed, writable],
+    [commitSpan, day, needsConfirm, self, timeZone, writable],
   );
+  // Enter in the time field, which takes every key whatever is out. While
+  // another write holds the lock the entry is kept, and done once the lock is
+  // given back if the field still says the same and the bar is on the same
+  // booking; typing on sets it aside. While a move's question is open the new
+  // time takes its place, as if "Leave it" had been pressed first.
+  const queuedTypedRef = useRef<{ readonly text: string; readonly booking: string } | null>(null);
+  const typedBooking = self === null || day === null ? null : `${self.id}|${day.spaceId}`;
+  const enterTypedNow = useCallback((text: string) => {
+    if (pendingRef.current !== null) {
+      setPending(null);
+      animateOffsetTo(0, INGOT_SETTLE);
+    }
+    enterTyped(text);
+  }, [animateOffsetTo, enterTyped]);
+  const submitTyped = useCallback(
+    (event: React.FormEvent<HTMLFormElement>) => {
+      event.preventDefault();
+      if (typed.trim() === "" || typedBooking === null) return;
+      if (workRef.current !== null) {
+        queuedTypedRef.current = { text: typed, booking: typedBooking };
+        return;
+      }
+      enterTypedNow(typed);
+    },
+    [enterTypedNow, typed, typedBooking],
+  );
+  useEffect(() => {
+    const queued = queuedTypedRef.current;
+    if (work !== null || queued === null) return;
+    queuedTypedRef.current = null;
+    if (queued.text === typed && queued.booking === typedBooking) enterTypedNow(queued.text);
+  }, [enterTypedNow, typed, typedBooking, work]);
   // --- the office's phase handles -------------------------------------------
   const phaseInputs = useMemo(
     () => (office === null ? [] : phaseInputsFor(phases)),
@@ -1669,13 +1700,16 @@ function RibbonBody({
               aria-label={RIBBON_COPY.typedLabel}
               placeholder={RIBBON_COPY.typedPlaceholder}
               value={typed}
-              // Read-only, never disabled, while it may not be sent: a
-              // disabled field loses the focus, and the keys typed next would
-              // reach the planner (Backspace removes the selection there).
-              readOnly={pending !== null || work !== null}
-              onChange={(event) => { setTyped(event.target.value); }}
+              // Never disabled or read-only for work or a question: it keeps
+              // the focus and every key (a disabled field drops the focus, and
+              // the keys typed next would reach the planner, where Backspace
+              // removes the selection). Typing on sets a kept Enter aside.
+              onChange={(event) => {
+                queuedTypedRef.current = null;
+                setTyped(event.target.value);
+              }}
             />
-            <button type="submit" className="when-ribbon__button" disabled={pending !== null || work !== null || typed.trim() === ""}>
+            <button type="submit" className="when-ribbon__button" disabled={typed.trim() === ""}>
               {RIBBON_COPY.typedSet}
             </button>
           </form>

@@ -2820,7 +2820,7 @@ describe("WhenRibbon phase markers on an event the product made", () => {
     }
   });
 
-  it("the time field keeps the focus, read-only and never disabled, through a typed commit and after it, and Backspace there removes no selected piece", async () => {
+  it("the time field keeps the focus, never disabled or read-only, through a typed commit and after it, and Backspace there removes no selected piece", async () => {
     serve(apiDefaultPhases(EVENT));
     const answer = deferred<Record<string, never>>();
     moveBookingMock.mockImplementation(() => {
@@ -2839,9 +2839,9 @@ describe("WhenRibbon phase markers on an event the product made", () => {
       fireEvent.change(field, { target: { value: "20:00-23:00" } });
       fireEvent.submit(field.closest("form") ?? field);
       await waitFor(() => { expect(moveBookingMock).toHaveBeenCalledTimes(1); });
-      // The move is out.
+      // The move is out: the field still takes every key.
       expect(field.disabled).toBe(false);
-      expect(field.readOnly).toBe(true);
+      expect(field.readOnly).toBe(false);
       expect(document.activeElement).toBe(field);
       pressWhereFocusIs("Backspace");
       expect(removed).toBe(0);
@@ -2855,6 +2855,65 @@ describe("WhenRibbon phase markers on an event the product made", () => {
     } finally {
       unbind();
     }
+  });
+
+  it("an Enter in the time field while a write is out is kept and done once the lock is given back; typing on sets it aside", async () => {
+    serve(apiDefaultPhases(EVENT));
+    const answer = deferred<Record<string, never>>();
+    let writes = 0;
+    moveBookingMock.mockImplementation(() => { writes += 1; return writes === 1 ? answer.promise : Promise.resolve({}); });
+    renderEvening(apiDefaultPhases(EVENT), bookingAt(0, 300, "hold"));
+    const ingot = await screen.findByTestId("when-ribbon-ingot");
+    fireEvent.keyDown(ingot, { key: "ArrowRight" });
+    fireEvent.keyDown(ingot, { key: "Enter" });
+    await waitFor(() => { expect(moveBookingMock).toHaveBeenCalledTimes(1); });
+    const field = screen.getByTestId("when-ribbon-entry");
+    if (!(field instanceof HTMLInputElement)) throw new Error("the time field is an input");
+    // Typed and entered while the bar's move is out: kept, nothing sent yet.
+    fireEvent.change(field, { target: { value: "20:00-23:00" } });
+    fireEvent.submit(field.closest("form") ?? field);
+    expect(moveBookingMock).toHaveBeenCalledTimes(1);
+    await act(async () => { answer.resolve({}); await answer.promise; });
+    await waitFor(() => { expect(moveBookingMock).toHaveBeenCalledTimes(2); });
+    expect(moveBookingMock.mock.calls[1]?.[1]).toEqual({ startsAt: atEvening(90), endsAt: atEvening(270) });
+  });
+
+  it("an Enter in the time field, then more typing while the write is out: the kept entry is set aside", async () => {
+    serve(apiDefaultPhases(EVENT));
+    const answer = deferred<Record<string, never>>();
+    moveBookingMock.mockImplementation(() => answer.promise);
+    renderEvening(apiDefaultPhases(EVENT), bookingAt(0, 300, "hold"));
+    const ingot = await screen.findByTestId("when-ribbon-ingot");
+    fireEvent.keyDown(ingot, { key: "ArrowRight" });
+    fireEvent.keyDown(ingot, { key: "Enter" });
+    await waitFor(() => { expect(moveBookingMock).toHaveBeenCalledTimes(1); });
+    const field = screen.getByTestId("when-ribbon-entry");
+    fireEvent.change(field, { target: { value: "20:00-23:00" } });
+    fireEvent.submit(field.closest("form") ?? field);
+    // Typing on, even back to the same words, sets the kept Enter aside.
+    fireEvent.change(field, { target: { value: "20:00-23:0" } });
+    fireEvent.change(field, { target: { value: "20:00-23:00" } });
+    await act(async () => { answer.resolve({}); await answer.promise; });
+    await untilQuiet();
+    expect(moveBookingMock).toHaveBeenCalledTimes(1);
+    expect((field as HTMLInputElement).value).toBe("20:00-23:00");
+  });
+
+  it("an Enter in the time field while a move's question is open puts the typed time in its place", async () => {
+    serve(apiDefaultPhases(EVENT));
+    moveBookingMock.mockResolvedValue({});
+    renderEvening(apiDefaultPhases(EVENT));
+    const ingot = await screen.findByTestId("when-ribbon-ingot");
+    // A confirmed booking: its move asks first.
+    fireEvent.keyDown(ingot, { key: "ArrowRight" });
+    fireEvent.keyDown(ingot, { key: "Enter" });
+    expect(screen.getByTestId("when-ribbon-confirm")).toBeTruthy();
+    const field = screen.getByTestId("when-ribbon-entry");
+    fireEvent.change(field, { target: { value: "20:00-01:00" } });
+    fireEvent.submit(field.closest("form") ?? field);
+    // The question that stands now is the typed time's.
+    await waitFor(() => { expect(screen.getByTestId("when-ribbon-confirm").textContent).toContain("20:00"); });
+    expect(moveBookingMock).not.toHaveBeenCalled();
   });
 
   // --- what a change of the booking leaves behind -------------------------------------
