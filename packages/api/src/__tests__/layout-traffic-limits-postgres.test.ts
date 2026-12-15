@@ -29,8 +29,8 @@ if (target !== undefined) {
 }
 
 const EVERYTHING_ELSE = 100;
-const SAVES = 180;
-const READS = 240;
+const SAVES = 120;
+const READS = 180;
 const LONG = 180_000;
 
 interface Layout { readonly id: string; revision: number }
