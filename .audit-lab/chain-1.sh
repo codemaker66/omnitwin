@@ -1,54 +1,28 @@
 #!/usr/bin/env bash
-# How the planner sends its change history: the sender's, the store's, the hook's and the contract suites; the new
-# cases on the sender as it was before; and one planted fault for each rule, run against the case that holds it.
+# A layout opened again while its earlier log is still being sent, and what becomes of the layout left behind: new
+# cases on the sender as it is; then one rule taken out at a time, against the repository's own suites (does any case
+# notice?) and against the new cases (which must).
 set -u
 . .audit-lab/lib.sh
-BEFORE=ec5614608e5e99ece8aacd47d55ee7a91a506412
-SENDING=src/stores/__tests__/action-log-sync-sending.test.ts
-SERVER=src/stores/__tests__/action-log-sync-server.test.ts
-lab_step sending - packages/web npx vitest run "$SENDING"
-lab_step sender-and-store - packages/web npx vitest run "$SERVER" src/stores/__tests__/action-log-sync.test.ts src/stores/__tests__/action-log-store.test.ts
-lab_step hook-and-contract - packages/web npx vitest run src/hooks/__tests__/use-change-history.test.tsx src/__tests__/action-log-contract.test.tsx src/api/__tests__/action-log-api.test.ts
+PROBE=src/stores/__tests__/zz-lab-reopened-layouts.test.ts
+OWN="src/stores/__tests__/action-log-sync-sending.test.ts src/stores/__tests__/action-log-sync-server.test.ts src/stores/__tests__/action-log-sync.test.ts src/stores/__tests__/action-log-store.test.ts src/stores/__tests__/editor-store-action-log.test.ts src/stores/__tests__/action-log-sync-reopened.test.ts"
+new_cases() { lab_probe reopened-layouts.test.ts "packages/web/$PROBE"; lab_step "$@"; }
+new_cases reopened-layouts - packages/web npx vitest run "$PROBE"
+lab_step repository-suites - packages/web npx vitest run $OWN
 
-lab_note "the new and changed cases on the sender as it was before: failures are expected here"
-lab_old "$BEFORE" packages/web/src/stores/action-log-sync.ts packages/web/src/stores/action-log-store.ts packages/web/src/stores/editor-store.ts
-lab_step sending-before - packages/web npx vitest run "$SENDING"
-lab_old "$BEFORE" packages/web/src/stores/action-log-sync.ts packages/web/src/stores/action-log-store.ts packages/web/src/stores/editor-store.ts
-lab_step sender-before - packages/web npx vitest run "$SERVER"
+lab_note "one rule taken out at a time, the repository's own suites: a step that passes is a rule no case holds (only the one that sends again what was recorded may: the server keeps each id once)"
+for fault in attempt-counts-as-the-newest-logs attempt-waits-for-no-earlier-request any-failure-ends-the-open-layouts-tries any-answer-ends-the-open-layouts-tries attempt-sends-again-what-was-recorded earlier-upload-holds-nothing-back; do
+  lab_step "repository-$fault" "$fault" packages/web npx vitest run $OWN
+done
 
-lab_note "planted faults: each step must fail in the case it names"
-caught() { lab_step "fault-$1" "$1" packages/web npx vitest run "${3:-$SENDING}" -t "$2"; }
-caught small-tail-waits-for-the-larger-upload "goes beside a larger upload once the larger entry"
-caught lone-larger-entry-goes-at-once "one byte more"
-caught tail-fits-by-its-first-request "takes the stated batch limit into what fits"
-caught absorbed-save-dropped-when-the-upload-fails "makes that attempt at once when the upload"
-caught one-wait-for-every-size "gives up and aborts a small request"
-caught wait-without-a-ceiling "gives 2000000 bytes"
-caught no-try-without-a-save "after 5, 10, 20, 40, 60 and 60 seconds"
-caught tries-without-end "after 5, 10, 20, 40, 60 and 60 seconds"
-caught save-leaves-the-waiting-try "a save sends at once in place of the waiting try"
-caught save-keeps-the-old-count "a save sends at once in place of the waiting try"
-caught several-tries-waiting "keeps one try waiting for the layout"
-caught rate-limit-tried-again "never after the rate limit"
-caught every-other-failure-tried-again "never after a"
-caught server-failure-not-tried-again "after a gateway's 503"
-caught waiting-try-kept-after-the-rate-limit "drops the waiting try when a later request"
-caught try-outlives-its-log "when another layout opens, and leaves"
-caught try-outlives-its-entries "when another request has recorded everything"
-caught try-takes-what-came-after-its-save "leaves a change recorded between a failed upload and its try"
-caught absorbed-attempt-takes-what-came-after-its-save "leaves a change recorded after an absorbed save"
-caught try-after-a-fold-sends-the-whole-log "sends nothing once a fold has taken the save"
-caught absorbed-attempt-lost-to-a-fold "gives an absorbed save its attempt with its own copy"
-caught layout-opened-again-goes-at-once "makes what a layout opened again records wait"
-caught folded-log-does-not-wait "holds the first landing after a fold of the log"
-caught entry-set-aside-is-said-twice "aside once when two requests in the air carry it"
-caught entry-set-aside-is-sent-again "does not send again an entry another request"
-caught kept-copy-crosses-people "drops what was kept for the person before"
-caught absorbed-save-crosses-people "gives an absorbed save no attempt once someone else"
-caught nobody-signed-in-sends-nothing "still makes the attempt with nobody signed in"
-caught a-fault-reaches-the-save "settles without throwing when a listener"
-caught whole-tail-measured-at-every-save "measures no more than one request"
-lab_note "three of the same faults against the generated runs, which must catch them too"
-lab_step generated-with-a-fold-that-does-not-wait folded-log-does-not-wait packages/web npx vitest run "$SENDING" -t "so does a log that folds"
-lab_step generated-with-a-try-that-takes-more try-takes-what-came-after-its-save packages/web npx vitest run "$SENDING" -t "ends with every change on the server"
-lab_step generated-with-an-absorbed-save-dropped absorbed-save-dropped-when-the-upload-fails packages/web npx vitest run "$SENDING" -t "ends with every change on the server"
+lab_note "the same rules taken out, the new named cases: each must fail"
+new_cases named-newest-log attempt-counts-as-the-newest-logs packages/web npx vitest run "$PROBE" -t "holds a save back while the attempt"
+new_cases named-no-wait attempt-waits-for-no-earlier-request packages/web npx vitest run "$PROBE" -t "holds an absorbed save's attempt back"
+new_cases named-upload-holds-nothing earlier-upload-holds-nothing-back packages/web npx vitest run "$PROBE" -t "holds its first small save back"
+new_cases named-any-failure any-failure-ends-the-open-layouts-tries packages/web npx vitest run "$PROBE" -t "leaves the open layout's waiting try alone"
+new_cases named-any-answer any-answer-ends-the-open-layouts-tries packages/web npx vitest run "$PROBE" -t "leaves the open layout's waiting try alone"
+
+lab_note "and the new generated runs, with changes of layout: each must fail"
+for fault in attempt-counts-as-the-newest-logs attempt-waits-for-no-earlier-request earlier-upload-holds-nothing-back; do
+  new_cases "generated-$fault" "$fault" packages/web npx vitest run "$PROBE" -t "stores each layout's changes in the order they were made"
+done

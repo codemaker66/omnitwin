@@ -7,11 +7,13 @@
 #       Copies a test file into the checkout for the NEXT lab_step only (the step's clean-up removes it).
 #   lab_old <public commit> <path...>
 #       For the NEXT lab_step only: takes these files as that commit has them, to show a new test failing on the
-#       code before a change. The commit must be on the public repository.
+#       code before a change. The commit must be on the public repository: one that is not cannot be taken, and
+#       the next step is then void instead of running on the candidate.
 #   lab_note <text>   a line in the table between steps.
 # Only ever on a hosted runner: putting the checkout back discards every change in it.
 if [ "${GITHUB_ACTIONS:-}" != "true" ]; then echo "lib.sh runs only on a hosted runner"; exit 4; fi
 LAB_ROOT="$(pwd)"
+LAB_NOT_TAKEN=""
 : "${LAB_OUT:?LAB_OUT is not set}" "${LAB_CHAIN:?LAB_CHAIN is not set}"
 mkdir -p "$LAB_OUT/logs"
 LAB_TABLE="$LAB_OUT/results-$LAB_CHAIN.md"
@@ -25,7 +27,10 @@ lab_restore() {
 
 lab_old() {
   local commit="$1"; shift
-  git -C "$LAB_ROOT" fetch --quiet --depth=1 origin "$commit" && git -C "$LAB_ROOT" checkout --quiet FETCH_HEAD -- "$@" && echo "taken as at ${commit:0:9}: $*"
+  if git -C "$LAB_ROOT" fetch --quiet --depth=1 origin "$commit" && git -C "$LAB_ROOT" checkout --quiet FETCH_HEAD -- "$@"; then
+    echo "taken as at ${commit:0:9}: $*"; return 0
+  fi
+  LAB_NOT_TAKEN="the files could not be taken as at ${commit:0:9} (is that commit public?)"; echo "$LAB_NOT_TAKEN"; return 1
 }
 
 lab_probe() {
@@ -39,7 +44,13 @@ lab_note() {
 
 lab_step() {
   local label="$1" fault="$2" dir="$3"; shift 3
-  local log="$LAB_OUT/logs/$LAB_CHAIN-$label.log" rc=0 what="" plain tests first
+  local log="$LAB_OUT/logs/$LAB_CHAIN-$label.log" rc=0 what="" plain tests first shown
+  if [ -n "$LAB_NOT_TAKEN" ]; then
+    printf '| %s | %s | void | | %s |\n' "$label" "$fault" "$LAB_NOT_TAKEN" >> "$LAB_TABLE"
+    echo "== $label :: void :: $LAB_NOT_TAKEN"; LAB_NOT_TAKEN=""
+    lab_restore
+    return 0
+  fi
   if [ "$fault" != "-" ]; then
     if what=$(cd "$LAB_ROOT" && node .audit-lab/plant.mjs "$fault" 2>&1); then
       echo "$what"
@@ -54,8 +65,11 @@ lab_step() {
   plain=$(sed 's/\x1b\[[0-9;]*m//g' "$log")
   tests=$(printf '%s\n' "$plain" | grep -a -E '^[[:space:]]*Tests[[:space:]]' | tail -n 1 | sed -E 's/^[[:space:]]+//; s/[[:space:]]+/ /g' | cut -c1-90)
   first=$(printf '%s\n' "$plain" | grep -a -m 1 -E 'AssertionError|TestingLibraryElementError|error TS[0-9]+|^not ok |[0-9]+:[0-9]+[[:space:]]+error[[:space:]]|Error: ' | sed -E 's/^[[:space:]]+//; s/\|/\\|/g' | cut -c1-240)
-  printf '| %s | %s | %s | %s | %s |\n' "$label" "$fault" "$rc" "$tests" "$first" >> "$LAB_TABLE"
-  echo "== $label :: fault=$fault :: exit $rc :: $tests"
+  # A suite that ran none of its tests (a name that matches no case) says nothing: void, whatever it exited with.
+  shown="$rc"
+  case "$tests" in *passed*|*failed*|"") ;; *) shown=void; first="no test ran: the name given matches none" ;; esac
+  printf '| %s | %s | %s | %s | %s |\n' "$label" "$fault" "$shown" "$tests" "$first" >> "$LAB_TABLE"
+  echo "== $label :: fault=$fault :: exit $shown :: $tests"
   lab_restore
   return 0
 }

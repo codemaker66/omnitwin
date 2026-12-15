@@ -569,7 +569,7 @@ describe.skipIf(target === undefined)("the action log on migrated PostgreSQL: wh
     // The whole server, with the limiter it runs with.
     process.env["JWT_SECRET"] = "test-jwt-secret-that-is-at-least-32-characters-long";
     const { buildServer } = await import("../index.js");
-    const whole = await buildServer(validateEnv({ NODE_ENV: "test", DATABASE_URL: target, JWT_SECRET: process.env["JWT_SECRET"] }));
+    const whole: FastifyInstance = await buildServer(validateEnv({ NODE_ENV: "test", DATABASE_URL: target, JWT_SECRET: process.env["JWT_SECRET"] }));
     try {
       const send = async (planner: Actor, method: "GET" | "POST", url: string, payload?: object) =>
         (await whole.inject({ method, url, headers: bearer(planner), ...(payload === undefined ? {} : { payload }) })).statusCode;

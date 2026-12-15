@@ -416,7 +416,7 @@ function card(id: "long-table" | "round"): CardParams {
 }
 
 /** A planner signed in, for work kept on the device and restored. */
-const PLANNER = { id: "user-test-only", email: "planner@example.test", role: "planner", platformRole: "none", venueId: null, name: "Planner" } as const;
+const PLANNER = { id: "user-test-only", email: "", role: "planner", platformRole: "none", venueId: null, name: "Planner" } as const;
 const KEPT_LAYOUT = "00000000-0000-4000-8000-0000000000c4";
 
 function wirePiece(id: string, positionX: number, notes: string | null): PlacedObject {
