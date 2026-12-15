@@ -1,0 +1,85 @@
+
+// ---- the lab's cases, appended to a temporary copy of the hook's own suite ----
+describe("how the hook numbers its reads", () => {
+  const third = boardRange(Date.parse("2026-09-21T12:00Z"), "week");
+  const rangeOf = (range: { fromMs: number; toMs: number }): CalendarResponse => ({ ...response("venue-a"),
+    range: { from: new Date(range.fromMs).toISOString(), to: new Date(range.toMs).toISOString() } });
+  interface Call { readonly from: string; readonly answer: ReturnType<typeof deferred<CalendarResponse>>; aborted: boolean }
+  function standIn(): Call[] {
+    const calls: Call[] = [];
+    getCalendar.mockImplementation((_venue: string, from: string, _to: string, signal?: AbortSignal) => {
+      const call: Call = { from, answer: deferred<CalendarResponse>(), aborted: false };
+      signal?.addEventListener("abort", () => { call.aborted = true; });
+      calls.push(call);
+      return call.answer.promise;
+    });
+    return calls;
+  }
+  const week = (range: { fromMs: number }): string => new Date(range.fromMs).toISOString().slice(5, 10);
+  const land = async (call: Call | undefined, range: { fromMs: number; toMs: number }): Promise<void> => {
+    await act(async () => { call?.answer.resolve(rangeOf(range)); await call?.answer.promise; });
+  };
+
+  it("reads ahead, a range shown from a read ahead, and a range that loads with nothing stored", async () => {
+    const calls = standIn();
+    const { result, rerender } = renderHook(({ range, neighbours }) => useCalendar("venue-a", range, neighbours),
+      { initialProps: { range: first, neighbours: [second, third] } });
+    const seen = (): Record<string, unknown> => ({ readNumber: result.current.readNumber, latest: result.current.latestReadNumber(),
+      dataFrom: result.current.data === null ? null : result.current.data.range.from.slice(5, 10), reads: calls.map((call) => week({ fromMs: Date.parse(call.from) }) + (call.aborted ? " (aborted)" : "")).join(", ") });
+    const out: Record<string, unknown> = { firstReadOut: seen() };
+    await land(calls[0], first);
+    await waitFor(() => { expect(calls.length).toBe(3); });
+    out.firstLanded_TwoReadsAheadOut = seen();
+    // The reads ahead land out of order: the later one first.
+    await land(calls[2], third);
+    await land(calls[1], second);
+    out.readsAheadLanded = seen();
+    rerender({ range: second, neighbours: [first, third] });
+    await waitFor(() => { expect(calls.length).toBeGreaterThanOrEqual(4); });
+    out.movedToTheSecondWeek_ShownAtOnce = seen();
+    await land(calls[3], second);
+    out.itsOwnReadLanded = seen();
+    note("reads-ahead-and-a-range-shown-from-one", out);
+    // A range shown from a read ahead carries the number that read was given as it set out (the second of three).
+    expect((out.movedToTheSecondWeek_ShownAtOnce as { readNumber: unknown }).readNumber).toBe(2);
+    expect(result.current.readNumber).toBe(4);
+    expect(result.current.data?.range.from).toBe(new Date(second.fromMs).toISOString());
+  });
+
+  it("the range changes while a read is out, and the old read answers late", async () => {
+    const calls = standIn();
+    const { result, rerender } = renderHook(({ range }) => useCalendar("venue-a", range), { initialProps: { range: first } });
+    const seen = (): Record<string, unknown> => ({ readNumber: result.current.readNumber, latest: result.current.latestReadNumber(),
+      dataFrom: result.current.data === null ? null : result.current.data.range.from.slice(5, 10), status: result.current.status, aborted: calls.map((call) => call.aborted).join(",") });
+    const out: Record<string, unknown> = {};
+    await land(calls[0], first);
+    out.firstLanded = seen();
+    act(() => { result.current.refetch(); });
+    out.refetchOut = seen();
+    rerender({ range: second });
+    out.rangeChangedWhileItIsOut = seen();
+    await land(calls[2], second);
+    out.newRangeLanded = seen();
+    await land(calls[1], first);
+    out.oldReadAnsweredLate = seen();
+    note("range-change-while-a-read-is-out", out);
+    expect(result.current.readNumber).toBe(3);
+  });
+
+  it("the hook goes and comes back while a read is out", async () => {
+    const calls = standIn();
+    const one = renderHook(() => useCalendar("venue-a", first));
+    await land(calls[0], first);
+    act(() => { one.result.current.refetch(); });
+    const before = { readNumber: one.result.current.readNumber, latest: one.result.current.latestReadNumber() };
+    one.unmount();
+    const two = renderHook(() => useCalendar("venue-a", first));
+    const mountedAgain = { readNumber: two.result.current.readNumber, latest: two.result.current.latestReadNumber(), data: two.result.current.data === null ? null : "some" };
+    await land(calls[1], first);
+    const oldReadAnswered = { readNumber: two.result.current.readNumber, latest: two.result.current.latestReadNumber(), data: two.result.current.data === null ? null : "some", oldAborted: calls[1]?.aborted };
+    await land(calls[2], first);
+    const ownReadAnswered = { readNumber: two.result.current.readNumber, latest: two.result.current.latestReadNumber(), data: two.result.current.data === null ? null : "some" };
+    note("hook-gone-and-back", { before, mountedAgain, oldReadAnswered, ownReadAnswered });
+    expect(two.result.current.readNumber).toBe(1);
+  });
+});

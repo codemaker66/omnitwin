@@ -1,0 +1,22 @@
+
+  // ---- the lab's helpers for the cases below: what a person sees, and what the ribbon asks of the server ----
+  function look(): Record<string, unknown> {
+    const ingot = document.querySelector("[data-testid=\"when-ribbon-ingot\"]");
+    return {
+      saving: screen.queryByText("Saving event times…") !== null,
+      refreshing: screen.queryByText("Refreshing event times…") !== null,
+      loading: screen.queryByText("Loading event times…") !== null,
+      notice: noticeText(),
+      undo: screen.queryByText("Undo") !== null,
+      bar: ingot === null ? "(no bar)" : (ingot.getAttribute("aria-label") ?? "").slice(12, 25),
+      calendarReads: getCalendarMock.mock.calls.length,
+      phaseReads: getPhaseGraphMock.mock.calls.length,
+      bookingWrites: moveBookingMock.mock.calls.length,
+    };
+  }
+  /** Move the case's clock on in quarter-second steps, so a timer set by a render is armed before the next step. */
+  async function advanceBy(ms: number): Promise<void> { for (let done = 0; done < ms; done += 250) await advance(250); }
+  async function someTurns(count = 20): Promise<void> { for (let i = 0; i < count; i += 1) await Promise.resolve(); }
+  const calendarReads = (): number => getCalendarMock.mock.calls.length;
+  const daysOf = (from: string, to: string): number => Math.round((Date.parse(to) - Date.parse(from)) / 86_400_000);
+  const ribbonText = (): string => (screen.getByTestId("when-ribbon").textContent ?? "").slice(0, 80);

@@ -5,7 +5,12 @@
 #       Plants the fault (if any), runs the command in the directory, records the outcome, puts the checkout back.
 #   lab_probe <file under .audit-lab/probes> <destination from the root>
 #       Copies a test file into the checkout for the NEXT lab_step only (the step's clean-up removes it).
+#   lab_old <public commit> <path...>
+#       For the NEXT lab_step only: takes these files as that commit has them, to show a new test failing on the
+#       code before a change. The commit must be on the public repository.
 #   lab_note <text>   a line in the table between steps.
+# Only ever on a hosted runner: putting the checkout back discards every change in it.
+if [ "${GITHUB_ACTIONS:-}" != "true" ]; then echo "lib.sh runs only on a hosted runner"; exit 4; fi
 LAB_ROOT="$(pwd)"
 : "${LAB_OUT:?LAB_OUT is not set}" "${LAB_CHAIN:?LAB_CHAIN is not set}"
 mkdir -p "$LAB_OUT/logs"
@@ -15,7 +20,12 @@ if [ ! -s "$LAB_TABLE" ]; then
 fi
 
 lab_restore() {
-  git -C "$LAB_ROOT" checkout --quiet -- . && git -C "$LAB_ROOT" clean -fdq -- packages .github
+  git -C "$LAB_ROOT" reset --quiet --hard HEAD && git -C "$LAB_ROOT" clean -fdq -- packages .github
+}
+
+lab_old() {
+  local commit="$1"; shift
+  git -C "$LAB_ROOT" fetch --quiet --depth=1 origin "$commit" && git -C "$LAB_ROOT" checkout --quiet FETCH_HEAD -- "$@" && echo "taken as at ${commit:0:9}: $*"
 }
 
 lab_probe() {

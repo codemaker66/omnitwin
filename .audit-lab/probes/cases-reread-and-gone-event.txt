@@ -1,0 +1,107 @@
+
+  it("the calendar re-read stops when a read tells the question, when the booking changes under it, when a second move opens a new question, and when the ribbon goes", async () => {
+    serve(apiDefaultPhases(EVENT));
+    let calls = 0;
+    let answer: "fail" | "previous" | "elsewhere" = "fail";
+    getCalendarMock.mockImplementation(() => {
+      calls += 1;
+      if (calls === 1) return Promise.resolve(calendarFixture([bookingAt(0, 300, "hold")]));
+      if (answer === "fail") return Promise.reject(network());
+      return Promise.resolve(calendarFixture([answer === "elsewhere" ? bookingAt(120, 420, "hold") : bookingAt(0, 300, "hold")]));
+    });
+    let writes = 0;
+    moveBookingMock.mockImplementation(() => { writes += 1; return Promise.reject(network()); });
+    renderEvening(apiDefaultPhases(EVENT), bookingAt(0, 300, "hold"));
+    await screen.findByTestId("when-ribbon-ingot");
+    await settle();
+    ownClock();
+    const move = async (): Promise<void> => {
+      fireEvent.keyDown(screen.getByTestId("when-ribbon-ingot"), { key: "ArrowRight" });
+      fireEvent.keyDown(screen.getByTestId("when-ribbon-ingot"), { key: "Enter" });
+      await settle(); await settle();
+    };
+    const out: Record<string, unknown> = {};
+    // (a) a read tells it
+    await move();
+    await advanceBy(11_000);
+    answer = "previous";
+    await advanceBy(6_000); await settle();
+    let from = calendarReads();
+    await advanceBy(30_000);
+    out.afterARead_ToldIt = { ...look(), readsInTheNext30s: calendarReads() - from };
+    // (b) a second move while the first question is open
+    answer = "fail";
+    await move();
+    await advanceBy(7_000);
+    from = calendarReads();
+    await move();
+    const afterSecondMove = look();
+    await advanceBy(30_000);
+    out.secondMove_OpensANewQuestion = { afterSecondMove, readsInTheNext30s: calendarReads() - from, then: look() };
+    // (c) the booking changes under the open question (a colleague's move, read after the question)
+    answer = "elsewhere";
+    await advanceBy(6_000); await settle();
+    from = calendarReads();
+    await advanceBy(30_000);
+    out.bookingChangedUnderIt = { ...look(), readsInTheNext30s: calendarReads() - from };
+    // (d) the ribbon goes with a question open
+    answer = "fail";
+    await move();
+    await advanceBy(6_000);
+    from = calendarReads();
+    cleanup();
+    await advanceBy(30_000);
+    out.ribbonGone = { readsInTheNext30s: calendarReads() - from, bookingWrites: writes };
+    note("calendar-reread-stops", out);
+    expect(out.afterARead_ToldIt).toMatchObject({ readsInTheNext30s: 0 });
+    expect(out.bookingChangedUnderIt).toMatchObject({ notice: null, readsInTheNext30s: 0 });
+    expect(out.ribbonGone).toMatchObject({ readsInTheNext30s: 0 });
+  }, 240_000);
+
+  it("an event that is gone stops the phases' re-read; a marker touch still reads; after a read that answers, a failing read is read again", async () => {
+    const before = timed({ arrival: [45, 45], breakdown: [255, 45] });
+    const server = serve(before);
+    let answer: "gone" | "network" | "ok" = "gone";
+    getPhaseGraphMock.mockImplementation(() => {
+      if (answer === "ok") return Promise.resolve({ event: { id: EVENT, venueId: VENUE }, phases: server.stored() });
+      return Promise.reject(answer === "gone" ? new ApiError(404, "Event not found", "NOT_FOUND") : network());
+    });
+    renderEvening(before);
+    await screen.findByTestId("when-ribbon-grip-doors");
+    await settle();
+    ownClock();
+    const reads = (): number => getPhaseGraphMock.mock.calls.length;
+    const line = (): boolean => screen.queryByText("Refreshing event times…") !== null;
+    const touch = async (): Promise<void> => { fireEvent.keyDown(screen.getByTestId("when-ribbon-grip-doors"), { key: "ArrowLeft" }); await settle(); await settle(); };
+    const out: Record<string, unknown> = {};
+    colleagueMovesBooking(server);
+    await waitFor(() => { expect(bar()).toContain("19:30"); });
+    await waitFor(() => { expect(reads()).toBe(1); });
+    await settle();
+    let from = reads();
+    await advanceBy(60_000);
+    out.gone_ForAMinute = { reads: reads() - from, line: line(), legend: legend() };
+    from = reads();
+    await touch(); await touch(); await touch();
+    out.threeTouches_StillGone = { reads: reads() - from, line: line(), legend: legend(), notice: noticeText() };
+    // Still marked gone: now the reads fail for another reason (the network), with no read answered in between.
+    answer = "network"; from = reads();
+    await touch();
+    await advanceBy(30_000);
+    out.afterGone_ANetworkFailure = { reads: reads() - from, line: line() };
+    // The event answers again: a touch reads it.
+    answer = "ok"; from = reads();
+    await touch();
+    out.aTouch_ReadAnswers = { reads: reads() - from, line: line(), legend: legend() };
+    // A colleague moves the booking again and the phases cannot be read (the network).
+    answer = "network"; from = reads();
+    colleagueMovesBooking(server, 120);
+    await waitFor(() => { expect(bar()).toContain("20:30"); });
+    await settle();
+    await advanceBy(21_000);
+    out.afterAGoodRead_NetworkFailuresAreReadAgain = { reads: reads() - from, line: line() };
+    note("gone-event-phases", out);
+    expect(out.gone_ForAMinute).toMatchObject({ reads: 0, line: false });
+    expect(out.threeTouches_StillGone).toMatchObject({ reads: 3 });
+    expect(out.afterAGoodRead_NetworkFailuresAreReadAgain).toMatchObject({ reads: 5, line: true });
+  }, 240_000);

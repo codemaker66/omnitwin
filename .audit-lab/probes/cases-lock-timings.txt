@@ -1,0 +1,73 @@
+
+  // ---- the unanswered move through the real booking client (fetch is stood in), not the suite's stand-in ----
+  it.each(["no channel", "a live channel that carries nothing", "a channel that never settles"])("a move that never answers, through the real booking client: %s", async (kind) => {
+    const realFetch = globalThis.fetch;
+    const sent: { signal: AbortSignal | null; key: string | undefined }[] = [];
+    globalThis.fetch = ((_url: unknown, init?: RequestInit) => {
+      sent.push({ signal: init?.signal ?? null, key: ((init?.headers ?? {}) as Record<string, string>)["Idempotency-Key"] });
+      return new Promise((_resolve, reject) => { init?.signal?.addEventListener("abort", () => { reject(new DOMException("The operation was aborted.", "AbortError")); }); });
+    }) as typeof fetch;
+    let commands = 0;
+    if (kind.startsWith("a live")) {
+      setDiaryCommandChannel(() => new Promise((_resolve, reject) => { commands += 1; setTimeout(() => { reject(new ChannelDispatchError(true, "command ack timed out")); }, COMMAND_ACK_TIMEOUT_MS); }));
+    }
+    if (kind.startsWith("a channel that never")) setDiaryCommandChannel(() => { commands += 1; return new Promise(() => {}); });
+    try {
+      const before = apiDefaultPhases(EVENT);
+      serve(before);
+      let calendarReads = 0;
+      getCalendarMock.mockImplementation(() => {
+        calendarReads += 1;
+        return calendarReads === 1 ? Promise.resolve(calendarFixture([bookingAt(0, 300, "hold")])) : new Promise(() => {});
+      });
+      renderEvening(before, bookingAt(0, 300, "hold"));
+      const ingot = await screen.findByTestId("when-ribbon-ingot");
+      await settle();
+      ownClock();
+      fireEvent.keyDown(ingot, { key: "ArrowRight" });
+      fireEvent.keyDown(ingot, { key: "Enter" });
+      await waitFor(() => { expect(screen.getByText("Saving event times…")).toBeTruthy(); });
+      const seen = (): Record<string, unknown> => ({
+        saving: screen.queryByText("Saving event times…") !== null,
+        refreshing: screen.queryByText("Refreshing event times…") !== null,
+        notice: noticeText(),
+        entryDisabled: (entry() as HTMLInputElement).disabled,
+        bar: bar().slice(11, 26),
+        commands,
+        patches: sent.length,
+        patchesAborted: sent.filter((one) => one.signal?.aborted === true).length,
+        calendarReads,
+      });
+      const at: Record<string, unknown> = { kind, t0: seen() };
+      await advance(9_900); at.t9_9 = seen();
+      await advance(1_100); at.t11 = seen();
+      await advance(8_900); at.t19_9 = seen();
+      await advance(600); at.t20_5 = seen();
+      await advance(600); at.t21_1 = seen();
+      await advance(8_900); at.t30 = seen();
+      const phaseReads = getPhaseGraphMock.mock.calls.length;
+      fireEvent.keyDown(screen.getByTestId("when-ribbon-grip-doors"), { key: "ArrowLeft" });
+      await settle(); await settle();
+      at.markerTouchReadThePhases = getPhaseGraphMock.mock.calls.length > phaseReads;
+      fireEvent.keyDown(screen.getByTestId("when-ribbon-ingot"), { key: "ArrowRight" });
+      fireEvent.keyDown(screen.getByTestId("when-ribbon-ingot"), { key: "Enter" });
+      await settle();
+      at.afterSecondMove = seen();
+      note("lock-timings", at);
+      // When the one write at a time is given back: after ten seconds with no channel, twenty with a channel that
+      // carries nothing, twenty-one with a channel that never settles. Until then the move is being saved; from then
+      // on the calendar has been read once more and the question is open.
+      const steps = ["t0", "t9_9", "t11", "t19_9", "t20_5", "t21_1", "t30"];
+      const freeFrom = kind === "no channel" ? 2 : kind.startsWith("a live") ? 4 : 5;
+      steps.forEach((step, index) => {
+        const held = index < freeFrom;
+        expect(at[step], step).toMatchObject({ saving: held, refreshing: !held, entryDisabled: held, notice: null, calendarReads: held ? 1 : 2 });
+      });
+      expect(at.t30).toMatchObject({ patches: kind.startsWith("a channel that never") ? 0 : 1, patchesAborted: kind.startsWith("a channel that never") ? 0 : 1 });
+      expect(at.markerTouchReadThePhases).toBe(true);
+      expect(at.afterSecondMove).toMatchObject({ saving: true });
+    } finally {
+      globalThis.fetch = realFetch;
+      setDiaryCommandChannel(null);
+    }
+  }, 60_000);

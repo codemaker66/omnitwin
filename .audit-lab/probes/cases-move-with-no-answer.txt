@@ -1,0 +1,99 @@
+
+  it.each(["previous", "asked"] as const)("the move gets no answer and every calendar read after it fails; a minute later a read lands with the booking at the time %s", async (later) => {
+    serve(apiDefaultPhases(EVENT));
+    let calls = 0;
+    let mode: "fail" | "previous" | "asked" = "fail";
+    getCalendarMock.mockImplementation(() => {
+      calls += 1;
+      if (calls === 1) return Promise.resolve(calendarFixture([bookingAt(0, 300, "hold")]));
+      if (mode === "fail") return Promise.reject(network());
+      return Promise.resolve(calendarFixture([mode === "asked" ? bookingAt(15, 315, "hold") : bookingAt(0, 300, "hold")]));
+    });
+    moveBookingMock.mockImplementation(() => Promise.reject(network()));
+    renderEvening(apiDefaultPhases(EVENT), bookingAt(0, 300, "hold"));
+    const ingot = await screen.findByTestId("when-ribbon-ingot");
+    await settle();
+    ownClock();
+    fireEvent.keyDown(ingot, { key: "ArrowRight" });
+    fireEvent.keyDown(ingot, { key: "Enter" });
+    await waitFor(() => { expect(calls).toBeGreaterThan(1); });
+    await settle(); await settle();
+    const out: Record<string, unknown> = { later, afterFailedRead: look() };
+    let from = calendarReads();
+    await advanceBy(60_000);
+    out.offlineForAMinute = { ...look(), readsInTheMinute: calendarReads() - from };
+    mode = later;
+    from = calendarReads();
+    await advanceBy(6_000);
+    await settle(); await settle();
+    out.afterAReadLands = { ...look(), readsSince: calendarReads() - from };
+    from = calendarReads();
+    await advanceBy(30_000);
+    out.thirtySecondsOn = { ...look(), readsSince: calendarReads() - from };
+    note("offline-then-a-read-lands", out);
+    expect(out.afterFailedRead).toMatchObject({ refreshing: true, notice: null });
+    expect(out.offlineForAMinute).toMatchObject({ refreshing: true, notice: null, readsInTheMinute: 12 });
+    if (later === "previous") expect(out.afterAReadLands).toMatchObject({ notice: "The Diary could not record that change. The booking keeps its previous time.", undo: false });
+    else expect(out.afterAReadLands).toMatchObject({ undo: true, bar: "18:45 – 23:45" });
+    expect(out.thirtySecondsOn).toMatchObject({ readsSince: 0 });
+  }, 120_000);
+
+  it("the move gets no answer and the calendar read after it never answers", async () => {
+    serve(apiDefaultPhases(EVENT));
+    let calls = 0;
+    let mode: "hang" | "asked" = "hang";
+    getCalendarMock.mockImplementation(() => {
+      calls += 1;
+      if (calls === 1) return Promise.resolve(calendarFixture([bookingAt(0, 300, "hold")]));
+      return mode === "hang" ? new Promise(() => {}) : Promise.resolve(calendarFixture([bookingAt(15, 315, "hold")]));
+    });
+    moveBookingMock.mockImplementation(() => Promise.reject(network()));
+    renderEvening(apiDefaultPhases(EVENT), bookingAt(0, 300, "hold"));
+    const ingot = await screen.findByTestId("when-ribbon-ingot");
+    await settle();
+    ownClock();
+    fireEvent.keyDown(ingot, { key: "ArrowRight" });
+    fireEvent.keyDown(ingot, { key: "Enter" });
+    await waitFor(() => { expect(calls).toBeGreaterThan(1); });
+    await settle();
+    const out: Record<string, unknown> = { atOnce: look() };
+    const from = calendarReads();
+    await advanceBy(60_000);
+    out.aMinuteOn = { ...look(), readsInTheMinute: calendarReads() - from };
+    // Something else reads the calendar (the live channel): that read is answered.
+    mode = "asked";
+    act(() => { live.refetch?.(); });
+    await settle(); await settle();
+    out.afterALiveRead = look();
+    note("calendar-read-never-answers", out);
+    expect(out.aMinuteOn).toMatchObject({ refreshing: true, notice: null, readsInTheMinute: 0 });
+    expect(out.afterALiveRead).toMatchObject({ undo: true, bar: "18:45 – 23:45" });
+  }, 120_000);
+
+  it("the calendar read that set out after the question finds the booking where it was; the server applies the write after that", async () => {
+    const before = timed({ arrival: [45, 45], breakdown: [255, 45] });
+    const server = serve(before);
+    let applied = false;
+    getCalendarMock.mockImplementation(() => Promise.resolve(calendarFixture([applied ? bookingAt(60, 360, "hold") : bookingAt(0, 300, "hold")])));
+    moveBookingMock.mockImplementation(() => new Promise(() => {}));
+    renderEvening(before, bookingAt(0, 300, "hold"));
+    const ingot = await screen.findByTestId("when-ribbon-ingot");
+    await settle();
+    ownClock();
+    for (let step = 0; step < 4; step += 1) fireEvent.keyDown(ingot, { key: "ArrowRight" });
+    fireEvent.keyDown(ingot, { key: "Enter" });
+    await waitFor(() => { expect(screen.getByText("Saving event times…")).toBeTruthy(); });
+    await advanceBy(BOOKING_WRITE_LIMIT_MS + 500);
+    await settle(); await settle();
+    const out: Record<string, unknown> = { justPastTheBound: look() };
+    // The server applies the write now (it was queued, not lost), and the live channel says a booking changed.
+    applied = true;
+    server.set(shifted(server.stored(), 60));
+    act(() => { live.refetch?.(); });
+    await settle(); await settle(); await settle();
+    await advanceBy(6_000);
+    out.afterTheWriteLands = { ...look(), alert: alertText(), legend: legend() };
+    note("write-applied-after-the-verdict", out);
+    expect(out.justPastTheBound).toMatchObject({ notice: "The Diary could not record that change. The booking keeps its previous time." });
+    expect(out.afterTheWriteLands).toMatchObject({ bar: "19:30 – 00:30", undo: false });
+  }, 120_000);

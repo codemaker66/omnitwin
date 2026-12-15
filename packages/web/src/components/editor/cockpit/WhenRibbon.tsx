@@ -143,9 +143,10 @@ type PhaseTruth = "known" | "unknown" | "stale";
 /** A booking write that got no answer, to be told from where the Diary has
  *  the booking in the first calendar read that lands after it: at the time
  *  asked, it moved; at the time before, it did not; anywhere else (someone
- *  else moved it), or nowhere (the booking was released), nothing is said: the
- *  ribbon then shows what it shows for a plan with no booking. Until such a
- *  read lands the question stays open and nothing is said of the move. */
+ *  else moved it), or nowhere once the widened search has finished (the
+ *  booking was released), nothing is said: the ribbon then shows what it
+ *  shows for a plan with no booking. Until such a read lands the question
+ *  stays open and nothing is said of the move. */
 interface MoveCheck {
   readonly asked: { readonly startMs: number; readonly endMs: number };
   readonly previous: { readonly startMs: number; readonly endMs: number };
@@ -155,7 +156,9 @@ interface MoveCheck {
   /** The number of the latest calendar read to have set out when the question
    *  opened: only a read with a higher number tells it (one begun before the
    *  write may land after it, with the booking where it stood). Counted, not
-   *  timed, so a device clock set back or forward changes nothing. */
+   *  timed, so a device clock set back or forward does not change which read
+   *  may tell it. Whether a read is recent enough to be shown at all is still
+   *  the calendar hook's own rule, and that one goes by the clock. */
   readonly openedAfterRead: number;
 }
 
@@ -685,6 +688,10 @@ function RibbonBody({
   }, [latestCalendarReadNumber, refetch]);
   useEffect(() => {
     if (moveCheck === null || calendarReadNumber === null || calendarReadNumber <= moveCheck.openedAfterRead) return;
+    // A read with no booking for this event tells only once the widened search
+    // has finished and no read of its range is out: the narrow range can miss
+    // a booking the move carried past its edge.
+    if (day === null && calendarRefreshing) return;
     setMoveCheck(null);
     // The booking is gone from the calendar (released): the question closes,
     // and the reads for it stop.
@@ -698,7 +705,7 @@ function RibbonBody({
     } else {
       setNotice(null);
     }
-  }, [calendarReadNumber, day, moveCheck]);
+  }, [calendarReadNumber, calendarRefreshing, day, moveCheck]);
   // While that question is open, "Refreshing event times…" stays up and the
   // calendar is read again every CALENDAR_REREAD_DELAY_MS when no read of it is
   // out, until one that set out after the question lands and tells it. Each

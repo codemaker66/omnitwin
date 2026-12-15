@@ -2155,6 +2155,68 @@ describe("WhenRibbon phase markers on an event the product made", () => {
     expect(screen.queryByText("Loading event times…")).toBeNull();
   }, 25_000);
 
+  /** How many days a calendar read asked for: the narrow range is 14, the widened one 180. */
+  const daysAsked = (from: string, to: string): number => Math.round((Date.parse(to) - Date.parse(from)) / (24 * 60 * MIN));
+
+  it("a move with no answer whose booking then lies outside the narrow range: the first read after it holds no booking, and the widened read tells the move, with its Undo", async () => {
+    serve(apiDefaultPhases(EVENT));
+    let written = false;
+    const rangesAsked: number[] = [];
+    // Each read answers for the range it asked for. Once the write has landed,
+    // only the widened range holds the booking, at the time asked.
+    getCalendarMock.mockImplementation((_venueId: string, from: string, to: string) => {
+      const days = daysAsked(from, to);
+      rangesAsked.push(days);
+      const entries = !written ? [bookingAt(0, 300, "hold")] : days > 14 ? [bookingAt(15, 315, "hold")] : [];
+      return Promise.resolve({ ...calendarFixture(entries), range: { from, to } });
+    });
+    moveBookingMock.mockImplementation(() => { written = true; return Promise.reject(network()); });
+    renderEvening(apiDefaultPhases(EVENT), bookingAt(0, 300, "hold"));
+    const ingot = await screen.findByTestId("when-ribbon-ingot");
+    await settle();
+    ownClock();
+    fireEvent.keyDown(ingot, { key: "ArrowRight" });
+    fireEvent.keyDown(ingot, { key: "Enter" });
+    await waitFor(() => { expect(noticeText() ?? "").toContain("Moved to"); });
+    expect(screen.queryByText("Undo")).not.toBeNull();
+    expect(alertText()).toBeNull();
+    expect(rangesAsked).toContain(180);
+    // Told, the question is closed: no more reads for it.
+    const reads = rangesAsked.length;
+    for (let step = 0; step < 40; step += 1) await advance(250);
+    expect(rangesAsked).toHaveLength(reads);
+  }, 25_000);
+
+  it("a move with no answer whose widened read fails: the question stays open, and the widened read after it tells the move, with its Undo", async () => {
+    serve(apiDefaultPhases(EVENT));
+    let written = false;
+    let wideReads = 0;
+    getCalendarMock.mockImplementation((_venueId: string, from: string, to: string) => {
+      const days = daysAsked(from, to);
+      if (written && days > 14) {
+        wideReads += 1;
+        if (wideReads === 1) return Promise.reject(network());
+      }
+      const entries = !written ? [bookingAt(0, 300, "hold")] : days > 14 ? [bookingAt(15, 315, "hold")] : [];
+      return Promise.resolve({ ...calendarFixture(entries), range: { from, to } });
+    });
+    moveBookingMock.mockImplementation(() => { written = true; return Promise.reject(network()); });
+    renderEvening(apiDefaultPhases(EVENT), bookingAt(0, 300, "hold"));
+    const ingot = await screen.findByTestId("when-ribbon-ingot");
+    await settle();
+    ownClock();
+    fireEvent.keyDown(ingot, { key: "ArrowRight" });
+    fireEvent.keyDown(ingot, { key: "Enter" });
+    await waitFor(() => { expect(wideReads).toBe(1); });
+    await settle();
+    expect(noticeText()).toBeNull();
+    // The question's own read again, five seconds on, asks for the widened range once more.
+    for (let step = 0; step < 24; step += 1) await advance(250);
+    await waitFor(() => { expect(noticeText() ?? "").toContain("Moved to"); });
+    expect(wideReads).toBe(2);
+    expect(screen.queryByText("Undo")).not.toBeNull();
+  }, 25_000);
+
   it("the device's clock set back a minute after the question opens: the next calendar read still tells the move", async () => {
     serve(apiDefaultPhases(EVENT));
     let calls = 0;
