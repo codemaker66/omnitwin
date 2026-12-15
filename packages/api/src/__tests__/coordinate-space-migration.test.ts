@@ -83,7 +83,9 @@ describe("migration 0044 coordinate-space contract", () => {
     expect(batchWrites.match(/coordinateWriteToken:\s*randomUUID\(\)/gu)).toHaveLength(1);
     expect(batchWrites.match(/coordinate_write_token:\s*randomUUID\(\)/gu)).toHaveLength(1);
     expect(batchWrites).toContain("coordinateWriteToken: sql`batch.coordinate_write_token`");
-    // The layout socket writes nothing (T-775), so it has no coordinate to mark.
+    // The layout socket writes no layout (T-775), so it has no coordinate to
+    // mark. This reads the module's own source only: signing in can still link
+    // an account, in middleware/auth.ts.
     expect(layoutSocket).not.toMatch(/\.(?:insert|update|delete|transaction|execute)\(/u);
   });
 });

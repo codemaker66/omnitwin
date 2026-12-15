@@ -305,11 +305,11 @@ interface StubDb {
   readonly writes: string[];
 }
 
-function stubDb(owner: string | null): StubDb {
+function stubDb(owner: string | null, people: () => readonly unknown[] = () => [{ name: "Alex Murray" }]): StubDb {
   const writes: string[] = [];
   const rowsFor = (table: unknown): unknown[] => {
     if (table === configurations) return [{ userId: owner, venueId: VENUE }];
-    if (table === users) return [{ name: "Alex Murray" }];
+    if (table === users) return [...people()];
     return [];
   };
   const select = fakeSelect(rowsFor);
@@ -511,5 +511,57 @@ describe("revalidateLayoutLiveRooms — access ends within one heartbeat", () =>
     const db = changingDb({ config: { userId: "u-owner", venueId: VENUE }, users: [ownerRow] });
     expect(await revalidateLayoutLiveRooms(db, second.hub)).toBe(1);
     expect(second.hub.participants(CONFIG_A).map((p) => p.userId)).toEqual(["u-owner"]);
+  });
+});
+
+describe("/ws/configurations/:configId — the access re-check on every 20-second beat", () => {
+  it("ends the live room for someone whose Clerk account no longer answers for them, and keeps a colleague's", async () => {
+    vi.stubEnv("NODE_ENV", "test");
+    // Only the beat's clock is the test's: the sockets and `until` run on real time.
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    __resetRegistryForTests();
+    const row = (id: string, clerkId: string | null) => ({ id, name: id, role: "staff", venueId: VENUE, platformRole: "none", clerkId });
+    let people = [row("u-alex", "user_alex"), row("u-sam", "user_sam")];
+    let readsOfPeople = 0;
+    const stub = stubDb("u-owner", () => { readsOfPeople += 1; return people; });
+    const server = Fastify({ logger: false });
+    const sockets: TestSocket[] = [];
+    try {
+      await server.register(websocket);
+      await registerLayoutSocket(server, stub.db);
+      await server.ready();
+      const open = async (id: string, clerkId: string): Promise<{ socket: TestSocket; frames: Frame[] }> => {
+        const socket = await server.injectWS(`/ws/configurations/${CONFIG_A}`);
+        sockets.push(socket);
+        const frames = collect(socket);
+        socket.send(JSON.stringify({ type: "auth", token: JSON.stringify({ id, role: "staff", venueId: VENUE, clerkId }) }));
+        await until(() => frames.some((frame) => frame.type === "live.hello"));
+        return { socket, frames };
+      };
+      const alex = await open("u-alex", "user_alex");
+      const sam = await open("u-sam", "user_sam");
+      const revoked = (who: { frames: Frame[] }) => who.frames.filter((frame) => frame.type === "live.revoked").length;
+
+      // Both still linked: the beat reads them again and keeps them.
+      const joined = readsOfPeople;
+      vi.advanceTimersByTime(20_000);
+      await until(() => readsOfPeople > joined);
+      alex.socket.send(JSON.stringify({ type: "live.ops", ops: [moveOp(1)] }));
+      await until(() => sam.frames.some((frame) => frame.type === "live.ops"));
+      expect([revoked(alex), revoked(sam)]).toEqual([0, 0]);
+
+      // Sam's role and venue stand; only the Clerk account Sam signed in with is gone from the row.
+      people = [row("u-alex", "user_alex"), row("u-sam", null)];
+      vi.advanceTimersByTime(20_000);
+      await until(() => revoked(sam) === 1);
+      expect(revoked(alex)).toBe(0);
+      expect(stub.writes).toEqual([]);
+    } finally {
+      for (const socket of sockets) socket.terminate();
+      await server.close();
+      vi.useRealTimers();
+      vi.unstubAllEnvs();
+      __resetRegistryForTests();
+    }
   });
 });

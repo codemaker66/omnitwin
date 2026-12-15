@@ -44,12 +44,15 @@ single-object REST routes (`POST/PATCH/DELETE
 /configurations/:id/objects/…`) do not advance the revision and so announce nothing;
 the planner does not use them.
 
-The socket (`ws/layout-socket.ts`) saves nothing. It takes the sign-in frame, then
-pings and the live frames; any other frame is answered `VALIDATION_ERROR` and the
-socket stays open. Until T-775 it also took a save of its own (`update_objects`,
-`delete_object`, `flush`), which no planner sent and no migrated database could
-commit. [T-775's record](../state/tasks/T-775-socket-saves-removed.md) says why it
-went, and what a new one would need.
+The socket (`ws/layout-socket.ts`) saves no layout. Its first frame must be the
+sign-in: any other is answered `UNAUTHORIZED` and the socket is closed. Signed in, it
+takes pings and the frames whose type starts with `live.` (one the hub does not know
+is dropped); any other is answered `VALIDATION_ERROR` and the socket stays open. Text
+that is not JSON is answered `INVALID_JSON` at any time. Until T-775 it also took a
+save of its own (`update_objects`, `delete_object`, `flush`), which no planner sent
+and which, from 10 July 2026, the database refused.
+[T-775's record](../state/tasks/T-775-socket-saves-removed.md) says why it went, and
+what a new one would need.
 
 ## Client rules
 
@@ -146,7 +149,8 @@ Code: `packages/web/src/lib/layout-live/` (pure core and the socket client),
   refused at once (a command already past that read finishes);
   the heartbeat revokes the Diary connection and the live room normally
   within one 20 s beat, longer if a re-check is slow or fails, and until then
-  the person can still receive the board's broadcasts and peers' live ops.
+  the person can still receive the board's broadcasts, and send and receive live
+  ops.
   The removed person is not emailed. Two residuals, neither made by a
   removal: an earlier invitation from this venue to another address of the
   person stays open (it shows under Waiting to join, where it can be
