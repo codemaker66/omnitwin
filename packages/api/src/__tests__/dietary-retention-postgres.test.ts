@@ -804,7 +804,8 @@ describe.skipIf(target === undefined)("dietary note retention on migrated Postgr
 
   /** A pool that records, for every select on the pass's tables, how many
    *  rows the driver handed back: the bound measured where the rows arrive.
-   *  It stops a pass that keeps reading (a cursor that does not move). */
+   *  It stops a pass that keeps reading (a cursor that does not move): a
+   *  pass here makes some thirteen reads of these tables. */
   function watchedPool(reads: { table: string; rows: number }[]): Pool {
     if (target === undefined) throw new Error("Explicit test database required");
     const watched = new Pool({ connectionString: target, application_name: APP_NAME, max: 2,
@@ -823,7 +824,7 @@ describe.skipIf(target === undefined)("dietary note retention on migrated Postgr
           return answer.then((result: unknown) => {
             const rows = typeof result === "object" && result !== null && "rows" in result && Array.isArray(result.rows) ? result.rows.length : 0;
             reads.push({ table, rows });
-            if (reads.length > 1000) throw new Error("the pass kept reading");
+            if (reads.length > 200) throw new Error("the pass kept reading");
             return result;
           });
         },
