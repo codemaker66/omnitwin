@@ -67,7 +67,7 @@ export const PEOPLE_RETENTION_MONTHS = 24;
 export const PEOPLE_PASS_LIMITS = { people: 100, enquiries: 200, examined: 500 } as const;
 
 /** No new step starts after this long, so the nightly job (cleanup.yml stops
- *  it at five minutes) keeps time for the passes after this one. Measured on
+ *  it at thirty minutes) keeps time for the passes after this one. Measured on
  *  the public run 43398620096: about 6 s an erasure, 3 s a look. */
 export const PEOPLE_PASS_BUDGET_MS = 150_000;
 

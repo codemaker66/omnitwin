@@ -88,6 +88,8 @@ export interface DietaryRetentionOptions {
   readonly now?: Date;
   /** Report what would be removed, and remove nothing. */
   readonly dryRun?: boolean;
+  /** A statement's longest wait for a row; RETENTION_LOCK_TIMEOUT_MS unless a test sets it. */
+  readonly lockTimeoutMs?: number;
 }
 
 export interface DietaryRetentionResult {
@@ -212,6 +214,7 @@ export async function removeLapsedDietaryNotes(
 async function removeLapsed(db: Database, options: DietaryRetentionOptions): Promise<DietaryRetentionResult> {
   const now = options.now ?? new Date();
   const dryRun = options.dryRun ?? false;
+  const lockTimeoutMs = options.lockTimeoutMs ?? RETENTION_LOCK_TIMEOUT_MS;
   const ids = await lapsedLayoutIds(db, now);
   const lapsed = ids.length === 0 ? null : {
     layouts: and(inArray(configurations.id, [...ids]), isNotNull(configurations.metadata), hasNote(configurations.metadata)),
@@ -231,7 +234,7 @@ async function removeLapsed(db: Database, options: DietaryRetentionOptions): Pro
   const step = async (run: (tx: RetentionTx) => Promise<number>): Promise<number> => {
     try {
       return await db.transaction(async (tx) => {
-        await setLockTimeout(tx, RETENTION_LOCK_TIMEOUT_MS);
+        await setLockTimeout(tx, lockTimeoutMs);
         return await run(tx);
       });
     } catch (error) {
@@ -266,13 +269,13 @@ async function removeLapsed(db: Database, options: DietaryRetentionOptions): Pro
       .where(logged)
       .returning({ id: actionLog.id })).length);
 
-  const pieceNotes = await pieceNotesOf(db, ids, dryRun);
+  const pieceNotes = await pieceNotesOf(db, ids, dryRun, lockTimeoutMs);
   if (failures.length > 0) throw failures[0];
   return { dryRun, layouts, sheets, actionLog: entries, pieceNotes };
 }
 
 /** The lapsed layouts' piece notes. A layout whose removal fails is counted
  *  and the pass goes on (removeLapsedPieceNotes never throws for one). */
-async function pieceNotesOf(db: Database, ids: readonly string[], dryRun: boolean): Promise<PieceNotePass> {
-  return ids.length === 0 ? NO_PIECE_NOTE_PASS : await removeLapsedPieceNotes(db, ids, dryRun);
+async function pieceNotesOf(db: Database, ids: readonly string[], dryRun: boolean, lockTimeoutMs: number): Promise<PieceNotePass> {
+  return ids.length === 0 ? NO_PIECE_NOTE_PASS : await removeLapsedPieceNotes(db, ids, dryRun, { lockTimeoutMs });
 }

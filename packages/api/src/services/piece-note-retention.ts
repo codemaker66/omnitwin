@@ -103,11 +103,13 @@ export const PIECE_NOTE_BATCH = 25;
 
 /**
  * The most JSON text, in characters, of one statement that writes rewritten
- * rows back: a batch goes in one statement unless its rewritten rows' text
- * passes this, so 25 rows of 340 kB (some 8.5 million characters) go in one
- * and 25 of 1.9 MB in five.
+ * rows back: a batch goes in as many statements as its rewritten rows' text
+ * needs at this much each. It is the size of the largest request the API
+ * takes (a save, and so a saved revision, is at most 2,000,000 bytes), so no
+ * write sends the database more than a save already does. A row whose own
+ * text passes it goes alone, in a statement the size of that row.
  */
-export const PIECE_NOTE_WRITE_CHARS = 10_000_000;
+export const PIECE_NOTE_WRITE_CHARS = 2_000_000;
 
 /**
  * How long a statement of the retention pass waits for a row another writer
@@ -403,15 +405,21 @@ async function removeLayoutPieceNotes(
   //      back, and its row order never meets this one (people-erasure.ts);
   //   2. the logged rows FOR UPDATE, a batch at a time in ordinal order,
   //      before any other row, as the pass did before it read in batches;
-  //   3. the pieces', revisions', sheets' and setup tasks' rows, in that
-  //      order, each when its own statement writes it.
+  //   3. the pieces' rows, when their statement writes them;
+  //   4. the saved revisions, then the issued sheets, FOR NO KEY UPDATE, a
+  //      batch at a time as each is read;
+  //   5. the setup tasks' rows, when their statement writes them.
   // Each statement waits at most lockTimeoutMs for a row another writer
   // holds; past that the statement fails with 55P03 and the layout with it.
   //
-  // Each write changes only rows that still hold a note when it reaches
-  // them, and counts what it changed: a second pass that wrote after this
-  // one committed finds nothing left to change in those rows, and counts
-  // nothing.
+  // A logged row, revision or sheet is locked from its read to the commit,
+  // so what is written back is the row as it was read: another writer's
+  // change waits, and lands on the rewritten row. Another pass of this code
+  // waits on those rows too, and PostgreSQL then checks the read's filter
+  // again on the rows as they are: they hold no note, so that pass leaves
+  // them, and each is rewritten and counted once. Setup tasks are read
+  // without a lock; their write changes only tasks that still hold notes when
+  // it reaches them, so a second pass counts a task once as well.
   //
   // A handoff compile reads the newest sheet in the statement that locks
   // it (ops-compiler.ts), so one that waits on this pass's sheet copies it
@@ -425,13 +433,10 @@ async function removeLayoutPieceNotes(
   const found = { pieces: 0, revisions: 0, sheets: 0, actionLog: 0, opsTasks: 0 };
   const writing = <T>(write: (json: string) => Promise<T>): ((json: string) => Promise<T>) | null => (dryRun ? null : write);
 
-  // The logged rows. Another pass of this code on the same rows waits on the
-  // batch this one holds until it commits, and PostgreSQL then checks the
-  // filter again on the rows as they are: they hold no note, so that pass
-  // leaves them, and each row is rewritten and counted once. Both take the
-  // rows in ordinal order, so neither holds a row the other waits for while
-  // it waits. It does not stop a writer that reads the rows without this
-  // lock from writing back the value it read.
+  // The logged rows. Two passes of this code take them in ordinal order, so
+  // neither holds a row the other waits for while it waits. The lock does
+  // not stop a writer that reads the rows without it from writing back the
+  // value it read.
   await inBatches(limits.batch,
     async (after: number | null) => {
       const batch = tx.select({ id: actionLog.id, ordinal: actionLog.ordinal, payload: actionLog.payload, inverse: actionLog.inverse })
@@ -445,7 +450,7 @@ async function removeLayoutPieceNotes(
       found.actionLog += await rewriteBatch(rows, rewriteLogged, limits.writeChars, writing(async (json) => await changedBy(tx,
         sql`update ${actionLog} set payload = b.payload, inverse = b.inverse
           from jsonb_to_recordset(${json}::jsonb) as b(id uuid, payload jsonb, inverse jsonb)
-          where ${actionLog.id} = b.id and ${logHasPieceNote}`)));
+          where ${actionLog.id} = b.id`)));
     });
 
   // The pieces in one statement each way, which returns a count and no rows.
@@ -459,10 +464,13 @@ async function removeLayoutPieceNotes(
 
   const revisions = configurationLayoutRevisions;
   await inBatches(limits.batch,
-    async (after: number | null) => await tx.select({ id: revisions.id, revision: revisions.revision, payload: revisions.payload })
-      .from(revisions)
-      .where(and(eq(revisions.configurationId, configurationId), revisionHasNote, after === null ? undefined : gt(revisions.revision, after)))
-      .orderBy(asc(revisions.revision)).limit(limits.batch),
+    async (after: number | null) => {
+      const batch = tx.select({ id: revisions.id, revision: revisions.revision, payload: revisions.payload })
+        .from(revisions)
+        .where(and(eq(revisions.configurationId, configurationId), revisionHasNote, after === null ? undefined : gt(revisions.revision, after)))
+        .orderBy(asc(revisions.revision)).limit(limits.batch);
+      return dryRun ? await batch : await batch.for("no key update");
+    },
     (row) => row.revision,
     async (rows) => {
       found.revisions += await rewriteBatch(rows, (row) => {
@@ -471,15 +479,18 @@ async function removeLayoutPieceNotes(
       }, limits.writeChars, writing(async (json) => await changedBy(tx,
         sql`update ${revisions} set payload = b.payload
           from jsonb_to_recordset(${json}::jsonb) as b(id uuid, payload jsonb)
-          where ${revisions.id} = b.id and ${revisionHasNote}`)));
+          where ${revisions.id} = b.id`)));
     });
 
   const sheets = configurationSheetSnapshots;
   await inBatches(limits.batch,
-    async (after: number | null) => await tx.select({ id: sheets.id, version: sheets.version, payload: sheets.payload })
-      .from(sheets)
-      .where(and(eq(sheets.configurationId, configurationId), sheetHasPieceNote, after === null ? undefined : gt(sheets.version, after)))
-      .orderBy(asc(sheets.version)).limit(limits.batch),
+    async (after: number | null) => {
+      const batch = tx.select({ id: sheets.id, version: sheets.version, payload: sheets.payload })
+        .from(sheets)
+        .where(and(eq(sheets.configurationId, configurationId), sheetHasPieceNote, after === null ? undefined : gt(sheets.version, after)))
+        .orderBy(asc(sheets.version)).limit(limits.batch);
+      return dryRun ? await batch : await batch.for("no key update");
+    },
     (row) => row.version,
     async (rows) => {
       found.sheets += await rewriteBatch(rows, (row) => {
@@ -488,7 +499,7 @@ async function removeLayoutPieceNotes(
       }, limits.writeChars, writing(async (json) => await changedBy(tx,
         sql`update ${sheets} set payload = b.payload
           from jsonb_to_recordset(${json}::jsonb) as b(id uuid, payload jsonb)
-          where ${sheets.id} = b.id and ${sheetHasPieceNote}`)));
+          where ${sheets.id} = b.id`)));
     });
 
   const packs = tx.select({ id: handoffPacks.id }).from(handoffPacks).where(eq(handoffPacks.configId, configurationId));
