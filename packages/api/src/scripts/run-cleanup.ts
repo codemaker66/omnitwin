@@ -47,7 +47,8 @@ import { removeUnusedRememberedNotes } from "../services/dietary-memory.js";
 import { removeLapsedDietaryNotes } from "../services/dietary-retention.js";
 import { removeExpiredEngagementEvents } from "../services/enquiry-funnel.js";
 import { clearLapsedSupplierContacts } from "../services/supplier-arrival-retention.js";
-import { describePeopleRetentionStart, eraseLapsedPeople, PEOPLE_RETENTION_START_VARIABLE } from "../services/people-retention.js";
+import { describePeopleRetentionStart, eraseLapsedPeople, PEOPLE_RETENTION_START_VARIABLE, peopleFailureSentence } from "../services/people-retention.js";
+import { pieceNoteFailureSentence } from "../services/piece-note-retention.js";
 import { removeExpiredWebVitalSamples } from "../services/web-vitals.js";
 import { sqlStateOf } from "../utils/sql-state.js";
 
@@ -136,6 +137,13 @@ export async function runScheduledCleanup(
     const result = await removeLapsedDietaryNotes(db);
     log(`[cleanup] Removed the allergy note from ${String(result.layouts)} layout(s) and ${String(result.sheets)} event sheet(s) past their retention, and from ${String(result.actionLog)} logged change(s)`);
     log(`[cleanup] Removed the notes on single pieces from ${String(result.pieceNotes.layouts)} layout(s) past their retention`);
+    const failedLayouts = pieceNoteFailureSentence(result.pieceNotes);
+    if (failedLayouts !== null) {
+      // Counts and SQLSTATEs only; each layout was rolled back alone, and the
+      // audit log names it for staff.
+      log(`[cleanup] ${failedLayouts}`);
+      failures.push(new Error(`${String(result.pieceNotes.failed)} piece-note layout(s) failed`));
+    }
     return result;
   });
 
@@ -153,9 +161,10 @@ export async function runScheduledCleanup(
     }
     const deferred = result.deferred.people + result.deferred.enquiries;
     log(`[cleanup] Erased ${String(result.people)} person(s) and ${String(result.enquiries)} enquiry(ies) 24 months after the last contact; kept ${String(result.keptForBooking)} person(s) for a booking; left ${String(deferred)} for the next night${result.outOfTime ? " (its time ran out)" : ""}`);
-    if (result.failed > 0) {
+    const failedSteps = peopleFailureSentence(result);
+    if (failedSteps !== null) {
       // Counts and SQLSTATEs only; the people pass already rolled each one back.
-      log(`[cleanup] ${String(result.failed)} person or enquiry step(s) failed (SQLSTATE ${[...new Set(result.failedStates)].join(", ")}); the next night tries them again`);
+      log(`[cleanup] ${failedSteps}`);
       failures.push(new Error(`${String(result.failed)} people step(s) failed`));
     }
     return result;

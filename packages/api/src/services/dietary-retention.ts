@@ -11,7 +11,15 @@ import {
 import type { Database } from "../db/client.js";
 import { outerColumn } from "../utils/outer-column.js";
 import { sqlStateOf } from "./dietary-memory.js";
-import { NO_PIECE_NOTES, pieceNotesHeld, removeLapsedPieceNotes, type PieceNoteCounts } from "./piece-note-retention.js";
+import {
+  NO_PIECE_NOTE_PASS,
+  pieceNotesHeld,
+  removeLapsedPieceNotes,
+  RETENTION_LOCK_TIMEOUT_MS,
+  setLockTimeout,
+  type PieceNotePass,
+  type RetentionTx,
+} from "./piece-note-retention.js";
 
 // ---------------------------------------------------------------------------
 // Retention for guests' allergy notes (fix-first item 18).
@@ -80,6 +88,8 @@ export interface DietaryRetentionOptions {
   readonly now?: Date;
   /** Report what would be removed, and remove nothing. */
   readonly dryRun?: boolean;
+  /** A statement's longest wait for a row; RETENTION_LOCK_TIMEOUT_MS unless a test sets it. */
+  readonly lockTimeoutMs?: number;
 }
 
 export interface DietaryRetentionResult {
@@ -90,8 +100,10 @@ export interface DietaryRetentionResult {
   readonly sheets: number;
   /** Action log entries whose copy was (or would be) removed. */
   readonly actionLog: number;
-  /** Planners' notes on single pieces, by where they were copied. */
-  readonly pieceNotes: PieceNoteCounts;
+  /** Planners' notes on single pieces, by where they were copied, and the
+   *  layouts whose removal failed (each rolled back alone, tried again the
+   *  next night). */
+  readonly pieceNotes: PieceNotePass;
 }
 
 type NoteColumn =
@@ -202,6 +214,7 @@ export async function removeLapsedDietaryNotes(
 async function removeLapsed(db: Database, options: DietaryRetentionOptions): Promise<DietaryRetentionResult> {
   const now = options.now ?? new Date();
   const dryRun = options.dryRun ?? false;
+  const lockTimeoutMs = options.lockTimeoutMs ?? RETENTION_LOCK_TIMEOUT_MS;
   const ids = await lapsedLayoutIds(db, now);
   const lapsed = ids.length === 0 ? null : {
     layouts: and(inArray(configurations.id, [...ids]), isNotNull(configurations.metadata), hasNote(configurations.metadata)),
@@ -209,34 +222,60 @@ async function removeLapsed(db: Database, options: DietaryRetentionOptions): Pro
   };
   // Every logged copy, whatever its layout's dates.
   const logged = or(hasNote(actionLog.payload), hasNote(actionLog.inverse));
-  const pieceNotes = ids.length === 0 ? NO_PIECE_NOTES : await removeLapsedPieceNotes(db, ids, dryRun);
 
-  if (dryRun) {
-    const layouts = lapsed === null ? [] : await db.select({ id: configurations.id }).from(configurations).where(lapsed.layouts);
-    const sheets = lapsed === null ? [] : await db.select({ id: configurationSheetSnapshots.id }).from(configurationSheetSnapshots).where(lapsed.sheets);
-    const entries = await db.select({ id: actionLog.id }).from(actionLog).where(logged);
-    return { dryRun, layouts: layouts.length, sheets: sheets.length, actionLog: entries.length, pieceNotes };
-  }
+  // The guests' allergy note first: three statements, whatever the piece
+  // notes then take. The piece notes go from the same layouts, the list taken
+  // above before anything was removed. Each statement runs in a transaction
+  // of its own with the pass's lock timeout, and each step runs whatever
+  // happened to another: one that fails (a row held past the timeout, a
+  // deadlock) is kept, the others and the piece notes still run, and the pass
+  // then fails with the first failure, once everything it could do is done.
+  const failures: unknown[] = [];
+  const step = async (run: (tx: RetentionTx) => Promise<number>): Promise<number> => {
+    try {
+      return await db.transaction(async (tx) => {
+        await setLockTimeout(tx, lockTimeoutMs);
+        return await run(tx);
+      });
+    } catch (error) {
+      failures.push(error);
+      return 0;
+    }
+  };
 
-  const clearedLayouts = lapsed === null ? [] : await db.update(configurations)
-    .set({ metadata: sql`jsonb_set(${configurations.metadata}, ${NOTE_PATH}, '""'::jsonb)` })
-    .where(lapsed.layouts)
-    .returning({ id: configurations.id });
+  const layouts = lapsed === null ? 0 : await step(async (tx) => (dryRun
+    ? await tx.select({ id: configurations.id }).from(configurations).where(lapsed.layouts)
+    : await tx.update(configurations)
+      .set({ metadata: sql`jsonb_set(${configurations.metadata}, ${NOTE_PATH}, '""'::jsonb)` })
+      .where(lapsed.layouts)
+      .returning({ id: configurations.id })).length);
 
-  const clearedSheets = lapsed === null ? [] : await db.update(configurationSheetSnapshots)
-    .set({
-      payload: sql`jsonb_set(${configurationSheetSnapshots.payload}, ${NOTE_PATH}, '""'::jsonb)`,
-      // A legacy row's public PDF address goes with the note; the sheet
-      // renders again, without it, when someone signed in next opens it.
-      pdfUrl: null,
-    })
-    .where(lapsed.sheets)
-    .returning({ id: configurationSheetSnapshots.id });
+  const sheets = lapsed === null ? 0 : await step(async (tx) => (dryRun
+    ? await tx.select({ id: configurationSheetSnapshots.id }).from(configurationSheetSnapshots).where(lapsed.sheets)
+    : await tx.update(configurationSheetSnapshots)
+      .set({
+        payload: sql`jsonb_set(${configurationSheetSnapshots.payload}, ${NOTE_PATH}, '""'::jsonb)`,
+        // A legacy row's public PDF address goes with the note; the sheet
+        // renders again, without it, when someone signed in next opens it.
+        pdfUrl: null,
+      })
+      .where(lapsed.sheets)
+      .returning({ id: configurationSheetSnapshots.id })).length);
 
-  const clearedEntries = await db.update(actionLog)
-    .set({ payload: redactedEntry(actionLog.payload), inverse: redactedEntry(actionLog.inverse) })
-    .where(logged)
-    .returning({ id: actionLog.id });
+  const entries = await step(async (tx) => (dryRun
+    ? await tx.select({ id: actionLog.id }).from(actionLog).where(logged)
+    : await tx.update(actionLog)
+      .set({ payload: redactedEntry(actionLog.payload), inverse: redactedEntry(actionLog.inverse) })
+      .where(logged)
+      .returning({ id: actionLog.id })).length);
 
-  return { dryRun, layouts: clearedLayouts.length, sheets: clearedSheets.length, actionLog: clearedEntries.length, pieceNotes };
+  const pieceNotes = await pieceNotesOf(db, ids, dryRun, lockTimeoutMs);
+  if (failures.length > 0) throw failures[0];
+  return { dryRun, layouts, sheets, actionLog: entries, pieceNotes };
+}
+
+/** The lapsed layouts' piece notes. A layout whose removal fails is counted
+ *  and the pass goes on (removeLapsedPieceNotes never throws for one). */
+async function pieceNotesOf(db: Database, ids: readonly string[], dryRun: boolean, lockTimeoutMs: number): Promise<PieceNotePass> {
+  return ids.length === 0 ? NO_PIECE_NOTE_PASS : await removeLapsedPieceNotes(db, ids, dryRun, { lockTimeoutMs });
 }
