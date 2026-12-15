@@ -1,0 +1,476 @@
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import type { Action } from "@omnitwin/types";
+import { beginActionLogForConfig, closeLayout, placedObjectToEditor, useEditorStore, type EditorObject } from "../editor-store.js";
+import { useActionLogStore } from "../action-log-store.js";
+import { useSelectionStore } from "../selection-store.js";
+import { applyDelta, replayActions, ReplayDeltaSchema, type ReplayObject } from "../../lib/action-log-replay.js";
+import { MAX_HISTORY_ENTRIES } from "../../lib/editor-history.js";
+import type { AuditLogEntry } from "../../api/action-log.js";
+import { authBatchSave, type BatchObjectInput, type PlacedObject } from "../../api/configurations.js";
+
+// ---------------------------------------------------------------------------
+// The change history, replayed, gives the layout on screen. Seeded sequences
+// of what a planner does (edits of one field and of several, held drags with
+// pauses, nudges, a note typed across a save, pieces placed and removed, a
+// room laid out over what stands, Undo and Redo, a drag out and back, saves,
+// pauses shorter and longer than the coalescing window) run against the
+// editor's store, long enough to pass the undo timeline's cap. When all is
+// settled and the layout closed, what the store sent is replayed from the
+// layout as it was opened, and must give the pieces as they stand.
+//
+// Most sequences have no one else in the layout and go through the
+// repository's own replay (replayActions). The rest have someone else change
+// a piece now and then; replayActions has no notion of another person, so
+// those replay each delta with the repository's applyDelta, the other
+// person's change applied where it came in the history's order, and the
+// replay's undo and redo stacks forget that piece as the planner's undo does:
+// written here from the rule itself, every step loses its part for the piece
+// and a step left with nothing goes.
+//
+// Saves change no undo step: the same sequences without their saves give the
+// same timeline.
+// ---------------------------------------------------------------------------
+
+vi.mock("../../api/configuration-conflict.js", () => ({ parseRevisionConflict: vi.fn(() => null) }));
+vi.mock("../../api/configurations.js", async (importOriginal) => ({
+  ...await importOriginal<typeof import("../../api/configurations.js")>(),
+  getConfig: vi.fn(),
+  getPublicConfig: vi.fn(),
+  createPublicConfig: vi.fn(),
+  authBatchSave: vi.fn(),
+  publicBatchSave: vi.fn(),
+  updatePublicThumbnail: vi.fn(),
+  claimConfig: vi.fn(),
+  patchConfigMetadata: vi.fn(),
+  submitGuestEnquiry: vi.fn(),
+}));
+vi.mock("../../api/spaces.js", () => ({
+  getSpace: vi.fn(async () => Promise.reject(new Error("no space in tests"))),
+}));
+vi.mock("../../api/action-log.js", () => ({
+  postActionBatch: vi.fn((_layout: string, batch: { readonly actions: readonly unknown[] }) =>
+    Promise.resolve({ accepted: batch.actions.length, duplicates: 0 })),
+}));
+vi.mock("../../lib/anonymous-planner-draft.js", () => ({
+  persistAnonymousPlannerDraft: vi.fn(() => false),
+  readAnonymousPlannerDraft: vi.fn(() => null),
+  plannerDraftBaseObjects: vi.fn(() => null),
+  discardPlannerDraft: vi.fn(),
+}));
+
+const LAYOUT = "00000000-0000-4000-8000-0000000000e1";
+const TABLE = "round-table-6ft";
+const NOTE_WORDS = ["Table", "5,", "seat", "4:", "severe", "peanut", "allergy"] as const;
+const SEQUENCE_LENGTH = 300;
+const ALONE = 150;
+const SHARED = 50;
+const WITHOUT_SAVES = 60;
+
+// Two ways a piece changes its id are not in the history, whatever is sent,
+// and are left out here: a server that gives a new piece an id of its own
+// (the history keeps the id the piece was placed under), and a saved piece
+// removed, saved away and brought back with Undo, which returns under a new
+// id. Each can be switched on to measure it.
+const SERVER_ASSIGNS_IDS = false;
+const REMOVES_SAVED_PIECES = false;
+let serverIds = 0;
+
+function wire(id: string, positionX: number, positionZ: number): PlacedObject {
+  return { id, configurationId: LAYOUT, assetDefinitionId: TABLE, positionX: positionX.toFixed(2),
+    positionY: "0", positionZ: positionZ.toFixed(2), rotationX: "0", rotationY: "0", rotationZ: "0", scale: "1", sortOrder: 0, metadata: null };
+}
+
+const OPENED: readonly PlacedObject[] = Array.from({ length: 6 }, (_, n) =>
+  wire(`00000000-0000-4000-8000-0000000001${String(n).padStart(2, "0")}`, n * 2 - 5, n % 2 === 0 ? -2 : 2));
+
+/** The pieces a save sent, as a server that keeps every row and its id answers them. */
+function toPlaced(sent: BatchObjectInput, id: string): PlacedObject {
+  return { id, configurationId: LAYOUT, assetDefinitionId: sent.assetDefinitionId, positionX: String(sent.positionX),
+    positionY: String(sent.positionY), positionZ: String(sent.positionZ), rotationX: String(sent.rotationX),
+    rotationY: String(sent.rotationY), rotationZ: String(sent.rotationZ), scale: String(sent.scale), sortOrder: sent.sortOrder,
+    metadata: sent.metadata ?? null };
+}
+
+const store = (): ReturnType<typeof useEditorStore.getState> => useEditorStore.getState();
+
+/** Mulberry32: a small seeded generator, so a failing sequence can be run again from its seed. */
+function seeded(seed: number): () => number {
+  let state = seed >>> 0;
+  return () => {
+    state = (state + 0x6d2b79f5) >>> 0;
+    let t = state;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+type Op =
+  | { readonly kind: "edit"; readonly r: number; readonly x: number }
+  | { readonly kind: "edit-several"; readonly r: number; readonly x: number; readonly z: number; readonly turn: number }
+  | { readonly kind: "nudge"; readonly r: number }
+  | { readonly kind: "group-nudge"; readonly r: number }
+  | {
+    readonly kind: "drag"; readonly r: number; readonly group: boolean;
+    readonly frames: readonly { readonly wait: number; readonly x: number; readonly z: number }[];
+    /** Someone else changes a dragged piece before this frame (-1: no one does). */
+    readonly theirsAt: number; readonly theirsX: number; readonly goOnWithIt: boolean;
+  }
+  | { readonly kind: "out-and-back"; readonly r: number }
+  | { readonly kind: "type"; readonly r: number; readonly waits: readonly number[]; readonly saveAfter: number }
+  | { readonly kind: "place"; readonly x: number; readonly z: number }
+  | { readonly kind: "remove"; readonly r: number }
+  | { readonly kind: "lay-out"; readonly r: number; readonly x: number; readonly adds: number }
+  | { readonly kind: "undo" }
+  | { readonly kind: "redo" }
+  | { readonly kind: "save" }
+  | { readonly kind: "pause"; readonly ms: number }
+  | { readonly kind: "theirs"; readonly r: number; readonly x: number; readonly z: number };
+
+/** One sequence, every choice drawn from its seed before it runs. */
+function script(seed: number, shared: boolean): readonly Op[] {
+  const random = seeded(seed);
+  const among = (choices: readonly number[]): number => choices[Math.floor(random() * choices.length)] ?? 0;
+  const spot = (): number => Math.round(random() * 1600 - 800) / 100;
+  const ops: Op[] = [];
+  for (let n = 0; n < SEQUENCE_LENGTH; n += 1) {
+    const roll = random();
+    if (roll < 0.14) ops.push({ kind: "edit", r: random(), x: spot() });
+    else if (roll < 0.2) ops.push({ kind: "edit-several", r: random(), x: spot(), z: spot(), turn: Math.round(random() * 314) / 100 });
+    else if (roll < 0.25) ops.push({ kind: "nudge", r: random() });
+    else if (roll < 0.28) ops.push({ kind: "group-nudge", r: random() });
+    else if (roll < 0.38) {
+      const frames = Array.from({ length: 2 + Math.floor(random() * 5) }, () => ({ wait: among([16, 16, 16, 120, 450, 900]), x: spot(), z: spot() }));
+      const theirsAt = shared && random() < 0.3 ? Math.floor(random() * frames.length) : -1;
+      ops.push({ kind: "drag", r: random(), group: random() < 0.4, frames, theirsAt, theirsX: spot(), goOnWithIt: random() < 0.5 });
+    } else if (roll < 0.42) ops.push({ kind: "out-and-back", r: random() });
+    else if (roll < 0.5) {
+      const waits = NOTE_WORDS.map(() => among([60, 140, 400, 700, 950]));
+      ops.push({ kind: "type", r: random(), waits, saveAfter: random() < 0.5 ? 1 + Math.floor(random() * (NOTE_WORDS.length - 1)) : -1 });
+    } else if (roll < 0.57) ops.push({ kind: "place", x: spot(), z: spot() });
+    else if (roll < 0.62) ops.push({ kind: "remove", r: random() });
+    else if (roll < 0.66) ops.push({ kind: "lay-out", r: random(), x: spot(), adds: 1 + Math.floor(random() * 2) });
+    else if (roll < 0.76) ops.push({ kind: "undo" });
+    else if (roll < 0.81) ops.push({ kind: "redo" });
+    else if (roll < 0.88) ops.push({ kind: "save" });
+    else if (roll < 0.96 || !shared) ops.push({ kind: "pause", ms: among([100, 450, 790, 810, 1500]) });
+    else ops.push({ kind: "theirs", r: random(), x: spot(), z: spot() });
+  }
+  return ops;
+}
+
+/** Someone else's change: the piece as they left it, and where it came in the history. */
+interface TheirChange {
+  readonly at: number;
+  readonly piece: ReplayObject;
+}
+
+interface Run {
+  readonly sent: readonly Action[];
+  readonly onScreen: readonly EditorObject[];
+  readonly theirs: readonly TheirChange[];
+  readonly timeline: string;
+  /** The most steps the undo timeline held at once. */
+  readonly peak: number;
+}
+
+const pick = <T,>(items: readonly T[], r: number): T | undefined => items[Math.floor(r * items.length)];
+
+let sceneIds = 0;
+
+async function run(ops: readonly Op[], options: { readonly saves: boolean }): Promise<Run> {
+  store().reset();
+  useSelectionStore.getState().clearSelection();
+  useActionLogStore.getState().reset();
+  const opened = OPENED.map(placedObjectToEditor);
+  useEditorStore.setState({ configId: LAYOUT, configRevision: 3, isPublicPreview: false, objects: opened, baseObjects: opened,
+    history: { past: [], future: [] }, selectedObjectId: null, isDirty: false });
+  beginActionLogForConfig(LAYOUT);
+  const theirs: TheirChange[] = [];
+  const wait = async (ms: number): Promise<void> => { await vi.advanceTimersByTimeAsync(ms); };
+  const save = async (): Promise<void> => { if (options.saves) await store().saveToServer(true); };
+  const present = (): readonly EditorObject[] => store().objects;
+  /** Someone else saves this piece where they put it, and this planner's editor yields it to them. */
+  const theirChange = (id: string, x: number, z: number): boolean => {
+    const confirmed = store().baseObjects;
+    const piece = confirmed.find((object) => object.id === id);
+    if (piece === undefined) return false;
+    const changed: EditorObject = { ...piece, positionX: x, positionZ: z };
+    useEditorStore.setState({ baseObjects: confirmed.map((object) => (object.id === id ? changed : object)) });
+    store().yieldObjectsToRemote([id]);
+    theirs.push({ at: useActionLogStore.getState().entries.length, piece: { ...changed } });
+    return true;
+  };
+  /** Two pieces side by side in the layout, as a table and its chair are moved together. */
+  const pair = (r: number): readonly string[] => {
+    const pieces = present();
+    const first = Math.floor(r * pieces.length);
+    return pieces.length < 2 ? [] : [pieces[first]?.id ?? "", pieces[(first + 1) % pieces.length]?.id ?? ""];
+  };
+
+  let peak = 0;
+  for (const op of ops) {
+    peak = Math.max(peak, store().history.past.length);
+    switch (op.kind) {
+      case "edit": { const piece = pick(present(), op.r); if (piece !== undefined) store().updateObject(piece.id, { positionX: op.x }); break; }
+      case "edit-several": {
+        const piece = pick(present(), op.r);
+        if (piece !== undefined) store().updateObject(piece.id, { positionX: op.x, positionZ: op.z, rotationY: op.turn });
+        break;
+      }
+      case "nudge": { const piece = pick(present(), op.r); if (piece !== undefined) store().updateObject(piece.id, { positionX: piece.positionX + 0.25 }); break; }
+      case "group-nudge": {
+        const ids = pair(op.r);
+        if (ids.length > 0) store().moveObjectsByDelta(new Set(ids), 0.25, 0);
+        break;
+      }
+      case "drag": {
+        const piece = pick(present(), op.r);
+        if (piece === undefined) break;
+        let dragged = op.group ? pair(op.r) : [piece.id];
+        if (dragged.length === 0) break;
+        const token = store().beginHistoryGesture();
+        if (token === null) break;
+        for (const [index, frame] of op.frames.entries()) {
+          await wait(frame.wait);
+          if (index === op.theirsAt) {
+            const target = dragged.find((id) => store().baseObjects.some((object) => object.id === id));
+            // The drag goes on with the piece they changed, or without it.
+            if (target !== undefined && theirChange(target, op.theirsX, frame.z) && !op.goOnWithIt) {
+              dragged = dragged.filter((id) => id !== target);
+            }
+          }
+          if (dragged.length === 0) continue;
+          if (op.group) {
+            const lead = present().find((object) => object.id === dragged[0]);
+            if (lead !== undefined) store().moveObjectsByDelta(new Set(dragged), frame.x - lead.positionX, frame.z - lead.positionZ);
+          } else {
+            store().updateObject(piece.id, { positionX: frame.x, positionZ: frame.z });
+          }
+        }
+        store().endHistoryGesture(token);
+        break;
+      }
+      case "out-and-back": {
+        const piece = pick(present(), op.r);
+        const token = store().beginHistoryGesture();
+        if (piece === undefined || token === null) break;
+        store().updateObject(piece.id, { positionX: piece.positionX + 1 });
+        store().updateObject(piece.id, { positionX: piece.positionX });
+        store().endHistoryGesture(token);
+        break;
+      }
+      case "type": {
+        const piece = pick(present(), op.r);
+        if (piece === undefined) break;
+        for (const [index, pause] of op.waits.entries()) {
+          store().setObjectNotes(piece.id, NOTE_WORDS.slice(0, index + 1).join(" "));
+          if (index + 1 === op.saveAfter) await save();
+          await wait(pause);
+        }
+        break;
+      }
+      case "place": store().addObject(TABLE, op.x, 0, op.z); break;
+      case "remove": {
+        const piece = pick(present().filter((object) => REMOVES_SAVED_PIECES || object.id.startsWith("local-")), op.r);
+        if (piece !== undefined) store().removeObject(piece.id);
+        break;
+      }
+      case "lay-out": {
+        const pieces = present();
+        const taken = pick(pieces.filter((object) => REMOVES_SAVED_PIECES || object.id.startsWith("local-")), op.r);
+        const moved = pick(pieces, 1 - op.r);
+        const model = pieces[0] ?? placedObjectToEditor(wire("00000000-0000-4000-8000-0000000002ff", 0, 0));
+        const added = Array.from({ length: op.adds }, (_, n) => ({ ...model, id: `local-scene-${String(++sceneIds)}`, positionX: op.x + n, notes: "" }));
+        store().replaceObjectsFromScene([
+          ...pieces.filter((object) => object.id !== taken?.id).map((object) => (object.id === moved?.id && object.id !== taken?.id ? { ...object, positionZ: op.x } : object)),
+          ...added,
+        ]);
+        break;
+      }
+      case "undo": store().undo(); break;
+      case "redo": store().redo(); break;
+      case "save": await save(); break;
+      case "pause": await wait(op.ms); break;
+      case "theirs": {
+        const piece = pick(store().baseObjects, op.r);
+        if (piece !== undefined) theirChange(piece.id, op.x, op.z);
+        break;
+      }
+    }
+  }
+
+  // Everything that can be sent is sent: the coalescing window passes, and
+  // the layout closes.
+  await wait(2_000);
+  const onScreen = present();
+  const timeline = canonicalTimeline();
+  closeLayout();
+  await wait(10);
+  return { sent: useActionLogStore.getState().entries, onScreen, theirs, timeline, peak };
+}
+
+/** The undo timeline with every id named by the order it first appears in. */
+function canonicalTimeline(): string {
+  const { past, future } = store().history;
+  const shape = (entry: (typeof past)[number]): unknown => ({ seq: entry.seq, label: entry.label, added: entry.added, removed: entry.removed,
+    updated: entry.updated, selectionBefore: entry.selectionBefore, selectionAfter: entry.selectionAfter });
+  const text = JSON.stringify({ past: past.map(shape), future: future.map(shape) });
+  const names = new Map<string, string>();
+  return text.replace(/"(local-[^"]+|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})"/gu, (_match, id: string) => {
+    const name = names.get(id) ?? `piece ${String(names.size + 1)}`;
+    names.set(id, name);
+    return `"${name}"`;
+  });
+}
+
+function asAudit(sent: readonly Action[]): AuditLogEntry[] {
+  return sent.map((action, index) => ({
+    ordinal: index + 1, id: action.id, batchId: "00000000-0000-4000-8000-0000000000b1", revision: 3,
+    submittedBy: "00000000-0000-4000-8000-0000000000b2", actor: action.actor, intent: action.intent, payload: action.payload,
+    inverse: action.inverse ?? null, provenance: action.provenance, recordedTs: action.ts, receivedAt: action.ts,
+  }));
+}
+
+type Delta = ReturnType<typeof ReplayDeltaSchema.parse>;
+interface Step { readonly payload: Delta; readonly inverse: Delta }
+
+/** A step without its part for this piece. */
+function withoutPiece(delta: Delta, id: string): Delta {
+  return {
+    added: delta.added.filter((placed) => placed.object.id !== id),
+    removed: delta.removed.filter((placed) => placed.object.id !== id),
+    updated: delta.updated.filter((patch) => patch.id !== id),
+  };
+}
+
+function holdsNothing(delta: Delta): boolean {
+  return delta.added.length + delta.removed.length + delta.updated.length === 0;
+}
+
+/** Every step loses its part for the piece someone else changed; a step left with nothing goes. */
+function forgetPiece(steps: readonly Step[], id: string): Step[] {
+  return steps
+    .map((step) => ({ payload: withoutPiece(step.payload, id), inverse: withoutPiece(step.inverse, id) }))
+    .filter((step) => !(holdsNothing(step.payload) && holdsNothing(step.inverse)));
+}
+
+/** The history replayed with someone else's changes where they came in. */
+function replayShared(sent: readonly Action[], theirs: readonly TheirChange[], opened: readonly ReplayObject[]): { objects: readonly ReplayObject[]; issues: string[] } {
+  const issues: string[] = [];
+  let objects: readonly ReplayObject[] = [...opened];
+  let undo: Step[] = [];
+  let redo: Step[] = [];
+  const theirsAt = (at: number): void => {
+    for (const change of theirs.filter((candidate) => candidate.at === at)) {
+      const id = change.piece.id;
+      objects = objects.some((object) => object.id === id) ? objects.map((object) => (object.id === id ? change.piece : object)) : [...objects, change.piece];
+      undo = forgetPiece(undo, id);
+      redo = forgetPiece(redo, id);
+    }
+  };
+  sent.forEach((action, index) => {
+    theirsAt(index);
+    const ordinal = index + 1;
+    if (action.intent === "history.undo") {
+      const step = undo.pop();
+      if (step === undefined) { issues.push(`${String(ordinal)}: an undo with nothing to undo`); return; }
+      objects = applyDelta(objects, step.inverse, ordinal, issues);
+      redo.push(step);
+    } else if (action.intent === "history.redo") {
+      const step = redo.pop();
+      if (step === undefined) { issues.push(`${String(ordinal)}: a redo with nothing to redo`); return; }
+      objects = applyDelta(objects, step.payload, ordinal, issues);
+      undo.push(step);
+    } else if (action.intent.startsWith("object.")) {
+      const step = { payload: ReplayDeltaSchema.parse(action.payload), inverse: ReplayDeltaSchema.parse(action.inverse) };
+      objects = applyDelta(objects, step.payload, ordinal, issues);
+      undo.push(step);
+      redo = [];
+    }
+  });
+  theirsAt(sent.length);
+  return { objects, issues };
+}
+
+function sortedKeys(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(sortedKeys);
+  if (typeof value === "object" && value !== null) {
+    return Object.fromEntries(Object.entries(value).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([key, item]) => [key, sortedKeys(item)]));
+  }
+  return value;
+}
+
+/** Where the replayed layout and the one on screen part, or null when they are the same. */
+function difference(replayed: readonly ReplayObject[], onScreen: readonly EditorObject[]): string | null {
+  const plain = (object: object): string => JSON.stringify(sortedKeys(JSON.parse(JSON.stringify(object))));
+  const fromHistory = new Map(replayed.map((object) => [object.id, plain(object)]));
+  const shown = new Map(onScreen.map((object) => [object.id, plain(object)]));
+  for (const [id, piece] of shown) {
+    const again = fromHistory.get(id);
+    if (again === undefined) return `${id} stands on screen and not in the replay`;
+    if (again !== piece) return `${id} is ${piece} on screen and ${again} in the replay`;
+  }
+  for (const id of fromHistory.keys()) if (!shown.has(id)) return `${id} stands in the replay and not on screen`;
+  return null;
+}
+
+beforeAll(() => {
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date("2026-12-15T10:00:00.000Z"));
+  vi.mocked(authBatchSave).mockImplementation((_layout, batch, expectedRevision) => {
+    const local = store().objects.filter((object) => object.id.startsWith("local-")).map((object) => object.id);
+    let inserted = 0;
+    const newId = (): string => (SERVER_ASSIGNS_IDS
+      ? `00000000-0000-4000-9000-${String(++serverIds).padStart(12, "0")}`
+      : local[inserted++] ?? `local-unanswered-${String(inserted)}`);
+    return Promise.resolve({
+      revision: expectedRevision + 1,
+      objects: batch.map((sent) => toPlaced(sent, sent.id ?? newId())),
+    });
+  });
+});
+
+afterAll(() => {
+  vi.useRealTimers();
+});
+
+describe("the change history, replayed, gives the layout on screen", () => {
+  it("for seeded sequences of a planner's work, alone and with someone else in the layout", async () => {
+    const opened: readonly ReplayObject[] = OPENED.map((wired) => ({ ...placedObjectToEditor(wired) }));
+    const failures: string[] = [];
+    let steps = 0;
+    let actions = 0;
+    let pastTheCap = 0;
+    for (let seed = 1; seed <= ALONE + SHARED; seed += 1) {
+      const shared = seed > ALONE;
+      const ops = script(seed, shared);
+      steps += ops.length;
+      const outcome = await run(ops, { saves: true });
+      actions += outcome.sent.length;
+      if (outcome.peak >= MAX_HISTORY_ENTRIES) pastTheCap += 1;
+      const replayed = shared ? replayShared(outcome.sent, outcome.theirs, opened) : replayActions(asAudit(outcome.sent), opened);
+      const parted = difference(replayed.objects, outcome.onScreen);
+      if (parted !== null || replayed.issues.length > 0) {
+        failures.push(`seed ${String(seed)} (${shared ? "with someone else" : "alone"}): ${parted ?? replayed.issues.slice(0, 2).join("; ")}`);
+      }
+    }
+    const alone = failures.filter((failure) => failure.includes("(alone)")).length;
+    console.log(`replayed ${String(ALONE + SHARED)} sequences (${String(ALONE)} alone, ${String(SHARED)} with someone else), `
+      + `${String(steps)} steps, ${String(actions)} actions sent; failed ${String(failures.length)} (${String(alone)} alone, `
+      + `${String(failures.length - alone)} with someone else); ${String(pastTheCap)} reached the undo timeline's cap of ${String(MAX_HISTORY_ENTRIES)} steps`);
+    expect(failures).toEqual([]);
+  }, 900_000);
+
+  it("gives the same undo steps with and without the saves in a sequence", async () => {
+    const failures: string[] = [];
+    for (let seed = 1; seed <= WITHOUT_SAVES; seed += 1) {
+      const ops = script(seed, false);
+      const withSaves = await run(ops, { saves: true });
+      const withoutSaves = await run(ops, { saves: false });
+      if (withSaves.timeline !== withoutSaves.timeline) failures.push(`seed ${String(seed)}`);
+    }
+    console.log(`compared ${String(WITHOUT_SAVES)} sequences with and without their saves; differing ${String(failures.length)}`);
+    expect(failures).toEqual([]);
+  }, 900_000);
+});

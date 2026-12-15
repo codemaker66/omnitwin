@@ -689,6 +689,7 @@ const actionEmitter = createActionEmitter<EditorObject>({
 export function beginActionLogForConfig(configId: string): void {
   activeHistoryGesture = null;
   interactionEpoch++;
+  stopSettling();
   actionEmitter.reset();
   useActionLogStore.getState().beginLog(configId);
 }
@@ -754,6 +755,85 @@ function currentEpoch(): number {
   }
   lastRecordAt = nowMs;
   return interactionEpoch;
+}
+
+/**
+ * Whether the planner can still fold more into the step at the top of the
+ * timeline (lib/editor-history canCoalesce): it changes fields only, nothing
+ * has been undone since, and either its pointer gesture is still held or the
+ * same interaction's last edit is within the coalescing window. Such a step
+ * keeps its number as it grows, so it is sent only once it can no longer
+ * change: sent earlier, what it gained afterwards would never be sent.
+ */
+function openStepCanStillChange(history: EditorHistory<EditorObject>): boolean {
+  const top = history.future.length === 0 ? history.past.at(-1) : undefined;
+  if (top === undefined || top.added.length > 0 || top.removed.length > 0) return false;
+  if (gestureOwnsCurrentDocument() && activeHistoryGesture !== null) return top.epoch === activeHistoryGesture.epoch;
+  return top.epoch === interactionEpoch && Date.now() - lastRecordAt <= HISTORY_COALESCE_WINDOW_MS;
+}
+
+let settleTimer: ReturnType<typeof setTimeout> | null = null;
+
+function stopSettling(): void {
+  if (settleTimer !== null) clearTimeout(settleTimer);
+  settleTimer = null;
+}
+
+/**
+ * Closes the open step once the coalescing window has passed, with no save
+ * needed: a save may never come after it (the last edit of a session, after
+ * a save made while the step was still open). A later edit, a new layout or
+ * a reset moves or cancels it; while a gesture is held, its end does this.
+ */
+function settleWhenStepCanNoLongerChange(): void {
+  stopSettling();
+  const session = configurationSession;
+  settleTimer = setTimeout(() => {
+    settleTimer = null;
+    if (session !== configurationSession || gestureOwnsCurrentDocument()) return;
+    closeAndSendOpenStep();
+  }, HISTORY_COALESCE_WINDOW_MS + 50);
+}
+
+/**
+ * The open step can take nothing more: the next edit starts a step of its own
+ * (as it would after the window anyway), and the step is sealed into the
+ * layout's own log, never another layout's. When nothing is unsaved and no
+ * save is in flight, the layout the server holds is the one on screen, and
+ * the log's unsent tail goes now, anchored to that revision. Otherwise the
+ * save that carries the change sends it.
+ */
+function closeAndSendOpenStep(): void {
+  interactionEpoch++;
+  const s = useEditorStore.getState();
+  if (useActionLogStore.getState().configId !== s.configId) return;
+  actionEmitter.flush(s.history);
+  const log = useActionLogStore.getState();
+  if (s.configRevision !== null && !s.isPublicPreview && !s.isDirty && !s.isSaving && log.sentCount < log.entries.length) {
+    flushActionLogToServer(s.configRevision);
+  }
+}
+
+/**
+ * The timeline without its steps' parts for pieces someone else has changed
+ * (forgetHistoryIds). Every step beneath the open one is sent already. The
+ * open step is sent first when it can no longer change, and also when it is
+ * about to go entirely, since nothing can fold into a step that is gone.
+ * Otherwise it stays open with what is left of it, and is sent once it can
+ * no longer change.
+ *
+ * So the change history does not hold a movement made inside a step still
+ * open when someone else changed that piece: their change replaced it on
+ * screen, and sending it would split one undo step into two entries, or
+ * lose what the step gains afterwards.
+ */
+function forgettingSteps(history: EditorHistory<EditorObject>, ids: ReadonlySet<string>): EditorHistory<EditorObject> {
+  const next = forgetHistoryIds(history, ids);
+  const top = history.past.at(-1);
+  const goes = top !== undefined && !next.past.some((entry) => entry.seq === top.seq);
+  if (goes) actionEmitter.flush(history);
+  else actionEmitter.settle(history, openStepCanStillChange(history));
+  return next;
 }
 
 /**
@@ -855,6 +935,8 @@ function recordedHistory(
   });
   // G4: an append over the previous top seals that gesture into the log.
   actionEmitter.afterRecord(history, next);
+  // The new top goes to the log once it can no longer change, save or none.
+  settleWhenStepCanNoLongerChange();
   return next;
 }
 
@@ -1786,7 +1868,7 @@ export const useEditorStore = create<EditorStore>()(withSaveFacts((set, get) => 
     // piece the read changed. Here that is each piece the public read kept a
     // note from, whose steps hold it without the note; replayed and saved by
     // the signed-in route, which stores each piece as sent, they would clear it.
-    actionEmitter.flush(now.history);
+    const forgotten = forgettingSteps(now.history, changedBetween(now.baseObjects, server));
     yieldedIds.clear();
     conflictServerCopy = null;
     set({
@@ -1794,7 +1876,7 @@ export const useEditorStore = create<EditorStore>()(withSaveFacts((set, get) => 
       notesIncluded: true,
       objects: server,
       baseObjects: server,
-      history: forgetHistoryIds(now.history, changedBetween(now.baseObjects, server)),
+      history: forgotten,
       configName: config.name,
       configRevision: config.revision,
       reviewStatus: config.reviewStatus ?? now.reviewStatus,
@@ -1855,9 +1937,8 @@ export const useEditorStore = create<EditorStore>()(withSaveFacts((set, get) => 
     }
     // Undo never replays this person's older values over another person's
     // later change: forget the steps' parts for every object someone else
-    // changed. Seal the open gesture first so the action log keeps it.
-    actionEmitter.flush(s.history);
-    const history = forgetHistoryIds(s.history, changedBetween(s.baseObjects, server));
+    // changed. A step that goes is sent first, so the action log keeps it.
+    const history = forgettingSteps(s.history, changedBetween(s.baseObjects, server));
     const modified = locallyModifiedIds(s.baseObjects, s.objects);
     const hasLocalEdits = [...modified].some((id) => !yieldedIds.has(id))
       || s.baseObjects.some((object) => !s.objects.some((local) => local.id === object.id));
@@ -1925,8 +2006,7 @@ export const useEditorStore = create<EditorStore>()(withSaveFacts((set, get) => 
         changed = true;
       }
     }
-    actionEmitter.flush(s.history);
-    const history = forgetHistoryIds(s.history, yielding);
+    const history = forgettingSteps(s.history, yielding);
     if (changed || history !== s.history) set({ objects, history });
   },
 
@@ -1953,6 +2033,7 @@ export const useEditorStore = create<EditorStore>()(withSaveFacts((set, get) => 
     // Without this the emitter's seal cursor stays at the old high-water
     // mark and silently drops every gesture that follows (action-log.ts:
     // `if (entry.seq <= lastSealedSeq) return`).
+    stopSettling();
     actionEmitter.reset();
   },
 
@@ -2020,6 +2101,7 @@ export const useEditorStore = create<EditorStore>()(withSaveFacts((set, get) => 
     interactionEpoch++;
     if (ownsDocument) {
       actionEmitter.flush(get().history);
+      settleWhenStepCanNoLongerChange();
       // The gesture's frames were not written as they came (deriveSaveFacts):
       // keep the finished result on this device now.
       set({ keptOnDevice: keepWorkOnDevice(get()) });
@@ -2078,7 +2160,7 @@ function putBackHeldNotePieces(): boolean {
   useEditorStore.setState({
     objects,
     isDirty: true,
-    history: forgetHistoryIds(remapHistoryIds(s.history, returning), new Set(inserted.map((piece) => piece.id))),
+    history: forgettingSteps(remapHistoryIds(s.history, returning), new Set(inserted.map((piece) => piece.id))),
     ...(s.selectedObjectId !== null && returning.has(s.selectedObjectId) ? { selectedObjectId: returning.get(s.selectedObjectId) } : {}),
   });
   notifyLocalChange(s.objects, objects);
@@ -2301,10 +2383,12 @@ async function saveDocument(
   // it again (and, in the live room, merge what they have not chosen).
   if (!keeping && saveConflict !== null) return false;
   const session = configurationSession;
-  // G4: a save is a gesture boundary — seal the open gesture into the log.
-  // Deliberately before the revision guard below: the local gesture
-  // happened regardless of whether this save can proceed.
-  actionEmitter.flush(get().history);
+  // G4: a save is a gesture boundary: every step that can no longer change is
+  // sealed into the log, deliberately before the revision guard below (the
+  // local gesture happened whether or not this save can proceed). A step the
+  // planner can still fold into stays open and goes once it cannot, with or
+  // without a later save (settleWhenStepCanNoLongerChange).
+  actionEmitter.settle(get().history, openStepCanStillChange(get().history));
   if (configRevision === null) {
     set({
       saveError: "Cannot save because the layout revision is missing. Reload the layout and try again.",
@@ -2523,6 +2607,9 @@ async function saveDocument(
     // The API's sentence is for words over a held note; a refused clear has its
     // own (ruling C3 on #388), and both stand in one notice when both are refused.
     const refusal = { objects: shownAfter, baseObjects: base, noteClearsRefused: noteRefused ? clearsRefused : get().noteClearsRefused };
+    // A timeline whose ids cannot be aligned is replaced by an empty one, and
+    // nothing can fold into its open step any more: it is sent first.
+    if (!aligned) actionEmitter.flush(latest.history);
     set({
       objects: shownAfter,
       baseObjects: base,
@@ -2871,6 +2958,16 @@ export function closeLayout(): void {
   actionEmitter.flush(state.history);
   if (state.configRevision !== null && !state.isPublicPreview) flushActionLogToServer(state.configRevision);
   state.reset();
+}
+
+/** The page is going: its open step takes nothing more and is sealed into
+ *  the change history, and the log's unsent tail goes now if nothing is
+ *  unsaved (otherwise the save sent as the page goes carries it). A held
+ *  gesture is left to its own end, as the save is. */
+export function sendHistoryAsPageGoes(): void {
+  if (useEditorStore.getState().configId === null || gestureOwnsCurrentDocument()) return;
+  stopSettling();
+  closeAndSendOpenStep();
 }
 
 /** The page is going: write its unsaved work to this device now, a pointer

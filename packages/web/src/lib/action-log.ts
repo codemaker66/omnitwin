@@ -9,7 +9,8 @@ import type { HistoryActionIntent } from "./action-log-intents.js";
 // decides WHEN to emit: exactly one Action per completed gesture. The undo
 // timeline coalesces drag frames into its top entry, so the top is treated
 // as the open gesture; it seals (emits) when a new entry appends over it,
-// when undo pops it, or on an explicit flush (save/config boundaries).
+// when undo pops it, on an explicit flush (nothing can fold into it any
+// more), or at a save boundary once it can no longer change (settle).
 // Pure: ids/timestamps are injected via context. No I/O, no store imports —
 // the editor store owns wiring.
 // ---------------------------------------------------------------------------
@@ -95,8 +96,16 @@ export interface ActionEmitter<T extends HistoryObject> {
   readonly afterUndo: (previous: EditorHistory<T>) => void;
   /** Call after redo, with the history whose top was re-applied. */
   readonly afterRedo: (next: EditorHistory<T>) => void;
-  /** Seal the open gesture (autosave and config-switch boundaries). */
+  /** Seal every step, the open one too: nothing can fold into it any more
+   *  (a gesture ended, the layout closes, the timeline is replaced, the
+   *  page goes, or the step itself is about to be dropped). */
   readonly flush: (history: EditorHistory<T>) => void;
+  /** Seal every step that can no longer change (a save boundary). The open
+   *  top is sealed only when `topCanStillChange` is false: a step the planner
+   *  can still fold into (the same edit within the coalescing window, or the
+   *  frames of a held gesture) would keep its number as it grew, and what it
+   *  gained after being sent would never be sent. */
+  readonly settle: (history: EditorHistory<T>, topCanStillChange: boolean) => void;
   /** Start a new timeline generation. MUST be called whenever the history
    *  is reset to empty (config boundaries): gesture seqs restart at 1 there,
    *  and a stale cursor would silently skip every gesture that follows. */
@@ -149,6 +158,11 @@ export function createActionEmitter<T extends HistoryObject>(options: {
       sealBelowTop(history);
       const top = history.past.at(-1);
       if (top !== undefined) seal(top);
+    },
+    settle: (history, topCanStillChange) => {
+      sealBelowTop(history);
+      const top = history.past.at(-1);
+      if (top !== undefined && !topCanStillChange) seal(top);
     },
     reset: () => {
       lastSealedSeq = 0;

@@ -1,0 +1,342 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { beginActionLogForConfig, placedObjectToEditor, sendHistoryAsPageGoes, useEditorStore } from "../editor-store.js";
+import { useActionLogStore } from "../action-log-store.js";
+import { useSelectionStore } from "../selection-store.js";
+import type { PlacedObject } from "../../api/configurations.js";
+import { postActionBatch } from "../../api/action-log.js";
+import { applyDelta, ReplayDeltaSchema, type ReplayObject } from "../../lib/action-log-replay.js";
+
+// ---------------------------------------------------------------------------
+// Every change a planner makes reaches the layout's change history, once and
+// whole. Each undo step is one action in the history: its number is the
+// timeline's own and never used twice (a step dropped from the timeline keeps
+// its number), it is sent only once nothing more can fold into it, and it is
+// sent before it is dropped for someone else's change.
+// ---------------------------------------------------------------------------
+
+vi.mock("../../api/configuration-conflict.js", () => ({ parseRevisionConflict: vi.fn(() => null) }));
+vi.mock("../../api/configurations.js", async (importOriginal) => ({
+  ...await importOriginal<typeof import("../../api/configurations.js")>(),
+  getConfig: vi.fn(),
+  getPublicConfig: vi.fn(),
+  createPublicConfig: vi.fn(),
+  authBatchSave: vi.fn(),
+  publicBatchSave: vi.fn(),
+  updatePublicThumbnail: vi.fn(),
+  claimConfig: vi.fn(),
+  patchConfigMetadata: vi.fn(),
+  submitGuestEnquiry: vi.fn(),
+}));
+vi.mock("../../api/spaces.js", () => ({
+  getSpace: vi.fn(async () => Promise.reject(new Error("no space in tests"))),
+}));
+vi.mock("../../api/action-log.js", () => ({
+  postActionBatch: vi.fn((_layout: string, batch: { readonly actions: readonly unknown[] }) =>
+    Promise.resolve({ accepted: batch.actions.length, duplicates: 0 })),
+}));
+
+const LAYOUT = "00000000-0000-4000-8000-0000000000e0";
+const FIRST = "00000000-0000-4000-8000-000000000001";
+const SECOND = "00000000-0000-4000-8000-000000000002";
+const TABLE = "round-table-6ft";
+const NOTE = "Table 5, seat 4: severe peanut allergy";
+
+function wire(id: string, positionX: number, notes: string): PlacedObject {
+  return { id, configurationId: LAYOUT, assetDefinitionId: "9a6c1f3e-0000-4000-8000-0000000000aa", positionX: positionX.toFixed(3),
+    positionY: "0.000", positionZ: "1.000", rotationX: "0.00000", rotationY: "0.00000", rotationZ: "0.00000", scale: "1.000", sortOrder: 0,
+    metadata: notes === "" ? null : { notes } };
+}
+
+const store = (): ReturnType<typeof useEditorStore.getState> => useEditorStore.getState();
+
+/** A layout open as it was last saved, with nothing on its undo timeline. */
+function open(pieces: readonly PlacedObject[]): void {
+  const objects = pieces.map(placedObjectToEditor);
+  useEditorStore.setState({ configId: LAYOUT, configRevision: 3, isPublicPreview: false, objects, baseObjects: objects,
+    history: { past: [], future: [] }, selectedObjectId: null, isDirty: false });
+  beginActionLogForConfig(LAYOUT);
+}
+
+/** The server takes the next save and answers with these pieces. */
+async function serverAnswers(pieces: readonly PlacedObject[]): Promise<void> {
+  const configurations = await import("../../api/configurations.js");
+  vi.mocked(configurations.authBatchSave).mockResolvedValue({ revision: 4, objects: [...pieces] });
+}
+
+/** Every gesture the change history holds, in order: its kind and its label. */
+function recorded(): readonly string[] {
+  return useActionLogStore.getState().entries.map((entry) => `${entry.intent}: ${String((entry.payload as { label?: unknown } | null)?.label ?? "")}`);
+}
+
+/** The kinds alone. */
+function kinds(): readonly string[] {
+  return useActionLogStore.getState().entries.map((entry) => entry.intent);
+}
+
+/** Every value a field took in what the history holds, in order. */
+function valuesSent(field: "notes" | "positionX"): readonly unknown[] {
+  return useActionLogStore.getState().entries.flatMap((entry) =>
+    ((entry.payload as { updated?: readonly { after: Record<string, unknown> }[] } | null)?.updated ?? [])
+      .flatMap((patch) => (field in patch.after ? [patch.after[field]] : [])));
+}
+
+/** A table set down, then a piece moved, then Undo: the last two are there to
+ *  seal the table's own step, as any later work does. */
+function setDownATableAndGoOn(movedAfterwards: string): void {
+  store().bumpHistoryEpoch();
+  store().addObject(TABLE, 3, 0, 3);
+  store().bumpHistoryEpoch();
+  store().updateObject(movedAfterwards, { positionX: 7 });
+  store().undo();
+}
+
+const post = vi.mocked(postActionBatch);
+
+beforeEach(() => {
+  localStorage.clear();
+  store().reset();
+  useSelectionStore.getState().clearSelection();
+  useActionLogStore.getState().reset();
+  post.mockClear();
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+describe("every change reaches the change history once and whole", () => {
+  it("records a table set down after an Undo and a piece picked up and put back where it was", () => {
+    open([wire(FIRST, 1, ""), wire(SECOND, 4, "")]);
+    store().updateObject(FIRST, { positionX: 2 });
+    store().bumpHistoryEpoch();
+    store().updateObject(SECOND, { positionX: 5 });
+    store().undo();
+
+    // One pointer drag: a step along, and back to where it stood.
+    const drag = store().beginHistoryGesture();
+    if (drag === null) throw new Error("no gesture began");
+    store().updateObject(SECOND, { positionX: 6 });
+    store().updateObject(SECOND, { positionX: 4 });
+    store().endHistoryGesture(drag);
+
+    setDownATableAndGoOn(FIRST);
+    expect(kinds(), recorded().join(" | ")).toEqual(
+      ["object.update", "object.update", "history.undo", "object.place", "object.update", "history.undo"]);
+  });
+
+  it("records a drag after an Undo whose path crosses the spot it began at", () => {
+    open([wire(FIRST, 1, ""), wire(SECOND, 4, "")]);
+    store().updateObject(FIRST, { positionX: 2 });
+    store().bumpHistoryEpoch();
+    store().updateObject(SECOND, { positionX: 5 });
+    store().undo();
+
+    const drag = store().beginHistoryGesture();
+    if (drag === null) throw new Error("no gesture began");
+    store().updateObject(SECOND, { positionX: 3 });
+    store().updateObject(SECOND, { positionX: 4 });
+    store().updateObject(SECOND, { positionX: 9 });
+    store().endHistoryGesture(drag);
+
+    expect(store().objects.find((object) => object.id === SECOND)?.positionX).toBe(9);
+    expect(kinds(), recorded().join(" | ")).toEqual(["object.update", "object.update", "history.undo", "object.update"]);
+  });
+
+  it("records nothing for a note cleared and put straight back across a save, and every gesture after it", async () => {
+    // The clearing and the note put back are one undo step that ends where it
+    // began, so neither is a change of the layout's: the history holds the
+    // gestures after them, and nothing passes over any of those.
+    open([wire(FIRST, 1, NOTE)]);
+    await serverAnswers([wire(FIRST, 1, "")]);
+    store().setObjectNotes(FIRST, "");
+    expect(await store().saveToServer(true)).toBe(true);
+    store().setObjectNotes(FIRST, NOTE);
+
+    expect(store().objects.find((object) => object.id === FIRST)?.notes).toBe(NOTE);
+    expect(store().history.past).toHaveLength(0);
+    setDownATableAndGoOn(FIRST);
+    expect(kinds(), recorded().join(" | ")).toEqual(["object.place", "object.update", "history.undo"]);
+    expect(valuesSent("notes")).toEqual([]);
+  });
+
+  it("records the whole of a note typed on across a save, as the one undo step it is", async () => {
+    open([wire(FIRST, 1, "")]);
+    await serverAnswers([wire(FIRST, 1, "Table 5, seat 4")]);
+    store().setObjectNotes(FIRST, "Table 5, seat 4");
+    expect(await store().saveToServer(true)).toBe(true);
+    store().setObjectNotes(FIRST, NOTE);
+
+    setDownATableAndGoOn(FIRST);
+    expect(valuesSent("notes"), recorded().join(" | ")).toEqual([NOTE]);
+    expect(kinds()).toEqual(["object.update", "object.place", "object.update", "history.undo"]);
+  });
+
+  it("records a table set down after someone else changed the piece of the last step", () => {
+    open([wire(FIRST, 1, ""), wire(SECOND, 4, "")]);
+    store().updateObject(FIRST, { positionX: 2 });
+    store().bumpHistoryEpoch();
+    store().updateObject(SECOND, { positionX: 5 });
+    store().yieldObjectsToRemote([SECOND]);
+
+    setDownATableAndGoOn(FIRST);
+    expect(kinds(), recorded().join(" | ")).toEqual(
+      ["object.update", "object.update", "object.place", "object.update", "history.undo"]);
+  });
+
+  it("records the whole of a drag held while someone else's change to another piece arrives", () => {
+    open([wire(FIRST, 1, ""), wire(SECOND, 4, "")]);
+    const drag = store().beginHistoryGesture();
+    if (drag === null) throw new Error("no gesture began");
+    store().updateObject(FIRST, { positionX: 2 });
+    store().yieldObjectsToRemote([SECOND]);
+    store().updateObject(FIRST, { positionX: 3 });
+    store().updateObject(FIRST, { positionX: 4 });
+    store().endHistoryGesture(drag);
+
+    expect(kinds()).toEqual(["object.update"]);
+    expect(valuesSent("positionX")).toEqual([4]);
+  });
+
+  it("sends a step a save could not take once the timeline it stood on is replaced", async () => {
+    // The answer holds rows the save did not send, so its ids cannot be
+    // aligned with the timeline, and the store starts an empty one.
+    open([wire(FIRST, 1, "")]);
+    const configurations = await import("../../api/configurations.js");
+    vi.mocked(configurations.authBatchSave).mockResolvedValue({ revision: 4, objects: [
+      wire("00000000-0000-4000-8000-000000000055", 1, ""), wire("00000000-0000-4000-8000-000000000066", 2, ""),
+      wire("00000000-0000-4000-8000-000000000077", 3, ""),
+    ] });
+    store().updateObject(FIRST, { positionX: 2 });
+    await store().saveToServer(true);
+
+    expect(store().history.past).toHaveLength(0);
+    expect(kinds()).toEqual(["object.update"]);
+    expect(valuesSent("positionX")).toEqual([2]);
+  });
+
+  it("keeps a group drag one step and one entry when someone else changes one of its pieces mid-drag, without that piece", () => {
+    // The drag's movement of the piece they changed is replaced on screen by
+    // their change and is not in the history: sending it would make one undo
+    // step two entries, or lose what the drag did afterwards.
+    open([wire(FIRST, 1, ""), wire(SECOND, 4, "")]);
+    const opened = store().objects;
+    const drag = store().beginHistoryGesture();
+    if (drag === null) throw new Error("no gesture began");
+    store().moveObjectsByDelta(new Set([FIRST, SECOND]), 0.5, 0);
+    store().moveObjectsByDelta(new Set([FIRST, SECOND]), 0.5, 0);
+
+    const confirmed = store().baseObjects.find((object) => object.id === FIRST);
+    if (confirmed === undefined) throw new Error("no confirmed copy");
+    const theirs = { ...confirmed, positionX: -3 };
+    useEditorStore.setState({ baseObjects: store().baseObjects.map((object) => (object.id === FIRST ? theirs : object)) });
+    store().yieldObjectsToRemote([FIRST]);
+    expect(kinds()).toEqual([]);
+
+    store().moveObjectsByDelta(new Set([SECOND]), 0.5, 0);
+    store().endHistoryGesture(drag);
+
+    expect(store().history.past).toHaveLength(1);
+    expect(kinds()).toEqual(["object.update"]);
+    const payload = ReplayDeltaSchema.parse(useActionLogStore.getState().entries[0]?.payload);
+    expect(payload.updated.map((patch) => patch.id)).toEqual([SECOND]);
+
+    // Replayed from the layout as opened, with their change where it came,
+    // the history gives the pieces on screen.
+    const issues: string[] = [];
+    const withTheirs: readonly ReplayObject[] = opened.map((object) => ({ ...(object.id === FIRST ? theirs : object) }));
+    expect(applyDelta(withTheirs, payload, 1, issues)).toEqual(store().objects);
+    expect(issues).toEqual([]);
+
+    // Undo takes back the drag of the other piece and leaves theirs alone.
+    store().undo();
+    expect(store().objects.find((object) => object.id === FIRST)?.positionX).toBe(-3);
+    expect(store().objects.find((object) => object.id === SECOND)).toEqual(opened[1]);
+  });
+});
+
+describe("a change reaches the server without waiting for a save that may never come", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  it("sends one edit saved while it could still change, once nothing more can fold into it", async () => {
+    open([wire(FIRST, 1, "")]);
+    await serverAnswers([wire(FIRST, 2, "")]);
+    store().updateObject(FIRST, { positionX: 2 });
+
+    // A save as a shared layout makes it, 400 ms after the edit: the same edit
+    // can still fold into the step, so the step is not sent with it.
+    await vi.advanceTimersByTimeAsync(400);
+    expect(await store().saveToServer(true)).toBe(true);
+    expect(store().isDirty).toBe(false);
+    expect(kinds()).toEqual([]);
+
+    await vi.advanceTimersByTimeAsync(400);
+    expect(kinds()).toEqual([]);
+
+    // 850 ms after the edit, with no save after the first, the step is sent,
+    // anchored to the revision that holds it.
+    await vi.advanceTimersByTimeAsync(60);
+    expect(kinds()).toEqual(["object.update"]);
+    expect(post).toHaveBeenCalledTimes(1);
+    expect(post.mock.calls[0]?.[0]).toBe(LAYOUT);
+    expect(post.mock.calls[0]?.[1].revision).toBe(4);
+  });
+
+  it("seals one edit not yet saved once nothing more can fold into it, and the save that carries it sends it", async () => {
+    open([wire(FIRST, 1, "")]);
+    await serverAnswers([wire(FIRST, 2, "")]);
+    store().updateObject(FIRST, { positionX: 2 });
+
+    await vi.advanceTimersByTimeAsync(860);
+    expect(kinds()).toEqual(["object.update"]);
+    expect(post).not.toHaveBeenCalled();
+
+    expect(await store().saveToServer(true)).toBe(true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(post).toHaveBeenCalledTimes(1);
+    expect(post.mock.calls[0]?.[1].revision).toBe(4);
+    expect(post.mock.calls[0]?.[1].actions.map((action) => action.intent)).toEqual(["object.update"]);
+  });
+
+  it("sends the open step as the page goes, and nothing folds into it afterwards", async () => {
+    open([wire(FIRST, 1, "")]);
+    await serverAnswers([wire(FIRST, 2, "")]);
+    store().updateObject(FIRST, { positionX: 2 });
+    await vi.advanceTimersByTimeAsync(400);
+    expect(await store().saveToServer(true)).toBe(true);
+    expect(kinds()).toEqual([]);
+
+    sendHistoryAsPageGoes();
+    expect(kinds()).toEqual(["object.update"]);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(post).toHaveBeenCalledTimes(1);
+
+    store().updateObject(FIRST, { positionX: 3 });
+    expect(store().history.past).toHaveLength(2);
+  });
+
+  it("seals the open step as the page goes with work unsaved, for the save sent with it", async () => {
+    open([wire(FIRST, 1, "")]);
+    store().updateObject(FIRST, { positionX: 2 });
+
+    sendHistoryAsPageGoes();
+    expect(kinds()).toEqual(["object.update"]);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(post).not.toHaveBeenCalled();
+  });
+
+  it("leaves a held drag to its own end as the page goes", () => {
+    open([wire(FIRST, 1, "")]);
+    const drag = store().beginHistoryGesture();
+    if (drag === null) throw new Error("no gesture began");
+    store().updateObject(FIRST, { positionX: 2 });
+
+    sendHistoryAsPageGoes();
+    expect(kinds()).toEqual([]);
+    store().updateObject(FIRST, { positionX: 3 });
+    store().endHistoryGesture(drag);
+    expect(kinds()).toEqual(["object.update"]);
+    expect(valuesSent("positionX")).toEqual([3]);
+  });
+});

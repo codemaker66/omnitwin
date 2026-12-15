@@ -3,6 +3,7 @@ import {
   captureEditorSession,
   isCurrentEditorSession,
   keepUnsavedWorkOnDevice,
+  sendHistoryAsPageGoes,
   setEditorAutosaveRequester,
   useEditorStore,
   type EditorObject,
@@ -479,7 +480,8 @@ export function watchPlannerPageLeave(): () => void {
   const onVisibility = (): void => {
     if (document.visibilityState === "hidden") saveAsPageLeaves();
   };
-  const onPageHide = (): void => { saveAsPageLeaves(); };
+  // Going, not only out of sight: the open step of the change history goes too.
+  const onPageHide = (): void => { saveAsPageLeaves(); sendHistoryAsPageGoes(); };
   const onBeforeUnload = (event: BeforeUnloadEvent): void => {
     if (leaveLosesWork(useEditorStore.getState())) event.preventDefault();
   };

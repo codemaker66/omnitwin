@@ -58,6 +58,21 @@ export interface HistoryEntry<T extends HistoryObject> extends HistoryDelta<T> {
 export interface EditorHistory<T extends HistoryObject> {
   readonly past: readonly HistoryEntry<T>[];
   readonly future: readonly HistoryEntry<T>[];
+  /**
+   * The number the next new step takes. It never goes back while the
+   * timeline lives: a step dropped from it (one that ends where it began, or
+   * one forgetHistoryIds empties) keeps its number used, so a later step
+   * never takes a number the action log has already recorded and passes
+   * over. Absent on a timeline made without it: one above the highest
+   * number on it. A new timeline (emptyHistory) starts again at 1, and the
+   * action log's cursor is reset with it.
+   */
+  readonly nextSeq?: number;
+}
+
+/** The number the next new step on this timeline takes. */
+export function nextSeqOf<T extends HistoryObject>(history: EditorHistory<T>): number {
+  return Math.max(history.nextSeq ?? 1, highestSeq(history) + 1);
 }
 
 export interface RecordChangeInput<T extends HistoryObject> {
@@ -169,6 +184,7 @@ export function remapHistoryIds<T extends HistoryObject>(
   return {
     past: history.past.map((entry) => remapEntry(entry, idMap)),
     future: history.future.map((entry) => remapEntry(entry, idMap)),
+    nextSeq: nextSeqOf(history),
   };
 }
 
@@ -176,8 +192,10 @@ export function remapHistoryIds<T extends HistoryObject>(
  * Live co-editing: forget every undo/redo step's part for these objects.
  * Someone else changed them after this person did, so replaying this
  * person's older values over theirs would be a silent overwrite, not an
- * undo. Steps left with nothing are dropped; seqs are untouched, so the
- * action log's seal cursor is unaffected.
+ * undo. Steps left with nothing are dropped. A dropped step's number stays
+ * used (nextSeq): the next step takes a new one, never a number the action
+ * log may have recorded already. Sending a step before it goes is the
+ * caller's (the editor store's forgettingSteps).
  */
 export function forgetHistoryIds<T extends HistoryObject>(
   history: EditorHistory<T>,
@@ -195,7 +213,7 @@ export function forgetHistoryIds<T extends HistoryObject>(
   };
   const keep = (entries: readonly HistoryEntry<T>[]): HistoryEntry<T>[] =>
     entries.map(forget).filter((entry): entry is HistoryEntry<T> => entry !== null);
-  return { past: keep(history.past), future: keep(history.future) };
+  return { past: keep(history.past), future: keep(history.future), nextSeq: nextSeqOf(history) };
 }
 
 /**
@@ -267,7 +285,7 @@ export function performUndo<T extends HistoryObject>(
   const healed = healMap.size === 0 ? entry : remapEntry(entry, healMap);
   return {
     history: remapHistoryIds(
-      { past: history.past.slice(0, -1), future: [...history.future, entry] },
+      { past: history.past.slice(0, -1), future: [...history.future, entry], nextSeq: nextSeqOf(history) },
       healMap,
     ),
     objects: applyEntryToDoc(objects, healed.added, healed.removed, healed.updated, "before"),
@@ -290,7 +308,7 @@ export function performRedo<T extends HistoryObject>(
   const healed = healMap.size === 0 ? entry : remapEntry(entry, healMap);
   return {
     history: remapHistoryIds(
-      { past: [...history.past, entry], future: history.future.slice(0, -1) },
+      { past: [...history.past, entry], future: history.future.slice(0, -1), nextSeq: nextSeqOf(history) },
       healMap,
     ),
     objects: applyEntryToDoc(objects, healed.removed, healed.added, healed.updated, "after"),
@@ -420,7 +438,7 @@ function enforceBudgets<T extends HistoryObject>(
   if (dropCount > 0) {
     past = past.slice(dropCount);
   }
-  return past === history.past ? history : { past, future: history.future };
+  return past === history.past ? history : { ...history, past };
 }
 
 /**
@@ -437,23 +455,25 @@ export function recordChange<T extends HistoryObject>(
   if (delta === null) {
     return history;
   }
+  const seq = nextSeqOf(history);
   const entry: HistoryEntry<T> = {
     ...delta,
     label: input.label,
     epoch: input.epoch,
-    seq: highestSeq(history) + 1,
+    seq,
     selectionBefore: input.selectionBefore,
     selectionAfter: input.selectionAfter,
   };
   const top = history.future.length === 0 ? history.past.at(-1) : undefined;
   if (top !== undefined && canCoalesce(top, entry, input.coalesceGesture === true)) {
+    // The merged step keeps the top's number. Dropped, the number stays used.
     const merged = coalesceEntries(top, entry);
     const past = isIdentityEntry(merged)
       ? history.past.slice(0, -1)
       : [...history.past.slice(0, -1), merged];
-    return enforceBudgets({ past, future: [] });
+    return enforceBudgets({ past, future: [], nextSeq: seq });
   }
-  return enforceBudgets({ past: [...history.past, entry], future: [] });
+  return enforceBudgets({ past: [...history.past, entry], future: [], nextSeq: seq + 1 });
 }
 
 /** Highest gesture seq across both stacks (undo parks entries in `future`,

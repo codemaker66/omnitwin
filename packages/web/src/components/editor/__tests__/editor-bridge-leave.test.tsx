@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render } from "@testing-library/react";
 import { useAuthStore, type AuthUser } from "../../../stores/auth-store.js";
-import { useEditorStore } from "../../../stores/editor-store.js";
+import { beginActionLogForConfig, placedObjectToEditor, useEditorStore } from "../../../stores/editor-store.js";
+import { useActionLogStore } from "../../../stores/action-log-store.js";
 import {
   EditorBridge,
   __resetEditorBridgeMountCountForTests,
@@ -131,6 +132,25 @@ describe("the page closes", () => {
       window.dispatchEvent(new Event("pagehide"));
       await vi.advanceTimersByTimeAsync(0);
       expect(saveToServer).toHaveBeenCalledWith(true, { keepalive: true });
+    } finally {
+      stop();
+    }
+  });
+
+  it("closes the change history's open step as it goes, so nothing more folds into it", () => {
+    const piece = placedObjectToEditor({ id: "piece-1", configurationId: "cfg-leave", assetDefinitionId: "round-table-6ft", positionX: "1",
+      positionY: "0", positionZ: "1", rotationX: "0", rotationY: "0", rotationZ: "0", scale: "1", sortOrder: 0, metadata: null });
+    dirtyLayout(vi.fn(() => Promise.resolve(true)), { isPublicPreview: true, objects: [piece], baseObjects: [piece], history: { past: [], future: [] } });
+    useActionLogStore.getState().reset();
+    beginActionLogForConfig("cfg-leave");
+    const stop = watchPlannerPageLeave();
+    try {
+      useEditorStore.getState().updateObject(piece.id, { positionX: 2 });
+      expect(useActionLogStore.getState().entries).toHaveLength(0);
+      window.dispatchEvent(new Event("pagehide"));
+      expect(useActionLogStore.getState().entries.map((entry) => entry.intent)).toEqual(["object.update"]);
+      useEditorStore.getState().updateObject(piece.id, { positionX: 3 });
+      expect(useEditorStore.getState().history.past).toHaveLength(2);
     } finally {
       stop();
     }

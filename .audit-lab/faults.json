@@ -1,0 +1,162 @@
+{
+  "a-dropped-step-frees-its-number": {
+    "what": "a new step is numbered one above the highest step still on the timeline, so a dropped step frees its number",
+    "edits": [
+      {
+        "file": "packages/web/src/lib/editor-history.ts",
+        "from": "  const seq = nextSeqOf(history);\n",
+        "to": "  const seq = highestSeq(history) + 1;\n"
+      }
+    ]
+  },
+  "forgetting-steps-frees-their-numbers": {
+    "what": "a step emptied for someone else's change takes its number with it",
+    "edits": [
+      {
+        "file": "packages/web/src/lib/editor-history.ts",
+        "from": "  return { past: keep(history.past), future: keep(history.future), nextSeq: nextSeqOf(history) };\n",
+        "to": "  return { past: keep(history.past), future: keep(history.future) };\n"
+      }
+    ]
+  },
+  "undo-forgets-the-next-number": {
+    "what": "undo builds a timeline without its next number",
+    "edits": [
+      {
+        "file": "packages/web/src/lib/editor-history.ts",
+        "from": "      { past: history.past.slice(0, -1), future: [...history.future, entry], nextSeq: nextSeqOf(history) },\n",
+        "to": "      { past: history.past.slice(0, -1), future: [...history.future, entry] },\n"
+      }
+    ]
+  },
+  "a-save-sends-the-open-step": {
+    "what": "a save sends the open step although the planner can still fold into it",
+    "edits": [
+      {
+        "file": "packages/web/src/stores/editor-store.ts",
+        "from": "  actionEmitter.settle(get().history, openStepCanStillChange(get().history));\n",
+        "to": "  actionEmitter.flush(get().history);\n"
+      }
+    ]
+  },
+  "settle-sends-an-open-step": {
+    "what": "the recorder sends the open step at a save boundary whatever it is told",
+    "edits": [
+      {
+        "file": "packages/web/src/lib/action-log.ts",
+        "from": "      if (top !== undefined && !topCanStillChange) seal(top);\n",
+        "to": "      if (top !== undefined) seal(top);\n"
+      }
+    ]
+  },
+  "no-send-without-a-save": {
+    "what": "nothing sends the open step once its window has passed: it waits for a save",
+    "edits": [
+      {
+        "file": "packages/web/src/stores/editor-store.ts",
+        "from": "  // The new top goes to the log once it can no longer change, save or none.\n  settleWhenStepCanNoLongerChange();\n",
+        "to": ""
+      }
+    ]
+  },
+  "a-sent-step-still-takes-edits": {
+    "what": "a step sent without a save stays open to the next edit",
+    "edits": [
+      {
+        "file": "packages/web/src/stores/editor-store.ts",
+        "from": "function closeAndSendOpenStep(): void {\n  interactionEpoch++;\n",
+        "to": "function closeAndSendOpenStep(): void {\n"
+      }
+    ]
+  },
+  "history-sent-before-the-save-that-holds-it": {
+    "what": "the open step is sent with an older revision while its change is still unsaved",
+    "edits": [
+      {
+        "file": "packages/web/src/stores/editor-store.ts",
+        "from": "!s.isPublicPreview && !s.isDirty && !s.isSaving && log.sentCount",
+        "to": "!s.isPublicPreview && log.sentCount"
+      }
+    ]
+  },
+  "a-step-dropped-for-someone-else-is-never-sent": {
+    "what": "a step that someone else's change empties goes before it is sent",
+    "edits": [
+      {
+        "file": "packages/web/src/stores/editor-store.ts",
+        "from": "  if (goes) actionEmitter.flush(history);\n  else actionEmitter.settle(history, openStepCanStillChange(history));\n",
+        "to": "  if (!goes) actionEmitter.settle(history, openStepCanStillChange(history));\n"
+      }
+    ]
+  },
+  "the-open-step-is-sent-before-a-piece-is-taken-out": {
+    "what": "an open step is sent whole when someone else changes one of its pieces, and what it gains after is lost",
+    "edits": [
+      {
+        "file": "packages/web/src/stores/editor-store.ts",
+        "from": "  else actionEmitter.settle(history, openStepCanStillChange(history));\n",
+        "to": "  else actionEmitter.flush(history);\n"
+      }
+    ]
+  },
+  "a-save-closes-the-open-step": {
+    "what": "a save sends the open step and closes it, so typing across a save becomes two undo steps",
+    "edits": [
+      {
+        "file": "packages/web/src/stores/editor-store.ts",
+        "from": "  actionEmitter.settle(get().history, openStepCanStillChange(get().history));\n",
+        "to": "  interactionEpoch++;\n  actionEmitter.flush(get().history);\n"
+      }
+    ]
+  },
+  "a-replaced-timeline-loses-its-open-step": {
+    "what": "a save that cannot align its ids replaces the timeline without sending its open step",
+    "edits": [
+      {
+        "file": "packages/web/src/stores/editor-store.ts",
+        "from": "    if (!aligned) actionEmitter.flush(latest.history);\n",
+        "to": ""
+      }
+    ]
+  },
+  "a-page-going-sends-a-held-drag": {
+    "what": "the page going sends a drag still held, and its later frames are lost",
+    "edits": [
+      {
+        "file": "packages/web/src/stores/editor-store.ts",
+        "from": "  if (useEditorStore.getState().configId === null || gestureOwnsCurrentDocument()) return;\n  stopSettling();\n",
+        "to": "  if (useEditorStore.getState().configId === null) return;\n  stopSettling();\n"
+      }
+    ]
+  },
+  "page-going-leaves-the-step-open": {
+    "what": "the page closing leaves the open step unsent and open",
+    "edits": [
+      {
+        "file": "packages/web/src/components/editor/EditorBridge.tsx",
+        "from": "  const onPageHide = (): void => { saveAsPageLeaves(); sendHistoryAsPageGoes(); };\n",
+        "to": "  const onPageHide = (): void => { saveAsPageLeaves(); void sendHistoryAsPageGoes; };\n"
+      }
+    ]
+  },
+  "count-replays-with-server-given-ids": {
+    "what": "not a fault: the server gives each new piece an id of its own, to count the replays the history cannot follow",
+    "edits": [
+      {
+        "file": "packages/web/src/stores/__tests__/editor-store-history-replay.test.ts",
+        "from": "const SERVER_ASSIGNS_IDS = false;\n",
+        "to": "const SERVER_ASSIGNS_IDS = true;\n"
+      }
+    ]
+  },
+  "count-replays-with-saved-pieces-removed": {
+    "what": "not a fault: saved pieces are removed too, to count the replays the history cannot follow",
+    "edits": [
+      {
+        "file": "packages/web/src/stores/__tests__/editor-store-history-replay.test.ts",
+        "from": "const REMOVES_SAVED_PIECES = false;\n",
+        "to": "const REMOVES_SAVED_PIECES = true;\n"
+      }
+    ]
+  }
+}

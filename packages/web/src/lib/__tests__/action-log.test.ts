@@ -168,6 +168,33 @@ describe("createActionEmitter", () => {
     expect(emitted).toEqual(["object.place", "object.update", "object.remove"]);
   });
 
+  it("leaves the open step unsent at a save boundary while it can still change, and sends it whole once it cannot", () => {
+    const emitted: { readonly intent: string; readonly x: unknown }[] = [];
+    const emitter = createActionEmitter<Obj>({
+      emit: (action) => {
+        const updated = (action.payload as { updated?: readonly { after: { x?: unknown } }[] } | null)?.updated ?? [];
+        emitted.push({ intent: action.intent, x: updated[0]?.after.x });
+      },
+      context: () => CTX,
+    });
+    const placed = record(emptyHistory<Obj>(), [], [A], 1);
+    emitter.afterRecord(emptyHistory<Obj>(), placed);
+    const moved = record(placed, [A], [{ ...A, x: 1 }], 2);
+    emitter.afterRecord(placed, moved);
+
+    // At the boundary the step beneath goes; the open move can still take more.
+    emitter.settle(moved, true);
+    expect(emitted).toEqual([{ intent: "object.place", x: undefined }]);
+
+    // The move goes on in the same step, then can change no more.
+    const further = record(moved, [{ ...A, x: 1 }], [{ ...A, x: 4 }], 2);
+    emitter.afterRecord(moved, further);
+    expect(further.past).toHaveLength(2);
+    emitter.settle(further, false);
+    emitter.flush(further);
+    expect(emitted).toEqual([{ intent: "object.place", x: undefined }, { intent: "object.update", x: 4 }]);
+  });
+
   it("reset() starts a new timeline generation — a fresh config's seq-1 gestures seal again", () => {
     const emitted: string[] = [];
     const emitter = createActionEmitter<Obj>({

@@ -4,6 +4,7 @@ import {
   canUndo,
   diffObjects,
   emptyHistory,
+  forgetHistoryIds,
   MAX_HISTORY_BYTES,
   MAX_HISTORY_ENTRIES,
   performRedo,
@@ -407,6 +408,65 @@ describe("coalescing", () => {
     const recorded = recordChange(undone.history, change(s1, s2, { epoch: 0 }));
     expect(recorded.past).toHaveLength(2);
     expect(canRedo(recorded)).toBe(false);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Step numbers: the action log records each step by its number, once, and
+// passes over any number at or below the last it recorded. A step dropped
+// from the timeline must never free its number for a later step.
+// ---------------------------------------------------------------------------
+
+describe("step numbers", () => {
+  const s0 = [obj("a", { x: 0 }), obj("b", { x: 0 })];
+  const s1 = [obj("a", { x: 1 }), obj("b", { x: 0 })];
+  const s2 = [obj("a", { x: 1 }), obj("b", { x: 2 })];
+  const s3 = [obj("a", { x: 1 }), obj("b", { x: 3 })];
+  const numbers = (history: EditorHistory<Obj>): readonly number[] => [...history.past, ...history.future].map((entry) => entry.seq);
+
+  it("never gives a later step the number of one that ended where it began", () => {
+    let history = recordChange(emptyHistory<Obj>(), change(s0, s1, { epoch: 1 }));
+    history = recordChange(history, change(s1, s2, { epoch: 2 }));
+    const undone = performUndo(history, s2, noHealIds)!;
+    // A drag out and back after the Undo: its step is dropped.
+    history = recordChange(undone.history, change(s1, s3, { epoch: 3 }));
+    history = recordChange(history, change(s3, s1, { epoch: 3 }));
+    expect(numbers(history)).toEqual([1]);
+    history = recordChange(history, change(s1, [...s1, obj("c")], { epoch: 4 }));
+    expect(numbers(history)).toEqual([1, 4]);
+  });
+
+  it("never gives a later step the number of one emptied for someone else's change", () => {
+    let history = recordChange(emptyHistory<Obj>(), change(s0, s1, { epoch: 1 }));
+    history = recordChange(history, change(s1, s2, { epoch: 2 }));
+    history = forgetHistoryIds(history, new Set(["b"]));
+    expect(numbers(history)).toEqual([1]);
+    history = recordChange(history, change(s1, [...s1, obj("c")], { epoch: 3 }));
+    expect(numbers(history)).toEqual([1, 3]);
+  });
+
+  it("keeps the next number through the cap, undo, a remap and redo", () => {
+    let history = emptyHistory<Obj>();
+    let doc: readonly Obj[] = [obj("a")];
+    for (let n = 1; n <= MAX_HISTORY_ENTRIES + 5; n += 1) {
+      const next = [obj("a", { x: n })];
+      history = recordChange(history, change(doc, next, { epoch: n }));
+      doc = next;
+    }
+    // One more step, out and back: dropped, its number used. (Going out, it
+    // pushed the oldest step past the cap.)
+    history = recordChange(history, change(doc, [obj("a", { x: -50 })], { epoch: 500 }));
+    history = recordChange(history, change([obj("a", { x: -50 })], doc, { epoch: 500 }));
+    expect(history.past).toHaveLength(MAX_HISTORY_ENTRIES - 1);
+    expect(history.past.at(-1)?.seq).toBe(MAX_HISTORY_ENTRIES + 5);
+    const undone = performUndo(history, doc, noHealIds)!;
+    const redone = performRedo(remapHistoryIds(undone.history, new Map([["a", "srv-a"]])), undone.objects, noHealIds)!;
+    const after = recordChange(redone.history, change(redone.objects, [obj("srv-a", { x: -1 })], { epoch: 999 }));
+    expect(after.past.at(-1)?.seq).toBe(MAX_HISTORY_ENTRIES + 7);
+  });
+
+  it("starts again at 1 on a new timeline", () => {
+    expect(recordChange(emptyHistory<Obj>(), change(s0, s1)).past[0]?.seq).toBe(1);
   });
 });
 
