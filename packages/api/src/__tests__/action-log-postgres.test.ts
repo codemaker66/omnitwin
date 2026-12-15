@@ -546,14 +546,18 @@ describe.skipIf(target === undefined)("the action log on migrated PostgreSQL: wh
     expect(page.hasMore).toBe(true);
 
     // A page from the middle steps through the index as the first does: the
-    // rows any step on the log reads and throws away, over all its loops,
-    // stay within the limit and one.
+    // rows the walk's step reads and throws away, over all its loops, stay
+    // within the limit and one. The step is the one scan on the log that runs
+    // once per row of the page. The has-more probe runs once, and with fresh
+    // statistics PostgreSQL may answer it with a scan of the table, which
+    // says nothing about the walk.
     const middle = await pool.query<{ ordinal: string }>(
       "SELECT ordinal::text FROM action_log WHERE configuration_id = $1 ORDER BY ordinal OFFSET 1499 LIMIT 1", [configId]);
     const after = Number(middle.rows[0]?.ordinal);
-    const discarded = (await planOf(configId, after, 100))
-      .filter((node) => node["Relation Name"] === "action_log")
-      .reduce((sum, node) => sum + (node["Rows Removed by Filter"] ?? 0) * node["Actual Loops"], 0);
+    const walkSteps = (await planOf(configId, after, 100))
+      .filter((node) => node["Relation Name"] === "action_log" && node["Actual Loops"] > 1);
+    expect(walkSteps.length).toBeGreaterThan(0);
+    const discarded = walkSteps.reduce((sum, node) => sum + (node["Rows Removed by Filter"] ?? 0) * node["Actual Loops"], 0);
     expect(discarded).toBeLessThanOrEqual(101);
   });
 
