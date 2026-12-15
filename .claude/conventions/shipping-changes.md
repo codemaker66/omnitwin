@@ -64,6 +64,9 @@ once it is live. It skips the waits between them:
 - the review also checks that nothing private reaches the public repository:
   no personal or account details, machine folders or private notes in the
   diff, the commit messages or the pull request's text;
+  CI refuses an added line that names a folder on someone's own computer
+  (`.github/scripts/public-lines.mjs`); the rest is for the review to see. Say
+  what the thing is, or write `C:/path/to/...` for an example;
 - the release owner merges exactly that commit as soon as its CI run is green,
   in the usual one-at-a-time order, without waiting for a second review by
   the release lead's chat; if the release owner is not running, the rule for
