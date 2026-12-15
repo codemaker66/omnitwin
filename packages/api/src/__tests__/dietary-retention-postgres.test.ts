@@ -1002,6 +1002,33 @@ describe.skipIf(target === undefined)("dietary note retention on migrated Postgr
     expect(after.slice(0, 25).map((row) => row.payload)).toEqual(Array.from({ length: 25 }, () => ({ label: "cleared" })));
   });
 
+  it("keeps what another writer changed in a logged row while the pass waited for it", async () => {
+    const f = await layout({ events: [daysBefore(DIETARY_NOTE_DAYS_AFTER_EVENT + 1)] });
+    const row = logRow(f.configId, recordedObjectActions("SECRET-KEPT seat 1").deleted);
+    await db.insert(schema.actionLog).values(row);
+    const gate = await pool.connect();
+    const passes: Promise<unknown>[] = [];
+    try {
+      await gate.query("begin");
+      await gate.query("select id from action_log where id = $1 for update", [row.id]);
+      const pass = removeLapsedPieceNotes(db, [f.configId], false);
+      passes.push(pass);
+      await lockWaits(1);
+      // The other writer changes the row while the pass waits, and commits.
+      await gate.query(`update action_log set payload = payload || '{"keptBy": "another writer"}'::jsonb where id = $1`, [row.id]);
+      await gate.query("commit");
+      expect(await pass).toMatchObject({ actionLog: 1, failed: 0 });
+    } finally {
+      await gate.query("rollback").catch(() => undefined);
+      gate.release();
+      await Promise.allSettled(passes);
+    }
+    // The pass read the row as the other writer left it: the note went, the change stayed.
+    const [after] = await loggedRows([row.id]);
+    expect(JSON.stringify(after)).not.toContain("SECRET-KEPT");
+    expect(after?.payload).toMatchObject({ keptBy: "another writer" });
+  });
+
   it("removes the guests' allergy note before the piece notes: a piece-note row another writer holds finds it gone already", async () => {
     const f = await layout({ events: [daysBefore(DIETARY_NOTE_DAYS_AFTER_EVENT + 1)] });
     const copies = await pieceNotes(f, "SECRET-FIRST seat 4");
