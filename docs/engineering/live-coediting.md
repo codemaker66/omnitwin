@@ -94,7 +94,9 @@ Code: `packages/web/src/lib/layout-live/` (pure core and the socket client),
    a wait once 2 s have passed since the failure; a dead link brings none. A wait
    longer than the longest (a clock set back) is over, and an answer starts the waits
    again. Joining the room starts them again too, and its read goes at once: a read
-   still out no longer counts, though its answer is a copy like any other. A refusal
+   still out no longer counts, though its answer is a copy like any other. One at
+   most is left out so: in a room that keeps dropping over a slow link the next join
+   waits for the newest read, and there are never more than two out. A refusal
    time does not cure (401, 403, 404, or an answer the page cannot read) is not tried
    again by itself, and holds back only what was known when its read was sent: news
    since then asks once. While live, a 409 rebases and retries once instead of

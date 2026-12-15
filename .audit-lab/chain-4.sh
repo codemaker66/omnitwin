@@ -19,3 +19,4 @@ lab_step fault-join-keeps-failure-count a-join-keeps-the-count-of-failures packa
 lab_step fault-clock-set-back a-clock-set-back-holds-reads packages/web npx vitest run --reporter=verbose "$COUNT" -t "clock set back"
 lab_step fault-unreadable-answer an-unreadable-answer-asked-for-again packages/web npx vitest run --reporter=verbose "$COUNT" -t "cannot read; the next"
 lab_step fault-news-ends-no-wait news-does-not-end-a-wait packages/web npx vitest run --reporter=verbose "$COUNT" -t "35-second bad patch"
+lab_step fault-reads-pile-up reads-pile-up-in-a-room-that-keeps-dropping packages/web npx vitest run --reporter=verbose "$COUNT" -t "keeps dropping over a slow link"

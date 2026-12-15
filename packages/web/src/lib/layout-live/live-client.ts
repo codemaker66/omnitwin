@@ -64,7 +64,9 @@ import {
 //     clock set back) is over. An answer starts the waits from the beginning;
 //   - joining the room starts them from the beginning too, and its read goes
 //     at once: a read still out no longer counts, though its answer, if it
-//     comes, is a copy like any other;
+//     comes, is a copy like any other. One at most is left out so: while it
+//     is, the next join waits for the newest read, so a room that keeps
+//     dropping over a slow link never has more than two reads out;
 //   - a refusal time does not cure (401, 403, 404, or an answer this page
 //     cannot read) is not tried again by itself. It holds back only what was
 //     known when its read was sent: news since then, or later, asks once.
@@ -202,6 +204,8 @@ export class LayoutLiveClient {
   #resyncOwed = false;
   /** The number of the read out whose answer or failure counts; null when none is. */
   #readOut: number | null = null;
+  /** Reads still out that no longer count: one at most. */
+  #abandonedReads = 0;
   #readsSent = 0;
   /** A read that answered while a save or a gesture owned the document. */
   #inHand: Configuration | null = null;
@@ -354,8 +358,12 @@ export class LayoutLiveClient {
         // The connection is back: the waits start from the beginning.
         this.#failedReads = 0;
         this.#nextReadAtMs = Number.NEGATIVE_INFINITY;
-        // The join's read does not wait behind one still out: that one no longer counts.
-        this.#readOut = null;
+        // The join's read does not wait behind one still out: that one no
+        // longer counts. With another already left so, it waits for the newest.
+        if (this.#readOut !== null && this.#abandonedReads === 0) {
+          this.#abandonedReads += 1;
+          this.#readOut = null;
+        }
         this.#pump();
         return;
       case "live.presence":
@@ -577,6 +585,7 @@ export class LayoutLiveClient {
       .then((config) => ({ config }), (error: unknown) => ({ error }));
     const counts = this.#readOut === id;
     if (counts) this.#readOut = null;
+    else this.#abandonedReads -= 1;
     if (this.#stopped) return;
     if ("error" in answer) {
       // A join has sent a read of its own since: this failure says nothing.

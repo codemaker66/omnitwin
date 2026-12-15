@@ -154,8 +154,8 @@
     "edits": [
       {
         "file": "packages/web/src/lib/layout-live/live-client.ts",
-        "from": "        // The join's read does not wait behind one still out: that one no longer counts.\n        this.#readOut = null;\n",
-        "to": ""
+        "from": "        if (this.#readOut !== null && this.#abandonedReads === 0) {\n",
+        "to": "        if (this.#readOut !== null && this.#abandonedReads < 0) {\n"
       }
     ]
   },
@@ -196,6 +196,16 @@
         "file": "packages/web/src/lib/layout-live/live-client.ts",
         "from": "    return this.#news !== this.#newsAtFailedRead && now - this.#failedAtMs >= NEWS_ENDS_WAIT_AFTER_MS;",
         "to": "    return false;"
+      }
+    ]
+  },
+  "reads-pile-up-in-a-room-that-keeps-dropping": {
+    "what": "every join leaves the read before it out and sends one more, however many are out already",
+    "edits": [
+      {
+        "file": "packages/web/src/lib/layout-live/live-client.ts",
+        "from": "        if (this.#readOut !== null && this.#abandonedReads === 0) {\n",
+        "to": "        if (this.#readOut !== null) {\n"
       }
     ]
   }
