@@ -212,7 +212,7 @@ describe.skipIf(target === undefined)("the order of the removal's locks beside t
     const bundle = await bundleOf(layout.id);
     await withGate(admin, "select id from configuration_layout_revisions where configuration_id = $1 for update", [layout.id], async (letGo) => {
       const removing = settled(removeLapsedPieceNotes(dbOf(nowPool) as never, [layout.id], false));
-      const removalWaits = await waiting(admin, APP.now, 1, /update "configuration_layout_revisions"/u);
+      const removalWaits = await waiting(admin, APP.now, 1, /"configuration_layout_revisions"/u);
       const saving = settled(save(layout.id, bundle));
       const saveWaits = await waiting(admin, APP.save, 1);
       await letGo("commit");

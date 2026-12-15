@@ -1262,7 +1262,7 @@ describe.skipIf(target === undefined)("dietary note retention on migrated Postgr
     expect(JSON.stringify(await pieceCopies(f, copies))).not.toContain("SECRET-ALLERGY-WAIT");
   }, 30_000);
 
-  it("writes a layout's saved revisions back touching no more blocks beside a few hundred other layouts' saved revisions", async () => {
+  it("writes a layout's saved revisions back touching no more blocks beside twice as many other layouts' saved revisions", async () => {
     const f = await layout({ events: [daysBefore(DIETARY_NOTE_DAYS_AFTER_EVENT + 1)] });
     const room = (note: string | null) => ({ objects: Array.from({ length: 500 }, (_, n) => ({ id: randomUUID(), assetDefinitionId: randomUUID(),
       positionX: String(n), positionY: "0", positionZ: "1", metadata: { displayLabel: `Table ${String(n)}`, clothed: true, ...(note !== null && n === 250 ? { notes: note } : {}) } })) });
@@ -1293,14 +1293,22 @@ describe.skipIf(target === undefined)("dietary note retention on migrated Postgr
         client.release();
       }
     };
-    const alone = await blocks();
-    // Three hundred saved revisions of a full room in another layout, none holding a note.
+    // Saved revisions of a full room in another layout, none holding a note: three hundred, then three hundred
+    // more. Both measurements stand beside enough rows that the tables' indexes have the same depth, however
+    // many rows the cases before this one left.
     const other = await layout({ events: [daysBefore(5)] });
-    await pool.query(`insert into configuration_layout_revisions (configuration_id, revision, source, payload)
-      select $1, g, 'authenticated_batch', $2::jsonb from generate_series(1, 300) g`, [other.configId, JSON.stringify(room(null))]);
-    const beside = await blocks();
-    // Reading another layout's revision would mean unpacking it: some blocks each, a thousand or more in all.
-    expect({ alone, beside, more: beside - alone < 100 }).toMatchObject({ more: true });
+    const moreRevisions = async (first: number): Promise<void> => {
+      await pool.query(`insert into configuration_layout_revisions (configuration_id, revision, source, payload)
+        select $1, g, 'authenticated_batch', $2::jsonb from generate_series($3::int, $3::int + 299) g`, [other.configId, JSON.stringify(room(null)), first]);
+    };
+    await moreRevisions(1);
+    const besideThreeHundred = await blocks();
+    await moreRevisions(301);
+    const besideSixHundred = await blocks();
+    // Reading another layout's revision would mean unpacking it: some blocks each, a thousand or more for three hundred.
+    expect(besideSixHundred - besideThreeHundred,
+      `blocks the write touches beside 300 other saved revisions: ${String(besideThreeHundred)}; beside 600: ${String(besideSixHundred)}`)
+      .toBeLessThan(100);
   }, 60_000);
 
   /** Three lapsed layouts, each with a piece's note in every copy. */
