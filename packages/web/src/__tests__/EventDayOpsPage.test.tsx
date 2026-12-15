@@ -510,6 +510,21 @@ describe("EventDayOpsPage", () => {
     expect(await screen.findByRole("heading", { level: 1, name: "Wedding, 12 June 2026" })).toBeTruthy();
   });
 
+  it("leaves a guest count nobody has stated off the line under the event's name, and says a stated one", async () => {
+    // An event holds 0 until someone gives a count: 0 is not a count of guests.
+    mockGetEventDayOpsBoard.mockResolvedValue({ ...boardFixture(), event: { ...boardFixture().event, guestCount: 0 } });
+    renderPage();
+    const heading = await screen.findByRole("heading", { level: 1, name: "Blake event day" });
+    const line = heading.nextElementSibling?.textContent ?? "";
+    expect(line).toMatch(/\d{2}:\d{2}/u);
+    expect(line).not.toMatch(/guests|\u00b7\s*$/u);
+    cleanup();
+    mockGetEventDayOpsBoard.mockResolvedValue(boardFixture());
+    renderPage();
+    await screen.findByRole("heading", { level: 1, name: "Blake event day" });
+    expect(heroLine()).toMatch(/\d{2}:\d{2}.* \u00b7 120 guests$/u);
+  });
+
   it("says the board is unavailable when the board cannot be read, without waiting for the feed, and Retry reads both again", async () => {
     mockGetEventDayOpsBoard.mockRejectedValueOnce(new ApiError(503, "Unavailable", "SERVICE_UNAVAILABLE"));
     mockGetEventDayOpsBoard.mockResolvedValue(boardFixture());

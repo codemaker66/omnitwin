@@ -41,6 +41,7 @@ import {
   placedItemsFromCanonicalSnapshot,
 } from "../../../lib/layout-timeline.js";
 import { frozenRoomEnvelopesMatch } from "../../../lib/frozen-layout-room.js";
+import { statedGuestCount } from "../../../lib/stated-guest-count.js";
 import { usePlannerKeyBindings, type KeyChord } from "../../../lib/planner-keys.js";
 import {
   activeTimelineFrameIndexAtTime,
@@ -208,6 +209,11 @@ function revenueText(frame: RoomLayoutTimelineFrame | undefined): string {
     minimumFractionDigits: 0,
     maximumFractionDigits: 2,
   }).format(frame.figures.revenue.scenario.estimatedRevenueMinor / 100);
+}
+
+/** The phase's guests are the event's own count and nobody has stated one. */
+function guestsUnstated(frame: RoomLayoutTimelineFrame): boolean {
+  return frame.figures.guests.source === "event" && statedGuestCount(frame.figures.guests.value) === null;
 }
 
 function capacityText(frame: RoomLayoutTimelineFrame | undefined): string {
@@ -1408,11 +1414,13 @@ export function RoomLayoutTimelineDock({ initiallyCollapsed = false }: { readonl
 
         {!effectiveCollapsed ? (
           <div className="layout-timeline__metrics" aria-live="polite">
-            <MetricChip
-              label="Guests"
-              value={activeFrame === undefined ? "—" : numericText(activeFrame.figures.guests.value)}
-              detail={figureDetail(activeFrame, "guests")}
-            />
+            {activeFrame !== undefined && guestsUnstated(activeFrame) ? null : (
+              <MetricChip
+                label="Guests"
+                value={activeFrame === undefined ? "—" : numericText(activeFrame.figures.guests.value)}
+                detail={figureDetail(activeFrame, "guests")}
+              />
+            )}
             <MetricChip
               label="Seated capacity"
               value={capacityText(activeFrame)}
