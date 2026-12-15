@@ -134,6 +134,9 @@ class ScriptedApi {
   readFails: () => number | "unreadable" | null = () => null;
   /** The next read takes this long instead. */
   slowNextReadMs: number | null = null;
+  /** Reads sent and not yet answered, and the most there have been at once. */
+  readsOut = 0;
+  mostReadsOut = 0;
 
   startCounting(): void {
     this.counts.save = 0;
@@ -171,12 +174,15 @@ class ScriptedApi {
     const failsWith = this.readFails();
     const takesMs = this.slowNextReadMs ?? this.timing.readMs;
     this.slowNextReadMs = null;
+    this.readsOut += 1;
+    this.mostReadsOut = Math.max(this.mostReadsOut, this.readsOut);
     const config: Configuration = {
       id: CONFIG, spaceId: SPACE, venueId: VENUE, userId: null, name: "Spring dinner",
       isPublicPreview: false, revision: this.revision, objects: [...this.objects], notesIncluded: true,
     };
     return new Promise((resolve, reject) => {
       setTimeout(() => {
+        this.readsOut -= 1;
         if (failsWith === null) resolve(config);
         else if (failsWith === "unreadable") reject(new ApiError(0, "Server returned an unexpected response shape", "RESPONSE_VALIDATION_ERROR"));
         else reject(new ApiError(failsWith, "The read did not answer", failsWith === 403 ? "FORBIDDEN" : "SERVICE_UNAVAILABLE"));
@@ -799,6 +805,31 @@ describe("news that comes while a read is out or waiting", () => {
     await until(21_300);
     expect(revisionHeld()).toBe(START_REVISION + 2);
     expectCounts({ save: 0, history: 0, read: 3 });
+  });
+
+  it("never has more than two reads out at once in a room that keeps dropping over a slow link, and ends on the latest layout", async () => {
+    await join(QUICK);
+    api.timing = { ...QUICK, readMs: 20_000 };
+    api.colleagueSaves();
+    // The room drops a fifth of a second after each return, every two seconds.
+    for (let index = 0; index < 25; index += 1) {
+      await until(500 + index * 2_000);
+      sockets.at(-1)?.close();
+      await until(2_300 + index * 2_000);
+      const again = sockets.at(-1);
+      if (again === undefined) throw new Error("no socket after a drop");
+      api.socket = again;
+      again.open();
+      await vi.advanceTimersByTimeAsync(0);
+      hello(again);
+    }
+    api.colleagueSaves();
+    await until(51_000);
+    expect(api.mostReadsOut, api.timeline.join(", ")).toBe(2);
+    api.timing = QUICK;
+    await until(100_000);
+    expect(revisionHeld()).toBe(START_REVISION + 2);
+    expect(api.readsOut).toBe(0);
   });
 
   it("starts the waits from the beginning on rejoining: one failure then costs two seconds, not thirty", async () => {
