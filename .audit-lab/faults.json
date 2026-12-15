@@ -1,176 +1,121 @@
 {
-  "every-unanswered-save-forgotten": {
-    "what": "a save whose answer never came is forgotten whatever the failure, so nothing is looked for in the next copy and what it placed is taken in again beside the planner's own",
+  "repaired-someone-else-made-it": {
+    "what": "not a fault but a repair: when the room or a refusal has said that someone else made the next revision, a stored row is taken for the person's only where their piece still stands",
     "edits": [
       {
-        "file": "packages/web/src/stores/editor-store.ts",
-        "from": "    unheardSaves().failed(thisSave, conflict === null\n      ? saveMayHaveLanded(err)\n      : sentTwice(conflict, thisSave, useAuthStore.getState().user?.id ?? null));\n",
-        "to": "    unheardSaves().failed(thisSave, false);\n"
-      }
-    ]
-  },
-  "a-refusal-taken-for-a-save-that-may-have-landed": {
-    "what": "a save the server refused (a 4xx) is kept as one that may have landed",
-    "edits": [
-      {
-        "file": "packages/web/src/lib/unheard-save.ts",
-        "from": "  return failure.status < 400 || failure.status >= 500;\n",
-        "to": "  return true;\n"
-      }
-    ]
-  },
-  "a-save-sent-twice-forgotten": {
-    "what": "a save the browser sent twice by itself is forgotten when its second copy is refused, though its first was stored",
-    "edits": [
-      {
-        "file": "packages/web/src/lib/unheard-save.ts",
-        "from": "  return conflict.changedBy === null || (personId !== null && conflict.changedBy.userId === personId);\n",
-        "to": "  return false;\n"
-      }
-    ]
-  },
-  "the-live-read-takes-a-copy-in-unlooked": {
-    "what": "the live room's read takes a newer copy in without looking for the planner's unanswered saves in it",
-    "edits": [
-      {
-        "file": "packages/web/src/stores/editor-store.ts",
-        "from": "    if (answerUnheardSave(config, true)) s = get();\n",
-        "to": ""
-      }
-    ]
-  },
-  "the-conflict-read-takes-the-own-copy-as-another-version": {
-    "what": "the read a refused save makes does not look for the planner's own unanswered save, so a guest is asked to choose against it",
-    "edits": [
-      {
-        "file": "packages/web/src/stores/editor-store.ts",
-        "from": "        if (theirs !== null && answerUnheardSave(theirs, false)) {\n          takeAnsweredCopy(theirs);\n          return get().isDirty ? await get().saveToServer(isAuthenticated, transport) : true;\n        }\n",
-        "to": ""
-      }
-    ]
-  },
-  "a-found-piece-keeps-its-local-id-in-undo": {
-    "what": "a piece found in the copy takes the server's id in the document but not in undo and redo",
-    "edits": [
-      {
-        "file": "packages/web/src/stores/editor-store.ts",
-        "from": "    history: remapHistoryIds(s.history, idMap),\n    selectedObjectId: s.selectedObjectId === null ? null : named(s.selectedObjectId),\n",
-        "to": "    history: s.history,\n    selectedObjectId: s.selectedObjectId === null ? null : named(s.selectedObjectId),\n"
-      }
-    ]
-  },
-  "a-change-made-since-replaced-by-the-stored-row": {
-    "what": "a piece the person moved or dressed after the save went is replaced by the stored row, so what they did is lost",
-    "edits": [
-      {
-        "file": "packages/web/src/lib/unheard-save.ts",
-        "from": "    if (sent !== undefined && row !== undefined && sameObjectState(piece, sent) && sameSavedPiece(sent, row)) return row;\n",
-        "to": "    if (sent !== undefined && row !== undefined && sameSavedPiece(sent, row)) return row;\n"
+        "file": "packages/web/src/lib/layout-live/live-client.ts",
+        "from": "  setEditorConflictPolicy,\n",
+        "to": "  noteRevisionAuthor,\n  setEditorConflictPolicy,\n"
       },
       {
-        "file": "packages/web/src/lib/unheard-save.ts",
-        "from": "    return sameSavedPiece(piece, isFound.row) ? isFound.row : { ...piece, id: isFound.row.id };\n",
-        "to": "    return isFound.row;\n"
-      }
-    ]
-  },
-  "a-piece-taken-away-since-confirmed-as-never-stored": {
-    "what": "the confirmed document leaves out what the person took away since the save, so its stored row is never removed",
-    "edits": [
-      {
-        "file": "packages/web/src/lib/unheard-save.ts",
-        "from": "  return { objects, base: copy.objects };\n",
-        "to": "  return { objects, base: copy.objects.filter((object) => objects.some((kept) => kept.id === object.id)) };\n"
-      }
-    ]
-  },
-  "one-found-piece-drops-the-rest-of-the-save": {
-    "what": "one piece found further on takes the whole save for landed: every other piece the person placed and still holds is dropped",
-    "edits": [
-      {
-        "file": "packages/web/src/lib/unheard-save.ts",
-        "from": "  return { objects, base: [...base, ...[...found.values()].map((piece) => piece.row)] };\n",
-        "to": "  return { objects: found.size > 0 ? objects.filter((object) => !object.id.startsWith(\"local-\")) : objects, base: [...base, ...[...found.values()].map((piece) => piece.row)] };\n"
-      }
-    ]
-  },
-  "one-found-piece-confirms-the-whole-save": {
-    "what": "one piece found further on makes what the save sent the confirmed document, so the person's moves go back and what they took away returns",
-    "edits": [
+        "file": "packages/web/src/lib/layout-live/live-client.ts",
+        "from": "      case \"layout.changed\": {\n",
+        "to": "      case \"layout.changed\": {\n        noteRevisionAuthor(this.#options.configId, frame.revision, frame.actorUserId);\n"
+      },
       {
         "file": "packages/web/src/stores/editor-store.ts",
-        "from": "    answered = withFoundPieces(s.objects, s.baseObjects, found);\n",
-        "to": "    answered = withFoundPieces(s.objects, saves.at(-1)?.sent ?? s.baseObjects, found);\n"
-      }
-    ]
-  },
-  "found-piece-by-piece-only-further-on": {
-    "what": "one revision on, the pieces of a save that is not the copy whole are not looked for alone, so a colleague's identical table there stands beside the person's",
-    "edits": [
+        "from": "import { matchSavedLayout, serverHoldsLayout } from \"../lib/saved-layout-content.js\";",
+        "to": "import { matchSavedLayout, samePlacedKind, serverHoldsLayout } from \"../lib/saved-layout-content.js\";"
+      },
+      {
+        "file": "packages/web/src/stores/editor-store.ts",
+        "from": "let unheardSavesKept: UnheardSaves | null = null;\n",
+        "to": "let unheardSavesKept: UnheardSaves | null = null;\n\n/** Who made each revision of the open layout, as far as the room or a refusal has said. */\nlet revisionAuthors: { readonly configId: string; readonly by: Map<number, string | null> } = { configId: \"\", by: new Map() };\n\nexport function noteRevisionAuthor(configId: string, revision: number, userId: string | null): void {\n  if (revisionAuthors.configId !== configId) revisionAuthors = { configId, by: new Map() };\n  revisionAuthors.by.set(revision, userId);\n}\n"
+      },
+      {
+        "file": "packages/web/src/stores/editor-store.ts",
+        "from": "    const conflict = parseRevisionConflict(err);\n",
+        "to": "    const conflict = parseRevisionConflict(err);\n    const author = conflict?.changedBy?.userId ?? null;\n    if (conflict !== null && author !== null) noteRevisionAuthor(configId, conflict.currentRevision, author);\n"
+      },
+      {
+        "file": "packages/web/src/stores/editor-store.ts",
+        "from": "  const whole = savedWhole(saves, held, server, isLocalId);\n",
+        "to": "  const madeBy = revisionAuthors.configId === copy.id ? revisionAuthors.by.get(held.revision + 1) : undefined;\n  const me = useAuthStore.getState().user?.id ?? null;\n  const standing = new Map(s.objects.map((piece) => [piece.id, piece]));\n  const rowsById = new Map(server.objects.map((row) => [row.id, row]));\n  const standsOn = (id: string, rowId: string): boolean => {\n    const now = standing.get(id);\n    const row = rowsById.get(rowId);\n    return now !== undefined && row !== undefined && samePlacedKind(now, row);\n  };\n  // Someone else made the next revision, so none of these saves landed: no stored row of theirs may be moved or removed.\n  const onlyStanding = madeBy !== undefined && madeBy !== me;\n  const whole = onlyStanding ? null : savedWhole(saves, held, server, isLocalId);\n"
+      },
       {
         "file": "packages/web/src/stores/editor-store.ts",
         "from": "    const found = findPlacedPieces(saves, held, server, isLocalId);\n",
-        "to": "    const found = copy.revision === held.revision + 1 ? new Map<string, never>() : findPlacedPieces(saves, held, server, isLocalId);\n"
+        "to": "    const found = new Map([...findPlacedPieces(saves, held, server, isLocalId)].filter(([id, piece]) => !onlyStanding || standsOn(id, piece.row.id)));\n"
       }
     ]
   },
-  "a-piece-paired-only-by-its-latest-state": {
-    "what": "a piece is looked for only as the last unanswered save sent it, not as an earlier one did",
+  "repaired-only-a-sure-save-moves-a-row": {
+    "what": "not a fault but a repair: as the other one, and where nobody has said who made the next revision a stored row is likewise left alone unless the person's piece still stands on it",
     "edits": [
       {
-        "file": "packages/web/src/lib/unheard-save.ts",
-        "from": "      sentStates.set(piece.id, [...(sentStates.get(piece.id) ?? []), piece]);\n",
-        "to": "      sentStates.set(piece.id, [piece]);\n"
+        "file": "packages/web/src/lib/layout-live/live-client.ts",
+        "from": "  setEditorConflictPolicy,\n",
+        "to": "  noteRevisionAuthor,\n  setEditorConflictPolicy,\n"
+      },
+      {
+        "file": "packages/web/src/lib/layout-live/live-client.ts",
+        "from": "      case \"layout.changed\": {\n",
+        "to": "      case \"layout.changed\": {\n        noteRevisionAuthor(this.#options.configId, frame.revision, frame.actorUserId);\n"
+      },
+      {
+        "file": "packages/web/src/stores/editor-store.ts",
+        "from": "import { matchSavedLayout, serverHoldsLayout } from \"../lib/saved-layout-content.js\";",
+        "to": "import { matchSavedLayout, samePlacedKind, serverHoldsLayout } from \"../lib/saved-layout-content.js\";"
+      },
+      {
+        "file": "packages/web/src/stores/editor-store.ts",
+        "from": "let unheardSavesKept: UnheardSaves | null = null;\n",
+        "to": "let unheardSavesKept: UnheardSaves | null = null;\n\n/** Who made each revision of the open layout, as far as the room or a refusal has said. */\nlet revisionAuthors: { readonly configId: string; readonly by: Map<number, string | null> } = { configId: \"\", by: new Map() };\n\nexport function noteRevisionAuthor(configId: string, revision: number, userId: string | null): void {\n  if (revisionAuthors.configId !== configId) revisionAuthors = { configId, by: new Map() };\n  revisionAuthors.by.set(revision, userId);\n}\n"
+      },
+      {
+        "file": "packages/web/src/stores/editor-store.ts",
+        "from": "    const conflict = parseRevisionConflict(err);\n",
+        "to": "    const conflict = parseRevisionConflict(err);\n    const author = conflict?.changedBy?.userId ?? null;\n    if (conflict !== null && author !== null) noteRevisionAuthor(configId, conflict.currentRevision, author);\n"
+      },
+      {
+        "file": "packages/web/src/stores/editor-store.ts",
+        "from": "  const whole = savedWhole(saves, held, server, isLocalId);\n",
+        "to": "  const madeBy = revisionAuthors.configId === copy.id ? revisionAuthors.by.get(held.revision + 1) : undefined;\n  const me = useAuthStore.getState().user?.id ?? null;\n  const standing = new Map(s.objects.map((piece) => [piece.id, piece]));\n  const rowsById = new Map(server.objects.map((row) => [row.id, row]));\n  const standsOn = (id: string, rowId: string): boolean => {\n    const now = standing.get(id);\n    const row = rowsById.get(rowId);\n    return now !== undefined && row !== undefined && samePlacedKind(now, row);\n  };\n  // Only a save known to be this person's may move or remove a stored row.\n  const onlyStanding = madeBy === undefined || madeBy !== me;\n  const asWhole = madeBy !== undefined && madeBy !== me ? null : savedWhole(saves, held, server, isLocalId);\n  const whole = asWhole !== null && onlyStanding && [...asWhole.placed].some(([id, rowId]) => !standsOn(id, rowId)) ? null : asWhole;\n"
+      },
+      {
+        "file": "packages/web/src/stores/editor-store.ts",
+        "from": "    const found = findPlacedPieces(saves, held, server, isLocalId);\n",
+        "to": "    const found = new Map([...findPlacedPieces(saves, held, server, isLocalId)].filter(([id, piece]) => !onlyStanding || standsOn(id, piece.row.id)));\n"
       }
     ]
   },
-  "no-second-look-by-kind-and-place": {
-    "what": "a piece whose row someone dressed since is not looked for by kind and place, so it stands twice on its spot",
+  "a-held-drag-not-told-the-new-ids": {
+    "what": "a piece held in a drag when the lost answer is taken keeps its old id in the drag, so the rest of the drag moves nothing",
     "edits": [
       {
-        "file": "packages/web/src/lib/unheard-save.ts",
-        "from": "  pass(samePlacedKind, false);\n",
+        "file": "packages/web/src/stores/editor-store.ts",
+        "from": "    for (const [original, current] of objectIds) objectIds.set(original, named(current));\n    for (const [localId, serverId] of idMap) objectIds.set(localId, serverId);\n",
         "to": ""
       }
     ]
   },
-  "one-of-two-notes-lost": {
-    "what": "where the stored row and the person both have a note, only the person's is kept",
+  "a-colleague-not-told-the-new-ids": {
+    "what": "the ids the lost answer gave are not passed to the live room, so the colleague sees an unsaved placement beside the stored row",
     "edits": [
       {
-        "file": "packages/web/src/lib/unheard-save.ts",
-        "from": "  return `${stored}\\n${own}`;\n",
-        "to": "  return own;\n"
+        "file": "packages/web/src/stores/editor-store.ts",
+        "from": "  liveHooks?.onSaved(copy.revision, idMap);\n",
+        "to": ""
       }
     ]
   },
-  "the-stored-cloth-lost": {
-    "what": "a cloth only the stored row has is not kept on the piece found by kind and place",
+  "words-being-typed-left-behind": {
+    "what": "a note or label being typed for a piece is not carried to the id the lost answer gave it",
     "edits": [
       {
-        "file": "packages/web/src/lib/unheard-save.ts",
-        "from": "    clothed: own.clothed || row.clothed,\n    clothStyle: own.clothed ? own.clothStyle : row.clothStyle,\n",
-        "to": "    clothed: own.clothed,\n    clothStyle: own.clothStyle,\n"
+        "file": "packages/web/src/stores/editor-store.ts",
+        "from": "  const named = (id: string): string => idMap.get(id) ?? id;\n  recordRenames(idMap);\n",
+        "to": "  const named = (id: string): string => idMap.get(id) ?? id;\n"
       }
     ]
   },
-  "two-identical-pieces-paired-with-one-row": {
-    "what": "a piece takes a row another piece holds without that one being paired again, so two identical pieces pair with one row",
+  "a-selection-left-on-the-old-id": {
+    "what": "a selected piece is no longer selected under the id the lost answer gave it",
     "edits": [
       {
-        "file": "packages/web/src/lib/saved-layout-content.ts",
-        "from": "      if (holder === undefined || place(holder, tried)) {\n",
-        "to": "      if (holder === undefined || holder !== piece) {\n"
-      }
-    ]
-  },
-  "ten-times-the-generated-sessions": {
-    "what": "not a fault: the generated sessions run six hundred of each kind instead of sixty",
-    "edits": [
-      {
-        "file": "packages/web/src/lib/layout-live/__tests__/live-unheard-save-sessions.test.ts",
-        "from": "const SESSIONS = 60;\n",
-        "to": "const SESSIONS = 600;\n"
+        "file": "packages/web/src/stores/editor-store.ts",
+        "from": "  if ([...selection.selectedIds].some((id) => idMap.has(id))) selection.selectMultiple([...selection.selectedIds].map(named));\n",
+        "to": ""
       }
     ]
   }

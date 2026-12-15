@@ -1,10 +1,18 @@
 #!/usr/bin/env bash
-# The editor store's suites (the older one whose refusal is read once among them), the bridge's and the live room's,
-# then the first half of the whole web suite.
+# The same generated sessions of two people placing, moving and taking away their own tables on one grid, on four
+# versions. One summary line each.
 set -u
 . .audit-lab/lib.sh
-lab_step editor-store-suites - packages/web npx vitest run src/stores/__tests__/editor-store src/__tests__/editor-store.test.ts
-lab_step bridge-suites - packages/web npx vitest run src/components/editor/__tests__/editor-bridge-autosave.test.ts src/components/editor/__tests__/editor-bridge-leave.test.tsx src/components/editor/__tests__/restored-work-autosave.test.tsx src/components/editor/__tests__/ObjectNotePanel.test.tsx
-lab_step live-room-suites - packages/web npx vitest run src/lib/layout-live/__tests__/live-client.test.ts src/lib/layout-live/__tests__/live-document.test.ts src/stores/__tests__/editor-store-live.test.ts
-lab_note "the whole web suite, first half"
-lab_step web-suite-first-half - packages/web npx vitest run --shard=1/2
+MASTER=27c17a0b291e02cb71f9b199e312bbb680500f93
+BEFORE="packages/web/src/stores/editor-store.ts packages/web/src/lib/saved-layout-content.ts"
+MOVING=src/lib/layout-live/__tests__/zz-lab-moving-sessions.test.ts
+probe() { lab_probe moving-sessions.test.ts "packages/web/$MOVING"; }
+probe
+lab_step moving-sessions-on-the-change - packages/web env LAB_VARIANT=the-change timeout 600 npx vitest run --reporter=verbose "$MOVING"
+probe
+lab_old "$MASTER" $BEFORE
+lab_step moving-sessions-on-the-default-branch - packages/web env LAB_VARIANT=the-default-branch timeout 600 npx vitest run --reporter=verbose "$MOVING"
+probe
+lab_step moving-sessions-someone-else-made-it repaired-someone-else-made-it packages/web env LAB_VARIANT=someone-else-made-it timeout 600 npx vitest run --reporter=verbose "$MOVING"
+probe
+lab_step moving-sessions-only-a-sure-save repaired-only-a-sure-save-moves-a-row packages/web env LAB_VARIANT=only-a-sure-save timeout 600 npx vitest run --reporter=verbose "$MOVING"
