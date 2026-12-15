@@ -39,6 +39,7 @@ import { isBoardWorthy } from "./hallkeeper/lib/day-board-state.js";
 import { useVenueClock } from "./hallkeeper/lib/use-venue-timezone.js";
 import { deviceZone, zoneNote } from "../components/hallkeeper/sheet-facts.js";
 import { eventDayKicker } from "../lib/event-day-words.js";
+import { statedGuestCount } from "../lib/stated-guest-count.js";
 
 // ---------------------------------------------------------------------------
 // The event-day board — the hallkeeper's surface while an event is running
@@ -1284,7 +1285,8 @@ export function EventDayOpsPage(): ReactElement {
             {formatEventDate(bookedStartsAt ?? readyBoard.event.startsAt, timeZone)}
             {" · "}{formatTime(bookedStartsAt ?? readyBoard.event.startsAt, timeZone)}
             {bookedStartsAt === null ? " (planned)" : ""}
-            {zone === null ? "" : ` · ${zone}`}{" · "}{readyBoard.event.guestCount} guests
+            {zone === null ? "" : ` · ${zone}`}
+            {statedGuestCount(readyBoard.event.guestCount) === null ? "" : ` · ${String(readyBoard.event.guestCount)} guests`}
           </p>
         </div>
         <div className="event-day-sync">

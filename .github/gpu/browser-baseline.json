@@ -991,6 +991,53 @@
       ],
       "expectedStatus": "passed",
       "limits": "This is reviewed inventory admission, not execution evidence. This case was absent from sourceRunId, sourceReports and the earlier admissions. It answers the API by route mocks (house pattern), so it proves the board's mark, panel, Got it and focus in hosted Chromium, not where the API places a change on a day (the floor-changes PostgreSQL suite proves that); every current case still requires execution in the hosted browser gate. The listing bytes carry the checkout's absolute paths and the listing's start time, so a re-listing reproduces this identity, not this hash."
+    },
+    {
+      "date": "2026-12-09",
+      "reason": "The Grand Assembly on a device that asks for reduced motion, in a browser (T-820; Blake's choice of 8 December 2026 that it plays when asked for): with reduced motion emulated, a saved layout opens as placed, with no Skip at any moment and nothing ever shown in place of the furniture; a double-click on Present plays the show; the Skip says it ends the show, is never hurried and ends it on its first press; and the same layout opened by a link that names the show (?assembly=accio) plays it as it opens. Nothing is written back.",
+      "sourceCommit": "8277bd11a37f47e8c543932f979a9f128db5c839",
+      "sourceFile": "packages/web/e2e/grand-assembly.spec.ts",
+      "sourceFileGitBlobSha256": "adac6fc043815086f04b6a827a0129083eeef2f3dad571f97e862d6214f7d614",
+      "inventoryCommand": "pnpm --filter @omnitwin/web exec playwright test --list --project=chromium --update-snapshots=none --reporter=json",
+      "inventorySha256": "e6b33ff8951efff105e940662ac1a3341ab9096ec2833de40a2358ea1304df7e",
+      "caseIds": [
+        "f1c17e56d03862f173b0-905d80a7c6ed8583f235"
+      ],
+      "expectedStatus": "passed",
+      "limits": "This is reviewed inventory admission, not execution evidence. This case was absent from sourceRunId, sourceReports and the earlier admissions. It emulates the device's reduced-motion answer in hosted Chromium and answers the API by route mocks (house pattern), so it proves which openings play and which stay still, not how the show looks, and not a real device's own setting."
+    },
+    {
+      "date": "2026-12-14",
+      "reason": "The planner's two browser cases nearest their time limit, split so that each has room (T-876). `desktop keeps keyboard shortcut hints` keeps its name for the pointer's card, both accessible descriptions and a click's focus showing no card, and two cases take the rest: the card on keyboard focus with the Escape order, and the card whole beside the scrolling panel of a narrow window. `a signed-out visitor places and saves a table through touch` keeps its name for placing, answering, sending and the saved layout, and three cases take the rest: the catalogue's Close within reach on a small phone, the tap that opens the seats question not answering it, and a table set down after a cancelled question being the only one saved. One more case is new: a visitor who asks for reduced motion is shown the arrival without its film, and places and saves a table. Every assertion of the two former cases is in one of the seven.",
+      "sourceCommit": "41d664b901cf4dd57ed66f8685a7fc6d507bb570",
+      "sourceFile": "packages/web/e2e/editor-mobile-shell.spec.ts",
+      "sourceFileGitBlobSha256": "9a74df76d54fa32c9d08c526690d6ff39d8b4daef96f05f38f4ef0f42ce45928",
+      "inventoryCommand": "pnpm --filter @omnitwin/web exec playwright test --list --update-snapshots=none --reporter=json",
+      "inventorySha256": "62fa9da82a419abb9514bc170d93a52785a07209e87d247a7fac76d3d0828504",
+      "caseIds": [
+        "0566ce7e918d6e1cf20c-34792d5ff43a43e69a64",
+        "0566ce7e918d6e1cf20c-6821c8f3b9e216d3cc7f",
+        "0566ce7e918d6e1cf20c-68a9671622f0d300fd60",
+        "0566ce7e918d6e1cf20c-69eb8da2190c2f9d34da",
+        "0566ce7e918d6e1cf20c-839c8bef037127665620",
+        "0566ce7e918d6e1cf20c-da06f8ca065e5740ab5b"
+      ],
+      "expectedStatus": "passed",
+      "limits": "This is reviewed inventory admission, not execution evidence. These six cases were absent from sourceRunId, sourceReports and the earlier admissions; the two cases that keep their names keep their ids. They answer the API by route mocks (house pattern) and run in hosted Chromium on software-drawn frames, so they prove the planner's chrome, touch placement and saved layout there, not a real device's GPU, and the reduced-motion case proves the emulated answer, not a real device's own setting; every current case still requires execution in the hosted browser gate. The listing bytes carry the checkout's absolute paths and the listing's start time, so a re-listing reproduces this identity, not this hash."
+    },
+    {
+      "date": "2026-12-14",
+      "reason": "The arrival curtain on a saved layout's address holds until the layout's room is known (T-866, AL1): with the room's read held open while the canvas draws the plain fallback scene, the curtain stays up; once the read is let go, the known room's own frames lift it, and the arrival's announcer records that the gate lifted it, not the 16 s ceiling. The room is an uncaptured one, so no capture welcome takes the arrival over and the curtain is the one visitors meet.",
+      "sourceCommit": "f70f60c2876a67a00b0faf3f53d737337f441358",
+      "sourceFile": "packages/web/e2e/planner-arrival-curtain.spec.ts",
+      "sourceFileGitBlobSha256": "6e988e7cda44afd283c68ffc98a5eb87f6a3389e39f1b4b98f5f80189d2afb24",
+      "inventoryCommand": "pnpm --filter @omnitwin/web exec playwright test --list --project=chromium --update-snapshots=none --reporter=json",
+      "inventorySha256": "6484082fbb6ebb2eb13c355e98d51e21eb2fb2113f3199fa6b8ca63a254fd719",
+      "caseIds": [
+        "8d390f5dc479fa7de503-17a50ef44f09efb24c02"
+      ],
+      "expectedStatus": "passed",
+      "limits": "This is reviewed inventory admission, not execution evidence. This case was absent from sourceRunId, sourceReports and the earlier admissions. It answers the API by route mocks (house pattern) and holds one read open, so it proves when the curtain may lift on that address, not how long a real network or device takes. The listing carries its start time, so a re-listing reproduces this identity, not this hash."
     }
   ],
   "cases": [
@@ -5779,6 +5826,93 @@
       "suitePath": [
         "day-board.spec.ts",
         "Day Board"
+      ],
+      "project": "chromium",
+      "expectedStatus": "passed"
+    },
+    {
+      "id": "f1c17e56d03862f173b0-905d80a7c6ed8583f235",
+      "file": "grand-assembly.spec.ts",
+      "title": "where the device asks for reduced motion a layout opens as placed, and plays for a press on Present or a link that names the show",
+      "suitePath": [
+        "grand-assembly.spec.ts",
+        "Grand Assembly behind ?assembly=accio"
+      ],
+      "project": "chromium",
+      "expectedStatus": "passed"
+    },
+    {
+      "id": "0566ce7e918d6e1cf20c-34792d5ff43a43e69a64",
+      "file": "editor-mobile-shell.spec.ts",
+      "title": "a signed-out visitor's catalogue keeps Close within reach on a small phone",
+      "suitePath": [
+        "editor-mobile-shell.spec.ts",
+        "Small phone canvas placement"
+      ],
+      "project": "chromium",
+      "expectedStatus": "passed"
+    },
+    {
+      "id": "0566ce7e918d6e1cf20c-6821c8f3b9e216d3cc7f",
+      "file": "editor-mobile-shell.spec.ts",
+      "title": "a visitor who asks for reduced motion is shown the arrival without its film, and places and saves a table",
+      "suitePath": [
+        "editor-mobile-shell.spec.ts",
+        "Small phone canvas placement"
+      ],
+      "project": "chromium",
+      "expectedStatus": "passed"
+    },
+    {
+      "id": "0566ce7e918d6e1cf20c-68a9671622f0d300fd60",
+      "file": "editor-mobile-shell.spec.ts",
+      "title": "the tap that opens the seats question does not answer it",
+      "suitePath": [
+        "editor-mobile-shell.spec.ts",
+        "Small phone canvas placement"
+      ],
+      "project": "chromium",
+      "expectedStatus": "passed"
+    },
+    {
+      "id": "0566ce7e918d6e1cf20c-69eb8da2190c2f9d34da",
+      "file": "editor-mobile-shell.spec.ts",
+      "title": "desktop keeps a tool's hint whole beside the scrolling panel of a narrow window",
+      "suitePath": [
+        "editor-mobile-shell.spec.ts",
+        "3D planner mobile shell"
+      ],
+      "project": "chromium",
+      "expectedStatus": "passed"
+    },
+    {
+      "id": "0566ce7e918d6e1cf20c-839c8bef037127665620",
+      "file": "editor-mobile-shell.spec.ts",
+      "title": "a table set down after the seats question was cancelled is the only one saved",
+      "suitePath": [
+        "editor-mobile-shell.spec.ts",
+        "Small phone canvas placement"
+      ],
+      "project": "chromium",
+      "expectedStatus": "passed"
+    },
+    {
+      "id": "0566ce7e918d6e1cf20c-da06f8ca065e5740ab5b",
+      "file": "editor-mobile-shell.spec.ts",
+      "title": "desktop shows a tool's hint on keyboard focus, and Escape takes it down before the selection",
+      "suitePath": [
+        "editor-mobile-shell.spec.ts",
+        "3D planner mobile shell"
+      ],
+      "project": "chromium",
+      "expectedStatus": "passed"
+    },
+    {
+      "id": "8d390f5dc479fa7de503-17a50ef44f09efb24c02",
+      "file": "planner-arrival-curtain.spec.ts",
+      "title": "holds the arrival curtain on a saved layout's address until its room is read, then lifts",
+      "suitePath": [
+        "planner-arrival-curtain.spec.ts"
       ],
       "project": "chromium",
       "expectedStatus": "passed"

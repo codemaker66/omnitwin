@@ -242,6 +242,21 @@ describe("compileEach", () => {
     await expect(compileEach(renderer, root, new PerspectiveCamera(), new Scene())).resolves.toBeUndefined();
     expect(started).toBe(2);
   });
+
+  it("time-slices compile issuance when sliceBudgetMs is finite while still compiling all visible pieces", async () => {
+    const { calls, release, renderer } = holding();
+    const { root, floor, wall } = room();
+    const stage = new Scene();
+    let issuedCount = -1;
+    const done = compileEach(renderer, root, new PerspectiveCamera(), stage, null, () => { issuedCount = calls.length; }, 0);
+    // With a 0ms budget, only the first piece starts before yielding to the next frame.
+    expect(calls.map(({ subject }) => subject)).toEqual([floor]);
+    await vi.waitFor(() => { expect(issuedCount).toBe(2); });
+    expect(calls.map(({ subject }) => subject)).toEqual([floor, wall]);
+    expect(floor.frustumCulled && wall.frustumCulled).toBe(true);
+    release();
+    await done;
+  });
 });
 
 describe("compileWithin", () => {

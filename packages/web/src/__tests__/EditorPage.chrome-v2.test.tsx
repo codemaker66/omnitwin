@@ -31,6 +31,7 @@ const { EditorPage } = await import("../pages/EditorPage.js");
 const { useEditorStore } = await import("../stores/editor-store.js");
 const { useCockpitStore } = await import("../stores/cockpit-store.js");
 const { PLANNER_CHROME_STORAGE_KEY } = await import("../lib/planner-chrome-flag.js");
+const { isThresholdActive, usePlannerArrivalStore } = await import("../stores/planner-arrival-store.js");
 const originalLoadConfiguration = useEditorStore.getState().loadConfiguration;
 // The new chrome is a lazy chunk; its first import under a loaded suite runs
 // past waitFor's 1 s default (the dock, rail, catalogue and caption grew it).
@@ -103,6 +104,12 @@ describe("EditorPage with the new chrome", () => {
     openPlanner("?chrome=v2");
     await waitFor(() => { expect(screen.getByTestId("planner-chrome-v2")).toBeTruthy(); }, { timeout: CHUNK_MS });
     const root = document.documentElement;
+    // Behind the arrival's curtain the planner's keys are held as a dialog holds them (T-866): \ clears nothing.
+    expect(isThresholdActive(usePlannerArrivalStore.getState().phase)).toBe(true);
+    act(() => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "\\", bubbles: true, cancelable: true })); });
+    expect(root.getAttribute("data-planner-chrome")).not.toBe("cleared");
+    // The curtain lifts (here at once; in the app once the room has drawn), and the tools answer.
+    act(() => { usePlannerArrivalStore.getState().dismissImmediately(); });
     const crest = (): HTMLElement => screen.getByRole("button", { name: /the tools$/u });
     expect(crest().getAttribute("aria-label")).toBe("Hide the tools");
 

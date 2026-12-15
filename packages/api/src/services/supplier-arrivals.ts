@@ -53,6 +53,16 @@ import type { RequestActor } from "./requests.js";
 // A Gone for someone nobody marked in marks them in as well, and writes both.
 // A supplier marked in is not removed: the tap is taken back first.
 //
+// A person's erasure (people-erasure.ts) takes their name out of the contact
+// and the note of the arrivals on their bookings (an arrival it changes moves
+// its revision) and changes nothing else here: the supplier's name, category
+// and door, and the history's copy of the supplier's name (as it read when
+// the row was written), stay. The name and the door are the venue's record of
+// who was in the building (Blake, 12 November 2026), a client the office
+// entered as the supplier included; the erasure runbook says what is done by
+// hand. A text column added here is either reworded by the erasure or listed
+// in its header and that runbook as kept.
+//
 // Everyone on the floor reads the day's arrivals; nobody outside the venue
 // reads anything, and another venue's arrival reads as absent. When the
 // Diary or a proposer changes a booking's times, the planned times of its

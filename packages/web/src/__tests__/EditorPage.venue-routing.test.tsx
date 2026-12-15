@@ -194,7 +194,7 @@ describe("EditorPage venue-scoped bootstrap", () => {
     renderEditor("/v/city-rooms/plan?space=ballroom");
 
     await waitFor(() => {
-      expect(spacesMock.listSpaces).toHaveBeenCalledWith(cityRooms.id);
+      expect(spacesMock.listSpaces).toHaveBeenCalledWith(cityRooms.id, { shared: true });
       expect(configMock.createPublicConfig).toHaveBeenCalledWith(ballroom.id);
     });
     expect(configMock.createPublicConfig).not.toHaveBeenCalledWith(grandHall.id);

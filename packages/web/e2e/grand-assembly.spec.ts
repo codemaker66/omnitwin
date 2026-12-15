@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import type { Camera, Scene, WebGLRenderer } from "three";
 import type { WebGPURenderer } from "three/webgpu";
 import { API, CONFIG_ID, GRAND_HALL_SPACE, PLAN_CONFIG, VENUE, stubPlannerBootstrap } from "./support/plan-bootstrap.js";
@@ -11,7 +11,9 @@ import { grandHallDinner180 } from "../src/floor/assembly/fixture.js";
 // device (`?assembly=accio`: every time), comes to rest as placed and hands
 // the camera back on its final framing; Escape snaps it to the true state; the
 // visible Skip plays it on at speed to its end, then fades and is gone; once
-// seen, it opens as placed and Present replays it. Nothing is written back
+// seen, it opens as placed and Present replays it. Where the device asks for
+// reduced motion it plays only when asked for (Present, or a link that names
+// it), and the Skip's first press ends it. Nothing is written back
 // while it plays. The Skip's `data-playing` and `data-fast`, and whether it is
 // mounted at all, are the honesty surface the assertions key off: only end
 // states, never a frame of the show.
@@ -44,6 +46,11 @@ interface CockpitModule {
 interface PlacementModule {
   readonly usePlacementStore: Watched<{ readonly placedItems: readonly unknown[] }>;
 }
+interface PresentationModule {
+  /** What the room draws in place of the furniture as placed; null while it stands as placed. */
+  readonly currentFurniturePresentation: () => unknown;
+  readonly subscribeFurniturePresentation: (listener: (frame: unknown) => void) => () => void;
+}
 
 declare global {
   interface Window {
@@ -55,10 +62,14 @@ declare global {
     __assemblySkipSeen?: boolean;
     /** How many Skips the room has been given since the test began watching the first. */
     __assemblySkipsAdded?: number;
+    /** Whether the room was ever shown anything but the furniture as placed; undefined until it is watched. */
+    __assemblyRoomTaken?: boolean;
+    /** The own time of every pointer press the page has seen (its event's timeStamp). */
+    __assemblyPresses?: number[];
   }
 }
 
-// Three rounds of ten from the 180-seat dinner, as saved objects.
+// Three rounds of twelve from the 180-seat dinner, as saved objects.
 const SEATED = new Set(["ga-group-01", "ga-group-02", "ga-group-03"]);
 const OBJECTS = grandHallDinner180()
   .filter((item) => item.groupId !== null && SEATED.has(item.groupId))
@@ -195,6 +206,29 @@ async function cameraPosition(page: Page): Promise<number[] | null> {
   });
 }
 
+/**
+ * A double-click as a slow device lives it: two presses whose own times are 150 ms apart, the second handled only
+ * once the page has done what `between` waits for. A press is judged by its own time (recall.ts), so however late
+ * it is handled it is still the second click of that double-click. (Sent back to back, both presses reach the page
+ * before the Assembly has taken the first one's request up, and the second meets no show at all.)
+ */
+async function doubleClick(page: Page, target: Locator, between: () => Promise<void>): Promise<void> {
+  const box = await target.boundingBox();
+  if (box === null) throw new Error("nothing on screen to double-click");
+  const x = box.x + box.width / 2;
+  const y = box.y + box.height / 2;
+  const session = await page.context().newCDPSession(page);
+  // Seconds since the epoch, all a little in the past: none is ahead of the clock when it arrives.
+  const at = Date.now() / 1000 - 0.5;
+  await session.send("Input.dispatchMouseEvent", { type: "mouseMoved", x, y, timestamp: at });
+  await session.send("Input.dispatchMouseEvent", { type: "mousePressed", x, y, button: "left", buttons: 1, clickCount: 1, timestamp: at + 0.01 });
+  await session.send("Input.dispatchMouseEvent", { type: "mouseReleased", x, y, button: "left", buttons: 0, clickCount: 1, timestamp: at + 0.06 });
+  await between();
+  await session.send("Input.dispatchMouseEvent", { type: "mousePressed", x, y, button: "left", buttons: 1, clickCount: 2, timestamp: at + 0.16 });
+  await session.send("Input.dispatchMouseEvent", { type: "mouseReleased", x, y, button: "left", buttons: 0, clickCount: 2, timestamp: at + 0.21 });
+  await session.detach();
+}
+
 function nearFinalFraming(position: readonly number[] | null): boolean {
   return position !== null && FINAL_CAMERA.every((value, index) => Math.abs((position[index] ?? Number.NaN) - value) < 0.01);
 }
@@ -302,5 +336,91 @@ test.describe("Grand Assembly behind ?assembly=accio", () => {
     await expect(control).toHaveAttribute("data-playing", "true", { timeout: 30_000 });
     await page.keyboard.press("Escape");
     await expect(control).toHaveCount(0, { timeout: 10_000 });
+  });
+
+  test("where the device asks for reduced motion a layout opens as placed, and plays for a press on Present or a link that names the show", async ({ page }) => {
+    // The planner opens twice in this case, each time cold.
+    test.setTimeout(300_000);
+    // Windows with Animation effects off and a phone with Reduce Motion on both answer the planner like this.
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    // The Skip is watched for from the page's first moment: on a plain link it must never appear.
+    await page.addInitScript(() => {
+      window.__assemblySkipSeen = false;
+      new MutationObserver(() => {
+        if (document.querySelector(".assembly-replay") !== null) window.__assemblySkipSeen = true;
+      }).observe(document, { childList: true, subtree: true });
+      // Each pointer press's own time, as the page is given it.
+      const presses: number[] = [];
+      window.__assemblyPresses = presses;
+      window.addEventListener("pointerdown", (event) => { presses.push(event.timeStamp); }, true);
+      // So is the room: its furniture channel is watched on the app's own module (imported again by the URL the
+      // page fetched it by) for anything shown in place of the furniture as placed, a hold's empty room included.
+      let watching = false;
+      new PerformanceObserver((list) => {
+        for (const entry of list.getEntries()) {
+          if (watching || !entry.name.includes("/floor/presentation-channel.ts")) continue;
+          watching = true;
+          void (import(/* @vite-ignore */ entry.name) as Promise<PresentationModule>).then((channel) => {
+            window.__assemblyRoomTaken = channel.currentFurniturePresentation() !== null;
+            channel.subscribeFurniturePresentation((frame) => {
+              if (frame !== null) window.__assemblyRoomTaken = true;
+            });
+          }, () => undefined);
+        }
+      }).observe({ type: "resource", buffered: true });
+    });
+    const writes = await openSavedGrandHallLayout(page, "");
+    const control = page.locator(".assembly-replay");
+    // The layout is simply there: Present is offered over it, and nothing has played.
+    const present = page.getByRole("button", { name: "Present: watch the room set itself" });
+    await expect(present).toBeEnabled({ timeout: 90_000 });
+    await page.waitForTimeout(3_000);
+    expect(await page.evaluate(() => window.__assemblySkipSeen)).toBe(false);
+    await expect(control).toHaveCount(0);
+    // Nothing took the room at any moment, not even a hold: the furniture has stood as placed throughout.
+    expect(await page.evaluate(() => window.__assemblyRoomTaken)).toBe(false);
+    // A press on Present asks to see it: the show plays, with its Skip. A double-click is one such press: its
+    // second click must not end the show it has just asked for.
+    await doubleClick(page, present, async () => {
+      // The show has the room by the time the second click is handled: taken as a new press, it would end it.
+      await expect(control).toHaveAttribute("data-playing", "true", { timeout: 30_000 });
+    });
+    // Its two presses reached the page 150 ms apart by their own times, whatever the page took over the first.
+    const presses = await page.evaluate(() => window.__assemblyPresses ?? []);
+    const gap = (presses[presses.length - 1] ?? Number.NaN) - (presses[presses.length - 2] ?? Number.NaN);
+    expect(gap).toBeGreaterThan(140);
+    expect(gap).toBeLessThan(160);
+    await expect(control).toHaveAttribute("data-playing", "true", { timeout: 30_000 });
+    // The room is the show's now (so the watch above is on the app's own channel).
+    expect(await page.evaluate(() => window.__assemblyRoomTaken)).toBe(true);
+    // There the Skip is never a faster show: it says it ends the show, and its first press does. Every state it
+    // shows from here is recorded, and read once it has gone.
+    await expect(control).toHaveText("Skip to the end", { timeout: 30_000 });
+    await expect(control).toHaveAttribute("data-fast", "false", { timeout: 30_000 });
+    await control.evaluate((element) => {
+      const shown: string[] = [];
+      const note = (): void => {
+        shown.push(`${element.getAttribute("data-playing") ?? ""} ${element.getAttribute("data-fast") ?? ""} ${element.textContent ?? ""}`);
+      };
+      note();
+      new MutationObserver(note).observe(element, { attributes: true, childList: true, characterData: true, subtree: true });
+      window.__assemblyControl = shown;
+    });
+    // Half a second after the press that asked, a press is its own again: this one waits a full second.
+    await page.waitForTimeout(1_000);
+    await control.click();
+    await expect(control).toHaveCount(0, { timeout: 10_000 });
+    const shown = await page.evaluate(() => window.__assemblyControl ?? []);
+    expect(shown).toContain("true false Skip to the end");
+    // It was never played on at speed.
+    expect(shown.filter((state) => state.split(" ")[1] === "true")).toEqual([]);
+    // A link that names the show asks too: it plays as the layout opens.
+    await page.goto(`/plan/${CONFIG_ID}?assembly=accio`);
+    await watchAssemblyRecall(page);
+    await expect(control).toHaveAttribute("data-playing", "true", { timeout: 90_000 });
+    await page.keyboard.press("Escape");
+    await expect(control).toHaveCount(0, { timeout: 10_000 });
+    // Nothing of any show was saved.
+    expect(writes).toEqual([]);
   });
 });
