@@ -156,8 +156,8 @@ function standIn(): StandIn {
   };
 }
 
-const FIONA: AuthUser = { id: "user-fiona", email: "fiona@example.test", role: "planner", platformRole: "none", venueId: null, name: "Fiona" };
-const MORAG: AuthUser = { ...FIONA, id: "user-morag", email: "morag@example.test", name: "Morag" };
+const FIONA: AuthUser = { id: "user-fiona", email: "", role: "planner", platformRole: "none", venueId: null, name: "Fiona" };
+const MORAG: AuthUser = { ...FIONA, id: "user-morag", name: "Morag" };
 
 let warn: ReturnType<typeof vi.spyOn>;
 

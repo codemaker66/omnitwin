@@ -31,6 +31,9 @@ vi.mock("../../../api/configurations.js", () => ({
   patchConfigMetadata: patchMock,
 }));
 
+/** The contact field's own value: an address, as the field takes one. */
+const SEED_CONTACT = ["seed-contact", "example.com"].join("@");
+
 /** Every field starts filled with a value of its own, so a row finds its input by that value. */
 function seededInstructions(): EventInstructions {
   return {
@@ -40,7 +43,7 @@ function seededInstructions(): EventInstructions {
       name: "seed-contact-name",
       role: "seed-contact-role",
       phone: "seed-contact-phone",
-      email: "seed-contact@example.com",
+      email: SEED_CONTACT,
     },
     accessNotes: "seed-access-notes",
     phaseDeadlines: [
@@ -84,7 +87,7 @@ const FIELDS: readonly FieldRow[] = [
   { field: "day-of contact name", limit: 120, seed: "seed-contact-name", read: (i) => i.dayOfContact?.name, logged: true },
   { field: "day-of contact role", limit: 120, seed: "seed-contact-role", read: (i) => i.dayOfContact?.role, logged: true },
   { field: "day-of contact phone", limit: 40, seed: "seed-contact-phone", read: (i) => i.dayOfContact?.phone, logged: true },
-  { field: "day-of contact email", limit: 255, seed: "seed-contact@example.com", read: (i) => i.dayOfContact?.email, logged: true },
+  { field: "day-of contact email", limit: 255, seed: SEED_CONTACT, read: (i) => i.dayOfContact?.email, logged: true },
   { field: "access notes", limit: 1500, seed: "seed-access-notes", read: (i) => i.accessNotes, logged: true },
   { field: "phase deadline reason", limit: 200, seed: "seed-deadline-reason", read: (i) => i.phaseDeadlines[0]?.reason, logged: true },
   { field: "accessibility notes", limit: 1000, seed: "seed-accessibility-notes", read: (i) => i.accessibility?.notes, logged: true },

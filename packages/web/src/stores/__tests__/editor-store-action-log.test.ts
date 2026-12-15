@@ -225,8 +225,8 @@ describe("editor-store action log emission", () => {
 
 describe("the change record lets go of what it holds for a person who has gone", () => {
   const SIGNED_OUT_KEY = "venviewer:planner-drafts-signed-out";
-  const FIONA: AuthUser = { id: "user-fiona", email: "fiona@example.test", role: "planner", platformRole: "none", venueId: null, name: "Fiona" };
-  const MORAG: AuthUser = { ...FIONA, id: "user-morag", email: "morag@example.test", name: "Morag" };
+  const FIONA: AuthUser = { id: "user-fiona", email: "", role: "planner", platformRole: "none", venueId: null, name: "Fiona" };
+  const MORAG: AuthUser = { ...FIONA, id: "user-morag", name: "Morag" };
   const AN_HOUR = 3_600_000;
 
   /** Another tab signs this person out: what this tab hears of it. */
@@ -297,7 +297,7 @@ describe("the change record when another layout is loaded during an upload", () 
   const VENUE = "00000000-0000-4000-8000-0000000000a1";
   const ASSET = "9a6c1f3e-0000-4000-8000-0000000000aa";
   const [T1, T2, T3] = ["00000000-0000-4000-8000-000000000001", "00000000-0000-4000-8000-000000000002", "00000000-0000-4000-8000-000000000003"];
-  const ME: AuthUser = { id: "user-fiona", email: "planner@example.test", role: "planner", platformRole: "none", venueId: VENUE, name: "Fiona" };
+  const ME: AuthUser = { id: "user-fiona", email: "", role: "planner", platformRole: "none", venueId: VENUE, name: "Fiona" };
   function wire(id: string, positionX: number, configurationId = GRAND_HALL_LAYOUT): PlacedObject {
     return { id, configurationId, assetDefinitionId: ASSET, positionX: positionX.toFixed(3), positionY: "0.000", positionZ: "1.000",
       rotationX: "0.00000", rotationY: "0.00000", rotationZ: "0.00000", scale: "1.000", sortOrder: 0, metadata: null };
