@@ -222,6 +222,14 @@ type Notice =
 
 /** One booking at one span in one room: what the holds, the phases' reads and
  *  the Undo offer are keyed by. */
+/** The keys the bar and the markers keep whenever they hold the focus. Those
+ *  that mean nothing there do nothing; every other key stays the planner's. */
+const RIBBON_KEYS: ReadonlySet<string> = new Set(["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End", "PageUp", "PageDown"]);
+
+function isDisabled(element: HTMLElement): boolean {
+  return (element instanceof HTMLButtonElement || element instanceof HTMLInputElement) && element.disabled;
+}
+
 function bookingKeyOf(bookingId: string, span: { readonly startMs: number; readonly endMs: number }, spaceId: string): string {
   return `${bookingId}|${String(span.startMs)}|${String(span.endMs)}|${spaceId}`;
 }
@@ -492,6 +500,31 @@ function RibbonBody({
   const office = variant.kind === "office" ? variant : null;
   const stripRef = useRef<HTMLDivElement | null>(null);
   const ingotRef = useRef<HTMLDivElement | null>(null);
+  // A ribbon control that holds the focus and then goes away or is disabled
+  // (Undo, "Move it", "Leave it", "Confirm it", the press that opened a
+  // question) would leave the focus on the page, where the next arrow nudges
+  // the selected furniture. The bar takes it instead. A control the person
+  // left for somewhere else is forgotten.
+  const focusedControlRef = useRef<HTMLElement | null>(null);
+  const onRibbonFocus = useCallback((event: React.FocusEvent<HTMLElement>) => {
+    if (event.target instanceof HTMLElement) focusedControlRef.current = event.target;
+  }, []);
+  const onRibbonBlur = useCallback((event: React.FocusEvent<HTMLElement>) => {
+    const control = event.target;
+    if (!(control instanceof HTMLElement)) return;
+    // Focus moving within the ribbon is taken up by onRibbonFocus.
+    if (event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget)) return;
+    queueMicrotask(() => {
+      if (focusedControlRef.current === control && control.isConnected && !isDisabled(control)) focusedControlRef.current = null;
+    });
+  }, []);
+  useLayoutEffect(() => {
+    const control = focusedControlRef.current;
+    if (control === null || control === ingotRef.current || (control.isConnected && !isDisabled(control))) return;
+    focusedControlRef.current = null;
+    const active = document.activeElement;
+    if (active === null || active === document.body || active === control) ingotRef.current?.focus();
+  });
   const [stripWidth, setStripWidth] = useState(960);
   const hasDay = day !== null;
   useEffect(() => {
@@ -1125,11 +1158,11 @@ function RibbonBody({
     (event: React.KeyboardEvent<HTMLElement>) => {
       if (event.target !== event.currentTarget) return; // a grip's own keys are its own
       const arrow = event.key === "ArrowLeft" || event.key === "ArrowRight";
-      // The bar owns Left and Right whenever it has the focus (it takes the
-      // focus only when the person may write), held up by another write or a
-      // question or not: an arrow it let pass would reach the planner, which
-      // nudges the selected furniture with it.
-      if (arrow) event.preventDefault();
+      // The bar keeps the arrows, Home, End, Page Up and Page Down whenever it
+      // has the focus (it takes the focus only when the person may write), held
+      // up by another write or a question or not: a key it let pass would reach
+      // the planner, which nudges the selected furniture with it.
+      if (RIBBON_KEYS.has(event.key)) event.preventDefault();
       if (!writable || day === null || pending !== null || workRef.current !== null) return;
       const base = override === null
         ? day.self
@@ -1465,6 +1498,8 @@ function RibbonBody({
   const onHandleKeyDown = useCallback(
     (handle: RibbonHandle) =>
       (event: React.KeyboardEvent<HTMLElement>) => {
+        // A marker keeps the bar's keys too, whenever it has the focus.
+        if (RIBBON_KEYS.has(event.key)) event.preventDefault();
         if (!writable || handles === null || pending !== null) return;
         const isMarkerKey = event.key === "ArrowLeft" || event.key === "ArrowRight" || event.key === "Enter";
         if (isMarkerKey && (workRef.current !== null || touchToSettle())) {
@@ -1612,7 +1647,7 @@ function RibbonBody({
   const offeredUndo = notice?.kind === "moved" ? notice.undo : null;
   const pendingRange = pending === null ? "" : rangeLabel(Date.parse(pending.startsAt), Date.parse(pending.endsAt), timeZone);
   return (
-    <aside className="when-ribbon" data-testid="when-ribbon" data-variant={variant.kind} aria-label="When">
+    <aside className="when-ribbon" data-testid="when-ribbon" data-variant={variant.kind} aria-label="When" onFocus={onRibbonFocus} onBlur={onRibbonBlur}>
       <div className="when-ribbon__row">
         <span className="when-ribbon__eyebrow">{RIBBON_COPY.heading}</span>
         <span className="when-ribbon__day">{formatWallDay(day.range.fromMs, timeZone)}</span>

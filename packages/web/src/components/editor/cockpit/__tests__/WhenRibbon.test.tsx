@@ -2792,6 +2792,34 @@ describe("WhenRibbon phase markers on an event the product made", () => {
     fireEvent.keyDown(target, { key, code: key });
   }
 
+  it("a ribbon control that goes away holding the focus hands it to the bar, and the bar and the markers keep the arrows, Home, End, Page Up and Page Down", async () => {
+    serve(apiDefaultPhases(EVENT));
+    renderEvening(apiDefaultPhases(EVENT));
+    const ingot = await screen.findByTestId("when-ribbon-ingot");
+    const unclaimed: string[] = [];
+    const watch = (event: KeyboardEvent): void => { if (!event.defaultPrevented) unclaimed.push(event.key); };
+    window.addEventListener("keydown", watch);
+    try {
+      for (const key of ["ArrowUp", "ArrowDown", "Home", "End", "PageUp", "PageDown"]) {
+        fireEvent.keyDown(ingot, { key });
+        fireEvent.keyDown(screen.getByTestId("when-ribbon-grip-doors"), { key });
+      }
+      expect(unclaimed).toEqual([]);
+      // A confirmed booking's move asks first; "Leave it" has the focus when it is pressed, and goes.
+      fireEvent.keyDown(ingot, { key: "ArrowRight" });
+      fireEvent.keyDown(ingot, { key: "Enter" });
+      const leave = screen.getByText("Leave it");
+      act(() => { leave.focus(); });
+      fireEvent.click(leave);
+      await waitFor(() => { expect(screen.queryByText("Leave it")).toBeNull(); });
+      expect(document.activeElement).toBe(screen.getByTestId("when-ribbon-ingot"));
+      fireEvent.keyDown(document.activeElement ?? document.body, { key: "ArrowRight" });
+      expect(unclaimed).toEqual([]);
+    } finally {
+      window.removeEventListener("keydown", watch);
+    }
+  });
+
   it("the time field keeps the focus, read-only and never disabled, through a typed commit and after it, and Backspace there removes no selected piece", async () => {
     serve(apiDefaultPhases(EVENT));
     const answer = deferred<Record<string, never>>();
