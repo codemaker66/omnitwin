@@ -182,6 +182,20 @@ describe.skipIf(target === undefined)("a layout's saves and reads have allowance
     expect(refused.headers["x-ratelimit-limit"]).toBe(String(READS));
   }, LONG);
 
+  it("answers a HEAD of a layout's read with 404, and its GET as before", async () => {
+    const owner = await planner();
+    const layout = await layoutOf(owner);
+    const address = "192.0.2.106";
+    await signIn(owner, address);
+    const head = await server.inject({ method: "HEAD", url: `/configurations/${layout.id}`, headers: headers(owner, address) });
+    expect(head.statusCode).toBe(404);
+    const got = await read(owner, address, layout);
+    expect(got.statusCode, got.body.slice(0, 300)).toBe(200);
+    expect(got.json<{ data: { id: string; revision: number } }>().data).toMatchObject({ id: layout.id, revision: layout.revision });
+    expect(got.headers["x-ratelimit-limit"]).toBe(String(READS));
+    expect(got.headers["x-ratelimit-remaining"]).toBe(String(READS - 1));
+  }, LONG);
+
   it("gives a person without access to the layout nothing: every read and save is refused, and the allowances still end", async () => {
     const owner = await planner();
     const stranger = await planner();
