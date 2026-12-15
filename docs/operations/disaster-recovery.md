@@ -57,7 +57,8 @@ measurement at the next drill.
   deferred numbers in the recovery record. The last run must also show **`data.dietaryNotes.pieceNotes.failed` at 0**
   (and `data.people.failed` at 0 while the 24-month pass is on): the message names a failure by its count and
   SQLSTATE, the audit log names the layout (`retention.piece_notes_failed`), and a run with a failure is repeated
-  once its cause is cleared. Then repeat **every** erasure in the private erasure log since the restore point, whether it was
+  once its cause is cleared. A 500 from the route means one of its passes failed (an allergy statement held past
+  its lock timeout, for example, after the rest of the allergy pass has run): run it again. Then repeat **every** erasure in the private erasure log since the restore point, whether it was
   done through the erase route or by hand ([erasure requests](erasure-requests.md)). The route's own
   `people.erased` audit rows live in the same database and are lost with it, so the log is the record. The
   privacy page promises that anything deleted since a backup is deleted again before the service reopens.
