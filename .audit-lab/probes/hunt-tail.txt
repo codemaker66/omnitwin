@@ -1,0 +1,173 @@
+import * as editorStoreForProbe from "../editor-store.js";
+import { appendFileSync, mkdirSync } from "node:fs";
+import { join } from "node:path";
+
+// ---------------------------------------------------------------------------
+// One session that parted in the larger run: how it parts, and (when asked)
+// the smallest session that still parts the same way, step by step.
+// ---------------------------------------------------------------------------
+
+const MODE: string = "__MODE__";
+const SEED = 3529;
+const SHARED_SESSION = true;
+const CHECKS = 1500;
+
+const notesDir = process.env.LAB_OUT === undefined ? null : join(process.env.LAB_OUT, "notes");
+const noteFile = `hunt-seed-${String(SEED)}-${MODE}.txt`;
+function say(line: string): void {
+  console.log(line);
+  if (notesDir === null) return;
+  mkdirSync(notesDir, { recursive: true });
+  appendFileSync(join(notesDir, noteFile), `${line}\n`);
+}
+
+const openedForReplay = (): readonly ReplayObject[] => OPENED.map((wired) => ({ ...placedObjectToEditor(wired) }));
+
+interface Judged {
+  readonly partings: readonly Parting[];
+  readonly held: number;
+  readonly outcome: Run;
+  readonly replayed: readonly ReplayObject[];
+}
+
+async function judged(ops: readonly Op[], onStep?: (index: number, op: Op) => void): Promise<Judged> {
+  const outcome = await run(ops, onStep === undefined ? { saves: true } : { saves: true, onStep });
+  const walked = walk(outcome.sent, outcome.theirs, openedForReplay());
+  return {
+    partings: [
+      ...partings(walked.objects, outcome.onScreen, walked.issues),
+      ...walked.breaks.filter((link) => !link.held).map((link) => ({ cause: link.cause, detail: link.detail })),
+    ],
+    held: walked.breaks.filter((link) => link.held).length,
+    outcome,
+    replayed: walked.objects,
+  };
+}
+
+async function shrink(ops: readonly Op[], cause: string): Promise<{ readonly ops: readonly Op[]; readonly checks: number }> {
+  let current = ops;
+  let checks = 0;
+  const stillParts = async (candidate: readonly Op[]): Promise<boolean> => {
+    checks += 1;
+    return (await judged(candidate)).partings.some((parting) => parting.cause === cause);
+  };
+  let parts = 2;
+  while (current.length >= 2 && checks < CHECKS) {
+    const size = Math.ceil(current.length / parts);
+    let reduced = false;
+    for (let start = 0; start < current.length && checks < CHECKS; start += size) {
+      const candidate = [...current.slice(0, start), ...current.slice(start + size)];
+      if (candidate.length > 0 && await stillParts(candidate)) {
+        current = candidate;
+        parts = Math.max(parts - 1, 2);
+        reduced = true;
+        break;
+      }
+    }
+    if (!reduced) {
+      if (size === 1) break;
+      parts = Math.min(current.length, parts * 2);
+    }
+  }
+  let removed = true;
+  while (removed && checks < CHECKS) {
+    removed = false;
+    for (let index = current.length - 1; index >= 0 && checks < CHECKS; index -= 1) {
+      const candidate = [...current.slice(0, index), ...current.slice(index + 1)];
+      if (candidate.length > 0 && await stillParts(candidate)) {
+        current = candidate;
+        removed = true;
+      }
+    }
+  }
+  return { ops: current, checks };
+}
+
+/** Short names for pieces, in the order they first appear. */
+function namer(): (id: string) => string {
+  const names = new Map<string, string>();
+  return (id) => {
+    const known = names.get(id);
+    if (known !== undefined) return known;
+    const name = `p${String(names.size + 1)}${id.startsWith("local-") ? "*" : ""}`;
+    names.set(id, name);
+    return name;
+  };
+}
+
+const num = (value: unknown): string => (typeof value === "number" ? String(Object.is(value, -0) ? "-0" : value) : JSON.stringify(value) ?? "nothing");
+const at = (piece: { readonly positionX?: unknown; readonly positionZ?: unknown } | null | undefined): string =>
+  piece === null || piece === undefined ? "absent" : `(${num(piece.positionX)}, ${num(piece.positionZ)})`;
+
+function deltaText(delta: { readonly added: readonly { readonly object: { readonly id: string } }[]; readonly removed: readonly { readonly object: { readonly id: string } }[];
+  readonly updated: readonly { readonly id: string; readonly before: Readonly<Record<string, unknown>>; readonly after: Readonly<Record<string, unknown>> }[] }, name: (id: string) => string): string {
+  return [
+    ...delta.added.map((placed) => `+${name(placed.object.id)}${at(placed.object as never)}`),
+    ...delta.removed.map((placed) => `-${name(placed.object.id)}${at(placed.object as never)}`),
+    ...delta.updated.map((patch) => `${name(patch.id)}{${Object.keys(patch.after).map((key) => `${key} ${num(patch.before[key])}>${num(patch.after[key])}`).join(", ")}}`),
+  ].join(" ");
+}
+
+function cursor(): string {
+  const read = (editorStoreForProbe as unknown as Record<string, unknown>).recorderCursorForProbe;
+  return typeof read === "function" ? String((read as () => number)()) : "not exposed";
+}
+
+function timelineText(name: (id: string) => string): string {
+  const { past, future } = store().history;
+  const entry = (step: (typeof past)[number]): string => `#${String(step.seq)} e${String(step.epoch)} ${step.label} [${deltaText(step as never, name)}]`;
+  return `past ${past.length > 4 ? `(${String(past.length - 4)} earlier) ` : ""}${past.slice(-4).map(entry).join(" | ")} || future (${String(future.length)}) ${future.slice(-2).map(entry).join(" | ")}`;
+}
+
+async function trace(ops: readonly Op[]): Promise<void> {
+  const name = namer();
+  let sentBefore = 0;
+  let shownBefore = new Map<string, string>();
+  const startedAt = Date.now();
+  say("-- step by step");
+  const result = await judged(ops, (index, op) => {
+    const entries = useActionLogStore.getState().entries;
+    const sent = entries.slice(sentBefore).map((action) => {
+      if (action.intent.startsWith("history.")) return action.intent;
+      const parsed = ReplayDeltaSchema.safeParse(action.payload);
+      return `${action.intent} ${parsed.success ? deltaText(parsed.data, name) : "?"}`;
+    });
+    sentBefore = entries.length;
+    const shownNow = new Map(store().objects.map((object) => [name(object.id), at(object)]));
+    const changed = [...new Set([...shownBefore.keys(), ...shownNow.keys()])]
+      .filter((piece) => shownBefore.get(piece) !== shownNow.get(piece))
+      .map((piece) => `${piece} ${shownBefore.get(piece) ?? "absent"}>${shownNow.get(piece) ?? "absent"}`);
+    shownBefore = shownNow;
+    say(`${index < 0 ? "settled" : `step ${String(index)}`} ${JSON.stringify(op)} at ${String(Date.now() - startedAt)} ms; drag held ${String(isEditorGestureActive())}; saved revision ${String(store().configRevision)}`);
+    say(`   screen: ${changed.length === 0 ? "as it was" : changed.join(", ")}`);
+    say(`   timeline: ${timelineText(name)}`);
+    say(`   cursor ${cursor()}; sent now: ${sent.length === 0 ? "nothing" : sent.join(" ; ")}`);
+  });
+  const late = result.outcome.sent.slice(sentBefore).map((action) => action.intent);
+  say(`   at the close: ${late.length === 0 ? "nothing more" : late.join(" ; ")}`);
+  say("-- a colleague's changes as the test recorded them");
+  for (const change of result.outcome.theirs) {
+    say(`   after entry ${String(change.at)}: ${change.how}${change.held ? " (a drag held)" : ""}; on screen ${change.moves.map((move) => `${name(move.id)} ${at(move.from)}>${at(move.to)}`).join(", ") || "nothing"}; `
+      + `taken from the undo: ${change.forgotten.map((piece) => `${name(piece.id)} now ${at(piece.now)}`).join(", ") || "nothing"}`);
+  }
+  say("-- at the end");
+  say(`   screen: ${result.outcome.onScreen.map((object) => `${name(object.id)}${at(object)}`).join(" ")}`);
+  say(`   replay: ${result.replayed.map((object) => `${name(object.id)}${at(object)}`).join(" ")}`);
+  say(`   parts as: ${result.partings.map((parting) => `${parting.cause}: ${parting.detail}`).join(" ; ") || "it does not part"}`);
+}
+
+describe("one session that parted", () => {
+  it("prints how it parts, and the smallest session that parts the same way", async () => {
+    const ops = script(SEED, SHARED_SESSION);
+    const whole = await judged(ops);
+    say(`== seed ${String(SEED)} (${SHARED_SESSION ? "with someone else" : "alone"}): ${String(ops.length)} steps, ${String(whole.outcome.sent.length)} entries, `
+      + `${String(whole.outcome.theirs.length)} changes of a colleague's, ${String(whole.held)} inside a held drag`);
+    say(`   parts as: ${whole.partings.map((parting) => `${parting.cause}: ${parting.detail}`).join(" ; ") || "it does not part"}`);
+    const cause = whole.partings[0]?.cause;
+    if (MODE !== "shrink" || cause === undefined) return;
+    const small = await shrink(ops, cause);
+    say(`   smallest: ${String(small.ops.length)} steps after ${String(small.checks)} checks`);
+    say(`   steps: ${JSON.stringify(small.ops)}`);
+    await trace(small.ops);
+  }, 2_400_000);
+});

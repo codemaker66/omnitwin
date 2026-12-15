@@ -1,8 +1,6 @@
 #!/usr/bin/env bash
-# What a planner does beside a colleague, as the page is left, with a slow save, with the clock changed and with
-# another layout opened: is each in the change history, on the change as it now stands?
+# One session of the larger generated run that parts on the change: how, and the smallest session that parts the
+# same way, step by step. Written under LAB_OUT/notes.
 set -u
 . .audit-lab/lib.sh
-CASES=src/stores/__tests__/zz-lab-history-with-a-colleague.test.ts
-lab_probe history-with-a-colleague.test.ts "packages/web/$CASES"
-lab_step named-cases - packages/web npx vitest run "$CASES"
+lab_step hunt-on-the-change expose-the-recorders-cursor-to-a-probe packages/web bash -c 'node ../../.audit-lab/make-hunt-probe.mjs shrink && npx vitest run src/stores/__tests__/zz-lab-hunt-history.test.ts'

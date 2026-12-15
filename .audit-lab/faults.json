@@ -1,0 +1,57 @@
+{
+  "expose-the-recorders-cursor-to-a-probe": {
+    "what": "not a fault: the recorder tells a probe the last step number it sent",
+    "edits": [
+      {
+        "file": "packages/web/src/lib/action-log.ts",
+        "from": "  readonly reset: () => void;\n}\n\nexport function createActionEmitter",
+        "to": "  readonly reset: () => void;\n  readonly sealedThrough: () => number;\n}\n\nexport function createActionEmitter"
+      },
+      {
+        "file": "packages/web/src/lib/action-log.ts",
+        "from": "    reset: () => {\n      lastSealedSeq = 0;\n    },\n  };\n}",
+        "to": "    reset: () => {\n      lastSealedSeq = 0;\n    },\n    sealedThrough: () => lastSealedSeq,\n  };\n}"
+      },
+      {
+        "file": "packages/web/src/stores/editor-store.ts",
+        "from": "export function beginActionLogForConfig(configId: string): void {\n",
+        "to": "export const recorderCursorForProbe = (): number => actionEmitter.sealedThrough();\n\nexport function beginActionLogForConfig(configId: string): void {\n"
+      }
+    ]
+  },
+  "cursor-and-the-step-rules-the-commit-before-had": {
+    "what": "not a fault: the cursor as above, with the rules for a colleague's change, the hidden page and a guest's draft as the commit before this one had them",
+    "edits": [
+      {
+        "file": "packages/web/src/lib/action-log.ts",
+        "from": "  readonly reset: () => void;\n}\n\nexport function createActionEmitter",
+        "to": "  readonly reset: () => void;\n  readonly sealedThrough: () => number;\n}\n\nexport function createActionEmitter"
+      },
+      {
+        "file": "packages/web/src/lib/action-log.ts",
+        "from": "    reset: () => {\n      lastSealedSeq = 0;\n    },\n  };\n}",
+        "to": "    reset: () => {\n      lastSealedSeq = 0;\n    },\n    sealedThrough: () => lastSealedSeq,\n  };\n}"
+      },
+      {
+        "file": "packages/web/src/stores/editor-store.ts",
+        "from": "export function beginActionLogForConfig(configId: string): void {\n",
+        "to": "export const recorderCursorForProbe = (): number => actionEmitter.sealedThrough();\n\nexport function beginActionLogForConfig(configId: string): void {\n"
+      },
+      {
+        "file": "packages/web/src/stores/editor-store.ts",
+        "from": "  const touched = top !== undefined && (gestureOwnsCurrentDocument()\n    ? !next.past.some((entry) => entry.seq === top.seq)\n    : next.past.at(-1) !== top);\n",
+        "to": "  const touched = top !== undefined && !next.past.some((entry) => entry.seq === top.seq);\n"
+      },
+      {
+        "file": "packages/web/src/stores/editor-store.ts",
+        "from": "  if (s.configRevision !== null && usesSignedInRoutes(s, useAuthStore.getState().isAuthenticated)\n",
+        "to": "  if (s.configRevision !== null && !s.isPublicPreview\n"
+      },
+      {
+        "file": "packages/web/src/components/editor/EditorBridge.tsx",
+        "from": "    if (document.visibilityState === \"hidden\") {\n      sendHistoryAsPageGoes();\n      saveAsPageLeaves();\n    }\n",
+        "to": "    if (document.visibilityState === \"hidden\") {\n      saveAsPageLeaves();\n    }\n"
+      }
+    ]
+  }
+}

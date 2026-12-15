@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
-# Generated sessions with saves that take time, a colleague in the same layout and saves that meet theirs. The judge
-# follows every piece through the history and says where the chain breaks. On the change as it now stands.
+# The same session over the source as the commit before had it, and over the code before the change.
 set -u
 . .audit-lab/lib.sh
-SESSIONS=src/stores/__tests__/zz-lab-history-without-a-break.test.ts
-lab_probe history-without-a-break.test.ts "packages/web/$SESSIONS"
-lab_step unbroken-chain - packages/web npx vitest run "$SESSIONS"
+OLD=ec5614608e5e99ece8aacd47d55ee7a91a506412
+SRC="packages/web/src/lib/editor-history.ts packages/web/src/lib/action-log.ts packages/web/src/stores/editor-store.ts packages/web/src/components/editor/EditorBridge.tsx"
+lab_step hunt-on-the-commit-before cursor-and-the-step-rules-the-commit-before-had packages/web bash -c 'node ../../.audit-lab/make-hunt-probe.mjs shrink && npx vitest run src/stores/__tests__/zz-lab-hunt-history.test.ts'
+lab_old "$OLD" $SRC
+lab_step hunt-on-the-code-before-the-change - packages/web bash -c 'node ../../.audit-lab/make-hunt-probe.mjs shrink && npx vitest run src/stores/__tests__/zz-lab-hunt-history.test.ts'
