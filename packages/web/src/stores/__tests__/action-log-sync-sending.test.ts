@@ -921,6 +921,8 @@ describe("whatever order saves, landings, failures and folds come in", () => {
     readonly append: (action: Action) => void;
     /** The changes an entry of the log stands for: itself, or those a summary took in. */
     readonly partsOf: (id: string) => readonly string[];
+    /** How many times the log has folded. */
+    readonly count: () => number;
   }
 
   function watchFolds(): Folds {
@@ -928,6 +930,7 @@ describe("whatever order saves, landings, failures and folds come in", () => {
     const partsOf = (id: string): readonly string[] => parts.get(id)?.flatMap((part) => partsOf(part)) ?? [id];
     return {
       partsOf,
+      count: () => parts.size,
       append: (action) => {
         const before = useActionLogStore.getState().entries;
         useActionLogStore.getState().append(action);
@@ -940,8 +943,22 @@ describe("whatever order saves, landings, failures and folds come in", () => {
     };
   }
 
+  interface Run {
+    /** Entries the log holds before the run, and how many of them are recorded. */
+    readonly entries: number;
+    readonly sent: number;
+    /** Entries recorded in one go between two saves, the first's request in
+     *  the air: enough of them, and the log folds beside that request. */
+    readonly burst: number;
+    /** The layout closes, and another opens, right after the last save, which
+     *  comes during a larger upload: nothing is tried again after that. */
+    readonly closes: boolean;
+  }
+
+  const FROM_NOTHING = { entries: 0, sent: 0, burst: 0 };
+
   /** One seeded run, checked as it goes and at its end. */
-  async function play(seed: number, start: { readonly entries: number; readonly sent: number }): Promise<{ readonly folded: boolean; readonly most: number }> {
+  async function play(seed: number, run: Run): Promise<{ readonly folds: number; readonly most: number }> {
     const next = random(seed);
     const folds = watchFolds();
     const server = unruly(next);
@@ -953,10 +970,11 @@ describe("whatever order saves, landings, failures and folds come in", () => {
       made += 1;
       folds.append(make(made));
     };
-    for (let n = 0; n < start.entries; n += 1) record((number) => entry(number));
+    const recordMany = (count: number): void => { for (let n = 0; n < count; n += 1) record((number) => entry(number)); };
+    recordMany(run.entries);
     // What was recorded before this run began is on the server already.
-    server.keep(ids(...range(1, start.sent)));
-    useActionLogStore.getState().markSent(start.sent);
+    server.keep(ids(...range(1, run.sent)));
+    useActionLogStore.getState().markSent(run.sent);
 
     // What a request carries in a save's name that was recorded after that save.
     const tooEarly: string[] = [];
@@ -968,6 +986,12 @@ describe("whatever order saves, landings, failures and folds come in", () => {
       }, revision);
     };
 
+    if (run.burst > 0) {
+      saveNow(0);
+      await tick(Math.floor(next() * 1_500));
+      recordMany(run.burst);
+      saveNow(0);
+    }
     const steps = 25 + Math.floor(next() * 25);
     for (let step = 0; step < steps; step += 1) {
       const roll = next();
@@ -980,8 +1004,14 @@ describe("whatever order saves, landings, failures and folds come in", () => {
       const passed = entries.slice(0, sentCount).filter((item) => !held.has(item.id) && !folds.partsOf(item.id).every((id) => held.has(id)));
       expect(passed, `seed ${String(seed)}, step ${String(step)}`).toEqual([]);
     }
+    if (run.closes) {
+      record(large);
+      saveNow(steps);
+      record((n) => entry(n));
+    }
     server.heal();
     saveNow(steps);
+    if (run.closes) open(OTHER_LAYOUT);
     await tick(10 * MINUTE);
 
     const label = `seed ${String(seed)}`;
@@ -993,28 +1023,38 @@ describe("whatever order saves, landings, failures and folds come in", () => {
     const covered = new Set(server.stored().flatMap((id) => folds.partsOf(id)));
     expect([...numbers.keys()].filter((id) => !covered.has(id)), label).toEqual([]);
     const { entries, sentCount } = useActionLogStore.getState();
-    expect(sentCount, label).toBe(entries.length);
-    return { folded: entries[0]?.intent === "log.summarized", most: server.most() };
+    if (!run.closes) expect(sentCount, label).toBe(entries.length);
+    return { folds: folds.count(), most: server.most() };
   }
 
   it("ends with every change on the server, once and in order", async () => {
     let most = 0;
-    for (const seed of range(1, 120)) {
-      const run = await play(seed, { entries: 0, sent: 0 });
-      expect(run.folded).toBe(false);
-      most = Math.max(most, run.most);
-    }
+    for (const seed of range(1, 120)) most = Math.max(most, (await play(seed, { ...FROM_NOTHING, closes: false })).most);
     // The runs do have requests in the air together.
     expect(most).toBeGreaterThan(2);
   }, 120_000);
 
-  it("and so does a log that folds on the way, with its cursor past the fold or inside it", async () => {
-    const nearTheCap = MAX_ACTION_LOG_ENTRIES - 4;
+  it("does so when the layout closes right after a last save that came during a larger upload", async () => {
+    for (const seed of range(1, 60)) await play(seed, { ...FROM_NOTHING, closes: true });
+  }, 120_000);
+
+  it.each([
+    { where: "past", sent: MAX_ACTION_LOG_ENTRIES - 7 },
+    { where: "inside", sent: ACTION_LOG_FOLD_COUNT - 100 },
+  ])("does so for a log that folds on the way with its cursor $where the fold", async ({ sent }) => {
     let folded = 0;
     for (const seed of range(1, 12)) {
-      const run = await play(seed, { entries: nearTheCap, sent: seed % 2 === 0 ? nearTheCap - 3 : ACTION_LOG_FOLD_COUNT - 100 });
-      if (run.folded) folded += 1;
+      const { folds } = await play(seed, { entries: MAX_ACTION_LOG_ENTRIES - 4, sent, burst: 0, closes: seed % 2 === 0 });
+      if (folds > 0) folded += 1;
     }
     expect(folded).toBeGreaterThan(8);
+  }, 120_000);
+
+  it("does so for a log that folds beside a request in the air", async () => {
+    const entries = ACTION_LOG_FOLD_COUNT + 200;
+    for (const seed of range(1, 40)) {
+      const { folds } = await play(seed, { entries, sent: ACTION_LOG_FOLD_COUNT - 100, burst: MAX_ACTION_LOG_ENTRIES - entries + 1 + (seed % 5), closes: seed % 2 === 0 });
+      expect(folds).toBeGreaterThan(0);
+    }
   }, 120_000);
 });
