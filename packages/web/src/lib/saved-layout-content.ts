@@ -96,15 +96,43 @@ export function matchSavedLayout(
     if (match === undefined || !sameSavedPiece(object, match)) return null;
     unclaimed.delete(object.id);
   }
-  const placed = new Map<string, string>();
-  for (const object of placedSince) {
-    const match = [...unclaimed].find((id) => {
-      const candidate = storedById.get(id);
-      return candidate !== undefined && sameSavedPiece(object, candidate);
-    });
-    if (match === undefined) return null;
-    unclaimed.delete(match);
-    placed.set(object.id, match);
-  }
-  return unclaimed.size === 0 ? placed : null;
+  const rest = stored.filter((object) => unclaimed.has(object.id));
+  const placed = pairSavedPieces(placedSince, rest);
+  return placed.size === placedSince.length && placed.size === rest.length ? placed : null;
+}
+
+/**
+ * Pieces as they would be stored, each paired with a stored piece that is it
+ * (kept id to stored id), one to one and as many as can be: two identical
+ * pieces are two pieces, and pair with two rows or, if only one is stored,
+ * one of them with it. Each stored piece is taken at most once. A first fit
+ * can strand a piece the rounding lets match two rows; this never does
+ * (each pairing that blocks another is moved aside when it can be).
+ */
+export function pairSavedPieces(
+  kept: readonly EditorObject[],
+  stored: readonly EditorObject[],
+): ReadonlyMap<string, string> {
+  const candidates = kept.map((piece) => stored.flatMap((row, index) => (sameSavedPiece(piece, row) ? [index] : [])));
+  const pairedTo: (number | undefined)[] = stored.map(() => undefined);
+  const place = (piece: number, tried: Set<number>): boolean => {
+    for (const row of candidates[piece] ?? []) {
+      if (tried.has(row)) continue;
+      tried.add(row);
+      const holder = pairedTo[row];
+      if (holder === undefined || place(holder, tried)) {
+        pairedTo[row] = piece;
+        return true;
+      }
+    }
+    return false;
+  };
+  kept.forEach((_, piece) => { place(piece, new Set()); });
+  const pairs = new Map<string, string>();
+  pairedTo.forEach((piece, row) => {
+    const keptPiece = piece === undefined ? undefined : kept[piece];
+    const storedPiece = stored[row];
+    if (keptPiece !== undefined && storedPiece !== undefined) pairs.set(keptPiece.id, storedPiece.id);
+  });
+  return pairs;
 }

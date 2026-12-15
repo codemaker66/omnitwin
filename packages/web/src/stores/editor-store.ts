@@ -93,6 +93,7 @@ import { isLayoutTimelineMutationLocked, onLayoutTimelineMutationLockChange } fr
 import { createOneShotHandoff } from "../lib/one-shot-handoff.js";
 import { changedBetween, locallyModifiedIds, rebaseOntoServer } from "../lib/layout-live/live-document.js";
 import { matchSavedLayout, serverHoldsLayout } from "../lib/saved-layout-content.js";
+import { UnheardSaves, answeredDocument, findLandedSave, saveMayHaveLanded } from "../lib/unheard-save.js";
 import { openLayoutEventKind } from "../lib/event-kind-record.js";
 
 // ---------------------------------------------------------------------------
@@ -459,6 +460,8 @@ interface EditorActions {
    * newer than the one held ("stale"). While a conflict waits for the
    * person's choice nothing is merged ("held"): a newer copy becomes the
    * version they are shown and kept against, and this document stays as it is.
+   * A save of this person's whose answer never came is looked for in the copy
+   * first, and answered from it when found (lib/unheard-save).
    */
   readonly adoptServerConfiguration: (config: configApi.Configuration, options?: AdoptOptions) => AdoptOutcome;
   /**
@@ -1000,6 +1003,16 @@ let conflictServerCopy: {
 
 /** A "Keep mine" is under way (reading their version or saving): one at a time. */
 let keepMineInFlight = false;
+
+/** Saves whose answer has not come and that may have landed (lib/unheard-save). */
+let unheardSavesKept: UnheardSaves | null = null;
+
+/** Made at first use, not as this module loads: lib/unheard-save loads this
+ *  module (through live-document) before it has finished loading itself. */
+function unheardSaves(): UnheardSaves {
+  unheardSavesKept ??= new UnheardSaves();
+  return unheardSavesKept;
+}
 
 /** The open plan the signed-in routes were asked to read again, and for whom: once each (readAgainForSignedInRoutes). */
 let signedInReadAsked: string | null = null;
@@ -1827,7 +1840,7 @@ export const useEditorStore = create<EditorStore>()(withSaveFacts((set, get) => 
   },
 
   adoptServerConfiguration: (config, options = {}) => {
-    const s = get();
+    let s = get();
     if (config.id !== s.configId || config.isPublicPreview) return { status: "ignored" };
     if (s.configRevision !== null && config.revision <= s.configRevision) return { status: "stale" };
     if ((s.isSaving && options.whileSaving !== true) || gestureOwnsCurrentDocument()) return { status: "busy" };
@@ -1852,6 +1865,10 @@ export const useEditorStore = create<EditorStore>()(withSaveFacts((set, get) => 
       }
       return { status: "held" };
     }
+    // A save of this page's whose answer never came may be in the copy: its
+    // answer is taken from it first, so the pieces it placed are not taken
+    // in again as someone else's (lib/unheard-save).
+    if (answerUnheardSave(config, true)) s = get();
     // Undo never replays this person's older values over another person's
     // later change: forget the steps' parts for every object someone else
     // changed. Seal the open gesture first so the action log keeps it.
@@ -2420,9 +2437,13 @@ async function saveDocument(
     // What the save that landed sent: this batch, or the last of the halving's saves that landed (XA3).
     let sentInLanded: readonly BatchObjectInput[] = batch;
     let refusedWords: string | null = null;
+    // Remembered until it is answered: an answer that never comes may hide a
+    // save that landed, whose pieces the next newer copy holds (answerUnheardSave).
+    const going = unheardSaves().sending({ session, configId, revision, sent: objects });
     try {
       saved = await send(batch, revision);
     } catch (refused) {
+      unheardSaves().failed(going, parseRevisionConflict(refused) === null && saveMayHaveLanded(refused));
       if (viaSignedIn || !(refused instanceof ApiError) || refused.code !== NOTE_HELD_CODE
         || ownWordsOverHeldNotes({ ...get(), objects, baseObjects: sentBase }).length > 0) throw refused;
       const stale = await saveLeavingOutOfDateNotes(objects, batch, recordedNotes(sentBase), revision, send,
@@ -2548,6 +2569,8 @@ async function saveDocument(
       ...workArrived(latest.leftBehind, configId),
     });
     conflictServerCopy = null;
+    // This save made the next revision: none sent against the same one before it landed.
+    unheardSaves().forget();
     // Same configuration, so the log's scope is unchanged and its unsent
     // tail must survive to be flushed below — but an unaligned save just
     // installed an EMPTY timeline, restarting gesture seqs at 1. Reset the
@@ -2578,6 +2601,14 @@ async function saveDocument(
       try {
         const theirs = await readServerCopy(configId, useAuthPath);
         if (session !== configurationSession || get().configId !== configId) return false;
+        // The newer revision can be an earlier save of this page's that landed
+        // unheard, and nothing else: no one else's change, so no version to
+        // choose. Its answer is taken from the copy, and what was done since
+        // is saved on it.
+        if (theirs !== null && answerUnheardSave(theirs, false)) {
+          takeAnsweredCopy(theirs);
+          return get().isDirty ? await get().saveToServer(isAuthenticated, transport) : true;
+        }
         // QoL D-X2, at save time: the newer revision can be this very document,
         // from a save that landed unheard (sent as the page hid, or before a
         // switch, then answered to a page or session that had moved on). That
@@ -2686,6 +2717,84 @@ function adoptAsSaved(theirs: configApi.Configuration, sent: readonly EditorObje
   conflictServerCopy = null;
   liveHooks?.onSaved(theirs.revision, idMap);
   return true;
+}
+
+/**
+ * Before a newer copy of the server's is taken in: if a save of this page's
+ * whose answer never came landed, the copy holds what it placed under the ids
+ * the server gave it. That save is found in the copy (lib/unheard-save
+ * findLandedSave; `pieceByPiece` looks beyond the copy that is that save and
+ * nothing else, which only the live room's rebase can take in), and its answer
+ * is taken from it as a normal answer is: the ids everywhere a piece is named
+ * (the document, the confirmed copy, undo and redo, the selection, a held
+ * gesture, words typed for it, the live room), and the stored rows as their
+ * confirmed state. The revision is left to whoever takes the copy in. True
+ * when a save was answered so.
+ *
+ * Every save the copy settles is forgotten: one revision has been made past
+ * the one they were sent against, so none of them can land any more.
+ */
+function answerUnheardSave(copy: configApi.Configuration, pieceByPiece: boolean): boolean {
+  const s = useEditorStore.getState();
+  if (copy.id !== s.configId || s.configRevision === null || copy.revision <= s.configRevision) return false;
+  const saves = unheardSaves().heldAt(configurationSession, copy.id, s.configRevision);
+  if (saves.length === 0) return false;
+  const held = { revision: s.configRevision, base: s.baseObjects };
+  const server = { revision: copy.revision, objects: (copy.objects ?? []).map(placedObjectToEditor) };
+  const isLocalId = (id: string): boolean => EDITOR_HISTORY_IDS.isLocalId(id);
+  const landed = findLandedSave(saves, held, server, isLocalId, pieceByPiece);
+  // Looked at whole only, a copy that is not a save of this page's may still
+  // hold one beside someone else's work: that is for the rebase to look for.
+  if (landed === null && !pieceByPiece) return false;
+  unheardSaves().forget();
+  if (landed === null) return false;
+  const answered = answeredDocument(landed, s.objects, held, server, isLocalId);
+  const idMap = landed.placed;
+  const dropped = new Set(answered.dropped.map((piece) => piece.id));
+  const named = (id: string): string => idMap.get(id) ?? id;
+  recordRenames(idMap);
+  const selection = useSelectionStore.getState();
+  if ([...selection.selectedIds].some((id) => idMap.has(id) || dropped.has(id))) {
+    selection.selectMultiple([...selection.selectedIds].filter((id) => !dropped.has(id)).map(named));
+  }
+  if (activeHistoryGesture !== null && gestureOwnsCurrentDocument()) {
+    const objectIds = new Map(activeHistoryGesture.objectIds);
+    for (const [original, current] of objectIds) objectIds.set(original, named(current));
+    for (const [localId, serverId] of idMap) objectIds.set(localId, serverId);
+    activeHistoryGesture = { ...activeHistoryGesture, objectIds };
+  }
+  useEditorStore.setState({
+    objects: answered.objects,
+    baseObjects: answered.base,
+    // A step that would put a dropped piece back would place it a second time.
+    history: forgetHistoryIds(remapHistoryIds(s.history, idMap), dropped),
+    selectedObjectId: s.selectedObjectId === null || dropped.has(s.selectedObjectId) ? null : named(s.selectedObjectId),
+  });
+  // The room drew each dropped piece as this person's unsaved placement: it goes.
+  if (answered.dropped.length > 0) liveHooks?.onLocalChange(answered.dropped, []);
+  liveHooks?.onSaved(landed.save.revision + 1, idMap);
+  return true;
+}
+
+/**
+ * The copy a save's lost answer was taken from (answerUnheardSave) is that
+ * save and nothing else: it is the version this document is now saved as.
+ * What the person did since stays, unsaved.
+ */
+function takeAnsweredCopy(theirs: configApi.Configuration): void {
+  const latest = useEditorStore.getState();
+  useEditorStore.setState({
+    configRevision: theirs.revision,
+    configName: theirs.name,
+    isDirty: changedBetween(latest.baseObjects, latest.objects).size > 0,
+    isSaving: false,
+    lastSavedAt: theirs.updatedAt === undefined ? new Date() : new Date(theirs.updatedAt),
+    ...standingRefusal(latest),
+    saveConflict: null,
+    reviewLockRefused: false,
+    ...workArrived(latest.leftBehind, theirs.id),
+  });
+  conflictServerCopy = null;
 }
 
 /** The undo label of work restored from this device. */
