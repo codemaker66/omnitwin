@@ -1858,8 +1858,9 @@ function RibbonBody({
   const showGrips = office !== null && writable && handles !== null && drag === null && keyboardDrag === null && pending === null;
   const canConfirmHold = office !== null && writable && self.kind === "hold" && !isDraft && pending === null && confirming === null && !countsConfirmed;
   // Confirming waits while a write is out, a booking move is untold or the bar
-  // is held for a read of the calendar, so it confirms the time it names.
-  const confirmWaits = work !== null || moveCheck !== null || held;
+  // is held for a read of the calendar, so it confirms the time it names. The
+  // read owed after an answer does not hold it: the answer told the time.
+  const confirmWaits = work !== null || (moveCheck !== null && moveCheck.tell.kind !== "answered") || held;
   const offeredUndo = notice?.kind === "moved" ? notice.undo : null;
   const pendingRange = pending === null ? "" : rangeLabel(Date.parse(pending.startsAt), Date.parse(pending.endsAt), timeZone);
   return (
