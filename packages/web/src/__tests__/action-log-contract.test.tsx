@@ -451,7 +451,13 @@ async function restoreKeptWork(ledger: NoteLedger): Promise<void> {
 
   configurations.authBatchSave.mockResolvedValue({ objects: [server, wirePiece("00000000-0000-4000-8000-0000000000d2", 3, PIECE_NOTE)], revision: 3 });
   await useEditorStore.getState().saveToServer(true);
-  await flushOpenLog();
+  // The save sends the restore itself. Another flush beside it would send the
+  // same action again, and what is sent is counted.
+  await vi.waitFor(() => {
+    const { entries, sentCount } = useActionLogStore.getState();
+    expect(sentCount).toBeGreaterThan(0);
+    expect(sentCount).toBe(entries.length);
+  });
   useAuthStore.getState().setUser(null);
 }
 
