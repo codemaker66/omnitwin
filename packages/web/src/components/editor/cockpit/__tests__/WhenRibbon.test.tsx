@@ -1056,15 +1056,32 @@ describe("WhenRibbon phase markers on an event the product made", () => {
   });
 
   it("a move over only a phase this booking does not show writes nothing and says only that the phases could not be saved", async () => {
-    // The arrival is placed in another room: the Live marker stands for nothing this booking may write.
+    // The arrival is placed in another room, where the event has a live booking: the Live marker stands for
+    // nothing this booking may write.
     const phases = apiDefaultPhases(EVENT).map((phase) =>
       (phase.templateKey === "arrival" ? { ...phase, spaceId: OTHER_ROOM, startsAt: atEvening(60), durationMinutes: 30 } : phase));
     serve(phases);
+    getCalendarMock.mockResolvedValue(calendarFixture([
+      bookingAt(0, 300),
+      booking(OTHER_BOOKING, EVENING - 24 * 60 * MIN, EVENING - 24 * 60 * MIN + 180 * MIN, { eventId: EVENT, spaceId: OTHER_ROOM }),
+    ]));
     renderEvening(phases);
     await moveAndSave("live", "ArrowLeft");
     expect(moveMock).not.toHaveBeenCalled();
     expect(screen.getByRole("alert").textContent).toBe(NOT_SAVED);
     expect(legend()).toBe(DEFAULT_LEGEND);
+  });
+
+  it("an arrival left in a room where the event no longer has a live booking (its option there given up) is set again by its own marker, into this booking's room", async () => {
+    const phases = apiDefaultPhases(EVENT).map((phase) =>
+      (phase.templateKey === "arrival" ? { ...phase, spaceId: OTHER_ROOM, startsAt: atEvening(60), durationMinutes: 30 } : phase));
+    serve(phases);
+    renderEvening(phases);
+    expect(await screen.findByTestId("when-ribbon-grip-live")).toBeTruthy();
+    await moveAndSave("live", "ArrowLeft");
+    expect(moveMock).toHaveBeenCalledTimes(1);
+    expect(sentChanges().map(([id, write]) => [id, write.spaceId])).toEqual([[ARRIVAL_ID, ROOM]]);
+    expect(screen.getByText("Phases saved.")).toBeTruthy();
   });
 
   // --- how a save ends ------------------------------------------------------------

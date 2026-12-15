@@ -529,11 +529,13 @@ const RIBBON_HANDLE_PHASE_NAMES: Readonly<Record<RibbonHandleKey, readonly strin
  *    sharing time with it; a booking made shorter can leave a saved phase
  *    sticking out): the markers show its edges that lie inside the booking,
  *    and a move of its own marker writes it to the span the markers then show;
- *  - "left": a keyed phase (one per event, so it can never be made again),
- *    timed in this room or in none, that no live booking of the event holds:
- *    left behind when its booking was cut short or moved away. The markers
- *    stand on the defaults, and a move of its own marker writes it;
- *  - "kept": placed in another room; or unreadable; or timed where this
+ *  - "left": a keyed phase (one per event, so it can never be made again)
+ *    that no live booking of the event holds: timed in this room or in none,
+ *    left behind when its booking was cut short or moved away; or in a room
+ *    where the event has no live booking left. The markers stand on the
+ *    defaults, and a move of its own marker writes it, into this room;
+ *  - "kept": a keyed phase in another room where the event has a live
+ *    booking, or a key-less one in another room; or unreadable; or timed where this
  *    booking does not hold it and it is key-less (a Setup is a room's own) or
  *    another live booking of the event holds it. Never written from here: the
  *    person cannot have meant to change a time the markers do not show. */
@@ -562,7 +564,13 @@ function elsewhere(phase: RibbonPhaseInput, booking: BookingSpan): boolean {
 }
 
 function standing(phase: RibbonPhaseInput, booking: BookingSpan, others: readonly BookingSpan[], keyed: boolean): OwnedPhase {
-  if (elsewhere(phase, booking)) return { phase, state: "kept", span: null };
+  // A phase in another room is that room's while the event has a live booking
+  // there, at whatever hours, and a key-less Setup always is. A keyed phase in
+  // a room the event no longer holds (an option given up) was left there: its
+  // own marker writes it, into this booking's room.
+  if (elsewhere(phase, booking) && (!keyed || others.some((other) => other.spaceId === phase.spaceId))) {
+    return { phase, state: "kept", span: null };
+  }
   if (phase.startsAt === null) return { phase, state: "untimed", span: null };
   const span = storedSpan(phase);
   if (span === null) return { phase, state: "kept", span: null };

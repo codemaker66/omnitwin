@@ -361,6 +361,50 @@ describe.skipIf(target === undefined)("a marker move is saved whole or not at al
     expect(await placements(f.eventId)).toEqual(before);
   });
 
+  /** An option of the event in the Saloon, 12:00 to 15:00, with the arrival set on it (Doors moved on its bar). */
+  async function arrivalOnASaloonOption(f: Fixture) {
+    const [option] = await insertBoundBookings(db, [{
+      venueId: f.venueId, spaceId: f.saloon, kind: "hold", title: "TEST ONLY wedding lunch", eventType: "wedding", createdBy: f.adminId,
+      startsAt: new Date(at("12:00")), endsAt: new Date(at("15:00")), eventId: f.eventId,
+      decisionAt: new Date(at("09:00")), ownerUserId: f.adminId, nextAction: "Call back", nextActionDueAt: new Date(at("08:00")),
+    }]);
+    if (option === undefined || option.eventId !== f.eventId) throw new Error("The hold was not bound to the event");
+    await db.update(schema.eventPhases).set({ startsAt: new Date(at("12:30")), durationMinutes: 30, spaceId: f.saloon })
+      .where(eq(schema.eventPhases.id, f.arrival.id));
+    return option;
+  }
+
+  /** Doors on the Hall booking's bar, over the arrival the Saloon option left. */
+  function doorsOverTheSaloonArrival(f: Fixture) {
+    return {
+      booking: f.booking,
+      changes: [{ phaseId: f.arrival.id, before: { startsAt: at("12:30"), durationMinutes: 30, spaceId: f.saloon }, write: { startsAt: at("19:00"), durationMinutes: 30, spaceId: f.hall } }],
+    };
+  }
+
+  it("sets the arrival again from the booking that stays once the option it was set on is given up: saved in that booking's room, and the feed names the layout", async () => {
+    const f = await venueWithEvent();
+    const option = await arrivalOnASaloonOption(f);
+    expect((await transitionBookingCore(db, f.actor, option.id, { toState: "released" })).ok).toBe(true);
+    const feed = async () => db.select().from(schema.eventPlanChanges).where(eq(schema.eventPlanChanges.eventId, f.eventId));
+    const seen = new Set((await feed()).map((row) => row.id));
+    const response = await move(server, f.eventId, f.headers, doorsOverTheSaloonArrival(f));
+    expect(response.statusCode, response.body).toBe(200);
+    expect((await placements(f.eventId)).find((phase) => phase.id === f.arrival.id)).toMatchObject({ startsAt: at("19:00"), durationMinutes: 30, spaceId: f.hall });
+    const added = (await feed()).filter((row) => !seen.has(row.id));
+    expect(added).toHaveLength(1);
+    expect(added[0]?.affectedSurfaces).toContain("layout");
+  });
+
+  it("refuses the same move while the Saloon option still holds the arrival, and writes nothing", async () => {
+    const f = await venueWithEvent();
+    await arrivalOnASaloonOption(f);
+    const before = await placements(f.eventId);
+    const response = await move(server, f.eventId, f.headers, doorsOverTheSaloonArrival(f));
+    expect([response.statusCode, body(response).code]).toEqual([409, "EVENT_PHASE_OTHER_BOOKING"]);
+    expect(await placements(f.eventId)).toEqual(before);
+  });
+
   it("reads the booking's times as instants: the same start and end written another way name the booking as it stands", async () => {
     const f = await venueWithEvent();
     const response = await move(server, f.eventId, f.headers, doorsMove(f, {
