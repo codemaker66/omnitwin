@@ -1,13 +1,17 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { Action } from "@omnitwin/types";
-import { beginActionLogForConfig, closeLayout, placedObjectToEditor, useEditorStore, type EditorObject } from "../editor-store.js";
+import {
+  beginActionLogForConfig, closeLayout, editorToBatch, isEditorGestureActive, placedObjectToEditor, setEditorConflictPolicy, useEditorStore,
+  type EditorObject,
+} from "../editor-store.js";
 import { useActionLogStore } from "../action-log-store.js";
 import { useSelectionStore } from "../selection-store.js";
 import { applyDelta, replayActions, ReplayDeltaSchema, type ReplayObject } from "../../lib/action-log-replay.js";
 import { MAX_HISTORY_ENTRIES } from "../../lib/editor-history.js";
 import { getCatalogueItem } from "../../lib/catalogue.js";
 import type { AuditLogEntry } from "../../api/action-log.js";
-import { authBatchSave, type BatchObjectInput, type PlacedObject } from "../../api/configurations.js";
+import { ApiError } from "../../api/client.js";
+import { authBatchSave, getConfig, type BatchObjectInput, type Configuration, type PlacedObject } from "../../api/configurations.js";
 
 // ---------------------------------------------------------------------------
 // The change history, replayed, gives the layout on screen. Seeded sequences
@@ -20,19 +24,27 @@ import { authBatchSave, type BatchObjectInput, type PlacedObject } from "../../a
 // layout as it was opened, and must give the pieces as they stand.
 //
 // Most sequences have no one else in the layout and go through the
-// repository's own replay (replayActions). The rest have someone else change
-// a piece now and then; replayActions has no notion of another person, so
-// those replay each delta with the repository's applyDelta, the other
-// person's change applied where it came in the history's order, and the
-// replay's undo and redo stacks forget that piece as the planner's undo does:
-// written here from the rule itself, every step loses its part for the piece
-// and a step left with nothing goes.
+// repository's own replay (replayActions). The rest have a colleague change a
+// piece now and then: as a live move, as a save of theirs taken in, or as a
+// save of theirs that this planner's save meets and is laid over.
+// replayActions has no notion of another person, so those replay each delta
+// with the repository's applyDelta, the colleague's change applied where it
+// came in the history's order (the pieces it changed on screen), and the
+// replay's undo and redo stacks forget the pieces it took from this planner's
+// undo as the planner's undo does: written here from the rule itself, every
+// step loses its part for the piece and a step left with nothing goes.
+//
+// The last picture is not the only judge: a change that something later
+// covered could vanish unseen. Every entry must start where the history left
+// each piece it touches, and where a colleague's change came, the piece must
+// stand in the history as it stood on screen. The one exception is the
+// agreed one: a held drag's movement of a piece a colleague then moved is
+// not in the history; such partings are counted, not failed.
 //
 // Saves change no undo step: the same sequences without their saves give the
 // same timeline.
 // ---------------------------------------------------------------------------
 
-vi.mock("../../api/configuration-conflict.js", () => ({ parseRevisionConflict: vi.fn(() => null) }));
 vi.mock("../../api/configurations.js", async (importOriginal) => ({
   ...await importOriginal<typeof import("../../api/configurations.js")>(),
   getConfig: vi.fn(),
@@ -145,11 +157,20 @@ type Op =
   | { readonly kind: "redo" }
   | { readonly kind: "save" }
   | { readonly kind: "pause"; readonly ms: number }
-  | { readonly kind: "theirs"; readonly r: number; readonly x: number; readonly z: number };
+  | { readonly kind: "theirs"; readonly r: number; readonly x: number; readonly z: number; readonly how: Coming };
+
+/** How a colleague's change comes to this planner. */
+type Coming = "a live move" | "their save taken in" | "their save met by this planner's";
 
 /** One sequence, every choice drawn from its seed before it runs. */
 function script(seed: number, shared: boolean): readonly Op[] {
   const random = seeded(seed);
+  // A second stream, so that the choices below the first are as they were.
+  const aside = seeded(seed * 7919 + 17);
+  const coming = (): Coming => {
+    const roll = aside();
+    return roll < 0.4 ? "a live move" : roll < 0.7 ? "their save taken in" : "their save met by this planner's";
+  };
   const among = (choices: readonly number[]): number => choices[Math.floor(random() * choices.length)] ?? 0;
   const spot = (): number => Math.round(random() * 1600 - 800) / 100;
   const ops: Op[] = [];
@@ -174,21 +195,28 @@ function script(seed: number, shared: boolean): readonly Op[] {
     else if (roll < 0.81) ops.push({ kind: "redo" });
     else if (roll < 0.88) ops.push({ kind: "save" });
     else if (roll < 0.96 || !shared) ops.push({ kind: "pause", ms: among([100, 450, 790, 810, 1500]) });
-    else ops.push({ kind: "theirs", r: random(), x: spot(), z: spot() });
+    else ops.push({ kind: "theirs", r: random(), x: spot(), z: spot(), how: coming() });
   }
   return ops;
 }
 
-/** Someone else's change: the piece as they left it, and where it came in the history. */
-interface TheirChange {
+/** A colleague's change as this planner's editor took it in. */
+interface Outside {
+  /** How many entries the history held then. */
   readonly at: number;
-  readonly piece: ReplayObject;
+  /** A drag of this planner's was held. */
+  readonly held: boolean;
+  readonly how: Coming;
+  /** The pieces it changed on screen: as they stood before and after (null: not there). */
+  readonly moves: readonly { readonly id: string; readonly from: ReplayObject | null; readonly to: ReplayObject | null }[];
+  /** The pieces whose parts left this planner's undo, as they stand on screen after it. */
+  readonly forgotten: readonly { readonly id: string; readonly now: ReplayObject | null }[];
 }
 
 interface Run {
   readonly sent: readonly Action[];
   readonly onScreen: readonly EditorObject[];
-  readonly theirs: readonly TheirChange[];
+  readonly theirs: readonly Outside[];
   readonly timeline: unknown;
   /** The most steps the undo timeline held at once. */
   readonly peak: number;
@@ -197,8 +225,13 @@ interface Run {
 const pick = <T,>(items: readonly T[], r: number): T | undefined => items[Math.floor(r * items.length)];
 
 let sceneIds = 0;
+/** The colleague's save the next save of this planner's meets, and what a read of the layout gives. */
+let meeting: Configuration | null = null;
+let serverCopy: Configuration | null = null;
 
 async function run(ops: readonly Op[], options: { readonly saves: boolean }): Promise<Run> {
+  meeting = null;
+  serverCopy = null;
   store().reset();
   useSelectionStore.getState().clearSelection();
   useActionLogStore.getState().reset();
@@ -206,20 +239,54 @@ async function run(ops: readonly Op[], options: { readonly saves: boolean }): Pr
   useEditorStore.setState({ configId: LAYOUT, configRevision: 3, isPublicPreview: false, objects: opened, baseObjects: opened,
     history: { past: [], future: [] }, selectedObjectId: null, isDirty: false });
   beginActionLogForConfig(LAYOUT);
-  const theirs: TheirChange[] = [];
+  const theirs: Outside[] = [];
   const wait = async (ms: number): Promise<void> => { await vi.advanceTimersByTimeAsync(ms); };
   const save = async (): Promise<void> => { if (options.saves) await store().saveToServer(true); };
   const present = (): readonly EditorObject[] => store().objects;
-  /** Someone else saves this piece where they put it, and this planner's editor yields it to them. */
+  const screen = (): Map<string, ReplayObject> => new Map(present().map((object) => [object.id, { ...object }]));
+  /** Records a colleague's change: what it did on screen and what it took from this planner's undo. */
+  const record = (how: Coming, before: ReadonlyMap<string, ReplayObject>, forgotten: readonly string[], held: boolean): void => {
+    const after = screen();
+    const ids = [...new Set([...before.keys(), ...after.keys()])];
+    const moves = ids
+      .filter((id) => firstDifference(plain(before.get(id) ?? null), plain(after.get(id) ?? null), "") !== null)
+      .map((id) => ({ id, from: before.get(id) ?? null, to: after.get(id) ?? null }));
+    theirs.push({ at: useActionLogStore.getState().entries.length, held, how, moves,
+      forgotten: forgotten.map((id) => ({ id, now: after.get(id) ?? null })) });
+  };
+  /** A colleague moves this piece live, and this planner's editor yields it to them. */
   const theirChange = (id: string, x: number, z: number): boolean => {
     const confirmed = store().baseObjects;
     const piece = confirmed.find((object) => object.id === id);
     if (piece === undefined) return false;
-    const changed: EditorObject = { ...piece, positionX: x, positionZ: z };
-    useEditorStore.setState({ baseObjects: confirmed.map((object) => (object.id === id ? changed : object)) });
+    const held = isEditorGestureActive();
+    const before = screen();
+    useEditorStore.setState({ baseObjects: confirmed.map((object) => (object.id === id ? { ...piece, positionX: x, positionZ: z } : object)) });
     store().yieldObjectsToRemote([id]);
-    theirs.push({ at: useActionLogStore.getState().entries.length, piece: { ...changed } });
+    record("a live move", before, [id], held);
     return true;
+  };
+  /** A colleague saves this piece where they put it; this planner's editor takes their copy in, or meets it with a save. */
+  const colleagueSaves = async (id: string, x: number, z: number, how: Coming): Promise<void> => {
+    const base = store().baseObjects;
+    if (!base.some((object) => object.id === id)) return;
+    const copy: Configuration = { id: LAYOUT, spaceId: "00000000-0000-4000-8000-000000000051", venueId: "00000000-0000-4000-8000-0000000000a1",
+      userId: null, name: "Dinner", isPublicPreview: false, revision: (store().configRevision ?? 3) + 1,
+      objects: base.map((object) => toPlaced(editorToBatch(object.id === id ? { ...object, positionX: x, positionZ: z } : object), object.id)) };
+    const theirCopy = new Map((copy.objects ?? []).map((wired) => [wired.id, placedObjectToEditor(wired)]));
+    const forgotten = base.filter((object) => firstDifference(plain(object), plain(theirCopy.get(object.id) ?? null), "") !== null).map((object) => object.id);
+    const before = screen();
+    const meets = how === "their save met by this planner's" && options.saves && store().isDirty;
+    if (meets) {
+      serverCopy = copy;
+      meeting = copy;
+      await store().saveToServer(true);
+      meeting = null;
+    } else {
+      const outcome = store().adoptServerConfiguration(copy);
+      if (outcome.status !== "adopted" && outcome.status !== "rebased") return;
+    }
+    record(meets ? how : "their save taken in", before, forgotten, false);
   };
   /** Two pieces side by side in the layout, as a table and its chair are moved together. */
   const pair = (r: number): readonly string[] => {
@@ -314,7 +381,9 @@ async function run(ops: readonly Op[], options: { readonly saves: boolean }): Pr
       case "pause": await wait(op.ms); break;
       case "theirs": {
         const piece = pick(store().baseObjects, op.r);
-        if (piece !== undefined) theirChange(piece.id, op.x, op.z);
+        if (piece === undefined) break;
+        if (op.how === "a live move") theirChange(piece.id, op.x, op.z);
+        else await colleagueSaves(piece.id, op.x, op.z, op.how);
         break;
       }
     }
@@ -376,18 +445,68 @@ function forgetPiece(steps: readonly Step[], id: string): Step[] {
     .filter((step) => !(holdsNothing(step.payload) && holdsNothing(step.inverse)));
 }
 
-/** The history replayed with someone else's changes where they came in. */
-function replayShared(sent: readonly Action[], theirs: readonly TheirChange[], opened: readonly ReplayObject[]): { objects: readonly ReplayObject[]; issues: string[] } {
+/** A chain that breaks: an entry, or a colleague's change, finds a piece not where the history left it. */
+interface Break {
+  readonly cause: string;
+  readonly detail: string;
+  /** Inside a held drag: the agreed limit, counted and not failed. */
+  readonly held: boolean;
+}
+
+/**
+ * The history replayed, a colleague's changes where they came in, checking
+ * every link: each entry starts where the history left each piece it touches,
+ * and where a colleague's change came, each piece stands in the history as it
+ * stood on screen.
+ */
+function walk(sent: readonly Action[], theirs: readonly Outside[], opened: readonly ReplayObject[]): { objects: readonly ReplayObject[]; issues: string[]; breaks: Break[] } {
   const issues: string[] = [];
+  const breaks: Break[] = [];
   let objects: readonly ReplayObject[] = [...opened];
   let undo: Step[] = [];
   let redo: Step[] = [];
+  const find = (id: string): ReplayObject | undefined => objects.find((object) => object.id === id);
+  const check = (ordinal: number, delta: Delta): void => {
+    for (const patch of delta.updated) {
+      const now = find(patch.id);
+      if (now === undefined) continue;
+      const difference = firstDifference(plain(Object.fromEntries(Object.keys(patch.before).map((key) => [key, now[key]]))), plain(patch.before), "");
+      if (difference !== null) {
+        breaks.push({ cause: `an entry starts where the history did not leave the piece: ${difference.path}`, held: false,
+          detail: `entry ${String(ordinal)}: ${patch.id} ${difference.path} stood at ${shown(difference.a)}, the entry starts from ${shown(difference.b)}` });
+      }
+    }
+    for (const removal of delta.removed) {
+      const now = find(removal.object.id);
+      const difference = now === undefined ? null : firstDifference(plain(now), plain(removal.object), "");
+      if (difference !== null) {
+        breaks.push({ cause: `an entry removes a piece not as the history left it: ${difference.path}`, held: false,
+          detail: `entry ${String(ordinal)}: ${removal.object.id} ${difference.path} stood at ${shown(difference.a)}, removed at ${shown(difference.b)}` });
+      }
+    }
+  };
   const theirsAt = (at: number): void => {
     for (const change of theirs.filter((candidate) => candidate.at === at)) {
-      const id = change.piece.id;
-      objects = objects.some((object) => object.id === id) ? objects.map((object) => (object.id === id ? change.piece : object)) : [...objects, change.piece];
-      undo = forgetPiece(undo, id);
-      redo = forgetPiece(redo, id);
+      for (const move of change.moves) {
+        const now = find(move.id);
+        const difference = move.from === null ? null : firstDifference(plain(now ?? null), plain(move.from), "");
+        if (difference !== null) {
+          breaks.push({ cause: `${change.how}: what it replaced on screen is not in the history: ${difference.path}`, held: change.held,
+            detail: `${move.id} ${difference.path} stood in the history at ${shown(difference.a)}, on screen at ${shown(difference.b)}` });
+        }
+        const rest = objects.filter((object) => object.id !== move.id);
+        objects = move.to === null ? rest : now === undefined ? [...rest, move.to] : objects.map((object) => (object.id === move.id ? move.to ?? object : object));
+      }
+      for (const piece of change.forgotten) {
+        const now = find(piece.id);
+        const difference = firstDifference(plain(now ?? null), plain(piece.now), "");
+        if (difference !== null) {
+          breaks.push({ cause: `${change.how}: a change of this planner's that stays on screen is not in the history: ${difference.path}`, held: change.held,
+            detail: `${piece.id} ${difference.path} stands in the history at ${shown(difference.a)}, on screen at ${shown(difference.b)}` });
+        }
+        undo = forgetPiece(undo, piece.id);
+        redo = forgetPiece(redo, piece.id);
+      }
     }
   };
   sent.forEach((action, index) => {
@@ -396,22 +515,25 @@ function replayShared(sent: readonly Action[], theirs: readonly TheirChange[], o
     if (action.intent === "history.undo") {
       const step = undo.pop();
       if (step === undefined) { issues.push(`${String(ordinal)}: an undo with nothing to undo`); return; }
+      check(ordinal, step.inverse);
       objects = applyDelta(objects, step.inverse, ordinal, issues);
       redo.push(step);
     } else if (action.intent === "history.redo") {
       const step = redo.pop();
       if (step === undefined) { issues.push(`${String(ordinal)}: a redo with nothing to redo`); return; }
+      check(ordinal, step.payload);
       objects = applyDelta(objects, step.payload, ordinal, issues);
       undo.push(step);
     } else if (action.intent.startsWith("object.")) {
       const step = { payload: ReplayDeltaSchema.parse(action.payload), inverse: ReplayDeltaSchema.parse(action.inverse) };
+      check(ordinal, step.payload);
       objects = applyDelta(objects, step.payload, ordinal, issues);
       undo.push(step);
       redo = [];
     }
   });
   theirsAt(sent.length);
-  return { objects, issues };
+  return { objects, issues, breaks };
 }
 
 interface Parting {
@@ -486,7 +608,16 @@ function byCause(failures: readonly { readonly causes: readonly string[] }[]): R
 beforeAll(() => {
   vi.useFakeTimers();
   vi.setSystemTime(new Date("2026-12-15T10:00:00.000Z"));
+  // A save that meets a colleague's is laid over it, as in the live room.
+  setEditorConflictPolicy("rebase");
+  vi.mocked(getConfig).mockImplementation(() => (serverCopy === null ? Promise.reject(new Error("no copy")) : Promise.resolve(serverCopy)));
   vi.mocked(authBatchSave).mockImplementation((_layout, batch, expectedRevision) => {
+    if (meeting !== null) {
+      const theirs = meeting;
+      meeting = null;
+      return Promise.reject(new ApiError(409, "Layout changed on the server.", "REVISION_CONFLICT",
+        { expectedRevision, currentRevision: theirs.revision, changedBy: null, changedAt: null }));
+    }
     const local = store().objects.filter((object) => object.id.startsWith("local-")).map((object) => object.id);
     let inserted = 0;
     const newId = (): string => (SERVER_ASSIGNS_IDS
@@ -500,6 +631,7 @@ beforeAll(() => {
 });
 
 afterAll(() => {
+  setEditorConflictPolicy("report");
   vi.useRealTimers();
 });
 
@@ -510,6 +642,7 @@ describe("the change history, replayed, gives the layout on screen", () => {
     let steps = 0;
     let actions = 0;
     let pastTheCap = 0;
+    let insideHeldDrags = 0;
     const sequences = [
       ...seedsOf(ALONE, ALONE_KEPT, 1).map((seed) => ({ seed, shared: false })),
       ...seedsOf(SHARED, SHARED_KEPT, ALONE + 1).map((seed) => ({ seed, shared: true })),
@@ -520,8 +653,13 @@ describe("the change history, replayed, gives the layout on screen", () => {
       const outcome = await run(ops, { saves: true });
       actions += outcome.sent.length;
       if (outcome.peak >= MAX_HISTORY_ENTRIES) pastTheCap += 1;
-      const replayed = shared ? replayShared(outcome.sent, outcome.theirs, opened) : replayActions(asAudit(outcome.sent), opened);
-      const parted = partings(replayed.objects, outcome.onScreen, replayed.issues);
+      const walked = walk(outcome.sent, outcome.theirs, opened);
+      const replayed = shared ? walked : replayActions(asAudit(outcome.sent), opened);
+      const parted = [
+        ...partings(replayed.objects, outcome.onScreen, replayed.issues),
+        ...walked.breaks.filter((link) => !link.held).map((link) => ({ cause: link.cause, detail: link.detail })),
+      ];
+      insideHeldDrags += walked.breaks.filter((link) => link.held).length;
       const first = parted[0];
       if (first !== undefined) failures.push({ seed, shared, causes: parted.map((parting) => parting.cause), first: first.detail });
     }
@@ -530,7 +668,8 @@ describe("the change history, replayed, gives the layout on screen", () => {
     console.log(`replayed ${String(ALONE + SHARED)} sequences (${String(ALONE)} alone, ${String(SHARED)} with someone else), `
       + `${String(steps)} steps, ${String(actions)} actions sent; failed ${String(failures.length)} (${String(alone)} alone, `
       + `${String(failures.length - alone)} with someone else); ${String(pastTheCap)} reached the undo timeline's cap of ${String(MAX_HISTORY_ENTRIES)} steps`);
-    console.log(`sequences per way the replay parts from the screen: ${JSON.stringify(causes)}`);
+    console.log(`sequences per way the history parts from the screen: ${JSON.stringify(causes)}; `
+      + `${String(insideHeldDrags)} pieces moved by a colleague inside a held drag, the agreed limit, counted and not failed`);
     expect({
       causes,
       failures: failures.map((failure) => `seed ${String(failure.seed)} (${failure.shared ? "with someone else" : "alone"}): ${failure.first}`),

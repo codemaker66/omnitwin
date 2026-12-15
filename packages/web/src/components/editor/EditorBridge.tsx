@@ -477,11 +477,15 @@ export function leaveLosesWork(state: Pick<ReturnType<typeof useEditorStore.getS
 
 /** Listen for the page hiding, closing and unloading. Returns the unsubscribe. */
 export function watchPlannerPageLeave(): () => void {
+  // The open step of the change history is closed first, so the save made
+  // now carries it: its answer sends the history with the rest.
   const onVisibility = (): void => {
-    if (document.visibilityState === "hidden") saveAsPageLeaves();
+    if (document.visibilityState === "hidden") {
+      sendHistoryAsPageGoes();
+      saveAsPageLeaves();
+    }
   };
-  // Going, not only out of sight: the open step of the change history goes too.
-  const onPageHide = (): void => { saveAsPageLeaves(); sendHistoryAsPageGoes(); };
+  const onPageHide = (): void => { sendHistoryAsPageGoes(); saveAsPageLeaves(); };
   const onBeforeUnload = (event: BeforeUnloadEvent): void => {
     if (leaveLosesWork(useEditorStore.getState())) event.preventDefault();
   };

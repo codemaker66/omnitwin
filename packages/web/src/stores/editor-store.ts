@@ -806,8 +806,9 @@ function settleWhenStepCanNoLongerChange(): void {
  * (as it would after the window anyway), and the step is sealed into the
  * layout's own log, never another layout's. When nothing is unsaved and no
  * save is in flight, the layout the server holds is the one on screen, and
- * the log's unsent tail goes now, anchored to that revision. Otherwise the
- * save that carries the change sends it.
+ * the log's unsent tail goes now, anchored to that revision, by the route a
+ * save of this layout takes (staff on a guest's draft included). Otherwise
+ * the answer to the save that carries the change sends it.
  */
 function closeAndSendOpenStep(): void {
   interactionEpoch++;
@@ -815,32 +816,39 @@ function closeAndSendOpenStep(): void {
   if (useActionLogStore.getState().configId !== s.configId) return;
   actionEmitter.flush(s.history);
   const log = useActionLogStore.getState();
-  if (s.configRevision !== null && !s.isPublicPreview && !s.isDirty && !s.isSaving && log.sentCount < log.entries.length) {
+  if (s.configRevision !== null && usesSignedInRoutes(s, useAuthStore.getState().isAuthenticated)
+    && !s.isDirty && !s.isSaving && log.sentCount < log.entries.length) {
     flushActionLogToServer(s.configRevision);
   }
 }
 
 /**
  * The timeline without its steps' parts for pieces someone else has changed
- * (forgetHistoryIds). Every step beneath the open one is sent already. The
- * open step is sent first when it can no longer change, and also when it is
- * about to go entirely, since nothing can fold into a step that is gone.
- * Otherwise it stays open with what is left of it, and is sent once it can
- * no longer change.
+ * (forgetHistoryIds). Every step beneath the top one is sent already.
  *
- * So the change history does not hold a movement made inside a step still
- * open when someone else changed that piece: their change replaced it on
- * screen, and sending it would split one undo step into two entries, or
- * lose what the step gains afterwards.
+ * When the top step loses any part, it is sent whole first and the interaction
+ * closes, so nothing folds into it, or into the step beneath if it goes. Their
+ * change does not always replace this planner's: when their save is taken in
+ * or met, a piece this planner changed later keeps this planner's value on
+ * screen and is saved (the later write; lib/layout-live rebaseOntoServer), so
+ * its part must reach the history.
+ *
+ * The one exception is a held pointer drag. Saves and taken-in copies wait for
+ * it to end, so only a live move of theirs reaches it, and that replaces the
+ * piece on screen. The drag's step stays open without that piece and is sent
+ * once it can no longer change. So the change history does not hold the
+ * drag's movement of a piece someone else then moved: sending it would split
+ * one undo step into two entries, or lose what the drag did afterwards.
  */
 function forgettingSteps(history: EditorHistory<EditorObject>, ids: ReadonlySet<string>): EditorHistory<EditorObject> {
   const next = forgetHistoryIds(history, ids);
   const top = history.past.at(-1);
-  const goes = top !== undefined && !next.past.some((entry) => entry.seq === top.seq);
-  if (goes) {
+  const touched = top !== undefined && (gestureOwnsCurrentDocument()
+    ? !next.past.some((entry) => entry.seq === top.seq)
+    : next.past.at(-1) !== top);
+  if (touched) {
     actionEmitter.flush(history);
-    // The step beneath, already sent, is the top again: the interaction
-    // closes, so nothing folds into it (as when a step cancels itself out).
+    // Nothing may fold into a step already sent (as when a step cancels itself out).
     closeTheInteraction();
   } else {
     actionEmitter.settle(history, openStepCanStillChange(history));
@@ -2980,10 +2988,17 @@ export function closeLayout(): void {
   state.reset();
 }
 
-/** The page is going: its open step takes nothing more and is sealed into
- *  the change history, and the log's unsent tail goes now if nothing is
- *  unsaved (otherwise the save sent as the page goes carries it). A held
- *  gesture is left to its own end, as the save is. */
+/**
+ * The page is going out of sight or away: its open step takes nothing more and
+ * is sealed into the change history, before the save made then, so the answer
+ * to that save sends it with the rest. When nothing is unsaved the log's
+ * unsent tail goes now. A held gesture is left to its own end, as the save is.
+ *
+ * A limit: what was changed in the seconds before a tab closes, and not yet
+ * saved, is saved by the closing request but not recorded. The history goes
+ * only once that save is answered, which a closed page never hears, its own
+ * request does not outlive the page, and nothing keeps it on this device.
+ */
 export function sendHistoryAsPageGoes(): void {
   if (useEditorStore.getState().configId === null || gestureOwnsCurrentDocument()) return;
   stopSettling();

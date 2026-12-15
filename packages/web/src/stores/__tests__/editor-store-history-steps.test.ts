@@ -1,8 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { beginActionLogForConfig, placedObjectToEditor, sendHistoryAsPageGoes, useEditorStore } from "../editor-store.js";
+import { beginActionLogForConfig, placedObjectToEditor, sendHistoryAsPageGoes, setEditorConflictPolicy, useEditorStore } from "../editor-store.js";
 import { useActionLogStore } from "../action-log-store.js";
+import { resetActionLogSyncForTests } from "../action-log-sync.js";
 import { useSelectionStore } from "../selection-store.js";
-import type { PlacedObject } from "../../api/configurations.js";
+import { useAuthStore } from "../auth-store.js";
+import { watchPlannerPageLeave } from "../../components/editor/EditorBridge.js";
+import { ApiError } from "../../api/client.js";
+import { authBatchSave, getConfig, type BatchObjectInput, type Configuration, type PlacedObject } from "../../api/configurations.js";
 import { postActionBatch } from "../../api/action-log.js";
 import { applyDelta, ReplayDeltaSchema, type ReplayObject } from "../../lib/action-log-replay.js";
 
@@ -14,7 +18,6 @@ import { applyDelta, ReplayDeltaSchema, type ReplayObject } from "../../lib/acti
 // sent before it is dropped for someone else's change.
 // ---------------------------------------------------------------------------
 
-vi.mock("../../api/configuration-conflict.js", () => ({ parseRevisionConflict: vi.fn(() => null) }));
 vi.mock("../../api/configurations.js", async (importOriginal) => ({
   ...await importOriginal<typeof import("../../api/configurations.js")>(),
   getConfig: vi.fn(),
@@ -104,6 +107,8 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  setEditorConflictPolicy("report");
+  useAuthStore.getState().setUser(null);
   vi.useRealTimers();
 });
 
@@ -372,5 +377,160 @@ describe("a change reaches the server without waiting for a save that may never 
     store().endHistoryGesture(drag);
     expect(kinds()).toEqual(["object.update"]);
     expect(valuesSent("positionX")).toEqual([3]);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Beside a colleague. Their save can reach this planner's open step: taken in
+// as a newer copy, met by this planner's own save, or as a live move. When no
+// drag is held, the step that loses a piece to them is sent whole first, and
+// nothing folds into it afterwards.
+// ---------------------------------------------------------------------------
+
+const VENUE = "00000000-0000-4000-8000-0000000000a1";
+const SPACE = "00000000-0000-4000-8000-000000000051";
+const NAMES: Readonly<Record<string, string>> = { [FIRST]: "first", [SECOND]: "second" };
+
+/** The layout as the server holds it at a revision. */
+function copyOf(revision: number, pieces: readonly PlacedObject[]): Configuration {
+  return { id: LAYOUT, spaceId: SPACE, venueId: VENUE, userId: null, name: "Dinner", isPublicPreview: false, revision, objects: [...pieces] };
+}
+
+/** What a server answers a save with: the pieces as they were sent. */
+function echo(batch: readonly BatchObjectInput[]): PlacedObject[] {
+  return batch.map((sent) => ({ id: sent.id ?? "unnamed", configurationId: LAYOUT, assetDefinitionId: sent.assetDefinitionId,
+    positionX: String(sent.positionX), positionY: String(sent.positionY), positionZ: String(sent.positionZ), rotationX: String(sent.rotationX),
+    rotationY: String(sent.rotationY), rotationZ: String(sent.rotationZ), scale: String(sent.scale), sortOrder: sent.sortOrder,
+    metadata: sent.metadata ?? null }));
+}
+
+/** Every move along the hall the history holds, in order. */
+function movesSaid(): readonly string[] {
+  return useActionLogStore.getState().entries.flatMap((entry) =>
+    ((entry.payload as { updated?: readonly { id: string; after: Record<string, unknown> }[] } | null)?.updated ?? [])
+      .flatMap((patch) => ("positionX" in patch.after ? [`${NAMES[patch.id] ?? patch.id} to ${String(patch.after["positionX"])}`] : [])));
+}
+
+/** Where each piece stands in what a save sent. */
+function sentPositions(batch: readonly BatchObjectInput[]): readonly string[] {
+  return batch.map((sent) => `${NAMES[sent.id ?? ""] ?? String(sent.id)} at ${String(sent.positionX)}`);
+}
+
+const save = vi.mocked(authBatchSave);
+const xOf = (id: string): number | undefined => store().objects.find((object) => object.id === id)?.positionX;
+
+describe("a nudge of two tables while a colleague moves one of them", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    resetActionLogSyncForTests();
+    save.mockReset();
+    save.mockImplementation((_layout, batch, expected) => Promise.resolve({ revision: expected + 1, objects: echo(batch) }));
+  });
+
+  it("is in the history whole when the colleague's earlier save is taken in and this nudge stays", async () => {
+    open([wire(FIRST, 1, ""), wire(SECOND, 4, "")]);
+    store().moveObjectsByDelta(new Set([FIRST, SECOND]), 0.5, 0);
+    await vi.advanceTimersByTimeAsync(200);
+    expect(store().adoptServerConfiguration(copyOf(4, [wire(FIRST, 1.25, ""), wire(SECOND, 4, "")])).status).toBe("rebased");
+
+    // The screen: this planner moved the first table last, so it stays where they put it.
+    expect([xOf(FIRST), xOf(SECOND)]).toEqual([1.5, 4.5]);
+    // The history: the nudge, whole, sent as the colleague's copy was taken in.
+    expect(movesSaid()).toEqual(["first to 1.5", "second to 4.5"]);
+    // The saved layout: the next save sends the first table where this planner put it.
+    expect(await store().saveToServer(true)).toBe(true);
+    expect(sentPositions(save.mock.calls.at(-1)?.[1] ?? [])).toEqual(["first at 1.5", "second at 4.5"]);
+    await vi.advanceTimersByTimeAsync(900);
+    expect(movesSaid()).toEqual(["first to 1.5", "second to 4.5"]);
+  });
+
+  it("is in the history whole when this planner's save meets the colleague's and is laid over it", async () => {
+    setEditorConflictPolicy("rebase");
+    open([wire(FIRST, 1, ""), wire(SECOND, 4, "")]);
+    let refused = false;
+    save.mockImplementation((_layout, batch, expected) => {
+      if (refused) return Promise.resolve({ revision: expected + 1, objects: echo(batch) });
+      refused = true;
+      return Promise.reject(new ApiError(409, "Layout changed on the server.", "REVISION_CONFLICT",
+        { expectedRevision: expected, currentRevision: 4, changedBy: null, changedAt: null }));
+    });
+    vi.mocked(getConfig).mockResolvedValue(copyOf(4, [wire(FIRST, 1.25, ""), wire(SECOND, 4, "")]));
+    store().moveObjectsByDelta(new Set([FIRST, SECOND]), 0.5, 0);
+    await vi.advanceTimersByTimeAsync(400);
+    expect(await store().saveToServer(true)).toBe(true);
+
+    // The saved layout: the second save, laid over theirs, holds this planner's nudge.
+    expect(save).toHaveBeenCalledTimes(2);
+    expect(sentPositions(save.mock.calls[1]?.[1] ?? [])).toEqual(["first at 1.5", "second at 4.5"]);
+    expect(store().configRevision).toBe(5);
+    // The screen: the same.
+    expect([xOf(FIRST), xOf(SECOND)]).toEqual([1.5, 4.5]);
+    // The history: the nudge, whole.
+    await vi.advanceTimersByTimeAsync(900);
+    expect(movesSaid()).toEqual(["first to 1.5", "second to 4.5"]);
+  });
+
+  it("is in the history whole before the colleague's live move of one of them replaces it", async () => {
+    open([wire(FIRST, 1, ""), wire(SECOND, 4, "")]);
+    store().moveObjectsByDelta(new Set([FIRST, SECOND]), 0.5, 0);
+    await vi.advanceTimersByTimeAsync(200);
+    const confirmed = store().baseObjects.find((object) => object.id === FIRST);
+    if (confirmed === undefined) throw new Error("no confirmed copy");
+    useEditorStore.setState({ baseObjects: store().baseObjects.map((object) => (object.id === FIRST ? { ...confirmed, positionX: -3 } : object)) });
+    store().yieldObjectsToRemote([FIRST]);
+
+    // The screen: the first table where the colleague put it, the second where this planner did.
+    expect([xOf(FIRST), xOf(SECOND)]).toEqual([-3, 4.5]);
+    // The history: this planner's nudge, whole, before their move (which is theirs to record).
+    expect(movesSaid()).toEqual(["first to 1.5", "second to 4.5"]);
+    // The saved layout: the next save sends the colleague's place for the first table.
+    expect(await store().saveToServer(true)).toBe(true);
+    expect(sentPositions(save.mock.calls.at(-1)?.[1] ?? [])).toEqual(["first at -3", "second at 4.5"]);
+    // Nothing more folds into the nudge.
+    store().updateObject(SECOND, { positionX: 5 });
+    expect(store().history.past).toHaveLength(2);
+  });
+});
+
+describe("leaving the page and saving for a guest", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    resetActionLogSyncForTests();
+    save.mockReset();
+    save.mockImplementation((_layout, batch, expected) => Promise.resolve({ revision: expected + 1, objects: echo(batch) }));
+  });
+
+  it("sends the last nudge with the answer to the save made as the page hides", async () => {
+    let visibility: DocumentVisibilityState = "visible";
+    Object.defineProperty(document, "visibilityState", { configurable: true, get: () => visibility });
+    open([wire(FIRST, 1, ""), wire(SECOND, 4, "")]);
+    const stop = watchPlannerPageLeave();
+    try {
+      store().updateObject(FIRST, { positionX: 2 });
+      await vi.advanceTimersByTimeAsync(500);
+      visibility = "hidden";
+      document.dispatchEvent(new Event("visibilitychange"));
+      await vi.advanceTimersByTimeAsync(20);
+      expect(save).toHaveBeenCalledTimes(1);
+      expect(post).toHaveBeenCalledTimes(1);
+      expect(post.mock.calls[0]?.[1].revision).toBe(4);
+      expect(movesSaid()).toEqual(["first to 2"]);
+    } finally {
+      stop();
+      visibility = "visible";
+    }
+  });
+
+  it("sends the last edit of venue staff on a guest's draft, saved while it could still change", async () => {
+    useAuthStore.getState().setUser({ id: "user-staff", email: "staff@example.test", role: "staff", platformRole: "none", venueId: VENUE, name: "Staff" });
+    open([wire(FIRST, 1, ""), wire(SECOND, 4, "")]);
+    useEditorStore.setState({ venueId: VENUE, isPublicPreview: true, notesIncluded: true });
+    store().updateObject(FIRST, { positionX: 2 });
+    await vi.advanceTimersByTimeAsync(400);
+    expect(await store().saveToServer(true)).toBe(true);
+    expect(save).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(movesSaid()).toEqual(["first to 2"]);
+    expect(post).toHaveBeenCalledTimes(1);
   });
 });
