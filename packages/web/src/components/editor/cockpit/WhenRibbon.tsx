@@ -35,7 +35,7 @@ import {
   widthPx,
 } from "../../../pages/diary/lib/board-time.js";
 import { prefersReducedMotion } from "../../../lib/reduced-motion.js";
-import { useEscapeLayer } from "../../../lib/planner-keys.js";
+import { lastInputWasKeys, useEscapeLayer } from "../../../lib/planner-keys.js";
 import { stepSpring, isSpringSettled, type SpringConfig, type SpringState } from "../../../lib/springs.js";
 import {
   beginRibbonDrag,
@@ -238,8 +238,6 @@ type Notice =
    *  moved to. */
   | { readonly kind: "moved"; readonly text: string; readonly warned: boolean; readonly undo: UndoState | null };
 
-/** One booking at one span in one room: what the holds, the phases' reads and
- *  the Undo offer are keyed by. */
 /** The keys the bar and the markers keep whenever they hold the focus. Those
  *  that mean nothing there do nothing; every other key stays the planner's. */
 const RIBBON_KEYS: ReadonlySet<string> = new Set(["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End", "PageUp", "PageDown"]);
@@ -248,6 +246,8 @@ function isDisabled(element: HTMLElement): boolean {
   return (element instanceof HTMLButtonElement || element instanceof HTMLInputElement) && element.disabled;
 }
 
+/** One booking at one span in one room: what the holds, the phases' reads and
+ *  the Undo offer are keyed by. */
 function bookingKeyOf(bookingId: string, span: { readonly startMs: number; readonly endMs: number }, spaceId: string): string {
   return `${bookingId}|${String(span.startMs)}|${String(span.endMs)}|${spaceId}`;
 }
@@ -521,8 +521,9 @@ function RibbonBody({
   // A ribbon control that holds the focus and then goes away or is disabled
   // (Undo, "Move it", "Leave it", "Confirm it", the press that opened a
   // question) would leave the focus on the page, where the next arrow nudges
-  // the selected furniture. The bar takes it instead. A control the person
-  // left for somewhere else is forgotten.
+  // the selected furniture. After a key press the bar takes it instead; after
+  // a press of the mouse the planner gives the arrows back to the room, and
+  // that stays. A control the person left for somewhere else is forgotten.
   const focusedControlRef = useRef<HTMLElement | null>(null);
   const onRibbonFocus = useCallback((event: React.FocusEvent<HTMLElement>) => {
     if (event.target instanceof HTMLElement) focusedControlRef.current = event.target;
@@ -541,7 +542,7 @@ function RibbonBody({
     if (control === null || control === ingotRef.current || (control.isConnected && !isDisabled(control))) return;
     focusedControlRef.current = null;
     const active = document.activeElement;
-    if (active === null || active === document.body || active === control) ingotRef.current?.focus();
+    if (lastInputWasKeys() && (active === null || active === document.body || active === control)) ingotRef.current?.focus({ preventScroll: true });
   });
   const [stripWidth, setStripWidth] = useState(960);
   const hasDay = day !== null;
@@ -1130,10 +1131,17 @@ function RibbonBody({
         if (pending !== null) return;
         event.preventDefault();
         event.stopPropagation();
-        // Taking the bar again while it settles sets the drop aside.
+        // Taking the bar again while it settles sets the drop aside, and
+        // taking it by hand ends an hour held from the keyboard, with its
+        // spoken line.
         stopSpring();
         landingRef.current = null;
         setSettling(false);
+        if (keyboardDragRef.current !== null) {
+          keyboardDragRef.current = null;
+          setKeyboardDrag(null);
+          setAnnouncement("");
+        }
         setOffsetPx(0);
         springRef.current.state = { value: 0, velocity: 0 };
         sessionRef.current = { pointerId: event.pointerId, startClientX: event.clientX, mode };
@@ -1296,7 +1304,8 @@ function RibbonBody({
   // booking; typing on sets it aside. While a move's question is open the new
   // time takes its place, as if "Leave it" had been pressed first.
   const queuedTypedRef = useRef<{ readonly text: string; readonly booking: string } | null>(null);
-  const typedBooking = self === null || day === null ? null : `${self.id}|${day.spaceId}`;
+  // The booking, its room and the day shown: a kept Enter is for that day.
+  const typedBooking = self === null || day === null ? null : `${self.id}|${day.spaceId}|${String(day.range.fromMs)}`;
   const enterTypedNow = useCallback((text: string) => {
     if (pendingRef.current !== null) {
       setPending(null);
@@ -1429,12 +1438,15 @@ function RibbonBody({
   // while: not while the bar is in the pointer's hand or still settling (its
   // drop would meet the lock), but once it has landed.
   useEffect(() => {
-    if (phasesBehind === 0 || work !== null || readingLate || drag !== null || settling) return;
+    // Nor under an hour held from the keyboard, a move's open question or an
+    // open confirmation: the read would take the lock from them.
+    if (phasesBehind === 0 || work !== null || readingLate || drag !== null || settling
+      || keyboardDrag !== null || pending !== null || confirming !== null) return;
     const timer = setTimeout(() => {
       if (beginWork("reading")) void readAgain().finally(endWork);
     }, PHASE_REREAD_DELAY_MS);
     return () => { clearTimeout(timer); };
-  }, [beginWork, drag, endWork, phasesBehind, readAgain, readingLate, settling, work]);
+  }, [beginWork, confirming, drag, endWork, keyboardDrag, pending, phasesBehind, readAgain, readingLate, settling, work]);
   /** A touch of a marker while the saved times are not known reads them; it moves nothing. */
   const touchToSettle = useCallback((): boolean => {
     if (phasesKnownRef.current) return false;
@@ -1731,7 +1743,7 @@ function RibbonBody({
         {variant.kind === "client" && !isDraft && self.kind === "hold" ? (
           <span className="when-ribbon__state" data-testid="when-ribbon-state">{RIBBON_COPY.clientWaitingNote}</span>
         ) : null}
-        {pendingRequests > 0
+        {pendingRequests > 0 || work === "confirming"
           ? <ActivityStatus>Saving event times…</ActivityStatus>
           : calendarRefreshing || work === "reading" || work === "checking" || readingLate || phasesBehind > 0 || moveCheck !== null
             ? <ActivityStatus>Refreshing event times…</ActivityStatus>
@@ -1822,6 +1834,7 @@ function RibbonBody({
           onPointerMove={onPointerMove}
           onPointerUp={onPointerUp}
           onPointerCancel={onPointerCancel}
+          onLostPointerCapture={onPointerCancel}
           onKeyDown={onIngotKeyDown}
         >
           {writable ? (
@@ -1832,6 +1845,7 @@ function RibbonBody({
               onPointerMove={onPointerMove}
               onPointerUp={onPointerUp}
               onPointerCancel={onPointerCancel}
+              onLostPointerCapture={onPointerCancel}
               aria-hidden="true"
             />
           ) : null}
@@ -1847,6 +1861,7 @@ function RibbonBody({
               onPointerMove={onPointerMove}
               onPointerUp={onPointerUp}
               onPointerCancel={onPointerCancel}
+              onLostPointerCapture={onPointerCancel}
               aria-hidden="true"
             />
           ) : null}
@@ -1871,6 +1886,7 @@ function RibbonBody({
                 onPointerMove={onHandlePointerMove}
                 onPointerUp={onHandlePointerUp}
                 onPointerCancel={onHandlePointerCancel}
+                onLostPointerCapture={onHandlePointerCancel}
                 onKeyDown={onHandleKeyDown(handle)}
               />
             );
@@ -1885,7 +1901,6 @@ function RibbonBody({
           </span>
         ) : null}
         {work === "saving" ? <ActivityStatus>Saving phases…</ActivityStatus> : null}
-        {work === "confirming" ? <ActivityStatus>{RIBBON_COPY.confirming}</ActivityStatus> : null}
         {price.kind === "working" ? (
           <ActivityStatus>Working out the price…</ActivityStatus>
         ) : price.kind === "ready" || price.kind === "note" ? (

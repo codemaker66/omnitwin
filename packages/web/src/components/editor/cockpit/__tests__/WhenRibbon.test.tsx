@@ -2820,12 +2820,14 @@ describe("WhenRibbon phase markers on an event the product made", () => {
     fireEvent.keyDown(target, { key, code: key });
   }
 
-  it("a ribbon control that goes away holding the focus hands it to the bar, and the bar and the markers keep the arrows, Home, End, Page Up and Page Down", async () => {
+  it.each(["keys", "the mouse"] as const)("a ribbon control that goes away holding the focus hands it to the bar after a key press, not after a press of %s, and the bar and the markers keep the arrows, Home, End, Page Up and Page Down", async (lastInput) => {
     serve(apiDefaultPhases(EVENT));
     renderEvening(apiDefaultPhases(EVENT));
     const ingot = await screen.findByTestId("when-ribbon-ingot");
     const unclaimed: string[] = [];
     const watch = (event: KeyboardEvent): void => { if (!event.defaultPrevented) unclaimed.push(event.key); };
+    // The planner's own keys are bound, as on the page.
+    const unbind = registerKeyBindings([{ keys: [{ code: "Backspace" }], run: () => undefined }]);
     window.addEventListener("keydown", watch);
     try {
       for (const key of ["ArrowUp", "ArrowDown", "Home", "End", "PageUp", "PageDown"]) {
@@ -2838,15 +2840,75 @@ describe("WhenRibbon phase markers on an event the product made", () => {
       fireEvent.keyDown(ingot, { key: "Enter" });
       const leave = screen.getByText("Leave it");
       act(() => { leave.focus(); });
+      if (lastInput === "the mouse") fireEvent.pointerDown(leave);
       fireEvent.click(leave);
       await waitFor(() => { expect(screen.queryByText("Leave it")).toBeNull(); });
+      if (lastInput === "the mouse") {
+        // After a press of the mouse the arrows are the room's again.
+        expect(document.activeElement).not.toBe(screen.getByTestId("when-ribbon-ingot"));
+        return;
+      }
       expect(document.activeElement).toBe(screen.getByTestId("when-ribbon-ingot"));
       fireEvent.keyDown(document.activeElement ?? document.body, { key: "ArrowRight" });
       expect(unclaimed).toEqual([]);
     } finally {
       window.removeEventListener("keydown", watch);
+      unbind();
     }
   });
+
+  it("taking the bar by hand ends an hour held from the keyboard: Enter after it moves nothing", async () => {
+    serve(apiDefaultPhases(EVENT));
+    moveBookingMock.mockResolvedValue({});
+    renderEvening(apiDefaultPhases(EVENT), bookingAt(0, 300, "hold"));
+    const ingot = await screen.findByTestId("when-ribbon-ingot");
+    await settle();
+    fireEvent.keyDown(ingot, { key: "ArrowRight" });
+    fireEvent.pointerDown(ingot, { pointerId: 1, clientX: 100, button: 0 });
+    fireEvent.pointerUp(ingot, { pointerId: 1, clientX: 100, button: 0 });
+    await settle();
+    fireEvent.keyDown(screen.getByTestId("when-ribbon-ingot"), { key: "Enter" });
+    await settle();
+    expect(moveBookingMock).not.toHaveBeenCalled();
+  });
+
+  it("a pointer lost without a release cancels its drag: the next plain press of the bar moves nothing", async () => {
+    serve(apiDefaultPhases(EVENT));
+    moveBookingMock.mockResolvedValue({});
+    renderEvening(apiDefaultPhases(EVENT), bookingAt(0, 300, "hold"));
+    const ingot = await screen.findByTestId("when-ribbon-ingot");
+    await settle();
+    fireEvent.pointerDown(ingot, { pointerId: 1, clientX: 100, button: 0 });
+    fireEvent.pointerMove(ingot, { pointerId: 1, clientX: 300, button: 0 });
+    // The window is switched mid-drag: the pointer is lost with no release.
+    fireEvent.lostPointerCapture(ingot, { pointerId: 1 });
+    fireEvent.pointerDown(ingot, { pointerId: 1, clientX: 300, button: 0 });
+    fireEvent.pointerUp(ingot, { pointerId: 1, clientX: 300, button: 0 });
+    await settle();
+    await settle();
+    expect(moveBookingMock).not.toHaveBeenCalled();
+  });
+
+  it("the timed read of phases not known waits while an hour is held from the keyboard, and Enter then moves the booking", async () => {
+    serve(apiDefaultPhases(EVENT));
+    moveBookingMock.mockResolvedValue({});
+    renderEvening(apiDefaultPhases(EVENT), bookingAt(0, 300, "hold"));
+    const ingot = await screen.findByTestId("when-ribbon-ingot");
+    await settle();
+    getPhaseGraphMock.mockImplementation(() => Promise.reject(network()));
+    ownClock();
+    fireEvent.keyDown(ingot, { key: "ArrowRight" });
+    fireEvent.keyDown(ingot, { key: "Enter" });
+    await waitFor(() => { expect(moveBookingMock).toHaveBeenCalledTimes(1); });
+    await settle();
+    await settle();
+    const reads = getPhaseGraphMock.mock.calls.length;
+    fireEvent.keyDown(screen.getByTestId("when-ribbon-ingot"), { key: "ArrowRight" });
+    for (let step = 0; step < 28; step += 1) await advance(250);
+    expect(getPhaseGraphMock.mock.calls.length).toBe(reads);
+    fireEvent.keyDown(screen.getByTestId("when-ribbon-ingot"), { key: "Enter" });
+    await waitFor(() => { expect(moveBookingMock).toHaveBeenCalledTimes(2); });
+  }, 25_000);
 
   it("the time field keeps the focus, never disabled or read-only, through a typed commit and after it, and Backspace there removes no selected piece", async () => {
     serve(apiDefaultPhases(EVENT));
@@ -3135,7 +3197,7 @@ describe("WhenRibbon phase markers on an event the product made", () => {
     await settle();
     fireEvent.click(screen.getByTestId("when-ribbon-confirm-hold"));
     fireEvent.click(screen.getByText("Confirm it"));
-    expect(screen.getByText("Confirming the booking…")).toBeTruthy();
+    expect(screen.getByText("Saving event times…")).toBeTruthy();
     fireEvent.keyDown(ingot, { key: "ArrowRight" });
     fireEvent.keyDown(ingot, { key: "Enter" });
     expect(moveBookingMock).not.toHaveBeenCalled();
