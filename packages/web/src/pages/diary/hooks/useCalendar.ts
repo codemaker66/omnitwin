@@ -30,8 +30,8 @@ interface StoredRead {
   readonly venueId: string;
   readonly response: CalendarResponse;
   readonly readAtMs: number;
-  /** When the read that gave it set out. */
-  readonly setOutAtMs: number;
+  /** The number the read that gave it took as it set out. */
+  readonly readNumber: number;
 }
 
 interface Failure {
@@ -45,9 +45,12 @@ export interface UseCalendarResult {
   readonly data: CalendarResponse | null;
   /** When `data` was read. */
   readonly readAtMs: number | null;
-  /** When the read that gave `data` set out: a read begun before some moment
-   *  can land after it, and this tells the two apart. */
-  readonly readSetOutAtMs: number | null;
+  /** The number of the read that gave `data`. Reads are numbered as they set
+   *  out, so a read begun before some moment can be told from one begun after
+   *  it, whatever the device's clock does. */
+  readonly readNumber: number | null;
+  /** The number of the latest read to have set out, landed or not. */
+  readonly latestReadNumber: () => number;
   /** The venue's latest read of any range. Its rooms, changeover rules and
    *  decisions due stay on screen while another range loads; its entries
    *  and conflicts belong to that other range and are never shown as this
@@ -126,6 +129,8 @@ export function useCalendar(
   // Counts refetches. A read ahead that set out before one may have read a
   // week the change touched, so it is not kept.
   const generationRef = useRef(0);
+  // Numbers every read as it sets out (see readNumber).
+  const readCountRef = useRef(0);
   // refetchAndWait promises, each settled by the first read of the range on
   // screen set out at or after its refetch that lands or fails.
   const waitersRef = useRef<readonly Waiter[]>([]);
@@ -155,11 +160,12 @@ export function useCalendar(
     // A retry starts clean: while it runs the board says it is reading,
     // not that the last attempt failed.
     setFailure((previous) => (previous?.key === key ? null : previous));
-    const setOutAtMs = Date.now();
+    readCountRef.current += 1;
+    const readNumber = readCountRef.current;
     read(venueId, range, controller.signal)
       .then((response) => {
         if (controller.signal.aborted) return;
-        const stored: StoredRead = { venueId, response, readAtMs: Date.now(), setOutAtMs };
+        const stored: StoredRead = { venueId, response, readAtMs: Date.now(), readNumber };
         setReads((previous) => remember(previous, key, stored));
         setLatest(stored);
         setFetchingKey((current) => (current === key ? null : current));
@@ -200,11 +206,12 @@ export function useCalendar(
       const key = calendarKey(venueId, neighbour);
       const known = readsRef.current.get(key);
       if (known !== undefined && known.readAtMs >= Date.now() - CALENDAR_REUSE_MS / 2) continue;
-      const setOutAtMs = Date.now();
+      readCountRef.current += 1;
+      const readNumber = readCountRef.current;
       read(venueId, neighbour, controller.signal)
         .then((response) => {
           if (controller.signal.aborted || generationRef.current !== generation) return;
-          const stored: StoredRead = { venueId, response, readAtMs: Date.now(), setOutAtMs };
+          const stored: StoredRead = { venueId, response, readAtMs: Date.now(), readNumber };
           setReads((previous) => remember(previous, key, stored));
           setLatest(stored);
         })
@@ -227,6 +234,8 @@ export function useCalendar(
     setRevision((value) => value + 1);
   }, []);
 
+  const latestReadNumber = useCallback((): number => readCountRef.current, []);
+
   const refetchAndWait = useCallback((): Promise<void> => {
     refetch();
     const generation = generationRef.current;
@@ -242,7 +251,8 @@ export function useCalendar(
   return {
     data,
     readAtMs: data === null ? null : stored?.readAtMs ?? null,
-    readSetOutAtMs: data === null ? null : stored?.setOutAtMs ?? null,
+    readNumber: data === null ? null : stored?.readNumber ?? null,
+    latestReadNumber,
     frame,
     status: data !== null ? "ready" : currentFailure !== null ? "error" : "loading",
     error: data === null && currentFailure !== null ? currentFailure.message : null,
