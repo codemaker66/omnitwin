@@ -1,4 +1,4 @@
-import type { FastifyBaseLogger, FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
+import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { and, desc, eq, isNull, sql } from "drizzle-orm";
 import {
   CreateEventPhaseSchema,
@@ -44,7 +44,7 @@ import {
   users,
 } from "../db/schema.js";
 import type { Database } from "../db/client.js";
-import { captureBackgroundError } from "../observability/sentry.js";
+import { reportFailureAfterWrite } from "../observability/report-failure.js";
 import { authenticate } from "../middleware/auth.js";
 import { canAccessInternalEvent, canAccessResource, canManageVenue, canWriteEvents, isEventWriteRole } from "../utils/query.js";
 import { recordEventPlanChange } from "../services/event-plan-lifecycle.js";
@@ -443,32 +443,6 @@ function makesSecondPhase(rows: readonly EventPhaseRow[], create: CreateEventPha
     && (row.spaceId === null || row.spaceId === room));
 }
 
-/** A failure after a write that stood, named for the log and error monitoring
- *  (the shape `reportFailureAfterWrite` takes in observability/report-failure.ts). */
-interface PhaseMoveFailureAfterWrite {
-  readonly event: string;
-  readonly message: string;
-  readonly fields: Readonly<Record<string, string>>;
-  readonly tags: Readonly<Record<string, string>>;
-}
-
-/** A change-feed row that could not be written after a move committed. The
- *  move stands, so the answer does not change: reported to error monitoring
- *  first, then logged, each under its own guard. The same signature and order
- *  as `reportFailureAfterWrite`, which replaces it where that helper exists. */
-function reportPhaseMoveFeedFailure(logger: FastifyBaseLogger, err: unknown, failure: PhaseMoveFailureAfterWrite): void {
-  try {
-    captureBackgroundError(err, failure.tags);
-  } catch {
-    // Monitoring that fails must not change the answer either.
-  }
-  try {
-    logger.error({ event: failure.event, ...failure.fields, err }, failure.message);
-  } catch {
-    // Nor a log line that cannot be written.
-  }
-}
-
 export async function eventRoutes(server: FastifyInstance, opts: { db: Database }): Promise<void> {
   const { db } = opts;
 
@@ -737,7 +711,7 @@ export async function eventRoutes(server: FastifyInstance, opts: { db: Database 
           actionPath: `/ops/events/${eventRow.id}`,
         });
       } catch (error) {
-        reportPhaseMoveFeedFailure(request.log, error, {
+        reportFailureAfterWrite(request.log, error, {
           event: "event_phase_move.change_feed_failed",
           message: "A saved phase move's change-feed row was not written",
           fields: { eventId: eventRow.id, phaseId: updated.id },

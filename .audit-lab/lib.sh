@@ -1,0 +1,51 @@
+#!/usr/bin/env bash
+# Audit lab: helpers for a chain. Source it from the repository root:  . .audit-lab/lib.sh
+# A chain never stops at a failing step: every step's outcome goes into the results table and its log.
+#   lab_step <label> <fault id or -> <directory from the root> <command...>
+#       Plants the fault (if any), runs the command in the directory, records the outcome, puts the checkout back.
+#   lab_probe <file under .audit-lab/probes> <destination from the root>
+#       Copies a test file into the checkout for the NEXT lab_step only (the step's clean-up removes it).
+#   lab_note <text>   a line in the table between steps.
+LAB_ROOT="$(pwd)"
+: "${LAB_OUT:?LAB_OUT is not set}" "${LAB_CHAIN:?LAB_CHAIN is not set}"
+mkdir -p "$LAB_OUT/logs"
+LAB_TABLE="$LAB_OUT/results-$LAB_CHAIN.md"
+if [ ! -s "$LAB_TABLE" ]; then
+  printf '| Step | Fault planted | Exit | Tests | First failing line |\n|---|---|---|---|---|\n' > "$LAB_TABLE"
+fi
+
+lab_restore() {
+  git -C "$LAB_ROOT" checkout --quiet -- . && git -C "$LAB_ROOT" clean -fdq -- packages .github
+}
+
+lab_probe() {
+  mkdir -p "$(dirname "$LAB_ROOT/$2")" && cp "$LAB_ROOT/.audit-lab/probes/$1" "$LAB_ROOT/$2"
+}
+
+lab_note() {
+  printf '| %s | | | | |\n' "$(printf '%s' "$*" | sed 's/|/\\|/g')" >> "$LAB_TABLE"
+  echo "-- $*"
+}
+
+lab_step() {
+  local label="$1" fault="$2" dir="$3"; shift 3
+  local log="$LAB_OUT/logs/$LAB_CHAIN-$label.log" rc=0 what="" plain tests first
+  if [ "$fault" != "-" ]; then
+    if what=$(cd "$LAB_ROOT" && node .audit-lab/plant.mjs "$fault" 2>&1); then
+      echo "$what"
+    else
+      echo "$what"
+      printf '| %s | %s | void | | %s |\n' "$label" "$fault" "$(printf '%s' "$what" | tail -n 1 | sed 's/|/\\|/g' | cut -c1-200)" >> "$LAB_TABLE"
+      lab_restore
+      return 0
+    fi
+  fi
+  ( cd "$LAB_ROOT/$dir" && "$@" ) > "$log" 2>&1 || rc=$?
+  plain=$(sed 's/\x1b\[[0-9;]*m//g' "$log")
+  tests=$(printf '%s\n' "$plain" | grep -a -E '^[[:space:]]*Tests[[:space:]]' | tail -n 1 | sed -E 's/^[[:space:]]+//; s/[[:space:]]+/ /g' | cut -c1-90)
+  first=$(printf '%s\n' "$plain" | grep -a -m 1 -E 'AssertionError|TestingLibraryElementError|error TS[0-9]+|^not ok |[0-9]+:[0-9]+[[:space:]]+error[[:space:]]|Error: ' | sed -E 's/^[[:space:]]+//; s/\|/\\|/g' | cut -c1-240)
+  printf '| %s | %s | %s | %s | %s |\n' "$label" "$fault" "$rc" "$tests" "$first" >> "$LAB_TABLE"
+  echo "== $label :: fault=$fault :: exit $rc :: $tests"
+  lab_restore
+  return 0
+}
