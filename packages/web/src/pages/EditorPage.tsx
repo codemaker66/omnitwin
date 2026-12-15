@@ -372,22 +372,31 @@ export function EditorPage(): React.ReactElement {
   // plan's address. The store keeps the last failure whatever the page has
   // moved to since (T-837).
   const failedHere = failedRead !== null && failedRead.configId === urlConfigId ? failedRead : null;
-  // The address's plan this visit has begun to read. Until it has, a failure
-  // on record for that plan is an earlier visit's, and is not shown.
+  // The address's plan this visit has begun to read. For a plan that is not
+  // the open layout, a failure on record before then is an earlier visit's,
+  // and is not shown.
   const [readBegun, setReadBegun] = useState<string | null>(null);
   const signInOverdue = useOverdue(authLoading, SIGN_IN_WAIT_MS);
+  // The open layout's own reload failed, and the person has signed in, or
+  // out, since that read was made: it is made again as they are now. A plain
+  // return to the address reads nothing, nor does one signed-in account taking
+  // another's place: those wait for Try again.
+  const reloadDueAsSomeoneElse = urlConfigId !== undefined && urlConfigId === storeConfigId
+    && failedHere !== null && !authLoading && failedHere.signedIn !== isAuthenticated;
   // The address's plan is still to open: this visit has not read it yet, or it
-  // is being read, or it was read before it was known who is signed in (it is
-  // read again once that is known, and the wait for it has an end).
-  const requestedConfigIsPending = urlConfigId !== undefined
-    && urlConfigId !== storeConfigId
-    && (readBegun !== urlConfigId || failedHere === null || (authLoading && !signInOverdue) || failedHere.signedIn !== isAuthenticated);
-  // Try again was pressed on the screen below, which takes the screen away
-  // with the button the keyboard was on. If the screen comes back, the
-  // keyboard goes to its heading. Once anything else shows, the mark is spent.
-  const triedAgain = useRef(false);
+  // is being read, or its read failed before it was known who is signed in
+  // (someone signed in then has it read again their way, and the wait to know
+  // has an end), or the open layout's failed reload is due again, as above.
+  const requestedConfigIsPending = urlConfigId !== undefined && (reloadDueAsSomeoneElse
+    || (urlConfigId !== storeConfigId
+      && (readBegun !== urlConfigId || failedHere === null || (authLoading && !signInOverdue) || failedHere.signedIn !== isAuthenticated)));
+  // Try again was pressed on the screen below, for the plan named here. It
+  // takes the screen away with the button the keyboard was on. If that plan's
+  // screen comes back, the keyboard goes to its heading. Once anything else
+  // shows, the mark is spent.
+  const triedAgain = useRef<string | null>(null);
   useEffect(() => {
-    if (failedHere === null && !isLoading && !requestedConfigIsPending) triedAgain.current = false;
+    if (failedHere === null && !isLoading && !requestedConfigIsPending) triedAgain.current = null;
   }, [failedHere, isLoading, requestedConfigIsPending]);
   const bootstrapContextKey = JSON.stringify([urlConfigId, routeVenueSlug, carriedSearch,
     authLoading, isAuthenticated, authUserId, authRole, authVenueId]);
@@ -405,19 +414,25 @@ export function EditorPage(): React.ReactElement {
   // may 404 — when auth later resolves and isAuthenticated flips to true,
   // the effect re-fires because storeConfigId is still null (set() is not
   // called on error), retrying via the authenticated endpoint.
+  // The open layout is read again only when its failed reload is due again
+  // (above); the read clears the failure as it starts, so it is asked for
+  // once.
   useEffect(() => {
-    if (urlConfigId === undefined || urlConfigId === storeConfigId) return;
+    if (urlConfigId === undefined || (urlConfigId === storeConfigId && !reloadDueAsSomeoneElse)) return;
     void useEditorStore.getState().loadConfiguration(urlConfigId, isAuthenticated);
     setReadBegun(urlConfigId);
     return () => { setReadBegun(null); };
-  }, [urlConfigId, storeConfigId, isAuthenticated]);
+  }, [urlConfigId, storeConfigId, isAuthenticated, reloadDueAsSomeoneElse]);
 
   // A signed-in person's own draft, open at its address, becomes theirs. The
   // page asks, not only the sign-in dialog: signing in sends the person back
   // here or remounts this page inside Clerk's provider, and either way the
   // dialog is gone before the account is known (audit web-auth-routing-2).
   // A plan still being started below is claimed there, before it has an address.
-  usePlannerDraftClaim(urlConfigId !== undefined && urlConfigId === storeConfigId);
+  // One whose reload failed is not claimed while that stands, nor while it is
+  // being read: the claim saves the open document as theirs, and until the
+  // plan has been read again that is the document the reload went back to.
+  usePlannerDraftClaim(urlConfigId !== undefined && urlConfigId === storeConfigId && failedHere === null && !isLoading);
 
   // A guest plan opened before the sign-in resolved was read the public way,
   // without its notes, and saves that way. Once the person is known, the store
@@ -927,8 +942,8 @@ function planLoadFailureWords({ online, signInKnown, signedIn, ownPlansOnly, was
 function PlanLoadFailure({ planId, triedAgain }: {
   /** The plan whose read failed: the one the address names. */
   readonly planId: string;
-  /** Marked when Try again is pressed here; read when the screen is shown again. */
-  readonly triedAgain: { current: boolean };
+  /** The plan Try again was last pressed for here; read when the screen is shown again. */
+  readonly triedAgain: { current: string | null };
 }): React.ReactElement {
   const navigate = useNavigate();
   const location = useLocation();
@@ -938,17 +953,18 @@ function PlanLoadFailure({ planId, triedAgain }: {
   const signInKnown = useAuthStore((s) => !s.isLoading);
   const ownPlansOnly = useAuthStore((s) => s.user !== null && s.user.platformRole === "none" && hasRole(CLIENT_SIDE_ROLES, s.user.role));
 
-  // The screen is back after Try again, pressed here, failed again. The button
-  // the keyboard was on went with the screen, so the keyboard goes to the
-  // heading that says where things stand. On plain arrival nothing takes it.
+  // The screen is back after Try again, pressed here for this plan, failed
+  // again. The button the keyboard was on went with the screen, so the keyboard
+  // goes to the heading that says where things stand. On plain arrival nothing
+  // takes it, and another plan's screen is an arrival.
   const heading = useRef<HTMLHeadingElement | null>(null);
   useEffect(() => {
-    if (triedAgain.current) heading.current?.focus();
-    triedAgain.current = false;
-  }, [triedAgain]);
+    if (triedAgain.current === planId) heading.current?.focus();
+    triedAgain.current = null;
+  }, [planId, triedAgain]);
 
   const tryAgain = (): void => {
-    triedAgain.current = true;
+    triedAgain.current = planId;
     void useEditorStore.getState().loadConfiguration(planId, useAuthStore.getState().isAuthenticated);
   };
 

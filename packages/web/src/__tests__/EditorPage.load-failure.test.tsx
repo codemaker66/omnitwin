@@ -93,6 +93,7 @@ function plan(id: string, extra: Partial<Configuration> = {}): Configuration {
 const NO_CONNECTION = new ApiError(0, "Network error — check your connection", "NETWORK_ERROR");
 const TOO_MANY = new ApiError(429, "Request failed (HTTP 429).", "UNKNOWN");
 const REFUSED = new ApiError(403, "Insufficient permissions", "FORBIDDEN");
+const CLASH = new ApiError(409, "This layout changed in another tab. Reload the server copy before saving again.", "REVISION_CONFLICT");
 
 const routes = [
   { path: "/plan", element: <EditorPage /> },
@@ -198,6 +199,26 @@ async function openThenFailTheReload(): Promise<Router> {
   configApi.getPublicConfig.mockResolvedValue(plan("plan-open"));
   const router = openAt("/plan/plan-open");
   await plannerOpenOn("plan-open");
+  configApi.getPublicConfig.mockRejectedValue(NO_CONNECTION);
+  await act(async () => { await useEditorStore.getState().reloadAfterConflict(false); });
+  await wouldNotLoadAgain();
+  return router;
+}
+
+/**
+ * The same as it really comes about: a piece is moved, the save of that is refused because someone else's change
+ * reached the server first, and Reload, the choice that clash offers, is pressed with the connection gone.
+ */
+async function clashThenFailTheReload(): Promise<Router> {
+  configApi.getPublicConfig.mockResolvedValue(plan("plan-open"));
+  const router = openAt("/plan/plan-open");
+  await plannerOpenOn("plan-open");
+  conflictApi.parseRevisionConflict.mockReturnValue({ expectedRevision: 3, currentRevision: 4, message: CLASH.message, changedBy: null, changedAt: null });
+  configApi.publicBatchSave.mockRejectedValue(CLASH);
+  act(() => { useEditorStore.getState().updateObject("plan-open-table", { positionX: 9 }); });
+  await act(async () => { await useEditorStore.getState().saveToServer(false); });
+  expect(useEditorStore.getState()).toMatchObject({ isDirty: true, keptOnDevice: true });
+  expect(useEditorStore.getState().saveConflict).not.toBeNull();
   configApi.getPublicConfig.mockRejectedValue(NO_CONNECTION);
   await act(async () => { await useEditorStore.getState().reloadAfterConflict(false); });
   await wouldNotLoadAgain();
@@ -326,6 +347,44 @@ describe("a plan that will not open (T-837)", () => {
       await act(async () => { await router.navigate("/plan/plan-2"); });
 
       await wouldNotOpen();
+      expect(document.activeElement).toBe(document.body);
+    });
+
+    it("leaves the keyboard alone when the same plan fails on a later arrival, after a try again that worked", async () => {
+      configApi.getPublicConfig.mockRejectedValueOnce(NO_CONNECTION).mockImplementation((configId) => Promise.resolve(plan(configId)));
+      const router = openAt("/plan/plan-1");
+      await wouldNotOpen();
+      press("Try again");
+      await plannerOpenOn("plan-1");
+      await act(async () => { await router.navigate("/plan/plan-2"); });
+      await plannerOpenOn("plan-2");
+
+      // Back to the first plan, whose read fails this time: nothing was pressed on this screen, so it is an arrival.
+      configApi.getPublicConfig.mockRejectedValue(NO_CONNECTION);
+      await act(async () => { await router.navigate(-1); });
+
+      await wouldNotOpen();
+      expect(address(router)).toBe("/plan/plan-1");
+      expect(document.activeElement).toBe(document.body);
+    });
+
+    it("leaves the keyboard alone on another plan's screen, reached by Back while trying again was still reading", async () => {
+      configApi.getPublicConfig.mockRejectedValue(NO_CONNECTION);
+      const router = openAt("/plan/plan-1");
+      await wouldNotOpen();
+      await act(async () => { await router.navigate("/plan/plan-2"); });
+      await wouldNotOpen();
+      // Try again on the second plan's screen, with its read still out.
+      configApi.getPublicConfig.mockReturnValue(deferred<Configuration>().promise);
+      press("Try again");
+      await waitFor(() => { expect(curtainSays()).toContain("Loading the saved layout"); });
+
+      // Back to the first plan, whose own read fails: its screen is an arrival, whatever was pressed on the other.
+      configApi.getPublicConfig.mockRejectedValue(NO_CONNECTION);
+      await act(async () => { await router.navigate(-1); });
+
+      await wouldNotOpen();
+      expect(address(router)).toBe("/plan/plan-1");
       expect(document.activeElement).toBe(document.body);
     });
 
@@ -538,8 +597,11 @@ describe("a plan that will not open (T-837)", () => {
       ["/v/trades-hall/plan", "/plan/plan-new"],
       ["/plan?space=reception-room", "/plan/plan-new?space=reception-room"],
     ])("is left behind at %s: the planner opens there, and nothing more is sent to the plan that would not load again", async (plannerAddress, opened) => {
-      const router = await openThenFailTheReload();
+      // With work that was really unsaved when Reload let it go: the page gives a layout's unsaved work its chance
+      // as it leaves, so work still there would be sent now, and noted as kept on this device.
+      const router = await clashThenFailTheReload();
       const savesBefore = configApi.publicBatchSave.mock.calls.length;
+      expect(savesBefore).toBe(1);
       const watch = watchFor(FAILURE_SCREEN);
 
       await act(async () => { await router.navigate(plannerAddress); });
@@ -588,6 +650,54 @@ describe("a plan that will not open (T-837)", () => {
 
       await wouldNotLoadAgain();
       expect(configApi.getPublicConfig.mock.calls.length).toBe(readsBefore);
+    });
+
+    it("reads the plan again, once and their way, when the person has signed in since and comes back to it", async () => {
+      const router = await openThenFailTheReload();
+      // The screen's own Sign in goes to the sign-in page; signing in there comes back to the plan's address.
+      fireEvent.click(screen.getByRole("link", { name: "Sign in" }));
+      await screen.findByText("The sign-in page");
+      act(() => { useAuthStore.getState().setUser(client); });
+      configApi.getConfig.mockResolvedValue(plan("plan-open", { userId: client.id, isPublicPreview: false, revision: 4 }));
+      const visitorReads = configApi.getPublicConfig.mock.calls.length;
+      const watch = watchFor(FAILURE_SCREEN);
+
+      await act(async () => { await router.navigate("/plan/plan-open"); });
+
+      await waitFor(() => { expect(configApi.getConfig).toHaveBeenCalledTimes(1); });
+      await plannerOpenOn("plan-open");
+      expect(useEditorStore.getState().configRevision).toBe(4);
+      expect(configApi.getConfig).toHaveBeenCalledTimes(1);
+      expect(configApi.getPublicConfig.mock.calls.length).toBe(visitorReads);
+      // The screen is not put back for a moment first: the page knows the read is due as it arrives.
+      expect(watch.shown()).toBe(false);
+    });
+
+    it("does not read it again while the sign-in is only being checked, and reads it as whoever is then there", async () => {
+      useAuthStore.getState().setUser(client);
+      configApi.getConfig.mockResolvedValue(plan("plan-open", { userId: client.id, isPublicPreview: false }));
+      openAt("/plan/plan-open");
+      await plannerOpenOn("plan-open");
+      configApi.getConfig.mockRejectedValue(NO_CONNECTION);
+      await act(async () => { await useEditorStore.getState().reloadAfterConflict(true); });
+      await wouldNotLoadAgain();
+      const signedInReads = configApi.getConfig.mock.calls.length;
+
+      // The sign-in is looked at again, and for the moment nobody is known to be there.
+      act(() => { useAuthStore.getState().beginAccessCheck("someone@example.test"); });
+      await settle();
+      expect(configApi.getPublicConfig).not.toHaveBeenCalled();
+      expect(configApi.getConfig.mock.calls.length).toBe(signedInReads);
+
+      // It settles with nobody signed in: the plan is read again as a visitor reads it, and that read is refused.
+      configApi.getPublicConfig.mockRejectedValue(REFUSED);
+      act(() => { useAuthStore.getState().logout(); });
+
+      await waitFor(() => { expect(configApi.getPublicConfig).toHaveBeenCalledTimes(1); });
+      await wouldNotLoadAgain();
+      expect(screen.getByRole("link", { name: "Sign in" })).toBeTruthy();
+      expect(configApi.getPublicConfig).toHaveBeenCalledTimes(1);
+      expect(configApi.getConfig.mock.calls.length).toBe(signedInReads);
     });
 
     it("shows the layout at its own address, and starts no new plan, when Forward returns to the request for one and its work can be neither saved nor kept", async () => {
