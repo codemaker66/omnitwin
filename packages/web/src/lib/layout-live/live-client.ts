@@ -8,6 +8,7 @@ import {
 import type { Configuration } from "../../api/configurations.js";
 import { nextBackoffMs } from "../../pages/diary/lib/live-protocol.js";
 import {
+  isEditorGestureActive,
   setEditorConflictPolicy,
   setEditorLiveHooks,
   useEditorStore,
@@ -40,8 +41,23 @@ import {
 //   local edit  → diffed into whole-object ops, coalesced to ≤20 frames/s
 //   peer's op   → the remote overlay (drawn, never saved); an object this
 //                 person changed is YIELDED when a later write lands on it
-//   layout.changed → refetch, then adopt (clean) or rebase (dirty)
+//   layout.changed → read, then adopt (clean) or rebase (dirty)
 //   reconnect   → overlay cleared, document refetched: the server is truth
+//
+// Reading the layout costs a request from the person's allowance, so it is
+// read only when the server holds a revision this planner has not seen:
+//   - an announcement only raises the latest revision announced;
+//   - while this person's own save is out, or a pointer gesture of theirs
+//     owns the document, nothing is sent;
+//   - when neither is so, no read is out and the latest revision announced
+//     is above the one held, one read goes: one for all the announcements;
+//   - if a save or a gesture has taken the document by the time that read
+//     answers, the copy is kept while it is still the latest revision
+//     announced and adopted once the document is free; a later announcement
+//     drops it for one fresh read, so nothing is rebased onto a version
+//     already gone.
+// Whether the document is free is checked on every change to the editor's
+// store and on the overlay's sweep, never by a timer of its own.
 // ---------------------------------------------------------------------------
 
 /** At most one frame per interval (~20 Hz): the first change of a gesture
@@ -50,8 +66,9 @@ export const LIVE_SEND_INTERVAL_MS = 50;
 /** Autosave debounce while someone else is in the layout. */
 export const CO_EDITING_AUTOSAVE_MS = 400;
 const CLIENT_PING_MS = 15_000;
+/** The overlay's sweep, which also finds a document freed without a change
+ *  to the editor's store (a gesture cleared by a key press that changed nothing). */
 const OVERLAY_SWEEP_MS = 1_000;
-const BUSY_RETRY_MS = 250;
 /** An op not echoed within this window was dropped by the hub (rate or size)
  *  and no longer counts as the later write. A local echo takes milliseconds. */
 const PENDING_ECHO_MS = 2_000;
@@ -145,14 +162,22 @@ export class LayoutLiveClient {
   /** No frame before this: a flush that needed k frames waits k intervals,
    *  keeping a big multi-select under the hub's frame rate. */
   #nextSendAtMs = Number.NEGATIVE_INFINITY;
-  #busyTimer: ReturnType<typeof setTimeout> | null = null;
   #unsubscribeSpace: (() => void) | null = null;
+  #unsubscribeEditor: (() => void) | null = null;
   /** Ops waiting for the next coalesced frame, latest per object. */
   readonly #queued = new Map<string, LiveOp>();
   /** Ops sent but not yet echoed back with their sequence, per object. */
   readonly #unechoed = new Map<string, { count: number; lastSentAtMs: number }>();
-  #refetching = false;
-  #refetchAgain = false;
+  /** The highest revision announced on the socket. */
+  #announced = 0;
+  /** The highest revision a read has brought, or given up on after failing. */
+  #readThrough = 0;
+  /** Joining or rejoining the room: one read is owed whatever was announced. */
+  #resyncOwed = false;
+  #reading = false;
+  /** A read that answered while a save or a gesture owned the document. */
+  #inHand: Configuration | null = null;
+  #wakeQueued = false;
 
   constructor(options: LayoutLiveClientOptions) {
     this.#options = options;
@@ -169,17 +194,30 @@ export class LayoutLiveClient {
       lastSpace = state.space;
       this.#sendView();
     });
+    // A save settling or a gesture ending changes the store: the moment a
+    // waiting read or copy may go. Checked after the store's own update has
+    // run to its end.
+    this.#unsubscribeEditor = useEditorStore.subscribe(() => {
+      if (this.#wakeQueued) return;
+      this.#wakeQueued = true;
+      queueMicrotask(() => {
+        this.#wakeQueued = false;
+        this.#pump();
+      });
+    });
     this.#connect();
   }
 
   stop(): void {
     this.#stopped = true;
-    for (const timer of [this.#reconnectTimer, this.#flushTimer, this.#busyTimer]) {
+    for (const timer of [this.#reconnectTimer, this.#flushTimer]) {
       if (timer !== null) clearTimeout(timer);
     }
     if (this.#pingTimer !== null) clearInterval(this.#pingTimer);
     if (this.#sweepTimer !== null) clearInterval(this.#sweepTimer);
     this.#unsubscribeSpace?.();
+    this.#unsubscribeEditor?.();
+    this.#inHand = null;
     setEditorLiveHooks(null);
     setEditorConflictPolicy("report");
     const socket = this.#socket;
@@ -248,6 +286,8 @@ export class LayoutLiveClient {
     this.#connectionId = null;
     this.#queued.clear();
     this.#unechoed.clear();
+    // Rejoining reads the layout afresh; a copy kept from before is not needed.
+    this.#inHand = null;
     this.#options.onCoEditorsChanged?.(0);
     useLayoutLiveStore.setState({ connectionId: null, participants: [], overlay: EMPTY_OVERLAY });
   }
@@ -273,7 +313,8 @@ export class LayoutLiveClient {
         this.#sendView();
         // Joining (or rejoining) is a resync: whatever was missed is in the
         // server's document, never in a replay of ops.
-        void this.#refetch();
+        this.#resyncOwed = true;
+        this.#pump();
         return;
       case "live.presence":
         this.#setParticipants(frame.participants);
@@ -297,11 +338,10 @@ export class LayoutLiveClient {
         this.#setOverlay(reconcileOverlay(rekeyed, useEditorStore.getState().baseObjects));
         return;
       }
-      case "layout.changed": {
-        const held = useEditorStore.getState().configRevision;
-        if (held === null || frame.revision > held) void this.#refetch();
+      case "layout.changed":
+        this.#announced = Math.max(this.#announced, frame.revision);
+        this.#pump();
         return;
-      }
     }
   }
 
@@ -448,48 +488,68 @@ export class LayoutLiveClient {
     useLayoutLiveStore.getState().showNotice(`${firstName(frame.name)} ${verb} this ${nounFor(local)}`);
   }
 
-  async #refetch(): Promise<void> {
-    if (this.#refetching) {
-      this.#refetchAgain = true;
-      return;
+  /** Adopt the copy in hand, or send the one read owed, when the moment has come. */
+  #pump(): void {
+    if (this.#stopped || this.#reading) return;
+    const editor = useEditorStore.getState();
+    if (editor.configId !== this.#options.configId) return;
+    const free = !editor.isSaving && !isEditorGestureActive();
+    const copy = this.#inHand;
+    if (copy !== null) {
+      if (!free) return;
+      this.#inHand = null;
+      // Still the latest revision announced: adopt it. A later one was
+      // announced meanwhile: drop it, and one fresh read below brings that
+      // one, rather than a rebase onto a version already gone.
+      if (this.#announced <= copy.revision) this.#settle(copy);
+      if (this.#inHand !== null) return;
     }
-    this.#refetching = true;
-    let busy = false;
-    try {
-      const config = await this.#options.fetchConfig(this.#options.configId);
-      if (this.#stopped) return;
-      const outcome = useEditorStore.getState().adoptServerConfiguration(config);
-      if (outcome.status === "busy") {
-        busy = true;
-      } else if (outcome.status === "adopted" || outcome.status === "rebased") {
-        this.#setOverlay(reconcileOverlay(useLayoutLiveStore.getState().overlay, useEditorStore.getState().baseObjects));
-        const lost = outcome.lostToRemoteDelete[0];
-        if (lost !== undefined) {
-          useLayoutLiveStore.getState().showNotice(`Someone else removed the ${nounFor(lost)} you changed`);
-        }
-      }
-    } catch {
+    // This person's own save is out, or their gesture is: nothing is sent.
+    // What the save leaves is compared once it settles; a colleague's change
+    // is read once the gesture ends (the live ops have drawn it already).
+    if (!free) return;
+    const held = useEditorStore.getState().configRevision ?? 0;
+    const behind = this.#announced > Math.max(held, this.#readThrough);
+    if (!this.#resyncOwed && !behind) return;
+    this.#resyncOwed = false;
+    void this.#read();
+  }
+
+  async #read(): Promise<void> {
+    this.#reading = true;
+    const config = await this.#options.fetchConfig(this.#options.configId).catch(() => null);
+    this.#reading = false;
+    if (config === null) {
       // A failed read changes nothing; the next announcement or reconnect
       // tries again, and saves still guard themselves with the revision.
-    } finally {
-      this.#refetching = false;
-    }
-    if (this.#stopped) return;
-    if (busy) {
-      // A save or a drag owns the document: come back once it has settled.
-      this.#busyTimer ??= setTimeout(() => {
-        this.#busyTimer = null;
-        void this.#refetch();
-      }, BUSY_RETRY_MS);
+      this.#readThrough = Math.max(this.#readThrough, this.#announced);
       return;
     }
-    if (this.#refetchAgain) {
-      this.#refetchAgain = false;
-      void this.#refetch();
+    if (this.#stopped) return;
+    this.#readThrough = Math.max(this.#readThrough, config.revision);
+    this.#settle(config);
+    // A revision announced after this read was sent is read once, now.
+    this.#pump();
+  }
+
+  #settle(config: Configuration): void {
+    const outcome = useEditorStore.getState().adoptServerConfiguration(config);
+    if (outcome.status === "busy") {
+      // A save or a gesture owns the document: keep the copy until it is free.
+      this.#inHand = config;
+      return;
+    }
+    if (outcome.status !== "adopted" && outcome.status !== "rebased") return;
+    this.#setOverlay(reconcileOverlay(useLayoutLiveStore.getState().overlay, useEditorStore.getState().baseObjects));
+    const lost = outcome.lostToRemoteDelete[0];
+    if (lost !== undefined) {
+      useLayoutLiveStore.getState().showNotice(`Someone else removed the ${nounFor(lost)} you changed`);
     }
   }
 
   #sweepOverlay(): void {
+    // A gesture can be cleared without a change to the store; the sweep finds it.
+    this.#pump();
     const overlay = useLayoutLiveStore.getState().overlay;
     if (overlay.size === 0) return;
     const reconciled = reconcileOverlay(overlay, useEditorStore.getState().baseObjects);
