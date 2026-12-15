@@ -10,7 +10,7 @@ import {
   LayoutLiveHub,
   type LayoutLiveSocket,
 } from "../../ws/layout-live.js";
-import { registerAutoSave, revalidateLayoutLiveRooms } from "../../ws/auto-save.js";
+import { registerLayoutSocket, revalidateLayoutLiveRooms } from "../../ws/layout-socket.js";
 import { configurations, users } from "../../db/schema.js";
 import type { Database } from "../../db/client.js";
 
@@ -347,7 +347,7 @@ function token(id: string, role: string, venueId: string | null = VENUE): string
   return JSON.stringify({ id, role, venueId });
 }
 
-describe("/ws/configurations/:configId — live room on the auto-save socket", () => {
+describe("/ws/configurations/:configId — live room on the layout socket", () => {
   let server: FastifyInstance;
   let stub: StubDb;
   const sockets: TestSocket[] = [];
@@ -358,7 +358,7 @@ describe("/ws/configurations/:configId — live room on the auto-save socket", (
     stub = stubDb("u-owner");
     server = Fastify({ logger: false });
     await server.register(websocket);
-    await registerAutoSave(server, stub.db);
+    await registerLayoutSocket(server, stub.db);
     await server.ready();
   });
 
@@ -424,6 +424,25 @@ describe("/ws/configurations/:configId — live room on the auto-save socket", (
     outsider.socket.send(JSON.stringify({ type: "ping" }));
     await until(() => outsider.frames.some((frame) => frame.type === "pong"));
     expect(outsider.frames.some((frame) => frame.type === "live.hello")).toBe(false);
+  });
+
+  // Until T-775 this socket also carried a layout save of its own. No planner
+  // ever sent it, and the database refused every one that tried to commit.
+  it.each([
+    ["update_objects", { expectedRevision: 1, objects: [{ assetId: OBJECT_ID, position: { x: 1, y: 0, z: 2 }, rotation: { x: 0, y: 0, z: 0 }, scale: 1 }] }],
+    ["delete_object", { expectedRevision: 1, objectId: OBJECT_ID }],
+    ["flush", {}],
+  ])("answers %s as a frame it does not know, writes nothing and stays open", async (type, body) => {
+    const alex = await open(token("u-alex", "staff"));
+    await until(() => alex.frames.some((frame) => frame.type === "live.hello"));
+    alex.socket.send(JSON.stringify({ type, ...body }));
+    await until(() => alex.frames.some((frame) => frame.type === "error"));
+    expect(alex.frames.filter((frame) => frame.type === "error")).toEqual([
+      { type: "error", code: "VALIDATION_ERROR", message: "Unknown message type" },
+    ]);
+    alex.socket.send(JSON.stringify({ type: "ping" }));
+    await until(() => alex.frames.some((frame) => frame.type === "pong"));
+    expect(stub.writes).toEqual([]);
   });
 
   it("removes a closed connection from everyone's presence", async () => {

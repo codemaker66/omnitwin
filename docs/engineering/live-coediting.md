@@ -39,18 +39,17 @@ offline edits (the overlay is dropped on disconnect; a queue would replace that)
 | Crosses over | `layout.changed { revision }` after every commit, no geometry | |
 
 Every writer that advances the revision emits `layout.changed` on the event bus
-after its transaction resolves: the authenticated batch, the public batch and the
-websocket autosave. The single-object REST routes (`POST/PATCH/DELETE
+after its transaction resolves: the authenticated batch and the public batch. The
+single-object REST routes (`POST/PATCH/DELETE
 /configurations/:id/objects/…`) do not advance the revision and so announce nothing;
 the planner does not use them.
 
-The websocket autosave (`update_objects`, `delete_object`, `flush`) has no
-first-party sender, and its commit cannot land on a migrated database:
-`configuration_layout_revisions_source_check` (migrations 0025, 0063) has never
-admitted its `websocket_autosave` source, so every flush that reaches the insert
-answers `AUTOSAVE_FAILED`. Found 27 Oct 2026 by the release audit's socket tests;
-admitting the source (a migration) or retiring the socket's writes is an open
-decision. Either way, each flush first reads its person again (below).
+The socket (`ws/layout-socket.ts`) saves nothing. It takes the sign-in frame, then
+pings and the live frames; any other frame is answered `VALIDATION_ERROR` and the
+socket stays open. Until T-775 it also took a save of its own (`update_objects`,
+`delete_object`, `flush`), which no planner sent and no migrated database could
+commit. [T-775's record](../state/tasks/T-775-socket-saves-removed.md) says why it
+went, and what a new one would need.
 
 ## Client rules
 
@@ -97,15 +96,13 @@ Code: `packages/web/src/lib/layout-live/` (pure core and the socket client),
 - **Access is checked at join and every 20 s.** The heartbeat re-reads each member's
   role and venue, whether their Clerk account is still linked, and the layout's
   owner, venue and deletion; anyone no longer admitted gets `live.revoked` and is
-  removed (the socket stays for autosave). A database error skips that pass rather
-  than revoking all.
-- **Every flush acts with the person's current role** (release audit configs-4):
-  `persistAutoSaveSnapshot` reads the users row `FOR SHARE` inside its transaction
-  (`ws/socket-identity.ts`) and judges the write with that role and venue
-  (`canManageConfiguration`). A missing row or an unlinked or relinked Clerk
-  account refuses the flush with `FORBIDDEN` and closes the socket, as does a move
-  or a demotion that leaves the person unable to manage the layout (its owner who
-  moves venue still can); a venue admin demoted to staff meets the review lock.
+  removed (the socket stays open and hears nothing more). A database error skips
+  that pass rather than revoking all.
+- **That re-check judges the person's current role**, never the one they signed in
+  with (release audit configs-4; `revalidateLayoutLiveRooms` and
+  `ws/socket-identity.ts`). A missing row or an unlinked or relinked Clerk account
+  ends the membership, as does a move or a demotion that leaves the person outside
+  the rule for joining (a staff member who owns the layout and moves venue keeps it).
   A test-mode token names no Clerk account, so the seeded people (no `clerk_id`)
   are held to their row's role and venue alone. A Clerk account deleted by the
   `user.deleted` webhook is recorded in `general_audit_log` and never links a row
@@ -145,8 +142,8 @@ Code: `packages/web/src/lib/layout-live/` (pure core and the socket client),
   escalated requests) stop reaching them once they no longer belong to it.
   When access ends: HTTP reads the row on every request (no cache), so the
   next request is refused; one already past sign-in finishes with what it
-  read. On an open socket, a Diary command and a layout flush re-read the row
-  first and are refused at once (a command already past that read finishes);
+  read. On an open socket, a Diary command re-reads the row first and is
+  refused at once (a command already past that read finishes);
   the heartbeat revokes the Diary connection and the live room normally
   within one 20 s beat, longer if a re-check is slow or fails, and until then
   the person can still receive the board's broadcasts and peers' live ops.

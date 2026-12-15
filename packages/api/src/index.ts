@@ -105,7 +105,7 @@ import { adminFoundryDerivativeRightsRoutes } from "./routes/foundry-derivative-
 import { FoundryDerivativeExecutionCandidatesService } from "./services/foundry-derivative-execution-candidates.js";
 import { FoundryDerivativeRightsCustodyService } from "./services/foundry-derivative-rights-custody.js";
 import { createReconstructionFoundryService } from "./services/reconstruction-foundry-integrations.js";
-import { registerAutoSave } from "./ws/auto-save.js";
+import { registerLayoutSocket } from "./ws/layout-socket.js";
 import { registerDiaryLive } from "./ws/diary-live.js";
 import websocket from "@fastify/websocket";
 import { initSentry, buildSentryCapture } from "./observability/sentry.js";
@@ -683,10 +683,10 @@ export async function buildServer(env: Env = validateEnv(), options: BuildServer
   // WebSocketServer.close() dozens of times. Scoping retains the plugin-owned
   // upgrade-listener cleanup and gives the websocket server one close hook.
   await server.register(async (websocketScope) => {
-    // 1 MiB per message: a 500-object autosave batch is ~150 KB and a live-op
-    // frame is capped at 128 KB; ws's own default is 100 MiB.
+    // 1 MiB per message: a live-op frame is capped at 128 KB; ws's own default
+    // is 100 MiB.
     await websocketScope.register(websocket, { options: { maxPayload: 1024 * 1024 } });
-    await registerAutoSave(websocketScope, db);
+    await registerLayoutSocket(websocketScope, db);
     await registerDiaryLive(websocketScope, db);
   });
 
