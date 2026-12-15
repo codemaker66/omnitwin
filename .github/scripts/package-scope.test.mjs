@@ -652,7 +652,9 @@ test('the search finds the ways one package could read the other, and leaves out
       + 'const dots = globSync("../././*/src");\nconst paren = fg.sync("../(api|types)/src/**/*.schema.json");\nconst byName = readFileSync(".././api/src/server.ts", "utf8");\n'
       + 'const spelt = readFileSync("../../packages/./api/src/server.ts", "utf8");\nconst under = globSync("../../packages/./*/src");\n'
       // A template hole after a climb that opens its string is found. The dollar of bundled code stands deeper in its string.
-      + 'const manifest = readFileSync(`../${pkg}/package.json`, "utf8");\nconst joined = `${base}/../${r}`;\n',
+      + 'const manifest = readFileSync(`../${pkg}/package.json`, "utf8");\nconst joined = `${base}/../${r}`;\n'
+      // The hole may follow the first letters of a name.
+      + 'const pre = readFileSync(`../a${rest}/package.json`, "utf8");\n',
     // A climb to the other package that ends in anything but more of a name: a glob, a semicolon, a pipe, a comma, a colon.
     'packages/web/scripts/climbs.mjs': 'const all = globSync("../api*/src/**/*.ts");\nconst listed = execSync("cd ../api; ls src");\nconst count = execSync("ls ../api|wc -l");\n'
       + 'const file = readFileSync("../api.ts", "utf8");\nconst apiary = "../apiary/src";\n',
@@ -702,7 +704,7 @@ test('the search finds the ways one package could read the other, and leaves out
     'packages/web/scripts/build.sh': [2],
     'packages/web/scripts/climbs.mjs': [1, 2, 3],
     'packages/web/scripts/joined.mjs': [1, 2, 3, 4, 5, 7],
-    'packages/web/scripts/partial.mjs': [1, 2, 3, 4, 5, 6, 7, 10, 11, 12, 13, 15, 16, 17, 18, 19, 20],
+    'packages/web/scripts/partial.mjs': [1, 2, 3, 4, 5, 6, 7, 10, 11, 12, 13, 15, 16, 17, 18, 19, 20, 22],
     'packages/web/scripts/patterns.mjs': [1, 2, 3, 4, 5, 6, 7, 8, 9, 10],
     'packages/web/scripts/release.sh': [2, 3, 4, 8, 10, 11, 13],
     'packages/web/scripts/segments.mjs': [1],
@@ -1005,7 +1007,8 @@ test('a name written with a glob, a set or a hole is tried against what it stand
   // What could be the name: a star is any letters and a question mark one; a class is one letter it may hold; a
   // list in braces, a group and an extended glob are each of their alternatives; a hole is anything.
   for (const written of ['*', 'a*', '*i', 'a*i', 'api*', 'a?i', '???', '{api,types}', '{types,api}', 'ap{i,p}', '{a{p,q}i,x}', '{,x}api', '[a-c]pi', 'a[op]i', '[!x]pi', '[^x]pi',
-    '(api|types)', '@(api|types)', '+(a|p|i)', '*(api|types)', '?(x)api', '!(types)', '!(api)', '%s', 'a%si', 'a%5.2fi', '${name}', 'a${x}i', '$name', 'a$b', '$(basename "$PWD")'])
+    '(api|types)', '@(api|types)', '+(a|p|i)', '*(api|types)', '*(x)api', '*(a|p|i)', '?(x)api', '!(types)', '!(api)', '%s', 'a%si', 'a%5.2fi', '${name}', 'a${x}i', '$name', 'a$b',
+    '$(basename "$PWD")'])
     assert.equal(couldBeName(written, 'api'), true, written);
   // A class that opens with a bang is any one letter: the libraries that read globs do not agree on it.
   for (const written of ['[!a]pi', '[!x]pi', 'a[!p]i']) assert.equal(couldBeName(written, 'api'), true, written);
@@ -1013,13 +1016,15 @@ test('a name written with a glob, a set or a hole is tried against what it stand
   // What could not: letters, an ending, a count of letters, a set or a class that are another name's; a plus, an
   // at or a bang with no group after it, which is a letter; and the address of a query, by its equals sign.
   for (const written of ['t*', '*.json', '*.config.{ts,js}', '*.{ts,tsx}', '{src,test}', '{types,ui}', '[st]*', '[^a]pi', '@types', '(marketing)', '@(web|types)', '+(w|e|b)', '?(x)web',
-    'a+i', 'a@i', 'a!i', 'a?', '????', 'a,i', 'a i', 'a=i', '?tab=tables', '%sx'])
+    'a+i', 'a@i', 'a!i', 'a?', '????', 'a,i', 'a i', 'a=i', '?tab=tables', '%sx',
+    // an at before a group is one of its alternatives and no more; a dot is a dot
+    '@(a|p|i)', 'a.i', 'ap.'])
     assert.equal(couldBeName(written, 'api'), false, written);
   // What cannot be read could be anything: a set, a group or a class that does not close, one that closes
   // without having opened, a bar outside a group, an escape, a class of anything but plain letters; and a plus
   // after what closed, or a question mark after a group, which may count it as a pattern does.
   for (const written of ['a{pi', 'a(pi', 'a[pi', '@(api', '${name', '$(name', 'x}', 'x)', 'x]', 'x|y', 'x\\wy', '[[:alpha:]]x', '[z-a]x', '[]x',
-    '(x)+', '@(x)+', '{x,y}+', '[xy]+', '(x)?', '?(x)?y'])
+    '(x)+', '@(x)+', '{x,y}+', '[xy]+', '(x)?', '?(x)?y', '[x|y]pi', '[x\\d]pi'])
     assert.equal(couldBeName(written, 'api'), true, written);
   // It is the name that is tried: the same words against another one.
   assert.equal(couldBeName('{api,types}', 'web'), false);
@@ -1175,6 +1180,8 @@ test('a listed line that names a path of the other package outright is held to i
   // A template hole straight after a climb that opens its string could be any name, as a format hole is, unless
   // what follows it could not. A hole deeper in its string is put together from parts, and names nothing.
   assert.deepEqual(namedTargets(GUARD, 'const manifest = readFileSync(`../${pkg}/package.json`, "utf8");'), WHOLE);
+  assert.deepEqual(namedTargets(GUARD, 'const pre = readFileSync(`../a${rest}/package.json`, "utf8");'), WHOLE);
+  assert.deepEqual(namedTargets(GUARD, 'const pre = readFileSync(`../w${rest}/package.json`, "utf8");'), NOTHING);
   assert.deepEqual(namedTargets(GUARD, 'const sh = execSync("cat ../$PKG/package.json");'), NOTHING);
   assert.deepEqual(namedTargets(GUARD, 'const sh = "../$PKG/package.json";'), WHOLE);
   assert.deepEqual(namedTargets(ASSETS, 'const src = readdirSync(`../${pkg}/src`);'), { ...NOTHING, climbed: ['packages/web'] });
