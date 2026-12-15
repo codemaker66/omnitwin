@@ -54,11 +54,14 @@ measurement at the next drill.
 - **Before the service reopens:** run the retention pass (`POST /admin/cleanup`), which also redoes the nightly
   24-month erasures. One run erases at most 100 people and 200 enquiries and starts no new one after two and a
   half minutes, so **repeat it until `data.people.deferred` is 0 for both**, and write each run's counts and
-  deferred numbers in the recovery record. The last run must also show **`data.dietaryNotes.pieceNotes.failed` at 0**
-  (and `data.people.failed` at 0 while the 24-month pass is on): the message names a failure by its count and
-  SQLSTATE, the audit log names the layout (`retention.piece_notes_failed`), and a run with a failure is repeated
-  once its cause is cleared. A 500 from the route means one of its passes failed (an allergy statement held past
-  its lock timeout, for example, after the rest of the allergy pass has run): run it again. Then repeat **every** erasure in the private erasure log since the restore point, whether it was
+  deferred numbers in the recovery record. The last run must also show **`data.dietaryNotes.allergyFailures`
+  empty and `data.dietaryNotes.pieceNotes.failed` at 0** (and `data.people.failed` at 0 while the 24-month pass is
+  on). An allergy failure names the copy that kept the guests' note (`layouts`, `sheets` or `actionLog`, the logged
+  changes) and on how many layouts; a piece-note failure counts the layouts that kept their piece notes. The message
+  says each by its count and SQLSTATE, the audit log names each layout (`retention.allergy_note_failed` with the
+  copy, `retention.piece_notes_failed`), and every other layout and copy was cleared: run it again once the cause is
+  cleared. A 500 from the route means a pass could not run at all (for the notes, the due layouts could not be
+  listed): run it again. Then repeat **every** erasure in the private erasure log since the restore point, whether it was
   done through the erase route or by hand ([erasure requests](erasure-requests.md)). The route's own
   `people.erased` audit rows live in the same database and are lost with it, so the log is the record. The
   privacy page promises that anything deleted since a backup is deleted again before the service reopens.

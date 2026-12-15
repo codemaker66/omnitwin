@@ -8,9 +8,11 @@
 // Runs daily from .github/workflows/cleanup.yml:
 //   1. Stale preview configurations (unclaimed, >72h old, no enquiry)
 //   2. Orphaned file rows (loadout context, >24h old, no reference_photos link)
-//   3. Guests' allergy notes past their retention (removeLapsedDietaryNotes):
-//      from a layout and its event sheets DIETARY_NOTE_RETENTION.daysAfterEvent
-//      days after the event, as the privacy policy and the planner say.
+//   3. Guests' allergy notes past their retention, from layouts, event
+//      sheets and logged changes; then the planners' notes on single pieces,
+//      one layout at a time (removeLapsedDietaryNotes): DIETARY_NOTE_RETENTION.
+//      daysAfterEvent days after the event, as the privacy policy and the
+//      planner say.
 //   4. Remembered allergy notes unused for the period the client agreed to
 //      (DIETARY_MEMORY_RETENTION). The words beside the "remember" box promise
 //      this removal.
@@ -44,7 +46,7 @@ import { pathToFileURL } from "node:url";
 import { createDb, type Database } from "../db/client.js";
 import { cleanupPreviewConfigurations, cleanupOrphanedFiles } from "../services/cleanup.js";
 import { removeUnusedRememberedNotes } from "../services/dietary-memory.js";
-import { removeLapsedDietaryNotes } from "../services/dietary-retention.js";
+import { allergyFailureSentences, removeLapsedDietaryNotes } from "../services/dietary-retention.js";
 import { removeExpiredEngagementEvents } from "../services/enquiry-funnel.js";
 import { clearLapsedSupplierContacts } from "../services/supplier-arrival-retention.js";
 import { describePeopleRetentionStart, eraseLapsedPeople, PEOPLE_RETENTION_START_VARIABLE, peopleFailureSentence } from "../services/people-retention.js";
@@ -137,6 +139,11 @@ export async function runScheduledCleanup(
     const result = await removeLapsedDietaryNotes(db);
     log(`[cleanup] Removed the allergy note from ${String(result.layouts)} layout(s) and ${String(result.sheets)} event sheet(s) past their retention, and from ${String(result.actionLog)} logged change(s)`);
     log(`[cleanup] Removed the notes on single pieces from ${String(result.pieceNotes.layouts)} layout(s) past their retention`);
+    // Counts, the kind of copy and SQLSTATEs only; the audit log names each
+    // layout whose copy kept its note.
+    const keptCopies = allergyFailureSentences(result);
+    for (const kept of keptCopies) log(`[cleanup] ${kept}`);
+    if (keptCopies.length > 0) failures.push(new Error(`${String(keptCopies.length)} allergy note cop(ies) kept their note`));
     const failedLayouts = pieceNoteFailureSentence(result.pieceNotes);
     if (failedLayouts !== null) {
       // Counts and SQLSTATEs only; each layout was rolled back alone, and the

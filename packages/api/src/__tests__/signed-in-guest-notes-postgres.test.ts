@@ -434,16 +434,16 @@ describe.skipIf(target === undefined)("a guest plan's notes through the signed-i
 
   // -------------------------------------------------------------------------
   // The retention pass (services/piece-note-retention.ts) takes the layout FOR
-  // KEY SHARE, finds the pieces holding a note and takes the note off them.
-  // These mirror its statements on a connection of their own, beside a staff
+  // KEY SHARE, then takes the note off the layout's pieces in one UPDATE (it
+  // counts them; this one returns their ids, so a case can say which). These
+  // mirror its statements on a connection of their own, beside a staff
   // save from a copy read without the notes (R8X2), which sends the noted chair
   // without its note: the save keeps the stored note, so the note it reads is
   // the one it writes.
   // -------------------------------------------------------------------------
 
   const RETENTION_LAYOUT = "SELECT id FROM configurations WHERE id = $1 FOR KEY SHARE";
-  const RETENTION_PIECES = "SELECT id FROM placed_objects WHERE configuration_id = $1 AND coalesce(metadata ->> 'notes', '') <> ''";
-  const RETENTION_REMOVE = "UPDATE placed_objects SET metadata = metadata - 'notes' WHERE id = ANY($1::uuid[])";
+  const RETENTION_REMOVE = "UPDATE placed_objects SET metadata = metadata - 'notes' WHERE configuration_id = $1 AND coalesce(metadata ->> 'notes', '') <> '' RETURNING id";
 
   async function backendPid(client: PoolClient): Promise<number> {
     const pid = (await client.query<{ pid: number }>("SELECT pg_backend_pid() AS pid")).rows[0]?.pid;
@@ -479,9 +479,8 @@ describe.skipIf(target === undefined)("a guest plan's notes through the signed-i
       await retention.query("BEGIN");
       open = true;
       await retention.query(RETENTION_LAYOUT, [plan.id]);
-      const held = (await retention.query<{ id: string }>(RETENTION_PIECES, [plan.id])).rows.map((row) => row.id);
+      const held = (await retention.query<{ id: string }>(RETENTION_REMOVE, [plan.id])).rows.map((row) => row.id);
       expect(held).toEqual([withNote.id]);
-      await retention.query(RETENTION_REMOVE, [held]);
       const retentionPid = await backendPid(retention);
 
       const pending = staffSave({ ...plan }, [piece(2, undefined, withNote.id), piece(6, undefined, bare.id)]);
@@ -523,9 +522,8 @@ describe.skipIf(target === undefined)("a guest plan's notes through the signed-i
       expect((await pending).statusCode).toBe(200);
       await layoutHeld;
       // The save kept the note; the pass, let in after it, finds it and takes it off.
-      const held = (await retention.query<{ id: string }>(RETENTION_PIECES, [plan.id])).rows.map((row) => row.id);
+      const held = (await retention.query<{ id: string }>(RETENTION_REMOVE, [plan.id])).rows.map((row) => row.id);
       expect(held).toEqual([withNote.id]);
-      await retention.query(RETENTION_REMOVE, [held]);
       await retention.query("COMMIT");
       open = false;
       expect(await notesNow(plan.id)).toEqual({ 2: null, 6: null });
