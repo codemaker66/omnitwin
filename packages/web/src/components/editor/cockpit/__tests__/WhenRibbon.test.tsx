@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { Profiler } from "react";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, useNavigate } from "react-router-dom";
 import type { CalendarResponse, EventPhase, EventPhaseMove } from "@omnitwin/types";
 import { ApiError } from "../../../../api/client.js";
 import { WhenRibbon } from "../WhenRibbon.js";
@@ -42,8 +42,9 @@ const {
   estimatePriceMock: vi.fn(),
   moveMock: vi.fn(),
   getPhaseGraphMock: vi.fn(),
-  /** The linked event's phases, as the planner read them on opening. */
-  linked: { phases: [] as readonly EventPhase[] },
+  /** The linked event's phases, as the planner read them on opening, and its
+   *  date when a case opens an event on another day (null: noon on the day). */
+  linked: { phases: [] as readonly EventPhase[], startsAt: null as string | null },
   /** What the Diary's live channel calls when someone changes a booking. */
   live: { refetch: null as (() => void) | null },
 }));
@@ -71,7 +72,7 @@ vi.mock("../../../../hooks/use-linked-event.js", () => ({
         id: EVENT,
         venueId: VENUE,
         name: "Chamber dinner",
-        startsAt: new Date(NOON).toISOString(),
+        startsAt: linked.startsAt ?? new Date(NOON).toISOString(),
         endsAt: new Date(NOON + 120 * MIN).toISOString(),
         guestCount: 80,
       },
@@ -163,6 +164,7 @@ beforeEach(() => {
   // Every event the product makes carries the eight default phases, untimed;
   // none has no phases at all.
   linked.phases = apiDefaultPhases(EVENT);
+  linked.startsAt = null;
   moveMock.mockReset();
   getPhaseGraphMock.mockReset();
   getPhaseGraphMock.mockImplementation(() => Promise.resolve({ event: { id: EVENT, venueId: VENUE }, phases: linked.phases }));
@@ -2593,6 +2595,259 @@ describe("WhenRibbon phase markers on an event the product made", () => {
     expect(screen.getByTestId("when-ribbon-confirm")).toBeTruthy();
     expect(moveBookingMock).not.toHaveBeenCalled();
     expect(ingot).toBeTruthy();
+  });
+
+  it("an answered confirmation owes a calendar read: a read after it that fails is followed by another until one lands", async () => {
+    serve(apiDefaultPhases(EVENT));
+    transitionBookingMock.mockResolvedValue({ booking: {}, promotedToFirst: [] });
+    let calls = 0;
+    let offline = false;
+    getCalendarMock.mockImplementation(() => {
+      calls += 1;
+      if (offline) return Promise.reject(network());
+      return Promise.resolve(calendarFixture([bookingAt(0, 300, calls === 1 ? "hold" : "ink")]));
+    });
+    renderEvening(apiDefaultPhases(EVENT), bookingAt(0, 300, "hold"));
+    await screen.findByTestId("when-ribbon-ingot");
+    await settle();
+    ownClock();
+    offline = true;
+    fireEvent.click(screen.getByTestId("when-ribbon-confirm-hold"));
+    fireEvent.click(screen.getByText("Confirm it"));
+    await waitFor(() => { expect(noticeText()).toBe("Confirmed 18:30 – 23:30."); });
+    await waitFor(() => { expect(calls).toBe(2); });
+    await settle();
+    offline = false;
+    for (let step = 0; step < 24; step += 1) await advance(250);
+    await waitFor(() => { expect(calls).toBeGreaterThan(2); });
+    await untilQuiet();
+    expect(noticeText()).toBe("Confirmed 18:30 – 23:30.");
+  }, 25_000);
+
+  it("two quick moves on a slow calendar: the first move's read lands while the second is out, and the bar stays where the second asked; a third nudge starts from there", async () => {
+    serve(apiDefaultPhases(EVENT));
+    const second = deferred<Record<string, never>>();
+    let writes = 0;
+    moveBookingMock.mockImplementation(() => { writes += 1; return writes === 2 ? second.promise : Promise.resolve({}); });
+    const firstRead = deferred<CalendarResponse>();
+    let calls = 0;
+    getCalendarMock.mockImplementation(() => {
+      calls += 1;
+      if (calls === 1) return Promise.resolve(calendarFixture([bookingAt(0, 300, "hold")]));
+      return calls === 2 ? firstRead.promise : Promise.resolve(calendarFixture([bookingAt(30, 330, "hold")]));
+    });
+    renderEvening(apiDefaultPhases(EVENT), bookingAt(0, 300, "hold"));
+    const ingot = await screen.findByTestId("when-ribbon-ingot");
+    await settle();
+    // The first move is answered; the calendar read after it is slow.
+    fireEvent.keyDown(ingot, { key: "ArrowRight" });
+    fireEvent.keyDown(ingot, { key: "Enter" });
+    await waitFor(() => { expect(noticeText() ?? "").toContain("Moved to 18:45"); });
+    await waitFor(() => { expect(calls).toBe(2); });
+    await settle();
+    await settle();
+    // The second goes out from where the first put the bar.
+    fireEvent.keyDown(screen.getByTestId("when-ribbon-ingot"), { key: "ArrowRight" });
+    fireEvent.keyDown(screen.getByTestId("when-ribbon-ingot"), { key: "Enter" });
+    await waitFor(() => { expect(moveBookingMock).toHaveBeenCalledTimes(2); });
+    expect(moveBookingMock.mock.calls[1]?.[1]).toEqual({ startsAt: atEvening(30), endsAt: atEvening(330) });
+    // The first move's read lands now, set out after the first answer: it is kept underneath, and the bar stays.
+    await act(async () => { firstRead.resolve(calendarFixture([bookingAt(15, 315, "hold")])); await firstRead.promise; });
+    await settle();
+    expect(bar()).toContain("19:00");
+    await act(async () => { second.resolve({}); await second.promise; });
+    await untilQuiet();
+    expect(bar()).toContain("19:00");
+    fireEvent.keyDown(screen.getByTestId("when-ribbon-ingot"), { key: "ArrowRight" });
+    fireEvent.keyDown(screen.getByTestId("when-ribbon-ingot"), { key: "Enter" });
+    await waitFor(() => { expect(moveBookingMock).toHaveBeenCalledTimes(3); });
+    expect(moveBookingMock.mock.calls[2]?.[1]).toEqual({ startsAt: atEvening(45), endsAt: atEvening(345) });
+  });
+
+  it("the search goes out to ninety days and comes back with the bar on screen throughout: held while the week's own read is out, read again when that read fails, and its provisional time not offered to confirm meanwhile", async () => {
+    serve(apiDefaultPhases(EVENT));
+    let startMinutes = 0;
+    let back = false;
+    let weekFailures = 0;
+    getCalendarMock.mockImplementation((_venueId: string, from: string, to: string) => {
+      if (back && daysAsked(from, to) === 14 && weekFailures === 0) {
+        weekFailures += 1;
+        return Promise.reject(network());
+      }
+      return Promise.resolve(overlapping([bookingAt(startMinutes, startMinutes + 300, "hold")], from, to));
+    });
+    renderEvening(apiDefaultPhases(EVENT), bookingAt(0, 300, "hold"));
+    await screen.findByTestId("when-ribbon-ingot");
+    await untilQuiet();
+    const firstDay = document.querySelector(".when-ribbon__day")?.textContent;
+    // A colleague puts the booking off by eight days: the bar follows it there.
+    startMinutes = 8 * 24 * 60;
+    act(() => { live.refetch?.(); });
+    await waitFor(() => { expect(document.querySelector(".when-ribbon__day")?.textContent).not.toBe(firstDay); });
+    await untilQuiet();
+    // And brings it back to the first day, at 19:30. The week's own read after it fails once.
+    ownClock();
+    startMinutes = 60;
+    back = true;
+    act(() => { live.refetch?.(); });
+    await waitFor(() => { expect(weekFailures).toBe(1); });
+    await settle();
+    expect(screen.queryByTestId("when-ribbon-ingot")).not.toBeNull();
+    expect(screen.queryByText("Loading event times…")).toBeNull();
+    expect(screen.getByText("Refreshing event times…")).toBeTruthy();
+    expect((screen.getByTestId("when-ribbon-confirm-hold") as HTMLButtonElement).disabled).toBe(true);
+    for (let step = 0; step < 24; step += 1) await advance(250);
+    await untilQuiet();
+    expect(bar()).toContain("19:30");
+    expect(document.querySelector(".when-ribbon__day")?.textContent).toBe(firstDay);
+    expect((screen.getByTestId("when-ribbon-confirm-hold") as HTMLButtonElement).disabled).toBe(false);
+  }, 25_000);
+
+  it("a move's question asked before the bar was held waits while it is held: \"Move it\" sends nothing until a read shows where the booking is", async () => {
+    serve(apiDefaultPhases(EVENT));
+    moveBookingMock.mockResolvedValue({});
+    let away = false;
+    getCalendarMock.mockImplementation((_venueId: string, from: string, to: string) => {
+      // The widened search never answers here.
+      if (daysAsked(from, to) > 14) return new Promise<CalendarResponse>(() => undefined);
+      return Promise.resolve(overlapping([away ? bookingAt(8 * 24 * 60, 8 * 24 * 60 + 300) : bookingAt(0, 300)], from, to));
+    });
+    renderEvening(apiDefaultPhases(EVENT));
+    const ingot = await screen.findByTestId("when-ribbon-ingot");
+    await settle();
+    // A confirmed booking's move asks first.
+    fireEvent.keyDown(ingot, { key: "ArrowRight" });
+    fireEvent.keyDown(ingot, { key: "Enter" });
+    expect(screen.getByTestId("when-ribbon-confirm")).toBeTruthy();
+    // A colleague puts it off past the week: the narrow read no longer holds it, and the bar is held.
+    away = true;
+    act(() => { live.refetch?.(); });
+    await waitFor(() => { expect((screen.getByText("Move it") as HTMLButtonElement).disabled).toBe(true); });
+    fireEvent.click(screen.getByText("Move it"));
+    await settle();
+    expect(moveBookingMock).not.toHaveBeenCalled();
+  });
+
+  it("an Enter in the time field kept while a write is out is for the day shown: when the booking moves to another day meanwhile, nothing is sent for that day", async () => {
+    const server = serve(apiDefaultPhases(EVENT));
+    moveBookingMock.mockResolvedValue({});
+    const saved = deferred<{ phases: readonly EventPhase[] }>();
+    moveMock.mockImplementation(() => saved.promise);
+    renderEvening(apiDefaultPhases(EVENT), bookingAt(0, 300, "hold"));
+    const doors = await screen.findByTestId("when-ribbon-grip-doors");
+    await settle();
+    // Doors is saved, and its answer is slow.
+    fireEvent.keyDown(doors, { key: "ArrowLeft" });
+    fireEvent.keyDown(doors, { key: "Enter" });
+    await waitFor(() => { expect(moveMock).toHaveBeenCalledTimes(1); });
+    const field = entry();
+    fireEvent.change(field, { target: { value: "13:00-17:00" } });
+    fireEvent.submit(field.closest("form") ?? field);
+    // Meanwhile a colleague moves the booking to the next day.
+    getCalendarMock.mockResolvedValue(calendarFixture([bookingAt(24 * 60, 24 * 60 + 300, "hold")]));
+    act(() => { live.refetch?.(); });
+    await settle();
+    await act(async () => { saved.resolve({ phases: server.stored() }); await saved.promise; });
+    await untilQuiet();
+    expect(moveBookingMock).not.toHaveBeenCalled();
+    expect((field as HTMLInputElement).value).toBe("13:00-17:00");
+  });
+
+  it("a refusal because the booking moved never replaces a move's open question: the read that tells the move says it moved", async () => {
+    const server = serve(apiDefaultPhases(EVENT));
+    moveBookingMock.mockImplementation(() => {
+      // The move lands, and its answer is lost.
+      server.standAt(15, 315);
+      return Promise.reject(network());
+    });
+    const told = deferred<CalendarResponse>();
+    let calls = 0;
+    getCalendarMock.mockImplementation(() => {
+      calls += 1;
+      return calls === 1 ? Promise.resolve(calendarFixture([bookingAt(0, 300, "hold")])) : told.promise;
+    });
+    renderEvening(apiDefaultPhases(EVENT), bookingAt(0, 300, "hold"));
+    const ingot = await screen.findByTestId("when-ribbon-ingot");
+    await settle();
+    fireEvent.keyDown(ingot, { key: "ArrowRight" });
+    fireEvent.keyDown(ingot, { key: "Enter" });
+    await waitFor(() => { expect(calls).toBe(2); });
+    await settle();
+    // The phases are not known after a move with no answer: a touch of Doors reads them; Doors is then moved and saved,
+    // and refused because the booking has moved.
+    fireEvent.keyDown(screen.getByTestId("when-ribbon-grip-doors"), { key: "ArrowLeft" });
+    await settle();
+    await settle();
+    fireEvent.keyDown(screen.getByTestId("when-ribbon-grip-doors"), { key: "ArrowLeft" });
+    fireEvent.keyDown(screen.getByTestId("when-ribbon-grip-doors"), { key: "Enter" });
+    await waitFor(() => { expect(alertText()).toBe(NOT_SAVED); });
+    await act(async () => { told.resolve(calendarFixture([bookingAt(15, 315, "hold")])); await told.promise; });
+    await waitFor(() => { expect(noticeText() ?? "").toContain("Moved to 18:45"); });
+  });
+
+  /** Another event in the same venue. */
+  const OTHER_EVENT = "00000000-0000-4000-8000-0000000000e2";
+  const DAY = 24 * 60 * MIN;
+
+  /** The ribbon in a planner that can open another event, as following a link to it does. */
+  function renderOpening(): (eventId: string) => void {
+    let go: (to: string) => void = () => undefined;
+    function Opener(): null {
+      const navigate = useNavigate();
+      go = (to) => { void navigate(to); };
+      return null;
+    }
+    estimatePriceMock.mockResolvedValue({ lineItems: [], subtotal: 0, modifiers: [], total: 0, currency: "GBP" });
+    render(
+      <MemoryRouter initialEntries={[`/plan?eventId=${EVENT}`]}>
+        <Opener />
+        <WhenRibbon />
+      </MemoryRouter>,
+    );
+    return (eventId) => { go(`/plan?eventId=${eventId}`); };
+  }
+
+  it("the bar kept for its booking belongs to its event: the next event opened shows its own booking at once, and nothing is searched wider", async () => {
+    serve(apiDefaultPhases(EVENT));
+    const asked: number[] = [];
+    const entries = [bookingAt(0, 300), booking(OTHER_BOOKING, EVENING + 60 * MIN, EVENING + 360 * MIN, { eventId: OTHER_EVENT, spaceId: OTHER_ROOM })];
+    getCalendarMock.mockImplementation((_venueId: string, from: string, to: string) => {
+      asked.push(daysAsked(from, to));
+      // A widened search never answers here.
+      return daysAsked(from, to) > 14 ? new Promise<CalendarResponse>(() => undefined) : Promise.resolve(overlapping(entries, from, to));
+    });
+    const open = renderOpening();
+    await screen.findByTestId("when-ribbon-ingot");
+    await untilQuiet();
+    expect(bar()).toMatch(/^Booking b1/u);
+    act(() => { open(OTHER_EVENT); });
+    await waitFor(() => { expect(bar()).toMatch(/^Booking b2/u); });
+    await settle();
+    expect(asked).not.toContain(180);
+  });
+
+  it("the width of the search belongs to its event: the next event opened is searched over its own week first", async () => {
+    serve(apiDefaultPhases(EVENT));
+    const asked: number[] = [];
+    // This event's booking lies eight days after its date, so its search is widened; the next event's lies in its own week.
+    const entries = [
+      booking(SELF, EVENING + 8 * DAY, EVENING + 8 * DAY + 300 * MIN, { eventId: EVENT }),
+      booking(OTHER_BOOKING, EVENING + 2 * DAY, EVENING + 2 * DAY + 300 * MIN, { eventId: OTHER_EVENT }),
+    ];
+    getCalendarMock.mockImplementation((_venueId: string, from: string, to: string) => {
+      asked.push(daysAsked(from, to));
+      return Promise.resolve(overlapping(entries, from, to));
+    });
+    const open = renderOpening();
+    await screen.findByTestId("when-ribbon-ingot");
+    await untilQuiet();
+    expect(bar()).toMatch(/^Booking b1/u);
+    expect(asked).toContain(180);
+    asked.length = 0;
+    linked.startsAt = new Date(NOON + 2 * DAY).toISOString();
+    act(() => { open(OTHER_EVENT); });
+    await waitFor(() => { expect(bar()).toMatch(/^Booking b2/u); });
+    expect(asked[0]).toBe(14);
   });
 
   // --- a phase left behind by its booking ---------------------------------------
