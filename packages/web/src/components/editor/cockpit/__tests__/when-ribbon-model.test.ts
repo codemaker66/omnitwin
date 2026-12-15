@@ -193,6 +193,22 @@ describe("buildRibbonDay", () => {
     expect(buildRibbonDay(response([booking(GHOST, NOON, NOON + 60 * MIN)]), EVENT)).toBeNull();
   });
 
+  it("keeps the booking on the bar while it is live on the event, takes the event's first live booking only once that one is gone, and lists the event's other live bookings in every room", () => {
+    const SALOON_BOOKING = "00000000-0000-4000-8000-0000000000b2";
+    // The calendar lists by start, then id: the Saloon's booking comes first
+    // once the Hall's has been moved a quarter hour later.
+    const saloon = booking(SALOON_BOOKING, NOON, NOON + 120 * MIN, { eventId: EVENT, spaceId: OTHER_ROOM });
+    const both = response([saloon, selfBooking(NOON + 15 * MIN, NOON + 135 * MIN)]);
+    expect(buildRibbonDay(both, EVENT)?.self.id).toBe(SALOON_BOOKING);
+    const kept = buildRibbonDay(both, EVENT, SELF);
+    expect([kept?.self.id, kept?.spaceId, kept?.self.startMs]).toEqual([SELF, ROOM, NOON + 15 * MIN]);
+    expect(kept?.otherBookings).toEqual([{ spaceId: OTHER_ROOM, startMs: NOON, endMs: NOON + 120 * MIN }]);
+    const released = response([saloon, selfBooking(NOON + 15 * MIN, NOON + 135 * MIN, { status: "released" })]);
+    const fallen = buildRibbonDay(released, EVENT, SELF);
+    expect(fallen?.self.id).toBe(SALOON_BOOKING);
+    expect(fallen?.otherBookings).toEqual([]);
+  });
+
   it("ghosts are same-room, same-day bookings; other rooms and self are excluded", () => {
     const day = buildRibbonDay(
       response(
@@ -460,8 +476,8 @@ function iso(ms: number): string {
   return new Date(ms).toISOString();
 }
 
-/** A full-day hire, 09:00 to 23:00 UTC. */
-const HIRE = { startMs: at("09:00"), endMs: at("23:00") };
+/** A full-day hire, 09:00 to 23:00 UTC, in the Grand Hall. */
+const HIRE = { spaceId: ROOM, startMs: at("09:00"), endMs: at("23:00") };
 const MIDNIGHT = Date.parse("2026-11-08T00:00:00.000Z");
 const ALL_HANDLES: readonly RibbonHandle[] = ["setup-start", "doors", "live", "clear-down", "end"];
 
@@ -472,7 +488,7 @@ function phaseInput(
   startMs: number,
   endMs: number,
 ): RibbonPhaseInput {
-  return { id, templateKey, name, startsAt: iso(startMs), endsAt: iso(endMs), elsewhere: false };
+  return { id, templateKey, name, spaceId: null, startsAt: iso(startMs), endsAt: iso(endMs) };
 }
 
 const SETUP_PHASE = phaseInput("p-setup", "setup", "Setup", at("09:00"), at("10:30"));
@@ -586,7 +602,7 @@ describe("phase handles (goal 19 S6)", () => {
 
     it("after the booking is made shorter, the saved phases keep their times and the defaults fit into what they leave", () => {
       // Setup 09:00 to 10:00 and Arrival 10:00 to 11:00 saved; the booking cut to 09:00 to 12:00.
-      const shortSlot = { startMs: at("09:00"), endMs: at("12:00") };
+      const shortSlot = { spaceId: ROOM, startMs: at("09:00"), endMs: at("12:00") };
       const saved = [
         phaseInput("p-setup", null, "Setup", at("09:00"), at("10:00")),
         phaseInput("p-arrival", "arrival", "Arrival", at("10:00"), at("11:00")),
@@ -609,7 +625,7 @@ describe("phase handles (goal 19 S6)", () => {
 
     it("a phase with no time yet, or one placed in another room, leaves its markers at the defaults", () => {
       const untimed = { ...ARRIVAL_PHASE, startsAt: null, endsAt: null };
-      const elsewhere = { ...BREAKDOWN_PHASE, elsewhere: true };
+      const elsewhere = { ...BREAKDOWN_PHASE, spaceId: OTHER_ROOM };
       expect(deriveRibbonHandles(HIRE, [untimed, elsewhere])).toEqual(deriveRibbonHandles(HIRE, []));
     });
 
@@ -631,7 +647,7 @@ describe("phase handles (goal 19 S6)", () => {
         name: "Arrival",
         startsAt: "not a date",
         endsAt: "",
-        elsewhere: false,
+        spaceId: null,
       };
       const handles = deriveRibbonHandles(HIRE, [broken]);
       expectHandleInvariant(handles);
@@ -640,7 +656,7 @@ describe("phase handles (goal 19 S6)", () => {
 
     it("a short slot shrinks setup first, then clear-down, then arrival, keeping the live minimum", () => {
       // 2 h: 60 + 30 + 15 + 60 = 165 > 120, so setup gives up 45.
-      const twoHours = deriveRibbonHandles({ startMs: at("09:00"), endMs: at("11:00") }, []);
+      const twoHours = deriveRibbonHandles({ spaceId: ROOM, startMs: at("09:00"), endMs: at("11:00") }, []);
       expect(twoHours).toEqual({
         setupStartMs: at("09:00"),
         doorsMs: at("09:15"),
@@ -649,7 +665,7 @@ describe("phase handles (goal 19 S6)", () => {
         endMs: at("11:00"),
       });
       // 75 min: setup is gone and clear-down gives up 30.
-      const short = deriveRibbonHandles({ startMs: at("09:00"), endMs: at("10:15") }, []);
+      const short = deriveRibbonHandles({ spaceId: ROOM, startMs: at("09:00"), endMs: at("10:15") }, []);
       expect(short).toEqual({
         setupStartMs: at("09:00"),
         doorsMs: at("09:00"),
@@ -658,7 +674,7 @@ describe("phase handles (goal 19 S6)", () => {
         endMs: at("10:15"),
       });
       // 30 min: setup and clear-down are gone and arrival halves.
-      const half = deriveRibbonHandles({ startMs: at("09:00"), endMs: at("09:30") }, []);
+      const half = deriveRibbonHandles({ spaceId: ROOM, startMs: at("09:00"), endMs: at("09:30") }, []);
       expect(half).toEqual({
         setupStartMs: at("09:00"),
         doorsMs: at("09:00"),
@@ -672,7 +688,7 @@ describe("phase handles (goal 19 S6)", () => {
     it("a slot of exactly the smallest ingot collapses every phase; live takes the whole slot", () => {
       const start = at("09:00");
       const end = start + MIN_INGOT_DURATION_MS;
-      const handles = deriveRibbonHandles({ startMs: start, endMs: end }, []);
+      const handles = deriveRibbonHandles({ spaceId: ROOM, startMs: start, endMs: end }, []);
       expect(handles).toEqual({
         setupStartMs: start,
         doorsMs: start,
@@ -707,7 +723,7 @@ describe("phase handles (goal 19 S6)", () => {
 
   describe("saved markers and the defaults around them", () => {
     it("an arrival crossing the booking's end puts Live at the booking's end, not past it", () => {
-      const cut = { startMs: at("09:00"), endMs: at("11:30") };
+      const cut = { spaceId: ROOM, startMs: at("09:00"), endMs: at("11:30") };
       const shown = deriveRibbonHandles(cut, [phaseInput("p-arrival", "arrival", "Arrival", at("10:00"), at("12:00"))]);
       expect(iso(shown.doorsMs)).toBe(`${DAY}T10:00:00.000Z`);
       expect(iso(shown.liveMs)).toBe(`${DAY}T11:30:00.000Z`);
@@ -794,16 +810,16 @@ describe("phase handles (goal 19 S6)", () => {
     });
 
     it("a marker standing outside its own bounds moves only toward them: a later step never lands earlier, nor an earlier one later", () => {
-      const crossed: readonly { readonly name: string; readonly slot: { startMs: number; endMs: number }; readonly phases: readonly RibbonPhaseInput[] }[] = [
+      const crossed: readonly { readonly name: string; readonly slot: { spaceId: string; startMs: number; endMs: number }; readonly phases: readonly RibbonPhaseInput[] }[] = [
         {
           // The booking's end pulled in to 20:00, inside an arrival saved 19:30 to 20:30.
           name: "a booking cut inside the arrival",
-          slot: { startMs: at("18:30"), endMs: at("20:00") },
+          slot: { spaceId: ROOM, startMs: at("18:30"), endMs: at("20:00") },
           phases: [phaseInput("p-arrival", "arrival", "Arrival", at("19:30"), at("20:30"))],
         },
         {
           name: "an arrival saved over the clear-down",
-          slot: { startMs: at("18:30"), endMs: at("23:30") },
+          slot: { spaceId: ROOM, startMs: at("18:30"), endMs: at("23:30") },
           phases: [
             phaseInput("p-arrival", "arrival", "Arrival", at("19:30"), at("22:45")),
             phaseInput("p-breakdown", "breakdown", "Clear-down", at("22:30"), at("23:30")),
@@ -811,7 +827,7 @@ describe("phase handles (goal 19 S6)", () => {
         },
         {
           name: "a Setup saved to start after Doors",
-          slot: { startMs: at("18:30"), endMs: at("23:30") },
+          slot: { spaceId: ROOM, startMs: at("18:30"), endMs: at("23:30") },
           phases: [
             phaseInput("p-setup", null, "Setup", at("19:45"), at("20:15")),
             phaseInput("p-arrival", "arrival", "Arrival", at("19:30"), at("20:00")),
@@ -839,7 +855,7 @@ describe("phase handles (goal 19 S6)", () => {
     });
 
     it("a Setup saved to start after Doors: moving Doors within the crossing writes the arrival, never the Setup cut to no length", () => {
-      const slot = { startMs: at("18:30"), endMs: at("23:30") };
+      const slot = { spaceId: ROOM, startMs: at("18:30"), endMs: at("23:30") };
       const phases = [
         phaseInput("p-setup", null, "Setup", at("19:45"), at("20:15")),
         phaseInput("p-arrival", "arrival", "Arrival", at("19:30"), at("20:00")),

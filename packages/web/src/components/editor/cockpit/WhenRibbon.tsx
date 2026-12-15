@@ -60,6 +60,7 @@ import { parseWhenEntry } from "./when-ribbon-entry.js";
 import {
   phaseInputsFor,
   ribbonMoveLanded,
+  ribbonMoveUnwritten,
   ribbonPhaseMove,
   saveRibbonMove,
   sendBookingMove,
@@ -123,8 +124,8 @@ const PHASE_READ_TIMEOUT_MS = 5_000;
  *  own time for an ack, then gets this whole bound for its REST retry
  *  (bookingMoveLimitMs: 21 seconds at most in all). */
 const WRITE_TIMEOUT_MS = 10_000;
-/** How long to wait before reading again the phases that could not be read
- *  after the booking moved (a touch of a marker reads them at once). */
+/** How long to wait before reading again phases that are not known and could
+ *  not be read (a touch of a marker reads them at once). */
 const PHASE_REREAD_DELAY_MS = 5_000;
 /** How long to wait before reading the calendar again while a booking write
  *  that got no answer is still to be told (no read of the calendar being out). */
@@ -132,27 +133,25 @@ const CALENDAR_REREAD_DELAY_MS = 5_000;
 
 /** The one write in hand at a time: a phase save, the read that follows one
  *  that was refused or got no answer, the booking's own move or Undo, or a
- *  read of the phases after the booking moved. */
+ *  read of the phases (after the booking moved, or of phases not known). */
 type PhaseWork = "saving" | "checking" | "moving" | "reading";
-
-/** What the ribbon knows of the event's saved phases: read; not known (a
- *  save got no answer and no read has answered since); or as last read, before
- *  a read that did not answer in time or a booking write that failed. */
-type PhaseTruth = "known" | "unknown" | "stale";
 
 /** A booking write that got no answer, to be told from where the Diary has
  *  the booking in the first calendar read that lands after it: at the time
  *  asked, it moved; at the time before, it did not; anywhere else (someone
- *  else moved it), or nowhere once the widened search has finished (the
- *  booking was released), nothing is said: the ribbon then shows what it
- *  shows for a plan with no booking. Until such a read lands the question
- *  stays open and nothing is said of the move. */
+ *  else moved it) nothing is said. A read in which the moved booking is not
+ *  live on this event (released) closes the question and says nothing, once
+ *  the widened search has finished when the event has no live booking left:
+ *  the ribbon then shows what it shows for a plan with no booking. Until such
+ *  a read lands the question stays open and nothing is said of the move. */
 interface MoveCheck {
+  /** The booking that was moved. */
+  readonly bookingId: string;
   readonly asked: { readonly startMs: number; readonly endMs: number };
+  /** Where the bar stood when the move was made. */
   readonly previous: { readonly startMs: number; readonly endMs: number };
-  /** What a landed move says, and the Undo it offers; none for an Undo. */
+  /** What a landed move says, with its Undo; none for an Undo. */
   readonly landed: Notice | null;
-  readonly undo: UndoState | null;
   /** The number of the latest calendar read to have set out when the question
    *  opened: only a read with a higher number tells it (one begun before the
    *  write may land after it, with the booking where it stood). Counted, not
@@ -204,19 +203,28 @@ interface PendingCommit {
   readonly assumptions: readonly string[];
 }
 
+/** What Undo puts back: the booking that was moved, the room it is in, the
+ *  span it was moved to, and where the bar stood before the move. */
 interface UndoState {
-  readonly startsAt: string;
-  readonly endsAt: string;
+  readonly bookingId: string;
+  readonly spaceId: string;
+  readonly movedTo: { readonly startMs: number; readonly endMs: number };
+  readonly back: { readonly startsAt: string; readonly endsAt: string };
 }
 
 type Notice =
   | { readonly kind: "warning" | "error" | "hint"; readonly text: string }
-  | { readonly kind: "moved"; readonly text: string };
+  /** A move told as made ("Moved to …", the client's "Proposed …"), with the
+   *  warning it carried after it, and the office's Undo. The Undo, and this
+   *  notice with it, stand while the booking stands exactly where it was
+   *  moved to. */
+  | { readonly kind: "moved"; readonly text: string; readonly warned: boolean; readonly undo: UndoState | null };
 
-/** What is said when a save got no answer and no read could tell whether it
- *  landed. One object, so it goes with the question it answers when a booking
- *  move drops that question. */
-const UNKNOWN_SAVE_NOTICE: Notice = { kind: "error", text: RIBBON_COPY.handleNotSaved };
+/** One booking at one span in one room: what the holds, the phases' reads and
+ *  the Undo offer are keyed by. */
+function bookingKeyOf(bookingId: string, span: { readonly startMs: number; readonly endMs: number }, spaceId: string): string {
+  return `${bookingId}|${String(span.startMs)}|${String(span.endMs)}|${spaceId}`;
+}
 
 /** For a ribbon with no calendar of its own (the client's): no read has set out. */
 const noCalendarRead = (): number => 0;
@@ -320,10 +328,17 @@ function VenueWhenRibbon(): ReactElement | null {
   );
   const { data, status, isRefreshing, refetch, readNumber, latestReadNumber, refreshFailedAtMs } = useCalendar(venueId, range);
   useDiaryLive(venueId !== null, refetch);
-  const day = useMemo(
-    () => (data === null || eventId === null ? null : buildRibbonDay(data, eventId)),
-    [data, eventId],
-  );
+  // The bar keeps the booking it shows from read to read while that booking
+  // is live on the event (an event may hold several, even at the same hours
+  // in two rooms), whoever moved it. Only a new read builds the day: the
+  // day's identity is what clears the bar's optimistic span.
+  const shownBookingRef = useRef<string | null>(null);
+  const day = useMemo(() => {
+    if (data === null || eventId === null) return null;
+    const built = buildRibbonDay(data, eventId, shownBookingRef.current);
+    if (built !== null) shownBookingRef.current = built.self.id;
+    return built;
+  }, [data, eventId]);
   useEffect(() => {
     if (data !== null && day === null && windowDays === 7) setWindowDays(90);
   }, [data, day, windowDays]);
@@ -493,10 +508,13 @@ function RibbonBody({
     return () => { observer.disconnect(); };
   }, [hasDay]);
   // Optimistic override: the one moved span we are waiting on the server
-  // for. Cleared whenever fresh data arrives (day identity turns over) or
-  // the write fails.
+  // for. Cleared whenever fresh data arrives (day identity turns over); a
+  // write that fails puts the bar back where it stood before it.
   const [override, setOverride] = useState<{ startMs: number; endMs: number } | null>(null);
   useEffect(() => { setOverride(null); }, [day]);
+  /** The day on screen, for a write that ends after a calendar read may have landed. */
+  const dayRef = useRef(day);
+  dayRef.current = day;
   const [drag, setDrag] = useState<RibbonDrag | null>(null);
   const dragRef = useRef<RibbonDrag | null>(null);
   const updateDrag = useCallback((next: RibbonDrag | null) => {
@@ -509,11 +527,19 @@ function RibbonBody({
   const pendingRef = useRef<PendingCommit | null>(null);
   useLayoutEffect(() => { pendingRef.current = pending; }, [pending]);
   const [confirming, setConfirming] = useState(false);
-  const [undoable, setUndoable] = useState<UndoState | null>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
   const [announcement, setAnnouncement] = useState("");
   const [pendingRequests, setPendingRequests] = useState(0);
   const [keyboardDrag, setKeyboardDrag] = useState<RibbonDrag | null>(null);
+  // The keyboard hold as it stands, for the effect that ends it when the
+  // booking is replaced.
+  const keyboardDragRef = useRef<RibbonDrag | null>(null);
+  useLayoutEffect(() => { keyboardDragRef.current = keyboardDrag; }, [keyboardDrag]);
+  // A bar let go and still settling onto its landing: the booking key it was
+  // let go on. A change of the booking while it settles stops it (the effect
+  // that ends holds), so it lands only on the booking it was dropped from.
+  const landingRef = useRef<string | null>(null);
+  const [settling, setSettling] = useState(false);
   const [typed, setTyped] = useState("");
   const [price, setPrice] = useState<PriceLine>({ kind: "idle" });
   const [tickOn, setTickOn] = useState(readTickPreference);
@@ -557,27 +583,57 @@ function RibbonBody({
     workRef.current = null;
     setWork(null);
   }, []);
-  const truthRef = useRef<PhaseTruth>("known");
-  // After the booking moved and the read of the phases it took with it did
-  // not answer, the markers stand on times the server may no longer hold: the
-  // activity line stays up and the phases are read again until a read answers.
-  // Counts the reads that have not answered since; 0 while the phases are read.
+  // Whether the markers stand on the event's saved phases as last read. Not
+  // known after a save that got no answer, after the booking changed (its
+  // phases moved with it) and after a booking write that failed or got no
+  // answer, until a read answers: meanwhile a touch of a marker reads first,
+  // and a marker let go saves nothing.
+  const phasesKnownRef = useRef(true);
+  // Phases not known whose last read did not answer: the activity line stays
+  // up and they are read again PHASE_REREAD_DELAY_MS on, until a read answers.
+  // Counts the reads that have not answered since; 0 when none is owed.
   const [phasesBehind, setPhasesBehind] = useState(0);
-  /** A save that got no answer, until a read says whether it landed. */
-  const checkRef = useRef<{ readonly move: EventPhaseMove; readonly before: readonly EventPhase[] } | null>(null);
+  // Counts the changes of the booking the ribbon has learnt of: its own move,
+  // or one read from the calendar. The booking's phases move with it, and a
+  // shift can make "as asked" read as "as before", so a save's open question
+  // belongs to the count it was asked at, and is dropped without a word once
+  // the booking changes.
+  const bookingChangesRef = useRef(0);
+  /** A save that got no answer, until a read tells whether it landed. */
+  const checkRef = useRef<{ readonly move: EventPhaseMove; readonly before: readonly EventPhase[]; readonly bookingChanges: number } | null>(null);
   const phaseEventId = office?.eventId ?? null;
-  // A read answered: the markers show the saved times again, and a save that
-  // got no answer is told by it: the server writes a move whole or not at all,
-  // so the phases read exactly as asked when, and only when, it landed.
+  // A read answered: the markers show the saved times again, and the first
+  // read to answer a save's open question tells it. The server writes a move
+  // whole or not at all, so the phases read exactly as asked when it landed,
+  // and exactly as before when it did not; anything else (a colleague's save
+  // over it, or a mixture) shows the phases and says nothing of the save.
   const readAnswered = useCallback((read: readonly EventPhase[]) => {
     const check = checkRef.current;
     checkRef.current = null;
-    truthRef.current = "known";
+    phasesKnownRef.current = true;
     setPhasesBehind(0);
-    if (check === null) return;
-    setNotice(ribbonMoveLanded(check.move, read, check.before)
-      ? { kind: "hint", text: RIBBON_COPY.handleSaved }
-      : { kind: "error", text: RIBBON_COPY.handleFailed });
+    if (check === null || check.bookingChanges !== bookingChangesRef.current) return;
+    if (ribbonMoveLanded(check.move, read, check.before)) setNotice({ kind: "hint", text: RIBBON_COPY.handleSaved });
+    else if (ribbonMoveUnwritten(check.move, read, check.before)) setNotice({ kind: "error", text: RIBBON_COPY.handleFailed });
+  }, []);
+  // The event is gone (a read answered 404): its phases are not read again
+  // on their own, though a touch of a marker still reads.
+  const eventGoneRef = useRef(false);
+  // A read that did not answer (it failed, or not within its bound). Phases
+  // known stay known (the read after a refused save). Phases not known are
+  // read again PHASE_REREAD_DELAY_MS on, unless the event is gone: then nothing
+  // is read on its own, and a save's open question closes with the short
+  // sentence.
+  const notRead = useCallback(() => {
+    if (phasesKnownRef.current) return;
+    if (!eventGoneRef.current) {
+      setPhasesBehind((count) => count + 1);
+      return;
+    }
+    setPhasesBehind(0);
+    const check = checkRef.current;
+    checkRef.current = null;
+    if (check !== null && check.bookingChanges === bookingChangesRef.current) setNotice({ kind: "error", text: RIBBON_COPY.handleNotSaved });
   }, []);
   // Reads answer in order. Each read has a number; a newer read, or a save's
   // answer, takes the number on, and an older read's answer is then dropped.
@@ -604,9 +660,6 @@ function RibbonBody({
     readAbortRef.current = null;
     setReadingLate(false);
   }, []);
-  // The event is gone (a read answered 404): its phases are not read again
-  // on their own, though a touch of a marker still reads.
-  const eventGoneRef = useRef(false);
   const noteFailedRead = useCallback((error: unknown) => {
     if (error instanceof ApiError && error.status === 404) eventGoneRef.current = true;
   }, []);
@@ -649,43 +702,44 @@ function RibbonBody({
       if (seq !== readSeqRef.current) return;
       readAbortRef.current = null;
       setReadingLate(false);
+      if (eventGoneRef.current) notRead();
     });
     return null;
-  }, [noteFailedRead, phaseEventId, readAnswered, supersedeReads, takeRead]);
-  // After the booking moved (the API moves its phases with it): the phases as
-  // read now. A save still waiting to be told whether it landed cannot be told
-  // any more (its phases have moved since), so that question is dropped, and
-  // the sentence that it could not be told goes with it. A read that does not
-  // answer leaves the phases last read: the activity line stays up and they
-  // are read again until a read answers (a touch of a marker reads at once).
-  const readMovedPhases = useCallback(async (): Promise<void> => {
-    if (checkRef.current !== null) {
-      checkRef.current = null;
-      if (truthRef.current === "unknown") truthRef.current = "stale";
-      setNotice((current) => (current === UNKNOWN_SAVE_NOTICE ? null : current));
-    }
+  }, [noteFailedRead, notRead, phaseEventId, readAnswered, supersedeReads, takeRead]);
+  // A booking change seen while another write held the lock: its read of the
+  // phases is owed once the lock is given back.
+  const rereadWantedRef = useRef(false);
+  // The booking on the bar (bookingKeyOf) the phases were last read for.
+  const lastBookingKeyRef = useRef<string | null>(null);
+  // One read of the event's phases, under the lock. It covers every booking
+  // change known when it sets out.
+  const readAgain = useCallback(async (): Promise<void> => {
+    rereadWantedRef.current = false;
     const read = await readPhases();
-    if (read === null) {
-      if (truthRef.current === "known") truthRef.current = "stale";
-      // A gone event is not read again on its own: nothing is out to say so.
-      if (eventGoneRef.current) setPhasesBehind(0);
-      else setPhasesBehind((count) => count + 1);
-      return;
-    }
-    readAnswered(read);
-  }, [readAnswered, readPhases]);
+    if (read === null) notRead();
+    else readAnswered(read);
+  }, [notRead, readAnswered, readPhases]);
+  // The booking changed (the ribbon's own move, or one read from the
+  // calendar): the API moved its phases with it, so they are not known until a
+  // read answers, and a save's open question is dropped.
+  const bookingMoved = useCallback(() => {
+    bookingChangesRef.current += 1;
+    phasesKnownRef.current = false;
+  }, []);
   // A booking write that failed or got no answer: the calendar is read again,
   // and the phases count as not known (a move that landed has moved them), so
   // the next marker touch reads them first. With no answer, what is said is
   // chosen from where the Diary has the booking in the first calendar read
   // that lands after it; that read is not waited for here, so the one write at
-  // a time is given back at once.
+  // a time is given back at once. Such a write may have moved the booking, so
+  // a save's open question is dropped.
   const [moveCheck, setMoveCheck] = useState<MoveCheck | null>(null);
   const afterFailedMove = useCallback((check: Omit<MoveCheck, "openedAfterRead"> | null): void => {
-    if (truthRef.current === "known") truthRef.current = "stale";
+    if (check === null) phasesKnownRef.current = false;
+    else bookingMoved();
     setMoveCheck(check === null ? null : { ...check, openedAfterRead: latestCalendarReadNumber() });
     refetch();
-  }, [latestCalendarReadNumber, refetch]);
+  }, [bookingMoved, latestCalendarReadNumber, refetch]);
   useEffect(() => {
     if (moveCheck === null || calendarReadNumber === null || calendarReadNumber <= moveCheck.openedAfterRead) return;
     // A read with no booking for this event tells only once the widened search
@@ -693,12 +747,11 @@ function RibbonBody({
     // a booking the move carried past its edge.
     if (day === null && calendarRefreshing) return;
     setMoveCheck(null);
-    // The booking is gone from the calendar (released): the question closes,
-    // and the reads for it stop.
-    if (day === null) return;
+    // The moved booking is not live on this event in this read (released):
+    // the question closes, nothing is said, and the reads for it stop.
+    if (day === null || day.self.id !== moveCheck.bookingId) return;
     const at = day.self;
     if (at.startMs === moveCheck.asked.startMs && at.endMs === moveCheck.asked.endMs) {
-      setUndoable(moveCheck.undo);
       setNotice(moveCheck.landed);
     } else if (at.startMs === moveCheck.previous.startMs && at.endMs === moveCheck.previous.endMs) {
       setNotice({ kind: "error", text: RIBBON_COPY.moveFailed });
@@ -723,7 +776,7 @@ function RibbonBody({
     return () => { clearTimeout(timer); };
   }, [calendarRefreshFailedAtMs, calendarRefreshing, calendarTries, moveCheck, refetch]);
   /** The office's own booking write, bounded in time. */
-  const moveOwnBooking = useCallback((bookingId: string, span: UndoState): Promise<BookingMoveOutcome> =>
+  const moveOwnBooking = useCallback((bookingId: string, span: { readonly startsAt: string; readonly endsAt: string }): Promise<BookingMoveOutcome> =>
     sendBookingMove(bookingId, span, WRITE_TIMEOUT_MS), []);
 
   const self: RibbonSlot | null = day === null
@@ -799,19 +852,19 @@ function RibbonBody({
   );
   const commitSpan = useCallback(
     (startsAt: string, endsAt: string, warning: string | null, assumptions: readonly string[] = []) => {
-      if (day === null) return;
+      if (day === null || self === null) return;
       // The office's move holds the one write until the phases it moved are
       // read. A drop made while another write is out is not taken: the bar
-      // goes back to where it stands.
+      // goes back to where it stands, and says so.
       if (variant.kind === "office" && !beginWork("moving")) {
         setPending(null);
         animateOffsetTo(0, INGOT_SETTLE);
+        setNotice({ kind: "error", text: RIBBON_COPY.moveFailed });
         return;
       }
       // A new move asks its own question: one left open by an earlier move that
       // got no answer is not told any more.
       setMoveCheck(null);
-      const before: UndoState = { startsAt: iso(day.self.startMs), endsAt: iso(day.self.endMs) };
       const asked = { startMs: Date.parse(startsAt), endMs: Date.parse(endsAt) };
       const range = rangeLabel(asked.startMs, asked.endMs, timeZone);
       const echo = assumptions.length === 0 ? "" : ` ${assumptions.join(" · ")}.`;
@@ -824,7 +877,9 @@ function RibbonBody({
         setPendingRequests((count) => count + 1);
         void proposeWindow(variant.eventId, { spaceId: variant.spaceId, startsAt, endsAt, idempotencyKey: newGestureKey() })
           .then(() => {
-            setNotice(warning !== null ? { kind: "warning", text: `${warning}${echo}` } : { kind: "moved", text: `${RIBBON_COPY.proposed(range)}${echo}` });
+            setNotice(warning !== null
+              ? { kind: "warning", text: `${warning}${echo}` }
+              : { kind: "moved", text: `${RIBBON_COPY.proposed(range)}${echo}`, warned: false, undo: null });
             refetch();
           }, (error: unknown) => {
             setOverride(null);
@@ -844,11 +899,21 @@ function RibbonBody({
           .finally(() => { setPendingRequests((count) => count - 1); });
         return;
       }
-      const landed: Notice = warning !== null
-        ? { kind: "warning", text: `${warning}${echo}` }
-        : { kind: "moved", text: `${RIBBON_COPY.moved(range)}${echo}` };
-      const previous = { startMs: day.self.startMs, endMs: day.self.endMs };
-      const bookingId = day.self.id;
+      // The booking on the bar, and where the bar stands: as the calendar has
+      // it, or as an earlier move of the ribbon's own left it before the
+      // calendar has told it. Undo goes back there.
+      const bookingId = self.id;
+      const spaceId = day.spaceId;
+      const previous = { startMs: self.startMs, endMs: self.endMs };
+      const undo: UndoState = { bookingId, spaceId, movedTo: asked, back: { startsAt: iso(previous.startMs), endsAt: iso(previous.endMs) } };
+      // A move that lands says so first, then the warning it carried.
+      const landed: Notice = {
+        kind: "moved",
+        text: `${RIBBON_COPY.moved(range)}${echo}${warning === null ? "" : ` ${warning}`}`,
+        warned: warning !== null,
+        undo,
+      };
+      const calendarAtMove = day;
       void (async () => {
         try {
           setOverride(asked);
@@ -864,14 +929,19 @@ function RibbonBody({
             setPendingRequests((count) => count - 1);
           }
           if (outcome.kind === "moved") {
-            setUndoable(before);
             setNotice(landed);
+            // The read below covers this change: the calendar landing at the
+            // span asked starts no second one.
+            lastBookingKeyRef.current = bookingKeyOf(bookingId, asked, spaceId);
+            bookingMoved();
             refetch();
             shiftWork("reading");
-            await readMovedPhases();
+            await readAgain();
             return;
           }
-          setOverride(null);
+          // The bar goes back to where it stood, unless a calendar read has
+          // landed since and shows where the booking is.
+          setOverride(dayRef.current === calendarAtMove ? previous : null);
           if (outcome.kind === "refused") {
             const taken = outcome.code === "INK_SLOT_TAKEN" || outcome.code === "BOOKING_STATE_CHANGED";
             setNotice({ kind: "error", text: taken ? RIBBON_COPY.slotTaken : RIBBON_COPY.moveFailed });
@@ -879,71 +949,73 @@ function RibbonBody({
             return;
           }
           setNotice(null);
-          afterFailedMove({ asked, previous, landed, undo: before });
+          afterFailedMove({ bookingId, asked, previous, landed });
         } finally {
           endWork();
         }
       })();
     },
-    [afterFailedMove, animateOffsetTo, beginWork, day, endWork, moveOwnBooking, readMovedPhases, refetch, setOffsetPx, shiftWork, timeZone, variant],
+    [afterFailedMove, animateOffsetTo, beginWork, bookingMoved, day, endWork, moveOwnBooking, readAgain, refetch, self, setOffsetPx, shiftWork, timeZone, variant],
   );
-  const undoMove = useCallback(() => {
-    if (day === null || undoable === null || variant.kind !== "office") return;
+  const undoMove = useCallback((undo: UndoState) => {
+    if (day === null || self === null || variant.kind !== "office") return;
     if (!beginWork("moving")) return;
     setMoveCheck(null);
-    const back = undoable;
-    const asked = { startMs: Date.parse(back.startsAt), endMs: Date.parse(back.endsAt) };
-    const previous = { startMs: day.self.startMs, endMs: day.self.endMs };
-    const bookingId = day.self.id;
+    const asked = { startMs: Date.parse(undo.back.startsAt), endMs: Date.parse(undo.back.endsAt) };
+    const previous = { startMs: self.startMs, endMs: self.endMs };
+    const calendarAtMove = day;
     void (async () => {
       try {
-        setUndoable(null);
         setNotice(null);
         setOverride(asked);
         setPendingRequests((count) => count + 1);
         let outcome: BookingMoveOutcome;
         try {
-          outcome = await moveOwnBooking(bookingId, back);
+          outcome = await moveOwnBooking(undo.bookingId, undo.back);
         } finally {
           setPendingRequests((count) => count - 1);
         }
         if (outcome.kind === "moved") {
+          lastBookingKeyRef.current = bookingKeyOf(undo.bookingId, asked, undo.spaceId);
+          bookingMoved();
           refetch();
           shiftWork("reading");
-          await readMovedPhases();
+          await readAgain();
           return;
         }
-        setOverride(null);
+        setOverride(dayRef.current === calendarAtMove ? previous : null);
         if (outcome.kind === "refused") {
           setNotice({ kind: "error", text: RIBBON_COPY.moveFailed });
           afterFailedMove(null);
           return;
         }
-        afterFailedMove({ asked, previous, landed: null, undo: null });
+        afterFailedMove({ bookingId: undo.bookingId, asked, previous, landed: null });
       } finally {
         endWork();
       }
     })();
-  }, [afterFailedMove, beginWork, day, endWork, moveOwnBooking, readMovedPhases, refetch, shiftWork, undoable, variant.kind]);
+  }, [afterFailedMove, beginWork, bookingMoved, day, endWork, moveOwnBooking, readAgain, refetch, self, shiftWork, variant.kind]);
   // The office confirms a provisional time: the hold becomes the booking, the
-  // Diary and the client's schedule follow through the live channel.
+  // Diary and the client's schedule follow through the live channel. It is
+  // offered only while no booking write is out or untold, so the time the
+  // question names is where the booking stands, and the sentence after names
+  // that time.
   const confirmHold = useCallback(() => {
-    if (day === null || office === null) return;
-    const range = rangeLabel(day.self.startMs, day.self.endMs, timeZone);
+    if (self === null || office === null) return;
+    const range = rangeLabel(self.startMs, self.endMs, timeZone);
     setConfirming(false);
     setPendingRequests((count) => count + 1);
-    void transitionBooking(day.self.id, "ink")
+    void transitionBooking(self.id, "ink")
       .then(() => {
-        setUndoable(null);
         setNotice({ kind: "hint", text: RIBBON_COPY.confirmed(range) });
         refetch();
       })
       .catch(() => { setNotice({ kind: "error", text: RIBBON_COPY.confirmFailed }); })
       .finally(() => { setPendingRequests((count) => count - 1); });
-  }, [day, office, refetch, timeZone]);
+  }, [office, refetch, self, timeZone]);
   const settleDrop = useCallback(
     (finalDrag: RibbonDrag) => {
-      if (day === null) return;
+      if (day === null || self === null) return;
       const drop = dropRibbonDrag(finalDrag, day);
       const proposedOffsetPx = msToPx(finalDrag.proposedStartMs - finalDrag.originStartMs);
       const bounced = finalDrag.overshootMs !== 0;
@@ -959,14 +1031,24 @@ function RibbonBody({
         }
       };
       if (finalDrag.mode === "move") {
-        animateOffsetTo(proposedOffsetPx, bounced ? INGOT_BOUNCE : INGOT_SETTLE, land);
+        // The bar lands when its spring settles, and only on the booking it
+        // was let go on: a change of the booking meanwhile stops the spring.
+        const droppedOn = bookingKeyOf(self.id, self, day.spaceId);
+        landingRef.current = droppedOn;
+        setSettling(true);
+        animateOffsetTo(proposedOffsetPx, bounced ? INGOT_BOUNCE : INGOT_SETTLE, () => {
+          if (landingRef.current !== droppedOn) return;
+          landingRef.current = null;
+          setSettling(false);
+          land();
+        });
       } else {
         // Resize renders its proposal on the base span directly (width is
         // not springable as a transform without distorting the bar's text).
         land();
       }
     },
-    [animateOffsetTo, commitSpan, day, msToPx, needsConfirm],
+    [animateOffsetTo, commitSpan, day, msToPx, needsConfirm, self],
   );
   const beginPointerDrag = useCallback(
     (mode: RibbonDragMode) =>
@@ -976,7 +1058,10 @@ function RibbonBody({
         if (pending !== null) return;
         event.preventDefault();
         event.stopPropagation();
+        // Taking the bar again while it settles sets the drop aside.
         stopSpring();
+        landingRef.current = null;
+        setSettling(false);
         setOffsetPx(0);
         springRef.current.state = { value: 0, velocity: 0 };
         sessionRef.current = { pointerId: event.pointerId, startClientX: event.clientX, mode };
@@ -989,7 +1074,6 @@ function RibbonBody({
           : { ...day.self, startMs: override.startMs, endMs: override.endMs };
         updateDrag(beginRibbonDrag(mode, base));
         setNotice(null);
-        setUndoable(null);
       },
     [day, override, pending, setOffsetPx, stopSpring, updateDrag, writable],
   );
@@ -1039,14 +1123,19 @@ function RibbonBody({
   );
   const onIngotKeyDown = useCallback(
     (event: React.KeyboardEvent<HTMLElement>) => {
-      if (!writable || day === null || pending !== null || workRef.current !== null) return;
       if (event.target !== event.currentTarget) return; // a grip's own keys are its own
+      const arrow = event.key === "ArrowLeft" || event.key === "ArrowRight";
+      // The bar owns Left and Right whenever it has the focus (it takes the
+      // focus only when the person may write), held up by another write or a
+      // question or not: an arrow it let pass would reach the planner, which
+      // nudges the selected furniture with it.
+      if (arrow) event.preventDefault();
+      if (!writable || day === null || pending !== null || workRef.current !== null) return;
       const base = override === null
         ? day.self
         : { ...day.self, startMs: override.startMs, endMs: override.endMs };
       const current = keyboardDrag ?? beginRibbonDrag(event.altKey ? "resize-end" : "move", base);
-      if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
-        event.preventDefault();
+      if (arrow) {
         const stepMs = (event.shiftKey ? 1 : 15) * MINUTE_MS;
         const direction = event.key === "ArrowRight" ? 1 : -1;
         const already = current.mode === "resize-end"
@@ -1132,28 +1221,36 @@ function RibbonBody({
   );
   // --- the office's phase handles -------------------------------------------
   const phaseInputs = useMemo(
-    () => (day === null || office === null ? [] : phaseInputsFor(phases, day.spaceId)),
-    [day, office, phases],
+    () => (office === null ? [] : phaseInputsFor(phases)),
+    [office, phases],
   );
   const savedHandles = useMemo(
-    () => (self === null || office === null ? null : deriveRibbonHandles({ startMs: self.startMs, endMs: self.endMs }, phaseInputs)),
-    [office, phaseInputs, self],
+    () => (self === null || day === null || office === null
+      ? null
+      : deriveRibbonHandles({ spaceId: day.spaceId, startMs: self.startMs, endMs: self.endMs }, phaseInputs)),
+    [day, office, phaseInputs, self],
   );
   const handles = handleDraft ?? savedHandles;
   const setHandleDraftBoth = useCallback((next: RibbonHandles | null) => {
     handleDraftRef.current = next;
     setHandleDraft(next);
   }, []);
-  // A marker draft dies when the booking's start, end or room changes, whoever
-  // changed it: its times were read against the booking as it was. So do the
-  // bar's own keyboard hold and pointer drag, which would otherwise send the
-  // booking back to a time worked out from where it stood before, and the
-  // question about a move asked of the booking as it stood (the bar goes back
-  // to where the booking now is).
+  // A marker draft dies when the booking on the bar changes (which booking,
+  // its start, end or room), whoever changed it: its times were read against
+  // the booking as it was. So do the bar's own keyboard hold and pointer drag,
+  // which would otherwise send the booking back to a time worked out from
+  // where it stood before, the question about a move asked of the booking as
+  // it stood, and a drop still settling (the bar goes back to where the
+  // booking now is). A keyboard hold or question ended so leaves the spoken
+  // line on the booking's present times; a marker's draft, an empty line. The
+  // Undo offer goes, with its notice, once the booking no longer stands where
+  // it was moved to.
   // It is done in the commit that brings the change, so a key pressed just
   // after it lands on the booking as it now stands and keeps its hold.
-  const draftKey = self === null || day === null ? null : `${String(self.startMs)}|${String(self.endMs)}|${day.spaceId}`;
+  const draftKey = self === null || day === null ? null : bookingKeyOf(self.id, self, day.spaceId);
   useLayoutEffect(() => {
+    const barHeld = keyboardDragRef.current !== null || pendingRef.current !== null;
+    const markerHeld = handleDraftRef.current !== null;
     handleSessionRef.current = null;
     setHandleDraftBoth(null);
     setKeyboardDrag(null);
@@ -1163,139 +1260,156 @@ function RibbonBody({
       springRef.current.state = { value: 0, velocity: 0 };
       setOffsetPx(0);
     }
-    if (pendingRef.current !== null) {
+    if (pendingRef.current !== null || landingRef.current !== null) {
       pendingRef.current = null;
+      landingRef.current = null;
       setPending(null);
+      setSettling(false);
       stopSpring();
       springRef.current.state = { value: 0, velocity: 0 };
       setOffsetPx(0);
     }
-  }, [draftKey, setHandleDraftBoth, setOffsetPx, stopSpring, updateDrag]);
+    if (barHeld) setAnnouncement(self === null ? "" : rangeLabel(self.startMs, self.endMs, timeZone));
+    else if (markerHeld) setAnnouncement("");
+    setNotice((current) => (current?.kind === "moved" && current.undo !== null
+      && bookingKeyOf(current.undo.bookingId, current.undo.movedTo, current.undo.spaceId) !== draftKey
+      ? null
+      : current));
+  }, [draftKey, setHandleDraftBoth, setOffsetPx, stopSpring, timeZone, updateDrag]);
   // A marker draft, or a marker held by the pointer, dies whenever the phases
   // it was drawn from are replaced by different ones (a read, a save's answer):
   // saved, it would pair what the server now holds with times worked out from
-  // what it held before, and could write over a colleague's change.
+  // what it held before, and could write over a colleague's change. A draft
+  // ended so leaves an empty spoken line.
   const phasesKey = useMemo(
     () => phases.map((phase) => [phase.id, phase.templateKey ?? "", phase.name, phase.spaceId ?? "", phase.startsAt ?? "", String(phase.durationMinutes)].join("|")).join(";"),
     [phases],
   );
   useLayoutEffect(() => {
+    if (handleDraftRef.current !== null) setAnnouncement("");
     handleSessionRef.current = null;
     setHandleDraftBoth(null);
   }, [phasesKey, setHandleDraftBoth]);
-  // Whenever the booking's start, end or room changes on the server (the
-  // ribbon's own move, or a colleague's through the live channel), the API has
-  // moved its phases with it: read them again, holding the markers meanwhile.
-  const rereadWantedRef = useRef(false);
-  const rereadPhases = useCallback(() => {
+  // Whenever the booking on the bar changes on the server (which booking, its
+  // start, end or room; a colleague's change through the live channel, or the
+  // ribbon's own move told by the calendar), the API has moved its phases with
+  // it: read them again, holding the markers meanwhile. A lock held by another
+  // write owes the read once it is given back. The ribbon's own answered move
+  // reads at once and marks the span it moved to, so the calendar landing
+  // there starts no second read, whichever comes first.
+  const readAfterBookingChange = useCallback(() => {
     if (!beginWork("reading")) {
       rereadWantedRef.current = true;
       return;
     }
-    void readMovedPhases().finally(endWork);
-  }, [beginWork, endWork, readMovedPhases]);
-  const bookingKey = office === null || day === null
-    ? null
-    : `${String(day.self.startMs)}|${String(day.self.endMs)}|${day.spaceId}`;
-  const lastBookingKeyRef = useRef<string | null>(null);
+    phasesKnownRef.current = false;
+    void readAgain().finally(endWork);
+  }, [beginWork, endWork, readAgain]);
+  const bookingKey = office === null || day === null ? null : bookingKeyOf(day.self.id, day.self, day.spaceId);
   useEffect(() => {
     if (bookingKey === null) return;
     const previous = lastBookingKeyRef.current;
     lastBookingKeyRef.current = bookingKey;
-    if (previous !== null && previous !== bookingKey) rereadPhases();
-  }, [bookingKey, rereadPhases]);
+    if (previous === null || previous === bookingKey) return;
+    bookingMoved();
+    readAfterBookingChange();
+  }, [bookingKey, bookingMoved, readAfterBookingChange]);
   useEffect(() => {
     if (work !== null || !rereadWantedRef.current) return;
-    rereadWantedRef.current = false;
-    rereadPhases();
-  }, [rereadPhases, work]);
+    readAfterBookingChange();
+  }, [readAfterBookingChange, work]);
+  // Phases not known whose last read did not answer are read again after a
+  // while: not while the bar is in the pointer's hand or still settling (its
+  // drop would meet the lock), but once it has landed.
   useEffect(() => {
-    if (phasesBehind === 0 || work !== null || readingLate) return;
-    const timer = setTimeout(rereadPhases, PHASE_REREAD_DELAY_MS);
+    if (phasesBehind === 0 || work !== null || readingLate || drag !== null || settling) return;
+    const timer = setTimeout(() => {
+      if (beginWork("reading")) void readAgain().finally(endWork);
+    }, PHASE_REREAD_DELAY_MS);
     return () => { clearTimeout(timer); };
-  }, [phasesBehind, readingLate, rereadPhases, work]);
-  // While the saved times are not known (a save got no answer and no read has
-  // answered since), or as last read before a read that did not answer or a
-  // booking write that failed: read the event first. Until a read answers the
-  // ribbon does not claim the markers show the saved times.
-  const settlePhases = useCallback(async (): Promise<void> => {
-    const read = await readPhases();
-    if (read === null) {
-      if (truthRef.current === "unknown") setNotice(UNKNOWN_SAVE_NOTICE);
-      return;
-    }
-    readAnswered(read);
-  }, [readAnswered, readPhases]);
+  }, [beginWork, drag, endWork, phasesBehind, readAgain, readingLate, settling, work]);
   /** A touch of a marker while the saved times are not known reads them; it moves nothing. */
   const touchToSettle = useCallback((): boolean => {
-    if (truthRef.current === "known") return false;
-    if (beginWork("checking")) void settlePhases().finally(endWork);
+    if (phasesKnownRef.current) return false;
+    if (beginWork("checking")) void readAgain().finally(endWork);
     return true;
-  }, [beginWork, endWork, settlePhases]);
-  // The save is planned from the phases as last read and the markers as the
-  // person left them: only what moved is written, as ONE request the server
-  // writes whole or not at all (POST /events/:id/phase-moves).
+  }, [beginWork, endWork, readAgain]);
+  // The save is planned from the phases as last read, the booking on the bar,
+  // the event's other live bookings, and the markers as the person left them:
+  // only what moved is written, as ONE request the server writes whole or not
+  // at all (POST /events/:id/phase-moves). It names the booking as the bar
+  // shows it: where the calendar has it, or where the ribbon's own move put it
+  // before the calendar has told it.
   //  - saved: the phases as saved;
-  //  - the times changed under this copy (a colleague's save, a Diary move):
-  //    nothing was written; the answer's phases are shown and the full
-  //    sentence is true in both its halves;
+  //  - a phase changed under this copy (a colleague's save): nothing was
+  //    written; the answer's phases are shown and the full sentence is true in
+  //    both its halves;
+  //  - the booking moved, changed room or was released since the calendar was
+  //    read (a colleague's Diary move, or the ribbon's own move that got no
+  //    answer): nothing was written; the answer's phases are shown, the short
+  //    sentence, and the calendar is read again;
+  //  - a phase it changes is held by another live booking of the event (one
+  //    the calendar this planner read may not show): nothing was written; the
+  //    answer's phases are shown and the short sentence;
   //  - refused otherwise: nothing was written; the short sentence, then a read;
   //  - no answer (a lost connection, a server error, the time bound): it may
-  //    have landed. Nothing is said until the event is read again: as asked,
-  //    it landed; otherwise it did not. A read that fails leaves the times not
-  //    known: the short sentence, and the next touch reads first.
+  //    have landed. Nothing is said, "Refreshing event times…" stays up, and
+  //    the event is read until a read answers, which tells it (readAnswered).
+  // A marker let go that cannot be saved (nothing it moved is this booking's
+  // to write, a plan one request cannot carry whole, times not yet read,
+  // another write out) sends nothing and says so.
   const saveHandles = useCallback(
     (next: RibbonHandles) => {
       setHandleDraftBoth(null);
       if (day === null || office === null || self === null || savedHandles === null) return;
-      if (truthRef.current !== "known") return;
-      const writes = ribbonPhaseWrites(next, phaseInputs, { startMs: self.startMs, endMs: self.endMs });
+      const notSaved = (): void => { setNotice({ kind: "error", text: RIBBON_COPY.handleNotSaved }); };
+      const writes = ribbonPhaseWrites(next, phaseInputs, { spaceId: day.spaceId, startMs: self.startMs, endMs: self.endMs }, day.otherBookings);
       if (writes.length === 0) {
-        // A marker moved over only a phase this booking does not show (saved
-        // outside the booking, or in another room) is not saved over it.
-        if (movedInnerMarker(next, savedHandles)) setNotice({ kind: "error", text: RIBBON_COPY.handleNotSaved });
+        // A marker moved over only a phase this booking does not write (in
+        // another room, held by another booking of the event, or a Setup
+        // outside the booking) is not saved over it.
+        if (movedInnerMarker(next, savedHandles)) notSaved();
         return;
       }
-      if (!beginWork("saving")) return;
       const before = phases;
-      const move = ribbonPhaseMove(writes, before, day.spaceId);
+      const move = ribbonPhaseMove(writes, before, { id: self.id, startsAt: iso(self.startMs), endsAt: iso(self.endMs), spaceId: day.spaceId });
+      if (move === null || !phasesKnownRef.current || !beginWork("saving")) {
+        notSaved();
+        return;
+      }
       const eventId = office.eventId;
+      const bookingChanges = bookingChangesRef.current;
       void (async () => {
         try {
           const outcome = await saveRibbonMove(eventId, move, WRITE_TIMEOUT_MS);
-          if (outcome.kind === "saved" || outcome.kind === "changed") {
+          if (outcome.kind === "saved" || outcome.kind === "changed" || outcome.kind === "booking-moved" || outcome.kind === "other-booking") {
             // An older read's answer never overwrites what the server answered.
             supersedeReads();
             setPhases(outcome.phases);
-            truthRef.current = "known";
-            setNotice(outcome.kind === "saved"
-              ? { kind: "hint", text: RIBBON_COPY.handleSaved }
-              : { kind: "error", text: RIBBON_COPY.handleFailed });
+            phasesKnownRef.current = true;
+            if (outcome.kind === "saved") setNotice({ kind: "hint", text: RIBBON_COPY.handleSaved });
+            else if (outcome.kind === "changed") setNotice({ kind: "error", text: RIBBON_COPY.handleFailed });
+            else notSaved();
+            if (outcome.kind === "booking-moved") refetch();
             return;
           }
           if (outcome.kind === "refused") {
-            setNotice({ kind: "error", text: RIBBON_COPY.handleNotSaved });
+            notSaved();
             shiftWork("checking");
-            const read = await readPhases();
-            if (read !== null) readAnswered(read);
+            await readAgain();
             return;
           }
-          checkRef.current = { move, before };
-          truthRef.current = "unknown";
+          checkRef.current = { move, before, bookingChanges };
+          phasesKnownRef.current = false;
           setNotice(null);
           shiftWork("checking");
-          const read = await readPhases();
-          if (read === null) {
-            setNotice(UNKNOWN_SAVE_NOTICE);
-            return;
-          }
-          readAnswered(read);
+          await readAgain();
         } finally {
           endWork();
         }
       })();
     },
-    [beginWork, day, endWork, office, phaseInputs, phases, readAnswered, readPhases, savedHandles, self, setHandleDraftBoth, shiftWork, supersedeReads],
+    [beginWork, day, endWork, office, phaseInputs, phases, readAgain, refetch, savedHandles, self, setHandleDraftBoth, shiftWork, supersedeReads],
   );
   const beginHandleDrag = useCallback(
     (handle: RibbonHandle) =>
@@ -1492,6 +1606,10 @@ function RibbonBody({
     : { question: RIBBON_COPY.inkConfirm, yes: RIBBON_COPY.inkConfirmYes, no: RIBBON_COPY.inkConfirmNo };
   const showGrips = office !== null && writable && handles !== null && drag === null && keyboardDrag === null && pending === null;
   const canConfirmHold = office !== null && writable && self.kind === "hold" && !isDraft && pending === null && !confirming;
+  // Confirming waits while a write is out or a booking move is untold, so it
+  // confirms the time it names.
+  const confirmWaits = work !== null || moveCheck !== null;
+  const offeredUndo = notice?.kind === "moved" ? notice.undo : null;
   const pendingRange = pending === null ? "" : rangeLabel(Date.parse(pending.startsAt), Date.parse(pending.endsAt), timeZone);
   return (
     <aside className="when-ribbon" data-testid="when-ribbon" data-variant={variant.kind} aria-label="When">
@@ -1516,7 +1634,10 @@ function RibbonBody({
               aria-label={RIBBON_COPY.typedLabel}
               placeholder={RIBBON_COPY.typedPlaceholder}
               value={typed}
-              disabled={pending !== null || work !== null}
+              // Read-only, never disabled, while it may not be sent: a
+              // disabled field loses the focus, and the keys typed next would
+              // reach the planner (Backspace removes the selection there).
+              readOnly={pending !== null || work !== null}
               onChange={(event) => { setTyped(event.target.value); }}
             />
             <button type="submit" className="when-ribbon__button" disabled={pending !== null || work !== null || typed.trim() === ""}>
@@ -1698,7 +1819,7 @@ function RibbonBody({
             aria-label={RIBBON_COPY.confirmQuestion(rangeLabel(self.startMs, self.endMs, timeZone), self.title)}
           >
             {RIBBON_COPY.confirmQuestion(rangeLabel(self.startMs, self.endMs, timeZone), self.title)}
-            <button type="button" className="when-ribbon__button when-ribbon__button--primary" onClick={confirmHold}>
+            <button type="button" className="when-ribbon__button when-ribbon__button--primary" disabled={confirmWaits} onClick={confirmHold}>
               {RIBBON_COPY.confirmYes}
             </button>
             <button type="button" className="when-ribbon__button" onClick={() => { setConfirming(false); }}>
@@ -1708,12 +1829,12 @@ function RibbonBody({
         ) : null}
         {notice !== null && pending === null ? (
           <span
-            className={`when-ribbon__notice when-ribbon__notice--${notice.kind}`}
+            className={`when-ribbon__notice when-ribbon__notice--${notice.kind === "moved" && notice.warned ? "warning" : notice.kind}`}
             role={notice.kind === "error" ? "alert" : "status"}
           >
             {notice.text}
-            {notice.kind === "moved" && undoable !== null ? (
-              <button type="button" className="when-ribbon__button" disabled={work !== null} onClick={undoMove}>
+            {offeredUndo !== null ? (
+              <button type="button" className="when-ribbon__button" disabled={work !== null} onClick={() => { undoMove(offeredUndo); }}>
                 {RIBBON_COPY.undo}
               </button>
             ) : null}
@@ -1724,6 +1845,7 @@ function RibbonBody({
             type="button"
             className="when-ribbon__button when-ribbon__button--primary"
             data-testid="when-ribbon-confirm-hold"
+            disabled={confirmWaits}
             onClick={() => { setConfirming(true); }}
           >
             {RIBBON_COPY.confirmTime}

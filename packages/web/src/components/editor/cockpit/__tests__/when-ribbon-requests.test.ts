@@ -25,6 +25,7 @@ const SPAN = { startsAt: "2026-09-16T18:30:00.000Z", endsAt: "2026-09-16T23:30:0
 const phases = apiDefaultPhases(EVENT);
 const arrival = phases.find((phase) => phase.templateKey === "arrival");
 const MOVE: EventPhaseMove = {
+  booking: { id: BOOKING, startsAt: SPAN.startsAt, endsAt: SPAN.endsAt, spaceId: ROOM },
   changes: [{ phaseId: arrival?.id ?? "", before: { startsAt: null, durationMinutes: 30, spaceId: null }, write: { startsAt: "2026-09-16T18:15:00.000Z", durationMinutes: 45, spaceId: ROOM } }],
   create: { templateKey: null, spaceId: ROOM, name: "Setup", startsAt: "2026-09-16T17:30:00.000Z", durationMinutes: 45, opsTasksCount: 0, reviewGatesCount: 0 },
 };

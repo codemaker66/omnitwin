@@ -260,11 +260,14 @@ export const UpdateEventPhaseSchema = z.object({
 export type UpdateEventPhase = z.infer<typeof UpdateEventPhaseSchema>;
 
 // A marker move on the When ribbon, saved whole or not at all
-// (POST /events/:id/phase-moves). Each phase the move changes names what the
-// planner's copy held before it, so a phase someone else has changed since
-// (a colleague's save, a Diary move of the booking) refuses the whole move
-// instead of being written over; the made phase is the key-less Setup the
-// ribbon makes for a booking that has none.
+// (POST /events/:id/phase-moves). The move names the booking it was planned
+// from, as the planner's copy held it: a booking since moved, re-roomed or
+// released refuses the whole move, since its phases may have gone with it or
+// may never have had a time to go with. Each phase the move changes names what
+// the planner's copy held before it, so a phase someone else has changed since
+// refuses the move instead of being written over. On an event the product
+// made, the only phase a move makes is the key-less Setup of a booking that
+// has none.
 
 /** The most phases one move changes: the ribbon's three (Setup, Arrival, Clear-down). */
 export const EVENT_PHASE_MOVE_MAX_CHANGES = 3;
@@ -278,6 +281,41 @@ const MoveCountSchema = z.number().int().nonnegative().max(EVENT_PHASE_MOVE_MAX_
 
 /** A text the database can keep: PostgreSQL's text holds no NUL character. */
 const noNul = (value: string): boolean => !value.includes("\u0000");
+
+/** The booking a move was planned from, as the planner's copy held it. */
+export const EventPhaseMoveBookingSchema = z.object({
+  id: z.uuid(),
+  startsAt: z.iso.datetime(),
+  endsAt: z.iso.datetime(),
+  spaceId: SpaceIdSchema,
+}).strict();
+export type EventPhaseMoveBooking = z.infer<typeof EventPhaseMoveBookingSchema>;
+
+/** A booking's room and span, in milliseconds. */
+export interface BookingSpan {
+  readonly spaceId: string;
+  readonly startMs: number;
+  readonly endMs: number;
+}
+
+/** A phase's room (none: null) and span, in milliseconds. */
+export interface PhaseSpan {
+  readonly spaceId: string | null;
+  readonly startMs: number;
+  readonly endMs: number;
+}
+
+/**
+ * Whether a booking holds a phase: the phase is in the booking's room or in
+ * none, and shares time with it, some length inside it or, for a phase of no
+ * length, a place in it, edges included. The ribbon and the move route decide
+ * by this one rule which booking a phase belongs to.
+ */
+export function bookingHoldsPhase(booking: BookingSpan, phase: PhaseSpan): boolean {
+  if (phase.spaceId !== null && phase.spaceId !== booking.spaceId) return false;
+  if (phase.endMs > phase.startMs) return phase.startMs < booking.endMs && phase.endMs > booking.startMs;
+  return phase.startMs >= booking.startMs && phase.startMs <= booking.endMs;
+}
 
 /** A phase's time and room as the planner's copy held them. */
 export const EventPhasePlacementSchema = z.object({
@@ -312,6 +350,7 @@ export const EventPhaseMoveCreateSchema = CreateEventPhaseSchema.extend({
 export type EventPhaseMoveCreate = z.infer<typeof EventPhaseMoveCreateSchema>;
 
 export const EventPhaseMoveSchema = z.object({
+  booking: EventPhaseMoveBookingSchema,
   changes: z.array(EventPhaseMoveChangeSchema).max(EVENT_PHASE_MOVE_MAX_CHANGES),
   create: EventPhaseMoveCreateSchema.optional(),
 }).strict()
@@ -331,11 +370,18 @@ export const EventPhaseMoveResultSchema = z.object({
 });
 export type EventPhaseMoveResult = z.infer<typeof EventPhaseMoveResultSchema>;
 
-/** Why a move wrote nothing though it was well formed: a phase it names no
- *  longer reads as the planner's copy held it, or the phase it would make
- *  already exists. Either way the answer carries the event's phases as they
- *  stand, so the page can show them without another read. */
-export const EVENT_PHASE_MOVE_REFUSAL_CODES = ["EVENT_PHASES_CHANGED", "EVENT_PHASE_EXISTS"] as const;
+/** Why a move wrote nothing though it was well formed: the booking it was
+ *  planned from no longer stands as the planner's copy held it; a phase it
+ *  names no longer reads as that copy held it; the phase it would make already
+ *  exists; or a phase it changes is held by another live booking of the event,
+ *  not the one it names. Each answer carries the event's phases as they stand,
+ *  so the page can show them without another read. */
+export const EVENT_PHASE_MOVE_REFUSAL_CODES = [
+  "EVENT_BOOKING_MOVED",
+  "EVENT_PHASES_CHANGED",
+  "EVENT_PHASE_EXISTS",
+  "EVENT_PHASE_OTHER_BOOKING",
+] as const;
 export const EventPhaseMoveRefusalSchema = z.object({
   error: z.string(),
   code: z.enum(EVENT_PHASE_MOVE_REFUSAL_CODES),
