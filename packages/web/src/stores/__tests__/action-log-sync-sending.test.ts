@@ -682,6 +682,99 @@ describe("a failed upload is tried again without a save", () => {
   });
 });
 
+describe("what goes without a save of its own ends where its save found the log's end", () => {
+  it("leaves a change recorded between a failed upload and its try to its own save", async () => {
+    const server = standIn();
+    open(LAYOUT, [entry(1)]);
+    void save(server.post);
+    await server.fail(0);
+    append(entry(2));
+    await tick(5_000);
+    expect(server.sent()).toEqual([ids(1), ids(1)]);
+    await server.succeed(1);
+    await tick(60 * MINUTE);
+    expect(server.requests).toHaveLength(2);
+
+    void save(server.post, 2);
+    expect(server.sent().slice(2)).toEqual([ids(2)]);
+    await server.succeed(2);
+    expect(server.stored()).toEqual(ids(1, 2));
+  });
+
+  it.each([
+    { label: "lands", settle: (server: StandIn) => server.succeed(0), attempt: [ids(2)] },
+    { label: "fails", settle: (server: StandIn) => server.fail(0), attempt: [ids(1), ids(2)] },
+  ])("leaves a change recorded after an absorbed save out of that save's attempt when the upload before it $label", async ({ settle, attempt }) => {
+    const server = standIn();
+    open(LAYOUT, [large(1)]);
+    void save(server.post);
+    append(entry(2));
+    void save(server.post, 2);
+    append(entry(3));
+    await settle(server);
+    for (const index of range(1, attempt.length)) await server.succeed(index);
+    await tick(60 * MINUTE);
+    expect(server.sent()).toEqual([ids(1), ...attempt]);
+
+    void save(server.post, 3);
+    expect(server.sent().at(-1)).toEqual(ids(3));
+    await server.succeed(server.requests.length - 1);
+    expect(server.stored()).toEqual(ids(1, 2, 3));
+  });
+
+  it("sends nothing once a fold has taken the save's last entry into a summary, and leaves everything to the next save", async () => {
+    const server = standIn();
+    open(LAYOUT, range(1, 400).map((n) => entry(n)));
+    void save(server.post);
+    await server.fail(0);
+    append(...range(401, MAX_ACTION_LOG_ENTRIES + 1).map((n) => entry(n)));
+    await tick(60 * MINUTE);
+    expect(server.requests).toHaveLength(1);
+    expect(vi.getTimerCount()).toBe(0);
+
+    void save(server.post, 2);
+    const summary = useActionLogStore.getState().entries[0];
+    expect(summary?.intent).toBe("log.summarized");
+    expect(server.sent()[1]?.slice(0, 2)).toEqual([summary?.id, idOf(ACTION_LOG_FOLD_COUNT + 1)]);
+  });
+
+  it("sends a fold's summary and the rest up to the save's last entry when the log still holds that one", async () => {
+    const server = standIn();
+    open(LAYOUT, range(1, 1_200).map((n) => entry(n)));
+    useActionLogStore.getState().markSent(900);
+    void save(server.post);
+    expect(server.sent()).toEqual([ids(...range(901, 1_200))]);
+    await server.fail(0);
+    append(...range(1_201, MAX_ACTION_LOG_ENTRIES + 1).map((n) => entry(n)));
+    await tick(5_000);
+    const summary = useActionLogStore.getState().entries[0];
+    expect(server.sent()[1]).toEqual([summary?.id, ...ids(...range(ACTION_LOG_FOLD_COUNT + 1, 1_200))]);
+    await server.succeed(1);
+    expect(cursor()).toBe(1 + 1_200 - ACTION_LOG_FOLD_COUNT);
+    await tick(60 * MINUTE);
+    expect(server.requests).toHaveLength(2);
+  });
+
+  it("gives an absorbed save its attempt with its own copy when a fold has changed the log since, ahead of the folded log", async () => {
+    const server = standIn();
+    open(LAYOUT, [large(1), ...range(2, 400).map((n) => entry(n))]);
+    void save(server.post);
+    append(entry(401));
+    void save(server.post, 2);
+    append(...range(402, MAX_ACTION_LOG_ENTRIES + 1).map((n) => entry(n)));
+    const summary = useActionLogStore.getState().entries[0];
+    expect(summary?.intent).toBe("log.summarized");
+    for (const index of [0, 1, 2]) await server.succeed(index);
+    await tick(60 * MINUTE);
+    expect(server.sent()).toEqual([ids(1), ids(...range(2, 400)), ids(401)]);
+
+    void save(server.post, 3);
+    for (let index = 3; index < server.requests.length; index += 1) await server.succeed(index);
+    expect(server.stored()).toEqual([...ids(...range(1, 401)), summary?.id, ...ids(...range(ACTION_LOG_FOLD_COUNT + 1, MAX_ACTION_LOG_ENTRIES + 1))]);
+    expect(cursor()).toBe(useActionLogStore.getState().entries.length);
+  });
+});
+
 describe("one person's changes are not sent in another's session", () => {
   it("gives an absorbed save no attempt once someone else has signed in", async () => {
     const server = standIn();
@@ -865,11 +958,21 @@ describe("whatever order saves, landings, failures and folds come in", () => {
     server.keep(ids(...range(1, start.sent)));
     useActionLogStore.getState().markSent(start.sent);
 
+    // What a request carries in a save's name that was recorded after that save.
+    const tooEarly: string[] = [];
+    const saveNow = (revision: number): void => {
+      const found = new Set(range(1, made).map(idOf));
+      void save((configId, batch, signal) => {
+        tooEarly.push(...batch.actions.flatMap((action) => folds.partsOf(action.id)).filter((id) => !found.has(id)));
+        return server.post(configId, batch, signal);
+      }, revision);
+    };
+
     const steps = 25 + Math.floor(next() * 25);
     for (let step = 0; step < steps; step += 1) {
       const roll = next();
       if (roll < 0.5) record(next() < 0.12 ? large : (n) => entry(n));
-      else if (roll < 0.9) void save(server.post, step);
+      else if (roll < 0.9) saveNow(step);
       await tick(Math.floor(next() * 3_000));
       // The cursor passes nothing the server does not hold.
       const { entries, sentCount } = useActionLogStore.getState();
@@ -878,10 +981,11 @@ describe("whatever order saves, landings, failures and folds come in", () => {
       expect(passed, `seed ${String(seed)}, step ${String(step)}`).toEqual([]);
     }
     server.heal();
-    void save(server.post, steps);
+    saveNow(steps);
     await tick(10 * MINUTE);
 
     const label = `seed ${String(seed)}`;
+    expect(tooEarly, label).toEqual([]);
     const numbers = new Map(range(1, made).map((n) => [idOf(n), n]));
     const order = server.stored().flatMap((id) => numbers.get(id) ?? []);
     expect(order, label).toEqual([...new Set(order)].sort((a, b) => a - b));

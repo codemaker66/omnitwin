@@ -8,11 +8,19 @@ import { useAuthStore } from "./auth-store.js";
 // action-log-sync — G4 Slice 3. Ships the log's unsent tail to the API on
 // the existing save/config boundaries (the log never does per-frame work).
 //
-// What goes: everything unsent from the cursor on, in order, in requests of
-// about 256 kB (an entry larger than that goes alone, never split), each with
-// a fresh batchId. The cursor advances only over entries the API recorded or
-// set aside, and failures are swallowed — the audit channel must never break
-// the save it rides beside.
+// What goes: at a save, everything unsent from the cursor on, in order, in
+// requests of about 256 kB (an entry larger than that goes alone, never
+// split), each with a fresh batchId. The cursor advances only over entries the
+// API recorded or set aside, and failures are swallowed — the audit channel
+// must never break the save it rides beside.
+//
+// A try without a save and an absorbed save's attempt, both below, send nothing
+// after the last entry the log held when their save asked. What was recorded
+// since may never be saved, if the person takes someone else's version or the
+// page closes: it goes with its own save. When a fold has taken that last entry
+// into a summary, which may hold later ones too, a try sends nothing and the
+// tries end; an absorbed save's attempt sends the copy kept for it, entry by
+// entry as they were before the fold.
 //
 // When it goes:
 // - A tail that fits one request goes at once, whatever is in the air: a
@@ -24,9 +32,9 @@ import { useAuthStore } from "./auth-store.js";
 // - A request is given up after a time tied to its size, as a network failure.
 // - An upload that failed in a way time can cure (no answer, 408, any 5xx) is
 //   tried again without a save, while the log it came from is still the open
-//   one and holds unsent entries: one try waiting at a time, longer apart each
-//   time, six at most. A save sends at once, in place of a try still waiting,
-//   and starts that count again.
+//   one and something its save found is still unsent: one try waiting at a
+//   time, longer apart each time, six at most. A save sends at once, in place
+//   of a try still waiting, and starts that count again.
 //
 // Why two requests in the air are safe, though the history is replayed in the
 // order the server stored it: no request starts past the cursor. In one log,
@@ -39,8 +47,9 @@ import { useAuthStore } from "./auth-store.js";
 // larger one is in the same tail, and that tail does not fit one request. This
 // holds within one log as long as no fold has put a summary in place of its
 // oldest entries. A log after a fold, or a new log of a layout opened again,
-// holds nothing of what the earlier requests carry, so what it has to send
-// waits until each of those has been answered or given up.
+// holds nothing of what the earlier requests carry (an absorbed save's copy
+// from before the fold among them), so what it has to send waits until each of
+// those has been answered or given up.
 //
 // What can never be recorded is the server's word, not this file's: an entry
 // a 400 names, or one refused when sent alone (400 or 413), is set aside in
@@ -89,6 +98,9 @@ let statedLimits: ActionLogLimits | null = null;
 interface SaveOrder {
   readonly revision: number;
   readonly post: ActionLogPost;
+  /** The id of the last entry the log held then; null when it held none.
+   *  Nothing after it is sent in this save's name. */
+  readonly through: string | null;
   /** Who was signed in. The server records whoever is signed in when a request
    *  goes as the one who sent it. */
   readonly person: string | null;
@@ -190,15 +202,17 @@ export function flushActionLog(options: {
   readonly post: ActionLogPost;
 }): Promise<void> {
   return fenced(() => {
-    const order: SaveOrder = { revision: options.revision, post: options.post, person: personSignedIn() };
+    const { entries, generation } = useActionLogStore.getState();
+    const order: SaveOrder = { revision: options.revision, post: options.post, through: entries.at(-1)?.id ?? null, person: personSignedIn() };
     endActionLogRetries();
-    retry = { generation: useActionLogStore.getState().generation, order, tries: 0, timer: undefined };
+    retry = { generation, order, tries: 0, timer: undefined };
     return sendUnsent(order);
   });
 }
 
-/** Sends what the open log has unsent: at once when it fits one request, else
- *  as the layout's one larger upload, or after the one already in the air. */
+/** Sends what the open log has unsent, up to where the save found its end: at
+ *  once when it fits one request, else as the layout's one larger upload, or
+ *  after the one already in the air. */
 function sendUnsent(order: SaveOrder): Promise<void> {
   const { configId, generation, entries } = useActionLogStore.getState();
   const [head] = entries;
@@ -206,7 +220,7 @@ function sendUnsent(order: SaveOrder): Promise<void> {
   // A snapshot: opening another layout starts a fresh log, so after a switch
   // this is the only copy of the old log's unsent entries, and they are still
   // sent (their answers never touch the new log).
-  const tail = unsentOf(configId);
+  const tail = unsentOf(configId, order.through);
   if (tail.length === 0) return Promise.resolve();
 
   if (ofAnotherLog(configId, head).length === 0 && fitsOneRequest(tail, order.revision)) {
@@ -276,10 +290,11 @@ async function fly(flight: Flight, firstOrder: SaveOrder, tail: readonly Action[
 }
 
 /** A failed upload whose log is still the one last saved from is tried again
- *  after a while, if time can cure the failure, else not before the next save. */
+ *  after a while, if time can cure the failure and something that save found
+ *  is still unsent, else not before the next save. */
 function conclude(upload: Upload, outcome: Outcome): void {
   if (outcome === "settled" || retry === null || retry.generation !== upload.generation) return;
-  if (outcome === "save") {
+  if (outcome === "save" || unsentOf(upload.configId, retry.order.through).length === 0) {
     endActionLogRetries();
     return;
   }
@@ -289,8 +304,8 @@ function conclude(upload: Upload, outcome: Outcome): void {
   due.tries += 1;
   due.timer = setTimeout(() => {
     due.timer = undefined;
-    // Another log has opened since, or the store was reset: this one is over.
-    if (useActionLogStore.getState().generation !== due.generation) return;
+    // Sends nothing once another log has opened, or the store was reset: the
+    // entry its save ended at is in no other log.
     void fenced(() => sendUnsent(due.order));
   }, wait);
 }
@@ -300,37 +315,35 @@ function asideOf(configId: string): ReadonlySet<string> {
   return new Set(useActionLogStore.getState().setAside.filter((item) => item.configId === configId).map((item) => item.action.id));
 }
 
-/** Entries of the open log, after the cursor, that are not set aside. */
-function unsentOf(configId: string): readonly Action[] {
+/** Entries of the open log, after the cursor and up to the one with this id,
+ *  that are not set aside. None when the log does not hold that one. */
+function unsentOf(configId: string, through: string | null): readonly Action[] {
   const state = useActionLogStore.getState();
-  if (state.configId !== configId) return [];
+  if (state.configId !== configId || through === null) return [];
+  const end = state.entries.map((entry) => entry.id).lastIndexOf(through) + 1;
   const aside = asideOf(configId);
-  return state.entries.slice(state.sentCount).filter((entry) => !aside.has(entry.id));
+  return state.entries.slice(state.sentCount, end).filter((entry) => !aside.has(entry.id));
 }
 
-/** What the follow-up sends, in order, once: what saves during the flight kept
- *  from a log the store no longer holds, then what the open log still has
- *  unsent if it is this layout's. Nothing this flight already settled. */
+/** What the follow-up sends, in order, once: what the absorbed saves found
+ *  unsent, as they found it, log after log. Nothing this flight has settled,
+ *  nor anything the open log's cursor has passed since. */
 function followUp(flight: Flight): readonly Action[] {
   const state = useActionLogStore.getState();
-  const open = state.configId === flight.configId ? state.generation : null;
+  const passed = state.configId === flight.configId ? state.entries.slice(0, state.sentCount) : [];
+  const taken = new Set([...flight.settled, ...passed.map((entry) => entry.id.toLowerCase())]);
   const next: Action[] = [];
-  const taken = new Set(flight.settled);
   const heads = new Set<Action>();
-  const take = (head: Action | undefined, entries: readonly Action[]): void => {
+  for (const { head, entries } of flight.kept.values()) {
     for (const action of entries) {
       const id = action.id.toLowerCase();
-      if (head === undefined || taken.has(id)) continue;
+      if (taken.has(id)) continue;
       taken.add(id);
       heads.add(head);
       next.push(action);
     }
-  };
-  for (const [generation, kept] of flight.kept) {
-    if (generation !== open) take(kept.head, kept.entries);
   }
   flight.kept.clear();
-  if (open !== null) take(state.entries[0], unsentOf(flight.configId));
   const [only = null] = heads;
   flight.head = heads.size === 1 ? only : null;
   return next;
@@ -541,8 +554,8 @@ function acknowledge(configId: string, items: readonly Sized[]): void {
   if (useActionLogStore.getState().configId !== configId) return;
   const last = items.at(-1);
   if (last !== undefined) useActionLogStore.getState().markSentThrough(last.action.id);
-  const { entries, sentCount } = useActionLogStore.getState();
-  if (sentCount === entries.length) endActionLogRetries();
+  // Nothing the last save found is left: no try has anything to send.
+  if (retry !== null && unsentOf(configId, retry.order.through).length === 0) endActionLogRetries();
 }
 
 /** Kept in the store for the session, with one console line that says what
