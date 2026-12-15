@@ -5,6 +5,7 @@ import {
   type LiveParticipant,
   type LiveServerFrame,
 } from "@omnitwin/types";
+import { ApiError } from "../../api/client.js";
 import type { Configuration } from "../../api/configurations.js";
 import { nextBackoffMs } from "../../pages/diary/lib/live-protocol.js";
 import {
@@ -52,12 +53,17 @@ import {
 //   - when neither is so, no read is out and the latest revision announced
 //     is above the one held, one read goes: one for all the announcements;
 //   - if a save or a gesture has taken the document by the time that read
-//     answers, the copy is kept while it is still the latest revision
-//     announced and adopted once the document is free; a later announcement
-//     drops it for one fresh read, so nothing is rebased onto a version
-//     already gone.
-// Whether the document is free is checked on every change to the editor's
-// store and on the overlay's sweep, never by a timer of its own.
+//     answers, the copy is kept (a dropped room included) and adopted once
+//     the document is free, when it is newer than the revision then held;
+//     one fresh read follows for anything announced since;
+//   - what is owed stays owed until a read answers: the revisions announced
+//     and the read owed on joining. After a read that fails, none goes out
+//     until a wait is over: 2 s, then 4, 8, 16 and 30 s each time; only
+//     joining the room again shortens it, and an answer starts the waits
+//     from the beginning. A refusal time does not cure (401, 403, 404) is
+//     not tried again by itself: the next announcement or joining asks once.
+// Whether the document is free, or a wait over, is asked on every change to
+// the editor's store and on the overlay's sweep, never by a timer of its own.
 // ---------------------------------------------------------------------------
 
 /** At most one frame per interval (~20 Hz): the first change of a gesture
@@ -66,9 +72,11 @@ export const LIVE_SEND_INTERVAL_MS = 50;
 /** Autosave debounce while someone else is in the layout. */
 export const CO_EDITING_AUTOSAVE_MS = 400;
 const CLIENT_PING_MS = 15_000;
-/** The overlay's sweep, which also finds a document freed without a change
- *  to the editor's store (a gesture cleared by a key press that changed nothing). */
+/** The overlay's sweep, which also finds a document freed, or a wait after a
+ *  failed read over, without a change to the editor's store. */
 const OVERLAY_SWEEP_MS = 1_000;
+/** The waits after reads that fail in a row; the last repeats. */
+const READ_RETRY_MS: readonly number[] = [2_000, 4_000, 8_000, 16_000, 30_000];
 /** An op not echoed within this window was dropped by the hub (rate or size)
  *  and no longer counts as the later write. A local echo takes milliseconds. */
 const PENDING_ECHO_MS = 2_000;
@@ -147,6 +155,11 @@ export function chunkOps(ops: readonly LiveOp[]): OpsFrame[] {
   return frames;
 }
 
+/** A refused read that time does not cure: signed out, no longer allowed, or the layout gone. */
+function refusedForGood(error: unknown): boolean {
+  return error instanceof ApiError && (error.status === 401 || error.status === 403 || error.status === 404);
+}
+
 export class LayoutLiveClient {
   readonly #options: LayoutLiveClientOptions;
   readonly #now: () => number;
@@ -177,6 +190,11 @@ export class LayoutLiveClient {
   #reading = false;
   /** A read that answered while a save or a gesture owned the document. */
   #inHand: Configuration | null = null;
+  /** Reads that have failed in a row, and when the next may go. */
+  #failedReads = 0;
+  #nextReadAtMs = Number.NEGATIVE_INFINITY;
+  /** A read was refused in a way time does not cure: wait for news. */
+  #refused = false;
   #wakeQueued = false;
 
   constructor(options: LayoutLiveClientOptions) {
@@ -286,8 +304,6 @@ export class LayoutLiveClient {
     this.#connectionId = null;
     this.#queued.clear();
     this.#unechoed.clear();
-    // Rejoining reads the layout afresh; a copy kept from before is not needed.
-    this.#inHand = null;
     this.#options.onCoEditorsChanged?.(0);
     useLayoutLiveStore.setState({ connectionId: null, participants: [], overlay: EMPTY_OVERLAY });
   }
@@ -313,7 +329,10 @@ export class LayoutLiveClient {
         this.#sendView();
         // Joining (or rejoining) is a resync: whatever was missed is in the
         // server's document, never in a replay of ops.
+        // The connection is back: a wait after a failed read ends here.
         this.#resyncOwed = true;
+        this.#refused = false;
+        this.#nextReadAtMs = Number.NEGATIVE_INFINITY;
         this.#pump();
         return;
       case "live.presence":
@@ -340,6 +359,7 @@ export class LayoutLiveClient {
       }
       case "layout.changed":
         this.#announced = Math.max(this.#announced, frame.revision);
+        this.#refused = false;
         this.#pump();
         return;
     }
@@ -498,11 +518,9 @@ export class LayoutLiveClient {
     if (copy !== null) {
       if (!free) return;
       this.#inHand = null;
-      // Still the latest revision announced: adopt it. A later one was
-      // announced meanwhile: drop it, and one fresh read below brings that
-      // one, rather than a rebase onto a version already gone.
-      if (this.#announced <= copy.revision) this.#settle(copy);
-      if (this.#inHand !== null) return;
+      // Adopted when newer than the revision held (an own save may have
+      // passed it); what was announced since is read below.
+      if (this.#settle(copy)) return;
     }
     // This person's own save is out, or their gesture is: nothing is sent.
     // What the save leaves is compared once it settles; a colleague's change
@@ -511,44 +529,60 @@ export class LayoutLiveClient {
     const held = useEditorStore.getState().configRevision ?? 0;
     const behind = this.#announced > Math.max(held, this.#readThrough);
     if (!this.#resyncOwed && !behind) return;
+    if (this.#refused || this.#now() < this.#nextReadAtMs) return;
+    const resync = this.#resyncOwed;
     this.#resyncOwed = false;
-    void this.#read();
+    void this.#read(resync);
   }
 
-  async #read(): Promise<void> {
+  async #read(resync: boolean): Promise<void> {
     this.#reading = true;
-    const config = await this.#options.fetchConfig(this.#options.configId).catch(() => null);
+    const answer = await this.#options.fetchConfig(this.#options.configId)
+      .then((config) => ({ config }), (error: unknown) => ({ error }));
     this.#reading = false;
-    if (config === null) {
-      // A failed read changes nothing; the next announcement or reconnect
-      // tries again, and saves still guard themselves with the revision.
-      this.#readThrough = Math.max(this.#readThrough, this.#announced);
+    if (this.#stopped) return;
+    if ("error" in answer) {
+      // Owed until a read answers; saves still guard themselves with the revision.
+      if (resync) this.#resyncOwed = true;
+      if (refusedForGood(answer.error)) {
+        this.#refused = true;
+        this.#failedReads = 0;
+        this.#nextReadAtMs = Number.NEGATIVE_INFINITY;
+      } else {
+        this.#failedReads += 1;
+        const waitMs = READ_RETRY_MS[Math.min(this.#failedReads, READ_RETRY_MS.length) - 1] ?? 0;
+        this.#nextReadAtMs = this.#now() + waitMs;
+      }
       return;
     }
-    if (this.#stopped) return;
-    this.#readThrough = Math.max(this.#readThrough, config.revision);
-    this.#settle(config);
+    this.#failedReads = 0;
+    this.#nextReadAtMs = Number.NEGATIVE_INFINITY;
+    this.#readThrough = Math.max(this.#readThrough, answer.config.revision);
+    this.#settle(answer.config);
     // A revision announced after this read was sent is read once, now.
     this.#pump();
   }
 
-  #settle(config: Configuration): void {
+  /** Adopt or rebase onto a copy of the server's layout; true when it is kept for later. */
+  #settle(config: Configuration): boolean {
     const outcome = useEditorStore.getState().adoptServerConfiguration(config);
     if (outcome.status === "busy") {
       // A save or a gesture owns the document: keep the copy until it is free.
       this.#inHand = config;
-      return;
+      return true;
     }
-    if (outcome.status !== "adopted" && outcome.status !== "rebased") return;
+    if (outcome.status !== "adopted" && outcome.status !== "rebased") return false;
     this.#setOverlay(reconcileOverlay(useLayoutLiveStore.getState().overlay, useEditorStore.getState().baseObjects));
     const lost = outcome.lostToRemoteDelete[0];
     if (lost !== undefined) {
       useLayoutLiveStore.getState().showNotice(`Someone else removed the ${nounFor(lost)} you changed`);
     }
+    return false;
   }
 
   #sweepOverlay(): void {
-    // A gesture can be cleared without a change to the store; the sweep finds it.
+    // A gesture can be cleared, and a wait after a failed read end, without a
+    // change to the store: the sweep finds both.
     this.#pump();
     const overlay = useLayoutLiveStore.getState().overlay;
     if (overlay.size === 0) return;

@@ -48,6 +48,8 @@ const ROUND_TABLE = "a1ef4d89-7786-5878-bee1-87b3fac28200";
 const T1 = "00000000-0000-4000-8000-000000000001";
 const T2 = "00000000-0000-4000-8000-000000000002";
 const T3 = "00000000-0000-4000-8000-000000000003";
+/** A piece a colleague places: the API gives every new piece a new id. */
+const T4 = "00000000-0000-4000-8000-000000000004";
 const START_REVISION = 2;
 
 function wire(id: string, positionX: number): PlacedObject {
@@ -126,6 +128,10 @@ class ScriptedApi {
   startedAtMs = 0;
   /** The next save fails at the server, committing nothing. */
   failNextSave = false;
+  /** Every save fails at the server, committing nothing. */
+  saveFails = false;
+  /** Says, as each read is sent, the status it fails with, or null when it answers. */
+  readFails: () => number | null = () => null;
 
   startCounting(): void {
     this.counts.save = 0;
@@ -139,7 +145,7 @@ class ScriptedApi {
     this.#count("save");
     return new Promise((resolve, reject) => {
       setTimeout(() => {
-        if (this.failNextSave) {
+        if (this.failNextSave || this.saveFails) {
           this.failNextSave = false;
           setTimeout(() => { reject(new ApiError(503, "Service unavailable", "SERVICE_UNAVAILABLE")); }, this.timing.answerMs);
           return;
@@ -160,11 +166,22 @@ class ScriptedApi {
 
   read(): Promise<Configuration> {
     this.#count("read");
+    const failsWith = this.readFails();
     const config: Configuration = {
       id: CONFIG, spaceId: SPACE, venueId: VENUE, userId: null, name: "Spring dinner",
       isPublicPreview: false, revision: this.revision, objects: [...this.objects], notesIncluded: true,
     };
-    return new Promise((resolve) => { setTimeout(() => { resolve(config); }, this.timing.readMs); });
+    return new Promise((resolve, reject) => {
+      setTimeout(() => {
+        if (failsWith === null) resolve(config);
+        else reject(new ApiError(failsWith, "The read did not answer", failsWith === 403 ? "FORBIDDEN" : "SERVICE_UNAVAILABLE"));
+      }, this.timing.readMs);
+    });
+  }
+
+  /** When each read was sent, in milliseconds after counting started. */
+  readTimes(): number[] {
+    return this.timeline.filter((entry) => entry.endsWith(" read")).map((entry) => Number.parseInt(entry, 10));
   }
 
   history(batch: ActionLogBatch): Promise<{ readonly accepted: number; readonly duplicates: number }> {
@@ -502,7 +519,7 @@ describe("a read that waits for the document misses nothing", () => {
     expect(positionOf(T1)).toBeCloseTo(9);
   });
 
-  it("drops a kept copy a later announcement has outdated for one fresh read, and saves the drag on the latest revision", async () => {
+  it("adopts a kept copy when the drag ends though a later save was announced, then reads once for that save", async () => {
     await join(SLOW_READ);
     const first = await dragStart(0, T1, 5);
     await until(100);
@@ -515,13 +532,15 @@ describe("a read that waits for the document misses nothing", () => {
     api.colleagueSaves();
     await until(1_900);
     if (second !== null) useEditorStore.getState().endHistoryGesture(second);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(revisionHeld()).toBe(START_REVISION + 1);
     await until(8_000);
     expectCounts({ save: 1, history: 1, read: 2 });
     expect(revisionHeld()).toBe(START_REVISION + 3);
     expect(positionOf(T1)).toBeCloseTo(6);
   });
 
-  it("keeps an edit on a piece a colleague removed and put back while a copy waited", async () => {
+  it("leaves a piece a colleague removed, and the new one they placed, as one fresh read would, when a copy waited", async () => {
     await join(SLOW_READ);
     const first = await dragStart(0, T1, 5);
     await until(100);
@@ -529,15 +548,45 @@ describe("a read that waits for the document misses nothing", () => {
     await until(900);
     if (first !== null) useEditorStore.getState().endHistoryGesture(first);
     const token = await dragStart(1_000, T2, 7);
-    // The copy without the piece came back at 1200; the piece is put back after it.
+    // The copy without the piece came back at 1200; the new piece is placed after it.
     await until(1_600);
-    api.colleagueSaves((objects) => [...objects, wire(T2, 2)]);
+    api.colleagueSaves((objects) => [...objects, wire(T4, 2)]);
     await until(1_900);
     if (token !== null) useEditorStore.getState().endHistoryGesture(token);
     await until(2_300);
     expect(revisionHeld()).toBe(START_REVISION + 2);
-    expect(positionOf(T2)).toBe(7);
-    expect(useLayoutLiveStore.getState().notice).toBeNull();
+    expect(positionOf(T2)).toBeUndefined();
+    expect(positionOf(T4)).toBeDefined();
+    expect(useLayoutLiveStore.getState().notice?.text).toBe("Someone else removed the table you changed");
+  });
+
+  it("takes in a busy colleague's saves after every long drag on a slow link", async () => {
+    await join({ commitMs: 400, answerMs: 400, announceMs: 100, readMs: 800 });
+    const steps: { readonly at: number; readonly release?: true; readonly run: () => void }[] = [];
+    const heldAtRelease: (number | null)[] = [];
+    let token: symbol | null = null;
+    for (let index = 0; index * 3_300 + 3_000 <= 60_000; index += 1) {
+      steps.push({ at: index * 3_300, run: () => {
+        token = useEditorStore.getState().beginHistoryGesture();
+        useEditorStore.getState().updateObject(T1, { positionX: 10 + index });
+      } });
+      steps.push({ at: index * 3_300 + 3_000, release: true, run: () => {
+        if (token !== null) useEditorStore.getState().endHistoryGesture(token);
+      } });
+    }
+    for (let index = 0; index < 30; index += 1) steps.push({ at: 1_000 + index * 2_000, run: () => { api.colleagueSaves(); } });
+    steps.sort((a, b) => a.at - b.at);
+    for (const step of steps) {
+      await until(step.at);
+      step.run();
+      if (step.release === true) {
+        await vi.advanceTimersByTimeAsync(0);
+        heldAtRelease.push(revisionHeld());
+      }
+    }
+    // From the second drag on, each release takes in what the read during that drag brought.
+    const rises = heldAtRelease.slice(1).map((held, index) => (held ?? 0) > (heldAtRelease[index] ?? 0));
+    expect(rises, `held at each release: ${heldAtRelease.join(", ")}`).toEqual(rises.map(() => true));
   });
 
   it("reads afresh, once, when the room comes back during a held gesture and the gesture ends", async () => {
@@ -579,5 +628,132 @@ describe("a read that waits for the document misses nothing", () => {
     await until(2_500);
     expectCounts({ save: 0, history: 0, read: 0 });
     expect(revisionHeld()).toBe(START_REVISION);
+  });
+});
+
+/** Each wait after reads that fail in a row, as the client keeps them. */
+const READ_WAITS_MS = [2_000, 4_000, 8_000, 16_000, 30_000];
+
+describe("a read that fails is owed until one answers", () => {
+  it("reads a colleague's save announced while a read that fails was out, once the first wait is over", async () => {
+    await join({ ...QUICK, readMs: 400 });
+    let failures = 1;
+    api.readFails = () => (failures-- > 0 ? 503 : null);
+    api.colleagueSaves();
+    await until(200);
+    api.colleagueSaves();
+    await until(2_300);
+    expect(api.counts.read).toBe(1);
+    await until(5_000);
+    expect(revisionHeld()).toBe(START_REVISION + 2);
+    expectCounts({ save: 0, history: 0, read: 2 });
+  });
+
+  it("reads again after one failure though nobody saves again", async () => {
+    await join(QUICK);
+    let failures = 1;
+    api.readFails = () => (failures-- > 0 ? 503 : null);
+    api.colleagueSaves();
+    await until(5_000);
+    expect(revisionHeld()).toBe(START_REVISION + 1);
+    expectCounts({ save: 0, history: 0, read: 2 });
+  });
+
+  it("waits longer after each failure on a link dead for five minutes, whatever the planner does", async () => {
+    await join(QUICK);
+    api.readFails = () => 503;
+    api.saveFails = true;
+    api.colleagueSaves();
+    for (let index = 0; index < 150; index += 1) {
+      await until(1_000 + index * 2_000);
+      change(T1, 10 + index);
+    }
+    await until(300_000);
+    const times = api.readTimes();
+    const gaps = times.slice(1).map((at, index) => at - (times[index] ?? 0));
+    const waits = gaps.map((_gap, index) => (READ_WAITS_MS[Math.min(index, READ_WAITS_MS.length - 1)] ?? 0) + QUICK.readMs);
+    // Each read goes once its wait is over, at the next change or sweep: within a second of it.
+    expect(gaps.every((gap, index) => gap >= (waits[index] ?? 0) && gap <= (waits[index] ?? 0) + 1_000), `reads at ${times.join(", ")}`).toBe(true);
+    expect(times.length).toBeLessThanOrEqual(14);
+    expect(revisionHeld()).toBe(START_REVISION);
+  });
+
+  it("does not try a refused read again by itself; the next announcement asks once", async () => {
+    await join(QUICK);
+    let refusals = 1;
+    api.readFails = () => (refusals-- > 0 ? 403 : null);
+    api.colleagueSaves();
+    await until(60_000);
+    expectCounts({ save: 0, history: 0, read: 1 });
+    api.colleagueSaves();
+    await until(61_000);
+    expectCounts({ save: 0, history: 0, read: 2 });
+    expect(revisionHeld()).toBe(START_REVISION + 2);
+  });
+});
+
+describe("the room drops", () => {
+  it("reads, once the piece is let go, a save made while the room was down that came back during the hold", async () => {
+    await join(QUICK);
+    const token = useEditorStore.getState().beginHistoryGesture();
+    await until(100);
+    sockets[0]?.close();
+    await until(300);
+    // Announced into a room that is down: nobody hears it.
+    api.colleagueSaves();
+    await until(1_500);
+    const again = sockets[1];
+    if (again === undefined) throw new Error("no second socket");
+    api.socket = again;
+    again.open();
+    await vi.advanceTimersByTimeAsync(0);
+    hello(again);
+    await until(5_000);
+    expect(revisionHeld()).toBe(START_REVISION);
+    expectCounts({ save: 0, history: 0, read: 0 });
+    if (token !== null) useEditorStore.getState().endHistoryGesture(token);
+    await until(6_000);
+    expect(revisionHeld()).toBe(START_REVISION + 1);
+    expectCounts({ save: 0, history: 0, read: 1 });
+  });
+
+  it("reads, once its own save settles, a save made while the room was down that came back during that save", async () => {
+    await join({ commitMs: 60, answerMs: 1_500, announceMs: 0, readMs: 120 });
+    change(T1, 5);
+    // The save leaves at 400 and commits at 460; the room drops before its announcement.
+    await until(420);
+    sockets[0]?.close();
+    await until(1_000);
+    api.colleagueSaves();
+    await until(1_500);
+    const again = sockets[1];
+    if (again === undefined) throw new Error("no second socket");
+    api.socket = again;
+    again.open();
+    await vi.advanceTimersByTimeAsync(0);
+    hello(again);
+    await until(1_900);
+    expectCounts({ save: 1, history: 0, read: 0 });
+    await until(5_000);
+    expect(revisionHeld()).toBe(START_REVISION + 2);
+    expectCounts({ save: 1, history: 1, read: 1 });
+  });
+
+  it("adopts a copy kept during a drag when the drag ends, though the room dropped meanwhile and is still down", async () => {
+    await join(SLOW_READ);
+    const first = await dragStart(0, T1, 5);
+    await until(100);
+    api.colleagueSaves();
+    await until(900);
+    if (first !== null) useEditorStore.getState().endHistoryGesture(first);
+    const second = await dragStart(1_000, T1, 6);
+    // The read sent at 900 answers at 1200, during the second drag.
+    await until(1_500);
+    sockets[0]?.close();
+    await until(2_000);
+    if (second !== null) useEditorStore.getState().endHistoryGesture(second);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(revisionHeld()).toBe(START_REVISION + 1);
+    expectCounts({ save: 0, history: 0, read: 1 });
   });
 });
