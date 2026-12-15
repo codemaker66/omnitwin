@@ -194,15 +194,15 @@ status, and an issue update only the fields it names, quoting the title as its u
 logged issue write their copy in the change feed, and its notices, in the same transaction, so an erasure that comes
 after them finds the copy with them; the compile reads only after the lock, so it copies what the erasure left; an
 acknowledgement reads its change again and answers that it is not found if the erasure deleted it. Each waits as
-long as the erasure, or a people rehearsal (up to its 150-second budget), holds the rows.
+long as the erasure, or a people rehearsal (up to its 150-second budget), holds the rows. A request kept waiting
+past the API's 30-second connection timeout loses its connection while its write still commits; trying it again is
+safe (a tick sent with its idempotency key is answered from the first, an acknowledgement returns the one already
+made, an issue update applies the same change again), except for a logged issue: logging it again makes a second
+issue, with its own change-feed copy and notices, so look at the event's issues before logging it again.
 
 The nightly note removal waits at most five seconds for a row. Past that it leaves the layout to the next run and
 the job ends red. So run an erasure by hand or a rehearsal only while no Scheduled Cleanup run is queued or under
-way, and run the clean-up again after one that overlapped. A request kept waiting past the API's 30-second
-connection timeout loses its connection while its write still commits; trying it again is safe (a tick sent with its
-idempotency key is answered from the first, an acknowledgement returns the one already made, an issue update applies
-the same change again), except for a logged issue: logging it again makes a second issue, with its own change-feed copy
-and notices, so look at the event's issues before logging it again.
+way, and run the clean-up again after one that overlapped.
 
 Then erase by hand what the booking or the contract does not need (section 3).
 
