@@ -1,0 +1,84 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "browser",
+     "run": "bash .checks-lab/install-browser.sh"
+    },
+    {
+     "name": "build-before",
+     "run": "bash .checks-lab/build.sh 0ce5c2c921c8d9b8c66f0bfffdbd529efa0a6168 \"$RUNNER_TEMP/builds/before\""
+    },
+    {
+     "name": "matrix-a",
+     "run": "QOL_SOFTWARE=1 node .checks-lab/failure-matrix.mjs --build \"$RUNNER_TEMP/builds/before\" --device lap-1366 --label master --out \"$LAB_OUT/matrix\" --cases slow-save,one-failed-save,offline-then-back,large-plan"
+    }
+   ]
+  },
+  "2": {
+   "steps": [
+    {
+     "name": "browser",
+     "run": "bash .checks-lab/install-browser.sh"
+    },
+    {
+     "name": "build-before",
+     "run": "bash .checks-lab/build.sh 0ce5c2c921c8d9b8c66f0bfffdbd529efa0a6168 \"$RUNNER_TEMP/builds/before\""
+    },
+    {
+     "name": "matrix-b",
+     "run": "QOL_SOFTWARE=1 node .checks-lab/failure-matrix.mjs --build \"$RUNNER_TEMP/builds/before\" --device lap-1366 --label master --out \"$LAB_OUT/matrix\" --cases requests-die-then-recover,reload-with-unsaved-work,reload-at-once,tab-closed-at-once"
+    }
+   ]
+  },
+  "3": {
+   "steps": [
+    {
+     "name": "browser",
+     "run": "bash .checks-lab/install-browser.sh"
+    },
+    {
+     "name": "build-before",
+     "run": "bash .checks-lab/build.sh 0ce5c2c921c8d9b8c66f0bfffdbd529efa0a6168 \"$RUNNER_TEMP/builds/before\""
+    },
+    {
+     "name": "matrix-c",
+     "run": "QOL_SOFTWARE=1 node .checks-lab/failure-matrix.mjs --build \"$RUNNER_TEMP/builds/before\" --device lap-1366 --label master --out \"$LAB_OUT/matrix\" --cases reload-mid-drag,two-tabs,clash-keep-working,device-cannot-keep-a-copy"
+    }
+   ]
+  },
+  "4": {
+   "steps": [
+    {
+     "name": "browser",
+     "run": "bash .checks-lab/install-browser.sh"
+    },
+    {
+     "name": "build-before",
+     "run": "bash .checks-lab/build.sh 0ce5c2c921c8d9b8c66f0bfffdbd529efa0a6168 \"$RUNNER_TEMP/builds/before\""
+    },
+    {
+     "name": "build-after",
+     "run": "bash .checks-lab/build.sh HEAD \"$RUNNER_TEMP/builds/after\""
+    },
+    {
+     "name": "before-lap-1366",
+     "run": "QOL_SOFTWARE=1 node .checks-lab/plan-will-not-open.mjs --build \"$RUNNER_TEMP/builds/before\" --device lap-1366 --label before-lap-1366 --out \"$LAB_OUT/plan-will-not-open\""
+    },
+    {
+     "name": "after-lap-1366",
+     "run": "QOL_SOFTWARE=1 node .checks-lab/plan-will-not-open.mjs --build \"$RUNNER_TEMP/builds/after\" --device lap-1366 --label after-lap-1366 --out \"$LAB_OUT/plan-will-not-open\""
+    },
+    {
+     "name": "after-phone",
+     "run": "QOL_SOFTWARE=1 node .checks-lab/plan-will-not-open.mjs --build \"$RUNNER_TEMP/builds/after\" --device phone --label after-phone --out \"$LAB_OUT/plan-will-not-open\""
+    },
+    {
+     "name": "after-phone-320",
+     "run": "QOL_SOFTWARE=1 node .checks-lab/plan-will-not-open.mjs --build \"$RUNNER_TEMP/builds/after\" --device phone-320 --label after-phone-320 --out \"$LAB_OUT/plan-will-not-open\""
+    }
+   ]
+  }
+ }
+}
