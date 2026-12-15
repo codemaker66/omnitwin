@@ -12,7 +12,7 @@ import {
   DIETARY_NOTE_DAYS_WITHOUT_EVENT,
   removeLapsedDietaryNotes,
 } from "../services/dietary-retention.js";
-import { logHasPieceNote, pieceNotesHeld, removeLapsedPieceNotes } from "../services/piece-note-retention.js";
+import { logHasPieceNote, PIECE_NOTE_BATCH, pieceNotesHeld, removeLapsedPieceNotes } from "../services/piece-note-retention.js";
 import { describeFailure, runScheduledCleanup } from "../scripts/run-cleanup.js";
 import {
   DEEPEST_LEVELS,
@@ -833,8 +833,9 @@ describe.skipIf(target === undefined)("dietary note retention on migrated Postgr
   }
 
   it("reads a large layout a batch at a time, and counts and records it as an unbatched pass does", async () => {
-    const BATCH = 5;
-    const ROWS = 12;
+    // More than two of the pass's own batches in every table, the last one part-full.
+    const BATCH = 25;
+    const ROWS = 2 * BATCH + 3;
     const big = await layout({ events: [daysBefore(DIETARY_NOTE_DAYS_AFTER_EVENT + 1)] });
     const twin = await layout({ events: [daysBefore(DIETARY_NOTE_DAYS_AFTER_EVENT + 1)] });
     await manyPieceNotes(big, ROWS, "SECRET-BULK");
@@ -845,8 +846,8 @@ describe.skipIf(target === undefined)("dietary note retention on migrated Postgr
     const results: Record<string, unknown> = {};
     try {
       const through = drizzle(watched, { schema });
-      results["rehearsal"] = await removeLapsedPieceNotes(through, [big.configId], true, { batch: BATCH });
-      results["pass"] = await removeLapsedPieceNotes(through, [big.configId], false, { batch: BATCH });
+      results["rehearsal"] = await removeLapsedPieceNotes(through, [big.configId], true);
+      results["pass"] = await removeLapsedPieceNotes(through, [big.configId], false);
     } finally {
       await watched.end();
     }
@@ -865,12 +866,14 @@ describe.skipIf(target === undefined)("dietary note retention on migrated Postgr
     const left = JSON.stringify(await layoutRows(big.configId));
     expect(left).not.toContain("SECRET-BULK");
     expect(left).toContain("STUCK");
+    // The size above is the pass's own.
+    expect(PIECE_NOTE_BATCH).toBe(BATCH);
   });
 
   it("rewrites and counts a large layout's logged notes once when two batched passes run at once", async () => {
-    const BATCH = 5;
+    const BATCH = 25;
     const lapsed = await layout({ events: [daysBefore(DIETARY_NOTE_DAYS_AFTER_EVENT + 1)] });
-    const rows = Array.from({ length: 12 }, (_, n) => logRow(lapsed.configId, recordedObjectActions(`SECRET-TWICE-BIG ${String(n)}`).deleted));
+    const rows = Array.from({ length: 2 * BATCH + 3 }, (_, n) => logRow(lapsed.configId, recordedObjectActions(`SECRET-TWICE-BIG ${String(n)}`).deleted));
     await db.insert(schema.actionLog).values(rows);
     const ids = rows.map((row) => row.id);
 
@@ -885,8 +888,8 @@ describe.skipIf(target === undefined)("dietary note retention on migrated Postgr
       await gate.query("begin");
       await gate.query("select id from action_log where configuration_id = $1 for update", [lapsed.configId]);
       const both = Promise.all([
-        removeLapsedPieceNotes(through, [lapsed.configId], false, { batch: BATCH }),
-        removeLapsedPieceNotes(through, [lapsed.configId], false, { batch: BATCH }),
+        removeLapsedPieceNotes(through, [lapsed.configId], false),
+        removeLapsedPieceNotes(through, [lapsed.configId], false),
       ]);
       passes.push(both);
       await lockWaits(2);
@@ -906,5 +909,6 @@ describe.skipIf(target === undefined)("dietary note retention on migrated Postgr
     expect((await auditRows(lapsed.configId)).map((row) => row.metadata))
       .toEqual([{ pieces: 0, revisions: 0, sheets: 0, actionLog: rows.length, opsTasks: 0 }]);
     expect(JSON.stringify(await loggedRows(ids))).not.toContain("SECRET-TWICE-BIG");
+    expect(PIECE_NOTE_BATCH).toBe(BATCH);
   });
 });

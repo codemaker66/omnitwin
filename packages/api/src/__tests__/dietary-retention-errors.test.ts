@@ -21,7 +21,7 @@ function databaseError(code?: string): Error {
  *  (`.for(…)`) included: the piece-note pass holds each layout first. */
 function chain(rows: readonly unknown[]): unknown {
   const link: Record<string, unknown> = {};
-  for (const step of ["from", "where", "for", "set", "returning"]) link[step] = (): unknown => link;
+  for (const step of ["from", "where", "orderBy", "limit", "for", "set", "returning"]) link[step] = (): unknown => link;
   link["then"] = (resolve: (value: readonly unknown[]) => unknown): unknown => resolve(rows);
   return link;
 }
@@ -38,7 +38,11 @@ function writeFails(error: Error): Database {
   return Object.assign(drizzle.mock({ schema }), {
     select: () => chain([{ id: "00000000-0000-4000-8000-000000000001" }]),
     update: (): never => { throw error; },
-    transaction: (run: (tx: { select: () => unknown }) => unknown) => Promise.resolve(run({ select: () => chain([]) })),
+    transaction: (run: (tx: { select: () => unknown; execute: () => unknown }) => unknown) => Promise.resolve(run({
+      select: () => chain([]),
+      // The pieces' rewrite, which returns its count.
+      execute: () => Promise.resolve({ rows: [{ n: 0 }] }),
+    })),
   });
 }
 
