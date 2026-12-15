@@ -154,9 +154,17 @@ function redactedEntry(column: typeof actionLog.payload | typeof actionLog.inver
     else ${column} end`;
 }
 
+/** A layout whose notes have outlived their purpose, and whether its own copy
+ *  of the allergy note, and its event sheets' copies, still hold it. */
+interface LapsedLayout {
+  readonly id: string;
+  readonly layouts: boolean;
+  readonly sheets: boolean;
+}
+
 /** The layouts whose notes have outlived their purpose at `now` and that
  *  still hold one: the allergy note, or a piece's note in any of its copies. */
-async function lapsedLayoutIds(db: Database, now: Date): Promise<readonly string[]> {
+async function lapsedLayouts(db: Database, now: Date): Promise<readonly LapsedLayout[]> {
   const afterEvent = new Date(now.getTime() - DIETARY_NOTE_DAYS_AFTER_EVENT * DAY_MS);
   const withoutEvent = new Date(now.getTime() - DIETARY_NOTE_DAYS_WITHOUT_EVENT * DAY_MS);
   // The latest event the layout is for: the events it is linked to (each at
@@ -195,8 +203,13 @@ async function lapsedLayoutIds(db: Database, now: Date): Promise<readonly string
     where ${enquiries.configurationId} = ${outerColumn(configurations.id)}
       and ${enquiries.preferredDate} >= ${afterEventDay}::date
   )`;
-  const rows = await db
-    .select({ id: configurations.id })
+  const onSheets = sql`exists (
+    select 1 from ${configurationSheetSnapshots}
+    where ${configurationSheetSnapshots.configurationId} = ${outerColumn(configurations.id)}
+      and ${hasNote(configurationSheetSnapshots.payload)}
+  )`;
+  return await db
+    .select({ id: configurations.id, layouts: sql<boolean>`${hasNote(configurations.metadata)}`, sheets: sql<boolean>`${onSheets}` })
     .from(configurations)
     .where(and(
       sql`(
@@ -206,15 +219,10 @@ async function lapsedLayoutIds(db: Database, now: Date): Promise<readonly string
       sql`not ${upcomingEnquiry}`,
       sql`(
         ${hasNote(configurations.metadata)}
-        or exists (
-          select 1 from ${configurationSheetSnapshots}
-          where ${configurationSheetSnapshots.configurationId} = ${outerColumn(configurations.id)}
-            and ${hasNote(configurationSheetSnapshots.payload)}
-        )
+        or ${onSheets}
         or ${pieceNotesHeld(configurations.id)}
       )`,
     ));
-  return rows.map((row) => row.id);
 }
 
 /** The retention pass could not run (the lapsed layouts could not be
@@ -247,7 +255,8 @@ async function removeLapsed(db: Database, options: DietaryRetentionOptions): Pro
   const now = options.now ?? new Date();
   const dryRun = options.dryRun ?? false;
   const lockTimeoutMs = options.lockTimeoutMs ?? RETENTION_LOCK_TIMEOUT_MS;
-  const ids = await lapsedLayoutIds(db, now);
+  const lapsed = await lapsedLayouts(db, now);
+  const ids = lapsed.map((layout) => layout.id);
   // Every logged copy, whatever its layout's dates.
   const loggedCopies = or(hasNote(actionLog.payload), hasNote(actionLog.inverse));
 
@@ -259,7 +268,7 @@ async function removeLapsed(db: Database, options: DietaryRetentionOptions): Pro
   // it runs again one layout at a time, so a held or refused row keeps only
   // its own layout's copy; each layout that fails then is counted, recorded
   // in the audit log, and tried again the next night. The logged changes'
-  // statement stays whole: only this pass ever holds those rows. Whatever
+  // statement stays whole: no other code holds those rows. Whatever
   // fails, the rest runs, and the result says what failed.
   const allergyFailures: AllergyNoteFailure[] = [];
   const attempt = async (run: (tx: RetentionTx) => Promise<number>): Promise<{ readonly count: number } | { readonly sqlState: string }> => {
@@ -280,7 +289,10 @@ async function removeLapsed(db: Database, options: DietaryRetentionOptions): Pro
     if ("count" in all) return all.count;
     let count = 0;
     const failedStates: string[] = [];
-    for (const layoutId of ids) {
+    // Only the layouts that held this copy when they were listed. A cause common
+    // to all (a lock on the table) stops the statement of a layout without the
+    // note too, and that layout kept nothing.
+    for (const { id: layoutId } of lapsed.filter((layout) => layout[copy])) {
       const one = await attempt((tx) => run(tx, [layoutId]));
       if ("count" in one) {
         count += one.count;

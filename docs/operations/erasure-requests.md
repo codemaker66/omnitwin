@@ -237,7 +237,7 @@ or erase it by hand. Read the step 2 stores' text before replying.
 **Off until the venue names its first day.** Blake decided on 18 November 2026 to merge with the pass off until a
 start date is picked: erasure on request is live at merge, and the 24-month pass erases nothing until
 `PEOPLE_RETENTION_STARTS_ON` holds a date (YYYY-MM-DD): it erases from 00:00 UTC that day. The nightly job is
-scheduled for 02:00 UTC, but that is not when it runs: GitHub started the last 20 runs between 02:52 and 23:53 UTC,
+scheduled for 02:00 UTC, but that is not when it runs: GitHub started the 20 runs to 14 December 2026 between 02:52 and 23:53 UTC,
 most of them in the working day. Check the workflow's runs, not the clock. Set it as a repository variable (Settings,
 Secrets and variables, Actions, Variables) for the nightly job, and in the API's environment for `POST /admin/cleanup`.
 Unset, empty or not a real date, the pass is off and nothing is read or changed; the night's log and the admin
