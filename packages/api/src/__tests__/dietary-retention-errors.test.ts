@@ -6,9 +6,10 @@ import { DietaryRetentionError, removeLapsedDietaryNotes } from "../services/die
 
 // The retention pass runs nightly in a job whose log is public with the
 // repository, and a database error can quote the failing row, note and all
-// ("Failing row contains (…)"). Whatever fails in the pass, reading or
-// writing, comes back as a DietaryRetentionError that carries the SQLSTATE
-// and nothing else.
+// ("Failing row contains (…)"). When the lapsed layouts cannot be listed the
+// pass fails with a DietaryRetentionError that carries the SQLSTATE and
+// nothing else; when a copy cannot be cleared the pass goes on, and its
+// result names the copy and the SQLSTATE and nothing else.
 
 const NOTE = "Table 4: two guests, sesame and shellfish";
 
@@ -34,10 +35,10 @@ function readFails(error: Error): Database {
 /** A database that finds one lapsed layout, then fails every write of its
  *  allergy note: each runs in a transaction of its own, the piece-note pass
  *  (one transaction per layout) still runs and finds nothing, and the pass
- *  then fails with the first write's error. */
+ *  then names each copy that kept the note in its result. */
 function writeFails(error: Error): Database {
   return Object.assign(drizzle.mock({ schema }), {
-    select: () => chain([{ id: "00000000-0000-4000-8000-000000000001" }]),
+    select: () => chain([{ id: "00000000-0000-4000-8000-000000000001", layouts: true, sheets: true }]),
     update: (): never => { throw error; },
     transaction: (run: (tx: { select: () => unknown; execute: () => unknown; update: () => never }) => unknown) => Promise.resolve(run({
       select: () => chain([]),
@@ -71,10 +72,14 @@ describe("removeLapsedDietaryNotes keeps the note out of its errors", () => {
     expectNoNote(failure);
   });
 
-  it("when clearing a note fails", async () => {
-    const failure = await failureOf(writeFails(databaseError("23514")));
-    expect(failure.sqlState).toBe("23514");
-    expectNoNote(failure);
+  it("when clearing a note fails: the pass goes on, and its result names each copy and the SQLSTATE alone", async () => {
+    const result = await removeLapsedDietaryNotes(writeFails(databaseError("23514")));
+    expect(result.allergyFailures).toEqual([
+      { copy: "layouts", layouts: 1, failedStates: ["23514"] },
+      { copy: "sheets", layouts: 1, failedStates: ["23514"] },
+      { copy: "actionLog", layouts: null, failedStates: ["23514"] },
+    ]);
+    expect(JSON.stringify(result)).not.toMatch(/sesame|shellfish/u);
   });
 
   it("when the failure has no SQLSTATE at all", async () => {
