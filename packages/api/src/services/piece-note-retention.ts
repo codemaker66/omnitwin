@@ -58,7 +58,7 @@ import { sqlStateOf } from "../utils/sql-state.js";
 // again.
 //
 // A layout that fails rolls back whole and fails alone: a row another writer
-// holds for longer than the layout's lock timeout (PIECE_NOTE_LOCK_TIMEOUT_MS,
+// holds for longer than the layout's lock timeout (RETENTION_LOCK_TIMEOUT_MS,
 // set in its own transaction on a real run), a deadlock, or any other error.
 // It is counted with its SQLSTATE, recorded in general_audit_log as
 // retention.piece_notes_failed with that SQLSTATE and nothing else, and the
@@ -67,7 +67,7 @@ import { sqlStateOf } from "../utils/sql-state.js";
 // A layout's logged rows, revisions, sheets and setup tasks are read
 // PIECE_NOTE_BATCH rows at a time, and each batch's rewritten rows are
 // written back in one statement, or in a few when their JSON text passes
-// PIECE_NOTE_WRITE_BYTES, before the next batch is read.
+// PIECE_NOTE_WRITE_CHARS characters, before the next batch is read.
 // ---------------------------------------------------------------------------
 
 export interface PieceNoteCounts {
@@ -95,38 +95,49 @@ export const NO_PIECE_NOTE_PASS: PieceNotePass = { ...NO_PIECE_NOTES, failed: 0,
 
 /**
  * The most rows of one table the pass reads at a time. The bound is on rows,
- * not on bytes, so a batch of a layout's largest rows is 25 of them. Measured
- * on a hosted runner, reading as here and writing each row back alone: 25
- * logged changes of 1.9 MB each (45 MB as stored) peaked at 119 MB of heap,
- * finished under a 96 MB heap limit and held the event loop for at most
- * 47 ms; 25 saved revisions of 2 MB each peaked at 100 MB; and what the pass
- * held stayed near 8 MB for layouts of 1,000 to 8,000 logged changes.
+ * not on bytes: a batch is at most 25 of a layout's largest rows. A saved
+ * revision of a full room (500 pieces) is some 286 kB as stored, 573 bytes a
+ * piece, so a batch of those is some 7 MB.
  */
 export const PIECE_NOTE_BATCH = 25;
 
 /**
- * The most JSON text, in characters, of one statement that writes a batch's
- * rewritten rows back: a batch goes in one statement unless its rows pass
- * this. So 25 logged changes of 340 kB (some 8 MB) go in one, and 25 of
- * 1.9 MB in five, each statement's text a fifth of what the batch holds.
+ * The most JSON text, in characters, of one statement that writes rewritten
+ * rows back: a batch goes in one statement unless its rewritten rows' text
+ * passes this, so 25 rows of 340 kB (some 8.5 million characters) go in one
+ * and 25 of 1.9 MB in five.
  */
-export const PIECE_NOTE_WRITE_BYTES = 10_000_000;
+export const PIECE_NOTE_WRITE_CHARS = 10_000_000;
 
 /**
- * How long a statement of a layout's transaction waits for a row another
- * writer holds before the layout fails (SQLSTATE 55P03) and the pass goes on
- * to the next. A planner's save holds its rows for milliseconds; five seconds
- * is far longer than that, and costs the night at most five seconds a wait.
+ * How long a statement of the retention pass waits for a row another writer
+ * holds before it fails with SQLSTATE 55P03: each allergy statement, and each
+ * statement of a layout's transaction, which then fails that layout alone. A
+ * planner's save holds its rows for milliseconds; five seconds is far longer
+ * than that, and costs the night at most five seconds a wait. A second run
+ * that meets the first on a layout counts that layout as failed once it has
+ * waited this long, though the first run is removing its notes; the next
+ * night finds none there.
  */
-export const PIECE_NOTE_LOCK_TIMEOUT_MS = 5000;
+export const RETENTION_LOCK_TIMEOUT_MS = 5000;
 
 export interface PieceNoteOptions {
   /** Rows of one table read at a time; PIECE_NOTE_BATCH unless a test sets it. */
   readonly batch?: number;
-  /** JSON text of one write; PIECE_NOTE_WRITE_BYTES unless a test sets it. */
-  readonly writeBytes?: number;
-  /** A statement's longest wait for a row; PIECE_NOTE_LOCK_TIMEOUT_MS unless a test sets it. */
+  /** Characters of JSON text in one write; PIECE_NOTE_WRITE_CHARS unless a test sets it. */
+  readonly writeChars?: number;
+  /** A statement's longest wait for a row; RETENTION_LOCK_TIMEOUT_MS unless a test sets it. */
   readonly lockTimeoutMs?: number;
+}
+
+/** A transaction of the retention pass. */
+export type RetentionTx = Parameters<Parameters<Database["transaction"]>[0]>[0];
+
+/** The transaction's own lock timeout (set local): each statement after it
+ *  waits at most `ms` for a row another writer holds. */
+export async function setLockTimeout(tx: RetentionTx, ms: number): Promise<void> {
+  if (!Number.isInteger(ms) || ms < 1) throw new RangeError("A lock timeout is a whole number of milliseconds, at least one");
+  await tx.execute(sql.raw(`set local lock_timeout = '${String(ms)}ms'`));
 }
 
 /** The scheduled job's sentence for the layouts that failed, or null when
@@ -290,11 +301,9 @@ export function setupDetailWithoutNotes(detail: string): string | null {
   return at < 0 ? null : detail.slice(0, at);
 }
 
-type PassTx = Parameters<Parameters<Database["transaction"]>[0]>[0];
-
 interface Limits {
   readonly batch: number;
-  readonly writeBytes: number;
+  readonly writeChars: number;
 }
 
 /**
@@ -328,39 +337,58 @@ async function inBatches<Row, Key>(
 }
 
 /**
- * Rewritten rows written back in as few statements as their text allows:
- * each statement takes the next rows, as a JSON array, until one more would
- * take its text past `writeBytes` (a row larger than that goes alone).
+ * A batch's rows rewritten and written back. Each row is rewritten as its
+ * JSON text is made, and the rewritten row let go; the texts go to `write`
+ * as a JSON array, in as few statements as `writeChars` allows (a row whose
+ * text alone passes it goes alone). Returns how many rows `write` changed;
+ * on a dry run (`write` null) how many would change.
  */
-async function writeBack(rows: readonly object[], writeBytes: number, write: (json: string) => Promise<void>): Promise<void> {
+async function rewriteBatch<Row>(
+  rows: readonly Row[],
+  rewrite: (row: Row) => object | null,
+  writeChars: number,
+  write: ((json: string) => Promise<number>) | null,
+): Promise<number> {
+  let changed = 0;
   let group: string[] = [];
   let size = 2;
+  const flush = async (): Promise<void> => {
+    if (write === null || group.length === 0) return;
+    changed += await write(`[${group.join(",")}]`);
+    group = [];
+    size = 2;
+  };
   for (const row of rows) {
-    const text = JSON.stringify(row);
-    if (group.length > 0 && size + text.length + 1 > writeBytes) {
-      await write(`[${group.join(",")}]`);
-      group = [];
-      size = 2;
+    const rewritten = rewrite(row);
+    if (rewritten === null) continue;
+    if (write === null) {
+      changed += 1;
+      continue;
     }
+    const text = JSON.stringify(rewritten);
+    if (group.length > 0 && size + text.length + 1 > writeChars) await flush();
     group.push(text);
     size += text.length + 1;
   }
-  if (group.length > 0) await write(`[${group.join(",")}]`);
+  await flush();
+  return changed;
 }
 
-/** Revisions' or sheets' payloads, from a JSON array of { id, payload }, in one statement. */
-async function writePayloads(
-  tx: PassTx,
-  table: typeof configurationLayoutRevisions | typeof configurationSheetSnapshots,
-  json: string,
-): Promise<void> {
-  await tx.execute(sql`update ${table} as t set payload = b.payload
-    from jsonb_to_recordset(${json}::jsonb) as b(id uuid, payload jsonb) where t.id = b.id`);
+/** How many rows an UPDATE changed, run in `tx`. */
+async function changedBy(tx: RetentionTx, update: SQL): Promise<number> {
+  const result = await tx.execute<{ n: number }>(sql`with changed as (${update} returning 1) select count(*)::int as n from changed`);
+  return result.rows[0]?.n ?? 0;
+}
+
+function rewriteLogged(row: { readonly id: string; readonly payload: unknown; readonly inverse: unknown }): object | null {
+  const payload = loggedDeltaWithoutPieceNotes(row.payload);
+  const inverse = loggedDeltaWithoutPieceNotes(row.inverse);
+  return payload === null && inverse === null ? null : { id: row.id, payload: payload ?? row.payload, inverse: inverse ?? row.inverse };
 }
 
 /** One layout's piece notes removed in `tx`, or counted on a dry run. */
 async function removeLayoutPieceNotes(
-  tx: PassTx,
+  tx: RetentionTx,
   configurationId: string,
   dryRun: boolean,
   limits: Limits,
@@ -380,16 +408,22 @@ async function removeLayoutPieceNotes(
   // Each statement waits at most lockTimeoutMs for a row another writer
   // holds; past that the statement fails with 55P03 and the layout with it.
   //
+  // Each write changes only rows that still hold a note when it reaches
+  // them, and counts what it changed: a second pass that wrote after this
+  // one committed finds nothing left to change in those rows, and counts
+  // nothing.
+  //
   // A handoff compile reads the newest sheet in the statement that locks
   // it (ops-compiler.ts), so one that waits on this pass's sheet copies it
   // without the notes. One that took the sheet before this pass reaches
   // it can still commit a pack whose setup tasks copy a note, after this
   // read the tasks: the next pass finds those (pieceNotesHeld counts them).
   if (!dryRun) {
-    await tx.execute(sql.raw(`set local lock_timeout = '${String(lockTimeoutMs)}ms'`));
+    await setLockTimeout(tx, lockTimeoutMs);
     await tx.select({ id: configurations.id }).from(configurations).where(eq(configurations.id, configurationId)).for("key share");
   }
   const found = { pieces: 0, revisions: 0, sheets: 0, actionLog: 0, opsTasks: 0 };
+  const writing = <T>(write: (json: string) => Promise<T>): ((json: string) => Promise<T>) | null => (dryRun ? null : write);
 
   // The logged rows. Another pass of this code on the same rows waits on the
   // batch this one holds until it commits, and PostgreSQL then checks the
@@ -408,17 +442,10 @@ async function removeLayoutPieceNotes(
     },
     (row) => row.ordinal,
     async (rows) => {
-      const rewritten = rows.flatMap((row) => {
-        const payload = loggedDeltaWithoutPieceNotes(row.payload);
-        const inverse = loggedDeltaWithoutPieceNotes(row.inverse);
-        return payload === null && inverse === null ? [] : [{ id: row.id, payload: payload ?? row.payload, inverse: inverse ?? row.inverse }];
-      });
-      found.actionLog += rewritten.length;
-      if (dryRun) return;
-      await writeBack(rewritten, limits.writeBytes, async (json) => {
-        await tx.execute(sql`update ${actionLog} as t set payload = b.payload, inverse = b.inverse
-          from jsonb_to_recordset(${json}::jsonb) as b(id uuid, payload jsonb, inverse jsonb) where t.id = b.id`);
-      });
+      found.actionLog += await rewriteBatch(rows, rewriteLogged, limits.writeChars, writing(async (json) => await changedBy(tx,
+        sql`update ${actionLog} set payload = b.payload, inverse = b.inverse
+          from jsonb_to_recordset(${json}::jsonb) as b(id uuid, payload jsonb, inverse jsonb)
+          where ${actionLog.id} = b.id and ${logHasPieceNote}`)));
     });
 
   // The pieces in one statement each way, which returns a count and no rows.
@@ -427,10 +454,7 @@ async function removeLayoutPieceNotes(
     const [noted] = await tx.select({ n: count() }).from(placedObjects).where(notedPieces);
     found.pieces = noted?.n ?? 0;
   } else {
-    const removed = await tx.execute<{ n: number }>(sql`with removed as (
-      update ${placedObjects} set metadata = ${placedObjects.metadata} - 'notes' where ${notedPieces} returning 1
-    ) select count(*)::int as n from removed`);
-    found.pieces = removed.rows[0]?.n ?? 0;
+    found.pieces = await changedBy(tx, sql`update ${placedObjects} set metadata = ${placedObjects.metadata} - 'notes' where ${notedPieces}`);
   }
 
   const revisions = configurationLayoutRevisions;
@@ -441,13 +465,13 @@ async function removeLayoutPieceNotes(
       .orderBy(asc(revisions.revision)).limit(limits.batch),
     (row) => row.revision,
     async (rows) => {
-      const rewritten = rows.flatMap((row) => {
+      found.revisions += await rewriteBatch(rows, (row) => {
         const payload = revisionWithoutPieceNotes(row.payload);
-        return payload === null ? [] : [{ id: row.id, payload }];
-      });
-      found.revisions += rewritten.length;
-      if (dryRun) return;
-      await writeBack(rewritten, limits.writeBytes, async (json) => { await writePayloads(tx, revisions, json); });
+        return payload === null ? null : { id: row.id, payload };
+      }, limits.writeChars, writing(async (json) => await changedBy(tx,
+        sql`update ${revisions} set payload = b.payload
+          from jsonb_to_recordset(${json}::jsonb) as b(id uuid, payload jsonb)
+          where ${revisions.id} = b.id and ${revisionHasNote}`)));
     });
 
   const sheets = configurationSheetSnapshots;
@@ -458,13 +482,13 @@ async function removeLayoutPieceNotes(
       .orderBy(asc(sheets.version)).limit(limits.batch),
     (row) => row.version,
     async (rows) => {
-      const rewritten = rows.flatMap((row) => {
+      found.sheets += await rewriteBatch(rows, (row) => {
         const payload = sheetWithoutPieceNotes(row.payload);
-        return payload === null ? [] : [{ id: row.id, payload }];
-      });
-      found.sheets += rewritten.length;
-      if (dryRun) return;
-      await writeBack(rewritten, limits.writeBytes, async (json) => { await writePayloads(tx, sheets, json); });
+        return payload === null ? null : { id: row.id, payload };
+      }, limits.writeChars, writing(async (json) => await changedBy(tx,
+        sql`update ${sheets} set payload = b.payload
+          from jsonb_to_recordset(${json}::jsonb) as b(id uuid, payload jsonb)
+          where ${sheets.id} = b.id and ${sheetHasPieceNote}`)));
     });
 
   const packs = tx.select({ id: handoffPacks.id }).from(handoffPacks).where(eq(handoffPacks.configId, configurationId));
@@ -474,16 +498,13 @@ async function removeLayoutPieceNotes(
       .orderBy(asc(opsTasks.id)).limit(limits.batch),
     (row) => row.id,
     async (rows) => {
-      const rewritten = rows.flatMap((row) => {
+      found.opsTasks += await rewriteBatch(rows, (row) => {
         const detail = setupDetailWithoutNotes(row.detail);
-        return detail === null ? [] : [{ id: row.id, detail }];
-      });
-      found.opsTasks += rewritten.length;
-      if (dryRun) return;
-      await writeBack(rewritten, limits.writeBytes, async (json) => {
-        await tx.execute(sql`update ${opsTasks} as t set detail = b.detail
-          from jsonb_to_recordset(${json}::jsonb) as b(id uuid, detail text) where t.id = b.id`);
-      });
+        return detail === null ? null : { id: row.id, detail };
+      }, limits.writeChars, writing(async (json) => await changedBy(tx,
+        sql`update ${opsTasks} set detail = b.detail
+          from jsonb_to_recordset(${json}::jsonb) as b(id uuid, detail text)
+          where ${opsTasks.id} = b.id and ${taskHasNotes}`)));
     });
 
   const any = Object.values(found).some((n) => n > 0);
@@ -529,9 +550,9 @@ export async function removeLapsedPieceNotes(
   dryRun: boolean,
   options: PieceNoteOptions = {},
 ): Promise<PieceNotePass> {
-  const limits: Limits = { batch: options.batch ?? PIECE_NOTE_BATCH, writeBytes: options.writeBytes ?? PIECE_NOTE_WRITE_BYTES };
-  const lockTimeoutMs = options.lockTimeoutMs ?? PIECE_NOTE_LOCK_TIMEOUT_MS;
-  for (const value of [limits.batch, limits.writeBytes, lockTimeoutMs]) {
+  const limits: Limits = { batch: options.batch ?? PIECE_NOTE_BATCH, writeChars: options.writeChars ?? PIECE_NOTE_WRITE_CHARS };
+  const lockTimeoutMs = options.lockTimeoutMs ?? RETENTION_LOCK_TIMEOUT_MS;
+  for (const value of [limits.batch, limits.writeChars, lockTimeoutMs]) {
     if (!Number.isInteger(value) || value < 1) throw new RangeError("Batch sizes and the lock timeout are whole numbers, at least one");
   }
   let totals = NO_PIECE_NOTES;
