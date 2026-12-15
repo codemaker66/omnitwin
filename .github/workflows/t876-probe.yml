@@ -1,6 +1,6 @@
 # T-876 probe. A measurement on a throwaway branch, never to be merged. This
-# round: how often the warm-up's stand-in cases fail a first try, as they are
-# on the default branch and as they will be, quiet and with the machine busy.
+# round: the browser's own events for the read that a server sends on to
+# another origin, for tries in which the warm-up missed it.
 # It gates nothing.
 name: T-876 probe
 
@@ -19,7 +19,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        sample: [1, 2, 3]
+        sample: [1, 2]
     env:
       E2E_START_SERVER: "false"
     steps:
@@ -51,23 +51,6 @@ jobs:
           lscpu | grep -E 'Model name|^CPU\(s\)|BogoMIPS' || true
           free -m
 
-      - name: What makes the warm-up miss the read, one browser at a time
-        continue-on-error: true
+      - name: The browser's own events for the redirected read, sixty tries of each form
         working-directory: packages/web
-        run: node --no-warnings e2e/t876-flake/flake.mjs
-
-      - name: Both forms many times, as a shard runs them and with the machine busy
-        working-directory: packages/web
-        run: |
-          round() { # label, spec, repeats, workers
-            xvfb-run --auto-servernum pnpm exec playwright test "e2e/$2.spec.ts" --repeat-each=$3 --workers=$4 --retries=0 --trace=off --reporter=dot --output=test-results-x > out.txt 2>&1 || true
-            sed -i 's/\x1b\[[0-9;]*[A-Za-z]//g' out.txt
-            echo "RESULT $(date -u +%H:%M:%S) $1: repeats=$3 workers=$4 $(grep -E '^ +[0-9]+ (passed|failed|flaky)' out.txt | tr -s ' ' | tr '\n' ';')"
-            grep -E 'Error:|Received promise|^ +at .*spec.ts:[0-9]+:[0-9]+' out.txt | sort | uniq -c | sort -rn | head -8
-          }
-          round "master, first request held back 0.6 s" t876-held-back-old 20 1
-          round "fixed, first request held back 0.6 s" t876-held-back-new 20 1
-          round "fixed, as it is" t876-stand-ins-new 70 1
-          round "master, as it is" t876-stand-ins-old 70 1
-          round "fixed, busy" t876-stand-ins-new 40 8
-          round "master, busy" t876-stand-ins-old 40 8
+        run: node --no-warnings e2e/t876-flake/record.mjs
