@@ -608,10 +608,16 @@ function notifyLocalChange(before: readonly EditorObject[], after: readonly Edit
   if (before === after) return;
   if (yieldedIds.size > 0) {
     const prior = new Map(before.map((object) => [object.id, object]));
+    const present = new Set<string>();
     for (const object of after) {
+      present.add(object.id);
       // Re-edited by this person: it is theirs again (their write is later).
       if (yieldedIds.has(object.id) && prior.get(object.id) !== object) yieldedIds.delete(object.id);
     }
+    // Taken away by this person: that too is a later write than the one it
+    // yielded to, so a newer copy taken in afterwards keeps it away (as for
+    // any piece this person took away) instead of bringing it back as theirs.
+    for (const id of prior.keys()) if (yieldedIds.has(id) && !present.has(id)) yieldedIds.delete(id);
   }
   liveHooks?.onLocalChange(before, after);
 }
@@ -2984,7 +2990,10 @@ export function forgetLayoutChangeAttempt(): void {
 export function closeLayout(): void {
   const state = useEditorStore.getState();
   actionEmitter.flush(state.history);
-  if (state.configRevision !== null && !state.isPublicPreview) flushActionLogToServer(state.configRevision);
+  // By the route a save of this layout takes: venue staff on a guest's draft included.
+  if (state.configRevision !== null && usesSignedInRoutes(state, useAuthStore.getState().isAuthenticated)) {
+    flushActionLogToServer(state.configRevision);
+  }
   state.reset();
 }
 

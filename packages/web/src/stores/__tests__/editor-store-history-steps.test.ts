@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { beginActionLogForConfig, placedObjectToEditor, sendHistoryAsPageGoes, setEditorConflictPolicy, useEditorStore } from "../editor-store.js";
+import { beginActionLogForConfig, closeLayout, placedObjectToEditor, sendHistoryAsPageGoes, setEditorConflictPolicy, useEditorStore } from "../editor-store.js";
 import { useActionLogStore } from "../action-log-store.js";
 import { resetActionLogSyncForTests } from "../action-log-sync.js";
 import { useSelectionStore } from "../selection-store.js";
@@ -470,6 +470,45 @@ describe("a nudge of two tables while a colleague moves one of them", () => {
     expect(movesSaid()).toEqual(["first to 1.5", "second to 4.5"]);
   });
 
+  it("keeps a table taken away after the colleague's live move of it away when this planner's save meets their next save", async () => {
+    // The colleague moves the first table live, and this planner's editor
+    // yields it to them; then this planner takes it away. The colleague then
+    // saves a move of the second table, their copy holding the first where
+    // they left it; this planner's save meets theirs and is laid over it.
+    setEditorConflictPolicy("rebase");
+    open([wire(FIRST, 1, ""), wire(SECOND, 4, "")]);
+    const confirmed = store().baseObjects.find((object) => object.id === FIRST);
+    if (confirmed === undefined) throw new Error("no confirmed copy");
+    useEditorStore.setState({ baseObjects: store().baseObjects.map((object) => (object.id === FIRST ? { ...confirmed, positionX: -2 } : object)) });
+    store().yieldObjectsToRemote([FIRST]);
+    store().removeObject(FIRST);
+    let refused = false;
+    save.mockImplementation((_layout, batch, expected) => {
+      if (refused) return Promise.resolve({ revision: expected + 1, objects: echo(batch) });
+      refused = true;
+      return Promise.reject(new ApiError(409, "Layout changed on the server.", "REVISION_CONFLICT",
+        { expectedRevision: expected, currentRevision: 4, changedBy: null, changedAt: null }));
+    });
+    vi.mocked(getConfig).mockResolvedValue(copyOf(4, [wire(FIRST, -2, ""), wire(SECOND, 6, "")]));
+    await vi.advanceTimersByTimeAsync(400);
+    expect(await store().saveToServer(true)).toBe(true);
+    const standing = (): readonly number[] => store().objects.map((object) => object.positionX);
+
+    // The screen and the saved layout: the first table stays away, the second
+    // stands where the colleague put it.
+    expect(standing()).toEqual([6]);
+    expect(sentPositions(save.mock.calls[1]?.[1] ?? [])).toEqual(["second at 6"]);
+    // Undo and redo are this planner's own steps: the table comes back where
+    // it was taken from, and goes again.
+    store().undo();
+    expect([...standing()].sort((a, b) => a - b)).toEqual([-2, 6]);
+    store().redo();
+    expect(standing()).toEqual([6]);
+    // The history: the table taken away, undone, and taken away again.
+    await vi.advanceTimersByTimeAsync(900);
+    expect(kinds()).toEqual(["object.remove", "history.undo", "history.redo"]);
+  });
+
   it("is in the history whole before the colleague's live move of one of them replaces it", async () => {
     open([wire(FIRST, 1, ""), wire(SECOND, 4, "")]);
     store().moveObjectsByDelta(new Set([FIRST, SECOND]), 0.5, 0);
@@ -519,6 +558,17 @@ describe("leaving the page and saving for a guest", () => {
       stop();
       visibility = "visible";
     }
+  });
+
+  it("sends the last edit of venue staff on a guest's draft as they close it", async () => {
+    useAuthStore.getState().setUser({ id: "user-staff", email: "staff@example.test", role: "staff", platformRole: "none", venueId: VENUE, name: "Staff" });
+    open([wire(FIRST, 1, ""), wire(SECOND, 4, "")]);
+    useEditorStore.setState({ venueId: VENUE, isPublicPreview: true, notesIncluded: true });
+    store().updateObject(FIRST, { positionX: 2 });
+    closeLayout();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(post).toHaveBeenCalledTimes(1);
+    expect(post.mock.calls[0]?.[1].actions.map((action) => action.intent)).toEqual(["object.update"]);
   });
 
   it("sends the last edit of venue staff on a guest's draft, saved while it could still change", async () => {

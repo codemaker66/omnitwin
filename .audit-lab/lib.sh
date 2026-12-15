@@ -39,7 +39,7 @@ lab_note() {
 
 lab_step() {
   local label="$1" fault="$2" dir="$3"; shift 3
-  local log="$LAB_OUT/logs/$LAB_CHAIN-$label.log" rc=0 what="" plain tests first
+  local log="$LAB_OUT/logs/$LAB_CHAIN-$label.log" rc=0 what="" plain tests first shown
   if [ "$fault" != "-" ]; then
     if what=$(cd "$LAB_ROOT" && node .audit-lab/plant.mjs "$fault" 2>&1); then
       echo "$what"
@@ -54,8 +54,11 @@ lab_step() {
   plain=$(sed 's/\x1b\[[0-9;]*m//g' "$log")
   tests=$(printf '%s\n' "$plain" | grep -a -E '^[[:space:]]*Tests[[:space:]]' | tail -n 1 | sed -E 's/^[[:space:]]+//; s/[[:space:]]+/ /g' | cut -c1-90)
   first=$(printf '%s\n' "$plain" | grep -a -m 1 -E 'AssertionError|TestingLibraryElementError|error TS[0-9]+|^not ok |[0-9]+:[0-9]+[[:space:]]+error[[:space:]]|Error: ' | sed -E 's/^[[:space:]]+//; s/\|/\\|/g' | cut -c1-240)
-  printf '| %s | %s | %s | %s | %s |\n' "$label" "$fault" "$rc" "$tests" "$first" >> "$LAB_TABLE"
-  echo "== $label :: fault=$fault :: exit $rc :: $tests"
+  # A suite that ran none of its tests (a name that matches no case) says nothing: void, whatever it exited with.
+  shown="$rc"
+  case "$tests" in *passed*|*failed*|"") ;; *) shown=void; first="no test ran: the name given matches none" ;; esac
+  printf '| %s | %s | %s | %s | %s |\n' "$label" "$fault" "$shown" "$tests" "$first" >> "$LAB_TABLE"
+  echo "== $label :: fault=$fault :: exit $shown :: $tests"
   lab_restore
   return 0
 }

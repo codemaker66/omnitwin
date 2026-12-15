@@ -89,7 +89,7 @@ const WITHOUT_SAVES = 60;
 // whatever the counts above. A sequence depends only on its seed and on
 // whether someone else is in the layout.
 const ALONE_KEPT: readonly number[] = [268, 460, 2422, 2927];
-const SHARED_KEPT: readonly number[] = [3563, 3664];
+const SHARED_KEPT: readonly number[] = [3529, 3563, 3664];
 
 /** The kept seeds, then seeds counted up from `from`, until there are `count`. */
 function seedsOf(count: number, kept: readonly number[], from: number): readonly number[] {
