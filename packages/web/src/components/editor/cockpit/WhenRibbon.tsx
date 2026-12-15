@@ -144,7 +144,8 @@ type PhaseWork = "saving" | "checking" | "moving" | "reading" | "confirming";
  *    time before, it did not; anywhere else (someone else moved it) nothing is
  *    said;
  *  - a confirmation refused or not answered: the booking confirmed there, it
- *    is confirmed; still provisional, the confirmation did not go through;
+ *    is confirmed at the time the read shows; still provisional, the
+ *    confirmation did not go through;
  *  - a phase save refused because the booking moved: nothing is said, the
  *    bar goes where the booking is;
  *  - the ribbon's own answered move: nothing is said; the bar, its notice and
@@ -160,7 +161,11 @@ type CalendarTell =
       /** What a landed move says, with its Undo; none for an Undo. */
       readonly landed: Notice | null;
     }
-  | { readonly kind: "confirm"; readonly range: string }
+  /** A confirmation refused or not answered (answered: false), or answered
+   *  with no time it can read (answered: true): the read names the time it
+   *  shows the booking confirmed at; still provisional, the first says the
+   *  confirmation did not go through, the second nothing. */
+  | { readonly kind: "confirm"; readonly answered: boolean }
   | { readonly kind: "booking-moved" }
   | { readonly kind: "answered" };
 
@@ -272,6 +277,20 @@ function rangeLabel(startMs: number, endMs: number, timeZone: string = VENUE_TIM
 
 function iso(ms: number): string {
   return new Date(ms).toISOString();
+}
+
+/** What a confirmation came to: confirmed, with the booking's span as the
+ *  Diary's answer holds it (null when the answer holds no time that can be
+ *  read), or untold (refused, failed, or not answered in time). */
+type ConfirmAnswer =
+  | { readonly kind: "confirmed"; readonly span: { readonly startMs: number; readonly endMs: number } | null }
+  | { readonly kind: "untold" };
+
+/** The span a booking in an answer stands at, or null when it cannot be read. */
+function answeredSpan(booking: { readonly startsAt: string; readonly endsAt: string }): { readonly startMs: number; readonly endMs: number } | null {
+  const startMs = Date.parse(booking.startsAt);
+  const endMs = Date.parse(booking.endsAt);
+  return Number.isFinite(startMs) && Number.isFinite(endMs) && endMs > startMs ? { startMs, endMs } : null;
 }
 
 /** One key per gesture: a retry of the same proposal is the same proposal. */
@@ -882,7 +901,9 @@ function RibbonBody({
   // or back to the week), or the calendar is read after a refusal because the
   // booking moved, the bar, the typed time, "Move it", Undo, "Confirm this
   // time" and the markers are held: a change sent now carries no "as I saw
-  // it" and could undo a colleague's change.
+  // it" and could undo a colleague's change. The hold ends when that read
+  // lands; how a read that never answers is ended is with the calendar's
+  // reads again, below.
   const held = calendarHeld || (moveCheck !== null && moveCheck.tell.kind === "booking-moved");
   const heldRef = useRef(held);
   useLayoutEffect(() => { heldRef.current = held; }, [held]);
@@ -899,9 +920,10 @@ function RibbonBody({
     const at = day.self;
     const tell = moveCheck.tell;
     if (tell.kind === "confirm") {
-      setNotice(at.kind === "hold"
-        ? { kind: "error", text: RIBBON_COPY.confirmFailed }
-        : { kind: "hint", text: RIBBON_COPY.confirmed(tell.range) });
+      // The time named is the one this read shows the booking confirmed at,
+      // wherever a colleague may have moved it since it was asked about.
+      if (at.kind !== "hold") setNotice({ kind: "hint", text: RIBBON_COPY.confirmed(rangeLabel(at.startMs, at.endMs, timeZone)) });
+      else if (!tell.answered) setNotice({ kind: "error", text: RIBBON_COPY.confirmFailed });
     } else if (tell.kind === "booking-moved" || tell.kind === "answered") {
       return;
     } else if (at.startMs === tell.asked.startMs && at.endMs === tell.asked.endMs) {
@@ -911,13 +933,18 @@ function RibbonBody({
     } else {
       setNotice(null);
     }
-  }, [calendarReadNumber, calendarRefreshing, day, moveCheck]);
+  }, [calendarReadNumber, calendarRefreshing, day, moveCheck, timeZone]);
   // While that question is open, or the bar is held for its search's own
   // read, "Refreshing event times…" stays up and the calendar is read again
   // every CALENDAR_REREAD_DELAY_MS when no read of it is out, until one that
   // set out after the question, or after the search changed, lands. Each turn
   // of the clock is counted, so the next is set whether or not the read it
-  // sent was ever seen under way.
+  // sent was ever seen under way. A read that is out and never answers is not
+  // timed out here (an abort would starve a slow connection): the Diary's live
+  // channel reads the calendar again on every rejoin after a drop and on every
+  // colleague's change, and that read takes the hanging one's place (the
+  // calendar hook aborts it). A connection that dies without the browser
+  // noticing ends such a wait only once the browser gives its socket up.
   const calendarReadingRef = useRef(calendarReading);
   useLayoutEffect(() => { calendarReadingRef.current = calendarReading; }, [calendarReading]);
   const [calendarTries, setCalendarTries] = useState(0);
@@ -1178,33 +1205,40 @@ function RibbonBody({
   // Diary and the client's schedule follow through the live channel. It is
   // offered only while no booking write is out or untold, and the request
   // names the booking the question was asked of. It holds the one lock, bounded
-  // as a booking move is. A refusal or no answer is told by the first calendar
-  // read that set out after it (CalendarTell): confirmed there, it says so;
-  // still provisional, it did not go through; not there, nothing.
+  // as a booking move is. The sentence names the time the booking was
+  // confirmed at, which is not the time asked about when a colleague moved it
+  // after this planner's last read: the time the Diary's answer holds, or with
+  // no answer, the time the first calendar read that set out after it shows
+  // (CalendarTell): confirmed there, it says so; still provisional, it did not
+  // go through; not there, nothing.
   const confirmHold = useCallback(() => {
     const asked = confirmingRef.current;
     if (asked === null || office === null) return;
     if (!beginWork("confirming")) return;
-    const range = rangeLabel(asked.startMs, asked.endMs, timeZone);
     setConfirming(null);
     setNotice(null);
     void withinBound(
-      () => transitionBooking(asked.bookingId, "ink").then(() => "confirmed" as const, () => "untold" as const),
+      () => transitionBooking(asked.bookingId, "ink").then(
+        (answer): ConfirmAnswer => ({ kind: "confirmed", span: answeredSpan(answer.booking) }),
+        (): ConfirmAnswer => ({ kind: "untold" }),
+      ),
       bookingMoveLimitMs(WRITE_TIMEOUT_MS),
-      () => "untold" as const,
+      (): ConfirmAnswer => ({ kind: "untold" }),
     ).then((outcome) => {
-      if (outcome === "confirmed") {
-        setNotice({ kind: "hint", text: RIBBON_COPY.confirmed(range) });
-        // The read after it is owed, as after the ribbon's own answered move:
-        // until one that set out after the answer lands, the booking counts as
-        // confirmed and the calendar is read again.
-        const afterRead = latestCalendarReadNumber();
-        setConfirmedAt({ bookingId: asked.bookingId, afterRead });
-        setMoveCheck({ bookingId: asked.bookingId, tell: { kind: "answered" }, openedAfterRead: afterRead });
-        refetch();
-      } else {
-        afterFailedMove({ bookingId: asked.bookingId, tell: { kind: "confirm", range } });
+      if (outcome.kind === "untold") {
+        afterFailedMove({ bookingId: asked.bookingId, tell: { kind: "confirm", answered: false } });
+        return;
       }
+      // The read after it is owed, as after the ribbon's own answered move:
+      // until one that set out after the answer lands, the booking counts as
+      // confirmed and the calendar is read again. An answer that holds no time
+      // it can read leaves the sentence to that read.
+      const afterRead = latestCalendarReadNumber();
+      setConfirmedAt({ bookingId: asked.bookingId, afterRead });
+      const span = outcome.span;
+      if (span !== null) setNotice({ kind: "hint", text: RIBBON_COPY.confirmed(rangeLabel(span.startMs, span.endMs, timeZone)) });
+      setMoveCheck({ bookingId: asked.bookingId, tell: span === null ? { kind: "confirm", answered: true } : { kind: "answered" }, openedAfterRead: afterRead });
+      refetch();
     }).finally(endWork);
   }, [afterFailedMove, beginWork, endWork, latestCalendarReadNumber, office, refetch, timeZone]);
   const settleDrop = useCallback(
