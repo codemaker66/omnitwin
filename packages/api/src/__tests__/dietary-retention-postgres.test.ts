@@ -10,9 +10,11 @@ import { actionLogRoutes } from "../routes/action-log.js";
 import {
   DIETARY_NOTE_DAYS_AFTER_EVENT,
   DIETARY_NOTE_DAYS_WITHOUT_EVENT,
+  DietaryRetentionError,
   removeLapsedDietaryNotes,
 } from "../services/dietary-retention.js";
-import { logHasPieceNote, PIECE_NOTE_BATCH, pieceNotesHeld, removeLapsedPieceNotes } from "../services/piece-note-retention.js";
+import { logHasPieceNote, pieceNotesHeld, removeLapsedPieceNotes } from "../services/piece-note-retention.js";
+import { sqlStateOf } from "../utils/sql-state.js";
 import { describeFailure, runScheduledCleanup } from "../scripts/run-cleanup.js";
 import {
   DEEPEST_LEVELS,
@@ -802,11 +804,21 @@ describe.skipIf(target === undefined)("dietary note retention on migrated Postgr
 
   const PASS_TABLES = new Set(["placed_objects", "configuration_layout_revisions", "configuration_sheet_snapshots", "action_log", "ops_tasks"]);
 
-  /** A pool that records, for every select on the pass's tables, how many
-   *  rows the driver handed back: the bound measured where the rows arrive.
-   *  It stops a pass that keeps reading (a cursor that does not move): a
-   *  pass here makes some thirteen reads of these tables. */
-  function watchedPool(reads: { table: string; rows: number }[]): Pool {
+  /** What a watched pool saw on the pass's tables: each select, with the rows
+   *  the driver handed back, and each update, with the rows and the length of
+   *  the JSON text it carried when it carried them as one. */
+  interface Seen {
+    readonly reads: { table: string; rows: number }[];
+    readonly writes: { table: string; rows: number; chars: number }[];
+  }
+
+  /** A pool that records what reaches the driver for the pass's tables: the
+   *  bounds measured where the rows arrive. It stops a pass that keeps
+   *  reading (a cursor that does not move): a pass here makes some dozens of
+   *  reads of these tables. A statement `refuse` picks fails at the driver,
+   *  as a statement past its timeout does, with SQLSTATE 57014 and a message
+   *  that quotes a note. */
+  function watchedPool(seen: Seen, refuse?: (text: string, params: readonly unknown[]) => boolean): Pool {
     if (target === undefined) throw new Error("Explicit test database required");
     const watched = new Pool({ connectionString: target, application_name: APP_NAME, max: 2,
       options: "-c statement_timeout=10000 -c lock_timeout=8000" });
@@ -815,16 +827,28 @@ describe.skipIf(target === undefined)("dietary note retention on migrated Postgr
       if (typeof query !== "function") throw new Error("no query method");
       Object.defineProperty(client, "query", {
         value: (...args: unknown[]): unknown => {
-          const answer: unknown = Reflect.apply(query, client, args);
           const config = args[0];
           const text = typeof config === "string" ? config
             : typeof config === "object" && config !== null && "text" in config && typeof config.text === "string" ? config.text : "";
+          const second = args[1];
+          const params: readonly unknown[] = Array.isArray(second) ? second : [];
+          if (refuse?.(text, params) === true) {
+            return Promise.reject(Object.assign(new Error("canceling statement due to statement timeout: SECRET-REFUSED"), { code: "57014" }));
+          }
+          const answer: unknown = Reflect.apply(query, client, args);
+          const written = /^(?:with changed as \()?update "([a-z_]+)"/u.exec(text)?.[1];
+          const carried = params[0];
+          if (written !== undefined && PASS_TABLES.has(written)) {
+            const rowsCarried: unknown = typeof carried === "string" && carried.startsWith("[") ? JSON.parse(carried) : null;
+            seen.writes.push({ table: written, rows: Array.isArray(rowsCarried) ? rowsCarried.length : 1,
+              chars: typeof carried === "string" ? carried.length : 0 });
+          }
           const table = /^select .*? from "([a-z_]+)"/su.exec(text)?.[1];
           if (table === undefined || !PASS_TABLES.has(table) || !(answer instanceof Promise)) return answer;
           return answer.then((result: unknown) => {
-            const rows = typeof result === "object" && result !== null && "rows" in result && Array.isArray(result.rows) ? result.rows.length : 0;
-            reads.push({ table, rows });
-            if (reads.length > 200) throw new Error("the pass kept reading");
+            const rows: readonly unknown[] = typeof result === "object" && result !== null && "rows" in result && Array.isArray(result.rows) ? result.rows : [];
+            seen.reads.push({ table, rows: rows.length });
+            if (seen.reads.length > 200) throw new Error("the pass kept reading");
             return result;
           });
         },
@@ -833,8 +857,8 @@ describe.skipIf(target === undefined)("dietary note retention on migrated Postgr
     return watched;
   }
 
-  it("reads a large layout a batch at a time, and counts and records it as an unbatched pass does", async () => {
-    // More than two of the pass's own batches in every table, the last one part-full.
+  it("reads a large layout a batch at a time, writes each batch back in one statement, and counts and records it as an unbatched pass does", async () => {
+    // More than two batches of rows in every table, the last one part-full.
     const BATCH = 25;
     const ROWS = 2 * BATCH + 3;
     const big = await layout({ events: [daysBefore(DIETARY_NOTE_DAYS_AFTER_EVENT + 1)] });
@@ -842,21 +866,25 @@ describe.skipIf(target === undefined)("dietary note retention on migrated Postgr
     await manyPieceNotes(big, ROWS, "SECRET-BULK");
     await manyPieceNotes(twin, ROWS, "SECRET-BULK");
 
-    const reads: { table: string; rows: number }[] = [];
-    const watched = watchedPool(reads);
+    const seen: Seen = { reads: [], writes: [] };
+    const watched = watchedPool(seen);
     const results: Record<string, unknown> = {};
     try {
       const through = drizzle(watched, { schema });
-      results["rehearsal"] = await removeLapsedPieceNotes(through, [big.configId], true);
-      results["pass"] = await removeLapsedPieceNotes(through, [big.configId], false);
+      results["rehearsal"] = await removeLapsedPieceNotes(through, [big.configId], true, { batch: BATCH });
+      results["pass"] = await removeLapsedPieceNotes(through, [big.configId], false, { batch: BATCH });
     } finally {
       await watched.end();
     }
     results["unbatched"] = await removeLapsedPieceNotes(db, [twin.configId], false, { batch: 10_000 });
 
     // No read of the pass's tables handed back more than a batch, and full batches were read.
-    expect(reads.filter((read) => read.rows > BATCH)).toEqual([]);
-    expect(Math.max(...reads.map((read) => read.rows))).toBe(BATCH);
+    expect(seen.reads.filter((read) => read.rows > BATCH)).toEqual([]);
+    expect(Math.max(...seen.reads.map((read) => read.rows))).toBe(BATCH);
+    // Each table's three batches written back in three statements, not one a row.
+    const writes = (table: string): number => seen.writes.filter((write) => write.table === table).length;
+    expect(["action_log", "configuration_layout_revisions", "configuration_sheet_snapshots", "ops_tasks"].map((table) => [table, writes(table)]))
+      .toEqual([["action_log", 3], ["configuration_layout_revisions", 3], ["configuration_sheet_snapshots", 3], ["ops_tasks", 3]]);
     // The rehearsal, the batched pass and the unbatched one agree.
     const all = { layouts: 1, pieces: ROWS, revisions: ROWS, sheets: ROWS, actionLog: ROWS, opsTasks: ROWS, failed: 0, failedStates: [] };
     expect(results).toEqual({ rehearsal: all, pass: all, unbatched: all });
@@ -867,8 +895,38 @@ describe.skipIf(target === undefined)("dietary note retention on migrated Postgr
     const left = JSON.stringify(await layoutRows(big.configId));
     expect(left).not.toContain("SECRET-BULK");
     expect(left).toContain("STUCK");
-    // The size above is the pass's own.
-    expect(PIECE_NOTE_BATCH).toBe(BATCH);
+  });
+
+  it("writes a batch's heavy rows back in a few statements, each within the write's text, and a larger row alone", async () => {
+    const WRITE = 50_000;
+    const f = await layout({ events: [daysBefore(DIETARY_NOTE_DAYS_AFTER_EVENT + 1)] });
+    const padding = (n: number): string => "x".repeat(n);
+    const piece = (note: string) => ({ object: { id: "local-1", label: "Table 5", notes: note }, index: 0 });
+    // Seven logged changes of some 20 kB each, the fourth some 120 kB; five
+    // revisions and five sheets of some 20 kB each: one batch in each table.
+    await db.insert(schema.actionLog).values(Array.from({ length: 7 }, (_, n) => logRow(f.configId, { intent: "object.remove",
+      payload: { label: "Delete item", removed: [piece(`SECRET-HEAVY ${String(n)}`)], padding: padding(n === 3 ? 120_000 : 20_000) },
+      inverse: { label: "Delete item", added: [piece(`SECRET-HEAVY ${String(n)}`)] } })));
+    await db.insert(schema.configurationLayoutRevisions).values(Array.from({ length: 5 }, (_, n) => ({ configurationId: f.configId, revision: n + 1,
+      source: "authenticated_batch", payload: { objects: [{ id: randomUUID(), metadata: { notes: `SECRET-HEAVY ${String(n)}`, padding: padding(20_000) } }] } })));
+    await db.insert(schema.configurationSheetSnapshots).values(Array.from({ length: 5 }, (_, n) => ({ configurationId: f.configId, version: n + 2,
+      sourceHash: "e".repeat(64), payload: { floorPlan: { objects: [{ objectId: "", label: "Table", note: `SECRET-HEAVY ${String(n)}`, padding: padding(20_000) }] } } })));
+
+    const seen: Seen = { reads: [], writes: [] };
+    const watched = watchedPool(seen);
+    try {
+      const pass = await removeLapsedPieceNotes(drizzle(watched, { schema }), [f.configId], false, { writeChars: WRITE });
+      expect(pass).toEqual({ layouts: 1, pieces: 0, revisions: 5, sheets: 5, actionLog: 7, opsTasks: 0, failed: 0, failedStates: [] });
+    } finally {
+      await watched.end();
+    }
+
+    // Each write stayed within its text, or carried one row alone; two rows went together where they fitted.
+    expect(seen.writes.filter((write) => write.chars > WRITE && write.rows > 1)).toEqual([]);
+    const shape = (table: string): number[] => seen.writes.filter((write) => write.table === table).map((write) => write.rows);
+    expect({ log: shape("action_log"), revisions: shape("configuration_layout_revisions"), sheets: shape("configuration_sheet_snapshots") })
+      .toEqual({ log: [2, 1, 1, 2, 1], revisions: [2, 2, 1], sheets: [2, 2, 1] });
+    expect(JSON.stringify(await layoutRows(f.configId))).not.toContain("SECRET-HEAVY");
   });
 
   it("rewrites and counts a large layout's logged notes once when two batched passes run at once", async () => {
@@ -878,8 +936,8 @@ describe.skipIf(target === undefined)("dietary note retention on migrated Postgr
     await db.insert(schema.actionLog).values(rows);
     const ids = rows.map((row) => row.id);
 
-    const reads: { table: string; rows: number }[] = [];
-    const watched = watchedPool(reads);
+    const seen: Seen = { reads: [], writes: [] };
+    const watched = watchedPool(seen);
     const through = drizzle(watched, { schema });
     // A third connection holds the rows, so both passes are under way and
     // waiting on them before either can finish: they overlap.
@@ -889,8 +947,8 @@ describe.skipIf(target === undefined)("dietary note retention on migrated Postgr
       await gate.query("begin");
       await gate.query("select id from action_log where configuration_id = $1 for update", [lapsed.configId]);
       const both = Promise.all([
-        removeLapsedPieceNotes(through, [lapsed.configId], false),
-        removeLapsedPieceNotes(through, [lapsed.configId], false),
+        removeLapsedPieceNotes(through, [lapsed.configId], false, { batch: BATCH }),
+        removeLapsedPieceNotes(through, [lapsed.configId], false, { batch: BATCH }),
       ]);
       passes.push(both);
       await lockWaits(2);
@@ -898,6 +956,7 @@ describe.skipIf(target === undefined)("dietary note retention on migrated Postgr
       const [first, second] = await both;
       expect(first.actionLog + second.actionLog).toBe(rows.length);
       expect(first.layouts + second.layouts).toBe(1);
+      expect(first.failed + second.failed).toBe(0);
     } finally {
       await gate.query("rollback").catch(() => undefined);
       gate.release();
@@ -905,11 +964,288 @@ describe.skipIf(target === undefined)("dietary note retention on migrated Postgr
       await watched.end();
     }
 
-    expect(reads.filter((read) => read.table === "action_log" && read.rows > BATCH)).toEqual([]);
-    expect(Math.max(...reads.filter((read) => read.table === "action_log").map((read) => read.rows))).toBe(BATCH);
+    expect(seen.reads.filter((read) => read.table === "action_log" && read.rows > BATCH)).toEqual([]);
+    expect(Math.max(...seen.reads.filter((read) => read.table === "action_log").map((read) => read.rows))).toBe(BATCH);
     expect((await auditRows(lapsed.configId)).map((row) => row.metadata))
       .toEqual([{ pieces: 0, revisions: 0, sheets: 0, actionLog: rows.length, opsTasks: 0 }]);
     expect(JSON.stringify(await loggedRows(ids))).not.toContain("SECRET-TWICE-BIG");
-    expect(PIECE_NOTE_BATCH).toBe(BATCH);
+  });
+
+  it("goes on past a locked batch whose rows another writer changed meanwhile, to the noted rows beyond it", async () => {
+    const f = await layout({ events: [daysBefore(DIETARY_NOTE_DAYS_AFTER_EVENT + 1)] });
+    const rows = Array.from({ length: 30 }, (_, n) => logRow(f.configId, recordedObjectActions(`SECRET-MEANWHILE ${String(n)}`).deleted));
+    await db.insert(schema.actionLog).values(rows);
+    const ids = rows.map((row) => row.id);
+    const gate = await pool.connect();
+    const passes: Promise<unknown>[] = [];
+    try {
+      await gate.query("begin");
+      // The first batch's rows, held, so the pass waits on them in its first locked read.
+      const firstBatch = await gate.query<{ id: string }>(
+        "select id from action_log where configuration_id = $1 order by ordinal limit 25 for update", [f.configId]);
+      const pass = removeLapsedPieceNotes(db, [f.configId], false, { batch: 25 });
+      passes.push(pass);
+      await lockWaits(1);
+      // Meanwhile another writer takes the notes out of those rows.
+      await gate.query(`update action_log set payload = '{"label": "cleared"}'::jsonb, inverse = null where id = any($1::uuid[])`,
+        [firstBatch.rows.map((row) => row.id)]);
+      await gate.query("commit");
+      // PostgreSQL passes over the changed rows and fills the batch from the five beyond them.
+      expect(await pass).toMatchObject({ layouts: 1, actionLog: 5, failed: 0 });
+    } finally {
+      await gate.query("rollback").catch(() => undefined);
+      gate.release();
+      await Promise.allSettled(passes);
+    }
+    const after = await loggedRows(ids);
+    expect(JSON.stringify(after)).not.toContain("SECRET-MEANWHILE");
+    expect(after.slice(0, 25).map((row) => row.payload)).toEqual(Array.from({ length: 25 }, () => ({ label: "cleared" })));
+  });
+
+  it("keeps what another writer changed in a logged row while the pass waited for it", async () => {
+    const f = await layout({ events: [daysBefore(DIETARY_NOTE_DAYS_AFTER_EVENT + 1)] });
+    const row = logRow(f.configId, recordedObjectActions("SECRET-KEPT seat 1").deleted);
+    await db.insert(schema.actionLog).values(row);
+    const gate = await pool.connect();
+    const passes: Promise<unknown>[] = [];
+    try {
+      await gate.query("begin");
+      await gate.query("select id from action_log where id = $1 for update", [row.id]);
+      const pass = removeLapsedPieceNotes(db, [f.configId], false);
+      passes.push(pass);
+      await lockWaits(1);
+      // The other writer changes the row while the pass waits, and commits.
+      await gate.query(`update action_log set payload = payload || '{"keptBy": "another writer"}'::jsonb where id = $1`, [row.id]);
+      await gate.query("commit");
+      expect(await pass).toMatchObject({ actionLog: 1, failed: 0 });
+    } finally {
+      await gate.query("rollback").catch(() => undefined);
+      gate.release();
+      await Promise.allSettled(passes);
+    }
+    // The pass read the row as the other writer left it: the note went, the change stayed.
+    const [after] = await loggedRows([row.id]);
+    expect(JSON.stringify(after)).not.toContain("SECRET-KEPT");
+    expect(after?.payload).toMatchObject({ keptBy: "another writer" });
+  });
+
+  it("removes the guests' allergy note before the piece notes: a piece-note row another writer holds finds it gone already", async () => {
+    const f = await layout({ events: [daysBefore(DIETARY_NOTE_DAYS_AFTER_EVENT + 1)] });
+    const copies = await pieceNotes(f, "SECRET-FIRST seat 4");
+    const allergyLogId = await loggedAllergyNote(f, "SECRET-FIRST allergy");
+    const gate = await pool.connect();
+    const passes: Promise<unknown>[] = [];
+    try {
+      await gate.query("begin");
+      await gate.query("select id from action_log where id = $1 for update", [copies.logId]);
+      const pass = removeLapsedDietaryNotes(db, { now: NOW });
+      passes.push(pass);
+      // The piece notes wait on the held row; the allergy note is gone already.
+      await lockWaits(1);
+      const { config, sheet } = await stored(f);
+      expect(config.metadata).toEqual(metadataWith(""));
+      expect(sheet.payload).toEqual(metadataWith(""));
+      expect(JSON.stringify(await loggedRows([allergyLogId]))).not.toContain("SECRET-FIRST allergy");
+      await gate.query("commit");
+      expect((await pass).pieceNotes.failed).toBe(0);
+    } finally {
+      await gate.query("rollback").catch(() => undefined);
+      gate.release();
+      await Promise.allSettled(passes);
+    }
+    expect(JSON.stringify(await pieceCopies(f, copies))).not.toContain("SECRET-FIRST");
+  });
+
+  it("takes a layout's logged rows before its pieces: a piece another writer holds finds the log taken already", async () => {
+    const f = await layout({ events: [daysBefore(DIETARY_NOTE_DAYS_AFTER_EVENT + 1)] });
+    const copies = await pieceNotes(f, "SECRET-ORDER seat 2");
+    const gate = await pool.connect();
+    const probe = await pool.connect();
+    const passes: Promise<unknown>[] = [];
+    try {
+      await gate.query("begin");
+      await gate.query("select id from placed_objects where id = $1 for update", [copies.pieceId]);
+      const pass = removeLapsedPieceNotes(db, [f.configId], false);
+      passes.push(pass);
+      await lockWaits(1);
+      // While the pass waits on the piece, its logged row is held already.
+      await probe.query("begin");
+      const taken = await probe.query("select id from action_log where id = $1 for update nowait", [copies.logId])
+        .then(() => "free", (error: unknown) => sqlStateOf(error));
+      await probe.query("rollback");
+      expect(taken).toBe("55P03");
+      await gate.query("commit");
+      expect(await pass).toMatchObject({ pieces: 1, actionLog: 1, failed: 0 });
+    } finally {
+      await gate.query("rollback").catch(() => undefined);
+      await probe.query("rollback").catch(() => undefined);
+      gate.release();
+      probe.release();
+      await Promise.allSettled(passes);
+    }
+  });
+
+  it("fails a layout whose row another writer holds past the lock timeout, and goes on to the next", async () => {
+    const held = await layout({ events: [daysBefore(DIETARY_NOTE_DAYS_AFTER_EVENT + 1)] });
+    const next = await layout({ events: [daysBefore(DIETARY_NOTE_DAYS_AFTER_EVENT + 1)] });
+    const heldCopies = await pieceNotes(held, "SECRET-HELD seat 1");
+    const nextCopies = await pieceNotes(next, "SECRET-HELD seat 2");
+    const before = await pieceCopies(held, heldCopies);
+    const gate = await pool.connect();
+    let release: ReturnType<typeof setTimeout> | undefined;
+    try {
+      await gate.query("begin");
+      await gate.query("select id from action_log where id = $1 for update", [heldCopies.logId]);
+      // A pass that waited for the row would have it after three seconds.
+      release = setTimeout(() => { void gate.query("commit").catch(() => undefined); }, 3000);
+      const pass = await removeLapsedPieceNotes(db, [held.configId, next.configId], false, { lockTimeoutMs: 200 });
+      expect({ layouts: pass.layouts, failed: pass.failed, failedStates: pass.failedStates }).toEqual({ layouts: 1, failed: 1, failedStates: ["55P03"] });
+    } finally {
+      clearTimeout(release);
+      await gate.query("rollback").catch(() => undefined);
+      gate.release();
+    }
+    expect(await pieceCopies(held, heldCopies)).toEqual(before);
+    expect(JSON.stringify(await pieceCopies(next, nextCopies))).not.toContain("SECRET-HELD");
+    expect((await auditRows(held.configId)).map((row) => [row.action, row.metadata])).toEqual([["retention.piece_notes_failed", { sqlState: "55P03" }]]);
+  });
+
+  /** Make the database refuse to update the rows of `table` that `when`
+   *  picks, with a message that quotes the row. Returns what drops the
+   *  refusal again. */
+  async function refuseUpdates(table: "configurations" | "configuration_sheet_snapshots" | "action_log", when: string): Promise<() => Promise<void>> {
+    const name = `retention_refuse_${randomUUID().replaceAll("-", "_")}`;
+    await pool.query(`create function ${name}() returns trigger language plpgsql as $$
+      begin raise exception 'SECRET-REFUSED %', old::text using errcode = 'P0001'; end $$`);
+    await pool.query(`create trigger ${name} before update on ${table} for each row when (${when}) execute function ${name}()`);
+    return async () => {
+      await pool.query(`drop trigger if exists ${name} on ${table}`);
+      await pool.query(`drop function if exists ${name}()`);
+    };
+  }
+
+  it("still removes the other allergy copies and the piece notes when one allergy statement fails, then fails the pass", async () => {
+    for (const refused of ["layouts", "sheets", "logged changes"] as const) {
+      const f = await layout({ events: [daysBefore(DIETARY_NOTE_DAYS_AFTER_EVENT + 1)] });
+      const copies = await pieceNotes(f, `SECRET-ONE-REFUSED ${refused} seat`);
+      const allergyLogId = await loggedAllergyNote(f, `SECRET-ONE-REFUSED ${refused} allergy`);
+      for (const id of [f.configId, f.sheetId, allergyLogId]) if (!/^[0-9a-f-]{36}$/u.test(id)) throw new Error("not an id");
+      const drop = refused === "layouts" ? await refuseUpdates("configurations", `old.id = '${f.configId}'`)
+        : refused === "sheets" ? await refuseUpdates("configuration_sheet_snapshots", `old.id = '${f.sheetId}'`)
+          : await refuseUpdates("action_log", `old.id = '${allergyLogId}'`);
+      const outcome: { failure: unknown } = { failure: null };
+      try {
+        await removeLapsedDietaryNotes(db, { now: NOW });
+      } catch (error) {
+        outcome.failure = error;
+      } finally {
+        await drop();
+      }
+      // The pass failed, with the refused statement's SQLSTATE and nothing more.
+      expect(outcome.failure, refused).toBeInstanceOf(DietaryRetentionError);
+      expect(outcome.failure, refused).toMatchObject({ sqlState: "P0001", message: "Allergy note retention pass failed (SQLSTATE P0001)" });
+      // The refused copy keeps its note; the other two copies and the piece notes went.
+      const { config, sheet } = await stored(f);
+      const logged = JSON.stringify(await loggedRows([allergyLogId]));
+      expect({
+        layout: JSON.stringify(config.metadata).includes(NOTE),
+        sheet: JSON.stringify(sheet.payload).includes(NOTE),
+        loggedChange: logged.includes(`SECRET-ONE-REFUSED ${refused} allergy`),
+      }, refused).toEqual({ layout: refused === "layouts", sheet: refused === "sheets", loggedChange: refused === "logged changes" });
+      expect(JSON.stringify(await pieceCopies(f, copies)), refused).not.toContain("SECRET-ONE-REFUSED");
+    }
+  }, 30_000);
+
+  it("rewrites and counts a layout's revisions and sheets once when two passes first meet at their grouped write", async () => {
+    // No noted logged row or piece: the two passes meet first where they write the revisions back.
+    const f = await layout({ events: [daysBefore(DIETARY_NOTE_DAYS_AFTER_EVENT + 1)] });
+    const objects = [{ id: randomUUID(), metadata: { notes: "SECRET-WRITES-MEET seat 1", displayLabel: "Table 1" } }];
+    await db.insert(schema.configurationLayoutRevisions).values(Array.from({ length: 3 }, (_, n) => ({ configurationId: f.configId, revision: n + 1,
+      source: "authenticated_batch", payload: { objects } })));
+    await db.insert(schema.configurationSheetSnapshots).values(Array.from({ length: 3 }, (_, n) => ({ configurationId: f.configId, version: n + 2,
+      sourceHash: "f".repeat(64), payload: { floorPlan: { objects: [{ objectId: "", label: "Table 1", note: "SECRET-WRITES-MEET seat 1" }] } } })));
+    const gate = await pool.connect();
+    const passes: Promise<unknown>[] = [];
+    try {
+      await gate.query("begin");
+      await gate.query("select id from configuration_layout_revisions where configuration_id = $1 for update", [f.configId]);
+      const both = Promise.all([removeLapsedPieceNotes(db, [f.configId], false), removeLapsedPieceNotes(db, [f.configId], false)]);
+      passes.push(both);
+      // Both have read the revisions without a lock and wait to write them back.
+      await lockWaits(2);
+      await gate.query("commit");
+      const [first, second] = await both;
+      expect({ revisions: first.revisions + second.revisions, sheets: first.sheets + second.sheets, layouts: first.layouts + second.layouts,
+        failed: first.failed + second.failed }).toEqual({ revisions: 3, sheets: 3, layouts: 1, failed: 0 });
+    } finally {
+      await gate.query("rollback").catch(() => undefined);
+      gate.release();
+      await Promise.allSettled(passes);
+    }
+    expect((await auditRows(f.configId)).map((row) => row.metadata)).toEqual([{ pieces: 0, revisions: 3, sheets: 3, actionLog: 0, opsTasks: 0 }]);
+    expect(JSON.stringify(await layoutRows(f.configId))).not.toContain("SECRET-WRITES-MEET");
+  });
+
+  /** Three lapsed layouts, each with a piece's note in every copy. */
+  async function threeWithPieceNotes(note: string) {
+    const three: { f: Awaited<ReturnType<typeof layout>>; copies: Awaited<ReturnType<typeof pieceNotes>> }[] = [];
+    for (const n of [1, 2, 3]) {
+      const f = await layout({ events: [daysBefore(DIETARY_NOTE_DAYS_AFTER_EVENT + 1)] });
+      three.push({ f, copies: await pieceNotes(f, `${note} seat ${String(n)}`) });
+    }
+    const [first, failing, last] = three;
+    if (first === undefined || failing === undefined || last === undefined) throw new Error("fixtures missing");
+    return { first, failing, last };
+  }
+
+  it("counts a layout that fails on a dry run, and writes nothing for it, not even its failure row", async () => {
+    const { first, failing, last } = await threeWithPieceNotes("SECRET-DRY");
+    const before = [await pieceCopies(first.f, first.copies), await pieceCopies(failing.f, failing.copies), await pieceCopies(last.f, last.copies)];
+    const seen: Seen = { reads: [], writes: [] };
+    const watched = watchedPool(seen, (text, params) => text.includes('from "action_log"') && params.includes(failing.f.configId));
+    try {
+      const rehearsal = await removeLapsedPieceNotes(drizzle(watched, { schema }), [first.f.configId, failing.f.configId, last.f.configId], true);
+      expect(rehearsal).toMatchObject({ layouts: 2, actionLog: 2, pieces: 2, failed: 1, failedStates: ["57014"] });
+      expect(JSON.stringify(rehearsal)).not.toContain("SECRET");
+    } finally {
+      await watched.end();
+    }
+    expect(seen.writes).toEqual([]);
+    expect([await pieceCopies(first.f, first.copies), await pieceCopies(failing.f, failing.copies), await pieceCopies(last.f, last.copies)])
+      .toEqual(before);
+    for (const { f } of [first, failing, last]) expect(await auditRows(f.configId)).toEqual([]);
+  });
+
+  /** Make the database refuse to write one layout's failure row. Returns what
+   *  drops the refusal again. */
+  async function refuseFailureRow(configurationId: string): Promise<() => Promise<void>> {
+    if (!/^[0-9a-f-]{36}$/u.test(configurationId)) throw new Error("not a layout id");
+    const name = `retention_refuse_row_${configurationId.replaceAll("-", "_")}`;
+    await pool.query(`create function ${name}() returns trigger language plpgsql as $$
+      begin raise exception 'refused' using errcode = 'P0002'; end $$`);
+    await pool.query(`create trigger ${name} before insert on general_audit_log for each row
+      when (new.target_id = '${configurationId}' and new.action = 'retention.piece_notes_failed') execute function ${name}()`);
+    return async () => {
+      await pool.query(`drop trigger if exists ${name} on general_audit_log`);
+      await pool.query(`drop function if exists ${name}()`);
+    };
+  }
+
+  it("still finishes, and still counts a failing layout, when its failure row cannot be written either", async () => {
+    const { first, failing, last } = await threeWithPieceNotes("SECRET-UNRECORDED");
+    const before = await pieceCopies(failing.f, failing.copies);
+    const dropRewrites = await refuseLoggedRewrites(failing.f.configId);
+    const dropRow = await refuseFailureRow(failing.f.configId);
+    const ran: { pass: Awaited<ReturnType<typeof removeLapsedPieceNotes>> | null } = { pass: null };
+    try {
+      ran.pass = await removeLapsedPieceNotes(db, [first.f.configId, failing.f.configId, last.f.configId], false);
+    } finally {
+      await dropRow();
+      await dropRewrites();
+    }
+    expect(ran.pass).toMatchObject({ layouts: 2, failed: 1, failedStates: ["P0001"] });
+    for (const { f, copies } of [first, last]) expect(JSON.stringify(await pieceCopies(f, copies))).not.toContain("SECRET-UNRECORDED");
+    expect(await pieceCopies(failing.f, failing.copies)).toEqual(before);
+    expect(await auditRows(failing.f.configId)).toEqual([]);
   });
 });

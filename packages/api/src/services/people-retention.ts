@@ -158,6 +158,14 @@ export interface PeopleRetentionResult {
   readonly kept: readonly KeptPerson[];
 }
 
+/** The scheduled job's sentence for the steps that failed, or null when none
+ *  did: a count and SQLSTATEs, never a person or a database message. */
+export function peopleFailureSentence(result: Pick<PeopleRetentionResult, "failed" | "failedStates">): string | null {
+  return result.failed > 0
+    ? `${String(result.failed)} person or enquiry step(s) failed (SQLSTATE ${[...new Set(result.failedStates)].join(", ")}); the next night tries them again`
+    : null;
+}
+
 /** The pass failed as a whole. Carries the SQLSTATE and nothing else: the
  *  database's own error can quote the query's parameters (the very addresses
  *  being erased), and the nightly job's log is public with the repository. */

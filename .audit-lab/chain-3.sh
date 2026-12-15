@@ -1,27 +1,16 @@
 #!/usr/bin/env bash
-# A layout that fails at each point of its own transaction, what the night and the admin route say then, and the
-# job ended at its time limit inside a large layout. What each step should end with is in the line above it.
+# The new and changed cases on the change as committed (must exit 0), then the planted faults for the order
+# of the work and for the batches (each must FAIL; see the hand-back for the line).
 set -u
 . .audit-lab/lib.sh
-. .audit-lab/before.sh
-# exit 0: the committed cases do not notice either of these two
-suite_step suite-with-a-rehearsal-writing-the-row rehearsal-writes-the-failure-row dietary-retention-postgres.test.ts
-suite_step suite-with-the-row-failing-loudly failure-row-that-cannot-be-written-throws dietary-retention-postgres.test.ts
-# exit 1: the committed case notices the database's message in the failure row
-suite_step suite-with-the-message-in-the-row failure-row-holds-the-database-message dietary-retention-postgres.test.ts -t "fail alone"
-# exit 0: alone in failing at every point
-probe_step failing-layout - zz-lab-failing-layout.test.ts
-# exit 1: both rehearsal cases
-probe_step failing-layout-with-a-rehearsal-writing rehearsal-writes-the-failure-row zz-lab-failing-layout.test.ts -t "rehearsal"
-# exit 1: the case in which the failure row cannot be written
-probe_step failing-layout-with-the-row-failing-loudly failure-row-that-cannot-be-written-throws zz-lab-failing-layout.test.ts -t "cannot be written either"
-# exit 1: only the last case, at the sentence the admin route's message does not say
-probe_step night - zz-lab-night.test.ts
-# exit 0: with the sentence added
-probe_step night-with-the-sentence admin-message-names-the-failures zz-lab-night.test.ts
-suite_step admin-routes-with-the-sentence admin-message-names-the-failures admin-dietary-retention.test.ts
-# exit 1: only the last case, at the allergy note the ended job never reached
-probe_step cut-short - zz-lab-cut-short.test.ts
-# exit 0: with the allergy note's three statements before the piece notes
-probe_step cut-short-with-the-allergy-note-first allergy-note-before-the-piece-notes zz-lab-cut-short.test.ts
-suite_step suite-with-the-allergy-note-first allergy-note-before-the-piece-notes dietary-retention-postgres.test.ts
+SUITE=src/__tests__/dietary-retention-postgres.test.ts
+NEW="fail alone|scheduled clean-up as a failure|a batch at a time|heavy rows back|two batched passes|changed meanwhile|while the pass waited for it|before the piece notes|logged rows before its pieces|past the lock timeout|fails on a dry run|failure row cannot be written|one allergy statement fails|first meet at their grouped write"
+lab_step new-cases - packages/api npx vitest run "$SUITE" -t "$NEW"
+lab_step two-passes-at-once-both-sizes - packages/api npx vitest run "$SUITE" -t "passes run at once|first meet at their grouped write"
+lab_step allergy-note-after-the-pieces allergy-note-after-the-piece-notes packages/api npx vitest run "$SUITE" -t "before the piece notes"
+lab_step pieces-before-the-log pieces-locked-before-the-log packages/api npx vitest run "$SUITE" -t "logged rows before its pieces"
+lab_step a-write-for-each-row one-write-for-each-row packages/api npx vitest run "$SUITE" -t "a batch at a time|heavy rows back"
+lab_step a-write-for-the-whole-batch one-write-for-the-whole-batch packages/api npx vitest run "$SUITE" -t "heavy rows back"
+lab_step rows-chosen-before-locked log-rows-chosen-before-they-are-locked packages/api npx vitest run "$SUITE" -t "changed meanwhile"
+lab_step reads-everything batch-loop-reads-everything packages/api npx vitest run "$SUITE" -t "a batch at a time|two batched passes"
+lab_step cursor-stays cursor-never-moves-past-the-last-row packages/api npx vitest run "$SUITE" -t "a batch at a time"

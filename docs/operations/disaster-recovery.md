@@ -54,7 +54,10 @@ measurement at the next drill.
 - **Before the service reopens:** run the retention pass (`POST /admin/cleanup`), which also redoes the nightly
   24-month erasures. One run erases at most 100 people and 200 enquiries and starts no new one after two and a
   half minutes, so **repeat it until `data.people.deferred` is 0 for both**, and write each run's counts and
-  deferred numbers in the recovery record. Then repeat **every** erasure in the private erasure log since the restore point, whether it was
+  deferred numbers in the recovery record. The last run must also show **`data.dietaryNotes.pieceNotes.failed` at 0**
+  (and `data.people.failed` at 0 while the 24-month pass is on): the message names a failure by its count and
+  SQLSTATE, the audit log names the layout (`retention.piece_notes_failed`), and a run with a failure is repeated
+  once its cause is cleared. Then repeat **every** erasure in the private erasure log since the restore point, whether it was
   done through the erase route or by hand ([erasure requests](erasure-requests.md)). The route's own
   `people.erased` audit rows live in the same database and are lost with it, so the log is the record. The
   privacy page promises that anything deleted since a backup is deleted again before the service reopens.

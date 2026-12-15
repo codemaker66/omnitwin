@@ -57,15 +57,17 @@ import { sqlStateOf } from "../utils/sql-state.js";
 // more in gets another row. Idempotent: a copy already gone is not found
 // again.
 //
-// A layout that fails (a lock or statement timeout, a deadlock, a stored
-// shape the rewriter cannot take) rolls back whole and fails alone: it is
-// counted with its SQLSTATE, recorded in general_audit_log as
+// A layout that fails rolls back whole and fails alone: a row another writer
+// holds for longer than the layout's lock timeout (RETENTION_LOCK_TIMEOUT_MS,
+// set in its own transaction on a real run), a deadlock, or any other error.
+// It is counted with its SQLSTATE, recorded in general_audit_log as
 // retention.piece_notes_failed with that SQLSTATE and nothing else, and the
 // pass goes on to the next layout. The next night tries it again.
 //
-// A layout's rows are read a batch at a time (PIECE_NOTE_BATCH), each batch
-// rewritten before the next is read, so a layout of any size is never held
-// in memory whole.
+// A layout's logged rows, revisions, sheets and setup tasks are read
+// PIECE_NOTE_BATCH rows at a time, and each batch's rewritten rows are
+// written back in one statement, or in a few when their JSON text passes
+// PIECE_NOTE_WRITE_CHARS characters, before the next batch is read.
 // ---------------------------------------------------------------------------
 
 export interface PieceNoteCounts {
@@ -92,18 +94,58 @@ export interface PieceNotePass extends PieceNoteCounts {
 export const NO_PIECE_NOTE_PASS: PieceNotePass = { ...NO_PIECE_NOTES, failed: 0, failedStates: [] };
 
 /**
- * The most rows of one table the pass holds at a time. A logged action is at
- * most ACTION_MAX_BYTES (@omnitwin/types, 64 KiB today) with its inverse, and
- * a saved revision holds a whole layout (some 0.3 KB a piece, so about 300 KB
- * for a thousand pieces): 25 of either is at most a few MB of JSON text,
- * whatever the layout's size. A layout with ten thousand logged rows is read
- * in 400 short, indexed reads.
+ * The most rows of one table the pass reads at a time. The bound is on rows,
+ * not on bytes: a batch is at most 25 of a layout's largest rows. A saved
+ * revision of a full room (500 pieces) is some 286 kB as stored, 573 bytes a
+ * piece, so a batch of those is some 7 MB.
  */
 export const PIECE_NOTE_BATCH = 25;
+
+/**
+ * The most JSON text, in characters, of one statement that writes rewritten
+ * rows back: a batch goes in one statement unless its rewritten rows' text
+ * passes this, so 25 rows of 340 kB (some 8.5 million characters) go in one
+ * and 25 of 1.9 MB in five.
+ */
+export const PIECE_NOTE_WRITE_CHARS = 10_000_000;
+
+/**
+ * How long a statement of the retention pass waits for a row another writer
+ * holds before it fails with SQLSTATE 55P03: each allergy statement, and each
+ * statement of a layout's transaction, which then fails that layout alone. A
+ * planner's save holds its rows for milliseconds; five seconds is far longer
+ * than that, and costs the night at most five seconds a wait. A second run
+ * that meets the first on a layout counts that layout as failed once it has
+ * waited this long, though the first run is removing its notes; the next
+ * night finds none there.
+ */
+export const RETENTION_LOCK_TIMEOUT_MS = 5000;
 
 export interface PieceNoteOptions {
   /** Rows of one table read at a time; PIECE_NOTE_BATCH unless a test sets it. */
   readonly batch?: number;
+  /** Characters of JSON text in one write; PIECE_NOTE_WRITE_CHARS unless a test sets it. */
+  readonly writeChars?: number;
+  /** A statement's longest wait for a row; RETENTION_LOCK_TIMEOUT_MS unless a test sets it. */
+  readonly lockTimeoutMs?: number;
+}
+
+/** A transaction of the retention pass. */
+export type RetentionTx = Parameters<Parameters<Database["transaction"]>[0]>[0];
+
+/** The transaction's own lock timeout (set local): each statement after it
+ *  waits at most `ms` for a row another writer holds. */
+export async function setLockTimeout(tx: RetentionTx, ms: number): Promise<void> {
+  if (!Number.isInteger(ms) || ms < 1) throw new RangeError("A lock timeout is a whole number of milliseconds, at least one");
+  await tx.execute(sql.raw(`set local lock_timeout = '${String(ms)}ms'`));
+}
+
+/** The scheduled job's sentence for the layouts that failed, or null when
+ *  none did: a count and SQLSTATEs, never a layout or a database message. */
+export function pieceNoteFailureSentence(pass: Pick<PieceNotePass, "failed" | "failedStates">): string | null {
+  return pass.failed > 0
+    ? `${String(pass.failed)} layout(s) failed their piece-note removal (SQLSTATE ${[...new Set(pass.failedStates)].join(", ")}); the next night tries them again`
+    : null;
 }
 
 const SETUP_NOTES_MARK = " Notes: ";
@@ -259,14 +301,25 @@ export function setupDetailWithoutNotes(detail: string): string | null {
   return at < 0 ? null : detail.slice(0, at);
 }
 
-type PassTx = Parameters<Parameters<Database["transaction"]>[0]>[0];
+interface Limits {
+  readonly batch: number;
+  readonly writeChars: number;
+}
 
-/** Rows read a batch at a time in the order of `key`, each batch handed to
- *  `take` before the next is read. The next read starts after the last key
- *  read, whatever `take` did with those rows, so a row the filter finds and
- *  the rewriter leaves as it was is never read twice. It ends: each read
- *  starts after a larger key than the one before, and a batch shorter than
- *  the limit is the last. */
+/**
+ * Rows read a batch of `limit` at a time in the order of `key`, a key unique
+ * within the layout, each batch handed to `take` before the next is read.
+ * Each read starts after the last key read, whatever `take` did with those
+ * rows, so a row the filter finds and the rewriter leaves as it was is never
+ * read twice. The loop ends: each read starts after a larger key than the one
+ * before, and a batch shorter than the limit is the last.
+ *
+ * A batch of the log is read with LIMIT and FOR UPDATE in one statement.
+ * PostgreSQL then passes over a row that another writer changed meanwhile so
+ * that the filter no longer finds it, and goes on locking rows beyond it
+ * until the batch is full or none is left, so a short batch there still
+ * means that no noted row is left after it.
+ */
 async function inBatches<Row, Key>(
   limit: number,
   read: (after: Key | null) => Promise<readonly Row[]>,
@@ -283,29 +336,117 @@ async function inBatches<Row, Key>(
   }
 }
 
+/**
+ * A batch's rows rewritten and written back. Each row is rewritten as its
+ * JSON text is made, and the rewritten row let go; the texts go to `write`
+ * as a JSON array, in as few statements as `writeChars` allows (a row whose
+ * text alone passes it goes alone). Returns how many rows `write` changed;
+ * on a dry run (`write` null) how many would change.
+ */
+async function rewriteBatch<Row>(
+  rows: readonly Row[],
+  rewrite: (row: Row) => object | null,
+  writeChars: number,
+  write: ((json: string) => Promise<number>) | null,
+): Promise<number> {
+  let changed = 0;
+  let group: string[] = [];
+  let size = 2;
+  const flush = async (): Promise<void> => {
+    if (write === null || group.length === 0) return;
+    changed += await write(`[${group.join(",")}]`);
+    group = [];
+    size = 2;
+  };
+  for (const row of rows) {
+    const rewritten = rewrite(row);
+    if (rewritten === null) continue;
+    if (write === null) {
+      changed += 1;
+      continue;
+    }
+    const text = JSON.stringify(rewritten);
+    if (group.length > 0 && size + text.length + 1 > writeChars) await flush();
+    group.push(text);
+    size += text.length + 1;
+  }
+  await flush();
+  return changed;
+}
+
+/** How many rows an UPDATE changed, run in `tx`. */
+async function changedBy(tx: RetentionTx, update: SQL): Promise<number> {
+  const result = await tx.execute<{ n: number }>(sql`with changed as (${update} returning 1) select count(*)::int as n from changed`);
+  return result.rows[0]?.n ?? 0;
+}
+
+function rewriteLogged(row: { readonly id: string; readonly payload: unknown; readonly inverse: unknown }): object | null {
+  const payload = loggedDeltaWithoutPieceNotes(row.payload);
+  const inverse = loggedDeltaWithoutPieceNotes(row.inverse);
+  return payload === null && inverse === null ? null : { id: row.id, payload: payload ?? row.payload, inverse: inverse ?? row.inverse };
+}
+
 /** One layout's piece notes removed in `tx`, or counted on a dry run. */
-async function removeLayoutPieceNotes(tx: PassTx, configurationId: string, dryRun: boolean, limit: number): Promise<PieceNoteCounts> {
-  // The layout first (FOR KEY SHARE, which no planner edit waits on but an
-  // undeclared signed-in save of a guest plan, which holds the layout FOR
-  // UPDATE (routes/placed-objects.ts)), and every read after it: a writer
-  // holding the layout FOR UPDATE (an approval, an erasure, and that save)
-  // has committed before anything here is read, so
-  // nothing it changed is written back, and its row order never meets
-  // this one (people-erasure.ts). A dry run writes nothing back, so it
-  // takes no lock and waits on no one.
+async function removeLayoutPieceNotes(
+  tx: RetentionTx,
+  configurationId: string,
+  dryRun: boolean,
+  limits: Limits,
+  lockTimeoutMs: number,
+): Promise<PieceNoteCounts> {
+  // The locks a real run takes, in this order (a dry run takes none):
+  //   1. the layout FOR KEY SHARE, which no planner edit waits on but an
+  //      undeclared signed-in save of a guest plan, which holds the layout
+  //      FOR UPDATE (routes/placed-objects.ts). A writer holding the layout
+  //      FOR UPDATE (an approval, an erasure, and that save) has committed
+  //      before anything below is read, so nothing it changed is written
+  //      back, and its row order never meets this one (people-erasure.ts);
+  //   2. the logged rows FOR UPDATE, a batch at a time in ordinal order,
+  //      before any other row, as the pass did before it read in batches;
+  //   3. the pieces', revisions', sheets' and setup tasks' rows, in that
+  //      order, each when its own statement writes it.
+  // Each statement waits at most lockTimeoutMs for a row another writer
+  // holds; past that the statement fails with 55P03 and the layout with it.
+  //
+  // Each write changes only rows that still hold a note when it reaches
+  // them, and counts what it changed: a second pass that wrote after this
+  // one committed finds nothing left to change in those rows, and counts
+  // nothing.
   //
   // A handoff compile reads the newest sheet in the statement that locks
   // it (ops-compiler.ts), so one that waits on this pass's sheet copies it
   // without the notes. One that took the sheet before this pass reaches
   // it can still commit a pack whose setup tasks copy a note, after this
   // read the tasks: the next pass finds those (pieceNotesHeld counts them).
-  //
-  // The tables go in the order they always have: pieces, revisions, sheets,
-  // the log, setup tasks. Each table's rows are rewritten a batch at a time.
   if (!dryRun) {
+    await setLockTimeout(tx, lockTimeoutMs);
     await tx.select({ id: configurations.id }).from(configurations).where(eq(configurations.id, configurationId)).for("key share");
   }
   const found = { pieces: 0, revisions: 0, sheets: 0, actionLog: 0, opsTasks: 0 };
+  const writing = <T>(write: (json: string) => Promise<T>): ((json: string) => Promise<T>) | null => (dryRun ? null : write);
+
+  // The logged rows. Another pass of this code on the same rows waits on the
+  // batch this one holds until it commits, and PostgreSQL then checks the
+  // filter again on the rows as they are: they hold no note, so that pass
+  // leaves them, and each row is rewritten and counted once. Both take the
+  // rows in ordinal order, so neither holds a row the other waits for while
+  // it waits. It does not stop a writer that reads the rows without this
+  // lock from writing back the value it read.
+  await inBatches(limits.batch,
+    async (after: number | null) => {
+      const batch = tx.select({ id: actionLog.id, ordinal: actionLog.ordinal, payload: actionLog.payload, inverse: actionLog.inverse })
+        .from(actionLog)
+        .where(and(eq(actionLog.configurationId, configurationId), logHasPieceNote, after === null ? undefined : gt(actionLog.ordinal, after)))
+        .orderBy(asc(actionLog.ordinal)).limit(limits.batch);
+      return dryRun ? await batch : await batch.for("update");
+    },
+    (row) => row.ordinal,
+    async (rows) => {
+      found.actionLog += await rewriteBatch(rows, rewriteLogged, limits.writeChars, writing(async (json) => await changedBy(tx,
+        sql`update ${actionLog} set payload = b.payload, inverse = b.inverse
+          from jsonb_to_recordset(${json}::jsonb) as b(id uuid, payload jsonb, inverse jsonb)
+          where ${actionLog.id} = b.id and ${logHasPieceNote}`)));
+    });
 
   // The pieces in one statement each way, which returns a count and no rows.
   const notedPieces = sql`${placedObjects.configurationId} = ${configurationId} and ${pieceHasNote}`;
@@ -313,87 +454,57 @@ async function removeLayoutPieceNotes(tx: PassTx, configurationId: string, dryRu
     const [noted] = await tx.select({ n: count() }).from(placedObjects).where(notedPieces);
     found.pieces = noted?.n ?? 0;
   } else {
-    const removed = await tx.execute<{ n: number }>(sql`with removed as (
-      update ${placedObjects} set metadata = ${placedObjects.metadata} - 'notes' where ${notedPieces} returning 1
-    ) select count(*)::int as n from removed`);
-    found.pieces = removed.rows[0]?.n ?? 0;
+    found.pieces = await changedBy(tx, sql`update ${placedObjects} set metadata = ${placedObjects.metadata} - 'notes' where ${notedPieces}`);
   }
 
   const revisions = configurationLayoutRevisions;
-  await inBatches(limit,
+  await inBatches(limits.batch,
     async (after: number | null) => await tx.select({ id: revisions.id, revision: revisions.revision, payload: revisions.payload })
       .from(revisions)
       .where(and(eq(revisions.configurationId, configurationId), revisionHasNote, after === null ? undefined : gt(revisions.revision, after)))
-      .orderBy(asc(revisions.revision)).limit(limit),
+      .orderBy(asc(revisions.revision)).limit(limits.batch),
     (row) => row.revision,
     async (rows) => {
-      for (const row of rows) {
+      found.revisions += await rewriteBatch(rows, (row) => {
         const payload = revisionWithoutPieceNotes(row.payload);
-        if (payload === null) continue;
-        found.revisions += 1;
-        if (!dryRun) await tx.update(revisions).set({ payload }).where(eq(revisions.id, row.id));
-      }
+        return payload === null ? null : { id: row.id, payload };
+      }, limits.writeChars, writing(async (json) => await changedBy(tx,
+        sql`update ${revisions} set payload = b.payload
+          from jsonb_to_recordset(${json}::jsonb) as b(id uuid, payload jsonb)
+          where ${revisions.id} = b.id and ${revisionHasNote}`)));
     });
 
   const sheets = configurationSheetSnapshots;
-  await inBatches(limit,
+  await inBatches(limits.batch,
     async (after: number | null) => await tx.select({ id: sheets.id, version: sheets.version, payload: sheets.payload })
       .from(sheets)
       .where(and(eq(sheets.configurationId, configurationId), sheetHasPieceNote, after === null ? undefined : gt(sheets.version, after)))
-      .orderBy(asc(sheets.version)).limit(limit),
+      .orderBy(asc(sheets.version)).limit(limits.batch),
     (row) => row.version,
     async (rows) => {
-      for (const row of rows) {
+      found.sheets += await rewriteBatch(rows, (row) => {
         const payload = sheetWithoutPieceNotes(row.payload);
-        if (payload === null) continue;
-        found.sheets += 1;
-        if (!dryRun) await tx.update(sheets).set({ payload }).where(eq(sheets.id, row.id));
-      }
-    });
-
-  // A real run takes the log's rows FOR UPDATE, a batch at a time in ordinal
-  // order. Another pass of this code on the same rows then waits until this
-  // one commits, and PostgreSQL checks the filter again on the rows as they
-  // are then: they hold no note, so that pass skips them (and fills its batch
-  // from the rows after them), and each row is rewritten and counted once.
-  // Both take the rows in the same order, so neither holds a row the other
-  // is waiting for while it waits. It does not stop a pass that reads the
-  // rows without this lock from writing back the value it read. The pieces,
-  // revisions, sheets and tasks are read without a row lock.
-  await inBatches(limit,
-    async (after: number | null) => {
-      const batch = tx.select({ id: actionLog.id, ordinal: actionLog.ordinal, payload: actionLog.payload, inverse: actionLog.inverse })
-        .from(actionLog)
-        .where(and(eq(actionLog.configurationId, configurationId), logHasPieceNote, after === null ? undefined : gt(actionLog.ordinal, after)))
-        .orderBy(asc(actionLog.ordinal)).limit(limit);
-      return dryRun ? await batch : await batch.for("update");
-    },
-    (row) => row.ordinal,
-    async (rows) => {
-      for (const row of rows) {
-        const payload = loggedDeltaWithoutPieceNotes(row.payload);
-        const inverse = loggedDeltaWithoutPieceNotes(row.inverse);
-        if (payload === null && inverse === null) continue;
-        found.actionLog += 1;
-        if (!dryRun) {
-          await tx.update(actionLog).set({ payload: payload ?? row.payload, inverse: inverse ?? row.inverse }).where(eq(actionLog.id, row.id));
-        }
-      }
+        return payload === null ? null : { id: row.id, payload };
+      }, limits.writeChars, writing(async (json) => await changedBy(tx,
+        sql`update ${sheets} set payload = b.payload
+          from jsonb_to_recordset(${json}::jsonb) as b(id uuid, payload jsonb)
+          where ${sheets.id} = b.id and ${sheetHasPieceNote}`)));
     });
 
   const packs = tx.select({ id: handoffPacks.id }).from(handoffPacks).where(eq(handoffPacks.configId, configurationId));
-  await inBatches(limit,
+  await inBatches(limits.batch,
     async (after: string | null) => await tx.select({ id: opsTasks.id, detail: opsTasks.detail }).from(opsTasks)
       .where(and(inArray(opsTasks.handoffPackId, packs), taskHasNotes, after === null ? undefined : gt(opsTasks.id, after)))
-      .orderBy(asc(opsTasks.id)).limit(limit),
+      .orderBy(asc(opsTasks.id)).limit(limits.batch),
     (row) => row.id,
     async (rows) => {
-      for (const row of rows) {
+      found.opsTasks += await rewriteBatch(rows, (row) => {
         const detail = setupDetailWithoutNotes(row.detail);
-        if (detail === null) continue;
-        found.opsTasks += 1;
-        if (!dryRun) await tx.update(opsTasks).set({ detail }).where(eq(opsTasks.id, row.id));
-      }
+        return detail === null ? null : { id: row.id, detail };
+      }, limits.writeChars, writing(async (json) => await changedBy(tx,
+        sql`update ${opsTasks} set detail = b.detail
+          from jsonb_to_recordset(${json}::jsonb) as b(id uuid, detail text)
+          where ${opsTasks.id} = b.id and ${taskHasNotes}`)));
     });
 
   const any = Object.values(found).some((n) => n > 0);
@@ -439,14 +550,17 @@ export async function removeLapsedPieceNotes(
   dryRun: boolean,
   options: PieceNoteOptions = {},
 ): Promise<PieceNotePass> {
-  const limit = options.batch ?? PIECE_NOTE_BATCH;
-  if (!Number.isInteger(limit) || limit < 1) throw new RangeError("A batch is a whole number of rows, at least one");
+  const limits: Limits = { batch: options.batch ?? PIECE_NOTE_BATCH, writeChars: options.writeChars ?? PIECE_NOTE_WRITE_CHARS };
+  const lockTimeoutMs = options.lockTimeoutMs ?? RETENTION_LOCK_TIMEOUT_MS;
+  for (const value of [limits.batch, limits.writeChars, lockTimeoutMs]) {
+    if (!Number.isInteger(value) || value < 1) throw new RangeError("Batch sizes and the lock timeout are whole numbers, at least one");
+  }
   let totals = NO_PIECE_NOTES;
   const failedStates: string[] = [];
   for (const configurationId of layoutIds) {
     let counts: PieceNoteCounts;
     try {
-      counts = await db.transaction((tx) => removeLayoutPieceNotes(tx, configurationId, dryRun, limit));
+      counts = await db.transaction((tx) => removeLayoutPieceNotes(tx, configurationId, dryRun, limits, lockTimeoutMs));
     } catch (error) {
       // Its SQLSTATE only: the database's message can quote the row, note
       // included, and the job's log is public.

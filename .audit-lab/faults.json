@@ -1,61 +1,106 @@
 {
-  "logged-rows-chosen-before-they-are-locked": {
-    "what": "the next 25 logged rows are chosen in a subquery and locked afterwards: rows another transaction has changed meanwhile drop out of the batch, it comes back short, and the loop ends with notes left beyond it",
+  "allergy-note-after-the-piece-notes": {
+    "what": "the piece notes are removed before the guests' allergy note again, so a layout that holds the night holds the allergy note's removal too",
     "edits": [
       {
-        "file": "packages/api/src/services/piece-note-retention.ts",
-        "from": "        .where(and(eq(actionLog.configurationId, configurationId), logHasPieceNote, after === null ? undefined : gt(actionLog.ordinal, after)))\n        .orderBy(asc(actionLog.ordinal)).limit(limit);\n",
-        "to": "        .where(and(logHasPieceNote, inArray(actionLog.id, tx.select({ id: actionLog.id }).from(actionLog)\n          .where(and(eq(actionLog.configurationId, configurationId), logHasPieceNote, after === null ? undefined : gt(actionLog.ordinal, after)))\n          .orderBy(asc(actionLog.ordinal)).limit(limit))))\n        .orderBy(asc(actionLog.ordinal));\n"
+        "file": "packages/api/src/services/dietary-retention.ts",
+        "from": "  const layouts = lapsed === null ? 0 : await step(async (tx) => (dryRun\n",
+        "to": "  await pieceNotesOf(db, ids, dryRun);\n  const layouts = lapsed === null ? 0 : await step(async (tx) => (dryRun\n"
       }
     ]
   },
-  "held-rows-are-skipped": {
-    "what": "logged rows another transaction holds are passed over instead of waited for, so their notes stay",
+  "pieces-locked-before-the-log": {
+    "what": "a layout's pieces are locked before its logged rows, the order the pass before batching never took",
     "edits": [
       {
         "file": "packages/api/src/services/piece-note-retention.ts",
-        "from": "batch.for(\"update\")",
-        "to": "batch.for(\"update\", { skipLocked: true })"
+        "from": "  // The logged rows. Another pass of this code on the same rows waits on the\n",
+        "to": "  if (!dryRun) await changedBy(tx, sql`update ${placedObjects} set metadata = ${placedObjects.metadata} - 'notes' where ${placedObjects.configurationId} = ${configurationId} and ${pieceHasNote}`);\n  // The logged rows. Another pass of this code on the same rows waits on the\n"
       }
     ]
   },
-  "loop-ends-after-its-first-batch": {
-    "what": "every table is read for one batch only, so a layout's notes beyond its first 25 rows stay",
+  "one-write-for-each-row": {
+    "what": "every rewritten row is written back in a statement of its own again",
     "edits": [
       {
         "file": "packages/api/src/services/piece-note-retention.ts",
-        "from": "    if (last === undefined || rows.length < limit) return;\n    after = key(last);\n",
-        "to": "    if (last !== undefined) after = key(last);\n    if (rows.length <= limit) return;\n"
+        "from": "    if (group.length > 0 && size + text.length + 1 > writeChars) await flush();\n",
+        "to": "    if (group.length > 0) await flush();\n"
       }
     ]
   },
-  "logged-rows-before-the-pieces": {
-    "what": "a different order, not a mistake: the logged rows are taken first, as the code before the change took them, then the pieces, revisions, sheets and setup tasks",
+  "one-write-for-the-whole-batch": {
+    "what": "a batch's rewritten rows are written back in one statement however much text they make",
     "edits": [
       {
         "file": "packages/api/src/services/piece-note-retention.ts",
-        "from": "  // A real run takes the log's rows FOR UPDATE, a batch at a time in ordinal\n  // order. Another pass of this code on the same rows then waits until this\n  // one commits, and PostgreSQL checks the filter again on the rows as they\n  // are then: they hold no note, so that pass skips them (and fills its batch\n  // from the rows after them), and each row is rewritten and counted once.\n  // Both take the rows in the same order, so neither holds a row the other\n  // is waiting for while it waits. It does not stop a pass that reads the\n  // rows without this lock from writing back the value it read. The pieces,\n  // revisions, sheets and tasks are read without a row lock.\n  await inBatches(limit,\n    async (after: number | null) => {\n      const batch = tx.select({ id: actionLog.id, ordinal: actionLog.ordinal, payload: actionLog.payload, inverse: actionLog.inverse })\n        .from(actionLog)\n        .where(and(eq(actionLog.configurationId, configurationId), logHasPieceNote, after === null ? undefined : gt(actionLog.ordinal, after)))\n        .orderBy(asc(actionLog.ordinal)).limit(limit);\n      return dryRun ? await batch : await batch.for(\"update\");\n    },\n    (row) => row.ordinal,\n    async (rows) => {\n      for (const row of rows) {\n        const payload = loggedDeltaWithoutPieceNotes(row.payload);\n        const inverse = loggedDeltaWithoutPieceNotes(row.inverse);\n        if (payload === null && inverse === null) continue;\n        found.actionLog += 1;\n        if (!dryRun) {\n          await tx.update(actionLog).set({ payload: payload ?? row.payload, inverse: inverse ?? row.inverse }).where(eq(actionLog.id, row.id));\n        }\n      }\n    });\n\n",
-        "to": ""
-      },
-      {
-        "file": "packages/api/src/services/piece-note-retention.ts",
-        "from": "  // The pieces in one statement each way, which returns a count and no rows.\n",
-        "to": "  // A real run takes the log's rows FOR UPDATE, a batch at a time in ordinal\n  // order. Another pass of this code on the same rows then waits until this\n  // one commits, and PostgreSQL checks the filter again on the rows as they\n  // are then: they hold no note, so that pass skips them (and fills its batch\n  // from the rows after them), and each row is rewritten and counted once.\n  // Both take the rows in the same order, so neither holds a row the other\n  // is waiting for while it waits. It does not stop a pass that reads the\n  // rows without this lock from writing back the value it read. The pieces,\n  // revisions, sheets and tasks are read without a row lock.\n  await inBatches(limit,\n    async (after: number | null) => {\n      const batch = tx.select({ id: actionLog.id, ordinal: actionLog.ordinal, payload: actionLog.payload, inverse: actionLog.inverse })\n        .from(actionLog)\n        .where(and(eq(actionLog.configurationId, configurationId), logHasPieceNote, after === null ? undefined : gt(actionLog.ordinal, after)))\n        .orderBy(asc(actionLog.ordinal)).limit(limit);\n      return dryRun ? await batch : await batch.for(\"update\");\n    },\n    (row) => row.ordinal,\n    async (rows) => {\n      for (const row of rows) {\n        const payload = loggedDeltaWithoutPieceNotes(row.payload);\n        const inverse = loggedDeltaWithoutPieceNotes(row.inverse);\n        if (payload === null && inverse === null) continue;\n        found.actionLog += 1;\n        if (!dryRun) {\n          await tx.update(actionLog).set({ payload: payload ?? row.payload, inverse: inverse ?? row.inverse }).where(eq(actionLog.id, row.id));\n        }\n      }\n    });\n\n  // The pieces in one statement each way, which returns a count and no rows.\n"
-      }
-    ]
-  },
-  "layout-not-held-before-its-rows": {
-    "what": "the layout's own row is no longer held before its rows are read, so an erasure under way can be written back over",
-    "edits": [
-      {
-        "file": "packages/api/src/services/piece-note-retention.ts",
-        "from": "  if (!dryRun) {\n    await tx.select({ id: configurations.id }).from(configurations).where(eq(configurations.id, configurationId)).for(\"key share\");\n  }\n",
+        "from": "    if (group.length > 0 && size + text.length + 1 > writeChars) await flush();\n",
         "to": ""
       }
     ]
   },
-  "rehearsal-writes-the-failure-row": {
-    "what": "a rehearsal in which a layout fails writes an audit row, although a rehearsal writes nothing",
+  "log-rows-chosen-before-they-are-locked": {
+    "what": "a batch of the log is chosen first and locked by its range afterwards, so a batch whose rows another writer changed comes back short and ends the loop before the noted rows beyond it",
+    "edits": [
+      {
+        "file": "packages/api/src/services/piece-note-retention.ts",
+        "from": "      const batch = tx.select({ id: actionLog.id, ordinal: actionLog.ordinal, payload: actionLog.payload, inverse: actionLog.inverse })\n        .from(actionLog)\n        .where(and(eq(actionLog.configurationId, configurationId), logHasPieceNote, after === null ? undefined : gt(actionLog.ordinal, after)))\n        .orderBy(asc(actionLog.ordinal)).limit(limits.batch);\n",
+        "to": "      const chosen = await tx.select({ ordinal: actionLog.ordinal }).from(actionLog)\n        .where(and(eq(actionLog.configurationId, configurationId), logHasPieceNote, after === null ? undefined : gt(actionLog.ordinal, after)))\n        .orderBy(asc(actionLog.ordinal)).limit(limits.batch);\n      const upto = chosen.at(-1)?.ordinal;\n      if (upto === undefined) return [];\n      const batch = tx.select({ id: actionLog.id, ordinal: actionLog.ordinal, payload: actionLog.payload, inverse: actionLog.inverse })\n        .from(actionLog)\n        .where(and(eq(actionLog.configurationId, configurationId), logHasPieceNote, after === null ? undefined : gt(actionLog.ordinal, after), sql`${actionLog.ordinal} <= ${upto}`))\n        .orderBy(asc(actionLog.ordinal));\n"
+      }
+    ]
+  },
+  "batch-loop-reads-everything": {
+    "what": "every table of a layout is read whole in one read again, whatever its size",
+    "edits": [
+      {
+        "file": "packages/api/src/services/piece-note-retention.ts",
+        "from": "  const limits: Limits = { batch: options.batch ?? PIECE_NOTE_BATCH, writeChars: options.writeChars ?? PIECE_NOTE_WRITE_CHARS };\n",
+        "to": "  const limits: Limits = { batch: Number.MAX_SAFE_INTEGER, writeChars: options.writeChars ?? PIECE_NOTE_WRITE_CHARS };\n"
+      }
+    ]
+  },
+  "cursor-never-moves-past-the-last-row": {
+    "what": "each read starts from the first row again instead of after the last row read",
+    "edits": [
+      {
+        "file": "packages/api/src/services/piece-note-retention.ts",
+        "from": "    after = key(last);\n",
+        "to": "    void key;\n"
+      }
+    ]
+  },
+  "lock-timeout-not-set": {
+    "what": "a layout's transaction sets no lock timeout, so a row another writer holds holds the night",
+    "edits": [
+      {
+        "file": "packages/api/src/services/piece-note-retention.ts",
+        "from": "    await setLockTimeout(tx, lockTimeoutMs);\n",
+        "to": ""
+      }
+    ]
+  },
+  "allergy-statements-not-contained": {
+    "what": "an allergy statement that fails ends the pass at once, before the other allergy statements and the piece notes",
+    "edits": [
+      {
+        "file": "packages/api/src/services/dietary-retention.ts",
+        "from": "    } catch (error) {\n      failures.push(error);\n      return 0;\n    }\n",
+        "to": "    } catch (error) {\n      throw error;\n    }\n"
+      }
+    ]
+  },
+  "clean-up-message-silent-on-failure": {
+    "what": "the manual clean-up's message says nothing of a failed layout or step again",
+    "edits": [
+      {
+        "file": "packages/api/src/routes/admin.ts",
+        "from": "  return failure === null ? \"\" : `; ${failure}`;\n",
+        "to": "  return failure === null ? \"\" : \"\";\n"
+      }
+    ]
+  },
+  "failure-row-written-on-a-dry-run": {
+    "what": "a dry run writes the failed layout's audit row, though it is to write nothing",
     "edits": [
       {
         "file": "packages/api/src/services/piece-note-retention.ts",
@@ -64,53 +109,53 @@
       }
     ]
   },
-  "failure-row-that-cannot-be-written-throws": {
-    "what": "when the row that names the failed layout cannot be written either, the error leaves the loop and the layouts after it are never reached",
+  "failure-row-error-escapes": {
+    "what": "a failure row that cannot be written ends the whole pass",
     "edits": [
       {
         "file": "packages/api/src/services/piece-note-retention.ts",
         "from": "  } catch {\n    // Counted already; nothing more to do here.\n  }\n",
-        "to": "  } catch (error) {\n    throw new Error(\"the failure row could not be written\", { cause: error });\n  }\n"
+        "to": "  } catch (error) {\n    throw error;\n  }\n"
       }
     ]
   },
-  "failure-row-holds-the-database-message": {
-    "what": "the audit row that names the failed layout carries the database's message beside its SQLSTATE",
+  "grouped-write-without-the-note-check": {
+    "what": "the revisions' write changes its rows whether or not they still hold a note, so a second pass writes and counts them again",
     "edits": [
       {
         "file": "packages/api/src/services/piece-note-retention.ts",
-        "from": "      if (!dryRun) await recordFailure(db, configurationId, sqlState);\n",
-        "to": "      if (!dryRun) await recordFailure(db, configurationId, `${sqlState} ${String(error)}`);\n"
+        "from": "          where ${revisions.id} = b.id and ${revisionHasNote}`)));\n",
+        "to": "          where ${revisions.id} = b.id`)));\n"
       }
     ]
   },
-  "allergy-note-before-the-piece-notes": {
-    "what": "a different order, not a mistake: the allergy note's three statements run before the piece notes, so nothing the piece notes meet or take can hold them back",
+  "per-layout-catch-removed": {
+    "what": "a layout whose removal fails throws out of the loop again, so the layouts after it are never reached",
     "edits": [
       {
-        "file": "packages/api/src/services/dietary-retention.ts",
-        "from": "  const pieceNotes = ids.length === 0 ? NO_PIECE_NOTE_PASS : await removeLapsedPieceNotes(db, ids, dryRun);\n",
-        "to": "  const takePieceNotes = async () => (ids.length === 0 ? NO_PIECE_NOTE_PASS : await removeLapsedPieceNotes(db, ids, dryRun));\n"
-      },
-      {
-        "file": "packages/api/src/services/dietary-retention.ts",
-        "from": "actionLog: entries.length, pieceNotes };\n",
-        "to": "actionLog: entries.length, pieceNotes: await takePieceNotes() };\n"
-      },
-      {
-        "file": "packages/api/src/services/dietary-retention.ts",
-        "from": "actionLog: clearedEntries.length, pieceNotes };\n",
-        "to": "actionLog: clearedEntries.length, pieceNotes: await takePieceNotes() };\n"
+        "file": "packages/api/src/services/piece-note-retention.ts",
+        "from": "    } catch (error) {\n      // Its SQLSTATE only",
+        "to": "    } catch (error) {\n      if (error !== null) throw error;\n      // Its SQLSTATE only"
       }
     ]
   },
-  "admin-message-names-the-failures": {
-    "what": "an addition, not a mistake: the manual clean-up's message says how many layouts failed, in the scheduled script's own words",
+  "log-row-lock-removed": {
+    "what": "the logged rows are read without FOR UPDATE, so a row another writer changes meanwhile is written back as it was read",
     "edits": [
       {
-        "file": "packages/api/src/routes/admin.ts",
-        "from": "          + `; removed the notes on single pieces from ${String(dietaryNotes.pieceNotes.layouts)} layout(s)`\n",
-        "to": "          + `; removed the notes on single pieces from ${String(dietaryNotes.pieceNotes.layouts)} layout(s)`\n          + (dietaryNotes.pieceNotes.failed > 0\n            ? `; ${String(dietaryNotes.pieceNotes.failed)} layout(s) failed their piece-note removal (SQLSTATE ${[...new Set(dietaryNotes.pieceNotes.failedStates)].join(\", \")}); the next night tries them again`\n            : \"\")\n"
+        "file": "packages/api/src/services/piece-note-retention.ts",
+        "from": "      return dryRun ? await batch : await batch.for(\"update\");\n",
+        "to": "      return await batch;\n"
+      }
+    ]
+  },
+  "database-message-in-the-log-line": {
+    "what": "a failed layout is reported with the database error message beside its SQLSTATE, and so in the job log line",
+    "edits": [
+      {
+        "file": "packages/api/src/services/piece-note-retention.ts",
+        "from": "      failedStates.push(sqlState);\n",
+        "to": "      failedStates.push(error instanceof Error ? `${sqlState} ${error.message}` : sqlState);\n"
       }
     ]
   }

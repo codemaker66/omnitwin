@@ -31,16 +31,18 @@ function readFails(error: Error): Database {
   return Object.assign(drizzle.mock({ schema }), { select: (): never => { throw error; } });
 }
 
-/** A database that finds one lapsed layout, then fails to clear its note.
- *  Its pieces hold no notes, so the piece-note pass (one transaction per
- *  layout) finds nothing and the allergy note's write is the one that fails. */
+/** A database that finds one lapsed layout, then fails every write of its
+ *  allergy note: each runs in a transaction of its own, the piece-note pass
+ *  (one transaction per layout) still runs and finds nothing, and the pass
+ *  then fails with the first write's error. */
 function writeFails(error: Error): Database {
   return Object.assign(drizzle.mock({ schema }), {
     select: () => chain([{ id: "00000000-0000-4000-8000-000000000001" }]),
     update: (): never => { throw error; },
-    transaction: (run: (tx: { select: () => unknown; execute: () => unknown }) => unknown) => Promise.resolve(run({
+    transaction: (run: (tx: { select: () => unknown; execute: () => unknown; update: () => never }) => unknown) => Promise.resolve(run({
       select: () => chain([]),
-      // The pieces' rewrite, which returns its count.
+      update: (): never => { throw error; },
+      // The lock timeout, and the pieces' rewrite, which returns its count.
       execute: () => Promise.resolve({ rows: [{ n: 0 }] }),
     })),
   });
