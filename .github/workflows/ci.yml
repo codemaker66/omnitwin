@@ -156,12 +156,12 @@ jobs:
     #
     # Last, this job refuses a pull request that adds a line naming a folder on
     # someone's own computer (.github/scripts/public-lines.mjs): the repository
-    # is public. It is asked here because this is the one job that runs on every
-    # path, the records-only one included, and the record files are where most
-    # such lines were written. A refusal fails this job, so the jobs that need
-    # it are skipped, Test fails and the release gate refuses, as above. The
-    # script is the pull request's own copy; a change to it changes .github, so
-    # review holds it.
+    # is public. A pull request of record files alone skips every job but this
+    # one and Test, and Test checks nothing out, so a check in any other job
+    # would not see it. A refusal fails this job, so the jobs that need it are
+    # skipped, Test fails and the release gate refuses, as above. The script is
+    # the pull request's own copy; a change to it changes .github, so review
+    # holds it.
     runs-on: ubuntu-latest
     # The same one-commit checkout as the GPU scope job, and the same limit.
     timeout-minutes: 10
@@ -234,10 +234,12 @@ jobs:
           fi
 
       - name: Does an added line name a folder on someone's own computer?
-        # Asked of every pull request, whatever the steps above answered. The
-        # base is there already when the trust step fetched it. With no base to
-        # compare, the step fails.
-        if: github.event_name == 'pull_request'
+        # Asked whatever the steps above answered. The base is there already when
+        # the trust step fetched it. With no base to compare, the step fails. A
+        # revert is usually urgent and brings back only what was there before, so
+        # a branch named as GitHub's Revert button names one is let through;
+        # review holds that it is one.
+        if: github.event_name == 'pull_request' && !startsWith(github.head_ref, 'revert-')
         env:
           BASE_SHA: ${{ steps.trust.outputs.base }}
         run: |

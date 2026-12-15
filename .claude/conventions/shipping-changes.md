@@ -41,6 +41,18 @@ stops at "implemented locally". Until he says to ship it:
 When he says to ship it, it takes the short path below if it is small, and the
 full path if it is not.
 
+## Nothing private in a push
+
+CI refuses an added line that names a folder on someone's own computer. Say
+what the thing is, or write `C:/path/to/...` for an example. A pushed line is
+already public, so ask before you push:
+
+    node .github/scripts/public-lines.mjs --before-push
+
+It reads every commit that is not on the remote yet, one by one, and its
+message: a line that a later commit takes out is pushed with both. The review
+looks for the rest.
+
 ## Small changes take the short path
 
 Most requests are small, and a small change should not wait hours between
@@ -63,10 +75,8 @@ once it is live. It skips the waits between them:
   request names that head;
 - the review also checks that nothing private reaches the public repository:
   no personal or account details, machine folders or private notes in the
-  diff, the commit messages or the pull request's text;
-  CI refuses an added line that names a folder on someone's own computer
-  (`.github/scripts/public-lines.mjs`); the rest is for the review to see. Say
-  what the thing is, or write `C:/path/to/...` for an example;
+  diff, the commit messages or the pull request's text (see "Nothing private
+  in a push", above);
 - the release owner merges exactly that commit as soon as its CI run is green,
   in the usual one-at-a-time order, without waiting for a second review by
   the release lead's chat; if the release owner is not running, the rule for
