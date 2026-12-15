@@ -1,25 +1,21 @@
 #!/usr/bin/env bash
-# The same generated sessions of two people in one layout on four versions of the live client: the change, the
-# default branch's, and the change with each repair. Each step prints one summary line per kind of session.
+# The counting test on the live client as the default branch has it (it must fail; the log shows what each case
+# cost there), six planted faults on what a failed read and a dropped room owe, the web typecheck and eslint on the
+# changed web files.
 set -u
 . .audit-lab/lib.sh
 MASTER=27c17a0b291e02cb71f9b199e312bbb680500f93
-CLIENT=packages/web/src/lib/layout-live/live-client.ts
-HERE=packages/web/src/lib/layout-live/__tests__
-SESSIONS=src/lib/layout-live/__tests__/zz-lab-generated-sessions.test.ts
-probes() {
-  lab_probe shared-layout-harness.ts "$HERE/zz-lab-harness.ts"
-  lab_probe generated-sessions.test.ts "$HERE/zz-lab-generated-sessions.test.ts"
-}
-probes
-lab_step sessions-on-the-change - packages/web env LAB_VARIANT=the-change timeout 900 npx vitest run --reporter=verbose "$SESSIONS"
-probes
-lab_old "$MASTER" "$CLIENT"
-lab_step sessions-on-the-default-branch - packages/web env LAB_VARIANT=the-default-branch timeout 900 npx vitest run --reporter=verbose "$SESSIONS"
-probes
-lab_step sessions-with-the-repair repaired-failed-read-and-dropped-room packages/web env LAB_VARIANT=the-repair timeout 900 npx vitest run --reporter=verbose "$SESSIONS"
-probes
-lab_step sessions-with-both-repairs repaired-and-outdated-copy-taken-first packages/web env LAB_VARIANT=both-repairs timeout 900 npx vitest run --reporter=verbose "$SESSIONS"
-lab_note "whether a HEAD request has an allowance beside its GET route's"
-lab_probe head-allowance.test.ts packages/api/src/__tests__/zz-lab-head-allowance.test.ts
-lab_step head-request-allowance - packages/api npx vitest run --reporter=verbose src/__tests__/zz-lab-head-allowance.test.ts
+COUNT=src/lib/layout-live/__tests__/live-client-requests.test.ts
+lab_note "the live client as the default branch has it: the step must fail"
+lab_old "$MASTER" packages/web/src/lib/layout-live/live-client.ts
+lab_step requests-on-the-default-branch - packages/web npx vitest run --reporter=verbose "$COUNT"
+lab_note "each fault must fail the case named for it"
+lab_step fault-failed-read-gives-up a-failed-read-gives-up-what-was-announced packages/web npx vitest run --reporter=verbose "$COUNT" -t "though nobody saves again"
+lab_step fault-no-wait-after-failure no-wait-after-a-failed-read packages/web npx vitest run --reporter=verbose "$COUNT" -t "dead for five minutes"
+lab_step fault-wait-never-grows the-wait-never-grows packages/web npx vitest run --reporter=verbose "$COUNT" -t "dead for five minutes"
+lab_step fault-refusal-tried-again a-refusal-tried-again-by-itself packages/web npx vitest run --reporter=verbose "$COUNT" -t "refused read"
+lab_step fault-join-read-forgotten the-read-owed-on-joining-forgotten-while-busy packages/web npx vitest run --reporter=verbose "$COUNT" -t "came back during the hold"
+lab_step fault-copy-cleared-on-drop the-copy-cleared-when-the-room-drops packages/web npx vitest run --reporter=verbose "$COUNT" -t "though the room dropped meanwhile"
+lab_note "the change: every step exits 0"
+lab_step web-typecheck - . pnpm --filter @omnitwin/web typecheck
+lab_step web-eslint-changed - packages/web node --max-old-space-size=4096 ./node_modules/eslint/bin/eslint.js src/lib/layout-live/live-client.ts "$COUNT"

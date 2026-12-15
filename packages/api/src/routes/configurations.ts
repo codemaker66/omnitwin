@@ -155,8 +155,11 @@ export async function configurationRoutes(
   // that it has not seen, and when its own save meets a newer revision. 180
   // a minute is three colleagues each saving once a second; every read above
   // what real people need is a whole layout more for one account to pull.
+  // No HEAD beside it: the framework would register one as a route of its
+  // own, which the limiter gives another 180 of its own, and nothing asks it.
   server.get("/:id", {
     preHandler: [authenticate],
+    exposeHeadRoute: false,
     config: { rateLimit: { max: 180, timeWindow: "1 minute" } },
   }, async (request, reply) => {
     const params = IdParam.safeParse(request.params);
