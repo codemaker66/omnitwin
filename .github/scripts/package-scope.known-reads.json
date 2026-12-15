@@ -23,6 +23,15 @@
         "\"about\": \"GET /hallkeeper/:configId/v2 for the demo wedding fixture approved as v3, and what v4 changes. Kept by packages/api/src/__tests__/sheet-release-identity.test.ts; rendered by packages/web/src/pages/__tests__/HallkeeperPage.release.test.tsx.\","
       ]
     },
+    "packages/api/src/__tests__/piece-note-retention.test.ts": {
+      "why": "Reads the web app's time-machine test to hold the checksum that test declares for its redacted trail to the one this test computes from the real redactor's output.",
+      "reads": [
+        "packages/web/src/lib/__tests__/time-machine.test.ts"
+      ],
+      "lines": [
+        "const webCase = readFileSync(new URL(\"../../../web/src/lib/__tests__/time-machine.test.ts\", import.meta.url), \"utf8\");"
+      ]
+    },
     "packages/api/src/__tests__/sheet-release-identity.test.ts": {
       "why": "The same sentence, which this test writes into the fixture it keeps. It names the web test and reads nothing of the web app.",
       "lines": [
