@@ -55,6 +55,11 @@ const OlderPageBoardSchema = EventDayOpsBoardSchema.extend({ issues: z.array(Old
 /** Words the public-wording rule refuses, as a hallkeeper writes them. */
 const WORDS = "Supplier says the drapes are fire approved but has no certificate on site.";
 
+/** A case that waits for a report to reach a held issue's id: on a loaded
+ *  runner reaching it has taken seconds (the replay suite beside this one), so
+ *  such a case may take longer than the suite's ten. */
+const LOCK_WAIT_CASE_MS = 30_000;
+
 interface Answer {
   readonly statusCode: number;
   readonly body: {
@@ -287,7 +292,7 @@ describe.skipIf(target === undefined)("staff's own words, and a report sent agai
       if (!committed) await holder.query("ROLLBACK");
       holder.release();
     }
-  });
+  }, LOCK_WAIT_CASE_MS);
 
   it("logs a report whose first send was rolled back while it waited", async () => {
     const eventId = await newEvent();
@@ -312,7 +317,7 @@ describe.skipIf(target === undefined)("staff's own words, and a report sent agai
       if (!ended) await holder.query("ROLLBACK");
       holder.release();
     }
-  });
+  }, LOCK_WAIT_CASE_MS);
 
   it("refuses an id another venue's event holds, writes nothing, and shows nothing of that issue", async () => {
     const eventId = await newEvent();
