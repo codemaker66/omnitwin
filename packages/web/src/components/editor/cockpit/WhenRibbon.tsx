@@ -605,8 +605,9 @@ function RibbonBody({
     return () => { observer.disconnect(); };
   }, [hasDay]);
   // Optimistic override: the one moved span we are waiting on the server
-  // for. Cleared whenever fresh data arrives (day identity turns over); a
-  // write that fails puts the bar back where it stood before it.
+  // for. Cleared whenever a calendar read lands, judged by the read's number
+  // and not by whether it brought a new picture; a write that fails puts the
+  // bar back where it stood before it.
   const [override, setOverride] = useState<{ startMs: number; endMs: number } | null>(null);
   // The ribbon's own last answered write, and the number of the latest
   // calendar read to have set out when it was answered: until a read with a
@@ -624,7 +625,7 @@ function RibbonBody({
     if (own !== null && day !== null && day.self.id === own.bookingId
       && (calendarReadNumber === null || calendarReadNumber <= own.afterRead)) return;
     setOverride(null);
-  }, [day]);
+  }, [calendarReadNumber, day]);
   /** The day on screen, for a write that ends after a calendar read may have landed. */
   const dayRef = useRef(day);
   dayRef.current = day;
