@@ -64,13 +64,12 @@ function metadataWith(note: string): Record<string, unknown> {
 }
 
 // Where the planner writes a piece's note, kind by kind: the members leading
-// to it in an action's payload or inverse, any item of a list written 0, and
-// how many notes stood there when the web app's contract test recorded it.
-const NotePlaceSchema = z.object({ path: z.array(z.union([z.string(), z.literal(0)])), places: z.number().int().positive() });
+// to it in an action's payload or inverse, any item of a list written 0.
+const NotePathSchema = z.array(z.union([z.string(), z.literal(0)]));
 const PlannerNotePlacesSchema = z.object({
-  kinds: z.record(z.string(), z.object({ payload: z.array(NotePlaceSchema), inverse: z.array(NotePlaceSchema) })),
+  kinds: z.record(z.string(), z.object({ payload: z.array(NotePathSchema), inverse: z.array(NotePathSchema) })),
 });
-type NotePath = z.infer<typeof NotePlaceSchema>["path"];
+type NotePath = z.infer<typeof NotePathSchema>;
 
 /** A payload or inverse holding `note` at each of `paths` and nothing else,
  *  or null for no paths. Members are set as own entries, never assigned. */
@@ -120,13 +119,15 @@ describe.skipIf(target === undefined)("dietary note retention on migrated Postgr
   afterAll(async () => { await server?.close(); await pool?.end(); });
 
   /** A layout with the note, an event sheet copying it, and optionally
-   *  dated events and a legacy public PDF address (from before PR #130). */
-  async function layout(options: { events?: readonly Date[]; updatedAt?: Date; pdf?: boolean; ownerId?: string } = {}) {
+   *  dated events and a legacy public PDF address (from before PR #130).
+   *  `allergyNote` is the note the layout and its sheet hold ("" for none). */
+  async function layout(options: { events?: readonly Date[]; updatedAt?: Date; pdf?: boolean; ownerId?: string; allergyNote?: string } = {}) {
     const configId = randomUUID();
     const updatedAt = options.updatedAt ?? daysBefore(5);
+    const allergyNote = options.allergyNote ?? NOTE;
     await db.insert(schema.configurations).values({
       id: configId, venueId, spaceId, userId: options.ownerId ?? null, name: "Wedding layout", layoutStyle: "dinner-rounds",
-      metadata: metadataWith(NOTE), updatedAt,
+      metadata: metadataWith(allergyNote), updatedAt,
     });
     for (const endsAt of options.events ?? []) {
       const eventId = randomUUID();
@@ -135,7 +136,7 @@ describe.skipIf(target === undefined)("dietary note retention on migrated Postgr
     }
     const sheetId = randomUUID();
     await db.insert(schema.configurationSheetSnapshots).values({
-      id: sheetId, configurationId: configId, version: 1, payload: metadataWith(NOTE), sourceHash: "a".repeat(64),
+      id: sheetId, configurationId: configId, version: 1, payload: metadataWith(allergyNote), sourceHash: "a".repeat(64),
       pdfUrl: options.pdf === true ? `https://files.example.test/sheets/${configId}/v1-${"a".repeat(64)}.pdf` : null,
     });
     return { configId, sheetId, updatedAt };
@@ -625,19 +626,20 @@ describe.skipIf(target === undefined)("dietary note retention on migrated Postgr
     // file to what the planner really sends, one of every kind with a note on
     // every piece. Each kind that carries a note is stored here with one at
     // each of its places, through the log's write route, and the nightly pass
-    // runs as on a night, over the whole database.
+    // runs as on a night, over the whole database. The layout and its sheet
+    // hold no allergy note, so only its change history can bring the pass to it.
     const file: unknown = JSON.parse(readFileSync(new URL("../../../web/src/__tests__/fixtures/planner-note-places.json", import.meta.url), "utf8"));
     const noted = Object.entries(PlannerNotePlacesSchema.parse(file).kinds)
       .filter(([, places]) => places.payload.length + places.inverse.length > 0);
     expect(noted.length).toBeGreaterThan(0);
 
     const secret = "SECRET-PLANNER-PLACES Table 5, seat 4: severe peanut allergy";
-    const lapsed = await layout({ events: [daysBefore(DIETARY_NOTE_DAYS_AFTER_EVENT + 1)] });
+    const lapsed = await layout({ events: [daysBefore(DIETARY_NOTE_DAYS_AFTER_EVENT + 1)], allergyNote: "" });
     const staff = { id: await person("staff", venueId), role: "staff", venueId };
     const actions = noted.map(([intent, places]) => ({
       id: randomUUID(), actor: { kind: "operator", ref: "test-only" }, intent,
-      payload: holdingAt(places.payload.map((place) => place.path), secret) ?? {},
-      inverse: holdingAt(places.inverse.map((place) => place.path), secret),
+      payload: holdingAt(places.payload, secret) ?? {},
+      inverse: holdingAt(places.inverse, secret),
       provenance: { surface: "planner" }, ts: "2031-02-27T10:00:00.000Z",
     }));
     const post = await server.inject({
@@ -646,9 +648,9 @@ describe.skipIf(target === undefined)("dietary note retention on migrated Postgr
     });
     expect(post.statusCode).toBe(200);
     const ids = actions.map((action) => action.id);
-    // Stored as sent: a note at every recorded place of every kind.
-    expect((await loggedRows(ids)).map((row) => occurrences(JSON.stringify([row.payload, row.inverse]), secret)))
-      .toEqual(noted.map(([, places]) => places.payload.length + places.inverse.length));
+    // Stored as sent: each kind's row holds a note at every place recorded for it.
+    expect(Object.fromEntries((await loggedRows(ids)).map((row) => [row.intent, occurrences(JSON.stringify([row.payload, row.inverse]), secret)])))
+      .toEqual(Object.fromEntries(noted.map(([intent, places]) => [intent, places.payload.length + places.inverse.length])));
     const holding = async () => (await db.execute<{ intent: string }>(sql`select a.intent from action_log a
       where a.configuration_id = ${lapsed.configId} and position(${secret} in a::text) > 0`)).rows.map((row) => row.intent).sort();
     expect(await holding()).toEqual(noted.map(([intent]) => intent).sort());

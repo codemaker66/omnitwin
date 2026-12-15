@@ -1,6 +1,8 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
+import type { PlacedObject } from "../api/configurations.js";
+import type { CardParams } from "../lib/setup-cards.js";
 
 // ---------------------------------------------------------------------------
 // The action log's contract with the API. Every kind of action the planner
@@ -56,7 +58,7 @@ vi.mock("../api/action-log.js", async () => {
 const React = await import("react");
 const { render, cleanup } = await import("@testing-library/react");
 const { ACTION_LOG_MAX_REQUEST_BYTES, emptyEventInstructions } = await import("@omnitwin/types");
-const { useEditorStore, beginActionLogForConfig, closeLayout } = await import("../stores/editor-store.js");
+const { useEditorStore, beginActionLogForConfig, closeLayout, placedObjectToEditor } = await import("../stores/editor-store.js");
 const { usePlacementStore } = await import("../stores/placement-store.js");
 const { useRoomDimensionsStore } = await import("../stores/room-dimensions-store.js");
 const { useActionLogStore, MAX_ACTION_LOG_ENTRIES } = await import("../stores/action-log-store.js");
@@ -66,14 +68,19 @@ const { useMarkupStore } = await import("../stores/markup-store.js");
 const { useLightingRigStore } = await import("../stores/lighting-rig-store.js");
 const { postActionBatch } = await import("../api/action-log.js");
 const { EditorBridge, __resetEditorBridgeMountCountForTests } = await import("../components/editor/EditorBridge.js");
-const { getCatalogueItemBySlug } = await import("../lib/catalogue.js");
+const { getCatalogueItem, getCatalogueItemBySlug } = await import("../lib/catalogue.js");
 const { DEFAULT_PLANNER_ROUND_TABLE_SLUG, plannerChairSlug } = await import("../lib/furniture-defaults.js");
 const { banquetSeatsPerTable } = await import("../lib/table-group.js");
 const { grandHallExits } = await import("../lib/auto-fill.js");
 const { GRAND_HALL_RENDER_DIMENSIONS } = await import("../constants/scale.js");
 const { setPlannerFeaturesForTesting } = await import("../lib/planner-features.js");
 const { planRestore } = await import("../lib/time-machine.js");
-const { LAYOUT_RESTORE_INTENT, PLANNER_ACTION_INTENTS } = await import("../lib/action-log-intents.js");
+const { PLANNER_ACTION_INTENTS } = await import("../lib/action-log-intents.js");
+const { useSelectionStore } = await import("../stores/selection-store.js");
+const { useAuthStore } = await import("../stores/auth-store.js");
+const { copySelection, duplicateSelection, pasteAt, resetEditingMemoryForTesting } = await import("../lib/planner-keymap.js");
+const { replaceSelection } = await import("../lib/planner-edit-commands.js");
+const { cardParamsFor } = await import("../lib/setup-cards.js");
 
 function tick(): Promise<void> {
   return new Promise((resolve) => { setTimeout(resolve, 0); });
@@ -135,6 +142,8 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   setPlannerFeaturesForTesting(null);
+  useAuthStore.getState().setUser(null);
+  useSelectionStore.getState().clearSelection();
 });
 
 describe("the action log's contract with the API", () => {
@@ -187,20 +196,38 @@ describe("the action log's contract with the API", () => {
     // the real pass over them. A kind that newly carries a note, or a note
     // kept at another place, fails here until the file says so, and then
     // fails there if the pass would keep it.
-    await recordOneOfEveryKind("00000000-0000-4000-8000-0000000000c3");
+    const run = await recordOneOfEveryKind("00000000-0000-4000-8000-0000000000c3");
+    expect(refusals).toEqual([]);
     const actions = sentActions();
 
     // Every kind the planner lists was made, so every one is recorded below.
     const made = new Set(actions.map((action) => action.intent));
     expect([...PLANNER_ACTION_INTENTS].filter((intent) => !made.has(intent))).toEqual([]);
 
+    // A note on every piece: each piece a step took away held its note, and
+    // a copy starts without its original's note.
+    expect(run.notes.takenWithoutNote).toEqual([]);
+    expect(run.notes.copiesWithNote).toEqual([]);
+
     const found = notePlaces(actions);
+    const bodies = sent.map((request) => request.body).join("\n");
     // Every note in what was sent is at a place recorded here, not in a
-    // member's name or anywhere else the walk does not reach.
-    expect(found.places).toBe(sent.reduce((sum, request) => sum + occurrences(request.body, PIECE_NOTE), 0));
+    // member's name or anywhere else the walk does not reach, and none is
+    // cut or split: each of its distinctive parts stands only where it does.
+    expect(found.notes).toBe(occurrences(bodies, PIECE_NOTE));
+    for (const part of PIECE_NOTE_PARTS) expect(occurrences(bodies, part), part).toBe(found.notes);
+    // As many as the steps set down, took away and changed, read from the
+    // stores around each step: every piece's note travels with it.
+    expect(found.notes).toBe(run.notes.expected);
+    // The full log folded actions that carried the note, and its summary
+    // keeps none of them.
+    expect(run.foldedNoted).toBeGreaterThan(0);
+    expect(occurrences(sent.filter((request) => request.configId === FOLD_CONFIG).map((request) => request.body).join("\n"), PIECE_NOTE)).toBe(0);
+
     expect(found.kinds).toEqual(recordedNotePlaces());
-    // The restore the time machine builds carries pieces whole, notes and all.
-    expect(found.kinds[LAYOUT_RESTORE_INTENT]?.payload.length).toBeGreaterThan(0);
+    // The file holds every place the builders write a note: whole pieces set
+    // down and taken away, and a changed note before and after, each mirrored.
+    expect(Object.values(found.kinds).reduce((sum, kind) => sum + kind.payload.length + kind.inverse.length, 0)).toBe(24);
   });
 });
 
@@ -212,20 +239,30 @@ function occurrences(text: string, part: string): number {
   return text.split(part).length - 1;
 }
 
+/** Distinctive parts of the note: a cut or split copy holds one without the rest. */
+const PIECE_NOTE_PARTS = ["seat 4", "peanut", "allergy"] as const;
+
+/** The note reworded: it still holds the whole note, and none of its parts again. */
+const REWORDED_NOTE = `${PIECE_NOTE}; keep the bread basket away`;
+
+/** The layout whose full log folds its oldest entries. */
+const FOLD_CONFIG = "00000000-0000-4000-8000-0000000000c2";
+
 /** Where a piece's note sits in a payload or inverse: the members that lead
  *  to it, any item of a list written 0. */
 type NotePath = readonly (string | 0)[];
-interface NotePlace { readonly path: NotePath; readonly places: number }
-interface KindNotePlaces { readonly payload: readonly NotePlace[]; readonly inverse: readonly NotePlace[] }
+interface KindNotePlaces { readonly payload: readonly NotePath[]; readonly inverse: readonly NotePath[] }
 
-/** Every place the note sits in `value`, counted, in a fixed order. */
-function notePlacesIn(value: unknown, into: Map<string, NotePlace>): void {
+/** Puts every place the note sits in `value` into `into`, and answers how
+ *  many notes stand there. */
+function notePlacesIn(value: unknown, into: Map<string, NotePath>): number {
+  let notes = 0;
   const visit = (node: unknown, path: NotePath): void => {
     if (typeof node === "string") {
-      const places = occurrences(node, PIECE_NOTE);
-      if (places === 0) return;
-      const key = JSON.stringify(path);
-      into.set(key, { path, places: (into.get(key)?.places ?? 0) + places });
+      const here = occurrences(node, PIECE_NOTE);
+      if (here === 0) return;
+      notes += here;
+      into.set(JSON.stringify(path), path);
     } else if (Array.isArray(node)) {
       for (const item of node) visit(item, [...path, 0]);
     } else if (typeof node === "object" && node !== null) {
@@ -233,27 +270,84 @@ function notePlacesIn(value: unknown, into: Map<string, NotePlace>): void {
     }
   };
   visit(value, []);
+  return notes;
 }
 
 /** Each kind sent, with every place its payloads and inverses hold the note,
- *  and how many notes that is in all. */
+ *  and how many notes stand in them all. */
 function notePlaces(actions: readonly { readonly intent: string; readonly payload: unknown; readonly inverse: unknown }[]): {
   readonly kinds: Readonly<Record<string, KindNotePlaces>>;
-  readonly places: number;
+  readonly notes: number;
 } {
-  const byKind = new Map<string, { readonly payload: Map<string, NotePlace>; readonly inverse: Map<string, NotePlace> }>();
+  const byKind = new Map<string, { readonly payload: Map<string, NotePath>; readonly inverse: Map<string, NotePath> }>();
+  let notes = 0;
   for (const action of actions) {
-    const kind = byKind.get(action.intent) ?? { payload: new Map<string, NotePlace>(), inverse: new Map<string, NotePlace>() };
+    const kind = byKind.get(action.intent) ?? { payload: new Map<string, NotePath>(), inverse: new Map<string, NotePath>() };
     byKind.set(action.intent, kind);
-    notePlacesIn(action.payload, kind.payload);
-    notePlacesIn(action.inverse, kind.inverse);
+    notes += notePlacesIn(action.payload, kind.payload) + notePlacesIn(action.inverse, kind.inverse);
   }
-  const sorted = (places: Map<string, NotePlace>): NotePlace[] => [...places.entries()]
+  const sorted = (paths: Map<string, NotePath>): NotePath[] => [...paths.entries()]
     .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
-    .map(([, place]) => place);
+    .map(([, path]) => path);
   const kinds = Object.fromEntries([...byKind.entries()].map(([intent, kind]) => [intent, { payload: sorted(kind.payload), inverse: sorted(kind.inverse) }]));
-  const places = [...byKind.values()].flatMap((kind) => [...kind.payload.values(), ...kind.inverse.values()]).reduce((sum, place) => sum + place.places, 0);
-  return { kinds, places };
+  return { kinds, notes };
+}
+
+/** What the scenario's steps did to the pieces' notes, read from the editor's
+ *  store before and after each step. */
+interface NoteLedger {
+  /** Notes the sent actions should hold in all: for each step, every noted
+   *  piece set down or taken away whole and every changed note before and
+   *  after, once in the payload and once in the inverse. */
+  expected: number;
+  /** Pieces a step took away without a note, as "step: piece". */
+  readonly takenWithoutNote: string[];
+  /** Copies a duplicate or a paste set down holding a note, as "step: piece". */
+  readonly copiesWithNote: string[];
+}
+
+type PieceNotes = ReadonlyMap<string, string>;
+
+function notesOf(objects: readonly { readonly id: string; readonly notes?: unknown }[]): PieceNotes {
+  return new Map(objects.map((object) => [object.id, typeof object.notes === "string" ? object.notes : ""]));
+}
+
+function notesNow(): PieceNotes {
+  return new Map(useEditorStore.getState().objects.map((object) => [object.id, object.notes]));
+}
+
+/** The notes one side of a step's record holds: each noted piece taken away
+ *  or set down whole, and a changed note before and after. */
+function notesInStep(before: PieceNotes, after: PieceNotes): number {
+  let notes = 0;
+  for (const [id, note] of before) {
+    const now = after.get(id);
+    if (now === undefined) notes += occurrences(note, PIECE_NOTE);
+    else if (now !== note) notes += occurrences(note, PIECE_NOTE) + occurrences(now, PIECE_NOTE);
+  }
+  for (const [id, note] of after) if (!before.has(id)) notes += occurrences(note, PIECE_NOTE);
+  return notes;
+}
+
+/** One step of the scenario on the editor's timeline, with its account kept.
+ *  An undo or redo is recorded by its label alone (`meta`). */
+async function step(
+  ledger: NoteLedger,
+  name: string,
+  act: () => void,
+  options: { readonly meta?: boolean; readonly copies?: boolean } = {},
+): Promise<void> {
+  const before = notesNow();
+  act();
+  await tick();
+  const after = notesNow();
+  if (options.meta !== true) ledger.expected += 2 * notesInStep(before, after);
+  for (const [id, note] of before) {
+    if (!after.has(id) && occurrences(note, PIECE_NOTE) === 0) ledger.takenWithoutNote.push(`${name}: ${id}`);
+  }
+  if (options.copies === true) {
+    for (const [id, note] of after) if (!before.has(id) && note !== "") ledger.copiesWithNote.push(`${name}: ${id}`);
+  }
 }
 
 /** The file both sides hold: the API's retention suite reads it too. */
@@ -267,58 +361,214 @@ function sentActions(): readonly { readonly intent: string; readonly payload: un
   return sent.flatMap((request) => (JSON.parse(request.body) as { readonly actions: readonly { readonly intent: string; readonly payload: unknown; readonly inverse: unknown }[] }).actions);
 }
 
-/** A note on every piece on the floor, each set as a planner sets one (object.update). */
-async function noteEveryPiece(): Promise<void> {
-  for (const object of useEditorStore.getState().objects) useEditorStore.getState().setObjectNotes(object.id, PIECE_NOTE);
-  await tick();
+/** A note on every piece on the floor that has none, each set as a planner
+ *  sets one (object.update). */
+async function noteEveryPiece(ledger: NoteLedger): Promise<void> {
+  await step(ledger, "Note every piece", () => {
+    for (const object of useEditorStore.getState().objects) {
+      if (occurrences(object.notes, PIECE_NOTE) === 0) useEditorStore.getState().setObjectNotes(object.id, PIECE_NOTE);
+    }
+  });
+}
+
+/** The editor's pieces as the time machine reads them. */
+function replayObjects(): readonly Readonly<Record<string, unknown> & { id: string }>[] {
+  return useEditorStore.getState().objects.map((object) => ({ ...Object.fromEntries(Object.entries(object)), id: object.id }));
+}
+
+function piece<T>(pieces: readonly T[], index: number): T {
+  const found = pieces[index];
+  if (found === undefined) throw new Error(`no piece ${String(index)} on the floor`);
+  return found;
+}
+
+/** The round tables standing, as placed pieces. */
+function roundsStanding(): readonly string[] {
+  const round = getCatalogueItemBySlug(DEFAULT_PLANNER_ROUND_TABLE_SLUG);
+  return usePlacementStore.getState().placedItems.filter((item) => item.catalogueItemId === round?.id).map((item) => item.id);
+}
+
+/** The two rounds standing nearest each other, for a Replace. */
+function nearestTwoRounds(): readonly string[] {
+  const items = usePlacementStore.getState().placedItems;
+  const rounds = roundsStanding().flatMap((id) => items.filter((item) => item.id === id));
+  let best: { readonly pair: readonly string[]; readonly distance: number } | null = null;
+  for (const [index, a] of rounds.entries()) {
+    for (const b of rounds.slice(index + 1)) {
+      const distance = Math.hypot(a.x - b.x, a.z - b.z);
+      if (best === null || distance < best.distance) best = { pair: [a.id, b.id], distance };
+    }
+  }
+  if (best === null) throw new Error("fewer than two rounds stand");
+  return best.pair;
+}
+
+/** The tables among these pieces. */
+function tablesAmong(ids: readonly string[]): readonly string[] {
+  return usePlacementStore.getState().placedItems
+    .filter((item) => ids.includes(item.id) && getCatalogueItem(item.catalogueItemId)?.category === "table")
+    .map((item) => item.id);
+}
+
+function card(id: "long-table" | "round"): CardParams {
+  const found = cardParamsFor(id, {});
+  if (found === null) throw new Error(`no ${id} card`);
+  return found;
+}
+
+/** A planner signed in, for work kept on the device and restored. */
+const PLANNER = { id: "user-test-only", email: "planner@example.test", role: "planner", platformRole: "none", venueId: null, name: "Planner" } as const;
+const KEPT_LAYOUT = "00000000-0000-4000-8000-0000000000c4";
+
+function wirePiece(id: string, positionX: number, notes: string | null): PlacedObject {
+  return { id, configurationId: KEPT_LAYOUT, assetDefinitionId: "9a6c1f3e-0000-4000-8000-0000000000aa", positionX: positionX.toFixed(3),
+    positionY: "0.000", positionZ: "1.000", rotationX: "0.00000", rotationY: "0.00000", rotationZ: "0.00000", scale: "1.000", sortOrder: 0,
+    metadata: notes === null ? null : { notes } };
+}
+
+/** Work kept on this device as the tab closed, restored as the layout opens
+ *  again, then saved: the restore is one step on the timeline, sealed into
+ *  the log by the save. */
+async function restoreKeptWork(ledger: NoteLedger): Promise<void> {
+  const configurations = vi.mocked(await import("../api/configurations.js"));
+  const spaces = vi.mocked(await import("../api/spaces.js"));
+  const server = wirePiece("00000000-0000-4000-8000-0000000000d1", 1, null);
+  useAuthStore.getState().setUser({ ...PLANNER });
+  useEditorStore.getState().reset();
+  const base = [placedObjectToEditor(server)];
+  useEditorStore.setState({ configId: KEPT_LAYOUT, spaceId: "00000000-0000-4000-8000-000000000051", venueId: "00000000-0000-4000-8000-0000000000a1",
+    configRevision: 2, isPublicPreview: false, objects: base, baseObjects: base, isDirty: false });
+  const kept = { ...piece(base, 0), id: "kept-on-this-device", positionX: 3, notes: PIECE_NOTE };
+  useEditorStore.getState().replaceObjectsFromScene([...base, kept]);
+  if (!useEditorStore.getState().keptOnDevice) throw new Error("the work was not kept on the device");
+  useEditorStore.getState().reset();
+
+  configurations.getConfig.mockResolvedValue({ id: KEPT_LAYOUT, spaceId: "00000000-0000-4000-8000-000000000051", venueId: "00000000-0000-4000-8000-0000000000a1",
+    userId: PLANNER.id, name: "Wedding breakfast", isPublicPreview: false, revision: 2, objects: [server], updatedAt: "2026-10-27T20:00:00.000Z" });
+  spaces.getSpace.mockRejectedValue(new Error("no space in tests"));
+  await useEditorStore.getState().loadConfiguration(KEPT_LAYOUT, true);
+  if (useEditorStore.getState().restoredFromDevice === null) throw new Error("the kept work was not restored");
+  ledger.expected += 2 * notesInStep(notesOf(base), notesNow());
+
+  configurations.authBatchSave.mockResolvedValue({ objects: [server, wirePiece("00000000-0000-4000-8000-0000000000d2", 3, PIECE_NOTE)], revision: 3 });
+  await useEditorStore.getState().saveToServer(true);
+  await flushOpenLog();
+  useAuthStore.getState().setUser(null);
 }
 
 /** One action of every kind the planner writes, made by its own builders at
  *  the sizes a real plan reaches, with a note on every piece it lays out
- *  before the next gesture takes the piece away, and sent by its own sender.
- *  Returns the open log as it stood after the first send, and the first kind
- *  of the log that overflowed. */
+ *  before the next step takes the piece away, and sent by its own sender.
+ *  Every place a builder can write a note is reached: whole pieces set down
+ *  and taken away, and a note set, reworded and cleared. Returns the open log
+ *  as it stood after the first send, the first kind of the log that
+ *  overflowed, how many actions carrying the note that log folded, and the
+ *  account of the notes. */
 async function recordOneOfEveryKind(configId: string): Promise<{
   readonly sentCount: number;
   readonly entries: number;
   readonly setAside: readonly unknown[];
   readonly foldedFirst: string | undefined;
+  readonly foldedNoted: number;
+  readonly notes: NoteLedger;
 }> {
+  const notes: NoteLedger = { expected: 0, takenWithoutNote: [], copiesWithNote: [] };
+  resetEditingMemoryForTesting();
   useEditorStore.setState({ configId, configRevision: 3, isPublicPreview: false });
   beginActionLogForConfig(configId);
   const { unmount } = render(React.createElement(EditorBridge));
+  const editor = (): ReturnType<typeof useEditorStore.getState> => useEditorStore.getState();
 
   // The undo timeline's kinds, from real layout work in the Grand Hall.
-  layOutRounds(90); // object.place: 9 rounds and 90 chairs
-  await tick();
-  // A note on every piece (object.update), so each gesture below that takes
-  // pieces away, and the restore that puts them back, carries one per piece.
-  await noteEveryPiece();
-  const laidOut = useEditorStore.getState().objects.map((object) => ({ ...Object.fromEntries(Object.entries(object)), id: object.id }));
+  await step(notes, "Lay out for 90", () => { layOutRounds(90); }); // object.place: 9 rounds and 90 chairs
+  await noteEveryPiece(notes); // object.update, one per piece
+  const laidOut = replayObjects();
+
+  // A copy starts without its original's note: Ctrl D, and a copy pasted (object.place).
+  setPlannerFeaturesForTesting({ editingKeys: true, tableSets: true, replace: true });
+  const noted = piece(roundsStanding(), 0);
+  useSelectionStore.getState().select(noted);
+  await step(notes, "Duplicate", () => { if (!duplicateSelection()) throw new Error("the duplicate was refused"); }, { copies: true });
+  useSelectionStore.getState().select(noted);
+  if (!copySelection()) throw new Error("nothing was copied");
+  await step(notes, "Paste", () => {
+    // The first floor point, row by row across the hall, where the copied round and its chairs land clear.
+    const spots = Array.from({ length: 7 * 17 }, (_, n) => ({ x: -8 + (n % 17), z: -3.3 + Math.floor(n / 17) * 1.1 }));
+    if (!spots.some((at) => pasteAt(at))) throw new Error("every paste was refused");
+  }, { copies: true });
+  await noteEveryPiece(notes);
+
+  // Replace: two noted rounds by a long table, each round's note carried to
+  // it, and the long table by a round again (object.batch).
+  useSelectionStore.getState().selectMultiple(nearestTwoRounds());
+  let longTable: readonly string[] = [];
+  await step(notes, "Replace by a long table", () => {
+    const replaced = replaceSelection(card("long-table"));
+    if (!replaced.ok) throw new Error(replaced.reason);
+    longTable = replaced.plan.add.map((added) => added.id);
+  });
+  await noteEveryPiece(notes);
+  useSelectionStore.getState().selectMultiple(tablesAmong(longTable));
+  await step(notes, "Replace by a round", () => {
+    const replaced = replaceSelection(card("round"));
+    if (!replaced.ok) throw new Error(replaced.reason);
+  });
+  await noteEveryPiece(notes);
+  setPlannerFeaturesForTesting(null);
+  useSelectionStore.getState().clearSelection();
+
   const firstTable = usePlacementStore.getState().placedItems[0];
   if (firstTable === undefined) throw new Error("nothing laid out");
-  usePlacementStore.getState().moveItem(firstTable.id, firstTable.x + 0.75, firstTable.z - 0.5); // object.update
-  await tick();
+  await step(notes, "Move", () => { usePlacementStore.getState().moveItem(firstTable.id, firstTable.x + 0.75, firstTable.z - 0.5); }); // object.update
   const chair = getCatalogueItemBySlug(plannerChairSlug(null));
   if (chair === undefined) throw new Error("no planner chair in the catalogue");
-  usePlacementStore.getState().autoArrangeTheatre(chair.id, 250); // object.batch: the rounds become rows
-  await tick();
-  await noteEveryPiece();
-  layOutRounds(220); // object.batch: the rows become the room's most rounds
-  await tick();
-  await noteEveryPiece();
-  usePlacementStore.getState().clearAll(); // object.remove: the whole floor
-  await tick();
-  useEditorStore.getState().undo(); // history.undo
-  await tick();
-  useEditorStore.getState().redo(); // history.redo
-  await tick();
+  await step(notes, "Theatre rows", () => { usePlacementStore.getState().autoArrangeTheatre(chair.id, 250); }); // object.batch: the rounds become rows
+  await noteEveryPiece(notes);
+  await step(notes, "Lay out for 220", () => { layOutRounds(220); }); // object.batch: the rows become the room's most rounds
+  await noteEveryPiece(notes);
 
-  // A restore the time machine builds: the room back to the first layout.
-  const current = useEditorStore.getState().objects.map((object) => ({ ...Object.fromEntries(Object.entries(object)), id: object.id }));
-  const restore = planRestore(current, laidOut, plannerActionContext(), { targetOrdinal: 1 });
+  // Every place the undo step's builder writes a note, through the store's
+  // own entry for a scene change: a noted piece set down; a note reworded;
+  // and a piece set down, one taken away and a note reworded, at once.
+  await step(notes, "Set down a noted piece", () => {
+    const model = piece(editor().objects, 0);
+    editor().replaceObjectsFromScene([...editor().objects, { ...model, id: "set-down-noted", positionX: model.positionX + 0.5, notes: PIECE_NOTE }]);
+  }); // object.place
+  await step(notes, "Reword a note", () => {
+    const reworded = piece(editor().objects, 0).id;
+    editor().replaceObjectsFromScene(editor().objects.map((object) => (object.id === reworded ? { ...object, notes: REWORDED_NOTE } : object)));
+  }); // object.update
+  await step(notes, "Set down, take away and reword at once", () => {
+    const taken = piece(editor().objects, 1);
+    const reworded = piece(editor().objects, 2).id;
+    editor().replaceObjectsFromScene([
+      ...editor().objects.filter((object) => object.id !== taken.id).map((object) => (object.id === reworded ? { ...object, notes: REWORDED_NOTE } : object)),
+      { ...taken, id: "set-down-with-the-rest", notes: PIECE_NOTE },
+    ]);
+  }); // object.batch
+
+  // A note reworded and a note cleared, as the note panel sets them (object.update).
+  await step(notes, "Reword in the note panel", () => { editor().setObjectNotes(piece(editor().objects, 3).id, REWORDED_NOTE); });
+  await step(notes, "Clear in the note panel", () => { editor().setObjectNotes(piece(editor().objects, 4).id, ""); });
+  await noteEveryPiece(notes);
+
+  // A restore the time machine builds that takes a piece away, puts an
+  // earlier one back and rewords a note (layout.restore).
+  const current = replayObjects();
+  const gone = piece(current, 5);
+  const renoted = current.find((object) => object["notes"] === PIECE_NOTE && object.id !== gone.id)?.id;
+  const target = [
+    ...current.filter((object) => object.id !== gone.id).map((object) => (object.id === renoted ? { ...object, notes: REWORDED_NOTE } : object)),
+    piece(laidOut, 0),
+  ];
+  const restore = planRestore(current, target, plannerActionContext(), { targetOrdinal: 1 });
   if (restore === null) throw new Error("the restore planned nothing");
-  useActionLogStore.getState().append(restore); // layout.restore
+  useActionLogStore.getState().append(restore);
+  notes.expected += 2 * notesInStep(notesOf(current), notesOf(target));
+
+  await step(notes, "Clear the floor", () => { usePlacementStore.getState().clearAll(); }); // object.remove
+  await step(notes, "Undo", () => { editor().undo(); }, { meta: true }); // history.undo
+  await step(notes, "Redo", () => { editor().redo(); }, { meta: true }); // history.redo
 
   // Markup: a long stroke at the store's longest, a drawing, its undo, a Clear and its undo.
   useMarkupStore.getState().setActive(true);
@@ -362,14 +612,24 @@ async function recordOneOfEveryKind(configId: string): Promise<{
   const written = useActionLogStore.getState();
   const first = { sentCount: written.sentCount, entries: written.entries.length, setAside: written.setAside };
 
-  // A full log folds its oldest entries into one summary (log.summarized).
-  const foldConfig = "00000000-0000-4000-8000-0000000000c2";
-  useActionLogStore.getState().beginLog(foldConfig);
+  // Work kept on this device, restored as the layout opens, then saved (object.place).
+  await restoreKeptWork(notes);
+
+  // A full log folds its oldest entries into one summary (log.summarized):
+  // the first it folds are restores that carry the note.
+  useActionLogStore.getState().beginLog(FOLD_CONFIG);
+  const notedIds = [piece(laidOut, 1), piece(laidOut, 2)].map((back, index) => {
+    const folded = planRestore([], [back], plannerActionContext(), { targetOrdinal: index + 1 });
+    if (folded === null) throw new Error("the restore planned nothing");
+    useActionLogStore.getState().append(folded);
+    return folded.id;
+  });
   for (let n = 0; n <= MAX_ACTION_LOG_ENTRIES; n += 1) {
     useLightingRigStore.getState().setCount("par", n % 2 === 0 ? 4 : 6);
   }
   const foldedFirst = useActionLogStore.getState().entries[0]?.intent;
+  const foldedNoted = notedIds.filter((id) => !useActionLogStore.getState().entries.some((entry) => entry.id === id)).length;
   await flushOpenLog();
   unmount();
-  return { ...first, foldedFirst };
+  return { ...first, foldedFirst, foldedNoted, notes };
 }
