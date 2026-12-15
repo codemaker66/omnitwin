@@ -2,6 +2,7 @@ import { useEffect, useRef } from "react";
 import {
   captureEditorSession,
   isCurrentEditorSession,
+  isRefusedSaveWaiting,
   keepUnsavedWorkOnDevice,
   setEditorAutosaveRequester,
   useEditorStore,
@@ -427,6 +428,10 @@ function attemptAutoSave(isAuthenticated: boolean): void {
   // could only meet it again: a request per edit, the conflict refetched and
   // re-raised each time, and a guest's hourly save allowance spent on it.
   if (state.saveConflict !== null) return;
+  // A save refused in the live room for a colleague's newer one waits for its
+  // next try, which sends what is unsaved then: a tick meanwhile could only be
+  // refused again, a stream of requests (lib/layout-live/refused-save).
+  if (isRefusedSaveWaiting()) return;
   // A save the API refused because the person's own words stand over a note
   // this browser is not shown (409 NOTE_HELD) is refused again until those
   // words come off: a request per edit, the refusal raised each time, and the

@@ -1,0 +1,122 @@
+{
+  "a-press-held-asks-the-question": {
+    "what": "a refused save whose newer copy comes while a table is held pressed asks the planner to choose a version, as before",
+    "edits": [
+      {
+        "file": "packages/web/src/stores/editor-store.ts",
+        "from": "          if (outcome.status === \"busy\") {\n            set({ isSaving: false });\n            if (rebaseRetryDepth >= SAVES_IN_A_ROW) saveAgainAfterAWait(session, configId);\n            return false;\n          }\n",
+        "to": ""
+      }
+    ]
+  },
+  "one-retry-then-the-question": {
+    "what": "in the live room a refused save is tried once more, and a second refusal asks the planner to choose a version, as before",
+    "edits": [
+      {
+        "file": "packages/web/src/stores/editor-store.ts",
+        "from": "      const rebase = !keeping && conflictPolicy === \"rebase\" && useAuthPath;\n",
+        "to": "      const rebase = !keeping && conflictPolicy === \"rebase\" && useAuthPath && rebaseRetryDepth === 0;\n"
+      }
+    ]
+  },
+  "a-failed-read-asks-the-question": {
+    "what": "when the newer copy cannot be read after a refused save, the planner is asked to choose a version at once, as before",
+    "edits": [
+      {
+        "file": "packages/web/src/stores/editor-store.ts",
+        "from": "        if (rebase && theirs === null) {\n          set({ isSaving: false });\n          saveAgainAfterAWait(session, configId);\n          return false;\n        }\n",
+        "to": ""
+      }
+    ]
+  },
+  "tries-again-without-waiting": {
+    "what": "after three refusals in a row the next try goes at once instead of after a wait, a stream of requests",
+    "edits": [
+      {
+        "file": "packages/web/src/lib/layout-live/refused-save.ts",
+        "from": "  return Math.round(longest / 2 + share * (longest / 2));\n",
+        "to": "  return Math.round(longest / 2 + share * (longest / 2)) * 0;\n"
+      }
+    ]
+  },
+  "autosave-ticks-sent-while-a-wait-runs": {
+    "what": "the autosave sends a save on every tick while a refused save waits for its next try",
+    "edits": [
+      {
+        "file": "packages/web/src/components/editor/EditorBridge.tsx",
+        "from": "  if (isRefusedSaveWaiting()) return;\n",
+        "to": ""
+      }
+    ]
+  },
+  "two-planners-wait-alike": {
+    "what": "every wait is its longest, so two planners refused together try again together",
+    "edits": [
+      {
+        "file": "packages/web/src/lib/layout-live/refused-save.ts",
+        "from": "  const share = Number.isFinite(drawn) ? Math.min(Math.max(drawn, 0), 1) : 1;\n",
+        "to": "  const share = Number.isFinite(drawn) ? 1 : 1;\n"
+      }
+    ]
+  },
+  "a-wait-holds-back-another-opening": {
+    "what": "a wait started in one opening of a layout holds back the autosave of the next opening of it",
+    "edits": [
+      {
+        "file": "packages/web/src/lib/layout-live/refused-save.ts",
+        "from": "    return this.#timer !== null && this.#holds(session, configId);\n",
+        "to": "    return this.#timer !== null;\n"
+      }
+    ]
+  },
+  "waits-kept-after-a-save-lands": {
+    "what": "a save that lands does not start the waits again from the shortest",
+    "edits": [
+      {
+        "file": "packages/web/src/stores/editor-store.ts",
+        "from": "    // It landed: any later refusal starts again from the shortest wait.\n    refusedSaveWaits.stop();\n",
+        "to": ""
+      }
+    ]
+  },
+  "waiting-work-said-to-be-saved": {
+    "what": "work waiting for its next try after three refusals is marked saved, so it is shown as saved and never sent",
+    "edits": [
+      {
+        "file": "packages/web/src/stores/editor-store.ts",
+        "from": "            if (rebaseRetryDepth < SAVES_IN_A_ROW) return await get().saveToServer(isAuthenticated, transport);\n            saveAgainAfterAWait(session, configId);\n            return false;\n",
+        "to": "            if (rebaseRetryDepth < SAVES_IN_A_ROW) return await get().saveToServer(isAuthenticated, transport);\n            saveAgainAfterAWait(session, configId);\n            set({ isDirty: false, lastSavedAt: new Date() });\n            return false;\n"
+      }
+    ]
+  },
+  "the-question-gone-outside-the-room": {
+    "what": "a planner outside the live room is merged too, never asked, though nothing there says who changed what later",
+    "edits": [
+      {
+        "file": "packages/web/src/stores/editor-store.ts",
+        "from": "      const rebase = !keeping && conflictPolicy === \"rebase\" && useAuthPath;\n",
+        "to": "      const rebase = !keeping && useAuthPath;\n"
+      }
+    ]
+  },
+  "the-newer-copy-never-taken-in": {
+    "what": "the refused save's newer copy is offered as if no save held the document, so it is never taken in and the work is never saved on it",
+    "edits": [
+      {
+        "file": "packages/web/src/stores/editor-store.ts",
+        "from": "          const outcome = get().adoptServerConfiguration(theirs, { whileSaving: true, requestSave: false });\n",
+        "to": "          const outcome = get().adoptServerConfiguration(theirs, { whileSaving: false, requestSave: false });\n"
+      }
+    ]
+  },
+  "a-thousand-sessions-of-each-kind": {
+    "what": "runs a thousand generated sessions of each kind instead of a hundred, for the figures; it breaks nothing",
+    "edits": [
+      {
+        "file": "packages/web/src/lib/layout-live/__tests__/live-refused-save-sessions.test.ts",
+        "from": "const SESSIONS = 100;\n",
+        "to": "const SESSIONS = 1_000;\n"
+      }
+    ]
+  }
+}

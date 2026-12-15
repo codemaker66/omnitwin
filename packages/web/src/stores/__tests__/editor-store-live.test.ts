@@ -4,6 +4,7 @@ import * as conflictApi from "../../api/configuration-conflict.js";
 import type { PlacedObject } from "../../api/configurations.js";
 import {
   editorYieldedIds,
+  isRefusedSaveWaiting,
   placedObjectToEditor,
   setEditorConflictPolicy,
   setEditorLiveHooks,
@@ -235,18 +236,86 @@ describe("a revision conflict while live", () => {
     expect(state.configRevision).toBe(4);
   });
 
-  it("reports a second conflict instead of looping", async () => {
-    setEditorLiveHooks(hooks());
-    setEditorConflictPolicy("rebase");
-    open([editor(T1, 10), editor(T2, 2), editor(T3, 3)], true);
-    const conflictError = new Error("409");
-    vi.mocked(conflictApi.parseRevisionConflict).mockImplementation((err) => err === conflictError ? conflict : null);
-    vi.mocked(configApi.authBatchSave).mockRejectedValue(conflictError);
-    vi.mocked(configApi.getConfig).mockResolvedValue(serverConfig(3, [wire(T1, 1), wire(T2, 2), wire(T3, 3)]));
+  it("saves again on the newest copy three times in a row, then after a wait, and never asks", async () => {
+    vi.useFakeTimers();
+    const draws = vi.spyOn(Math, "random").mockReturnValue(0.5);
+    try {
+      setEditorLiveHooks(hooks());
+      setEditorConflictPolicy("rebase");
+      open([editor(T1, 10), editor(T2, 2), editor(T3, 3)], true);
+      const conflictError = new Error("409");
+      vi.mocked(conflictApi.parseRevisionConflict).mockImplementation((err) => err === conflictError ? conflict : null);
+      vi.mocked(configApi.authBatchSave).mockRejectedValue(conflictError);
+      vi.mocked(configApi.getConfig).mockResolvedValue(serverConfig(3, [wire(T1, 1), wire(T2, 20), wire(T3, 3)]));
 
-    expect(await useEditorStore.getState().saveToServer(true)).toBe(false);
-    expect(vi.mocked(configApi.authBatchSave)).toHaveBeenCalledTimes(2);
-    expect(useEditorStore.getState().saveConflict).not.toBeNull();
+      expect(await useEditorStore.getState().saveToServer(true)).toBe(false);
+      expect(vi.mocked(configApi.authBatchSave)).toHaveBeenCalledTimes(3);
+      expect(vi.mocked(configApi.getConfig)).toHaveBeenCalledTimes(3);
+      expect(useEditorStore.getState()).toMatchObject({ saveConflict: null, saveError: null, isDirty: true, isSaving: false, configRevision: 3 });
+      expect(isRefusedSaveWaiting()).toBe(true);
+
+      // The first wait is between half a second and a second: three quarters of one here.
+      vi.mocked(configApi.authBatchSave).mockResolvedValueOnce({ objects: [wire(T1, 10), wire(T2, 20), wire(T3, 3)], revision: 4 });
+      await vi.advanceTimersByTimeAsync(749);
+      expect(vi.mocked(configApi.authBatchSave)).toHaveBeenCalledTimes(3);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(vi.mocked(configApi.authBatchSave)).toHaveBeenCalledTimes(4);
+      expect(vi.mocked(configApi.authBatchSave).mock.calls[3]?.[2]).toBe(3);
+      expect(vi.mocked(configApi.authBatchSave).mock.calls[3]?.[1].map((object) => object.positionX)).toEqual([10, 20, 3]);
+      await vi.waitFor(() => {
+        expect(useEditorStore.getState()).toMatchObject({ saveConflict: null, isDirty: false, configRevision: 4 });
+      });
+      expect(isRefusedSaveWaiting()).toBe(false);
+
+      // A save that landed starts the waits again from the shortest.
+      useEditorStore.getState().updateObject(T3, { positionX: 30 });
+      vi.mocked(configApi.getConfig).mockResolvedValue(serverConfig(5, [wire(T1, 10), wire(T2, 20), wire(T3, 3)]));
+      vi.mocked(configApi.authBatchSave)
+        .mockRejectedValueOnce(conflictError)
+        .mockRejectedValueOnce(conflictError)
+        .mockRejectedValueOnce(conflictError)
+        .mockResolvedValueOnce({ objects: [wire(T1, 10), wire(T2, 20), wire(T3, 30)], revision: 6 });
+      expect(await useEditorStore.getState().saveToServer(true)).toBe(false);
+      expect(vi.mocked(configApi.authBatchSave)).toHaveBeenCalledTimes(7);
+      await vi.advanceTimersByTimeAsync(749);
+      expect(vi.mocked(configApi.authBatchSave)).toHaveBeenCalledTimes(7);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(vi.mocked(configApi.authBatchSave)).toHaveBeenCalledTimes(8);
+    } finally {
+      draws.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
+  it("leaves the work unsaved and tries again after a wait when the newer copy cannot be read", async () => {
+    vi.useFakeTimers();
+    const draws = vi.spyOn(Math, "random").mockReturnValue(0);
+    try {
+      setEditorConflictPolicy("rebase");
+      open([editor(T1, 10), editor(T2, 2), editor(T3, 3)], true);
+      const conflictError = new Error("409");
+      vi.mocked(conflictApi.parseRevisionConflict).mockImplementation((err) => err === conflictError ? conflict : null);
+      vi.mocked(configApi.authBatchSave).mockRejectedValueOnce(conflictError);
+      vi.mocked(configApi.getConfig).mockRejectedValueOnce(new Error("unavailable"));
+
+      expect(await useEditorStore.getState().saveToServer(true)).toBe(false);
+      expect(useEditorStore.getState()).toMatchObject({ saveConflict: null, saveError: null, isDirty: true, isSaving: false, configRevision: 2 });
+      // An autosave tick meanwhile sends nothing.
+      expect(isRefusedSaveWaiting()).toBe(true);
+
+      vi.mocked(configApi.authBatchSave)
+        .mockRejectedValueOnce(conflictError)
+        .mockResolvedValueOnce({ objects: [wire(T1, 10), wire(T2, 20), wire(T3, 3)], revision: 4 });
+      vi.mocked(configApi.getConfig).mockResolvedValueOnce(serverConfig(3, [wire(T1, 1), wire(T2, 20), wire(T3, 3)]));
+      await vi.advanceTimersByTimeAsync(500);
+      await vi.waitFor(() => {
+        expect(useEditorStore.getState()).toMatchObject({ saveConflict: null, isDirty: false, configRevision: 4 });
+      });
+      expect(vi.mocked(configApi.authBatchSave)).toHaveBeenCalledTimes(3);
+    } finally {
+      draws.mockRestore();
+      vi.useRealTimers();
+    }
   });
 
   it("when not live, reports the conflict with what they changed and adopts nothing", async () => {

@@ -79,7 +79,8 @@ Code: `packages/web/src/lib/layout-live/` (pure core and the socket client),
    its changed objects and takes everything else from the server
    (`rebaseOntoServer`). An object this person changed that someone else deleted is
    dropped with a notice, not resurrected (the batch cannot update a deleted row).
-   While live, a 409 does the same and retries once instead of asking for a reload.
+   While live, a 409 does the same and saves again, and nobody is asked to choose a
+   version (below).
 6. **Pace.** A gesture's first change is sent at once; the frames after it are
    coalesced to one per 50 ms. While someone else is in the layout the autosave
    debounce drops from 3 s to 400 ms, so the room converges on the server's truth
@@ -87,6 +88,38 @@ Code: `packages/web/src/lib/layout-live/` (pure core and the socket client),
 7. **Reconnect.** A lost socket clears the overlay and pending state, shows
    "Reconnecting to the room…", backs off like the Diary, and resyncs from the server
    on the next `live.hello`. An overlay entry nobody commits expires after 15 s.
+
+## A save refused in the room
+
+Code: `stores/editor-store.ts` (`saveDocument`, its 409 branch) and
+`lib/layout-live/refused-save.ts`. Two planners each save against the revision they
+hold, so the second save to arrive is refused (409 `REVISION_CONFLICT`). In the room
+the merge rules above always give a result, so the question "keep mine, or show their
+version?" is never asked there; it stays for whoever is not merged (a layout open
+without the room, a guest's plan, "Keep mine" meeting a third version, and work kept
+on the device from an older revision, opened later).
+
+- The refused save reads the newest copy and offers it to `adoptServerConfiguration`,
+  the one place any copy is taken in, while it still holds the save (`isSaving`), so the
+  live client's own read waits. Taken in, the work is saved again on it at once: three
+  saves in a row at most, counting the first.
+- If a drag or a press owns the document, the copy is not taken in and not kept: the
+  gesture's end asks for the autosave, which goes on whatever is held by then (the live
+  client takes its own copy in once the document is free; a refusal reads again).
+- After the third refusal in a row, or when the read of the newer copy fails, the work
+  stays unsaved and the save waits: 1, 2, 4, then 8 s each time, each a random length
+  between half and all of that, so two planners refused together do not try again in
+  step. The autosave's ticks send nothing meanwhile; a save sent another way (Save, Send,
+  the page hiding, another layout opening) is the next try, brought forward. A save
+  that lands, or fails any other way, starts the waits again from the shortest.
+- The slate says "Saving" with the changes waiting (the older bars "Unsaved
+  changes"), never "Saved", until a save lands. A refusal of another kind (offline, a
+  layout sent for review, a held note) is said as it always was, and ends the waits.
+- Cost at most: each refused save one read; three saves and three reads a run; waits
+  alone start at most 18 runs in a minute (54 saves and 54 reads), against allowances of
+  120 saves and 180 reads. Any other run starts from the person's own work, and only
+  while no wait runs. Each refusal also needs a colleague's commit, which their own
+  allowance bounds.
 
 ## Operating limits
 
