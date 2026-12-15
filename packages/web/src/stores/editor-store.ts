@@ -87,7 +87,7 @@ import { useLightingRigStore } from "./lighting-rig-store.js";
 import { useActionLogStore } from "./action-log-store.js";
 import { createActionEmitter } from "../lib/action-log.js";
 import { plannerActionContext } from "./planner-action-log.js";
-import { flushActionLog } from "./action-log-sync.js";
+import { endActionLogRetries, flushActionLog } from "./action-log-sync.js";
 import { postActionBatch } from "../api/action-log.js";
 import { isLayoutTimelineMutationLocked, onLayoutTimelineMutationLockChange } from "../lib/layout-timeline-preview-lock.js";
 import { createOneShotHandoff } from "../lib/one-shot-handoff.js";
@@ -698,6 +698,17 @@ export function beginActionLogForConfig(configId: string): void {
  *  drops late acks after a config switch — safe on every boundary. */
 function flushActionLogToServer(revision: number): void {
   void flushActionLog({ revision, post: postActionBatch });
+}
+
+/**
+ * The person whose changes these are has gone from this page, or another has
+ * come: the change record lets go of what it holds for them. The entries set
+ * aside are whole actions, with any note a person wrote in them, and a failed
+ * upload waiting to be tried again would go out in the next person's session.
+ */
+function letChangeRecordGo(): void {
+  useActionLogStore.getState().forgetSetAside();
+  endActionLogRetries();
 }
 
 let interactionEpoch = 0;
@@ -2914,6 +2925,12 @@ if (useEditorStore.getState().isOnline !== readOnlineStatus()) {
   useEditorStore.setState({ isOnline: readOnlineStatus() });
 }
 
+// A sign-out, a session that ends, or someone else signing in on this page.
+// The same person confirmed again, or with a changed role, is neither.
+useAuthStore.subscribe((state, previous) => {
+  if (state.user?.id !== previous.user?.id) letChangeRecordGo();
+});
+
 // A phase preview opening or closing changes why the layout is view-only.
 onLayoutTimelineMutationLockChange(() => {
   useEditorStore.setState({});
@@ -2932,7 +2949,10 @@ export function onPlannerDraftStorageChange(event: Pick<StorageEvent, "key" | "n
     // Another tab is signing this person out and forgetting their drafts:
     // this tab keeps none of theirs here for the rest of this sign-in.
     const user = useAuthStore.getState().user;
-    if (user?.id === signingOut) signedOutUser = user;
+    if (user?.id === signingOut) {
+      signedOutUser = user;
+      letChangeRecordGo();
+    }
     return;
   }
   const state = useEditorStore.getState();

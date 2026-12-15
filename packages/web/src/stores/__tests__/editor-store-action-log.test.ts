@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, vi } from "vitest";
+import { afterEach, describe, it, expect, beforeEach, vi } from "vitest";
 import { beginActionLogForConfig, closeLayout, useEditorStore } from "../editor-store.js";
 import { useActionLogStore } from "../action-log-store.js";
 import { flushActionLog, resetActionLogSyncForTests } from "../action-log-sync.js";
@@ -187,13 +187,107 @@ describe("editor-store action log emission", () => {
     beginActionLogForConfig("cfg-log-next");
     expect(loggedIntents()).toEqual([]);
 
+    // Closing sent all three at once, beside the upload that has no answer yet.
+    const sent = () => postActionBatchMock.mock.calls.map(([configId, batch]) => [configId, batch.actions.map((action) => action.intent)]);
+    const both = [
+      ["cfg-log-test", ["object.place"]],
+      ["cfg-log-test", ["object.place", "object.update", "object.remove"]],
+    ];
+    expect(sent()).toEqual(both);
     answer?.();
     await uploading;
-    const sent = postActionBatchMock.mock.calls.map(([configId, batch]) => [configId, batch.actions.map((action) => action.intent)]);
-    expect(sent).toEqual([
-      ["cfg-log-test", ["object.place"]],
-      ["cfg-log-test", ["object.update", "object.remove"]],
-    ]);
+    expect(sent()).toEqual(both);
+  });
+
+  it("still records every gesture when the layout is closed during an upload that fails before another opens", async () => {
+    postActionBatchMock.mockClear();
+    resetActionLogSyncForTests();
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    let fail: (() => void) | undefined;
+    postActionBatchMock.mockImplementationOnce(() => new Promise((_resolve, reject) => {
+      fail = () => { reject(new Error("Network error")); };
+    }));
+    useEditorStore.setState({ configRevision: 3, isPublicPreview: false });
+    store().addObject(TABLE_ID, 1, 0, 2);
+    store().bumpHistoryEpoch();
+    const placed = store().objects[0];
+    if (placed === undefined) throw new Error("expected a placed object");
+    store().updateObject(placed.id, { positionX: 5 });
+    const uploading = flushActionLog({ revision: 3, post: postActionBatch });
+    closeLayout();
+    fail?.();
+    await uploading;
+    await vi.waitFor(() => { expect(useActionLogStore.getState().sentCount).toBe(2); });
+    expect(postActionBatchMock.mock.calls.map(([, batch]) => batch.actions.map((action) => action.intent)))
+      .toEqual([["object.place"], ["object.place", "object.update"]]);
+  });
+});
+
+describe("the change record lets go of what it holds for a person who has gone", () => {
+  const SIGNED_OUT_KEY = "venviewer:planner-drafts-signed-out";
+  const FIONA: AuthUser = { id: "user-fiona", email: "fiona@example.test", role: "planner", platformRole: "none", venueId: null, name: "Fiona" };
+  const MORAG: AuthUser = { ...FIONA, id: "user-morag", email: "morag@example.test", name: "Morag" };
+  const AN_HOUR = 3_600_000;
+
+  /** Another tab signs this person out: what this tab hears of it. */
+  function signedOutElsewhere(userId: string): void {
+    window.dispatchEvent(new StorageEvent("storage", { key: SIGNED_OUT_KEY, newValue: JSON.stringify({ userId, atMs: Date.now() }) }));
+  }
+
+  beforeEach(async () => {
+    vi.useFakeTimers();
+    resetActionLogSyncForTests();
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    useAuthStore.getState().setUser(FIONA);
+    // A change of hers waits to be tried again, and another, refused for good, is set aside.
+    store().addObject(TABLE_ID, 1, 0, 2);
+    store().bumpHistoryEpoch();
+    const placed = store().objects[0];
+    if (placed === undefined) throw new Error("expected a placed object");
+    store().updateObject(placed.id, { positionX: 5 });
+    const [recorded] = useActionLogStore.getState().entries;
+    if (recorded === undefined) throw new Error("expected a recorded gesture");
+    useActionLogStore.getState().setAsideAction("cfg-log-earlier", recorded, "refused", 200);
+    postActionBatchMock.mockReset();
+    postActionBatchMock.mockImplementation(() => Promise.reject(new Error("Network error")));
+    void flushActionLog({ revision: 3, post: postActionBatch });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(postActionBatchMock).toHaveBeenCalledTimes(1);
+    expect(useActionLogStore.getState().setAside).toHaveLength(1);
+  });
+
+  afterEach(() => {
+    resetActionLogSyncForTests();
+    useAuthStore.getState().setUser(null);
+    vi.useRealTimers();
+    postActionBatchMock.mockReset();
+    postActionBatchMock.mockImplementation((_configId, batch) => Promise.resolve({ accepted: batch.actions.length, duplicates: 0 }));
+  });
+
+  async function heldAndTriedAgain(): Promise<{ readonly aside: number; readonly triedAgain: boolean }> {
+    await vi.advanceTimersByTimeAsync(AN_HOUR);
+    return { aside: useActionLogStore.getState().setAside.length, triedAgain: postActionBatchMock.mock.calls.length > 1 };
+  }
+
+  it("when another tab signs them out", async () => {
+    signedOutElsewhere(FIONA.id);
+    expect(await heldAndTriedAgain()).toEqual({ aside: 0, triedAgain: false });
+  });
+
+  it("when someone else signs in on this page", async () => {
+    useAuthStore.getState().setUser(MORAG);
+    expect(await heldAndTriedAgain()).toEqual({ aside: 0, triedAgain: false });
+  });
+
+  it("when their session ends here", async () => {
+    useAuthStore.getState().setUser(null);
+    expect(await heldAndTriedAgain()).toEqual({ aside: 0, triedAgain: false });
+  });
+
+  it("but not when another tab signs someone else out, or the same person is confirmed again with a changed role", async () => {
+    signedOutElsewhere(MORAG.id);
+    useAuthStore.getState().confirmUser({ ...FIONA, role: "staff" });
+    expect(await heldAndTriedAgain()).toEqual({ aside: 1, triedAgain: true });
   });
 });
 

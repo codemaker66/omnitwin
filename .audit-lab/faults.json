@@ -1,0 +1,382 @@
+{
+ "small-tail-waits-for-the-larger-upload": {
+  "what": "a tail that fits one request waits while a larger upload of the same layout is in the air",
+  "edits": [
+   {
+    "file": "packages/web/src/stores/action-log-sync.ts",
+    "from": "  if (ofAnotherLog(configId, head).length === 0 && fitsOneRequest(tail, order.revision)) {",
+    "to": "  if (ofAnotherLog(configId, head).length === 0 && fitsOneRequest(tail, order.revision) && !flights.has(configId)) {"
+   }
+  ]
+ },
+ "lone-larger-entry-goes-at-once": {
+  "what": "an entry larger than one request's load counts as fitting, so a second upload of it starts beside the first",
+  "edits": [
+   {
+    "file": "packages/web/src/stores/action-log-sync.ts",
+    "from": "  return items.length === tail.length && bytes <= ACTION_LOG_PACK_BYTES;",
+    "to": "  return items.length === tail.length && bytes >= 0;"
+   }
+  ]
+ },
+ "tail-fits-by-its-first-request": {
+  "what": "a tail of several requests counts as fitting one",
+  "edits": [
+   {
+    "file": "packages/web/src/stores/action-log-sync.ts",
+    "from": "  return items.length === tail.length && bytes <= ACTION_LOG_PACK_BYTES;",
+    "to": "  return items.length <= tail.length && bytes <= ACTION_LOG_PACK_BYTES;"
+   }
+  ]
+ },
+ "absorbed-save-dropped-when-the-upload-fails": {
+  "what": "a save absorbed by an upload that then fails gets no attempt",
+  "edits": [
+   {
+    "file": "packages/web/src/stores/action-log-sync.ts",
+    "from": "      if (again === null) {",
+    "to": "      if (again === null || outcome !== \"settled\") {"
+   }
+  ]
+ },
+ "one-wait-for-every-size": {
+  "what": "every request is given the same 30 seconds, whatever its size",
+  "edits": [
+   {
+    "file": "packages/web/src/stores/action-log-sync.ts",
+    "from": "  return Math.min(ACTION_LOG_UPLOAD_TIMEOUT_MS, 8_000 + bytes / 8);",
+    "to": "  return Math.max(ACTION_LOG_UPLOAD_TIMEOUT_MS, bytes / 1e9);"
+   }
+  ]
+ },
+ "wait-without-a-ceiling": {
+  "what": "the wait for an answer grows with the size and has no most",
+  "edits": [
+   {
+    "file": "packages/web/src/stores/action-log-sync.ts",
+    "from": "  return Math.min(ACTION_LOG_UPLOAD_TIMEOUT_MS, 8_000 + bytes / 8);",
+    "to": "  return 8_000 + bytes / 8;"
+   }
+  ]
+ },
+ "no-try-without-a-save": {
+  "what": "a failed upload is not tried again until the next save",
+  "edits": [
+   {
+    "file": "packages/web/src/stores/action-log-sync.ts",
+    "from": "  const due = retry;\n",
+    "to": "  if (wait > 0) return;\n  const due = retry;\n"
+   }
+  ]
+ },
+ "tries-without-end": {
+  "what": "after the sixth try the next goes on waiting a minute, for ever",
+  "edits": [
+   {
+    "file": "packages/web/src/stores/action-log-sync.ts",
+    "from": "  const wait = ACTION_LOG_RETRY_WAITS_MS[retry.tries];",
+    "to": "  const wait = ACTION_LOG_RETRY_WAITS_MS[Math.min(retry.tries, 5)];"
+   }
+  ]
+ },
+ "save-leaves-the-waiting-try": {
+  "what": "a save does not take the place of the try still waiting",
+  "edits": [
+   {
+    "file": "packages/web/src/stores/action-log-sync.ts",
+    "from": "    endActionLogRetries();\n    retry = { generation, order, tries: 0, timer: undefined };",
+    "to": "    retry = { generation, order, tries: 0, timer: undefined };"
+   }
+  ]
+ },
+ "save-keeps-the-old-count": {
+  "what": "a save goes on with the count of tries made before it",
+  "edits": [
+   {
+    "file": "packages/web/src/stores/action-log-sync.ts",
+    "from": "    endActionLogRetries();\n    retry = { generation, order, tries: 0, timer: undefined };",
+    "to": "    const before = retry?.tries ?? 0;\n    endActionLogRetries();\n    retry = { generation, order, tries: before, timer: undefined };"
+   }
+  ]
+ },
+ "several-tries-waiting": {
+  "what": "each failed request of a layout sets a try of its own waiting",
+  "edits": [
+   {
+    "file": "packages/web/src/stores/action-log-sync.ts",
+    "from": "  if (retry.timer !== undefined || wait === undefined) return;",
+    "to": "  if (wait === undefined) return;"
+   }
+  ]
+ },
+ "rate-limit-tried-again": {
+  "what": "an upload refused by the rate limit is tried again without a save",
+  "edits": [
+   {
+    "file": "packages/web/src/stores/action-log-sync.ts",
+    "from": "  return status === null || status === 0 || status === 408 || status >= 500;",
+    "to": "  return status === null || status === 0 || status === 408 || status === 429 || status >= 500;"
+   }
+  ]
+ },
+ "every-other-failure-tried-again": {
+  "what": "an ended session, a lost access, a deleted layout and a refusal without limits are tried again without a save",
+  "edits": [
+   {
+    "file": "packages/web/src/stores/action-log-sync.ts",
+    "from": "  return status === null || status === 0 || status === 408 || status >= 500;",
+    "to": "  return status !== 429;"
+   }
+  ]
+ },
+ "server-failure-not-tried-again": {
+  "what": "a failure of the server's own is left to the next save",
+  "edits": [
+   {
+    "file": "packages/web/src/stores/action-log-sync.ts",
+    "from": "  return status === null || status === 0 || status === 408 || status >= 500;",
+    "to": "  return status === null || status === 0 || status === 408;"
+   }
+  ]
+ },
+ "waiting-try-kept-after-the-rate-limit": {
+  "what": "a try set waiting by an earlier failure still goes after a later request met the rate limit",
+  "edits": [
+   {
+    "file": "packages/web/src/stores/action-log-sync.ts",
+    "from": "  if (outcome === \"save\" || unsentOf(upload.configId, retry.order.through).length === 0) {\n    endActionLogRetries();\n    return;",
+    "to": "  if (outcome === \"save\" || unsentOf(upload.configId, retry.order.through).length === 0) {\n    return;"
+   }
+  ]
+ },
+ "try-takes-what-came-after-its-save": {
+  "what": "a try without a save sends whatever the log holds unsent when it goes, changes no save has carried included",
+  "edits": [
+   {
+    "file": "packages/web/src/stores/action-log-sync.ts",
+    "from": "  const tail = unsentOf(configId, order.through);",
+    "to": "  const tail = unsentOf(configId, entries.at(-1)?.id ?? null);"
+   }
+  ]
+ },
+ "try-outlives-its-log": {
+  "what": "a waiting try sends the unsent entries of the layout opened since",
+  "edits": [
+   {
+    "file": "packages/web/src/stores/action-log-sync.ts",
+    "from": "  const tail = unsentOf(configId, order.through);",
+    "to": "  const tail = unsentOf(configId, entries.at(-1)?.id ?? null);"
+   }
+  ]
+ },
+ "absorbed-attempt-takes-what-came-after-its-save": {
+  "what": "an absorbed save's attempt also takes what the log has gained since that save",
+  "edits": [
+   {
+    "file": "packages/web/src/stores/action-log-sync.ts",
+    "from": "  flight.kept.clear();\n  const [only = null] = heads;",
+    "to": "  flight.kept.clear();\n  if (state.configId === flight.configId) next.push(...state.entries.slice(state.sentCount).filter((entry) => !taken.has(entry.id.toLowerCase())));\n  const [only = null] = heads;"
+   }
+  ]
+ },
+ "try-after-a-fold-sends-the-whole-log": {
+  "what": "a try whose save ended at an entry a fold has taken in sends the whole folded log",
+  "edits": [
+   {
+    "file": "packages/web/src/stores/action-log-sync.ts",
+    "from": ".lastIndexOf(through) + 1;",
+    "to": ".lastIndexOf(through) + 1 || state.entries.length;"
+   }
+  ]
+ },
+ "absorbed-attempt-lost-to-a-fold": {
+  "what": "an absorbed save gets no attempt when a fold has changed the log since",
+  "edits": [
+   {
+    "file": "packages/web/src/stores/action-log-sync.ts",
+    "from": "      if (taken.has(id)) continue;",
+    "to": "      if (taken.has(id) || (state.configId === flight.configId && head !== state.entries[0])) continue;"
+   }
+  ]
+ },
+ "try-outlives-its-entries": {
+  "what": "a waiting try stays when another request has recorded everything its save found",
+  "edits": [
+   {
+    "file": "packages/web/src/stores/action-log-sync.ts",
+    "from": "  if (retry !== null && unsentOf(configId, retry.order.through).length === 0) endActionLogRetries();",
+    "to": "  if (retry !== null && unsentOf(configId, retry.order.through).length < 0) endActionLogRetries();"
+   }
+  ]
+ },
+ "layout-opened-again-goes-at-once": {
+  "what": "what a layout opened again records goes out beside a request from its earlier log",
+  "edits": [
+   {
+    "file": "packages/web/src/stores/action-log-sync.ts",
+    "from": "  if (ofAnotherLog(configId, head).length === 0 && fitsOneRequest(tail, order.revision)) {",
+    "to": "  if (fitsOneRequest(tail, order.revision)) {"
+   }
+  ]
+ },
+ "folded-log-does-not-wait": {
+  "what": "a log just folded is sent beside a request from before the fold",
+  "edits": [
+   {
+    "file": "packages/web/src/stores/action-log-sync.ts",
+    "from": "      if (earlier.length > 0) await",
+    "to": "      if (earlier.length > 9) await"
+   }
+  ]
+ },
+ "entry-set-aside-is-said-twice": {
+  "what": "an entry refused in two requests is set aside and warned of twice",
+  "edits": [
+   {
+    "file": "packages/web/src/stores/action-log-sync.ts",
+    "from": "  if (asideOf(configId).has(item.action.id)) return;\n",
+    "to": ""
+   }
+  ]
+ },
+ "entry-set-aside-is-sent-again": {
+  "what": "entries sent one by one include one another request's refusal has set aside meanwhile",
+  "edits": [
+   {
+    "file": "packages/web/src/stores/action-log-sync.ts",
+    "from": "        if (asideOf(configId).has(item.action.id)) continue;\n",
+    "to": ""
+   }
+  ]
+ },
+ "kept-copy-crosses-people": {
+  "what": "what was kept for the person before is sent with the next person's save",
+  "edits": [
+   {
+    "file": "packages/web/src/stores/action-log-sync.ts",
+    "from": "    if (running.again !== null && running.again.person !== order.person) running.kept.clear();\n",
+    "to": ""
+   }
+  ]
+ },
+ "absorbed-save-crosses-people": {
+  "what": "an absorbed save gets its attempt in the session of someone who signed in since",
+  "edits": [
+   {
+    "file": "packages/web/src/stores/action-log-sync.ts",
+    "from": "  if (person !== null && person !== order.person) return \"save\";\n",
+    "to": ""
+   }
+  ]
+ },
+ "nobody-signed-in-sends-nothing": {
+  "what": "nothing more of a save goes once nobody is signed in",
+  "edits": [
+   {
+    "file": "packages/web/src/stores/action-log-sync.ts",
+    "from": "  if (person !== null && person !== order.person) return \"save\";",
+    "to": "  if (person !== order.person) return \"save\";"
+   }
+  ]
+ },
+ "a-fault-reaches-the-save": {
+  "what": "a fault inside the sender reaches the save it rides beside",
+  "edits": [
+   {
+    "file": "packages/web/src/stores/action-log-sync.ts",
+    "from": "    console.error(\"action log flush failed unexpectedly\", error);\n",
+    "to": "    console.error(\"action log flush failed unexpectedly\", error);\n    throw error;\n"
+   }
+  ]
+ },
+ "whole-tail-measured-at-every-save": {
+  "what": "a save measures every unsent entry, not one request's worth",
+  "edits": [
+   {
+    "file": "packages/web/src/stores/action-log-sync.ts",
+    "from": "  let bytes = envelopeBytes(revision);\n",
+    "to": "  let bytes = envelopeBytes(revision);\n  for (const action of entries) bytesOf(action);\n"
+   }
+  ]
+ },
+ "other-tab-sign-out-keeps-the-record": {
+  "what": "a sign-out in another tab lets go of nothing in this one",
+  "edits": [
+   {
+    "file": "packages/web/src/stores/editor-store.ts",
+    "from": "      signedOutUser = user;\n      letChangeRecordGo();\n",
+    "to": "      signedOutUser = user;\n"
+   }
+  ]
+ },
+ "next-person-keeps-the-record": {
+  "what": "another person signing in, or a session that ends, lets go of nothing",
+  "edits": [
+   {
+    "file": "packages/web/src/stores/editor-store.ts",
+    "from": "  if (state.user?.id !== previous.user?.id) letChangeRecordGo();",
+    "to": "  if (state.user?.id !== previous.user?.id) return;"
+   }
+  ]
+ },
+ "a-person-gone-leaves-a-try-waiting": {
+  "what": "the entries set aside go with the person, and the waiting try does not",
+  "edits": [
+   {
+    "file": "packages/web/src/stores/editor-store.ts",
+    "from": "  useActionLogStore.getState().forgetSetAside();\n  endActionLogRetries();\n",
+    "to": "  useActionLogStore.getState().forgetSetAside();\n"
+   }
+  ]
+ },
+ "a-person-gone-leaves-entries-aside": {
+  "what": "the waiting try goes with the person, and the entries set aside do not",
+  "edits": [
+   {
+    "file": "packages/web/src/stores/editor-store.ts",
+    "from": "  useActionLogStore.getState().forgetSetAside();\n  endActionLogRetries();\n",
+    "to": "  endActionLogRetries();\n"
+   }
+  ]
+ },
+ "changed-role-lets-the-record-go": {
+  "what": "the same person confirmed again with a changed role counts as another",
+  "edits": [
+   {
+    "file": "packages/web/src/stores/editor-store.ts",
+    "from": "  if (state.user?.id !== previous.user?.id) letChangeRecordGo();",
+    "to": "  if (state.user !== previous.user) letChangeRecordGo();"
+   }
+  ]
+ },
+ "history-shares-the-saves-allowance": {
+  "what": "the history's writes draw on the allowance the layout's saves draw on",
+  "edits": [
+   {
+    "file": "packages/api/src/routes/action-log.ts",
+    "from": "    config: { rateLimit: { max: 100, timeWindow: \"1 minute\" } },\n",
+    "to": ""
+   }
+  ]
+ },
+ "history-allowance-raised": {
+  "what": "the history's own allowance is larger than the server's shared one",
+  "edits": [
+   {
+    "file": "packages/api/src/routes/action-log.ts",
+    "from": "    config: { rateLimit: { max: 100, timeWindow: \"1 minute\" } },\n",
+    "to": "    config: { rateLimit: { max: 200, timeWindow: \"1 minute\" } },\n"
+   }
+  ]
+ },
+ "refusal-carries-every-branch": {
+  "what": "a refusal answers the validator's whole issue, nested as deep as the value it refused",
+  "edits": [
+   {
+    "file": "packages/api/src/routes/action-log.ts",
+    "from": "body.error.issues.slice(0, 5).map(({ code, path, message }) => ({ code, path, message })),",
+    "to": "body.error.issues.slice(0, 5),"
+   }
+  ]
+ }
+}

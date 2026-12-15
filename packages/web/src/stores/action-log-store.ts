@@ -41,8 +41,9 @@ interface ActionLogState {
   readonly sentCount: number;
   /** Entries the server will never take, every layout's, kept for the whole
    *  session rather than retried for ever: retrying one held back every entry
-   *  after it. Never counted as recorded; a new layout does not clear them,
-   *  signing out does (forgetSetAside). */
+   *  after it. Never counted as recorded; a new layout does not clear them.
+   *  Signing out does, here or in another tab, and so does another person
+   *  signing in (forgetSetAside). */
   readonly setAside: readonly SetAsideAction[];
   /** Which log is open, by the count of logs opened in this page (0 before
    *  the first): a new one each time another layout opens, so a log replaced
@@ -66,7 +67,7 @@ interface ActionLogActions {
    *  it is settled, so an earlier entry still unsent is never skipped. */
   readonly setAsideAction: (configId: string, action: Action, reason: ActionSetAsideReason, bytes: number | null) => void;
   /** Let go of every entry set aside: they hold whole actions, which can hold
-   *  a person's note, and the person is signing out. */
+   *  a person's note, and the person has gone or is signing out. */
   readonly forgetSetAside: () => void;
   readonly reset: () => void;
 }

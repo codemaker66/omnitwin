@@ -1,0 +1,12 @@
+packages/api/src/__tests__/action-log-postgres.test.ts
+packages/api/src/__tests__/action-log-routes.test.ts
+packages/api/src/routes/action-log.ts
+packages/web/src/__tests__/action-log-contract.test.tsx
+packages/web/src/components/editor/__tests__/editor-bridge-autosave.test.ts
+packages/web/src/hooks/use-change-history.ts
+packages/web/src/stores/__tests__/action-log-sync-sending.test.ts
+packages/web/src/stores/__tests__/action-log-sync-server.test.ts
+packages/web/src/stores/__tests__/editor-store-action-log.test.ts
+packages/web/src/stores/action-log-store.ts
+packages/web/src/stores/action-log-sync.ts
+packages/web/src/stores/editor-store.ts

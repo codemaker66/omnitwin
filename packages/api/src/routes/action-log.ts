@@ -159,8 +159,17 @@ export async function actionLogRoutes(
     }
   });
 
-  // POST /configurations/:configId/actions — authenticated batch append.
-  server.post("/", { preHandler: [authenticate], bodyLimit: ACTION_LOG_MAX_REQUEST_BYTES }, async (request, reply) => {
+  // POST /configurations/:configId/actions — authenticated batch append. The
+  // history is sent beside every save of the layout, and after a failure again
+  // without one, so its requests draw on an allowance of their own (the limiter
+  // counts a route with its own limit apart): however many there are, they
+  // never use up the one the layout's saves draw on. It is as large as that
+  // one and no larger.
+  server.post("/", {
+    preHandler: [authenticate],
+    bodyLimit: ACTION_LOG_MAX_REQUEST_BYTES,
+    config: { rateLimit: { max: 100, timeWindow: "1 minute" } },
+  }, async (request, reply) => {
     const params = ConfigIdParam.safeParse(request.params);
     if (!params.success) {
       return reply.status(400).send({ error: "Invalid configuration id", code: "VALIDATION_ERROR" });
@@ -173,7 +182,9 @@ export async function actionLogRoutes(
       return reply.status(400).send({
         error: "Invalid action batch",
         code: "VALIDATION_ERROR",
-        details: body.error.issues.slice(0, 5),
+        // What a sender reads, and no more: a union's issue also carries every
+        // branch's own issues, nested as deep as the value it refused.
+        details: body.error.issues.slice(0, 5).map(({ code, path, message }) => ({ code, path, message })),
         limits: ACTION_LOG_LIMITS,
       });
     }
@@ -254,22 +265,28 @@ export async function actionLogRoutes(
 }
 
 /**
- * One read page of a layout's log, as one statement. PostgreSQL walks the
- * layout's rows in ordinal order, one index step at a time, weighing each as
- * it comes, and stops at the row limit or at the first row whose weight takes
- * the running total past the budget: no row after that one is ever written
- * out to be weighed. The page is the rows within the budget, and the first
- * row always. Whether more is stored is an index probe past the page, which
- * weighs nothing. The running weight never falls, so the page is a prefix of
- * the walk: its rows are read back as one index range, the layout's rows
- * from the page's first ordinal to its last, never by joining the walk back
- * to the table (PostgreSQL cannot know the walk holds at most `limit` rows,
- * and would read every row of the layout to make that join). The range starts
- * at the page's own first row rather than at `after`: those give the same
- * rows, but on a large table PostgreSQL may read the range through the
- * ordinal index alone, and from `after` that reads every earlier row of other
- * layouts. Only the page's rows leave the database. Exported so its plan can
- * be held to that in tests.
+ * One read page of a layout's log, as one statement. It walks the layout's
+ * rows in ordinal order, one at a time, weighing each as it comes, and stops
+ * at the row limit or at the first row whose weight takes the running total
+ * past the budget: no row after that one is ever written out to be weighed.
+ * The page is the rows within the budget, and the first row always. Whether
+ * more is stored is asked past the page's last row, and weighs nothing. The
+ * running weight never falls, so the page is a prefix of the walk: its rows
+ * are read back as one range, the layout's rows from the page's first ordinal
+ * to its last, never by joining the walk back to the table (PostgreSQL cannot
+ * know the walk holds at most `limit` rows, and would read every row of the
+ * layout to make that join). The range starts at the page's own first row
+ * rather than at `after`: those give the same rows, but on a large table
+ * PostgreSQL may read the range through the ordinal index alone, and from
+ * `after` that reads every earlier row of other layouts. Only the page's rows
+ * leave the database.
+ *
+ * So the rows a page weighs and returns are bounded, whatever else is stored.
+ * The rows PostgreSQL looks at to find them are not promised: which index
+ * serves a step is its own choice, by its statistics. It may step through the
+ * ordinal index past other layouts' rows, or answer whether more is stored by
+ * a scan of the table. The page is then the same, and slower. Exported so its
+ * plan can be held in tests to what is said here.
  */
 export function readPageStatement(configId: string, after: number, limit: number): SQL {
   return sql`
