@@ -1,6 +1,7 @@
 import { expect, test, type Locator, type Page, type TestInfo } from "@playwright/test";
 import type { Camera, Mesh, Scene, WebGLRenderer } from "three";
 import type { BatchObjectInput } from "../src/api/configurations.js";
+import { E2E_SPLAT_REFUSAL_KEY } from "../src/lib/splat-access.js";
 import { waitForCurtainGone } from "./support/plan-bootstrap.js";
 
 declare global {
@@ -686,9 +687,14 @@ test.describe("Small phone canvas placement", () => {
   test("a visitor who asks for reduced motion is shown the arrival without its film, and places and saves a table", async ({ page }, testInfo) => {
     // Windows with Animation effects off and a phone with Reduce Motion on both answer the planner like this.
     await page.emulateMedia({ reducedMotion: "reduce" });
+    // This journey is made as a visitor to the product makes it: splats are refused, as a product host refuses them,
+    // so the drawn hall follows the arrival with no splat welcome between. The key must be there before the page's
+    // first script, and the page is then asked whether it took.
+    await page.addInitScript((key) => { window.localStorage.setItem(key, "off"); }, E2E_SPLAT_REFUSAL_KEY);
     const arrivalSeen = await watchTheArrival(page);
     let savedObjects: readonly BatchObjectInput[] = [];
     const add = await openAsVisitor(page, (objects) => { savedObjects = objects; });
+    expect(await page.evaluate<unknown>('import("/src/lib/splat-access.ts").then((access) => access.gaussianSplatsAvailable())')).toBe(false);
     const chairs = await tapTheFloorWithATable(page, testInfo, add);
     // The arrival came and showed its picture as the lit still, its film was never in the page, and by the time a
     // tap has landed it has gone.
