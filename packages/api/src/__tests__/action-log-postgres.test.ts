@@ -550,9 +550,11 @@ describe.skipIf(target === undefined)("the action log on migrated PostgreSQL: wh
     // within the limit and one. The step is the one scan on the log that runs
     // once per row of the page. The has-more probe runs once, and with fresh
     // statistics PostgreSQL may answer it with a scan of the table, which
-    // says nothing about the walk.
+    // throws away the layout's own earlier rows and says nothing about the
+    // walk. The middle row is found by its number, not by its text: in text
+    // order a layout numbered across a power of ten puts "10000" before "9999".
     const middle = await pool.query<{ ordinal: string }>(
-      "SELECT ordinal::text FROM action_log WHERE configuration_id = $1 ORDER BY ordinal OFFSET 1499 LIMIT 1", [configId]);
+      "SELECT ordinal::text FROM action_log WHERE configuration_id = $1 ORDER BY action_log.ordinal OFFSET 1499 LIMIT 1", [configId]);
     const after = Number(middle.rows[0]?.ordinal);
     const walkSteps = (await planOf(configId, after, 100))
       .filter((node) => node["Relation Name"] === "action_log" && node["Actual Loops"] > 1);

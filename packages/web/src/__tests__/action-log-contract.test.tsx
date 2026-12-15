@@ -338,9 +338,13 @@ async function step(
   act: () => void,
   options: { readonly meta?: boolean; readonly copies?: boolean } = {},
 ): Promise<void> {
+  const piecesBefore = JSON.stringify(useEditorStore.getState().objects);
   const before = notesNow();
   act();
   await tick();
+  // Every step of the scenario changes the pieces: one that leaves them as
+  // they were would pass the account below whatever the planner sent.
+  if (JSON.stringify(useEditorStore.getState().objects) === piecesBefore) throw new Error(`the step "${name}" left the pieces as they were`);
   const after = notesNow();
   if (options.meta !== true) ledger.expected += 2 * notesInStep(before, after);
   for (const [id, note] of before) {
