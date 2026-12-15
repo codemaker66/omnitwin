@@ -28,6 +28,8 @@ export interface BulkOutcome {
   readonly notKept: number;
   /** How many files were done when the run was stopped, or null when every file was tried. */
   readonly stoppedAt: number | null;
+  /** Why the run stopped when nobody asked it to: the list was changed in another tab. */
+  readonly stoppedFor?: "list-changed";
 }
 
 export interface BulkPhotoMatchProps {
@@ -242,7 +244,11 @@ export function BulkPhotoMatch({ guests, onApply, onClose }: BulkPhotoMatchProps
         <div className="gl-bulk-photos__summary" role="status">
           <p className="gl-paste__words">{`${counted(outcome.attached, "portrait was", "portraits were")} attached.`}</p>
           {outcome.stoppedAt !== null && (
-            <p className="gl-field__hint">{`Stopped after ${counted(outcome.stoppedAt, "file", "files")}; the rest were not attached.`}</p>
+            <p className="gl-field__hint">
+              {outcome.stoppedFor === "list-changed"
+                ? `Stopped after ${counted(outcome.stoppedAt, "file", "files")}: the list was changed in another tab, so the rest were not attached.`
+                : `Stopped after ${counted(outcome.stoppedAt, "file", "files")}; the rest were not attached.`}
+            </p>
           )}
           {REASONS.filter((reason) => outcome.refused[reason] > 0).map((reason) => (
             <p key={reason} className="gl-field__hint">{refusalWords(reason, outcome.refused[reason])}</p>

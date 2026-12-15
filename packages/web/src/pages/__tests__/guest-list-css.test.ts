@@ -180,28 +180,82 @@ describe("GuestListPage.css: keyboard focus", () => {
 });
 
 describe("GuestListPage.css: a round table on a 360 px phone", () => {
-  /** A length in px, or 0; the first word of a shorthand such as `3px solid transparent`. */
-  const px = (value: string | undefined): number => {
-    const first = (value ?? "").trim().split(/\s+/u)[0] ?? "";
-    if (first === "0") return 0;
-    const match = /^(\d+(?:\.\d+)?)px$/u.exec(first);
-    if (match === null) throw new Error(`not a px length: ${String(value)}`);
+  /** A side's length in px: 0, or a px length. Anything else throws, so a value this test cannot read is seen. */
+  const length = (word: string | undefined): number => {
+    if (word === "0") return 0;
+    const match = /^(\d+(?:\.\d+)?)px$/u.exec(word ?? "");
+    if (match === null) throw new Error(`not a px length: ${String(word)}`);
     return Number(match[1]);
   };
 
-  it("leaves the ring a stage at least as wide as a 12-seat Initials round needs at three quarters of its size", () => {
+  /** The rules that apply at 360 px, in the order they cascade: the top level, then each max-width block that holds. */
+  const at360 = (): readonly Rule[] => {
+    const applying: Rule[] = [...TOP];
+    for (const [prelude, body] of SHEET.blocks) {
+      const maxWidth = /^@media \(max-width: (\d+)px\)$/u.exec(prelude);
+      if (maxWidth !== null && Number(maxWidth[1]) >= 360) applying.push(...rules(body));
+    }
+    return applying;
+  };
+
+  /**
+   * The inline padding (start and end) an element matched by exactly `selector` ends with at 360 px. Every
+   * form is read as CSS reads it: `padding` by its count of values (one: every side; two: block, then
+   * inline; three: top, inline, bottom; four: top, right, bottom, left), `padding-inline` by its one or
+   * two, and the longhands. Only the values that win are read as lengths.
+   */
+  const inlinePadding = (selector: string): { readonly start: number; readonly end: number } => {
+    let start = "0";
+    let end = "0";
+    for (const rule of at360()) {
+      if (!rule.selectors.includes(selector)) continue;
+      for (const [property, value] of rule.declarations) {
+        const words = value.trim().split(/\s+/u);
+        if (property === "padding") {
+          if (words.length > 4) throw new Error(`padding takes one to four values: ${value}`);
+          const right = words.length === 1 ? words[0] : words[1];
+          const left = words.length === 4 ? words[3] : right;
+          start = left ?? "";
+          end = right ?? "";
+        } else if (property === "padding-inline") {
+          if (words.length > 2) throw new Error(`padding-inline takes one or two values: ${value}`);
+          start = words[0] ?? "";
+          end = words[1] ?? words[0] ?? "";
+        } else if (property === "padding-left" || property === "padding-inline-start") {
+          start = value.trim();
+        } else if (property === "padding-right" || property === "padding-inline-end") {
+          end = value.trim();
+        }
+      }
+    }
+    return { start: length(start), end: length(end) };
+  };
+
+  /** The width of a border shorthand such as `3px solid transparent`: its one length. */
+  const borderWidth = (value: string | undefined): number => {
+    const lengths = (value ?? "").trim().split(/\s+/u).filter((word) => word === "0" || /px$/u.test(word));
+    if (lengths.length !== 1) throw new Error(`not one border width: ${String(value)}`);
+    return length(lengths[0]);
+  };
+
+  it("gives an open table's ring the row's full width, and leaves it a stage a 12-seat Initials round fits at three quarters of its size", () => {
     const phone = SHEET.blocks.get("@media (max-width: 400px)");
     const small = SHEET.blocks.get("@media (max-width: 520px)");
     if (phone === undefined || small === undefined) throw new Error("GuestListPage.css has no 400px or 520px block");
-    const at400 = rules(phone);
     const at520 = rules(small);
-    // The side space at 360 px: the page (none below 520 px), the sheet, an open table's row with its left
-    // border, and the ring card with its two borders.
-    const page = 2 * px(cascaded(at520, exactly(".gl")).get("padding"));
-    const sheet = 2 * px(cascaded(at400, exactly(".gl-sheet")).get("padding-inline"));
-    const row = 2 * px(cascaded(at400, exactly(".gl-table")).get("padding-inline")) + px(cascaded(TOP, exactly(".gl-table")).get("border-left"));
-    const card = 2 * px(cascaded(at400, exactly(".gl-ring-card")).get("padding-inline")) + 2 * px(cascaded(TOP, exactly(".gl-ring-card")).get("border"));
-    const stage = 360 - page - sheet - row - card;
+    // Below 520 px an open table's name and count stay beside its tile, and its detail (the ring among
+    // it) runs under both, across the whole row: without these the ring loses the tile's column.
+    expect(cascaded(at520, exactly('.gl-table[data-open="true"] .gl-table__main')).get("display")).toBe("contents");
+    expect(cascaded(at520, exactly('.gl-table[data-open="true"] .gl-table__detail')).get("grid-column")).toBe("1 / -1");
+    // The side space at 360 px: the page, the sheet, an open table's row with its left border, and the
+    // ring card with its two borders.
+    const sides = (selector: string): number => {
+      const padding = inlinePadding(selector);
+      return padding.start + padding.end;
+    };
+    const row = sides(".gl-table") + borderWidth(cascaded(at360(), exactly(".gl-table")).get("border-left"));
+    const card = sides(".gl-ring-card") + 2 * borderWidth(cascaded(at360(), exactly(".gl-ring-card")).get("border"));
+    const stage = 360 - sides(".gl") - sides(".gl-sheet") - row - card;
     const needs = Math.ceil(computeTableRingLayout("round", ROUND_SEATS_MAX, { avatarSize: 44 }).width * 0.75);
     expect(stage).toBeGreaterThanOrEqual(needs);
   });

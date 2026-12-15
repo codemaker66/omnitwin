@@ -4,6 +4,7 @@ import { emptyGuestList, LIST_VERSION, printedFromOlderCopy, type Guest, type Gu
 import { markPrinted } from "../../lib/guest-list/paper.js";
 import {
   createGuestListStore,
+  createGuestPhotoStore,
   stampOf,
   type GuestListStore,
   type Opened,
@@ -806,6 +807,8 @@ describe("guest list page state: a list the device could not read is never overw
       erase: () => Promise.resolve(),
       eraseUnreadable: () => Promise.resolve(),
       sweep: () => Promise.resolve([]),
+      adoptView: () => undefined,
+      forgetPortraits: () => Promise.resolve(),
     };
     await state().open(PLAN_A, noStorage, clock());
     expect(state().phase).toBe("ready");
@@ -1769,7 +1772,15 @@ describe("guest list page state: nothing rejects and no name escapes", () => {
   it("resolves every action when every store call rejects, and logs nothing", async () => {
     const reject = (): Promise<never> => Promise.reject(new Error(`refused ${CANARY}`));
     const save = (_list: GuestList, _loaded: Stamp | null): Promise<Saved> => reject();
-    const store: GuestListStore = { open: reject, save, erase: reject, eraseUnreadable: reject, sweep: reject };
+    const store: GuestListStore = {
+      open: reject,
+      save,
+      erase: reject,
+      eraseUnreadable: reject,
+      sweep: reject,
+      adoptView: () => { throw new Error(`refused ${CANARY}`); },
+      forgetPortraits: reject,
+    };
     const logs = [
       vi.spyOn(console, "log"),
       vi.spyOn(console, "warn"),
@@ -4279,5 +4290,93 @@ describe("guest list page state: a press of the Print button", () => {
     expect(state().notice).toBeNull();
     const stored = await reopened(backend, PLAN_A);
     expect(stored.kind === "ready" ? stored.list.paperVersion : null).toBe(0);
+  });
+});
+
+describe("guest list page state: the view of where the list stands moves only with a list the page takes up", () => {
+  const PORTRAIT = { bytes: new Uint8Array([1, 2, 3]), contentType: "image/webp" } as const;
+
+  async function planRows(backend: CacheBackend): Promise<readonly string[]> {
+    return (await backend.list()).map((row) => row.key).filter((key) => key.startsWith(`${PLAN_A}:`));
+  }
+
+  /** A backend that passes everything to `inner`, but for what `over` gives. */
+  function through(inner: CacheBackend, over: Partial<CacheBackend>): CacheBackend {
+    return {
+      get: (key) => inner.get(key),
+      put: (key, value) => inner.put(key, value),
+      delete: (key) => inner.delete(key),
+      deleteIf: (key, matches) => inner.deleteIf(key, matches),
+      upsert: (key, compute) => inner.upsert(key, compute),
+      list: () => inner.list(),
+      deletePrefix: (prefix, mark) => inner.deletePrefix?.(prefix, mark) ?? Promise.resolve(),
+      putUnless: (key, value, guardKey, refuse) => inner.putUnless?.(key, value, guardKey, refuse) ?? Promise.resolve(false),
+      ...over,
+    };
+  }
+
+  it("a refresh given way to a change made while it read, after another tab's Delete, takes no view: the next portrait is refused, and nothing is stored", async () => {
+    const listBackend = memoryBackend();
+    const photoBackend = memoryBackend();
+    const photosB = createGuestPhotoStore(withBackend<unknown>(photoBackend));
+    // Tab B's next read of the list waits while the planner changes something on B's page.
+    const gate = deferred<undefined>();
+    let holding = false;
+    let held = false;
+    const tabB = createGuestListStore(withBackend<unknown>(through(listBackend, {
+      get: async (key) => {
+        if (holding) {
+          holding = false;
+          held = true;
+          await gate.promise;
+        }
+        return listBackend.get(key);
+      },
+    })), undefined, photosB);
+    const tabA = createGuestListStore(withBackend<unknown>(listBackend), undefined, createGuestPhotoStore(withBackend<unknown>(photoBackend)));
+    expect((await tabA.save({ ...emptyGuestList(PLAN_A, START), guests: [guest(1)] }, null)).kind).toBe("saved");
+    await state().open(PLAN_A, tabB, clock());
+    expect(state().phase).toBe("ready");
+    const before = photosB.viewOf(PLAN_A);
+    expect(before).toBeNull();
+
+    await tabA.erase(PLAN_A);
+    holding = true;
+    const refreshing = state().refresh();
+    await vi.waitFor(() => { expect(held).toBe(true); });
+    state().apply(titled("Changed while the device was read"));
+    gate.resolve(undefined);
+    await refreshing;
+
+    // The refresh gave way: the page still shows its list, and its view is still that list's.
+    expect(state().list?.title).toBe("Changed while the device was read");
+    expect(photosB.viewOf(PLAN_A)).toBe(before);
+    // A portrait begun now is for that list, which the Delete took: the store refuses it.
+    expect(await photosB.putForList(PLAN_A, uuid(91), PORTRAIT, photosB.viewOf(PLAN_A))).toBe("erased");
+    expect(await planRows(photoBackend)).toEqual([]);
+  });
+
+  it("a removal taken up removes the removed list's portraits from the device, not after a grace", async () => {
+    // Another tab's Delete could leave no mark (storage full), so this tab is not refused; a portrait it
+    // puts on its list meanwhile goes as soon as its next save finds the list removed.
+    const listBackend = memoryBackend();
+    const photoBackend = memoryBackend();
+    const photosB = createGuestPhotoStore(withBackend<unknown>(photoBackend));
+    const tabB = createGuestListStore(withBackend<unknown>(listBackend), undefined, photosB);
+    const fullForMarks = through(photoBackend, {
+      deletePrefix: (prefix, mark) => (mark === undefined ? photoBackend.deletePrefix?.(prefix) ?? Promise.resolve() : Promise.reject(new Error("quota"))),
+    });
+    const tabA = createGuestListStore(withBackend<unknown>(listBackend), undefined, createGuestPhotoStore(withBackend<unknown>(fullForMarks)));
+    expect((await tabA.save({ ...emptyGuestList(PLAN_A, START), guests: [guest(1)] }, null)).kind).toBe("saved");
+    await state().open(PLAN_A, tabB, clock());
+
+    await tabA.erase(PLAN_A);
+    expect(await photosB.putForList(PLAN_A, uuid(92), PORTRAIT, photosB.viewOf(PLAN_A))).toBe("kept");
+    state().apply((list) => ({ ...list, guests: list.guests.map((one) => ({ ...one, photoId: uuid(92) })) }));
+    await state().flush();
+
+    expect(state().notice).toEqual({ kind: "removed-elsewhere" });
+    expect(state().list?.guests).toEqual([]);
+    await vi.waitFor(async () => { expect(await planRows(photoBackend)).toEqual([]); });
   });
 });

@@ -8,9 +8,10 @@
  * Every attach belongs to the desk that started it. `stopAll`, pressed as a delete begins, and the
  * desk going away stop them: an attach looks before it prepares the picture and before it stores it,
  * and takes back a record it stored after the stop. A delete in another tab is met in the store
- * itself: an attach takes, as it begins, this tab's view of where its list stands (confirmed by the
- * list store as it reads or saves the list), and its portrait is stored only while that view still
- * holds, so nothing begun for a list erased anywhere is stored.
+ * itself: an attach takes, as it begins, this tab's view of where its list stands (the mark of erasure
+ * the page took up with the list it shows), and its portrait is stored only while that view still
+ * holds, so once a delete's mark is written, nothing begun for the deleted list is stored. With no view
+ * (where the list stands could not be read), a portrait is kept for the visit only.
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";

@@ -552,12 +552,18 @@ function ReadyDesk({ planId, list, room, photoStore, onErase, afterErase }: Read
     let notKept = 0;
     let done = 0;
     let stopped = false;
+    let changedElsewhere = false;
     // The list this run is for: once it is taken up from storage (changed or removed in another tab), the run ends.
     const runFor = useGuestListStore.getState().takeUps;
     const sameList = (): boolean => useGuestListStore.getState().takeUps === runFor;
     for (const match of matches) {
-      if (progress.stopped() || !sameList()) {
+      if (progress.stopped()) {
         stopped = true;
+        break;
+      }
+      if (!sameList()) {
+        stopped = true;
+        changedElsewhere = true;
         break;
       }
       const outcome = await photos.attach(match.file);
@@ -572,10 +578,13 @@ function ReadyDesk({ planId, list, room, photoStore, onErase, afterErase }: Read
         refused[outcome.reason] += 1;
         continue;
       }
-      // Its list was taken up while it was prepared: the portrait is not this list's, and the run ends here.
+      // Its list was taken up while it was prepared: the portrait is not this list's, and the run ends
+      // here, with this file not counted as done.
       if (!sameList()) {
         await photos.discard(outcome.photoId);
+        done -= 1;
         stopped = true;
+        changedElsewhere = true;
         break;
       }
       // Its guest left the list while it was prepared: no one has it, so it does not stay on the device.
@@ -593,7 +602,7 @@ function ReadyDesk({ planId, list, room, photoStore, onErase, afterErase }: Read
     // A run with more to tell keeps its panel open, which says it; a clean run closes the panel, and the page says it.
     const clean = !stopped && notKept === 0 && Object.values(refused).every((count) => count === 0);
     if (attached > 0 && clean) setSaid(`${counted(attached, "portrait was", "portraits were")} attached.`);
-    return { attached, refused, notKept, stoppedAt: stopped ? done : null };
+    return { attached, refused, notKept, stoppedAt: stopped ? done : null, ...(changedElsewhere ? { stoppedFor: "list-changed" as const } : {}) };
   };
 
   const addPasted = (guests: readonly PastedGuest[]): void => {

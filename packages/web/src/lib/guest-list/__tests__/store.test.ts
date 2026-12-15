@@ -1361,11 +1361,18 @@ describe("guest list store: a list kept by a later version of the kit", () => {
 
 const PORTRAIT = { bytes: new Uint8Array([1, 2, 3]), contentType: "image/webp" } as const;
 
-/** Stores a portrait as a tab showing the plan's list does: the list confirmed, then the portrait kept for that view. */
+/** The page takes up the plan's list as it stands, and with it the mark as read now. */
+async function takenUp(store: GuestPhotoStore, planId: string): Promise<void> {
+  store.adoptView(planId, await store.readView(planId));
+}
+
+/** Stores a portrait as a tab showing the plan's list does: the list taken up, then the portrait kept for that view. */
 async function keep(store: GuestPhotoStore, planId: string, photoId: string, record: GuestPhotoRecord): Promise<boolean> {
-  await store.confirmList(planId);
+  await takenUp(store, planId);
   return (await store.putForList(planId, photoId, record, store.viewOf(planId))) === "kept";
 }
+
+const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** A backend that passes everything to `inner`, but for what `over` gives. */
 function through(inner: CacheBackend, over: Partial<CacheBackend>): CacheBackend {
@@ -1429,7 +1436,7 @@ describe("GuestPhotoStore and atomic retention sweep", () => {
     await listStore.save(listFor(PLAN_A), null);
     await keep(photoStore, PLAN_A, uuid(31), { bytes: new Uint8Array([1, 2, 3]), contentType: "image/jpeg" });
     await listStore.erase(PLAN_A);
-    expect(await listStore.open(PLAN_A)).toEqual({ kind: "new" });
+    expect((await listStore.open(PLAN_A)).kind).toBe("new");
     expect(await photoStore.get(PLAN_A, uuid(31))).toBeNull();
   });
 
@@ -1538,7 +1545,7 @@ describe("GuestPhotoStore and atomic retention sweep", () => {
     const tabB = createGuestPhotoStore(withBackend<unknown>(slowB));
     expect(await keep(tabA, PLAN_A, uuid(90), PORTRAIT)).toBe(true);
 
-    await tabB.confirmList(PLAN_A);
+    await takenUp(tabB, PLAN_A);
     const landing = tabB.putForList(PLAN_A, uuid(91), PORTRAIT, tabB.viewOf(PLAN_A));
     expect(await tabA.erasePlan(PLAN_A)).toBe(true);
     go();
@@ -1551,30 +1558,131 @@ describe("GuestPhotoStore and atomic retention sweep", () => {
     const shared = memoryBackend();
     const tabA = createGuestPhotoStore(withBackend<unknown>(shared));
     const tabB = createGuestPhotoStore(withBackend<unknown>(shared));
-    await tabB.confirmList(PLAN_A);
+    await takenUp(tabB, PLAN_A);
     expect(await tabA.erasePlan(PLAN_A)).toBe(true);
     for (const n of [92, 93, 94]) expect(await tabB.putForList(PLAN_A, uuid(n), PORTRAIT, tabB.viewOf(PLAN_A))).toBe("erased");
     expect(await planRows(shared, PLAN_A)).toEqual([]);
     // Once tab B has taken up the removal and confirmed its new list, that list keeps its portraits.
-    await tabB.confirmList(PLAN_A);
+    await takenUp(tabB, PLAN_A);
     expect(await tabB.putForList(PLAN_A, uuid(95), PORTRAIT, tabB.viewOf(PLAN_A))).toBe("kept");
   });
 
-  it("stores nothing for a plan whose list this tab has not confirmed", async () => {
+  it("stores nothing for a tab that does not know where its list stands, and answers not kept, so the portrait lasts for the visit", async () => {
     const backend = memoryBackend();
     const photoStore = createGuestPhotoStore(withBackend<unknown>(backend));
-    expect(await photoStore.putForList(PLAN_A, uuid(96), PORTRAIT, photoStore.viewOf(PLAN_A))).toBe("erased");
+    expect(await photoStore.putForList(PLAN_A, uuid(96), PORTRAIT, photoStore.viewOf(PLAN_A))).toBe("not-kept");
     expect(await backend.list()).toEqual([]);
   });
 
-  it("confirms the mark its own erase leaves, so the tab's next list keeps its portraits", async () => {
-    const photoStore = createGuestPhotoStore(withBackend<unknown>(memoryBackend()));
-    await photoStore.confirmList(PLAN_A);
-    expect(await photoStore.erasePlan(PLAN_A)).toBe(true);
-    expect(await photoStore.putForList(PLAN_A, uuid(97), PORTRAIT, photoStore.viewOf(PLAN_A))).toBe("kept");
+  it("a mark that cannot be read leaves the tab without a view: its portraits are not kept, and not refused as erased", async () => {
+    const inner = memoryBackend();
+    // A damaged portrait database: the mark cannot be read.
+    const photoStore = createGuestPhotoStore(withBackend<unknown>(through(inner, {
+      get: (key) => (key.startsWith("#erased:") ? Promise.reject(new Error("damaged")) : inner.get(key)),
+    })));
+    const listStore = createGuestListStore(withBackend<unknown>(memoryBackend()), undefined, photoStore);
+    await listStore.save(listFor(PLAN_A), null);
+    const opened = await listStore.open(PLAN_A);
+    if (opened.kind !== "ready") throw new Error(opened.kind);
+    expect(opened.view).toBeUndefined();
+    listStore.adoptView(PLAN_A, opened.view);
+    expect(await photoStore.putForList(PLAN_A, uuid(37), PORTRAIT, photoStore.viewOf(PLAN_A))).toBe("not-kept");
+    expect(await planRows(inner, PLAN_A)).toEqual([]);
   });
 
-  it("still deletes when storage is too full to leave a mark, and then stores nothing until confirmed again", async () => {
+  it("an erase moves no tab's view: the tab's next list takes the mark from the read after its own Delete", async () => {
+    const photoStore = createGuestPhotoStore(withBackend<unknown>(memoryBackend()));
+    const listStore = createGuestListStore(withBackend<unknown>(memoryBackend()), undefined, photoStore);
+    await listStore.save(listFor(PLAN_A), null);
+    const opened = await listStore.open(PLAN_A);
+    if (opened.kind !== "ready") throw new Error(opened.kind);
+    listStore.adoptView(PLAN_A, opened.view);
+    const before = photoStore.viewOf(PLAN_A);
+    await listStore.erase(PLAN_A);
+    expect(photoStore.viewOf(PLAN_A)).toBe(before);
+    expect(await photoStore.putForList(PLAN_A, uuid(97), PORTRAIT, photoStore.viewOf(PLAN_A))).toBe("erased");
+    // The page reads the device again after the Delete, and takes that read's mark with the new list.
+    const after = await listStore.open(PLAN_A);
+    if (after.kind !== "new") throw new Error(after.kind);
+    listStore.adoptView(PLAN_A, after.view);
+    expect(await photoStore.putForList(PLAN_A, uuid(98), PORTRAIT, photoStore.viewOf(PLAN_A))).toBe("kept");
+  });
+
+  it("a sweep in the desk's own tab moves no view: a portrait begun for the list it removed is refused", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      const photoBackend = memoryBackend();
+      const photoStore = createGuestPhotoStore(withBackend<unknown>(photoBackend));
+      const listStore = createGuestListStore(withBackend<unknown>(memoryBackend()), undefined, photoStore);
+      vi.setSystemTime(new Date(NOW));
+      await listStore.save(listFor(PLAN_A), null);
+      const opened = await listStore.open(PLAN_A);
+      if (opened.kind !== "ready") throw new Error(opened.kind);
+      listStore.adoptView(PLAN_A, opened.view);
+      const before = photoStore.viewOf(PLAN_A);
+      // A year on, the list's day has passed, and the sweep in this very tab removes it.
+      vi.setSystemTime(Date.parse(NOW) + 365 * DAY_MS);
+      expect(await listStore.sweep(Date.now())).toEqual([PLAN_A]);
+      expect(photoStore.viewOf(PLAN_A)).toBe(before);
+      expect(await photoStore.putForList(PLAN_A, uuid(99), PORTRAIT, photoStore.viewOf(PLAN_A))).toBe("erased");
+      expect(await planRows(photoBackend, PLAN_A)).toEqual([]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps a Delete's mark thirty days through the list store's sweep, and lets it go after", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      const photoBackend = memoryBackend();
+      const listStore = createGuestListStore(withBackend<unknown>(memoryBackend()), undefined, createGuestPhotoStore(withBackend<unknown>(photoBackend)));
+      const start = Date.parse(NOW);
+      vi.setSystemTime(start);
+      await listStore.save(listFor(PLAN_A), null);
+      await listStore.erase(PLAN_A);
+      const marks = async (): Promise<readonly string[]> => (await photoBackend.list()).map((row) => row.key).filter((key) => key.startsWith("#erased:"));
+      expect(await marks()).toEqual([`#erased:${PLAN_A}`]);
+      vi.setSystemTime(start + 2 * DAY_MS);
+      await listStore.sweep(Date.now());
+      expect(await marks()).toEqual([`#erased:${PLAN_A}`]);
+      vi.setSystemTime(start + 31 * DAY_MS);
+      await listStore.sweep(Date.now());
+      expect(await marks()).toEqual([]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("a read that finds no list takes the mark as it stands after the read, so a list started at once is not refused", async () => {
+    const listBackend = memoryBackend();
+    const photoBackend = memoryBackend();
+    let letRead = (): void => undefined;
+    const held = new Promise<void>((resolve) => { letRead = resolve; });
+    let reading = false;
+    // Tab B reads the mark before tab A's Delete, and the list after it.
+    const tabB = createGuestListStore(withBackend<unknown>(through(listBackend, {
+      get: async (key) => {
+        if (!reading) {
+          reading = true;
+          await held;
+        }
+        return listBackend.get(key);
+      },
+    })), undefined, createGuestPhotoStore(withBackend<unknown>(photoBackend)));
+    const photosB = createGuestPhotoStore(withBackend<unknown>(photoBackend));
+    const tabA = createGuestListStore(withBackend<unknown>(listBackend), undefined, createGuestPhotoStore(withBackend<unknown>(photoBackend)));
+    await tabA.save(listFor(PLAN_A), null);
+
+    const opening = tabB.open(PLAN_A);
+    await vi.waitFor(() => { expect(reading).toBe(true); });
+    await tabA.erase(PLAN_A);
+    letRead();
+    const opened = await opening;
+    if (opened.kind !== "new") throw new Error(opened.kind);
+    expect(await photosB.putForList(PLAN_A, uuid(38), PORTRAIT, opened.view)).toBe("kept");
+  });
+
+  it("still deletes when storage is too full to leave a mark; with no mark, a tab still showing the list is not refused", async () => {
     const inner = memoryBackend();
     // A delete needs no room; the mark's write is refused, as at quota.
     const full: CacheBackend = {
@@ -1588,10 +1696,15 @@ describe("GuestPhotoStore and atomic retention sweep", () => {
       putUnless: (key, value, guardKey, refuse) => inner.putUnless?.(key, value, guardKey, refuse) ?? Promise.resolve(false),
     };
     const photoStore = createGuestPhotoStore(withBackend<unknown>(full));
+    const otherTab = createGuestPhotoStore(withBackend<unknown>(full));
     expect(await keep(photoStore, PLAN_A, uuid(98), PORTRAIT)).toBe(true);
+    await takenUp(otherTab, PLAN_A);
     expect(await photoStore.erasePlan(PLAN_A)).toBe(true);
     expect(await photoStore.get(PLAN_A, uuid(98))).toBeNull();
-    expect(await photoStore.putForList(PLAN_A, uuid(99), PORTRAIT, photoStore.viewOf(PLAN_A))).toBe("erased");
+    expect(await inner.list()).toEqual([]);
+    // No mark could be left: a tab still showing the list is not refused. Its portrait stays until that
+    // tab takes the removal up, which removes the removed list's portraits (the page state's tests).
+    expect(await otherTab.putForList(PLAN_A, uuid(99), PORTRAIT, otherTab.viewOf(PLAN_A))).toBe("kept");
   });
 
   it("keeps an erase's mark for its own long life, not the portraits' hour, and the mark holds no picture", async () => {
@@ -1628,7 +1741,7 @@ describe("GuestPhotoStore and atomic retention sweep", () => {
       list: () => inner.list(),
     };
     const photoStore = createGuestPhotoStore(withBackend<unknown>(slow));
-    await photoStore.confirmList(PLAN_A);
+    await takenUp(photoStore, PLAN_A);
     const put = photoStore.putForList(PLAN_A, uuid(61), { bytes: new Uint8Array([1, 2, 3]), contentType: "image/webp" }, photoStore.viewOf(PLAN_A));
     const erase = photoStore.erasePlan(PLAN_A);
     landed();
@@ -1711,12 +1824,13 @@ describe("GuestPhotoStore and atomic retention sweep", () => {
     await tabA.erase(PLAN_A);
     letRead();
     // B read the mark the Delete left, so it read the list after the Delete: it shows none.
-    expect((await opening).kind).toBe("new");
+    const opened = await opening;
+    if (opened.kind !== "new") throw new Error(opened.kind);
     // The list it starts there keeps its portraits.
-    expect(await photosB.putForList(PLAN_A, uuid(33), PORTRAIT, photosB.viewOf(PLAN_A))).toBe("kept");
+    expect(await photosB.putForList(PLAN_A, uuid(33), PORTRAIT, opened.view)).toBe("kept");
   });
 
-  it("a save that finds its list deleted in another tab confirms where the list now stands, so the tab's next list keeps its portraits", async () => {
+  it("a save that finds its list deleted in another tab answers with the mark as it now stands, so the page's next list keeps its portraits", async () => {
     const listBackend = memoryBackend();
     const photoBackend = memoryBackend();
     const tabA = createGuestListStore(withBackend<unknown>(listBackend), undefined, createGuestPhotoStore(withBackend<unknown>(photoBackend)));
@@ -1724,14 +1838,17 @@ describe("GuestPhotoStore and atomic retention sweep", () => {
     const tabB = createGuestListStore(withBackend<unknown>(listBackend), undefined, photosB);
     const saved = await tabA.save(listFor(PLAN_A), null);
     if (saved.kind !== "saved") throw new Error(saved.kind);
-    expect((await tabB.open(PLAN_A)).kind).toBe("ready");
-    const before = photosB.viewOf(PLAN_A);
+    const opened = await tabB.open(PLAN_A);
+    if (opened.kind !== "ready") throw new Error(opened.kind);
+    tabB.adoptView(PLAN_A, opened.view);
 
     await tabA.erase(PLAN_A);
     // A portrait begun for the list B showed is refused.
-    expect(await photosB.putForList(PLAN_A, uuid(34), PORTRAIT, before)).toBe("erased");
-    expect((await tabB.save(listFor(PLAN_A, { title: "Edited" }), saved.stamp)).kind).toBe("removed-elsewhere");
-    // One begun for the list B starts once it has taken the removal up is kept.
+    expect(await photosB.putForList(PLAN_A, uuid(34), PORTRAIT, photosB.viewOf(PLAN_A))).toBe("erased");
+    const answer = await tabB.save(listFor(PLAN_A, { title: "Edited" }), saved.stamp);
+    if (answer.kind !== "removed-elsewhere") throw new Error(answer.kind);
+    // One begun for the list B starts once its page has taken the removal up is kept.
+    tabB.adoptView(PLAN_A, answer.view);
     expect(await photosB.putForList(PLAN_A, uuid(35), PORTRAIT, photosB.viewOf(PLAN_A))).toBe("kept");
   });
 
@@ -1751,8 +1868,7 @@ describe("GuestPhotoStore and atomic retention sweep", () => {
     })), () => Promise.resolve(databaseMade));
     const tabA = device();
     const tabB = device();
-    await tabB.confirmList(PLAN_A);
-    const viewB = tabB.viewOf(PLAN_A);
+    const viewB = await tabB.readView(PLAN_A);
     expect(viewB).toBeNull();
 
     expect(await tabA.clearPlan(PLAN_A)).toBe(true);

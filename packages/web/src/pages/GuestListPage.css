@@ -1793,7 +1793,7 @@
 
 /* On the narrowest phones (360 px is common) a round table's ring still fits its card: the sheet, an
    open table's row and the ring card give up 30 px of side padding between them, which leaves a
-   360 px phone a 299 px stage (table-ring-layout.test.ts pins it). */
+   360 px phone a 299 px stage (guest-list-css.test.ts works it out from these rules). */
 @media (max-width: 400px) {
   .gl-sheet {
     --gl-pad: 12px;

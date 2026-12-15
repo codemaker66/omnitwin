@@ -1309,7 +1309,7 @@ describe("a canary name through the kit", () => {
     const photoBackend = memoryBackend();
     const photoStore = createGuestPhotoStore(withBackend<unknown>(photoBackend));
     const listStore = createGuestListStore(withBackend<unknown>(listBackend), undefined, photoStore);
-    await photoStore.confirmList(PLAN);
+    photoStore.adoptView(PLAN, await photoStore.readView(PLAN));
     expect(await photoStore.putForList(PLAN, uuid(701), { bytes: new Uint8Array([1, 2, 3]), contentType: "image/webp" }, photoStore.viewOf(PLAN))).toBe("kept");
     expect((await listStore.save(swapped, null)).kind).toBe("saved");
     await listStore.erase(PLAN);

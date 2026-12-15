@@ -9,6 +9,7 @@ import {
   PORTRAIT_PRUNE_GRACE_MS,
   createGuestListStore,
   createGuestPhotoStore,
+  stampOf,
   type GuestListStore,
   type GuestPhotoStore,
 } from "../../lib/guest-list/store.js";
@@ -84,7 +85,8 @@ async function storeHolding(list: GuestList, backend: CacheBackend = memoryBacke
 
 function photoStoreSpy(): GuestPhotoStore & { readonly prunePlan: Mock<GuestPhotoStore["prunePlan"]> } {
   return {
-    confirmList: vi.fn<GuestPhotoStore["confirmList"]>().mockResolvedValue(undefined),
+    readView: vi.fn<GuestPhotoStore["readView"]>().mockResolvedValue(null),
+    adoptView: vi.fn<GuestPhotoStore["adoptView"]>(),
     viewOf: vi.fn<GuestPhotoStore["viewOf"]>().mockReturnValue(null),
     putForList: vi.fn<GuestPhotoStore["putForList"]>().mockResolvedValue("kept"),
     get: vi.fn<GuestPhotoStore["get"]>().mockResolvedValue(null),
@@ -166,7 +168,7 @@ describe("the guest list page and the portraits kept on the device", () => {
 
   it("Remove photo leaves the portrait on the device, so Undo brings it back", async () => {
     const photos = createGuestPhotoStore(withBackend<unknown>(memoryBackend()));
-    await photos.confirmList(PLAN_ID);
+    photos.adoptView(PLAN_ID, await photos.readView(PLAN_ID));
     expect(await photos.putForList(PLAN_ID, uuid(501), { bytes: new Uint8Array([1, 2, 3]), contentType: "image/webp" }, photos.viewOf(PLAN_ID))).toBe("kept");
     const remove = vi.spyOn(photos, "remove");
     open(await storeHolding(listWithPortraits(), undefined, photos), photos);
@@ -261,6 +263,55 @@ describe("the guest list page and the portraits kept on the device", () => {
     expect(mocks.normalize).toHaveBeenCalledTimes(2);
     expect(screen.queryByRole("region", { name: "Match guest photos" })).toBeNull();
     expect((await photoBackend.list()).map((row) => row.key).filter((key) => key.startsWith(`${PLAN_ID}:`))).toEqual([]);
+  });
+
+  it("a run ends when the list is changed in another tab: the portrait in hand is not kept, and the panel says why", async () => {
+    const listBackend = memoryBackend();
+    const photoBackend = memoryBackend();
+    const photos = createGuestPhotoStore(withBackend<unknown>(photoBackend));
+    const remove = vi.spyOn(photos, "remove");
+    const store = createGuestListStore(withBackend<unknown>(listBackend), undefined, photos);
+    const four: GuestList = {
+      ...emptyGuestList(PLAN_ID, new Date().toISOString()),
+      guests: ["Ada", "Ben", "Cal", "Dee"].map((given, i) => ({ id: uuid(i + 1), name: `${given} Canary`, party: "", tableId: null, seat: null })),
+    };
+    expect((await store.save(four, null)).kind).toBe("saved");
+    let second: (result: NormalizePhotoResult) => void = () => undefined;
+    mocks.normalize
+      .mockResolvedValueOnce(PREPARED)
+      .mockImplementationOnce(() => new Promise<NormalizePhotoResult>((resolve) => { second = resolve; }));
+    open(store, photos);
+    await screen.findByTestId("guest-list-desk");
+
+    fireEvent.click(screen.getByRole("button", { name: "Match photos" }));
+    choose(screen.getByLabelText("Choose guest portrait files"), ["Ada_Canary.jpg", "Ben_Canary.jpg", "Cal_Canary.jpg", "Dee_Canary.jpg"].map(picture));
+    fireEvent.click(screen.getByRole("button", { name: "Attach 4 photos" }));
+    await waitFor(() => { expect(mocks.normalize).toHaveBeenCalledTimes(2); });
+    // The first portrait is on its guest and saved: this tab has nothing waiting.
+    const other = createGuestListStore(withBackend<unknown>(listBackend), undefined, createGuestPhotoStore(withBackend<unknown>(photoBackend)));
+    const stored = async (): Promise<GuestList | null> => {
+      const read = await other.open(PLAN_ID);
+      return read.kind === "ready" ? read.list : null;
+    };
+    await waitFor(async () => { expect((await stored())?.guests[0]?.photoId).toBeTruthy(); }, { timeout: 4000 });
+
+    // Another tab renames the list; this tab takes the change up as its window gains focus.
+    const theirs = await stored();
+    if (theirs === null) throw new Error("no list stored");
+    expect((await other.save({ ...theirs, title: "Renamed elsewhere" }, stampOf(theirs))).kind).toBe("saved");
+    const before = useGuestListStore.getState().takeUps;
+    window.dispatchEvent(new Event("focus"));
+    await waitFor(() => { expect(useGuestListStore.getState().takeUps).toBeGreaterThan(before); });
+    second(PREPARED);
+
+    const matching = screen.getByRole("region", { name: "Match guest photos" });
+    expect(await within(matching).findByText("Stopped after 1 file: the list was changed in another tab, so the rest were not attached.")).toBeTruthy();
+    expect(within(matching).getByText("1 portrait was attached.")).toBeTruthy();
+    // The second portrait was stored (the list was changed, not deleted), then taken back: only the first is kept.
+    await waitFor(() => { expect(remove).toHaveBeenCalledTimes(1); });
+    expect(mocks.normalize).toHaveBeenCalledTimes(2);
+    expect((await photoBackend.list()).map((row) => row.key).filter((key) => key.startsWith(`${PLAN_ID}:`))).toHaveLength(1);
+    expect(useGuestListStore.getState().list?.title).toBe("Renamed elsewhere");
   });
 
   it("a portrait whose guest left the list while it was prepared does not stay on the device", async () => {

@@ -11,8 +11,8 @@ import { useGuestPhotos, type PhotoSaveOutcome } from "../use-guest-photos.js";
 // of its list it began with; an attach the desk outlives is taken back; an id
 // that leaves the list is marked released; and a portrait the browser could not
 // keep comes back on Undo. The picture's preparation is stubbed; the stores are
-// real, over one memory backend. Where a page would have its list store read the
-// list (and so confirm where it stands), a test confirms it itself.
+// real, over one memory backend. Where a page would take up the list its list
+// store read (and with it the mark read with it), a test takes it up itself.
 // ---------------------------------------------------------------------------
 
 const mocks = vi.hoisted(() => ({
@@ -66,9 +66,9 @@ function heldWrites(inner: CacheBackend): { readonly backend: CacheBackend; read
   };
 }
 
-/** The list store has read the list this tab shows, and so confirmed where it stands. */
+/** The page has taken up the list this tab shows, and with it the mark as read with it. */
 async function shown(store: GuestPhotoStore): Promise<GuestPhotoStore> {
-  await store.confirmList(PLAN);
+  store.adoptView(PLAN, await store.readView(PLAN));
   return store;
 }
 
@@ -177,7 +177,7 @@ describe("useGuestPhotos and the device store", () => {
 
     // Once B takes up the removal (its list store reads where the plan's erasure now stands), its next
     // list keeps its portraits again.
-    await storeB.confirmList(PLAN);
+    await shown(storeB);
     let after: PhotoSaveOutcome | undefined;
     await act(async () => { after = await tabB.result.current.attach(picture()); });
     expect(after).toMatchObject({ ok: true, kept: true });
@@ -193,7 +193,7 @@ describe("useGuestPhotos and the device store", () => {
     const attaching = tabB.result.current.attach(picture());
     expect(await storeA.erasePlan(PLAN)).toBe(true);
     // B takes the removal up before the picture is ready: its list store confirms the mark as it now stands.
-    await storeB.confirmList(PLAN);
+    await shown(storeB);
 
     let outcome: PhotoSaveOutcome | undefined;
     await act(async () => {
@@ -244,7 +244,7 @@ describe("useGuestPhotos and the device store", () => {
     const shared = memoryBackend();
     const store = createGuestPhotoStore(withBackend<unknown>(shared));
     const photoId = "00000000-0000-4000-8000-000000000501";
-    await store.confirmList(PLAN);
+    await shown(store);
     expect(await store.putForList(PLAN, photoId, { bytes: new Uint8Array([1, 2, 3]), contentType: "image/webp" }, store.viewOf(PLAN))).toBe("kept");
     const desk = renderHook(({ ids }: { readonly ids: readonly string[] }) => useGuestPhotos(PLAN, ids, store), { initialProps: { ids: [photoId] } });
     await waitFor(() => { expect(desk.result.current.urls.has(photoId)).toBe(true); });
@@ -256,7 +256,8 @@ describe("useGuestPhotos and the device store", () => {
 
   it("brings back on Undo a portrait this browser could not keep, from the visit's own copy", async () => {
     const forgetful: GuestPhotoStore = {
-      confirmList: () => Promise.resolve(),
+      readView: () => Promise.resolve(null),
+      adoptView: () => undefined,
       viewOf: () => null,
       putForList: () => Promise.resolve("not-kept"),
       get: () => Promise.resolve(null),
