@@ -13,6 +13,7 @@ import {
   removeLapsedDietaryNotes,
 } from "../services/dietary-retention.js";
 import { logHasPieceNote, pieceNotesHeld, removeLapsedPieceNotes } from "../services/piece-note-retention.js";
+import { describeFailure, runScheduledCleanup } from "../scripts/run-cleanup.js";
 import {
   DEEPEST_LEVELS,
   GENERATED_SECRET,
@@ -562,7 +563,7 @@ describe.skipIf(target === undefined)("dietary note retention on migrated Postgr
     expect(holding.size).toBeLessThan(rows.length);
 
     const pass = await removeLapsedPieceNotes(db, [lapsed.configId], false);
-    expect(pass).toEqual({ layouts: 1, pieces: 0, revisions: 0, sheets: 0, actionLog: holding.size, opsTasks: 0 });
+    expect(pass).toEqual({ layouts: 1, pieces: 0, revisions: 0, sheets: 0, actionLog: holding.size, opsTasks: 0, failed: 0, failedStates: [] });
 
     // The invariant: after the pass the filter finds no row of the layout.
     expect((await found()).map((id) => nameOf.get(id))).toEqual([]);
@@ -583,7 +584,7 @@ describe.skipIf(target === undefined)("dietary note retention on migrated Postgr
 
     // Idempotent: a second pass finds nothing and writes nothing.
     expect(await removeLapsedPieceNotes(db, [lapsed.configId], false))
-      .toEqual({ layouts: 0, pieces: 0, revisions: 0, sheets: 0, actionLog: 0, opsTasks: 0 });
+      .toEqual({ layouts: 0, pieces: 0, revisions: 0, sheets: 0, actionLog: 0, opsTasks: 0, failed: 0, failedStates: [] });
     expect(await loggedRows(ids)).toEqual(after);
     expect(await auditRows(lapsed.configId)).toHaveLength(1);
   });
@@ -650,5 +651,260 @@ describe.skipIf(target === undefined)("dietary note retention on migrated Postgr
     const again = await stored(f);
     expect(again.config.metadata).toEqual(metadataWith(""));
     expect(again.sheet).toEqual(after.sheet);
+  });
+
+  // -------------------------------------------------------------------------
+  // A layout whose rewrite fails, and a layout read a batch at a time.
+  // -------------------------------------------------------------------------
+
+  /** Make the database itself refuse to rewrite the piece-note rows of one
+   *  layout's change history, with a message that quotes the row (as a
+   *  database's own message can). Returns what drops the refusal again. */
+  async function refuseLoggedRewrites(configurationId: string): Promise<() => Promise<void>> {
+    if (!/^[0-9a-f-]{36}$/u.test(configurationId)) throw new Error("not a layout id");
+    const name = `retention_refuse_${configurationId.replaceAll("-", "_")}`;
+    await pool.query(`create function ${name}() returns trigger language plpgsql as $$
+      begin raise exception 'SECRET-REFUSED %', old.payload::text using errcode = 'P0001'; end $$`);
+    await pool.query(`create trigger ${name} before update on action_log for each row
+      when (old.configuration_id = '${configurationId}' and old.intent like 'object.%') execute function ${name}()`);
+    return async () => {
+      await pool.query(`drop trigger if exists ${name} on action_log`);
+      await pool.query(`drop function if exists ${name}()`);
+    };
+  }
+
+  /** A layout's allergy note in its change history, as an Event details save logs it. */
+  async function loggedAllergyNote(f: { configId: string }, note: string): Promise<string> {
+    const row = logRow(f.configId, { intent: "event.details.update", payload: metadataWith(note), inverse: metadataWith("") }, "event-details");
+    await db.insert(schema.actionLog).values(row);
+    return row.id;
+  }
+
+  it("lets a layout whose piece notes cannot be rewritten fail alone: the others' notes and every allergy note still go", async () => {
+    const three: { f: Awaited<ReturnType<typeof layout>>; copies: Awaited<ReturnType<typeof pieceNotes>>; allergyLogId: string }[] = [];
+    for (const n of [1, 2, 3]) {
+      const f = await layout({ events: [daysBefore(DIETARY_NOTE_DAYS_AFTER_EVENT + n)] });
+      three.push({ f, copies: await pieceNotes(f, `SECRET-LONE seat ${String(n)}`), allergyLogId: await loggedAllergyNote(f, `SECRET-LONE allergy ${String(n)}`) });
+    }
+    const [first, failing, last] = three;
+    if (first === undefined || failing === undefined || last === undefined) throw new Error("fixtures missing");
+    const before = await pieceCopies(failing.f, failing.copies);
+
+    const drop = await refuseLoggedRewrites(failing.f.configId);
+    const ran: { pass: Awaited<ReturnType<typeof removeLapsedDietaryNotes>> | null } = { pass: null };
+    try {
+      ran.pass = await removeLapsedDietaryNotes(db, { now: NOW });
+    } finally {
+      await drop();
+    }
+    const pass = ran.pass;
+    if (pass === null) throw new Error("the pass returned nothing");
+
+    // One layout failed, said by its SQLSTATE and nothing else.
+    expect({ failed: pass.pieceNotes.failed, failedStates: pass.pieceNotes.failedStates }).toEqual({ failed: 1, failedStates: ["P0001"] });
+    expect(JSON.stringify(pass)).not.toMatch(/SECRET|[0-9a-f]{8}-[0-9a-f]{4}-/u);
+    // The other layouts' piece notes went; the failing layout is exactly as it was.
+    for (const { f, copies } of [first, last]) {
+      expect(JSON.stringify(await pieceCopies(f, copies))).not.toContain("SECRET-LONE seat");
+    }
+    expect(await pieceCopies(failing.f, failing.copies)).toEqual(before);
+    // The allergy note went from every lapsed layout, sheet and logged change, the failing layout's included.
+    for (const { f, allergyLogId } of three) {
+      const { config, sheet } = await stored(f);
+      expect(config.metadata).toEqual(metadataWith(""));
+      expect(sheet.payload).toEqual(metadataWith(""));
+      expect(JSON.stringify(await loggedRows([allergyLogId]))).not.toContain("SECRET-LONE allergy");
+    }
+    // Staff can find the layout: one audit row with its SQLSTATE and nothing else.
+    const failedRows = (await auditRows(failing.f.configId)).filter((row) => row.action === "retention.piece_notes_failed");
+    expect(failedRows.map((row) => row.metadata)).toEqual([{ sqlState: "P0001" }]);
+
+    // The next night, with the refusal gone, the failing layout's notes go too.
+    const again = await removeLapsedDietaryNotes(db, { now: NOW });
+    expect(again.pieceNotes.failed).toBe(0);
+    expect(JSON.stringify(await pieceCopies(failing.f, failing.copies))).not.toContain("SECRET-LONE seat");
+    expect((await auditRows(failing.f.configId)).map((row) => row.action).sort())
+      .toEqual(["retention.piece_notes_failed", "retention.piece_notes_removed"]);
+  });
+
+  it("ends the scheduled clean-up as a failure after every pass, logging the failing layout's SQLSTATE and nothing that names it", async () => {
+    // The scheduled job runs at the real time, so these layouts lapse by the real date.
+    const realDaysBefore = (days: number): Date => new Date(Date.now() - days * DAY_MS);
+    const kept = await layout({ events: [realDaysBefore(DIETARY_NOTE_DAYS_AFTER_EVENT + 2)] });
+    const failing = await layout({ events: [realDaysBefore(DIETARY_NOTE_DAYS_AFTER_EVENT + 3)] });
+    const keptCopies = await pieceNotes(kept, "SECRET-NIGHT seat 1");
+    await pieceNotes(failing, "SECRET-NIGHT seat 2");
+
+    const drop = await refuseLoggedRewrites(failing.configId);
+    const lines: string[] = [];
+    const outcome: { failure: unknown } = { failure: null };
+    try {
+      await runScheduledCleanup(db, (line) => { lines.push(line); });
+    } catch (error) {
+      outcome.failure = error;
+    } finally {
+      await drop();
+    }
+
+    expect(lines).toContain("[cleanup] 1 layout(s) failed their piece-note removal (SQLSTATE P0001); the next night tries them again");
+    // Every pass after the note pass still ran, and the night still failed.
+    for (const later of ["remembered allergy note", "24-month", "supplier arrival", "engagement event", "web vital sample"]) {
+      expect(lines.some((line) => line.includes(later)), later).toBe(true);
+    }
+    expect(outcome.failure).not.toBeNull();
+    // Counts and the SQLSTATE only: no id, no note, no database message.
+    expect(`${lines.join("\n")}\n${describeFailure(outcome.failure)}`).not.toMatch(/SECRET|[0-9a-f]{8}-[0-9a-f]{4}-/u);
+    // And the work around the failing layout was done.
+    expect(JSON.stringify(await pieceCopies(kept, keptCopies))).not.toContain("SECRET-NIGHT");
+    expect((await stored(failing)).config.metadata).toEqual(metadataWith(""));
+  });
+
+  /** `count` rows holding a piece's note in each of a layout's tables (pieces,
+   *  saved revisions, issued sheets, logged changes, setup tasks), and, first
+   *  in their order, one revision and one sheet the filter finds and the
+   *  rewriter leaves as they are. */
+  async function manyPieceNotes(f: { configId: string; sheetId: string }, count: number, note: string): Promise<void> {
+    const assetId = randomUUID();
+    await db.insert(schema.assetDefinitions).values({ id: assetId, name: "TEST ONLY round", category: "table", widthM: "1.8", depthM: "1.8", heightM: "0.75" });
+    const pieces = await db.insert(schema.placedObjects).values(Array.from({ length: count }, (_, n) => ({
+      configurationId: f.configId, assetDefinitionId: assetId, positionX: String(n), positionY: "0", positionZ: "1",
+      coordinateWriteToken: randomUUID(), metadata: { notes: `${note} ${String(n)}`, displayLabel: `Table ${String(n)}` },
+    }))).returning({ id: schema.placedObjects.id });
+    const objects = pieces.map((piece, n) => ({ id: piece.id, metadata: { notes: `${note} ${String(n)}`, displayLabel: `Table ${String(n)}` } }));
+    await db.insert(schema.configurationLayoutRevisions).values([
+      { configurationId: f.configId, revision: 1, source: "authenticated_batch", payload: { objects: { metadata: { notes: "STUCK" } } } },
+      ...Array.from({ length: count }, (_, n) => ({ configurationId: f.configId, revision: n + 2, source: "authenticated_batch", payload: { objects } })),
+    ]);
+    await db.insert(schema.configurationSheetSnapshots).values([
+      { configurationId: f.configId, version: 2, sourceHash: "d".repeat(64), payload: { floorPlan: { objects: [{ objectId: "", label: "Table", note: "" }] } } },
+      ...Array.from({ length: count }, (_, n) => ({ configurationId: f.configId, version: n + 3, sourceHash: "c".repeat(64),
+        payload: { floorPlan: { objects: [{ objectId: pieces[n]?.id ?? "", label: `Table ${String(n)}`, note: `${note} ${String(n)}` }] } } })),
+    ]);
+    await db.insert(schema.actionLog).values(Array.from({ length: count }, (_, n) => logRow(f.configId, recordedObjectActions(`${note} ${String(n)}`).deleted)));
+    const [pack] = await db.insert(schema.handoffPacks).values({ configId: f.configId, snapshotId: f.sheetId, snapshotHash: "a".repeat(64),
+      sourceLabel: "TEST ONLY", summary: "TEST ONLY pack" }).returning({ id: schema.handoffPacks.id });
+    if (pack === undefined) throw new Error("pack fixture missing");
+    await db.insert(schema.opsTasks).values(Array.from({ length: count }, (_, n) => ({ handoffPackId: pack.id, kind: "setup", title: `Set table ${String(n)}`,
+      detail: `Place in Main during Setup. Notes: ${note} ${String(n)}` })));
+  }
+
+  /** Everything a layout holds in the pass's tables, as stored. */
+  async function layoutRows(configurationId: string) {
+    const packs = db.select({ id: schema.handoffPacks.id }).from(schema.handoffPacks).where(eq(schema.handoffPacks.configId, configurationId));
+    return {
+      pieces: await db.select().from(schema.placedObjects).where(eq(schema.placedObjects.configurationId, configurationId)),
+      revisions: await db.select().from(schema.configurationLayoutRevisions).where(eq(schema.configurationLayoutRevisions.configurationId, configurationId)),
+      sheets: await db.select().from(schema.configurationSheetSnapshots).where(eq(schema.configurationSheetSnapshots.configurationId, configurationId)),
+      logged: await db.select().from(schema.actionLog).where(eq(schema.actionLog.configurationId, configurationId)),
+      tasks: await db.select().from(schema.opsTasks).where(inArray(schema.opsTasks.handoffPackId, packs)),
+    };
+  }
+
+  const PASS_TABLES = new Set(["placed_objects", "configuration_layout_revisions", "configuration_sheet_snapshots", "action_log", "ops_tasks"]);
+
+  /** A pool that records, for every select on the pass's tables, how many
+   *  rows the driver handed back: the bound measured where the rows arrive.
+   *  It stops a pass that keeps reading (a cursor that does not move). */
+  function watchedPool(reads: { table: string; rows: number }[]): Pool {
+    if (target === undefined) throw new Error("Explicit test database required");
+    const watched = new Pool({ connectionString: target, application_name: APP_NAME, max: 2,
+      options: "-c statement_timeout=10000 -c lock_timeout=8000" });
+    watched.on("connect", (client) => {
+      const query: unknown = Reflect.get(client, "query");
+      if (typeof query !== "function") throw new Error("no query method");
+      Object.defineProperty(client, "query", {
+        value: (...args: unknown[]): unknown => {
+          const answer: unknown = Reflect.apply(query, client, args);
+          const config = args[0];
+          const text = typeof config === "string" ? config
+            : typeof config === "object" && config !== null && "text" in config && typeof config.text === "string" ? config.text : "";
+          const table = /^select .*? from "([a-z_]+)"/su.exec(text)?.[1];
+          if (table === undefined || !PASS_TABLES.has(table) || !(answer instanceof Promise)) return answer;
+          return answer.then((result: unknown) => {
+            const rows = typeof result === "object" && result !== null && "rows" in result && Array.isArray(result.rows) ? result.rows.length : 0;
+            reads.push({ table, rows });
+            if (reads.length > 1000) throw new Error("the pass kept reading");
+            return result;
+          });
+        },
+      });
+    });
+    return watched;
+  }
+
+  it("reads a large layout a batch at a time, and counts and records it as an unbatched pass does", async () => {
+    const BATCH = 5;
+    const ROWS = 12;
+    const big = await layout({ events: [daysBefore(DIETARY_NOTE_DAYS_AFTER_EVENT + 1)] });
+    const twin = await layout({ events: [daysBefore(DIETARY_NOTE_DAYS_AFTER_EVENT + 1)] });
+    await manyPieceNotes(big, ROWS, "SECRET-BULK");
+    await manyPieceNotes(twin, ROWS, "SECRET-BULK");
+
+    const reads: { table: string; rows: number }[] = [];
+    const watched = watchedPool(reads);
+    const results: Record<string, unknown> = {};
+    try {
+      const through = drizzle(watched, { schema });
+      results["rehearsal"] = await removeLapsedPieceNotes(through, [big.configId], true, { batch: BATCH });
+      results["pass"] = await removeLapsedPieceNotes(through, [big.configId], false, { batch: BATCH });
+    } finally {
+      await watched.end();
+    }
+    results["unbatched"] = await removeLapsedPieceNotes(db, [twin.configId], false, { batch: 10_000 });
+
+    // No read of the pass's tables handed back more than a batch, and full batches were read.
+    expect(reads.filter((read) => read.rows > BATCH)).toEqual([]);
+    expect(Math.max(...reads.map((read) => read.rows))).toBe(BATCH);
+    // The rehearsal, the batched pass and the unbatched one agree.
+    const all = { layouts: 1, pieces: ROWS, revisions: ROWS, sheets: ROWS, actionLog: ROWS, opsTasks: ROWS, failed: 0, failedStates: [] };
+    expect(results).toEqual({ rehearsal: all, pass: all, unbatched: all });
+    const audit = async (configurationId: string) => (await auditRows(configurationId)).map((row) => [row.action, row.metadata]);
+    expect(await audit(big.configId)).toEqual(await audit(twin.configId));
+    expect(await audit(big.configId)).toEqual([["retention.piece_notes_removed", { pieces: ROWS, revisions: ROWS, sheets: ROWS, actionLog: ROWS, opsTasks: ROWS }]]);
+    // Everything went; the two rows the rewriter leaves are as they were.
+    const left = JSON.stringify(await layoutRows(big.configId));
+    expect(left).not.toContain("SECRET-BULK");
+    expect(left).toContain("STUCK");
+  });
+
+  it("rewrites and counts a large layout's logged notes once when two batched passes run at once", async () => {
+    const BATCH = 5;
+    const lapsed = await layout({ events: [daysBefore(DIETARY_NOTE_DAYS_AFTER_EVENT + 1)] });
+    const rows = Array.from({ length: 12 }, (_, n) => logRow(lapsed.configId, recordedObjectActions(`SECRET-TWICE-BIG ${String(n)}`).deleted));
+    await db.insert(schema.actionLog).values(rows);
+    const ids = rows.map((row) => row.id);
+
+    const reads: { table: string; rows: number }[] = [];
+    const watched = watchedPool(reads);
+    const through = drizzle(watched, { schema });
+    // A third connection holds the rows, so both passes are under way and
+    // waiting on them before either can finish: they overlap.
+    const gate = await pool.connect();
+    const passes: Promise<unknown>[] = [];
+    try {
+      await gate.query("begin");
+      await gate.query("select id from action_log where configuration_id = $1 for update", [lapsed.configId]);
+      const both = Promise.all([
+        removeLapsedPieceNotes(through, [lapsed.configId], false, { batch: BATCH }),
+        removeLapsedPieceNotes(through, [lapsed.configId], false, { batch: BATCH }),
+      ]);
+      passes.push(both);
+      await lockWaits(2);
+      await gate.query("commit");
+      const [first, second] = await both;
+      expect(first.actionLog + second.actionLog).toBe(rows.length);
+      expect(first.layouts + second.layouts).toBe(1);
+    } finally {
+      await gate.query("rollback").catch(() => undefined);
+      gate.release();
+      await Promise.allSettled(passes);
+      await watched.end();
+    }
+
+    expect(reads.filter((read) => read.table === "action_log" && read.rows > BATCH)).toEqual([]);
+    expect(Math.max(...reads.filter((read) => read.table === "action_log").map((read) => read.rows))).toBe(BATCH);
+    expect((await auditRows(lapsed.configId)).map((row) => row.metadata))
+      .toEqual([{ pieces: 0, revisions: 0, sheets: 0, actionLog: rows.length, opsTasks: 0 }]);
+    expect(JSON.stringify(await loggedRows(ids))).not.toContain("SECRET-TWICE-BIG");
   });
 });

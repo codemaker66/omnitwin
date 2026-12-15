@@ -11,7 +11,7 @@ import {
 import type { Database } from "../db/client.js";
 import { outerColumn } from "../utils/outer-column.js";
 import { sqlStateOf } from "./dietary-memory.js";
-import { NO_PIECE_NOTES, pieceNotesHeld, removeLapsedPieceNotes, type PieceNoteCounts } from "./piece-note-retention.js";
+import { NO_PIECE_NOTE_PASS, pieceNotesHeld, removeLapsedPieceNotes, type PieceNotePass } from "./piece-note-retention.js";
 
 // ---------------------------------------------------------------------------
 // Retention for guests' allergy notes (fix-first item 18).
@@ -90,8 +90,10 @@ export interface DietaryRetentionResult {
   readonly sheets: number;
   /** Action log entries whose copy was (or would be) removed. */
   readonly actionLog: number;
-  /** Planners' notes on single pieces, by where they were copied. */
-  readonly pieceNotes: PieceNoteCounts;
+  /** Planners' notes on single pieces, by where they were copied, and the
+   *  layouts whose removal failed (each rolled back alone, tried again the
+   *  next night). */
+  readonly pieceNotes: PieceNotePass;
 }
 
 type NoteColumn =
@@ -209,7 +211,10 @@ async function removeLapsed(db: Database, options: DietaryRetentionOptions): Pro
   };
   // Every logged copy, whatever its layout's dates.
   const logged = or(hasNote(actionLog.payload), hasNote(actionLog.inverse));
-  const pieceNotes = ids.length === 0 ? NO_PIECE_NOTES : await removeLapsedPieceNotes(db, ids, dryRun);
+  // A layout whose piece notes cannot be removed fails alone and is counted
+  // (removeLapsedPieceNotes never throws for one), so the allergy note below
+  // still goes from every lapsed layout, sheet and logged change.
+  const pieceNotes = ids.length === 0 ? NO_PIECE_NOTE_PASS : await removeLapsedPieceNotes(db, ids, dryRun);
 
   if (dryRun) {
     const layouts = lapsed === null ? [] : await db.select({ id: configurations.id }).from(configurations).where(lapsed.layouts);
