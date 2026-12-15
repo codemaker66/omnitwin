@@ -45,22 +45,24 @@ vi.mock("../../../../api/events.js", () => ({ moveEventPhases: moveMock }));
 const MIN = 60_000;
 const EVENT = "00000000-0000-4000-8000-0000000000e1";
 const ROOM = "00000000-0000-4000-8000-0000000000a1";
+const BOOKING = "00000000-0000-4000-8000-0000000000b1";
 const OTHER_ROOM = "00000000-0000-4000-8000-0000000000a2";
 /** December: the venue's clock is UTC, so these read as the planner shows them. */
 const at = (clock: string): string => `2026-12-09T${clock}:00.000Z`;
 
 interface Slot {
   readonly label: string;
+  readonly spaceId: string;
   readonly startMs: number;
   readonly endMs: number;
 }
 
 /** An evening booking (18:30 to 23:30), and the same booking cut short. */
-const SLOT: Slot = { label: "18:30 to 23:30", startMs: Date.parse(at("18:30")), endMs: Date.parse(at("23:30")) };
+const SLOT: Slot = { label: "18:30 to 23:30", spaceId: ROOM, startMs: Date.parse(at("18:30")), endMs: Date.parse(at("23:30")) };
 const SLOTS: readonly Slot[] = [
   SLOT,
-  { label: "cut to 18:30 to 21:30", startMs: Date.parse(at("18:30")), endMs: Date.parse(at("21:30")) },
-  { label: "cut to 18:30 to 20:30", startMs: Date.parse(at("18:30")), endMs: Date.parse(at("20:30")) },
+  { label: "cut to 18:30 to 21:30", spaceId: ROOM, startMs: Date.parse(at("18:30")), endMs: Date.parse(at("21:30")) },
+  { label: "cut to 18:30 to 20:30", spaceId: ROOM, startMs: Date.parse(at("18:30")), endMs: Date.parse(at("20:30")) },
 ];
 
 function uuid(n: number): string {
@@ -139,9 +141,21 @@ beforeEach(() => {
   }));
 });
 
+/** The booking the markers were planned on, as the request names it. */
+function bookingOf(slot: Slot): EventPhaseMove["booking"] {
+  return { id: BOOKING, startsAt: new Date(slot.startMs).toISOString(), endsAt: new Date(slot.endMs).toISOString(), spaceId: slot.spaceId };
+}
+
+/** The one request a plan is sent as; every plan here makes one phase at most. */
+function moveOf(writes: readonly RibbonPhaseWrite[], phases: readonly EventPhase[], slot: Slot): EventPhaseMove {
+  const move = ribbonPhaseMove(writes, phases, bookingOf(slot));
+  if (move === null) throw new Error("a plan one request cannot carry whole");
+  return move;
+}
+
 /** The ribbon's whole save of one plan, against the server. */
-function save(writes: readonly RibbonPhaseWrite[], phases: readonly EventPhase[]) {
-  return saveRibbonMove(EVENT, ribbonPhaseMove(writes, phases, ROOM), 5_000);
+function save(writes: readonly RibbonPhaseWrite[], phases: readonly EventPhase[], slot: Slot) {
+  return saveRibbonMove(EVENT, moveOf(writes, phases, slot), 5_000);
 }
 
 // --- the event shapes --------------------------------------------------------
@@ -228,7 +242,11 @@ function eventShapes(): readonly EventShape[] {
 }
 
 /** The rule, written out apart from the code: a timed phase is the booking's
- *  when it is in this room or in none and shares some time with the booking. */
+ *  (shown, and written by its markers) when it is in this room or in none and
+ *  shares some time with the booking. One in this room or in none that does
+ *  not is written by its own marker, not shown, when it carries a key (one per
+ *  event, so it can never be made again; the event has no other booking here
+ *  to hold it), and kept when it is the key-less Setup. */
 function targetOf(shape: EventShape, key: RibbonHandleKey, slot: Slot): Target {
   const placement = shape.placements[key];
   const id = key === "setup" ? SETUP_ID : shape.phases.find((phase) => phase.templateKey === key)?.id ?? "";
@@ -237,7 +255,8 @@ function targetOf(shape: EventShape, key: RibbonHandleKey, slot: Slot): Target {
   if (placement.startsAt === null) return { phaseId: id, timed: false };
   const startMs = Date.parse(placement.startsAt);
   const endMs = startMs + placement.durationMinutes * MIN;
-  return startMs < slot.endMs && endMs > slot.startMs ? { phaseId: id, timed: true } : "kept";
+  if (startMs < slot.endMs && endMs > slot.startMs) return { phaseId: id, timed: true };
+  return key === "setup" ? "kept" : { phaseId: id, timed: false };
 }
 
 /** The markers that stand on saved times, which nothing but their own move may shift. */
@@ -312,7 +331,7 @@ interface Case {
 
 function* cases(steps: readonly { readonly minutes: number; readonly fine: boolean }[] = STEPS): Generator<Case> {
   for (const shape of eventShapes()) {
-    const inputs = phaseInputsFor(shape.phases, ROOM);
+    const inputs = phaseInputsFor(shape.phases);
     for (const slot of SLOTS) {
       const before = deriveRibbonHandles(slot, inputs);
       for (const marker of INNER) {
@@ -377,7 +396,7 @@ describe("the ribbon's save as a plan, on every event shape its markers meet", (
   it("a saved phase the booking shares time with stands on the markers at its saved edges inside the booking, never squeezed for a default", () => {
     const violations: string[] = [];
     for (const shape of eventShapes()) {
-      const inputs = phaseInputsFor(shape.phases, ROOM);
+      const inputs = phaseInputsFor(shape.phases);
       for (const slot of SLOTS) {
         const shown = deriveRibbonHandles(slot, inputs);
         const clip = (ms: number): number => Math.min(Math.max(ms, slot.startMs), slot.endMs);
@@ -407,7 +426,10 @@ describe("the ribbon's save as a plan, on every event shape its markers meet", (
     const violations: string[] = [];
     for (const one of cases()) {
       const expected: string[] = [];
-      for (const key of BOUNDED[one.marker] ?? []) {
+      // Doors is the time guests arrive: a Doors move that cannot set the
+      // event's arrival (kept: another room) saves nothing, its Setup included.
+      const doorsWithoutArrival = one.marker === "doors" && targetOf(one.shape, "arrival", one.slot) === "kept";
+      for (const key of doorsWithoutArrival ? [] : BOUNDED[one.marker] ?? []) {
         const span = spanOf(one.after, key);
         if (sameSpan(spanOf(one.before, key), span)) continue;
         // Markers left crossed describe no span: nothing to write.
@@ -435,7 +457,7 @@ describe("the ribbon's save as a plan, on every event shape its markers meet", (
       if (one.writes.length === 0) continue;
       stored = [...one.shape.phases];
       createdCount = 0;
-      const outcome = await save(one.writes, one.shape.phases);
+      const outcome = await save(one.writes, one.shape.phases, one.slot);
       if (outcome.kind !== "saved") {
         violations.push(`${one.where}: the server answered ${outcome.kind}`);
         continue;
@@ -451,7 +473,7 @@ describe("the ribbon's save as a plan, on every event shape its markers meet", (
         const now = stored.find((candidate) => candidate.id === phase.id);
         if (JSON.stringify(now) !== JSON.stringify(phase)) violations.push(`${one.where}: ${phase.name} changed without being moved`);
       }
-      const shown = deriveRibbonHandles(one.slot, phaseInputsFor(stored, ROOM));
+      const shown = deriveRibbonHandles(one.slot, phaseInputsFor(stored));
       for (const write of one.writes) {
         if (!sameSpan(spanOf(shown, write.templateKey), spanOf(one.after, write.templateKey))) {
           violations.push(`${one.where}: after saving, ${write.templateKey} shows ${spanOf(shown, write.templateKey).map(clock).join("-")}`);
@@ -466,7 +488,7 @@ describe("the ribbon's save as a plan, on every event shape its markers meet", (
           violations.push(`${one.where}: after saving, ${marker} reads ${clock(markerMs(shown, marker))}, left at ${clock(markerMs(one.after, marker))}`);
         }
       }
-      const again = ribbonPhaseWrites(shown, phaseInputsFor(stored, ROOM), one.slot);
+      const again = ribbonPhaseWrites(shown, phaseInputsFor(stored), one.slot);
       if (again.length > 0) violations.push(`${one.where}: planning again with no movement gives ${again.map(describeWrite).join(", ")}`);
     }
     expect(report(violations)).toEqual([]);
@@ -477,17 +499,17 @@ describe("the ribbon's save as a plan, on every event shape its markers meet", (
     const steps = [{ minutes: -15, fine: false }, { minutes: 60, fine: false }];
     for (const one of cases(steps)) {
       if (one.writes.length === 0) continue;
-      const move = ribbonPhaseMove(one.writes, one.shape.phases, ROOM);
+      const move = moveOf(one.writes, one.shape.phases, one.slot);
       stored = [...one.shape.phases];
       createdCount = 0;
-      const written = await save(one.writes, one.shape.phases);
+      const written = await save(one.writes, one.shape.phases, one.slot);
       const whole = written.kind === "saved" ? written.phases : [];
       for (const lost of ["refuse", "lose"] as const) {
         const where = `${one.where}, answer ${lost === "refuse" ? "refused unwritten" : "lost after writing"}`;
         stored = [...one.shape.phases];
         createdCount = 0;
         answering = lost;
-        const outcome = await save(one.writes, one.shape.phases);
+        const outcome = await save(one.writes, one.shape.phases, one.slot);
         answering = "write";
         if (outcome.kind !== "unanswered") violations.push(`${where}: the save was ${outcome.kind}`);
         const landed = ribbonMoveLanded(move, stored, one.shape.phases);
@@ -496,7 +518,7 @@ describe("the ribbon's save as a plan, on every event shape its markers meet", (
         if (JSON.stringify(stored) !== JSON.stringify(expected)) violations.push(`${where}: the event is neither as it began nor as the whole move`);
         if (lost === "lose") {
           // The person's copy is from before the save: the same save again must not write twice.
-          const again = await save(one.writes, one.shape.phases);
+          const again = await save(one.writes, one.shape.phases, one.slot);
           if (again.kind !== "changed") violations.push(`${where}: sent again, the save was ${again.kind}`);
           if (JSON.stringify(stored) !== JSON.stringify(whole)) violations.push(`${where}: sent again, the event changed`);
         }
@@ -523,7 +545,7 @@ describe("a dinner with its Setup saved hours before the booking, step by step",
     const setupBefore = stored.find((phase) => phase.id === SETUP_ID);
 
     let phases: readonly EventPhase[] = stored;
-    let handles = deriveRibbonHandles(SLOT, phaseInputsFor(phases, ROOM));
+    let handles = deriveRibbonHandles(SLOT, phaseInputsFor(phases));
     expect(handles).toEqual({
       setupStartMs: Date.parse(at("18:30")),
       doorsMs: Date.parse(at("19:30")),
@@ -532,21 +554,21 @@ describe("a dinner with its Setup saved hours before the booking, step by step",
       endMs: Date.parse(at("23:30")),
     });
 
-    const doors = ribbonPhaseWrites(moveRibbonHandle(handles, "doors", Date.parse(at("19:15"))), phaseInputsFor(phases, ROOM), SLOT);
+    const doors = ribbonPhaseWrites(moveRibbonHandle(handles, "doors", Date.parse(at("19:15"))), phaseInputsFor(phases), SLOT);
     expect(doors.map(describeWrite)).toEqual(["update arrival (01) 19:15 +45m"]);
-    const first = await save(doors, phases);
+    const first = await save(doors, phases, SLOT);
     if (first.kind !== "saved") throw new Error(`Doors was ${first.kind}`);
     phases = first.phases;
 
-    handles = deriveRibbonHandles(SLOT, phaseInputsFor(phases, ROOM));
-    const clearDown = ribbonPhaseWrites(moveRibbonHandle(handles, "clear-down", Date.parse(at("22:45"))), phaseInputsFor(phases, ROOM), SLOT);
+    handles = deriveRibbonHandles(SLOT, phaseInputsFor(phases));
+    const clearDown = ribbonPhaseWrites(moveRibbonHandle(handles, "clear-down", Date.parse(at("22:45"))), phaseInputsFor(phases), SLOT);
     expect(clearDown.map(describeWrite)).toEqual(["update breakdown (08) 22:45 +45m"]);
-    const second = await save(clearDown, phases);
+    const second = await save(clearDown, phases, SLOT);
     if (second.kind !== "saved") throw new Error(`Clear-down was ${second.kind}`);
     phases = second.phases;
 
-    handles = deriveRibbonHandles(SLOT, phaseInputsFor(phases, ROOM));
-    expect(ribbonPhaseWrites(handles, phaseInputsFor(phases, ROOM), SLOT)).toEqual([]);
+    handles = deriveRibbonHandles(SLOT, phaseInputsFor(phases));
+    expect(ribbonPhaseWrites(handles, phaseInputsFor(phases), SLOT)).toEqual([]);
     expect(moveMock.mock.calls.map((call: unknown[]) => (call[1] as EventPhaseMove).create)).toEqual([undefined, undefined]);
     expect(stored).toHaveLength(9);
     expect(stored.find((phase) => phase.id === SETUP_ID)).toEqual(setupBefore);
@@ -561,11 +583,112 @@ describe("a dinner with its Setup saved hours before the booking, step by step",
 
   it("then the booking's end is pulled in to 23:00: the saved clear-down still stands at 22:45, and its own marker moves it within the booking", () => {
     stored = dinnerEvent().map((phase) => (phase.templateKey === "breakdown" ? { ...phase, spaceId: ROOM, startsAt: at("22:45"), durationMinutes: 45 } : phase));
-    const cut = { startMs: SLOT.startMs, endMs: Date.parse(at("23:00")) };
-    const handles = deriveRibbonHandles(cut, phaseInputsFor(stored, ROOM));
+    const cut = { spaceId: ROOM, startMs: SLOT.startMs, endMs: Date.parse(at("23:00")) };
+    const handles = deriveRibbonHandles(cut, phaseInputsFor(stored));
     expect(clock(handles.clearDownMs)).toBe("22:45");
-    expect(ribbonPhaseWrites(handles, phaseInputsFor(stored, ROOM), cut)).toEqual([]);
-    const later = ribbonPhaseWrites(moveRibbonHandle(handles, "clear-down", Date.parse(at("22:50")), { fine: true }), phaseInputsFor(stored, ROOM), cut);
+    expect(ribbonPhaseWrites(handles, phaseInputsFor(stored), cut)).toEqual([]);
+    const later = ribbonPhaseWrites(moveRibbonHandle(handles, "clear-down", Date.parse(at("22:50")), { fine: true }), phaseInputsFor(stored), cut);
     expect(later.map(describeWrite)).toEqual(["update breakdown (08) 22:50 +10m"]);
+  });
+});
+
+describe("Doors when the event's arrival cannot be written from this booking", () => {
+  // Doors is the time guests arrive: a Doors move that cannot set the arrival
+  // saves nothing, not a Setup on its own. The event has two dinners in the
+  // Grand Hall on two days, and its one arrival was saved on the first.
+  const firstDay: Slot = { label: "first day", spaceId: ROOM, startMs: Date.parse(at("18:30")), endMs: Date.parse(at("23:30")) };
+  const secondDay: Slot = { label: "second day", spaceId: ROOM, startMs: firstDay.startMs + 24 * 60 * MIN, endMs: firstDay.endMs + 24 * 60 * MIN };
+  const heldOnTheFirstDay = [{ spaceId: ROOM, startMs: firstDay.startMs, endMs: firstDay.endMs }];
+  function withArrival(spaceId: string, setup: EventPhase | null): EventPhase[] {
+    const phases = defaultPhases().map((phase) => (phase.templateKey === "arrival" ? { ...phase, spaceId, startsAt: at("19:00"), durationMinutes: 30 } : phase));
+    return setup === null ? phases : [...phases, setup];
+  }
+  /** The second day's Doors moved a quarter hour earlier than where the markers show it. */
+  function doorsEarlier(phases: readonly EventPhase[], others: readonly { spaceId: string; startMs: number; endMs: number }[]): readonly RibbonPhaseWrite[] {
+    const inputs = phaseInputsFor(phases);
+    const handles = deriveRibbonHandles(secondDay, inputs);
+    return ribbonPhaseWrites(moveRibbonHandle(handles, "doors", handles.doorsMs - 15 * MIN), inputs, secondDay, others);
+  }
+
+  it("with no Setup on the event, plans nothing when the first day's booking holds the arrival", () => {
+    expect(doorsEarlier(withArrival(ROOM, null), heldOnTheFirstDay)).toEqual([]);
+  });
+
+  it("with a Setup that has no time, plans nothing when the first day's booking holds the arrival, and leaves the Setup untimed", () => {
+    const untimedSetup = row({ id: SETUP_ID, name: "Setup", sortOrder: 8, spaceId: null, startsAt: null, durationMinutes: 60 });
+    expect(doorsEarlier(withArrival(ROOM, untimedSetup), heldOnTheFirstDay)).toEqual([]);
+  });
+
+  it("with the arrival in another room, plans nothing", () => {
+    expect(doorsEarlier(withArrival(OTHER_ROOM, null), [])).toEqual([]);
+  });
+});
+
+describe("a phase left behind by its booking", () => {
+  // The dinner's Clear-down was saved 22:45 to 23:30 in the Grand Hall; then
+  // its booking's end was pulled in to 22:30, so the Clear-down lies wholly
+  // after it.
+  const cut: Slot = { label: "cut to 18:30 to 22:30", spaceId: ROOM, startMs: Date.parse(at("18:30")), endMs: Date.parse(at("22:30")) };
+  function leftBehind(spaceId: string | null): EventPhase[] {
+    return defaultPhases().map((phase) => (phase.templateKey === "breakdown" ? { ...phase, spaceId, startsAt: at("22:45"), durationMinutes: 45 } : phase));
+  }
+  /** Clear-down moved a quarter hour earlier than where the markers show it. */
+  function clearDownEarlier(phases: readonly EventPhase[], others: readonly { spaceId: string; startMs: number; endMs: number }[] = []): readonly RibbonPhaseWrite[] {
+    const inputs = phaseInputsFor(phases);
+    const handles = deriveRibbonHandles(cut, inputs);
+    return ribbonPhaseWrites(moveRibbonHandle(handles, "clear-down", handles.clearDownMs - 15 * MIN), inputs, cut, others);
+  }
+
+  it("is not drawn, and its own marker writes it again, to the span the markers show: one write", async () => {
+    const phases = leftBehind(ROOM);
+    expect(clock(deriveRibbonHandles(cut, phaseInputsFor(phases)).clearDownMs)).toBe("21:30");
+    const writes = clearDownEarlier(phases);
+    expect(writes.map(describeWrite)).toEqual(["update breakdown (08) 21:15 +75m"]);
+    stored = [...phases];
+    createdCount = 0;
+    const outcome = await save(writes, phases, cut);
+    expect(outcome.kind).toBe("saved");
+    expect(stored.find((phase) => phase.templateKey === "breakdown")).toMatchObject({ spaceId: ROOM, startsAt: at("21:15"), durationMinutes: 75 });
+  });
+
+  it("is that booking's when another live booking of the event in the same room holds it: nothing is written", () => {
+    const later = { spaceId: ROOM, startMs: Date.parse(at("22:30")), endMs: Date.parse(at("23:45")) };
+    expect(clearDownEarlier(leftBehind(ROOM), [later])).toEqual([]);
+  });
+
+  it("is still this booking's to write when the event's other booking at that hour is in another room", () => {
+    const saloon = { spaceId: OTHER_ROOM, startMs: Date.parse(at("22:30")), endMs: Date.parse(at("23:45")) };
+    expect(clearDownEarlier(leftBehind(ROOM), [saloon]).map(describeWrite)).toEqual(["update breakdown (08) 21:15 +75m"]);
+  });
+
+  it("with a time and no room, left on the old day when its booking moved weeks away, is set again by its marker, in the booking's room", () => {
+    // The booking now stands four weeks later; the Clear-down kept its day, with no room.
+    const weeksLater: Slot = { label: "four weeks later", spaceId: ROOM, startMs: cut.startMs + 28 * 24 * 60 * MIN, endMs: cut.endMs + 28 * 24 * 60 * MIN };
+    const phases = leftBehind(null);
+    const inputs = phaseInputsFor(phases);
+    const handles = deriveRibbonHandles(weeksLater, inputs);
+    const writes = ribbonPhaseWrites(moveRibbonHandle(handles, "clear-down", handles.clearDownMs - 15 * MIN), inputs, weeksLater);
+    expect(writes.map((write) => [write.op, write.templateKey, write.phaseId?.slice(-2)])).toEqual([["update", "breakdown", "08"]]);
+    expect(moveOf(writes, phases, weeksLater).changes.map((change) => change.write.spaceId)).toEqual([ROOM]);
+  });
+
+  it("a Setup left outside the booking, and a keyed phase in another room, are kept: nothing is written over them", () => {
+    const setupBefore = [...defaultPhases(), row({ id: SETUP_ID, name: "Setup", sortOrder: 8, spaceId: ROOM, startsAt: at("14:00"), durationMinutes: 240 })];
+    const doorsWrites = (phases: readonly EventPhase[]): readonly string[] => {
+      const inputs = phaseInputsFor(phases);
+      const handles = deriveRibbonHandles(cut, inputs);
+      return ribbonPhaseWrites(moveRibbonHandle(handles, "doors", handles.doorsMs - 15 * MIN), inputs, cut).map((write) => `${write.op} ${write.templateKey}`);
+    };
+    expect(doorsWrites(setupBefore)).toEqual(["update arrival"]);
+    expect(clearDownEarlier(leftBehind(OTHER_ROOM))).toEqual([]);
+  });
+
+  it("an event with none of the three phases plans two to make, and the request carries neither rather than one", () => {
+    const bare = defaultPhases().filter((phase) => phase.templateKey !== "arrival" && phase.templateKey !== "breakdown");
+    const inputs = phaseInputsFor(bare);
+    const handles = deriveRibbonHandles(SLOT, inputs);
+    const writes = ribbonPhaseWrites(moveRibbonHandle(handles, "doors", handles.doorsMs - 15 * MIN), inputs, SLOT);
+    expect(writes.map((write) => `${write.op} ${write.templateKey}`)).toEqual(["create setup", "create arrival"]);
+    expect(ribbonPhaseMove(writes, bare, bookingOf(SLOT))).toBeNull();
   });
 });

@@ -1,12 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { EventPhase, EventPhaseMove } from "@omnitwin/types";
 import { ApiError } from "../../../../api/client.js";
-import { phaseInputsFor, ribbonMoveLanded, ribbonPhaseMove, saveRibbonMove } from "../when-ribbon-phases.js";
+import { phaseInputsFor, ribbonMoveLanded, ribbonMoveUnwritten, ribbonPhaseMove, saveRibbonMove } from "../when-ribbon-phases.js";
 
 // The phase handles' save (goal 19 S6): what the ribbon reads of the event's
-// phases, the one request a save sends (each phase it changes naming what this
-// copy held), how its answer is read, and whether a save that got no answer
-// landed, from the event as read again.
+// phases, the one request a save sends (naming the booking it was planned on,
+// and what this copy held of each phase it changes), how its answer is read,
+// and whether a save that got no answer landed, from the event as read again.
 
 const { moveMock } = vi.hoisted(() => ({ moveMock: vi.fn() }));
 vi.mock("../../../../api/events.js", () => ({ moveEventPhases: moveMock }));
@@ -15,6 +15,8 @@ const EVENT = "00000000-0000-4000-8000-0000000000e1";
 const ROOM = "00000000-0000-4000-8000-0000000000a1";
 const OTHER_ROOM = "00000000-0000-4000-8000-0000000000a2";
 const START = "2030-05-10T17:00:00.000Z";
+/** The booking the markers were planned on: 16:30 to 22:00 in the room. */
+const BOOKING = { id: "00000000-0000-4000-8000-0000000000c1", startsAt: "2030-05-10T16:30:00.000Z", endsAt: "2030-05-10T22:00:00.000Z", spaceId: ROOM };
 
 function phase(id: string, overrides: Partial<EventPhase> = {}): EventPhase {
   return {
@@ -31,6 +33,7 @@ const BREAKDOWN = phase("00000000-0000-4000-8000-0000000000b2", { templateKey: "
 
 /** Arrival timed 17:15 for 45 in the booking's room, and a Setup made 16:30 for 45. */
 const MOVE: EventPhaseMove = {
+  booking: BOOKING,
   changes: [{
     phaseId: ARRIVAL.id,
     before: { startsAt: null, durationMinutes: 30, spaceId: null },
@@ -44,30 +47,30 @@ beforeEach(() => {
 });
 
 describe("phaseInputsFor", () => {
-  it("reads every phase of the event: one with no time yet has no times, and one placed in another room says so", () => {
+  it("reads every phase of the event: one with no time yet has no times, and each keeps its room, or none", () => {
     const inputs = phaseInputsFor([
       phase("p1", { templateKey: "arrival", durationMinutes: 30 }),
       phase("p2", { spaceId: null, name: "Setup" }),
       phase("p3", { spaceId: OTHER_ROOM }),
       phase("p4", { templateKey: "breakdown", spaceId: null, startsAt: null }),
-    ], ROOM);
+    ]);
     expect(inputs).toEqual([
-      { id: "p1", templateKey: "arrival", name: "Phase", startsAt: START, endsAt: "2030-05-10T17:30:00.000Z", elsewhere: false },
-      { id: "p2", templateKey: null, name: "Setup", startsAt: START, endsAt: "2030-05-10T18:00:00.000Z", elsewhere: false },
-      { id: "p3", templateKey: null, name: "Phase", startsAt: START, endsAt: "2030-05-10T18:00:00.000Z", elsewhere: true },
-      { id: "p4", templateKey: "breakdown", name: "Phase", startsAt: null, endsAt: null, elsewhere: false },
+      { id: "p1", templateKey: "arrival", name: "Phase", spaceId: ROOM, startsAt: START, endsAt: "2030-05-10T17:30:00.000Z" },
+      { id: "p2", templateKey: null, name: "Setup", spaceId: null, startsAt: START, endsAt: "2030-05-10T18:00:00.000Z" },
+      { id: "p3", templateKey: null, name: "Phase", spaceId: OTHER_ROOM, startsAt: START, endsAt: "2030-05-10T18:00:00.000Z" },
+      { id: "p4", templateKey: "breakdown", name: "Phase", spaceId: null, startsAt: null, endsAt: null },
     ]);
   });
 });
 
 describe("ribbonPhaseMove: the one request a save sends", () => {
-  it("names what this copy held of each phase it changes, gives one with no room the booking's, writes a collapsed one to no length, and makes the Setup key-less", () => {
+  it("names the booking it was planned on and what this copy held of each phase it changes, gives one with no room the booking's, writes a collapsed one to no length, and makes the Setup key-less", () => {
     expect(ribbonPhaseMove([
       { op: "update", phaseId: ARRIVAL.id, templateKey: "arrival", name: "Arrival", startsAt: "2030-05-10T17:15:00.000Z", durationMinutes: 45 },
       { op: "delete", phaseId: BREAKDOWN.id, templateKey: "breakdown", name: "Clear-down", startsAt: "2030-05-10T22:00:00.000Z", durationMinutes: 0 },
-      { op: "update", phaseId: "p-gone", templateKey: "arrival", name: "Arrival", startsAt: START, durationMinutes: 30 },
       { op: "create", phaseId: null, templateKey: "setup", name: "Setup", startsAt: "2030-05-10T16:30:00.000Z", durationMinutes: 45 },
-    ], [ARRIVAL, BREAKDOWN], ROOM)).toEqual({
+    ], [ARRIVAL, BREAKDOWN], BOOKING)).toEqual({
+      booking: BOOKING,
       changes: [
         { phaseId: ARRIVAL.id, before: { startsAt: null, durationMinutes: 30, spaceId: null }, write: { startsAt: "2030-05-10T17:15:00.000Z", durationMinutes: 45, spaceId: ROOM } },
         { phaseId: BREAKDOWN.id, before: { startsAt: "2030-05-10T21:00:00.000Z", durationMinutes: 60, spaceId: ROOM }, write: { startsAt: "2030-05-10T22:00:00.000Z", durationMinutes: 0, spaceId: ROOM } },
@@ -79,7 +82,17 @@ describe("ribbonPhaseMove: the one request a save sends", () => {
   it("sends no phase to make when the move makes none", () => {
     expect(ribbonPhaseMove([
       { op: "update", phaseId: ARRIVAL.id, templateKey: "arrival", name: "Arrival", startsAt: START, durationMinutes: 30 },
-    ], [ARRIVAL], ROOM)).not.toHaveProperty("create");
+    ], [ARRIVAL], BOOKING)).not.toHaveProperty("create");
+  });
+
+  it("sends nothing of a plan it cannot send whole: two phases to make, or a phase this copy does not hold", () => {
+    const setup = { op: "create", phaseId: null, templateKey: "setup", name: "Setup", startsAt: "2030-05-10T16:30:00.000Z", durationMinutes: 45 } as const;
+    const arrival = { op: "create", phaseId: null, templateKey: "arrival", name: "Arrival", startsAt: "2030-05-10T17:15:00.000Z", durationMinutes: 45 } as const;
+    expect(ribbonPhaseMove([setup, arrival], [BREAKDOWN], BOOKING)).toBeNull();
+    expect(ribbonPhaseMove([
+      { op: "update", phaseId: ARRIVAL.id, templateKey: "arrival", name: "Arrival", startsAt: START, durationMinutes: 30 },
+      { op: "update", phaseId: "p-gone", templateKey: "breakdown", name: "Clear-down", startsAt: START, durationMinutes: 30 },
+    ], [ARRIVAL], BOOKING)).toBeNull();
   });
 });
 
@@ -99,6 +112,18 @@ describe("ribbonMoveLanded: whether a save that got no answer landed, from the e
 
   it("never takes a phase this copy already held for the one the move made", () => {
     expect(ribbonMoveLanded(MOVE, [landedArrival, BREAKDOWN, madeSetup], [ARRIVAL, BREAKDOWN, madeSetup])).toBe(false);
+  });
+
+  it("ribbonMoveUnwritten says the event stands as before only when every phase it changes reads as held and nothing of the kind it makes is new; a mixture is neither", () => {
+    const before = [ARRIVAL, BREAKDOWN];
+    expect({
+      untouched: ribbonMoveUnwritten(MOVE, [ARRIVAL, BREAKDOWN], before),
+      asAsked: ribbonMoveUnwritten(MOVE, [landedArrival, BREAKDOWN, madeSetup], before),
+      arrivalOnly: ribbonMoveUnwritten(MOVE, [landedArrival, BREAKDOWN], before),
+      setupOnly: ribbonMoveUnwritten(MOVE, [ARRIVAL, BREAKDOWN, madeSetup], before),
+      aColleaguesArrival: ribbonMoveUnwritten(MOVE, [{ ...ARRIVAL, startsAt: "2030-05-10T17:00:00.000Z" }, BREAKDOWN], before),
+    }).toEqual({ untouched: true, asAsked: false, arrivalOnly: false, setupOnly: false, aColleaguesArrival: false });
+    expect([ribbonMoveLanded(MOVE, [landedArrival, BREAKDOWN], before), ribbonMoveLanded(MOVE, [ARRIVAL, BREAKDOWN, madeSetup], before)]).toEqual([false, false]);
   });
 
   it("looks at the room a changed phase is in, and at the time, length and room of the phase it made", () => {
@@ -127,6 +152,16 @@ describe("saveRibbonMove: how the answer is read", () => {
     await expect(saveRibbonMove(EVENT, MOVE, 1000)).resolves.toEqual({ kind: "changed", phases: [BREAKDOWN] });
     moveMock.mockRejectedValue(new ApiError(409, "Exists", "EVENT_PHASE_EXISTS", { phases: [ARRIVAL] }));
     await expect(saveRibbonMove(EVENT, MOVE, 1000)).resolves.toEqual({ kind: "changed", phases: [ARRIVAL] });
+  });
+
+  it("a refusal because the booking moved since the calendar was read takes the phases it carries, as its own outcome", async () => {
+    moveMock.mockRejectedValue(new ApiError(409, "Moved", "EVENT_BOOKING_MOVED", { phases: [BREAKDOWN] }));
+    await expect(saveRibbonMove(EVENT, MOVE, 1000)).resolves.toEqual({ kind: "booking-moved", phases: [BREAKDOWN] });
+  });
+
+  it("a refusal because another booking of the event holds a phase takes the phases it carries, as its own outcome", async () => {
+    moveMock.mockRejectedValue(new ApiError(409, "Other booking", "EVENT_PHASE_OTHER_BOOKING", { phases: [ARRIVAL] }));
+    await expect(saveRibbonMove(EVENT, MOVE, 1000)).resolves.toEqual({ kind: "other-booking", phases: [ARRIVAL] });
   });
 
   it.each([
