@@ -181,6 +181,21 @@ function newRow(configurationId: string, item: PlacedObjectBatchItem, id: string
 }
 
 /**
+ * The one place the batch inserts rows, each built by newRow with a fresh
+ * coordinate write token. Under identities, a row that already has one of
+ * them (another layout's, or one being committed at this moment: the insert
+ * waits for it) is left as it is and not returned.
+ */
+async function insertRows(
+  tx: Transaction,
+  rows: readonly ReturnType<typeof newRow>[],
+  underIdentities: boolean,
+): Promise<PlacedObjectRow[]> {
+  const insert = tx.insert(placedObjects).values([...rows]);
+  return underIdentities ? insert.onConflictDoNothing({ target: placedObjects.id }).returning() : insert.returning();
+}
+
+/**
  * Inserts the new pieces and returns their rows in batch order. A piece with
  * an identity is stored under it, and the same identity twice is one piece,
  * its last entry. An identity that is already a row (another layout's, or one
@@ -196,15 +211,10 @@ async function insertPieces(
   items.forEach((item, index) => { if (item.newId !== undefined) lastEntry.set(item.newId, index); });
   const pieces = items.filter((item, index) => item.newId === undefined || lastEntry.get(item.newId) === index);
   const withIdentity = pieces.filter((item) => item.newId !== undefined);
-  const storedUnder = withIdentity.length === 0 ? [] : await tx.insert(placedObjects)
-    .values(withIdentity.map((item) => newRow(configurationId, item, item.newId)))
-    .onConflictDoNothing({ target: placedObjects.id })
-    .returning();
+  const storedUnder = withIdentity.length === 0 ? [] : await insertRows(tx, withIdentity.map((item) => newRow(configurationId, item, item.newId)), true);
   const underIdentityRow = new Map(storedUnder.map((row) => [row.id, row]));
   const rest = pieces.filter((item) => item.newId === undefined || !underIdentityRow.has(item.newId));
-  const storedElse = rest.length === 0 ? [] : await tx.insert(placedObjects)
-    .values(rest.map((item) => newRow(configurationId, item, undefined)))
-    .returning();
+  const storedElse = rest.length === 0 ? [] : await insertRows(tx, rest.map((item) => newRow(configurationId, item, undefined)), false);
   let next = 0;
   return pieces.flatMap((item) => {
     const row = item.newId === undefined ? undefined : underIdentityRow.get(item.newId);
