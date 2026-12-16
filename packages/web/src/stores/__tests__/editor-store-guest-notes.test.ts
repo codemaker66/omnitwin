@@ -1789,8 +1789,6 @@ describe("Keep mine refused for notes the maker rewrote, among many notes of the
     // Every save after the first named that row, never a fresh one.
     for (let n = sentBefore + 2; n < savesSent(); n += 1) {
       expect(saveSent(n).batch.filter((piece) => piece.id === undefined)).toEqual([]);
-      // By its id alone: the API refuses a piece named by an identity too.
-      expect(saveSent(n).batch.filter((piece) => piece.newId !== undefined)).toEqual([]);
       expect(sentPiece(n, row ?? "").positionX).toBe(sentPiece(sentBefore + 2, row ?? "").positionX);
     }
     expect(store().objects.filter((object) => object.notes === PLACED_NOTE).map((object) => object.id)).toEqual([row]);

@@ -1,281 +1,226 @@
 {
-  "no-identity-sent": {
-    "what": "the planner sends its new pieces without their identities",
+  "todays-rules-put-back": {
+    "what": "today's three rules put back together: one key for every page, the question let go before the other version is read, and a load that goes on over work it cannot keep",
     "edits": [
       {
-        "file": "packages/web/src/stores/editor-store.ts",
-        "from": "    return { ...item, newId: identity };\n",
-        "to": "    return item;\n"
-      }
-    ]
-  },
-  "a-newer-copy-not-read-for-own-pieces": {
-    "what": "a newer copy is taken in without looking for the planner's own pieces in it",
-    "edits": [
-      {
-        "file": "packages/web/src/stores/editor-store.ts",
-        "from": "  if (s.configRevision === null || revision <= s.configRevision) return;\n  const saves = unheardSaves()",
-        "to": "  if (s.configRevision === null || revision <= s.configRevision || revision > 0) return;\n  const saves = unheardSaves()"
-      }
-    ]
-  },
-  "no-unanswered-save-remembered": {
-    "what": "a save that goes is not remembered while its answer may still be one that landed",
-    "edits": [
-      {
-        "file": "packages/web/src/stores/editor-store.ts",
-        "from": "    thisSave = unheardSaves().sending({ session, configId, revision, ...asSent(objects, batch, sentBase) });\n",
-        "to": "    thisSave = null;\n"
-      }
-    ]
-  },
-  "a-save-sent-twice-forgotten": {
-    "what": "a refusal naming the revision a save would have made is taken as a plain refusal",
-    "edits": [
-      {
-        "file": "packages/web/src/lib/unheard-save.ts",
-        "from": "  if (save === null || conflict.currentRevision !== save.revision + 1) return false;\n",
-        "to": "  if (save === null || conflict.currentRevision > 0) return false;\n"
-      }
-    ]
-  },
-  "a-row-an-unanswered-save-removed-brought-back-as-itself": {
-    "what": "Undo brings back a row an unanswered save left out under its own id, as if no save had removed it",
-    "edits": [
-      {
-        "file": "packages/web/src/stores/editor-store.ts",
-        "from": "  const stored = new Set(state.baseObjects.map((object) => object.id).filter((id) => !mayBeGone.has(id)));\n",
-        "to": "  const stored = new Set(state.baseObjects.map((object) => object.id));\n"
-      }
-    ]
-  },
-  "a-row-brought-back-sent-under-a-new-identity": {
-    "what": "a row Undo or Redo brings back as new is sent under a fresh identity, not its own id",
-    "edits": [
-      {
-        "file": "packages/web/src/stores/editor-store.ts",
-        "from": "    identities().set(copy, original);\n",
-        "to": ""
-      }
-    ]
-  },
-  "a-move-put-back-forgotten": {
-    "what": "a known row a copy holds exactly as an unanswered save sent it is not taken as the person's own state",
-    "edits": [
-      {
-        "file": "packages/web/src/lib/unheard-save.ts",
-        "from": "      return (sentStates.get(piece.id) ?? []).some((sent) => sameSavedPiece(sent, row)) ? row : piece;\n",
-        "to": "      return piece;\n"
-      }
-    ]
-  },
-  "a-proven-save-not-read-as-its-answer": {
-    "what": "a copy that proves which save landed is read piece by piece, not as that save's answer",
-    "edits": [
-      {
-        "file": "packages/web/src/lib/unheard-save.ts",
-        "from": "  return carrying.length === 1 ? carrying[0] ?? null : null;\n",
-        "to": "  return carrying.length < 0 ? carrying[0] ?? null : null;\n"
-      }
-    ]
-  },
-  "an-untouched-piece-confirmed-as-the-row": {
-    "what": "a piece made here and untouched since every save that carried it is confirmed as the row, not as sent",
-    "edits": [
-      {
-        "file": "packages/web/src/lib/unheard-save.ts",
-        "from": "      return [untouchedSince ? asStored(states[0] ?? row) : row];\n",
-        "to": "      return [row];\n"
-      }
-    ]
-  },
-  "the-document-given-the-row": {
-    "what": "reading a copy writes the stored row into the person's document for each piece a save sent",
-    "edits": [
-      {
-        "file": "packages/web/src/lib/unheard-save.ts",
-        "from": "    const id = renames.get(piece.id);\n    return id === undefined ? piece : { ...piece, id };\n",
-        "to": "    const id = renames.get(piece.id);\n    const row = rows.get(id ?? piece.id);\n    if (row !== undefined && (sentStates.get(id ?? piece.id) ?? []).length > 0) return row;\n    return id === undefined ? piece : { ...piece, id };\n"
-      }
-    ]
-  },
-  "an-answered-piece-still-counts-as-made-here": {
-    "what": "a piece answered on this page keeps its identity among the unanswered ones and still counts as made here, and its row as proof",
-    "edits": [
-      {
-        "file": "packages/web/src/stores/editor-store.ts",
-        "from": "    if (identity !== undefined) pieceIdentities.minted.delete(identity);\n    ids.delete(localId);\n",
-        "to": "    void identity;\n"
+        "file": "packages/web/src/lib/anonymous-planner-draft.ts",
+        "from": "  if (holder?.page === writerPageId) return layoutKey;",
+        "to": "  if (holder !== undefined) return layoutKey;"
       },
       {
-        "file": "packages/web/src/lib/unheard-save.ts",
-        "from": "madeHere(identity) && rows.has(identity) && !confirmed.has(identity));\n",
-        "to": "madeHere(identity) && rows.has(identity));\n"
-      }
-    ]
-  },
-  "a-confirmed-row-taken-for-proof": {
-    "what": "a row the confirmed document holds is taken for proof that a save landed",
-    "edits": [
-      {
-        "file": "packages/web/src/lib/unheard-save.ts",
-        "from": "madeHere(identity) && rows.has(identity) && !confirmed.has(identity));\n",
-        "to": "madeHere(identity) && rows.has(identity));\n"
-      }
-    ]
-  },
-  "a-hidden-note-taken-as-sent": {
-    "what": "a row whose note is kept from this browser is read as a piece a save sent",
-    "edits": [
-      {
-        "file": "packages/web/src/lib/unheard-save.ts",
-        "from": "    return row !== undefined && row.noteHeld !== true && sameSavedPiece(sent, row) ? row : sent;\n",
-        "to": "    return row !== undefined && sameSavedPiece(sent, row) ? row : sent;\n"
+        "file": "packages/web/src/stores/editor-store.ts",
+        "from": "    let theirs: configApi.Configuration | null;\n    try {\n      theirs = await readLayoutToOpen(configId, isAuthenticated, null);",
+        "to": "    discardPageCopies(configId, draftOwner(), plannerPageId(), copiesCarried());\n    set({ saveError: null, saveErrorCode: null, saveConflict: null });\n    let theirs: configApi.Configuration | null;\n    try {\n      theirs = await readLayoutToOpen(configId, isAuthenticated, null);"
       },
       {
-        "file": "packages/web/src/lib/unheard-save.ts",
-        "from": "      if (row === undefined || row === piece || row.noteHeld === true || sameObjectState(piece, row)) return piece;\n",
-        "to": "      if (row === undefined || row === piece || sameObjectState(piece, row)) return piece;\n"
+        "file": "packages/web/src/stores/editor-store.ts",
+        "from": "      if (lostOnLeaving !== null && leaving !== null && !goesWithoutWork) {",
+        "to": "      if (lostOnLeaving !== null && leaving === \"\" && !goesWithoutWork) {"
       }
     ]
   },
-  "a-copy-hiding-a-note-taken-as-own-save": {
-    "what": "a newer copy hiding a note the person had on record is taken for their own save",
+  "every-page-writes-the-layout-key": {
+    "what": "today's rule put back: every page writes its copy under the layout's one key, over another page's work",
+    "edits": [
+      {
+        "file": "packages/web/src/lib/anonymous-planner-draft.ts",
+        "from": "  if (holder?.page === writerPageId) return layoutKey;",
+        "to": "  if (holder !== undefined) return layoutKey;"
+      }
+    ]
+  },
+  "only-the-oldest-copy-comes-back": {
+    "what": "an opening brings back the oldest of several pages' copies alone, and lets the others go with it",
     "edits": [
       {
         "file": "packages/web/src/stores/editor-store.ts",
-        "from": "  if (copy.some((row) => row.noteHeld === true && onRecord.has(row.id))) return false;\n",
+        "from": "  if (copies.length < 2) return { ...one(copies[0]?.draft ?? null), used: copies, spent: [], steps: null };",
+        "to": "  if (copies.length < 99) return { ...one(copies[0]?.draft ?? null), used: copies, spent: [], steps: null };"
+      }
+    ]
+  },
+  "carried-copies-go-before-this-page-keeps-its-own": {
+    "what": "the copies a page brought back are removed before its own copy is written, so a refused write loses them",
+    "edits": [
+      {
+        "file": "packages/web/src/lib/anonymous-planner-draft.ts",
+        "from": "  const target = writer === undefined ? key : keyToKeep(storage, key, writer, carried);",
+        "to": "  const target = writer === undefined ? key : keyToKeep(storage, key, writer, carried);\n  removeCarried(carried.filter((copy) => copy.key !== target), null);"
+      }
+    ]
+  },
+  "their-version-let-go-before-it-is-read": {
+    "what": "today's rule put back: the question and the device's copy go before the other version is read",
+    "edits": [
+      {
+        "file": "packages/web/src/stores/editor-store.ts",
+        "from": "    let theirs: configApi.Configuration | null;\n    try {\n      theirs = await readLayoutToOpen(configId, isAuthenticated, null);",
+        "to": "    discardPageCopies(configId, draftOwner(), plannerPageId(), copiesCarried());\n    set({ saveError: null, saveErrorCode: null, saveConflict: null });\n    let theirs: configApi.Configuration | null;\n    try {\n      theirs = await readLayoutToOpen(configId, isAuthenticated, null);"
+      }
+    ]
+  },
+  "a-failed-answer-is-not-said": {
+    "what": "the slate says nothing of a failure an answer to the question met, as before",
+    "edits": [
+      {
+        "file": "packages/web/src/lib/editor-save-status.ts",
+        "from": "    const answerFailed = refusal === null && input.answerFailed === true ? input.saveError : null;",
+        "to": "    const answerFailed = refusal === null && input.answerFailed === false ? input.saveError : null;"
+      }
+    ]
+  },
+  "a-load-goes-on-over-work-it-cannot-keep": {
+    "what": "today's rule put back: a load of another layout goes on over work this device can neither save nor keep",
+    "edits": [
+      {
+        "file": "packages/web/src/stores/editor-store.ts",
+        "from": "      if (lostOnLeaving !== null && leaving !== null && !goesWithoutWork) {",
+        "to": "      if (lostOnLeaving !== null && leaving === \"\" && !goesWithoutWork) {"
+      }
+    ]
+  },
+  "the-held-address-is-not-put-back": {
+    "what": "the page leaves the other layout's address standing while its load is held",
+    "edits": [
+      {
+        "file": "packages/web/src/pages/EditorPage.tsx",
+        "from": "    if (heldHere === null) return;",
+        "to": "    if (heldHere !== \"\") return;"
+      }
+    ]
+  },
+  "the-choice-forgets-where-the-person-was-going": {
+    "what": "the held choice opens the layout asked for in place, and leaves the address where it was",
+    "edits": [
+      {
+        "file": "packages/web/src/hooks/use-held-leaving.ts",
+        "from": "    if (leaving.going !== null) {",
+        "to": "    if (leaving.going !== null && leaving.going.hash === \"never\") {"
+      }
+    ]
+  },
+  "the-slates-own-switch-does-not-approve": {
+    "what": "going without the work from the slate's switch to another of the event's layouts leaves the load that follows to be held again",
+    "edits": [
+      {
+        "file": "packages/web/src/components/planner-chrome/Slate.tsx",
+        "from": "      if (going.opensByLoad && facts.configId !== null) approveLeavingWithoutWork(facts.configId);",
+        "to": "      if (going.opensByLoad && facts.configId === \"\") approveLeavingWithoutWork(facts.configId);"
+      }
+    ]
+  },
+  "a-change-while-their-version-reads-is-let-go": {
+    "what": "today's rule put back: the version the person chose opens over a change they made while it was being read",
+    "edits": [
+      {
+        "file": "packages/web/src/stores/editor-store.ts",
+        "from": "      if (chosen !== null && (get().objects !== chosen.pressed || gestureOwnsCurrentDocument() || olderThanAsked(config.revision, get()))) return;",
+        "to": "      if (chosen !== null && olderThanAsked(config.revision, get())) return;"
+      }
+    ]
+  },
+  "an-older-version-opens-with-no-question-left": {
+    "what": "today's rule put back: with no question left when the other version arrives, one older than the page's own opens",
+    "edits": [
+      {
+        "file": "packages/web/src/stores/editor-store.ts",
+        "from": "  const floor = state.saveConflict?.currentRevision ?? state.configRevision;",
+        "to": "  const floor = state.saveConflict?.currentRevision ?? null;"
+      }
+    ]
+  },
+  "copies-together-forgotten-for-what-they-come-to": {
+    "what": "today's rule put back: several pages' copies that together change nothing from the oldest one's start are all forgotten",
+    "edits": [
+      {
+        "file": "packages/web/src/stores/editor-store.ts",
+        "from": "        && (kept.used.length > 1 || changedBetween(draftBase, localDraft.objects).size > 0)",
+        "to": "        && changedBetween(draftBase, localDraft.objects).size > 0"
+      }
+    ]
+  },
+  "the-receipt-counts-what-the-copies-come-to": {
+    "what": "the restore receipt counts only what several pages' copies come to together, not what each changed",
+    "edits": [
+      {
+        "file": "packages/web/src/stores/editor-store.ts",
+        "from": "          changes: restoredChangeCount(restoreBase, restoredDraft.objects, kept.steps, readObjects),",
+        "to": "          changes: changedBetween(restoreBase, restoredDraft.objects).size,"
+      }
+    ]
+  },
+  "copies-put-together-before-their-notes-are-read": {
+    "what": "today's rule put back: copies are put together first, and only then given the notes a copy never read",
+    "edits": [
+      {
+        "file": "packages/web/src/stores/editor-store.ts",
+        "from": "  const shown = keptWorkTogether(live.map((copy) => shownHere(copy.draft)), revision, read);",
+        "to": "  const shown = together === null ? null : { ...together, draft: shownHere(together.draft) };"
+      }
+    ]
+  },
+  "the-choice-is-looked-for-after-the-read": {
+    "what": "today's rule put back: a load looks for the choice to go without the work only once the layout asked for is read",
+    "edits": [
+      {
+        "file": "packages/web/src/stores/editor-store.ts",
+        "from": "    const goesWithoutWork = leaving !== null && leaving !== configId && takeLeavingApproval(leaving);",
+        "to": "    const goesWithoutWork = false;"
+      },
+      {
+        "file": "packages/web/src/stores/editor-store.ts",
+        "from": "      if (lostOnLeaving !== null && leaving !== null && !goesWithoutWork) {",
+        "to": "      if (lostOnLeaving !== null && leaving !== null && !goesWithoutWork && !takeLeavingApproval(leaving)) {"
+      }
+    ]
+  },
+  "a-choice-outlives-the-layout-it-was-for": {
+    "what": "today's rule put back: the editor's reset leaves a choice to go without the work standing for a later load",
+    "edits": [
+      {
+        "file": "packages/web/src/stores/editor-store.ts",
+        "from": "    forgetLeavingApproval();\n",
         "to": ""
       }
     ]
   },
-  "kept-work-judged-without-its-identities": {
-    "what": "work kept on the device is judged held by the server without the identities it was sent under",
+  "the-slates-room-switch-leaves-its-choice-standing": {
+    "what": "today's rule put back: going without the work by the slate's room switch leaves the choice standing",
     "edits": [
       {
-        "file": "packages/web/src/stores/editor-store.ts",
-        "from": "  const sentUnder = new Map(draft.identities ?? []);\n",
-        "to": "  const sentUnder = new Map<string, string>();\n"
+        "file": "packages/web/src/components/planner-chrome/Slate.tsx",
+        "from": "    }, false);\n",
+        "to": "    }, true);\n"
       }
     ]
   },
-  "identities-not-kept-on-the-device": {
-    "what": "the device copy is written without the identities its pieces were sent under",
+  "the-question-loses-its-heading": {
+    "what": "the failure an answer met is said in the place of the question's own heading, as before",
     "edits": [
       {
-        "file": "packages/web/src/stores/editor-store.ts",
-        "from": "    identities: identities(),\n  });\n}\n",
-        "to": "  });\n}\n"
+        "file": "packages/web/src/lib/editor-save-status.ts",
+        "from": "answerFailed !== null ? { ...choice, body: `${answerFailed} ${choice.body}` } : choice,",
+        "to": "answerFailed !== null ? { ...choice, heading: answerFailed } : choice,"
       }
     ]
   },
-  "an-own-save-not-taken-as-its-answer": {
-    "what": "a newer copy that is nothing but the planner's own save is taken as someone else's version",
+  "a-server-message-taken-for-the-answer": {
+    "what": "any failure beside the question, a server's own message included, is said as what the answer met, as before",
     "edits": [
       {
-        "file": "packages/web/src/stores/editor-store.ts",
-        "from": "  if (ownSaveIn(copy, unheardSaves().heldAt(configurationSession, theirs.id, s.configRevision)) === null) return false;\n",
-        "to": "  if (ownSaveIn(copy, unheardSaves().heldAt(configurationSession, theirs.id, s.configRevision)) !== undefined) return false;\n"
+        "file": "packages/web/src/components/planner-chrome/Slate.tsx",
+        "from": "    answerFailed: conflict !== null && facts.saveError === KEEP_MINE_UNREAD_ERROR,",
+        "to": "    answerFailed: conflict !== null && facts.saveError !== null && facts.saveErrorCode !== \"REVISION_CONFLICT\","
       }
     ]
   },
-  "a-selection-left-on-the-local-id": {
-    "what": "the selection is not told a piece's row id",
+  "reload-shows-no-working-state": {
+    "what": "today's rule put back: Reload in today's chrome shows nothing while the newer version is read",
     "edits": [
       {
-        "file": "packages/web/src/stores/editor-store.ts",
-        "from": "  if ([...selection.selectedIds].some((id) => renames.has(id))) {\n    selection.selectMultiple([...selection.selectedIds].map((id) => renames.get(id) ?? id));\n",
-        "to": "  if ([...selection.selectedIds].some((id) => renames.has(id))) {\n    selection.selectMultiple([...selection.selectedIds]);\n"
-      }
-    ]
-  },
-  "a-held-drag-not-told": {
-    "what": "a drag held while the copy is read is not told the piece's row id",
-    "edits": [
-      {
-        "file": "packages/web/src/stores/editor-store.ts",
-        "from": "    for (const [from, to] of renames) objectIds.set(from, to);\n",
-        "to": ""
-      }
-    ]
-  },
-  "the-room-not-told": {
-    "what": "the live room is not told a piece's row id when it comes from a copy",
-    "edits": [
-      {
-        "file": "packages/web/src/stores/editor-store.ts",
-        "from": "  liveHooks?.onSaved(revision, renames);\n",
-        "to": ""
-      }
-    ]
-  },
-  "words-being-typed-not-told": {
-    "what": "words being typed for a piece are not told its row id when it comes from a copy",
-    "edits": [
-      {
-        "file": "packages/web/src/stores/editor-store.ts",
-        "from": "  recordRenames(renames);\n  piecesAnswered(renames.keys());\n",
-        "to": "  piecesAnswered(renames.keys());\n"
-      }
-    ]
-  },
-  "over-a-colleague-rule-taken-out": {
-    "what": "the merge counts an edit made over a colleague's live change only where it differs from the confirmed copy",
-    "edits": [
-      {
-        "file": "packages/web/src/lib/layout-live/live-document.ts",
-        "from": " || changedOverColleague?.has(object.id) === true);\n",
-        "to": " || false);\n"
-      }
-    ]
-  },
-  "every-edit-put-back-counts": {
-    "what": "every piece a person edits counts as changed in the merge, seen colleague's change or not",
-    "edits": [
-      {
-        "file": "packages/web/src/stores/editor-store.ts",
-        "from": "  liveHooks?.onLocalChange(before, after);\n}\n\n/**\n * Pieces this person changed after",
-        "to": "  for (const object of after) changedOverColleague.add(object.id);\n  liveHooks?.onLocalChange(before, after);\n}\n\n/**\n * Pieces this person changed after"
-      }
-    ]
-  },
-  "an-answer-that-fails-by-itself": {
-    "what": "the save takes its answer in under a name its own constant hides, so every answered save fails on the page",
-    "edits": [
-      {
-        "file": "packages/web/src/stores/editor-store.ts",
-        "from": "\n    piecesAnswered(idMap.keys());",
-        "to": "\n    (answered as unknown as (ids: Iterable<string>) => void)(idMap.keys());"
-      }
-    ]
-  },
-  "a-taken-identity-not-given-up": {
-    "what": "a save refused for an identity another layout has taken is not sent again under a new one",
-    "edits": [
-      {
-        "file": "packages/web/src/stores/editor-store.ts",
-        "from": "    if (!again && identitiesGivenUp(identitiesTaken(err) ?? [])) {\n",
-        "to": "    if (again && identitiesGivenUp(identitiesTaken(err) ?? [])) {\n"
-      }
-    ]
-  },
-  "a-taken-identity-asked-for-without-end": {
-    "what": "a save refused for a taken identity goes again as often as it is refused",
-    "edits": [
-      {
-        "file": "packages/web/src/stores/editor-store.ts",
-        "from": "      return await saveDocument(isAuthenticated, keeping, transport, true);\n",
-        "to": "      return await saveDocument(isAuthenticated, keeping, transport, false);\n"
-      }
-    ]
-  },
-  "a-placed-piece-still-named-by-its-identity": {
-    "what": "the saves that settle out-of-date notes name a piece the first of them placed by its id and its identity both",
-    "edits": [
-      {
-        "file": "packages/web/src/stores/editor-store.ts",
-        "from": "      return id === undefined ? going : { ...going, id, newId: undefined };\n",
-        "to": "      return id === undefined ? going : { ...going, id };\n"
+        "file": "packages/web/src/pages/EditorPage.tsx",
+        "from": "    setReloading(true);",
+        "to": "    setReloading(false);"
       }
     ]
   }
