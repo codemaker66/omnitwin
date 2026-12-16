@@ -3,6 +3,7 @@ import { eq } from "drizzle-orm";
 import { formatDepositMoney, type DepositPaymentState } from "@omnitwin/types";
 import { depositPayments, proposalDepositRequests, proposals } from "../db/schema.js";
 import type { Database } from "../db/client.js";
+import { besideTheRequest } from "../db/connection-wait.js";
 import { STRIPE_API_VERSION, WebhookSignatureError, type DepositPayments } from "../services/payments/deposit-gateway.js";
 import { parseStripeEvent } from "../services/payments/deposit-events.js";
 import { applyStripeEvent, type LedgerOutcome } from "../services/payments/deposit-ledger.js";
@@ -139,7 +140,9 @@ export async function stripeWebhookRoutes(
       request.log.warn({ event: "stripe.webhook_api_version", apiVersion: parsed.apiVersion, expected: STRIPE_API_VERSION }, "Stripe webhook endpoint uses another API version");
     }
     const outcome = await applyStripeEvent(db, parsed, payments.gateway);
-    await announce(db, outcome, request.log);
+    // The team's notice: a busy minute delays it rather than dropping it, and
+    // it never holds Stripe's answer past the request's own time.
+    await besideTheRequest(() => announce(db, outcome, request.log));
     return reply.status(200).send({ received: true, outcome: outcome.kind });
   });
 }

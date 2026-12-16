@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+# Shared by this lane's chains; source it after lib.sh. The client suites run on the database CI makes for them
+# (empty: no migration, no table), made here beside the job's platform database on the same disposable server.
+export VENVIEWER_DB_CLIENT_TEST_DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:55477/venviewer_db_client_test
+PG_SUITE=src/__tests__/db-client-connection-wait-postgres.test.ts
+NEON_SUITE=src/__tests__/db-client-connection-wait-neon-postgres.test.ts
+MODEL=src/__tests__/db-client-connection-wait-model.test.ts
+ROUTE=src/__tests__/connection-wait-route.test.ts
+UNIT=src/__tests__/db-connection-wait.test.ts
+DIETARY=src/__tests__/dietary-memory-errors.test.ts
+PUSH=src/__tests__/push-postgres.test.ts
+BEGIN_PG=src/__tests__/db-client-refused-begin-postgres.test.ts
+BEGIN_NEON=src/__tests__/db-client-refused-begin-neon-postgres.test.ts
+BEGIN_MODEL=src/__tests__/db-client-refused-begin-model.test.ts
+ENDED=src/__tests__/db-client-ended-session-postgres.test.ts
+# The commit this branch starts from: the code before the limit, the budget and the health checks.
+BEFORE=27bfbf9b53e7fd0f2462a98c175c32c0d0dab8f6
+OLD_FILES="packages/api/src/db/client.ts packages/api/src/index.ts packages/api/src/middleware/error-normalizer.ts packages/api/src/lib/errors.ts packages/api/src/middleware/require-editable-config.ts"
+# Every case but the five that ask the pool's own health check, which the code before does not have, and the one of
+# a body slow to arrive, which asks that nothing is refused: the code before refused nothing, it waited without end.
+ON_THE_CODE_BEFORE='^(?!.*(a health check (while|whose)|body takes longer to arrive)).*$'
+# The reader's probe of several waits in one request, the pool's two lines and repeated health checks.
+SERIAL=src/__tests__/zz-lab-serial-waits.test.ts
+# The reader's probe of the budget's edges: a body slow to arrive, a long handler, health checks while connecting.
+EDGES=src/__tests__/zz-lab-budget-edges.test.ts
