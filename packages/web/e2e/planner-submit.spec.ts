@@ -1,5 +1,4 @@
 import { test, expect, type Page } from "@playwright/test";
-import { TRADES_HALL_ROOMS } from "@omnitwin/types";
 
 // ---------------------------------------------------------------------------
 // E2E: Planner submit-for-review flow
@@ -148,20 +147,22 @@ async function mockSubmitFlow(
     });
   });
 
-  // The layout's own room, as production stores the Grand Hall's row: with its floor outline, which the planner
-  // requires of a room. Without it the room's read fails, and a layout whose room is not known is not sent (T-856).
+  // The layout's own room, with the floor outline the planner requires of a room: without one the room's read
+  // fails, and a layout whose room is not known is not sent (T-856). A plain room, and not the Grand Hall: the hall
+  // and its capture take most of a case's thirty seconds to draw on a busy runner, and nothing here looks at the room.
   await page.route(ROOM, (route) => {
     void route.fulfill({
       json: {
         data: {
           id: SPACE_ID,
           venueId: VENUE_ID,
-          name: "Grand Hall",
-          slug: "grand-hall",
-          widthM: "21.14",
-          lengthM: "10.59",
+          name: "Review Room",
+          slug: "review-room",
+          widthM: "21",
+          lengthM: "10",
           heightM: "7",
-          floorPlanOutline: TRADES_HALL_ROOMS[0].floorPlanOutline,
+          // Centred on the origin, as stored rooms are, so the layout's table at (0, 0) stands in the middle of it.
+          floorPlanOutline: [{ x: -10.5, y: -5 }, { x: 10.5, y: -5 }, { x: 10.5, y: 5 }, { x: -10.5, y: 5 }],
         },
       },
     });
