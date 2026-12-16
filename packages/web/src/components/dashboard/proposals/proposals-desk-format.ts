@@ -1,4 +1,4 @@
-import { occasionLabel, type PricingType, type ProposalNextVersion, type ProposalVersionPayload } from "@omnitwin/types";
+import { archivedUnsignedNote, archivedUnsignedVersionIn, occasionLabel, type AcceptedDue, type DepositDue, type PricingType, type ProposalNextVersion, type ProposalVersionPayload } from "@omnitwin/types";
 import type { DeskProposal, ProposalDeskGroup, ProposalHistoryEntry } from "../../../api/proposals.js";
 import { formatMinorAsCurrency, parsePoundsToMinor } from "../../../lib/money-input.js";
 import { documentFacts } from "../../proposal/proposal-document-format.js";
@@ -552,6 +552,68 @@ export function notCarriedWords(from: ProposalVersionPayload | null): string | n
 }
 
 // ---------------------------------------------------------------------------
+// The contract and the deposit once accepted, and what keeps it accepted
+// ---------------------------------------------------------------------------
+
+/**
+ * How the contract and the deposit show: to work on while the proposal is
+ * accepted; read only once it is archived from acceptance, as the client's
+ * link still shows them (an archived proposal's link opens only when it was
+ * archived from accepted, which is what `linkOpen` says of it); else not at
+ * all.
+ */
+export function recordsShown(row: Pick<DeskProposal, "status" | "linkOpen">): "open" | "read only" | null {
+  if (row.status === "accepted") return "open";
+  return row.status === "archived" && row.linkOpen ? "read only" : null;
+}
+
+const DEPOSIT_DUE_WORDS: Readonly<Record<DepositDue, string>> = {
+  unpaid: "Not archived while the deposit asked for is unpaid.",
+  paying: "Not archived until Stripe confirms the deposit's bank payment.",
+  mismatch: "Not archived while Stripe's payment does not match the deposit asked for.",
+};
+
+/** Why it was not archived, one sentence for each thing still due, as the API said it. */
+export function dueSentences(due: AcceptedDue): readonly string[] {
+  const sentences: string[] = [];
+  if (due.deposit !== null) sentences.push(DEPOSIT_DUE_WORDS[due.deposit]);
+  if (due.contract === "unsigned") sentences.push("Not archived until the client signs the contract.");
+  return sentences;
+}
+
+/** Said when archiving without the signature was refused for a contract version prepared since it was offered. */
+export function preparedSinceWords(version: number): string {
+  return `Contract version ${String(version)} was prepared meanwhile.`;
+}
+
+/** What a section below last read is due on it, and under which read of the records. */
+export interface SectionDue<T> {
+  readonly due: T | null;
+  readonly read: number;
+}
+
+/**
+ * The reasons a refusal gave that still stand. A section that has read again
+ * since the refusal (`since`: the read the refusal asked for) and now finds
+ * something else due, or nothing (a withdrawal, a payment, a signature), takes
+ * its reason away, so no reason stands above a section that says otherwise.
+ * A section not yet read again leaves its reason as the API gave it.
+ */
+export function dueStillStanding(
+  due: AcceptedDue,
+  since: number,
+  deposit: SectionDue<DepositDue> | null,
+  contract: SectionDue<"unsigned"> | null,
+): AcceptedDue {
+  const readOtherwise = <T>(section: SectionDue<T> | null, said: T | null): boolean =>
+    said !== null && section !== null && section.read >= since && section.due !== said;
+  return {
+    deposit: readOtherwise(deposit, due.deposit) ? null : due.deposit,
+    contract: readOtherwise(contract, due.contract) ? null : due.contract,
+  };
+}
+
+// ---------------------------------------------------------------------------
 // The history, told as what happened
 // ---------------------------------------------------------------------------
 
@@ -577,11 +639,26 @@ function historySentence(entry: ProposalHistoryEntry): string {
   }
 }
 
+/** The history's own record of an archive made with the contract unsigned,
+ *  told with the person who made it when the API names them. Only a move a
+ *  person made from accepted to archived carries it: the same words on any
+ *  other move are someone's note. */
+function unsignedArchiveSentence(entry: ProposalHistoryEntry): string | null {
+  if (entry.fromStatus !== "accepted" || entry.toStatus !== "archived" || entry.changedBy === null || entry.note === null) return null;
+  const version = archivedUnsignedVersionIn(entry.note);
+  if (version === null) return null;
+  const who = entry.changedByName?.trim() ?? "";
+  return who === "" ? archivedUnsignedNote(version) : `${who} archived it with contract version ${String(version)} unsigned.`;
+}
+
 /** Every move, newest first, with what was said about it, and when the
- *  proposal was started. */
+ *  proposal was started. An archive made with the contract unsigned says so
+ *  as its own sentence, with who made it: the API's record, not a note. */
 export function historyMoments(history: readonly ProposalHistoryEntry[], startedAt: string | null): readonly HistoryMoment[] {
   const moments: HistoryMoment[] = history.map((entry) => {
     const note = entry.note === null ? "" : entry.note.trim();
+    const unsigned = unsignedArchiveSentence(entry);
+    if (unsigned !== null) return { key: `move:${entry.id}`, at: entry.createdAt, sentence: unsigned, quote: null };
     return { key: `move:${entry.id}`, at: entry.createdAt, sentence: historySentence(entry), quote: note === "" ? null : note };
   });
   if (startedAt !== null) moments.push({ key: "started", at: startedAt, sentence: "The proposal was started.", quote: null });

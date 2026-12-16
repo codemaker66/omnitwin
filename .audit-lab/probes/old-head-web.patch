@@ -1,0 +1,96 @@
+diff --git a/packages/web/src/api/proposals.ts b/packages/web/src/api/proposals.ts
+index 592955a24..02b934fac 100644
+--- a/packages/web/src/api/proposals.ts
++++ b/packages/web/src/api/proposals.ts
+@@ -168,2 +167,0 @@ export const ProposalHistoryEntrySchema = z.object({
+-  /** The person at the venue who made the move; absent from an API before it said. */
+-  changedByName: z.string().nullable().optional(),
+diff --git a/packages/web/src/components/dashboard/ProposalsDesk.tsx b/packages/web/src/components/dashboard/ProposalsDesk.tsx
+index a85e2b76a..31fd787a8 100644
+--- a/packages/web/src/components/dashboard/ProposalsDesk.tsx
++++ b/packages/web/src/components/dashboard/ProposalsDesk.tsx
+@@ -114,4 +114,3 @@ function dueIn(error: unknown): AcceptedDue | null {
+-/** The contract version a refusal names as unsigned (its id and number),
+- *  which the step to archive without the signature names back; null when it
+- *  names none. */
+-function unsignedIn(error: unknown): { readonly id: string; readonly version: number } | null {
++/** The contract version a refusal names as unsigned, which the step to
++ *  archive without the signature names back; null when it names none. */
++function unsignedIn(error: unknown): string | null {
+@@ -120,2 +119 @@ function unsignedIn(error: unknown): { readonly id: string; readonly version: nu
+-  if (!details.success || details.data.contractVersionId === null || details.data.contractVersion === null) return null;
+-  return { id: details.data.contractVersionId, version: details.data.contractVersion };
++  return details.success ? details.data.contractVersionId : null;
+@@ -504,2 +501,0 @@ function PersonalDesk({ proposalId = null, onProposalShown, onOpenDeal, person }
+-  /** The contract version the last press to archive without the signature named. */
+-  const unsignedPressedRef = useRef<string | null>(null);
+@@ -534,3 +529,0 @@ function PersonalDesk({ proposalId = null, onProposalShown, onOpenDeal, person }
+-        // The second step refused for a version prepared since it was
+-        // offered: said, with its number, before it is offered again.
+-        const preparedSince = work === "archive-unsigned" && unsigned !== null && unsigned.id !== unsignedPressedRef.current ? unsigned.version : null;
+@@ -542,2 +535 @@ function PersonalDesk({ proposalId = null, onProposalShown, onOpenDeal, person }
+-          ...(unsigned === null ? {} : { unsignedVersion: unsigned.id }),
+-          ...(preparedSince === null ? {} : { preparedSince }),
++          ...(unsigned === null ? {} : { unsignedVersion: unsigned }),
+@@ -598,7 +590,4 @@ function PersonalDesk({ proposalId = null, onProposalShown, onOpenDeal, person }
+-  const onArchiveUnsigned = (contractVersionId: string): Promise<boolean> => {
+-    unsignedPressedRef.current = contractVersionId;
+-    return attempt("step", "archive-unsigned", async (id) => {
+-      const moved = await archiveProposalUnsigned(id, contractVersionId);
+-      return madeMove(id, moved, "archived");
+-    });
+-  };
++  const onArchiveUnsigned = (contractVersionId: string): Promise<boolean> => attempt("step", "archive-unsigned", async (id) => {
++    const moved = await archiveProposalUnsigned(id, contractVersionId);
++    return madeMove(id, moved, "archived");
++  });
+diff --git a/packages/web/src/components/dashboard/proposals/ProposalPanel.tsx b/packages/web/src/components/dashboard/proposals/ProposalPanel.tsx
+index 861bca1e8..e05b20320 100644
+--- a/packages/web/src/components/dashboard/proposals/ProposalPanel.tsx
++++ b/packages/web/src/components/dashboard/proposals/ProposalPanel.tsx
+@@ -16 +16 @@ import {
+-  dueStillStanding, historyMoments, preparedSinceWords, layoutChoice, layoutFact, linkOpenedSentence, linkVersionWords, notCarriedWords, putAsideWords, recordsShown, savedLayoutWords,
++  dueStillStanding, historyMoments, layoutChoice, layoutFact, linkOpenedSentence, linkVersionWords, notCarriedWords, putAsideWords, recordsShown, savedLayoutWords,
+@@ -66,3 +65,0 @@ export interface ProposalFailure {
+-  /** That version's number when it was prepared since the second step was
+-   *  offered: said before the step is offered again. */
+-  readonly preparedSince?: number;
+@@ -605,3 +601,0 @@ function NextStep({ proposal, shareUrl, working, failure, onMakeLink, onTransiti
+-            {unsignedVersion !== null && failure?.preparedSince !== undefined && (
+-              <p className="enq-confirm__error" data-testid="contract-prepared-since">{preparedSinceWords(failure.preparedSince)}</p>
+-            )}
+diff --git a/packages/web/src/components/dashboard/proposals/proposals-desk-format.ts b/packages/web/src/components/dashboard/proposals/proposals-desk-format.ts
+index a1a71b670..fb07d9053 100644
+--- a/packages/web/src/components/dashboard/proposals/proposals-desk-format.ts
++++ b/packages/web/src/components/dashboard/proposals/proposals-desk-format.ts
+@@ -1 +1 @@
+-import { archivedUnsignedNote, archivedUnsignedVersionIn, occasionLabel, type AcceptedDue, type DepositDue, type PricingType, type ProposalNextVersion, type ProposalVersionPayload } from "@omnitwin/types";
++import { occasionLabel, type AcceptedDue, type DepositDue, type PricingType, type ProposalNextVersion, type ProposalVersionPayload } from "@omnitwin/types";
+@@ -584,5 +583,0 @@ export function dueSentences(due: AcceptedDue): readonly string[] {
+-/** Said when archiving without the signature was refused for a contract version prepared since it was offered. */
+-export function preparedSinceWords(version: number): string {
+-  return `Contract version ${String(version)} was prepared meanwhile.`;
+-}
+-
+@@ -642,12 +636,0 @@ function historySentence(entry: ProposalHistoryEntry): string {
+-/** The history's own record of an archive made with the contract unsigned,
+- *  told with the person who made it when the API names them. Only a move a
+- *  person made from accepted to archived carries it: the same words on any
+- *  other move are someone's note. */
+-function unsignedArchiveSentence(entry: ProposalHistoryEntry): string | null {
+-  if (entry.fromStatus !== "accepted" || entry.toStatus !== "archived" || entry.changedBy === null || entry.note === null) return null;
+-  const version = archivedUnsignedVersionIn(entry.note);
+-  if (version === null) return null;
+-  const who = entry.changedByName?.trim() ?? "";
+-  return who === "" ? archivedUnsignedNote(version) : `${who} archived it with contract version ${String(version)} unsigned.`;
+-}
+-
+@@ -656 +639 @@ function unsignedArchiveSentence(entry: ProposalHistoryEntry): string | null {
+- *  as its own sentence, with who made it: the API's record, not a note. */
++ *  as its own sentence: the API's record of it, not someone's note. */
+@@ -660,2 +643,3 @@ export function historyMoments(history: readonly ProposalHistoryEntry[], started
+-    const unsigned = unsignedArchiveSentence(entry);
+-    if (unsigned !== null) return { key: `move:${entry.id}`, at: entry.createdAt, sentence: unsigned, quote: null };
++    if (entry.toStatus === "archived" && note === "Archived with the contract unsigned.") {
++      return { key: `move:${entry.id}`, at: entry.createdAt, sentence: "Archived with the contract unsigned.", quote: null };
++    }
