@@ -199,6 +199,67 @@ export function depositRequestState(
   return cancelled ? "cancelled" : "requested";
 }
 
+// ---------------------------------------------------------------------------
+// What keeps an accepted proposal accepted: it is not archived, nor moved
+// anywhere else, while money or a signature is still due on it, so a client
+// is never left holding a deposit they can no longer pay or a contract they
+// can no longer sign. Once nothing is due it moves as before, and its deposit
+// and contract stay on record, read only.
+// ---------------------------------------------------------------------------
+
+/** Why money is still due on the request in force. */
+export const DEPOSIT_DUE_REASONS = ["unpaid", "paying", "mismatch"] as const;
+export type DepositDue = (typeof DEPOSIT_DUE_REASONS)[number];
+
+/**
+ * Whether money is still due on a request, from whether it is in force and
+ * where its payments stand.
+ *
+ * - withdrawn (`cancelledAt` set): not in force, so never due, whatever its
+ *   attempts came to; a bank payment still on its way, or a payment at
+ *   another amount, stays on its record and is the venue's to settle in
+ *   Stripe.
+ *
+ * In force:
+ * - requested: nothing paid, whatever its attempts did (a page open, a
+ *   decline, a bank payment that failed, a page that lapsed): the client can
+ *   still pay on their link. Due.
+ * - processing: a bank payment Stripe has not confirmed. It can still fail,
+ *   and the client would then pay again. Due until Stripe says.
+ * - mismatch: Stripe reported another amount or currency than the one asked
+ *   for. Due until the venue has looked at it; such a request holds no money
+ *   by the API's own rule, so it can be withdrawn and never holds a proposal
+ *   for ever.
+ * - paid, partially_refunded: the client paid what was asked; what the venue
+ *   gave back is the venue's own doing. Not due.
+ * - refunded: paid, then given back in full. This request can never be paid
+ *   again (a settled attempt refuses a second page); asking again takes a
+ *   new request. Not due.
+ */
+export function depositDue(request: { readonly state: DepositRequestState; readonly cancelledAt: string | Date | null }): DepositDue | null {
+  if (request.cancelledAt !== null) return null;
+  switch (request.state) {
+    case "requested": return "unpaid";
+    case "processing": return "paying";
+    case "mismatch": return "mismatch";
+    case "paid":
+    case "partially_refunded":
+    case "refunded":
+    case "cancelled":
+      return null;
+  }
+}
+
+/** The API's code when an accepted proposal cannot leave accepted yet; its details say what is due. */
+export const ACCEPTED_DUE_CODE = "DEPOSIT_OR_SIGNATURE_DUE";
+
+/** What is still due on an accepted proposal: money on the request in force, a signature on the latest contract version, or both. */
+export const AcceptedDueSchema = z.object({
+  deposit: z.enum(DEPOSIT_DUE_REASONS).nullable(),
+  contract: z.literal("unsigned").nullable(),
+});
+export type AcceptedDue = z.infer<typeof AcceptedDueSchema>;
+
 export const DepositRequestViewSchema = z.object({
   id: z.uuid(),
   state: DepositRequestStateSchema,

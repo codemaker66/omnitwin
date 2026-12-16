@@ -13,6 +13,8 @@ import {
   ShortCodeSchema,
   PROPOSAL_STATUSES_REQUIRING_SENT_AT,
   RecordProposalEngagementSchema,
+  ACCEPTED_DUE_CODE,
+  type AcceptedDue,
   type EventPlanAudienceRole,
   type EventPlanChangeSurface,
   type ProposalCommentAuthorType,
@@ -60,6 +62,7 @@ import { COMMERCIAL_AUDIENCE_ROLES, notifyCommercialTeam, notifyVenueRoles } fro
 import { clientAnswerNotice, proposalDeskPath } from "../services/client-answer-notice.js";
 import { canRenderPersistedLayout } from "../services/layout-coordinate-space.js";
 import { moveDealWithProposal } from "../services/deal-stage-from-proposal.js";
+import { acceptedDue } from "../services/accepted-due.js";
 import {
   countProposalView,
   enquiryAnsweredByProposal,
@@ -836,6 +839,10 @@ export async function proposalRoutes(
       if (proposal === undefined) return "not_found" as const;
       if (!canManageCommercial(request.user, proposal.venueId)) return "forbidden" as const;
       if (!isPlatformAdmin(request.user) && await everAccepted(tx, proposal)) return "locked" as const;
+      // The platform admin's override deletes an accepted proposal only as
+      // any move out of accepted is made: with nothing due on it.
+      const due = proposal.status === "accepted" ? await acceptedDue(tx, proposal.id) : null;
+      if (due !== null) return { due };
       await tx.update(proposals)
         .set({ deletedAt: new Date(), updatedAt: new Date() })
         .where(and(eq(proposals.id, proposal.id), isNull(proposals.deletedAt)));
@@ -846,6 +853,7 @@ export async function proposalRoutes(
     if (outcome === "locked") {
       return reply.status(422).send({ error: "Accepted proposals are a commercial record and cannot be deleted", code: "PROPOSAL_ACCEPTED_LOCKED" });
     }
+    if (outcome !== "deleted") return reply.status(409).send(dueRefusal(outcome.due));
 
     return reply.status(204).send();
   });
@@ -920,6 +928,11 @@ export async function proposalRoutes(
     const updated = await db.transaction(async (tx) => {
       const held = await holdProposal(tx, params.data.id);
       if (held?.status !== fromStatus) return null;
+      // An accepted proposal leaves accepted (archived, or moved anywhere by
+      // the admin's override) only with nothing due on it, read under the
+      // hold the deposit and contract routes take before adding either.
+      const due = held.status === "accepted" && parsed.data.status !== "accepted" ? await acceptedDue(tx, held.id) : null;
+      if (due !== null) return { due };
       // A send shows the client the version held here. The team marking it
       // accepted gives no name, so no earlier acceptance's name stands.
       // An answer is on the version the link shows, recorded if it was not.
@@ -946,6 +959,7 @@ export async function proposalRoutes(
       return withFacts ?? row;
     });
     if (updated === null) return reply.status(409).send(STATUS_CHANGED);
+    if ("due" in updated) return reply.status(409).send(dueRefusal(updated.due));
 
     await moveDealFor(db, updated, parsed.data.status, request.user.id, request.log);
     await recordProposalLifecycleChange(db, updated, {
@@ -1650,6 +1664,11 @@ const STATUS_CHANGED = {
   error: "The proposal changed while this was on its way. Reload it to see where it stands.",
   code: "PROPOSAL_STATUS_CHANGED",
 } as const;
+
+/** An accepted proposal kept accepted while a deposit or a signature is due: what is due goes in the details. */
+function dueRefusal(due: AcceptedDue): { readonly error: string; readonly code: typeof ACCEPTED_DUE_CODE; readonly details: AcceptedDue } {
+  return { error: "A deposit or a contract signature is still due on this accepted proposal.", code: ACCEPTED_DUE_CODE, details: due };
+}
 
 const VERSION_CHANGED = {
   error: "A newer version was saved or sent after this was read. Reload it to see it.",
