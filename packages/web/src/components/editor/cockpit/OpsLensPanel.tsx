@@ -49,9 +49,13 @@ import { compilesHandoffPack } from "../../../lib/role-capabilities.js";
 //  * a link the event already records is the binding: nothing is asked of the
 //    events route (which refuses a hallkeeper) and the pack carries the event,
 //    by the compiler's own test (eventGraphBindsConfiguration in the API).
-//  * while the event is still being read, Compile waits for it; when the read
-//    failed, the note says the pack will compile without the event and offers
-//    to read it again, so no pack is made without its event unannounced.
+//  * while the event is still being read, Compile waits for it, for a bounded
+//    time (LINKED_EVENT_READ_WAIT_MS); when the read failed or went unanswered,
+//    the note says the pack will compile without the event and offers to read
+//    it again, so no pack is made without its event unannounced.
+//  * a link taken away since the event was read (the compiler answers
+//    EVENT_CONFIGURATION_BINDING_REQUIRED) sends the panel to read the event
+//    again, and the next press does what the note then says.
 // ---------------------------------------------------------------------------
 
 type OpsPhase = "idle" | "compiling" | "error";
@@ -213,6 +217,12 @@ export function OpsLensPanel(): ReactElement {
       .catch((error: unknown) => {
         setError(opsCompilationErrorMessage(error));
         setPhase("error");
+        // The link the panel read is gone: what it knew of the binding is
+        // read again rather than pressed against the same refusal.
+        if (error instanceof ApiError && error.code === "EVENT_CONFIGURATION_BINDING_REQUIRED") {
+          setSettledBinding(null);
+          linkedEvent.retry?.();
+        }
       });
   };
 
