@@ -9,6 +9,10 @@
   Sheet (and Sheet on a phone) now opens `/hallkeeper/<layout>?eventId=<event>`, so the sheet prints that event's hours
   and its ticks count on that event's day board. Before, it opened the layout alone: the earliest booking's hours, and
   ticks kept for no event. The sheet and its API already ignore an event the layout does not serve.
+- **A cancelled event's sheet never looks live.** A planner tab left open on an event since cancelled (or closed as
+  lost), which the layout still links, opens a sheet that says "The requested event is no longer going ahead. The setup
+  sheet remains available." Its hours and ticks are the layout's own, as with no event named. Before, the floor's sheet
+  showed the cancelled event's own start as "Planned start".
 - **Sheet offered only where it opens.** A signed-in person whose role the sheet's route refuses (a client, a sales
   member, a caterer) is no longer offered Events Sheet or Sheet: pressing it led only to "Access needed". The planner
   reads the route's own list. A guest is still offered it, since they may be the venue's staff not yet signed in.
@@ -18,12 +22,16 @@
   hallkeeper lacked a permission. While the event is still being read, Compile waits ("Loading event…"), for twenty
   seconds at most; if the read fails or goes unanswered, the panel says the pack will compile without the event and
   offers Try again. A link taken away while the planner is open sends the panel to read the event again, and the next
-  press does what the note then says.
-- **A guest's plan that reaches their account.** After signing in, a claim that fails is said on the planner, as an
-  alert, in the sign-in dialog's own words, with Try again. A failure in passing (no connection, the server's own
+  press does what the note then says. The note speaks of the pack on screen: one compiled without the event is never
+  said to reach the board, even when the event's answer comes late and the layout is linked.
+- **A guest's plan that reaches their account.** After signing in, a claim that fails is said on the planner in the
+  sign-in dialog's own words, with Try again, as an alert put on the page once the arrival's curtain has gone, beside
+  the planner rather than in it, so a screen reader hears it. A failure in passing (no connection, the server's own
   fault) is asked again by itself when the connection comes back or the page is shown again; a refusal is said and not
-  asked again. Try again waits whenever the page would not ask (the plan not open at its address, or a save under way),
-  shows that it is working, and goes as soon as it may. A plan another account holds says so, with no Try again.
+  asked again. Try again, and the page's own retries, wait whenever the page would not claim the plan itself: the plan
+  not open at its address, being read again, after it failed to load, or a save under way. During a save the notice
+  shows that it is working; while the plan is read again or failed to load, the page shows that instead of the
+  planner. A plan another account holds says so, with no Try again.
 - **The brief kept.** When reading briefs is switched off or out of allowance, the person's own words stay on the page
   in a read-only box under the note, to read and copy into the form.
 
@@ -36,6 +44,8 @@
   client may is the owner's decision. The planner offers its Sheet buttons by the route's own list instead.
 - A planner on the client's side, whom the route admits, reads the sheet with the layout alone: the sheet no longer
   asks the venue's internal event record for a reader not on the venue's floor, which would only fail.
+- A requested event that is cancelled or lost is read, by the sheet's API and its page, as one the layout does not
+  serve, so the sheet goes by the layout's own events and says why.
 - A link the event already records is the binding, by the compiler's own rule (any link of the layout to the event).
   Nothing is asked of the events route, whose refusal of hallkeepers is kept.
 - A failed or unanswered read of the event does not block Compile: the panel says what compiling now would make, and the
@@ -48,8 +58,9 @@
 ## Words on screen
 
 New: "This layout is already on another account, so it can’t be added to yours." (the claim notice and the sign-in
-dialog, for a plan another account holds). Composed from the product's own: "Event unavailable. The pack compiles
-without the event, so it won't reach the event day board." Reused in new places: "Loading event…", "Try again",
+dialog, for a plan another account holds), and "The requested event is no longer going ahead. The setup sheet remains
+available." (the sheet, for a cancelled or lost event). Composed from two of the product's own phrases: "Event
+unavailable. The pack compiles without the event, so it won't reach the event day board." Reused in new places: "Loading event…", "Try again",
 "Dismiss", "Describe the event", and the sign-in dialog's claim words.
 
 ## What was checked
@@ -64,8 +75,11 @@ or the planner to a sheet, or sign a guest in.
 - A client is still refused their own layout's sheet; the planner no longer offers them the button. Whether a client
   may read it is the owner's decision. A sales member or a caterer who owns a layout is refused in the same way, though
   the API would serve them.
-- A planner tab left open naming an event since cancelled, which the layout still links, now opens that event's sheet
-  ("Not in the Diary yet") where it used to fall back to the live booking.
+- A guest who signs in from the sheet's own tab and whose role the route refuses lands on "Access needed" there.
+- For a hallkeeper, Run of show's note before a first compile says compiling attaches the pack to the event, which a
+  hallkeeper cannot do unless the event already links the layout.
+- Other words under the arrival's curtain are not heard either when they arrive while it covers: a failed save's
+  notice and the note on a layout left on the way in.
 - The planner's start-up claims a brand-new plan before it has an address (`claimOwnDraft` in `EditorPage.tsx`); a lost
   answer there is not yet recognised as a landed claim.
 - A brief is kept only while the page stays open; the reader keeps no copy across a reload.
