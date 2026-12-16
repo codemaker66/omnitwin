@@ -276,6 +276,8 @@ const NOT_WEB_ONLY = `${PLAIN} && needs.changes.outputs.web_only != 'true'`;
 const NOT_API_ONLY = `${PLAIN} && needs.changes.outputs.api_only != 'true'`;
 const PACKAGE_STEP = 'Does the change lie in the web app alone, or in the API alone?';
 const TRUST_STEP = 'Is this a pull request into the default branch that leaves .github as it was on its base?';
+const PUBLIC_STEP = "Does an added line name a folder on someone's own computer?";
+const PUBLIC_CONDITION = "github.event_name == 'pull_request' && !startsWith(github.head_ref, 'revert-')";
 
 test('the workflow keeps the names that the ruleset, the Deploy workflow and the house tools read', () => {
   assert.match(WORKFLOW, /^name: CI$/mu);
@@ -346,11 +348,11 @@ test('the scope job gives each of its three answers on all of that answer\'s con
   const idOf = (name) => stepOf(job, name).find((line) => line.startsWith('        id: '))?.slice(12) ?? null;
   const steps = job.lines.filter((line) => line.startsWith('      - name: ')).map((line) => line.slice(14));
   assert.deepEqual(steps, ['Checkout the head commit', TRUST_STEP, 'Setup Node.js',
-    'Does the change touch anything but plain record files?', PACKAGE_STEP, 'Does the head still pass the committed-source policy?']);
+    'Does the change touch anything but plain record files?', PACKAGE_STEP, 'Does the head still pass the committed-source policy?', PUBLIC_STEP]);
   assert.deepEqual(steps.map(conditionOf), ["github.event_name == 'pull_request'", "github.event_name == 'pull_request'",
     "steps.trust.outputs.trusted == 'true'", "steps.trust.outputs.trusted == 'true'", "steps.trust.outputs.trusted == 'true'",
-    "steps.scope.outputs.record_only == 'true' || steps.package.outputs.package_scope == 'api'"]);
-  assert.deepEqual(steps.map(idOf), [null, 'trust', null, 'scope', 'package', 'source']);
+    "steps.scope.outputs.record_only == 'true' || steps.package.outputs.package_scope == 'api'", PUBLIC_CONDITION]);
+  assert.deepEqual(steps.map(idOf), [null, 'trust', null, 'scope', 'package', 'source', null]);
   // The trust step is told the default branch by the event, never by the pull request's files.
   assert.ok(stepOf(job, TRUST_STEP).includes('          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}'));
   // Each rule is given the base the shell chose, and nothing else decides for it.
@@ -358,6 +360,10 @@ test('the scope job gives each of its three answers on all of that answer\'s con
     assert.ok(stepOf(job, step).includes(`        run: node .github/scripts/${script} --base "$BASE_SHA" --head "$GITHUB_SHA"`), step);
     assert.ok(stepOf(job, step).includes('          BASE_SHA: ${{ steps.trust.outputs.base }}'), step);
   }
+  // The last step answers nothing for the workflow: it only fails. Its script is held whole.
+  assert.ok(stepOf(job, PUBLIC_STEP).includes('          BASE_SHA: ${{ steps.trust.outputs.base }}'));
+  assert.equal(scriptOf(job, PUBLIC_STEP), 'git cat-file -e "$BASE_SHA^{commit}" 2> /dev/null || git fetch --no-tags --depth=1 origin "$BASE_SHA"\n'
+    + 'node .github/scripts/public-lines.mjs --base "$BASE_SHA" --head "$GITHUB_SHA"\n');
   assert.match(scriptOf(job, steps[5]), /python3 \.github\/gpu\/source_manifest\.py --repo "\$GITHUB_WORKSPACE" --commit "\$GITHUB_SHA"/u);
 });
 
@@ -512,6 +518,30 @@ test('the workflow\'s own source check: a path that skips the release gate stand
   const refused = runStep(script, workspace, { GITHUB_WORKSPACE: workspace, GITHUB_SHA: 'b'.repeat(40) });
   assert.deepEqual({ status: refused.status, outputs: refused.outputs }, { status: 0, outputs: { passed: 'false' } }, refused.stderr);
   assert.match(refused.stdout, /^::warning::The committed-source policy refuses the head, so every job runs/mu);
+});
+
+test('the workflow\'s own public-lines step reads the change in a one-commit checkout, and fails on a finding or without a base', (t) => {
+  if (!needsBash(t)) return;
+  const origin = repository('public-step-'); t.after(origin.cleanup);
+  origin.git('config', 'uploadpack.allowAnySHA1InWant', 'true');
+  const base = origin.commit({ '.github/scripts/public-lines.mjs': readFileSync(join(HERE, 'public-lines.mjs'), 'utf8'), 'notes.txt': 'one\n' }, 'base');
+  const clean = origin.commit({ 'notes.txt': 'one\ntwo\n' }, 'clean');
+  // Put together from parts, so that this file passes the rule itself.
+  const refused = origin.commit({ 'notes.txt': `one\ntwo\nsee ${'D'}:/work/task/\n` }, 'refused');
+  const script = scriptOf(JOBS.get('changes'), PUBLIC_STEP);
+  const answer = (head, baseSha) => {
+    const checkout = repository('public-step-checkout-'); t.after(checkout.cleanup);
+    checkout.git('remote', 'add', 'origin', pathToFileURL(origin.root).href);
+    checkout.git('fetch', '--quiet', '--no-tags', '--depth=1', 'origin', head);
+    checkout.git('checkout', '--quiet', '--detach', 'FETCH_HEAD');
+    return runStep(script, checkout.root, { BASE_SHA: baseSha, GITHUB_SHA: head });
+  };
+  assert.equal(answer(clean, base).status, 0);
+  const found = answer(refused, base);
+  assert.equal(found.status, 1);
+  assert.match(found.stdout, /^::error file=notes\.txt,line=3,col=5::notes\.txt:3:5: /mu);
+  assert.notEqual(answer(clean, '').status, 0, 'no base');
+  assert.notEqual(answer(clean, 'e'.repeat(40)).status, 0, 'a base that cannot be fetched');
 });
 
 test('the Test job passes only when every part did what the scope job\'s one clear decision requires of it', async (t) => {
@@ -905,6 +935,10 @@ test('the browser shards are the number the release gate requires, in the job, t
   const each = shares[0].split(':');
   assert.equal(each.length, count);
   for (const share of each) assert.match(share, /^[1-9]\d*$/u);
+  // The warm-up's switch is on the step that runs the cases and nowhere else in the workflow: a listing launches no
+  // browser, and no other job's run is given it.
+  assert.ok(stepOf(job, 'Run E2E tests').includes('          E2E_WARM_UP: "1"'), 'the run step asks for the warm-up');
+  assert.equal(WORKFLOW.split('E2E_WARM_UP').length, 2, 'nothing else in the workflow names the warm-up');
   // The gate takes the artifacts of this run attempt by the name the shards upload them under.
   assert.ok(stepOf(job, 'Upload Playwright results and evidence').includes(
     '          name: playwright-results-${{ github.run_id }}-${{ github.run_attempt }}-shard-${{ matrix.shard }}'));
@@ -1018,7 +1052,10 @@ test('no step is skipped by a condition that nobody has looked at', () => {
       ['Setup Node.js', "steps.trust.outputs.trusted == 'true'"], ['Does the change touch anything but plain record files?', "steps.trust.outputs.trusted == 'true'"],
       [PACKAGE_STEP, "steps.trust.outputs.trusted == 'true'"],
       // Run wherever the browser release gate, which otherwise runs the policy, is skipped.
-      ['Does the head still pass the committed-source policy?', "steps.scope.outputs.record_only == 'true' || steps.package.outputs.package_scope == 'api'"]],
+      ['Does the head still pass the committed-source policy?', "steps.scope.outputs.record_only == 'true' || steps.package.outputs.package_scope == 'api'"],
+      // Skipped by a push: a change reaches the default branch through a pull request, which this
+      // step has read. Skipped by a revert too, which brings back only what was there before.
+      [PUBLIC_STEP, PUBLIC_CONDITION]],
     'native-image': [['Upload native image receipts', 'always()']],
     'test-db-gates': [['Upload platform PostgreSQL receipts', 'always()'], ['Upload event access PostgreSQL receipts', 'always()'],
       ['Upload API integration suite receipts', 'always()']],

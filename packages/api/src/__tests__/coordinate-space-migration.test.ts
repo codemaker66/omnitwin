@@ -26,8 +26,8 @@ const batchWrites = readFileSync(
   fileURLToPath(new URL("../lib/placed-object-batch.ts", import.meta.url)),
   "utf8",
 );
-const websocketWrites = readFileSync(
-  fileURLToPath(new URL("../ws/auto-save.ts", import.meta.url)),
+const layoutSocket = readFileSync(
+  fileURLToPath(new URL("../ws/layout-socket.ts", import.meta.url)),
   "utf8",
 );
 
@@ -83,6 +83,9 @@ describe("migration 0044 coordinate-space contract", () => {
     expect(batchWrites.match(/coordinateWriteToken:\s*randomUUID\(\)/gu)).toHaveLength(1);
     expect(batchWrites.match(/coordinate_write_token:\s*randomUUID\(\)/gu)).toHaveLength(1);
     expect(batchWrites).toContain("coordinateWriteToken: sql`batch.coordinate_write_token`");
-    expect(websocketWrites.match(/coordinateWriteToken:\s*randomUUID\(\)/gu)).toHaveLength(2);
+    // The layout socket writes no layout (T-775), so it has no coordinate to
+    // mark. This reads the module's own source only: signing in can still link
+    // an account, in middleware/auth.ts.
+    expect(layoutSocket).not.toMatch(/\.(?:insert|update|delete|transaction|execute)\(/u);
   });
 });
