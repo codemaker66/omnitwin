@@ -168,11 +168,13 @@ describe("a newer copy read for the planner's own pieces", () => {
     expect(own.objects.map((one) => [one.id, one.positionZ])).toEqual([[FIRST, 1], [MINE, 1], [ALSO_MINE, 1]]);
   });
 
-  it("takes the row for a piece made here and untouched since every save that carried it, whatever was done to the row", () => {
+  it("confirms a piece made here as sent when every save that carried it sent it as it stands, and leaves the document alone", () => {
     const saves = [save([...BASE, piece(MINE, 6)]), save([...BASE, piece(MINE, 6), piece(ALSO_MINE, 9)])];
     const own = ownPiecesIn([...BASE, piece(MINE, 6, 5)], { objects: [...BASE, local("local-1", 6)], baseObjects: BASE },
       new Map([["local-1", MINE]]), saves, always);
-    expect(own.objects.find((one) => one.id === MINE)?.positionZ).toBe(5);
+    // Untouched since it was sent: taking the copy in then brings the colleague's move (5) by the usual rule.
+    expect(own.base.find((one) => one.id === MINE)?.positionZ).toBe(1);
+    expect(own.objects.find((one) => one.id === MINE)?.positionZ).toBe(1);
   });
 
   it("keeps the person's change on a piece of theirs that they changed since it was sent", () => {
@@ -180,12 +182,36 @@ describe("a newer copy read for the planner's own pieces", () => {
     const own = ownPiecesIn([...BASE, piece(MINE, 6, 5)], { objects: [...BASE, local("local-1", 6, 3)], baseObjects: BASE },
       new Map([["local-1", MINE]]), saves, always);
     expect(own.objects.find((one) => one.id === MINE)?.positionZ).toBe(3);
+    expect(own.base.find((one) => one.id === MINE)?.positionZ).toBe(5);
   });
 
   it("proves nothing with an identity it did not make in this session", () => {
     const own = ownPiecesIn([...BASE, piece(MINE, 6, 5)], { objects: [...BASE, local("local-1", 6)], baseObjects: BASE },
       new Map([["local-1", MINE]]), [save([...BASE, piece(MINE, 6)])], () => false);
     expect(own.objects.find((one) => one.id === MINE)?.positionZ).toBe(1);
+    expect(own.base.find((one) => one.id === MINE)?.positionZ).toBe(5);
+  });
+
+  it("takes no proof from a row the confirmed document holds, though this page once made it: nothing else of the save is confirmed", () => {
+    // MINE was placed and answered here; it was taken away and put back with Undo, in a save that never arrived with
+    // ALSO_MINE placed and SECOND moved. The copy still holds MINE, as it always did.
+    const confirmed = [...BASE, piece(MINE, 6)];
+    const unlanded = save([piece(FIRST, 1), piece(SECOND, 2, 4), piece(MINE, 6), piece(ALSO_MINE, 8)]);
+    const own = ownPiecesIn([...confirmed, piece(THEIRS, 9)], {
+      objects: [piece(FIRST, 1), piece(SECOND, 2, 4), local("local-9", 6), local("local-2", 8)], baseObjects: confirmed,
+    }, new Map([["local-9", MINE], ["local-2", ALSO_MINE]]), [unlanded], always);
+    expect([...own.renames]).toEqual([["local-9", MINE]]);
+    expect(own.base).toEqual(confirmed);
+    expect(own.objects.map((one) => [one.id, one.positionZ])).toEqual([[FIRST, 1], [SECOND, 4], [MINE, 1], ["local-2", 1]]);
+  });
+
+  it("never takes a row whose note is not shown here for one a save sent", () => {
+    // The person cleared their note on SECOND in a save that went unanswered. The copy, read without the notes, shows
+    // SECOND holding a note it does not show: that is not the save's "no note", and SECOND stays as last confirmed.
+    const noted = [piece(FIRST, 1), piece(SECOND, 2, 1, { notes: "Nut allergy" })];
+    const own = ownPiecesIn([piece(FIRST, 1), piece(SECOND, 2, 1, { noteHeld: true })], { objects: BASE, baseObjects: noted },
+      new Map(), [save(BASE)], always);
+    expect(own.base).toBe(noted);
   });
 
   it("takes a row the copy holds exactly as a save sent it as the confirmed state, so a move put back stays put back", () => {

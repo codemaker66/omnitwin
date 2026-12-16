@@ -196,7 +196,7 @@ describe(`two people placing, moving and taking away their own tables on one gri
     for (let seed = 1; seed <= SESSIONS; seed += 1) {
       const { outcome, story } = await session(seed);
       outcomes.push(outcome);
-      if (!outcome.asked && !outcome.contested && outcome.gone.length > 0 && stories.length < 4) stories.push(`${JSON.stringify(outcome)}\n${story.join("\n")}`);
+      if (!outcome.asked && !outcome.contested && (outcome.gone.length + outcome.strays.length + outcome.tooMany.length) > 0 && stories.length < 40) stories.push(`${JSON.stringify(outcome)}\n${story.join("\n")}`);
     }
     const out = process.env["LAB_OUT"];
     if (out !== undefined) {
@@ -217,6 +217,8 @@ describe(`two people placing, moving and taking away their own tables on one gri
       unsettled: which((one) => one.unsettled),
     };
     process.stdout.write(`${JSON.stringify(summary)}\n`);
-    expect({ sessionsWithATableGone: summary.sessionsWithATableGone.count }).toEqual({ sessionsWithATableGone: 0 });
+    // Every wrong table counts: one gone, one left behind where nobody last put one, and one too many on a spot.
+    expect({ gone: summary.sessionsWithATableGone.count, strays: summary.sessionsWithAStray.count, tooMany: summary.sessionsWithTooMany.count })
+      .toEqual({ gone: 0, strays: 0, tooMany: 0 });
   }, 1_500_000);
 });

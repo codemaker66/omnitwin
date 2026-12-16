@@ -382,12 +382,13 @@ export class StandInServer {
     if (frame.type === "live.ops") {
       this.#seq += 1;
       const relayed = { type: "live.ops", seq: this.#seq, connectionId: socket.connectionId, userId: socket.person.userId, name: socket.person.name, ops: frame.ops };
-      for (const other of [...this.#joined]) other.receive(relayed);
+      // As over a real socket, nothing arrives before the sender's own send has returned.
+      for (const other of [...this.#joined]) queueMicrotask(() => { other.receive(relayed); });
     } else if (frame.type === "live.saved") {
       this.#seq += 1;
       const relayed = { type: "live.saved", seq: this.#seq, connectionId: socket.connectionId, revision: frame.revision, ids: frame.ids };
       this.told.push({ by: socket.person.userId, ids: Array.isArray(frame.ids) ? (frame.ids as [string, string][]) : [] });
-      for (const other of [...this.#joined]) if (other !== socket) other.receive(relayed);
+      for (const other of [...this.#joined]) if (other !== socket) queueMicrotask(() => { other.receive(relayed); });
     }
   }
 
@@ -468,7 +469,7 @@ export class Planner {
     store.useEditorStore.getState().reset();
     const base = this.server.rows.map(store.placedObjectToEditor);
     store.useEditorStore.setState({
-      configId: CONFIG, configRevision: this.server.revision, isPublicPreview: this.server.guest, isOnline: true,
+      configId: CONFIG, spaceId: SPACE, venueId: VENUE, configRevision: this.server.revision, isPublicPreview: this.server.guest, isOnline: true,
       objects: base, baseObjects: base, isDirty: false, isSaving: false, saveConflict: null, saveError: null, saveErrorCode: null,
       history: { past: [], future: [] },
     });

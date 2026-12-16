@@ -20,10 +20,16 @@ import { holdsDocument, sameSavedPiece } from "./saved-layout-content.js";
 // No piece is ever compared with another to decide whether they are one.
 //
 // What the saves sent is kept too, while their answer may still be one that
-// landed (UnheardSaves). A copy holding a piece minted on this page proves
-// that a save carrying it landed, and when only one of them did, the copy is
-// read as that save's answer would have left the planner (ownPiecesIn). When
-// nothing proves it, two things are still taken from what was sent:
+// landed (UnheardSaves). A copy holding a piece minted on this page and not
+// yet answered proves that a save carrying it landed (a row already answered
+// proves nothing: everyone's copies hold it), and when only one of them did,
+// the copy is read as that save's answer would have left the planner
+// (ownPiecesIn). Reading a copy so changes only what the planner holds as
+// confirmed, and the ids its pieces go by: the person's document is left as
+// they have it, also while they are asked which version to keep. A row whose
+// note is kept from this browser is never read as anything a save sent. When
+// nothing proves which save landed, two things are still taken from what was
+// sent:
 //  - a row a save left out may be gone by that save, so a person who puts it
 //    back with Undo has it sent as new under its own id: the API stores it
 //    again if it is gone, and rewrites it if not (removedBy);
@@ -194,25 +200,32 @@ function provenSave(proof: readonly string[], saves: readonly UnheardSave[]): Un
  * taken in, as the lost answer of a save would have told them. `identities`
  * holds every piece sent and not yet answered (local id to identity), on the
  * document or taken away since; `madeHere` says which identities this page
- * minted, so that the copy holding one proves a save of this page's landed.
+ * minted for pieces not yet answered, so that the copy holding one proves a
+ * save of this page's landed.
+ *
+ * Only the confirmed document is read anew: the person's document keeps
+ * every piece as they have it, under the id it goes by from now on, so
+ * nothing changes on screen, and taking the copy in afterwards brings a
+ * colleague's change by the usual rule (what the person did not change since
+ * the confirmed state is the copy's).
  *
  * - A piece whose identity the copy holds is that row: it takes the row's id.
  * - When the copy proves which save landed (provenSave), the confirmed
  *   document is as that save's answer would have left it: what it sent is
  *   confirmed, what it left out is gone, and a piece it placed that the copy
- *   no longer holds was removed by someone else, which taking the copy in then
- *   says as for any removal. What the person did since is their change.
- * - Otherwise each own row is read alone: a row new to the confirmed document
- *   joins it; a piece made here that the copy holds, still as every one of the
- *   saves sent it, is the row itself, whatever was done to the row since; a
- *   row the copy holds exactly as one of the saves sent it becomes its
+ *   no longer holds was removed by someone else.
+ * - Otherwise each own row is read alone. A piece made here that every one of
+ *   the saves sent as the person has it now was last confirmed as sent; any
+ *   other row new to the confirmed document joins it as the copy holds it.
+ *   A known row the copy holds exactly as one of the saves sent it becomes its
  *   confirmed state, so a change made since stays theirs, a move put back
  *   included.
  * - A piece put back as new under its own id, whose row the copy no longer
  *   holds though no save that may have landed removed it, is that row again:
  *   someone else removed it.
  *
- * Nothing else changes, and no piece is compared with another.
+ * A row whose note this browser is not shown is never taken for one a save
+ * sent: what it holds is not known here. No piece is compared with another.
  */
 export function ownPiecesIn(
   copy: readonly EditorObject[],
@@ -223,7 +236,8 @@ export function ownPiecesIn(
 ): OwnPieces {
   const rows = new Map(copy.map((row) => [row.id, row]));
   const confirmed = new Set(held.baseObjects.map((piece) => piece.id));
-  const proof = [...identities.values()].filter((identity) => madeHere(identity) && rows.has(identity));
+  // A row the confirmed document already holds was answered: it proves nothing of the saves now out.
+  const proof = [...identities.values()].filter((identity) => madeHere(identity) && rows.has(identity) && !confirmed.has(identity));
   const landed = provenSave(proof, saves);
   const landedSent = new Map((landed?.sent ?? []).map((piece) => [piece.id, piece]));
   const mayBeGone = landed === null ? removedBy(saves) : landed.removed;
@@ -237,45 +251,39 @@ export function ownPiecesIn(
   for (const save of saves) {
     for (const piece of save.sent) sentStates.set(piece.id, [...(sentStates.get(piece.id) ?? []), piece]);
   }
-  /** The stored row for a state that was sent, where the row is that state as stored. */
+  /** The row, where it is this state that was sent as stored; else the state itself. */
   const asStored = (sent: EditorObject): EditorObject => {
     const row = rows.get(sent.id);
-    return row !== undefined && sameSavedPiece(sent, row) ? row : sent;
+    return row !== undefined && row.noteHeld !== true && sameSavedPiece(sent, row) ? row : sent;
   };
-  let changed = renames.size > 0;
+  const objects = held.objects.map((piece) => {
+    const id = renames.get(piece.id);
+    return id === undefined ? piece : { ...piece, id };
+  });
+  const now = new Map(objects.map((piece) => [piece.id, piece]));
   let base: readonly EditorObject[];
   if (landed !== null) {
     const kept = held.baseObjects.filter((piece) => !landed.removed.has(piece.id)).map((piece) => landedSent.get(piece.id) ?? piece);
     const placed = landed.sent.filter((piece) => !confirmed.has(piece.id));
     base = [...kept, ...placed].map(asStored);
-    changed = true;
   } else {
     const joining = [...identities.values()].flatMap((identity) => {
       const row = rows.get(identity);
-      return row === undefined || confirmed.has(identity) ? [] : [row];
+      if (row === undefined || confirmed.has(identity)) return [];
+      const mine = now.get(identity);
+      const states = sentStates.get(identity) ?? [];
+      const untouchedSince = mine !== undefined && madeHere(identity) && states.length > 0
+        && states.every((sent) => sameObjectState(sent, mine));
+      return [untouchedSince ? asStored(states[0] ?? row) : row];
     });
     base = [...held.baseObjects, ...joining].map((piece) => {
       const row = rows.get(piece.id);
-      if (row === undefined || row === piece || sameObjectState(piece, row)) return piece;
-      if (!(sentStates.get(piece.id) ?? []).some((sent) => sameSavedPiece(sent, row))) return piece;
-      changed = true;
-      return row;
+      if (row === undefined || row === piece || row.noteHeld === true || sameObjectState(piece, row)) return piece;
+      return (sentStates.get(piece.id) ?? []).some((sent) => sameSavedPiece(sent, row)) ? row : piece;
     });
-    if (joining.length > 0) changed = true;
   }
-  const objects = held.objects.map((piece) => {
-    const id = renames.get(piece.id) ?? piece.id;
-    const row = rows.get(id);
-    if (row !== undefined && !sameObjectState(piece, row)) {
-      const states = sentStates.get(id) ?? [];
-      const untouchedSince = landed === null && madeHere(id) && states.length > 0 && states.every((sent) => sameObjectState(sent, piece));
-      if (untouchedSince || states.some((sent) => sameObjectState(sent, piece) && sameSavedPiece(sent, row))) {
-        changed = true;
-        return row;
-      }
-    }
-    return id === piece.id ? piece : { ...piece, id };
-  });
+  const changed = renames.size > 0 || base.length !== held.baseObjects.length
+    || base.some((piece, index) => piece !== held.baseObjects[index]);
   return changed
     ? { renames, objects, base, changed }
     : { renames, objects: held.objects, base: held.baseObjects, changed };

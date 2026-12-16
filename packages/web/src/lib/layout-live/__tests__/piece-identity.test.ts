@@ -531,6 +531,99 @@ describe("a page put away or reloaded", () => {
   });
 });
 
+describe("a piece answered on this page is a row like any other", () => {
+  /** A table placed and answered; then the person's change to it, whose save a gateway refuses, nothing stored; then a colleague saves something else. */
+  async function changedAfterItsAnswer(guest: boolean, change: (row: string, here: Planner) => void): Promise<{ readonly server: StandInServer; readonly here: Planner; readonly row: string }> {
+    const server = new StandInServer({ guest });
+    const here = await open(server, ["answered", "unavailable"]);
+    const table = here.place(ROUND_TABLE, 6);
+    await until(startMs, 5_000);
+    const row = here.page.store.currentPieceId(table);
+    change(row, here);
+    here.page.bridge.scheduleAutoSave(!guest);
+    await until(startMs, 9_000);
+    server.colleagueMoves(COLLEAGUE, THIRD, 7);
+    if (guest) here.page.bridge.scheduleAutoSave(false);
+    return { server, here, row };
+  }
+
+  it("keeps the person's move of it after one refused save and a colleague's", async () => {
+    const { server, here } = await changedAfterItsAnswer(false, (row, page) => { page.state.updateObject(row, { positionZ: 4 }); });
+    await until(startMs, 40_000);
+    expect(depthsAt(server, 6)).toEqual([4]);
+    expect(depthsAt(server, 3)).toEqual([7]);
+    expectSettled(here, server);
+  });
+
+  it("keeps the words written on it after one refused save and a colleague's", async () => {
+    const { server, here } = await changedAfterItsAnswer(false, (row, page) => { page.state.setObjectNotes(row, "Nut allergy"); });
+    await until(startMs, 40_000);
+    expect(server.storedAt(6).map((row) => row.metadata?.notes)).toEqual(["Nut allergy"]);
+    expectSettled(here, server);
+  });
+
+  it("keeps a guest's words on it, unchanged on screen while they are asked, and stored when they keep their version", async () => {
+    const { server, here, row } = await changedAfterItsAnswer(true, (id, page) => { page.state.setObjectNotes(id, "Nut allergy"); });
+    await until(startMs, 14_000);
+    expect(here.state.saveConflict).not.toBeNull();
+    expect(here.state.objects.find((piece) => piece.id === row)?.notes).toBe("Nut allergy");
+    const keeping = here.state.keepMine(false);
+    await until(startMs, 18_000);
+    await keeping;
+    await until(startMs, 40_000);
+    expect(server.storedAt(6).map((stored) => stored.metadata?.notes)).toEqual(["Nut allergy"]);
+    expectSettled(here, server);
+  });
+
+  it("keeps everything else of a save made after a table answered here was taken away and put back with Undo on a bad link", async () => {
+    const server = new StandInServer();
+    const here = await open(server, ["answered", "dropped-before-commit", "dropped-before-commit"]);
+    const table = here.place(ROUND_TABLE, 6);
+    await until(startMs, 5_000);
+    server.dropRoom(ME.userId);
+    // The table, answered at about 3 s, is taken away; that save (8 s) never arrives.
+    here.takeAway(here.page.store.currentPieceId(table));
+    await until(startMs, 8_500);
+    here.state.undo();
+    here.place(ROUND_TABLE, 8);
+    here.move(THIRD, 2);
+    // That save (11.5 s) never arrives either; a colleague saves something; the room comes back.
+    await until(startMs, 12_000);
+    server.colleagueMoves(COLLEAGUE, FIRST, 7);
+    await until(startMs, 13_000);
+    server.restoreRoom(ME.userId);
+    await until(startMs, 45_000);
+    expect(server.storedAt(6)).toHaveLength(1);
+    expect(server.storedAt(8)).toHaveLength(1);
+    expect(depthsAt(server, 3)).toEqual([2]);
+    expect(depthsAt(server, 1)).toEqual([7]);
+    expectSettled(here, server);
+  });
+
+  it("keeps the person's place for a table their two unanswered saves carried, when they keep their version over a colleague's move", async () => {
+    const server = new StandInServer({ guest: true });
+    const here = await open(server, ["dropped-after-commit", "dropped-before-commit"]);
+    here.place(ROUND_TABLE, 6);
+    // The first save (3 s) is stored and its answer lost; the second (6.5 s) never arrives.
+    await until(startMs, 3_500);
+    here.place(ROUND_TABLE, 8);
+    await until(startMs, 7_000);
+    server.colleagueMoves(COLLEAGUE, server.storedAt(6)[0]?.id ?? "", 9);
+    here.page.bridge.scheduleAutoSave(false);
+    await until(startMs, 11_000);
+    // Asked which version to keep; nothing has changed on screen meanwhile.
+    expect(here.state.saveConflict).not.toBeNull();
+    expect(here.piecesAt(6).map((piece) => piece.positionZ)).toEqual([1]);
+    const keeping = here.state.keepMine(false);
+    await until(startMs, 14_000);
+    await keeping;
+    await until(startMs, 40_000);
+    expect(depthsAt(server, 6)).toEqual([1]);
+    expect(server.storedAt(8)).toHaveLength(1);
+    expectSettled(here, server);
+  });
+});
+
 describe("a guest, who is never in the room", () => {
   it("is not asked to choose between their own save stored unheard and what they did since", async () => {
     const server = new StandInServer({ guest: true });
