@@ -117,6 +117,10 @@ describe("v1 cockpit copy, as a guest", () => {
   });
 });
 
+// The words only: called with the length alone, the earlier two-argument name
+// also returned the bare length, so this case cannot tell the two apart. The
+// rule that a tape speaks its length and nothing else is held by the rendered
+// tape in components/__tests__/MeasurementTool.label.test.tsx.
 describe("the measurement's name", () => {
   it("is the length the label shows, short or long, and says nothing of exits", () => {
     expect(measurementName(0.9)).toBe("0.90m");

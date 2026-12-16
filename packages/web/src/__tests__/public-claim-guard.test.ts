@@ -323,7 +323,34 @@ const PLANNER_VERDICT_ROOTS: readonly string[] = [
 const VERDICT_WORD = String.raw`(?:within|fits?|pass(?:es|ed)?|valid|compliant)`;
 const SAFETY_SUBJECT = String.raw`(?:WLL|working load(?: limit)?|load limit|breakers?|(?:power )?supply|circuits?|phases?|egress|exits?|escape(?: routes?)?|fire|travel distance|occupan(?:cy|ts?)|capacity|headcount|(?:planning )?guidance|rigging|structur\w*|evacuation|aisles?)`;
 /** A way out whose width a verdict could be passed on. */
-const EXIT_WAY = String.raw`(?:fire[ \t]+exits?|exit[ \t]+(?:routes?|ways?|doors?|paths?|widths?)|escape[ \t]+(?:routes?|widths?)|means[ \t]+of[ \t]+escape)`;
+const EXIT_WAY = String.raw`(?:fire[ \t-]+exits?|(?:exit|escape|egress)[ \t-]+(?:routes?|widths?|doors?|paths?|ways?)|means[ \t]+of[ \t]+escape)`;
+/** What such a verdict is passed on: a way out, or a width, gap, aisle, gangway or clearance (a gangway review is a record, not a width). */
+const MEASURED_WAY = String.raw`(?:${EXIT_WAY}|gangways?|aisles?|widths?|gaps?|clearances?)(?![ \t-]+reviews?\b)`;
+/** One word or figure between the two halves of a verdict. */
+const ANY_WORD = String.raw`(?:[ \t]+\S+)`;
+/** Measured against something: meeting it, falling short of it, or clear for it (but "keep … clear for" is an instruction). */
+const MEASURED_AGAINST = String.raw`(?:below|under|short[ \t]+of|narrower[ \t]+than|wider[ \t]+than|less[ \t]+than|meets?|met|satisf(?:y|ies|ied)|compl(?:y|ies|ied)[ \t]+with|too[ \t]+narrow[ \t]+for|wide[ \t]+enough[ \t]+for|(?<!\b(?:keep|keeps|kept|stay|stays|remain|remains|left)\b[^.\n]{0,40})clear[ \t]+for)`;
+/**
+ * A width, gap, aisle, gangway, exit or escape route said to meet, pass,
+ * comply with, suffice for, be clear for, or fall short of a need or a
+ * minimum. An instruction ("Keep the required fire exits unobstructed") or a
+ * pointer to where the answer lives ("Minimum exit width is set by the
+ * venue's fire risk assessment") is not a verdict and passes.
+ */
+const EXIT_WIDTH_VERDICT = [
+  // "meets fire exit clearance", "narrower than the 1.05 m an exit route needs", "below minimum clearance"
+  String.raw`${MEASURED_AGAINST}${ANY_WORD}{0,5}?[ \t]+(?:${EXIT_WAY}|(?:minimum|required)[ \t]+(?:clearance|width)s?\b)`,
+  // "Aisle below the 1.05 m minimum"
+  String.raw`${MEASURED_WAY}${ANY_WORD}{0,3}?[ \t]+(?:below|under|short[ \t]+of|less[ \t]+than|narrower[ \t]+than)${ANY_WORD}{0,4}?[ \t]+(?:minimum|requirements?|required|need(?:s|ed)?)\b`,
+  // "Exit width OK", "Gangway too narrow", "Fire exit clearance (1.05m) violated"
+  String.raw`${MEASURED_WAY}${ANY_WORD}{0,2}?[ \t]+(?:ok|okay|met|pass(?:es|ed)?|fail(?:s|ed)?|compliant|sufficient|adequate|insufficient|inadequate|too[ \t]+narrow|violated|breached)\b`,
+  // "Insufficient exit width"
+  String.raw`(?:insufficient|inadequate|sufficient|adequate|compliant|non-compliant)[ \t]+(?:\S+[ \t]+)?${MEASURED_WAY}`,
+  // "An escape route requires 1.05 m"
+  String.raw`${EXIT_WAY}[ \t]+(?:needs?|requires?)[ \t]+(?:at[ \t]+least[ \t]+|a[ \t]+minimum[ \t]+of[ \t]+)?[\d$]`,
+].join("|");
+/** "0.90m < 1.05m exit minimum" */
+const WIDTH_COMPARED = String.raw`[<>≤≥][ \t]*[\d.]+[ \t]*(?:mm|cm|m)\b${ANY_WORD}{0,2}?[ \t]+(?:(?:fire[ \t-]+)?(?:exit|escape|egress)\b|minimum|required|${MEASURED_WAY})`;
 
 const BANNED_VERDICT_PATTERNS: readonly ClaimPattern[] = [
   {
@@ -349,9 +376,10 @@ const BANNED_VERDICT_PATTERNS: readonly ClaimPattern[] = [
   {
     // The tape once said a gap "meets fire exit clearance", or was "narrower
     // than the 1.05 m an exit route needs": England's figure, for a building
-    // whose escape widths only its fire risk assessment can set.
+    // whose escape widths only its fire risk assessment can set. A verdict is
+    // what this catches; an instruction or a pointer to the assessment passes.
     id: "exit-width-verdict",
-    pattern: new RegExp(String.raw`\b(?:${EXIT_WAY}[ \t]+(?:clearances?|minimums?|needs?|requires?)|(?:meets?|met|satisf(?:y|ies|ied)|narrower[ \t]+than|wider[ \t]+than|too[ \t]+narrow[ \t]+for|wide[ \t]+enough[ \t]+for|minimum|required)\b(?:[ \t]+[\w'’.-]+){0,4}?[ \t]+${EXIT_WAY})\b`, "giu"),
+    pattern: new RegExp(String.raw`\b(?:${EXIT_WIDTH_VERDICT})|${WIDTH_COMPARED}`, "giu"),
     guidance: "No width is said to meet, or fall short of, what an exit or escape route needs: the venue's fire risk assessment sets that. State the length.",
   },
 ];
@@ -360,6 +388,32 @@ function bannedVerdictPattern(id: string): RegExp {
   const pattern = BANNED_VERDICT_PATTERNS.find((entry) => entry.id === id)?.pattern;
   if (pattern === undefined) throw new Error(`${id} pattern missing`);
   return pattern;
+}
+
+/** A verdict the guard finds and leaves, by file and exact words, until the owner rules on it. */
+interface OwnersToRule {
+  readonly file: string;
+  readonly patternId: string;
+  readonly words: string;
+  readonly why: string;
+}
+
+const OWNERS_TO_RULE: readonly OwnersToRule[] = [
+  {
+    // The shared layout solver keeps furniture a set distance from a fire
+    // exit, by default 1.05 m (England's figure; printed "1.1m"), and words a
+    // breach "below minimum clearance". Neither the web nor the API calls the
+    // solver. Whether that figure and its wording stay is a decision of policy;
+    // the owner has been asked, and until he rules it is named here, unchanged.
+    file: path.join("..", "types", "src", "solver", "compliance.ts"),
+    patternId: "exit-width-verdict",
+    words: "below minimum clearance",
+    why: "the owner has been asked whether the solver's fire exit setting and its wording stay",
+  },
+];
+
+function isOwnersToRule(file: string, patternId: string, words: string): boolean {
+  return OWNERS_TO_RULE.some((left) => left.file === file && left.patternId === patternId && left.words === words);
 }
 
 function hits(pattern: RegExp, text: string): boolean {
@@ -400,6 +454,22 @@ describe("banned safety verdicts on planner surfaces (redteam fix-first 2)", () 
       ["exit-width-verdict", "Meets the minimum escape route width"],
       ["exit-width-verdict", "Wide enough for a fire exit"],
       ["exit-width-verdict", "An escape route requires 1.05 m"],
+      ["exit-width-verdict", "Narrower than the fire exit width"],
+      ["exit-width-verdict", "Too narrow for an exit route"],
+      ["exit-width-verdict", "Doesn't meet the 1050mm exit width"],
+      ["exit-width-verdict", "Not wide enough for an escape route"],
+      ["exit-width-verdict", "Fire exit clearance (1.05m) violated"],
+      ["exit-width-verdict", "Insufficient exit width"],
+      ["exit-width-verdict", "Below exit width"],
+      ["exit-width-verdict", "Under the fire exit width"],
+      ["exit-width-verdict", "Exit width OK"],
+      ["exit-width-verdict", "Fire-exit width met"],
+      ["exit-width-verdict", "0.90m < 1.05m exit minimum"],
+      ["exit-width-verdict", "Gangway too narrow"],
+      ["exit-width-verdict", "Aisle below the 1.05 m minimum"],
+      ["exit-width-verdict", "Clear for a fire exit"],
+      ["exit-width-verdict", "Complies with exit width requirements"],
+      ["exit-width-verdict", "Below minimum clearance 1.05m"],
     ];
     for (const [id, text] of verdicts) expect(hits(bannedVerdictPattern(id), text), `${id}: ${text}`).toBe(true);
 
@@ -421,6 +491,13 @@ describe("banned safety verdicts on planner surfaces (redteam fix-first 2)", () 
       "The venue's fire risk assessment sets each room's maximum and escape routes.",
       "Route clearance",
       "Tightest furniture clearance 0.7 m",
+      "Minimum exit width is set by the venue's fire risk assessment",
+      "The fire risk assessment sets the minimum width of each escape route",
+      "Keep the required fire exits unobstructed",
+      "Ask the hallkeeper for the fire exit minimum",
+      "Mark where the escape route needs to stay open",
+      "Keep the aisle clear for the fire exit",
+      "Saving the gangway review failed. Retry before submitting the layout.",
     ];
     for (const text of honest) {
       for (const entry of BANNED_VERDICT_PATTERNS) expect(hits(entry.pattern, text), `${entry.id}: ${text}`).toBe(false);
@@ -433,10 +510,20 @@ describe("banned safety verdicts on planner surfaces (redteam fix-first 2)", () 
     const violations = files.flatMap(({ file, text }) =>
       BANNED_VERDICT_PATTERNS.flatMap((entry) =>
         Array.from(text.matchAll(entry.pattern)).flatMap((match) =>
-          match[0] === undefined ? [] : [`${file}: ${entry.id}: ${match[0]} — ${entry.guidance}`]),
+          match[0] === undefined || isOwnersToRule(file, entry.id, match[0]) ? [] : [`${file}: ${entry.id}: ${match[0]} — ${entry.guidance}`]),
       ),
     );
     expect(violations).toEqual([]);
+  });
+
+  it("leaves to the owner only verdicts that are still there", async () => {
+    const files = await readPlannerVerdictFiles();
+    for (const left of OWNERS_TO_RULE) {
+      const pattern = bannedVerdictPattern(left.patternId);
+      const found = files.some(({ file, text }) =>
+        file === left.file && Array.from(text.matchAll(pattern)).some((match) => match[0] === left.words));
+      expect(found, `${left.file}: "${left.words}" is gone (${left.why}): take it off the list`).toBe(true);
+    }
   });
 
   it("reads the tape and its library, which state a length and nothing else", async () => {
