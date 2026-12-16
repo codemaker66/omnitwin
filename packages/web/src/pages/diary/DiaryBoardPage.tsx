@@ -4,6 +4,7 @@ import { useSearchParams } from "react-router-dom";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { BOOKING_CHANGED_SINCE_SEEN, isBookingEnquiry } from "@omnitwin/types";
 import type {
+  Booking,
   CalendarBookingEntry,
   CalendarEntry,
   ConflictSeverity,
@@ -30,6 +31,7 @@ import { parseGoToDate, saidWeekday } from "./lib/go-to-date.js";
 import { dayAnswer } from "./lib/day-answer.js";
 import type { CommitPayload, InkSpan } from "./lib/board-drag.js";
 import {
+  afterSavedInDrawer,
   popMove,
   pushMove,
   rollbackOverride,
@@ -192,7 +194,19 @@ export function DiaryBoardPage(): ReactElement {
   const [showExited, setShowExited] = useState(false);
   const [overrides, setOverrides] = useState<ReadonlyMap<string, MoveSnapshot>>(new Map());
   const [pendingMoves, setPendingMoves] = useState(0);
-  const [undoStack, setUndoStack] = useState<readonly UndoEntry[]>([]);
+  // This board's moves, latest last. Read and written where a move lands or
+  // Undo is pressed, never drawn, so it is held outside the render.
+  const undoStackRef = useRef<readonly UndoEntry[]>([]);
+  // Each booking's moves from this board go one after another: a second move
+  // waits for the first one's answer, so it says where the first left the
+  // booking, and one resting on a move that did not land is not sent at all.
+  const movesRef = useRef(new Map<string, Promise<boolean>>());
+  // Every move from this board still on its way. Undo waits for them, so it
+  // takes back the last move made, never one before it.
+  const writesOutRef = useRef<{ count: number; settled: Promise<void> }>({ count: 0, settled: Promise.resolve() });
+  // The booking open in the drawer as the drawer now holds it, after a change
+  // refused because someone else changed it since.
+  const [drawerAsItStands, setDrawerAsItStands] = useState<CalendarBookingEntry | null>(null);
   const [toast, setToast] = useState<ToastState | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
   // The nonce keys <BookingDrawer> so retargeting (edit A → New → edit B)
@@ -222,6 +236,7 @@ export function DiaryBoardPage(): ReactElement {
   }, []);
   const openDrawer = useCallback((mode: DrawerMode) => {
     handBackRef.current += 1;
+    setDrawerAsItStands(null);
     drawerNonceRef.current += 1;
     if (document.activeElement instanceof HTMLElement) drawerReturnFocusRef.current = document.activeElement;
     setGapSheet(null);
@@ -449,7 +464,11 @@ export function DiaryBoardPage(): ReactElement {
   // who stands first after. The board has read them when the booking lies
   // inside the range on screen; one opened from the decisions list in
   // another week may have holds the board has not read.
-  const drawerBooking = drawer !== null && drawer.mode.kind === "edit" ? drawer.mode.booking : null;
+  // Worked out from the copy the drawer holds now: one refused because the
+  // booking moved elsewhere holds it where it stands.
+  const drawerBooking = drawer !== null && drawer.mode.kind === "edit"
+    ? (drawerAsItStands?.id === drawer.mode.booking.id ? drawerAsItStands : drawer.mode.booking)
+    : null;
   const drawerContested = useMemo(
     () => (drawerBooking === null ? [] : contestedHolds(entries, drawerBooking)),
     [drawerBooking, entries],
@@ -545,21 +564,10 @@ export function DiaryBoardPage(): ReactElement {
     (bookingId: string, title: string, seen: MoveSnapshot, patch: MoveSnapshot, undoEntry: UndoEntry | null) => {
       setPendingMoves((count) => count + 1);
       setOverrides((previous) => new Map(previous).set(bookingId, patch));
-      updateBookingAsSeen(bookingId, { ...patch, seen: { ...seen } })
-        .then(() => {
-          if (undoEntry !== null) {
-            setUndoStack((stack) => pushMove(stack, undoEntry));
-            setToast({
-              key: Date.now(),
-              message: BOARD_COPY.undo.moved(undoEntry.title),
-              showUndo: true,
-            });
-          } else {
-            setToast({ key: Date.now(), message: BOARD_COPY.undo.undone, showUndo: false });
-          }
-          refetch();
-        })
-        .catch((caught: unknown) => {
+      const send = async (): Promise<boolean> => {
+        try {
+          await updateBookingAsSeen(bookingId, { ...patch, seen: { ...seen } });
+        } catch (caught: unknown) {
           // Compare-and-delete (review P1): only roll back the override THIS
           // call wrote — a newer move on the same booking must survive.
           setOverrides((previous) => rollbackOverride(previous, bookingId, patch));
@@ -573,8 +581,42 @@ export function DiaryBoardPage(): ReactElement {
             showUndo: false,
           });
           if (raced || movedSince) refetch();
-        })
-        .finally(() => { setPendingMoves((count) => count - 1); });
+          return false;
+        }
+        if (undoEntry !== null) {
+          undoStackRef.current = pushMove(undoStackRef.current, undoEntry);
+          setToast({
+            key: Date.now(),
+            message: BOARD_COPY.undo.moved(undoEntry.title),
+            showUndo: true,
+          });
+        } else {
+          setToast({ key: Date.now(), message: BOARD_COPY.undo.undone, showUndo: false });
+        }
+        refetch();
+        return true;
+      };
+      // The move before it on this booking, still on its way: this one goes
+      // when that one has landed. Resting on a place the booking never
+      // reached, one after a move that did not land is not sent, and the
+      // board is put back.
+      const before = movesRef.current.get(bookingId);
+      const write = (before === undefined
+        ? send()
+        : before.then((landed) => {
+            if (landed) return send();
+            setOverrides((previous) => rollbackOverride(previous, bookingId, patch));
+            return false;
+          })
+      ).finally(() => { setPendingMoves((count) => count - 1); });
+      movesRef.current.set(bookingId, write);
+      const out = writesOutRef.current;
+      out.count += 1;
+      out.settled = Promise.all([out.settled, write]).then(() => undefined);
+      void write.finally(() => {
+        out.count -= 1;
+        if (movesRef.current.get(bookingId) === write) movesRef.current.delete(bookingId);
+      });
     },
     [refetch],
   );
@@ -898,7 +940,11 @@ export function DiaryBoardPage(): ReactElement {
   }, [enquiryDragActive, openConvertDrawer, range.fromMs, range.toMs, range.view]);
 
   const onDrawerSaved = useCallback(
-    (message: string) => {
+    (message: string, saved?: Booking) => {
+      // A booking moved from the drawer outdates this board's Undo of its
+      // earlier moves: Undo would meet the person's own change as one made
+      // elsewhere.
+      if (saved !== undefined) undoStackRef.current = afterSavedInDrawer(undoStackRef.current, saved);
       setDrawer(null);
       setToast({ key: Date.now(), message, showUndo: false });
       refetch();
@@ -910,14 +956,20 @@ export function DiaryBoardPage(): ReactElement {
   );
 
   const undo = useCallback(() => {
-    const { entry, stack } = popMove(undoStack);
-    if (entry === null) return;
-    setUndoStack(stack);
-    setToast(null);
-    // From where this board's own move left it: one moved since by someone
-    // else stays where they put it.
-    applyMove(entry.bookingId, entry.title, entry.after, entry.before, null);
-  }, [applyMove, undoStack]);
+    const takeBack = (): void => {
+      const { entry, stack } = popMove(undoStackRef.current);
+      if (entry === null) return;
+      undoStackRef.current = stack;
+      setToast(null);
+      // From where this board's own move left it: one moved since by someone
+      // else stays where they put it.
+      applyMove(entry.bookingId, entry.title, entry.after, entry.before, null);
+    };
+    // A move still on its way is the last one made: Undo takes that one back
+    // once it has landed.
+    if (writesOutRef.current.count === 0) takeBack();
+    else void writesOutRef.current.settled.then(takeBack);
+  }, [applyMove]);
 
   const cancelTimelineDrag = drag.cancel;
   const showTimeline = useCallback((on: boolean) => {
@@ -1446,7 +1498,10 @@ export function DiaryBoardPage(): ReactElement {
           contested={drawerContested}
           ladderRead={drawerLadderRead}
           boardCopy={drawerBooking === null ? undefined : bookingById.get(drawerBooking.id)}
-          onChangedElsewhere={refetch}
+          onChangedElsewhere={(asItStands) => {
+            setDrawerAsItStands(asItStands);
+            refetch();
+          }}
         />
       ) : null}
 

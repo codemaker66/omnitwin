@@ -586,7 +586,7 @@ export const BOARD_COPY = {
     /** A move or an Undo refused because the booking was moved after the
      *  board here last read it (the owner's decision of 5 December 2026). */
     movedSince: (title: string): string =>
-      `${title} has been moved since you last saw it, so nothing was changed. The board has been refreshed.`,
+      `${title.trim() === "" ? "This booking" : title.trim()} has been moved since you last saw it, so nothing was changed. The board has been refreshed.`,
   },
 
   /** A change refused because someone else changed the booking after the
@@ -594,8 +594,9 @@ export const BOARD_COPY = {
    *  notes, let them choose"). Their words beside the person's, as the
    *  planner puts two versions of a layout. */
   seen: {
-    notSaved: (when: string): string =>
-      `This booking was changed elsewhere ${when}, so nothing was saved. The saved version is shown beside yours.`,
+    notSaved: (when: string): string => `This booking was changed elsewhere ${when}, so nothing was saved.`,
+    /** Said after notSaved only where a saved value is shown beside the draft. */
+    shownBeside: "The saved version is shown beside yours.",
     notChanged: (when: string): string =>
       `This booking was changed elsewhere ${when}, so nothing was changed. It now stands as shown above.`,
     atTime: (time: string): string => `at ${time}`,

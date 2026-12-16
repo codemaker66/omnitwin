@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { popMove, pushMove, type UndoEntry } from "../undo-stack.js";
+import { afterSavedInDrawer, popMove, pushMove, type UndoEntry } from "../undo-stack.js";
 
 function entry(id: string, atMs: number): UndoEntry {
   return {
@@ -53,5 +53,15 @@ describe("rollbackOverride (review P1 — failed PATCH must not clobber a newer 
     const next = rollbackOverride(map, "booking-1", snapshotA);
     expect(next.get("booking-1")).toBe(snapshotB);
     expect(next).toBe(map); // no-op returns the same map
+  });
+});
+
+describe("an Undo outdated by a save from the drawer", () => {
+  it("goes when the booking no longer stands where this board's last move of it left it, and stays otherwise", () => {
+    const stack = [entry("1", 1), entry("2", 2), entry("1", 3)];
+    const whereLeft = { id: "1", spaceId: "b", startsAt: "2026-09-18T18:00:00+00:00", endsAt: "2026-09-19T00:00:00.000Z" };
+    expect(afterSavedInDrawer(stack, whereLeft)).toBe(stack);
+    expect(afterSavedInDrawer(stack, { ...whereLeft, spaceId: "c" })).toEqual([entry("2", 2)]);
+    expect(afterSavedInDrawer(stack, { ...whereLeft, id: "3", spaceId: "c" })).toBe(stack);
   });
 });

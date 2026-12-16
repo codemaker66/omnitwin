@@ -1,3 +1,4 @@
+import type { ReactElement } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { Booking, CalendarBookingEntry, CalendarRoom } from "@omnitwin/types";
@@ -1088,14 +1089,14 @@ describe("BookingDrawer — a change made elsewhere since it opened", () => {
     expect(within(choice).getByText("Mine").nextElementSibling?.textContent).toBe("Doors at 18:00\nCake by the south door");
 
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
-    await waitFor(() => { expect(onSaved).toHaveBeenCalledWith("Saved Chamber dinner and dance."); });
+    await waitFor(() => { expect(onSaved.mock.calls[0]?.[0]).toBe("Saved Chamber dinner and dance."); });
     expect(updateBookingMock.mock.calls[1]).toEqual([BOOKING_ID, {
       title: "Chamber dinner and dance", notes: "Doors at 18:30\nCake by the south door",
       seen: { title: "Chamber dinner", notes: "Doors at 18:30" },
     }]);
   });
 
-  it("takes a note written with both versions in view as chosen", async () => {
+  it("waits for one of the three to be pressed, and keeps as mine what the person writes with both versions in view", async () => {
     updateBookingMock
       .mockRejectedValueOnce(changedElsewhere(saved(opened, { notes: "Doors at 18:30" }), ["notes"]))
       .mockResolvedValueOnce({ title: "Chamber dinner" });
@@ -1103,8 +1104,18 @@ describe("BookingDrawer — a change made elsewhere since it opened", () => {
     const notes = screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Notes" });
     fireEvent.change(notes, { target: { value: "Doors at 18:00, cake by the south door" } });
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
-    await screen.findByRole("group", { name: "Notes" });
+    const choice = await screen.findByRole("group", { name: "Notes" });
+    // Writing is not choosing: the save still waits, and what was written is mine.
     fireEvent.change(notes, { target: { value: "Doors at 18:30, cake by the south door" } });
+    expect(within(choice).getByText("Mine").nextElementSibling?.textContent).toBe("Doors at 18:30, cake by the south door");
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    expect(updateBookingMock).toHaveBeenCalledTimes(1);
+    expect(document.activeElement).toBe(choice);
+
+    fireEvent.click(within(choice).getByRole("button", { name: "Keep theirs" }));
+    expect(notes.value).toBe("Doors at 18:30");
+    fireEvent.click(within(choice).getByRole("button", { name: "Keep mine" }));
+    expect(notes.value).toBe("Doors at 18:30, cake by the south door");
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
     await waitFor(() => { expect(updateBookingMock).toHaveBeenCalledTimes(2); });
     expect(updateBookingMock.mock.calls[1]).toEqual([BOOKING_ID, {
@@ -1194,5 +1205,198 @@ describe("BookingDrawer — a change made elsewhere since it opened", () => {
     expect(within(panel).getByRole("alert").textContent)
       .toBe("This booking was changed elsewhere at 15:32, so nothing was changed. It now stands as shown above.");
     expect(within(panel).getByDisplayValue("Call on Monday")).toBeTruthy();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// The drawer after a refusal, by the one rule both its forms keep: a detail
+// left as it was filled shows what is saved now; one the person changed keeps
+// their words, with what was saved beside it where both changed it; what a
+// form does not show is never sent; and nobody's own words are thrown away.
+// ---------------------------------------------------------------------------
+
+describe("BookingDrawer — after a refusal, both forms by one rule", () => {
+  const NOW = Date.parse("2026-09-16T15:00:00.000Z");
+  const OWNER = "00000000-0000-4000-8000-0000000000b1";
+
+  function saved(entry: CalendarBookingEntry, overrides: Partial<Booking> = {}): Booking {
+    return {
+      id: entry.id, venueId: VENUE, spaceId: entry.spaceId, eventId: entry.eventId, kind: entry.kind, status: entry.status,
+      state: entry.state, title: entry.title, eventType: entry.eventType, startsAt: entry.startsAt, endsAt: entry.endsAt,
+      rank: entry.rank, jointFlag: entry.jointFlag, decisionAt: entry.decisionAt, ownerUserId: entry.ownerUserId,
+      nextAction: entry.nextAction, nextActionDueAt: entry.nextActionDueAt, seriesId: entry.seriesId, notes: entry.notes ?? null,
+      createdBy: null, enquiryId: null, createdAt: "2026-09-01T09:00:00.000Z", updatedAt: "2026-09-16T14:32:00.000Z",
+      ...overrides,
+    };
+  }
+  function changedElsewhere(booking: Booking, fields: readonly string[]): ApiError {
+    return new ApiError(409, "This booking was changed elsewhere after it was opened here, so nothing was saved.",
+      "BOOKING_CHANGED_SINCE_SEEN", { fields, booking });
+  }
+  function drawerFor(entry: CalendarBookingEntry, extra: {
+    readonly boardCopy?: CalendarBookingEntry;
+    readonly onChangedElsewhere?: (asItStands: CalendarBookingEntry) => void;
+  } = {}): ReactElement {
+    return (
+      <BookingDrawer
+        mode={{ kind: "edit", booking: entry }}
+        rooms={ROOMS}
+        venueId={VENUE}
+        role="staff"
+        nowMs={NOW}
+        onClose={vi.fn<() => void>()}
+        onSaved={vi.fn<(message: string) => void>()}
+        ladderPlace={() => ({ kind: "read", rank: 2, holds: [], confirmed: [] })}
+        boardCopy={extra.boardCopy}
+        onChangedElsewhere={extra.onChangedElsewhere}
+      />
+    );
+  }
+  const question = (): HTMLElement => screen.getByRole("group", { name: "Make Guild dinner provisional?" });
+
+  it("brings the question up to date when it is refused, so pressed again it writes no detail the person left over one saved elsewhere", async () => {
+    const interest = booking({ kind: "prospect", state: "prospect", title: "Guild dinner",
+      decisionAt: "2026-10-12T11:00:00.000Z", nextAction: "Call on Tuesday" });
+    // Elsewhere, while the question was open: moved a day on, its decision
+    // date and next action rewritten in the same save.
+    const elsewhere = saved(interest, { startsAt: "2026-09-19T17:00:00.000Z", endsAt: "2026-09-19T22:00:00.000Z",
+      decisionAt: "2026-10-15T11:00:00.000Z", nextAction: "Call on Wednesday" });
+    transitionBookingMock
+      .mockRejectedValueOnce(changedElsewhere(elsewhere, ["startsAt", "endsAt"]))
+      .mockResolvedValueOnce({ booking: { ...elsewhere, kind: "hold", state: "hold", rank: 2 }, promotedToFirst: [] });
+    render(drawerFor(interest));
+    fireEvent.click(screen.getByRole("button", { name: "Make it provisional…" }));
+    // Only the date of the next action is written here.
+    fireEvent.change(within(question()).getByLabelText("Next action due"), { target: { value: "2026-10-01T10:00" } });
+    fireEvent.click(within(question()).getByRole("button", { name: "Make it provisional" }));
+    expect((await within(question()).findByRole("alert")).textContent)
+      .toBe("This booking was changed elsewhere at 15:32, so nothing was changed. It now stands as shown above.");
+    expect(transitionBookingMock.mock.calls[0]?.[3]).toEqual({ nextActionDueAt: "2026-10-01T09:00:00.000Z", rank: 2 });
+
+    // What the person left shows what is saved now; what they wrote stays.
+    expect(within(question()).getByDisplayValue("2026-10-15T12:00")).toBeTruthy();
+    expect(within(question()).getByDisplayValue("Call on Wednesday")).toBeTruthy();
+    expect(within(question()).getByDisplayValue("2026-10-01T10:00")).toBeTruthy();
+    expect(within(question()).queryByText(/^Saved elsewhere/u)).toBeNull();
+
+    fireEvent.click(within(question()).getByRole("button", { name: "Make it provisional" }));
+    await waitFor(() => { expect(transitionBookingMock).toHaveBeenCalledTimes(2); });
+    expect(transitionBookingMock.mock.calls[1]?.[3]).toEqual({ nextActionDueAt: "2026-10-01T09:00:00.000Z", rank: 2 });
+    expect(transitionBookingMock.mock.calls[1]?.[5]).toEqual({ state: "prospect", spaceId: GRAND_HALL,
+      startsAt: "2026-09-19T17:00:00.000Z", endsAt: "2026-09-19T22:00:00.000Z", nextActionDueAt: null, rank: null });
+  });
+
+  it("carries what the person wrote in a question that no longer applies into the form below, beside what was saved", async () => {
+    const interest = booking({ kind: "prospect", state: "prospect", title: "Guild dinner",
+      decisionAt: "2026-10-12T11:00:00.000Z", nextAction: "Call on Tuesday" });
+    // Made provisional elsewhere, with a next action of its own.
+    const elsewhere = saved(interest, { kind: "hold", state: "hold", rank: 1, ownerUserId: OWNER,
+      nextAction: "Call on Wednesday", nextActionDueAt: "2026-09-30T09:00:00.000Z" });
+    transitionBookingMock.mockRejectedValueOnce(changedElsewhere(elsewhere, ["state"]));
+    updateBookingMock.mockResolvedValueOnce({ title: "Guild dinner" });
+    render(drawerFor(interest));
+    fireEvent.click(screen.getByRole("button", { name: "Make it provisional…" }));
+    fireEvent.change(within(question()).getByLabelText("Next action"), { target: { value: "Call on Monday" } });
+    fireEvent.change(within(question()).getByLabelText("Next action due"), { target: { value: "2026-10-01T10:00" } });
+    fireEvent.click(within(question()).getByRole("button", { name: "Make it provisional" }));
+
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toBe("This booking was changed elsewhere at 15:32, so nothing was changed. It now stands as shown above.");
+    expect(alert.closest(".diary-drawer-transitions")).not.toBeNull();
+    expect(screen.queryByRole("group", { name: "Make Guild dinner provisional?" })).toBeNull();
+    // The person's words, below, with what was saved beside them; the decision
+    // date nobody here touched is what is saved.
+    expect(screen.getByDisplayValue("Call on Monday")).toBeTruthy();
+    expect(screen.getByText("Saved elsewhere: Call on Wednesday")).toBeTruthy();
+    expect(screen.getByDisplayValue("2026-10-01T10:00")).toBeTruthy();
+    expect(screen.getByText("Saved elsewhere: Wed 30 Sept 10:00")).toBeTruthy();
+    expect(screen.getByDisplayValue("2026-10-12T12:00")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => { expect(updateBookingMock).toHaveBeenCalledTimes(1); });
+    expect(updateBookingMock.mock.calls[0]?.[1]).toEqual({
+      nextAction: "Call on Monday", nextActionDueAt: "2026-10-01T09:00:00.000Z",
+      seen: { nextAction: "Call on Wednesday", nextActionDueAt: "2026-09-30T09:00:00.000Z" },
+    });
+  });
+
+  it("sends no option the form no longer shows, once the hold was confirmed elsewhere, and says nothing is beside the draft", async () => {
+    const guild = booking({ kind: "hold", state: "hold", title: "Guild dinner", rank: 2, ownerUserId: OWNER,
+      decisionAt: "2026-09-30T11:00:00.000Z", nextAction: "Send the menus", nextActionDueAt: "2026-09-20T09:00:00.000Z" });
+    updateBookingMock
+      .mockRejectedValueOnce(changedElsewhere(saved(guild, { kind: "ink", state: "ink", rank: null }), ["rank"]))
+      .mockResolvedValueOnce({ title: "Guild dinner and dance" });
+    render(drawerFor(guild));
+    fireEvent.change(screen.getByDisplayValue("Guild dinner"), { target: { value: "Guild dinner and dance" } });
+    fireEvent.change(screen.getByLabelText(/^Option/u), { target: { value: "3" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    expect((await screen.findByRole("alert")).textContent).toBe("This booking was changed elsewhere at 15:32, so nothing was saved.");
+    expect(updateBookingMock.mock.calls[0]?.[1]).toMatchObject({ rank: 3, seen: { rank: 2 } });
+    expect(screen.queryByLabelText(/^Option/u)).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => { expect(updateBookingMock).toHaveBeenCalledTimes(2); });
+    expect(updateBookingMock.mock.calls[1]?.[1]).toEqual({ title: "Guild dinner and dance", seen: { title: "Guild dinner" } });
+  });
+
+  it("refused twice running, with the board reading again behind it, waits for a choice each time and loses nothing either person wrote", async () => {
+    const opened = booking({ notes: "Doors at 18:00" });
+    const first = saved(opened, { notes: "Doors at 18:30" });
+    const second = saved(opened, { notes: "Doors at 18:30\nPiper at 18:45", updatedAt: "2026-09-16T14:40:00.000Z" });
+    updateBookingMock
+      .mockRejectedValueOnce(changedElsewhere(first, ["notes"]))
+      .mockRejectedValueOnce(changedElsewhere(second, ["notes"]))
+      .mockResolvedValueOnce({ title: "Chamber dinner" });
+    const { rerender } = render(drawerFor(opened));
+    const notes = screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Notes" });
+    fireEvent.change(notes, { target: { value: "Doors at 18:00\nCake by the south door" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await screen.findByRole("group", { name: "Notes" });
+    // The board reads again: its newer copy names the booking and touches no draft.
+    rerender(drawerFor(opened, { boardCopy: { ...opened, notes: "Doors at 18:30\nPiper at 18:45", ownerName: null } }));
+    expect(notes.value).toBe("Doors at 18:00\nCake by the south door");
+
+    fireEvent.click(within(screen.getByRole("group", { name: "Notes" })).getByRole("button", { name: "Keep both" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => { expect(updateBookingMock).toHaveBeenCalledTimes(2); });
+    expect(updateBookingMock.mock.calls[1]?.[1]).toEqual({ notes: "Doors at 18:30\nCake by the south door", seen: { notes: "Doors at 18:30" } });
+
+    // Refused again: the newer note beside the person's, and the save waits once more.
+    await waitFor(() => {
+      expect(within(screen.getByRole("group", { name: "Notes" })).getByText("Theirs").nextElementSibling?.textContent)
+        .toBe("Doors at 18:30\nPiper at 18:45");
+    });
+    const choice = screen.getByRole("group", { name: "Notes" });
+    expect(within(choice).getByText("Mine").nextElementSibling?.textContent).toBe("Doors at 18:30\nCake by the south door");
+    expect(within(choice).getByRole("button", { name: "Keep both" }).getAttribute("aria-pressed")).toBe("false");
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    expect(updateBookingMock).toHaveBeenCalledTimes(2);
+
+    fireEvent.click(within(choice).getByRole("button", { name: "Keep both" }));
+    expect(notes.value).toBe("Doors at 18:30\nPiper at 18:45\nCake by the south door");
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => { expect(updateBookingMock).toHaveBeenCalledTimes(3); });
+    expect(updateBookingMock.mock.calls[2]?.[1]).toEqual({
+      notes: "Doors at 18:30\nPiper at 18:45\nCake by the south door", seen: { notes: "Doors at 18:30\nPiper at 18:45" },
+    });
+  });
+
+  it("keeps as the person's own what they wrote while the save was on its way, and tells the board the booking as it stands", async () => {
+    const opened = booking({ notes: "Doors at 18:00" });
+    let refuse: (reason: unknown) => void = () => undefined;
+    updateBookingMock.mockReturnValueOnce(new Promise((_resolve, reject) => { refuse = reject; }));
+    const told = vi.fn<(asItStands: CalendarBookingEntry) => void>();
+    render(drawerFor(opened, { onChangedElsewhere: told }));
+    const notes = screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Notes" });
+    fireEvent.change(notes, { target: { value: "Doors at 18:00\nCake" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    fireEvent.change(notes, { target: { value: "Doors at 18:00\nCake by the south door" } });
+    refuse(changedElsewhere(saved(opened, { notes: "Doors at 18:30", startsAt: "2026-09-18T18:00:00.000Z" }), ["notes"]));
+
+    const choice = await screen.findByRole("group", { name: "Notes" });
+    expect(within(choice).getByText("Mine").nextElementSibling?.textContent).toBe("Doors at 18:00\nCake by the south door");
+    expect(notes.value).toBe("Doors at 18:00\nCake by the south door");
+    expect(told).toHaveBeenCalledTimes(1);
+    expect(told.mock.calls[0]?.[0]).toMatchObject({ id: BOOKING_ID, notes: "Doors at 18:30", startsAt: "2026-09-18T18:00:00.000Z" });
   });
 });

@@ -8,7 +8,6 @@ import {
   type BookingKind,
   type BookingLostReason,
   type BookingSeen,
-  type BookingSeenField,
   type BookingState,
   type CalendarBookingEntry,
   type CalendarRoom,
@@ -58,9 +57,11 @@ import {
   initialDrawerForm,
   initialPromotionForm,
   namedFromBoard,
+  promotionDraft,
   promotionPayload,
   promotionSeen,
   rebaseDrawerForm,
+  rebasePromotionForm,
   seenForChange,
   standingSeen,
   withConvertKind,
@@ -69,6 +70,7 @@ import {
   type DrawerForm,
   type DrawerMode,
   type FieldErrors,
+  type PromotionField,
   type PromotionForm,
 } from "../lib/drawer-form.js";
 
@@ -86,7 +88,9 @@ export interface BookingDrawerProps {
   readonly venueId: string;
   readonly role: string;
   readonly onClose: () => void;
-  readonly onSaved: (message: string) => void;
+  /** A change made: what to say, and for an edit saved, the booking as it was
+   *  saved (the board drops an Undo of a move it outdates). */
+  readonly onSaved: (message: string, saved?: Booking) => void;
   /** The other active holds crossing an edited booking's room and time, as
    *  the board has them, so ending it can say who stands first after. */
   readonly contested?: readonly CalendarBookingEntry[];
@@ -104,8 +108,9 @@ export interface BookingDrawerProps {
    *  stands. The drawer's copy is otherwise the one it opened with. */
   readonly boardCopy?: CalendarBookingEntry;
   /** Called when a change was refused because someone else changed the
-   *  booking since: the board reads again. */
-  readonly onChangedElsewhere?: () => void;
+   *  booking since, with the booking as the drawer now holds it: the board
+   *  reads again and works out the holds around it from this copy. */
+  readonly onChangedElsewhere?: (asItStands: CalendarBookingEntry) => void;
 }
 
 /** A change refused because someone else changed the booking since it was
@@ -294,10 +299,10 @@ export function BookingDrawer(props: BookingDrawerProps): ReactElement {
   // A change refused because someone else changed the booking since: what
   // was saved, shown beside the draft, and the person's choice of note.
   const [changedElsewhere, setChangedElsewhere] = useState<ChangedElsewhere | null>(null);
-  const [noteChoice, setNoteChoice] = useState<NoteChoice | "written" | null>(null);
+  const [noteChoice, setNoteChoice] = useState<NoteChoice | null>(null);
   const noteChoiceRef = useRef<HTMLDivElement | null>(null);
-  // The hold details a step to provisional gave that were changed elsewhere too.
-  const [promotionElsewhere, setPromotionElsewhere] = useState<readonly BookingSeenField[]>([]);
+  // The question's details the person changed that were changed elsewhere too.
+  const [promotionElsewhere, setPromotionElsewhere] = useState<readonly PromotionField[]>([]);
   const [optionChosen, setOptionChosen] = useState(false);
   const ladderNoteId = useId();
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
@@ -338,6 +343,13 @@ export function BookingDrawer(props: BookingDrawerProps): ReactElement {
   // first (roadmap N3); a live hold carries them, and the API now refuses one
   // without.
   const [promotion, setPromotion] = useState<PromotionForm | null>(null);
+  // What the question was filled with, and the booking it was filled from:
+  // what the person changed is what differs from it.
+  const [promotionFilled, setPromotionFilled] = useState<{ readonly form: PromotionForm; readonly from: CalendarBookingEntry } | null>(null);
+  const promotionNowRef = useRef(promotion);
+  useEffect(() => {
+    promotionNowRef.current = promotion;
+  }, [promotion]);
   const [promotionErrors, setPromotionErrors] = useState<FieldErrors>({});
   const promotionQuestionId = useId();
   const promotionFirstRef = useRef<HTMLInputElement | null>(null);
@@ -420,8 +432,13 @@ export function BookingDrawer(props: BookingDrawerProps): ReactElement {
       return followsLadder !== undefined && !optionChosen && moved ? followLadder(next, followsLadder) : next;
     });
     if (key === "rank") setOptionChosen(true);
-    // Writing the note with both versions in view is choosing it.
-    if (key === "notes" && changedElsewhere !== null && changedElsewhere.note !== null && noteChoice === null) setNoteChoice("written");
+    // Writing in the note box with both versions in view is not a choice (the
+    // owner's words: "let them choose"): until one is pressed, or while the
+    // box holds the person's own, what they write is what Keep mine keeps.
+    if (key === "notes" && typeof value === "string" && (noteChoice === null || noteChoice === "mine")) {
+      setChangedElsewhere((previous) => (previous === null || previous.note === null
+        ? previous : { ...previous, note: { ...previous.note, mine: value } }));
+    }
   }
 
   /** The note as the person chose it, from the two versions shown: either,
@@ -442,25 +459,27 @@ export function BookingDrawer(props: BookingDrawerProps): ReactElement {
    * keeps their draft, with what was saved shown beside it where that was
    * changed too. Nothing of either is lost. The board reads again.
    */
-  function showAsItStands(now: Booking): void {
-    if (mode.kind !== "edit") return;
+  function showAsItStands(
+    now: Booking,
+    carried: Partial<Record<PromotionField, string>> = {},
+  ): { readonly current: CalendarBookingEntry; readonly shownBeside: boolean } | null {
+    if (mode.kind !== "edit") return null;
     const was = mode.booking;
     const current = entryAsItStands(was, now);
-    const draft = formNowRef.current;
+    const draft: DrawerForm = { ...formNowRef.current, ...carried };
     const rebased = rebaseDrawerForm(draft, was, current);
+    const note = rebased.contested.includes("notes") ? { theirs: current.notes ?? "", mine: draft.notes, began: was.notes ?? "" } : null;
+    const fields = rebased.contested.filter((field) => field !== "notes");
     setAsItStands(current);
     setForm(rebased.form);
-    setChangedElsewhere({
-      fields: rebased.contested.filter((field) => field !== "notes"),
-      note: rebased.contested.includes("notes") ? { theirs: current.notes ?? "", mine: draft.notes, began: was.notes ?? "" } : null,
-    });
+    setChangedElsewhere({ fields, note });
     setNoteChoice(null);
-    onChangedElsewhere?.();
+    onChangedElsewhere?.(current);
+    return { current, shownBeside: note !== null || fields.length > 0 };
   }
 
-  /** The refusal a failure is, when it is one over a change made elsewhere:
-   *  the booking is then shown as it stands. Null for any other failure,
-   *  which the caller says as before. */
+  /** The refusal a failure is, when it is one over a change made elsewhere.
+   *  Null for any other failure, which the caller says as before. */
   async function refusedOverChange(
     caught: unknown,
     seen: BookingSeen,
@@ -468,9 +487,7 @@ export function BookingDrawer(props: BookingDrawerProps): ReactElement {
   ): Promise<BookingChangedSinceSeen | null> {
     if (mode.kind !== "edit") return null;
     try {
-      const refusal = await changedSinceSeen(caught, mode.booking.id, seen, setting);
-      if (refusal !== null) showAsItStands(refusal.booking);
-      return refusal;
+      return await changedSinceSeen(caught, mode.booking.id, seen, setting);
     } catch {
       return null;
     }
@@ -593,12 +610,18 @@ export function BookingDrawer(props: BookingDrawerProps): ReactElement {
     const seen = seenForChange(result.payload, mode.booking);
     updateBookingAsSeen(mode.booking.id, { ...result.payload, seen })
       .then((booking) => {
-        onSaved(BOARD_COPY.drawer.saved(booking.title));
+        onSaved(BOARD_COPY.drawer.saved(booking.title), booking);
       })
       .catch(async (caught: unknown) => {
         const refusal = await refusedOverChange(caught, seen, result.payload);
-        if (refusal === null) failure(caught);
-        else setSubmitError(BOARD_COPY.seen.notSaved(changedWhen(refusal.booking.updatedAt, nowMs)));
+        const shown = refusal === null ? null : showAsItStands(refusal.booking);
+        if (refusal === null || shown === null) {
+          failure(caught);
+          return;
+        }
+        // "Shown beside yours" only where something is.
+        const said = BOARD_COPY.seen.notSaved(changedWhen(refusal.booking.updatedAt, nowMs));
+        setSubmitError(shown.shownBeside ? `${said} ${BOARD_COPY.seen.shownBeside}` : said);
       })
       .finally(() => {
         setBusy(false);
@@ -612,7 +635,10 @@ export function BookingDrawer(props: BookingDrawerProps): ReactElement {
       setSubmitError(null);
       setStepError(null);
       setPromotionErrors({});
-      setPromotion(initialPromotionForm(mode.booking, place?.kind === "read" ? place.rank : null));
+      const filled = initialPromotionForm(mode.booking, place?.kind === "read" ? place.rank : null);
+      setPromotion(filled);
+      setPromotionFilled({ form: filled, from: mode.booking });
+      setPromotionElsewhere([]);
       return;
     }
     if (isEndingTransition(toState)) {
@@ -633,7 +659,7 @@ export function BookingDrawer(props: BookingDrawerProps): ReactElement {
       })
       .catch(async (caught: unknown) => {
         const refusal = await refusedOverChange(caught, seen, {});
-        if (refusal === null) stepFailure(caught);
+        if (refusal === null || showAsItStands(refusal.booking) === null) stepFailure(caught);
         else setStepError(BOARD_COPY.seen.notChanged(changedWhen(refusal.booking.updatedAt, nowMs)));
       })
       .finally(() => {
@@ -654,7 +680,7 @@ export function BookingDrawer(props: BookingDrawerProps): ReactElement {
       })
       .catch(async (caught: unknown) => {
         const refusal = await refusedOverChange(caught, seen, change);
-        if (refusal === null) stepFailure(caught);
+        if (refusal === null || showAsItStands(refusal.booking) === null) stepFailure(caught);
         else setStepError(BOARD_COPY.seen.notChanged(changedWhen(refusal.booking.updatedAt, nowMs)));
       })
       .finally(() => {
@@ -665,7 +691,9 @@ export function BookingDrawer(props: BookingDrawerProps): ReactElement {
   function keepAsInterest(): void {
     promotionReturnRef.current = true;
     setPromotion(null);
+    setPromotionFilled(null);
     setPromotionErrors({});
+    setPromotionElsewhere([]);
   }
 
   function confirmPromotion(): void {
@@ -676,11 +704,12 @@ export function BookingDrawer(props: BookingDrawerProps): ReactElement {
       return;
     }
     setPromotionErrors({});
-    setPromotionElsewhere([]);
     setBusy(true);
-    // A detail left as the booking shows it is not sent, so a colleague's
-    // newer words stand; each one given says what the drawer showed of it.
-    const hold = changedHoldDetails(result.hold, mode.booking);
+    // Only the details the person changed from what the question was filled
+    // with go, so a colleague's newer words stand; each one says what the
+    // drawer shows of it now.
+    const filled = promotionFilled ?? { form: promotion, from: mode.booking };
+    const hold = changedHoldDetails(result.hold, promotion, filled.form, filled.from);
     const seen = promotionSeen(hold, mode.booking);
     transitionBooking(mode.booking.id, "hold", undefined, hold, undefined, seen)
       .then(({ booking }) => {
@@ -694,14 +723,30 @@ export function BookingDrawer(props: BookingDrawerProps): ReactElement {
           return;
         }
         const said = BOARD_COPY.seen.notChanged(changedWhen(refusal.booking.updatedAt, nowMs));
+        const asked = promotionNowRef.current ?? promotion;
         if (refusal.booking.state !== "prospect") {
           // Made provisional or ended elsewhere: this step no longer stands.
+          // What the person wrote in it goes into the form below as their
+          // draft, beside what was saved where both changed it.
+          showAsItStands(refusal.booking, promotionDraft(asked, filled.form));
           setPromotion(null);
+          setPromotionFilled(null);
+          setPromotionElsewhere([]);
           setStepError(said);
           return;
         }
-        // What was typed stays, with what was saved shown beside it.
-        setPromotionElsewhere(refusal.fields);
+        // Still interest only: the question is brought up to date by the
+        // form's own rule. A detail left as filled shows what is saved now; one
+        // the person changed keeps their words, with what was saved beside it
+        // where both changed it.
+        const shown = showAsItStands(refusal.booking);
+        if (shown === null) return;
+        const place = ladderPlace?.(shown.current.spaceId, Date.parse(shown.current.startsAt), Date.parse(shown.current.endsAt));
+        const newer = initialPromotionForm(shown.current, place?.kind === "read" ? place.rank : null);
+        const rebased = rebasePromotionForm(asked, filled.form, newer);
+        setPromotion(rebased.form);
+        setPromotionFilled({ form: newer, from: shown.current });
+        setPromotionElsewhere(rebased.contested);
         setPromotionErrors({ form: said });
       })
       .finally(() => {
@@ -733,7 +778,7 @@ export function BookingDrawer(props: BookingDrawerProps): ReactElement {
       })
       .catch(async (caught: unknown) => {
         const refusal = await refusedOverChange(caught, seen, {});
-        if (refusal === null) {
+        if (refusal === null || showAsItStands(refusal.booking) === null) {
           // The reason typed so far stays; the failure is said beside it.
           setEndingError(caught instanceof ApiError ? caught.message : BOARD_COPY.drawer.saveFailed);
           return;
@@ -775,7 +820,7 @@ export function BookingDrawer(props: BookingDrawerProps): ReactElement {
   }
 
   /** The same, under a hold detail of the step to provisional. */
-  function promotionSavedElsewhere(field: "rank" | "decisionAt" | "nextAction" | "nextActionDueAt"): ReactElement | null {
+  function promotionSavedElsewhere(field: PromotionField): ReactElement | null {
     if (!promotionElsewhere.includes(field) || mode.kind !== "edit") return null;
     return <span className="diary-field-saved">{BOARD_COPY.seen.savedElsewhere(savedValueWords(field, mode.booking, rooms, nowMs))}</span>;
   }

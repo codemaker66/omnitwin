@@ -4,10 +4,15 @@ import {
   changedHoldDetails,
   combinedNote,
   entryAsItStands,
+  fieldOnNewerCopy,
+  formToUpdatePayload,
   initialDrawerForm,
+  initialPromotionForm,
   namedFromBoard,
+  promotionDraft,
   promotionSeen,
   rebaseDrawerForm,
+  rebasePromotionForm,
   seenForChange,
   standingSeen,
 } from "../drawer-form.js";
@@ -84,11 +89,21 @@ describe("what a change says it saw", () => {
     });
   });
 
-  it("leaves out of a step to provisional each detail left as the booking shows it", () => {
+  it("sends in a step to provisional only the details the person changed, and those the booking had none of", () => {
     const interest = entry({ kind: "prospect", state: "prospect", rank: null });
+    const filled = initialPromotionForm(interest, 2);
+    const form = { ...filled, nextActionDueAt: "2026-07-26T09:00" };
     expect(changedHoldDetails({
-      decisionAt: "2026-08-01T11:00:00+00:00", nextAction: "Send the menus.", nextActionDueAt: "2026-07-26T08:00:00.000Z", rank: 2,
-    }, interest)).toEqual({ nextActionDueAt: "2026-07-26T08:00:00.000Z", rank: 2 });
+      decisionAt: "2026-08-01T11:00:00.000Z", nextAction: "Send the menus.", nextActionDueAt: "2026-07-26T08:00:00.000Z", rank: 2,
+    }, form, filled, interest)).toEqual({ nextActionDueAt: "2026-07-26T08:00:00.000Z", rank: 2 });
+  });
+
+  it("leaves out a detail left as shown, though it is stored with seconds", () => {
+    const interest = entry({ kind: "prospect", state: "prospect", rank: null, decisionAt: "2026-08-01T11:00:30.000Z" });
+    const filled = initialPromotionForm(interest, 2);
+    expect(changedHoldDetails({
+      decisionAt: "2026-08-01T11:00:00.000Z", nextAction: "Send the menus.", nextActionDueAt: "2026-07-25T08:00:00.000Z", rank: 2,
+    }, filled, filled, interest)).toEqual({ rank: 2 });
   });
 });
 
@@ -157,5 +172,68 @@ describe("the booking as it stands", () => {
     expect(namedFromBoard(handed, entry({ ownerUserId: newOwner, ownerName: "Owner two" })).ownerName).toBe("Owner two");
     expect(namedFromBoard(handed, entry({ ownerName: "Owner one" })).ownerName).toBeUndefined();
     expect(namedFromBoard(handed, undefined)).toBe(handed);
+  });
+});
+
+describe("one rule for both of the drawer's forms", () => {
+  it("lets a field left as it was filled take the newer value, keeps a changed one, and contests only one changed differently on both sides", () => {
+    expect(fieldOnNewerCopy("Doors at 18:00", "Doors at 18:00", "Doors at 18:30")).toBe("takes-newer");
+    expect(fieldOnNewerCopy("Doors at 18:00 ", "Doors at 18:00", "Doors at 18:30")).toBe("takes-newer");
+    expect(fieldOnNewerCopy("Cake", "Doors at 18:00", "Doors at 18:00")).toBe("keeps-draft");
+    expect(fieldOnNewerCopy("Cake", "Doors at 18:00", "Cake")).toBe("keeps-draft");
+    expect(fieldOnNewerCopy("Cake", "Doors at 18:00", "Doors at 18:30")).toBe("contested");
+    expect(fieldOnNewerCopy(true, false, false)).toBe("keeps-draft");
+  });
+
+  it("brings the question that makes interest only provisional up to date by that rule, and carries what was written in it", () => {
+    const interest = entry({ kind: "prospect", state: "prospect", rank: null });
+    const filled = initialPromotionForm(interest, 2);
+    const asked = { ...filled, nextAction: "Call on Monday.", nextActionDueAt: "2026-07-26T09:00" };
+    const newer = initialPromotionForm({ ...interest, decisionAt: "2026-08-05T11:00:00.000Z", nextAction: "Call on Wednesday." }, 2);
+    const rebased = rebasePromotionForm(asked, filled, newer);
+    expect(rebased.form).toEqual({ ...newer, nextAction: "Call on Monday.", nextActionDueAt: "2026-07-26T09:00" });
+    expect(rebased.contested).toEqual(["nextAction"]);
+    expect(promotionDraft(asked, filled)).toEqual({ nextAction: "Call on Monday.", nextActionDueAt: "2026-07-26T09:00" });
+  });
+});
+
+describe("what the edit form sends", () => {
+  it("sends no time the person left, though it is stored with seconds", () => {
+    const original = entry({ startsAt: "2026-09-19T17:00:30.000Z" });
+    const result = formToUpdatePayload({ ...initialDrawerForm({ kind: "edit", booking: original }), notes: "Cake" }, original);
+    expect(result.ok && result.payload).toEqual({ notes: "Cake" });
+  });
+
+  it("sends no time the person left in the hour the clocks go back", () => {
+    // 01:30 on Sunday 25 October 2026 comes twice on the venue's clock; this is the second.
+    const original = entry({ startsAt: "2026-10-25T01:30:00.000Z", endsAt: "2026-10-25T03:00:00.000Z" });
+    const result = formToUpdatePayload({ ...initialDrawerForm({ kind: "edit", booking: original }), title: "Guild breakfast" }, original);
+    expect(result.ok && result.payload).toEqual({ title: "Guild breakfast" });
+  });
+
+  it("sends none of a hold's details from a form that does not show them", () => {
+    const original = entry({ kind: "ink", state: "ink", rank: null });
+    const form = { ...initialDrawerForm({ kind: "edit", booking: original }), rank: "3", jointFlag: true, nextAction: "Call again.",
+      title: "Guild dinner and dance" };
+    const result = formToUpdatePayload(form, original);
+    expect(result.ok && result.payload).toEqual({ title: "Guild dinner and dance" });
+  });
+
+  it("never says a hold's detail was changed elsewhere once the booking is confirmed and the form no longer shows it", () => {
+    const was = entry();
+    const now = entry({ kind: "ink", state: "ink", rank: null });
+    const rebased = rebaseDrawerForm({ ...initialDrawerForm({ kind: "edit", booking: was }), rank: "3" }, was, now);
+    expect(rebased.contested).toEqual([]);
+    expect(rebased.form).toMatchObject({ kind: "ink", rank: "3" });
+    expect(formToUpdatePayload(rebased.form, now)).toMatchObject({ ok: true, changed: false });
+  });
+
+  it("never contests or sends a time stored with seconds that the person never touched", () => {
+    const was = entry({ startsAt: "2026-09-19T17:00:30.000Z" });
+    const now = { ...was, notes: "Piper at 18:45" };
+    const rebased = rebaseDrawerForm({ ...initialDrawerForm({ kind: "edit", booking: was }), notes: "Cake" }, was, now);
+    expect(rebased.contested).toEqual(["notes"]);
+    const result = formToUpdatePayload(rebased.form, now);
+    expect(result.ok && result.payload).toEqual({ notes: "Cake" });
   });
 });
