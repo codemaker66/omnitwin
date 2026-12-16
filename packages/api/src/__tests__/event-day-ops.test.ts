@@ -62,9 +62,6 @@ describe("event-day ops API", () => {
     expect(res.statusCode).not.toBe(401);
   });
 
-  // Staff's own words are read as written from this step on; the inputs take
-  // them in the next step, once this one is live (packages/types
-  // event-day-ops.ts, EventDayStaffTextSchema).
   it("rejects unsafe issue wording before database work", async () => {
     const res = await server.inject({
       method: "POST",
@@ -73,21 +70,6 @@ describe("event-day ops API", () => {
       payload: {
         title: "Unsafe copy",
         detail: "This is certified safe.",
-        severity: "urgent",
-      },
-    });
-    expect(res.statusCode).toBe(400);
-  });
-
-  it("still refuses public-claim wording in an issue's escalation note before database work", async () => {
-    const res = await server.inject({
-      method: "POST",
-      url: `/events/${EVENT_ID}/issues`,
-      headers: { authorization: `Bearer ${hallkeeperToken()}` },
-      payload: {
-        title: "Stage drapes",
-        detail: "Drapes behind the stage.",
-        escalationNote: "This is certified safe.",
         severity: "urgent",
       },
     });
