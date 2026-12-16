@@ -553,20 +553,35 @@ export type PromotionField = (typeof PROMOTION_FIELDS)[number];
 
 /** The question that makes interest only provisional, against a newer copy
  *  of its booking, by the same rule: `filled` is what it was filled with,
- *  `newer` what it would be filled with now. */
+ *  `newer` what it would be filled with now from `now`. An option the board
+ *  only suggests (the booking has none) was saved nowhere, so it is never
+ *  said to have been changed elsewhere. */
 export function rebasePromotionForm(
   form: PromotionForm,
   filled: PromotionForm,
   newer: PromotionForm,
+  now: CalendarBookingEntry,
 ): { readonly form: PromotionForm; readonly contested: readonly PromotionField[] } {
   const taken: Partial<Record<PromotionField, string>> = {};
   const contested: PromotionField[] = [];
   for (const field of PROMOTION_FIELDS) {
     const outcome = fieldOnNewerCopy(form[field], filled[field], newer[field]);
     if (outcome === "takes-newer") taken[field] = newer[field];
-    else if (outcome === "contested") contested.push(field);
+    else if (outcome === "contested" && (field !== "rank" || now.rank !== null)) contested.push(field);
   }
   return { form: { ...form, ...taken }, contested };
+}
+
+/** The fields some bookings' forms do not show. */
+const HIDEABLE_FIELDS = ["eventType", "rank", "jointFlag", "decisionAt", "nextAction", "nextActionDueAt"] as const satisfies readonly DrawerField[];
+export type HideableField = (typeof HIDEABLE_FIELDS)[number];
+
+/** The details a person changed (or carried down from the question) that the
+ *  form no longer shows, the booking being what it is now (confirmed or ended
+ *  elsewhere): they are never sent, so the drawer says each one. */
+export function draftsNoLongerShown(draft: DrawerForm, was: CalendarBookingEntry, nowKind: BookingKind): readonly HideableField[] {
+  const filled = initialDrawerForm({ kind: "edit", booking: was });
+  return HIDEABLE_FIELDS.filter((field) => !fieldShown(field, nowKind) && !sameFormValue(draft[field], filled[field]));
 }
 
 /** The details the person changed in the question, carried into the edit

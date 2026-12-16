@@ -48,6 +48,7 @@ import {
   allowedTransitionTargets,
   changedHoldDetails,
   combinedNote,
+  draftsNoLongerShown,
   entryAsItStands,
   formToConvertPayload,
   formToCreatePayload,
@@ -70,6 +71,7 @@ import {
   type DrawerForm,
   type DrawerMode,
   type FieldErrors,
+  type HideableField,
   type PromotionField,
   type PromotionForm,
 } from "../lib/drawer-form.js";
@@ -137,6 +139,18 @@ function changedWhen(updatedAt: string, nowMs: number): string {
   return msToWallInput(ms).slice(0, 10) === msToWallInput(nowMs).slice(0, 10)
     ? BOARD_COPY.seen.atTime(time)
     : BOARD_COPY.seen.onDay(formatInlineDay(ms, nowMs), time);
+}
+
+/** What the person wrote in a field, as a "Not saved" line says it. */
+function writtenWords(field: DrawerField, value: string | boolean, nowMs: number): string {
+  const words = BOARD_COPY.seen;
+  if (typeof value === "boolean") return value ? words.ticked : words.notTicked;
+  if (value.trim() === "") return words.blank;
+  if (field === "decisionAt" || field === "nextActionDueAt" || field === "startsAt" || field === "endsAt") {
+    const ms = wallInputToMs(value);
+    return ms === null ? value.trim() : `${formatInlineDay(ms, nowMs)} ${formatWallTime(ms)}`;
+  }
+  return value.trim();
 }
 
 /** A saved value as the line under its field says it. */
@@ -303,6 +317,9 @@ export function BookingDrawer(props: BookingDrawerProps): ReactElement {
   const noteChoiceRef = useRef<HTMLDivElement | null>(null);
   // The question's details the person changed that were changed elsewhere too.
   const [promotionElsewhere, setPromotionElsewhere] = useState<readonly PromotionField[]>([]);
+  // What the person wrote that the booking, as it now stands, no longer has:
+  // never sent, and said until the drawer closes.
+  const [notSaved, setNotSaved] = useState<readonly { readonly field: HideableField; readonly written: string | boolean }[]>([]);
   const [optionChosen, setOptionChosen] = useState(false);
   const ladderNoteId = useId();
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
@@ -447,7 +464,12 @@ export function BookingDrawer(props: BookingDrawerProps): ReactElement {
   function chooseNote(choice: NoteChoice): void {
     const note = changedElsewhere?.note;
     if (note === undefined || note === null) return;
-    const notes = choice === "theirs" ? note.theirs : choice === "mine" ? note.mine : combinedNote(note.theirs, note.mine, note.began);
+    // Nothing written in the box is lost by a press: every line in it that is
+    // in none of Theirs, Mine or the note it began as joins Mine first.
+    const mine = combinedNote(note.mine, form.notes, `${note.theirs}\n${note.began}`);
+    const notes = choice === "theirs" ? note.theirs : choice === "mine" ? mine : combinedNote(note.theirs, mine, note.began);
+    setChangedElsewhere((previous) => (previous === null || previous.note === null
+      ? previous : { ...previous, note: { ...previous.note, mine } }));
     setForm((previous) => ({ ...previous, notes }));
     setNoteChoice(choice);
   }
@@ -470,6 +492,12 @@ export function BookingDrawer(props: BookingDrawerProps): ReactElement {
     const rebased = rebaseDrawerForm(draft, was, current);
     const note = rebased.contested.includes("notes") ? { theirs: current.notes ?? "", mine: draft.notes, began: was.notes ?? "" } : null;
     const fields = rebased.contested.filter((field) => field !== "notes");
+    // What the person wrote that the booking no longer has (confirmed or
+    // ended elsewhere) is never sent: each is said, the latest words kept.
+    const unsent = draftsNoLongerShown(draft, was, current.kind).map((field) => ({ field, written: draft[field] }));
+    if (unsent.length > 0) {
+      setNotSaved((previous) => [...previous.filter((line) => !unsent.some((next) => next.field === line.field)), ...unsent]);
+    }
     setAsItStands(current);
     setForm(rebased.form);
     setChangedElsewhere({ fields, note });
@@ -743,7 +771,7 @@ export function BookingDrawer(props: BookingDrawerProps): ReactElement {
         if (shown === null) return;
         const place = ladderPlace?.(shown.current.spaceId, Date.parse(shown.current.startsAt), Date.parse(shown.current.endsAt));
         const newer = initialPromotionForm(shown.current, place?.kind === "read" ? place.rank : null);
-        const rebased = rebasePromotionForm(asked, filled.form, newer);
+        const rebased = rebasePromotionForm(asked, filled.form, newer, shown.current);
         setPromotion(rebased.form);
         setPromotionFilled({ form: newer, from: shown.current });
         setPromotionElsewhere(rebased.contested);
@@ -824,6 +852,18 @@ export function BookingDrawer(props: BookingDrawerProps): ReactElement {
     if (!promotionElsewhere.includes(field) || mode.kind !== "edit") return null;
     return <span className="diary-field-saved">{BOARD_COPY.seen.savedElsewhere(savedValueWords(field, mode.booking, rooms, nowMs))}</span>;
   }
+
+  // Under the refusal that left them: the step's line when a step was refused,
+  // otherwise the form's. They stay until the drawer closes.
+  const notSavedLines = notSaved.length === 0 ? null : (
+    <div className="diary-not-saved">
+      {notSaved.map((line) => (
+        <p key={line.field} className="diary-drawer-note">
+          {BOARD_COPY.seen.notSavedDetail(BOARD_COPY.drawer.fields[line.field], writtenWords(line.field, line.written, nowMs))}
+        </p>
+      ))}
+    </div>
+  );
 
   function fieldError(key: string): ReactElement | null {
     const message = fieldErrors[key];
@@ -1063,6 +1103,7 @@ export function BookingDrawer(props: BookingDrawerProps): ReactElement {
             ))}
           </div>
           {stepError !== null ? <p className="diary-drawer-error" role="alert">{stepError}</p> : null}
+          {stepError !== null ? notSavedLines : null}
         </div>
       ) : null}
 
@@ -1304,6 +1345,7 @@ export function BookingDrawer(props: BookingDrawerProps): ReactElement {
             {submitError}
           </p>
         ) : null}
+        {stepError === null ? notSavedLines : null}
 
         <div className="diary-drawer-actions">
           {canWriteDiary ? <button type="submit" className="diary-button is-primary" disabled={busy}>

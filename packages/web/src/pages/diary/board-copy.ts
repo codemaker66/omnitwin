@@ -602,6 +602,9 @@ export const BOARD_COPY = {
     atTime: (time: string): string => `at ${time}`,
     onDay: (day: string, time: string): string => `on ${day} at ${time}`,
     savedElsewhere: (value: string): string => `Saved elsewhere: ${value}`,
+    /** A detail the person wrote that the booking, as it now stands, no longer
+     *  has (confirmed or ended elsewhere): never sent, said so they can copy it. */
+    notSavedDetail: (label: string, written: string): string => `Not saved: ${label}, ${written}`,
     blank: "left blank",
     ticked: "ticked",
     notTicked: "not ticked",

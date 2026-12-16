@@ -288,19 +288,12 @@ describe("DiaryBoardPage", () => {
     };
     move();
     move();
-    // One booking's moves go one after another: the second waits for the
-    // first's answer, and says where the first left the booking.
-    expect(updateBookingAsSeenMock).toHaveBeenCalledTimes(1);
+    expect(updateBookingAsSeenMock).toHaveBeenCalledTimes(2);
     expect(screen.getByText("Saving booking moves…").closest("[role='status']")?.querySelector("[data-activity-indicator]")).not.toBeNull();
     await act(async () => { resolveFirst?.(); await first; });
-    await waitFor(() => { expect(updateBookingAsSeenMock).toHaveBeenCalledTimes(2); });
-    expect(updateBookingAsSeenMock.mock.calls[1]?.[1]).toMatchObject({
-      startsAt: "2026-09-18T18:30:00.000Z",
-      seen: { startsAt: "2026-09-18T18:15:00.000Z", endsAt: "2026-09-18T23:15:00.000Z" },
-    });
     expect(screen.getByText("Saving booking moves…")).toBeTruthy();
     await act(async () => { rejectSecond?.(new Error("Offline")); await second.catch(() => undefined); });
-    await waitFor(() => { expect(screen.queryByText("Saving booking moves…")).toBeNull(); });
+    expect(screen.queryByText("Saving booking moves…")).toBeNull();
     expect(screen.getByText(/could not be saved/)).toBeTruthy();
   });
 
@@ -345,53 +338,6 @@ describe("DiaryBoardPage", () => {
     expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
   });
 
-  it("sends no move resting on one that did not land, and puts the board back", async () => {
-    let rejectFirst: ((reason: Error) => void) | undefined;
-    const first = new Promise<void>((_resolve, reject) => { rejectFirst = reject; });
-    updateBookingAsSeenMock.mockReset().mockReturnValueOnce(first);
-    renderPage();
-    fireEvent.click(screen.getByRole("button", { name: "Timeline" }));
-    const block = await screen.findByRole("button", { name: new RegExp(`${titleOf(HOLD_ID)} — Provisional`, "u") });
-    for (let move = 0; move < 2; move += 1) {
-      fireEvent.keyDown(block, { key: " " });
-      fireEvent.keyDown(block, { key: "ArrowRight" });
-      fireEvent.keyDown(block, { key: " " });
-    }
-    await act(async () => { rejectFirst?.(new Error("Offline")); await first.catch(() => undefined); });
-    expect(await screen.findByText(/could not be saved/)).toBeTruthy();
-    await waitFor(() => { expect(screen.queryByText("Saving booking moves…")).toBeNull(); });
-    expect(updateBookingAsSeenMock).toHaveBeenCalledTimes(1);
-  });
-
-  it("takes back, on Undo, the last move made even while it is still on its way", async () => {
-    let resolveSecond: (() => void) | undefined;
-    const second = new Promise<void>((resolve) => { resolveSecond = resolve; });
-    updateBookingAsSeenMock.mockReset().mockResolvedValueOnce({}).mockReturnValueOnce(second).mockResolvedValue({});
-    renderPage();
-    fireEvent.click(screen.getByRole("button", { name: "Timeline" }));
-    const block = await screen.findByRole("button", { name: new RegExp(`${titleOf(HOLD_ID)} — Provisional`, "u") });
-    const move = (): void => {
-      fireEvent.keyDown(block, { key: " " });
-      fireEvent.keyDown(block, { key: "ArrowRight" });
-      fireEvent.keyDown(block, { key: " " });
-    };
-    move();
-    await screen.findByRole("button", { name: "Undo" });
-    move();
-    fireEvent.keyDown(window, { key: "z", ctrlKey: true });
-    expect(updateBookingAsSeenMock).toHaveBeenCalledTimes(2);
-    await act(async () => { resolveSecond?.(); await second; });
-    await waitFor(() => { expect(updateBookingAsSeenMock).toHaveBeenCalledTimes(3); });
-    // Back from where the second move left it, to where it stood before it.
-    const secondMove = updateBookingAsSeenMock.mock.calls[1]?.[1] as {
-      spaceId: string; startsAt: string; endsAt: string; seen: { spaceId: string; startsAt: string; endsAt: string };
-    };
-    expect(updateBookingAsSeenMock.mock.calls[2]?.[1]).toEqual({
-      ...secondMove.seen,
-      seen: { spaceId: secondMove.spaceId, startsAt: secondMove.startsAt, endsAt: secondMove.endsAt },
-    });
-  });
-
   it("says the ending of a booking moved elsewhere with the holds around it where it now stands, and reads the board again", async () => {
     const base = fixture();
     const ink = base.entries.find((entry) => entry.id === INK_ID);
@@ -421,6 +367,26 @@ describe("DiaryBoardPage", () => {
     expect(within(ending).getByText(/^Saloon, .*Saloon option, 1st option, can then be confirmed\./u)).toBeTruthy();
     expect(within(ending).queryByText(new RegExp(titleOf(HOLD_ID), "u"))).toBeNull();
     await waitFor(() => { expect(getCalendarMock.mock.calls.length).toBeGreaterThan(reads); });
+  });
+
+  it("says a quick second move refused while the board's own first was still out as one that could not be saved, not as someone else's", async () => {
+    let resolveFirst: (() => void) | undefined;
+    const first = new Promise<void>((resolve) => { resolveFirst = resolve; });
+    updateBookingAsSeenMock.mockReset().mockReturnValueOnce(first).mockRejectedValueOnce(new ApiError(409,
+      "This booking was changed elsewhere after it was opened here, so nothing was saved.", "BOOKING_CHANGED_SINCE_SEEN"));
+    renderPage();
+    fireEvent.click(screen.getByRole("button", { name: "Timeline" }));
+    const block = await screen.findByRole("button", { name: new RegExp(`${titleOf(HOLD_ID)} — Provisional`, "u") });
+    for (let move = 0; move < 2; move += 1) {
+      fireEvent.keyDown(block, { key: " " });
+      fireEvent.keyDown(block, { key: "ArrowRight" });
+      fireEvent.keyDown(block, { key: " " });
+    }
+    // Both go at once, each saying what it saw.
+    expect(updateBookingAsSeenMock).toHaveBeenCalledTimes(2);
+    expect(await screen.findByText("That move could not be saved — the board has been restored.")).toBeTruthy();
+    expect(screen.queryByText(/has been moved since you last saw it/u)).toBeNull();
+    await act(async () => { resolveFirst?.(); await first; });
   });
 
   it("distinguishes pending and failed enquiry loads from an empty result and retries", async () => {

@@ -192,7 +192,7 @@ function session(random: () => number, index: number): Outcome {
       if (stored.state === "prospect") {
         refused(person);
         const newer = initialPromotionForm(stored, PLACE);
-        const rebased = rebasePromotionForm(question.form, question.filled, newer);
+        const rebased = rebasePromotionForm(question.form, question.filled, newer, stored);
         for (const field of ["decisionAt", "nextAction", "nextActionDueAt"] as const) {
           sawBy(person.who, field).add(rebased.form[field].trim());
           if (rebased.contested.includes(field)) sawBy(person.who, field).add(newer[field].trim());

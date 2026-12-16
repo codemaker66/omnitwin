@@ -1333,10 +1333,58 @@ describe("BookingDrawer — after a refusal, both forms by one rule", () => {
     expect((await screen.findByRole("alert")).textContent).toBe("This booking was changed elsewhere at 15:32, so nothing was saved.");
     expect(updateBookingMock.mock.calls[0]?.[1]).toMatchObject({ rank: 3, seen: { rank: 2 } });
     expect(screen.queryByLabelText(/^Option/u)).toBeNull();
+    // Never sent, so said, where the person can copy it.
+    expect(screen.getByText("Not saved: Option, 3")).toBeTruthy();
 
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
     await waitFor(() => { expect(updateBookingMock).toHaveBeenCalledTimes(2); });
     expect(updateBookingMock.mock.calls[1]?.[1]).toEqual({ title: "Guild dinner and dance", seen: { title: "Guild dinner" } });
+  });
+
+  it("says each detail written in a question that meets a booking confirmed elsewhere, and sends none of them", async () => {
+    const interest = booking({ kind: "prospect", state: "prospect", title: "Guild dinner",
+      decisionAt: "2026-10-12T11:00:00.000Z", nextAction: "Call on Tuesday" });
+    transitionBookingMock.mockRejectedValueOnce(changedElsewhere(saved(interest, { kind: "ink", state: "ink" }), ["state"]));
+    const onClose = vi.fn<() => void>();
+    render(
+      <BookingDrawer mode={{ kind: "edit", booking: interest }} rooms={ROOMS} venueId={VENUE} role="staff" nowMs={NOW}
+        onClose={onClose} onSaved={vi.fn<(message: string) => void>()}
+        ladderPlace={() => ({ kind: "read", rank: 2, holds: [], confirmed: [] })} />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Make it provisional…" }));
+    fireEvent.change(within(question()).getByLabelText("Next action"), { target: { value: "Send the dinner menus by Friday" } });
+    fireEvent.change(within(question()).getByLabelText("Next action due"), { target: { value: "2026-10-01T10:00" } });
+    fireEvent.click(within(question()).getByRole("button", { name: "Make it provisional" }));
+
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toBe("This booking was changed elsewhere at 15:32, so nothing was changed. It now stands as shown above.");
+    const lines = Array.from(alert.parentElement?.querySelectorAll(".diary-not-saved p") ?? []).map((line) => line.textContent);
+    expect(lines).toEqual(["Not saved: Next action, Send the dinner menus by Friday", "Not saved: Next action due, Thu 1 Oct 10:00"]);
+    // A confirmed booking's form has no next action: nothing hidden is sent.
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => { expect(onClose).toHaveBeenCalled(); });
+    expect(updateBookingMock).not.toHaveBeenCalled();
+  });
+
+  it("loses no line written in the note box when one of the three is pressed after a choice", async () => {
+    const opened = booking({ notes: "Doors at 18:00" });
+    updateBookingMock.mockRejectedValueOnce(changedElsewhere(saved(opened, { notes: "Doors at 18:30" }), ["notes"]));
+    render(drawerFor(opened));
+    const notes = screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Notes" });
+    fireEvent.change(notes, { target: { value: "Doors at 18:00\nCake by the south door" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    const choice = await screen.findByRole("group", { name: "Notes" });
+    fireEvent.click(within(choice).getByRole("button", { name: "Keep both" }));
+    expect(notes.value).toBe("Doors at 18:30\nCake by the south door");
+    // Written into the combined note, then another of the three pressed.
+    fireEvent.change(notes, { target: { value: "Doors at 18:30\nCake by the south door\nFlorist at 17:00" } });
+    fireEvent.click(within(choice).getByRole("button", { name: "Keep mine" }));
+    expect(notes.value).toBe("Doors at 18:00\nCake by the south door\nFlorist at 17:00");
+    expect(within(choice).getByText("Mine").nextElementSibling?.textContent).toBe("Doors at 18:00\nCake by the south door\nFlorist at 17:00");
+    fireEvent.click(within(choice).getByRole("button", { name: "Keep theirs" }));
+    expect(notes.value).toBe("Doors at 18:30");
+    fireEvent.click(within(choice).getByRole("button", { name: "Keep both" }));
+    expect(notes.value).toBe("Doors at 18:30\nCake by the south door\nFlorist at 17:00");
   });
 
   it("refused twice running, with the board reading again behind it, waits for a choice each time and loses nothing either person wrote", async () => {

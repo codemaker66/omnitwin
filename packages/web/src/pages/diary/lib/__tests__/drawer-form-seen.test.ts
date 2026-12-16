@@ -3,6 +3,7 @@ import type { Booking, CalendarBookingEntry } from "@omnitwin/types";
 import {
   changedHoldDetails,
   combinedNote,
+  draftsNoLongerShown,
   entryAsItStands,
   fieldOnNewerCopy,
   formToUpdatePayload,
@@ -189,8 +190,9 @@ describe("one rule for both of the drawer's forms", () => {
     const interest = entry({ kind: "prospect", state: "prospect", rank: null });
     const filled = initialPromotionForm(interest, 2);
     const asked = { ...filled, nextAction: "Call on Monday.", nextActionDueAt: "2026-07-26T09:00" };
-    const newer = initialPromotionForm({ ...interest, decisionAt: "2026-08-05T11:00:00.000Z", nextAction: "Call on Wednesday." }, 2);
-    const rebased = rebasePromotionForm(asked, filled, newer);
+    const now = { ...interest, decisionAt: "2026-08-05T11:00:00.000Z", nextAction: "Call on Wednesday." };
+    const newer = initialPromotionForm(now, 2);
+    const rebased = rebasePromotionForm(asked, filled, newer, now);
     expect(rebased.form).toEqual({ ...newer, nextAction: "Call on Monday.", nextActionDueAt: "2026-07-26T09:00" });
     expect(rebased.contested).toEqual(["nextAction"]);
     expect(promotionDraft(asked, filled)).toEqual({ nextAction: "Call on Monday.", nextActionDueAt: "2026-07-26T09:00" });
@@ -235,5 +237,23 @@ describe("what the edit form sends", () => {
     expect(rebased.contested).toEqual(["notes"]);
     const result = formToUpdatePayload(rebased.form, now);
     expect(result.ok && result.payload).toEqual({ notes: "Cake" });
+  });
+});
+
+describe("what the question and the form say once the booking has changed elsewhere", () => {
+  it("never says an option the board only suggested was saved elsewhere", () => {
+    const interest = entry({ kind: "prospect", state: "prospect", rank: null });
+    const filled = initialPromotionForm(interest, 2);
+    // Moved elsewhere, so the suggestion is now 3; the person had typed 4.
+    const rebased = rebasePromotionForm({ ...filled, rank: "4" }, filled, initialPromotionForm(interest, 3), interest);
+    expect(rebased.contested).toEqual([]);
+    expect(rebased.form.rank).toBe("4");
+  });
+
+  it("names each detail the person wrote that the booking, confirmed elsewhere, no longer has", () => {
+    const was = entry();
+    const draft = { ...initialDrawerForm({ kind: "edit", booking: was }), rank: "3", nextAction: "Call again.", title: "Guild reception" };
+    expect(draftsNoLongerShown(draft, was, "ink")).toEqual(["rank", "nextAction"]);
+    expect(draftsNoLongerShown(draft, was, "hold")).toEqual([]);
   });
 });
