@@ -2587,8 +2587,14 @@ const layerGripStyle: CSSProperties = {
   lineHeight: 1,
 };
 
+/**
+ * The 2D status bar. It wraps onto a further row rather than cut off a chip,
+ * the Ask link or the sentence beside it, at any width (a phone's narrower
+ * rule in BlueprintPage.css tightens its gaps and padding).
+ */
 const statusBar: CSSProperties = {
   display: "flex",
+  flexWrap: "wrap",
   alignItems: "center",
   gap: 10,
   padding: "12px 16px",
