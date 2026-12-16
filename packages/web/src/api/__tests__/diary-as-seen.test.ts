@@ -12,6 +12,12 @@ import { ChannelDispatchError, setDiaryCommandChannel } from "../../pages/diary/
 // is then sent once more as it used to be, by either road.
 // ---------------------------------------------------------------------------
 
+const { reportFailureMock } = vi.hoisted(() => ({ reportFailureMock: vi.fn() }));
+
+// Each time the way back for an API from before is used, the page says so
+// once, so that way back can be removed when nothing uses it.
+vi.mock("../../observability/failure-reports.js", () => ({ reportFailure: reportFailureMock }));
+
 const BOOKING_ID = "00000000-0000-4000-8000-0000000000c1";
 
 function booking(notes: string | null): Booking {
@@ -47,6 +53,7 @@ const fetchMock = vi.fn<typeof fetch>();
 
 beforeEach(() => {
   fetchMock.mockReset();
+  reportFailureMock.mockReset();
   vi.stubGlobal("fetch", fetchMock);
   _resetTokenGetterForTests();
 });
@@ -87,6 +94,7 @@ describe("updateBookingAsSeen", () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(sentBody(0)).toEqual(CHANGE);
     expect(sentBody(1)).toEqual({ notes: CHANGE.notes });
+    expect(reportFailureMock.mock.calls).toEqual([["seen-refused-by-an-older-api"]]);
   });
 
   it("does not send it again for any other refusal", async () => {
@@ -97,6 +105,7 @@ describe("updateBookingAsSeen", () => {
     }));
     await expect(updateBookingAsSeen(BOOKING_ID, CHANGE)).rejects.toBeInstanceOf(ApiError);
     expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(reportFailureMock).not.toHaveBeenCalled();
   });
 
   it("over the live channel, sends the word in the command, and once the API from before refuses it, goes again without", async () => {

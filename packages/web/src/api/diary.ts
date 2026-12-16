@@ -21,6 +21,7 @@ import {
   type TransitionHoldInput,
 } from "@omnitwin/types";
 import { ApiError, api } from "./client.js";
+import { reportFailure } from "../observability/failure-reports.js";
 import { sendCommandViaChannelOrRest, sendViaChannelOrRest } from "../pages/diary/lib/diary-command-channel.js";
 
 // ---------------------------------------------------------------------------
@@ -222,6 +223,8 @@ export async function updateBookingAsSeen(bookingId: string, patch: EditBookingP
     return await updateBooking(bookingId, patch);
   } catch (caught) {
     if (patch.seen === undefined || !refusedSeenAsUnknownField(caught)) throw caught;
+    // Once per page, so its use can be counted until it is removed.
+    reportFailure("seen-refused-by-an-older-api");
     const { seen: _unknownToTheOlderApi, ...asBefore } = patch;
     return updateBooking(bookingId, asBefore);
   }
