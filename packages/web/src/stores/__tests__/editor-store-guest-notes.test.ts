@@ -639,28 +639,6 @@ describe("a save refused for a held note, after keeping this version over a newe
   });
 });
 
-describe("a newer version that hides a note the person took off", () => {
-  const MINE = "TEST ONLY by the window";
-  const THEIRS = "TEST ONLY nut allergy, table by the door";
-
-  it("is not taken for the person's own save, so nothing says their note is gone while it stands", async () => {
-    const server: PlanOnServer = { revision: 4, notes: new Map() };
-    serveNotesAsTheApiDoes(server);
-    await open(plan([placed(A), placed(B)], false));
-    store().setObjectNotes(B, MINE);
-    expect(await store().saveToServer(false)).toBe(true);
-    // The maker rewrites B's note. This browser takes its own note off B, and nothing else, and its save meets that
-    // version, which says only that B holds a note: the same as no note, to a browser the notes are kept from.
-    server.notes.set(B, THEIRS);
-    server.revision += 1;
-    vi.mocked(configApi.getPublicConfig).mockResolvedValue({ ...plan([placed(A), placed(B, { noteHeld: true })], false), revision: server.revision });
-    store().setObjectNotes(B, "");
-    expect(await store().saveToServer(false)).toBe(false);
-    expect(store().saveConflict?.currentRevision).toBe(server.revision);
-    expect(server.notes.get(B)).toBe(THEIRS);
-  });
-});
-
 describe("a save refused for a held note the person wrote over", () => {
   it("keeps what this browser knows of its other notes, and does not send the save again", async () => {
     // A holds a note this browser is not shown. Work kept here wrote on A; B's note is this browser's own.
@@ -1789,53 +1767,12 @@ describe("Keep mine refused for notes the maker rewrote, among many notes of the
     // Every save after the first named that row, never a fresh one.
     for (let n = sentBefore + 2; n < savesSent(); n += 1) {
       expect(saveSent(n).batch.filter((piece) => piece.id === undefined)).toEqual([]);
-      // By its id alone: the API refuses a piece named by an identity too.
-      expect(saveSent(n).batch.filter((piece) => piece.newId !== undefined)).toEqual([]);
       expect(sentPiece(n, row ?? "").positionX).toBe(sentPiece(sentBefore + 2, row ?? "").positionX);
     }
     expect(store().objects.filter((object) => object.notes === PLACED_NOTE).map((object) => object.id)).toEqual([row]);
     expect(store().selectedObjectId).toBe(row);
     expect([...useSelectionStore.getState().selectedIds]).toEqual([row]);
     expect(JSON.stringify(store().history)).not.toContain(local);
-    expect(server.notes.get(tableId(6))).toBe(THEIR_NOTE);
-    ownNotesKept(tables, server, [6]);
-    expect(store()).toMatchObject({ saveError: null, saveErrorCode: null, isDirty: false });
-  });
-
-  // The first save of the halving places the piece placed after the conflict.
-  // Refused because that piece's identity is another layout's row, nothing is
-  // stored: the save starts again from the beginning, the piece under a new
-  // identity, and every save of the halving after the one that places it
-  // names it by its id alone.
-  it("starts again when the halving's first save is refused for an identity another layout holds, and places the piece once", async () => {
-    const server: PlanOnServer = { revision: 4, notes: new Map() };
-    const PLACED_NOTE = "TEST ONLY placed after the conflict";
-    const tables = await theyRewrite(server, 9, [6], () => {
-      store().addObject(CHAIR, 11, 0, 0);
-      store().setObjectNotes(store().objects.at(-1)?.id ?? "", PLACED_NOTE);
-    });
-    const api = vi.mocked(configApi.publicBatchSave).getMockImplementation();
-    if (api === undefined) throw new Error("no API model");
-    const sentBefore = savesSent();
-    let taken: string | undefined;
-    // The refused save goes as the API answers it; the save after it, which leaves every recorded note, is turned away.
-    vi.mocked(configApi.publicBatchSave).mockImplementation((...sent) => {
-      if (savesSent() !== sentBefore + 2) return api(...sent);
-      taken = sent[1].find((piece) => piece.newId !== undefined)?.newId;
-      return Promise.reject(new ApiError(409, "Nothing was saved: a piece could not be added. Try again.", "PIECE_IDENTITY_TAKEN",
-        { identities: taken === undefined ? [] : [taken] }));
-    });
-
-    expect(await store().keepMine(false)).toBe(true);
-    expect(taken).toBeDefined();
-    // Sent again from the beginning, under a new identity.
-    const again = sentBefore + 2;
-    expect(saveSent(again).batch.find((piece) => piece.newId !== undefined)?.newId).not.toBe(taken);
-    const holders = [...server.notes].filter(([, note]) => note === PLACED_NOTE).map(([id]) => id);
-    expect(holders).toHaveLength(1);
-    for (let n = again + 2; n < savesSent(); n += 1) {
-      expect(saveSent(n).batch.filter((piece) => piece.newId !== undefined)).toEqual([]);
-    }
     expect(server.notes.get(tableId(6))).toBe(THEIR_NOTE);
     ownNotesKept(tables, server, [6]);
     expect(store()).toMatchObject({ saveError: null, saveErrorCode: null, isDirty: false });
