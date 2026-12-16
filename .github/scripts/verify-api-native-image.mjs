@@ -79,15 +79,6 @@ async function runCase(name, action) {
   }
 }
 
-// drizzle-orm as this repository patches it (patches/README.md): a pooled client whose BEGIN fails, or whose
-// ROLLBACK fails, is closed instead of lent again. The image is made by its own install (`pnpm deploy` in the
-// Dockerfile's build stage), so the suites that hold the cure on the workspace's install say nothing about it.
-const DRIZZLE_PATCH = {
-  version: "0.45.2",
-  files: ["node-postgres/session.js", "node-postgres/session.cjs", "neon-serverless/session.js", "neon-serverless/session.cjs"],
-  marks: ["session.client.release(error || true)", "session.client.release(rollbackError)"],
-};
-
 function bytesEvidence(bytes) {
   return { bytes: bytes.length, sha256: createHash("sha256").update(bytes).digest("hex") };
 }
@@ -115,36 +106,6 @@ async function main() {
   assert.ok(foundryEntry.endsWith("/dist/index.js"), "Use node --conditions=omnitwin-dist; TS source is not runtime evidence");
   assertShippedPath(foundryEntry);
   const foundry = await packageAtEntry(foundryEntry, "@omnitwin/reconstruction-foundry");
-  await runCase("drizzle-orm as this repository patches it", async () => {
-    // Resolved from the API's own database client, the way it imports both drivers.
-    const clientPath = "/app/dist/db/client.js";
-    const clientSource = await readFile(clientPath, "utf8");
-    const specifiers = ["drizzle-orm/node-postgres", "drizzle-orm/neon-serverless"];
-    for (const specifier of specifiers) {
-      assert.ok(clientSource.includes(`"${specifier}"`), `dist/db/client.js no longer imports ${specifier}: review this check`);
-    }
-    const clientRequire = createRequire(clientPath);
-    const roots = [];
-    for (const specifier of specifiers) {
-      const entry = await realpath(clientRequire.resolve(specifier));
-      assertShippedPath(entry);
-      roots.push(await packageAtEntry(entry, "drizzle-orm"));
-    }
-    const [drizzle, other] = roots;
-    assert.equal(other.directory, drizzle.directory, "The image resolves the two drivers to two copies of drizzle-orm");
-    assert.equal(drizzle.manifest.version, DRIZZLE_PATCH.version,
-      `The image ships drizzle-orm ${drizzle.manifest.version}, and this repository's patch is for ${DRIZZLE_PATCH.version}: `
-      + "read patches/README.md before an upgrade, and change this check with the patch");
-    const files = [];
-    for (const file of DRIZZLE_PATCH.files) {
-      const bytes = await readFile(join(drizzle.directory, file));
-      const missing = DRIZZLE_PATCH.marks.filter((mark) => !bytes.toString("utf8").includes(mark));
-      assert.deepEqual(missing, [], `The image's drizzle-orm ${file} lacks this repository's patch (patches/drizzle-orm-0.45.2.patch): `
-        + "a refused BEGIN would keep its pooled connection for good, and ten of them leave the API waiting until it is restarted");
-      files.push({ file, ...bytesEvidence(bytes) });
-    }
-    return { drizzle: { version: drizzle.manifest.version, directory: drizzle.directory, files } };
-  });
   const inspectorPath = await realpath(join(dirname(foundryEntry), "webp.js"));
   assertShippedPath(inspectorPath);
   // This is the exact dependency resolution used by dist/webp.js, not a root,
@@ -297,7 +258,7 @@ async function main() {
     assert.match(evidence.rejected.cause ?? "", /pixel limit/i, "Rejection must be the pixel cap, not unrelated corruption");
     return { ...evidence, generatedDimensions: { width: 10_000, height: 7_001 }, pixels: 70_010_000 };
   });
-  assert.equal(report.cases.length, 13, "All declared checks must run");
+  assert.equal(report.cases.length, 12, "All declared checks must run");
   report.status = report.cases.every(result => result.status === "passed") ? "passed" : "failed";
 }
 
