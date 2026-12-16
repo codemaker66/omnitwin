@@ -45,13 +45,31 @@ chrome docks them where its save-error toast docks.
 
 Both batch routes (`packages/api/src/routes/placed-objects.ts`,
 `public-configs.ts`) accept, for a piece sent without `id`, a `newId`: a uuid
-its planner made for it, taken in small letters. Inside the save's transaction
-a `newId` that is already a row of this layout is that row
-(`lib/placed-object-batch.ts` `ownIdentities`), so a save sent again after its
-answer was lost rewrites what the first one stored; any other is inserted under
-it, except one that is a row of another layout, which is never touched (that
-piece takes an id of the database's, as before). The same identity twice in one
-batch is one piece, its last entry, and the floor rule looks a piece up by id
-or identity. A page that sends no `newId` is answered as before, and an API
-that does not know it drops it. The cases are on PostgreSQL in
+its planner made for it. Both are taken in small letters, and a piece that
+carries both is refused (400). Inside the save's transaction
+(`lib/placed-object-batch.ts`):
+
+- a `newId` that is already a row of this layout is that row, rewritten with
+  what is sent (`ownIdentities`). A row the batch names more than once, by its
+  identity among them, is one piece, its last entry, answered and logged once;
+- any other is inserted under it, so a stored piece's id is its identity;
+- one that is a row of another layout refuses the save whole, with 409
+  `PIECE_IDENTITY_TAKEN` and the identities in `details`. Under any other id the
+  piece could not be known again if the answer were lost. The planner makes
+  those pieces new identities and sends the save again on the same revision.
+
+What a planner whose save's answer was lost can count on:
+
+- Sent again on the revision it was first sent against, the save is refused 409
+  `REVISION_CONFLICT` like any stale save, before any identity is read.
+- Once the planner has taken the newer revision, a `newId` that is a row here is
+  rewritten with what is sent, over any change made since, and one whose row
+  was removed since is stored again, as "Keep mine" does. So the planner treats
+  a row whose id is one of its unanswered identities as stored, and keeps the
+  server's values unless the person changed the piece after sending it.
+
+The floor rule looks a piece up by id or identity. A page that sends no `newId`
+is answered as before. An API that does not know it drops it: once pages send
+identities, the API is never rolled back past this step
+(`docs/operations/deploy-flow-current.md`). The cases are on PostgreSQL in
 `packages/api/src/__tests__/placed-object-batch-postgres.test.ts`.
