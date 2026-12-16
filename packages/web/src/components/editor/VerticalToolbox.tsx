@@ -1,7 +1,7 @@
 import { Fragment, Suspense, lazy, useState, useCallback, useRef, useEffect, useLayoutEffect, useId, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { ActivityIndicator, ActivityStatus } from "../shared/Activity.js";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { useIsCoarsePointer, useIsNarrowViewport } from "../../hooks/use-media-query.js";
 import {
   canRedo as historyCanRedo,
@@ -1808,11 +1808,18 @@ export function VerticalToolbox({ compactDesktop = false }: { readonly compactDe
     setWallsFull(useVisibilityStore.getState().mode !== "manual");
   }, []);
 
+  // The sheet is for the event the planner was opened from (?eventId=, as the
+  // Diary opens it): without it a layout serving two events printed the
+  // earlier one's hours and its ticks counted for neither. The sheet and its
+  // API ignore an event the layout does not serve, and say so.
+  const [plannerSearch] = useSearchParams();
+  const sheetEventId = plannerSearch.get("eventId")?.trim() ?? "";
   const handleGenerateSheet = useCallback(() => {
     const configId = useEditorStore.getState().configId;
     if (configId === null) return;
-    window.open(`/hallkeeper/${configId}`, "_blank");
-  }, []);
+    const eventQuery = sheetEventId === "" ? "" : `?eventId=${encodeURIComponent(sheetEventId)}`;
+    window.open(`/hallkeeper/${configId}${eventQuery}`, "_blank");
+  }, [sheetEventId]);
 
   // Your Account (desktop) and Account (the phone's More sheet): the person's
   // own place, never a route that refuses their role (lib/role-routing.ts).
