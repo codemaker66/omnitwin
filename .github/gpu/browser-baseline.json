@@ -1038,6 +1038,22 @@
       ],
       "expectedStatus": "passed",
       "limits": "This is reviewed inventory admission, not execution evidence. This case was absent from sourceRunId, sourceReports and the earlier admissions. It answers the API by route mocks (house pattern) and holds one read open, so it proves when the curtain may lift on that address, not how long a real network or device takes. The listing carries its start time, so a re-listing reproduces this identity, not this hash."
+    },
+    {
+      "date": "2026-12-14",
+      "reason": "The warm-up that CI's browser shards run before their first case (T-876) loads the real planner, so it must let that page reach nothing but the development server, and that only by reading. Three cases hold it to that with two stand-in servers, one for the development server and one for the API: through a plain browser context the stand-in planner's API read, its write on open, its socket, its service worker's script and both of its writes as the page is left all arrive, and through the warm-up none does; a read that the server itself sends on to the API's origin does arrive there, and the warm-up fails for it; the same refusals hold when the app is told its API is served through the development server; and the warm-up refuses a server that is not on this machine, a configuration with no base URL and an API at the server's root before it loads the planner.",
+      "sourceCommit": "83ac651a8543b5b3a8c0819f28141fb9cf056810",
+      "sourceFile": "packages/web/e2e/warm-the-server.spec.ts",
+      "sourceFileGitBlobSha256": "6253bd5eb4441e64f1b154caef4f51d7f747f03756b04a9e0317c2921638d55c",
+      "inventoryCommand": "pnpm --filter @omnitwin/web exec playwright test --list --update-snapshots=none --reporter=json",
+      "inventorySha256": "72ec1c97a4fe5897808da59fd14b556c78e9faa5efeb80b125fcc20ed4bd3c38",
+      "caseIds": [
+        "ec20a0f1dafbbe94e724-20ac2ee2ae9426520ec7",
+        "ec20a0f1dafbbe94e724-260c571505a46d50d933",
+        "ec20a0f1dafbbe94e724-665b135f1421712b6d4a"
+      ],
+      "expectedStatus": "passed",
+      "limits": "This is reviewed inventory admission, not execution evidence. These three cases were absent from sourceRunId, sourceReports and the earlier admissions. They run the warm-up against stand-in servers on the test's own machine, so they prove what its browser context refuses there (other origins, writes, the API's address, other sockets, a service worker, and what a page sends as it is left) and that its last check fails on a redirected read; they do not prove that the real planner sends nothing else, that going offline adds anything behind the route, or the warm-up's effect on timing; every current case still requires execution in the hosted browser gate. The listing bytes carry the checkout's absolute paths and the listing's start time, so a re-listing reproduces this identity, not this hash."
     }
   ],
   "cases": [
@@ -5913,6 +5929,39 @@
       "title": "holds the arrival curtain on a saved layout's address until its room is read, then lifts",
       "suitePath": [
         "planner-arrival-curtain.spec.ts"
+      ],
+      "project": "chromium",
+      "expectedStatus": "passed"
+    },
+    {
+      "id": "ec20a0f1dafbbe94e724-20ac2ee2ae9426520ec7",
+      "file": "warm-the-server.spec.ts",
+      "title": "lets nothing reach an API on another origin, on open or as its page is left",
+      "suitePath": [
+        "warm-the-server.spec.ts",
+        "the browser shards' warm-up"
+      ],
+      "project": "chromium",
+      "expectedStatus": "passed"
+    },
+    {
+      "id": "ec20a0f1dafbbe94e724-260c571505a46d50d933",
+      "file": "warm-the-server.spec.ts",
+      "title": "refuses a server that is not on this machine, and an API at the server's root, before it loads the planner",
+      "suitePath": [
+        "warm-the-server.spec.ts",
+        "the browser shards' warm-up"
+      ],
+      "project": "chromium",
+      "expectedStatus": "passed"
+    },
+    {
+      "id": "ec20a0f1dafbbe94e724-665b135f1421712b6d4a",
+      "file": "warm-the-server.spec.ts",
+      "title": "lets nothing reach an API that is served through the development server",
+      "suitePath": [
+        "warm-the-server.spec.ts",
+        "the browser shards' warm-up"
       ],
       "project": "chromium",
       "expectedStatus": "passed"

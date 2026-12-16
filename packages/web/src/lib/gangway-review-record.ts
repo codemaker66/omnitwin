@@ -7,6 +7,7 @@ import type { PlacedItem } from "./placement.js";
 import { useEditorStore } from "../stores/editor-store.js";
 import { usePlacementStore } from "../stores/placement-store.js";
 import { useRoomDimensionsStore } from "../stores/room-dimensions-store.js";
+import { useDoorClearSpaceStore } from "../stores/door-clear-space-store.js";
 
 // ---------------------------------------------------------------------------
 // The layout's gangway review, kept with the layout (Blake's B5; QoL E-03)
@@ -39,11 +40,13 @@ export const GANGWAY_RECORD_DELAY_MS = 3000;
  * The room's pinches as derived now, open, its walls named as its staff name
  * them, judging the gangways Fill lays: clear of the room's doors where they
  * are recorded (lib/door-clear-spaces), wherever the review is read.
+ * `recordedRoom` is the recorded room whose survey the open room is, as the
+ * door store keeps it (the recorded Grand Hall's alone), never a space's slug.
  */
-function derivedItems(placedItems: readonly PlacedItem[], room: PlannerRoomDimensions, roomSlug: string | null): readonly GangwayReviewItem[] {
-  const wallNames = roomWallNames(roomSlug);
-  const doors = roomDoorClearSpaces(roomSlug);
-  return gangwayReview(placedItems, room, roomExits(roomSlug), {
+function derivedItems(placedItems: readonly PlacedItem[], room: PlannerRoomDimensions, recordedRoom: string | null): readonly GangwayReviewItem[] {
+  const wallNames = roomWallNames(recordedRoom);
+  const doors = roomDoorClearSpaces(recordedRoom);
+  return gangwayReview(placedItems, room, roomExits(recordedRoom), {
     ...(wallNames === undefined ? {} : { wallNames }),
     ...(doors === null ? {} : { doorSpaces: doorKeepOuts(doors) }),
   });
@@ -53,10 +56,10 @@ function derivedItems(placedItems: readonly PlacedItem[], room: PlannerRoomDimen
 export function layoutGangwayReview(
   placedItems: readonly PlacedItem[],
   room: PlannerRoomDimensions,
-  roomSlug: string | null,
+  recordedRoom: string | null,
   stored: GangwayReview | null,
 ): GangwayReview {
-  return { items: [...withGangwayDecisions(derivedItems(placedItems, room, roomSlug), stored?.items ?? [])] };
+  return { items: [...withGangwayDecisions(derivedItems(placedItems, room, recordedRoom), stored?.items ?? [])] };
 }
 
 /** The review stored with a layout's metadata, or null when there is none or it does not read as one. */
@@ -102,9 +105,8 @@ async function recordNow(deps: GangwayRecordDeps): Promise<boolean> {
   const { configId, isPublicPreview } = useEditorStore.getState();
   if (configId === null || isPublicPreview) return true;
   if (!(await deps.flush())) throw new Error("The layout did not save, so its gangway review was not recorded.");
-  const { space } = useEditorStore.getState();
   if (useEditorStore.getState().configId !== configId) return true;
-  const items = derivedItems(usePlacementStore.getState().placedItems, useRoomDimensionsStore.getState().dimensions, space?.slug ?? null);
+  const items = derivedItems(usePlacementStore.getState().placedItems, useRoomDimensionsStore.getState().dimensions, useDoorClearSpaceStore.getState().recordedRoom);
   const stored = storedGangwayReview(await deps.read(configId));
   const review: GangwayReview = { items: [...withGangwayDecisions(items, stored?.items ?? [])] };
   const derived = JSON.stringify(items);
@@ -127,9 +129,9 @@ export function scheduleGangwayReviewRecord(deps: Partial<GangwayRecordDeps>): v
   if (pending !== null) clearTimeout(pending);
   pending = setTimeout(() => {
     pending = null;
-    const { configId, isPublicPreview, space } = useEditorStore.getState();
+    const { configId, isPublicPreview } = useEditorStore.getState();
     if (configId === null || isPublicPreview) return;
-    const derived = JSON.stringify(derivedItems(usePlacementStore.getState().placedItems, useRoomDimensionsStore.getState().dimensions, space?.slug ?? null));
+    const derived = JSON.stringify(derivedItems(usePlacementStore.getState().placedItems, useRoomDimensionsStore.getState().dimensions, useDoorClearSpaceStore.getState().recordedRoom));
     if (recorded !== null && recorded.configId === configId && recorded.derived === derived) return;
     recordGangwayReview(deps).catch(() => { recorded = null; });
   }, GANGWAY_RECORD_DELAY_MS);
