@@ -51,6 +51,14 @@ import {
 // ---------------------------------------------------------------------------
 
 const SESSIONS = Number(process.env["LAB_SESSIONS"] ?? "40");
+/**
+ * Sessions that once ended wrong, run every time: two people each brought the same removed table back, one with Undo
+ * and one with "Keep mine", and two stood (417); a save named by id and by identity a table taken away and brought back
+ * while a colleague changed it (557).
+ */
+const ONCE_WRONG: readonly { readonly seed: number; readonly ground: Ground }[] = [
+  { seed: 417, ground: "one grid" }, { seed: 557, ground: "one grid" },
+];
 const ACTIVE_MS = 25_000;
 const VARIANT = process.env["LAB_VARIANT"] ?? "unnamed";
 const OLD_API = process.env["LAB_OLD_API"] === "1";
@@ -517,16 +525,19 @@ describe(`two people on one layout while answers are lost, on ${VARIANT}`, () =>
     const outcomes: Outcome[] = [];
     const stories: string[] = [];
     const besides: string[] = [];
-    for (let seed = 1; seed <= SESSIONS; seed += 1) {
-      for (const ground of ["own ground", "one grid"] as const) {
-        localStorage.clear();
-        const { outcome, story } = await session(seed, ground);
-        outcomes.push(outcome);
-        const told = `${JSON.stringify(outcome)}\n${story.join("\n")}`;
-        if (outcome.own.length + outcome.nobodys.length + outcome.strays + outcome.namedTwice > 0) {
-          if (stories.length < 40) stories.push(told);
-        } else if (outcome.neverSaved.length + outcome.changedWhileAsked.length > 0 && besides.length < 10) besides.push(told);
-      }
+    const runs = [
+      ...Array.from({ length: SESSIONS }, (_, index) => index + 1)
+        .flatMap((seed) => (["own ground", "one grid"] as const).map((ground) => ({ seed, ground }))),
+      ...ONCE_WRONG.filter(({ seed }) => seed > SESSIONS),
+    ];
+    for (const { seed, ground } of runs) {
+      localStorage.clear();
+      const { outcome, story } = await session(seed, ground);
+      outcomes.push(outcome);
+      const told = `${JSON.stringify(outcome)}\n${story.join("\n")}`;
+      if (outcome.own.length + outcome.nobodys.length + outcome.strays + outcome.namedTwice > 0) {
+        if (stories.length < 40) stories.push(told);
+      } else if (outcome.neverSaved.length + outcome.changedWhileAsked.length > 0 && besides.length < 10) besides.push(told);
     }
     const count = (found: (outcome: Outcome) => boolean): { count: number; firstSeeds: string[] } => {
       const hits = outcomes.filter(found);

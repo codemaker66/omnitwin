@@ -576,7 +576,11 @@ let renamedPieces: { readonly session: number; readonly ids: Map<string, string>
 function recordRenames(renames: ReadonlyMap<string, string>): void {
   if (renames.size === 0) return;
   if (renamedPieces.session !== configurationSession) renamedPieces = { session: configurationSession, ids: new Map() };
-  for (const [from, to] of renames) renamedPieces.ids.set(from, to);
+  for (const [from, to] of renames) {
+    renamedPieces.ids.set(from, to);
+    // A piece back under an id it had before goes by that id again.
+    renamedPieces.ids.delete(to);
+  }
 }
 
 /** The id a piece once known as `id` goes by now in the open configuration; `id` itself when it was never renamed. */
@@ -597,8 +601,9 @@ export function currentPieceId(id: string): string {
  * id (lib/unheard-save): made the first time it is sent and the same every
  * time after, through a failed save, "Keep mine", a held note's second try, an
  * undo, a redo and a reload (the device copy keeps it), until an answer or a
- * newer copy gives the piece its row's id. A row a step back or forward returns
- * under a fresh local id has its own id as its identity. A piece taken away
+ * newer copy gives the piece its row's id. A row brought back under a fresh
+ * local id, by a step back or forward or by "Keep mine", has its own id as its
+ * identity (comeBackAsNew). A piece taken away
  * keeps its entry: a newer copy may still hold its row. `minted` holds the
  * identities made on this page in this session for pieces not yet answered,
  * the only ones whose row in a copy proves a save of this page's landed: an
@@ -796,7 +801,11 @@ function historyIdsFor(state: Pick<EditorState, "baseObjects" | "isSaving" | "co
   return { ...EDITOR_HISTORY_IDS, isStored: (id) => stored.has(id) };
 }
 
-/** Rows a step back or forward returned under a fresh local id: each goes as new under its own id. */
+/**
+ * Rows brought back under a fresh local id, by a step back or forward or by
+ * "Keep mine": each goes as new under its own id. So two people who each bring
+ * the same removed piece back store that one row, and it stands once.
+ */
 function comeBackAsNew(healed: ReadonlyMap<string, string>): void {
   for (const [original, copy] of healed) {
     healedCopies.set(original, copy);
@@ -1868,8 +1877,8 @@ export const useEditorStore = create<EditorStore>()(withSaveFacts((set, get) => 
       if (conflict === null) return false;
       // An object of mine their version deleted would be dropped by the
       // full-sync save (it rewrites only ids the server still has): it goes
-      // as a new placement instead. An object yielded to their later write
-      // is theirs, as it was on screen.
+      // as a new placement instead, under its own id (comeBackAsNew). An
+      // object yielded to their later write is theirs, as it was on screen.
       const theirsById = new Map(theirs.map((object) => [object.id, object]));
       const rekeyed = new Map<string, string>();
       const kept = current.objects.map((object) => {
@@ -1882,6 +1891,7 @@ export const useEditorStore = create<EditorStore>()(withSaveFacts((set, get) => 
       });
       yieldedIds.clear();
       recordRenames(rekeyed);
+      comeBackAsNew(rekeyed);
       const selection = useSelectionStore.getState();
       if ([...selection.selectedIds].some((id) => rekeyed.has(id))) {
         selection.selectMultiple([...selection.selectedIds].map((id) => rekeyed.get(id) ?? id));
@@ -2070,17 +2080,26 @@ export const useEditorStore = create<EditorStore>()(withSaveFacts((set, get) => 
     const yielding = new Set(ids.filter((id) => baseById.has(id)));
     if (yielding.size === 0) return;
     for (const id of yielding) yieldedIds.add(id);
+    // A row this person took away and brought back while a save may have
+    // removed it stands under a fresh local id (comeBackAsNew): it is that
+    // row, so it takes its id back instead of the row standing beside it.
+    const returning = new Map(s.objects.flatMap((object): [string, string][] => {
+      const row = identities().get(object.id);
+      return row !== undefined && yielding.has(row) ? [[object.id, row]] : [];
+    }));
     let changed = false;
     const objects = s.objects.map((object) => {
-      if (!yielding.has(object.id)) return object;
-      const confirmed = baseById.get(object.id);
+      const id = returning.get(object.id) ?? object.id;
+      if (!yielding.has(id)) return object;
+      const confirmed = baseById.get(id);
       if (confirmed === undefined || confirmed === object) return object;
       changed = true;
       return confirmed;
     });
     // A yielded object this person had deleted comes back as the server's.
+    const standing = new Set(objects.map((object) => object.id));
     for (const id of yielding) {
-      if (s.objects.some((object) => object.id === id)) continue;
+      if (standing.has(id)) continue;
       const confirmed = baseById.get(id);
       if (confirmed !== undefined) {
         objects.push(confirmed);
@@ -2088,8 +2107,14 @@ export const useEditorStore = create<EditorStore>()(withSaveFacts((set, get) => 
       }
     }
     actionEmitter.flush(s.history);
-    const history = forgetHistoryIds(s.history, yielding);
-    if (changed || history !== s.history) set({ objects, history });
+    if (s.configRevision !== null) followRenames(returning, s.configRevision);
+    const history = forgetHistoryIds(remapHistoryIds(s.history, returning), yielding);
+    if (!changed && history === s.history) return;
+    set({
+      objects,
+      history,
+      ...(s.selectedObjectId !== null && returning.has(s.selectedObjectId) ? { selectedObjectId: returning.get(s.selectedObjectId) } : {}),
+    });
   },
 
   reset: () => {
