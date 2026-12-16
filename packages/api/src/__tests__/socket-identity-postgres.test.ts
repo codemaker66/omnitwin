@@ -9,7 +9,7 @@ import type { Database } from "../db/client.js";
 import * as schema from "../db/schema.js";
 import { getUserByClerkId } from "../middleware/auth.js";
 import { databasePersistence, processClerkWebhookEvent } from "../routes/webhooks.js";
-import { registerAutoSave, revalidateLayoutLiveRooms } from "../ws/auto-save.js";
+import { registerLayoutSocket, revalidateLayoutLiveRooms } from "../ws/layout-socket.js";
 import { DiaryLiveHub, MAX_CONNECTION_AGE_MS, recheckDiaryConnections, registerDiaryLive } from "../ws/diary-live.js";
 import { LayoutLiveHub } from "../ws/layout-live.js";
 import { readCurrentSocketUser } from "../ws/socket-identity.js";
@@ -19,14 +19,8 @@ import { readCurrentSocketUser } from "../ws/socket-identity.js";
 // configs-4 and events-diary-5), on the migrated disposable platform
 // database, through real sockets (@fastify/websocket's injectWS).
 //
-// /ws/configurations: a save re-reads the users row inside its transaction.
-// An offboarded (Clerk unlinked), moved or demoted person's buffered delete
-// is refused and the socket closes; a venue admin demoted to staff meets the
-// review lock. The controls send a stale revision: the socket's own commit
-// cannot land on a migrated database (configuration_layout_revisions' source
-// check has never admitted 'websocket_autosave'; the editor saves through the
-// batch), so REVISION_CONFLICT is how a save shows it got past the identity
-// and review checks.
+// /ws/configurations: the heartbeat re-checks everyone in a live room, and the
+// socket saves nothing: a layout is saved by the batch routes alone (T-775).
 // /ws/diary: every command, and every heartbeat, reads the person again; any
 // change refuses the command with its own 403 ack and ends the connection.
 // A test-mode token (no Clerk account) is held to its row alone, as the seeded
@@ -79,7 +73,7 @@ describe.skipIf(target === undefined)("open sockets act with their person's curr
     db = drizzle(pool, { schema });
     server = Fastify();
     await server.register(websocket);
-    await registerAutoSave(server, db);
+    await registerLayoutSocket(server, db);
     await registerDiaryLive(server, db);
     await server.ready();
   }, 60_000);
@@ -129,7 +123,7 @@ describe.skipIf(target === undefined)("open sockets act with their person's curr
     return client;
   }
 
-  async function venueWithLayout(options: { reviewStatus?: string } = {}) {
+  async function venueWithLayout() {
     const venueId = randomUUID(), otherVenueId = randomUUID(), spaceId = randomUUID(), configId = randomUUID();
     const assetId = randomUUID(), objectId = randomUUID();
     await db.insert(schema.venues).values([
@@ -141,7 +135,7 @@ describe.skipIf(target === undefined)("open sockets act with their person's curr
     await db.insert(schema.assetDefinitions).values({ id: assetId, name: "TEST ONLY chair", category: "chair",
       widthM: "0.5", depthM: "0.5", heightM: "0.9" });
     await db.insert(schema.configurations).values({ id: configId, venueId, spaceId, userId: null, name: "TEST ONLY socket layout",
-      slug: "socket", layoutStyle: "custom", reviewStatus: options.reviewStatus ?? "draft" });
+      slug: "socket", layoutStyle: "custom", reviewStatus: "draft" });
     await db.insert(schema.placedObjects).values({ id: objectId, configurationId: configId, assetDefinitionId: assetId,
       positionX: "2", positionY: "0", positionZ: "2", coordinateWriteToken: randomUUID() });
     return { venueId, otherVenueId, spaceId, configId, objectId };
@@ -173,7 +167,7 @@ describe.skipIf(target === undefined)("open sockets act with their person's curr
     return { revision: config?.revision, objectKept: objects.length === 1 };
   }
 
-  async function autoSaveSocket(configId: string, token: string): Promise<Client> {
+  async function layoutSocket(configId: string, token: string): Promise<Client> {
     const client = await open(`/ws/configurations/${configId}`);
     client.send({ type: "auth", token });
     await client.next("authenticated");
@@ -181,53 +175,26 @@ describe.skipIf(target === undefined)("open sockets act with their person's curr
   }
 
   // -------------------------------------------------------------------------
-  // configs-4: /ws/configurations
+  // /ws/configurations
   // -------------------------------------------------------------------------
 
-  it("lets a staff member who is still who they connected as past the identity check", async () => {
+  it("saves nothing a signed-in person sends it, and stays open", async () => {
     const f = await venueWithLayout();
     const staff = await person(f.venueId, "staff");
-    const client = await autoSaveSocket(f.configId, staff.token);
-    client.send({ type: "delete_object", expectedRevision: 5, objectId: f.objectId });
+    const client = await layoutSocket(f.configId, staff.token);
+    const [before] = await db.select().from(schema.placedObjects).where(eq(schema.placedObjects.id, f.objectId));
+    if (before === undefined) throw new Error("Fixture piece not stored");
+    client.send({ type: "update_objects", expectedRevision: 1, objects: [{ id: f.objectId, assetId: before.assetDefinitionId,
+      position: { x: 5, y: 0, z: 5 }, rotation: { x: 0, y: 0, z: 0 }, scale: 1 }] });
+    client.send({ type: "delete_object", expectedRevision: 1, objectId: f.objectId });
     client.send({ type: "flush" });
-    expect(await client.next("error")).toMatchObject({ code: "REVISION_CONFLICT", currentRevision: 1 });
-    // Still open: a conflict is the client's to resolve.
+    for (let frame = 0; frame < 3; frame += 1) {
+      expect(await client.next("error")).toEqual({ type: "error", code: "VALIDATION_ERROR", message: "Unknown message type" });
+    }
     client.send({ type: "ping" });
     expect(await client.next("pong")).toMatchObject({ type: "pong" });
-  });
-
-  it.each(["offboarded", "moved", "demoted"] as const)("refuses a %s staff member's open socket and closes it, writing nothing", async (how) => {
-    const f = await venueWithLayout();
-    const staff = await person(f.venueId, "staff");
-    const client = await autoSaveSocket(f.configId, staff.token);
-    await change(staff.id, how, f.otherVenueId);
-
-    client.send({ type: "delete_object", expectedRevision: 1, objectId: f.objectId });
-    client.send({ type: "flush" });
-    expect(await client.next("error")).toMatchObject({ code: "FORBIDDEN" });
-    await client.closed();
     expect(await layoutState(f.configId, f.objectId)).toEqual({ revision: 1, objectKept: true });
-  });
-
-  it("holds a venue admin demoted to staff to the review lock on an approved layout", async () => {
-    const f = await venueWithLayout({ reviewStatus: "approved" });
-    const admin = await person(f.venueId, "admin");
-    const client = await autoSaveSocket(f.configId, admin.token);
-    await db.update(schema.users).set({ role: "staff" }).where(eq(schema.users.id, admin.id));
-
-    client.send({ type: "delete_object", expectedRevision: 1, objectId: f.objectId });
-    client.send({ type: "flush" });
-    expect(await client.next("error")).toMatchObject({ code: "CONFIG_LOCKED", reviewStatus: "approved" });
-    expect(await layoutState(f.configId, f.objectId)).toEqual({ revision: 1, objectKept: true });
-  });
-
-  it("still lets the venue's admin past the review lock on an approved layout", async () => {
-    const f = await venueWithLayout({ reviewStatus: "approved" });
-    const admin = await person(f.venueId, "admin");
-    const client = await autoSaveSocket(f.configId, admin.token);
-    client.send({ type: "delete_object", expectedRevision: 5, objectId: f.objectId });
-    client.send({ type: "flush" });
-    expect(await client.next("error")).toMatchObject({ code: "REVISION_CONFLICT" });
+    expect(await db.select().from(schema.placedObjects).where(eq(schema.placedObjects.id, f.objectId))).toEqual([before]);
   });
 
   // -------------------------------------------------------------------------
@@ -321,10 +288,8 @@ describe.skipIf(target === undefined)("open sockets act with their person's curr
   it("keeps a seeded person with no Clerk account at work on both sockets and in the live room", async () => {
     const f = await venueWithLayout();
     const seeded = await seededPerson(f.venueId, "staff");
-    const layout = await autoSaveSocket(f.configId, seeded.token);
-    layout.send({ type: "delete_object", expectedRevision: 5, objectId: f.objectId });
-    layout.send({ type: "flush" });
-    expect(await layout.next("error")).toMatchObject({ code: "REVISION_CONFLICT" });
+    const layout = await layoutSocket(f.configId, seeded.token);
+    expect(await layout.next("live.hello")).toMatchObject({ type: "live.hello" });
 
     const diary = await diarySocket(seeded.token);
     diary.send(blockCommand(f.venueId, f.spaceId));
@@ -335,7 +300,7 @@ describe.skipIf(target === undefined)("open sockets act with their person's curr
     expect(await revalidateLayoutLiveRooms(db, hub)).toBe(0);
   });
 
-  it("the layout room's re-check ends an offboarded person's membership and keeps a colleague's", async () => {
+  it.each(["offboarded", "moved", "demoted"] as const)("the layout room's re-check ends %s staff's membership and keeps a colleague's", async (how) => {
     const f = await venueWithLayout();
     const leaving = await person(f.venueId, "staff");
     const stays = await person(f.venueId, "staff");
@@ -345,7 +310,7 @@ describe.skipIf(target === undefined)("open sockets act with their person's curr
       hub.join(f.configId, { send: (text: string) => { if (text.includes("live.revoked")) revokedHere.push(who.id); }, close: () => undefined },
         { userId: who.id, name: "Member", role: "staff" }, who.clerkId);
     }
-    await change(leaving.id, "offboarded", f.otherVenueId);
+    await change(leaving.id, how, f.otherVenueId);
     expect(await revalidateLayoutLiveRooms(db, hub)).toBe(1);
     expect(revokedHere).toEqual([leaving.id]);
   });
@@ -357,7 +322,7 @@ describe.skipIf(target === undefined)("open sockets act with their person's curr
     const identity = { userId: staff.id, clerkId: staff.clerkId };
 
     await processClerkWebhookEvent({ type: "user.deleted", data: { id: staff.clerkId } }, databasePersistence(db));
-    expect(await readCurrentSocketUser(db, identity, { lock: false })).toBeNull();
+    expect(await readCurrentSocketUser(db, identity)).toBeNull();
     client.send(blockCommand(f.venueId, f.spaceId));
     expect(await client.next("diary.ack")).toMatchObject({ outcome: "rejected", status: 403 });
     await client.closed();
@@ -367,7 +332,7 @@ describe.skipIf(target === undefined)("open sockets act with their person's curr
     expect(await getUserByClerkId(db, staff.clerkId, staff.email)).toBeNull();
     const [row] = await db.select({ clerkId: schema.users.clerkId }).from(schema.users).where(eq(schema.users.id, staff.id));
     expect(row).toEqual({ clerkId: null });
-    expect(await readCurrentSocketUser(db, identity, { lock: false })).toBeNull();
+    expect(await readCurrentSocketUser(db, identity)).toBeNull();
 
     // A repeated delivery of the webhook records the deletion once.
     await processClerkWebhookEvent({ type: "user.deleted", data: { id: staff.clerkId } }, databasePersistence(db));
