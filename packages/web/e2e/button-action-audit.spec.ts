@@ -15,7 +15,7 @@ import type {
   WorkspaceEntitlement,
   WorkspaceMembership,
 } from "@omnitwin/types";
-import { VALID_CONFIGURATION_REVIEW_TRANSITIONS, type ConfigurationReviewStatus } from "@omnitwin/types";
+import { TRADES_HALL_ROOMS, VALID_CONFIGURATION_REVIEW_TRANSITIONS, type ConfigurationReviewStatus } from "@omnitwin/types";
 import type { PendingReviewEntry, ReviewHistoryEntry } from "../src/api/configuration-reviews.js";
 import type { Activity, FollowUpTask, Opportunity, OpportunityDetail, PipelineSummary } from "../src/api/crm.js";
 import type { Loadout, LoadoutDetail, LoadoutDetailPhoto } from "../src/api/loadouts.js";
@@ -172,21 +172,17 @@ function venueDetailFixture() {
   };
 }
 
+/** The Grand Hall as production stores it: the recorded row, which alone the planner draws as the hall (T-773 R3). */
 function spaceFixture() {
   return {
     id: SPACE_ID,
     venueId: VENUE_ID,
     name: "Grand Hall",
     slug: "grand-hall",
-    widthM: "21",
-    lengthM: "10.5",
+    widthM: "21.14",
+    lengthM: "10.59",
     heightM: "7.5",
-    floorPlanOutline: [
-      { x: 0, y: 0 },
-      { x: 21, y: 0 },
-      { x: 21, y: 10.5 },
-      { x: 0, y: 10.5 },
-    ],
+    floorPlanOutline: [...TRADES_HALL_ROOMS[0].floorPlanOutline],
   };
 }
 
