@@ -1,0 +1,97 @@
+# A measurement on a throwaway branch, never to be merged. It gates nothing.
+# The reduced-motion room-resolve case took 21.9 s to its first frame once in
+# CI, against 3 to 6 s as a rule. This asks two things on hosted runners: how
+# long a freshly started browser takes to give a page its first WebGL context,
+# and what the page does until the stage reads developing, on a freshly
+# started development server each time, as a browser shard meets it.
+name: Reduced-motion first-frame probe
+
+on:
+  push:
+    branches: ['claude/rm-first-frame-probe']
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    name: First frame (sample ${{ matrix.sample }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    strategy:
+      fail-fast: false
+      matrix:
+        sample: [1, 2, 3, 4]
+    env:
+      E2E_CAPTURE_CACHE_DIR: /tmp/venviewer-e2e-captures-v1
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v4.4.0
+        with:
+          version: 9.15.4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Restore staged capture fixtures
+        id: capture-fixtures
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ env.E2E_CAPTURE_CACHE_DIR }}
+          key: e2e-capture-fixtures-v1-${{ hashFiles('packages/web/src/data/generated/trades-hall-splat-bundles.ts', 'packages/web/e2e/support/capture-fixture-cache.ts', 'packages/web/scripts/stage-e2e-captures.mjs') }}
+
+      - name: Stage capture fixtures (cache miss only)
+        if: steps.capture-fixtures.outputs.cache-hit != 'true'
+        run: pnpm --filter @omnitwin/web e2e:stage-captures
+
+      - name: Build @omnitwin/types (required by the Vite dev server Playwright boots)
+        run: pnpm --filter @omnitwin/types build
+
+      - name: Install Playwright browsers
+        run: pnpm --filter @omnitwin/web exec playwright install --with-deps chromium
+
+      - name: The runner
+        run: |
+          lscpu | grep -E 'Model name|^CPU\(s\)' || true
+          free -m | head -2
+
+      - name: A fresh browser's first WebGL context, four hundred times
+        continue-on-error: true
+        working-directory: packages/web
+        run: xvfb-run --auto-servernum node --no-warnings e2e/rm-probe/gl-launch.mjs 400
+
+      - name: The page until the stage reads developing, on a freshly started server each time
+        working-directory: packages/web
+        env:
+          E2E_WARM_UP: "1"
+          DEBUG: "pw:browser*"
+          DEBUG_COLORS: "0"
+        run: |
+          end=$(( $(date +%s) + 1320 ))
+          i=0
+          while [ $(date +%s) -lt $end ]; do
+            i=$((i+1))
+            rm -rf node_modules/.vite
+            rc=0
+            xvfb-run --auto-servernum pnpm exec playwright test e2e/rm-first-frame-probe.spec.ts --workers=1 --retries=0 --reporter=list > it.txt 2>&1 || rc=$?
+            sed -i 's/\x1b\[[0-9;]*[A-Za-z]//g' it.txt
+            echo "IT $i rc=$rc $(grep -a -o 'Warmed the development server[^;]*' it.txt | sed 's/Warmed the development server at http:..localhost:5173 before the first case/warmed/') $(grep -a -m1 'RMPROBE ' it.txt)"
+            if grep -a -q 'RMPROBE SLOW' it.txt || [ $rc -ne 0 ]; then
+              grep -a -E 'RMPROBE-|CARD-A2|Error|error TS|Timeout' it.txt | cut -c1-6000 | head -12
+              echo "--- the browser's own output"
+              grep -a 'pw:browser' it.txt | grep -a -E '\[err\]|\[out\]' | sed 's/^.*pw:browser //' | cut -c1-300 | head -60
+              echo "--- end of try $i"
+            elif [ $i -le 3 ]; then
+              grep -a 'RMPROBE-CONTEXTS' it.txt | cut -c1-700
+            fi
+          done
+          echo "ROUNDS $i"
