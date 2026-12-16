@@ -1,286 +1,306 @@
 {
-  "todays-rules-put-back": {
-    "what": "today's three rules put back together: one key for every page, the question let go before the other version is read, and a load that goes on over work it cannot keep",
+  "limit-never-passes": {
+    "what": "a caller's limit is a thousand times longer: in practice a request waits for a connection without end again",
     "edits": [
       {
-        "file": "packages/web/src/lib/anonymous-planner-draft.ts",
-        "from": "  if (holder?.page === writerPageId) return layoutKey;",
-        "to": "  if (holder !== undefined) return layoutKey;"
+        "file": "packages/api/src/db/connection-wait.ts",
+        "from": "    if (callback === undefined) return connectPromised(limitMs, true, nobody);",
+        "to": "    if (callback === undefined) return connectPromised(limitMs * 1000, true, nobody);"
       },
       {
-        "file": "packages/web/src/stores/editor-store.ts",
-        "from": "    let theirs: configApi.Configuration | null;\n    try {\n      theirs = await readLayoutToOpen(configId, isAuthenticated, null);",
-        "to": "    discardPageCopies(configId, draftOwner(), plannerPageId(), copiesCarried());\n    set({ saveError: null, saveErrorCode: null, saveConflict: null });\n    let theirs: configApi.Configuration | null;\n    try {\n      theirs = await readLayoutToOpen(configId, isAuthenticated, null);"
-      },
-      {
-        "file": "packages/web/src/stores/editor-store.ts",
-        "from": "      if (lostOnLeaving !== null && leaving !== null && !goesWithoutWork) {",
-        "to": "      if (lostOnLeaving !== null && leaving === \"\" && !goesWithoutWork) {"
+        "file": "packages/api/src/db/connection-wait.ts",
+        "from": "    wait(limitMs, true, callback, nobody);",
+        "to": "    wait(limitMs * 1000, true, callback, nobody);"
       }
     ]
   },
-  "every-page-writes-the-layout-key": {
-    "what": "today's rule put back: every page writes its copy under the layout's one key, over another page's work",
+  "each-wait-takes-a-fresh-limit": {
+    "what": "a request's waits each take a person's whole wait afresh instead of what its budget leaves, so a request that waits several times outlives its socket",
     "edits": [
       {
-        "file": "packages/web/src/lib/anonymous-planner-draft.ts",
-        "from": "  if (holder?.page === writerPageId) return layoutKey;",
-        "to": "  if (holder !== undefined) return layoutKey;"
+        "file": "packages/api/src/db/connection-wait.ts",
+        "from": "    return wouldQueue() ? Math.min(own, budget.deadline - Date.now()) : own;",
+        "to": "    return own;"
       }
     ]
   },
-  "only-the-oldest-copy-comes-back": {
-    "what": "an opening brings back the oldest of several pages' copies alone, and lets the others go with it",
+  "spent-budget-still-queues": {
+    "what": "a request whose time for waiting has run out still joins the pool's queue, and can be lent a connection",
     "edits": [
       {
-        "file": "packages/web/src/stores/editor-store.ts",
-        "from": "  if (copies.length < 2) return { ...one(copies[0]?.draft ?? null), used: copies, spent: [], steps: null };",
-        "to": "  if (copies.length < 99) return { ...one(copies[0]?.draft ?? null), used: copies, spent: [], steps: null };"
+        "file": "packages/api/src/db/connection-wait.ts",
+        "from": "    if (limitMs <= 0) {",
+        "to": "    if (limitMs < -1e12) {"
       }
     ]
   },
-  "carried-copies-go-before-this-page-keeps-its-own": {
-    "what": "the copies a page brought back are removed before its own copy is written, so a refused write loses them",
+  "late-connection-kept": {
+    "what": "the connection that comes for a refused caller is never given back, so the pool loses it",
     "edits": [
       {
-        "file": "packages/web/src/lib/anonymous-planner-draft.ts",
-        "from": "  const target = writer === undefined ? key : keyToKeep(storage, key, writer, carried);",
-        "to": "  const target = writer === undefined ? key : keyToKeep(storage, key, writer, carried);\n  removeCarried(carried.filter((copy) => copy.key !== target), null);"
+        "file": "packages/api/src/db/connection-wait.ts",
+        "from": "          client.release();\n          settle();",
+        "to": "          settle();"
       }
     ]
   },
-  "their-version-let-go-before-it-is-read": {
-    "what": "today's rule put back: the question and the device's copy go before the other version is read",
+  "refused-caller-answered-again": {
+    "what": "the connection that comes for a refused caller is handed to it as well, so it is answered twice and its statement runs",
     "edits": [
       {
-        "file": "packages/web/src/stores/editor-store.ts",
-        "from": "    let theirs: configApi.Configuration | null;\n    try {\n      theirs = await readLayoutToOpen(configId, isAuthenticated, null);",
-        "to": "    discardPageCopies(configId, draftOwner(), plannerPageId(), copiesCarried());\n    set({ saveError: null, saveErrorCode: null, saveConflict: null });\n    let theirs: configApi.Configuration | null;\n    try {\n      theirs = await readLayoutToOpen(configId, isAuthenticated, null);"
+        "file": "packages/api/src/db/connection-wait.ts",
+        "from": "      if (client !== undefined) {\n        queueMicrotask(() => {\n          client.release();\n          settle();\n        });\n      }",
+        "to": "      callback(error, client, done);"
       }
     ]
   },
-  "a-failed-answer-is-not-said": {
-    "what": "the slate says nothing of a failure an answer to the question met, as before",
+  "late-connection-released-twice": {
+    "what": "the connection that comes for a refused caller is given back twice",
     "edits": [
       {
-        "file": "packages/web/src/lib/editor-save-status.ts",
-        "from": "    const answerFailed = refusal === null && input.answerFailed === true ? input.saveError : null;",
-        "to": "    const answerFailed = refusal === null && input.answerFailed === false ? input.saveError : null;"
+        "file": "packages/api/src/db/connection-wait.ts",
+        "from": "          client.release();\n          settle();",
+        "to": "          client.release();\n          client.release();\n          settle();"
       }
     ]
   },
-  "a-load-goes-on-over-work-it-cannot-keep": {
-    "what": "today's rule put back: a load of another layout goes on over work this device can neither save nor keep",
+  "episode-never-ends": {
+    "what": "the line that says requests are answered again is never written",
     "edits": [
       {
-        "file": "packages/web/src/stores/editor-store.ts",
-        "from": "      if (lostOnLeaving !== null && leaving !== null && !goesWithoutWork) {",
-        "to": "      if (lostOnLeaving !== null && leaving === \"\" && !goesWithoutWork) {"
+        "file": "packages/api/src/db/connection-wait.ts",
+        "from": "    if (episode === null || !episode.quietPassed) return;",
+        "to": "    if (episode === null || episode.refused >= 0) return;"
       }
     ]
   },
-  "the-held-address-is-not-put-back": {
-    "what": "the page leaves the other layout's address standing while its load is held",
+  "episode-ends-only-when-a-caller-is-served": {
+    "what": "the episode ends only when a caller is handed a connection, so on a pool that goes quiet its last line waits for the next request",
     "edits": [
       {
-        "file": "packages/web/src/pages/EditorPage.tsx",
-        "from": "    if (heldHere === null) return;",
-        "to": "    if (heldHere !== \"\") return;"
+        "file": "packages/api/src/db/connection-wait.ts",
+        "from": "    if (!episode.servedSince && pool.waitingCount > 0) return;",
+        "to": "    if (!episode.servedSince) return;"
       }
     ]
   },
-  "the-choice-forgets-where-the-person-was-going": {
-    "what": "the held choice opens the layout asked for in place, and leaves the address where it was",
+  "episode-ends-without-a-quiet-time": {
+    "what": "the episode ends the moment the queue empties, so a pool hovering at capacity writes a pair of lines for each refusal",
     "edits": [
       {
-        "file": "packages/web/src/hooks/use-held-leaving.ts",
-        "from": "    if (leaving.going !== null) {",
-        "to": "    if (leaving.going !== null && leaving.going.hash === \"never\") {"
+        "file": "packages/api/src/db/connection-wait.ts",
+        "from": "    if (episode === null || !episode.quietPassed) return;",
+        "to": "    if (episode === null) return;"
       }
     ]
   },
-  "the-slates-own-switch-does-not-approve": {
-    "what": "going without the work from the slate's switch to another of the event's layouts leaves the load that follows to be held again",
+  "health-refusals-counted-as-people": {
+    "what": "a health check's refusal opens and counts an episode, as a person's does",
     "edits": [
       {
-        "file": "packages/web/src/components/planner-chrome/Slate.tsx",
-        "from": "      if (going.opensByLoad && facts.configId !== null) approveLeavingWithoutWork(facts.configId);",
-        "to": "      if (going.opensByLoad && facts.configId === \"\") approveLeavingWithoutWork(facts.configId);"
+        "file": "packages/api/src/db/connection-wait.ts",
+        "from": "      const refusal = refusalNow(limitMs);\n      if (counted) refused(refusal);",
+        "to": "      const refusal = refusalNow(limitMs);\n      refused(refusal);"
       }
     ]
   },
-  "a-change-while-their-version-reads-is-let-go": {
-    "what": "today's rule put back: the version the person chose opens over a change they made while it was being read",
+  "notice-waits-with-the-request": {
+    "what": "work beside a request waits for its connections as the person's request does, so a busy moment drops a notice instead of delaying it",
     "edits": [
       {
-        "file": "packages/web/src/stores/editor-store.ts",
-        "from": "      if (chosen !== null && (get().objects !== chosen.pressed || gestureOwnsCurrentDocument() || olderThanAsked(config.revision, get()))) return;",
-        "to": "      if (chosen !== null && olderThanAsked(config.revision, get())) return;"
+        "file": "packages/api/src/db/connection-wait.ts",
+        "from": "  const running = keptUntilClosed(unattended(before === undefined ? work : () => before.then(() => work(), () => work())));",
+        "to": "  const running = keptUntilClosed(before === undefined ? work() : before.then(() => work(), () => work()));"
       }
     ]
   },
-  "an-older-version-opens-with-no-question-left": {
-    "what": "today's rule put back: with no question left when the other version arrives, one older than the page's own opens",
+  "notice-holds-the-answer": {
+    "what": "the request waits for its notices however long they take, past its own time",
     "edits": [
       {
-        "file": "packages/web/src/stores/editor-store.ts",
-        "from": "  const floor = state.saveConflict?.currentRevision ?? state.configRevision;",
-        "to": "  const floor = state.saveConflict?.currentRevision ?? null;"
+        "file": "packages/api/src/db/connection-wait.ts",
+        "from": "  lastBeside.set(budget, running.then(() => undefined, () => undefined));\n  return new Promise<void>((resolve, reject) => {",
+        "to": "  lastBeside.set(budget, running.then(() => undefined, () => undefined));\n  if (budget.waitMs > 0) return running;\n  return new Promise<void>((resolve, reject) => {"
       }
     ]
   },
-  "copies-together-forgotten-for-what-they-come-to": {
-    "what": "today's rule put back: several pages' copies that together change nothing from the oldest one's start are all forgotten",
+  "email-waits-with-the-request": {
+    "what": "an e-mail sent from a request waits for its connection as the person's request does",
     "edits": [
       {
-        "file": "packages/web/src/stores/editor-store.ts",
-        "from": "        && (kept.used.length > 1 || changedBetween(draftBase, localDraft.objects).size > 0)",
-        "to": "        && changedBetween(draftBase, localDraft.objects).size > 0"
+        "file": "packages/api/src/services/email.ts",
+        "from": "  unattended(() => setImmediate(() => {",
+        "to": "  ((run: () => NodeJS.Immediate) => run())(() => setImmediate(() => {"
       }
     ]
   },
-  "the-receipt-counts-what-the-copies-come-to": {
-    "what": "the restore receipt counts only what several pages' copies come to together, not what each changed",
+  "push-waits-with-the-request": {
+    "what": "a push a request sets off waits for its connection as the person's request does",
     "edits": [
       {
-        "file": "packages/web/src/stores/editor-store.ts",
-        "from": "          changes: restoredChangeCount(restoreBase, restoredDraft.objects, kept.steps, readObjects),",
-        "to": "          changes: changedBetween(restoreBase, restoredDraft.objects).size,"
+        "file": "packages/api/src/services/push-triggers.ts",
+        "from": "  return keptUntilClosed(unattended(() => replied(db, reply, deps)));",
+        "to": "  return keptUntilClosed(replied(db, reply, deps));"
       }
     ]
   },
-  "copies-put-together-before-their-notes-are-read": {
-    "what": "today's rule put back: copies are put together first, and only then given the notes a copy never read",
+  "push-record-refusal-written-as-failed": {
+    "what": "a delivered push whose record cannot be written is written down as failed instead",
     "edits": [
       {
-        "file": "packages/web/src/stores/editor-store.ts",
-        "from": "  const shown = keptWorkTogether(live.map((copy) => shownHere(copy.draft)), revision, read);",
-        "to": "  const shown = together === null ? null : { ...together, draft: shownHere(together.draft) };"
+        "file": "packages/api/src/services/push.ts",
+        "from": "      deps.logger?.warn({ event: \"push.record_failed\", subscriptionId: device.id, status: \"sent\", err: recordError }, \"push.record_failed\");",
+        "to": "      await db.update(pushSends).set({ status: \"failed\", statusCode: delivered.statusCode, lastError: \"record refused\" }).where(eq(pushSends.id, row.id));"
       }
     ]
   },
-  "the-choice-is-looked-for-after-the-read": {
-    "what": "today's rule put back: a load looks for the choice to go without the work only once the layout asked for is read",
+  "push-claim-refusal-stops-the-loop": {
+    "what": "one device's claim that cannot be written stops the loop, so the venue's other devices are never told",
     "edits": [
       {
-        "file": "packages/web/src/stores/editor-store.ts",
-        "from": "    const goesWithoutWork = leaving !== null && leaving !== configId && takeLeavingApproval(leaving);",
-        "to": "    const goesWithoutWork = false;"
-      },
-      {
-        "file": "packages/web/src/stores/editor-store.ts",
-        "from": "      if (lostOnLeaving !== null && leaving !== null && !goesWithoutWork) {",
-        "to": "      if (lostOnLeaving !== null && leaving !== null && !goesWithoutWork && !takeLeavingApproval(leaving)) {"
+        "file": "packages/api/src/services/push.ts",
+        "from": "      deps.logger?.warn({ event: \"push.claim_failed\", subscriptionId: device.id, err: error }, \"push.claim_failed\");\n      continue;",
+        "to": "      throw error;"
       }
     ]
   },
-  "a-choice-outlives-the-layout-it-was-for": {
-    "what": "today's rule put back: the editor's reset leaves a choice to go without the work standing for a later load",
+  "dietary-guard-hides-refusal": {
+    "what": "the remembered-note store turns a refused connection into a failed write, answered 500 and reported",
     "edits": [
       {
-        "file": "packages/web/src/stores/editor-store.ts",
-        "from": "    forgetLeavingApproval();\n",
+        "file": "packages/api/src/services/dietary-memory.ts",
+        "from": "    throw connectionWaitRefusalIn(error) ?? new DietaryMemoryWriteError(error);",
+        "to": "    throw new DietaryMemoryWriteError(error);"
+      }
+    ]
+  },
+  "refusal-answered-as-a-server-error": {
+    "what": "the error handler no longer knows a refusal: the request is answered 500 Internal server error",
+    "edits": [
+      {
+        "file": "packages/api/src/middleware/error-normalizer.ts",
+        "from": "    if (refusal !== null) {",
+        "to": "    if (refusal === undefined) {"
+      }
+    ]
+  },
+  "lock-check-fails-open": {
+    "what": "a save's lock check fails open on a refusal, so the save waits for a connection a second time in the route",
+    "edits": [
+      {
+        "file": "packages/api/src/middleware/require-editable-config.ts",
+        "from": "      if (connectionWaitRefusalIn(err) !== null) throw err;\n",
         "to": ""
       }
     ]
   },
-  "the-slates-room-switch-leaves-its-choice-standing": {
-    "what": "today's rule put back: going without the work by the slate's room switch leaves the choice standing",
+  "health-checks-queue-each": {
+    "what": "every health check takes its own place in the pool's queue, however full it is",
     "edits": [
       {
-        "file": "packages/web/src/components/planner-chrome/Slate.tsx",
-        "from": "    }, false);\n",
-        "to": "    }, true);\n"
+        "file": "packages/api/src/db/client.ts",
+        "from": "    if (!saturated(pool)) return probeOnce(limited, read, () => undefined);",
+        "to": "    if (saturated(pool) || !saturated(pool)) return probeOnce(limited, read, () => undefined);"
       }
     ]
   },
-  "the-question-loses-its-heading": {
-    "what": "the failure an answer met is said in the place of the question's own heading, as before",
+  "health-checks-queue-again-after-a-refusal": {
+    "what": "once a health check has been refused, the next one asked while the pool is still full takes another place in its queue",
     "edits": [
       {
-        "file": "packages/web/src/lib/editor-save-status.ts",
-        "from": "answerFailed !== null ? { ...choice, body: `${answerFailed} ${choice.body}` } : choice,",
-        "to": "answerFailed !== null ? { ...choice, heading: answerFailed } : choice,"
+        "file": "packages/api/src/db/client.ts",
+        "from": "    if (queued && refusedAs !== null) return Promise.resolve(refusedAs);",
+        "to": "    if (queued && refusedAs !== null && !queued) return Promise.resolve(refusedAs);"
       }
     ]
   },
-  "a-server-message-taken-for-the-answer": {
-    "what": "any failure beside the question, a server's own message included, is said as what the answer met, as before",
+  "health-waits-past-its-limit": {
+    "what": "a health check waits four times its limit for a connection",
     "edits": [
       {
-        "file": "packages/web/src/components/planner-chrome/Slate.tsx",
-        "from": "    answerFailed: conflict !== null && facts.saveError === KEEP_MINE_UNREAD_ERROR,",
-        "to": "    answerFailed: conflict !== null && facts.saveError !== null && facts.saveErrorCode !== \"REVISION_CONFLICT\","
+        "file": "packages/api/src/db/client.ts",
+        "from": "    lent = await limited.connectWithin(HEALTH_PROBE_MS, left);",
+        "to": "    lent = await limited.connectWithin(HEALTH_PROBE_MS * 4, left);"
       }
     ]
   },
-  "reload-shows-no-working-state": {
-    "what": "today's rule put back: Reload in today's chrome shows nothing while the newer version is read",
+  "health-statement-given-no-floor": {
+    "what": "a health check lent its connection at the end of its wait gives SELECT 1 no time, reports the database unreachable and closes a healthy connection",
     "edits": [
       {
-        "file": "packages/web/src/pages/EditorPage.tsx",
-        "from": "    setReloading(true);",
-        "to": "    setReloading(false);"
+        "file": "packages/api/src/db/client.ts",
+        "from": "Math.max(HEALTH_STATEMENT_FLOOR_MS, HEALTH_PROBE_MS - (Date.now() - startedAt))",
+        "to": "Math.max(0, HEALTH_PROBE_MS - (Date.now() - startedAt))"
       }
     ]
   },
-  "a-flush-takes-a-save-sent-again-for-its-own-failure": {
-    "what": "today's rule put back: a flush whose own save met a save sent again in flight answers false at once",
+  "health-select-kept-open": {
+    "what": "a health check whose SELECT 1 did not answer gives its connection back to be lent again instead of closing it",
     "edits": [
       {
-        "file": "packages/web/src/components/editor/EditorBridge.tsx",
-        "from": "    if (!after.isSaving || look >= FLUSH_LOOKS) return false;",
-        "to": "    return false;"
+        "file": "packages/api/src/db/client.ts",
+        "from": "    client.release(new Error(\"The health check's statement did not answer in time\"));",
+        "to": "    client.release();"
       }
     ]
   },
-  "a-flush-looks-again-without-end": {
-    "what": "a flush looks again for as long as a save is in flight after its own, with no bound",
+  "spent-budget-refused-with-room": {
+    "what": "a request whose time for waiting has run out is refused at once even with an idle connection or room to make one",
     "edits": [
       {
-        "file": "packages/web/src/components/editor/EditorBridge.tsx",
-        "from": "    if (!after.isSaving || look >= FLUSH_LOOKS) return false;",
-        "to": "    if (!after.isSaving) return false;"
+        "file": "packages/api/src/db/connection-wait.ts",
+        "from": "    return wouldQueue() ? Math.min(own, budget.deadline - Date.now()) : own;",
+        "to": "    return Math.min(own, budget.deadline - Date.now());"
       }
     ]
   },
-  "an-answer-gives-up-identities-the-save-did-not-send": {
-    "what": "today's rule put back: a refusal for a taken identity gives up any identity of this page's it names",
+  "budget-begins-before-the-body": {
+    "what": "a request's budget begins when it arrives, so a body slow to arrive spends it, and its waits in a full pool are refused at once",
     "edits": [
       {
-        "file": "packages/web/src/stores/editor-store.ts",
-        "from": "  const going = [...ids].filter(([, identity]) => taken.includes(identity) && sentNew.has(identity));",
-        "to": "  const going = [...ids].filter(([, identity]) => taken.includes(identity));"
+        "file": "packages/api/src/middleware/connection-budget.ts",
+        "from": "    withinConnectionBudget({ deadline: Date.now() + budgetMs, waitMs, answered: () => reply.sent }, done);",
+        "to": "    withinConnectionBudget({ deadline: Date.now() - reply.elapsedTime + budgetMs, waitMs, answered: () => reply.sent }, done);"
       }
     ]
   },
-  "keep-mine-brings-a-piece-back-under-a-fresh-identity": {
-    "what": "a piece their version deleted goes under an identity of its own when the person keeps theirs, so a colleague who brings it back too stores a second one",
+  "work-beside-out-of-order": {
+    "what": "a request's second piece of work beside it does not wait for the first, so after its deadline a change can be announced before its deal moves",
     "edits": [
       {
-        "file": "packages/web/src/stores/editor-store.ts",
-        "from": "      comeBackAsNew(rekeyed);",
-        "to": "      // left out"
+        "file": "packages/api/src/db/connection-wait.ts",
+        "from": "  const before = lastBeside.get(budget);",
+        "to": "  const before: Promise<void> | undefined = undefined;"
       }
     ]
   },
-  "a-piece-back-under-its-old-id-is-known-by-the-one-between": {
-    "what": "a piece that goes by an id it had before is still looked for under the local id it had in between",
+  "pool-ends-before-work-beside": {
+    "what": "a closing pool ends at once, so work beside a request still waiting for a connection is dropped at a deploy",
     "edits": [
       {
-        "file": "packages/web/src/stores/editor-store.ts",
-        "from": "    renamedPieces.ids.delete(to);",
-        "to": "    // left out"
+        "file": "packages/api/src/db/client.ts",
+        "from": "      closing ??= workBesideSettled(WORK_BESIDE_CLOSE_MS).then(() => pool.end());",
+        "to": "      closing ??= pool.end();"
       }
     ]
   },
-  "a-yielded-row-stands-beside-its-own-copy": {
-    "what": "a table taken away and brought back stands twice once a colleague changes it live: the copy and the row",
+  "spent-refusal-logged-as-a-wait": {
+    "what": "callers refused at once are logged as if they had waited 0 ms for a connection",
     "edits": [
       {
-        "file": "packages/web/src/stores/editor-store.ts",
-        "from": "      return row !== undefined && yielding.has(row) ? [[object.id, row]] : [];",
-        "to": "      return row === undefined ? [] : [];"
+        "file": "packages/api/src/db/connection-wait.ts",
+        "from": "${event.limitMs === 0 ? \"their requests' time for waiting had run out\" : `no connection within ${String(event.limitMs)} ms`}",
+        "to": "no connection within ${String(event.limitMs)} ms"
+      }
+    ]
+  },
+  "health-answer-at-once-always-pool-full": {
+    "what": "a health check asked again while a refused check's place is still queued always says every connection is in use, even when the database does not answer",
+    "edits": [
+      {
+        "file": "packages/api/src/db/client.ts",
+        "from": "    if (queued && refusedAs !== null) return Promise.resolve(refusedAs);",
+        "to": "    if (queued && refusedAs !== null) return Promise.resolve<ProbeOutcome<T>>({ status: \"pool-full\" });"
       }
     ]
   }

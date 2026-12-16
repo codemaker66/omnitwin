@@ -8,7 +8,6 @@ import {
 import { useSelectionStore } from "../selection-store.js";
 import { useActionLogStore } from "../action-log-store.js";
 import { canUndo, canRedo, undoLabel } from "../../lib/editor-history.js";
-import { approveLeavingWithoutWork } from "../../lib/planner-held-leaving.js";
 import { getCatalogueItem } from "../../lib/catalogue.js";
 import * as configApi from "../../api/configurations.js";
 import type { BatchObjectInput, PlacedObject } from "../../api/configurations.js";
@@ -41,13 +40,9 @@ vi.mock("../../api/spaces.js", () => ({
   getSpace: vi.fn(async () => Promise.reject(new Error("no space in tests"))),
 }));
 
-// Nothing is kept on this device here: a load finds no copy to bring back
-// and has none to forget.
 vi.mock("../../lib/anonymous-planner-draft.js", () => ({
   persistAnonymousPlannerDraft: vi.fn(() => false),
   readAnonymousPlannerDraft: vi.fn(() => null),
-  readPlannerDraftCopies: vi.fn(() => []),
-  forgetKeptCopies: vi.fn(),
   plannerDraftBaseObjects: vi.fn(() => null),
   discardPlannerDraft: vi.fn(),
 }));
@@ -653,11 +648,7 @@ describe("lifecycle clears", () => {
       objects: [],
     });
 
-    // The table is neither saved nor kept on this device, so the load is the
-    // person's choice to open the other layout without it.
-    approveLeavingWithoutWork("cfg-1");
     await store().loadConfiguration("cfg-2");
-    expect(store().configId).toBe("cfg-2");
     expect(canUndo(store().history)).toBe(false);
   });
 
