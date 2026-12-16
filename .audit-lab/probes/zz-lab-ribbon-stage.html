@@ -3,6 +3,11 @@
   <head>
     <meta charset="UTF-8" />
     <title>The When ribbon on a planner's width (lab stage)</title>
+    <!-- The app's own reset, as its index page has it: without it the box is two pixels wider. -->
+    <style>
+      * { margin: 0; padding: 0; box-sizing: border-box; }
+      html, body, #root { width: 100%; height: 100%; }
+    </style>
     <link rel="stylesheet" href="/src/components/shared/Activity.css" />
     <link rel="stylesheet" href="/src/styles/fonts/cockpit.css" />
   </head>

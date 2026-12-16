@@ -1,11 +1,14 @@
 // Lab stage, never in the repository: the real When ribbon, in the planner's own box for it (the reference viewer's
-// "Booking time" panel, its width the window less 580 px), with the API answered in the page. One confirmed evening
-// booking in the Grand Hall, the event's eight default phases, a guest count, and a price, so the foot carries the
-// price as a planner's laptop shows it. window.ribbonStage.refuseSaves makes the next phase saves refused.
+// "Booking time" panel, with the planner's style sheets), the API answered in the page. One evening booking in the Grand
+// Hall, confirmed, or provisional with ?kind=hold; the event's eight default phases, a guest count, and a price, so the
+// foot carries the price as a planner's laptop shows it. window.ribbonStage.refuseSaves makes the next phase saves
+// refused; window.ribbonStage.priceDelayMs holds each price that long, so the work on it can be seen. A move of the
+// booking is stored, and its phases move with it, as the API does.
 import { createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { MemoryRouter } from "react-router-dom";
 import {
+  BookingSchema,
   CalendarResponseSchema,
   EventPhaseGraphSchema,
   EventPhaseSchema,
@@ -24,21 +27,25 @@ const VENUE = "00000000-0000-4000-8000-000000000001";
 const ROOM = "00000000-0000-4000-8000-0000000000a1";
 const EVENT = "00000000-0000-4000-8000-0000000000e1";
 const BOOKING = "00000000-0000-4000-8000-0000000000b1";
+const HOLD = new URLSearchParams(location.search).get("kind") === "hold";
+const KIND = HOLD ? "hold" : "ink";
 const START = "2027-03-10T18:30:00.000Z";
 const END = "2027-03-10T23:30:00.000Z";
 const MADE = "2027-01-01T09:00:00.000Z";
 
-const stage = { refuseSaves: false, saves: 0 };
+const stage = { refuseSaves: false, saves: 0, priceDelayMs: 0, bookingMoves: 0 };
 (window as unknown as { ribbonStage: typeof stage }).ribbonStage = stage;
 
 let phases: EventPhase[] = apiDefaultPhases(EVENT);
+let startsAt = START;
+let endsAt = END;
 let made = 0;
 
 function graph(): unknown {
   return EventPhaseGraphSchema.parse({
     event: {
       id: EVENT, venueId: VENUE, createdBy: null, name: "Chamber dinner", eventType: "dinner", status: "draft",
-      startsAt: START, endsAt: END, guestCount: 80, clientName: null, notes: null, createdAt: MADE, updatedAt: MADE,
+      startsAt, endsAt, guestCount: 80, clientName: null, notes: null, createdAt: MADE, updatedAt: MADE,
     },
     phases,
     scenarios: [],
@@ -54,8 +61,8 @@ function calendar(from: string, to: string): unknown {
     range: { from, to },
     rooms: [{ id: ROOM, name: "Grand Hall", slug: "grand-hall", sortOrder: 0 }],
     entries: [{
-      entryType: "booking", id: BOOKING, spaceId: ROOM, kind: "ink", status: "active", state: "ink",
-      title: "Chamber dinner", eventType: "dinner", startsAt: START, endsAt: END, rank: null, jointFlag: false,
+      entryType: "booking", id: BOOKING, spaceId: ROOM, kind: KIND, status: "active", state: KIND,
+      title: "Chamber dinner", eventType: "dinner", startsAt, endsAt, rank: null, jointFlag: false,
       decisionAt: null, ownerUserId: null, nextAction: null, nextActionDueAt: null, eventId: EVENT, seriesId: null,
       eventName: "Chamber dinner", guestCount: 80,
     }],
@@ -99,6 +106,23 @@ function moved(move: EventPhaseMove): EventPhase[] {
   return next;
 }
 
+function booking(): unknown {
+  return BookingSchema.parse({
+    id: BOOKING, venueId: VENUE, spaceId: ROOM, eventId: EVENT, kind: KIND, status: "active", state: KIND,
+    title: "Chamber dinner", eventType: "dinner", startsAt, endsAt, rank: null, jointFlag: false, decisionAt: null,
+    ownerUserId: null, nextAction: null, nextActionDueAt: null, seriesId: null, notes: null, createdBy: null,
+    enquiryId: null, createdAt: MADE, updatedAt: MADE,
+  });
+}
+
+/** The booking moved: its phases go with it, by the same span. */
+function moveBookingTo(patch: { readonly startsAt?: string; readonly endsAt?: string }): void {
+  const by = patch.startsAt === undefined ? 0 : Date.parse(patch.startsAt) - Date.parse(startsAt);
+  startsAt = patch.startsAt ?? startsAt;
+  endsAt = patch.endsAt ?? endsAt;
+  phases = phases.map((phase) => phase.startsAt === null ? phase : { ...phase, startsAt: new Date(Date.parse(phase.startsAt) + by).toISOString() });
+}
+
 const answer = (status: number, body: unknown): Response =>
   new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 
@@ -111,7 +135,15 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Res
   try {
     if (path.endsWith(`/events/${EVENT}/phase-graph`)) return answer(200, { data: graph() });
     if (path.endsWith("/calendar")) return answer(200, { data: calendar(url.searchParams.get("from") ?? START, url.searchParams.get("to") ?? END) });
-    if (path.endsWith(`/venues/${VENUE}/pricing/estimate`)) return answer(200, { data: PRICE });
+    if (path.endsWith(`/venues/${VENUE}/pricing/estimate`)) {
+      if (stage.priceDelayMs > 0) await new Promise((resolve) => { setTimeout(resolve, stage.priceDelayMs); });
+      return answer(200, { data: PRICE });
+    }
+    if (path.endsWith(`/bookings/${BOOKING}`) && method === "PATCH") {
+      stage.bookingMoves += 1;
+      moveBookingTo(JSON.parse(String(init?.body)) as { readonly startsAt?: string; readonly endsAt?: string });
+      return answer(200, { data: booking() });
+    }
     if (path.endsWith(`/events/${EVENT}/phase-moves`) && method === "POST") {
       stage.saves += 1;
       if (stage.refuseSaves) return answer(403, { error: "Insufficient permissions", code: "FORBIDDEN" });

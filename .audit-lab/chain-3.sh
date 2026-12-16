@@ -1,39 +1,26 @@
 #!/usr/bin/env bash
-# The When ribbon in Chromium (a lab stage: the real ribbon in the planner's own box for it, the API answered in the
-# page, a price on its foot): chain 3. The foot at 1280, 1366, 1536 and 1920 px, and the keys after an answer to the
-# Doors line given from the keyboard (Tab and Enter on each button, Escape on "Leave it"). Each step keeps its stills in
-# a folder of its own under stills/.
+# The When ribbon, its questions on a line at the ribbon's free edge and its foot one row: chain 3, the route's
+# PostgreSQL suite and the room-delete suite on the job's own database (both exit 0), and the rest of the planted
+# faults, each against the cases named for it (each exits 1 as the lane's message says).
 set -u
 . .audit-lab/lib.sh
-export PWTEST_SHARD_WEIGHTS="117:20:37:67:31:49:97:27"
-SPEC=e2e/zz-lab-ribbon-foot.spec.ts
-stage() {
-  lab_probe zz-lab-ribbon-stage.html packages/web/zz-lab-ribbon-stage.html
-  lab_probe zz-lab-ribbon-stage.tsx packages/web/src/zz-lab-ribbon-stage.tsx
-  lab_probe zz-lab-ribbon-foot.spec.ts packages/web/$SPEC
-}
-outcomes() {
-  while IFS= read -r line; do lab_note "$line"; done < <(head -n 14 "$LAB_OUT/browser/$1/outcomes.txt" 2>/dev/null | cut -c1-330)
-}
-lab_step browser-setup - . bash .audit-lab/browser-setup.sh
+D=src/components/editor/cockpit/__tests__
+CASES=$D/WhenRibbon.test.tsx
+MODEL=$D/when-ribbon-model.test.ts
+PLAN=$D/when-ribbon-plan.test.ts
+SHEET=$D/when-ribbon-sheet-doors.test.ts
+lab_step postgres-phase-moves - packages/api npx vitest run src/__tests__/event-phase-moves-postgres.test.ts
+lab_step postgres-room-delete-writers - packages/api npx vitest run src/__tests__/room-delete-writers-postgres.test.ts
 
-# The candidate, the whole spec: exits 0, 7 passed (four widths of the foot, three ways of answering). Stills in
-# stills/candidate/.
-stage
-lab_step browser-ribbon-candidate - . env RIBBON_STILLS=candidate bash .audit-lab/browser-run.sh candidate $SPEC
-outcomes candidate
-# The foot as it was: exits 1, the 1280, 1366 and 1536 px cases failing ("it runs past the ribbon"), 1920 passing.
-# Stills in stills/as-it-was/.
-stage
-lab_step browser-ribbon-foot-as-it-was foot-questions-last-and-unwrapped . env RIBBON_STILLS=as-it-was bash .audit-lab/browser-run.sh foot-as-it-was $SPEC -g "lie inside it"
-outcomes foot-as-it-was
-# The keys after an answer with the focus left to the bar: exits 1, the three ways failing at toBeFocused (the bar has it).
-stage
-lab_step browser-keys-to-the-bar doors-answer-gives-the-keys-to-the-bar . env RIBBON_STILLS=keys-to-the-bar bash .audit-lab/browser-run.sh keys-to-the-bar $SPEC -g "answered from the keys"
-outcomes keys-to-the-bar
-# The rule as it was on the last run (the planner's record of the last input), with real key presses: Tab and Enter
-# reach the planner's listener, so by reading this exits 0, 3 passed: the last run's rule held in Chromium for a person
-# at the keyboard, and what failed there was the component case's click, which no key the planner heard preceded.
-stage
-lab_step browser-keys-by-the-last-input answer-goes-by-the-planners-last-input . env RIBBON_STILLS=by-the-last-input bash .audit-lab/browser-run.sh by-the-last-input $SPEC -g "answered from the keys"
-outcomes by-the-last-input
+lab_step fault-live-alone-drawn-doors-component live-alone-stores-drawn-doors packages/web npx vitest run $CASES -t "moving only Live where Doors is only drawn sends nothing"
+lab_step fault-live-alone-drawn-doors-left-behind live-alone-stores-drawn-doors packages/web npx vitest run $CASES -t "an arrival its booking has left behind"
+lab_step fault-live-alone-drawn-doors-model live-alone-stores-drawn-doors packages/web npx vitest run $MODEL -t "moving Live alone where Doors is only drawn plans nothing"
+lab_step fault-live-alone-drawn-doors-plan live-alone-stores-drawn-doors packages/web timeout -k 15 900 npx vitest run $PLAN -t "never stores a Doors time nobody set"
+lab_step fault-live-alone-drawn-doors-sheet live-alone-stores-drawn-doors packages/web timeout -k 15 300 npx vitest run $SHEET
+lab_step fault-doors-set-ignored-component doors-set-at-the-time-shown-ignored packages/web npx vitest run $CASES -t "stores one arrival, from Doors as shown"
+lab_step fault-doors-set-ignored-plan doors-set-at-the-time-shown-ignored packages/web timeout -k 15 900 npx vitest run $PLAN -t "plans nothing and names Doors as drawn, often"
+lab_step fault-doors-set-ignored-model doors-set-at-the-time-shown-ignored packages/web npx vitest run $MODEL -t "Live alone writes one arrival from Doors as shown"
+lab_step fault-doors-move-not-counted doors-move-not-counted-as-set packages/web npx vitest run $CASES -t "moving Doors answers the line"
+lab_step fault-live-refused-everywhere-plan live-alone-refused-everywhere packages/web timeout -k 15 900 npx vitest run $PLAN -t "never stores a Doors time nobody set"
+lab_step fault-live-refused-everywhere-component live-alone-refused-everywhere packages/web npx vitest run $CASES -t "moving only Live where the arrival is saved at Doors"
+lab_step fault-live-refused-everywhere-model live-alone-refused-everywhere packages/web npx vitest run $MODEL -t "Live alone writes it from that start"

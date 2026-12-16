@@ -3862,7 +3862,7 @@ describe("WhenRibbon phase markers on an event the product made", () => {
     liveAQuarterEarlier("keys");
     await settle();
     expect(doorsLine()).not.toBeNull();
-    // One line: the refusal's sentence waits behind it.
+    // Asking for Doors clears the refusal's sentence: only the line stands.
     expect(alertText()).toBeNull();
     // The read answers now: a colleague has since saved the arrival, 19:15 to 20:00.
     const theirs = timed({ arrival: [45, 45] });
@@ -3945,25 +3945,46 @@ describe("WhenRibbon phase markers on an event the product made", () => {
     expect(alertText()).toBe(NOT_SAVED);
   });
 
-  it("what must be answered or read comes first in the foot, before the disclosure, the legend and the price: the line that asks for Doors, the question about moving a confirmed booking, and an error sentence", async () => {
+  it("what must be answered or read stands on a line of its own at the ribbon's top, before its heading, and the foot keeps its own: the line that asks for Doors, the question about moving a confirmed booking, and an error sentence", async () => {
     serve(apiDefaultPhases(EVENT));
     moveMock.mockImplementation(() => Promise.reject(new ApiError(403, "Insufficient permissions", "FORBIDDEN")));
     renderEvening(apiDefaultPhases(EVENT));
-    const firstInFoot = (): Element | null => document.querySelector(".when-ribbon__foot")?.firstElementChild ?? null;
+    const top = (): Element | null => document.querySelector(".when-ribbon")?.firstElementChild ?? null;
+    const say = (): HTMLElement | null => screen.queryByTestId("when-ribbon-say");
+    const foot = (): Element | null => document.querySelector(".when-ribbon__foot");
+    /** The foot holds no question and no sentence, and keeps the disclosure, the legend and the tick. */
+    const footKeepsItsOwn = (): void => {
+      expect(foot()?.querySelector("[role=alertdialog], [role=alert], .when-ribbon__notice") ?? null).toBeNull();
+      for (const own of [".when-ribbon__disclosure", "[data-testid=when-ribbon-legend]", "[data-testid=when-ribbon-tick]"]) {
+        expect(foot()?.querySelector(own) ?? null).not.toBeNull();
+      }
+    };
+    await screen.findByTestId("when-ribbon-legend");
+    // With nothing to answer or read, there is no line: the ribbon stands as tall as before.
+    expect(say()).toBeNull();
+    footKeepsItsOwn();
     await moveAndSave("live", "ArrowLeft");
     expect(doorsLine()).not.toBeNull();
-    expect(firstInFoot()).toBe(doorsLine());
+    expect(top()).toBe(say());
+    expect(say()?.contains(doorsLine())).toBe(true);
+    footKeepsItsOwn();
     fireEvent.click(screen.getByRole("button", { name: "Leave it" }));
+    expect(say()).toBeNull();
     // A confirmed booking: the bar's move asks first.
     const ingot = screen.getByTestId("when-ribbon-ingot");
     fireEvent.keyDown(ingot, { key: "ArrowRight" });
     fireEvent.keyDown(screen.getByTestId("when-ribbon-ingot"), { key: "Enter" });
-    expect(firstInFoot()).toBe(screen.getByTestId("when-ribbon-confirm"));
+    expect(top()).toBe(say());
+    expect(say()?.contains(screen.getByTestId("when-ribbon-confirm"))).toBe(true);
+    footKeepsItsOwn();
     fireEvent.click(screen.getByRole("button", { name: "Leave it" }));
+    expect(say()).toBeNull();
     // A refused save says so.
     await moveAndSave("clear-down", "ArrowLeft");
     expect(alertText()).toBe(NOT_SAVED);
-    expect(firstInFoot()).toBe(screen.getByRole("alert"));
+    expect(top()).toBe(say());
+    expect(say()?.contains(screen.getByRole("alert"))).toBe(true);
+    footKeepsItsOwn();
   });
 
   it("with the line open, a time typed that cannot be read shows its hint beside the line", async () => {
@@ -4027,6 +4048,22 @@ describe("WhenRibbon phase markers on an event the product made", () => {
     expect(doorsLine()).toBeNull();
     expect(document.activeElement).not.toBe(screen.getByTestId("when-ribbon-grip-live"));
     expect(document.activeElement).not.toBe(screen.getByTestId("when-ribbon-ingot"));
+  });
+
+  it.each([
+    ["names no kind of pointer, as a screen reader's press in Firefox does", "", true],
+    ["names a mouse", "mouse", false],
+  ] as const)("a press that counts one click and %s goes by what it names: the keys go to Live's marker only for none", async (_what, pointerType, toLive) => {
+    serve(apiDefaultPhases(EVENT));
+    renderEvening(apiDefaultPhases(EVENT), bookingAt(0, 300, "hold"));
+    await moveAndSave("live", "ArrowLeft");
+    const button = screen.getByRole("button", { name: "Leave it" });
+    act(() => { button.focus(); });
+    fireEvent(button, new PointerEvent("click", { bubbles: true, cancelable: true, detail: 1, pointerType }));
+    await untilQuiet();
+    expect(doorsLine()).toBeNull();
+    const live = screen.getByTestId("when-ribbon-grip-live");
+    expect(document.activeElement === live).toBe(toLive);
   });
 
   it("moving only Live where the arrival is saved at Doors says only that the phases were saved", async () => {
