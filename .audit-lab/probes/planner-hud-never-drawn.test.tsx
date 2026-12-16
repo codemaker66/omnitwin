@@ -79,7 +79,7 @@ const COMBOS: readonly (readonly [boolean, boolean])[] = [[false, false], [true,
 describe("the planner's spatial HUD on the default branch", () => {
   it("is mounted by App alone, App by PlannerCockpit alone, and PlannerCockpit by EditorPage alone", () => {
     const all = sources();
-    expect(all.filter(({ text }) => /from "[./]+\/PlannerSpatialHud\.js"/.test(text)).map(({ file }) => file)).toEqual(["src/App.tsx"]);
+    expect(all.filter(({ text }) => /from "[^"]*\/PlannerSpatialHud\.js"/.test(text)).map(({ file }) => file)).toEqual(["src/App.tsx"]);
     expect(all.filter(({ text }) => /from "[./]+\/App\.js"/.test(text)).map(({ file }) => file)).toEqual(["src/components/editor/cockpit/PlannerCockpit.tsx"]);
     expect(all.filter(({ text }) => text.includes("<PlannerCockpit")).map(({ file }) => file)).toEqual(["src/pages/EditorPage.tsx"]);
     const editor = all.find(({ file }) => file === "src/pages/EditorPage.tsx")?.text ?? "";

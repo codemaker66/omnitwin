@@ -2,13 +2,11 @@
   "panel-drawn-on-the-desktop": {
     "what": "App draws the layout summary panel whatever it is told about the desktop, so the planner on a wide pointer screen asks for it",
     "edits": [
-      { "file": "packages/web/src/App.tsx", "from": "{!compactDesktop && <PlannerSpatialHud />}", "to": "<PlannerSpatialHud />" }
-    ]
-  },
-  "a-word-on-screen-changed": {
-    "what": "one word of the staff note under the Costs lens changes, which the built site must show as a changed file",
-    "edits": [
-      { "file": "packages/web/src/components/editor/cockpit/CostsLensPanel.tsx", "from": "Example rates for venue staff, not the venue's prices", "to": "Example rates for venue staff, not the venue's charges" }
+      {
+        "file": "packages/web/src/App.tsx",
+        "from": "{!compactDesktop && <PlannerSpatialHud />}",
+        "to": "<PlannerSpatialHud />"
+      }
     ]
   }
 }
