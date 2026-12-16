@@ -20,7 +20,7 @@ lab_step fault-unpaid-deposit an-unpaid-deposit-read-as-nothing-due packages/api
 lab_step fault-unsigned-contract an-unsigned-contract-read-as-nothing-due packages/api npx vitest run --reporter=verbose "$DUE" -t "while the contract is unsigned"
 lab_step fault-earlier-signature an-earlier-signature-taken-for-the-latest-version packages/api npx vitest run --reporter=verbose "$DUE" -t "though an earlier one was signed"
 lab_step fault-every-version-owed a-signature-owed-on-every-version packages/api npx vitest run --reporter=verbose "$DUE" -t "replaced one never signed"
-lab_step fault-withdrawn-request a-withdrawn-request-read-as-in-force packages/api npx vitest run --reporter=verbose "$DUE" -t "while a deposit asked for is unpaid"
+lab_step fault-withdrawn-request a-withdrawn-request-read-as-in-force packages/api npx vitest run --reporter=verbose "$DUE" -t "withdrawn and asked for again"
 lab_step fault-read-before-the-hold due-read-before-the-proposal-is-held packages/api npx vitest run --reporter=verbose "$DUE" -t "a deposit asked for: whichever holds"
 lab_step fault-other-moves only-the-archive-waits-not-the-other-moves packages/api npx vitest run --reporter=verbose "$DUE" -t "override to"
 lab_step fault-delete the-platform-admin-delete-does-not-wait packages/api npx vitest run --reporter=verbose "$DUE" -t "delete, which the venue"

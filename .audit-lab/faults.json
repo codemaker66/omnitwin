@@ -50,7 +50,7 @@
     ]
   },
   "a-withdrawn-request-read-as-in-force": {
-    "what": "a withdrawn deposit request is still read as unpaid, so withdrawing it never lets the proposal be archived",
+    "what": "any deposit request is read, not only the one in force, so one withdrawn earlier can hide the one asked for since and the proposal is archived unpaid",
     "edits": [
       {
         "file": "packages/api/src/services/accepted-due.ts",
