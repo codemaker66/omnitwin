@@ -340,6 +340,8 @@ async function session(seed: number, ground: Ground): Promise<{ readonly outcome
   const reloadAgain = (person: number): void => {
     const desk = desks[person];
     if (desk === undefined || reopening.has(person) || desk.state.configId !== null || down.has(desk.person.userId)) return;
+    // The stand-in refuses a read only while the person's link is down: any other reason is the planner's own fault.
+    if (desk.state.error !== PLANNED_READ_FAILURE) console.error(`the layout could not be loaded: ${desk.state.error ?? "no reason given"}`);
     say(`${desk.person.name}'s page could not load the layout, and is reloaded again`);
     learn(person);
     reopening.add(person);
@@ -499,6 +501,9 @@ async function session(seed: number, ground: Ground): Promise<{ readonly outcome
 beforeAll(async () => { pages = [await loadPlannerPage(), await loadPlannerPage()]; }, 180_000);
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
+/** What a load says when the stand-in refuses its read, the only way it refuses one. */
+const PLANNED_READ_FAILURE = "Service unavailable";
+
 /** What the planner says of a save the stand-in refused, cut off or answered for a gateway (the only ways it fails one). */
 const PLANNED_FAILURE = /save failed: (Network error|Service unavailable|Request failed \(HTTP 502\))/u;
 
@@ -584,4 +589,97 @@ describe(`two people on one layout while answers are lost, on ${VARIANT}`, () =>
       unsettled: summary.unsettled, unplanned: [...unplanned.keys()],
     }).toEqual({ own: 0, strays: 0, nobodys: 0, namedTwice: 0, unsettled: 0, unplanned: [] });
   }, 2_400_000);
+});
+
+// ---------------------------------------------------------------------------
+// Generated sessions of a moment the sessions above almost never meet, since
+// their people act in single strokes and a colleague takes in a stored
+// removal within one read of it: one person holds a table and moves it, while
+// the other takes it away and puts it back with Undo as that removal is being
+// saved, its answer coming or lost. A held table's page takes in nothing
+// while it is held, so its person goes on moving a table that may be gone.
+// The table must stand once, where one of them left it last, the others as
+// they were, and both pages must end settled. At least one session in ten
+// must meet the moment itself: the putting-back page gives the table up live
+// to its holder while the piece it put back stands for that row.
+// ---------------------------------------------------------------------------
+
+const HELD_SESSIONS = Number(process.env["LAB_HELD_SESSIONS"] ?? "20");
+
+describe("one person holding a table while the other takes it away and puts it back", () => {
+  it("leaves the table once, where one of them left it last, and both pages settled", async () => {
+    vi.useFakeTimers();
+    const [takerPage, holderPage] = pages;
+    const [taking, holding] = PEOPLE;
+    if (takerPage === undefined || holderPage === undefined || taking === undefined || holding === undefined) throw new Error("two pages");
+    const failures: string[] = [];
+    let met = 0;
+    let metHere = false;
+    const giveUp = takerPage.store.useEditorStore.getState().yieldObjectsToRemote;
+    takerPage.store.useEditorStore.setState({
+      yieldObjectsToRemote: (ids) => {
+        const kept: unknown = JSON.parse(localStorage.getItem(signedInPlannerDraftKey(taking.userId, CONFIG)) ?? "null");
+        const pairs: unknown = typeof kept === "object" && kept !== null ? (kept as { identities?: unknown }).identities : undefined;
+        const standing = new Set(takerPage.store.useEditorStore.getState().objects.map((object) => object.id));
+        if (Array.isArray(pairs) && pairs.some((pair) => Array.isArray(pair) && typeof pair[0] === "string" && typeof pair[1] === "string"
+          && standing.has(pair[0]) && ids.includes(pair[1]))) metHere = true;
+        giveUp(ids);
+      },
+    });
+    try {
+      for (let seed = 1; seed <= HELD_SESSIONS; seed += 1) {
+        localStorage.clear();
+        metHere = false;
+        const random = seeded(seed * 31 + 3);
+        const between = (low: number, high: number): number => Math.round(low + random() * (high - low));
+        const server = new StandInServer({ timing: { commitMs: between(20, 120), answerMs: between(1, 60), announceMs: 0, readMs: between(40, 250) } });
+        server.fate = (person): SaveFate => {
+          const roll = random();
+          if (person !== taking.userId) return "answered";
+          return roll < 0.5 ? "answered" : roll < 0.7 ? "dropped-after-commit" : roll < 0.85 ? "gateway-after-commit" : "sent-twice-after-commit";
+        };
+        vi.stubGlobal("fetch", server.fetch);
+        const taker = new Planner(takerPage, taking, server);
+        const holder = new Planner(holderPage, holding, server);
+        taker.open();
+        holder.open();
+        await vi.advanceTimersByTimeAsync(3_000);
+        const startMs = Date.now();
+        const table = server.rows[Math.floor(random() * server.rows.length)]?.id ?? "";
+        let at = between(200, 1_000);
+        await until(startMs, at);
+        const token = holder.state.beginHistoryGesture();
+        holder.state.updateObject(table, { positionZ: 3 });
+        at += between(100, 600);
+        await until(startMs, at);
+        taker.takeAway(table);
+        // The removal goes at the room's pace; the table comes back with Undo at about that moment.
+        at += taker.page.live.CO_EDITING_AUTOSAVE_MS + between(-50, 150);
+        await until(startMs, at);
+        taker.state.undo();
+        at += between(20, 300);
+        await until(startMs, at);
+        holder.state.updateObject(table, { positionZ: 5 });
+        at += between(1_500, 3_000);
+        await until(startMs, at);
+        if (token !== null) holder.state.endHistoryGesture(token);
+        await until(startMs, at + 40_000);
+        if (metHere) met += 1;
+        const where = server.rows.filter((row) => row.id === table).map((row) => Number(row.positionZ));
+        const others = server.rows.filter((row) => row.id !== table).map((row) => Number(row.positionZ));
+        const settled = [taker, holder].every((desk) => !desk.state.isDirty && desk.state.saveConflict === null && desk.state.configRevision === server.revision);
+        if (where.length !== 1 || !(where[0] === 1 || where[0] === 5) || others.length !== 2 || others.some((depth) => depth !== 1) || !settled) {
+          failures.push(`seed ${String(seed)}: ${JSON.stringify({ table, where, others, settled, met: metHere })}`);
+        }
+        taker.close();
+        holder.close();
+        await vi.advanceTimersByTimeAsync(1_000);
+        vi.clearAllTimers();
+      }
+    } finally {
+      takerPage.store.useEditorStore.setState({ yieldObjectsToRemote: giveUp });
+    }
+    process.stdout.write(`${JSON.stringify({ variant: VARIANT, heldSessions: HELD_SESSIONS, met, failures: failures.length })}\n`);
+    expect({ failures, metEnough: met >= Math.ceil(HELD_SESSIONS / 10) }).toEqual({ failures: [], metEnough: true });
+  }, 600_000);
 });
