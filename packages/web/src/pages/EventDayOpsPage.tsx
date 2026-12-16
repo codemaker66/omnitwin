@@ -214,27 +214,14 @@ async function readAcknowledgedChangeIds(eventId: string): Promise<ReadonlySet<s
  *  next drain; a write that did land before its answer was lost is answered
  *  from its key, and an issue that did from the id this page made for it.
  *  Not a request this page's own schema refuses before it is sent
- *  (api/event-day-ops.ts parses first): a blank title or an over-long detail
- *  is refused the same way however often it is tried. */
+ *  (api/event-day-ops.ts parses first): wording the issue rules do not
+ *  allow, a blank title or an over-long detail is refused the same way
+ *  however often it is tried. */
 function isRetriableError(err: unknown): boolean {
   if (err instanceof ZodError) return false;
   if (!(err instanceof ApiError)) return true;
   if (err.status === 0 || err.status >= 500 || err.status === 408 || err.status === 429) return true;
   return err.status === 409 && err.code === "RETRY";
-}
-
-/** An API that does not yet take staff's own words on the way in refuses them
- *  in an issue's detail with the public-wording rule: a 400 naming the detail
- *  with the rule's own (custom) issue, which no other check on the detail
- *  raises. A page that takes them meets one while the web runs minutes ahead
- *  of the API in a release, or after that API step is rolled back; the row
- *  waits for the API that takes them. */
-function refusedStaffWords(err: unknown): boolean {
-  if (!(err instanceof ApiError) || err.status !== 400 || err.code !== "VALIDATION_ERROR") return false;
-  const issues: unknown = err.details;
-  return Array.isArray(issues) && issues.some((issue: unknown) => typeof issue === "object" && issue !== null
-    && "code" in issue && issue.code === "custom"
-    && "path" in issue && Array.isArray(issue.path) && issue.path[0] === "detail");
 }
 
 /** Whether a queued change keeps its row after this failure: always, unless
@@ -250,11 +237,10 @@ function refusedStaffWords(err: unknown): boolean {
  *  filter say, is no answer of the server's. Nor is this page's own schema refusing the row before it
  *  is sent (a ZodError): the row may have been written by another version of
  *  the page (both input schemas are strict, so one field more is refused).
- *  Nor is an API from before staff's own words refusing them
- *  (refusedStaffWords). A change pressed live that meets any of these is not
- *  queued; the page says at once that it was not saved. */
+ *  A change pressed live that meets any of these is not queued; the page
+ *  says at once that it was not saved. */
 function keepsQueuedRow(err: unknown, byItsAuthor: boolean): boolean {
-  if (err instanceof ZodError || refusedStaffWords(err)) return true;
+  if (err instanceof ZodError) return true;
   if (isRetriableError(err)) return true;
   if (!(err instanceof ApiError)) return false;
   return err.status === 401 || (err.status === 403 && !(byItsAuthor && err.code === "FORBIDDEN"));
@@ -485,18 +471,21 @@ function newIssueId(): string | undefined {
   return typeof crypto !== "undefined" && typeof crypto.randomUUID === "function" ? crypto.randomUUID() : undefined;
 }
 
-/** Sends an issue under the id this page made for it. A bridge for a web
- *  that runs ahead of the API, as sendQueuedStatus is: an API from before
- *  issues carried their own id refuses the field, and the issue is sent once
- *  more without it, as it used to be (a lost answer to that send can still
- *  log it twice, as before). To be removed once the API that knows the id is
- *  live and no rollback to one without it is planned. */
-async function sendIssue(eventId: string, input: CreateEventDayIssueInput): Promise<EventDayIssue> {
+/** Sends an issue under the id this page made for it: the one in the input
+ *  when pressed live, the one its queued row keeps beside the input
+ *  (issueId) when replayed. A bridge for a web that runs ahead of the API, as
+ *  sendQueuedStatus is: an API from before issues carried their own id
+ *  refuses the field, and the issue is sent once more without it, as it used
+ *  to be (a lost answer to that send can still log it twice, as before). To
+ *  be removed once the API that knows the id is live and no rollback to one
+ *  without it is planned. */
+async function sendIssue(eventId: string, input: CreateEventDayIssueInput, id: string | undefined = input.id): Promise<EventDayIssue> {
+  const { id: _sentBelow, ...asBefore } = input;
+  if (id === undefined) return createEventDayIssue(eventId, asBefore);
   try {
-    return await createEventDayIssue(eventId, input);
+    return await createEventDayIssue(eventId, { ...asBefore, id });
   } catch (err) {
-    if (input.id === undefined || !refusedAsUnknownField(err, "id")) throw err;
-    const { id: _unknownToTheOlderApi, ...asBefore } = input;
+    if (!refusedAsUnknownField(err, "id")) throw err;
     return createEventDayIssue(eventId, asBefore);
   }
 }
@@ -936,7 +925,7 @@ export function EventDayOpsPage(): ReactElement {
           }
           // Under the id it was logged with, if its row has one: a report
           // whose first answer never came is answered with the issue it made.
-          await sendIssue(op.eventId, op.input);
+          await sendIssue(op.eventId, op.input, op.issueId);
           heard(false);
           await ackEventDayOp(op.queueKey);
         } catch (err) {

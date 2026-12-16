@@ -6,7 +6,10 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { MemoryRouter, Route, Routes, useNavigate } from "react-router-dom";
 import {
   CreateEventDayIssueInputSchema,
+  EventDayIssueSeveritySchema,
   EventDaySafeTextSchema,
+  EventPhaseIdSchema,
+  OpsTaskIdSchema,
   STAFF_WORDS_AS_WRITTEN,
   STAFF_WORDS_HEADER,
   UpdateOpsTaskStatusInputSchema,
@@ -24,7 +27,7 @@ import { EventDayOpsPage } from "../pages/EventDayOpsPage.js";
 import { getVenue } from "../api/spaces.js";
 import { useAuthStore, type AuthUser } from "../stores/auth-store.js";
 import { memoryBackend, withBackend, type CacheHandle } from "../lib/idb-cache.js";
-import { ZodError } from "zod";
+import { z, ZodError } from "zod";
 import type { QueueAuthor, QueuedEventDayOp, createEventDayQueue } from "../lib/event-day-offline-queue.js";
 import { setTokenGetter } from "../api/auth-bridge.js";
 
@@ -3222,9 +3225,8 @@ describe("EventDayOpsPage", () => {
   // server refuses it for a reason that can never change. An expired session
   // is no such reason, nor a refusal of the person signed in now (on a shared
   // tablet the row may be another's), nor this page's own schema refusing a
-  // row that another version of the page may send, nor an API from before
-  // staff's own words refusing them. Pressed live, what this page's schema
-  // refuses is said at once and never queued.
+  // row that another version of the page may send. Pressed live, what this
+  // page's schema refuses is said at once and never queued.
   describe("a queued change is dropped only by a refusal that can never change", () => {
     /** The device's real queue behind the module's mocks, and the store it
      *  keeps its rows in (for a row only another version of the page writes). */
@@ -3465,8 +3467,9 @@ describe("EventDayOpsPage", () => {
         const storedIssue = stored.find((op): op is Extract<QueuedEventDayOp, { readonly kind: "issue_create" }> => op.kind === "issue_create");
         expect(storedTask).toEqual(expect.objectContaining(author));
         expect(storedTask?.input.status).toBe("done");
-        // With the id the page made when it was logged, kept for its replay.
-        expect(storedIssue).toEqual(expect.objectContaining({ ...author, input: { ...queuedIssue, severity: "attention", id: AN_ISSUE_ID } }));
+        // With the id the page made when it was logged, kept beside what is
+        // sent for its replay.
+        expect(storedIssue).toEqual(expect.objectContaining({ ...author, input: { ...queuedIssue, severity: "attention" }, issueId: AN_ISSUE_ID }));
 
         // The first person's session ends: the next sync carries no token,
         // is refused, and keeps both rows.
@@ -3486,7 +3489,7 @@ describe("EventDayOpsPage", () => {
         await comeBackOnline();
         expect(sent.filter((request) => request.method !== "GET")).toEqual([
           { method: "PATCH", path: `/ops-tasks/${TASK_ID}/status`, authorization: "Bearer second-person-token", body: storedTask?.input },
-          { method: "POST", path: `/events/${EVENT_ID}/issues`, authorization: "Bearer second-person-token", body: storedIssue?.input },
+          { method: "POST", path: `/events/${EVENT_ID}/issues`, authorization: "Bearer second-person-token", body: { ...storedIssue?.input, id: storedIssue?.issueId } },
         ]);
         expect(await queue.list()).toEqual([]);
       } finally {
@@ -3707,6 +3710,40 @@ describe("EventDayOpsPage", () => {
       }
     });
 
+    // The other way round: a row goes under the next person, and the very
+    // person who made it signs in while it is on its way. The refusal is of
+    // whoever it went under, not of them, so the row waits. Each kind alone:
+    // once the first row's author is signed in, the next row would go under
+    // them.
+    it.each([
+      ["issue", "issue_create"],
+      ["task status", "task_status"],
+    ])("keeps a queued %s the server refuses for the person it went under when the one who made it signs in on its way", async (_kind, kind) => {
+      const queue = await deviceQueue();
+      const author = { authorUserId: FIRST_PERSON.id, authorName: FIRST_PERSON.name };
+      if (kind === "issue_create") await queue.enqueueIssueCreate(EVENT_ID, queuedIssue, undefined, author);
+      else await queue.enqueueTaskStatus(TASK_ID, { status: "done", idempotencyKey: "queued-by-the-first-person" }, author);
+      signInAs(SECOND_PERSON);
+      try {
+        mockGetEventDayOpsBoard.mockResolvedValue(boardFixture());
+        const refuse = (): Promise<never> => {
+          signInAs(FIRST_PERSON);
+          return Promise.reject(new ApiError(403, "Insufficient permissions", "FORBIDDEN"));
+        };
+        mockCreateEventDayIssue.mockImplementation(refuse);
+        mockUpdateOpsTaskStatus.mockImplementation(refuse);
+        renderPage();
+        await screen.findByText("Issue report");
+
+        await comeBackOnline();
+        expect(mockCreateEventDayIssue.mock.calls.length + mockUpdateOpsTaskStatus.mock.calls.length).toBe(1);
+        expect((await queue.list()).map((op) => op.kind)).toEqual([kind]);
+        expect(screen.getByText("1 pending sync")).toBeTruthy();
+      } finally {
+        signOut();
+      }
+    });
+
     // The refusal of the very person who made a change is the server's answer
     // to the change: kept, it would be sent again under the next person, who
     // never made it.
@@ -3772,6 +3809,55 @@ describe("EventDayOpsPage", () => {
         expect(reports[0]?.id).toMatch(ISSUE_ID);
         expect(reports[1]?.id).toBe(reports[0]?.id);
         expect(held.size).toBe(1);
+        expect(await queue.list()).toEqual([]);
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    });
+
+    /** How a page from before issues carried their own id reads a queued
+     *  report before its drain sends it (its api/event-day-ops.ts parses
+     *  first): the default branch's CreateEventDayIssueInputSchema as it stood
+     *  then, copied word for word, never made from today's. A report it
+     *  refuses stays on the tablet unsent, for good. */
+    const PageBeforeIssueIdsInput = z.object({
+      phaseId: EventPhaseIdSchema.nullable().optional(),
+      opsTaskId: OpsTaskIdSchema.nullable().optional(),
+      title: z.string().trim().min(1).max(180),
+      detail: EventDaySafeTextSchema,
+      severity: EventDayIssueSeveritySchema.default("attention"),
+      escalationNote: EventDaySafeTextSchema.nullable().optional(),
+    }).strict();
+
+    // The web can be rolled back alone, and a tablet then opens the page as it
+    // was, with this page's reports still queued on it. A stuck lift reported
+    // here must reach someone from that page too.
+    it("queues a report in the shape a page from before an issue's own id sends, its id kept beside it for this page", async () => {
+      const queue = await deviceQueue();
+      let answers = false;
+      const sent = await standInApi((request) => (answers ? answer(201, { data: loggedIssue(request.body) }) : Promise.reject(new TypeError("Failed to fetch"))));
+      mockGetEventDayOpsBoard.mockResolvedValue(boardFixture());
+      try {
+        renderPage();
+        await screen.findByText("Issue report");
+        fireEvent.change(screen.getByLabelText("Title"), { target: { value: queuedIssue.title } });
+        fireEvent.change(screen.getByLabelText("Detail"), { target: { value: queuedIssue.detail } });
+        fireEvent.click(screen.getByRole("button", { name: "Log issue" }));
+        await screen.findByText("Issue saved on this device and will sync when the connection returns.");
+        const [row] = await queue.list();
+        const queued = row?.kind === "issue_create" ? row : undefined;
+
+        // The older page's drain takes the row and sends it as it always did.
+        expect(PageBeforeIssueIdsInput.parse(queued?.input)).toEqual({ ...queuedIssue, severity: "attention" });
+        expect(queued?.issueId).toMatch(ISSUE_ID);
+
+        // This page sends it under the id it was logged with.
+        answers = true;
+        await comeBackOnline();
+        expect(sent.filter((request) => request.method === "POST").map((request) => request.body)).toEqual([
+          { ...queuedIssue, severity: "attention", id: queued?.issueId },
+          { ...queuedIssue, severity: "attention", id: queued?.issueId },
+        ]);
         expect(await queue.list()).toEqual([]);
       } finally {
         vi.unstubAllGlobals();
@@ -3970,7 +4056,7 @@ describe("EventDayOpsPage", () => {
       // The board's read after the change has not come back.
       mockGetEventDayOpsBoard.mockResolvedValueOnce({ ...boardFixture(), issues: [issue] }).mockReturnValue(new Promise<never>(() => undefined));
       mockUpdateEventDayIssue.mockResolvedValue({
-        ...issue, detail: words.replace("fire approved", "fire approved"), status: "in_progress", assignedTo: FIRST_PERSON.id,
+        ...issue, detail: words.replace("fire approved", "fire\u00a0approved"), status: "in_progress", assignedTo: FIRST_PERSON.id,
       });
       renderPage();
       await screen.findByText(detailShown(words));
@@ -3979,7 +4065,7 @@ describe("EventDayOpsPage", () => {
       expect(await screen.findByText("Issue assigned to you.")).toBeTruthy();
       expect(screen.getByText(/with you/u)).toBeTruthy();
       expect(screen.getByText(detailShown(words))).toBeTruthy();
-      expect(screen.queryByText((_content, element) => element?.tagName === "P" && (element.textContent ?? "").includes(" "))).toBeNull();
+      expect(screen.queryByText((_content, element) => element?.tagName === "P" && (element.textContent ?? "").includes("\u00a0"))).toBeNull();
     } finally {
       signOut();
     }
