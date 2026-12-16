@@ -92,10 +92,15 @@ for (const name of CASES) {
     await card.scrollIntoViewIfNeeded();
     await press(card);
     await page.waitForTimeout(500);
+    // Clear floor, as shares of the window, until one takes the table: where the room lies depends on the size of the window.
     const size = page.viewportSize();
-    const spot = run.touch ? [size.width * 0.5, size.height * 0.65] : [size.width * 0.5, size.height * 0.42];
-    if (run.touch) await page.touchscreen.tap(Math.round(spot[0]), Math.round(spot[1])); else await page.mouse.click(Math.round(spot[0]), Math.round(spot[1]));
-    await question.waitFor({ state: "visible", timeout: 15000 });
+    const spots = run.touch ? [[0.5, 0.62], [0.4, 0.55], [0.6, 0.55], [0.5, 0.48], [0.35, 0.65], [0.65, 0.45]] : [[0.49, 0.68], [0.54, 0.6], [0.6, 0.32], [0.46, 0.74]];
+    for (const [x, y] of spots) {
+      const at = [Math.round(size.width * x), Math.round(size.height * y)];
+      if (run.touch) await page.touchscreen.tap(...at); else await page.mouse.click(...at);
+      if (await question.waitFor({ state: "visible", timeout: 2500 }).then(() => true, () => false)) { row.setDownAt = [x, y]; break; }
+    }
+    if (row.setDownAt === undefined) throw new Error("no floor point took the table");
     await page.waitForTimeout(800);
     await press(question.getByRole("button", { name: "Table only" }));
     await question.waitFor({ state: "hidden", timeout: 8000 });

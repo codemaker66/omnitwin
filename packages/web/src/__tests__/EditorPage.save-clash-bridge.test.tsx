@@ -94,6 +94,11 @@ async function tick(ms: number): Promise<void> {
   await act(async () => { await vi.advanceTimersByTimeAsync(ms); });
 }
 
+function setBrowserOnline(online: boolean): void {
+  Object.defineProperty(window.navigator, "onLine", { configurable: true, get: () => online });
+  act(() => { window.dispatchEvent(new Event(online ? "online" : "offline")); });
+}
+
 /** What the live room's client would be told, from the moment it is listening. */
 function listenAsTheLiveRoom(): { readonly onLocalChange: ReturnType<typeof vi.fn>; readonly onSaved: ReturnType<typeof vi.fn> } {
   const heard = { onLocalChange: vi.fn(), onSaved: vi.fn() };
@@ -123,7 +128,9 @@ async function moveTheTableThenMeetAClash(): Promise<void> {
   expect(useEditorStore.getState().isDirty).toBe(false);
   before = tableInTheRoom() ?? Number.NaN;
   mine = before + 2;
-  conflictApi.parseRevisionConflict.mockReturnValue({ expectedRevision: 3, currentRevision: 4, message: CLASH.message, changedBy: null, changedAt: null });
+  conflictApi.parseRevisionConflict.mockImplementation((error) => (error === CLASH
+    ? { expectedRevision: 3, currentRevision: 4, message: CLASH.message, changedBy: null, changedAt: null }
+    : null));
   configApi.publicBatchSave.mockRejectedValueOnce(CLASH);
   configApi.getPublicConfig.mockResolvedValue(THEIRS);
 
@@ -178,6 +185,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  setBrowserOnline(true);
   cleanup();
   setEditorLiveHooks(null);
   vi.clearAllTimers();
@@ -261,12 +269,13 @@ describe("a save clash, with the planner's real bridge", () => {
 
   it("goes on asking when Keep mine cannot reach the server for want of a connection", async () => {
     await moveTheTableThenMeetAClash();
-    act(() => { useEditorStore.setState({ isOnline: false }); });
+    setBrowserOnline(false);
     configApi.publicBatchSave.mockRejectedValueOnce(NO_CONNECTION);
 
     await choose("Keep mine");
 
     // Offline is not a failure, so no error is left standing. The choice is.
+    await waitFor(() => { expect(configApi.publicBatchSave).toHaveBeenCalledTimes(2); });
     await waitFor(() => { expect(useEditorStore.getState()).toMatchObject({ isSaving: false, saveError: null }); });
     expect(within(notice()).getByRole("button", { name: "Keep mine" })).toBeTruthy();
     expect(tableInTheRoom()).toBeCloseTo(mine, 5);
