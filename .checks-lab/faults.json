@@ -86,8 +86,23 @@
  },
  "record-judges-by-no-room": {
   "file": "packages/web/src/lib/gangway-review-record.ts",
-  "from": "  if (!holdsOwnRoom()) throw new GangwayRoomNotReadError();\n",
+  "from": "  if (!holdsOwnRoom()) throw new GangwayRoomNotReadError(useEditorStore.getState().spaceLoadFailed);\n",
   "to": ""
+ },
+ "record-forgets-that-the-read-failed": {
+  "file": "packages/web/src/lib/gangway-review-record.ts",
+  "from": "new GangwayRoomNotReadError(useEditorStore.getState().spaceLoadFailed)",
+  "to": "new GangwayRoomNotReadError(false)"
+ },
+ "record-calls-every-unread-room-failed": {
+  "file": "packages/web/src/lib/gangway-review-record.ts",
+  "from": "new GangwayRoomNotReadError(useEditorStore.getState().spaceLoadFailed)",
+  "to": "new GangwayRoomNotReadError(true)"
+ },
+ "send-swaps-its-two-sentences": {
+  "file": "packages/web/src/components/editor/SubmitForReviewPanel.tsx",
+  "from": "throw new Error(error.readFailed",
+  "to": "throw new Error(!error.readFailed"
  },
  "page-keeps-no-room-size": {
   "file": "packages/web/src/pages/EditorPage.tsx",

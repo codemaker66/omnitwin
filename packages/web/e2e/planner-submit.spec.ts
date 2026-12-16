@@ -1,4 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
+import { TRADES_HALL_ROOMS } from "@omnitwin/types";
 
 // ---------------------------------------------------------------------------
 // E2E: Planner submit-for-review flow
@@ -13,6 +14,7 @@ import { test, expect, type Page } from "@playwright/test";
 //   1. The panel surfaces the submit button in an editable state.
 //   2. Clicking submit posts to /configurations/:id/review/submit.
 //   3. On success, the panel flips to the locked (submitted) state.
+//   4. A layout whose room is not known is not sent, and the panel says why.
 //
 // The editor's 3D canvas isn't asserted on — we rely on the panel's
 // `data-testid` hooks (`submit-for-review-panel`, `submit-for-review-button`,
@@ -23,6 +25,7 @@ const API = "http://localhost:3001";
 const CONFIG_ID = "11111111-1111-4111-8111-111111111111";
 const SPACE_ID = "22222222-2222-4222-8222-222222222222";
 const VENUE_ID = "33333333-3333-4333-8333-333333333333";
+const ROOM = `${API}/venues/${VENUE_ID}/spaces/${SPACE_ID}`;
 
 const MOCK_OBJECT = {
   id: "e2e-submit-object-001",
@@ -145,7 +148,9 @@ async function mockSubmitFlow(
     });
   });
 
-  await page.route(`${API}/venues/${VENUE_ID}/spaces/${SPACE_ID}`, (route) => {
+  // The layout's own room, as production stores the Grand Hall's row: with its floor outline, which the planner
+  // requires of a room. Without it the room's read fails, and a layout whose room is not known is not sent (T-856).
+  await page.route(ROOM, (route) => {
     void route.fulfill({
       json: {
         data: {
@@ -153,9 +158,10 @@ async function mockSubmitFlow(
           venueId: VENUE_ID,
           name: "Grand Hall",
           slug: "grand-hall",
-          widthM: "21",
-          lengthM: "10",
+          widthM: "21.14",
+          lengthM: "10.59",
           heightM: "7",
+          floorPlanOutline: TRADES_HALL_ROOMS[0].floorPlanOutline,
         },
       },
     });
@@ -237,6 +243,29 @@ test.describe("Planner submit for review", () => {
     const withdraw = page.getByTestId("withdraw-review-button");
     await expect(withdraw).toBeVisible({ timeout: 5_000 });
   });
+
+  // The layout's gangway review goes to the venue with it, and is worked out from the room's own size and doors.
+  test("a layout whose room could not be loaded is not sent, and the panel says to reload", async ({ page }) => {
+    await seedAuthenticatedPlanner(page);
+    const state = await mockSubmitFlow(page, { initialStatus: "draft" });
+    // Registered after the stand-in's own answer, so this is the one the page gets: the read fails, as on a lost connection.
+    await page.route(ROOM, (route) => { void route.abort("failed"); });
+    await page.goto(`/plan/${CONFIG_ID}`);
+    await openReview(page, "Draft");
+
+    const button = page.getByTestId("submit-for-review-button");
+    await expect(button).toBeVisible({ timeout: PANEL_VISIBLE_TIMEOUT });
+    await button.click();
+
+    await expect(page.getByRole("alert").filter({ hasText: "its room" }))
+      .toHaveText("This layout is saved, but its room could not be loaded, so it was not sent. Reload the page, then send it again.");
+    expect(state.submitCalls).toBe(0);
+    await expect(button).toBeVisible();
+    await expect(page.getByTestId("withdraw-review-button")).toBeHidden();
+  });
+  // A room still loading is refused in other words ("has not loaded yet ... Try again in a moment"). That is held by a
+  // case on the page itself (gangway-review-room.test.tsx): in the 3D room the arrival waits for the room to be known,
+  // so the way to press Send before it is the 2D plan.
 
   test("changes_requested state also surfaces the submit button (re-submit path)", async ({ page }) => {
     await seedAuthenticatedPlanner(page);

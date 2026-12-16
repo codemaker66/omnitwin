@@ -53,6 +53,19 @@
      "expect": "fail"
     },
     {
+     "name": "red-third",
+     "tests": "room.txt",
+     "workers": 4,
+     "old": {
+      "commit": "b1c79373d33c9d2d4837a3922c19db384a174aaa",
+      "paths": [
+       "packages/web/src/components/editor/SubmitForReviewPanel.tsx",
+       "packages/web/src/lib/gangway-review-record.ts"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
      "name": "near",
      "tests": "near.txt",
      "workers": 4
@@ -67,7 +80,7 @@
     {
      "name": "eslint",
      "dir": "packages/web",
-     "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/__tests__/editor-bridge.test.ts src/__tests__/gangway-review-room.test.tsx src/__tests__/timeline-preview-action-isolation.test.tsx src/components/editor/EditorBridge.tsx src/components/editor/SubmitForReviewPanel.tsx src/hooks/__tests__/planner-room-floor.test.tsx src/hooks/use-planner-room-dimensions.ts src/lib/__tests__/gangway-review-record.test.ts src/lib/__tests__/gangway-review.against-walls.test.ts src/lib/gangway-review-record.ts src/pages/EditorPage.tsx src/stores/__tests__/editor-store-history.test.ts src/stores/editor-store.ts src/stores/room-dimensions-store.ts"
+     "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js e2e/planner-submit.spec.ts src/__tests__/editor-bridge.test.ts src/__tests__/gangway-review-room.test.tsx src/__tests__/timeline-preview-action-isolation.test.tsx src/components/editor/EditorBridge.tsx src/components/editor/SubmitForReviewPanel.tsx src/hooks/__tests__/planner-room-floor.test.tsx src/hooks/use-planner-room-dimensions.ts src/lib/__tests__/gangway-review-record.test.ts src/lib/__tests__/gangway-review.against-walls.test.ts src/lib/gangway-review-record.ts src/pages/EditorPage.tsx src/stores/__tests__/editor-store-history.test.ts src/stores/editor-store.ts src/stores/room-dimensions-store.ts"
     },
     {
      "name": "web-typecheck",
@@ -90,6 +103,7 @@
      "review-read-signed-in-once-at-mount",
      "review-skips-unsaved-work-that-may-go",
      "timer-does-not-wait-for-the-room",
+     "record-forgets-that-the-read-failed",
      "page-keeps-no-room-size",
      "any-room-will-do",
      "hook-names-no-room"
@@ -114,6 +128,7 @@
      "refused-save-sent-again-for-the-review",
      "record-without-its-pause",
      "owed-review-forgotten",
+     "record-calls-every-unread-room-failed",
      "send-blames-the-review-for-an-unread-room",
      "room-known-from-the-layout-alone",
      "naming-the-room-replaces-its-size"
@@ -121,6 +136,35 @@
    }
   },
   "3": {
+   "steps": [
+    {
+     "name": "browser",
+     "run": "bash .checks-lab/install-browser.sh"
+    },
+    {
+     "name": "spec-after",
+     "dir": "packages/web",
+     "run": "CI=1 pnpm exec playwright test e2e/planner-submit.spec.ts  --retries=0 --reporter=line && echo passed; status=$?; cp -r test-results \"$LAB_OUT/spec-after\" 2>/dev/null; exit $status"
+    },
+    {
+     "name": "spec-red",
+     "dir": "packages/web",
+     "old": {
+      "commit": "b1c79373d33c9d2d4837a3922c19db384a174aaa",
+      "paths": [
+       "packages/web/src/components/editor/SubmitForReviewPanel.tsx",
+       "packages/web/src/lib/gangway-review-record.ts"
+      ]
+     },
+     "run": "CI=1 pnpm exec playwright test e2e/planner-submit.spec.ts -g \"could not be loaded\" --retries=0 --reporter=line && echo passed; status=$?; cp -r test-results \"$LAB_OUT/spec-red\" 2>/dev/null; exit $status",
+     "expect": "fail"
+    },
+    {
+     "name": "shard",
+     "dir": ".",
+     "run": "for k in 1 2 3 4 5 6 7 8; do echo \"shard $k holds $(E2E_CAPTURE_CACHE_DIR=/tmp/venviewer-e2e-captures-v1 PWTEST_SHARD_WEIGHTS=117:20:37:67:31:49:97:27 pnpm --filter @omnitwin/web exec playwright test --list --test-list-invert=../../.github/gpu/gpu-tests.txt --update-snapshots=none --shard=$k/8 --reporter=line 2>/dev/null | grep -c planner-submit) of the file's cases\"; done && E2E_CAPTURE_CACHE_DIR=/tmp/venviewer-e2e-captures-v1 PWTEST_SHARD_WEIGHTS=117:20:37:67:31:49:97:27 pnpm --filter @omnitwin/web e2e:stage-captures && E2E_CAPTURE_CACHE_DIR=/tmp/venviewer-e2e-captures-v1 PWTEST_SHARD_WEIGHTS=117:20:37:67:31:49:97:27 E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm --filter @omnitwin/web e2e --test-list-invert=../../.github/gpu/gpu-tests.txt --update-snapshots=none --shard=6/8; status=$?; cp -r packages/web/test-results \"$LAB_OUT/shard\" 2>/dev/null; exit $status"
+    }
+   ],
    "faults": {
     "against": "own.txt",
     "workers": 4,
@@ -131,6 +175,7 @@
      "offline-save-tried-for-the-review",
      "record-for-the-layout-switched-to",
      "record-judges-by-no-room",
+     "send-swaps-its-two-sentences",
      "send-blames-the-room-for-any-failure",
      "owed-review-goes-to-the-next-layout"
     ]
