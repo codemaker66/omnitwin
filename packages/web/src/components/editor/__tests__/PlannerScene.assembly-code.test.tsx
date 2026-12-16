@@ -37,12 +37,19 @@ vi.mock("@react-three/fiber", () => ({
   },
 }));
 vi.mock("../CockpitSplatLayer.js", () => ({ CockpitSplatLayer: () => null }));
+// Whether the hall has its capture to walk into (a case below gives it one).
+const capture = vi.hoisted(() => ({ ready: false }));
 vi.mock("../../../hooks/use-room-runtime-splat.js", async (importOriginal) => ({
   ...await importOriginal<typeof import("../../../hooks/use-room-runtime-splat.js")>(),
-  useRoomRuntimeSplat: () => ({
-    splatUrls: [], environmentUrls: [], transform: { position: [0, 0, 0], rotation: [0, 0, 0], scale: 1, note: "identity" },
-    hasAsset: false, status: "none", roomSlug: null, source: "none",
-  }),
+  useRoomRuntimeSplat: () => (capture.ready
+    ? {
+      splatUrls: ["/a.sog"], environmentUrls: [], transform: { position: [0, 0, 0], rotation: [0, 0, 0], scale: 1, note: "identity" },
+      hasAsset: true, status: "loaded", roomSlug: "grand-hall", source: "staged",
+    }
+    : {
+      splatUrls: [], environmentUrls: [], transform: { position: [0, 0, 0], rotation: [0, 0, 0], scale: 1, note: "identity" },
+      hasAsset: false, status: "none", roomSlug: null, source: "none",
+    }),
 }));
 vi.mock("../../../hooks/use-chunk-arrivals.js", () => ({
   useChunkArrivals: () => ({ loadedCount: 0, failedCount: 0, loadedUrls: new Set<string>(), failedUrls: new Set<string>(), markLoaded: vi.fn(), markFailed: vi.fn() }),
@@ -93,6 +100,7 @@ async function afterTheFileFails(): Promise<void> {
 
 beforeEach(async () => {
   await probeGpu();
+  capture.ready = false;
   three.scene = new Scene();
   three.camera = new PerspectiveCamera();
   recall.resetAssemblyRecallForTests();
@@ -136,6 +144,19 @@ describe("PlannerScene when the Grand Assembly's file cannot be had", () => {
     // Nor is the room held later: past the longest any hold may wait, it still stands as placed.
     act(() => { vi.advanceTimersByTime(recall.HOLD_CAP_MS); });
     expect(currentFurniturePresentation()).toBeNull();
+  });
+
+  it("arrives as a hall without the show arrives when the file failed before the layout had loaded: by the walk into its capture", async () => {
+    capture.ready = true;
+    act(() => { useEditorStore.setState({ isLoading: true }); });
+    render(<PlannerScene />);
+    await act(async () => { await afterTheFileFails(); });
+    expect(useCockpitStore.getState().walkMode).toBe(false);
+    act(() => { useEditorStore.setState({ isLoading: false }); });
+    // An unseen, furnished layout in a hall with a capture: with no show to play, its arrival is the walk.
+    expect(useCockpitStore.getState().walkMode).toBe(true);
+    expect(currentFurniturePresentation()).toBeNull();
+    expect(recall.useAssemblyRecallStore.getState().request).toBeNull();
   });
 
   it("shows a layout opened afterwards in the same hall as placed at once, never held for the show", async () => {

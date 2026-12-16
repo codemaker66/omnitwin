@@ -68,9 +68,10 @@ plays it also if we want to see it again." (`flag.ts`, remembered per device in
   reduced motion an opening nobody asked for is not held at all: the layout
   is shown as placed at once.
 - `GrandAssembly.tsx` (fetched where it may play, and put on its stage only
-  once its code is in hand: where that download fails, the room stands as
-  placed with no show and nothing held, and the 3D view carries on), the
-  director:
+  once its code is in hand: where that download fails, the planner is one
+  that never asked for the show, so the room stands as placed with nothing
+  held, its arrival and Present are those of a hall without the show, and the
+  3D view carries on), the director:
   - **Hold:** keeps the room empty at the opening view while the hall's
     surfaces arrive. A floor that empties under it (an undo, a co-editor)
     gives the room back once that wait is over: there is nothing to set.

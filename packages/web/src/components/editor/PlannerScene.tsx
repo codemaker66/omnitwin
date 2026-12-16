@@ -355,6 +355,10 @@ export function PlannerScene({ inCanvas }: {
   // (flag.ts: `?assembly=accio` every time, `?assembly=off` never).
   const assemblyPlayMode = useMemo(() => (typeof window === "undefined" ? "off" : assemblyMode(window.location.search)), []);
   const assemblyAsked = assemblyPlayMode !== "off";
+  // The show's own file, asked for below once it may play here. A file that could not be had leaves the planner as
+  // one that never asked for the show: the layout's arrival and Present are those of a room without it.
+  const [assemblyCode, setAssemblyCode] = useState<AssemblyCode | "failed" | null>(null);
+  const assemblyShowAsked = assemblyAsked && assemblyCode !== "failed";
   // This open's own link asks for the show: it plays even where the device asks for reduced motion (recall.ts).
   const assemblyLinkAsks = useMemo(() => typeof window !== "undefined" && assemblyAskedByLink(window.location.search), []);
   const layoutLoading = useEditorStore((s) => s.isLoading);
@@ -474,14 +478,14 @@ export function PlannerScene({ inCanvas }: {
     if (timelinePreviewActive || layoutLoading) return;
     // Where the Grand Assembly plays this opening (a furnished layout this device has not seen), the arrival is
     // the Assembly in the drawn hall, not a walk in the capture: decided now, so nothing walks after the show.
-    if (assemblyAsked && layoutFurnished && configId !== null && (assemblyPlayMode === "always" || !hasSeenLayout(configId))) {
+    if (assemblyShowAsked && layoutFurnished && configId !== null && (assemblyPlayMode === "always" || !hasSeenLayout(configId))) {
       plannerArrivalPolicy.choose(arrivalKey);
       return;
     }
     // The walk into the capture is the recorded hall's arrival: its capture mounts for no other row (plannerCaptureRoom).
     if (!plannerArrivalPolicy.claim(arrivalKey, realHall && hasAsset && walkData !== null)) return;
     useCockpitStore.setState({ layerMode: "splat", walkMode: true });
-  }, [arrivalKey, assemblyAsked, assemblyPlayMode, configId, hasAsset, layoutFurnished, layoutLoading, realHall, timelinePreviewActive, walkData]);
+  }, [arrivalKey, assemblyShowAsked, assemblyPlayMode, configId, hasAsset, layoutFurnished, layoutLoading, realHall, timelinePreviewActive, walkData]);
   // If the room changes to one with no walk data, the mode cannot stand.
   useEffect(() => {
     if (walkMode && walkData === null) useCockpitStore.getState().setWalkMode(false);
@@ -785,7 +789,6 @@ export function PlannerScene({ inCanvas }: {
   // put on its stage only once it is in hand: inside the 3D view a download that
   // failed would stop the whole view, and trying the view again would fail again.
   const assemblyMayPlay = assemblyAsked && !assemblyElsewhere;
-  const [assemblyCode, setAssemblyCode] = useState<AssemblyCode | "failed" | null>(null);
   useEffect(() => {
     if (!assemblyMayPlay) return undefined;
     let current = true;
@@ -800,7 +803,7 @@ export function PlannerScene({ inCanvas }: {
   // slow device's page for seconds (T-742). A 3D view that could not start is no stage. Where the code could not be
   // had nothing asks for the show: a held layout is let go at once, and the room stands as placed.
   const assemblyComing = assemblyMayPlay && !walkMode && space === null;
-  useAssemblyRecall(assemblyAsked && assemblyCode !== "failed", assemblyStage && !canvasUnavailable, assemblyElsewhere, assemblyComing, assemblyPlayMode === "always", assemblyLinkAsks);
+  useAssemblyRecall(assemblyShowAsked, assemblyStage && !canvasUnavailable, assemblyElsewhere, assemblyComing, assemblyPlayMode === "always", assemblyLinkAsks);
   const hallSetting = useMemo(() => (typeof window === "undefined" ? "none" : hallSettingRequested(window.location.search)), []);
   // A capture that fails behind the drawn hall changes nothing on screen: the
   // camera and a walk of the drawn hall carry on.
