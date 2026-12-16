@@ -71,7 +71,7 @@ describe("bookingFieldsChangedSinceSeen", () => {
   it("holds a step to the standing it was pressed on, which it never sets itself", () => {
     const seen = { state: "hold", spaceId: BOOKING.spaceId, startsAt: BOOKING.startsAt, endsAt: BOOKING.endsAt } as const;
     expect(bookingFieldsChangedSinceSeen(BOOKING, seen, {})).toEqual([]);
-    expect(bookingFieldsChangedSinceSeen({ ...BOOKING, kind: "ink", state: "ink", rank: null }, seen, {})).toEqual(["state"]);
+    expect(bookingFieldsChangedSinceSeen({ ...BOOKING, state: "ink", rank: null }, seen, {})).toEqual(["state"]);
     expect(bookingFieldsChangedSinceSeen({ ...BOOKING, endsAt: "2027-03-13T00:00:00.000Z" }, seen, {})).toEqual(["endsAt"]);
   });
 

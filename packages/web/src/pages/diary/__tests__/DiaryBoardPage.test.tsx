@@ -1328,7 +1328,10 @@ describe("DiaryBoardPage — ending a booking asks first (roadmap N3)", () => {
     fireEvent.click(within(question).getByRole("button", { name: "Cancel the booking" }));
 
     expect(await screen.findByText("Cancelled Chamber dinner. MacLeod wedding, 1st option, can now be confirmed.")).toBeDefined();
-    expect(transitionBookingMock).toHaveBeenCalledWith(INK_ID, "cancelled", undefined);
+    // Pressed on the standing, the room and the hours shown.
+    expect(transitionBookingMock).toHaveBeenCalledWith(INK_ID, "cancelled", undefined, undefined, undefined, {
+      state: "ink", spaceId: GRAND_HALL, startsAt: "2026-09-18T17:00:00.000Z", endsAt: "2026-09-18T22:00:00.000Z",
+    });
   });
 });
 
