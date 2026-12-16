@@ -283,9 +283,9 @@ its PDF, the admin panel, Event Architect's brief.
 
 Blake's choice of 25 November 2026 left three public places reading the row
 until T-662 replaced it. Since R2 changes the row first, he decided again. For
-the two readers below, on 5 December 2026 Blake answered twice, "Both follow
-the drawn floor" at 10:41 UTC and "App follows floor, no size" at 10:57 UTC,
-then confirmed "App follows floor, no size".
+the two readers below, on 5 December 2026 Blake answered twice, that both follow
+the drawn floor (10:41 UTC) and that the app follows the floor with no size
+(10:57 UTC), then confirmed that the app follows the floor with no size.
 
 - **Public discovery (`get_venue`)** keeps today's figures (4 December 2026,
   T-793). It states the sizes and areas it stated before R2, from

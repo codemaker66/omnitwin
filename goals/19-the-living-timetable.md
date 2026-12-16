@@ -1,6 +1,6 @@
 # 19 · The living timetable — plan the room, set the when, and the house sees it live
 
-Written Thursday 8 October 2026 by the Fable 5.1 session at Blake's request: "can you create a plan for this and think of every component i may have missed that is neccessary to make it truly real world ready, then write a ./goal for me to give to you in the following prompts". Task **T-651** (written as T-646; that id was already allocated on origin/master to the Startups application, so S0 re-numbered it). Status: active since 8 October 2026, when Blake pasted the block below. Written against origin/master `5eec476e`; re-verified at S0 against `01a779b8`, see "Re-verified at S0" under "Where we are".
+Written Thursday 8 October 2026 by the Fable 5.1 session at Blake's request to create a plan for this, to think of every component he may have missed that is necessary to make it truly ready for the real world, and then to write a ./goal for him to give in the following prompts. Task **T-651** (written as T-646; that id was already allocated on origin/master to the Startups application, so S0 re-numbered it). Status: active since 8 October 2026, when Blake pasted the block below. Written against origin/master `5eec476e`; re-verified at S0 against `01a779b8`, see "Re-verified at S0" under "Where we are".
 
 ## The /goal block
 

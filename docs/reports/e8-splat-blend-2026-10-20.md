@@ -10,7 +10,7 @@ production Grand Hall tiles, today's draw renders soft pixels **about 6 code val
 That is what the hypothesis predicted: gsplat's own renderer, switched to a linear blend, shifts them by +7.9. Blending
 as stored, without the per-splat clamp at 1 (arm C), brings the product **4.2 dB closer to the trainer's renderer
 on all 20 held-out views**. Both steps of the rule registered beforehand passed. The look change is Blake's call:
-[comparison page](https://claude.ai/artifact/B4oo64bjznCxPTdt6royfa).
+a comparison page was shown to him as a private page.
 
 Research only: production is unchanged. Workspace on the build PC: a local folder named `e8-blend-20261019`. It holds the
 pre-registration, scripts, every render, `scores/scores.json` and `notes/`.

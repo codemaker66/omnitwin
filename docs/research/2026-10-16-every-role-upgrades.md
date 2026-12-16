@@ -1,8 +1,8 @@
 # Every role, one hall: the biggest upgrades, red-teamed (16 October 2026)
 
-Blake asked (16 Oct 2026): "looking at our venue planning platform from start to finish, what's the biggest upgrades you can make. red team your proposals with the harshest critique", with every role connected to a bookable venue researched as 50-year veterans, and with his "deeper, not bigger" method (top professional, rawest material, methods, outside proof; speed, altitude, depth, range) applied.
+Blake asked (16 Oct 2026) what the biggest upgrades could be to our venue planning platform, looking at it from start to finish, with the proposals red-teamed with the harshest critique, with every role connected to a bookable venue researched as 50-year veterans, and with his deeper-not-bigger method (top professional, rawest material, methods, outside proof; speed, altitude, depth, range) applied.
 
-Published brief (private to Blake): https://claude.ai/artifact/H8VoKSJvzxJHaJmQuUYAnD. Evidence (per-agent JSON, digest): the local `dream-platform-20261016` folder (`evidence/` phase one, `redteam/` phase two). Code facts were read at origin/master `9cbe15c1`.
+Published brief: a private page shown to Blake. Evidence (per-agent JSON, digest): the local `dream-platform-20261016` folder (`evidence/` phase one, `redteam/` phase two). Code facts were read at origin/master `9cbe15c1`.
 
 **Status: proposed.** This is agent research and judgement, not founder acceptance. Nobody at Trades Hall was consulted; all 63 personas are illustrative composites.
 

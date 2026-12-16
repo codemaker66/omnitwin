@@ -16,7 +16,7 @@
 
 **Research limits.** Some competitor quotes come from search-engine summaries, because the review sites were blocked by the proxy. Treat them as leads.
 
-**The standard.** Blake's supreme principle is recorded verbatim at `product-experience.md:5-9`: make everyone's life easier. His 26 September decisions set four things:
+**The standard.** Blake's supreme principle is recorded at `product-experience.md:5-9`: make everyone's life easier. His 26 September decisions set four things:
 - **Reach:** every staff tool and everything clients receive, including the planner chrome (`:33`).
 - **Hover:** remove the springy hover everywhere (`:34`).
 - **Parity:** match Salesforce, Cvent, sales-and-catering systems, email, spreadsheets and paper (`:35`).
@@ -687,7 +687,7 @@ The scope keeps the flat ivory workspace Blake selected on 7 September (`product
   is said beside the button. The route makes one deal per enquiry under an advisory lock, so presses that
   arrive together land on the same deal ([session log](../../sessions/2026-09-27.md)).
 - A secondary "Pencil in the Diary" action, using the existing conversion (`bookings.ts:250`).
-  Done on 27 September as "Hold a date in the Diary" (Blake's words: nothing on screen says pencil). The
+  Done on 27 September as "Hold a date in the Diary" (Blake said nothing on screen says pencil). The
   Diary opens on the date asked for with the hold's drawer open, and the conversion no longer takes the
   room a roomless enquiry is only filed under ([session log](../../sessions/2026-09-27.md)).
 - On phones, the facts line wraps rather than truncating.

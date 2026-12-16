@@ -1,9 +1,8 @@
 # AI usage, its cost, and each venue's monthly allowance (T-656)
 
-Blake, 13 October 2026: "if this is going to actively bill us for claude then
-we need to work out a way for us to bill our clients on the features that need
-to use claude's abilities, or work out a way where we don't need to call the
-api, or something else."
+Blake, 13 October 2026, asked for a way to be worked out to bill clients for the
+features that need to use Claude's abilities, or a way of not needing to call the
+API, or something else, because calling Claude would actively bill the project.
 
 How Venviewer charges for AI is Blake's decision. This work provides two things
 every option needs:

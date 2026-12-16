@@ -5,12 +5,11 @@ code (T-652 drew the 20 Blake supplied as Hyper3D Rodin exports, 50k–217k
 triangles and up to 12 MB each; T-675 rebuilt those and drew the other 24). The
 other three are dressings, the two table cloths and the place setting: they
 dress a table they are dropped on (`lib/table-dressing.ts`) and draw nothing of
-their own. Blake, during T-652: "we don't need
-to use the furniture I uploaded, it would be good if they were of similar design
-but you can make them from scratch"; on 26 Oct 2026 (T-675): "rebuild all
-furniture to look recognisable but to be of the best quality visually and
-performance that will be able to hold shadows stunningly when the lighting in
-the rooms change".
+their own. Blake, during T-652, said the furniture he uploaded need not be
+used and that similar designs made from scratch would do; on 26 Oct 2026 (T-675)
+his brief was to rebuild all furniture to look recognisable but to be of the best
+quality visually and in performance, able to hold shadows well when the lighting
+in the rooms changes.
 
 ## What it is modelled from
 

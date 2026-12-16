@@ -4,15 +4,14 @@
 
 ## The decisions
 
-Blake, 8 October 2026, asked "Should AI assistants like Claude and ChatGPT be
-able to find and query Trades Hall?", chose **"Yes, read-only"**:
+Blake, 8 October 2026, was asked whether AI assistants such as Claude and ChatGPT
+should be able to find and query Trades Hall, and chose **read-only**:
 
 > Public: venue facts, room capacities from venue records, and free/busy dates only (no client names). Enquiries still go through staff.
 
-The same day he asked "When an AI assistant asks whether a date is free, how
-should a date with only a provisional hold (a 1st or 2nd option, not
-confirmed) answer? No names are shown either way." and chose **"Say 'held,
-enquire'"**:
+The same day he was asked how a date with only a provisional hold (a 1st or
+2nd option, not confirmed) should answer when an AI assistant asks whether a
+date is free, with no names shown either way, and chose **held, enquire**:
 
 > A third answer, matching how your staff reply: someone has an option, and a second option may be possible. It reveals that a hold exists, not who holds it.
 
@@ -33,8 +32,8 @@ today).
 ### Hidden until checked (17 October 2026)
 
 Asked whether to hide date status by default until a room's forward book has
-been reconciled with the Diary, Blake chose **"hide date status until
-checked"**. The public MCP and any public web surface say nothing about a
+been reconciled with the Diary, Blake chose to hide date status until
+checked. The public MCP and any public web surface say nothing about a
 room's dates (no busy, held or `no_booking_on_our_diary_team_confirms`) until
 someone has recorded that the room's whole forward book is on the Diary.
 Until then the room answers **`ask_the_team`**, with `asOf` and the venue's
@@ -136,7 +135,7 @@ day, busy beats held beats nothing on the Diary:
   unavailability; calling a closed room "free" would send enquirers to a shut
   date.
 - **held** — a live `hold`, the Diary's provisional option (1st, 2nd, Joint
-  1st), and nothing busy that day. Blake's "held, enquire": someone has an
+  1st), and nothing busy that day. Blake's held-and-enquire answer: someone has an
   option, a second option may be possible, contact the venue team. The rank,
   number of holds, times and decision dates are never shown.
 - **no_booking_on_our_diary_team_confirms** — neither. **Prospects**

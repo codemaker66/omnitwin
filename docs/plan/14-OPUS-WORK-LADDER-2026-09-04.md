@@ -1,6 +1,6 @@
 # The work ladder: what the worker model does next, card by card
 
-**For:** the Opus 5 worker sessions (plentiful usage), designed by the Fable 5.1 session (scarce) on Friday 2026-09-04, 18:40 BST · **Instruction (Blake, verbatim):** "construct a ./goal to efficiently use up the usage in pushing our project closer to the end goal of our grand ambitious, design the tasks and goals using the advance intelligence of claude 5.1 and have the opus 5 worker carry it out" · **Governs with:** GOAL.md (read first), docs/plan/13 (the fused-twin plan), docs/plan/12 (Monday's demo)
+**For:** the Opus 5 worker sessions, designed by the Fable 5.1 session on Friday 2026-09-04, 18:40 BST · **Instruction (Blake):** to construct a ./goal that pushes the project closer to the end goal of its grand ambitions, designing the tasks and goals using the advanced intelligence of Claude 5.1 and having the Opus 5 worker carry them out · **Governs with:** GOAL.md (read first), docs/plan/13 (the fused-twin plan), docs/plan/12 (Monday's demo)
 
 Every card below is a bounded piece of work with its design decisions already taken, a measured definition of done, the commands that verify it, and the things it must not do. Work the cards in order unless a card says it may run in parallel. When a card is done, mark it in section 3 of GOAL.md with the date, the commit and one line of evidence, and append the session log. Do not re-litigate a decision written here; if the code or a measurement contradicts one, stop, write the contradiction down (the Blake Clause), and take the next card.
 
@@ -150,7 +150,7 @@ Blake sent ChatGPT the six decisions the REVISED section rests on (the brief and
 
 ### W5 · The floor from photographs, behind a flag (after W1 and W3; Tuesday onward; the first beauty change)
 
-**Why.** Blake: the Matterport mesh "had much clearer view of the floor". The floor is the worst region in the court's baseline and it is content, so the fix is a photographed floor under the room, judged at the court, shipped behind a flag until it wins.
+**Why.** Blake: the Matterport mesh had a much clearer view of the floor. The floor is the worst region in the court's baseline and it is content, so the fix is a photographed floor under the room, judged at the court, shipped behind a flag until it wins.
 
 **Design (decided).**
 - Build (Python, tools/floorbake/): the floor plane is scene y = 0 after T-578. Orthomosaic at 5 mm/px over the walk footprint (about 2,020 × 3,980 px for 10.1 × 19.9 m) by projecting the undistorted XGRIDS pinhole frames (the `hall/images` folder, kept outside the repository, with poses from sparse/4-final, mapped into the scene frame) onto the plane. Per output pixel choose the source frame with the smallest incidence angle among those within 4 m, take its colour, and blend seams with a 5 px feather; leave pixels no frame sees transparent. Write the PNG and a JSON with the plane's placement (origin, size, pixel pitch) to a `gh2-v1` folder kept outside the repository. Panoramas join only after W4 (their tripod height sees the floor at a kinder angle); keep that as v2.

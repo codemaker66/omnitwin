@@ -24,9 +24,8 @@ administration.
    beside the expected email and venue role.
 
 For Trades Hall, select its existing **Trades Hall Glasgow** venue record. The
-requested first administrator is Elaine Gilchrist,
-`elaine@tradeshallglasgow.co.uk`. The implementation and test work did not create
-her account, record a production invitation or send her a message.
+requested first administrator is the Trades Hall venue admin. The implementation and
+test work did not create that account, record a production invitation or send a message.
 
 ## Add or maintain access
 

@@ -1,6 +1,6 @@
 # Hallkeeper sheet: A, then D, with F as the day's cover (T-696)
 
-Blake chose on 6 November 2026, asked as a button after six studies made in Sunburst Studio: "A + D, F as cover".
+Blake chose on 6 November 2026, asked as a button after six studies made in Sunburst Studio: A and D, with F as the cover.
 Page 1 becomes A (the brief with the room), page 2 becomes D (the five steps to tick), and F prints as a once-a-day
 cover.
 
@@ -109,7 +109,7 @@ that fails without it:
   a row's end names the end piece; else just beside its piece, its ink (its glyphs' own outlines, so a name with no
   descenders sits as near its piece above it as below) 1.5 pt from that piece and at least twice as far from every
   other piece, number and name, so it never reads as a neighbour's;
-  else the caption names it ("No room to name on this plan: …", Blake's wording of 14 November, by his question
+  else the caption names it (`No room to name on this plan: …`, the wording Blake chose on 14 November, by the question
   form; "Too small to name here" read as if the piece were too small, and both glance testers of the chairs line
   found it ambiguous). The 60% plan had dropped "Top table". The
   setup page's small plan sets names the same way and names under itself any it has no room for, so the crew handed
@@ -232,7 +232,7 @@ belong. One more:
 
 ### As built: Setup from, then Ready by (18 November 2026, before F)
 
-Blake chose, by the question form: "Setup from + Ready by (Recommended)". The sheet printed `timing.setupBy` as its
+Blake chose, by the question form, Setup from + Ready by, as recommended. The sheet printed `timing.setupBy` as its
 finish line ("Ready by", "Room ready"), but both of that field's sources start a window: the room's earliest phase
 before the booking (the Day Board's setup start) or the booking start less the room's changeover time. The crowded
 day's Grand Hall breakfast (Setup phase 07:00, doors 08:00) printed "Room ready 07:00".

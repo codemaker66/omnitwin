@@ -51,7 +51,7 @@ room. Third-party reference photographs may be consulted but must NOT be
 embedded or hashed into this pack until the intake's `identityReferences`
 rights section is resolved (`requires_written_permission_or_replacement`).
 
-## Attestation (completed 2026-07-19, transcribed verbatim from the operator)
+## Attestation (completed 2026-07-19, from the operator)
 
 - authenticatedReviewerSubject: Blake (repository owner and Venviewer operator; Claude Code session user)
 - reviewerRoleAndVenueAuthority: founder/operator; commissioner of the Trades Hall captures with personal knowledge of the venue
@@ -63,7 +63,7 @@ rights section is resolved (`requires_written_permission_or_replacement`).
   - [ ] (b) E57-side extraction required before attestation
 - perSweepVerdict (30–39): all ten positions `grand_hall`
 - reviewedAt: 2026-07-19T10:21:36Z
-- signatureOrAppendOnlyPlatformAuditEvent: operator chat confirmation, verbatim "yes it is the grand hall", recorded in the Claude Code session transcript of 2026-07-19 in direct response to this pack's contact sheet; not a cryptographic signature
+- signatureOrAppendOnlyPlatformAuditEvent: operator chat confirmation that it is the Grand Hall, recorded in the Claude Code session transcript of 2026-07-19 in direct response to this pack's contact sheet; not a cryptographic signature
 
 ## Byte-pinned inventory (60 files, SHA-256, filename)
 

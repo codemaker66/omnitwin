@@ -31,8 +31,8 @@ His answers the same afternoon, after the assessment told him plainly which done
    deployed or accepted. A line that needs Blake's acceptance closes only with his recorded words.
 2. All pilot gates closed (16 October): monitoring and uptime, a restore drill, branch protection, honest claims,
    legal copy matching the product, Clerk polish, venue admins inviting staff, one real event, his acceptance.
-3. Final reviews passed on a frozen candidate (section 7). **The freeze never trims scope** (Blake, 25 October,
-   verbatim: "idk what you mean by freeze, i want you to complete everything now"): Thursday 29 at 18:00 is the
+3. Final reviews passed on a frozen candidate (section 7). **The freeze never trims scope** (Blake, 25 October:
+   he did not know what was meant by a freeze and wanted everything completed now): Thursday 29 at 18:00 is the
    release-candidate cut that Friday's review runs on. Every piece ships live as soon as it passes its own gates,
    before or after the cut; anything that lands after the cut gets a delta review before Saturday's tag. A flag is
    only for a piece that is not yet safe, never a way to drop it.
@@ -145,7 +145,7 @@ L8's second venue and L9 do not all fit four PC lanes in three working days. Run
 - Live production checks of every changed flow, signed out and signed in, web and API on the same commit.
 - The device day's numbers against each goal's targets.
 - The copy and legal read against what the product does.
-- Blake's acceptance walk, recorded verbatim. Go/no-go, then the tag.
+- Blake's acceptance walk, recorded. Go/no-go, then the tag.
 
 ## 8. Risks and what triggers action
 

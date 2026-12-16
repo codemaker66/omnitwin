@@ -2,8 +2,8 @@
 
 Design, 14 November 2026; revised on 15 November after a builder's check, and after the release lead's review of 16
 November; both are answered here. Nothing Blake decided is changed.
-Status: **approved by Blake on 16 November 2026**, by button: "Approve it (Recommended)". His answers to its
-decisions are recorded word for word in section 14; decision 4 was answered on 18 November 2026.
+Status: **approved by Blake on 16 November 2026**, by button: approve it, as recommended. His answers to its
+decisions are recorded in section 14; decision 4 was answered on 18 November 2026.
 Piece A of the platform plan (`docs/superpowers/specs/2026-11-13-platform-plan-design.md`, section 5.2), ledger row
 T-703. Branch `claude/platform-diary-design`. Code was read at master `7c3461e7`; every `path:line` below is from the
 repository root at that commit, and the cited lines are unchanged at master `e138dc00`. The two approved designs this
@@ -626,8 +626,8 @@ changes our own database, so its notices and its completion commit together (plu
 database once a morning, which is not polling: a sweep every 15 seconds once "kept the production database awake
 around the clock" (`packages/api/src/services/escalation-scheduler.ts:12-13`).
 
-**C. Release automatically at the decision date.** *Why not:* Blake's rule of 18 October: "confirming a date,
-releasing a hold or a refund waits for one tap by a named person"
+**C. Release automatically at the decision date.** *Why not:* Blake's rule of 18 October: confirming a date,
+releasing a hold or a refund waits for one tap by a named person
 (`docs/superpowers/specs/2026-10-18-replacement-map-design.md:63-65`).
 
 ### 8.3 What happens
@@ -861,17 +861,17 @@ Stage 5 does not depend on stages 3 and 4 and may be built beside them; only its
 
 ## 14. What only Blake decides
 
-**His answers, by button, word for word.** Decisions 1, 2, 3 and 5 on 16 November 2026; decision 4 on
+**His answers, by button.** Decisions 1, 2, 3 and 5 on 16 November 2026; decision 4 on
 18 November 2026. The questions were put to him in the merge coordinator's question form, with this design in
 front of him.
 
 | Decision | His answer | What it means |
 |---|---|---|
-| 1. This design | "Approve it (Recommended)" | Approved. Building may start with the stages that do not wait on the read-only login |
-| 2. The reminder trial run | "On the real holds (Recommended)" | After the import, he sees for every live hold the mornings its reminders would go and to whom. Reminders go on only after his yes |
-| 3. When a room's dates may show publicly | "After thirty Saturdays (Recommended)" | A room can be opened only once the latest import is clean for it and the thirty Saturdays stand as "Same"; the venue's admin or manager then records it |
-| 4. A part of a booked combination on the public page | "Booked, or Held (Recommended)", on 18 November 2026 | A part shows booked or held whenever the whole combination is, so a room never looks free while it is sold. It decides one line of stage 2 (the public read) and nothing else |
-| 5. May a seller place a provisional hold | "No, keep it to the office" | His 10 October decision stands: only staff and admin write the Diary. Sellers ask the office to hold a date. Nothing in this piece changes for sellers, and stage 1 carries no seller change |
+| 1. This design | Approve it, as recommended | Approved. Building may start with the stages that do not wait on the read-only login |
+| 2. The reminder trial run | On the real holds, as recommended | After the import, he sees for every live hold the mornings its reminders would go and to whom. Reminders go on only after his yes |
+| 3. When a room's dates may show publicly | After thirty Saturdays, as recommended | A room can be opened only once the latest import is clean for it and the thirty Saturdays stand as "Same"; the venue's admin or manager then records it |
+| 4. A part of a booked combination on the public page | Booked, or Held, as recommended, on 18 November 2026 | A part shows booked or held whenever the whole combination is, so a room never looks free while it is sold. It decides one line of stage 2 (the public read) and nothing else |
+| 5. May a seller place a provisional hold | No, keep it to the office | His 10 October decision stands: only staff and admin write the Diary. Sellers ask the office to hold a date. Nothing in this piece changes for sellers, and stage 1 carries no seller change |
 
 The options as they were put to him are kept below for the record.
 
