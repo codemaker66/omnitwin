@@ -1,68 +1,40 @@
 #!/usr/bin/env bash
-# The sales desks keep a colleague's work, chain 1: the API on PostgreSQL. The deal, competitor and pipeline suites on a
-# second disposable server at the route database's port, as CI's API job runs them; the client profile suite on the
-# job's migrated database. Then each rule taken out alone, failing the case named for it, and the new cases on the
-# default branch's API files, each failing for its own reason.
+# The sales desks' notices, chain 1: the notices' own cases, the sign-in cases, the desks that raise notices, and every
+# store, shared, dashboard, sign-in and API client test beside them; each rule taken out alone; the new cases on the
+# default branch's files; the web typecheck, its own lint command whole and the tests that walk its source.
 set -u
 . .audit-lab/lib.sh
 BEFORE=0a2c1551d9a305495019755da2eb8ea5b59720a2
-export VENVIEWER_ROUTE_TEST_DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:55476/venviewer_route_atomicity_test
-T=src/__tests__
-DEALS=$T/opportunities-postgres.test.ts
-WATCH=$T/competitor-watch-postgres.test.ts
-PROFILE=$T/client-search-postgres.test.ts
-OPP=packages/api/src/routes/opportunities.ts
-CWD=packages/api/src/services/competitor-watch-data.ts
-CWR=packages/api/src/routes/competitor-watch.ts
+TOASTS=src/stores/__tests__/toast-store.test.ts
+BOX=src/components/shared/__tests__/ToastContainer.test.tsx
+SIGNOUT=src/stores/__tests__/auth-store-notices.test.ts
+PIPE=src/components/dashboard/__tests__/PipelineDesk.test.tsx
+REV=src/components/dashboard/__tests__/ReviewsView.test.tsx
+ASYNC=src/components/dashboard/__tests__/DashboardAsyncAccessibility.test.tsx
+WATCH=src/components/dashboard/pricing/__tests__/CompetitorWatch.test.tsx
 
-lab_step route-database - . bash .audit-lab/route-db.sh
 lab_note "the change: every step exits 0"
-lab_step deal-suite - packages/api npx vitest run --reporter=verbose "$DEALS"
-lab_step competitor-suite - packages/api npx vitest run --reporter=verbose "$WATCH"
-lab_step pipeline-suite - packages/api npx vitest run --reporter=verbose "$T/crm-postgres.test.ts" "$T/opportunity-merge-race-postgres.test.ts" "$T/deal-stage-from-proposal-postgres.test.ts"
-lab_step profile-suite - packages/api npx vitest run --reporter=verbose "$PROFILE"
-lab_step competitor-and-client-units - packages/api npx vitest run --reporter=verbose "$T/competitor-watch-routes.test.ts" "$T/competitor-watch-boundary.test.ts" "$T/client-search.test.ts"
-lab_step deal-suite-again - packages/api npx vitest run --reporter=verbose "$DEALS" "$WATCH"
+lab_step notices-and-sign-in-cases - packages/web npx vitest run --reporter=verbose "$TOASTS" "$BOX" "$SIGNOUT"
+lab_step desks-raising-notices - packages/web npx vitest run --reporter=verbose "$PIPE" "$REV" "$ASYNC" "$WATCH"
+lab_step beside - packages/web npx vitest run src/stores src/components/shared src/components/dashboard src/components/auth src/api
+lab_step cases-reversed - packages/web npx vitest run --reporter=verbose --sequence.shuffle --sequence.seed=915 "$SIGNOUT" "$BOX" "$TOASTS" "$PIPE"
+lab_step web-typecheck - . pnpm --filter @omnitwin/web typecheck
+lab_step web-lint-whole - . pnpm --filter @omnitwin/web lint
+WALK='readdirSync|readdir\(|import\.meta\.glob|globSync|fast-glob|walkSync|listFiles'
+WEB_WALKERS=$(git grep -l -E "$WALK" -- 'packages/web/src' | grep -E '\.test\.tsx?$' | sed 's|^packages/web/||' | tr '\n' ' ')
+lab_note "web tests that walk the source: $(echo $WEB_WALKERS | wc -w) files"
+if [ -n "$WEB_WALKERS" ]; then lab_step web-source-walkers - packages/web npx vitest run $WEB_WALKERS; else lab_note "no web test walks the source"; fi
 
-lab_note "each rule of the API taken out alone: each step must fail, at the case named (the shared rules' own are in chain 3: the API reads the built types)"
-lab_step fault-deal-judgement-skipped deal-seen-judgement-skipped packages/api npx vitest run --reporter=verbose "$DEALS" -t "keeps a colleague's next step and its date"
-lab_step fault-deal-row-not-locked deal-row-not-locked-for-judgement packages/api npx vitest run --reporter=verbose "$DEALS" -t "judges a save under the deal's lock"
-lab_step fault-competitor-old-read competitor-change-writes-every-field-from-an-unlocked-read packages/api npx vitest run --reporter=verbose "$WATCH" -t "never puts back an address"
-lab_step fault-competitor-row-not-locked competitor-row-not-locked-for-judgement packages/api npx vitest run --reporter=verbose "$WATCH" -t "judges what a change saw under the venue's lock"
-lab_step fault-competitor-judgement-skipped competitor-seen-judgement-skipped packages/api npx vitest run --reporter=verbose "$WATCH" -t "refuses, naming it"
-lab_step fault-allow-check-not-locked allow-check-not-locked packages/api npx vitest run --reporter=verbose "$WATCH" -t "judges the weekly check under the venue's lock"
-lab_step fault-allow-seen-comparison-dropped allow-seen-comparison-dropped packages/api npx vitest run --reporter=verbose "$WATCH" -t "never allows the weekly check for a site a colleague put in"
-lab_step fault-allow-named-site-not-locked allow-check-not-locked packages/api npx vitest run --reporter=verbose "$WATCH" -t "judges the site an allow names under the venue's lock"
-lab_step fault-archived-won-not-counted archived-won-not-counted packages/api npx vitest run --reporter=verbose "$PROFILE" -t "knows a won deal as won once it is archived"
-lab_step fault-any-move-out-of-won archived-deal-counted-for-any-move-out-of-won packages/api npx vitest run --reporter=verbose "$PROFILE" -t "knows a won deal as won once it is archived"
+lab_note "each rule taken out alone: each step must fail, at the case named"
+lab_step fault-notices-kept-after-sign-out notices-kept-after-sign-out packages/web npx vitest run --reporter=verbose "$SIGNOUT" -t "leaves no staying notice once the person signs out"
+lab_step fault-dismiss-names-the-same dismiss-names-the-same-for-all packages/web npx vitest run --reporter=verbose "$BOX" -t "names which notice each Dismiss takes away"
+lab_step fault-cleared-on-failed-check notices-cleared-on-any-empty-sign-in packages/web npx vitest run --reporter=verbose "$SIGNOUT" -t "keeps them through an access check that fails"
+lab_step fault-dismiss-name-whole-notice dismiss-name-is-the-whole-notice packages/web npx vitest run --reporter=verbose "$BOX" -t "names a long notice's Dismiss in a few words"
 
-lab_note "the default branch's API files (${BEFORE:0:9}) with the new cases: each must fail, for its own reason"
-lab_old "$BEFORE" "$OPP"
-lab_step before-deal-next-step - packages/api npx vitest run --reporter=verbose "$DEALS" -t "keeps a colleague's next step and its date"
-lab_old "$BEFORE" "$OPP"
-lab_step before-deal-value - packages/api npx vitest run --reporter=verbose "$DEALS" -t "keeps a colleague's value"
-lab_old "$BEFORE" "$OPP"
-lab_step before-deal-lock - packages/api npx vitest run --reporter=verbose "$DEALS" -t "judges a save under the deal's lock"
-lab_old "$BEFORE" "$OPP"
-lab_step before-deal-two-at-once - packages/api npx vitest run --reporter=verbose "$DEALS" -t "lets exactly one of two saves"
-lab_old "$BEFORE" "$CWD" "$CWR"
-lab_step before-competitor-address-put-back - packages/api npx vitest run --reporter=verbose "$WATCH" -t "never puts back an address"
-lab_old "$BEFORE" "$CWD" "$CWR"
-lab_step before-competitor-refusal - packages/api npx vitest run --reporter=verbose "$WATCH" -t "refuses, naming it"
-lab_old "$BEFORE" "$CWD" "$CWR"
-lab_step before-competitor-lock - packages/api npx vitest run --reporter=verbose "$WATCH" -t "judges what a change saw under the venue's lock"
-lab_old "$BEFORE" "$CWD" "$CWR"
-lab_step before-allow-check-lock - packages/api npx vitest run --reporter=verbose "$WATCH" -t "judges the weekly check under the venue's lock"
-lab_old "$BEFORE" "$CWD" "$CWR"
-lab_step before-allow-other-site - packages/api npx vitest run --reporter=verbose "$WATCH" -t "never allows the weekly check for a site a colleague put in"
-lab_old "$BEFORE" "$CWD" "$CWR"
-lab_step before-allow-named-site-lock - packages/api npx vitest run --reporter=verbose "$WATCH" -t "judges the site an allow names under the venue's lock"
-lab_old "$BEFORE" packages/api/src/services/client-search.ts packages/api/src/services/commercial-pipeline.ts
-lab_step before-archived-won - packages/api npx vitest run --reporter=verbose "$PROFILE" -t "knows a won deal as won once it is archived"
-lab_note "on the default branch these pass, as they should: a reason-only save made in turn, two fields saved in turn, and the weekly check allowed and cleared in turn"
-lab_old "$BEFORE" "$CWD" "$CWR"
-lab_step before-competitor-in-turn - packages/api npx vitest run --reporter=verbose "$WATCH" -t "keeps a colleague's price page"
-lab_old "$BEFORE" "$OPP"
-lab_step before-deal-two-fields - packages/api npx vitest run --reporter=verbose "$DEALS" -t "saves two people's changes to two different fields"
-lab_old "$BEFORE" "$CWD" "$CWR"
-lab_step before-allow-check-in-turn - packages/api npx vitest run --reporter=verbose "$WATCH" -t "never leaves the weekly check on"
+lab_note "the default branch's files (${BEFORE:0:9}) with the new cases: each must fail, at the case's own expectation"
+lab_old "$BEFORE" packages/web/src/stores/auth-store.ts packages/web/src/stores/toast-store.ts
+lab_step before-sign-out - packages/web npx vitest run --reporter=verbose "$SIGNOUT" -t "leaves no staying notice once the person signs out"
+lab_old "$BEFORE" packages/web/src/components/shared/ToastContainer.tsx
+lab_step before-dismiss-names - packages/web npx vitest run --reporter=verbose "$BOX" -t "names which notice each Dismiss takes away"
+lab_old "$BEFORE" packages/web/src/stores/auth-store.ts packages/web/src/stores/toast-store.ts
+lab_step before-failed-check-then-other-person - packages/web npx vitest run --reporter=verbose "$SIGNOUT" -t "leaves none when a different person is confirmed after a failed check"
