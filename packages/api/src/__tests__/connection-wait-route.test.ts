@@ -5,6 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createDbConnection } from "../db/client.js";
 import { registerErrorNormalizer } from "../middleware/error-normalizer.js";
 import { requireEditableConfig } from "../middleware/require-editable-config.js";
+import { decisionRoutes } from "../routes/decisions.js";
 
 // ---------------------------------------------------------------------------
 // A request that cannot have a database connection, answered at the route.
@@ -100,6 +101,33 @@ describe("a request that cannot have a database connection, at the route", () =>
     } finally {
       await within(app.close(), 5, "closing the app").catch(() => undefined);
       // Bounded: connections still being made keep the pool from finishing.
+      await within(connection.close(), 2, "closing the pool").catch(() => undefined);
+    }
+  }, 60_000);
+
+  it("a prepared decision carried out with no connection to be had is answered 503 with the words a screen shows, not as a change that failed, and nobody is told one request at a time", async () => {
+    const connection = createDbConnection(`postgresql://postgres:postgres@127.0.0.1:${String(port)}/venviewer_db_client_test`, {
+      connectionWaitMs: LIMIT_MS,
+      onConnectionWait: () => undefined,
+    });
+    const app = Fastify({ logger: false });
+    let reported = 0;
+    registerErrorNormalizer(app, { onServerError: () => { reported += 1; } });
+    await app.register(decisionRoutes, { db: connection.db, prefix: "/decisions" });
+    const admin = JSON.stringify({ id: "33333333-3333-4333-8333-333333333333", email: " ", role: "admin", platformRole: "none", venueId: null });
+    try {
+      await app.ready();
+      const response = await within(app.inject({
+        method: "POST",
+        url: "/decisions/22222222-2222-4222-8222-222222222222/decide",
+        payload: { optionId: "move", decisionDigest: "0".repeat(64) },
+        headers: { authorization: `Bearer ${admin}` },
+      }), (LIMIT_MS * 3) / 1000 + 5, "a decision with no connection to be had");
+      expect({ status: response.statusCode, body: response.json() })
+        .toEqual({ status: 503, body: { error: NO_CONNECTION_WORDS, code: "DB_UNREACHABLE" } });
+      expect(reported).toBe(0);
+    } finally {
+      await within(app.close(), 5, "closing the app").catch(() => undefined);
       await within(connection.close(), 2, "closing the pool").catch(() => undefined);
     }
   }, 60_000);
