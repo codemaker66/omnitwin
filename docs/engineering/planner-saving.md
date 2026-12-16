@@ -56,8 +56,9 @@ frozen as it hides). Nothing then guesses which stored piece is whose:
   that row (`packages/api/src/lib/placed-object-batch.ts` `ownIdentities`).
 - A newer copy that holds a row under a piece's identity holds that piece: it
   takes the row's id wherever an answer would give it (document, confirmed
-  copy, undo, selection, a held drag, words being typed, the live room, the
-  change record). One that does not hold it does not, and the piece goes again.
+  copy, undo, selection, a held drag, words being typed, the live room; the
+  change record's tail goes with the next save). One that does not hold it does
+  not, and the piece goes again.
   When the copy proves which unanswered save landed (it holds a piece minted on
   this page that only that save carried), it is read as that save's answer.
 - A row an unanswered save left out may be gone by it: brought back with Undo,

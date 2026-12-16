@@ -2826,7 +2826,8 @@ function withIdentities(objects: readonly EditorObject[], batch: readonly BatchO
  * Follows pieces to the ids they go by from now on, everywhere an answer
  * takes them besides the document and the undo timeline (the caller's): words
  * being typed for one (currentPieceId), the selection, a held gesture, this
- * page's identities, the live room and the change record.
+ * page's identities and the live room. The change record's unsent tail goes
+ * with the next save, or as the layout is left, as after any read.
  */
 function followRenames(renames: ReadonlyMap<string, string>, revision: number): void {
   if (renames.size === 0) return;
@@ -2843,7 +2844,6 @@ function followRenames(renames: ReadonlyMap<string, string>, revision: number): 
     activeHistoryGesture = { ...activeHistoryGesture, objectIds };
   }
   liveHooks?.onSaved(revision, renames);
-  if (usesSignedInRoutes(useEditorStore.getState(), useAuthStore.getState().isAuthenticated)) flushActionLogToServer(revision);
 }
 
 /**
