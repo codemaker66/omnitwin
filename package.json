@@ -55,6 +55,7 @@
     },
     "patchedDependencies": {
       "@react-three/drei@9.122.0": "patches/@react-three__drei@9.122.0.patch",
+      "drizzle-orm@0.45.2": "patches/drizzle-orm@0.45.2.patch",
       "three@0.186.0": "patches/three@0.186.0.patch"
     },
     "auditConfig": {
