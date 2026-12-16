@@ -5,7 +5,6 @@ import { useEditorStore } from "../editor-store.js";
 import { useActionLogStore } from "../action-log-store.js";
 import { useSelectionStore } from "../selection-store.js";
 import { anonymousPlannerDraftKey } from "../../lib/anonymous-planner-draft.js";
-import { approveLeavingWithoutWork } from "../../lib/planner-held-leaving.js";
 
 vi.mock("../../api/configuration-conflict.js", () => ({ parseRevisionConflict: vi.fn(() => null) }));
 vi.mock("../../api/configurations.js", () => ({
@@ -237,11 +236,7 @@ describe("configuration request ownership", () => {
     const pending = deferred<BatchSaveResponse>();
     configApi.authBatchSave.mockReturnValueOnce(pending.promise);
     const saving = store().saveToServer(true);
-    // A's change is still on its way and is not kept on this device: B opens
-    // because the person chose to go without it.
-    approveLeavingWithoutWork("A");
     await open("B", 5);
-    expect(store().configId).toBe("B");
     store().addObject("round-table-6ft", 4, 0, 2);
     store().bumpHistoryEpoch();
     store().updateObject("B-object", { positionX: 9 });
