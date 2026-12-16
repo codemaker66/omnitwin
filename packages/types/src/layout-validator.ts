@@ -578,14 +578,6 @@ function summarize(witnesses: readonly LayoutValidatorWitness[]): z.infer<typeof
   };
 }
 
-/** The context digest a run under this context records, without running it. */
-export function layoutValidatorContextDigest(contextInput: LayoutValidatorContext): string {
-  const context = LayoutValidatorContextSchema.parse(contextInput);
-  return sha256Hex(
-    `${LAYOUT_VALIDATOR_DOMAIN_PREFIX}context\n${stableCanonicalJson(context as CanonicalJsonValue)}`,
-  );
-}
-
 export function runLayoutValidator(
   snapshotInput: CanonicalLayoutSnapshotV0,
   contextInput: LayoutValidatorContext,
@@ -595,7 +587,9 @@ export function runLayoutValidator(
   );
   const context = LayoutValidatorContextSchema.parse(contextInput);
   const snapshotDigest = canonicalLayoutSnapshotDigest(snapshot);
-  const contextDigest = layoutValidatorContextDigest(context);
+  const contextDigest = sha256Hex(
+    `${LAYOUT_VALIDATOR_DOMAIN_PREFIX}context\n${stableCanonicalJson(context as CanonicalJsonValue)}`,
+  );
   const witnesses = [
     snapshotIdentityWitness(snapshot, context, snapshotDigest),
     containmentWitness(snapshot, context, snapshotDigest),
