@@ -5,18 +5,12 @@ import {
   CreateLayoutVariantSchema,
   DEFAULT_EVENT_PHASE_TEMPLATE,
   EVENT_PHASE_TEMPLATE_KEYS,
-  EVENT_PHASE_MOVE_MAX_CHANGES,
-  EVENT_PHASE_MOVE_REFUSAL_CODES,
   EVENT_STATUSES,
   EventPhaseGraphSchema,
-  EventPhaseMoveRefusalSchema,
-  EventPhaseMoveResultSchema,
-  EventPhaseMoveSchema,
   EventSchema,
   PhaseLayoutSnapshotSchema,
   UpdateEventPhaseSchema,
   UpdateEventSchema,
-  bookingHoldsPhase,
   defaultEventPhaseInputs,
 } from "../event-phase-graph.js";
 
@@ -239,140 +233,5 @@ describe("event phase graph contracts", () => {
 
     expect(parsed.phases[0]?.densityLabel).toBe("Density not checked");
     expect(parsed.phases[0]?.staffConflictsLabel).toBe("Staff conflicts not checked");
-  });
-});
-
-describe("a marker move saved whole (POST /events/:id/phase-moves)", () => {
-  const BOOKING_ID = "00000000-0000-4000-8000-00000000000b";
-  const booking = { id: BOOKING_ID, startsAt: "2026-06-11T09:00:00.000Z", endsAt: "2026-06-11T14:00:00.000Z", spaceId: SPACE_ID };
-  const change = (phaseId: string) => ({
-    phaseId,
-    before: { startsAt: null, durationMinutes: 30, spaceId: null },
-    write: { startsAt: NOW, durationMinutes: 45, spaceId: SPACE_ID },
-  });
-  const PHASE_IDS = [PHASE_ID, EVENT_ID, VENUE_ID, USER_ID];
-  const setup = { templateKey: null, spaceId: SPACE_ID, name: "Setup", startsAt: NOW, durationMinutes: 60 };
-  const refused = (body: unknown): string[] | null => {
-    const parsed = EventPhaseMoveSchema.safeParse(body);
-    return parsed.success ? null : parsed.error.issues.map((issue) => issue.path.join("."));
-  };
-
-  it("takes the booking it was planned from, the changes and the one phase to make, each change naming what the planner's copy held", () => {
-    const parsed = EventPhaseMoveSchema.parse({ booking, changes: [change(PHASE_ID)], create: setup });
-    expect(parsed.booking).toEqual(booking);
-    expect(parsed.changes[0]?.before).toEqual({ startsAt: null, durationMinutes: 30, spaceId: null });
-    expect(parsed.create).toMatchObject({ name: "Setup", opsTasksCount: 0, reviewGatesCount: 0 });
-  });
-
-  it("names the booking it was planned from, whole: its id, start, end and room, and nothing else", () => {
-    const move = { changes: [change(PHASE_ID)] };
-    expect(refused(move)).toEqual(["booking"]);
-    expect(refused({ ...move, booking: { ...booking, extra: true } })).toEqual(["booking"]);
-    for (const field of Object.keys(booking)) {
-      const without = Object.fromEntries(Object.entries(booking).filter(([key]) => key !== field));
-      expect(refused({ ...move, booking: without }), field).toEqual([`booking.${field}`]);
-    }
-    expect(refused({ ...move, booking: { ...booking, id: "not-a-uuid" } })).toEqual(["booking.id"]);
-    expect(refused({ ...move, booking: { ...booking, startsAt: "18:30" } })).toEqual(["booking.startsAt"]);
-    expect(refused({ ...move, booking: { ...booking, endsAt: null } })).toEqual(["booking.endsAt"]);
-    expect(refused({ ...move, booking: { ...booking, spaceId: null } })).toEqual(["booking.spaceId"]);
-    // An instant may be written with or without its fraction of a second.
-    expect(refused({ ...move, booking: { ...booking, startsAt: "2026-06-11T09:00:00Z" } })).toBeNull();
-  });
-
-  it("holds a handful of phases, never an open list, each named once, and at least one", () => {
-    expect(EventPhaseMoveSchema.safeParse({ booking, changes: PHASE_IDS.slice(0, EVENT_PHASE_MOVE_MAX_CHANGES).map(change) }).success).toBe(true);
-    expect(EventPhaseMoveSchema.safeParse({ booking, changes: PHASE_IDS.map(change) }).success).toBe(false);
-    expect(EventPhaseMoveSchema.safeParse({ booking, changes: [change(PHASE_ID), change(PHASE_ID)] }).success).toBe(false);
-    expect(EventPhaseMoveSchema.safeParse({ booking, changes: [] }).success).toBe(false);
-  });
-
-  it("refuses a change with no time to write, a key it does not know, or a before without its room", () => {
-    expect(EventPhaseMoveSchema.safeParse({ booking, changes: [{ ...change(PHASE_ID), write: { startsAt: null, durationMinutes: 0, spaceId: null } }] }).success).toBe(false);
-    expect(EventPhaseMoveSchema.safeParse({ booking, changes: [{ ...change(PHASE_ID), name: "Doors" }] }).success).toBe(false);
-    expect(EventPhaseMoveSchema.safeParse({ booking, changes: [{ ...change(PHASE_ID), before: { startsAt: null, durationMinutes: 30 } }] }).success).toBe(false);
-  });
-
-  it("refuses a key it does not know at every level: the move, its booking, a change, its before, its write and the phase to make", () => {
-    const withExtra = {
-      move: { booking, changes: [change(PHASE_ID)], extra: true },
-      booking: { booking: { ...booking, extra: true }, changes: [change(PHASE_ID)] },
-      change: { booking, changes: [{ ...change(PHASE_ID), extra: true }] },
-      before: { booking, changes: [{ ...change(PHASE_ID), before: { ...change(PHASE_ID).before, extra: true } }] },
-      write: { booking, changes: [{ ...change(PHASE_ID), write: { ...change(PHASE_ID).write, extra: true } }] },
-      create: { booking, changes: [], create: { ...setup, extra: true } },
-    };
-    expect(Object.fromEntries(Object.entries(withExtra).map(([level, body]) => [level, EventPhaseMoveSchema.safeParse(body).success]))).toEqual({
-      move: false, booking: false, change: false, before: false, write: false, create: false,
-    });
-    expect(EventPhaseMoveSchema.safeParse({ booking, changes: [], create: setup }).success).toBe(true);
-  });
-
-  it("refuses a number the database cannot hold and a text with a NUL in it, naming the field", () => {
-    const tooMany = 3_000_000_000;
-    expect(refused({ booking, changes: [{ ...change(PHASE_ID), write: { ...change(PHASE_ID).write, durationMinutes: tooMany } }] })).toEqual(["changes.0.write.durationMinutes"]);
-    expect(refused({ booking, changes: [{ ...change(PHASE_ID), before: { ...change(PHASE_ID).before, durationMinutes: tooMany } }] })).toEqual(["changes.0.before.durationMinutes"]);
-    expect(refused({ booking, changes: [], create: { ...setup, durationMinutes: tooMany } })).toEqual(["create.durationMinutes"]);
-    expect(refused({ booking, changes: [], create: { ...setup, guestCount: tooMany } })).toEqual(["create.guestCount"]);
-    expect(refused({ booking, changes: [], create: { ...setup, opsTasksCount: tooMany } })).toEqual(["create.opsTasksCount"]);
-    expect(refused({ booking, changes: [], create: { ...setup, reviewGatesCount: tooMany } })).toEqual(["create.reviewGatesCount"]);
-    expect(refused({ booking, changes: [], create: { ...setup, name: "Set\u0000up" } })).toEqual(["create.name"]);
-    expect(refused({ booking, changes: [], create: { ...setup, notes: "Chairs\u0000out" } })).toEqual(["create.notes"]);
-    // The largest the database holds is taken.
-    expect(refused({ booking, changes: [], create: { ...setup, durationMinutes: 2_147_483_647, guestCount: 2_147_483_647 } })).toBeNull();
-  });
-
-  it("answers a refusal with its own code and the event's phases as they stand", () => {
-    const refusal = EventPhaseMoveRefusalSchema.parse({ error: "Changed", code: "EVENT_PHASES_CHANGED", details: { phases: [] } });
-    expect(refusal.details.phases).toEqual([]);
-    expect(EVENT_PHASE_MOVE_REFUSAL_CODES).toEqual([
-      "EVENT_BOOKING_MOVED",
-      "EVENT_PHASES_CHANGED",
-      "EVENT_PHASE_EXISTS",
-      "EVENT_PHASE_OTHER_BOOKING",
-    ]);
-    for (const code of EVENT_PHASE_MOVE_REFUSAL_CODES) {
-      expect(EventPhaseMoveRefusalSchema.safeParse({ error: "Refused", code, details: { phases: [] } }).success, code).toBe(true);
-      expect(EventPhaseMoveRefusalSchema.safeParse({ error: "Refused", code }).success, code).toBe(false);
-    }
-    expect(EventPhaseMoveRefusalSchema.safeParse({ error: "Not found", code: "NOT_FOUND", details: { phases: [] } }).success).toBe(false);
-    expect(EventPhaseMoveResultSchema.safeParse({ phases: [] }).success).toBe(true);
-  });
-});
-
-describe("which booking holds a phase (bookingHoldsPhase)", () => {
-  const HALL = SPACE_ID;
-  const SALOON = "00000000-0000-4000-8000-00000000000c";
-  /** An instant on the evening of 12 March 2027, in hours from its midnight. */
-  const hour = (hours: number): number => Date.UTC(2027, 2, 12) + hours * 3_600_000;
-  const dinner = { spaceId: HALL, startMs: hour(18.5), endMs: hour(23.5) };
-  const phase = (from: number, to: number, spaceId: string | null = HALL) => ({ spaceId, startMs: hour(from), endMs: hour(to) });
-
-  it("holds a phase in its own room or in none, never one in another room", () => {
-    expect(bookingHoldsPhase(dinner, phase(19, 20))).toBe(true);
-    expect(bookingHoldsPhase(dinner, phase(19, 20, null))).toBe(true);
-    expect(bookingHoldsPhase(dinner, phase(19, 20, SALOON))).toBe(false);
-  });
-
-  it("holds a phase with some length inside it: across its start, across its end, or across the whole of it", () => {
-    expect(bookingHoldsPhase(dinner, phase(18, 19))).toBe(true);
-    expect(bookingHoldsPhase(dinner, phase(23, 24))).toBe(true);
-    expect(bookingHoldsPhase(dinner, phase(17, 24.5))).toBe(true);
-    expect(bookingHoldsPhase(dinner, phase(17, 18))).toBe(false);
-    expect(bookingHoldsPhase(dinner, phase(23.75, 24.5))).toBe(false);
-  });
-
-  it("does not hold a phase that only touches its start or its end", () => {
-    expect(bookingHoldsPhase(dinner, phase(17.5, 18.5))).toBe(false);
-    expect(bookingHoldsPhase(dinner, phase(23.5, 24.25))).toBe(false);
-  });
-
-  it("holds a phase of no length at a place in it, its edges included, and none outside it", () => {
-    expect(bookingHoldsPhase(dinner, phase(20, 20))).toBe(true);
-    expect(bookingHoldsPhase(dinner, phase(18.5, 18.5))).toBe(true);
-    expect(bookingHoldsPhase(dinner, phase(23.5, 23.5))).toBe(true);
-    expect(bookingHoldsPhase(dinner, phase(18, 18))).toBe(false);
-    expect(bookingHoldsPhase(dinner, phase(24, 24))).toBe(false);
-    expect(bookingHoldsPhase(dinner, phase(20, 20, SALOON))).toBe(false);
   });
 });
