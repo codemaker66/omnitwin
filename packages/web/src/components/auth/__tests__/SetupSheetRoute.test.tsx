@@ -96,7 +96,7 @@ describe("the setup sheet's address", () => {
     expect(lost).toEqual([]);
   });
 
-  it.each(USER_ROLES.filter((role) => ADMISSION[role].now))("opens the sheet for %s", async (role) => {
+  it.each([...USER_ROLES].filter((role) => ADMISSION[role].now))("opens the sheet for %s", async (role) => {
     seed(role);
     const memoryRouter = show(SHEET);
     expect(await screen.findByText("Setup sheet page")).toBeTruthy();
@@ -105,7 +105,7 @@ describe("the setup sheet's address", () => {
     expect(`${memoryRouter.state.location.pathname}${memoryRouter.state.location.search}`).toBe(SHEET);
   });
 
-  it.each(USER_ROLES.filter((role) => !ADMISSION[role].now))("refuses %s before the sheet mounts", async (role) => {
+  it.each([...USER_ROLES].filter((role) => !ADMISSION[role].now))("refuses %s before the sheet mounts", async (role) => {
     seed(role);
     show(SHEET);
     expect((await screen.findByRole("alert")).textContent).toContain("Access needed");
