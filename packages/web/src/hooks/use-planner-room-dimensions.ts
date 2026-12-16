@@ -66,5 +66,9 @@ export function usePlannerRoomDimensions(): SpaceDimensions {
     useDoorClearSpaceStore.getState().setRecordedRoom(grandHall ? TRADES_HALL_ROOMS[0].slug : null);
   }, [grandHall]);
 
+  // Last, once the size and the doors above are this room's: what is worked out from them can now be trusted to be.
+  const roomId = space?.id ?? null;
+  useEffect(() => { useRoomDimensionsStore.getState().setRoomId(roomId); }, [roomId]);
+
   return dimensions;
 }
