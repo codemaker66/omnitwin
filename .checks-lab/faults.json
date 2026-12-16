@@ -71,8 +71,8 @@
  },
  "waiting-is-not-said": {
   "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
-  "from": "{closing === \"saving\" ? \"Closing once this is saved.\" : \"\"}",
-  "to": "{\"\"}"
+  "from": "role=\"status\">{closing === \"saving\" ? CLOSING_ONCE_SAVED : \"\"}</p>",
+  "to": "role=\"status\">{\"\"}</p>"
  },
  "waits-for-ever": {
   "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
@@ -86,18 +86,43 @@
  },
  "older-read-taken-for-an-edit": {
   "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
-  "from": "          if (serverStateRef.current === before) serverStateRef.current = payload;",
-  "to": "          serverStateRef.current = payload;"
- },
- "question-left-for-another-layout": {
-  "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
-  "from": "    setClosing(null);\n    setFilledIn(null);\n    setMemory(MEMORY_OFF);",
-  "to": "    setFilledIn(null);\n    setMemory(MEMORY_OFF);"
+  "from": "          if (serverStateRef.current === before) {\n            serverStateRef.current = payload;",
+  "to": "          {\n            serverStateRef.current = payload;"
  },
  "typing-does-not-answer": {
   "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
-  "from": "  useEffect(() => { setClosing((now) => (now === \"asking\" ? null : now)); }, [state, memory]);\n",
+  "from": "  useEffect(() => { setClosing(null); }, [state]);\n",
   "to": ""
+ },
+ "waiting-close-goes-on-under-typing": {
+  "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
+  "from": "  useEffect(() => { setClosing(null); }, [state]);\n",
+  "to": "  useEffect(() => { setClosing((now) => (now === \"asking\" ? null : now)); }, [state]);\n"
+ },
+ "question-undone-by-the-save-itself": {
+  "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
+  "from": "  useEffect(() => { setClosing(null); }, [state]);\n",
+  "to": "  useEffect(() => { setClosing((now) => (now === \"asking\" ? null : now)); }, [state, memory]);\n"
+ },
+ "box-ticked-under-a-waiting-close": {
+  "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
+  "from": "    setClosing(null);\n    setMemory((m) => ({ ...m, ticked }));",
+  "to": "    setMemory((m) => ({ ...m, ticked }));"
+ },
+ "remembering-waited-for-for-ever": {
+  "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
+  "from": "await inTime(rememberDietaryNote(savedConfigId));",
+  "to": "await rememberDietaryNote(savedConfigId);"
+ },
+ "no-answer-said-as-a-refusal": {
+  "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
+  "from": "      const was = reason === NO_ANSWER ? \"may not have been\" : \"was not\";",
+  "to": "      const was = \"was not\";"
+ },
+ "older-read-called-saved": {
+  "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
+  "from": "            serverStateRef.current = payload;\n            setSavedAt(new Date());\n          }",
+  "to": "            serverStateRef.current = payload;\n          }\n          setSavedAt(new Date());"
  },
  "keyboard-left-where-it-was": {
   "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",

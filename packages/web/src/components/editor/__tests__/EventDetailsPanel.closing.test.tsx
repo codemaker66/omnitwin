@@ -294,6 +294,26 @@ describe("closing Event details with changes not saved (T-881)", () => {
     expect(onClose).not.toHaveBeenCalled();
   });
 
+  // Found in review: the question took the keyboard mid-word, and the next space saved half a sentence and closed.
+  it("is called off by going on with the words while it waits: the save lands, and neither the sheet nor the keyboard goes", async () => {
+    const save = holdTheSave();
+    const { onClose, text } = await openAndType();
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => { expect(patchMock).toHaveBeenCalledTimes(1); });
+    pressClose();
+    expect(within(footer()).getByRole("status").textContent).toBe("Closing once this is saved.");
+
+    text.focus();
+    fireEvent.change(text, { target: { value: "Piper arrives at 18:40 by the side d" } });
+    expect(within(footer()).getByRole("status").textContent).toBe("");
+    await save.land();
+
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(document.activeElement).toBe(text);
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.getByText("Unsaved changes")).toBeTruthy();
+  });
+
   it("stays open and says so when the save it was waiting for fails", async () => {
     const save = holdTheSave();
     const { onClose } = await openAndType();
@@ -322,7 +342,7 @@ describe("closing Event details with changes not saved (T-881)", () => {
     await act(async () => { await vi.advanceTimersByTimeAsync(1_500); });
 
     expect(within(footer()).getByRole("alert").textContent).toBe("There was no answer in time. This may not be saved: check your connection, then save again.");
-    // Given up on, it cannot land later over what is saved next.
+    // Called off as well as given up on. A server that has it already may still store it, which is why it may not be saved.
     expect(sent?.aborted).toBe(true);
     expect(onClose).not.toHaveBeenCalled();
     pressClose();
@@ -348,6 +368,8 @@ describe("closing Event details with changes not saved (T-881)", () => {
     await save.land();
 
     expect(screen.queryByText("Unsaved changes")).toBeNull();
+    // Nor are the older words called saved.
+    expect(screen.queryByText(/^Saved at/u)).toBeNull();
     pressClose();
     expect(onClose).toHaveBeenCalledTimes(1);
     expect(patchMock).toHaveBeenCalledTimes(1);

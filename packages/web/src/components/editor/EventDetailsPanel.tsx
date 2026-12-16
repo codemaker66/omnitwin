@@ -122,8 +122,8 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
   const [filledIn, setFilledIn] = useState<EventInstructions | null>(null);
   const [savedAt, setSavedAt] = useState<Date | null>(null);
   // The blob the server held before the pending edits — set at hydration,
-  // advanced after each successful save. It is the action log's inverse
-  // (G4): reverting an event.details.update means PATCHing this back.
+  // advanced after each successful save made from it. It is the action log's
+  // inverse (G4): reverting an event.details.update means PATCHing this back.
   const serverStateRef = useRef<EventInstructions | null>(null);
   // The client's remembered allergy note ("ask once, then remember"). Off
   // unless the signed-in account is a client's and this is their own layout.
@@ -137,8 +137,6 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
   // metadata is a separate concern, independently versioned.
   useEffect(() => {
     if (!open || configId === null) return;
-    // The sheet starts afresh: no question or waiting close from before.
-    setClosing(null);
     setFilledIn(null);
     setMemory(MEMORY_OFF);
     if (isPublicPreview) {
@@ -262,8 +260,11 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
     if (error === null && !unsaved) onClose();
   }, [closing, saving, error, unsaved, onClose]);
 
-  // Going on with the words answers the question as well.
-  useEffect(() => { setClosing((now) => (now === "asking" ? null : now)); }, [state, memory]);
+  // Going on with the sheet calls the close off, whether it was asking or
+  // waiting: a question that came up mid-word would take the keyboard, and the
+  // next space would answer it. (setRememberTicked does the same for the box.)
+  // So does another layout's sheet taking this one's place.
+  useEffect(() => { setClosing(null); }, [state]);
 
   // The question has the keyboard while it stands, and gives it back to where
   // it was, unless the person has taken it somewhere else.
@@ -324,16 +325,14 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
       const reason = err instanceof Error ? err.message : "";
       const retry = !(err instanceof ApiError) || err.status === 0 || err.status >= 500;
       const next = retry ? " Save again to try once more." : "";
+      // With no answer, it may have gone through all the same.
+      const was = reason === NO_ANSWER ? "may not have been" : "was not";
+      const undone = step === "remember" ? `note ${was} remembered` : `remembered note ${was} removed`;
       // A save that wrote nothing to the layout (it passed `unwrittenNote`)
       // must not say the layout is saved: it may not even have been read.
-      if (unwrittenNote !== null) {
-        return step === "remember"
-          ? `The note was not remembered. ${reason}${next}`
-          : `The remembered note was not removed. ${reason}${next}`;
-      }
-      return step === "remember"
-        ? `Your layout is saved, but the note was not remembered. ${reason}${next}`
-        : `Your layout is saved, but the remembered note was not removed. ${reason}${next}`;
+      return unwrittenNote !== null
+        ? `The ${undone}. ${reason}${next}`
+        : `Your layout is saved, but the ${undone}. ${reason}${next}`;
     }
   };
 
@@ -361,7 +360,7 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
     setSaving(true);
     setError(null);
     // The sheet does not close over a save that has no answer, and no request
-    // has a time limit of its own: this save has one.
+    // has a time limit of its own: every save from this sheet has one.
     const limit = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
     const late = new Promise<never>((_resolve, reject) => {
@@ -381,10 +380,7 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
         // route element, no remount), so a PATCH for A can resolve after the
         // log has switched to B and serverStateRef holds B's hydration. That
         // continuation must not append to B's log (the record would be
-        // fabricated from B's data) nor clobber B's baseline. Same-config
-        // close/reopen races stay honest without a guard: re-hydration either
-        // refetches the pre-PATCH blob (the logged inverse is exactly that)
-        // or the post-PATCH blob (a later save compares against that).
+        // fabricated from B's data) nor clobber B's baseline.
         if (useEditorStore.getState().configId === configId) {
           logPlannerAction({
             intent: "event.details.update",
@@ -396,12 +392,15 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
           });
           // Only while the sheet still stands on what this save began from:
           // filled afresh meanwhile, it holds an older copy, which would then
-          // pass for an edit of the person's and be offered for saving.
-          if (serverStateRef.current === before) serverStateRef.current = payload;
+          // pass for an edit of the person's and be offered for saving. Nor is
+          // that copy what was saved.
+          if (serverStateRef.current === before) {
+            serverStateRef.current = payload;
+            setSavedAt(new Date());
+          }
           // The note is on this layout now, whether or not it came from memory.
           setMemory((m) => (m.prefilled ? { ...m, prefilled: false } : m));
         }
-        setSavedAt(new Date());
       }
       const memoryError = await applyMemoryStep(memoryStep, configId, changed ? null : payload.dietary?.otherAllergies ?? "", inTime);
       if (memoryError !== null) setError(memoryError);
@@ -520,6 +519,7 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
     setMemory((m) => ({ ...m, prefilled: false }));
   };
   const setRememberTicked = (ticked: boolean): void => {
+    setClosing(null);
     setMemory((m) => ({ ...m, ticked }));
   };
   const memoryControl = (
@@ -677,9 +677,6 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
         background: "rgba(0,0,0,0.6)",
         display: "flex", alignItems: "flex-start", justifyContent: "center",
         overflowY: "auto",
-        // A field reached with Tab stops clear of the footer, which stays in view. The question is in that footer:
-        // taking the keyboard there scrolls nothing, so the words it is about stay where they were.
-        scrollPaddingBottom: closing === "asking" ? 0 : 96,
       }}
       onClick={() => { if (!unsaved) onClose(); }}
     >
@@ -689,6 +686,9 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
         style={{
           width: 640, maxWidth: "calc(100% - 32px)",
           marginTop: 40, marginBottom: 40,
+          // The middle scrolls, between a header and a footer that stay in view and cover nothing. In a window too
+          // short for that (a phone on its side, or zoomed far in), the sheet keeps its height and scrolls whole.
+          display: "flex", flexDirection: "column", maxHeight: "max(calc(100dvh - 80px), 420px)",
           background: CARD_BG,
           border: `1px solid ${BORDER}`, borderRadius: 12,
           color: "#ddd", fontFamily: "Inter, ui-sans-serif, system-ui, sans-serif",
@@ -714,7 +714,10 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
           </button>
         </header>
 
-        <div style={{ padding: 18, display: "flex", flexDirection: "column", gap: 18 }}>
+        <div style={{
+          flex: "1 1 auto", minHeight: 0, overflowY: "auto", overscrollBehavior: "contain",
+          padding: 18, display: "flex", flexDirection: "column", gap: 18,
+        }}>
           {signInRequired && (
             <div role="status" style={{
               fontSize: 12, color: GOLD,
@@ -925,12 +928,13 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
           )}
         </div>
 
-        {/* The footer stays in view however long the sheet is: what it asks, and why a save was refused, are said
-            where the person is, and Save is always in reach. */}
+        {/* What the footer asks, and why a save was refused, are said where the person is, and Save is always in reach. */}
         <footer style={{
-          position: "sticky", bottom: 0, display: "flex", flexDirection: "column", gap: 12,
+          display: "flex", flexDirection: "column", gap: 12,
           padding: 18, borderTop: `1px solid ${BORDER}`, borderRadius: "0 0 12px 12px", background: "#17171a",
         }}>
+          {/* In the page before it has anything to say: a region that arrives already holding its words is not reliably announced. */}
+          <p className="vv-sr-only" role="status">{closing === "saving" ? CLOSING_ONCE_SAVED : ""}</p>
           {error !== null && (
             <div role="alert" style={{ fontSize: 12, color: "#ef4444", background: "rgba(239,68,68,0.1)", padding: 10, borderRadius: 6 }}>
               {error}
@@ -946,11 +950,12 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
             />
           ) : (
             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
-              <div style={{ fontSize: 11, color: TEXT_SEC }}>
-                <span role="status">{closing === "saving" ? "Closing once this is saved." : ""}</span>
-                {closing === "saving" ? null : unsaved
-                  ? "Unsaved changes"
-                  : savedAt !== null ? `Saved at ${savedAt.toLocaleTimeString()}` : "No unsaved changes"}
+              <div style={{ fontSize: 11, color: TEXT_SEC }} aria-hidden={closing === "saving"}>
+                {closing === "saving"
+                  ? CLOSING_ONCE_SAVED
+                  : unsaved
+                    ? "Unsaved changes"
+                    : savedAt !== null ? `Saved at ${savedAt.toLocaleTimeString()}` : "No unsaved changes"}
               </div>
               <div style={{ display: "flex", gap: 8 }}>
                 <button
@@ -987,6 +992,7 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
 }
 
 const CONTACT_NEEDS_A_NAME = "The day-of contact needs a name before this can be saved.";
+const CLOSING_ONCE_SAVED = "Closing once this is saved.";
 
 /** How long a save is waited for before the sheet says it has had no answer. */
 const SAVE_ANSWER_MS = 15_000;

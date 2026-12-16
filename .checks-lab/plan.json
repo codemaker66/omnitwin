@@ -45,7 +45,9 @@
     "against": "closing.txt",
     "workers": 4,
     "names": [
-     "typing-does-not-answer",
+     "remembering-waited-for-for-ever",
+     "no-answer-said-as-a-refusal",
+     "older-read-called-saved",
      "keyboard-left-where-it-was",
      "keyboard-taken-from-the-words",
      "keyboard-not-given-back",
@@ -90,7 +92,10 @@
      "waits-for-ever",
      "given-up-on-but-not-called-off",
      "older-read-taken-for-an-edit",
-     "question-left-for-another-layout"
+     "typing-does-not-answer",
+     "waiting-close-goes-on-under-typing",
+     "question-undone-by-the-save-itself",
+     "box-ticked-under-a-waiting-close"
     ]
    }
   },

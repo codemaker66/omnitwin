@@ -77,9 +77,9 @@ try {
     await page.waitForTimeout(500);
     const row = { way: name, asked: await asked(), sheetStillOpen: await shown() };
     if (row.asked) row.questionInTheWindow = await inTheWindow(question);
+    // Typed at the top of the sheet: are the words themselves still in view beside the question?
+    if (row.asked) row.wordsInTheWindow = await inTheWindow(words);
     if (row.asked && name === "Escape") {
-      // Typed at the top of the sheet, left with Escape: are the words themselves still in view beside the question?
-      row.wordsInTheWindow = await inTheWindow(words);
       await page.screenshot({ path: join(OUT, `${LABEL}-escape.png`) });
     }
     if (row.asked) {
@@ -97,7 +97,7 @@ try {
       }
       await page.keyboard.press("Escape");
       await page.waitForTimeout(300);
-      row.afterEscape = { asked: await asked(), sheetStillOpen: await shown(), words: await words.inputValue(), keyboardInTheWords: await words.evaluate((node) => document.activeElement === node) };
+      row.afterEscape = { asked: await asked(), sheetStillOpen: await shown(), words: await words.inputValue(), wordsInTheWindow: await inTheWindow(words), keyboardInTheWords: await words.evaluate((node) => document.activeElement === node) };
       await close();
       await page.waitForTimeout(300);
       await press(question.getByRole("button", { name: "Discard changes" }));
@@ -157,6 +157,21 @@ try {
     result.answers.push({ answer: "that save landed", sheetStillOpen: await shown(), savedOnTheServer: saved() });
     await openSheet();
     await words.fill(WORDS);
+
+    // A window as short as a laptop's at 200% zoom: the answer that has the keyboard must still be in view.
+    const size = page.viewportSize();
+    if (!run.touch) {
+      await page.setViewportSize({ width: Math.round(size.width / 2), height: Math.round(size.height / 2) });
+      await page.waitForTimeout(500);
+      await WAYS.Escape();
+      await page.waitForTimeout(400);
+      const first = question.getByRole("button", { name: "Save and close" });
+      result.answers.push({ answer: "asked in a window half as tall and wide", asked: await asked(), firstAnswerInTheWindow: (await asked()) && await inTheWindow(first), keyboardOnIt: (await asked()) && await first.evaluate((node) => document.activeElement === node) });
+      await page.screenshot({ path: join(OUT, `${LABEL}-short.png`) });
+      await page.keyboard.press("Escape");
+      await page.setViewportSize(size);
+      await page.waitForTimeout(400);
+    }
 
     // The browser's own question when the page itself goes.
     await page.evaluate(() => { window.__left = false; });
