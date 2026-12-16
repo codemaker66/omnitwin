@@ -57,6 +57,18 @@ describe("the 2D status bar's Ask link", () => {
     const paper = declaredColour(bar.getAttribute("style"), "background");
     expect(contrast(ink, paper), `${ink.join(",")} on ${paper.join(",")}`).toBeGreaterThanOrEqual(4.5);
   });
+
+  it("sets the sentence shown instead, where there is no address to ask, at 4.5:1 or more too", () => {
+    venue.status = "other";
+    const { container } = render(<BlueprintPage source="editor-store" />);
+    const bar = container.querySelector(".bp-status-bar");
+    if (!(bar instanceof HTMLElement)) throw new Error("expected the 2D view's status bar");
+    expect(within(bar).queryByRole("link", { name: "Ask the events team" })).toBeNull();
+    const fallback = within(bar).getByText("Ask the venue's events team when you send your enquiry.");
+    const ink = declaredColour(fallback.getAttribute("style"), "color");
+    const paper = declaredColour(bar.getAttribute("style"), "background");
+    expect(contrast(ink, paper), `${ink.join(",")} on ${paper.join(",")}`).toBeGreaterThanOrEqual(4.5);
+  });
 });
 
 /** The first colour declared for `property` in an inline style, as written there (#rrggbb or rgb()). */
