@@ -324,7 +324,7 @@ describe.skipIf(target === undefined)("window proposals on migrated PostgreSQL",
   it("moves the event's phases with a proposal moved whole, and none with a change of its length but its Setup's start", async () => {
     const f = await fixture();
     granted(await propose(f, f.client, "18:00", "23:00"));
-    // The event's Setup from the hire's start until the doors at 20:00, and its speeches at 21:00.
+    // The event's Setup from the hire's start until 20:00, and its speeches at 21:00.
     const [setup, speeches] = await db.insert(schema.eventPhases).values([
       { eventId: f.eventId, spaceId: f.roomId, templateKey: null, name: "Setup", sortOrder: 0, startsAt: new Date(at("18:00")), durationMinutes: 120 },
       { eventId: f.eventId, spaceId: f.roomId, templateKey: null, name: "Speeches", sortOrder: 1, startsAt: new Date(at("21:00")), durationMinutes: 30 },
@@ -338,7 +338,7 @@ describe.skipIf(target === undefined)("window proposals on migrated PostgreSQL",
         return [row?.startsAt?.toISOString(), row?.durationMinutes];
       });
     };
-    // An hour earlier start, same end: the Setup opens at 17:00 and still ends at the doors; the speeches stay.
+    // An hour earlier start, same end: the Setup opens at 17:00 and still ends at 20:00; the speeches stay.
     granted(await propose(f, f.client, "17:00", "23:00"));
     expect(await where()).toEqual([[at("17:00"), 180], [at("21:00"), 30]]);
     // Back as it was.

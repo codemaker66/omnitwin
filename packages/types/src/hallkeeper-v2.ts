@@ -137,11 +137,12 @@ export type Phase = z.infer<typeof PhaseSchema>;
 
 export const TimingSchema = z.object({
   /**
-   * ISO-8601 datetime guests come in: the event's doors in the room when the
-   * planner saved them inside the Diary booking (hireDoors in sheet-brief.ts),
-   * otherwise the booking's own start. The owner ruled on 5 December 2026
-   * that a booking's start is the hire window, set-up included; a booking
-   * with no saved doors keeps the reading every sheet had before.
+   * ISO-8601 datetime guests come in: the start of the event's doors phase
+   * (its arrival) in the room when it lies inside the Diary booking (hireDoors
+   * in sheet-brief.ts), otherwise the booking's own start. The owner ruled on
+   * 5 December 2026 that a booking's start is the hire window, set-up
+   * included; a booking with no doors phase keeps the reading every sheet had
+   * before.
    */
   eventStart: z.iso.datetime(),
   /**

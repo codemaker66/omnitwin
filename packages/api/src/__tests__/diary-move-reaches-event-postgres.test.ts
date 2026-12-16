@@ -146,7 +146,7 @@ describe.skipIf(target === undefined)("a Diary move reaches its event, on the mi
   }
 
   it("leaves the phases where they are when the booking's start edge moves, the Setup keeping its end, both ways and back", async () => {
-    // A wedding hired 09:00 to 01:00, its Setup from 09:00 to 13:00 (the doors), its ceremony at 13:00, a delivery at 07:00.
+    // A wedding hired 09:00 to 01:00, its Setup from 09:00 to 13:00, its ceremony at 13:00, a delivery at 07:00.
     const f = await venueWithInk(at("2026-11-21T09:00:00.000Z"), at("2026-11-22T01:00:00.000Z"));
     const setup = await phase(f.eventId, "Setup", f.hallId, at("2026-11-21T09:00:00.000Z"), 240);
     const ceremony = await phase(f.eventId, "Ceremony & reception", f.hallId, at("2026-11-21T13:00:00.000Z"), 600);
@@ -162,7 +162,7 @@ describe.skipIf(target === undefined)("a Diary move reaches its event, on the mi
     expect((await updateBookingCore(db, f.actor, f.ink.id, { startsAt: "2026-11-21T09:00:00.000Z" })).ok).toBe(true);
     expect(await placed(setup)).toEqual(["2026-11-21T09:00:00.000Z", 240, f.hallId]);
     expect(await still()).toEqual(unmoved);
-    // An hour more: the Setup opens at 08:00, the doors stay at 13:00.
+    // An hour more: the Setup opens at 08:00 and still ends at 13:00.
     expect((await updateBookingCore(db, f.actor, f.ink.id, { startsAt: "2026-11-21T08:00:00.000Z" })).ok).toBe(true);
     expect(await placed(setup)).toEqual(["2026-11-21T08:00:00.000Z", 300, f.hallId]);
     expect(await still()).toEqual(unmoved);
@@ -178,7 +178,7 @@ describe.skipIf(target === undefined)("a Diary move reaches its event, on the mi
     const f = await venueWithInk(at("2026-11-28T09:00:00.000Z"), at("2026-11-29T01:00:00.000Z"));
     const setup = await phase(f.eventId, "Setup", f.hallId, at("2026-11-28T09:00:00.000Z"), 240);
     const ceremony = await phase(f.eventId, "Ceremony & reception", f.hallId, at("2026-11-28T13:00:00.000Z"), 600);
-    // The hire now starts after its own doors: the phases keep the planner's hours, and come back exactly.
+    // The hire now starts after its Setup ends: the phases keep the planner's hours, and come back exactly.
     expect((await updateBookingCore(db, f.actor, f.ink.id, { startsAt: "2026-11-28T14:00:00.000Z" })).ok).toBe(true);
     expect([await placed(setup), await placed(ceremony)]).toEqual([["2026-11-28T09:00:00.000Z", 240, f.hallId], ["2026-11-28T13:00:00.000Z", 600, f.hallId]]);
     expect((await updateBookingCore(db, f.actor, f.ink.id, { startsAt: "2026-11-28T09:00:00.000Z" })).ok).toBe(true);

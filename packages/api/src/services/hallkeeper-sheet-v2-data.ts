@@ -34,10 +34,11 @@ import type { SheetIssue } from "./sheet-paper-check.js";
 // nowhere else. We resolve which event(s) this configuration belongs to,
 // find the live booking that holds THIS room, and read the times from that
 // booking and its event's phases in the room. A booking's start is the hire
-// window, set-up included (the owner, 5 December 2026): when the planner
-// saved the event's doors inside it, `eventStart` is the doors and `setupBy`
-// opens at the hire's start or an earlier room phase (hireDoors in
-// @omnitwin/types). Without saved doors, `eventStart` is the booking's start
+// window, set-up included (the owner, 5 December 2026): when the event's
+// doors phase (its arrival) in the room starts inside it, `eventStart` is
+// that start and `setupBy` opens at the hire's start or an earlier room phase
+// (hireDoors in @omnitwin/types); the end of a Setup phase is never read as
+// the doors. Without doors, `eventStart` is the booking's start
 // and `setupBy` (a historical name: it is when the
 // setup window OPENS, never when the room must be ready; read the sheet's
 // times through sheetTimes() in @omnitwin/types) is the earliest scheduled
@@ -416,11 +417,12 @@ export function buildSheetApproval(
 
 /**
  * Pure "booked window + room phase + venue turnaround → Timing" step for a
- * booking WITHOUT saved doors (doorsTiming below is the step with them),
- * extracted so the arithmetic is unit-testable without a database.
+ * booking WITHOUT doors, no arrival phase of its event in the room inside it
+ * (doorsTiming below is the step with them), extracted so the arithmetic is
+ * unit-testable without a database.
  *
  * `eventStart` is the Diary booking's own start — never a default hour. With
- * no doors saved it is read as when guests come in, as the sheet read every
+ * no doors it is read as when guests come in, as the sheet read every
  * booking before the owner's ruling of 5 December 2026: a booking typed
  * before it may have been typed as the doors.
  *
@@ -479,11 +481,12 @@ export function deriveSheetTiming(
 }
 
 /**
- * The Timing of a booking whose doors the planner saved (hireDoors in
- * @omnitwin/types): guests come in at the doors, and the setup window opens
- * at the hire's start or at an earlier phase of the event in the room. No
- * changeover rule moves it before the hire: the booking already holds the
- * set-up. `bufferMinutes` is the real gap from the one to the other.
+ * The Timing of a booking with doors, an arrival phase of its event in the
+ * room starting inside it (hireDoors in @omnitwin/types): guests come in at
+ * the doors, and the setup window opens at the hire's start or at an earlier
+ * phase of the event in the room. No changeover rule moves it before the hire:
+ * the booking already holds the set-up. `bufferMinutes` is the real gap from
+ * the one to the other.
  */
 export function doorsTiming(doors: HireDoors): Timing {
   const guestsMs = Date.parse(doors.guestsIn);
@@ -501,7 +504,6 @@ export interface SheetRoomPhaseRow {
   readonly templateKey: string | null;
   readonly name: string;
   readonly startsAt: Date;
-  readonly durationMinutes: number;
 }
 
 /**
@@ -510,7 +512,8 @@ export interface SheetRoomPhaseRow {
  * time. Pure, so the rule is tested without a database; resolveTiming feeds
  * it the rows.
  *
- * The doors are the booking's own event's: a phase of another event linked to
+ * The doors are the start of the booking's own event's arrival phase inside
+ * the booking, and nothing else (hireDoors): a phase of another event linked to
  * the same layout never gives this booking its doors. Without doors the sheet
  * reads as it always has (deriveSheetTiming): the earliest phase of any
  * linked event in the room from a day before the booking up to its start,
@@ -526,12 +529,7 @@ export function bookingTiming(
   if (Number.isFinite(startMs) && Number.isFinite(endMs)) {
     const own = roomPhases
       .filter((phase) => phase.eventId === booking.eventId && Number.isFinite(phase.startsAt.getTime()))
-      .map((phase) => ({
-        templateKey: phase.templateKey,
-        name: phase.name,
-        startsAt: phase.startsAt.toISOString(),
-        endsAt: new Date(phase.startsAt.getTime() + phase.durationMinutes * 60_000).toISOString(),
-      }));
+      .map((phase) => ({ templateKey: phase.templateKey, name: phase.name, startsAt: phase.startsAt.toISOString() }));
     const doors = hireDoors({ startsAt: booking.startsAt.toISOString(), endsAt: booking.endsAt.toISOString() }, own);
     if (doors !== null) return doorsTiming(doors);
   }
@@ -673,7 +671,6 @@ export async function resolveTiming(
     templateKey: eventPhases.templateKey,
     name: eventPhases.name,
     startsAt: eventPhases.startsAt,
-    durationMinutes: eventPhases.durationMinutes,
   })
     .from(eventPhases)
     .where(and(

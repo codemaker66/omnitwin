@@ -14,6 +14,7 @@ import { updateBookingCore, type MutationActor } from "../services/booking-mutat
 import { defaultEventPhaseRows } from "../services/event-binding.js";
 import { generateSheetPdfV2 } from "../services/hallkeeper-pdf-v2.js";
 import { summarizeSheet } from "../lib/hallkeeper-summary.js";
+import { eventPhaseRoutes, eventRoutes } from "../routes/events.js";
 import { turnaroundRuleRoutes } from "../routes/turnaround-rules.js";
 import { pdfPages, plainSpaces } from "./helpers/pdf-text.js";
 
@@ -358,8 +359,10 @@ describe.skipIf(explicitUrl === undefined)("resolveTiming reads the right bookin
   /** The seed's wedding (Saturday 19 September 2026, BST): booked 09:00 to
    *  02:00, its Setup phase in the room from 09:00 for four hours, the
    *  ceremony and reception from 13:00, and the room's wedding changeover
-   *  time three hours. The sheet printed Setup from 06:00 and guests in 09:00. */
-  async function seedsWedding() {
+   *  time three hours. The sheet printed Setup from 06:00 and guests in 09:00.
+   *  The seed saves no doors phase; `doors` times one in the room at 13:00, as
+   *  a Doors move on the ribbon saves it. */
+  async function seedsWedding(doors: boolean) {
     const f = await seed();
     const [eventId] = f.eventIds;
     if (eventId === undefined) throw new Error("fixture");
@@ -368,18 +371,24 @@ describe.skipIf(explicitUrl === undefined)("resolveTiming reads the right bookin
     await addPhase({ eventId, roomId: f.roomId, name: "Setup", startsAt: "2026-09-19T08:00:00.000Z", minutes: 240 });
     await addPhase({ eventId, roomId: f.roomId, name: "Ceremony & reception", startsAt: "2026-09-19T12:00:00.000Z", minutes: 690 });
     await addPhase({ eventId, roomId: f.roomId, name: "Teardown", startsAt: "2026-09-19T23:30:00.000Z", minutes: 90 });
+    if (doors) await addPhase({ eventId, roomId: f.roomId, name: "Arrival", templateKey: "arrival", startsAt: "2026-09-19T12:00:00.000Z", minutes: 30 });
     return { ...f, eventId, bookingId, config: { id: f.configId, spaceId: f.roomId, venueId: f.venueId } };
   }
 
-  it("reads the seed's wedding as setup from 09:00 and guests in at 13:00, where its Setup phase ends", async () => {
-    const w = await seedsWedding();
+  it("reads the seed's wedding as before however long its Setup, and as setup from 09:00 and guests in at 13:00 once its doors phase is timed", async () => {
+    const seeded = await seedsWedding(false);
+    const asBefore = { eventStart: "2026-09-19T08:00:00.000Z", setupBy: "2026-09-19T05:00:00.000Z", bufferMinutes: 180 };
+    expect(await resolveTiming(db, seeded.config, seeded.eventId)).toEqual(asBefore);
+    expect(await resolveTiming(db, seeded.config)).toEqual(asBefore);
+
+    const w = await seedsWedding(true);
     const doors = { eventStart: "2026-09-19T12:00:00.000Z", setupBy: "2026-09-19T08:00:00.000Z", bufferMinutes: 240 };
     expect(await resolveTiming(db, w.config, w.eventId)).toEqual(doors);
     expect(await resolveTiming(db, w.config)).toEqual(doors);
   });
 
   it("keeps the seed's wedding's doors at 13:00 when the office moves only the hire's start, later or earlier", async () => {
-    const w = await seedsWedding();
+    const w = await seedsWedding(true);
     const actor: MutationActor = { id: w.userId, venueId: w.venueId, role: "admin", platformRole: "none" };
     // An hour less set-up: the hire starts at 10:00; guests still come in at 13:00.
     expect((await updateBookingCore(db, actor, w.bookingId, { startsAt: "2026-09-19T09:00:00.000Z" })).ok).toBe(true);
@@ -435,7 +444,7 @@ describe.skipIf(explicitUrl === undefined)("resolveTiming reads the right bookin
     expect(await resolveTiming(db, config, eventId)).toEqual(asBefore);
   });
 
-  it("reads the Setup a plain click on the ribbon saved as no doors, after the booking moves whole, its end changes and its start is pulled earlier", async () => {
+  it("reads the Setup a plain click on the ribbon saved as no doors, after the booking moves whole, its end changes and its start is pulled earlier, opening the Setup", async () => {
     const { venueId, roomId, configId, userId, eventIds } = await seed();
     const [eventId] = eventIds;
     if (eventId === undefined) throw new Error("fixture");
@@ -457,14 +466,71 @@ describe.skipIf(explicitUrl === undefined)("resolveTiming reads the right bookin
     expect((await updateBookingCore(db, actor, dinner, { endsAt: "2026-09-20T23:30:00.000Z" })).ok).toBe(true);
     expect(await resolveTiming(db, config, eventId))
       .toEqual({ eventStart: "2026-09-20T18:00:00.000Z", setupBy: "2026-09-20T16:30:00.000Z", bufferMinutes: 90 });
-    // The start pulled to 17:30 for set-up: an hour of Setup never grows, so it stays 19:00 to 20:00 and is no one's
-    // doors; the booking reads from its new start, as before, never guests in at 20:00.
+    // The start pulled to 17:30 for set-up: the Setup opens with the hire and keeps its end, 17:30 to 20:00, and is
+    // still no one's doors; the booking reads from its new start, as before, never guests in at 20:00.
     expect((await updateBookingCore(db, actor, dinner, { startsAt: "2026-09-20T16:30:00.000Z" })).ok).toBe(true);
     const [kept] = await db.select({ startsAt: schema.eventPhases.startsAt, durationMinutes: schema.eventPhases.durationMinutes })
       .from(schema.eventPhases).where(eq(schema.eventPhases.id, setup));
-    expect([kept?.startsAt?.toISOString(), kept?.durationMinutes]).toEqual(["2026-09-20T18:00:00.000Z", 60]);
+    expect([kept?.startsAt?.toISOString(), kept?.durationMinutes]).toEqual(["2026-09-20T16:30:00.000Z", 150]);
     expect(await resolveTiming(db, config, eventId))
       .toEqual({ eventStart: "2026-09-20T16:30:00.000Z", setupBy: "2026-09-20T15:00:00.000Z", bufferMinutes: 90 });
+  });
+
+  it("never prints the doors an hour late: a booking typed as the doors at 18:00, its start pulled to 15:00, then a marker let go on the ribbon", async () => {
+    const { venueId, roomId, configId, userId, eventIds } = await seed();
+    const [eventId] = eventIds;
+    if (eventId === undefined) throw new Error("fixture");
+    const config = { id: configId, spaceId: roomId, venueId };
+    const actor: MutationActor = { id: userId, venueId, role: "admin", platformRole: "none" };
+    // Every event the product makes has its eight default phases, untimed and in no room, its arrival among them.
+    await db.insert(schema.eventPhases).values(defaultEventPhaseRows(eventId));
+    await db.insert(schema.turnaroundRules).values({ venueId, spaceId: null, eventType: null, name: "House default", minutes: 90 });
+    // Typed as the doors: 18:00 to 23:00 (BST).
+    const dinner = await addBooking({ venueId, roomId, eventId, startsAt: "2026-09-19T17:00:00.000Z", endsAt: "2026-09-19T22:00:00.000Z" });
+
+    // The phase routes the When ribbon saves through, signed in as an admin of the venue in the API's test mode.
+    const server = Fastify();
+    await server.register(eventRoutes, { db, prefix: "/events" });
+    await server.register(eventPhaseRoutes, { db, prefix: "/event-phases" });
+    await server.ready();
+    const headers = { authorization: `Bearer ${JSON.stringify({ id: userId, email: "keeper", name: "Test keeper", role: "admin", venueId, platformRole: "none" })}` };
+    const makePhase = (payload: Record<string, unknown>) => server.inject({ method: "POST", url: `/events/${eventId}/phases`, headers, payload });
+    const arrivalAt = (startsAt: string) => makePhase({ templateKey: "arrival", spaceId: roomId, name: "Arrival", startsAt, durationMinutes: 30 });
+    const setupNow = async (id: string): Promise<[string | undefined, number | undefined]> => {
+      const [row] = await db.select({ startsAt: schema.eventPhases.startsAt, durationMinutes: schema.eventPhases.durationMinutes })
+        .from(schema.eventPhases).where(eq(schema.eventPhases.id, id));
+      return [row?.startsAt?.toISOString(), row?.durationMinutes];
+    };
+    const guestsInAtTheStart = { eventStart: "2026-09-19T14:00:00.000Z", setupBy: "2026-09-19T12:30:00.000Z", bufferMinutes: 90 };
+    try {
+      // A plain click: the ribbon saves its own Setup, 18:00 to 19:00, then asks for an arrival at its default doors,
+      // 19:00, which is refused, as the event already has one. The sheet keeps the booking's start.
+      const made = await makePhase({ templateKey: null, spaceId: roomId, name: "Setup", startsAt: "2026-09-19T17:00:00.000Z", durationMinutes: 60 });
+      expect(made.statusCode).toBe(201);
+      const setup = (JSON.parse(made.body) as { data: { id: string } }).data.id;
+      expect((await arrivalAt("2026-09-19T18:00:00.000Z")).statusCode).toBe(409);
+      expect(await resolveTiming(db, config, eventId))
+        .toEqual({ eventStart: "2026-09-19T17:00:00.000Z", setupBy: "2026-09-19T15:30:00.000Z", bufferMinutes: 90 });
+
+      // The office pulls the start to 15:00 to take in the set-up: the Setup opens with the hire and still ends at 19:00,
+      // an hour after the guests come, and is not their doors. The sheet says the booking's start, 15:00.
+      expect((await updateBookingCore(db, actor, dinner, { startsAt: "2026-09-19T14:00:00.000Z" })).ok).toBe(true);
+      expect(await setupNow(setup)).toEqual(["2026-09-19T14:00:00.000Z", 240]);
+      expect(await resolveTiming(db, config, eventId)).toEqual(guestsInAtTheStart);
+
+      // A marker let go where it stands: the Setup already runs to the Doors the ribbon draws, so only the arrival is
+      // asked for, and refused again.
+      expect((await arrivalAt("2026-09-19T18:00:00.000Z")).statusCode).toBe(409);
+      expect(await resolveTiming(db, config, eventId)).toEqual(guestsInAtTheStart);
+      // Doors moved to 19:15 and let go: the Setup is written to 19:15, and the arrival refused again. Still 15:00.
+      const written = await server.inject({ method: "PATCH", url: `/event-phases/${setup}`, headers, payload: { name: "Setup", startsAt: "2026-09-19T14:00:00.000Z", durationMinutes: 255 } });
+      expect(written.statusCode).toBe(200);
+      expect((await arrivalAt("2026-09-19T18:15:00.000Z")).statusCode).toBe(409);
+      expect(await setupNow(setup)).toEqual(["2026-09-19T14:00:00.000Z", 255]);
+      expect(await resolveTiming(db, config, eventId)).toEqual(guestsInAtTheStart);
+    } finally {
+      await server.close();
+    }
   });
 
   it("gives each room of an event the doors of its own room", async () => {
@@ -479,10 +545,14 @@ describe.skipIf(explicitUrl === undefined)("resolveTiming reads the right bookin
 
     expect(await resolveTiming(db, hall, eventId))
       .toEqual({ eventStart: "2026-09-19T12:00:00.000Z", setupBy: "2026-09-19T08:00:00.000Z", bufferMinutes: 240 });
-    // The gallery has no doors of its own yet: its booking reads as before.
+    // The gallery has no doors of its own yet: its booking reads as before, its Setup's end included.
     expect(await resolveTiming(db, gallery.config, eventId))
       .toEqual({ eventStart: "2026-09-19T10:00:00.000Z", setupBy: null, bufferMinutes: null });
     await addPhase({ eventId, roomId: gallery.roomId, name: "Setup", startsAt: "2026-09-19T10:00:00.000Z", minutes: 150 });
+    expect(await resolveTiming(db, gallery.config, eventId))
+      .toEqual({ eventStart: "2026-09-19T10:00:00.000Z", setupBy: null, bufferMinutes: null });
+    // Its own doors phase, a key-less one named Arrival as the ribbon also reads, gives the gallery its doors.
+    await addPhase({ eventId, roomId: gallery.roomId, name: "Arrival", startsAt: "2026-09-19T12:30:00.000Z", minutes: 30 });
     expect(await resolveTiming(db, gallery.config, eventId))
       .toEqual({ eventStart: "2026-09-19T12:30:00.000Z", setupBy: "2026-09-19T10:00:00.000Z", bufferMinutes: 150 });
   });
@@ -523,7 +593,7 @@ describe.skipIf(explicitUrl === undefined)("resolveTiming reads the right bookin
   });
 
   it("opens the setup window at an earlier phase of the event in the room, within the day before the hire", async () => {
-    const w = await seedsWedding();
+    const w = await seedsWedding(true);
     await addPhase({ eventId: w.eventId, roomId: w.roomId, name: "Load in", startsAt: "2026-09-18T19:00:00.000Z", minutes: 60 });
     await addPhase({ eventId: w.eventId, roomId: w.roomId, name: "Deliveries", startsAt: "2026-09-18T07:00:00.000Z", minutes: 60 });
     expect(await resolveTiming(db, w.config, w.eventId))
@@ -531,7 +601,7 @@ describe.skipIf(explicitUrl === undefined)("resolveTiming reads the right bookin
   });
 
   it("prints the seed's wedding with the same three hours on the sheet, its day, the Day Board's line and the PDF", async () => {
-    const w = await seedsWedding();
+    const w = await seedsWedding(true);
     const assembled = await assembleSheetDataV2(db, w.configId, "https://venviewer.test", w.eventId);
     if (assembled === null) throw new Error("the wedding's sheet must assemble");
     const sheet = assembled.payload;

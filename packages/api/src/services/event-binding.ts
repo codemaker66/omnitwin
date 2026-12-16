@@ -1,5 +1,5 @@
 import { and, desc, eq, isNull, sql, type SQL } from "drizzle-orm";
-import { RIBBON_DEFAULT_SETUP_MINUTES, isRoomSetupPhase } from "@omnitwin/types";
+import { isRoomSetupPhase } from "@omnitwin/types";
 import { bookingMove, venueTimeZone, type BookingTimes } from "./supplier-arrivals.js";
 import {
   EVENT_BOUND_BOOKING_KINDS,
@@ -284,28 +284,30 @@ export interface CarriedPhase {
  * Phases follow a booking moved whole, by the rule its suppliers' arrivals
  * follow in the same change (bookingMove, services/supplier-arrivals.ts):
  * the part of the change both edges share, so a change of length moves none
- * of them, a move and a change of length made together move them by the move
- * alone, and a move across the night the clocks change keeps their place on
- * the clock. A room change takes them to the new room wherever they stand
- * (movePhasesWithBooking).
+ * of them, and a move and a change of length made together move them by the
+ * move alone. A booking through the night the clocks change, moved whole on
+ * the clock, moves them by its start's move: a phase before the change keeps
+ * its time on the clock, and one after it keeps its place beside the start,
+ * an hour off on the clock. A room change takes them to the new room wherever
+ * they stand (movePhasesWithBooking).
+ *
+ * The event's arrival is one of them, so a change of length leaves the doors
+ * the sheet reads (hireDoors in @omnitwin/types) where they are, except in two
+ * cases, where the arrival ends up outside the booking and the sheet reads the
+ * booking's start as guests in: a later start that passes the doors (later
+ * than the arrival saved), and an earlier end at or before them.
  *
  * One phase is the hire's own: the room's Setup (isRoomSetupPhase) that began
- * exactly at the booking's start and lasts more than an hour. When the start
- * moves by more than the move, it takes the new start and keeps its end, so
- * the setup still opens with the hire and its end, the doors, stays where it
- * was; a new start at its end leaves it no length. A new start past its end
- * leaves it where the move puts it: the office has moved the hire past the
- * doors, and the phase keeps the planner's hours.
- *
- * A Setup of an hour or less is never lengthened, so the When ribbon's own
- * default Setup can never grow into doors (the sheet reads none of an hour or
- * less: RIBBON_DEFAULT_SETUP_MINUTES in @omnitwin/types). The cost: a chosen
- * Setup that a later start shrinks to an hour or less (or to no length, at its
- * end) is not opened again when the start goes back; its end, the doors, is
- * kept. A change of a Setup that stays over an hour is undone exactly by its
- * reverse, unless the change set it on the hire's new start from elsewhere: it
- * is then the hire's own Setup by every mark it has, and opens with the hire.
- * The Diary writes whole minutes, so the length is whole minutes.
+ * exactly at the booking's start, whatever its length. When the start moves
+ * by more than the move, it takes the new start and keeps its end, so the
+ * set-up still opens with the hire and is never left before it; a new start
+ * at its end leaves it no length, and the start going back opens it again. A
+ * new start past its end leaves it where the move puts it: the office has
+ * moved the hire past it, and the phase keeps the planner's hours. Its end is
+ * never the sheet's doors. A change is undone exactly by its reverse, unless
+ * it set a Setup on the hire's new start from elsewhere: that Setup is then
+ * the hire's own by every mark it has, and opens with the hire. The Diary
+ * writes whole minutes, so the length is whole minutes.
  */
 export function carriedPhaseAfter(
   phase: CarriedPhase,
@@ -317,8 +319,7 @@ export function carriedPhaseAfter(
   const startMs = phase.startsAt.getTime() + move;
   const endMs = startMs + phase.durationMinutes * 60_000;
   const newStartMs = to.startsAt.getTime();
-  const hireSetup = isRoomSetupPhase(phase) && phase.durationMinutes > RIBBON_DEFAULT_SETUP_MINUTES
-    && phase.startsAt.getTime() === from.startsAt.getTime();
+  const hireSetup = isRoomSetupPhase(phase) && phase.startsAt.getTime() === from.startsAt.getTime();
   if (hireSetup && newStartMs !== startMs && newStartMs <= endMs) {
     return { startsAt: new Date(newStartMs), durationMinutes: Math.round((endMs - newStartMs) / 60_000) };
   }
