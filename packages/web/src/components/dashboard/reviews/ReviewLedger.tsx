@@ -1,6 +1,6 @@
 import { useId, useRef, useState, type KeyboardEvent, type ReactElement } from "react";
 import type { PendingReviewEntry } from "../../../api/configuration-reviews.js";
-import { eventDateParts, eventLead, spokenEventDate } from "../enquiries/enquiry-desk-format.js";
+import { eventDateParts, eventLead } from "../enquiries/enquiry-desk-format.js";
 import {
   eventCalendarDate, groupQueue, queueAge, queueDetails, reviewStage, stageLabel, stageTone, type ReviewStage,
 } from "./review-desk-format.js";
@@ -99,6 +99,13 @@ function QueueRow({ entry, selected, tabbable, nowMs, year, onOpen, onFocus }: Q
   const age = queueAge(entry, nowMs);
   // The reviewer's own wait is copper; a layout with its planner waits on them.
   const waitsOnVenue = stage === "to_start" || stage === "in_review";
+  const label = [
+    entry.name,
+    stage === null ? null : stageLabel(stage),
+    date === null ? "no event date yet" : `event ${date.full}${passed ? ", date has passed" : ""}`,
+    ...details,
+    age === null || stage === null ? null : `${STAGE_ENTERED[stage]} ${age}`,
+  ].filter((part): part is string => part !== null).join(", ");
 
   return (
     <button
@@ -107,21 +114,18 @@ function QueueRow({ entry, selected, tabbable, nowMs, year, onOpen, onFocus }: Q
       data-tone={stage === null ? "other" : stageTone(stage)}
       data-review-id={entry.id}
       aria-current={selected ? "true" : undefined}
+      aria-label={label}
       tabIndex={tabbable ? 0 : -1}
       onClick={() => { onOpen(entry); }}
       onFocus={() => { onFocus(entry.id); }}
     >
-      {/* Named by what a person would say to pick it out, in this order: the
-          layout, its facts, its stage and how long it has waited there ("To
-          start, submitted 30 minutes ago", the age said once), then the event's
-          whole date. The date tile, whose date is said in full, is for the eye. */}
       {date === null ? (
-        <span className="enq-date enq-date--open" aria-hidden="true" data-unspoken>
+        <span className="enq-date enq-date--open" aria-hidden="true">
           <span className="enq-date__weekday">Date</span>
           <span className="enq-date__day">TBC</span>
         </span>
       ) : (
-        <span className={`enq-date${passed ? " enq-date--past" : ""}`} aria-hidden="true" data-unspoken>
+        <span className={`enq-date${passed ? " enq-date--past" : ""}`} aria-hidden="true">
           <span className="enq-date__weekday">{date.weekday}</span>
           <span className="enq-date__day">{date.day}</span>
           <span className="enq-date__month">
@@ -129,18 +133,13 @@ function QueueRow({ entry, selected, tabbable, nowMs, year, onOpen, onFocus }: Q
           </span>
         </span>
       )}
-      <span className="enq-row__main">
+      <span className="enq-row__main" aria-hidden="true">
         <span className="enq-row__title">{entry.name}</span>
-        {" "}<span className="enq-row__meta">{details.join(" · ")}</span>
+        <span className="enq-row__meta">{details.join(" · ")}</span>
       </span>
-      <span className="enq-row__side">
-        {stage !== null && <>{" "}<ReviewStageChip stage={stage} /></>}
-        {age !== null && (stage === null
-          ? <>{" "}<span className={`enq-row__age${waitsOnVenue ? " rev-row__wait" : ""}`}>{age}</span></>
-          : <span className={`enq-row__age${waitsOnVenue ? " rev-row__wait" : ""}`} aria-hidden="true" data-unspoken>{age}</span>)}
-      </span>
-      <span className="vv-sr-only">
-        {age !== null && stage !== null ? `, ${STAGE_ENTERED[stage]} ${age}` : ""}, {spokenEventDate(calendarDate, nowMs)}
+      <span className="enq-row__side" aria-hidden="true">
+        {stage !== null && <ReviewStageChip stage={stage} />}
+        {age !== null && <span className={`enq-row__age${waitsOnVenue ? " rev-row__wait" : ""}`}>{age}</span>}
       </span>
     </button>
   );

@@ -7,16 +7,6 @@ import type { CalendarBookingEntry, CalendarEntry, CalendarResponse } from "@omn
 import { DiaryBoardPage } from "../DiaryBoardPage.js";
 import { useAuthStore } from "../../../stores/auth-store.js";
 import { welcomeStorageKey } from "../lib/welcome.js";
-import { describedBy } from "../../../test/control-names.js";
-
-/** A booking on the board (overview, agenda or timeline), found by the words
- *  its name starts with: the booking's own title first. `more` is looked for
- *  in its name, its description and the name of the square it stands in (the
- *  overview names each room-and-day square, so a booking there says neither). */
-function onBoard(first: RegExp, more?: RegExp): (name: string, element: Element) => boolean {
-  return (name, element) => element.id.startsWith("diary-block-") && first.test(name)
-    && (more === undefined || more.test(`${name} ${describedBy(element)} ${element.closest("[role='group']")?.getAttribute("aria-label") ?? ""}`));
-}
 
 // ---------------------------------------------------------------------------
 // Render contract for the Diary Board (T-493): lanes, blocks, conflict rail
@@ -283,7 +273,7 @@ describe("DiaryBoardPage", () => {
     moveBookingMock.mockReset().mockReturnValueOnce(first).mockReturnValueOnce(second);
     renderPage();
     fireEvent.click(screen.getByRole("button", { name: "Timeline" }));
-    const block = await screen.findByRole("button", { name: onBoard(/^MacLeod wedding\b/u, /Provisional/u) });
+    const block = await screen.findByRole("button", { name: /MacLeod wedding — Provisional/ });
     const move = (): void => {
       fireEvent.keyDown(block, { key: " " });
       fireEvent.keyDown(block, { key: "ArrowRight" });
@@ -306,7 +296,7 @@ describe("DiaryBoardPage", () => {
     moveBookingMock.mockReset().mockResolvedValueOnce({}).mockReturnValueOnce(response);
     renderPage();
     fireEvent.click(screen.getByRole("button", { name: "Timeline" }));
-    const block = await screen.findByRole("button", { name: onBoard(/^MacLeod wedding\b/u, /Provisional/u) });
+    const block = await screen.findByRole("button", { name: /MacLeod wedding — Provisional/ });
     fireEvent.keyDown(block, { key: " " });
     fireEvent.keyDown(block, { key: "ArrowRight" });
     fireEvent.keyDown(block, { key: " " });
@@ -464,7 +454,7 @@ describe("DiaryBoardPage", () => {
     moveBookingMock.mockResolvedValue({});
     renderPage();
     fireEvent.click(screen.getByRole("button", { name: "Timeline" }));
-    const block = await screen.findByRole("button", { name: onBoard(/^MacLeod wedding\b/u, /Provisional/u) });
+    const block = await screen.findByRole("button", { name: /MacLeod wedding — Provisional/ });
     fireEvent.keyDown(block, { key: " " }); // lift (Space; Enter opens the drawer)
     fireEvent.keyDown(block, { key: "ArrowRight" }); // +15 minutes
     fireEvent.keyDown(block, { key: " " }); // drop → commit
@@ -483,7 +473,7 @@ describe("DiaryBoardPage", () => {
     moveBookingMock.mockRejectedValue(new Error("boom"));
     renderPage();
     fireEvent.click(screen.getByRole("button", { name: "Timeline" }));
-    const block = await screen.findByRole("button", { name: onBoard(/^MacLeod wedding\b/u, /Provisional/u) });
+    const block = await screen.findByRole("button", { name: /MacLeod wedding — Provisional/ });
     fireEvent.keyDown(block, { key: " " });
     fireEvent.keyDown(block, { key: "ArrowRight" });
     fireEvent.keyDown(block, { key: " " });
@@ -492,7 +482,7 @@ describe("DiaryBoardPage", () => {
 
   it("Enter opens the booking drawer prefilled from the block (T-495)", async () => {
     renderPage();
-    const block = await screen.findByRole("button", { name: onBoard(/^MacLeod wedding\b/u, /Provisional/u) });
+    const block = await screen.findByRole("button", { name: /MacLeod wedding — Provisional/ });
     fireEvent.keyDown(block, { key: "Enter" });
     const drawer = await screen.findByRole("dialog", { name: "Booking details" });
     expect(drawer).toBeDefined();
@@ -517,8 +507,8 @@ describe("DiaryBoardPage", () => {
     renderPage();
     // The rest of the range is there, and so is the untitled booking, by
     // what can be read of it.
-    expect(await screen.findByRole("button", { name: onBoard(/^MacLeod wedding\b/u, /Provisional/u) })).toBeDefined();
-    const untitled = await screen.findByRole("button", { name: onBoard(/^[\s\d:–,]*Interest only\b/u, /Saloon/u) });
+    expect(await screen.findByRole("button", { name: /MacLeod wedding — Provisional/ })).toBeDefined();
+    const untitled = await screen.findByRole("button", { name: /^\s*— Interest only, .*Saloon/u });
     fireEvent.keyDown(untitled, { key: "Enter" });
     const drawer = await screen.findByRole("dialog", { name: "Booking details" });
     const title = within(drawer).getByLabelText("Title");
@@ -547,7 +537,7 @@ describe("DiaryBoardPage", () => {
   it("retargeting the drawer without closing starts a fresh form (review P1)", async () => {
     renderPage();
     // Open the edit drawer on the pencil…
-    const block = await screen.findByRole("button", { name: onBoard(/^MacLeod wedding\b/u, /Provisional/u) });
+    const block = await screen.findByRole("button", { name: /MacLeod wedding — Provisional/ });
     fireEvent.keyDown(block, { key: "Enter" });
     expect(await screen.findByDisplayValue("MacLeod wedding")).toBeDefined();
     // …then jump straight to "New booking" without closing. The create form
@@ -566,7 +556,7 @@ describe("DiaryBoardPage", () => {
         }),
     );
     renderPage();
-    const block = await screen.findByRole("button", { name: onBoard(/^MacLeod wedding\b/u, /Provisional/u) });
+    const block = await screen.findByRole("button", { name: /MacLeod wedding — Provisional/ });
     fireEvent.keyDown(block, { key: "Enter" });
     const title = await screen.findByDisplayValue("MacLeod wedding");
     fireEvent.change(title, { target: { value: "MacLeod ceilidh" } });
@@ -722,7 +712,7 @@ describe("DiaryBoardPage — the tray reads once (T-619)", () => {
   it("tells the live socket when the board's own read is in, so it says Live only then (hallkeeper-web-4)", async () => {
     getCalendarMock.mockImplementation(() => Promise.resolve(fixture()));
     renderPage();
-    await screen.findByRole("button", { name: onBoard(/^MacLeod wedding\b/u, /Provisional/u) });
+    await screen.findByRole("button", { name: /MacLeod wedding — Provisional/ });
     let answer: (value: CalendarResponse) => void = () => undefined;
     getCalendarMock.mockImplementation(() => new Promise<CalendarResponse>((resolve) => { answer = resolve; }));
 
@@ -741,7 +731,7 @@ describe("DiaryBoardPage — the tray reads once (T-619)", () => {
   it("reloads the tray after a drawer save", async () => {
     updateBookingMock.mockResolvedValue({ title: "MacLeod ceilidh" });
     renderPage();
-    const block = await screen.findByRole("button", { name: onBoard(/^MacLeod wedding\b/u, /Provisional/u) });
+    const block = await screen.findByRole("button", { name: /MacLeod wedding — Provisional/ });
     await waitFor(() => { expect(listEnquiriesMock).toHaveBeenCalledTimes(1); });
     fireEvent.keyDown(block, { key: "Enter" });
     fireEvent.change(await screen.findByDisplayValue("MacLeod wedding"), { target: { value: "MacLeod ceilidh" } });
@@ -1158,18 +1148,18 @@ describe("DiaryBoardPage — the board stays steady (roadmap N3)", () => {
     const next = later<CalendarResponse>();
     getCalendarMock.mockImplementation((_venue: string, from: string) => (from === NEXT_WEEK ? next.promise : Promise.resolve(fixture())));
     renderPage();
-    await screen.findByRole("button", { name: onBoard(/^Chamber dinner\b/u) });
+    await screen.findByRole("button", { name: /^Chamber dinner — / });
     fireEvent.click(screen.getByRole("button", { name: "Later" }));
 
     // The rooms and the new week's days stand, and the board says what it is doing.
     expect(screen.getByText("Grand Hall")).toBeDefined();
-    expect(screen.getByRole("button", { name: "Fri 25 Sept", description: "Open in Day view" })).toBeDefined();
+    expect(screen.getByRole("button", { name: "Open Fri 25 Sept in Day view" })).toBeDefined();
     expect(screen.getByText("Opening the week of Mon, 21 Sept 2026…")).toBeDefined();
     expect(screen.queryByText("Opening the diary…")).toBeNull();
     expect(screen.getByRole("region", { name: "Booking overview" }).getAttribute("aria-busy")).toBe("true");
     // Nothing is said about bookings not yet read: no counts, no "none", no
     // conflicts, and nowhere offered to put a new one.
-    expect(screen.queryByRole("button", { name: onBoard(/^Chamber dinner\b/u) })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Chamber dinner — / })).toBeNull();
     for (const count of document.querySelectorAll(".diary-overview-room small")) {
       expect(count.getAttribute("aria-hidden")).toBe("true");
     }
@@ -1179,7 +1169,7 @@ describe("DiaryBoardPage — the board stays steady (roadmap N3)", () => {
     expect(document.querySelector(".diary-overview-new")).toBeNull();
 
     await act(async () => { next.resolve(nextWeekFixture()); await next.promise; });
-    expect(await screen.findByRole("button", { name: onBoard(/^Chamber dinner\b/u, /Fri 25 Sept/u) })).toBeDefined();
+    expect(await screen.findByRole("button", { name: /^Chamber dinner — .*Fri 25 Sept/ })).toBeDefined();
     expect(screen.queryByText(/^Opening the week of/)).toBeNull();
     expect(screen.getByRole("region", { name: "Booking overview" }).getAttribute("aria-busy")).toBe("false");
     expect(screen.getByRole("region", { name: "Conflicts" })).toBeDefined();
@@ -1189,7 +1179,7 @@ describe("DiaryBoardPage — the board stays steady (roadmap N3)", () => {
     let now = Date.parse("2026-09-16T08:00:00.000Z");
     vi.spyOn(Date, "now").mockImplementation(() => now);
     renderPage();
-    await screen.findByRole("button", { name: onBoard(/^Chamber dinner\b/u) });
+    await screen.findByRole("button", { name: /^Chamber dinner — / });
     // This week's neighbours are read ahead first, so the failure below is the refresh's own.
     await waitFor(() => { expect(getCalendarMock).toHaveBeenCalledTimes(3); });
     now += 3 * 60_000;
@@ -1198,23 +1188,23 @@ describe("DiaryBoardPage — the board stays steady (roadmap N3)", () => {
 
     // Venue time: 08:00 UTC is 09:00 in Glasgow in September.
     const notice = await screen.findByText("Couldn't refresh at 09:03. Showing the Diary as it was at 09:00.");
-    expect(screen.getByRole("button", { name: onBoard(/^Chamber dinner\b/u) })).toBeDefined();
+    expect(screen.getByRole("button", { name: /^Chamber dinner — / })).toBeDefined();
     expect(screen.queryByText("The diary could not load.")).toBeNull();
 
     fireEvent.click(within(notice).getByRole("button", { name: "Try again" }));
     await waitFor(() => { expect(screen.queryByText(/^Couldn't refresh/u)).toBeNull(); });
-    expect(screen.getByRole("button", { name: onBoard(/^Chamber dinner\b/u) })).toBeDefined();
+    expect(screen.getByRole("button", { name: /^Chamber dinner — / })).toBeDefined();
   });
 
   it("opens a week already read ahead at once, and reads it again", async () => {
     getCalendarMock.mockImplementation((_venue: string, from: string) => Promise.resolve(from === NEXT_WEEK ? nextWeekFixture() : fixture()));
     renderPage();
-    await screen.findByRole("button", { name: onBoard(/^Chamber dinner\b/u) });
+    await screen.findByRole("button", { name: /^Chamber dinner — / });
     await waitFor(() => { expect(readsOf(NEXT_WEEK)).toBe(1); });
     await act(async () => { await new Promise((resolve) => { setTimeout(resolve, 0); }); });
 
     fireEvent.click(screen.getByRole("button", { name: "Later" }));
-    expect(screen.getByRole("button", { name: onBoard(/^Chamber dinner\b/u, /Fri 25 Sept/u) })).toBeDefined();
+    expect(screen.getByRole("button", { name: /^Chamber dinner — .*Fri 25 Sept/ })).toBeDefined();
     expect(screen.queryByText(/^Opening the week of/u)).toBeNull();
     await waitFor(() => { expect(readsOf(NEXT_WEEK)).toBe(2); });
   });
@@ -1223,7 +1213,7 @@ describe("DiaryBoardPage — the board stays steady (roadmap N3)", () => {
     getCalendarMock.mockImplementation((_venue: string, from: string) => (
       from === NEXT_WEEK ? Promise.reject(new Error("offline")) : Promise.resolve(fixture())));
     renderPage();
-    await screen.findByRole("button", { name: onBoard(/^Chamber dinner\b/u) });
+    await screen.findByRole("button", { name: /^Chamber dinner — / });
     fireEvent.click(screen.getByRole("button", { name: "Later" }));
 
     const alert = await screen.findByRole("alert");
@@ -1233,7 +1223,7 @@ describe("DiaryBoardPage — the board stays steady (roadmap N3)", () => {
 
     getCalendarMock.mockImplementation(() => Promise.resolve(nextWeekFixture()));
     fireEvent.click(within(alert).getByRole("button", { name: "Try again" }));
-    expect(await screen.findByRole("button", { name: onBoard(/^Chamber dinner\b/u, /Fri 25 Sept/u) })).toBeDefined();
+    expect(await screen.findByRole("button", { name: /^Chamber dinner — .*Fri 25 Sept/ })).toBeDefined();
   });
 });
 
@@ -1241,7 +1231,7 @@ describe("DiaryBoardPage — ending a booking asks first (roadmap N3)", () => {
   it("cannot cancel a confirmed booking without saying first who can then be confirmed", async () => {
     transitionBookingMock.mockResolvedValue({ booking: { title: "Chamber dinner" }, promotedToFirst: [] });
     renderPage();
-    fireEvent.click(await screen.findByRole("button", { name: onBoard(/^Chamber dinner\b/u) }));
+    fireEvent.click(await screen.findByRole("button", { name: /^Chamber dinner — / }));
     const drawer = await screen.findByRole("dialog", { name: "Booking details" });
     fireEvent.click(within(drawer).getByRole("button", { name: "Cancel the booking…" }));
     expect(transitionBookingMock).not.toHaveBeenCalled();
@@ -1355,7 +1345,7 @@ describe("DiaryBoardPage — a new hold's place on its ladder (roadmap N3)", () 
         <DiaryBoardPage />
       </MemoryRouter>,
     );
-    await screen.findByRole("button", { name: onBoard(/^MacLeod wedding\b/u) });
+    await screen.findByRole("button", { name: /^MacLeod wedding — / });
     fireEvent.click(screen.getByRole("button", { name: "New booking" }));
     const drawer = screen.getByRole("dialog", { name: "New booking" });
     // The Grand Hall's evening, where MacLeod wedding is 1st option.
@@ -1374,7 +1364,7 @@ describe("DiaryBoardPage — a new hold's place on its ladder (roadmap N3)", () 
 describe("DiaryBoardPage — the reduced toolbar (roadmap N3)", () => {
   it("keeps New booking beside the title, and what changes how the board is read in View", async () => {
     renderPage();
-    await screen.findByRole("button", { name: onBoard(/^Chamber dinner\b/u) });
+    await screen.findByRole("button", { name: /^Chamber dinner — / });
     const heading = screen.getByRole("heading", { level: 1, name: "The Diary" }).parentElement as HTMLElement;
     expect(within(heading).getByRole("button", { name: "New booking" }).getAttribute("aria-keyshortcuts")).toBe("N");
     expect(screen.getByRole("button", { name: "Earlier" }).getAttribute("title")).toBe("Earlier ([)");
@@ -1388,7 +1378,7 @@ describe("DiaryBoardPage — the reduced toolbar (roadmap N3)", () => {
 
   it("answers o, ? and n, and no letter reaches behind the guide", async () => {
     renderPage();
-    await screen.findByRole("button", { name: onBoard(/^Chamber dinner\b/u) });
+    await screen.findByRole("button", { name: /^Chamber dinner — / });
     fireEvent.keyDown(window, { key: "o" });
     expect(screen.getByRole("button", { name: "Timeline" }).getAttribute("aria-pressed")).toBe("true");
     fireEvent.keyDown(window, { key: "o" });
@@ -1427,7 +1417,7 @@ describe("DiaryBoardPage — Go to date (roadmap N3)", () => {
 
   it("goes to the week of a date as it was said, and answers per room", async () => {
     renderPage();
-    await screen.findByRole("button", { name: onBoard(/^Chamber dinner\b/u) });
+    await screen.findByRole("button", { name: /^Chamber dinner — / });
     fireEvent.keyDown(window, { key: "g" });
     const field = await screen.findByRole("textbox", { name: "Go to date" });
     await waitFor(() => { expect(document.activeElement).toBe(field); });
@@ -1477,14 +1467,14 @@ describe("DiaryBoardPage — Go to date (roadmap N3)", () => {
         <Address />
       </MemoryRouter>,
     );
-    await screen.findByRole("button", { name: onBoard(/^Chamber dinner\b/u) });
+    await screen.findByRole("button", { name: /^Chamber dinner — / });
     await waitFor(() => { expect(screen.getByTestId("diary-address").textContent).toBe("?view=week&date=2026-09-16"); });
     expect(screen.queryByRole("textbox", { name: "Go to date" })).toBeNull();
   });
 
   it("names what each room holds on a day the board has read", async () => {
     renderPage();
-    await screen.findByRole("button", { name: onBoard(/^Chamber dinner\b/u) });
+    await screen.findByRole("button", { name: /^Chamber dinner — / });
     fireEvent.click(screen.getByRole("button", { name: "Go to date" }));
     const field = await screen.findByRole("textbox", { name: "Go to date" });
     fireEvent.change(field, { target: { value: "18/09/2026" } });
@@ -1509,7 +1499,7 @@ describe("DiaryBoardPage — Go to date (roadmap N3)", () => {
         conflicts: { ...withoutTheDinner.conflicts, conflicts: [] },
       });
       renderPage();
-      await screen.findByRole("button", { name: onBoard(/^MacLeod wedding\b/u) });
+      await screen.findByRole("button", { name: /^MacLeod wedding — / });
       fireEvent.keyDown(window, { key: "g" });
       const field = await screen.findByRole("textbox", { name: "Go to date" });
       fireEvent.change(field, { target: { value: "Fri 18 Sept 2026" } });
@@ -1527,7 +1517,7 @@ describe("DiaryBoardPage — Go to date (roadmap N3)", () => {
 
   it("says when the words are not a date, and leaves the board where it is", async () => {
     renderPage();
-    await screen.findByRole("button", { name: onBoard(/^Chamber dinner\b/u) });
+    await screen.findByRole("button", { name: /^Chamber dinner — / });
     fireEvent.keyDown(window, { key: "g" });
     const field = await screen.findByRole("textbox", { name: "Go to date" });
     fireEvent.change(field, { target: { value: "next Thursday-ish" } });
@@ -1539,7 +1529,7 @@ describe("DiaryBoardPage — Go to date (roadmap N3)", () => {
 
   it("goes to the date, and says so when the weekday said with it is another", async () => {
     renderPage();
-    await screen.findByRole("button", { name: onBoard(/^Chamber dinner\b/u) });
+    await screen.findByRole("button", { name: /^Chamber dinner — / });
     fireEvent.keyDown(window, { key: "g" });
     const field = await screen.findByRole("textbox", { name: "Go to date" });
     fireEvent.change(field, { target: { value: "Fri 5 Jun 27" } });
@@ -1555,7 +1545,7 @@ describe("DiaryBoardPage — Go to date (roadmap N3)", () => {
 
   it("closes with Escape and gives focus back to its button", async () => {
     renderPage();
-    await screen.findByRole("button", { name: onBoard(/^Chamber dinner\b/u) });
+    await screen.findByRole("button", { name: /^Chamber dinner — / });
     fireEvent.click(screen.getByRole("button", { name: "Go to date" }));
     const field = await screen.findByRole("textbox", { name: "Go to date" });
     fireEvent.keyDown(field, { key: "Escape" });
@@ -1565,7 +1555,7 @@ describe("DiaryBoardPage — Go to date (roadmap N3)", () => {
 
   it("moves the range with [ and ]", async () => {
     renderPage();
-    await screen.findByRole("button", { name: onBoard(/^Chamber dinner\b/u) });
+    await screen.findByRole("button", { name: /^Chamber dinner — / });
     fireEvent.keyDown(window, { key: "]" });
     expect(await screen.findByText("Week of Mon, 21 Sept 2026")).toBeDefined();
     fireEvent.keyDown(window, { key: "[" });
@@ -1576,8 +1566,8 @@ describe("DiaryBoardPage — Go to date (roadmap N3)", () => {
   it("opens on an enquiry slip's date from its tile, and gives focus back to the tile on closing", async () => {
     listEnquiriesMock.mockResolvedValue([{ ...trayEnquiry(2, "submitted"), name: "Law Society", preferredDate: "2027-06-05" }]);
     renderPage();
-    await screen.findByRole("button", { name: onBoard(/^Chamber dinner\b/u) });
-    const tile = await screen.findByRole("button", { description: "Show Saturday 5 June 2027 on the board" });
+    await screen.findByRole("button", { name: /^Chamber dinner — / });
+    const tile = await screen.findByRole("button", { name: "Show Saturday 5 June 2027 on the board" });
     tile.focus();
     fireEvent.click(tile);
 
@@ -1632,7 +1622,7 @@ describe("DiaryBoardPage — enquiry slips carry their date (roadmap N3)", () =>
         { name: "Spring ceilidh", tile: "Sat 11 Apr", pressable: true, past: true, line: "Dinner · 40 guests · date has passed" },
       ]);
       // The tile's words are read as one date, not as "Sat", "19", "Sep".
-      expect(screen.getByRole("button", { description: "Show Saturday 19 September 2026 on the board" })).toBeDefined();
+      expect(screen.getByRole("button", { name: "Show Saturday 19 September 2026 on the board" })).toBeDefined();
       expect(document.querySelector(".diary-slip-date.is-open")?.getAttribute("aria-hidden")).toBe("true");
     } finally {
       restore();
@@ -1732,7 +1722,7 @@ describe("DiaryBoardPage — contested dates, venue-wide (roadmap N3)", () => {
     view.unmount();
     getCalendarMock.mockResolvedValue(fixture());
     renderPage();
-    await screen.findByRole("button", { name: onBoard(/^Chamber dinner\b/u) });
+    await screen.findByRole("button", { name: /^Chamber dinner — / });
     expect(screen.queryByRole("region", { name: "Contested dates" })).toBeNull();
   });
 });
@@ -1757,7 +1747,7 @@ describe("DiaryBoardPage — the week on a phone (roadmap N3)", () => {
     try {
       renderPage();
       const agenda = await screen.findByRole("region", { name: "Bookings by day" });
-      expect(await within(agenda).findByRole("button", { name: onBoard(/^Chamber dinner\b/u) })).toBeDefined();
+      expect(await within(agenda).findByRole("button", { name: /^Chamber dinner — / })).toBeDefined();
       expect(document.querySelector(".diary-overview-grid")).toBeNull();
     } finally {
       spy.mockRestore();
@@ -1768,7 +1758,7 @@ describe("DiaryBoardPage — the week on a phone (roadmap N3)", () => {
     const spy = screenWidth(false);
     try {
       renderPage();
-      await screen.findByRole("button", { name: onBoard(/^Chamber dinner\b/u) });
+      await screen.findByRole("button", { name: /^Chamber dinner — / });
       expect(document.querySelector(".diary-overview-grid")).not.toBeNull();
       expect(screen.queryByRole("region", { name: "Bookings by day" })).toBeNull();
     } finally {

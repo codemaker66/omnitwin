@@ -73,9 +73,7 @@ export function RecoveryScreen({ error, kind = classifyError(error) }: {
     ? "Check your internet connection, then try again."
     : (error?.message ?? "An unexpected error occurred.");
   const cta = kind === "network" ? "Try again" : "Reload Page";
-  // It stands in for the whole page, so it is the page's main landmark.
   return (
-    <main>
     <div
       role="alert"
       data-testid={`error-boundary-${kind}`}
@@ -101,6 +99,5 @@ export function RecoveryScreen({ error, kind = classifyError(error) }: {
         {cta}
       </button>
     </div>
-    </main>
   );
 }

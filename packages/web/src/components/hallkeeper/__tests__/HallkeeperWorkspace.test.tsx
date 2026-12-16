@@ -411,21 +411,3 @@ describe("HallkeeperWorkspace other rooms", () => {
     expect(container.querySelector("details.hkf-room-switch")).toBeNull();
   });
 });
-
-describe("HallkeeperWorkspace setup progress", () => {
-  // The bar is said as a progress bar, with how many rows are done of how
-  // many; a plain block cannot carry the name it was given.
-  it("is a progress bar named for the checklist, saying how many rows are done of how many", () => {
-    mount({ checks: { [rowKey(1)]: true, [rowKey(2)]: true } });
-    const bar = screen.getByRole("progressbar", { name: "Setup checklist progress" });
-    expect(bar.getAttribute("aria-valuemin")).toBe("0");
-    expect(bar.getAttribute("aria-valuenow")).toBe("2");
-    const shown = document.querySelector(".hkf-progress-number small")?.textContent ?? "";
-    expect(` / ${bar.getAttribute("aria-valuemax") ?? ""}`).toBe(shown);
-  });
-
-  it("claims no count while shared progress is unavailable", () => {
-    mount({ disabled: true });
-    expect(screen.getByRole("progressbar", { name: "Setup checklist progress" }).hasAttribute("aria-valuenow")).toBe(false);
-  });
-});

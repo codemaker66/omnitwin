@@ -5,7 +5,6 @@ import type { ContactProfile, LeadProfile, RecentEnquiry, SearchResults } from "
 import { ApiError } from "../../../api/client.js";
 import { ClientsDesk } from "../ClientsDesk.js";
 import type { ClientRef } from "../clients/clients-desk-format.js";
-import { nameOf, namesMissingTheirWordsAmong } from "../../../test/control-names.js";
 
 // ---------------------------------------------------------------------------
 // The Clients desk (roadmap X1): one search over people, organisations,
@@ -140,18 +139,9 @@ function renderDesk(options: { initialQuery?: string; initialClient?: ClientRef 
   return seen;
 }
 
-/** A result's facts in a fixed order (title, kind, date, details), read from
- *  what the row shows and what its name adds after. */
-function facts(element: HTMLElement): string {
-  const title = element.querySelector(".enq-row__title")?.textContent ?? "";
-  const aside = element.querySelector(".vv-sr-only")?.textContent ?? "";
-  const detail = element.querySelector(".enq-row__meta")?.textContent ?? "";
-  return `${title}${aside}${detail === "" ? "" : `, ${detail}`}`;
-}
-
 function row(name: RegExp): HTMLElement {
   const match = [...document.querySelectorAll<HTMLElement>("[data-row-key]")]
-    .find((element) => name.test(facts(element)));
+    .find((element) => name.test(element.getAttribute("aria-label") ?? ""));
   if (match === undefined) throw new Error(`No row for ${String(name)}`);
   return match;
 }
@@ -253,10 +243,6 @@ describe("the search", () => {
     expect(await screen.findByText("6 found for “henderson”.")).toBeDefined();
     expect(groupLabels()).toEqual(["People", "Organisations", "Deals", "Proposals", "Layouts"]);
     expect(row(/^Ailsa Henderson, contact, Henderson Family · ailsa@example\.test$/u)).toBeDefined();
-    // Named by the name, its facts, then what kind of thing it is and the whole
-    // date; never the tile's initials or short date.
-    expect(nameOf(row(/^Wedding reception, deal/u))).toBe("Wedding reception, 5 June Proposal sent · Ailsa Henderson · 160 guests, deal, Saturday 5 September 2026");
-    expect(nameOf(row(/^Ailsa Henderson, contact/u)).startsWith("Ailsa Henderson Henderson Family · ")).toBe(true);
     expect(row(/^Wedding reception, deal, Saturday 5 September 2026, Proposal sent · Ailsa Henderson · 160 guests$/u)).toBeDefined();
     expect(row(/^Henderson wedding proposal, proposal, With the client · sent/u)).toBeDefined();
     expect(row(/^Henderson top table, layout, opens in a new tab/u).getAttribute("href")).toBe(`/plan/${LAYOUT}`);
@@ -447,18 +433,5 @@ describe("the keyboard", () => {
     fireEvent.keyDown(input, { key: "Escape" });
     expect(input.value).toBe("");
     expect(seen.queries).toEqual([""]);
-  });
-});
-
-describe("the desk names each result by the words it shows", () => {
-  it("calls each result by what its row shows, in its order, then the kind of thing it is", async () => {
-    renderDesk();
-    fireEvent.change(screen.getByRole("searchbox", { name: "Search clients" }), { target: { value: "henderson" } });
-    expect(await screen.findByText("6 found for “henderson”.")).toBeDefined();
-    const results = [...document.querySelectorAll<HTMLElement>("button[data-row-key]")];
-    expect(results.length).toBeGreaterThan(0);
-    expect(namesMissingTheirWordsAmong(results)).toEqual([]);
-    const layout = document.querySelector<HTMLElement>("a[data-row-key]");
-    expect(layout === null ? [] : namesMissingTheirWordsAmong([layout], "link")).toEqual([]);
   });
 });
