@@ -1,5 +1,5 @@
 import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { useLocation, useParams, useNavigate, useSearchParams } from "react-router-dom";
+import { Link, useLocation, useParams, useNavigate, useSearchParams } from "react-router-dom";
 import { ArrivalArtwork } from "../components/shared/RouteArrival.js";
 import {
   readRememberedArrivalRoom,
@@ -26,6 +26,7 @@ import { MobilePlannerTopBar } from "../components/editor/MobilePlannerTopBar.js
 import { EventLinkedPlannerBootstrap } from "../components/editor/EventLinkedPlannerBootstrap.js";
 import { SubmitForReviewPanel } from "../components/editor/SubmitForReviewPanel.js";
 import { PlannerLeavingNotes } from "../components/editor/PlannerLeavingNotes.js";
+import { SaveClashNotice } from "../components/editor/SaveClashNotice.js";
 import { EditorBridge } from "../components/editor/EditorBridge.js";
 import { LayoutLiveLayer } from "../components/editor/LayoutLiveLayer.js";
 import { PlannerCockpit } from "../components/editor/cockpit/PlannerCockpit.js";
@@ -56,6 +57,8 @@ import * as spacesApi from "../api/spaces.js";
 import { recordPlannerArrivalChoice } from "../lib/planner-room-arrival.js";
 import { roomSwitchFrom, takeRoomSwitchApproval } from "../lib/planner-room-switch.js";
 import { choosePlannerRoom, PLANNER_DEFAULT_SPACE_SLUG } from "../lib/planner-default-room.js";
+import { authRouteWithReturnTo } from "../lib/auth-return.js";
+import { CLIENT_SIDE_ROLES, hasRole } from "../lib/role-capabilities.js";
 import { PlannerWorkContext, type PlannerWork } from "../components/scene/planner-work.js";
 import "../components/editor/MobilePlannerChrome.css";
 const TRACKED_CONFIGS_KEY = "omnitwin_my_configs";
@@ -281,6 +284,25 @@ async function claimOwnDraft(configId: string): Promise<boolean> {
   }
 }
 
+/** How long a link's failed read waits for the sign-in to settle before it is
+ *  said. The sign-in decides whether the link is read again, but one that never
+ *  settles must not leave the page loading for good. */
+const SIGN_IN_WAIT_MS = 8000;
+
+/** True once `waiting` has stayed true for `ms`. */
+function useOverdue(waiting: boolean, ms: number): boolean {
+  const [overdue, setOverdue] = useState(false);
+  useEffect(() => {
+    if (!waiting) {
+      setOverdue(false);
+      return;
+    }
+    const timer = setTimeout(() => { setOverdue(true); }, ms);
+    return () => { clearTimeout(timer); };
+  }, [waiting, ms]);
+  return overdue;
+}
+
 // ---------------------------------------------------------------------------
 // EditorPage — public 3D editor with space picker + save/send flow
 // ---------------------------------------------------------------------------
@@ -304,7 +326,7 @@ export function EditorPage(): React.ReactElement {
   const navigate = useNavigate();
   const storeConfigId = useEditorStore((s) => s.configId);
   const isLoading = useEditorStore((s) => s.isLoading);
-  const error = useEditorStore((s) => s.error);
+  const failedRead = useEditorStore((s) => s.failedRead);
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
   const authLoading = useAuthStore((s) => s.isLoading);
   const authRole = useAuthStore((s) => s.user?.role ?? null);
@@ -347,9 +369,36 @@ export function EditorPage(): React.ReactElement {
     return { role: authRole, venueId: authVenueId };
   }, [authRole, authVenueId, isAuthenticated]);
   const wantedSpaceSlug = searchParams.get("space") ?? PLANNER_DEFAULT_SPACE_SLUG;
-  const requestedConfigIsPending = urlConfigId !== undefined
-    && urlConfigId !== storeConfigId
-    && error === null;
+  // A read's failure stands for this page only while the page is at that
+  // plan's address. The store keeps the last failure whatever the page has
+  // moved to since (T-837).
+  const failedHere = failedRead !== null && failedRead.configId === urlConfigId ? failedRead : null;
+  // The address's plan this visit has begun to read. For a plan that is not
+  // the open layout, a failure on record before then is an earlier visit's,
+  // and is not shown.
+  const [readBegun, setReadBegun] = useState<string | null>(null);
+  const signInOverdue = useOverdue(authLoading, SIGN_IN_WAIT_MS);
+  // The open layout's own reload failed, and the person has signed in, or
+  // out, since that read was made: it is made again as they are now. A plain
+  // return to the address reads nothing, nor does one signed-in account taking
+  // another's place: those wait for Try again.
+  const reloadDueAsSomeoneElse = urlConfigId !== undefined && urlConfigId === storeConfigId
+    && failedHere !== null && !authLoading && failedHere.signedIn !== isAuthenticated;
+  // The address's plan is still to open: this visit has not read it yet, or it
+  // is being read, or its read failed before it was known who is signed in
+  // (someone signed in then has it read again their way, and the wait to know
+  // has an end), or the open layout's failed reload is due again, as above.
+  const requestedConfigIsPending = urlConfigId !== undefined && (reloadDueAsSomeoneElse
+    || (urlConfigId !== storeConfigId
+      && (readBegun !== urlConfigId || failedHere === null || (authLoading && !signInOverdue) || failedHere.signedIn !== isAuthenticated)));
+  // Try again was pressed on the screen below, for the plan named here. It
+  // takes the screen away with the button the keyboard was on. If that plan's
+  // screen comes back, the keyboard goes to its heading. Once anything else
+  // shows, the mark is spent.
+  const triedAgain = useRef<string | null>(null);
+  useEffect(() => {
+    if (failedHere === null && !isLoading && !requestedConfigIsPending) triedAgain.current = null;
+  }, [failedHere, isLoading, requestedConfigIsPending]);
   const bootstrapContextKey = JSON.stringify([urlConfigId, routeVenueSlug, carriedSearch,
     authLoading, isAuthenticated, authUserId, authRole, authVenueId]);
   const bootstrapContext = useRef(bootstrapContextKey);
@@ -366,18 +415,25 @@ export function EditorPage(): React.ReactElement {
   // may 404 — when auth later resolves and isAuthenticated flips to true,
   // the effect re-fires because storeConfigId is still null (set() is not
   // called on error), retrying via the authenticated endpoint.
+  // The open layout is read again only when its failed reload is due again
+  // (above); the read clears the failure as it starts, so it is asked for
+  // once.
   useEffect(() => {
-    if (urlConfigId !== undefined && urlConfigId !== storeConfigId) {
-      void useEditorStore.getState().loadConfiguration(urlConfigId, isAuthenticated);
-    }
-  }, [urlConfigId, storeConfigId, isAuthenticated]);
+    if (urlConfigId === undefined || (urlConfigId === storeConfigId && !reloadDueAsSomeoneElse)) return;
+    void useEditorStore.getState().loadConfiguration(urlConfigId, isAuthenticated);
+    setReadBegun(urlConfigId);
+    return () => { setReadBegun(null); };
+  }, [urlConfigId, storeConfigId, isAuthenticated, reloadDueAsSomeoneElse]);
 
   // A signed-in person's own draft, open at its address, becomes theirs. The
   // page asks, not only the sign-in dialog: signing in sends the person back
   // here or remounts this page inside Clerk's provider, and either way the
   // dialog is gone before the account is known (audit web-auth-routing-2).
   // A plan still being started below is claimed there, before it has an address.
-  usePlannerDraftClaim(urlConfigId !== undefined && urlConfigId === storeConfigId);
+  // One whose reload failed is not claimed while that stands, nor while it is
+  // being read: the claim saves the open document as theirs, and until the
+  // plan has been read again that is the document the reload went back to.
+  usePlannerDraftClaim(urlConfigId !== undefined && urlConfigId === storeConfigId && failedHere === null && !isLoading);
 
   // A guest plan opened before the sign-in resolved was read the public way,
   // without its notes, and saves that way. Once the person is known, the store
@@ -710,7 +766,9 @@ export function EditorPage(): React.ReactElement {
   const isBootstrapBlocker = !isEventBootstrap && autoCreateBlocker !== null && urlConfigId === undefined && storeConfigId === null;
   const isBootstrapPending = !isEventBootstrap && !isBootstrapBlocker && urlConfigId === undefined && (storeConfigId === null || leavingLayout !== null);
   const isConfigLoading = !isEventBootstrap && !isBootstrapBlocker && !isBootstrapPending && (isLoading || requestedConfigIsPending);
-  const isConfigError = !isEventBootstrap && !isBootstrapBlocker && !isBootstrapPending && !isConfigLoading && error !== null;
+  // The read that failed, when that is what the page has to show (T-837).
+  const shownFailure = !isEventBootstrap && !isBootstrapBlocker && !isBootstrapPending && !isConfigLoading ? failedHere : null;
+  const isConfigError = shownFailure !== null;
 
   // Synchronize the single persistent Living Threshold with bootstrap/load/error
   // state before paint — never unmounting the threshold or restarting its media.
@@ -835,25 +893,10 @@ export function EditorPage(): React.ReactElement {
     );
   }
 
-  // Error loading config — show message with retry
-  if (isConfigError) {
+  // The read failed: say so, and offer what can be done about it (T-837).
+  if (shownFailure !== null) {
     return (
-      <div className="vv-route-state">
-        <ArrivalCurtainLift />
-        <section className="vv-state-panel" role="alert">
-          <h1>Layout could not be loaded</h1>
-          <p>{error}</p>
-          <div className="vv-state-actions">
-            <button
-              type="button"
-              className="vv-button primary"
-              onClick={() => { void navigate("/plan", { replace: true }); }}
-            >
-              Start a fresh planner draft
-            </button>
-          </div>
-        </section>
-      </div>
+      <PlanLoadFailure planId={shownFailure.configId} triedAgain={triedAgain} />
     );
   }
 
@@ -865,6 +908,94 @@ export function EditorPage(): React.ReactElement {
       </PlannerBehindCurtain>
       {!hasOuterArrivalHost && <PlannerThreshold />}
     </>
+  );
+}
+
+/** What the failure screen says, by what is known of the device, the person and the plan. */
+function planLoadFailureWords({ online, signInKnown, signedIn, ownPlansOnly, wasOpen }: {
+  readonly online: boolean;
+  readonly signInKnown: boolean;
+  readonly signedIn: boolean;
+  /** Signed in as a client or a planner, who open their own plans. The venue's team opens other people's too. */
+  readonly ownPlansOnly: boolean;
+  /** The plan was open in this page before the read: no link is in question, nor whose plan it is. */
+  readonly wasOpen: boolean;
+}): string {
+  if (!online) return "This device is offline. Try again once it is back online.";
+  const first = wasOpen ? "Check your connection, then try again." : "Check the link and your connection, then try again.";
+  if (signedIn) return ownPlansOnly && !wasOpen ? `${first} If the plan is on another account, it cannot be opened from this one.` : first;
+  return signInKnown ? `${first} If the plan is on your account, sign in to open it.` : first;
+}
+
+/**
+ * A plan's read failed (T-837). The person can read the same plan again, sign
+ * in when it may be on their account, or start a new plan.
+ *
+ * A failed read leaves the layout that was open before it where it was: the
+ * one whose reload failed, or the one another plan's link was opened over.
+ * Starting a new plan goes to the planner's own address, and the page leaves
+ * that layout as it arrives there (above), its unsaved work given its chance
+ * first. A layout whose own reload failed has none by then: asking for the
+ * saved version let its work go, with the copy this device kept of it.
+ *
+ * The screen asks something, so it is never left under the arrival curtain.
+ */
+function PlanLoadFailure({ planId, triedAgain }: {
+  /** The plan whose read failed: the one the address names. */
+  readonly planId: string;
+  /** The plan Try again was last pressed for here; read when the screen is shown again. */
+  readonly triedAgain: { current: string | null };
+}): React.ReactElement {
+  const navigate = useNavigate();
+  const location = useLocation();
+  const online = useEditorStore((s) => s.isOnline);
+  const wasOpen = useEditorStore((s) => s.configId === planId);
+  const signedIn = useAuthStore((s) => s.isAuthenticated);
+  const signInKnown = useAuthStore((s) => !s.isLoading);
+  const ownPlansOnly = useAuthStore((s) => s.user !== null && s.user.platformRole === "none" && hasRole(CLIENT_SIDE_ROLES, s.user.role));
+
+  // The screen is back after Try again, pressed here for this plan, failed
+  // again. The button the keyboard was on went with the screen, so the keyboard
+  // goes to the heading that says where things stand. On plain arrival nothing
+  // takes it, and another plan's screen is an arrival.
+  const heading = useRef<HTMLHeadingElement | null>(null);
+  useEffect(() => {
+    if (triedAgain.current === planId) heading.current?.focus();
+    triedAgain.current = null;
+  }, [planId, triedAgain]);
+
+  const tryAgain = (): void => {
+    triedAgain.current = planId;
+    void useEditorStore.getState().loadConfiguration(planId, useAuthStore.getState().isAuthenticated);
+  };
+
+  // "new" asks for a new plan, never the last draft this browser kept. The
+  // failing address stays in the history, so Back reads it again.
+  const startNewPlan = (): void => { void navigate({ pathname: "/plan", search: "?new=1" }); };
+
+  // Signing in comes back to the plan that would not open.
+  const planAddress = location.pathname + location.search + location.hash;
+  return (
+    <div className="vv-route-state">
+      <ArrivalCurtainLift />
+      <section className="vv-state-panel" role="alert">
+        <h1 ref={heading} tabIndex={-1}>{wasOpen ? "This plan would not load again" : "This plan would not open"}</h1>
+        <p>{planLoadFailureWords({ online, signInKnown, signedIn, ownPlansOnly, wasOpen })}</p>
+        <div className="vv-state-actions">
+          <button type="button" className="vv-button primary" onClick={tryAgain}>
+            Try again
+          </button>
+          {signInKnown && !signedIn && (
+            <Link className="vv-button" to={authRouteWithReturnTo("/login", planAddress)}>
+              Sign in
+            </Link>
+          )}
+          <button type="button" className="vv-button" onClick={startNewPlan}>
+            Start a new plan
+          </button>
+        </div>
+      </section>
+    </div>
   );
 }
 
@@ -947,7 +1078,7 @@ function PlannerCommsLayer(): React.ReactElement {
   const configId = useEditorStore((s) => s.configId);
   const isPublicPreview = useEditorStore((s) => s.isPublicPreview);
   const saveError = useEditorStore((s) => s.saveError);
-  const saveConflict = useEditorStore((s) => s.saveConflict);
+  const saveClashed = useEditorStore((s) => s.saveConflict !== null);
   const placedObjectCount = useEditorStore((s) => s.objects.length);
   const truthSpaceId = useEditorStore((s) => s.space?.id ?? null);
   const sceneSource = useCockpitStore((s) => s.sceneSource);
@@ -1075,9 +1206,9 @@ function PlannerCommsLayer(): React.ReactElement {
       <SaveSendPanel avoidRightDock={viewMode === "3d" && !mobile} embedded={viewMode === "3d" && !mobile} />
       <SubmitForReviewPanel />
       {!mobile && showStandaloneTruthIndicator && <TruthModeIndicator summary={truthSummary} />}
-      {saveError !== null ? (
-        <SaveErrorToast message={saveError} isAuthenticated={authState} conflict={saveConflict} />
-      ) : <PlannerLeavingNotes />}
+      {saveClashed ? <SaveClashNotice />
+        : saveError !== null ? <SaveErrorToast message={saveError} isAuthenticated={authState} />
+          : <PlannerLeavingNotes />}
     </>
   );
 }
@@ -1086,15 +1217,14 @@ function PlannerCommsLayer(): React.ReactElement {
  * Non-destructive save-failure toast. Docks bottom-centre so it doesn't
  * overlap the SaveSendPanel (bottom-right). Provides an inline retry
  * (re-fires saveToServer) and a dismiss. The 3D Canvas above stays
- * mounted — the user's in-progress layout is preserved. */
+ * mounted — the user's in-progress layout is preserved. A save that met
+ * someone else's change is not one to retry: SaveClashNotice asks about it. */
 export function SaveErrorToast({
   message,
   isAuthenticated,
-  conflict,
 }: {
   message: string;
   isAuthenticated: boolean;
-  conflict: { readonly expectedRevision: number; readonly currentRevision: number } | null;
 }): React.ReactElement | null {
   const timelinePreviewActive = useLayoutTimelinePreviewStore((state) => state.mode !== "inactive");
   const [putAway, setPutAway] = useState(false);
@@ -1102,10 +1232,6 @@ export function SaveErrorToast({
     if (isLayoutTimelineMutationLocked()) return;
     useEditorStore.getState().clearSaveError();
     void useEditorStore.getState().saveToServer(isAuthenticated);
-  };
-  const reload = (): void => {
-    if (isLayoutTimelineMutationLocked()) return;
-    void useEditorStore.getState().reloadAfterConflict(isAuthenticated);
   };
   // A save refused because it would change a note this browser is not shown
   // (409 NOTE_HELD), or leave out a piece holding one (409 HELD_PIECE_OMITTED):
@@ -1133,13 +1259,11 @@ export function SaveErrorToast({
   };
   const refusedPiece = useEditorStore((s) => (s.saveErrorCode === NOTE_HELD_CODE ? pieceNamedForRefusedSave(s) : null));
   const heldNoteRefusal = refusedPiece === null ? message : `${refusedPiece}: ${message}`;
-  const failure = conflict === null
-    // Honest about where the changes are (T-635 N5, item 9): nothing keeps
-    // them outside this tab, and the next attempt is Retry or the next change
-    // (EditorBridge's autosave), not a timer. It used to say "Your layout is
-    // safe; we'll try again."
-    ? `Couldn't save — ${message}. Your changes are held in this tab until they save: press Retry, or your next change will try again.`
-    : `Couldn't save — ${message} Server revision ${String(conflict.currentRevision)} is newer than this tab's revision ${String(conflict.expectedRevision)}.`;
+  // Honest about where the changes are (T-635 N5, item 9): nothing keeps
+  // them outside this tab, and the next attempt is Retry or the next change
+  // (EditorBridge's autosave), not a timer. It used to say "Your layout is
+  // safe; we'll try again."
+  const failure = `Couldn't save — ${message}. Your changes are held in this tab until they save: press Retry, or your next change will try again.`;
   const body = refusedForHeldNote ? heldNoteRefusal : failure;
   if (putAway && refusedForHeldNote) return null;
   return (
@@ -1163,7 +1287,7 @@ export function SaveErrorToast({
     >
       <span style={{ color: "#e88", fontSize: 15 }}>⚠</span>
       <span style={{ flex: 1 }}>{body}</span>
-      {conflict === null && refusedForHeldNote ? null : conflict === null ? (
+      {!refusedForHeldNote && (
         <button
           type="button"
           onClick={retry}
@@ -1177,21 +1301,6 @@ export function SaveErrorToast({
           }}
         >
           {timelinePreviewActive ? "Exit preview to retry" : "Retry"}
-        </button>
-      ) : (
-        <button
-          type="button"
-          onClick={reload}
-          disabled={timelinePreviewActive}
-          title={timelinePreviewActive ? "Exit the room timeline preview before reloading this layout." : undefined}
-          style={{
-            padding: "4px 12px", fontSize: 12, fontWeight: 600,
-            background: "#c98a5b", color: "#141311", border: "none",
-            borderRadius: 4, cursor: timelinePreviewActive ? "default" : "pointer",
-            opacity: timelinePreviewActive ? 0.6 : 1,
-          }}
-        >
-          {timelinePreviewActive ? "Exit preview to reload" : "Reload"}
         </button>
       )}
       <button

@@ -1,0 +1,11 @@
+src/stores/__tests__/editor-store-conflict-choice.test.ts
+src/stores/__tests__/editor-store-guest-notes.test.ts
+src/components/editor/__tests__/SaveClashNotice.test.tsx
+src/components/editor/__tests__/PlacementNotice.test.tsx
+src/components/editor/__tests__/VerticalToolbox.test.tsx
+src/components/editor/cockpit/__tests__/ReferenceRoomHeader.test.tsx
+src/components/editor/cockpit/__tests__/ChromeFold.test.tsx
+src/__tests__/blueprint-from-store.test.tsx
+src/__tests__/save-error-toast-timeline.test.tsx
+src/__tests__/EditorPage.save-clash-bridge.test.tsx
+src/lib/__tests__/slate-save-state.test.ts

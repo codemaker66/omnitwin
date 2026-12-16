@@ -265,7 +265,13 @@ export function EditorBridge(): null {
   // same debounced auto-save as scene interactions. Registering a callback
   // keeps the dependency one-directional: the store never imports the bridge.
   useEffect(() => {
-    setEditorAutosaveRequester(() => { scheduleAutoSave(isAuthenticated.current); });
+    setEditorAutosaveRequester(() => {
+      scheduleAutoSave(isAuthenticated.current);
+      // A signed-in layout's gangway review follows its pieces however they
+      // moved: the 2D plan, undo and redo ask for the save here, so the review
+      // is asked for here too, as the scene's subscription below asks for both.
+      if (isAuthenticated.current) scheduleGangwayReviewRecord({ flush: flushAutoSave });
+    });
     return () => { setEditorAutosaveRequester(null); };
   }, []);
 

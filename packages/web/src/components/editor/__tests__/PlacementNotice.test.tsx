@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { PlacementNotice } from "../PlacementNotice.js";
 import { PLACEMENT_NOTICE_MS, usePlacementNoticeStore } from "../../../stores/placement-notice-store.js";
 import { useCatalogueStore } from "../../../stores/catalogue-store.js";
+import { useEditorStore } from "../../../stores/editor-store.js";
 import { capReachedLine } from "../../../lib/placement-cap.js";
 
 const LINE = capReachedLine(4);
@@ -33,6 +34,33 @@ describe.each([
     act(() => { usePlacementNoticeStore.getState().post(LINE); });
     expect(screen.getByTestId("placement-notice").textContent)
       .toBe("The venue has 4 of these, and all 4 are placed; move one to use it elsewhere.");
+  });
+
+  it("offers Undo beside a receipt that one Undo takes back, and nothing beside any other line", () => {
+    useEditorStore.getState().reset();
+    render(<PlacementNotice mobile={mobile} />);
+    act(() => { usePlacementNoticeStore.getState().post(LINE); });
+    expect(screen.queryByRole("button")).toBeNull();
+
+    act(() => { useEditorStore.getState().addObject("a1", 1, 0, 2); });
+    act(() => { usePlacementNoticeStore.getState().post("Pasted 1 table from the Grand Hall", { undo: true }); });
+    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+
+    expect(useEditorStore.getState().objects).toEqual([]);
+    expect(screen.queryByTestId("placement-notice")).toBeNull();
+  });
+
+  it("takes its Undo away once something else is the last change, which that Undo would take back instead", () => {
+    useEditorStore.getState().reset();
+    render(<PlacementNotice mobile={mobile} />);
+    act(() => { useEditorStore.getState().addObject("a1", 1, 0, 2); });
+    act(() => { usePlacementNoticeStore.getState().post("Pasted 1 table from the Grand Hall", { undo: true }); });
+    expect(screen.getByRole("button", { name: "Undo" })).toBeTruthy();
+
+    act(() => { useEditorStore.getState().bumpHistoryEpoch(); useEditorStore.getState().addObject("a2", 3, 0, 2); });
+
+    expect(screen.getByTestId("placement-notice").textContent).toBe("Pasted 1 table from the Grand Hall");
+    expect(screen.queryByRole("button")).toBeNull();
   });
 
   it("clears itself after a few seconds", () => {

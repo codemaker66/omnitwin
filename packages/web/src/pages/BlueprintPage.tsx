@@ -47,6 +47,7 @@ import {
 import { canRedo, canUndo } from "../lib/editor-history.js";
 import { useEditorStore } from "../stores/editor-store.js";
 import { copyForEditorSaveStatus, deriveEditorSaveStatus } from "../lib/editor-save-status.js";
+import { CHOOSE_A_VERSION } from "../lib/save-clash.js";
 import { refusedOverHeldNote } from "../lib/guest-plan-notes.js";
 import { ActivityIndicator } from "../components/shared/Activity.js";
 import { PlacementNotice } from "../components/editor/PlacementNotice.js";
@@ -749,8 +750,8 @@ function BlueprintFromStore(): ReactElement {
   // A save refused over a note this browser is not shown (409 NOTE_HELD or HELD_PIECE_OMITTED) is unsaved work, not a save to retry (the save notice says why).
   const refusedForHeldNote = useEditorStore((s) => refusedOverHeldNote(s.saveErrorCode) && s.saveConflict === null);
   const saveStatus = deriveEditorSaveStatus({ configId, isDirty, isSaving, saveError, lastSavedAt, refusedForHeldNote });
-  const savedLabel = saveStatus === "failed" && saveConflict !== null
-    ? "Save conflict - reload"
+  const savedLabel = saveConflict !== null && saveStatus !== "saving"
+    ? CHOOSE_A_VERSION
     : saveStatus === "saved" && scene.lastSavedAtMs !== null
       ? `Saved ${relativeTimeShort(scene.lastSavedAtMs, nowMs)}`
       : copyForEditorSaveStatus(saveStatus).label;

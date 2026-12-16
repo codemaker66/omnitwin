@@ -1,0 +1,252 @@
+{
+ "no-way-back": {
+  "file": "packages/web/src/stores/editor-store.ts",
+  "from": "        history: wholeStep(back.objects, theirs, SHOW_THEIRS_LABEL),",
+  "to": "        history: emptyHistory<EditorObject>(),"
+ },
+ "next-edit-joins-the-swap": {
+  "file": "packages/web/src/stores/editor-store.ts",
+  "from": "  interactionEpoch += 1;\n  return history;",
+  "to": "  return history;"
+ },
+ "an-older-copy-taken": {
+  "file": "packages/web/src/stores/editor-store.ts",
+  "from": "      if (read === null || read.revision < mine.saveConflict.currentRevision) {\n        set({ saveError: SHOW_THEIRS_UNREAD_ERROR",
+  "to": "      if (read === null) {\n        set({ saveError: SHOW_THEIRS_UNREAD_ERROR"
+ },
+ "unreadable-and-nothing-said": {
+  "file": "packages/web/src/stores/editor-store.ts",
+  "from": "        set({ saveError: SHOW_THEIRS_UNREAD_ERROR, saveErrorCode: null });\n",
+  "to": ""
+ },
+ "shown-under-a-save": {
+  "file": "packages/web/src/stores/editor-store.ts",
+  "from": "    // The same refusals as keepMine.\n    if (settlingConflict || isLayoutTimelineMutationLocked() || gestureOwnsCurrentDocument()) return false;\n    const s = get();\n    if (s.saveConflict === null || s.configId === null || s.isSaving) return false;",
+  "to": "    // The same refusals as keepMine.\n    if (isLayoutTimelineMutationLocked() || gestureOwnsCurrentDocument()) return false;\n    const s = get();\n    if (s.saveConflict === null || s.configId === null) return false;"
+ },
+ "two-choices-at-once": {
+  "file": "packages/web/src/stores/editor-store.ts",
+  "from": "    // The same refusals as keepMine.\n    if (settlingConflict || isLayoutTimelineMutationLocked()",
+  "to": "    // The same refusals as keepMine.\n    if (isLayoutTimelineMutationLocked()"
+ },
+ "keep-mine-under-the-other-choice": {
+  "file": "packages/web/src/stores/editor-store.ts",
+  "from": "    // The same refusals as saveToServer, checked before the base moves.\n    if (settlingConflict || isLayoutTimelineMutationLocked()",
+  "to": "    // The same refusals as saveToServer, checked before the base moves.\n    if (isLayoutTimelineMutationLocked()"
+ },
+ "late-answer-lands-elsewhere": {
+  "file": "packages/web/src/stores/editor-store.ts",
+  "from": "      if (session !== configurationSession || get().configId !== configId) return false;\n      const mine = get();\n      if (mine.saveConflict === null) return false;",
+  "to": "      const mine = get();\n      if (mine.saveConflict === null && mine.configId !== null) return false;"
+ },
+ "choice-left-standing": {
+  "file": "packages/web/src/stores/editor-store.ts",
+  "from": "        isDirty: false,\n        saveConflict: null,\n        saveError: null,\n        saveErrorCode: null,\n        noteClearsRefused: [],\n        lastSavedAt: read.updatedAt",
+  "to": "        isDirty: false,\n        saveError: null,\n        saveErrorCode: null,\n        noteClearsRefused: [],\n        lastSavedAt: read.updatedAt"
+ },
+ "theirs-marked-unsaved": {
+  "file": "packages/web/src/stores/editor-store.ts",
+  "from": "        isDirty: false,\n        saveConflict: null,\n        saveError: null,\n        saveErrorCode: null,\n        noteClearsRefused: [],\n        lastSavedAt: read.updatedAt",
+  "to": "        isDirty: true,\n        saveConflict: null,\n        saveError: null,\n        saveErrorCode: null,\n        noteClearsRefused: [],\n        lastSavedAt: read.updatedAt"
+ },
+ "older-revision-kept": {
+  "file": "packages/web/src/stores/editor-store.ts",
+  "from": "        configName: read.name,\n        configRevision: read.revision,\n        isPublicPreview: read.isPublicPreview,\n        notesIncluded,",
+  "to": "        configName: read.name,\n        isPublicPreview: read.isPublicPreview,\n        notesIncluded,"
+ },
+ "name-not-taken": {
+  "file": "packages/web/src/stores/editor-store.ts",
+  "from": "        configName: read.name,\n        configRevision: read.revision,\n        isPublicPreview: read.isPublicPreview,\n        notesIncluded,",
+  "to": "        configRevision: read.revision,\n        isPublicPreview: read.isPublicPreview,\n        notesIncluded,"
+ },
+ "review-lock-not-lifted": {
+  "file": "packages/web/src/stores/editor-store.ts",
+  "from": "        ...(read.reviewStatus !== undefined && isPlannerEditable(read.reviewStatus) ? { reviewLockRefused: false } : {}),\n",
+  "to": ""
+ },
+ "notes-of-an-unread-document-taken-as-read": {
+  "file": "packages/web/src/stores/editor-store.ts",
+  "from": "      const theirs = keepingConfirmedNotes(mine.isPublicPreview && !mine.notesIncluded ? withNotesHeld(asRead) : asRead, mine.baseObjects, true);",
+  "to": "      const theirs = keepingConfirmedNotes(asRead, mine.baseObjects, true);"
+ },
+ "own-notes-not-carried": {
+  "file": "packages/web/src/stores/editor-store.ts",
+  "from": "      const theirs = keepingConfirmedNotes(mine.isPublicPreview && !mine.notesIncluded ? withNotesHeld(asRead) : asRead, mine.baseObjects, true);",
+  "to": "      const theirs = mine.isPublicPreview && !mine.notesIncluded ? withNotesHeld(asRead) : asRead;"
+ },
+ "own-notes-carried-without-their-mark": {
+  "file": "packages/web/src/stores/editor-store.ts",
+  "from": "      const theirs = keepingConfirmedNotes(mine.isPublicPreview && !mine.notesIncluded ? withNotesHeld(asRead) : asRead, mine.baseObjects, true);",
+  "to": "      const theirs = keepingConfirmedNotes(mine.isPublicPreview && !mine.notesIncluded ? withNotesHeld(asRead) : asRead, mine.baseObjects);"
+ },
+ "declares-notes-it-never-read": {
+  "file": "packages/web/src/stores/editor-store.ts",
+  "from": "      const notesIncluded = mine.notesIncluded && read.notesIncluded === true;",
+  "to": "      const notesIncluded = read.notesIncluded === true;"
+ },
+ "held-pieces-left-out-of-the-way-back": {
+  "file": "packages/web/src/stores/editor-store.ts",
+  "from": "      const back = withHeldNotePieces({ isPublicPreview: mine.isPublicPreview, notesIncluded }, theirs, mine.objects);",
+  "to": "      const back = withHeldNotePieces({ isPublicPreview: false, notesIncluded }, theirs, mine.objects);"
+ },
+ "drag-goes-on-over-the-swap": {
+  "file": "packages/web/src/stores/editor-store.ts",
+  "from": "      activeHistoryGesture = null;\n      actionEmitter.flush(mine.history);\n      yieldedIds.clear();",
+  "to": "      actionEmitter.flush(mine.history);\n      yieldedIds.clear();"
+ },
+ "gestures-not-sealed": {
+  "file": "packages/web/src/stores/editor-store.ts",
+  "from": "      activeHistoryGesture = null;\n      actionEmitter.flush(mine.history);\n      yieldedIds.clear();",
+  "to": "      activeHistoryGesture = null;\n      yieldedIds.clear();"
+ },
+ "log-cursor-not-reset": {
+  "file": "packages/web/src/stores/editor-store.ts",
+  "from": "      actionEmitter.reset();\n      useSelectionStore.getState().clearSelection();",
+  "to": "      useSelectionStore.getState().clearSelection();"
+ },
+ "old-selection-kept": {
+  "file": "packages/web/src/stores/editor-store.ts",
+  "from": "      actionEmitter.reset();\n      useSelectionStore.getState().clearSelection();",
+  "to": "      actionEmitter.reset();"
+ },
+ "receipt-without-its-undo": {
+  "file": "packages/web/src/stores/editor-store.ts",
+  "from": "      postPlacementNotice(THEIRS_OPEN_LINE, { undo: true });",
+  "to": "      postPlacementNotice(THEIRS_OPEN_LINE);"
+ },
+ "another-layouts-note-put-away": {
+  "file": "packages/web/src/stores/editor-store.ts",
+  "from": "        restoredFromDevice: null,\n        // A note about another layout's work is not this choice's to put away.\n        leftBehind: mine.leftBehind,\n",
+  "to": "        restoredFromDevice: null,\n"
+ },
+ "live-room-told-of-the-swap": {
+  "file": "packages/web/src/stores/editor-store.ts",
+  "from": "      actionEmitter.reset();\n      useSelectionStore.getState().clearSelection();",
+  "to": "      notifyLocalChange(mine.objects, theirs);\n      actionEmitter.reset();\n      useSelectionStore.getState().clearSelection();"
+ },
+ "put-away-settles-it": {
+  "file": "packages/web/src/stores/editor-store.ts",
+  "from": "set({ putAwayConflict: get().saveConflict }); },",
+  "to": "set({ putAwayConflict: get().saveConflict, saveConflict: null }); },"
+ },
+ "not-brought-back": {
+  "file": "packages/web/src/stores/editor-store.ts",
+  "from": "  askAboutConflict: () => { set({ putAwayConflict: null }); },",
+  "to": "  askAboutConflict: () => undefined,"
+ },
+ "answers-swapped": {
+  "file": "packages/web/src/components/editor/SaveClashNotice.tsx",
+  "from": "(choice === \"keep-mine\" ? keepMine(signedIn) : showTheirVersion(signedIn))",
+  "to": "(choice === \"keep-mine\" ? showTheirVersion(signedIn) : keepMine(signedIn))"
+ },
+ "asked-as-someone-else": {
+  "file": "packages/web/src/components/editor/SaveClashNotice.tsx",
+  "from": "(choice === \"keep-mine\" ? keepMine(signedIn) : showTheirVersion(signedIn))",
+  "to": "(choice === \"keep-mine\" ? keepMine(!signedIn) : showTheirVersion(!signedIn))"
+ },
+ "pressed-twice": {
+  "file": "packages/web/src/components/editor/SaveClashNotice.tsx",
+  "from": "disabled={choosing !== null || previewing} aria-busy",
+  "to": "disabled={previewing} aria-busy"
+ },
+ "work-under-way-not-shown": {
+  "file": "packages/web/src/components/editor/SaveClashNotice.tsx",
+  "from": "              {choosing === id && <ActivityIndicator size={18} />}\n",
+  "to": ""
+ },
+ "busy-for-ever": {
+  "file": "packages/web/src/components/editor/SaveClashNotice.tsx",
+  "from": ".finally(() => { setChoosing(null); });",
+  "to": ".finally(() => undefined);"
+ },
+ "refusal-not-said": {
+  "file": "packages/web/src/components/editor/SaveClashNotice.tsx",
+  "from": "(state.saveErrorCode === \"REVISION_CONFLICT\" ? null : state.saveError)",
+  "to": "(state.saveErrorCode === \"REVISION_CONFLICT\" ? null : null)"
+ },
+ "clash-said-as-a-failure": {
+  "file": "packages/web/src/components/editor/SaveClashNotice.tsx",
+  "from": "(state.saveErrorCode === \"REVISION_CONFLICT\" ? null : state.saveError)",
+  "to": "state.saveError"
+ },
+ "offered-during-a-preview": {
+  "file": "packages/web/src/components/editor/SaveClashNotice.tsx",
+  "from": "disabled={choosing !== null || previewing} aria-busy",
+  "to": "disabled={choosing !== null} aria-busy"
+ },
+ "next-version-hidden-too": {
+  "file": "packages/web/src/components/editor/SaveClashNotice.tsx",
+  "from": "if (conflict === null || conflict === putAway) return null;",
+  "to": "if (conflict === null || putAway !== null) return null;"
+ },
+ "not-now-does-nothing": {
+  "file": "packages/web/src/components/editor/SaveClashNotice.tsx",
+  "from": "useEditorStore.getState().putConflictAway();",
+  "to": "useEditorStore.getState().clearSaveError();"
+ },
+ "keyboard-not-brought": {
+  "file": "packages/web/src/lib/save-clash.ts",
+  "from": "  requestAnimationFrame(() => { document.getElementById(SAVE_CLASH_ID)?.focus(); });",
+  "to": ""
+ },
+ "header-saves-instead": {
+  "file": "packages/web/src/components/editor/cockpit/ReferenceRoomHeader.tsx",
+  "from": "          if (editor.saveConflict !== null) goToSaveClash();\n          else void editor.saveToServer(authenticated);",
+  "to": "          void editor.saveToServer(authenticated);"
+ },
+ "toolbox-saves-instead": {
+  "file": "packages/web/src/components/editor/VerticalToolbox.tsx",
+  "from": "    if (useEditorStore.getState().saveConflict !== null) {\n      goToSaveClash();\n      return;\n    }\n",
+  "to": ""
+ },
+ "toolbox-asks-while-it-saves": {
+  "file": "packages/web/src/components/editor/VerticalToolbox.tsx",
+  "from": "  const saveCopy = saveConflict === null || isSaving\n",
+  "to": "  const saveCopy = saveConflict === null\n"
+ },
+ "phone-saves-instead": {
+  "file": "packages/web/src/components/editor/MobilePlannerTopBar.tsx",
+  "from": "    if (saveConflict !== null) {\n      goToSaveClash();\n      return;\n    }\n",
+  "to": ""
+ },
+ "phone-loses-the-way-back": {
+  "file": "packages/web/src/components/editor/MobilePlannerTopBar.tsx",
+  "from": "{status === \"failed\" || choosing ? (",
+  "to": "{status === \"failed\" ? ("
+ },
+ "flat-plan-says-unsaved": {
+  "file": "packages/web/src/pages/BlueprintPage.tsx",
+  "from": "  const savedLabel = saveConflict !== null && saveStatus !== \"saving\"",
+  "to": "  const savedLabel = saveConflict !== null && saveStatus === \"failed\""
+ },
+ "retry-offered-for-a-clash": {
+  "file": "packages/web/src/pages/EditorPage.tsx",
+  "from": "      {saveClashed ? <SaveClashNotice />\n        : saveError !== null",
+  "to": "      {saveClashed && saveError === null ? <SaveClashNotice />\n        : saveError !== null"
+ },
+ "notice-goes-with-the-error": {
+  "file": "packages/web/src/pages/EditorPage.tsx",
+  "from": "      {saveClashed ? <SaveClashNotice />",
+  "to": "      {saveClashed && saveError !== null ? <SaveClashNotice />"
+ },
+ "undo-beside-a-later-change": {
+  "file": "packages/web/src/components/editor/PlacementNotice.tsx",
+  "from": "lastChange !== null && lastChange === toldOf.change;",
+  "to": "lastChange !== null;"
+ },
+ "undo-beside-every-line": {
+  "file": "packages/web/src/components/editor/PlacementNotice.tsx",
+  "from": "  const undoable = notice?.undo === true && lastChange",
+  "to": "  const undoable = notice !== null && lastChange"
+ },
+ "receipt-stays-after-its-undo": {
+  "file": "packages/web/src/components/editor/PlacementNotice.tsx",
+  "from": "useEditorStore.getState().undo(); dismiss(notice.id);",
+  "to": "useEditorStore.getState().undo();"
+ },
+ "history-promised": {
+  "file": "packages/web/src/lib/editor-save-status.ts",
+  "from": "const LOOK_FIRST = \"Look at that version first if you like: Undo brings yours back. Keeping yours replaces it.\";",
+  "to": "const LOOK_FIRST = \"Whichever you keep, the other stays in History.\";"
+ }
+}
