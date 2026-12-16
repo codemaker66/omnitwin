@@ -26,6 +26,7 @@ function allCopyStrings(): string[] {
     RIBBON_COPY.proposed("14:00 – 18:00"),
     RIBBON_COPY.confirmQuestion("14:00 – 18:00", "Chamber dinner"),
     RIBBON_COPY.confirmed("14:00 – 18:00"),
+    RIBBON_COPY.handleSavedWith(["Doors at 19:30", "Live at 20:00"]),
     RIBBON_COPY.priceLine("£1,250"),
   );
   return out;

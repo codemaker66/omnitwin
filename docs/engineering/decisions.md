@@ -34,13 +34,6 @@ the years 2000 and 2199.
   event's phases in the booking's room from a day before the booking until it
   ends, set-up included, except a phase inside another live booking of the
   same event (`phaseMovesWithBooking`, beside the SQL in `event-binding.ts`).
-  They go where the Diary puts them (`carriedPhaseAfter`): by the part of the
-  change both of the booking's edges share, as its suppliers' arrivals do, so
-  a change of its length moves none of them; and the room's Setup that began
-  at the booking's start and lasts more than an hour takes a new start and
-  keeps its end, the doors. A Setup of an hour or less is never lengthened, so
-  the When ribbon's own default never grows into doors. The assumption counts
-  only the phases put somewhere else.
   They are part of what the decision is prepared on: a phase added or moved
   since makes it stale. A room block's phases move with it even when its
   event has been called off, and, as in the Diary's conflict view, they are
