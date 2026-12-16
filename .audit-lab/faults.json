@@ -1,146 +1,21 @@
 {
-  "a-held-table-kept-at-the-persons-place": {
-    "what": "a save's lost answer, read from a newer copy, keeps a table held for a colleague's later write at the person's older place, so the next save sends it there",
+  "a-refused-save-drops-the-work": {
+    "what": "a save the API refuses for what it holds (a table off the room's floor) puts the page back to the stored layout: the person's work is gone",
     "edits": [
       {
         "file": "packages/web/src/stores/editor-store.ts",
-        "from": "  const objects = snapYieldedToBase(latest.objects, copy);\n",
-        "to": "  const objects = latest.objects;\n"
+        "from": "    set({\n      isSaving: false,\n      // A refusal for a held note says, beside it, a refused clear still standing.\n",
+        "to": "    set({\n      isSaving: false, objects: get().baseObjects, isDirty: false,\n      // A refusal for a held note says, beside it, a refused clear still standing.\n"
       }
     ]
   },
-  "a-random-replacement-again": {
-    "what": "a piece whose identity another layout has taken goes again under a random identity of its own page, as before, so two pages that bring one removed table back store it twice",
+  "a-refused-save-forgets-its-identities": {
+    "what": "a save the API refuses for what it holds forgets the identities of the new pieces it sent: the next save sends them under new ones",
     "edits": [
       {
         "file": "packages/web/src/stores/editor-store.ts",
-        "from": "    const replacement = configId !== null && refusedBefore.length < DERIVED_REPLACEMENTS ? replacementIdentity(identity, configId) : null;\n",
-        "to": "    const replacement: string | null = null;\n"
-      }
-    ]
-  },
-  "a-copy-holding-the-replacement-not-followed": {
-    "what": "a page that reads a copy holding the replacement another page sent for a piece it has under the refused identity shows that table twice",
-    "edits": [
-      {
-        "file": "packages/web/src/stores/editor-store.ts",
-        "from": "  if (s.configId !== null) identitiesReplaced(replacedIn(copy, identities(), s.configId));\n",
-        "to": ""
-      }
-    ]
-  },
-  "a-step-back-beside-the-standing-replacement": {
-    "what": "an Undo that brings back a table whose replacement already stands puts a second one beside it",
-    "edits": [
-      {
-        "file": "packages/web/src/stores/editor-store.ts",
-        "from": "  if (step.healed.size === 0 || configId === null) return step;\n",
-        "to": "  if (step.healed.size >= 0) return step;\n"
-      }
-    ]
-  },
-  "keep-mine-brings-a-piece-back-under-a-fresh-identity": {
-    "what": "a piece their version deleted goes under an identity of its own when the person keeps theirs, so a colleague who brings it back too stores a second one",
-    "edits": [
-      {
-        "file": "packages/web/src/stores/editor-store.ts",
-        "from": "      comeBackAsNew(rekeyed);",
-        "to": "      // left out"
-      }
-    ]
-  },
-  "a-yielded-row-stands-beside-its-own-copy": {
-    "what": "a table taken away and brought back stands twice once a colleague changes it live: the copy and the row",
-    "edits": [
-      {
-        "file": "packages/web/src/stores/editor-store.ts",
-        "from": "      return row !== undefined && yielding.has(row) ? [[object.id, row]] : [];",
-        "to": "      return row === undefined ? [] : [];"
-      }
-    ]
-  },
-  "a-piece-back-under-its-old-id-is-known-by-the-one-between": {
-    "what": "a piece that goes by an id it had before is still looked for under the local id it had in between",
-    "edits": [
-      {
-        "file": "packages/web/src/stores/editor-store.ts",
-        "from": "    renamedPieces.ids.delete(to);",
-        "to": "    // left out"
-      }
-    ]
-  },
-  "a-failed-reload-never-reloaded-again": {
-    "what": "in the generated sessions a page whose reload could not read the layout is acted on and never reloaded, as before the judge was repaired",
-    "edits": [
-      {
-        "file": "packages/web/src/lib/layout-live/__tests__/piece-identity-sessions.test.ts",
-        "from": "      if (desk.state.configId === null) {\n        reloadAgain(person);\n        return;\n      }\n",
-        "to": ""
-      },
-      {
-        "file": "packages/web/src/lib/layout-live/__tests__/piece-identity-sessions.test.ts",
-        "from": "  desks.forEach((_, person) => { reloadAgain(person); });\n",
-        "to": ""
-      }
-    ]
-  },
-  "a-put-back-copy-takes-its-row-while-the-row-may-be-gone": {
-    "what": "a table put back with Undo while its removal is out, or after its answer was lost, takes the row's id when a colleague changes it live, and is lost when the removal is stored",
-    "edits": [
-      {
-        "file": "packages/web/src/stores/editor-store.ts",
-        "from": "    const returning = new Map([...standingFor].filter(([, row]) => mayBeGone !== null && !mayBeGone.has(row)));",
-        "to": "    const returning = new Map(standingFor);"
-      }
-    ]
-  },
-  "a-save-sent-again-leaves-flight-between-sendings": {
-    "what": "a save refused for a taken identity is marked as no longer in flight before it goes again, so whoever waits for it hears that it failed",
-    "edits": [
-      {
-        "file": "packages/web/src/stores/editor-store.ts",
-        "from": "      const sendings = saveSendings;\n",
-        "to": "      set({ isSaving: false });\n      const sendings = saveSendings;\n"
-      }
-    ]
-  },
-  "an-answer-gives-up-identities-the-save-did-not-send": {
-    "what": "a refusal for a taken identity gives up any identity of this page's it names, a table taken away included",
-    "edits": [
-      {
-        "file": "packages/web/src/stores/editor-store.ts",
-        "from": "  const going = [...ids].filter(([, identity]) => taken.includes(identity) && sentNew.has(identity));",
-        "to": "  const going = [...ids].filter(([, identity]) => taken.includes(identity));"
-      }
-    ]
-  },
-  "a-move-of-the-put-back-copy-leaves-its-row-given-up": {
-    "what": "a person's move of a table they put back leaves the row it stands for given to the colleague, so the read that gives it the row's id takes the colleague's place over the move",
-    "edits": [
-      {
-        "file": "packages/web/src/stores/editor-store.ts",
-        "from": "      const row = yieldedIds.has(object.id) ? object.id : identities().get(object.id);",
-        "to": "      const row = yieldedIds.has(object.id) ? object.id : undefined;"
-      }
-    ]
-  },
-  "a-rebuilt-piece-taken-for-a-change": {
-    "what": "a piece the scene hands back rebuilt but unchanged counts as the person's change, so dragging any table hands a colleague's live change back to the person",
-    "edits": [
-      {
-        "file": "packages/web/src/stores/editor-store.ts",
-        "from": "      if (was === object || (was !== undefined && sameObjectState(was, object))) continue;",
-        "to": "      if (was === object) continue;"
-      }
-    ]
-  },
-  "an-own-removal-forgotten-when-a-copy-is-taken-in": {
-    "what": "taking in a copy forgets the undo step of a row the person's own unanswered save took away, so Undo cannot bring the table back",
-    "edits": [
-      {
-        "file": "packages/web/src/stores/editor-store.ts",
-        "from": ".filter((id) => !takenAwayHere.has(id) || inCopy.has(id))",
-        "to": ".filter(() => true)"
+        "from": "    set({\n      isSaving: false,\n      // A refusal for a held note says, beside it, a refused clear still standing.\n",
+        "to": "    identities().clear();\n    set({\n      isSaving: false,\n      // A refusal for a held note says, beside it, a refused clear still standing.\n"
       }
     ]
   }
