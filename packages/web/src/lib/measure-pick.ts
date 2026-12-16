@@ -2,7 +2,7 @@ import { Matrix4, Mesh, Ray, Vector3, type Intersection, type Object3D } from "t
 import type { Point3 } from "./measurement.js";
 import { detectWallHit, type WallHit } from "./guideline.js";
 import { PLANNER_INTERACTION_FLOOR_NAME } from "./planner-interaction-floor.js";
-import { DRAWN_BY_STAND_IN, NOT_MEASURED, ROUND_FOOTPRINT } from "./raycast-gate.js";
+import { DRAWN_BY_STAND_IN, NOT_MEASURED, ROUND_FOOTPRINT, isMesh } from "./raycast-gate.js";
 
 // ---------------------------------------------------------------------------
 // Where a tape lands: the surface under the pointer.
@@ -12,7 +12,7 @@ import { DRAWN_BY_STAND_IN, NOT_MEASURED, ROUND_FOOTPRINT } from "./raycast-gate
 // the point on the line nearest the ray. The floor grid, an earlier tape, a
 // guideline and the circulation lines are all lines, so a click on the floor
 // landed on whichever of them lay nearest the camera, often most of a metre
-// from the pointer, and the tape's length and its exit-width colour with it.
+// from the pointer, and the tape's length with it.
 // Three also hits meshes that are not drawn: a wall's click plane, the pick
 // box beside a piece's own drawn model, a wall faded away, a ceiling taken off.
 //
@@ -85,7 +85,7 @@ function landing(hit: Intersection, ray: Ray | undefined): Landing | null {
   const object = hit.object;
   const drawnFrom: unknown = object.userData[ROUND_FOOTPRINT];
   const here = { point: [hit.point.x, hit.point.y, hit.point.z] as const, distance: hit.distance };
-  if (typeof drawnFrom !== "number" || !(object instanceof Mesh)) return here;
+  if (typeof drawnFrom !== "number" || !isMesh(object)) return here;
   const geometry = object.geometry;
   if (geometry.boundingBox === null) geometry.computeBoundingBox();
   const box = geometry.boundingBox;
