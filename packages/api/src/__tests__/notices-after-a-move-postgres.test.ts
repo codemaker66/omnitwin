@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import Fastify, { type FastifyInstance, type LightMyRequestResponse } from "fastify";
 import { Pool, type PoolClient } from "pg";
 import { drizzle } from "drizzle-orm/node-postgres";
-import { asc, eq } from "drizzle-orm";
+import { and, asc, eq } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { createDbConnection, type DatabaseConnection } from "../db/client.js";
 import * as schema from "../db/schema.js";
@@ -10,16 +10,21 @@ import { registerConnectionBudget } from "../middleware/connection-budget.js";
 import { registerErrorNormalizer } from "../middleware/error-normalizer.js";
 import { configurationReviewRoutes } from "../routes/configuration-reviews.js";
 import { enquiryRoutes } from "../routes/enquiries.js";
+import { publicEnquiryRoutes } from "../routes/public-enquiries.js";
+import { venueTeamRoutes } from "../routes/venue-team.js";
+import { isEmailDeliveryConfigured } from "../services/email.js";
 
 // ---------------------------------------------------------------------------
 // A move's notices while every database connection is in use (T-888). A
-// review's approval and an enquiry's decision commit, then tell people: the
-// emails need reads of their own. Those reads are not what the person waits
-// for, so they run beside the request (db/connection-wait.ts): the person is
-// answered 200 by the request's own deadline, and the notices go once a
-// connection comes. Before, the reads took the person's limit: refused, they
-// answered 503 for a move that stood (a retry was refused as already made),
-// or were dropped.
+// review's approval, an enquiry's decision and a guest's enquiry commit, then
+// tell people: the notices and emails need reads and writes of their own.
+// Those are not what the person waits for, so they run beside the request
+// (db/connection-wait.ts): the person is answered by the request's own
+// deadline, and the notices go once a connection comes. Before, they took the
+// person's limit: refused, they answered 503 for a move that stood (a retry
+// was refused as already made), or were dropped. A team invitation's answer
+// says whether its email went, so that send stays in the request; what it
+// needs read for the email is read before the invitation is written.
 //
 // The API's own pool, as its factory builds it, on the migrated disposable
 // platform database, with the request's budget and the error handler as the
@@ -97,6 +102,8 @@ describe.skipIf(target === undefined)("a move's notices while every database con
     registerConnectionBudget(server, { socketTimeoutMs: SOCKET_MS, waitMs: WAIT_MS });
     await server.register(configurationReviewRoutes, { db: connection.db, prefix: "/configurations" });
     await server.register(enquiryRoutes, { db: connection.db, prefix: "/enquiries" });
+    await server.register(publicEnquiryRoutes, { db: connection.db, prefix: "/public" });
+    await server.register(venueTeamRoutes, { db: connection.db, prefix: "/venues/:venueId/team" });
     await server.ready();
   }, 60_000);
 
@@ -140,6 +147,13 @@ describe.skipIf(target === undefined)("a move's notices while every database con
 
   function review(f: Fixture, who: Who, action: string): Promise<LightMyRequestResponse> {
     return server.inject({ method: "POST", url: `/configurations/${f.configId}/review/${action}`, payload: {}, headers: { authorization: token(f, who) } });
+  }
+
+  /** The venue's in-app notices so far. */
+  async function noticesFor(venueId: string): Promise<number> {
+    const rows = await drizzle(fixturePool, { schema }).select({ id: schema.eventPlanNotifications.id })
+      .from(schema.eventPlanNotifications).where(eq(schema.eventPlanNotifications.venueId, venueId));
+    return rows.length;
   }
 
   /** The keys of the emails handed on so far. */
@@ -234,5 +248,55 @@ describe.skipIf(target === undefined)("a move's notices while every database con
     const [stored] = await drizzle(fixturePool, { schema }).select({ state: schema.enquiries.state }).from(schema.enquiries)
       .where(eq(schema.enquiries.id, enquiryId));
     expect(stored?.state).toBe("approved");
+  }, 60_000);
+
+  it("a guest's enquiry stored while every connection is in use is answered 201 by its deadline, and its notice and emails go once connections come back", async () => {
+    const f = await fixture();
+    const listed = process.env["TWIN_PUBLIC_VENUE_SLUGS"];
+    process.env["TWIN_PUBLIC_VENUE_SLUGS"] = f.venueId;
+    try {
+      let noticesByTheAnswer = -1;
+      const { response, answeredMs, sentByTheAnswer } = await whileEveryConnectionIsInUse(async () => {
+        const answer = await server.inject({
+          method: "POST", url: "/public/enquiries",
+          payload: { venueSlug: f.venueId, email: "organiser@example.test", name: "TEST ONLY organiser", eventType: "Wedding" },
+        });
+        noticesByTheAnswer = await noticesFor(f.venueId);
+        return answer;
+      });
+      const enquiryId = response.statusCode === 201 ? response.json<{ data: { enquiryId: string } }>().data.enquiryId : "";
+      expect({ status: response.statusCode, sentByTheAnswer, noticesByTheAnswer, withinTheBudget: answeredMs < BUDGET_MS + 1_500 })
+        .toEqual({ status: 201, sentByTheAnswer: 0, noticesByTheAnswer: 0, withinTheBudget: true });
+      // Once the connections are back: the team's notice in the app, the guest's acknowledgement and the hallkeeper's email.
+      await expect.poll(() => noticesFor(f.venueId), { timeout: 10_000 }).toBeGreaterThan(0);
+      await expect.poll(() => keysSent(), { timeout: 10_000 }).toEqual(expect.arrayContaining([
+        `enquiry-acknowledged:${enquiryId}`,
+        `enquiry-new:${enquiryId}:${f.users.hallkeeper}`,
+      ]));
+      const [stored] = await drizzle(fixturePool, { schema }).select({ state: schema.enquiries.state }).from(schema.enquiries)
+        .where(eq(schema.enquiries.id, enquiryId));
+      expect(stored?.state).toBe("submitted");
+    } finally {
+      if (listed === undefined) delete process.env["TWIN_PUBLIC_VENUE_SLUGS"];
+      else process.env["TWIN_PUBLIC_VENUE_SLUGS"] = listed;
+    }
+  }, 60_000);
+
+  it("an invitation made while every connection is in use is answered 201 with its inviter's name, and is not told its email went", async () => {
+    const f = await fixture();
+    const { response, answeredMs } = await whileEveryConnectionIsInUse(() => server.inject({
+      method: "POST", url: `/venues/${f.venueId}/team/invitations`, payload: { email: "colleague@example.test", role: "staff" },
+      headers: { authorization: token(f, "admin") },
+    }));
+    const answer = response.statusCode === 201
+      ? response.json<{ data: { invitation: { email: string; invitedByName: string | null }; emailDelivery: string } }>().data
+      : null;
+    // The send is in the request, so the person is told it did not go: its record found no connection in time.
+    expect({ status: response.statusCode, invitedByName: answer?.invitation.invitedByName, emailDelivery: answer?.emailDelivery,
+      withinTheBudget: answeredMs < BUDGET_MS + 1_500 })
+      .toEqual({ status: 201, invitedByName: "Admin", emailDelivery: isEmailDeliveryConfigured() ? "not_sent" : "not_configured", withinTheBudget: true });
+    const open = await drizzle(fixturePool, { schema }).select({ status: schema.userInvitations.status }).from(schema.userInvitations)
+      .where(and(eq(schema.userInvitations.venueId, f.venueId), eq(schema.userInvitations.email, "colleague@example.test")));
+    expect(open.map((row) => row.status)).toEqual(["pending"]);
   }, 60_000);
 });
