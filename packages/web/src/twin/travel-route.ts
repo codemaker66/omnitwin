@@ -89,3 +89,57 @@ export function shortestRoute(
   route.reverse();
   return route;
 }
+
+/** What a pick in the Rooms panel does: glide these steps, or arrive at once. */
+export type UsherPlan =
+  | { readonly kind: "glide"; readonly steps: readonly string[] }
+  | { readonly kind: "teleport" };
+
+/** Where the walk stands when a room is picked. */
+export interface UsherPick {
+  /** The viewpoint underfoot: the one being left while a glide is in flight. */
+  readonly fromId: string;
+  /** Where the glide in flight lands, or null at rest. */
+  readonly landingId: string | null;
+  /** Whether steps of an earlier pick's ride are still waiting. */
+  readonly ridePending: boolean;
+  /** The viewpoint picked. */
+  readonly toId: string;
+  readonly reducedMotion: boolean;
+}
+
+const ARRIVE_AT_ONCE: UsherPlan = { kind: "teleport" };
+
+/**
+ * The Usher's decision, one function for every caller. The steps are fed to
+ * the hop machine one at a time once the walk is at rest, and each step must
+ * neighbour the viewpoint it starts from, or the hop machine refuses it.
+ */
+export function planUsherRide(
+  pick: UsherPick,
+  edges: readonly TwinNavEdge[],
+): UsherPlan {
+  // Reduced motion keeps the instant teleport: a chain of instant swaps would
+  // strobe, which is the very thing the preference asks us not to do.
+  if (pick.reducedMotion) {
+    return ARRIVE_AT_ONCE;
+  }
+  // A second pick mid-ride short-circuits to that target rather than queueing
+  // behind the journey the visitor has just changed their mind about.
+  if (pick.ridePending) {
+    return ARRIVE_AT_ONCE;
+  }
+  // A glide in flight lands before the first step can start, so the route
+  // starts where it lands. Started from the viewpoint being left, a first step
+  // that does not neighbour the landing was refused, and the visitor stayed
+  // where the glide put them.
+  const route = shortestRoute(pick.landingId ?? pick.fromId, pick.toId, edges);
+  // Unreachable or marathon routes teleport instead of trapping the visitor
+  // in a two-minute walk they cannot cancel.
+  if (route === null || route.length > MAX_USHER_HOPS) {
+    return ARRIVE_AT_ONCE;
+  }
+  // No steps: the visitor stands there already, or the glide in flight is
+  // taking them there.
+  return { kind: "glide", steps: route };
+}

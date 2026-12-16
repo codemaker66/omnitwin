@@ -1,4 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createElement } from "react";
+import { cleanup, render } from "@testing-library/react";
 import { Euler, PerspectiveCamera } from "three";
 import {
   FLICK_MAX_SPEED_PX_S,
@@ -6,6 +8,7 @@ import {
   FLICK_REST_DECAY_MS,
   LOOK_SENSITIVITY,
   MAX_PITCH_RAD,
+  WalkControls,
   clampPitch,
   dragToYawPitch,
   flickVelocity,
@@ -16,8 +19,21 @@ import {
 // -----------------------------------------------------------------------------
 // WalkControls — pure-helper tests per the plan (Task 8). The R3F wiring
 // (pointer/wheel/pinch listeners, spring-settled camera writes) is covered by
-// Task 11's e2e; here we pin the math the component is built on.
+// Task 11's e2e; here we pin the math the component is built on, and the keys:
+// R3F is mocked the way TravelControls.test.tsx mocks it, so the component's
+// window listener and its frame loop run against a real camera.
 // -----------------------------------------------------------------------------
+
+const bridge = vi.hoisted(() => ({
+  state: vi.fn<() => unknown>(),
+  frames: [] as ((state: unknown, delta: number) => void)[],
+}));
+vi.mock("@react-three/fiber", () => ({
+  useFrame: (callback: (state: unknown, delta: number) => void): void => {
+    bridge.frames.push(callback);
+  },
+  useThree: (select: (state: unknown) => unknown): unknown => select(bridge.state()),
+}));
 
 describe("dragToYawPitch", () => {
   it("maps drag-right to +yaw and drag-down to +pitch (grab-the-world)", () => {
@@ -179,5 +195,117 @@ describe("lookStateFromCamera", () => {
     const look = lookStateFromCamera(camera);
     expect(look.yaw).toBeCloseTo(0, 10);
     expect(look.pitch).toBeCloseTo(0, 10);
+  });
+});
+
+describe("WalkControls keys", () => {
+  let canvas: HTMLCanvasElement;
+  let camera: PerspectiveCamera;
+
+  beforeEach(() => {
+    canvas = document.createElement("canvas");
+    document.body.appendChild(canvas);
+    camera = new PerspectiveCamera(60, 2, 0.1, 100);
+    bridge.frames.length = 0;
+    bridge.state.mockReturnValue({ camera, gl: { domElement: canvas }, invalidate: vi.fn() });
+    render(createElement(WalkControls, { enabled: true }));
+  });
+
+  afterEach(() => {
+    cleanup();
+    document.body.replaceChildren();
+  });
+
+  /** One key press, aimed where the browser would aim it. */
+  function press(init: KeyboardEventInit, target: EventTarget = window): KeyboardEvent {
+    const event = new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...init });
+    target.dispatchEvent(event);
+    return event;
+  }
+
+  /** Two seconds of frames: long enough for the look and fov springs to settle. */
+  function settle(): void {
+    for (let frame = 0; frame < 120; frame += 1) {
+      for (const run of bridge.frames) run({}, 1 / 60);
+    }
+  }
+
+  /** Where the view points and how far it is zoomed. */
+  function view(): { yaw: number; pitch: number; fov: number } {
+    return { ...lookStateFromCamera(camera), fov: camera.fov };
+  }
+
+  /** How far the view moved: radians of turn and tilt plus degrees of zoom. */
+  function moved(from: { yaw: number; pitch: number; fov: number }): number {
+    const now = view();
+    return Math.abs(now.yaw - from.yaw) + Math.abs(now.pitch - from.pitch) + Math.abs(now.fov - from.fov);
+  }
+
+  it("turns, tilts and zooms on plain Q, E, R, F, plus and minus, as before", () => {
+    for (const key of ["q", "e", "r", "f", "+", "-", "=", "PageUp", "PageDown"]) {
+      const before = view();
+      const event = press({ key });
+      settle();
+      expect([key, event.defaultPrevented]).toEqual([key, true]);
+      expect([key, moved(before) > 0.01]).toEqual([key, true]);
+    }
+  });
+
+  it.each([
+    ["Ctrl", { ctrlKey: true }],
+    ["Cmd", { metaKey: true }],
+    ["Alt", { altKey: true }],
+  ] as const)("leaves plus, minus and the look keys held with %s to the browser", (_name, modifier) => {
+    const before = view();
+    // Ctrl or Cmd with + and − zoom the page for a visitor who needs it larger;
+    // Ctrl+F finds, Ctrl+E and Ctrl+R are the browser's too.
+    for (const key of ["+", "=", "-", "q", "e", "r", "f"]) {
+      const event = press({ key, ...modifier });
+      expect([key, event.defaultPrevented]).toEqual([key, false]);
+    }
+    settle();
+    expect(moved(before)).toBeLessThan(1e-9);
+  });
+
+  it("still zooms on + typed with Shift", () => {
+    const before = view();
+    expect(press({ key: "+", shiftKey: true }).defaultPrevented).toBe(true);
+    settle();
+    expect(view().fov).toBeLessThan(before.fov - 1);
+  });
+
+  it("leaves a select, and anything inside a dialog, their own keys", () => {
+    const before = view();
+    const select = document.createElement("select");
+    document.body.appendChild(select);
+    select.focus();
+    expect(press({ key: "q" }, select).defaultPrevented).toBe(false);
+
+    const dialog = document.createElement("div");
+    dialog.setAttribute("role", "dialog");
+    dialog.setAttribute("aria-modal", "true");
+    const send = document.createElement("button");
+    dialog.appendChild(send);
+    document.body.appendChild(dialog);
+    send.focus();
+    for (const key of ["q", "r", "+", "-"]) {
+      expect([key, press({ key }, send).defaultPrevented]).toEqual([key, false]);
+    }
+    settle();
+    expect(moved(before)).toBeLessThan(1e-9);
+  });
+
+  it("does not also act on a press a control has already used", () => {
+    const before = view();
+    const control = document.createElement("button");
+    control.addEventListener("keydown", (event) => {
+      event.preventDefault();
+    });
+    document.body.appendChild(control);
+    control.focus();
+    press({ key: "PageUp" }, control);
+    press({ key: "e" }, control);
+    settle();
+    expect(moved(before)).toBeLessThan(1e-9);
   });
 });

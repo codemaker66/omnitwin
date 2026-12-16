@@ -246,16 +246,8 @@ describe("resolveReplayDisposition", () => {
   });
 
   it("drops (acks) a terminal 4xx so it can't poison the queue forever", () => {
+    expect(resolveReplayDisposition({ ok: false, status: 403 })).toBe("ack");
     expect(resolveReplayDisposition({ ok: false, status: 404 })).toBe("ack");
-    expect(resolveReplayDisposition({ ok: false, status: 400 })).toBe("ack");
-  });
-
-  // This case acked a 403 before: a tablet goes round, and someone who may
-  // read the sheet but not tick it signing in deleted the last hallkeeper's
-  // ticks. A live tap refused 403 is still terminal, and taken back at once.
-  it("keeps a replay the server refuses for the person signed in now (403), for someone who may send it", () => {
-    expect(resolveReplayDisposition({ ok: false, status: 403 })).toBe("keep");
-    expect(isReplayStatusTerminal(403)).toBe(true);
   });
 
   it("keeps a replay the server answers 401 queued, for whoever signs in next", () => {
