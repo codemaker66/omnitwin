@@ -127,24 +127,75 @@ describe("a save stored while its answer was lost", () => {
     expectSettled(here, server);
   });
 
-  it("follows a piece whose identity is a row of another layout to the id the server gave it instead", async () => {
-    const server = new StandInServer();
-    const here = await open(server);
+});
+
+describe("an identity that is another layout's row", () => {
+  /** From here on every identity this page makes is another layout's row, until `enough` says so. */
+  function othersHaveEveryIdentity(server: StandInServer, enough: () => boolean): void {
     const realRandom = crypto.randomUUID.bind(crypto);
-    const spy = vi.spyOn(crypto, "randomUUID").mockImplementation(() => {
+    vi.spyOn(crypto, "randomUUID").mockImplementation(() => {
       const made = realRandom();
-      server.takenElsewhere.add(made);
+      if (!enough()) server.takenElsewhere.add(made);
       return made;
     });
-    try {
-      here.place(ROUND_TABLE, 6);
-      await until(startMs, 20_000);
-    } finally {
-      spy.mockRestore();
-    }
-    expect(server.storedAt(6)).toHaveLength(1);
-    expect(server.takenElsewhere.has(server.storedAt(6)[0]?.id ?? "")).toBe(false);
+  }
+
+  afterEach(() => { vi.restoreAllMocks(); });
+
+  it.each([
+    ["the refusal answered", [], 1], ["the refusal lost on the way, and met again by the next save", ["dropped-after-commit"], 2],
+  ] as const)("is given up for a new one, and the table is stored once, with nobody told (%s)", async (_how, fates, refusals) => {
+    const server = new StandInServer();
+    const here = await open(server, fates);
+    const told: string[] = [];
+    const stop = here.page.store.useEditorStore.subscribe((state) => { if (state.saveErrorCode === "PIECE_IDENTITY_TAKEN") told.push(state.saveError ?? ""); });
+    othersHaveEveryIdentity(server, () => server.refusedIdentities.length > 0);
+    here.place(ROUND_TABLE, 6);
+    await until(startMs, 6_000);
+    here.place(BANQUET_CHAIR, 7);
+    await until(startMs, 30_000);
+    stop();
+    expect(server.refusedIdentities).toHaveLength(refusals);
+    expect(new Set(server.refusedIdentities.flat()).size).toBe(1);
+    expect([server.storedAt(6), server.storedAt(7)].map((rows) => rows.length)).toEqual([1, 1]);
+    expect(server.rows.some((row) => server.takenElsewhere.has(row.id))).toBe(false);
+    expect(told).toEqual([]);
     expectSettled(here, server);
+  });
+
+  it("is given up by a table put back with Undo whose id another layout has taken since, and Undo and Redo still follow it", async () => {
+    const server = new StandInServer();
+    const here = await open(server);
+    here.takeAway(FIRST);
+    await until(startMs, 8_000);
+    expect(server.storedAt(1)).toEqual([]);
+    server.takenElsewhere.add(FIRST);
+    here.state.undo();
+    await until(startMs, 20_000);
+    expect(server.refusedIdentities).toEqual([[FIRST]]);
+    expect(server.storedAt(1).map((row) => row.id === FIRST)).toEqual([false]);
+    expectSettled(here, server);
+    here.state.redo();
+    await until(startMs, 30_000);
+    expect(server.storedAt(1)).toEqual([]);
+    here.state.undo();
+    await until(startMs, 40_000);
+    expect(server.storedAt(1)).toHaveLength(1);
+    expectSettled(here, server);
+  });
+
+  it("is asked for anew once a save, not without end: the save then fails, and the work stays", async () => {
+    const server = new StandInServer();
+    const here = await open(server);
+    othersHaveEveryIdentity(server, () => false);
+    here.place(ROUND_TABLE, 6);
+    const saving = here.state.saveToServer(true);
+    await until(startMs, 2_000);
+    expect(await saving).toBe(false);
+    expect(server.counts.saves).toBe(2);
+    expect(here.state).toMatchObject({ saveErrorCode: "PIECE_IDENTITY_TAKEN", isDirty: true, isSaving: false, saveConflict: null });
+    expect(here.shown().some((object) => object.positionX === 6)).toBe(true);
+    expect(server.storedAt(6)).toEqual([]);
   });
 });
 

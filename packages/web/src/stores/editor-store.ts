@@ -96,6 +96,7 @@ import { holdsDocument } from "../lib/saved-layout-content.js";
 import {
   UnheardSaves,
   asSent,
+  identitiesTaken,
   ownPiecesIn,
   ownSaveIn,
   removedBy,
@@ -625,6 +626,21 @@ function piecesAnswered(localIds: Iterable<string>): void {
     if (identity !== undefined) pieceIdentities.minted.delete(identity);
     ids.delete(localId);
   }
+}
+
+/**
+ * These identities are other layouts' rows (lib/unheard-save identitiesTaken):
+ * a piece that goes by one takes a new one with the next save (withIdentities).
+ * Whether any piece of this page's does.
+ */
+function identitiesGivenUp(taken: readonly string[]): boolean {
+  const ids = identities();
+  const going = [...ids].filter(([, identity]) => taken.includes(identity));
+  for (const [localId, identity] of going) {
+    pieceIdentities.minted.delete(identity);
+    ids.delete(localId);
+  }
+  return going.length > 0;
 }
 
 /** Saves of this page's whose answer has not come and that may have landed (lib/unheard-save). */
@@ -2328,8 +2344,9 @@ async function saveLeavingOutOfDateNotes(
       const object = objects[index];
       if (object === undefined) return piece;
       const going = left.has(object.id) ? { ...editorToBatch({ ...object, notes: "" }), newId: piece.newId } : piece;
+      // Placed by the first of these saves: a row now, named by its id alone.
       const id = placedAs.get(object.id);
-      return id === undefined ? going : { ...going, id };
+      return id === undefined ? going : { ...going, id, newId: undefined };
     });
     try {
       const answer = await send(pieces, current);
@@ -2423,12 +2440,14 @@ function saidTogether(...words: readonly (string | null)[]): string | null {
  * The save itself. `keeping` is "Keep mine": it may run while the conflict it
  * settles is pending (every other save waits for the person's choice), and a
  * 409 during it is always reported as a fresh conflict, never rebased, even
- * in the live room: a third version is the person's to see first.
+ * in the live room: a third version is the person's to see first. `again` is
+ * this same save sent once more, its pieces under new identities.
  */
 async function saveDocument(
   isAuthenticated: boolean | undefined,
   keeping: boolean,
   transport?: configApi.BatchSaveTransport,
+  again = false,
 ): Promise<boolean> {
   const get = useEditorStore.getState;
   const set = useEditorStore.setState;
@@ -2463,7 +2482,7 @@ async function saveDocument(
   // not shown, whatever wrote the working one: this is the one place every
   // path to a save must pass. Such a piece is put back first and the person
   // is told it stayed; only then is the document, which now has it, sent.
-  if (putBackHeldNotePieces()) return saveDocument(isAuthenticated, keeping, transport);
+  if (putBackHeldNotePieces()) return saveDocument(isAuthenticated, keeping, transport, again);
 
   // The save path: the signed-in route for a layout someone owns, and for a
   // public preview only when that route answers this person (usesSignedInRoutes).
@@ -2725,6 +2744,13 @@ async function saveDocument(
     unheardSaves().failed(thisSave, conflict === null
       ? saveMayHaveLanded(err)
       : sentTwice(conflict, thisSave, useAuthStore.getState().user?.id ?? null));
+    // A new piece's identity is another layout's row: nothing was stored, and
+    // the person has nothing to do with it. Those pieces take new identities
+    // and the same save goes again, once: a new one cannot be taken too.
+    if (!again && identitiesGivenUp(identitiesTaken(err) ?? [])) {
+      set({ isSaving: false });
+      return await saveDocument(isAuthenticated, keeping, transport, true);
+    }
     if (conflict !== null) {
       // Someone committed first. Read their version: in the live room this
       // client rebases onto it and saves again (once); otherwise, and always

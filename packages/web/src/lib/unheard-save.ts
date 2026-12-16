@@ -17,7 +17,10 @@ import { holdsDocument, sameSavedPiece } from "./saved-layout-content.js";
 // API stores the piece under it (editor-store pieceIdentities). A newer copy
 // of the layout that holds a row under that identity holds that piece; one
 // that does not, does not, and the piece goes again under the same identity.
-// No piece is ever compared with another to decide whether they are one.
+// No piece is ever compared with another to decide whether they are one. An
+// identity another layout has as a row refuses the save whole, so nothing is
+// ever stored under an id this planner did not send: those pieces take new
+// identities and the save goes again (identitiesTaken).
 //
 // What the saves sent is kept too, while their answer may still be one that
 // landed (UnheardSaves). A copy holding a piece minted on this page and not
@@ -59,6 +62,22 @@ export function saveMayHaveLanded(failure: unknown): boolean {
   if (!(failure instanceof ApiError)) return true;
   if (failure.status === 408) return true;
   return failure.status < 400 || failure.status >= 500;
+}
+
+/** The API's refusal of a save with a new piece whose identity is another layout's row. */
+const IDENTITY_TAKEN_CODE = "PIECE_IDENTITY_TAKEN";
+
+/**
+ * The identities this failure says are rows of other layouts, so that nothing
+ * of the save was stored; null for any other failure. It happens to a piece
+ * put back by Undo under the id it had, once another layout has that id.
+ */
+export function identitiesTaken(failure: unknown): readonly string[] | null {
+  if (!(failure instanceof ApiError) || failure.code !== IDENTITY_TAKEN_CODE) return null;
+  const details: unknown = failure.details;
+  if (typeof details !== "object" || details === null || !("identities" in details) || !Array.isArray(details.identities)) return null;
+  const named: readonly unknown[] = details.identities;
+  return named.filter((one): one is string => typeof one === "string");
 }
 
 /** A save sent and not yet answered, or answered with a failure that may have followed its commit. */

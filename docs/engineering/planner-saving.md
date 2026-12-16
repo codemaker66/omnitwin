@@ -97,6 +97,13 @@ frozen as it hides). Nothing then guesses which stored piece is whose:
 - A row an unanswered save left out may be gone by it: brought back with Undo,
   it goes as new under its own id. A row the copy holds exactly as an
   unanswered save sent it is the person's own state, so a move put back stays.
+- A copy is always read before anything is sent on its revision, so no piece
+  goes by its row's id and by its identity both, and a colleague's change to a
+  piece the person has not touched since it was sent stays.
+- A save refused because an identity is another layout's row
+  (`PIECE_IDENTITY_TAKEN`: a piece put back by Undo whose id has been taken
+  since) stored nothing. Those pieces take new identities and the save goes
+  again at once, once, and nobody is told.
 
 The rules and what cannot be told apart are in `lib/unheard-save.ts`; the
 cases in `lib/layout-live/__tests__/piece-identity.test.ts` and
