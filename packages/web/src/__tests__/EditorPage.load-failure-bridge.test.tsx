@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { createMemoryRouter, RouterProvider } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "../api/client.js";
@@ -10,11 +10,14 @@ import type { Space, Venue } from "../api/spaces.js";
 //
 // EditorPage.load-failure.test.tsx stands in for the bridge between the 3D
 // room and the editor store. One journey needs the real one: a save clash,
-// then Reload with the connection gone. Reload lets the unsaved work go. The
-// planner then comes off the screen for the read, and the bridge, as it goes,
-// sends whatever is still unsaved. Before the fix that was the very work the
-// person had just let go, sent to the plan once more; "Start a new plan" then
-// sent it again and said it had been kept on this device.
+// then Reload with the connection gone. Reload lets nothing go until the newer
+// version is there: the planner stays on the screen, with the work, its copy on
+// this device and the question, and the bridge sends nothing while the
+// question stands. Once the version can be read, it opens in the work's place,
+// and only then does the work go. (Before, Reload let the work go first, and
+// the bridge sent it to the plan once more as the planner came off the screen.)
+// A new plan started meanwhile asks nothing more of this one, and says, truly,
+// that the work is kept on this device.
 //
 // So this file mounts the real bridge, the real room store and the real editor
 // store, and the person's change is made in the room, as a drag makes it. Only
@@ -61,6 +64,7 @@ const { useAuthStore } = await import("../stores/auth-store.js");
 const { setEditorLiveHooks, useEditorStore } = await import("../stores/editor-store.js");
 const { usePlacementStore } = await import("../stores/placement-store.js");
 const eventKind = await import("../lib/event-kind-record.js");
+const { readPlannerDraftCopies } = await import("../lib/anonymous-planner-draft.js");
 
 const venue: Venue = { id: "venue-trades", name: "Trades Hall", slug: "trades-hall", address: "85 Glassford Street", logoUrl: null, brandColour: null };
 const reception: Space = { id: "space-reception", venueId: venue.id, name: "Reception Room", slug: "reception-room", widthM: "12", lengthM: "10", heightM: "4", floorPlanOutline: [] };
@@ -153,7 +157,7 @@ async function moveTheTableThenMeetAClash(): Promise<Router> {
 async function pressReloadWithNoConnection(): Promise<void> {
   configApi.getPublicConfig.mockRejectedValue(NO_CONNECTION);
   fireEvent.click(screen.getByRole("button", { name: "Reload" }));
-  await screen.findByRole("heading", { name: "This plan would not load again" });
+  await waitFor(() => { expect(useEditorStore.getState().saveError).toBe("The newer version could not be read, so nothing was saved. Try again."); });
 }
 
 beforeEach(() => {
@@ -190,8 +194,8 @@ afterEach(() => {
   useEditorStore.setState({ isOnline: true });
 });
 
-describe("a plan that would not load again, with the planner's real bridge (T-837)", () => {
-  it("sends the plan nothing more, and tells the live room nothing, once Reload has let the unsaved work go", async () => {
+describe("Reload after a save clash, with the planner's real bridge (T-837)", () => {
+  it("keeps the work, its copy and the question when the newer version cannot be read, and sends the plan nothing more", async () => {
     await moveTheTableThenMeetAClash();
     const liveRoom = listenAsTheLiveRoom();
 
@@ -199,28 +203,52 @@ describe("a plan that would not load again, with the planner's real bridge (T-83
 
     // Past the bridge's save pause, so a save it had left waiting would have gone by now.
     await tick(SAVE_PAUSE_MS + 1000);
-    // The one save is the clash's own. The work was let go before the planner came off the screen, so the bridge
-    // had nothing to send as it went.
+    // The one save is the clash's own: a save waits for the question.
     expect(configApi.publicBatchSave).toHaveBeenCalledTimes(1);
-    expect(useEditorStore.getState()).toMatchObject({ configId: "plan-open", isDirty: false, keptOnDevice: false });
-    // Other people in the layout may hold the newer version by now: they are never sent this person's old pieces.
+    expect(useEditorStore.getState()).toMatchObject({ configId: "plan-open", isDirty: true, keptOnDevice: true, failedReload: null });
+    expect(useEditorStore.getState().saveConflict).not.toBeNull();
+    expect(screen.queryByRole("heading", { name: /This plan would not/u })).toBeNull();
+    // Nothing changed on the page, so nothing is told to the room.
     expect(liveRoom.onLocalChange).not.toHaveBeenCalled();
   });
 
-  it("then starts a new plan with no request to the old one and no word of kept work", async () => {
+  it("opens the newer version in the work's place once it can be read, and sends nothing of the work given up", async () => {
+    await moveTheTableThenMeetAClash();
+    const liveRoom = listenAsTheLiveRoom();
+    await pressReloadWithNoConnection();
+    configApi.getPublicConfig.mockResolvedValue(plan("plan-open", { revision: 4 }));
+
+    fireEvent.click(screen.getByRole("button", { name: "Reload" }));
+
+    await waitFor(() => { expect(useEditorStore.getState().configRevision).toBe(4); });
+    await tick(SAVE_PAUSE_MS + 1000);
+    expect(configApi.publicBatchSave).toHaveBeenCalledTimes(1);
+    expect(useEditorStore.getState()).toMatchObject({ configId: "plan-open", isDirty: false, keptOnDevice: false, saveConflict: null });
+    expect(liveRoom.onLocalChange).not.toHaveBeenCalled();
+  });
+
+  // The question offers no new plan of its own: the person starts one as the home page's "Start a new plan" does,
+  // at its address.
+  it("then starts a new plan with no request to the old one, and says the work is kept on this device, where it is", async () => {
     const router = await moveTheTableThenMeetAClash();
     const liveRoom = listenAsTheLiveRoom();
     await pressReloadWithNoConnection();
     const askedOfTheOldPlan = requestsNaming("plan-open");
+    const unsaved = useEditorStore.getState().objects.map((object) => [object.id, object.positionX]);
 
-    fireEvent.click(screen.getByRole("button", { name: "Start a new plan" }));
+    await act(async () => { await router.navigate("/plan?new=1"); });
 
     await plannerOpenOn("plan-new");
     await tick(SAVE_PAUSE_MS + 1000);
     expect(address(router)).toBe("/plan/plan-new");
+    // Nothing more was asked of the old plan: no save, no read.
     expect(requestsNaming("plan-open")).toEqual(askedOfTheOldPlan);
-    expect(useEditorStore.getState().leftBehind).toBeNull();
-    expect(screen.queryByText(/kept on this device/u)).toBeNull();
+    // The work is on this device as it was left, and the new plan says so, and no more: the old plan asks its
+    // question again when it is next opened, so the work is not said to save then.
+    const copies = readPlannerDraftCopies("plan-open", { spaceId: reception.id, venueId: venue.id, baseRevision: 3, ownerUserId: null });
+    expect(copies.map((copy) => copy.draft.objects.map((object) => [object.id, object.positionX]))).toEqual([unsaved]);
+    expect(within(screen.getByTestId("planner-leaving-notes")).getByRole("status").textContent)
+      .toBe("Your changes to the Reception Room layout are kept on this device.");
     expect(liveRoom.onLocalChange).not.toHaveBeenCalled();
     // The room holds the new plan's pieces, which are none: the old plan's table did not come with it.
     expect(usePlacementStore.getState().placedItems).toEqual([]);

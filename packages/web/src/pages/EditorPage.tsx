@@ -10,6 +10,7 @@ import { PlannerThreshold } from "../components/editor/PlannerThreshold.js";
 import { PlannerBehindCurtain } from "../components/editor/PlannerBehindCurtain.js";
 import { isTradesHallVenueSlug } from "../lib/trades-hall-slugs.js";
 import { ArrivalCurtainLift } from "../components/shared/ArrivalCurtainLift.js";
+import { ActivityIndicator } from "../components/shared/Activity.js";
 import {
   PlannerSuspenseUnderlay,
   useHasOuterPlannerArrivalHost,
@@ -25,8 +26,8 @@ import { SaveSendPanel } from "../components/editor/SaveSendPanel.js";
 import { MobilePlannerTopBar } from "../components/editor/MobilePlannerTopBar.js";
 import { EventLinkedPlannerBootstrap } from "../components/editor/EventLinkedPlannerBootstrap.js";
 import { SubmitForReviewPanel } from "../components/editor/SubmitForReviewPanel.js";
-import { PlannerLeavingNotes } from "../components/editor/PlannerLeavingNotes.js";
-import { PlannerClaimNotice } from "../components/editor/PlannerClaimNotice.js";
+import { HeldLayoutNotice, PlannerLeavingNotes } from "../components/editor/PlannerLeavingNotes.js";
+import { noteHeldLeavingPlace, usePlannerHeldLeaving } from "../lib/planner-held-leaving.js";
 import { EditorBridge } from "../components/editor/EditorBridge.js";
 import { LayoutLiveLayer } from "../components/editor/LayoutLiveLayer.js";
 import { PlannerCockpit } from "../components/editor/cockpit/PlannerCockpit.js";
@@ -546,6 +547,20 @@ export function EditorPage(): React.ReactElement {
     };
   }, [entryKey, leavingLayout, leftLayoutSearch, navigate, roomSwitchApproval, switchLeaves]);
 
+  // Another layout's address arrived (a link, Back or Forward) while the open
+  // layout's work could be neither saved nor kept on this device: the store
+  // held that load (lib/planner-held-leaving). The open layout's address comes
+  // back in the same history entry, and where the person was going is kept for
+  // their choice, which goes there by replacing that entry again.
+  const heldLeaving = usePlannerHeldLeaving((state) => state.held);
+  const heldHere = heldLeaving !== null && heldLeaving.going === null && urlConfigId === heldLeaving.opening ? heldLeaving.leaving : null;
+  const { pathname: atPath, search: atSearch, hash: atHash } = location;
+  useEffect(() => {
+    if (heldHere === null) return;
+    noteHeldLeavingPlace({ pathname: atPath, search: atSearch, hash: atHash });
+    void navigate({ pathname: `/plan/${heldHere}`, search: leftLayoutSearch }, { replace: true });
+  }, [atHash, atPath, atSearch, heldHere, leftLayoutSearch, navigate]);
+
   // While the page shows its own start-up's layout at such an address, that
   // layout is this entry's plan. The planner can rewrite its own address in
   // place (the staff timeline writes its query into it), which gives the
@@ -913,9 +928,6 @@ export function EditorPage(): React.ReactElement {
       <PlannerBehindCurtain>
         <PlannerChrome />
       </PlannerBehindCurtain>
-      {/* A plan that did not reach the person's account says so, in any chrome. Beside the curtain's inert
-          planner, not in it, so its alert is heard; it waits for the curtain to go (PlannerClaimNotice). */}
-      <PlannerClaimNotice />
       {!hasOuterArrivalHost && <PlannerThreshold />}
     </>
   );
@@ -1245,14 +1257,18 @@ export function SaveErrorToast({
 }): React.ReactElement | null {
   const timelinePreviewActive = useLayoutTimelinePreviewStore((state) => state.mode !== "inactive");
   const [putAway, setPutAway] = useState(false);
+  // Reload reads the newer version while the room stays open and the question
+  // stands: the key says it is working until that version opens, or does not.
+  const [reloading, setReloading] = useState(false);
   const retry = (): void => {
     if (isLayoutTimelineMutationLocked()) return;
     useEditorStore.getState().clearSaveError();
     void useEditorStore.getState().saveToServer(isAuthenticated);
   };
   const reload = (): void => {
-    if (isLayoutTimelineMutationLocked()) return;
-    void useEditorStore.getState().reloadAfterConflict(isAuthenticated);
+    if (reloading || isLayoutTimelineMutationLocked()) return;
+    setReloading(true);
+    void useEditorStore.getState().reloadAfterConflict(isAuthenticated).finally(() => { setReloading(false); });
   };
   // A save refused because it would change a note this browser is not shown
   // (409 NOTE_HELD), or leave out a piece holding one (409 HELD_PIECE_OMITTED):
@@ -1279,6 +1295,9 @@ export function SaveErrorToast({
     setPutAway(true);
   };
   const refusedPiece = useEditorStore((s) => (s.saveErrorCode === NOTE_HELD_CODE ? pieceNamedForRefusedSave(s) : null));
+  // Another layout held for this one's work, which this device cannot keep: that is said here first.
+  const heldLeaving = usePlannerHeldLeaving((state) => state.held);
+  if (heldLeaving !== null) return <HeldLayoutNotice held={heldLeaving} />;
   const heldNoteRefusal = refusedPiece === null ? message : `${refusedPiece}: ${message}`;
   const failure = conflict === null
     // Honest about where the changes are (T-635 N5, item 9): nothing keeps
@@ -1329,15 +1348,18 @@ export function SaveErrorToast({
         <button
           type="button"
           onClick={reload}
-          disabled={timelinePreviewActive}
+          disabled={timelinePreviewActive || reloading}
+          aria-busy={reloading ? true : undefined}
           title={timelinePreviewActive ? "Exit the room timeline preview before reloading this layout." : undefined}
           style={{
             padding: "4px 12px", fontSize: 12, fontWeight: 600,
             background: "#c98a5b", color: "#141311", border: "none",
-            borderRadius: 4, cursor: timelinePreviewActive ? "default" : "pointer",
+            borderRadius: 4, cursor: timelinePreviewActive || reloading ? "default" : "pointer",
             opacity: timelinePreviewActive ? 0.6 : 1,
+            display: "inline-flex", alignItems: "center", gap: 6,
           }}
         >
+          {reloading ? <ActivityIndicator size={14} /> : null}
           {timelinePreviewActive ? "Exit preview to reload" : "Reload"}
         </button>
       )}

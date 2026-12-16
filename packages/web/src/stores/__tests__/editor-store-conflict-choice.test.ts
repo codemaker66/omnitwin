@@ -271,6 +271,50 @@ describe("Keep mine keeps every object of mine (finding 2)", () => {
     expect(currentPieceId(T3)).toBe(T3);
   });
 
+  // Table 3 goes as a new piece. Refused because its identity is another
+  // layout's row, that save goes again at once under a new one, still as
+  // Keep mine: the question stays open until it lands, and is settled then.
+  it("sends a save refused for an identity another layout holds again as Keep mine, and settles the question when it lands", async () => {
+    await meetElaine();
+    vi.mocked(configApi.authBatchSave).mockImplementationOnce((_configId, pieces) => Promise.reject(new ApiError(409,
+      "Nothing was saved: a piece could not be added. Try again.", "PIECE_IDENTITY_TAKEN",
+      { identities: pieces.flatMap((piece) => (piece.newId === undefined ? [] : [piece.newId])) })));
+    const pending = deferred<configApi.BatchSaveResponse>();
+    vi.mocked(configApi.authBatchSave).mockReturnValueOnce(pending.promise);
+
+    const keeping = store().keepMine(true);
+    await vi.waitFor(() => { expect(configApi.authBatchSave).toHaveBeenCalledTimes(3); });
+    const taken = vi.mocked(configApi.authBatchSave).mock.calls[1]?.[1].find((piece) => piece.id === undefined)?.newId;
+    const again = vi.mocked(configApi.authBatchSave).mock.calls[2];
+    expect(taken).toBeDefined();
+    expect(again?.[2]).toBe(3);
+    expect(sentBatch(2)).toEqual([
+      { id: T1, label: "Table 1" }, { id: T2, label: "Table 2" }, { id: undefined, label: "Table 3" },
+    ]);
+    expect(again?.[1].find((piece) => piece.id === undefined)?.newId).not.toBe(taken);
+    expect(store().saveConflict).not.toBeNull();
+
+    pending.resolve({ objects: [wire(T1, 10, "Table 1"), wire(T2, 2, "Table 2"), wire(T5, 3, "Table 3")], revision: 4 });
+    expect(await keeping).toBe(true);
+    expect(store()).toMatchObject({ saveConflict: null, saveError: null, isDirty: false, configRevision: 4 });
+  });
+
+  it("places again under its own id what their version deleted: brought back by someone else too, it is the same piece", async () => {
+    await meetElaine();
+    vi.mocked(configApi.authBatchSave).mockResolvedValueOnce({
+      objects: [wire(T1, 10, "Table 1"), wire(T2, 2, "Table 2"), wire(T3, 3, "Table 3")], revision: 4,
+    });
+
+    expect(await store().keepMine(true)).toBe(true);
+    const sent = vi.mocked(configApi.authBatchSave).mock.calls[1]?.[1] ?? [];
+    expect(sent.map(({ id, newId }) => ({ id, newId }))).toEqual([
+      { id: T1, newId: undefined }, { id: T2, newId: undefined }, { id: undefined, newId: T3 },
+    ]);
+    expect(store().objects.map((object) => object.id)).toEqual([T1, T2, T3]);
+    // It goes by its own id again: words still being typed for it stay with it.
+    expect(currentPieceId(T3)).toBe(T3);
+  });
+
   it("re-reads their version when it does not hold it, and saves nothing it cannot account for", async () => {
     open(MINE, true);
     vi.mocked(configApi.authBatchSave).mockRejectedValueOnce(conflictError(2, 3, ELAINE));
@@ -344,6 +388,98 @@ describe("offline during Keep mine", () => {
   });
 });
 
+// "Show the other version", pressed as the connection drops. It used to let go
+// of the question and of this device's copy, and only then read the other
+// version: when that read failed, the page went on with the work the person
+// had given up, and later saved it over the newer version.
+describe("Show the other version while it cannot be read", () => {
+  const theirs = (): EditorObject[] => THEIRS_WIRE.map((row) => placedObjectToEditor(row));
+
+  it("keeps the question and the work, on screen and on this device, sends nothing, and opens the version once it can be read", async () => {
+    await meetElaine();
+    expect(localStorage.getItem(DRAFT_KEY)).not.toBeNull();
+    vi.mocked(configApi.getConfig).mockRejectedValueOnce(new ApiError(0, "Network error", "NETWORK_ERROR"));
+
+    await store().showTheirVersion(true);
+    expect(store().saveConflict?.currentRevision).toBe(3);
+    expect(store().saveError).toBe("The newer version could not be read, so nothing was saved. Try again.");
+    expect(store()).toMatchObject({ isLoading: false, error: null, isDirty: true });
+    expect(store().objects).toEqual(MINE);
+    expect(localStorage.getItem(DRAFT_KEY)).not.toBeNull();
+    // Whatever asks for a save next, nothing goes over the newer version.
+    expect(await store().saveToServer(true)).toBe(false);
+    expect(configApi.authBatchSave).toHaveBeenCalledTimes(1);
+
+    vi.mocked(configApi.getConfig).mockResolvedValueOnce(serverConfig(3, THEIRS_WIRE));
+    await store().showTheirVersion(true);
+    expect(store().objects).toEqual(theirs());
+    expect(store()).toMatchObject({ saveConflict: null, saveError: null, isDirty: false, configRevision: 3, keptOnDevice: false });
+    expect(localStorage.getItem(DRAFT_KEY)).toBeNull();
+  });
+
+  it("lets go of nothing while the read is out, and never puts a loading screen in the planner's place", async () => {
+    await meetElaine();
+    const read = deferred<configApi.Configuration>();
+    vi.mocked(configApi.getConfig).mockReturnValueOnce(read.promise);
+    const showing = store().showTheirVersion(true);
+    await Promise.resolve();
+    expect(store()).toMatchObject({ isLoading: false, isDirty: true });
+    expect(store().saveConflict).not.toBeNull();
+    expect(store().objects).toEqual(MINE);
+    expect(localStorage.getItem(DRAFT_KEY)).not.toBeNull();
+
+    read.resolve(serverConfig(3, THEIRS_WIRE));
+    await showing;
+    expect(store().objects).toEqual(theirs());
+    expect(store()).toMatchObject({ saveConflict: null, isLoading: false, isDirty: false });
+  });
+
+  // The room stays open while the version is read. A change made then was let
+  // go with the rest when it arrived, with no copy kept and nothing said.
+  it("keeps a change made while that version was still being read: nothing goes, and the question stands", async () => {
+    await meetElaine();
+    const read = deferred<configApi.Configuration>();
+    vi.mocked(configApi.getConfig).mockReturnValueOnce(read.promise);
+    const showing = store().showTheirVersion(true);
+    await Promise.resolve();
+    store().updateObject(T3, { positionX: 33 });
+
+    read.resolve(serverConfig(3, THEIRS_WIRE));
+    await showing;
+    const keptHere = JSON.parse(localStorage.getItem(DRAFT_KEY) ?? "null") as { objects: EditorObject[] } | null;
+    expect(store().objects.find((object) => object.id === T3)?.positionX).toBe(33);
+    expect(keptHere?.objects.find((object) => object.id === T3)?.positionX).toBe(33);
+    expect(store().objects.find((object) => object.id === T1)?.positionX).toBe(10);
+    expect(store()).toMatchObject({ isDirty: true, configRevision: 2 });
+    expect(store().saveConflict?.currentRevision).toBe(3);
+
+    // Asked again, with nothing changed while it is read, the version opens.
+    vi.mocked(configApi.getConfig).mockResolvedValueOnce(serverConfig(3, THEIRS_WIRE));
+    await store().showTheirVersion(true);
+    expect(store().objects).toEqual(theirs());
+    expect(store()).toMatchObject({ saveConflict: null, isDirty: false, configRevision: 3 });
+    expect(localStorage.getItem(DRAFT_KEY)).toBeNull();
+  });
+
+  // With no question left by the time the version arrives, the guard against
+  // opening an older revision than this page holds was skipped.
+  it("never opens a version older than this page's own once no question is left", async () => {
+    await meetElaine();
+    const read = deferred<configApi.Configuration>();
+    vi.mocked(configApi.getConfig).mockReturnValueOnce(read.promise);
+    const showing = store().showTheirVersion(true);
+    await Promise.resolve();
+    // Meanwhile the question went, and this page holds revision 4.
+    useEditorStore.setState({ saveConflict: null, saveError: null, saveErrorCode: null, configRevision: 4 });
+
+    read.resolve(serverConfig(3, THEIRS_WIRE));
+    await showing;
+    expect(store()).toMatchObject({ configRevision: 4, isDirty: true, saveError: null });
+    expect(store().objects).toEqual(MINE);
+    expect(localStorage.getItem(DRAFT_KEY)).not.toBeNull();
+  });
+});
+
 describe("a pending conflict waits for the person (finding 7)", () => {
   it("lets no other save through, and dismissing the message never dismisses the choice", async () => {
     await meetElaine();
@@ -405,13 +541,24 @@ describe("tabs share a layout's draft key (finding 6)", () => {
     expect(stored?.objects.find((object) => object.id === T1)?.positionX).toBe(50);
   });
 
-  it("stops claiming the work is kept here once another tab's work replaced it, without writing over it", () => {
+  // This used to stop at saying the work was no longer kept: once the tab had
+  // closed, its work was gone, though it had been told it was kept.
+  it("keeps its work under a key of its own once another tab's work replaced its copy, without writing over that", () => {
     open(BASE, false);
     store().updateObject(T1, { positionX: 50 });
     localStorage.setItem(DRAFT_KEY, "another tab's draft");
     storageEvent(DRAFT_KEY, "another tab's draft");
-    expect(store().keptOnDevice).toBe(false);
+    expect(store().keptOnDevice).toBe(true);
     expect(localStorage.getItem(DRAFT_KEY)).toBe("another tab's draft");
+    const ownKeys = Object.keys(localStorage).filter((key) => key.startsWith(`${DRAFT_KEY}:`));
+    expect(ownKeys).toHaveLength(1);
+    const own = JSON.parse(localStorage.getItem(ownKeys[0] ?? "") ?? "null") as { objects: EditorObject[] } | null;
+    expect(own?.objects.find((object) => object.id === T1)?.positionX).toBe(50);
+    // Its next edit goes on there, and the other tab's copy stays as it is.
+    store().updateObject(T1, { positionX: 51 });
+    expect(localStorage.getItem(DRAFT_KEY)).toBe("another tab's draft");
+    const after = JSON.parse(localStorage.getItem(ownKeys[0] ?? "") ?? "null") as { objects: EditorObject[] } | null;
+    expect(after?.objects.find((object) => object.id === T1)?.positionX).toBe(51);
   });
 
   it("leaves another open tab's unsaved work to that tab: opens the saved version and keeps the draft", async () => {

@@ -206,10 +206,12 @@ async function openThenFailTheReload(): Promise<Router> {
 }
 
 /**
- * The same as it really comes about: a piece is moved, the save of that is refused because someone else's change
- * reached the server first, and Reload, the choice that clash offers, is pressed with the connection gone.
+ * As it really comes about with work at stake: a piece is moved, the save of that is refused because someone else's
+ * change reached the server first, and Reload, the choice that clash offers, is pressed with the connection gone.
+ * Nothing is let go before the newer version is there: the planner stays, with the work and the question, and says
+ * the newer version could not be read. The plan's failure screen is for a reload with nothing at stake.
  */
-async function clashThenFailTheReload(): Promise<Router> {
+async function clashThenTheReadFails(): Promise<Router> {
   configApi.getPublicConfig.mockResolvedValue(plan("plan-open"));
   const router = openAt("/plan/plan-open");
   await plannerOpenOn("plan-open");
@@ -221,7 +223,11 @@ async function clashThenFailTheReload(): Promise<Router> {
   expect(useEditorStore.getState().saveConflict).not.toBeNull();
   configApi.getPublicConfig.mockRejectedValue(NO_CONNECTION);
   await act(async () => { await useEditorStore.getState().reloadAfterConflict(false); });
-  await wouldNotLoadAgain();
+  await settle();
+  expect(useEditorStore.getState()).toMatchObject({ configId: "plan-open", isDirty: true, keptOnDevice: true, failedReload: null });
+  expect(useEditorStore.getState().saveConflict).not.toBeNull();
+  expect(useEditorStore.getState().saveError).toBe("The newer version could not be read, so nothing was saved. Try again.");
+  expect(screen.queryByRole("heading", { name: /This plan would not/u })).toBeNull();
   return router;
 }
 
@@ -597,11 +603,11 @@ describe("a plan that will not open (T-837)", () => {
       ["/v/trades-hall/plan", "/plan/plan-new"],
       ["/plan?space=reception-room", "/plan/plan-new?space=reception-room"],
     ])("is left behind at %s: the planner opens there, and nothing more is sent to the plan that would not load again", async (plannerAddress, opened) => {
-      // With work that was really unsaved when Reload let it go: the page gives a layout's unsaved work its chance
-      // as it leaves, so work still there would be sent now, and noted as kept on this device.
-      const router = await clashThenFailTheReload();
+      // Nothing was unsaved when its reload failed: the page gives a layout's unsaved work its chance as it leaves,
+      // and there is none to send, nor to note as kept on this device.
+      const router = await openThenFailTheReload();
       const savesBefore = configApi.publicBatchSave.mock.calls.length;
-      expect(savesBefore).toBe(1);
+      expect(savesBefore).toBe(0);
       const watch = watchFor(FAILURE_SCREEN);
 
       await act(async () => { await router.navigate(plannerAddress); });
@@ -611,6 +617,14 @@ describe("a plan that will not open (T-837)", () => {
       expect(configApi.publicBatchSave.mock.calls.length).toBe(savesBefore);
       expect(useEditorStore.getState().leftBehind).toBeNull();
       expect(watch.shown()).toBe(false);
+    });
+
+    it("keeps the planner, the work and the question after a clash when Reload cannot read the newer version, and sends nothing", async () => {
+      await clashThenTheReadFails();
+      const saves = configApi.publicBatchSave.mock.calls.length;
+      await settle();
+      expect(configApi.publicBatchSave.mock.calls.length).toBe(saves);
+      expect(useEditorStore.getState().failedReload).toBeNull();
     });
 
     it("does not send the person to check a link", async () => {
@@ -728,7 +742,7 @@ describe("a plan that will not open (T-837)", () => {
   describe("a plan whose reload failed, after another plan's read has failed since", () => {
     /** The clash, the failed reload, another plan's link whose read fails too, and Back. */
     async function awayToAFailingLinkAndBack(): Promise<{ readonly router: Router; readonly readsOnTheWayBack: number }> {
-      const router = await clashThenFailTheReload();
+      const router = await openThenFailTheReload();
       await act(async () => { await router.navigate("/plan/plan-1"); });
       await wouldNotOpen();
       expect(useEditorStore.getState().configId).toBe("plan-open");
@@ -745,7 +759,7 @@ describe("a plan that will not open (T-837)", () => {
       expect(readsOnTheWayBack).toBe(0);
     });
 
-    it("offers no planner on the document from before the clash, so nothing of it can be changed or saved from there", async () => {
+    it("offers no planner on the document from before the failed reload, so nothing of it can be changed or saved from there", async () => {
       await awayToAFailingLinkAndBack();
       await wouldNotLoadAgain();
       expect(screen.queryByTestId("planner-3d-shell")).toBeNull();
@@ -766,7 +780,7 @@ describe("a plan that will not open (T-837)", () => {
 
   describe("a plan whose reload failed, once another plan has opened in its place", () => {
     it("opens as a planner when it is read again, with no word of the reload that failed", async () => {
-      const router = await clashThenFailTheReload();
+      const router = await openThenFailTheReload();
       configApi.getPublicConfig.mockImplementation((id: string) => Promise.resolve(plan(id)));
       await act(async () => { await router.navigate("/plan/plan-1"); });
       await plannerOpenOn("plan-1");

@@ -361,6 +361,17 @@ describe("review findings", () => {
     h.client.stop();
   });
 
+  it("leaves an object this person deleted deleted when the later remote write deletes it too", async () => {
+    const h = harness();
+    const socket = await joined(h);
+    useEditorStore.getState().removeObject(T2);
+    socket.receive({ type: "live.ops", seq: 1, connectionId: ME.connectionId, userId: ME.userId, name: ME.name, ops: [{ kind: "remove", id: T2 }] });
+    socket.receive({ type: "live.ops", seq: 2, connectionId: ALEX.connectionId, userId: ALEX.userId, name: ALEX.name, ops: [{ kind: "remove", id: T2 }] });
+    // Both took it away: nothing brings it back into the document, so no save of this person's stores it again.
+    expect(useEditorStore.getState().objects.some((o) => o.id === T2)).toBe(false);
+    h.client.stop();
+  });
+
   it("lets a later remote write land while this person holds a drag still (echoed)", async () => {
     const h = harness();
     const socket = await joined(h);

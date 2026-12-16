@@ -189,11 +189,51 @@ describe("yieldObjectsToRemote", () => {
     expect(batch?.find((object) => object.id === T1)?.positionX).toBe(1);
   });
 
+  it("keeps a piece brought back while its removal may have been stored under its identity, never a second one beside it", async () => {
+    open(BASE, false);
+    useEditorStore.getState().updateObject(T1, { positionX: 12 });
+    useEditorStore.getState().bumpHistoryEpoch();
+    // Table 3 is taken away, the save's answer is lost, and Undo brings the table back under a fresh local id.
+    useEditorStore.getState().removeObject(T3);
+    vi.mocked(configApi.authBatchSave).mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    expect(await useEditorStore.getState().saveToServer(true)).toBe(false);
+    useEditorStore.getState().undo();
+    expect(useEditorStore.getState().objects.map((object) => object.id.startsWith("local-"))).toEqual([false, false, true]);
+
+    // A colleague changes it live. The removal may have been stored, so the piece goes on under its identity, to be
+    // stored again if the row is gone and to be the row if not; the row is not put back beside it.
+    useEditorStore.getState().yieldObjectsToRemote([T3]);
+    expect(useEditorStore.getState().objects.map((object) => [object.id.startsWith("local-"), object.positionX]))
+      .toEqual([[false, 12], [false, 2], [true, 3]]);
+    expect(editorYieldedIds().has(T3)).toBe(true);
+
+    vi.mocked(configApi.authBatchSave).mockResolvedValueOnce({ objects: [wire(T1, 12), wire(T2, 2), wire(T3, 3)], revision: 3 });
+    await useEditorStore.getState().saveToServer(true);
+    const batch = vi.mocked(configApi.authBatchSave).mock.calls[1]?.[1];
+    expect(batch?.map((object) => object.id ?? object.newId)).toEqual([T1, T2, T3]);
+    // The answer still lines up with what was sent, so the earlier step can be undone.
+    useEditorStore.getState().undo();
+    expect(positions(useEditorStore.getState().objects)).toEqual(["1@1", "2@2", "3@3"]);
+  });
+
   it("hands the object back the moment this person edits it again", () => {
     open(BASE, false);
     useEditorStore.getState().yieldObjectsToRemote([T1]);
     useEditorStore.getState().updateObject(T1, { positionX: 12 });
     expect(editorYieldedIds().has(T1)).toBe(false);
+  });
+
+  it("keeps a table taken away after a colleague's change to it taken away: the newer copy does not bring it back", () => {
+    open([editor(T1, 10), editor(T2, 2), editor(T3, 3)], true);
+    // A colleague moves table 1 live after this person did: theirs is the later change, and this person's yields.
+    useEditorStore.getState().yieldObjectsToRemote([T1]);
+    // Then this person takes table 1 away: that is the later change now.
+    useEditorStore.getState().removeObject(T1);
+    expect(editorYieldedIds().has(T1)).toBe(false);
+    // The colleague's save arrives with table 1 where they moved it.
+    const outcome = useEditorStore.getState().adoptServerConfiguration(serverConfig(3, [wire(T1, 15), wire(T2, 2), wire(T3, 3)]));
+    expect(outcome.status).toBe("rebased");
+    expect(positions(useEditorStore.getState().objects)).toEqual(["2@2", "3@3"]);
   });
 
   it("keeps a yielded object equal to the save's echo even if it was in flight", async () => {
