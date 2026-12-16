@@ -42,9 +42,9 @@ vi.mock("../../../api/operating-settings.js", () => ({
 
 vi.mock("../../../api/diary.js", () => ({
   getCalendar: getCalendarMock,
-  moveBooking: vi.fn(),
   createBooking: vi.fn(),
-  updateBooking: vi.fn(),
+  updateBookingAsSeen: vi.fn(),
+  changedSinceSeen: vi.fn(),
   transitionBooking: vi.fn(),
   convertEnquiry: vi.fn(),
 }));

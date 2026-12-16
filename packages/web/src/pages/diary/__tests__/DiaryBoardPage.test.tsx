@@ -16,18 +16,18 @@ import { welcomeStorageKey } from "../lib/welcome.js";
 
 const {
   getCalendarMock,
-  moveBookingMock,
   createBookingMock,
-  updateBookingMock,
+  updateBookingAsSeenMock,
   transitionBookingMock,
   convertEnquiryMock,
   listEnquiriesMock,
   getEnquiryMock,
 } = vi.hoisted(() => ({
   getCalendarMock: vi.fn(),
-  moveBookingMock: vi.fn(),
   createBookingMock: vi.fn(),
-  updateBookingMock: vi.fn(),
+  // A board move, an Undo and a drawer save each say what they saw (the
+  // owner's decision of 5 December 2026), through the one client call.
+  updateBookingAsSeenMock: vi.fn(),
   transitionBookingMock: vi.fn(),
   convertEnquiryMock: vi.fn(),
   listEnquiriesMock: vi.fn(),
@@ -41,11 +41,11 @@ vi.mock("../../../api/operating-settings.js", () => ({
   updateOperatingSettings: () => Promise.reject(new Error("not in this test")),
 }));
 
-vi.mock("../../../api/diary.js", () => ({
+vi.mock("../../../api/diary.js", async (importOriginal) => ({
+  ...await importOriginal<typeof import("../../../api/diary.js")>(),
   getCalendar: getCalendarMock,
-  moveBooking: moveBookingMock,
   createBooking: createBookingMock,
-  updateBooking: updateBookingMock,
+  updateBookingAsSeen: updateBookingAsSeenMock,
   transitionBooking: transitionBookingMock,
   convertEnquiry: convertEnquiryMock,
 }));
@@ -177,6 +177,13 @@ function fixture(): CalendarResponse {
   };
 }
 
+/** A fixture booking's title, as its block and its words name it. */
+function titleOf(id: string): string {
+  const found = fixture().entries.find((entry) => entry.id === id);
+  if (found?.entryType !== "booking") throw new Error("fixture changed");
+  return found.title;
+}
+
 function setUser(role: string): void {
   useAuthStore.setState({
     user: {
@@ -270,7 +277,7 @@ describe("DiaryBoardPage", () => {
     let rejectSecond: ((reason: Error) => void) | undefined;
     const first = new Promise<void>((resolve) => { resolveFirst = resolve; });
     const second = new Promise<void>((_resolve, reject) => { rejectSecond = reject; });
-    moveBookingMock.mockReset().mockReturnValueOnce(first).mockReturnValueOnce(second);
+    updateBookingAsSeenMock.mockReset().mockReturnValueOnce(first).mockReturnValueOnce(second);
     renderPage();
     fireEvent.click(screen.getByRole("button", { name: "Timeline" }));
     const block = await screen.findByRole("button", { name: /MacLeod wedding — Provisional/ });
@@ -281,7 +288,7 @@ describe("DiaryBoardPage", () => {
     };
     move();
     move();
-    expect(moveBookingMock).toHaveBeenCalledTimes(2);
+    expect(updateBookingAsSeenMock).toHaveBeenCalledTimes(2);
     expect(screen.getByText("Saving booking moves…").closest("[role='status']")?.querySelector("[data-activity-indicator]")).not.toBeNull();
     await act(async () => { resolveFirst?.(); await first; });
     expect(screen.getByText("Saving booking moves…")).toBeTruthy();
@@ -293,7 +300,7 @@ describe("DiaryBoardPage", () => {
   it("shows activity for Undo until its write finishes", async () => {
     let resolveUndo: (() => void) | undefined;
     const response = new Promise<void>((resolve) => { resolveUndo = resolve; });
-    moveBookingMock.mockReset().mockResolvedValueOnce({}).mockReturnValueOnce(response);
+    updateBookingAsSeenMock.mockReset().mockResolvedValueOnce({}).mockReturnValueOnce(response);
     renderPage();
     fireEvent.click(screen.getByRole("button", { name: "Timeline" }));
     const block = await screen.findByRole("button", { name: /MacLeod wedding — Provisional/ });
@@ -304,6 +311,82 @@ describe("DiaryBoardPage", () => {
     expect(screen.getByText("Saving booking moves…")).toBeTruthy();
     await act(async () => { resolveUndo?.(); await response; });
     expect(screen.queryByText("Saving booking moves…")).toBeNull();
+  });
+
+  it("never lets Undo move a booking someone else has moved since: it says so and changes nothing (the owner's decision of 5 December 2026)", async () => {
+    updateBookingAsSeenMock.mockReset()
+      .mockResolvedValueOnce({})
+      .mockRejectedValueOnce(new ApiError(409, "This booking was changed elsewhere after it was opened here, so nothing was saved.",
+        "BOOKING_CHANGED_SINCE_SEEN"));
+    renderPage();
+    fireEvent.click(screen.getByRole("button", { name: "Timeline" }));
+    const block = await screen.findByRole("button", { name: new RegExp(`${titleOf(HOLD_ID)} — Provisional`, "u") });
+    fireEvent.keyDown(block, { key: " " });
+    fireEvent.keyDown(block, { key: "ArrowRight" });
+    fireEvent.keyDown(block, { key: " " });
+    fireEvent.click(await screen.findByRole("button", { name: "Undo" }));
+    const moved = fixture().entries.find((candidate) => candidate.id === HOLD_ID);
+    if (moved?.entryType !== "booking") throw new Error("fixture changed");
+    expect(await screen.findByText(
+      `${moved.title} has been moved since you last saw it, so nothing was changed. The board has been refreshed.`,
+    )).toBeTruthy();
+    // Undo goes back from where this board's own move left it, and no further.
+    expect(updateBookingAsSeenMock.mock.calls[1]).toEqual([HOLD_ID, {
+      spaceId: GRAND_HALL, startsAt: "2026-09-18T18:00:00.000Z", endsAt: "2026-09-18T23:00:00.000Z",
+      seen: { spaceId: GRAND_HALL, startsAt: "2026-09-18T18:15:00.000Z", endsAt: "2026-09-18T23:15:00.000Z" },
+    }]);
+    expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
+  });
+
+  it("says the ending of a booking moved elsewhere with the holds around it where it now stands, and reads the board again", async () => {
+    const base = fixture();
+    const ink = base.entries.find((entry) => entry.id === INK_ID);
+    if (ink?.entryType !== "booking") throw new Error("fixture changed");
+    const saloonOption: CalendarBookingEntry = {
+      ...ink, id: "00000000-0000-4000-8000-0000000000c7", spaceId: SALOON, kind: "hold", state: "hold",
+      title: "Saloon option", rank: 2, decisionAt: "2026-12-01T12:00:00.000Z",
+    };
+    getCalendarMock.mockResolvedValue({ ...base, entries: [...base.entries, saloonOption] });
+    transitionBookingMock.mockRejectedValueOnce(new ApiError(409, "This booking was changed elsewhere after it was opened here, so nothing was saved.",
+      "BOOKING_CHANGED_SINCE_SEEN", { fields: ["spaceId"], booking: {
+        id: INK_ID, venueId: VENUE, spaceId: SALOON, eventId: null, kind: "ink", status: "active", state: "ink",
+        title: ink.title, eventType: ink.eventType, startsAt: ink.startsAt, endsAt: ink.endsAt, rank: null, jointFlag: false,
+        decisionAt: null, ownerUserId: null, nextAction: null, nextActionDueAt: null, seriesId: null, notes: null,
+        createdBy: null, enquiryId: null, createdAt: "2026-09-01T09:00:00.000Z", updatedAt: "2026-09-16T08:00:00.000Z",
+      } }));
+    renderPage();
+    fireEvent.keyDown(await screen.findByRole("button", { name: /^Chamber dinner — / }), { key: "Enter" });
+    fireEvent.click(await screen.findByRole("button", { name: "Cancel the booking…" }));
+    const ending = screen.getByRole("group", { name: "Cancel Chamber dinner?" });
+    expect(within(ending).getByText(new RegExp(`${titleOf(HOLD_ID)}, 1st option, can then be confirmed\\.`, "u"))).toBeTruthy();
+    const reads = getCalendarMock.mock.calls.length;
+    fireEvent.click(within(ending).getByRole("button", { name: "Cancel the booking" }));
+
+    await within(ending).findByRole("alert");
+    // The Saloon, where it now stands, and the hold there; not the Grand Hall's.
+    expect(within(ending).getByText(/^Saloon, .*Saloon option, 1st option, can then be confirmed\./u)).toBeTruthy();
+    expect(within(ending).queryByText(new RegExp(titleOf(HOLD_ID), "u"))).toBeNull();
+    await waitFor(() => { expect(getCalendarMock.mock.calls.length).toBeGreaterThan(reads); });
+  });
+
+  it("says a quick second move refused while the board's own first was still out as one that could not be saved, not as someone else's", async () => {
+    let resolveFirst: (() => void) | undefined;
+    const first = new Promise<void>((resolve) => { resolveFirst = resolve; });
+    updateBookingAsSeenMock.mockReset().mockReturnValueOnce(first).mockRejectedValueOnce(new ApiError(409,
+      "This booking was changed elsewhere after it was opened here, so nothing was saved.", "BOOKING_CHANGED_SINCE_SEEN"));
+    renderPage();
+    fireEvent.click(screen.getByRole("button", { name: "Timeline" }));
+    const block = await screen.findByRole("button", { name: new RegExp(`${titleOf(HOLD_ID)} — Provisional`, "u") });
+    for (let move = 0; move < 2; move += 1) {
+      fireEvent.keyDown(block, { key: " " });
+      fireEvent.keyDown(block, { key: "ArrowRight" });
+      fireEvent.keyDown(block, { key: " " });
+    }
+    // Both go at once, each saying what it saw.
+    expect(updateBookingAsSeenMock).toHaveBeenCalledTimes(2);
+    expect(await screen.findByText("That move could not be saved — the board has been restored.")).toBeTruthy();
+    expect(screen.queryByText(/has been moved since you last saw it/u)).toBeNull();
+    await act(async () => { resolveFirst?.(); await first; });
   });
 
   it("distinguishes pending and failed enquiry loads from an empty result and retries", async () => {
@@ -451,7 +534,7 @@ describe("DiaryBoardPage", () => {
   });
 
   it("keyboard-moves a pencil with Space and PATCHes the snapped window (review P2 coverage)", async () => {
-    moveBookingMock.mockResolvedValue({});
+    updateBookingAsSeenMock.mockResolvedValue({});
     renderPage();
     fireEvent.click(screen.getByRole("button", { name: "Timeline" }));
     const block = await screen.findByRole("button", { name: /MacLeod wedding — Provisional/ });
@@ -459,18 +542,19 @@ describe("DiaryBoardPage", () => {
     fireEvent.keyDown(block, { key: "ArrowRight" }); // +15 minutes
     fireEvent.keyDown(block, { key: " " }); // drop → commit
     // The page PATCHes the full snapshot (undo symmetry); the API treats an
-    // unchanged spaceId as a no-op.
-    expect(moveBookingMock).toHaveBeenCalledWith(HOLD_ID, {
+    // unchanged spaceId as a no-op. It says where the board showed it.
+    expect(updateBookingAsSeenMock).toHaveBeenCalledWith(HOLD_ID, {
       spaceId: GRAND_HALL,
       startsAt: "2026-09-18T18:15:00.000Z",
       endsAt: "2026-09-18T23:15:00.000Z",
+      seen: { spaceId: GRAND_HALL, startsAt: "2026-09-18T18:00:00.000Z", endsAt: "2026-09-18T23:00:00.000Z" },
     });
     expect(await screen.findByText("Moved MacLeod wedding.")).toBeDefined();
     expect(screen.getByRole("button", { name: "Undo" })).toBeDefined();
   });
 
   it("restores the board and says so when a move fails to save", async () => {
-    moveBookingMock.mockRejectedValue(new Error("boom"));
+    updateBookingAsSeenMock.mockRejectedValue(new Error("boom"));
     renderPage();
     fireEvent.click(screen.getByRole("button", { name: "Timeline" }));
     const block = await screen.findByRole("button", { name: /MacLeod wedding — Provisional/ });
@@ -503,7 +587,7 @@ describe("DiaryBoardPage", () => {
         startsAt: "2026-09-16T17:00:00.000Z", endsAt: "2026-09-16T22:00:00.000Z",
       }],
     });
-    updateBookingMock.mockResolvedValue({ title: "Fraser enquiry" });
+    updateBookingAsSeenMock.mockResolvedValue({ title: "Fraser enquiry" });
     renderPage();
     // The rest of the range is there, and so is the untitled booking, by
     // what can be read of it.
@@ -515,7 +599,7 @@ describe("DiaryBoardPage", () => {
     expect((title as HTMLInputElement).value).toBe("");
     fireEvent.change(title, { target: { value: "Fraser enquiry" } });
     fireEvent.click(within(drawer).getByRole("button", { name: "Save changes" }));
-    await waitFor(() => { expect(updateBookingMock.mock.calls[0]?.slice(0, 2)).toEqual([UNTITLED, { title: "Fraser enquiry" }]); });
+    await waitFor(() => { expect(updateBookingAsSeenMock.mock.calls[0]?.slice(0, 2)).toEqual([UNTITLED, { title: "Fraser enquiry", seen: { title: "" } }]); });
   });
 
   it("converts an open enquiry through the drawer (T-496)", async () => {
@@ -549,7 +633,7 @@ describe("DiaryBoardPage", () => {
 
   it("keeps the drawer open while a save is in flight — Escape and Close wait (review P2)", async () => {
     let resolveSave: ((value: unknown) => void) | undefined;
-    updateBookingMock.mockImplementation(
+    updateBookingAsSeenMock.mockImplementation(
       () =>
         new Promise((resolvePromise) => {
           resolveSave = resolvePromise;
@@ -729,7 +813,7 @@ describe("DiaryBoardPage — the tray reads once (T-619)", () => {
   });
 
   it("reloads the tray after a drawer save", async () => {
-    updateBookingMock.mockResolvedValue({ title: "MacLeod ceilidh" });
+    updateBookingAsSeenMock.mockResolvedValue({ title: "MacLeod ceilidh" });
     renderPage();
     const block = await screen.findByRole("button", { name: /MacLeod wedding — Provisional/ });
     await waitFor(() => { expect(listEnquiriesMock).toHaveBeenCalledTimes(1); });
@@ -1244,7 +1328,10 @@ describe("DiaryBoardPage — ending a booking asks first (roadmap N3)", () => {
     fireEvent.click(within(question).getByRole("button", { name: "Cancel the booking" }));
 
     expect(await screen.findByText("Cancelled Chamber dinner. MacLeod wedding, 1st option, can now be confirmed.")).toBeDefined();
-    expect(transitionBookingMock).toHaveBeenCalledWith(INK_ID, "cancelled", undefined);
+    // Pressed on the standing, the room and the hours shown.
+    expect(transitionBookingMock).toHaveBeenCalledWith(INK_ID, "cancelled", undefined, undefined, undefined, {
+      state: "ink", spaceId: GRAND_HALL, startsAt: "2026-09-18T17:00:00.000Z", endsAt: "2026-09-18T22:00:00.000Z",
+    });
   });
 });
 
