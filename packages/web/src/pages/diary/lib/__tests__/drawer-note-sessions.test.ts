@@ -20,8 +20,9 @@ import {
 // another case; deletes a line; presses Keep theirs, Keep mine or Keep both;
 // a change is refused over a later one that brings nothing new for the note,
 // or a colleague's newer note (a line added, replaced or removed, spaces
-// changed, an older version put back, or the person's own words saved); Save
-// is pressed.
+// changed, an older version put back, or the person's own words saved); a
+// step is pressed (Confirm, Extend, the step to provisional or an ending);
+// Save is pressed.
 //
 // A record kept apart from the rules under test follows the booking's stored
 // note, what the person pressed and over which Theirs, their own version,
@@ -30,13 +31,15 @@ import {
 // and the box's text. After every step:
 //
 //  (a) every line the person wrote and did not delete is in the box or in
-//      Mine, until a save of theirs lands (a line that reads as one of the
-//      booking's own when written is the booking's);
+//      Mine, until a save or a step of theirs lands and the drawer closes (a
+//      line that reads as one of the booking's own when written is the
+//      booking's);
 //  (b) no colleague's line is in Mine unless the person wrote it, or kept it
 //      in a note of their own before the two versions were shown;
-//  (c) Save waits exactly while both versions are shown and nothing is
-//      pressed; whatever it sends of the note is what the box shows, saying
-//      it saw the booking's stored note, pressed over that note;
+//  (c) Save, and every step, waits exactly while both versions are shown
+//      and nothing is pressed; whatever Save sends of the note is what the
+//      box shows, saying it saw the booking's stored note, pressed over that
+//      note;
 //  (d) each of the three gives what it says: Keep theirs the booking's stored
 //      note; Keep mine the person's own as it stood, with what they wrote
 //      since; Keep both the stored note with each line the person added to
@@ -74,6 +77,7 @@ type Step =
   | { readonly kind: "press"; readonly choice: NoteChoice }
   | { readonly kind: "refused" }
   | { readonly kind: "refused-newer"; readonly edit: Edit; readonly at: number }
+  | { readonly kind: "step" }
   | { readonly kind: "save" };
 
 const CHOICES: readonly NoteChoice[] = ["theirs", "mine", "both"];
@@ -157,6 +161,7 @@ function said(step: Step): string {
     case "press": return CHOICE_WORDS[step.choice];
     case "refused": return "refused, nothing new for the note";
     case "refused-newer": return `refused, a newer note (${step.edit} ${String(step.at)})`;
+    case "step": return "a step (Confirm, Extend, provisional or an ending)";
     case "save": return "Save";
   }
 }
@@ -169,6 +174,7 @@ interface Played {
   readonly newerWhileShown: number;
   readonly sentWhileShown: number;
   readonly writtenBackWhileShown: number;
+  readonly stepsHeld: number;
 }
 
 /** One open drawer through `steps`, its note opened as `opened`. */
@@ -197,6 +203,7 @@ function play(opened: string, steps: readonly Step[]): Played {
   let newerWhileShown = 0;
   let sentWhileShown = 0;
   let writtenBackWhileShown = 0;
+  let stepsHeld = 0;
 
   /** The box holds the person's own while nothing, or Keep mine, is pressed. */
   const boxIsOwn = (): boolean => state.versions === null || choice === null || choice === "mine";
@@ -217,7 +224,7 @@ function play(opened: string, steps: readonly Step[]): Played {
     return raw;
   };
   const result = (problem: string | null): Played => ({
-    problem, trace, shown, pressedWhileShown, newerWhileShown, sentWhileShown, writtenBackWhileShown,
+    problem, trace, shown, pressedWhileShown, newerWhileShown, sentWhileShown, writtenBackWhileShown, stepsHeld,
   });
 
   /** The person writes `raw` as a new last line of the box. */
@@ -384,6 +391,19 @@ function play(opened: string, steps: readonly Step[]): Played {
         history.push(now);
         break;
       }
+      case "step": {
+        // A step waits as Save does; one that lands closes the drawer, and
+        // sends nothing of the note.
+        const waits = noteSaveWaits(state);
+        const shownNow = state.versions !== null;
+        if (waits !== (shownNow && choice === null)) {
+          problem = `(c) a step ${waits ? "waited" : "went ahead"} with ${shownNow ? `${choice === null ? "nothing" : CHOICE_WORDS[choice]} pressed` : "no two versions shown"}`;
+          break;
+        }
+        if (waits) stepsHeld += 1;
+        else landed = true;
+        break;
+      }
       case "save": {
         const waits = noteSaveWaits(state);
         const shownNow = state.versions !== null;
@@ -429,7 +449,7 @@ function play(opened: string, steps: readonly Step[]): Played {
       : `Theirs ${JSON.stringify(state.versions.theirs)}, Mine ${JSON.stringify(state.versions.mine)}, ${state.choice ?? "nothing"} pressed`}`);
     problem ??= standing();
     if (problem !== null) return result(`step ${String(index + 1)} (${said(step)}): ${problem}`);
-    // A save of theirs has landed: the drawer closes.
+    // A save or a step of theirs has landed: the drawer closes.
     if (landed) break;
   }
   return result(null);
@@ -448,8 +468,9 @@ function generated(random: () => number): { readonly opened: string; readonly st
           : roll < 0.34 ? { kind: "delete", at }
             : roll < 0.58 ? { kind: "press", choice: pick(random, CHOICES) }
               : roll < 0.70 ? { kind: "refused" }
-                : roll < 0.94 ? { kind: "refused-newer", edit: pick(random, EDITS), at }
-                  : { kind: "save" },
+                : roll < 0.90 ? { kind: "refused-newer", edit: pick(random, EDITS), at }
+                  : roll < 0.95 ? { kind: "step" }
+                    : { kind: "save" },
     );
   }
   return { opened, steps };
@@ -513,6 +534,12 @@ const KEPT: readonly { readonly name: string; readonly opened: string; readonly 
       { kind: "save" }],
   },
   {
+    name: "a step pressed while both versions wait for a choice waits as Save does",
+    opened: "as opened 1",
+    steps: [{ kind: "write" }, { kind: "refused-newer", edit: "add", at: 0 }, { kind: "step" }, { kind: "press", choice: "mine" },
+      { kind: "save" }],
+  },
+  {
     name: "a note changed here and by a colleague is shown as two versions before any save",
     opened: "as opened 1",
     steps: [{ kind: "write" }, { kind: "refused-newer", edit: "add", at: 0 }, { kind: "press", choice: "mine" }, { kind: "save" }],
@@ -536,6 +563,7 @@ describe("the note through generated sequences in one open drawer", () => {
     let newer = 0;
     let sent = 0;
     let writtenBack = 0;
+    let held = 0;
     let found: string | null = null;
     for (let index = 0; index < sessions && found === null; index += 1) {
       const { opened, steps } = generated(random);
@@ -549,15 +577,18 @@ describe("the note through generated sequences in one open drawer", () => {
       newer += played.newerWhileShown;
       sent += played.sentWhileShown;
       writtenBack += played.writtenBackWhileShown;
+      held += played.stepsHeld;
     }
     expect(found ?? "held").toBe("held");
     // The sequences reached the two versions often, and pressed, met newer
     // notes, wrote back into a box holding Theirs lines that were already
-    // somewhere, and saved with the two versions shown.
+    // somewhere, pressed steps that waited, and saved with the two versions
+    // shown.
     expect(shown).toBeGreaterThan(sessions / 4);
     expect(pressed).toBeGreaterThan(sessions / 2);
     expect(newer).toBeGreaterThan(sessions / 4);
     expect(writtenBack).toBeGreaterThan(sessions / 100);
+    expect(held).toBeGreaterThan(sessions / 100);
     expect(sent).toBeGreaterThan(sessions / 50);
   });
 });
