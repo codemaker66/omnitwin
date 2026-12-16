@@ -28,12 +28,6 @@ export interface MarkupState {
   /** The drawing the last Clear took away. Undo brings it back once the
    *  strokes drawn since have been undone; a new layout forgets it. */
   readonly clearedStrokes: readonly MarkupStroke[] | null;
-  /** Whether this device keeps the drawing, or only this tab holds it
-   *  (storage refused or full): MarkupPersistence says which. */
-  readonly keptOnDevice: boolean;
-  /** Each layout's drawing this tab holds that the device has not kept (its
-   *  storage refused it), by the key the device keeps it under. */
-  readonly unkeptDrawings: ReadonlyMap<string, readonly MarkupStroke[]>;
   readonly setActive: (active: boolean) => void;
   readonly setColor: (color: MarkupColor) => void;
   readonly setWidth: (width: number) => void;
@@ -44,9 +38,6 @@ export interface MarkupState {
   readonly undoStroke: () => void;
   readonly clearStrokes: () => void;
   readonly loadStrokes: (strokes: readonly MarkupStroke[]) => void;
-  readonly setKeptOnDevice: (kept: boolean) => void;
-  /** Holds a layout's drawing the device did not keep; null lets it go. */
-  readonly holdUnkeptDrawing: (key: string, strokes: readonly MarkupStroke[] | null) => void;
 }
 
 const MIN_POINT_DISTANCE = 0.06;
@@ -125,8 +116,6 @@ export const useMarkupStore = create<MarkupState>()((set, get) => ({
   selectedWidth: 0.034,
   nextStrokeIndex: 1,
   clearedStrokes: null,
-  keptOnDevice: true,
-  unkeptDrawings: new Map<string, readonly MarkupStroke[]>(),
 
   setActive: (active) => {
     set((state) => ({
@@ -260,18 +249,5 @@ export const useMarkupStore = create<MarkupState>()((set, get) => ({
       nextStrokeIndex: nextIndexAfter(loaded),
       clearedStrokes: null,
     });
-  },
-
-  setKeptOnDevice: (kept) => {
-    if (get().keptOnDevice !== kept) set({ keptOnDevice: kept });
-  },
-
-  holdUnkeptDrawing: (key, strokes) => {
-    const held = get().unkeptDrawings;
-    if (strokes === null ? !held.has(key) : held.get(key) === strokes) return;
-    const next = new Map(held);
-    if (strokes === null) next.delete(key);
-    else next.set(key, strokes);
-    set({ unkeptDrawings: next });
   },
 }));
