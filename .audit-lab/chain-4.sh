@@ -5,7 +5,7 @@ set -u
 export PWTEST_SHARD_WEIGHTS="117:20:37:67:31:49:97:27"
 lab_step browser-setup - . bash .audit-lab/browser-setup.sh
 told() { while IFS= read -r line; do lab_note "$line"; done < <(head -n 14 "$LAB_OUT/browser/$1/outcomes.txt" | cut -c1-330); }
-lab_step browser-shard-1 - . bash .audit-lab/browser-run.sh shard-1 --shard=1/8
-told shard-1
-lab_step browser-shard-2 - . bash .audit-lab/browser-run.sh shard-2 --shard=2/8
-told shard-2
+lab_step browser-shard-7 - . bash .audit-lab/browser-run.sh shard-7 --shard=7/8
+told shard-7
+lab_step browser-shard-8 - . bash .audit-lab/browser-run.sh shard-8 --shard=8/8
+told shard-8
