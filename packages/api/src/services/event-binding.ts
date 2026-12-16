@@ -1,4 +1,6 @@
 import { and, desc, eq, isNull, sql, type SQL } from "drizzle-orm";
+import { isRoomSetupPhase } from "@omnitwin/types";
+import { bookingMove, venueTimeZone, type BookingTimes } from "./supplier-arrivals.js";
 import {
   EVENT_BOUND_BOOKING_KINDS,
   EVENT_CONFIRMED_STATUSES,
@@ -222,24 +224,26 @@ export function eventSpanFromBookings(rows: readonly SpanBooking[]): { readonly 
   };
 }
 
-/** A booking's day, as the sheet's setup start reads it (resolveTiming in
- *  hallkeeper-sheet-v2-data.ts: timing.setupBy, when the setup window opens):
- *  from a day before it starts to its end. */
+/** A booking's day: the phases of its event in its room from a day before it
+ *  starts until it ends are the booking's (phaseMovesWithBooking), and the
+ *  sheet reads its doors and setup start in the same span (resolveTiming in
+ *  hallkeeper-sheet-v2-data.ts). */
 const BOOKING_DAY_LEAD_MS = 24 * 60 * 60_000;
 
 export interface BookingMove {
   readonly bookingId: string;
   readonly eventId: string;
   readonly from: { readonly spaceId: string; readonly startsAt: Date; readonly endsAt: Date };
-  readonly to: { readonly spaceId: string; readonly startsAt: Date };
+  readonly to: { readonly spaceId: string; readonly startsAt: Date; readonly endsAt: Date };
 }
 
 /**
- * Whether movePhasesWithBooking moves this phase with the booking, read
- * without a write: a phase of the booking's event in the booking's room,
- * starting from a day before the booking until it ends, and not inside another
- * live booking of the same event in that room. Kept in step with the SQL
- * below; decisions-postgres.test.ts compares the two on a moved booking.
+ * Whether this phase is the booking's, so that movePhasesWithBooking takes it
+ * where the booking goes, read without a write: a phase of the booking's event
+ * in the booking's room, starting from a day before the booking until it
+ * ends, and not inside another live booking of the same event in that room.
+ * Kept in step with the SQL below; decisions-postgres.test.ts compares the two
+ * on a moved booking. Where it goes is carriedPhaseAfter.
  */
 export function phaseMovesWithBooking(
   phase: { readonly eventId: string; readonly spaceId: string | null; readonly startsAt: Date | null },
@@ -263,34 +267,97 @@ export function phaseMovesWithBooking(
     && other.spaceId === move.from.spaceId && at >= other.startsAt.getTime() && at < other.endsAt.getTime());
 }
 
+/** A phase the booking carries, as movePhasesWithBooking reads and writes it. */
+export interface CarriedPhase {
+  readonly templateKey?: string | null;
+  readonly name: string;
+  readonly startsAt: Date;
+  readonly durationMinutes: number;
+}
+
+/**
+ * Where a phase the booking carries (phaseMovesWithBooking) stands once the
+ * booking's times change from `from` to `to`, read on the venue's clock.
+ *
+ * A booking's start is the start of its hire, set-up included (the owner, 5
+ * December 2026), so its start edge says nothing about when guests come in.
+ * Phases follow a booking moved whole, by the rule its suppliers' arrivals
+ * follow in the same change (bookingMove, services/supplier-arrivals.ts):
+ * the part of the change both edges share, so a change of length moves none
+ * of them, and a move and a change of length made together move them by the
+ * move alone. A booking through the night the clocks change, moved whole on
+ * the clock, moves them by its start's move: a phase before the change keeps
+ * its time on the clock, and one after it keeps its place beside the start,
+ * an hour off on the clock. A room change takes them to the new room wherever
+ * they stand (movePhasesWithBooking).
+ *
+ * The event's arrival is one of them, so a change of length leaves the doors
+ * the sheet reads (hireDoors in @omnitwin/types) where they are, except in two
+ * cases, where the arrival ends up outside the booking and the sheet reads the
+ * booking's start as guests in: a later start that passes the doors (later
+ * than the arrival saved), and an earlier end at or before them.
+ *
+ * One phase is the hire's own: the room's Setup (isRoomSetupPhase) that began
+ * exactly at the booking's start, whatever its length. When the start moves
+ * by more than the move to a new start at or before its end, it takes the new
+ * start and keeps its end, so the set-up still opens with the hire; a new
+ * start at its end leaves it no length, and the start going back opens it
+ * again. A new start past its end leaves it where the move puts it, before
+ * the hire: the office has moved the hire past it, and the phase keeps the
+ * planner's hours. Its end is
+ * never the sheet's doors. A change is undone exactly by its reverse, unless
+ * it set a Setup on the hire's new start from elsewhere: that Setup is then
+ * the hire's own by every mark it has, and opens with the hire. The Diary
+ * writes whole minutes, so the length is whole minutes.
+ */
+export function carriedPhaseAfter(
+  phase: CarriedPhase,
+  from: BookingTimes,
+  to: BookingTimes,
+  timeZone: string,
+): { readonly startsAt: Date; readonly durationMinutes: number } {
+  const move = bookingMove(from, to, timeZone);
+  const startMs = phase.startsAt.getTime() + move;
+  const endMs = startMs + phase.durationMinutes * 60_000;
+  const newStartMs = to.startsAt.getTime();
+  const hireSetup = isRoomSetupPhase(phase) && phase.startsAt.getTime() === from.startsAt.getTime();
+  if (hireSetup && newStartMs !== startMs && newStartMs <= endMs) {
+    return { startsAt: new Date(newStartMs), durationMinutes: Math.round((endMs - newStartMs) / 60_000) };
+  }
+  return { startsAt: new Date(startMs), durationMinutes: phase.durationMinutes };
+}
+
 /**
  * The event's timed phases follow a booking that moves (release audit
- * events-diary-3): every phase of the event in the booking's room on the
- * booking's day shifts by the same amount and goes to its new room, so the
- * Day Board, the sheet's setup start and the conflict engine read where
- * and when the work now is. A phase inside another live booking of the same
- * event in that room belongs to that booking and stays. The shift is in
- * absolute time, as the booking's is, so a phase keeps its place relative to
- * the booking across midnight and a change of the clocks.
+ * events-diary-3): every phase that is the booking's (phaseMovesWithBooking)
+ * takes the place carriedPhaseAfter gives it and goes to the booking's new
+ * room, so the Day Board, the sheet and the conflict engine read where and
+ * when the work now is. A phase inside another live booking of the same event
+ * in that room belongs to that booking and stays.
  *
  * Locks the event first (lock order: the booking, then the event), the lock
  * the phase editor takes too, so a phase edit and a move never write over
- * each other. Call inside the booking write's transaction, after it.
+ * each other; then the booking's phases, in id order, before any is written.
+ * Call inside the booking write's transaction, after it. Returns how many
+ * phases it wrote.
  */
 export async function movePhasesWithBooking(conn: BindConn, move: BookingMove): Promise<number> {
-  const deltaMs = move.to.startsAt.getTime() - move.from.startsAt.getTime();
-  if (deltaMs === 0 && move.to.spaceId === move.from.spaceId) return 0;
+  const sameTimes = move.to.startsAt.getTime() === move.from.startsAt.getTime()
+    && move.to.endsAt.getTime() === move.from.endsAt.getTime();
+  if (sameTimes && move.to.spaceId === move.from.spaceId) return 0;
   await conn.select({ id: events.id }).from(events).where(eq(events.id, move.eventId)).limit(1).for("no key update");
   const dayBefore = new Date(move.from.startsAt.getTime() - BOOKING_DAY_LEAD_MS);
   // Qualified by hand: inside the subquery a bare starts_at would be the
   // booking's, not the phase's (PostgreSQL takes the innermost name).
   const phaseStart = sql`"event_phases"."starts_at"`;
-  const moved = await conn.update(eventPhases)
-    .set({
-      startsAt: sql`${phaseStart} + (${deltaMs}::bigint * interval '1 millisecond')`,
-      spaceId: move.to.spaceId,
-      updatedAt: new Date(),
-    })
+  const carried = await conn.select({
+    id: eventPhases.id,
+    templateKey: eventPhases.templateKey,
+    name: eventPhases.name,
+    startsAt: eventPhases.startsAt,
+    durationMinutes: eventPhases.durationMinutes,
+  })
+    .from(eventPhases)
     .where(and(
       eq(eventPhases.eventId, move.eventId),
       eq(eventPhases.spaceId, move.from.spaceId),
@@ -308,8 +375,22 @@ export async function movePhasesWithBooking(conn: BindConn, move: BookingMove): 
           and ${phaseStart} < other."ends_at"
       )`,
     ))
-    .returning({ id: eventPhases.id });
-  return moved.length;
+    .orderBy(eventPhases.id)
+    .for("update");
+  if (carried.length === 0) return 0;
+  const timeZone = await venueTimeZone(conn, move.bookingId);
+  let written = 0;
+  for (const phase of carried) {
+    if (phase.startsAt === null) continue;
+    const next = carriedPhaseAfter({ ...phase, startsAt: phase.startsAt }, move.from, move.to, timeZone);
+    if (next.startsAt.getTime() === phase.startsAt.getTime() && next.durationMinutes === phase.durationMinutes
+      && move.to.spaceId === move.from.spaceId) continue;
+    await conn.update(eventPhases)
+      .set({ startsAt: next.startsAt, durationMinutes: next.durationMinutes, spaceId: move.to.spaceId, updatedAt: new Date() })
+      .where(eq(eventPhases.id, phase.id));
+    written += 1;
+  }
+  return written;
 }
 
 /**

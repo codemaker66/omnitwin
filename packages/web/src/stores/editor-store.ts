@@ -9,16 +9,23 @@ import { ApiError } from "../api/client.js";
 import { reportFailure } from "../observability/failure-reports.js";
 import * as spacesApi from "../api/spaces.js";
 import {
-  discardPlannerDraft,
-  forgetPlannerDraft,
+  carriedCopyOf,
+  discardPageCopies,
+  forgetKeptCopies,
   persistAnonymousPlannerDraft,
   plannerDraftBaseObjects,
-  plannerDraftKeyFor,
+  plannerDraftCopyKey,
   plannerDraftNotesRead,
+  plannerDraftWithRowsSentAs,
+  plannerDraftWithRowsSentAway,
   plannerDraftWithUnreadNotes,
-  readAnonymousPlannerDraft,
+  plannerDraftWriterIn,
+  readPlannerDraftCopies,
   type AnonymousPlannerDraft,
+  type CarriedCopy,
+  type KeptCopy,
 } from "../lib/anonymous-planner-draft.js";
+import { keptCopiesApplied, keptWorkTogether } from "../lib/kept-copies.js";
 import {
   NOTE_HELD_CODE,
   afterLeavingOutOfDateNotes,
@@ -51,6 +58,7 @@ import {
   withNotesHeld,
 } from "../lib/guest-plan-notes.js";
 import { holdPlannerPageLock, isPlannerPageOpen, plannerPageId } from "../lib/planner-page-lock.js";
+import { forgetLeavingApproval, holdLeaving, releaseHeldLeaving, takeLeavingApproval } from "../lib/planner-held-leaving.js";
 import { signedOutOwnerFrom } from "../lib/planner-draft-storage.js";
 import { summariseLayoutChange, type ChangedPiece, type LayoutChangeSummary } from "../lib/layout-change-summary.js";
 import { layoutNamed } from "../lib/editor-save-status.js";
@@ -91,8 +99,24 @@ import { flushActionLog } from "./action-log-sync.js";
 import { postActionBatch } from "../api/action-log.js";
 import { isLayoutTimelineMutationLocked, onLayoutTimelineMutationLockChange } from "../lib/layout-timeline-preview-lock.js";
 import { createOneShotHandoff } from "../lib/one-shot-handoff.js";
-import { changedBetween, locallyModifiedIds, rebaseOntoServer } from "../lib/layout-live/live-document.js";
-import { matchSavedLayout, serverHoldsLayout } from "../lib/saved-layout-content.js";
+import { changedBetween, locallyModifiedIds, rebaseOntoServer, sameObjectState } from "../lib/layout-live/live-document.js";
+import { holdsDocument } from "../lib/saved-layout-content.js";
+import {
+  DERIVED_REPLACEMENTS,
+  UnheardSaves,
+  asSent,
+  identitiesTaken,
+  ownPiecesIn,
+  ownSaveIn,
+  removedBy,
+  replacedIn,
+  replacementIdentity,
+  replacementsOf,
+  saveMayHaveLanded,
+  sentTwice,
+  underSentIds,
+  type UnheardSave,
+} from "../lib/unheard-save.js";
 import { openLayoutEventKind } from "../lib/event-kind-record.js";
 
 // ---------------------------------------------------------------------------
@@ -272,6 +296,21 @@ interface EditorState {
   readonly isLoading: boolean;
   readonly error: string | null;
   /**
+   * The read that failed, beside `error`: which layout it was for, and whether
+   * it was made as someone signed in. Null when no read has failed, or when it
+   * was the making of a new plan that did. `error` outlives the address its
+   * read was for, so a page says a plan would not open only for this one (T-837).
+   */
+  readonly failedRead: { readonly configId: string; readonly signedIn: boolean } | null;
+  /**
+   * The open layout's own reload that failed, and whether it was made as
+   * someone signed in. Apart from `failedRead`, which names only the newest
+   * read to fail: another plan's read failing since must not make this layout
+   * pass for read. It stands until this layout is read again, or another
+   * takes its place.
+   */
+  readonly failedReload: { readonly configId: string; readonly signedIn: boolean } | null;
+  /**
    * Save-path error. Separated from `error` (which is load-path) because a
    * failed save must NOT swap the editor out to an error screen — that
    * unmounts the Canvas, loses the WebGL context, and drops whatever the
@@ -416,9 +455,11 @@ interface EditorActions {
    *  endpoint answers. `transport.keepalive` lets a save sent as the page
    *  hides or closes outlive it. */
   readonly saveToServer: (isAuthenticated?: boolean, transport?: configApi.BatchSaveTransport) => Promise<boolean>;
-  /** Reload the server copy after an explicit conflict acknowledgement.
-   *  This device's copy of the layout's unsaved work is discarded first, or
-   *  the reload would restore it over the version the person chose. */
+  /** Open the server's copy after an explicit conflict acknowledgement. It is
+   *  read first; only once it is there does this device's copy of the work go
+   *  (or the load would restore it over the version the person chose), and it
+   *  opens in the same step. Until then the question stays; a read that fails
+   *  leaves it standing, with the sentence "Keep mine" has for that. */
   readonly reloadAfterConflict: (isAuthenticated?: boolean) => Promise<void>;
   /** "Show her version": reloadAfterConflict under a plain name (the
    *  signed-in state is read from the auth store when not given). */
@@ -564,7 +605,11 @@ let renamedPieces: { readonly session: number; readonly ids: Map<string, string>
 function recordRenames(renames: ReadonlyMap<string, string>): void {
   if (renames.size === 0) return;
   if (renamedPieces.session !== configurationSession) renamedPieces = { session: configurationSession, ids: new Map() };
-  for (const [from, to] of renames) renamedPieces.ids.set(from, to);
+  for (const [from, to] of renames) {
+    renamedPieces.ids.set(from, to);
+    // A piece back under an id it had before goes by that id again.
+    renamedPieces.ids.delete(to);
+  }
 }
 
 /** The id a piece once known as `id` goes by now in the open configuration; `id` itself when it was never renamed. */
@@ -578,6 +623,123 @@ export function currentPieceId(id: string): string {
     current = next;
   }
   return current;
+}
+
+/**
+ * The identity each piece not yet answered goes by on the server, by its local
+ * id (lib/unheard-save): made the first time it is sent and the same every
+ * time after, through a failed save, "Keep mine", a held note's second try, an
+ * undo, a redo and a reload (the device copy keeps it), until an answer or a
+ * newer copy gives the piece its row's id. A row brought back under a fresh
+ * local id, by a step back or forward or by "Keep mine", has its own id as its
+ * identity (comeBackAsNew). A piece taken away
+ * keeps its entry: a newer copy may still hold its row. `minted` holds the
+ * identities made on this page in this session for pieces not yet answered,
+ * the only ones whose row in a copy proves a save of this page's landed: an
+ * answer or a copy that gives a piece its row's id takes its identity out
+ * (piecesAnswered). Scoped to the configuration session. `broughtBack` holds
+ * the identities given in this session to rows brought back under their own
+ * ids (comeBackAsNew): a copy holding one proves nothing, since such a row was
+ * in everyone's copies once, but a piece the person has not changed since a
+ * save sent it is theirs as sent, so a colleague's later change to it stays
+ * (lib/unheard-save ownPiecesIn). Identities restored from this device's copy
+ * are in neither. An identity refused as another layout's row, or whose
+ * replacement a newer copy holds, gives way to its replacement, which is in
+ * whichever of the two it was in (identitiesReplaced).
+ */
+let pieceIdentities: {
+  readonly session: number; readonly ids: Map<string, string>; readonly minted: Set<string>; readonly broughtBack: Set<string>;
+} = { session: -1, ids: new Map(), minted: new Set(), broughtBack: new Set() };
+
+function identities(): Map<string, string> {
+  if (pieceIdentities.session !== configurationSession) {
+    pieceIdentities = { session: configurationSession, ids: new Map(), minted: new Set(), broughtBack: new Set() };
+  }
+  return pieceIdentities.ids;
+}
+
+/**
+ * These pieces have their rows' ids now: they are no longer unanswered, and
+ * their identities leave `minted`, for a row everyone's copies hold proves
+ * nothing about this page's saves.
+ */
+function piecesAnswered(localIds: Iterable<string>): void {
+  const ids = identities();
+  for (const localId of localIds) {
+    const identity = ids.get(localId);
+    if (identity !== undefined) {
+      pieceIdentities.minted.delete(identity);
+      pieceIdentities.broughtBack.delete(identity);
+    }
+    ids.delete(localId);
+  }
+}
+
+/**
+ * These identities are other layouts' rows (lib/unheard-save identitiesTaken),
+ * refused after the save had the ones in `refusedBefore` refused: a piece that
+ * goes by one takes its replacement (replacementIdentity), the one every page
+ * of this layout takes, unless the save has had DERIVED_REPLACEMENTS refused
+ * already or that replacement was refused in it too; then a random one, made
+ * with the next save (withIdentities). Only one the refused request sent as a
+ * new piece's (`refused`): an answer naming any other, such as the identity
+ * of a piece taken away whose row may be stored here unheard, gives nothing
+ * up, or Undo would later send that piece under a new identity and it would
+ * stand twice. Whether any piece of this page's does.
+ */
+function identitiesGivenUp(
+  taken: readonly string[],
+  refused: readonly BatchObjectInput[],
+  refusedBefore: readonly (readonly string[])[],
+): boolean {
+  const sentNew = new Set(refused.flatMap((input) => (input.newId === undefined ? [] : [input.newId])));
+  const ids = identities();
+  const configId = useEditorStore.getState().configId;
+  const refusedHere = new Set([...refusedBefore.flat(), ...taken]);
+  const going = [...ids].filter(([, identity]) => taken.includes(identity) && sentNew.has(identity));
+  const replaced = new Map<string, string>();
+  for (const [localId, identity] of going) {
+    const replacement = configId !== null && refusedBefore.length < DERIVED_REPLACEMENTS ? replacementIdentity(identity, configId) : null;
+    if (replacement !== null && !refusedHere.has(replacement)) {
+      replaced.set(localId, replacement);
+      continue;
+    }
+    pieceIdentities.minted.delete(identity);
+    pieceIdentities.broughtBack.delete(identity);
+    ids.delete(localId);
+  }
+  identitiesReplaced(replaced);
+  return going.length > 0;
+}
+
+/**
+ * These pieces go by these replacements from now on. A replacement is made on
+ * this page, or brought back here, exactly as the identity it replaces was:
+ * one refused for a piece this page minted can only be this page's, and one
+ * for a row brought back can be any page's that brought that row back.
+ */
+function identitiesReplaced(replaced: ReadonlyMap<string, string>): void {
+  const ids = identities();
+  for (const [localId, replacement] of replaced) {
+    const identity = ids.get(localId);
+    if (identity === undefined) continue;
+    ids.set(localId, replacement);
+    if (pieceIdentities.minted.delete(identity)) pieceIdentities.minted.add(replacement);
+    if (pieceIdentities.broughtBack.delete(identity)) pieceIdentities.broughtBack.add(replacement);
+  }
+}
+
+/** How many times a save has been marked in flight: a save sent again tells by it whether it went (saveDocument). */
+let saveSendings = 0;
+
+/** Saves of this page's whose answer has not come and that may have landed (lib/unheard-save). */
+let unheardSavesKept: UnheardSaves | null = null;
+
+/** Made at first use, not as this module loads: lib/unheard-save can load this
+ *  module (through live-document) before it has finished loading itself. */
+function unheardSaves(): UnheardSaves {
+  unheardSavesKept ??= new UnheardSaves();
+  return unheardSavesKept;
 }
 
 /** Hooks are present only while in the live room. */
@@ -608,11 +770,63 @@ function notifyLocalChange(before: readonly EditorObject[], after: readonly Edit
   if (yieldedIds.size > 0) {
     const prior = new Map(before.map((object) => [object.id, object]));
     for (const object of after) {
-      // Re-edited by this person: it is theirs again (their write is later).
-      if (yieldedIds.has(object.id) && prior.get(object.id) !== object) yieldedIds.delete(object.id);
+      // Changed, not merely made anew: the scene hands every piece back rebuilt on each frame of a drag.
+      const was = prior.get(object.id);
+      if (was === object || (was !== undefined && sameObjectState(was, object))) continue;
+      // Re-edited by this person: it is theirs again (their write is later). So
+      // is a row a piece of theirs stands for until it takes the row's id
+      // (yieldObjectsToRemote).
+      const row = yieldedIds.has(object.id) ? object.id : identities().get(object.id);
+      if (row !== undefined && yieldedIds.has(row)) {
+        yieldedIds.delete(row);
+        changedOverColleague.add(row);
+      }
+    }
+    // Taken away by this person, or the piece of theirs that stands for it:
+    // that is the later change too, and a newer copy of the server's must not
+    // bring the piece back (rebaseOntoServer).
+    const standing = new Set(after.map((object) => object.id));
+    for (const id of prior.keys()) {
+      if (standing.has(id)) continue;
+      const row = yieldedIds.has(id) ? id : identities().get(id);
+      if (row !== undefined && yieldedIds.has(row) && !standing.has(row)) yieldedIds.delete(row);
     }
   }
   liveHooks?.onLocalChange(before, after);
+}
+
+/**
+ * Pieces this person changed after a colleague's live change to them: theirs
+ * is the later change wherever it ends, back where the confirmed copy has the
+ * piece included, so a merge counts it as touched (rebaseOntoServer). Only
+ * such pieces: an edit put back over a change the person never saw is no
+ * change. Forgotten when the colleague changes the piece live again, when a
+ * copy of the server's holds the piece as the person has it, and with the
+ * configuration session.
+ */
+const changedOverColleague = new Set<string>();
+
+/** The live room: this person's edit replaced a colleague's live change to these pieces on screen. */
+export function noteChangedOverColleague(ids: Iterable<string>): void {
+  for (const id of ids) changedOverColleague.add(id);
+}
+
+/** The live room: a colleague changed these pieces live again, after this person. */
+export function forgetChangedOverColleague(ids: Iterable<string>): void {
+  for (const id of ids) changedOverColleague.delete(id);
+}
+
+/** Forgets each piece the confirmed copy now holds as the person has it, or that is gone from the document. */
+function settleChangedOverColleague(): void {
+  if (changedOverColleague.size === 0) return;
+  const s = useEditorStore.getState();
+  const confirmed = new Map(s.baseObjects.map((object) => [object.id, object]));
+  const present = new Map(s.objects.map((object) => [object.id, object]));
+  for (const id of [...changedOverColleague]) {
+    const mine = present.get(id);
+    const row = confirmed.get(id);
+    if (mine === undefined || (row !== undefined && sameObjectState(row, mine))) changedOverColleague.delete(id);
+  }
 }
 
 /** Keep yielded objects equal to the server's copy. */
@@ -663,12 +877,57 @@ const EDITOR_HISTORY_IDS: HistoryIdAdapter = {
  * holds has been removed by no save, so the step returns the row itself, with
  * whatever note the server keeps on it (lib/editor-history isStored). While a
  * save is in flight that save may be the one removing the row, so every
- * returned row is healed, as before.
+ * returned row is healed, as before; so is a row a save left out whose answer
+ * never came, which may have removed it. A healed row goes as new under its
+ * own id (comeBackAsNew), so the API stores it again or rewrites it.
  */
-function historyIdsFor(state: Pick<EditorState, "baseObjects" | "isSaving">): HistoryIdAdapter {
+function historyIdsFor(state: Pick<EditorState, "baseObjects" | "isSaving" | "configId" | "configRevision">): HistoryIdAdapter {
   if (state.isSaving) return EDITOR_HISTORY_IDS;
-  const stored = new Set(state.baseObjects.map((object) => object.id));
+  const mayBeGone = removedBy(unheardSaves().heldAt(configurationSession, state.configId, state.configRevision));
+  const stored = new Set(state.baseObjects.map((object) => object.id).filter((id) => !mayBeGone.has(id)));
   return { ...EDITOR_HISTORY_IDS, isStored: (id) => stored.has(id) };
+}
+
+/**
+ * Rows brought back under a fresh local id, by a step back or forward or by
+ * "Keep mine": each goes as new under its own id. So two people who each bring
+ * the same removed piece back store that one row, and it stands once.
+ */
+function comeBackAsNew(healed: ReadonlyMap<string, string>): void {
+  for (const [original, copy] of healed) {
+    healedCopies.set(original, copy);
+    identities().set(copy, original);
+    pieceIdentities.broughtBack.add(original);
+  }
+}
+
+/**
+ * A row a step back or forward returned under a fresh local id whose
+ * replacement already stands in the document: another page of this layout
+ * brought the same piece back after its id was taken elsewhere, under the
+ * identity every page takes (lib/unheard-save replacementsOf). The step puts
+ * that row where it puts the piece, never a second one beside it.
+ */
+function landedOnStandingReplacements(step: HistoryStep<EditorObject>, configId: string | null): HistoryStep<EditorObject> {
+  if (step.healed.size === 0 || configId === null) return step;
+  const standing = new Set(step.objects.map((object) => object.id));
+  const onto = new Map<string, string>();
+  for (const [original, copy] of step.healed) {
+    const row = replacementsOf(original, configId).find((id) => standing.has(id));
+    if (row !== undefined) onto.set(copy, row);
+  }
+  if (onto.size === 0) return step;
+  const rows = new Set(onto.values());
+  return {
+    ...step,
+    objects: step.objects.filter((object) => !rows.has(object.id)).map((object) => {
+      const row = onto.get(object.id);
+      return row === undefined ? object : { ...object, id: row };
+    }),
+    history: remapHistoryIds(step.history, onto),
+    selection: step.selection.map((id) => onto.get(id) ?? id),
+    healed: new Map([...step.healed].filter(([, copy]) => !onto.has(copy))),
+  };
 }
 
 // G4 Slice 1: every sealed gesture ALSO lands in the append-only action log
@@ -910,6 +1169,8 @@ const INITIAL_STATE: EditorState = {
   lastSavedAt: null,
   isLoading: false,
   error: null,
+  failedRead: null,
+  failedReload: null,
   saveError: null,
   saveErrorCode: null,
   noteClearsRefused: [],
@@ -936,8 +1197,8 @@ const SERVER_CONFLICT_MESSAGE = "Layout changed on the server. Reload before sav
 function plannerSearch(): string {
   return typeof window === "undefined" ? "" : window.location.search;
 }
-/** "Keep mine" could not read the version it would save over. */
-const KEEP_MINE_UNREAD_ERROR = "The newer version could not be read, so nothing was saved. Try again.";
+/** "Keep mine" could not read the version it would save over, or "Show the other version" the version it would open. */
+export const KEEP_MINE_UNREAD_ERROR = "The newer version could not be read, so nothing was saved. Try again.";
 
 // A configuration ID alone cannot own an async result: A → B → A opens a
 // different editing session for A. Loads compete by request; saves/room reads
@@ -1001,6 +1262,29 @@ let conflictServerCopy: {
 /** A "Keep mine" is under way (reading their version or saving): one at a time. */
 let keepMineInFlight = false;
 
+/**
+ * The version "Show the other version" read, for the load that opens it next
+ * (reloadAfterConflict), with the copies of the work the person gave up for
+ * it. Taken by that load at once, so it never outlives it.
+ */
+let theirVersionToOpen: {
+  readonly configId: string;
+  readonly config: configApi.Configuration;
+  readonly givenUp: readonly CarriedCopy[];
+  /** The work on screen as the person pressed: all they gave up, and nothing made since. */
+  readonly pressed: readonly EditorObject[];
+} | null = null;
+
+/**
+ * Their version, read, is older than the one the question is about, or, with
+ * no question standing, than the revision this page already holds: it is
+ * never opened over the work.
+ */
+function olderThanAsked(revision: number, state: EditorState): boolean {
+  const floor = state.saveConflict?.currentRevision ?? state.configRevision;
+  return floor !== null && revision < floor;
+}
+
 /** The open plan the signed-in routes were asked to read again, and for whom: once each (readAgainForSignedInRoutes). */
 let signedInReadAsked: string | null = null;
 
@@ -1028,9 +1312,54 @@ const DRAFT_FIELDS = [
   "configId", "spaceId", "venueId", "configRevision", "isPublicPreview", "notesIncluded", "objects", "baseObjects", "isDirty",
 ] as const satisfies readonly (keyof EditorState)[];
 
+/**
+ * Copies of other pages' work this layout's opening brought back
+ * (lib/kept-copies). This page's copy says it carries them, and they go once
+ * it is written or the work is saved; never while the work is not kept here.
+ * Scoped to the configuration session.
+ */
+let carriedCopies: { readonly session: number; readonly copies: readonly CarriedCopy[] } = { session: -1, copies: [] };
+
+function copiesCarried(): readonly CarriedCopy[] {
+  return carriedCopies.session === configurationSession ? carriedCopies.copies : [];
+}
+
+/** The key this page's copy was last written under, so another page's write over it is heard (onPlannerDraftStorageChange). */
+let keptUnder: { readonly session: number; readonly key: string } | null = null;
+
+/**
+ * The pieces as a save of this page's that may have landed sent them
+ * (lib/unheard-save), where the person has changed them since (a row, under its
+ * id) or taken them away (a piece placed here, under the identity it was sent
+ * by). The device copy keeps them: should the page go before the change reaches
+ * the server, a row held exactly so is that save's, and the copy changes it
+ * back, or takes it away, when the layout opens again; a row held otherwise is
+ * someone else's change since, and stays (plannerDraftWithRowsSentAs,
+ * plannerDraftWithRowsSentAway).
+ */
+function sentAndChangedSince(state: Pick<EditorState, "configId" | "configRevision" | "objects">): readonly EditorObject[] {
+  if (state.configId === null || state.configRevision === null) return [];
+  const saves = unheardSaves().heldAt(configurationSession, state.configId, state.configRevision);
+  if (saves.length === 0) return [];
+  const now = new Map(state.objects.map((object) => [object.id, object]));
+  const away = new Set([...identities()].flatMap(([localId, identity]) => (now.has(localId) ? [] : [identity])));
+  const kept = new Map<string, EditorObject[]>();
+  for (const save of saves) {
+    for (const piece of save.sent) {
+      const mine = now.get(piece.id);
+      if (mine === undefined ? !away.has(piece.id) : sameObjectState(piece, mine)) continue;
+      const states = kept.get(piece.id) ?? [];
+      if (states.some((one) => sameObjectState(one, piece))) continue;
+      kept.set(piece.id, [...states, piece]);
+    }
+  }
+  return [...kept.values()].flat();
+}
+
 function keepWorkOnDevice(state: EditorState): boolean {
   if (signedOutHere()) return false;
-  return persistAnonymousPlannerDraft({
+  const owner = draftOwner();
+  const kept = persistAnonymousPlannerDraft({
     configId: state.configId,
     spaceId: state.spaceId,
     venueId: state.venueId,
@@ -1039,12 +1368,18 @@ function keepWorkOnDevice(state: EditorState): boolean {
     objects: state.objects,
     baseObjects: state.baseObjects,
     isDirty: state.isDirty,
-    ownerUserId: draftOwner(),
+    ownerUserId: owner,
     writerPageId: plannerPageId(),
     // The copy says what it was read with, so restoring it elsewhere cannot
     // pass a document read without the plan's notes off as the whole of them.
     notesIncluded: state.notesIncluded,
+    identities: identities(),
+    carries: copiesCarried(),
+    sentAs: sentAndChangedSince(state),
   });
+  const key = kept && state.configId !== null ? plannerDraftCopyKey(state.configId, owner, plannerPageId()) : null;
+  keptUnder = key === null ? null : { session: configurationSession, key };
+  return kept;
 }
 
 /** The newer version a conflict is against, when this client holds it. */
@@ -1217,23 +1552,127 @@ async function readServerCopy(configId: string, useAuthPath: boolean): Promise<c
   }
 }
 
-/** The unsaved work this device kept for the layout being opened. */
-function draftForLoad(config: configApi.Configuration, isAuthenticated: boolean | undefined): AnonymousPlannerDraft | null {
-  const expected = { spaceId: config.spaceId, venueId: config.venueId, baseRevision: config.revision };
-  const owner = isAuthenticated === true ? draftOwner() : null;
-  const own = owner === null ? null : readAnonymousPlannerDraft(config.id, { ...expected, ownerUserId: owner });
-  return own ?? (config.isPublicPreview ? readAnonymousPlannerDraft(config.id, expected) : null);
+/** The copies of a layout's unsaved work an opening brings back, and those that come back inside them. */
+interface CopiesToRestore {
+  /** Oldest first. */
+  readonly copies: readonly KeptCopy[];
+  /** Copies another of `copies` carries: their work is in it, and they go with it. */
+  readonly carried: readonly KeptCopy[];
 }
 
 /**
- * The draft, unless another open page wrote it: that page's in-progress work
- * is its own to save, so this page opens the server's copy and leaves the
- * draft where it is. Work a closed page left behind (or one the browser cannot
- * vouch for either way) is the person's to pick up here.
+ * The unsaved work this device kept for the layout being opened: every copy
+ * of the person's own (lib/kept-copies), or for a guest preview with none of
+ * theirs, a guest's. A copy another open page wrote is that page's to save, so
+ * it stays where it is, with any it carries. Work a closed page left behind
+ * (or one the browser cannot vouch for either way) is the person's to pick up
+ * here. `givenUp`: copies of the work this page has just given up (Show the
+ * other version), never brought back.
  */
-async function draftNotHeldElsewhere(draft: AnonymousPlannerDraft | null): Promise<AnonymousPlannerDraft | null> {
-  if (draft?.writerPageId === undefined || draft.writerPageId === plannerPageId()) return draft;
-  return await isPlannerPageOpen(draft.writerPageId) === true ? null : draft;
+async function copiesToRestore(
+  config: configApi.Configuration,
+  isAuthenticated: boolean | undefined,
+  givenUp: readonly CarriedCopy[] | null,
+): Promise<CopiesToRestore> {
+  const expected = { spaceId: config.spaceId, venueId: config.venueId, baseRevision: config.revision };
+  const owner = isAuthenticated === true ? draftOwner() : null;
+  const own = owner === null ? [] : readPlannerDraftCopies(config.id, { ...expected, ownerUserId: owner });
+  const found = own.length > 0 || !config.isPublicPreview ? own : readPlannerDraftCopies(config.id, expected);
+  const page = plannerPageId();
+  const candidates = givenUp === null
+    ? found
+    : found.filter((copy) => copy.draft.writerPageId !== page && !givenUp.some((one) => one.key === copy.key));
+  const open = await Promise.all(candidates.map(async (copy) => {
+    const writer = copy.draft.writerPageId;
+    return writer !== undefined && writer !== page && await isPlannerPageOpen(writer) === true;
+  }));
+  const markOf = (writer: string | null, at: number): string => `${writer ?? ""}@${String(at)}`;
+  const carriedBy = (holders: readonly KeptCopy[]): Set<string> => new Set(holders.flatMap((copy) => (copy.draft.carries ?? []).map((one) => markOf(one.page, one.at))));
+  const gone = candidates.filter((_, index) => open[index] !== true);
+  const heldOpen = carriedBy(candidates.filter((_, index) => open[index] === true));
+  const heldHere = carriedBy(gone);
+  const markOfCopy = (copy: KeptCopy): string => markOf(copy.draft.writerPageId ?? null, copy.draft.updatedAtMs);
+  const comingBack = gone.filter((copy) => !heldOpen.has(markOfCopy(copy)));
+  return {
+    copies: comingBack.filter((copy) => !heldHere.has(markOfCopy(copy))).sort((a, b) => a.draft.updatedAtMs - b.draft.updatedAtMs),
+    carried: comingBack.filter((copy) => heldHere.has(markOfCopy(copy))),
+  };
+}
+
+/** What the copies bring back: one as it is; several as one (lib/kept-copies), set aside those that change nothing or the server already holds. */
+interface KeptTogether {
+  /** As kept: it says which of a guest plan's notes the work had read. */
+  readonly draft: AnonymousPlannerDraft | null;
+  /** As it restores here: `draft` with the notes it never read, where the plan is now read with them. */
+  readonly shown: AnonymousPlannerDraft | null;
+  /** The copies in `draft`. */
+  readonly used: readonly KeptCopy[];
+  /** Copies whose work is done: they change nothing, or the server holds them. */
+  readonly spent: readonly KeptCopy[];
+  /** Several copies, oldest first, as `shown` holds their pieces: one undo step each. Null for one. */
+  readonly steps: readonly AnonymousPlannerDraft[] | null;
+}
+
+function keptTogether(kept: readonly KeptCopy[], revision: number, read: readonly EditorObject[], notesRead: boolean): KeptTogether {
+  // A row the server holds under an identity a copy's page sent and then took
+  // away is that piece, taken away: the copy's base holds it, so the copy takes
+  // it away (plannerDraftWithRowsSentAway). So is a row it holds exactly as a
+  // save of that page's sent it, a piece the person changed since: the copy
+  // changes it back (plannerDraftWithRowsSentAs).
+  const copies = kept.map((copy) => ({
+    ...copy,
+    draft: plannerDraftWithRowsSentAs(plannerDraftWithRowsSentAway(copy.draft, read), read),
+  }));
+  // A guest plan's notes go only to the browser that made it. A copy kept by a
+  // page that read the plan without them, opened where it is read with them,
+  // takes the notes it never read (plannerDraftWithUnreadNotes): each copy on
+  // its own, before any are put together. Put together first, a note one copy
+  // cleared would stand on a piece the other never read a note on, and come back.
+  const shownHere = (draft: AnonymousPlannerDraft): AnonymousPlannerDraft => (
+    notesRead && draft.notesIncluded !== true ? plannerDraftWithUnreadNotes(draft, read) : draft
+  );
+  const one = (draft: AnonymousPlannerDraft | null): Pick<KeptTogether, "draft" | "shown"> => ({ draft, shown: draft === null ? null : shownHere(draft) });
+  if (copies.length < 2) return { ...one(copies[0]?.draft ?? null), used: copies, spent: [], steps: null };
+  const live = copies.filter(({ draft }) => changedBetween(plannerDraftBaseObjects(draft) ?? read, draft.objects).size > 0
+    && !serverHoldsKept(draft, read));
+  const spent = copies.filter((copy) => !live.includes(copy));
+  if (live.length < 2) return { ...one(live[0]?.draft ?? null), used: live, spent, steps: null };
+  const together = keptWorkTogether(live.map((copy) => copy.draft), revision, read);
+  const shown = keptWorkTogether(live.map((copy) => shownHere(copy.draft)), revision, read);
+  return { draft: together?.draft ?? null, shown: shown?.draft ?? null, used: live, spent, steps: shown?.copies ?? null };
+}
+
+/**
+ * The pieces restored work changed. Several pages' copies count every piece
+ * any of them changed, once, even one a later copy put back as it was: what
+ * they come to together is not all each page did.
+ */
+function restoredChangeCount(
+  base: readonly EditorObject[],
+  objects: readonly EditorObject[],
+  copies: readonly AnonymousPlannerDraft[] | null,
+  fallback: readonly EditorObject[],
+): number {
+  const changed = changedBetween(base, objects);
+  for (const copy of copies ?? []) {
+    for (const id of changedBetween(plannerDraftBaseObjects(copy) ?? fallback, copy.objects)) changed.add(id);
+  }
+  return changed.size;
+}
+
+/**
+ * The server's copy holds this kept work as a matter of fact: every piece is
+ * there under its own id or the identity it was sent under, as it was kept,
+ * and nothing else is (lib/saved-layout-content holdsDocument). A piece never
+ * sent cannot be there.
+ */
+function serverHoldsKept(draft: AnonymousPlannerDraft, stored: readonly EditorObject[]): boolean {
+  // A row whose note is kept from this browser says nothing of a note the work had on record.
+  const recorded = new Set((plannerDraftBaseObjects(draft) ?? []).filter((piece) => piece.notes !== "").map((piece) => piece.id));
+  if (stored.some((row) => row.noteHeld === true && recorded.has(row.id))) return false;
+  const sentUnder = new Map(draft.identities ?? []);
+  const sent = underSentIds(draft.objects, (id) => (EDITOR_HISTORY_IDS.isLocalId(id) ? sentUnder.get(id) ?? null : id));
+  return sent !== null && holdsDocument(stored, sent);
 }
 
 export const useEditorStore = create<EditorStore>()(withSaveFacts((set, get) => ({
@@ -1243,15 +1682,26 @@ export const useEditorStore = create<EditorStore>()(withSaveFacts((set, get) => 
     const request = ++configurationLoadRequest;
     // Taken by every load, so a handoff never outlives the load it was for.
     const handedOff = publicConfigurationHandoff.take(configId);
-    set({ isLoading: true, error: null });
+    // The version the person chose over theirs, already read: it opens with
+    // no loading screen, so the planner never gives way (and its route never
+    // sends what it holds) while the work given up is still on screen.
+    const chosen = theirVersionToOpen?.configId === configId ? theirVersionToOpen : null;
+    theirVersionToOpen = null;
+    // The open layout's failed reload stands through another plan's read: only its own read begins it afresh.
+    if (chosen === null) set({ isLoading: true, error: null, failedRead: null, ...(get().configId === configId ? { failedReload: null } : {}) });
+    else if (get().failedRead !== null) set({ failedRead: null });
     // Another layout is opening in this page (QoL D-X3): the open one's
     // unsaved work goes first, beside the read, for up to 2 s. Its autosave
     // would otherwise wake to find this layout loaded and clean.
     const leaving = get().configId;
+    // The person's choice to open another layout without the open one's work
+    // (lib/planner-held-leaving) is this load's, taken as it begins: however
+    // long the read below takes, and never a later load's.
+    const goesWithoutWork = leaving !== null && leaving !== configId && takeLeavingApproval(leaving);
     const outgoing = leaving !== null && leaving !== configId ? saveBeforeLayoutChange() : null;
     try {
       const [config, outgoingOutcome] = await Promise.all([
-        readLayoutToOpen(configId, isAuthenticated, handedOff),
+        chosen?.config ?? readLayoutToOpen(configId, isAuthenticated, handedOff),
         outgoing,
       ]);
       if (request !== configurationLoadRequest) return;
@@ -1260,14 +1710,30 @@ export const useEditorStore = create<EditorStore>()(withSaveFacts((set, get) => 
       // route unmounting flushes too) means nothing was lost after all.
       const stillUnsaved = get().configId === leaving && get().isDirty;
       const lostOnLeaving = outgoingOutcome !== null && lostWithTheSwitch(outgoingOutcome) && stillUnsaved ? leftBehindFor(get(), false) : null;
+      // Such work holds the load, as the slate holds its own switch: the open
+      // layout stays, and the person chooses (lib/planner-held-leaving). Only
+      // their choice to go without it lets a load go on over it.
+      if (lostOnLeaving !== null && leaving !== null && !goesWithoutWork) {
+        holdLeaving({ leaving, opening: config.id, destination: config.name.trim() === "" ? "that layout" : config.name, going: null });
+        set({ isLoading: false });
+        return;
+      }
       // Unsaved work this device kept (another open page's stays that page's).
-      const keptDraft = await draftNotHeldElsewhere(draftForLoad(config, isAuthenticated));
+      const found = await copiesToRestore(config, isAuthenticated, chosen?.givenUp ?? null);
       if (request !== configurationLoadRequest) return;
+      // The version the person chose opens in place of the work that was on
+      // screen as they pressed, and of nothing else. The room stays open while
+      // it is read: a change made meanwhile was never given up, so nothing goes
+      // and the question stands, the change with it (one still under the
+      // pointer too). Nor does a version older than the one asked about open.
+      // From here to the opening, nothing waits.
+      if (chosen !== null && (get().objects !== chosen.pressed || gestureOwnsCurrentDocument() || olderThanAsked(config.revision, get()))) return;
       // A GET may have captured its row before a concurrent save was accepted.
       // Reloading cannot roll an acknowledged revision (or newer local edits)
       // backwards, even when this is the newest load request for the same ID.
+      // The version the person chose is opened whatever its revision.
       const current = get();
-      if (current.configId === config.id && current.configRevision !== null && config.revision < current.configRevision) {
+      if (chosen === null && current.configId === config.id && current.configRevision !== null && config.revision < current.configRevision) {
         set({ isLoading: false });
         return;
       }
@@ -1275,12 +1741,14 @@ export const useEditorStore = create<EditorStore>()(withSaveFacts((set, get) => 
       // A guest plan's notes go only to the browser that made it, so this read
       // says whether it carries them. Work kept by a page that read the plan
       // without them holds every piece without its note: opened here with the
-      // notes, it takes the ones it never read from this copy, or restoring it
+      // notes, it takes the ones it never read from its copy, or restoring it
       // would clear them all (review of #375).
       const notesRead = config.notesIncluded === true;
-      const localDraft = keptDraft !== null && notesRead && keptDraft.notesIncluded !== true
-        ? plannerDraftWithUnreadNotes(keptDraft, readObjects)
-        : keptDraft;
+      // Several pages' copies come back as one, each an undo step of its own,
+      // each copy taking the notes it never read before they are put together.
+      const kept = keptTogether(found.copies, config.revision, readObjects, notesRead);
+      const keptDraft = kept.draft;
+      const localDraft = kept.shown;
       // The other way about: a read without the notes hides the ones this
       // browser wrote. Work kept here at this very revision knows which notes
       // the server had confirmed to it, so the person can go on with theirs.
@@ -1314,10 +1782,15 @@ export const useEditorStore = create<EditorStore>()(withSaveFacts((set, get) => 
       // kept copy a revision behind a server that already holds it. Only a
       // copy with work the server lacks restores, so that is no conflict; nor
       // is a copy that changes nothing, a note someone else wrote since being
-      // no change of the person's (XA1).
+      // no change of the person's (XA1). The server holds it as a matter of
+      // fact: each piece under the id or identity it was sent by (serverHoldsKept).
+      // Several pages' copies, each with work of its own, restore unless the
+      // server holds what they hold: together they can come back to where the
+      // oldest started (one page moved a table, another put it back over a
+      // newer version), and that is no reason to forget either.
       const keptWork = localDraft !== null && draftBase !== null
-        && changedBetween(draftBase, localDraft.objects).size > 0
-        && !serverHoldsLayout(localDraft.objects, underKeptWork ?? readHere, (id) => EDITOR_HISTORY_IDS.isLocalId(id))
+        && (kept.used.length > 1 || changedBetween(draftBase, localDraft.objects).size > 0)
+        && !serverHoldsKept(localDraft, underKeptWork ?? readHere)
         ? localDraft
         : null;
       // Work not restored opens on the read as it is, every note shown.
@@ -1346,13 +1819,29 @@ export const useEditorStore = create<EditorStore>()(withSaveFacts((set, get) => 
       const previousHistory = get().history;
       const previousRevision = get().configRevision;
       const previousWasPublic = get().isPublicPreview;
-      // A kept copy that restores nothing has done its work.
-      if (localDraft !== null && restoredDraft === null) forgetPlannerDraft(localDraft);
+      // The work given up for the version the person chose goes as that
+      // version opens, and not before: this page's copy of it, and the copies
+      // of other pages it carried, whose work was on its screen.
+      if (chosen !== null) discardPageCopies(config.id, draftOwner(), plannerPageId(), chosen.givenUp);
+      // A kept copy that restores nothing has done its work, and so have the
+      // copies inside it.
+      forgetKeptCopies(kept.spent);
+      if (restoredDraft === null) forgetKeptCopies([...kept.used, ...found.carried]);
       const restoreBase = staleDraftBase ?? serverObjects;
       const leftBehind = lostOnLeaving ?? get().leftBehind;
+      // A layout opens: no other is held for the one it replaces.
+      releaseHeldLeaving();
       configurationSession += 1;
+      // The copies restored are this page's to keep now: its own copy carries them.
+      carriedCopies = {
+        session: configurationSession,
+        copies: restoredDraft === null ? [] : [...kept.used, ...found.carried].map(carriedCopyOf),
+      };
       yieldedIds.clear();
+      changedOverColleague.clear();
       healedCopies.clear();
+      // Restored work goes on under the identities its pieces were sent under.
+      for (const [localId, identity] of restoredDraft?.identities ?? []) identities().set(localId, identity);
       conflictServerCopy = loadConflict === null
         ? null
         : { session: configurationSession, configId: config.id, revision: config.revision, objects: serverObjects };
@@ -1380,10 +1869,12 @@ export const useEditorStore = create<EditorStore>()(withSaveFacts((set, get) => 
         saveConflict: loadConflict,
         reviewStatus: config.reviewStatus ?? null,
         reviewLockRefused: false,
-        // QoL D-01: restored work is one undo step back to the server's copy.
-        history: restoredDraft === null ? emptyHistory<EditorObject>() : restoreStep(restoreBase, restoredDraft.objects),
+        // QoL D-01: restored work is one undo step back to the server's copy;
+        // several pages' copies, a step each, the oldest first.
+        failedReload: null,
+        history: restoredDraft === null ? emptyHistory<EditorObject>() : restoreSteps(restoreBase, restoredDraft.objects, kept.steps, readObjects),
         restoredFromDevice: restoredDraft === null ? null : {
-          changes: changedBetween(restoreBase, restoredDraft.objects).size,
+          changes: restoredChangeCount(restoreBase, restoredDraft.objects, kept.steps, readObjects),
           editedAt: new Date(restoredDraft.updatedAtMs),
         },
         // Opening the layout left behind is what its note asked for about its
@@ -1421,8 +1912,31 @@ export const useEditorStore = create<EditorStore>()(withSaveFacts((set, get) => 
       }
     } catch (err) {
       if (request !== configurationLoadRequest) return;
+      // The version chosen over the work was read already, and nothing of the
+      // work goes before it opens: one that cannot be opened leaves the
+      // question standing with the work, as a read that fails does, never the
+      // plan's failure screen over work still unsaved.
+      if (chosen !== null) {
+        set({ isLoading: false, ...(get().saveConflict === null ? {} : { saveError: KEEP_MINE_UNREAD_ERROR, saveErrorCode: null }) });
+        return;
+      }
+      // Another layout whose read fails holds over work this device can
+      // neither save nor keep, as one that is read holds: the open layout
+      // stays, its work on screen, and the person chooses. The plan's failure
+      // screen would take the planner from above that work, and with it the
+      // question the browser asks as the page closes.
+      if (outgoing !== null && leaving !== null && !goesWithoutWork) {
+        const outcome = await outgoing;
+        if (request !== configurationLoadRequest) return;
+        if (lostWithTheSwitch(outcome) && get().configId === leaving && get().isDirty) {
+          holdLeaving({ leaving, opening: configId, destination: "that layout", going: null });
+          set({ isLoading: false });
+          return;
+        }
+      }
       const message = err instanceof Error ? err.message : "Failed to load configuration";
-      set({ isLoading: false, error: message });
+      const failed = { configId, signedIn: isAuthenticated === true };
+      set({ isLoading: false, error: message, failedRead: failed, ...(get().configId === configId ? { failedReload: failed } : {}) });
     }
   },
 
@@ -1446,7 +1960,7 @@ export const useEditorStore = create<EditorStore>()(withSaveFacts((set, get) => 
 
   createPublicConfig: async (spaceId, shouldOpen) => {
     const request = ++configurationLoadRequest;
-    set({ isLoading: true, error: null });
+    set({ isLoading: true, error: null, failedRead: null });
     try {
       const config = await configApi.createPublicConfig(spaceId);
       // The server created this draft even if navigation superseded the request.
@@ -1467,9 +1981,12 @@ export const useEditorStore = create<EditorStore>()(withSaveFacts((set, get) => 
       if (request !== configurationLoadRequest || shouldOpen?.() === false) throw new Error("A different layout was opened while this draft was being created.");
       configurationSession += 1;
       yieldedIds.clear();
+      changedOverColleague.clear();
       healedCopies.clear();
       conflictServerCopy = null;
       set({
+        // A new plan takes the place of whatever was open, a layout whose reload failed included.
+        failedReload: null,
         configId: config.id,
         configName: config.name,
         isTemplate: config.isTemplate === true,
@@ -1657,13 +2174,44 @@ export const useEditorStore = create<EditorStore>()(withSaveFacts((set, get) => 
   saveToServer: (isAuthenticated, transport) => saveDocument(isAuthenticated, false, transport),
 
   reloadAfterConflict: async (isAuthenticated) => {
-    const configId = get().configId;
+    const before = get();
+    const configId = before.configId;
     if (configId === null) return;
-    // The person chose the server's version: this device's copy of their
-    // work would otherwise be restored over it by the load below.
-    discardPlannerDraft(configId, draftOwner());
-    conflictServerCopy = null;
-    set({ saveError: null, saveErrorCode: null, saveConflict: null });
+    // Nothing waits to be saved and nobody is asked: nothing is given up, so
+    // the layout is read again as any reload of it is, and a read that fails
+    // says so on the plan's own screen (failedReload).
+    if (nothingUnsaved(before)) {
+      theirVersionToOpen = null;
+      await get().loadConfiguration(configId, isAuthenticated);
+      return;
+    }
+    const session = configurationSession;
+    // What the person gives up: the work on screen as they press.
+    const pressed = get().objects;
+    // Their version is read first. While the read is out the question stays,
+    // and the person's work with it, on screen and on this device, and no
+    // save goes (a conflict waits for the choice): nothing is given up until
+    // there is something to show in its place.
+    let theirs: configApi.Configuration | null;
+    try {
+      theirs = await readLayoutToOpen(configId, isAuthenticated, null);
+    } catch {
+      theirs = null;
+    }
+    if (session !== configurationSession || get().configId !== configId) return;
+    const asked = get().saveConflict;
+    if (theirs === null || theirs.id !== configId || olderThanAsked(theirs.revision, get())) {
+      // It did not arrive, or is older than the version they were asked
+      // about (or, with no question left, than this page's own): nothing
+      // opens, and a question still standing says so as "Keep mine" says it.
+      if (asked !== null) set({ saveError: KEEP_MINE_UNREAD_ERROR, saveErrorCode: null });
+      return;
+    }
+    // The load opens what was read and replaces the question in one step,
+    // letting go of the work pressed away (this device's copy of it, which it
+    // would otherwise restore over their version, and the copies of other
+    // pages it carried) only then, and only if nothing changed meanwhile.
+    theirVersionToOpen = { configId, config: theirs, givenUp: copiesCarried(), pressed };
     await get().loadConfiguration(configId, isAuthenticated);
   },
 
@@ -1705,13 +2253,16 @@ export const useEditorStore = create<EditorStore>()(withSaveFacts((set, get) => 
         }
         theirs = objects;
       }
+      // Pieces of this page's that their version holds are those rows (takeOwnPieces).
+      const against = get().saveConflict?.currentRevision;
+      if (against !== undefined) takeOwnPieces(against, theirs);
       const current = get();
       const conflict = current.saveConflict;
       if (conflict === null) return false;
       // An object of mine their version deleted would be dropped by the
       // full-sync save (it rewrites only ids the server still has): it goes
-      // as a new placement instead. An object yielded to their later write
-      // is theirs, as it was on screen.
+      // as a new placement instead, under its own id (comeBackAsNew). An
+      // object yielded to their later write is theirs, as it was on screen.
       const theirsById = new Map(theirs.map((object) => [object.id, object]));
       const rekeyed = new Map<string, string>();
       const kept = current.objects.map((object) => {
@@ -1724,6 +2275,7 @@ export const useEditorStore = create<EditorStore>()(withSaveFacts((set, get) => 
       });
       yieldedIds.clear();
       recordRenames(rekeyed);
+      comeBackAsNew(rekeyed);
       const selection = useSelectionStore.getState();
       if ([...selection.selectedIds].some((id) => rekeyed.has(id))) {
         selection.selectMultiple([...selection.selectedIds].map((id) => rekeyed.get(id) ?? id));
@@ -1827,11 +2379,14 @@ export const useEditorStore = create<EditorStore>()(withSaveFacts((set, get) => 
   },
 
   adoptServerConfiguration: (config, options = {}) => {
-    const s = get();
-    if (config.id !== s.configId || config.isPublicPreview) return { status: "ignored" };
-    if (s.configRevision !== null && config.revision <= s.configRevision) return { status: "stale" };
-    if ((s.isSaving && options.whileSaving !== true) || gestureOwnsCurrentDocument()) return { status: "busy" };
+    const held = get();
+    if (config.id !== held.configId || config.isPublicPreview) return { status: "ignored" };
+    if (held.configRevision !== null && config.revision <= held.configRevision) return { status: "stale" };
+    if ((held.isSaving && options.whileSaving !== true) || gestureOwnsCurrentDocument()) return { status: "busy" };
     const server = (config.objects ?? []).map(placedObjectToEditor);
+    // This page's own pieces in the copy first: they are those rows, never someone else's.
+    takeOwnPieces(config.revision, server);
+    const s = get();
     const reviewFacts = {
       reviewStatus: config.reviewStatus ?? s.reviewStatus,
       // An editable status from the server lifts an earlier CONFIG_LOCKED refusal.
@@ -1854,12 +2409,19 @@ export const useEditorStore = create<EditorStore>()(withSaveFacts((set, get) => 
     }
     // Undo never replays this person's older values over another person's
     // later change: forget the steps' parts for every object someone else
-    // changed. Seal the open gesture first so the action log keeps it.
+    // changed. A row a save of this person's that may have landed took away,
+    // and the copy no longer holds, is their own change, as after an answered
+    // save: its steps stay, so Undo brings it back (it goes as new under its
+    // own id). Seal the open gesture first so the action log keeps it.
     actionEmitter.flush(s.history);
-    const history = forgetHistoryIds(s.history, changedBetween(s.baseObjects, server));
+    const takenAwayHere = removedBy(unheardSaves().heldAt(configurationSession, s.configId, s.configRevision));
+    const inCopy = new Set(server.map((object) => object.id));
+    const changedElsewhere = new Set([...changedBetween(s.baseObjects, server)].filter((id) => !takenAwayHere.has(id) || inCopy.has(id)));
+    const history = forgetHistoryIds(s.history, changedElsewhere);
     const modified = locallyModifiedIds(s.baseObjects, s.objects);
     const hasLocalEdits = [...modified].some((id) => !yieldedIds.has(id))
-      || s.baseObjects.some((object) => !s.objects.some((local) => local.id === object.id));
+      || s.baseObjects.some((object) => !s.objects.some((local) => local.id === object.id))
+      || s.objects.some((object) => changedOverColleague.has(object.id));
     if (!hasLocalEdits) {
       yieldedIds.clear();
       set({
@@ -1878,7 +2440,7 @@ export const useEditorStore = create<EditorStore>()(withSaveFacts((set, get) => 
       conflictServerCopy = null;
       return { status: "adopted", lostToRemoteDelete: [] };
     }
-    const rebased = rebaseOntoServer({ server, base: s.baseObjects, local: s.objects, yielded: yieldedIds });
+    const rebased = rebaseOntoServer({ server, base: s.baseObjects, local: s.objects, yielded: yieldedIds, changedOverColleague });
     yieldedIds.clear();
     set({
       objects: rebased.objects,
@@ -1892,6 +2454,7 @@ export const useEditorStore = create<EditorStore>()(withSaveFacts((set, get) => 
       ...reviewFacts,
     });
     conflictServerCopy = null;
+    settleChangedOverColleague();
     // The rebased edits still need to reach the server.
     if (options.requestSave !== false) requestAutosave();
     return { status: "rebased", lostToRemoteDelete: rebased.lostToRemoteDelete };
@@ -1907,17 +2470,32 @@ export const useEditorStore = create<EditorStore>()(withSaveFacts((set, get) => 
     const yielding = new Set(ids.filter((id) => baseById.has(id)));
     if (yielding.size === 0) return;
     for (const id of yielding) yieldedIds.add(id);
+    // A row this person took away and brought back while a save may have
+    // removed it stands under a fresh local id (comeBackAsNew), for that row.
+    // Once no save of theirs is out and none that may have landed removed the
+    // row, it is that row: it takes its id back instead of the row standing
+    // beside it. Until then the row may be gone: the piece keeps its identity,
+    // to be stored again if so and to be the row if not (takeOwnPieces), and
+    // the row is not put back beside it.
+    const standingFor = new Map(s.objects.flatMap((object): [string, string][] => {
+      const row = identities().get(object.id);
+      return row !== undefined && yielding.has(row) ? [[object.id, row]] : [];
+    }));
+    const mayBeGone = s.isSaving ? null : removedBy(unheardSaves().heldAt(configurationSession, s.configId, s.configRevision));
+    const returning = new Map([...standingFor].filter(([, row]) => mayBeGone !== null && !mayBeGone.has(row)));
     let changed = false;
     const objects = s.objects.map((object) => {
-      if (!yielding.has(object.id)) return object;
-      const confirmed = baseById.get(object.id);
+      const id = returning.get(object.id) ?? object.id;
+      if (!yielding.has(id)) return object;
+      const confirmed = baseById.get(id);
       if (confirmed === undefined || confirmed === object) return object;
       changed = true;
       return confirmed;
     });
     // A yielded object this person had deleted comes back as the server's.
+    const standing = new Set([...objects.map((object) => object.id), ...standingFor.values()]);
     for (const id of yielding) {
-      if (s.objects.some((object) => object.id === id)) continue;
+      if (standing.has(id)) continue;
       const confirmed = baseById.get(id);
       if (confirmed !== undefined) {
         objects.push(confirmed);
@@ -1925,8 +2503,14 @@ export const useEditorStore = create<EditorStore>()(withSaveFacts((set, get) => 
       }
     }
     actionEmitter.flush(s.history);
-    const history = forgetHistoryIds(s.history, yielding);
-    if (changed || history !== s.history) set({ objects, history });
+    if (s.configRevision !== null) followRenames(returning, s.configRevision);
+    const history = forgetHistoryIds(remapHistoryIds(s.history, returning), yielding);
+    if (!changed && history === s.history) return;
+    set({
+      objects,
+      history,
+      ...(s.selectedObjectId !== null && returning.has(s.selectedObjectId) ? { selectedObjectId: returning.get(s.selectedObjectId) } : {}),
+    });
   },
 
   reset: () => {
@@ -1937,11 +2521,17 @@ export const useEditorStore = create<EditorStore>()(withSaveFacts((set, get) => 
     activeHistoryGesture = null;
     interactionEpoch++;
     yieldedIds.clear();
+    changedOverColleague.clear();
     healedCopies.clear();
     useCockpitStore.getState().setPlannedGuestCount(null);
     conflictServerCopy = null;
     layoutChangeAttempt = null;
     autosaveWaiting = false;
+    // The layout a load was held for has closed (the room switch): nothing is
+    // held for it now, and no choice to go without its work stands for a load
+    // that comes later.
+    releaseHeldLeaving();
+    forgetLeavingApproval();
     // Preserve the scene ref — reset clears editor data but the Three.js
     // scene is still alive in the Canvas. SceneProvider manages the ref.
     // The network is the browser's, not the layout's: it survives too, and so
@@ -1968,12 +2558,13 @@ export const useEditorStore = create<EditorStore>()(withSaveFacts((set, get) => 
     if (isLayoutTimelineMutationLocked()) return;
     activeHistoryGesture = null;
     const s = get();
-    const step = performUndo(s.history, s.objects, historyIdsFor(s));
-    if (step === null) return;
+    const performed = performUndo(s.history, s.objects, historyIdsFor(s));
+    if (performed === null) return;
+    const step = landedOnStandingReplacements(performed, s.configId);
     if (stepRefusedForHeldNote(s, step.objects, nothingUndoneLine)) return;
     actionEmitter.afterUndo(s.history); // G4: seals the popped gesture + logs history.undo
     interactionEpoch++;
-    for (const [original, copy] of step.healed) healedCopies.set(original, copy);
+    comeBackAsNew(step.healed);
     set(historyStepPatch(step));
     notifyLocalChange(s.objects, step.objects);
     useSelectionStore.getState().selectMultiple(step.selection);
@@ -1984,12 +2575,13 @@ export const useEditorStore = create<EditorStore>()(withSaveFacts((set, get) => 
     if (isLayoutTimelineMutationLocked()) return;
     activeHistoryGesture = null;
     const s = get();
-    const step = performRedo(s.history, s.objects, historyIdsFor(s));
-    if (step === null) return;
+    const performed = performRedo(s.history, s.objects, historyIdsFor(s));
+    if (performed === null) return;
+    const step = landedOnStandingReplacements(performed, s.configId);
     if (stepRefusedForHeldNote(s, step.objects, nothingRedoneLine)) return;
     actionEmitter.afterRedo(step.history); // G4: logs history.redo
     interactionEpoch++;
-    for (const [original, copy] of step.healed) healedCopies.set(original, copy);
+    comeBackAsNew(step.healed);
     set(historyStepPatch(step));
     notifyLocalChange(s.objects, step.objects);
     useSelectionStore.getState().selectMultiple(step.selection);
@@ -2095,17 +2687,26 @@ function putBackHeldNotePieces(): boolean {
 }
 
 /**
- * The ids the server gave the pieces a save placed: the local ids it sent
- * (batch order) zipped with the rows it inserted (echoed updates first, then
- * inserts, each in input order). Null when they cannot be aligned.
+ * The ids the server gave the pieces a save placed. A piece sent under its
+ * identity that the answer holds is that row. The rest, sent by an older
+ * build's rules or to an API that does not know identities, are the local ids
+ * it sent (batch order) zipped with the other rows it inserted (echoed updates
+ * first, then inserts, each in input order). Null when they cannot be aligned.
  */
 function placedIdsOf(sent: readonly EditorObject[], answer: readonly PlacedObject[]): Map<string, string> | null {
   const sentLocalIds = sent.map((o) => o.id).filter((id) => EDITOR_HISTORY_IDS.isLocalId(id));
   const sentServerIds = new Set(sent.map((o) => o.id).filter((id) => !EDITOR_HISTORY_IDS.isLocalId(id)));
-  const insertedIds = answer.map((p) => p.id).filter((id) => !sentServerIds.has(id));
-  if (sentLocalIds.length !== insertedIds.length) return null;
+  const rows = new Set(answer.map((p) => p.id));
   const idMap = new Map<string, string>();
-  sentLocalIds.forEach((localId, i) => {
+  for (const localId of sentLocalIds) {
+    const identity = identities().get(localId);
+    if (identity !== undefined && rows.has(identity) && !sentServerIds.has(identity)) idMap.set(localId, identity);
+  }
+  const underIdentities = new Set(idMap.values());
+  const zipped = sentLocalIds.filter((id) => !idMap.has(id));
+  const insertedIds = answer.map((p) => p.id).filter((id) => !sentServerIds.has(id) && !underIdentities.has(id));
+  if (zipped.length !== insertedIds.length) return null;
+  zipped.forEach((localId, i) => {
     const serverId = insertedIds[i];
     if (serverId !== undefined) idMap.set(localId, serverId);
   });
@@ -2183,9 +2784,10 @@ async function saveLeavingOutOfDateNotes(
     const pieces = batch.map((piece, index) => {
       const object = objects[index];
       if (object === undefined) return piece;
-      const going = left.has(object.id) ? editorToBatch({ ...object, notes: "" }) : piece;
+      const going = left.has(object.id) ? { ...editorToBatch({ ...object, notes: "" }), newId: piece.newId } : piece;
+      // Placed by the first of these saves: a row now, named by its id alone.
       const id = placedAs.get(object.id);
-      return id === undefined ? going : { ...going, id };
+      return id === undefined ? going : { ...going, id, newId: undefined };
     });
     try {
       const answer = await send(pieces, current);
@@ -2280,11 +2882,15 @@ function saidTogether(...words: readonly (string | null)[]): string | null {
  * settles is pending (every other save waits for the person's choice), and a
  * 409 during it is always reported as a fresh conflict, never rebased, even
  * in the live room: a third version is the person's to see first.
+ * `refusedBefore` holds what each earlier sending of this same save had
+ * refused as other layouts' rows: it goes again under new identities, a few
+ * times at most (identitiesGivenUp).
  */
 async function saveDocument(
   isAuthenticated: boolean | undefined,
   keeping: boolean,
   transport?: configApi.BatchSaveTransport,
+  refusedBefore: readonly (readonly string[])[] = [],
 ): Promise<boolean> {
   const get = useEditorStore.getState;
   const set = useEditorStore.setState;
@@ -2295,7 +2901,8 @@ async function saveDocument(
   const { configId, configRevision, isSaving, isPublicPreview, venueId, saveConflict } = get();
   // What this save sends; the note-clearing step below may take a piece back into it.
   let objects = get().objects;
-  if (configId === null || isSaving) return false;
+  // A save sent again because an identity was refused is still the one in flight.
+  if (configId === null || (isSaving && refusedBefore.length === 0)) return false;
   // A conflict waits for the person's choice. Any other save could only meet
   // it again (and, in the live room, merge what they have not chosen).
   if (!keeping && saveConflict !== null) return false;
@@ -2319,7 +2926,7 @@ async function saveDocument(
   // not shown, whatever wrote the working one: this is the one place every
   // path to a save must pass. Such a piece is put back first and the person
   // is told it stayed; only then is the document, which now has it, sent.
-  if (putBackHeldNotePieces()) return saveDocument(isAuthenticated, keeping, transport);
+  if (putBackHeldNotePieces()) return saveDocument(isAuthenticated, keeping, transport, refusedBefore);
 
   // The save path: the signed-in route for a layout someone owns, and for a
   // public preview only when that route answers this person (usesSignedInRoutes).
@@ -2353,6 +2960,11 @@ async function saveDocument(
   // savingChanges is captured from pendingChanges here (deriveSaveFacts). A
   // pending conflict stays until this save lands: only then is it settled.
   set({ isSaving: true, ...standingRefusal(get()) });
+  saveSendings += 1;
+  // The save of the document, kept until its answer settles it (lib/unheard-save).
+  let thisSave: UnheardSave | null = null;
+  // The pieces the last request of this save sent: a refusal names what it refused among them (identitiesGivenUp).
+  let lastSent: readonly BatchObjectInput[] = [];
   try {
     const save = viaSignedIn ? configApi.authBatchSave : configApi.publicBatchSave;
     // The word that this document holds every note. Off the signed-in route,
@@ -2369,6 +2981,7 @@ async function saveDocument(
     if (clearing !== null) {
       let cleared: configApi.BatchSaveResponse | null = null;
       try {
+        lastSent = clearing;
         cleared = sending === undefined
           ? await save(configId, clearing, revision)
           : await save(configId, clearing, revision, sending);
@@ -2399,12 +3012,13 @@ async function saveDocument(
       // of every save, and the removing save sends it (delta review R2).
       if (putBackHeldNotePieces()) objects = get().objects;
     }
-    const batch = viaSignedIn
+    const batch = withIdentities(objects, viaSignedIn
       ? objects.map(editorToBatch)
-      : namingReplacedNotes(objects.map(editorToBatch), objects, get().baseObjects);
-    const send = (pieces: readonly BatchObjectInput[], at: number): ReturnType<typeof save> => sending === undefined
-      ? save(configId, pieces, at)
-      : save(configId, pieces, at, sending);
+      : namingReplacedNotes(objects.map(editorToBatch), objects, get().baseObjects));
+    const send = (pieces: readonly BatchObjectInput[], at: number): ReturnType<typeof save> => {
+      lastSent = pieces;
+      return sending === undefined ? save(configId, pieces, at) : save(configId, pieces, at, sending);
+    };
     // A save refused for a held note, though no words of the person's stand
     // over one, was refused for a note this browser has on record that is out
     // of date: "Keep mine" carries the notes confirmed at one revision onto a
@@ -2420,11 +3034,14 @@ async function saveDocument(
     // What the save that landed sent: this batch, or the last of the halving's saves that landed (XA3).
     let sentInLanded: readonly BatchObjectInput[] = batch;
     let refusedWords: string | null = null;
+    thisSave = unheardSaves().sending({ session, configId, revision, ...asSent(objects, batch, sentBase) });
     try {
       saved = await send(batch, revision);
     } catch (refused) {
       if (viaSignedIn || !(refused instanceof ApiError) || refused.code !== NOTE_HELD_CODE
         || ownWordsOverHeldNotes({ ...get(), objects, baseObjects: sentBase }).length > 0) throw refused;
+      // Refused for a held note, so not stored.
+      unheardSaves().failed(thisSave, false);
       const stale = await saveLeavingOutOfDateNotes(objects, batch, recordedNotes(sentBase), revision, send,
         () => session === configurationSession && get().configId === configId);
       if (stale === null) throw refused;
@@ -2442,6 +3059,7 @@ async function saveDocument(
     const aligned = placedIds !== null;
     const idMap = placedIds ?? new Map<string, string>();
     recordRenames(idMap);
+    piecesAnswered(idMap.keys());
     // The user may have kept editing while the request was in flight —
     // remap the latest state, not the snapshot captured before the await.
     const latest = get();
@@ -2548,6 +3166,9 @@ async function saveDocument(
       ...workArrived(latest.leftBehind, configId),
     });
     conflictServerCopy = null;
+    // This save made the next revision: none sent against the same one before it landed.
+    unheardSaves().forget();
+    settleChangedOverColleague();
     // Same configuration, so the log's scope is unchanged and its unsent
     // tail must survive to be flushed below — but an unaligned save just
     // installed an EMPTY timeline, restarting gesture seqs at 1. Reset the
@@ -2567,6 +3188,25 @@ async function saveDocument(
   } catch (err) {
     if (session !== configurationSession || get().configId !== configId) return false;
     const conflict = parseRevisionConflict(err);
+    // A refusal was answered before anything was stored, unless the browser
+    // sent the save twice by itself and the second copy met the first (sentTwice).
+    unheardSaves().failed(thisSave, conflict === null
+      ? saveMayHaveLanded(err)
+      : sentTwice(conflict, thisSave, useAuthStore.getState().user?.id ?? null));
+    // A new piece's identity is another layout's row: nothing was stored, and
+    // the person has nothing to do with it. Those pieces take their
+    // replacements and the same save goes again: at most DERIVED_REPLACEMENTS
+    // times so, then once more under random identities, then it fails.
+    // It stays in flight throughout, so nobody waiting for it hears that it
+    // failed while it is on its way (EditorBridge flushAutoSave).
+    const taken = identitiesTaken(err);
+    if (taken !== null && refusedBefore.length <= DERIVED_REPLACEMENTS && identitiesGivenUp(taken, lastSent, refusedBefore)) {
+      const sendings = saveSendings;
+      const resent = saveDocument(isAuthenticated, keeping, transport, [...refusedBefore, taken]);
+      // It could not go at all (a drag began meanwhile, or the page is going): settled, the work unsaved.
+      if (saveSendings === sendings) set({ isSaving: false });
+      return await resent;
+    }
     if (conflict !== null) {
       // Someone committed first. Read their version: in the live room this
       // client rebases onto it and saves again (once); otherwise, and always
@@ -2578,11 +3218,13 @@ async function saveDocument(
       try {
         const theirs = await readServerCopy(configId, useAuthPath);
         if (session !== configurationSession || get().configId !== configId) return false;
-        // QoL D-X2, at save time: the newer revision can be this very document,
-        // from a save that landed unheard (sent as the page hid, or before a
-        // switch, then answered to a page or session that had moved on). That
-        // is this save done, not someone else's change.
-        if (theirs !== null && get().objects === objects && adoptAsSaved(theirs, objects, session)) return true;
+        // The pieces of this page's that the newer copy holds are those rows
+        // (takeOwnPieces). QoL D-X2, at save time: the copy can be nothing but
+        // a save of this page's that landed unheard (sent as the page hid, sent
+        // twice by the browser, its answer lost). That is the save's answer,
+        // not someone else's change, and nobody is asked (answerUnheardSave).
+        if (theirs !== null) takeOwnPieces(theirs.revision, (theirs.objects ?? []).map(placedObjectToEditor));
+        if (theirs !== null && answerUnheardSave(theirs)) return get().isDirty ? await get().saveToServer(isAuthenticated, transport) : true;
         if (rebase && theirs !== null) {
           // Live co-editing: keep this person's edits on the objects they
           // touched, take everything else from the newer copy.
@@ -2653,29 +3295,116 @@ async function saveDocument(
 // reach the server first, and what does not arrive stays on this device.
 // ---------------------------------------------------------------------------
 
+// ---------------------------------------------------------------------------
+// A planner's own pieces across a save whose answer never came (lib/unheard-save).
+// ---------------------------------------------------------------------------
+
 /**
- * Take the server's copy as this document saved, when it holds exactly what
- * this save sent: placed pieces take the ids the server gave them, so undo
- * and the live room keep addressing them. False, changing nothing, otherwise.
+ * The batch with each piece not yet answered under its identity, made now if
+ * it has none (pieceIdentities). A new one goes into this device's copy at
+ * once, so a reload sends the piece again under the same identity.
  */
-function adoptAsSaved(theirs: configApi.Configuration, sent: readonly EditorObject[], session: number): boolean {
-  const serverObjects = (theirs.objects ?? []).map(placedObjectToEditor);
-  const idMap = matchSavedLayout(sent, serverObjects, (id) => EDITOR_HISTORY_IDS.isLocalId(id));
-  if (idMap === null || session !== configurationSession) return false;
-  recordRenames(idMap);
-  const latest = useEditorStore.getState();
+function withIdentities(objects: readonly EditorObject[], batch: readonly BatchObjectInput[]): readonly BatchObjectInput[] {
+  const ids = identities();
+  const known = ids.size;
+  const sent = batch.map((item, index) => {
+    const localId = objects[index]?.id;
+    if (item.id !== undefined || localId === undefined || !EDITOR_HISTORY_IDS.isLocalId(localId)) return item;
+    let identity = ids.get(localId);
+    if (identity === undefined) {
+      identity = crypto.randomUUID();
+      ids.set(localId, identity);
+      pieceIdentities.minted.add(identity);
+    }
+    return { ...item, newId: identity };
+  });
+  // One was made just now: it goes into this device's copy at once.
+  if (ids.size !== known) useEditorStore.setState({ keptOnDevice: keepWorkOnDevice(useEditorStore.getState()) });
+  return sent;
+}
+
+/**
+ * Follows pieces to the ids they go by from now on, everywhere an answer
+ * takes them besides the document and the undo timeline (the caller's): words
+ * being typed for one (currentPieceId), the selection, a held gesture, this
+ * page's identities and the live room. The change record's unsent tail goes
+ * with the next save, or as the layout is left, as after any read.
+ */
+function followRenames(renames: ReadonlyMap<string, string>, revision: number): void {
+  if (renames.size === 0) return;
+  recordRenames(renames);
+  piecesAnswered(renames.keys());
   const selection = useSelectionStore.getState();
-  if ([...selection.selectedIds].some((id) => idMap.has(id))) {
-    selection.selectMultiple([...selection.selectedIds].map((id) => idMap.get(id) ?? id));
+  if ([...selection.selectedIds].some((id) => renames.has(id))) {
+    selection.selectMultiple([...selection.selectedIds].map((id) => renames.get(id) ?? id));
   }
+  if (activeHistoryGesture !== null && gestureOwnsCurrentDocument()) {
+    const objectIds = new Map(activeHistoryGesture.objectIds);
+    for (const [original, current] of objectIds) objectIds.set(original, renames.get(current) ?? current);
+    for (const [from, to] of renames) objectIds.set(from, to);
+    activeHistoryGesture = { ...activeHistoryGesture, objectIds };
+  }
+  liveHooks?.onSaved(revision, renames);
+}
+
+/**
+ * A newer copy of the layout, before anything else is done with it: the
+ * pieces this page sent under identities the copy holds take their rows' ids
+ * everywhere an answer would give them, and what the copy says of the rows
+ * this page's unanswered saves sent is taken (lib/unheard-save ownPiecesIn).
+ * Nothing else changes, and no piece is compared with another.
+ */
+function takeOwnPieces(revision: number, copy: readonly EditorObject[]): void {
+  const s = useEditorStore.getState();
+  if (s.configRevision === null || revision <= s.configRevision) return;
+  // A piece another page sent first under its replacement is that row (lib/unheard-save replacedIn).
+  if (s.configId !== null) identitiesReplaced(replacedIn(copy, identities(), s.configId));
+  const saves = unheardSaves().heldAt(configurationSession, s.configId, s.configRevision);
+  const own = ownPiecesIn(copy, s, identities(), saves, (identity) => pieceIdentities.minted.has(identity),
+    (identity) => pieceIdentities.broughtBack.has(identity));
+  if (!own.changed) return;
+  followRenames(own.renames, revision);
   useEditorStore.setState({
-    objects: serverObjects,
-    baseObjects: serverObjects,
-    history: remapHistoryIds(latest.history, idMap),
-    selectedObjectId: latest.selectedObjectId === null ? null : idMap.get(latest.selectedObjectId) ?? latest.selectedObjectId,
+    objects: own.objects,
+    baseObjects: own.base,
+    history: remapHistoryIds(s.history, own.renames),
+    selectedObjectId: s.selectedObjectId === null ? null : own.renames.get(s.selectedObjectId) ?? s.selectedObjectId,
+  });
+}
+
+/**
+ * A newer copy that is nothing but a save of this page's whose answer never
+ * came (lib/unheard-save ownSaveIn) is that save's answer: the version this
+ * document is now saved as, and nobody is asked to choose. What the person did
+ * since stays, unsaved. Run once takeOwnPieces has given its pieces their ids.
+ */
+function answerUnheardSave(theirs: configApi.Configuration): boolean {
+  const s = useEditorStore.getState();
+  if (theirs.id !== s.configId || s.configRevision === null || theirs.revision <= s.configRevision) return false;
+  const copy = (theirs.objects ?? []).map(placedObjectToEditor);
+  // A row whose note is kept from this browser says nothing of a note it has
+  // on record there: taken off here, it may still stand.
+  const onRecord = new Set(s.baseObjects.filter((piece) => piece.notes !== "").map((piece) => piece.id));
+  if (copy.some((row) => row.noteHeld === true && onRecord.has(row.id))) return false;
+  if (ownSaveIn(copy, unheardSaves().heldAt(configurationSession, theirs.id, s.configRevision)) === null) return false;
+  takeAnsweredCopy(theirs, copy);
+  return true;
+}
+
+/**
+ * The copy a lost answer was taken from becomes the version this document is
+ * saved as. A piece given to a colleague's later write is the copy's, as after
+ * any answer (snapYieldedToBase): never sent again at the person's older value.
+ */
+function takeAnsweredCopy(theirs: configApi.Configuration, copy: readonly EditorObject[]): void {
+  const latest = useEditorStore.getState();
+  const objects = snapYieldedToBase(latest.objects, copy);
+  useEditorStore.setState({
+    objects,
+    baseObjects: copy,
     configRevision: theirs.revision,
     configName: theirs.name,
-    isDirty: false,
+    isDirty: changedBetween(copy, objects).size > 0,
     isSaving: false,
     lastSavedAt: theirs.updatedAt === undefined ? new Date() : new Date(theirs.updatedAt),
     ...standingRefusal(latest),
@@ -2684,8 +3413,7 @@ function adoptAsSaved(theirs: configApi.Configuration, sent: readonly EditorObje
     ...workArrived(latest.leftBehind, theirs.id),
   });
   conflictServerCopy = null;
-  liveHooks?.onSaved(theirs.revision, idMap);
-  return true;
+  settleChangedOverColleague();
 }
 
 /** The undo label of work restored from this device. */
@@ -2702,6 +3430,40 @@ function restoreStep(base: readonly EditorObject[], kept: readonly EditorObject[
     selectionBefore: [],
     selectionAfter: [],
   });
+}
+
+/**
+ * Work several pages kept (lib/kept-copies), restored as one undoable step
+ * per copy from `base`, the oldest first, each with the words of one: Undo
+ * takes back the newest copy's changes first. One step for a single copy, and
+ * when the copies cannot be followed from `base` to the document restored.
+ */
+function restoreSteps(
+  base: readonly EditorObject[],
+  kept: readonly EditorObject[],
+  copies: readonly AnonymousPlannerDraft[] | null,
+  fallback: readonly EditorObject[],
+): EditorHistory<EditorObject> {
+  if (copies === null) return restoreStep(base, kept);
+  const after = keptCopiesApplied(base, copies, fallback);
+  const last = after.at(-1);
+  if (last === undefined || changedBetween(last, kept).size > 0) return restoreStep(base, kept);
+  let history = emptyHistory<EditorObject>();
+  let before = base;
+  after.forEach((doc, index) => {
+    const next = index === after.length - 1 ? kept : doc;
+    interactionEpoch += 1;
+    history = recordChange(history, {
+      before,
+      after: next,
+      label: RESTORE_LABEL,
+      epoch: interactionEpoch,
+      selectionBefore: [],
+      selectionAfter: [],
+    });
+    before = next;
+  });
+  return history;
 }
 
 /** How long another layout waits for the open one's unsaved work. */
@@ -2919,11 +3681,14 @@ onLayoutTimelineMutationLockChange(() => {
 });
 
 /**
- * Tabs share a layout's draft key. Another tab's clean save removes it and
- * another tab's edits overwrite it; either way this tab's "kept on this
- * device" must follow. Work this tab still holds unsaved is written back when
- * another tab removed it. An overwrite is never answered with a write, or two
- * tabs with unsaved work would rewrite each other without end.
+ * Another tab changed this tab's copy of its unsaved work: removed it (a
+ * storage cleared, a discard), or wrote its own work over it (a page from
+ * before each page kept a copy of its own, or two pages that both found the
+ * layout's key free at once). Either way the copy is gone, and the work this
+ * tab still holds unsaved is written again, under its own key when the
+ * layout's key holds another page's work (lib/anonymous-planner-draft), so
+ * it never writes over that work and the two never rewrite each other. A
+ * change to any other copy is that page's and leaves this tab's alone.
  */
 export function onPlannerDraftStorageChange(event: Pick<StorageEvent, "key" | "newValue">): void {
   const signingOut = signedOutOwnerFrom(event);
@@ -2935,13 +3700,13 @@ export function onPlannerDraftStorageChange(event: Pick<StorageEvent, "key" | "n
     return;
   }
   const state = useEditorStore.getState();
-  if (state.configId === null) return;
-  const owner = draftOwner();
-  if (owner === null && !state.isPublicPreview) return;
-  if (event.key !== null && event.key !== plannerDraftKeyFor(state.configId, owner)) return;
-  const removed = event.key === null || event.newValue === null;
+  if (state.configId === null || keptUnder === null || keptUnder.session !== configurationSession) return;
+  if (event.key !== null && event.key !== keptUnder.key) return;
+  const stillMine = event.key !== null && event.newValue !== null && plannerDraftWriterIn(event.newValue) === plannerPageId();
+  if (stillMine) return;
+  keptUnder = null;
   // A pointer gesture writes its result at its end (endHistoryGesture).
-  if (removed && state.isDirty && !gestureOwnsCurrentDocument() && !signedOutHere()) {
+  if (state.isDirty && !gestureOwnsCurrentDocument() && !signedOutHere()) {
     useEditorStore.setState({ keptOnDevice: keepWorkOnDevice(state) });
     return;
   }

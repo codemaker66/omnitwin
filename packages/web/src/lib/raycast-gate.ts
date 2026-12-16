@@ -1,4 +1,4 @@
-import type { Intersection, Mesh, Object3D, Raycaster } from "three";
+import type { Intersection, Object3D, Raycaster } from "three";
 
 // three's Raycaster calls `object.raycast()` on every object it visits and
 // does not descend into an object whose `raycast` returns false (see
@@ -21,41 +21,6 @@ export function raycastDescendants(): void {
  * still raycast the room's real surfaces, so `raycast` itself stays as is.
  */
 export const SELECTION_PICK_IGNORED = "selectionPickIgnored";
-
-/**
- * `userData` flag for an object hidden only because something else draws it
- * in its place, while it stays what a click meets: the per-mesh group behind
- * SurfaceVisibilityGroup's opaque stand-in, and a placed piece's pick proxy
- * while InstancedFurnitureLayer (whose meshes take no raycast) draws the
- * piece. The measuring tools count it as drawn (lib/measure-pick.ts); a
- * hidden group above it still hides it.
- */
-export const DRAWN_BY_STAND_IN = "drawnByStandIn";
-
-/**
- * `userData` key on a round piece's pick proxy (a round table, a poseur). The
- * proxy is a box about the piece's circle, so its corners stand well clear of
- * the piece: the measuring tools meet it as the cylinder inside it, as far
- * round the circle as the box stands round its sides, from this height (in
- * the proxy's own frame) up to the box's top, where the model draws its side,
- * and pass on to what lies beyond (lib/measure-pick.ts).
- */
-export const ROUND_FOOTPRINT = "roundFootprint";
-
-/**
- * `userData` flag for a subtree drawn over the room that is no surface in it,
- * such as a piece's nameplate: the measuring tools pass through it.
- */
-export const NOT_MEASURED = "notMeasured";
-
-/**
- * Whether an object is a mesh, by three's own flag: as a type guard it keeps
- * the mesh's geometry typed, where `instanceof Mesh` widens it to `any`
- * (the same guard as InstancedFurnitureLayer's).
- */
-export function isMesh(object: Object3D): object is Mesh {
-  return (object as { readonly isMesh?: boolean }).isMesh === true;
-}
 
 /** `raycast` as three calls it: a gate may answer false, which three reads. */
 interface GatedRaycastTarget {

@@ -1,256 +1,306 @@
 {
-  "measure-line-under-the-tool-bar": {
-    "what": "a look for the owner to choose, not a fault: Measure's line in the planner's own notice, under the tool bar (where the door notice stands, which steps down while the line is up)",
+  "a-failed-reload-is-acted-on": {
+    "what": "the generated sessions act on a page that could not load the layout instead of reloading it, so tables placed there count as lost and the page never settles",
     "edits": [
       {
-        "file": "packages/web/src/components/MeasurementOverlay.tsx",
-        "from": "// ---------------------------------------------------------------------------\n// Styles\n// ---------------------------------------------------------------------------\n\nconst barStyle: React.CSSProperties = {\n  position: \"absolute\",\n  top: 12,\n  left: \"50%\",\n  transform: \"translateX(-50%)\",\n  padding: \"6px 16px\",\n  background: \"rgba(30, 30, 30, 0.85)\",\n  color: \"white\",\n  fontSize: 13,\n  fontFamily: \"system-ui, -apple-system, sans-serif\",\n  fontWeight: 500,\n  borderRadius: 6,\n  boxShadow: \"0 2px 8px rgba(0,0,0,0.25)\",\n  zIndex: 20,\n  pointerEvents: \"none\",\n  userSelect: \"none\",\n  display: \"flex\",\n  alignItems: \"center\",\n  gap: 8,\n  whiteSpace: \"nowrap\" as const,\n};\n\nconst dotIndicator: React.CSSProperties = {\n  width: 8,\n  height: 8,\n  borderRadius: \"50%\",\n  background: \"#22cc44\",\n  flexShrink: 0,\n};\n\nconst kbdStyle: React.CSSProperties = {\n  padding: \"1px 5px\",\n  fontSize: 11,\n  background: \"rgba(255,255,255,0.15)\",\n  borderRadius: 3,\n  fontFamily: \"monospace\",\n};\n\n// ---------------------------------------------------------------------------\n// Component\n// ---------------------------------------------------------------------------\n\n/**\n * HTML overlay for the measurement tool.\n *\n * Shows a status bar at the top of the viewport when the tool is active,\n * indicating the current state (waiting for first click, or waiting for second click).\n * Also sets the cursor to crosshair on the canvas while active.\n */\nexport function MeasurementOverlay(): React.ReactElement | null {\n  const active = useMeasurementStore((s) => s.active);\n  const pendingPoint = useMeasurementStore((s) => s.pendingPoint);\n  const measurementCount = useMeasurementStore((s) => s.measurements.length);\n  const isTouch = useIsCoarsePointer();\n  const isNarrow = useIsNarrowViewport();\n\n  // Set crosshair cursor on the canvas when active\n  useEffect(() => {\n    const canvas = document.querySelector(\"canvas\");\n    if (!canvas) return;\n    if (active) {\n      canvas.style.cursor = \"crosshair\";\n    } else {\n      canvas.style.cursor = \"\";\n    }\n    return () => { canvas.style.cursor = \"\"; };\n  }, [active]);\n\n  if (!active) return null;\n\n  const touchMode = isTouch || isNarrow;\n  const hint = pendingPoint !== null\n    ? touchMode ? \"Tap second point to complete measurement\" : \"Click second point to complete measurement\"\n    : touchMode ? \"Tap a surface to place first point\" : \"Click a surface to place first point\";\n\n  return (\n    <div\n      style={{\n        ...barStyle,\n        ...(touchMode ? {\n          top: \"calc(env(safe-area-inset-top) + 58px)\",\n          maxWidth: \"calc(100vw - 24px)\",\n          boxSizing: \"border-box\" as const,\n          whiteSpace: \"normal\" as const,\n          textAlign: \"center\" as const,\n        } : {}),\n      }}\n      role=\"status\"\n      aria-live=\"polite\"\n      aria-label=\"Measurement tool status\"\n    >\n      <span style={dotIndicator} aria-hidden=\"true\" />\n      <span>Measure</span>\n      <span style={{ opacity: 0.6 }}>—</span>\n      <span style={{ opacity: 0.8 }}>{hint}</span>\n      {measurementCount > 0 && (\n        <span style={{ opacity: 0.5 }}>({String(measurementCount)})</span>\n      )}\n      {!touchMode && (\n        <span style={{ opacity: 0.4 }}>\n          <span style={kbdStyle}>Esc</span> cancel\n          <span style={{ margin: \"0 4px\" }}>/</span>\n          <span style={kbdStyle}>M</span> close\n        </span>\n      )}\n    </div>\n  );\n}\n",
-        "to": "// ---------------------------------------------------------------------------\n// Styles: the planner's own notice (PlacementNotice.css, DoorClearNotice.css):\n// ivory words on the panel ground, a hairline edge, the tool's name in the\n// copper its pressed button wears. Lab look, for the owner to choose.\n// ---------------------------------------------------------------------------\n\nconst lineStyle: React.CSSProperties = {\n  margin: 0,\n  display: \"flex\",\n  flexWrap: \"wrap\",\n  justifyContent: \"center\",\n  alignItems: \"baseline\",\n  columnGap: 8,\n  rowGap: 2,\n  padding: \"8px 14px\",\n  border: \"1px solid var(--house-hairline-hover, rgba(245, 240, 232, 0.12))\",\n  borderRadius: 12,\n  background: \"var(--house-bg-1, #131110)\",\n  boxShadow: \"0 10px 28px rgba(0, 0, 0, 0.36)\",\n  color: \"var(--house-text-1, #f4efe6)\",\n  font: \"500 13px/1.45 var(--house-sans, \\\"Inter\\\", system-ui, sans-serif)\",\n  textAlign: \"center\",\n};\n\nconst toolStyle: React.CSSProperties = {\n  color: \"var(--house-accent-copper-bright, #dca475)\",\n  fontWeight: 600,\n};\n\nconst quietStyle: React.CSSProperties = {\n  color: \"var(--house-text-2, rgba(244, 239, 230, 0.62))\",\n};\n\nconst keyStyle: React.CSSProperties = {\n  display: \"inline-block\",\n  minWidth: 18,\n  padding: \"0 5px\",\n  border: \"1px solid var(--house-hairline-hover, rgba(245, 240, 232, 0.12))\",\n  borderRadius: 4,\n  background: \"rgba(245, 240, 232, 0.05)\",\n  color: \"var(--house-text-1, #f4efe6)\",\n  font: \"500 11px/17px var(--house-sans, \\\"Inter\\\", system-ui, sans-serif)\",\n  textAlign: \"center\",\n};\n\nconst regionBase: React.CSSProperties = {\n  position: \"absolute\",\n  left: \"50%\",\n  transform: \"translateX(-50%)\",\n  zIndex: 40,\n  width: \"max-content\",\n  maxWidth: \"calc(100% - 24px)\",\n  pointerEvents: \"none\",\n  userSelect: \"none\",\n};\n\n/** Under the tool bar, where the door notice already stands (DoorClearNotice.css); on a phone, under its top bar. */\nfunction regionStyle(touchMode: boolean): React.CSSProperties {\n  return { ...regionBase, top: touchMode ? \"calc(env(safe-area-inset-top) + 78px)\" : 84 };\n}\n\n// ---------------------------------------------------------------------------\n// Component\n// ---------------------------------------------------------------------------\n\n/**\n * HTML overlay for the measurement tool.\n *\n * Shows a status bar at the top of the viewport when the tool is active,\n * indicating the current state (waiting for first click, or waiting for second click).\n * Also sets the cursor to crosshair on the canvas while active.\n */\nexport function MeasurementOverlay(): React.ReactElement | null {\n  const active = useMeasurementStore((s) => s.active);\n  const pendingPoint = useMeasurementStore((s) => s.pendingPoint);\n  const measurementCount = useMeasurementStore((s) => s.measurements.length);\n  const isTouch = useIsCoarsePointer();\n  const isNarrow = useIsNarrowViewport();\n\n  // Set crosshair cursor on the canvas when active\n  useEffect(() => {\n    const canvas = document.querySelector(\"canvas\");\n    if (!canvas) return;\n    if (active) {\n      canvas.style.cursor = \"crosshair\";\n    } else {\n      canvas.style.cursor = \"\";\n    }\n    return () => { canvas.style.cursor = \"\"; };\n  }, [active]);\n\n  const touchMode = isTouch || isNarrow;\n  const hint = pendingPoint !== null\n    ? touchMode ? \"Tap second point to complete measurement\" : \"Click second point to complete measurement\"\n    : touchMode ? \"Tap a surface to place first point\" : \"Click a surface to place first point\";\n\n  // The region stays in the page, empty while Measure is put down, so the\n  // words that arrive in it are spoken (a region created holding its words\n  // is not reliably announced; PlacementNotice does the same).\n  return (\n    <div data-testid=\"measure-line\" role=\"status\" aria-live=\"polite\" style={regionStyle(touchMode)}>\n      {active && (\n        <p style={{ ...lineStyle, whiteSpace: touchMode ? \"normal\" : \"nowrap\" }}>\n          <span style={toolStyle}>Measure</span>\n          <span aria-hidden=\"true\" style={quietStyle}>·</span>\n          <span>{hint}</span>\n          {measurementCount > 0 && <span style={quietStyle}>({String(measurementCount)})</span>}\n          {!touchMode && <span aria-hidden=\"true\" style={quietStyle}>·</span>}\n          {!touchMode && (\n            <span style={quietStyle}>\n              <kbd style={keyStyle}>Esc</kbd> cancel / <kbd style={keyStyle}>M</kbd> close\n            </span>\n          )}\n        </p>\n      )}\n    </div>\n  );\n}\n"
-      },
-      {
-        "file": "packages/web/src/components/editor/cockpit/ReferenceViewer.css",
-        "from": ".reference-viewer .room-resolve-caption { top: auto; bottom: 211px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 9px; color: #e7d2a7; font: 400 12px/1.5 \"Inter\", sans-serif; }",
-        "to": ".reference-viewer .room-resolve-caption { top: auto; bottom: 211px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 9px; color: #e7d2a7; font: 400 12px/1.5 \"Inter\", sans-serif; }\n/* Lab look: while Measure's line stands under the tool bar, the door notice steps down beneath it. */\n.cockpit-stage:has([data-testid=\"measure-line\"] > p) .door-clear-notice:not(.is-mobile):not(.is-zoned) { top: 130px; }"
+        "file": "packages/web/src/lib/layout-live/__tests__/piece-identity-sessions.test.ts",
+        "from": "      if (reopening.has(person)) return;\n      if (desk.state.configId === null) {\n        reloadAgain(person);\n        return;\n      }\n",
+        "to": "      if (reopening.has(person)) return;\n"
       }
     ]
   },
-  "measure-line-where-notices-show": {
-    "what": "a look for the owner to choose, not a fault: Measure's line in the planner's own notice, where the room's notes show above the view bar (a room note standing there steps up)",
+  "a-failed-load-lets-go-of-kept-work": {
+    "what": "a load that cannot read the layout forgets this page's copy of the unsaved work, so the next reload has nothing to bring back",
     "edits": [
       {
-        "file": "packages/web/src/components/MeasurementOverlay.tsx",
-        "from": "// ---------------------------------------------------------------------------\n// Styles\n// ---------------------------------------------------------------------------\n\nconst barStyle: React.CSSProperties = {\n  position: \"absolute\",\n  top: 12,\n  left: \"50%\",\n  transform: \"translateX(-50%)\",\n  padding: \"6px 16px\",\n  background: \"rgba(30, 30, 30, 0.85)\",\n  color: \"white\",\n  fontSize: 13,\n  fontFamily: \"system-ui, -apple-system, sans-serif\",\n  fontWeight: 500,\n  borderRadius: 6,\n  boxShadow: \"0 2px 8px rgba(0,0,0,0.25)\",\n  zIndex: 20,\n  pointerEvents: \"none\",\n  userSelect: \"none\",\n  display: \"flex\",\n  alignItems: \"center\",\n  gap: 8,\n  whiteSpace: \"nowrap\" as const,\n};\n\nconst dotIndicator: React.CSSProperties = {\n  width: 8,\n  height: 8,\n  borderRadius: \"50%\",\n  background: \"#22cc44\",\n  flexShrink: 0,\n};\n\nconst kbdStyle: React.CSSProperties = {\n  padding: \"1px 5px\",\n  fontSize: 11,\n  background: \"rgba(255,255,255,0.15)\",\n  borderRadius: 3,\n  fontFamily: \"monospace\",\n};\n\n// ---------------------------------------------------------------------------\n// Component\n// ---------------------------------------------------------------------------\n\n/**\n * HTML overlay for the measurement tool.\n *\n * Shows a status bar at the top of the viewport when the tool is active,\n * indicating the current state (waiting for first click, or waiting for second click).\n * Also sets the cursor to crosshair on the canvas while active.\n */\nexport function MeasurementOverlay(): React.ReactElement | null {\n  const active = useMeasurementStore((s) => s.active);\n  const pendingPoint = useMeasurementStore((s) => s.pendingPoint);\n  const measurementCount = useMeasurementStore((s) => s.measurements.length);\n  const isTouch = useIsCoarsePointer();\n  const isNarrow = useIsNarrowViewport();\n\n  // Set crosshair cursor on the canvas when active\n  useEffect(() => {\n    const canvas = document.querySelector(\"canvas\");\n    if (!canvas) return;\n    if (active) {\n      canvas.style.cursor = \"crosshair\";\n    } else {\n      canvas.style.cursor = \"\";\n    }\n    return () => { canvas.style.cursor = \"\"; };\n  }, [active]);\n\n  if (!active) return null;\n\n  const touchMode = isTouch || isNarrow;\n  const hint = pendingPoint !== null\n    ? touchMode ? \"Tap second point to complete measurement\" : \"Click second point to complete measurement\"\n    : touchMode ? \"Tap a surface to place first point\" : \"Click a surface to place first point\";\n\n  return (\n    <div\n      style={{\n        ...barStyle,\n        ...(touchMode ? {\n          top: \"calc(env(safe-area-inset-top) + 58px)\",\n          maxWidth: \"calc(100vw - 24px)\",\n          boxSizing: \"border-box\" as const,\n          whiteSpace: \"normal\" as const,\n          textAlign: \"center\" as const,\n        } : {}),\n      }}\n      role=\"status\"\n      aria-live=\"polite\"\n      aria-label=\"Measurement tool status\"\n    >\n      <span style={dotIndicator} aria-hidden=\"true\" />\n      <span>Measure</span>\n      <span style={{ opacity: 0.6 }}>—</span>\n      <span style={{ opacity: 0.8 }}>{hint}</span>\n      {measurementCount > 0 && (\n        <span style={{ opacity: 0.5 }}>({String(measurementCount)})</span>\n      )}\n      {!touchMode && (\n        <span style={{ opacity: 0.4 }}>\n          <span style={kbdStyle}>Esc</span> cancel\n          <span style={{ margin: \"0 4px\" }}>/</span>\n          <span style={kbdStyle}>M</span> close\n        </span>\n      )}\n    </div>\n  );\n}\n",
-        "to": "// ---------------------------------------------------------------------------\n// Styles: the planner's own notice (PlacementNotice.css, DoorClearNotice.css):\n// ivory words on the panel ground, a hairline edge, the tool's name in the\n// copper its pressed button wears. Lab look, for the owner to choose.\n// ---------------------------------------------------------------------------\n\nconst lineStyle: React.CSSProperties = {\n  margin: 0,\n  display: \"flex\",\n  flexWrap: \"wrap\",\n  justifyContent: \"center\",\n  alignItems: \"baseline\",\n  columnGap: 8,\n  rowGap: 2,\n  padding: \"8px 14px\",\n  border: \"1px solid var(--house-hairline-hover, rgba(245, 240, 232, 0.12))\",\n  borderRadius: 12,\n  background: \"var(--house-bg-1, #131110)\",\n  boxShadow: \"0 10px 28px rgba(0, 0, 0, 0.36)\",\n  color: \"var(--house-text-1, #f4efe6)\",\n  font: \"500 13px/1.45 var(--house-sans, \\\"Inter\\\", system-ui, sans-serif)\",\n  textAlign: \"center\",\n};\n\nconst toolStyle: React.CSSProperties = {\n  color: \"var(--house-accent-copper-bright, #dca475)\",\n  fontWeight: 600,\n};\n\nconst quietStyle: React.CSSProperties = {\n  color: \"var(--house-text-2, rgba(244, 239, 230, 0.62))\",\n};\n\nconst keyStyle: React.CSSProperties = {\n  display: \"inline-block\",\n  minWidth: 18,\n  padding: \"0 5px\",\n  border: \"1px solid var(--house-hairline-hover, rgba(245, 240, 232, 0.12))\",\n  borderRadius: 4,\n  background: \"rgba(245, 240, 232, 0.05)\",\n  color: \"var(--house-text-1, #f4efe6)\",\n  font: \"500 11px/17px var(--house-sans, \\\"Inter\\\", system-ui, sans-serif)\",\n  textAlign: \"center\",\n};\n\nconst regionBase: React.CSSProperties = {\n  position: \"absolute\",\n  left: \"50%\",\n  transform: \"translateX(-50%)\",\n  zIndex: 40,\n  width: \"max-content\",\n  maxWidth: \"calc(100% - 24px)\",\n  pointerEvents: \"none\",\n  userSelect: \"none\",\n};\n\n/** Where the room's own notes show, above the view bar; on a phone, where its room note shows. */\nfunction regionStyle(touchMode: boolean): React.CSSProperties {\n  return touchMode\n    ? { ...regionBase, top: \"calc(env(safe-area-inset-top) + 176px)\" }\n    : { ...regionBase, bottom: 211 };\n}\n\n// ---------------------------------------------------------------------------\n// Component\n// ---------------------------------------------------------------------------\n\n/**\n * HTML overlay for the measurement tool.\n *\n * Shows a status bar at the top of the viewport when the tool is active,\n * indicating the current state (waiting for first click, or waiting for second click).\n * Also sets the cursor to crosshair on the canvas while active.\n */\nexport function MeasurementOverlay(): React.ReactElement | null {\n  const active = useMeasurementStore((s) => s.active);\n  const pendingPoint = useMeasurementStore((s) => s.pendingPoint);\n  const measurementCount = useMeasurementStore((s) => s.measurements.length);\n  const isTouch = useIsCoarsePointer();\n  const isNarrow = useIsNarrowViewport();\n\n  // Set crosshair cursor on the canvas when active\n  useEffect(() => {\n    const canvas = document.querySelector(\"canvas\");\n    if (!canvas) return;\n    if (active) {\n      canvas.style.cursor = \"crosshair\";\n    } else {\n      canvas.style.cursor = \"\";\n    }\n    return () => { canvas.style.cursor = \"\"; };\n  }, [active]);\n\n  const touchMode = isTouch || isNarrow;\n  const hint = pendingPoint !== null\n    ? touchMode ? \"Tap second point to complete measurement\" : \"Click second point to complete measurement\"\n    : touchMode ? \"Tap a surface to place first point\" : \"Click a surface to place first point\";\n\n  // The region stays in the page, empty while Measure is put down, so the\n  // words that arrive in it are spoken (a region created holding its words\n  // is not reliably announced; PlacementNotice does the same).\n  return (\n    <div data-testid=\"measure-line\" role=\"status\" aria-live=\"polite\" style={regionStyle(touchMode)}>\n      {active && (\n        <p style={{ ...lineStyle, whiteSpace: touchMode ? \"normal\" : \"nowrap\" }}>\n          <span style={toolStyle}>Measure</span>\n          <span aria-hidden=\"true\" style={quietStyle}>·</span>\n          <span>{hint}</span>\n          {measurementCount > 0 && <span style={quietStyle}>({String(measurementCount)})</span>}\n          {!touchMode && <span aria-hidden=\"true\" style={quietStyle}>·</span>}\n          {!touchMode && (\n            <span style={quietStyle}>\n              <kbd style={keyStyle}>Esc</kbd> cancel / <kbd style={keyStyle}>M</kbd> close\n            </span>\n          )}\n        </p>\n      )}\n    </div>\n  );\n}\n"
-      },
-      {
-        "file": "packages/web/src/components/editor/cockpit/ReferenceViewer.css",
-        "from": ".reference-viewer .room-resolve-caption { top: auto; bottom: 211px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 9px; color: #e7d2a7; font: 400 12px/1.5 \"Inter\", sans-serif; }",
-        "to": ".reference-viewer .room-resolve-caption { top: auto; bottom: 211px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 9px; color: #e7d2a7; font: 400 12px/1.5 \"Inter\", sans-serif; }\n/* Lab look: while Measure's line stands where the room's notes show, a room note steps up above it. */\n.reference-viewer:has([data-testid=\"measure-line\"] > p) .room-resolve-caption { bottom: 256px; }\n.cockpit-shell.is-mobile:has([data-testid=\"measure-line\"] > p) .room-resolve-caption { top: calc(env(safe-area-inset-top) + 222px); }"
+        "file": "packages/web/src/stores/editor-store.ts",
+        "from": "      const message = err instanceof Error ? err.message : \"Failed to load configuration\";\n",
+        "to": "      discardPageCopies(configId, draftOwner(), plannerPageId(), []);\n      const message = err instanceof Error ? err.message : \"Failed to load configuration\";\n"
       }
     ]
   },
-  "tape-blue-with-dark-edge": {
-    "what": "a look for the owner to choose, not a fault: Measure's tape and the T wall tape drawn in today's dimension blue, two pixels wide, inside a one-pixel edge of the panel ground, with the planner's dark label",
+  "yield-kept-after-removal": {
+    "what": "a piece the person takes away after yielding it to a colleague stays yielded, so the next copy taken in brings it back",
     "edits": [
       {
-        "file": "packages/web/src/components/MeasurementTool.tsx",
-        "from": "import { BufferGeometry, Float32BufferAttribute, Raycaster, Vector2 } from \"three\";",
-        "to": "import { Raycaster, Vector2 } from \"three\";"
-      },
-      {
-        "file": "packages/web/src/components/MeasurementTool.tsx",
-        "from": "import { GUIDELINE_COLOR } from \"../lib/guideline.js\";",
-        "to": "import { TAPE_EDGE, TapeStroke } from \"./zz-lab-tape-stroke.js\";\n\n/** The tape's colour: a lab look for the owner to choose. */\nconst TAPE_CORE = \"#5080b0\";"
-      },
-      {
-        "file": "packages/web/src/components/MeasurementTool.tsx",
-        "from": "const labelStyle: React.CSSProperties = {\n  padding: \"3px 8px\",\n  fontSize: 12,\n  fontFamily: \"system-ui, -apple-system, sans-serif\",\n  fontWeight: 600,\n  borderRadius: 4,\n  whiteSpace: \"nowrap\" as const,\n  pointerEvents: \"none\",\n  userSelect: \"none\",\n  lineHeight: 1.3,\n  display: \"inline-flex\",\n  alignItems: \"center\",\n  background: \"rgba(30, 30, 30, 0.85)\",\n  color: \"white\",\n  boxShadow: \"0 2px 8px rgba(0,0,0,0.2)\",\n};",
-        "to": "const labelStyle: React.CSSProperties = {\n  padding: \"3px 8px\",\n  fontSize: 12,\n  fontFamily: \"var(--house-sans, \\\"Inter\\\", system-ui, sans-serif)\",\n  fontWeight: 600,\n  fontVariantNumeric: \"tabular-nums\",\n  borderRadius: 6,\n  whiteSpace: \"nowrap\" as const,\n  pointerEvents: \"none\",\n  userSelect: \"none\",\n  lineHeight: 1.3,\n  display: \"inline-flex\",\n  alignItems: \"center\",\n  background: \"rgba(19, 17, 16, 0.94)\",\n  border: \"1px solid rgba(245, 240, 232, 0.16)\",\n  color: \"#f4efe6\",\n  boxShadow: \"0 2px 8px rgba(0,0,0,0.25)\",\n};"
-      },
-      {
-        "file": "packages/web/src/components/MeasurementTool.tsx",
-        "from": "  border: \"2px solid white\",",
-        "to": "  border: `2px solid ${TAPE_EDGE}`,"
-      },
-      {
-        "file": "packages/web/src/components/MeasurementTool.tsx",
-        "from": "  const color = GUIDELINE_COLOR;",
-        "to": "  const color = TAPE_CORE;"
-      },
-      {
-        "file": "packages/web/src/components/MeasurementTool.tsx",
-        "from": "  const geometry = useMemo(() => {\n    const geo = new BufferGeometry();\n    geo.setAttribute(\"position\", new Float32BufferAttribute([\n      pointA[0], pointA[1], pointA[2],\n      pointB[0], pointB[1], pointB[2],\n    ], 3));\n    return geo;\n  }, [pointA, pointB]);\n",
+        "file": "packages/web/src/stores/editor-store.ts",
+        "from": "    for (const id of prior.keys()) {\n      if (standing.has(id)) continue;\n      const row = yieldedIds.has(id) ? id : identities().get(id);\n      if (row !== undefined && yieldedIds.has(row) && !standing.has(row)) yieldedIds.delete(row);\n    }\n",
         "to": ""
-      },
-      {
-        "file": "packages/web/src/components/MeasurementTool.tsx",
-        "from": "      <lineSegments geometry={geometry}>\n        <lineBasicMaterial color={color} linewidth={2} depthTest={false} />\n      </lineSegments>",
-        "to": "      <TapeStroke start={pointA} end={pointB} core={color} />"
-      },
-      {
-        "file": "packages/web/src/components/MeasurementTool.tsx",
-        "from": "          background: \"#ffcc00\",",
-        "to": "          background: TAPE_CORE,"
-      },
-      {
-        "file": "packages/web/src/components/TapeMeasure.tsx",
-        "from": "import {\n  BufferGeometry,\n  Float32BufferAttribute,\n  LineDashedMaterial,\n  Raycaster,\n  Vector2,\n} from \"three\";",
-        "to": "import { Raycaster, Vector2 } from \"three\";\nimport { TapeStroke } from \"./zz-lab-tape-stroke.js\";"
-      },
-      {
-        "file": "packages/web/src/components/TapeMeasure.tsx",
-        "from": "import {\n  formatGuidelineLabel,\n  GUIDELINE_COLOR,\n  GUIDELINE_DASH,\n  GUIDELINE_GAP,\n} from \"../lib/guideline.js\";",
-        "to": "import {\n  formatGuidelineLabel,\n  GUIDELINE_DASH,\n  GUIDELINE_GAP,\n} from \"../lib/guideline.js\";\n\n/** The tape's colour: a lab look for the owner to choose. */\nconst TAPE_CORE = \"#5080b0\";"
-      },
-      {
-        "file": "packages/web/src/components/TapeMeasure.tsx",
-        "from": "const labelStyle: React.CSSProperties = {\n  padding: \"3px 8px\",\n  fontSize: 11,\n  fontFamily: \"system-ui, -apple-system, sans-serif\",\n  fontWeight: 600,\n  borderRadius: 4,\n  whiteSpace: \"nowrap\",\n  pointerEvents: \"none\",\n  userSelect: \"none\",\n  lineHeight: 1.3,\n  background: \"rgba(50, 80, 120, 0.85)\",\n  color: \"white\",\n  boxShadow: \"0 2px 8px rgba(0,0,0,0.2)\",\n};",
-        "to": "const labelStyle: React.CSSProperties = {\n  padding: \"3px 8px\",\n  fontSize: 12,\n  fontFamily: \"var(--house-sans, \\\"Inter\\\", system-ui, sans-serif)\",\n  fontWeight: 600,\n  fontVariantNumeric: \"tabular-nums\",\n  borderRadius: 6,\n  whiteSpace: \"nowrap\",\n  pointerEvents: \"none\",\n  userSelect: \"none\",\n  lineHeight: 1.3,\n  background: \"rgba(19, 17, 16, 0.94)\",\n  border: \"1px solid rgba(245, 240, 232, 0.16)\",\n  color: \"#f4efe6\",\n  boxShadow: \"0 2px 8px rgba(0,0,0,0.25)\",\n};"
-      },
-      {
-        "file": "packages/web/src/components/TapeMeasure.tsx",
-        "from": "const dismissBtnStyle: React.CSSProperties = {\n  position: \"absolute\",\n  top: -8,\n  right: -8,\n  width: 16,\n  height: 16,\n  borderRadius: \"50%\",\n  border: \"none\",\n  background: \"rgba(200, 50, 50, 0.9)\",\n  color: \"white\",\n  fontSize: 10,\n  lineHeight: \"16px\",\n  textAlign: \"center\",\n  cursor: \"pointer\",\n  padding: 0,\n  display: \"flex\",\n  alignItems: \"center\",\n  justifyContent: \"center\",\n  pointerEvents: \"auto\",\n};",
-        "to": "const dismissBtnStyle: React.CSSProperties = {\n  position: \"absolute\",\n  top: -8,\n  right: -8,\n  width: 16,\n  height: 16,\n  borderRadius: \"50%\",\n  border: \"1px solid rgba(245, 240, 232, 0.32)\",\n  background: \"#131110\",\n  color: \"#f4efe6\",\n  fontSize: 10,\n  lineHeight: \"16px\",\n  textAlign: \"center\",\n  cursor: \"pointer\",\n  padding: 0,\n  display: \"flex\",\n  alignItems: \"center\",\n  justifyContent: \"center\",\n  pointerEvents: \"auto\",\n};"
-      },
-      {
-        "file": "packages/web/src/components/TapeMeasure.tsx",
-        "from": "  const geometry = useMemo(() => {\n    const geo = new BufferGeometry();\n    geo.setAttribute(\"position\", new Float32BufferAttribute([\n      start[0], start[1], start[2],\n      end[0], end[1], end[2],\n    ], 3));\n    // computeLineDistances is required for dashed lines to work\n    const dx = end[0] - start[0];\n    const dy = end[1] - start[1];\n    const dz = end[2] - start[2];\n    const dist = Math.sqrt(dx * dx + dy * dy + dz * dz);\n    geo.setAttribute(\"lineDistance\", new Float32BufferAttribute([0, dist], 1));\n    return geo;\n  }, [start, end]);\n\n  const material = useMemo(\n    () => new LineDashedMaterial({\n      color: GUIDELINE_COLOR,\n      dashSize: GUIDELINE_DASH,\n      gapSize: GUIDELINE_GAP,\n      depthTest: false,\n      transparent: true,\n      opacity: 0.8,\n    }),\n    [],\n  );\n",
-        "to": ""
-      },
-      {
-        "file": "packages/web/src/components/TapeMeasure.tsx",
-        "from": "      <lineSegments geometry={geometry} material={material} renderOrder={1} />",
-        "to": "      <TapeStroke start={start} end={end} core={TAPE_CORE} dash={GUIDELINE_DASH} gap={GUIDELINE_GAP} />"
       }
     ]
   },
-  "tape-ivory-with-dark-edge": {
-    "what": "a look for the owner to choose, not a fault: Measure's tape and the T wall tape drawn in the planner's ivory, two pixels wide, inside a one-pixel edge of the panel ground, with the planner's dark label",
+  "undo-puts-back-a-second-copy": {
+    "what": "undo and redo put a piece back even when the document already holds it again, under its own id or a fresh one",
     "edits": [
       {
-        "file": "packages/web/src/components/MeasurementTool.tsx",
-        "from": "import { BufferGeometry, Float32BufferAttribute, Raycaster, Vector2 } from \"three\";",
-        "to": "import { Raycaster, Vector2 } from \"three\";"
-      },
-      {
-        "file": "packages/web/src/components/MeasurementTool.tsx",
-        "from": "import { GUIDELINE_COLOR } from \"../lib/guideline.js\";",
-        "to": "import { TAPE_EDGE, TapeStroke } from \"./zz-lab-tape-stroke.js\";\n\n/** The tape's colour: a lab look for the owner to choose. */\nconst TAPE_CORE = \"#f4efe6\";"
-      },
-      {
-        "file": "packages/web/src/components/MeasurementTool.tsx",
-        "from": "const labelStyle: React.CSSProperties = {\n  padding: \"3px 8px\",\n  fontSize: 12,\n  fontFamily: \"system-ui, -apple-system, sans-serif\",\n  fontWeight: 600,\n  borderRadius: 4,\n  whiteSpace: \"nowrap\" as const,\n  pointerEvents: \"none\",\n  userSelect: \"none\",\n  lineHeight: 1.3,\n  display: \"inline-flex\",\n  alignItems: \"center\",\n  background: \"rgba(30, 30, 30, 0.85)\",\n  color: \"white\",\n  boxShadow: \"0 2px 8px rgba(0,0,0,0.2)\",\n};",
-        "to": "const labelStyle: React.CSSProperties = {\n  padding: \"3px 8px\",\n  fontSize: 12,\n  fontFamily: \"var(--house-sans, \\\"Inter\\\", system-ui, sans-serif)\",\n  fontWeight: 600,\n  fontVariantNumeric: \"tabular-nums\",\n  borderRadius: 6,\n  whiteSpace: \"nowrap\" as const,\n  pointerEvents: \"none\",\n  userSelect: \"none\",\n  lineHeight: 1.3,\n  display: \"inline-flex\",\n  alignItems: \"center\",\n  background: \"rgba(19, 17, 16, 0.94)\",\n  border: \"1px solid rgba(245, 240, 232, 0.16)\",\n  color: \"#f4efe6\",\n  boxShadow: \"0 2px 8px rgba(0,0,0,0.25)\",\n};"
-      },
-      {
-        "file": "packages/web/src/components/MeasurementTool.tsx",
-        "from": "  border: \"2px solid white\",",
-        "to": "  border: `2px solid ${TAPE_EDGE}`,"
-      },
-      {
-        "file": "packages/web/src/components/MeasurementTool.tsx",
-        "from": "  const color = GUIDELINE_COLOR;",
-        "to": "  const color = TAPE_CORE;"
-      },
-      {
-        "file": "packages/web/src/components/MeasurementTool.tsx",
-        "from": "  const geometry = useMemo(() => {\n    const geo = new BufferGeometry();\n    geo.setAttribute(\"position\", new Float32BufferAttribute([\n      pointA[0], pointA[1], pointA[2],\n      pointB[0], pointB[1], pointB[2],\n    ], 3));\n    return geo;\n  }, [pointA, pointB]);\n",
+        "file": "packages/web/src/lib/editor-history.ts",
+        "from": "    if (standing.has(object.id)) continue;\n    standing.add(object.id);\n",
         "to": ""
       },
       {
-        "file": "packages/web/src/components/MeasurementTool.tsx",
-        "from": "      <lineSegments geometry={geometry}>\n        <lineBasicMaterial color={color} linewidth={2} depthTest={false} />\n      </lineSegments>",
-        "to": "      <TapeStroke start={pointA} end={pointB} core={color} />"
+        "file": "packages/web/src/lib/editor-history.ts",
+        "from": "buildHealMap(missingFrom(objects, entry.added, entry.removed), ids)",
+        "to": "buildHealMap(entry.removed, ids)"
       },
       {
-        "file": "packages/web/src/components/MeasurementTool.tsx",
-        "from": "          background: \"#ffcc00\",",
-        "to": "          background: TAPE_CORE,"
-      },
-      {
-        "file": "packages/web/src/components/TapeMeasure.tsx",
-        "from": "import {\n  BufferGeometry,\n  Float32BufferAttribute,\n  LineDashedMaterial,\n  Raycaster,\n  Vector2,\n} from \"three\";",
-        "to": "import { Raycaster, Vector2 } from \"three\";\nimport { TapeStroke } from \"./zz-lab-tape-stroke.js\";"
-      },
-      {
-        "file": "packages/web/src/components/TapeMeasure.tsx",
-        "from": "import {\n  formatGuidelineLabel,\n  GUIDELINE_COLOR,\n  GUIDELINE_DASH,\n  GUIDELINE_GAP,\n} from \"../lib/guideline.js\";",
-        "to": "import {\n  formatGuidelineLabel,\n  GUIDELINE_DASH,\n  GUIDELINE_GAP,\n} from \"../lib/guideline.js\";\n\n/** The tape's colour: a lab look for the owner to choose. */\nconst TAPE_CORE = \"#f4efe6\";"
-      },
-      {
-        "file": "packages/web/src/components/TapeMeasure.tsx",
-        "from": "const labelStyle: React.CSSProperties = {\n  padding: \"3px 8px\",\n  fontSize: 11,\n  fontFamily: \"system-ui, -apple-system, sans-serif\",\n  fontWeight: 600,\n  borderRadius: 4,\n  whiteSpace: \"nowrap\",\n  pointerEvents: \"none\",\n  userSelect: \"none\",\n  lineHeight: 1.3,\n  background: \"rgba(50, 80, 120, 0.85)\",\n  color: \"white\",\n  boxShadow: \"0 2px 8px rgba(0,0,0,0.2)\",\n};",
-        "to": "const labelStyle: React.CSSProperties = {\n  padding: \"3px 8px\",\n  fontSize: 12,\n  fontFamily: \"var(--house-sans, \\\"Inter\\\", system-ui, sans-serif)\",\n  fontWeight: 600,\n  fontVariantNumeric: \"tabular-nums\",\n  borderRadius: 6,\n  whiteSpace: \"nowrap\",\n  pointerEvents: \"none\",\n  userSelect: \"none\",\n  lineHeight: 1.3,\n  background: \"rgba(19, 17, 16, 0.94)\",\n  border: \"1px solid rgba(245, 240, 232, 0.16)\",\n  color: \"#f4efe6\",\n  boxShadow: \"0 2px 8px rgba(0,0,0,0.25)\",\n};"
-      },
-      {
-        "file": "packages/web/src/components/TapeMeasure.tsx",
-        "from": "const dismissBtnStyle: React.CSSProperties = {\n  position: \"absolute\",\n  top: -8,\n  right: -8,\n  width: 16,\n  height: 16,\n  borderRadius: \"50%\",\n  border: \"none\",\n  background: \"rgba(200, 50, 50, 0.9)\",\n  color: \"white\",\n  fontSize: 10,\n  lineHeight: \"16px\",\n  textAlign: \"center\",\n  cursor: \"pointer\",\n  padding: 0,\n  display: \"flex\",\n  alignItems: \"center\",\n  justifyContent: \"center\",\n  pointerEvents: \"auto\",\n};",
-        "to": "const dismissBtnStyle: React.CSSProperties = {\n  position: \"absolute\",\n  top: -8,\n  right: -8,\n  width: 16,\n  height: 16,\n  borderRadius: \"50%\",\n  border: \"1px solid rgba(245, 240, 232, 0.32)\",\n  background: \"#131110\",\n  color: \"#f4efe6\",\n  fontSize: 10,\n  lineHeight: \"16px\",\n  textAlign: \"center\",\n  cursor: \"pointer\",\n  padding: 0,\n  display: \"flex\",\n  alignItems: \"center\",\n  justifyContent: \"center\",\n  pointerEvents: \"auto\",\n};"
-      },
-      {
-        "file": "packages/web/src/components/TapeMeasure.tsx",
-        "from": "  const geometry = useMemo(() => {\n    const geo = new BufferGeometry();\n    geo.setAttribute(\"position\", new Float32BufferAttribute([\n      start[0], start[1], start[2],\n      end[0], end[1], end[2],\n    ], 3));\n    // computeLineDistances is required for dashed lines to work\n    const dx = end[0] - start[0];\n    const dy = end[1] - start[1];\n    const dz = end[2] - start[2];\n    const dist = Math.sqrt(dx * dx + dy * dy + dz * dz);\n    geo.setAttribute(\"lineDistance\", new Float32BufferAttribute([0, dist], 1));\n    return geo;\n  }, [start, end]);\n\n  const material = useMemo(\n    () => new LineDashedMaterial({\n      color: GUIDELINE_COLOR,\n      dashSize: GUIDELINE_DASH,\n      gapSize: GUIDELINE_GAP,\n      depthTest: false,\n      transparent: true,\n      opacity: 0.8,\n    }),\n    [],\n  );\n",
-        "to": ""
-      },
-      {
-        "file": "packages/web/src/components/TapeMeasure.tsx",
-        "from": "      <lineSegments geometry={geometry} material={material} renderOrder={1} />",
-        "to": "      <TapeStroke start={start} end={end} core={TAPE_CORE} dash={GUIDELINE_DASH} gap={GUIDELINE_GAP} />"
+        "file": "packages/web/src/lib/editor-history.ts",
+        "from": "buildHealMap(missingFrom(objects, entry.removed, entry.added), ids)",
+        "to": "buildHealMap(entry.added, ids)"
       }
     ]
   },
-  "tape-copper-with-dark-edge": {
-    "what": "a look for the owner to choose, not a fault: Measure's tape and the T wall tape drawn in the planner's copper, two pixels wide, inside a one-pixel edge of the panel ground, with the planner's dark label",
+  "second-removal-brings-back": {
+    "what": "a colleague's removal of a piece this person already took away is yielded to, which brings the piece back",
     "edits": [
       {
-        "file": "packages/web/src/components/MeasurementTool.tsx",
-        "from": "import { BufferGeometry, Float32BufferAttribute, Raycaster, Vector2 } from \"three\";",
-        "to": "import { Raycaster, Vector2 } from \"three\";"
-      },
+        "file": "packages/web/src/lib/layout-live/live-client.ts",
+        "from": "claimedIds.filter((id) => modified.has(id) && (standing.has(id) || lastKind.get(id) !== \"remove\"))",
+        "to": "claimedIds.filter((id) => modified.has(id))"
+      }
+    ]
+  },
+  "question-cleared-before-their-version": {
+    "what": "choosing the other version lets go of the question before that version is read, so a copy taken in meanwhile merges the work given up",
+    "edits": [
       {
-        "file": "packages/web/src/components/MeasurementTool.tsx",
-        "from": "import { GUIDELINE_COLOR } from \"../lib/guideline.js\";",
-        "to": "import { TAPE_EDGE, TapeStroke } from \"./zz-lab-tape-stroke.js\";\n\n/** The tape's colour: a lab look for the owner to choose. */\nconst TAPE_CORE = \"#c98a5b\";"
-      },
+        "file": "packages/web/src/stores/editor-store.ts",
+        "from": "    let theirs: configApi.Configuration | null;\n    try {\n      theirs = await readLayoutToOpen(configId, isAuthenticated, null);\n",
+        "to": "    let theirs: configApi.Configuration | null;\n    set({ saveError: null, saveErrorCode: null, saveConflict: null });\n    try {\n      theirs = await readLayoutToOpen(configId, isAuthenticated, null);\n"
+      }
+    ]
+  },
+  "kept-copy-forgets-what-was-sent": {
+    "what": "opening the layout reads a kept copy without the states its page's unanswered saves sent, so a change put back after such a save is forgotten",
+    "edits": [
       {
-        "file": "packages/web/src/components/MeasurementTool.tsx",
-        "from": "const labelStyle: React.CSSProperties = {\n  padding: \"3px 8px\",\n  fontSize: 12,\n  fontFamily: \"system-ui, -apple-system, sans-serif\",\n  fontWeight: 600,\n  borderRadius: 4,\n  whiteSpace: \"nowrap\" as const,\n  pointerEvents: \"none\",\n  userSelect: \"none\",\n  lineHeight: 1.3,\n  display: \"inline-flex\",\n  alignItems: \"center\",\n  background: \"rgba(30, 30, 30, 0.85)\",\n  color: \"white\",\n  boxShadow: \"0 2px 8px rgba(0,0,0,0.2)\",\n};",
-        "to": "const labelStyle: React.CSSProperties = {\n  padding: \"3px 8px\",\n  fontSize: 12,\n  fontFamily: \"var(--house-sans, \\\"Inter\\\", system-ui, sans-serif)\",\n  fontWeight: 600,\n  fontVariantNumeric: \"tabular-nums\",\n  borderRadius: 6,\n  whiteSpace: \"nowrap\" as const,\n  pointerEvents: \"none\",\n  userSelect: \"none\",\n  lineHeight: 1.3,\n  display: \"inline-flex\",\n  alignItems: \"center\",\n  background: \"rgba(19, 17, 16, 0.94)\",\n  border: \"1px solid rgba(245, 240, 232, 0.16)\",\n  color: \"#f4efe6\",\n  boxShadow: \"0 2px 8px rgba(0,0,0,0.25)\",\n};"
-      },
+        "file": "packages/web/src/stores/editor-store.ts",
+        "from": "    draft: plannerDraftWithRowsSentAs(plannerDraftWithRowsSentAway(copy.draft, read), read),\n",
+        "to": "    draft: plannerDraftWithRowsSentAway(copy.draft, read),\n"
+      }
+    ]
+  },
+  "older-copies-always-ask": {
+    "what": "copies from an older version make the whole a question even where nothing they changed has changed since",
+    "edits": [
       {
-        "file": "packages/web/src/components/MeasurementTool.tsx",
-        "from": "  border: \"2px solid white\",",
-        "to": "  border: `2px solid ${TAPE_EDGE}`,"
-      },
+        "file": "packages/web/src/lib/kept-copies.ts",
+        "from": "  const baseRevision = ahead ? frame.baseRevision : overlap.from ?? serverRevision;\n",
+        "to": "  const baseRevision = ahead ? frame.baseRevision : Math.min(...copies.map((copy) => copy.baseRevision));\n"
+      }
+    ]
+  },
+  "overlap-left-unnamed": {
+    "what": "the question over copies from an older version keeps the server's own state as its base, and names nothing it changed",
+    "edits": [
       {
-        "file": "packages/web/src/components/MeasurementTool.tsx",
-        "from": "  const color = GUIDELINE_COLOR;",
-        "to": "  const color = TAPE_CORE;"
-      },
+        "file": "packages/web/src/lib/kept-copies.ts",
+        "from": "    ...start.map((object) => overlap.states.get(object.id) ?? object),\n",
+        "to": "    ...start,\n"
+      }
+    ]
+  },
+  "removal-taken-as-the-server-holds-it": {
+    "what": "a row taken away after its save was stored unheard goes into the copy's base as the server holds it, so the question names nothing someone changed since",
+    "edits": [
       {
-        "file": "packages/web/src/components/MeasurementTool.tsx",
-        "from": "  const geometry = useMemo(() => {\n    const geo = new BufferGeometry();\n    geo.setAttribute(\"position\", new Float32BufferAttribute([\n      pointA[0], pointA[1], pointA[2],\n      pointB[0], pointB[1], pointB[2],\n    ], 3));\n    return geo;\n  }, [pointA, pointB]);\n",
+        "file": "packages/web/src/lib/anonymous-planner-draft.ts",
+        "from": "  const rows = serverObjects.flatMap((row) => (away.has(row.id) && !known.has(row.id) ? [sentBase(draft.sentAs ?? [], row)] : []));\n",
+        "to": "  const rows = serverObjects.flatMap((row) => (away.has(row.id) && !known.has(row.id) ? [row] : []));\n"
+      }
+    ]
+  },
+  "removal-settled-for-the-colleague": {
+    "what": "a row taken away after its save was stored unheard, which someone changed since, is left standing and the removal dropped unsaid",
+    "edits": [
+      {
+        "file": "packages/web/src/lib/anonymous-planner-draft.ts",
+        "from": "  const rows = serverObjects.flatMap((row) => (away.has(row.id) && !known.has(row.id) ? [sentBase(draft.sentAs ?? [], row)] : []));\n",
+        "to": "  const rows = serverObjects.flatMap((row) => (away.has(row.id) && !known.has(row.id) && sentBase(draft.sentAs ?? [], row) === row ? [row] : []));\n"
+      }
+    ]
+  },
+  "put-back-taken-as-the-server-holds-it": {
+    "what": "a piece put back after its save was stored unheard, which someone changed since, goes into the copy's base as the server holds it, so the question names nothing",
+    "edits": [
+      {
+        "file": "packages/web/src/lib/anonymous-planner-draft.ts",
+        "from": "    changed.set(piece.id, sentBase(sent, row));\n",
+        "to": "    changed.set(piece.id, row);\n"
+      }
+    ]
+  },
+  "put-back-settled-for-the-colleague": {
+    "what": "a piece put back after its save was stored unheard, which someone changed since, is left as they left it and the put-back dropped unsaid",
+    "edits": [
+      {
+        "file": "packages/web/src/lib/anonymous-planner-draft.ts",
+        "from": "    changed.set(piece.id, sentBase(sent, row));\n",
+        "to": "    if (sentBase(sent, row) !== row) continue;\n    changed.set(piece.id, row);\n"
+      }
+    ]
+  },
+  "overlap-counts-what-both-agree-on": {
+    "what": "a piece the server already holds as an older copy left it counts as a newer change, and the whole becomes a question about nothing",
+    "edits": [
+      {
+        "file": "packages/web/src/lib/kept-copies.ts",
+        "from": " || (left !== undefined && sameSavedPiece(left, now))) continue;\n",
+        "to": ") continue;\n"
+      }
+    ]
+  },
+  "never-landed-named-as-changed": {
+    "what": "a piece whose save never landed and nobody touched is read as stored as last sent, so the question names a change nobody made",
+    "edits": [
+      {
+        "file": "packages/web/src/lib/anonymous-planner-draft.ts",
+        "from": "    const own = confirmed.get(piece.id);\n    if (own !== undefined && sameObjectState(own, row)) continue;\n",
+        "to": ""
+      }
+    ]
+  },
+  "a-held-table-kept-at-the-persons-place": {
+    "what": "a save's lost answer, read from a newer copy, keeps a table held for a colleague's later write at the person's older place, so the next save sends it there",
+    "edits": [
+      {
+        "file": "packages/web/src/stores/editor-store.ts",
+        "from": "  const objects = snapYieldedToBase(latest.objects, copy);\n",
+        "to": "  const objects = latest.objects;\n"
+      }
+    ]
+  },
+  "a-random-replacement-again": {
+    "what": "a piece whose identity another layout has taken goes again under a random identity of its own page, as before, so two pages that bring one removed table back store it twice",
+    "edits": [
+      {
+        "file": "packages/web/src/stores/editor-store.ts",
+        "from": "    const replacement = configId !== null && refusedBefore.length < DERIVED_REPLACEMENTS ? replacementIdentity(identity, configId) : null;\n",
+        "to": "    const replacement: string | null = null;\n"
+      }
+    ]
+  },
+  "a-copy-holding-the-replacement-not-followed": {
+    "what": "a page that reads a copy holding the replacement another page sent for a piece it has under the refused identity shows that table twice",
+    "edits": [
+      {
+        "file": "packages/web/src/stores/editor-store.ts",
+        "from": "  if (s.configId !== null) identitiesReplaced(replacedIn(copy, identities(), s.configId));\n",
+        "to": ""
+      }
+    ]
+  },
+  "a-step-back-beside-the-standing-replacement": {
+    "what": "an Undo that brings back a table whose replacement already stands puts a second one beside it",
+    "edits": [
+      {
+        "file": "packages/web/src/stores/editor-store.ts",
+        "from": "  if (step.healed.size === 0 || configId === null) return step;\n",
+        "to": "  if (step.healed.size >= 0) return step;\n"
+      }
+    ]
+  },
+  "keep-mine-brings-a-piece-back-under-a-fresh-identity": {
+    "what": "a piece their version deleted goes under an identity of its own when the person keeps theirs, so a colleague who brings it back too stores a second one",
+    "edits": [
+      {
+        "file": "packages/web/src/stores/editor-store.ts",
+        "from": "      comeBackAsNew(rekeyed);",
+        "to": "      // left out"
+      }
+    ]
+  },
+  "a-yielded-row-stands-beside-its-own-copy": {
+    "what": "a table taken away and brought back stands twice once a colleague changes it live: the copy and the row",
+    "edits": [
+      {
+        "file": "packages/web/src/stores/editor-store.ts",
+        "from": "      return row !== undefined && yielding.has(row) ? [[object.id, row]] : [];",
+        "to": "      return row === undefined ? [] : [];"
+      }
+    ]
+  },
+  "a-piece-back-under-its-old-id-is-known-by-the-one-between": {
+    "what": "a piece that goes by an id it had before is still looked for under the local id it had in between",
+    "edits": [
+      {
+        "file": "packages/web/src/stores/editor-store.ts",
+        "from": "    renamedPieces.ids.delete(to);",
+        "to": "    // left out"
+      }
+    ]
+  },
+  "a-failed-reload-never-reloaded-again": {
+    "what": "in the generated sessions a page whose reload could not read the layout is acted on and never reloaded, as before the judge was repaired",
+    "edits": [
+      {
+        "file": "packages/web/src/lib/layout-live/__tests__/piece-identity-sessions.test.ts",
+        "from": "      if (desk.state.configId === null) {\n        reloadAgain(person);\n        return;\n      }\n",
         "to": ""
       },
       {
-        "file": "packages/web/src/components/MeasurementTool.tsx",
-        "from": "      <lineSegments geometry={geometry}>\n        <lineBasicMaterial color={color} linewidth={2} depthTest={false} />\n      </lineSegments>",
-        "to": "      <TapeStroke start={pointA} end={pointB} core={color} />"
-      },
-      {
-        "file": "packages/web/src/components/MeasurementTool.tsx",
-        "from": "          background: \"#ffcc00\",",
-        "to": "          background: TAPE_CORE,"
-      },
-      {
-        "file": "packages/web/src/components/TapeMeasure.tsx",
-        "from": "import {\n  BufferGeometry,\n  Float32BufferAttribute,\n  LineDashedMaterial,\n  Raycaster,\n  Vector2,\n} from \"three\";",
-        "to": "import { Raycaster, Vector2 } from \"three\";\nimport { TapeStroke } from \"./zz-lab-tape-stroke.js\";"
-      },
-      {
-        "file": "packages/web/src/components/TapeMeasure.tsx",
-        "from": "import {\n  formatGuidelineLabel,\n  GUIDELINE_COLOR,\n  GUIDELINE_DASH,\n  GUIDELINE_GAP,\n} from \"../lib/guideline.js\";",
-        "to": "import {\n  formatGuidelineLabel,\n  GUIDELINE_DASH,\n  GUIDELINE_GAP,\n} from \"../lib/guideline.js\";\n\n/** The tape's colour: a lab look for the owner to choose. */\nconst TAPE_CORE = \"#c98a5b\";"
-      },
-      {
-        "file": "packages/web/src/components/TapeMeasure.tsx",
-        "from": "const labelStyle: React.CSSProperties = {\n  padding: \"3px 8px\",\n  fontSize: 11,\n  fontFamily: \"system-ui, -apple-system, sans-serif\",\n  fontWeight: 600,\n  borderRadius: 4,\n  whiteSpace: \"nowrap\",\n  pointerEvents: \"none\",\n  userSelect: \"none\",\n  lineHeight: 1.3,\n  background: \"rgba(50, 80, 120, 0.85)\",\n  color: \"white\",\n  boxShadow: \"0 2px 8px rgba(0,0,0,0.2)\",\n};",
-        "to": "const labelStyle: React.CSSProperties = {\n  padding: \"3px 8px\",\n  fontSize: 12,\n  fontFamily: \"var(--house-sans, \\\"Inter\\\", system-ui, sans-serif)\",\n  fontWeight: 600,\n  fontVariantNumeric: \"tabular-nums\",\n  borderRadius: 6,\n  whiteSpace: \"nowrap\",\n  pointerEvents: \"none\",\n  userSelect: \"none\",\n  lineHeight: 1.3,\n  background: \"rgba(19, 17, 16, 0.94)\",\n  border: \"1px solid rgba(245, 240, 232, 0.16)\",\n  color: \"#f4efe6\",\n  boxShadow: \"0 2px 8px rgba(0,0,0,0.25)\",\n};"
-      },
-      {
-        "file": "packages/web/src/components/TapeMeasure.tsx",
-        "from": "const dismissBtnStyle: React.CSSProperties = {\n  position: \"absolute\",\n  top: -8,\n  right: -8,\n  width: 16,\n  height: 16,\n  borderRadius: \"50%\",\n  border: \"none\",\n  background: \"rgba(200, 50, 50, 0.9)\",\n  color: \"white\",\n  fontSize: 10,\n  lineHeight: \"16px\",\n  textAlign: \"center\",\n  cursor: \"pointer\",\n  padding: 0,\n  display: \"flex\",\n  alignItems: \"center\",\n  justifyContent: \"center\",\n  pointerEvents: \"auto\",\n};",
-        "to": "const dismissBtnStyle: React.CSSProperties = {\n  position: \"absolute\",\n  top: -8,\n  right: -8,\n  width: 16,\n  height: 16,\n  borderRadius: \"50%\",\n  border: \"1px solid rgba(245, 240, 232, 0.32)\",\n  background: \"#131110\",\n  color: \"#f4efe6\",\n  fontSize: 10,\n  lineHeight: \"16px\",\n  textAlign: \"center\",\n  cursor: \"pointer\",\n  padding: 0,\n  display: \"flex\",\n  alignItems: \"center\",\n  justifyContent: \"center\",\n  pointerEvents: \"auto\",\n};"
-      },
-      {
-        "file": "packages/web/src/components/TapeMeasure.tsx",
-        "from": "  const geometry = useMemo(() => {\n    const geo = new BufferGeometry();\n    geo.setAttribute(\"position\", new Float32BufferAttribute([\n      start[0], start[1], start[2],\n      end[0], end[1], end[2],\n    ], 3));\n    // computeLineDistances is required for dashed lines to work\n    const dx = end[0] - start[0];\n    const dy = end[1] - start[1];\n    const dz = end[2] - start[2];\n    const dist = Math.sqrt(dx * dx + dy * dy + dz * dz);\n    geo.setAttribute(\"lineDistance\", new Float32BufferAttribute([0, dist], 1));\n    return geo;\n  }, [start, end]);\n\n  const material = useMemo(\n    () => new LineDashedMaterial({\n      color: GUIDELINE_COLOR,\n      dashSize: GUIDELINE_DASH,\n      gapSize: GUIDELINE_GAP,\n      depthTest: false,\n      transparent: true,\n      opacity: 0.8,\n    }),\n    [],\n  );\n",
+        "file": "packages/web/src/lib/layout-live/__tests__/piece-identity-sessions.test.ts",
+        "from": "  desks.forEach((_, person) => { reloadAgain(person); });\n",
         "to": ""
-      },
+      }
+    ]
+  },
+  "a-put-back-copy-takes-its-row-while-the-row-may-be-gone": {
+    "what": "a table put back with Undo while its removal is out, or after its answer was lost, takes the row's id when a colleague changes it live, and is lost when the removal is stored",
+    "edits": [
       {
-        "file": "packages/web/src/components/TapeMeasure.tsx",
-        "from": "      <lineSegments geometry={geometry} material={material} renderOrder={1} />",
-        "to": "      <TapeStroke start={start} end={end} core={TAPE_CORE} dash={GUIDELINE_DASH} gap={GUIDELINE_GAP} />"
+        "file": "packages/web/src/stores/editor-store.ts",
+        "from": "    const returning = new Map([...standingFor].filter(([, row]) => mayBeGone !== null && !mayBeGone.has(row)));",
+        "to": "    const returning = new Map(standingFor);"
+      }
+    ]
+  },
+  "a-save-sent-again-leaves-flight-between-sendings": {
+    "what": "a save refused for a taken identity is marked as no longer in flight before it goes again, so whoever waits for it hears that it failed",
+    "edits": [
+      {
+        "file": "packages/web/src/stores/editor-store.ts",
+        "from": "      const sendings = saveSendings;\n",
+        "to": "      set({ isSaving: false });\n      const sendings = saveSendings;\n"
+      }
+    ]
+  },
+  "an-answer-gives-up-identities-the-save-did-not-send": {
+    "what": "a refusal for a taken identity gives up any identity of this page's it names, a table taken away included",
+    "edits": [
+      {
+        "file": "packages/web/src/stores/editor-store.ts",
+        "from": "  const going = [...ids].filter(([, identity]) => taken.includes(identity) && sentNew.has(identity));",
+        "to": "  const going = [...ids].filter(([, identity]) => taken.includes(identity));"
+      }
+    ]
+  },
+  "a-move-of-the-put-back-copy-leaves-its-row-given-up": {
+    "what": "a person's move of a table they put back leaves the row it stands for given to the colleague, so the read that gives it the row's id takes the colleague's place over the move",
+    "edits": [
+      {
+        "file": "packages/web/src/stores/editor-store.ts",
+        "from": "      const row = yieldedIds.has(object.id) ? object.id : identities().get(object.id);",
+        "to": "      const row = yieldedIds.has(object.id) ? object.id : undefined;"
+      }
+    ]
+  },
+  "a-rebuilt-piece-taken-for-a-change": {
+    "what": "a piece the scene hands back rebuilt but unchanged counts as the person's change, so dragging any table hands a colleague's live change back to the person",
+    "edits": [
+      {
+        "file": "packages/web/src/stores/editor-store.ts",
+        "from": "      if (was === object || (was !== undefined && sameObjectState(was, object))) continue;",
+        "to": "      if (was === object) continue;"
+      }
+    ]
+  },
+  "an-own-removal-forgotten-when-a-copy-is-taken-in": {
+    "what": "taking in a copy forgets the undo step of a row the person's own unanswered save took away, so Undo cannot bring the table back",
+    "edits": [
+      {
+        "file": "packages/web/src/stores/editor-store.ts",
+        "from": ".filter((id) => !takenAwayHere.has(id) || inCopy.has(id))",
+        "to": ".filter(() => true)"
       }
     ]
   }
