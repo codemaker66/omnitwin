@@ -249,12 +249,13 @@ interface UndoState {
 }
 
 /** What a sentence about the booking is true of: the booking; where it stood
- *  as the sentence says (its room and span), unless the sentence says nothing
- *  of its place; and whether it is true only while the booking is
- *  provisional. */
+ *  as the sentence says (its room and span); and whether it is true only
+ *  while the booking is provisional. A sentence that says only that a change
+ *  was not recorded speaks of the change, not of where a booking stands: it
+ *  carries none of this, and stays until the next sentence. */
 interface NoticeAbout {
   readonly bookingId: string;
-  readonly place: { readonly spaceId: string; readonly startMs: number; readonly endMs: number } | null;
+  readonly place: { readonly spaceId: string; readonly startMs: number; readonly endMs: number };
   readonly whileProvisional: boolean;
 }
 
@@ -273,13 +274,15 @@ function noticeAbout(
  *  keeps its previous time, only where that is known (`previous`, where the
  *  bar stood): not for a booking that has left the Diary (called off), nor
  *  once a calendar read has landed since the write went out (it may show the
- *  booking elsewhere); there the first sentence alone. */
-function refusedNotice(code: string, bookingId: string, previous: NoticeAbout | null, slotTakenSays: boolean): Notice {
-  const anywhere: NoticeAbout = { bookingId, place: null, whileProvisional: false };
+ *  booking elsewhere); there the first sentence alone. Only the longer
+ *  sentence is tied to the booking: the two short ones stay when the bar
+ *  comes to show another (the event's other option, once this one is called
+ *  off). */
+function refusedNotice(code: string, previous: NoticeAbout | null, slotTakenSays: boolean): Notice {
   if (slotTakenSays && (code === "INK_SLOT_TAKEN" || code === "BOOKING_STATE_CHANGED")) {
-    return { kind: "error", text: RIBBON_COPY.slotTaken, about: anywhere };
+    return { kind: "error", text: RIBBON_COPY.slotTaken };
   }
-  if (code === "BOOKING_NOT_ACTIVE" || previous === null) return { kind: "error", text: RIBBON_COPY.moveNotRecorded, about: anywhere };
+  if (code === "BOOKING_NOT_ACTIVE" || previous === null) return { kind: "error", text: RIBBON_COPY.moveNotRecorded };
   return { kind: "error", text: RIBBON_COPY.moveFailed, about: previous };
 }
 
@@ -303,6 +306,18 @@ function isDisabled(element: HTMLElement): boolean {
  *  the Undo offer are keyed by. */
 function bookingKeyOf(bookingId: string, span: { readonly startMs: number; readonly endMs: number }, spaceId: string): string {
   return `${bookingId}|${String(span.startMs)}|${String(span.endMs)}|${spaceId}`;
+}
+
+/** The room the ribbon's own answered move leaves the booking in, as far as
+ *  this planner has read: the room of the latest calendar read that shows the
+ *  booking (a colleague may have changed it while the move was out), else the
+ *  room the move began in. */
+function roomAsRead(
+  latest: { readonly self: { readonly id: string }; readonly spaceId: string } | null,
+  bookingId: string,
+  movedIn: string,
+): string {
+  return latest !== null && latest.self.id === bookingId ? latest.spaceId : movedIn;
 }
 
 /** For a ribbon with no calendar of its own (the client's): no read has set out. */
@@ -1049,8 +1064,7 @@ function RibbonBody({
     const about = notice?.about;
     if (notice === null || about === undefined) return;
     const stillTrue = self !== null && day !== null && self.id === about.bookingId && (readOwed || (
-      (about.place === null
-        || (about.place.spaceId === day.spaceId && about.place.startMs === self.startMs && about.place.endMs === self.endMs))
+      about.place.spaceId === day.spaceId && about.place.startMs === self.startMs && about.place.endMs === self.endMs
       && (!about.whileProvisional || self.kind === "hold")));
     if (!stillTrue) setNotice((current) => (current === notice ? null : current));
   }, [notice, noticeKey, readOwed]);
@@ -1130,7 +1144,7 @@ function RibbonBody({
       if (variant.kind === "office" && heldRef.current) {
         setPending(null);
         animateOffsetTo(0, INGOT_SETTLE);
-        setNotice({ kind: "error", text: RIBBON_COPY.moveNotRecorded, about: { bookingId: self.id, place: null, whileProvisional: false } });
+        setNotice({ kind: "error", text: RIBBON_COPY.moveNotRecorded });
         return;
       }
       // The office's move holds the one write until the phases it moved are
@@ -1220,8 +1234,10 @@ function RibbonBody({
           if (outcome.kind === "moved") {
             setNotice(landed);
             // The read below covers this change: the calendar landing at the
-            // span asked starts no second one.
-            lastBookingKeyRef.current = bookingKeyOf(bookingId, asked, spaceId);
+            // span asked, in the room last read, starts no second one. A room
+            // a colleague changed while the move was out is kept, so a read
+            // that shows the booking back in the first room reads them again.
+            lastBookingKeyRef.current = bookingKeyOf(bookingId, asked, roomAsRead(dayRef.current, bookingId, spaceId));
             bookingMoved();
             ownAnswered(bookingId);
             refetch();
@@ -1234,7 +1250,7 @@ function RibbonBody({
           const readSince = dayRef.current !== calendarAtMove;
           setOverride(readSince ? null : previous);
           if (outcome.kind === "refused") {
-            setNotice(refusedNotice(outcome.code, bookingId, readSince ? null : noticeAbout(bookingId, spaceId, previous), true));
+            setNotice(refusedNotice(outcome.code, readSince ? null : noticeAbout(bookingId, spaceId, previous), true));
             afterFailedMove(null);
             return;
           }
@@ -1279,7 +1295,7 @@ function RibbonBody({
           setPendingRequests((count) => count - 1);
         }
         if (outcome.kind === "moved") {
-          lastBookingKeyRef.current = bookingKeyOf(undo.bookingId, asked, undo.spaceId);
+          lastBookingKeyRef.current = bookingKeyOf(undo.bookingId, asked, roomAsRead(dayRef.current, undo.bookingId, undo.spaceId));
           bookingMoved();
           ownAnswered(undo.bookingId);
           refetch();
@@ -1290,7 +1306,7 @@ function RibbonBody({
         const readSince = dayRef.current !== calendarAtMove;
         setOverride(readSince ? null : previous);
         if (outcome.kind === "refused") {
-          setNotice(refusedNotice(outcome.code, undo.bookingId, readSince ? null : noticeAbout(undo.bookingId, undo.spaceId, previous), false));
+          setNotice(refusedNotice(outcome.code, readSince ? null : noticeAbout(undo.bookingId, undo.spaceId, previous), false));
           afterFailedMove(null);
           return;
         }

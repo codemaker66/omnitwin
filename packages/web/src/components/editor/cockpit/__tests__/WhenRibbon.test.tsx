@@ -2547,15 +2547,73 @@ describe("WhenRibbon phase markers on an event the product made", () => {
     fireEvent.keyDown(ingot, { key: "ArrowRight" });
     fireEvent.keyDown(ingot, { key: "Enter" });
     await waitFor(() => { expect(moveBookingMock).toHaveBeenCalledTimes(1); });
-    // A colleague's move to 20:37 is read first.
+    // A colleague's move to 20:37 is read first: kept underneath while this planner's own move is out.
     getCalendarMock.mockResolvedValue(calendarFixture([bookingAt(127, 427, "hold")]));
     act(() => { live.refetch?.(); });
     await settle();
+    expect(bar()).toContain("18:45");
     await act(async () => { answer.resolve({}); await answer.promise; });
     await untilQuiet();
     expect(screen.queryByText("Undo")).toBeNull();
     expect(noticeText()).toBeNull();
     expect(bar()).toContain("20:37");
+  });
+
+  it.each(["move", "Undo"] as const)("a colleague moves the booking to the other room while this planner's own %s is out, and back before the calendar is next read: the phases are read again, and the markers show the saved times", async (which) => {
+    const before = timed({ arrival: [45, 45], breakdown: [255, 45] });
+    const later = shifted(before, 15);
+    const server = serve(before);
+    // Where the Diary has the booking: minutes after 18:30, and its room.
+    let at = 0;
+    let room = ROOM;
+    let slow: { readonly promise: Promise<CalendarResponse>; readonly resolve: (value: CalendarResponse) => void } | null = null;
+    getCalendarMock.mockImplementation(() => (slow === null ? Promise.resolve(calendarFixture([bookingAt(at, at + 300, "hold", room)])) : slow.promise));
+    const answer = deferred<Record<string, never>>();
+    let held = false;
+    moveBookingMock.mockImplementation(() => (held ? answer.promise : Promise.resolve({})));
+    renderEvening(before, bookingAt(0, 300, "hold"));
+    const ingot = await screen.findByTestId("when-ribbon-ingot");
+    await settle();
+    if (which === "Undo") {
+      // A first move, answered and read: the booking and the room's phases stand a quarter hour later.
+      at = 15;
+      server.set(later);
+      fireEvent.keyDown(ingot, { key: "ArrowRight" });
+      fireEvent.keyDown(ingot, { key: "Enter" });
+      await waitFor(() => { expect(screen.getByText("Undo")).toHaveProperty("disabled", false); });
+      await untilQuiet();
+      held = true;
+      fireEvent.click(screen.getByText("Undo"));
+    } else {
+      held = true;
+      fireEvent.keyDown(ingot, { key: "ArrowRight" });
+      fireEvent.keyDown(ingot, { key: "Enter" });
+    }
+    await waitFor(() => { expect(moveBookingMock).toHaveBeenCalledTimes(which === "Undo" ? 2 : 1); });
+    // A colleague moves the booking to the other room, and that is read while this planner's write is out.
+    room = OTHER_ROOM;
+    act(() => { live.refetch?.(); });
+    await settle();
+    // The write is answered; the calendar read owed after it is slow on its way.
+    const owed = deferred<CalendarResponse>();
+    slow = owed;
+    await act(async () => { answer.resolve({}); await answer.promise; });
+    await settle();
+    await settle();
+    await settle();
+    // Before that read is answered the colleague puts the booking back in this room: it stands where this
+    // planner's write left it, and the room's phases stand at the times saved for it there.
+    at = which === "Undo" ? 0 : 15;
+    room = ROOM;
+    server.set(which === "Undo" ? before : later);
+    const phaseReads = getPhaseGraphMock.mock.calls.length;
+    slow = null;
+    await act(async () => { owed.resolve(calendarFixture([bookingAt(at, at + 300, "hold")])); await owed.promise; });
+    await waitFor(() => { expect(getPhaseGraphMock.mock.calls.length).toBeGreaterThan(phaseReads); });
+    await untilQuiet();
+    expect(legend()).toBe(which === "Undo"
+      ? "Setup 18:30 · Doors 19:15 · Live 20:00 · Clear-down 22:45 · Ends 23:30"
+      : "Setup 18:45 · Doors 19:30 · Live 20:15 · Clear-down 23:00 · Ends 23:45");
   });
 
   it("a colleague puts the booking back after this planner's own move, with the read between them failed: the read that lands puts the bar back and the phases are read again", async () => {
@@ -3757,8 +3815,12 @@ describe("WhenRibbon phase markers on an event the product made", () => {
     const answer = deferred<Record<string, never>>();
     let b1: readonly [number, number] | null = [0, 300];
     moveBookingMock.mockImplementation(() => { b1 = [15, 315]; return answer.promise; });
-    getCalendarMock.mockImplementation((_venueId: string, from: string, to: string) =>
-      Promise.resolve(overlapping([...(b1 === null ? [] : [bookingAt(b1[0], b1[1], "hold")]), otherOption()], from, to)));
+    // The calendar read owed after the move's answer does not land in this case.
+    const owed = deferred<CalendarResponse>();
+    let answered = false;
+    getCalendarMock.mockImplementation((_venueId: string, from: string, to: string) => (answered
+      ? owed.promise
+      : Promise.resolve(overlapping([...(b1 === null ? [] : [bookingAt(b1[0], b1[1], "hold")]), otherOption()], from, to))));
     renderEvening(apiDefaultPhases(EVENT), bookingAt(0, 300, "hold"));
     const ingot = await screen.findByTestId("when-ribbon-ingot");
     await settle();
@@ -3769,8 +3831,11 @@ describe("WhenRibbon phase markers on an event the product made", () => {
     b1 = null;
     act(() => { live.refetch?.(); });
     await waitFor(() => { expect(bar()).toMatch(/^Booking b2/u); });
+    answered = true;
     await act(async () => { answer.resolve({}); await answer.promise; });
     await settle();
+    // While that read is out, the sentence about the booking that left is not said beside the other one.
+    expect(screen.getByText("Refreshing event times…")).toBeTruthy();
     expect(screen.queryByText("Undo")).toBeNull();
     expect(noticeText() ?? "").not.toContain("Moved to");
   });
@@ -3821,15 +3886,22 @@ describe("WhenRibbon phase markers on an event the product made", () => {
     expect(moveBookingMock).not.toHaveBeenCalled();
   }, 15_000);
 
-  it("a move of an option called off a moment before says only that the Diary could not record it", async () => {
+  it("a move of an option called off a moment before says only that the Diary could not record it, and still says so once the bar shows the event's other option", async () => {
     serve(apiDefaultPhases(EVENT));
     moveBookingMock.mockRejectedValue(new ApiError(409, "This booking has exited the diary", "BOOKING_NOT_ACTIVE"));
+    let calledOff = false;
+    getCalendarMock.mockImplementation((_venueId: string, from: string, to: string) =>
+      Promise.resolve(overlapping([...(calledOff ? [] : [bookingAt(0, 300, "hold")]), otherOption()], from, to)));
     renderEvening(apiDefaultPhases(EVENT), bookingAt(0, 300, "hold"));
     const ingot = await screen.findByTestId("when-ribbon-ingot");
     await settle();
+    // A colleague calls the option off; this planner's calendar has not read that yet.
+    calledOff = true;
     fireEvent.keyDown(ingot, { key: "ArrowRight" });
     fireEvent.keyDown(ingot, { key: "Enter" });
-    await waitFor(() => { expect(alertText()).toBe("The Diary could not record that change."); });
+    await waitFor(() => { expect(bar()).toMatch(/^Booking b2/u); });
+    await untilQuiet();
+    expect(alertText()).toBe("The Diary could not record that change.");
   });
 
   it("a move refused after a calendar read has landed since it went out says only that the Diary could not record it, and the bar shows where that read has the booking", async () => {
