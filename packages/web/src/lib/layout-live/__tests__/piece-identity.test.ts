@@ -204,6 +204,18 @@ describe("an identity that is another layout's row", () => {
     expectSettled(here, server);
   });
 
+  it("keeps a person who waits for the save waiting while it goes again, and tells them it was saved", async () => {
+    const server = new StandInServer();
+    const here = await open(server);
+    othersHaveEveryIdentity(server, () => server.refusedIdentities.length > 0);
+    here.place(ROUND_TABLE, 6);
+    const saving = here.state.saveToServer(true);
+    const waiting = here.page.bridge.flushAutoSave();
+    await until(startMs, 2_000);
+    expect({ saved: await saving, waited: await waiting, sendings: server.counts.saves }).toEqual({ saved: true, waited: true, sendings: 2 });
+    expect(server.storedAt(6)).toHaveLength(1);
+  });
+
   it("is given up a few times in one save, not without end: the save then fails, and the work stays", async () => {
     const server = new StandInServer();
     const here = await open(server);

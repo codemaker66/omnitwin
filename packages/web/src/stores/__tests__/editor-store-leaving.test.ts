@@ -561,3 +561,35 @@ describe("a save can be sent so it outlives the page", () => {
     expect(vi.mocked(configApi.authBatchSave).mock.calls[0]?.[3]).toEqual({ keepalive: true });
   });
 });
+
+// A save refused because a new piece's identity is another layout's row gives
+// up that identity, and goes again. It gave up any identity of this page's the
+// answer named: one of a table taken away, whose row a save stored here with
+// its answer lost, was given up too, and Undo then sent the table under a new
+// identity, to stand twice.
+describe("a save refused for an identity another layout holds", () => {
+  it("gives up nothing when the answer names the identity of a table taken away, which that save did not send", async () => {
+    open(BASE, false);
+    store().addObject(ASSET, 6, 0, 1);
+    const table = store().objects.find((object) => object.id.startsWith("local-"))?.id ?? "";
+    // Its save goes, and its answer is lost: it may be stored.
+    vi.mocked(configApi.authBatchSave).mockRejectedValueOnce(new ApiError(0, "Network error", "NETWORK_ERROR"));
+    expect(await store().saveToServer(true)).toBe(false);
+    const identity = vi.mocked(configApi.authBatchSave).mock.calls[0]?.[1].find((piece) => piece.id === undefined)?.newId ?? "";
+    expect(identity).not.toBe("");
+
+    // The table is taken away, and the next save's answer names its identity.
+    store().removeObject(table);
+    vi.mocked(configApi.authBatchSave).mockRejectedValueOnce(new ApiError(409, "Nothing was saved: a piece could not be added. Try again.",
+      "PIECE_IDENTITY_TAKEN", { identities: [identity] }));
+    expect(await store().saveToServer(true)).toBe(false);
+    // Nothing given up, so nothing went again.
+    expect(configApi.authBatchSave).toHaveBeenCalledTimes(2);
+
+    // Undo puts the table back, and the next save sends it under the identity it was first sent with.
+    store().undo();
+    vi.mocked(configApi.authBatchSave).mockRejectedValueOnce(new ApiError(500, "Server error", "INTERNAL"));
+    await store().saveToServer(true);
+    expect(vi.mocked(configApi.authBatchSave).mock.calls[2]?.[1].find((piece) => piece.id === undefined)?.newId).toBe(identity);
+  });
+});
