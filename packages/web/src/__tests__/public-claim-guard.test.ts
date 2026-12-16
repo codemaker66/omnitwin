@@ -323,13 +323,15 @@ const PLANNER_VERDICT_ROOTS: readonly string[] = [
 const VERDICT_WORD = String.raw`(?:within|fits?|pass(?:es|ed)?|valid|compliant)`;
 const SAFETY_SUBJECT = String.raw`(?:WLL|working load(?: limit)?|load limit|breakers?|(?:power )?supply|circuits?|phases?|egress|exits?|escape(?: routes?)?|fire|travel distance|occupan(?:cy|ts?)|capacity|headcount|(?:planning )?guidance|rigging|structur\w*|evacuation|aisles?)`;
 /** A way out whose width a verdict could be passed on. */
-const EXIT_WAY = String.raw`(?:fire[ \t-]+exits?|(?:exit|escape|egress)[ \t-]+(?:routes?|widths?|doors?|paths?|ways?)|means[ \t]+of[ \t]+escape)`;
+const EXIT_WAY = String.raw`(?:fire[ \t-]+(?:exits?|routes?)|(?:exit|escape|egress)[ \t-]+(?:routes?|widths?|doors?|paths?|ways?)|means[ \t]+of[ \t]+escape)`;
 /** What such a verdict is passed on: a way out, or a width, gap, aisle, gangway or clearance (a gangway review is a record, not a width). */
 const MEASURED_WAY = String.raw`(?:${EXIT_WAY}|gangways?|aisles?|widths?|gaps?|clearances?)(?![ \t-]+reviews?\b)`;
 /** One word or figure between the two halves of a verdict. */
 const ANY_WORD = String.raw`(?:[ \t]+\S+)`;
+/** An instruction comes before what it asks: "keep … clear for", "keep exit clear". */
+const INSTRUCTION_BEFORE = String.raw`(?<!\b(?:keep|keeps|kept|stay|stays|remain|remains|leave|left)\b(?:[^.\n]|(?<=\d)\.(?=\d)){0,40})`;
 /** Measured against something: meeting it, falling short of it, or clear for it (but "keep … clear for" is an instruction). */
-const MEASURED_AGAINST = String.raw`(?:below|under|short[ \t]+of|narrower[ \t]+than|wider[ \t]+than|less[ \t]+than|meets?|met|satisf(?:y|ies|ied)|compl(?:y|ies|ied)[ \t]+with|too[ \t]+narrow[ \t]+for|wide[ \t]+enough[ \t]+for|(?<!\b(?:keep|keeps|kept|stay|stays|remain|remains|left)\b[^.\n]{0,40})clear[ \t]+for)`;
+const MEASURED_AGAINST = String.raw`(?:below|under|short[ \t]+of|narrower[ \t]+than|wider[ \t]+than|less[ \t]+than|meets?|met|satisf(?:y|ies|ied)|compl(?:y|ies|ied)[ \t]+with|too[ \t]+(?:narrow|tight)[ \t]+for|wide[ \t]+enough[ \t]+for|not[ \t]+enough[ \t]+(?:room|space|width|clearance)[ \t]+for|(?<!\b(?:keep|keeps|kept|stay|stays|remain|remains|left)\b[^.\n]{0,40})clear[ \t]+for)`;
 /**
  * A width, gap, aisle, gangway, exit or escape route said to meet, pass,
  * comply with, suffice for, be clear for, or fall short of a need or a
@@ -346,6 +348,8 @@ const EXIT_WIDTH_VERDICT = [
   String.raw`${MEASURED_WAY}${ANY_WORD}{0,2}?[ \t]+(?:ok|okay|met|pass(?:es|ed)?|fail(?:s|ed)?|compliant|sufficient|adequate|insufficient|inadequate|too[ \t]+narrow|violated|breached)\b`,
   // "Insufficient exit width"
   String.raw`(?:insufficient|inadequate|sufficient|adequate|compliant|non-compliant)[ \t]+(?:\S+[ \t]+)?${MEASURED_WAY}`,
+  // "Fire exit: clear", "Exit clear ✓", "Exit clearance: OK" (but "keep exit clear" is an instruction)
+  String.raw`${INSTRUCTION_BEFORE}(?:${EXIT_WAY}|(?:fire[ \t-]+)?exits?|gangways?|aisles?|gaps?|clearances?)[ \t]*[:–—]?[ \t]*(?:clear|ok|okay|met|passed|fine)\b`,
   // "An escape route requires 1.05 m"
   String.raw`${EXIT_WAY}[ \t]+(?:needs?|requires?)[ \t]+(?:at[ \t]+least[ \t]+|a[ \t]+minimum[ \t]+of[ \t]+)?[\d$]`,
 ].join("|");
@@ -395,6 +399,8 @@ interface OwnersToRule {
   readonly file: string;
   readonly patternId: string;
   readonly words: string;
+  /** How many matches of those words the entry covers: one more is a new verdict, one fewer a stale entry. */
+  readonly count: number;
   readonly why: string;
 }
 
@@ -408,12 +414,13 @@ const OWNERS_TO_RULE: readonly OwnersToRule[] = [
     file: path.join("..", "types", "src", "solver", "compliance.ts"),
     patternId: "exit-width-verdict",
     words: "below minimum clearance",
+    count: 1,
     why: "whether the solver's fire exit setting and its wording stay is for the owner to decide",
   },
 ];
 
-function isOwnersToRule(file: string, patternId: string, words: string): boolean {
-  return OWNERS_TO_RULE.some((left) => left.file === file && left.patternId === patternId && left.words === words);
+function ownersToRule(file: string, patternId: string, words: string): OwnersToRule | undefined {
+  return OWNERS_TO_RULE.find((left) => left.file === file && left.patternId === patternId && left.words === words);
 }
 
 function hits(pattern: RegExp, text: string): boolean {
@@ -470,6 +477,11 @@ describe("banned safety verdicts on planner surfaces (redteam fix-first 2)", () 
       ["exit-width-verdict", "Clear for a fire exit"],
       ["exit-width-verdict", "Complies with exit width requirements"],
       ["exit-width-verdict", "Below minimum clearance 1.05m"],
+      ["exit-width-verdict", "Fire exit: clear"],
+      ["exit-width-verdict", "Exit clear ✓"],
+      ["exit-width-verdict", "Exit clearance: OK"],
+      ["exit-width-verdict", "Gap is too tight for a fire route"],
+      ["exit-width-verdict", "Not enough clearance for the fire exit"],
     ];
     for (const [id, text] of verdicts) expect(hits(bannedVerdictPattern(id), text), `${id}: ${text}`).toBe(true);
 
@@ -498,6 +510,13 @@ describe("banned safety verdicts on planner surfaces (redteam fix-first 2)", () 
       "Mark where the escape route needs to stay open",
       "Keep the aisle clear for the fire exit",
       "Saving the gangway review failed. Retry before submitting the layout.",
+      "e.g. VIP table, needs HDMI run, keep exit clear…",
+      "Keep the aisle clear for the fire exit and the bar",
+      "Stays clear for a fire exit once the bar is moved",
+      "Kept the fireplace door clear.",
+      "Doors clear",
+      "Narrowest aisle 1.4 m",
+      "Leave a 1.2 m gap clear for the bar service.",
     ];
     for (const text of honest) {
       for (const entry of BANNED_VERDICT_PATTERNS) expect(hits(entry.pattern, text), `${entry.id}: ${text}`).toBe(false);
@@ -507,22 +526,33 @@ describe("banned safety verdicts on planner surfaces (redteam fix-first 2)", () 
   it("finds no verdict on a structural, electrical, egress or occupancy question in planner source", async () => {
     const files = await readPlannerVerdictFiles();
     expect(files.length).toBeGreaterThan(50);
+    // Each entry left for the owner covers only as many matches as it counts.
+    const coveredSoFar = new Map<OwnersToRule, number>();
     const violations = files.flatMap(({ file, text }) =>
       BANNED_VERDICT_PATTERNS.flatMap((entry) =>
-        Array.from(text.matchAll(entry.pattern)).flatMap((match) =>
-          match[0] === undefined || isOwnersToRule(file, entry.id, match[0]) ? [] : [`${file}: ${entry.id}: ${match[0]} — ${entry.guidance}`]),
+        Array.from(text.matchAll(entry.pattern)).flatMap((match) => {
+          if (match[0] === undefined) return [];
+          const owners = ownersToRule(file, entry.id, match[0]);
+          const covered = owners === undefined ? 0 : coveredSoFar.get(owners) ?? 0;
+          if (owners !== undefined && covered < owners.count) {
+            coveredSoFar.set(owners, covered + 1);
+            return [];
+          }
+          return [`${file}: ${entry.id}: ${match[0]} — ${entry.guidance}`];
+        }),
       ),
     );
     expect(violations).toEqual([]);
   });
 
-  it("leaves to the owner only verdicts that are still there", async () => {
+  it("leaves to the owner only verdicts that are still there, as many as it counts", async () => {
     const files = await readPlannerVerdictFiles();
     for (const left of OWNERS_TO_RULE) {
       const pattern = bannedVerdictPattern(left.patternId);
-      const found = files.some(({ file, text }) =>
-        file === left.file && Array.from(text.matchAll(pattern)).some((match) => match[0] === left.words));
-      expect(found, `${left.file}: "${left.words}" is gone (${left.why}): take it off the list`).toBe(true);
+      const found = files
+        .filter(({ file }) => file === left.file)
+        .flatMap(({ text }) => Array.from(text.matchAll(pattern)).filter((match) => match[0] === left.words)).length;
+      expect(found, `${left.file}: "${left.words}" is found ${String(found)} times, the list says ${String(left.count)} (${left.why})`).toBe(left.count);
     }
   });
 
