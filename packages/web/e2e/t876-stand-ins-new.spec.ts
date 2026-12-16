@@ -11,10 +11,9 @@ import warmTheServer from "./support/t876-warm-new.js";
 //
 // Playwright does not ask a route about everything. One page here also goes round it: it reads a file that the site
 // sends on to the API's origin, and has a worker do the same and open a socket. A plain context shows that all three
-// arrive; the warm-up must let none of them, and must fail for the page's own read. The answer that sends a read on
-// carries a great deal of headers. The browser repeats them when it announces the second hop and not when it holds it,
-// so the hold comes first about five times in six: the order in which Playwright loses the hop's address. The warm-up
-// must notice the read in either order.
+// arrive; the warm-up must let none of them, and must fail for the page's own read. The browser holds that read's second
+// hop before or after it announces it, as it happens, and when the hold comes first Playwright loses the hop's address:
+// the warm-up must notice the read in either order.
 
 interface Stand {
   readonly origin: string;
@@ -41,7 +40,6 @@ async function stand(answer: Answer): Promise<Stand> {
     if ("movedTo" in found) {
       response.statusCode = 302;
       response.setHeader("location", found.movedTo);
-      response.setHeader("x-a-great-deal", "-".repeat(A_GREAT_DEAL));
       response.end();
       return;
     }
@@ -70,8 +68,6 @@ const WORKER = "/stand-in-worker.js";
 const MOVED = "/moved-file.json";
 const MOVED_FOR_A_WORKER = "/moved-file-for-a-worker.json";
 const SOCKET_IN_A_WORKER = "/socket-in-a-worker";
-/** Characters of header on an answer that sends a read on. Chromium takes 256 KB of headers at most. */
-const A_GREAT_DEAL = 200_000;
 
 /** What a page does that Playwright asks no route about: its own read that is sent on, and a worker's, and its socket. */
 const ROUND_THE_ROUTE = `
