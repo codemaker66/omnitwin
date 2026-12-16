@@ -1,8 +1,11 @@
 #!/usr/bin/env bash
-# The default branch's planner, under this head's sessions and stand-in: the same steps as chain-1. Its sessions play
-# otherwise from the first save of a new piece, so no named seed is required to count here.
+# The change as code: the web package's lint whole, as its own script runs it; the web typecheck; the web tests that walk
+# the source tree; the tooling tests. Every step exits 0.
 set -u
 . .audit-lab/lib.sh
-. .audit-lab/common-steps.sh
-MASTER=e2ff4b4a68cc3e7fe152ffec45f3ed8a40b5d942
-on_version default-branch "$MASTER" "$MASTER_FILES" "" - 380 280
+lab_step web-lint-whole - . pnpm --filter @omnitwin/web lint
+lab_step web-typecheck - . pnpm --filter @omnitwin/web typecheck
+WALKERS=$(git grep -l -E "readdirSync|readdir\(|import\.meta\.glob|globSync|fast-glob|walkSync|listFiles" HEAD -- packages/web/src | grep -E "\.test\.tsx?$" | sed 's|^HEAD:packages/web/||' | tr '\n' ' ')
+lab_note "the web tests that walk the source tree: $(echo $WALKERS | wc -w) files"
+lab_step web-source-walking - packages/web npx vitest run $WALKERS
+lab_step tooling - . bash -c 'node --test .github/scripts/*.test.mjs'
