@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef } from "react";
+import { useEffect, useRef } from "react";
 import type { ReactElement } from "react";
 import { BOARD_COPY } from "../board-copy.js";
 import { useEscapeToClose, useFocusTrap } from "../../../lib/use-focus-trap.js";
@@ -21,7 +21,6 @@ export interface WelcomePanelProps {
 
 export function WelcomePanel({ onDismiss }: WelcomePanelProps): ReactElement {
   const dismissRef = useRef<HTMLButtonElement | null>(null);
-  const titleId = useId();
   // T-615: the hand-rolled single-control trap and Escape handler were a
   // React onKeyDown on the panel, so both depended on focus already being
   // inside, and neither returned focus to the control that opened the panel.
@@ -47,11 +46,8 @@ export function WelcomePanel({ onDismiss }: WelcomePanelProps): ReactElement {
         aria-label={BOARD_COPY.welcome.title}
         aria-describedby="diary-welcome-intro"
       >
-        {/* The words scroll where the window is short, so a keyboard can stop on
-            them and scroll them with the arrow keys; focus still opens on the
-            button. */}
-        <div className="diary-welcome-body" role="region" aria-labelledby={titleId} tabIndex={0}>
-          <h2 className="diary-welcome-title" id={titleId}>{BOARD_COPY.welcome.title}</h2>
+        <div className="diary-welcome-body">
+          <h2 className="diary-welcome-title">{BOARD_COPY.welcome.title}</h2>
           <p id="diary-welcome-intro" className="diary-welcome-intro">
             {BOARD_COPY.welcome.intro}
           </p>
