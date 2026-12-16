@@ -129,6 +129,8 @@ describe("a change made over a colleague's live change is the later one, whereve
     // The person's room is down: the colleague's move never shows on their screen.
     server.dropRoom(HERE.userId);
     there.move(FIRST, 3);
+    // Their save lands at once, while the person's own is still out, as in the cases above.
+    there.page.bridge.scheduleAutoSave(true, 0);
     await until(startMs, 1_500);
     here.move(FIRST, 5);
     await until(startMs, 2_000);
