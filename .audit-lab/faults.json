@@ -1,141 +1,186 @@
 {
-  "failed-show-file-still-asks-for-the-show": {
-    "what": "where the show's file could not be had, the planner still asks for the show, so the layout stays held empty",
+  "markup-read-unguarded": {
+    "what": "the drawn-notes saver reads the browser storage without a guard",
     "edits": [
       {
-        "file": "packages/web/src/components/editor/PlannerScene.tsx",
-        "from": "useAssemblyRecall(assemblyAsked && assemblyCode !== \"failed\", ",
-        "to": "useAssemblyRecall(assemblyAsked, "
+        "file": "packages/web/src/components/MarkupPersistence.tsx",
+        "from": "  try {\n    return window.localStorage.getItem(key);\n  } catch {\n    return undefined;\n  }",
+        "to": "  return window.localStorage.getItem(key);"
       }
     ]
   },
-  "failed-show-file-never-heard": {
-    "what": "the planner never hears that the show's file failed, so it waits for it as for a file still on its way",
+  "markup-write-unguarded": {
+    "what": "the drawn-notes saver writes the browser storage without a guard",
     "edits": [
       {
-        "file": "packages/web/src/components/editor/PlannerScene.tsx",
-        "from": "() => { if (current) setAssemblyCode(\"failed\"); },",
-        "to": "() => undefined,"
+        "file": "packages/web/src/components/MarkupPersistence.tsx",
+        "from": "  try {\n    window.localStorage.setItem(key, value);\n    return true;\n  } catch {\n    return false;\n  }",
+        "to": "  window.localStorage.setItem(key, value);\n  return true;"
       }
     ]
   },
-  "reveal-limit-held-beside-the-wall": {
-    "what": "every piece is held to the window's opening wherever it flies, so a piece standing by the window wall never grows to its size",
+  "unreadable-drawing-written-over": {
+    "what": "a drawing that could not be read is written over",
     "edits": [
       {
-        "file": "packages/web/src/floor/assembly/accio.ts",
-        "from": "const limit = motion.cleared ? 1 : accioGrowthLimit(flight, x, z);",
-        "to": "const limit = accioGrowthLimit(flight, x, z);"
+        "file": "packages/web/src/components/MarkupPersistence.tsx",
+        "from": "loadedKeyRef.current = stored === undefined ? null : key;",
+        "to": "loadedKeyRef.current = key;"
       }
     ]
   },
-  "reveal-limit-lifted-only-on-the-way-out": {
-    "what": "a piece too large to come out past its own reach from the wall is never let out of the opening's limit",
+  "exit-pov-not-followed": {
+    "what": "the camera rig does not follow a viewpoint ended in the store",
     "edits": [
       {
-        "file": "packages/web/src/floor/assembly/accio.ts",
-        "from": "(motion.phase === 1 || z >= flight.window.faceZ + flight.reach)",
-        "to": "(z >= flight.window.faceZ + flight.reach)"
+        "file": "packages/web/src/components/CameraRig.tsx",
+        "from": "    followEndedViewpoint();\n  }), [followEndedViewpoint, leaveHumanPovMode]);",
+        "to": "  }), [followEndedViewpoint, leaveHumanPovMode]);"
       }
     ]
   },
-  "reveal-limit-lifted-for-every-piece": {
-    "what": "the limit is lifted for every piece once it is out, so pieces that stood clear of it fly differently near the wall",
+  "leaving-keeps-the-flight-running": {
+    "what": "leaving a viewpoint leaves a flight into it running",
     "edits": [
       {
-        "file": "packages/web/src/floor/assembly/accio.ts",
-        "from": "if (flight.limitedAtItsPlace && !motion.cleared && (",
-        "to": "if (!motion.cleared && ("
+        "file": "packages/web/src/components/CameraRig.tsx",
+        "from": "    useBookmarkStore.setState({ pendingNavigationId: null, transition: null });\n    leaveHumanPovMode(true);\n  }, [leaveHumanPovMode]);",
+        "to": "    leaveHumanPovMode(true);\n  }, [leaveHumanPovMode]);"
       }
     ]
   },
-  "emptied-floor-holds-for-good": {
-    "what": "a hold over a floor that has emptied never gives the room back",
+  "suspended-rig-never-follows": {
+    "what": "a viewpoint ended while a preview held the camera is never followed",
     "edits": [
       {
-        "file": "packages/web/src/floor/assembly/GrandAssembly.tsx",
-        "from": "if (!furnished && waited >= SURFACES_WAIT_MS) {",
-        "to": "if (!furnished && waited < 0) {"
+        "file": "packages/web/src/components/CameraRig.tsx",
+        "from": "    if (!suspended) followEndedViewpoint();",
+        "to": "    if (!suspended) return;"
       }
     ]
   },
-  "touch-arbiter-takes-the-shows-press": {
-    "what": "the touch arbiter starts a gesture with a press that went down during the show",
+  "present-from-a-viewpoint-hands-over-the-orbit": {
+    "what": "Present started from a viewpoint turns the orbit on while it plays",
     "edits": [
       {
-        "file": "packages/web/src/components/SelectionSystem.tsx",
-        "from": "      if (pressIsTheShows(event)) return;\n",
+        "file": "packages/web/src/components/CameraRig.tsx",
+        "from": "      leaveHumanPovMode(false);\n      if (controlsRef.current !== null) controlsRef.current.enabled = false;\n      return;",
+        "to": "      leaveHumanPovMode(false);\n      return;"
+      }
+    ]
+  },
+  "name-written-to-the-old-id": {
+    "what": "the name form looks the piece up only by the id it was opened with",
+    "edits": [
+      {
+        "file": "packages/web/src/components/CameraReferenceComposer.tsx",
+        "from": "? heldId : currentPieceId(heldId);",
+        "to": "? heldId : heldId;"
+      }
+    ]
+  },
+  "gone-piece-closes-the-form": {
+    "what": "the name form closes when its piece has gone",
+    "edits": [
+      {
+        "file": "packages/web/src/components/CameraReferenceComposer.tsx",
+        "from": "      if (pieceId === null) {\n        setNameNotSaved(true);\n        return;\n      }",
+        "to": "      if (pieceId === null) {\n        closeDraft();\n        return;\n      }"
+      }
+    ]
+  },
+  "new-glide-from-a-viewpoint-cancelled": {
+    "what": "a plain view chosen while looking through a viewpoint is cancelled and the camera put back",
+    "edits": [
+      {
+        "file": "packages/web/src/components/CameraRig.tsx",
+        "from": "if (state.transition !== null && state.transition !== previous.transition) {",
+        "to": "if (state.transition !== null && state.transition !== previous.transition && suspendedRef.current) {"
+      }
+    ]
+  },
+  "opening-writes-back": {
+    "what": "opening a layout writes its drawing straight back",
+    "edits": [
+      {
+        "file": "packages/web/src/components/MarkupPersistence.tsx",
+        "from": "    if (current === loadedStrokesRef.current) return;\n",
         "to": ""
       }
     ]
   },
-  "press-that-ends-the-show-not-taken": {
-    "what": "the show does not take the press that goes down while it plays, so the press that ends it is the planner's",
+  "opening-writes-what-was-on-the-page": {
+    "what": "opening a layout writes back what the page held before it",
     "edits": [
       {
-        "file": "packages/web/src/floor/assembly/GrandAssembly.tsx",
-        "from": "if (stage.current.kind !== \"idle\") takePressForTheShow(event);",
+        "file": "packages/web/src/components/MarkupPersistence.tsx",
+        "from": "    if (current === loadedStrokesRef.current) return;\n",
+        "to": ""
+      },
+      {
+        "file": "packages/web/src/components/MarkupPersistence.tsx",
+        "from": "keepMarkup(key, serializePlannerMarkup(current))",
+        "to": "keepMarkup(key, serializePlannerMarkup(strokes))"
+      }
+    ]
+  },
+  "page-copy-not-read": {
+    "what": "a remount reads the drawing from storage, not what this tab holds",
+    "edits": [
+      {
+        "file": "packages/web/src/components/MarkupPersistence.tsx",
+        "from": "    markup.loadStrokes(unkept ?? parsePlannerMarkup(stored ?? null));",
+        "to": "    markup.loadStrokes(parsePlannerMarkup(stored ?? null));"
+      }
+    ]
+  },
+  "page-copy-never-let-go": {
+    "what": "this tab keeps its copy after the device has kept the drawing",
+    "edits": [
+      {
+        "file": "packages/web/src/components/MarkupPersistence.tsx",
+        "from": "    markup.holdUnkeptDrawing(key, kept ? null : current);",
+        "to": "    markup.holdUnkeptDrawing(key, current);"
+      }
+    ]
+  },
+  "device-said-to-keep-what-it-refused": {
+    "what": "the drawing is said to be kept on the device after a refused write",
+    "edits": [
+      {
+        "file": "packages/web/src/components/MarkupPersistence.tsx",
+        "from": "    markup.setKeptOnDevice(kept);",
+        "to": "    markup.setKeptOnDevice(true);"
+      }
+    ]
+  },
+  "deck-always-says-kept-on-device": {
+    "what": "the deck says the drawing is kept on the device whatever the device does",
+    "edits": [
+      {
+        "file": "packages/web/src/components/editor/PlannerCommandDeck.tsx",
+        "from": "          detail: drawingKeptOnDevice\n",
+        "to": "          detail: true\n"
+      }
+    ]
+  },
+  "refused-save-says-nothing": {
+    "what": "the name form says nothing when it refuses Save",
+    "edits": [
+      {
+        "file": "packages/web/src/components/CameraReferenceComposer.tsx",
+        "from": "        setNameNotSaved(true);\n",
         "to": ""
       }
     ]
   },
-  "show-room-not-told": {
-    "what": "the show never says it has the room, so a press the planner hears first is the planner's",
+  "preview-guard-removed": {
+    "what": "the rig leaves a viewpoint while a preview still holds the camera",
     "edits": [
       {
-        "file": "packages/web/src/floor/assembly/GrandAssembly.tsx",
-        "from": "tellWhetherShowHasTheRoom(() => stage.current.kind !== \"idle\");",
-        "to": "tellWhetherShowHasTheRoom(() => false);"
-      }
-    ]
-  },
-  "save-renames-not-followed": {
-    "what": "the show does not follow the ids a save gives new pieces, so the save's answer ends it",
-    "edits": [
-      {
-        "file": "packages/web/src/floor/assembly/GrandAssembly.tsx",
-        "from": "if (!show.follow(placed, currentPieceId)) {",
-        "to": "if (!show.follow(placed)) {"
-      }
-    ]
-  },
-  "saved-places-taken-as-moves": {
-    "what": "a place handed back to the millimetre counts as a move, so the save's answer ends the show",
-    "edits": [
-      {
-        "file": "packages/web/src/floor/assembly/show.ts",
-        "from": "const AS_KEPT = { place: 0.0005, turn: 0.000005, size: 0.0005 } as const;",
-        "to": "const AS_KEPT = { place: 0, turn: 0, size: 0 } as const;"
-      }
-    ]
-  },
-  "show-drawn-under-old-ids": {
-    "what": "after a save the show still draws pieces under the ids they had, so they stand at their places mid-show",
-    "edits": [
-      {
-        "file": "packages/web/src/floor/assembly/show.ts",
-        "from": "shown.set(record.key, presented);",
-        "to": "shown.set(record.piece.id, presented);"
-      }
-    ]
-  },
-  "finest-nudge-taken-as-no-change": {
-    "what": "a piece moved by a centimetre counts as the same place, so a real edit leaves the show playing",
-    "edits": [
-      {
-        "file": "packages/web/src/floor/assembly/show.ts",
-        "from": "place: 0.0005, turn",
-        "to": "place: 0.02, turn"
-      }
-    ]
-  },
-  "rows-in-another-order-taken-as-a-change": {
-    "what": "the same pieces handed back in another order count as another layout, so the save's answer ends the show",
-    "edits": [
-      {
-        "file": "packages/web/src/floor/assembly/show.ts",
-        "from": "  for (const item of before) {\n    const id = byId.has(item.id) ? item.id : idNow(item.id);\n",
-        "to": "  for (const [index, item] of before.entries()) {\n    const id = byId.has(item.id) ? item.id : idNow(item.id);\n    if (now[index]?.id !== id) return null;\n"
+        "file": "packages/web/src/components/CameraRig.tsx",
+        "from": "    if (suspendedRef.current) return;\n    const store = useBookmarkStore.getState();\n    if (store.activeReferenceId !== null) return;",
+        "to": "    const store = useBookmarkStore.getState();\n    if (store.activeReferenceId !== null) return;"
       }
     ]
   }

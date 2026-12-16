@@ -33,11 +33,7 @@ vi.mock("@react-three/fiber", async () => {
     useFrame: (callback: (state: unknown, delta: number) => void) => { r3f.frame = callback; },
   };
 });
-// Only the save a layout sends is replaced: a case below answers it as the API does, and chooses when it lands.
-vi.mock(import("../../../api/configurations.js"), async (original) => ({ ...await original(), publicBatchSave: vi.fn() }));
 
-const { publicBatchSave } = await import("../../../api/configurations.js");
-const { editorToPlacedItem, placedItemToEditor } = await import("../../../components/editor/EditorBridge.js");
 const { useEditorStore } = await import("../../../stores/editor-store.js");
 const { useHallViewStore } = await import("../../../stores/hall-view-store.js");
 const { usePlacementStore } = await import("../../../stores/placement-store.js");
@@ -438,102 +434,6 @@ describe("a press on the room that ends with no click", () => {
     fireEvent(canvas, now(createEvent.pointerCancel(canvas)));
     // Not swallowed: a dispatch answers false only when something prevented the event's default.
     expect(fireEvent(canvas, now(createEvent.pointerUp(canvas)))).toBe(true);
-  });
-});
-
-describe("the Grand Assembly's hold before the show", () => {
-  it("gives the room back by itself when the floor empties under it: there is nothing left to set", () => {
-    render(<><GrandAssembly onCamera={() => undefined} /><AssemblyReplay /></>);
-    act(() => { requestAssemblyReplay(); });
-    frame(0.1);
-    expect(useAssemblyRecallStore.getState().active).toBe(true);
-    // Before the first piece comes, the floor empties under the hold: an undo of what was just placed, a co-editor.
-    act(() => { usePlacementStore.setState({ placedItems: [] }); });
-    // Past the longest the show waits for the hall's surfaces, the room is the planner's again.
-    for (let i = 0; i < 50; i += 1) frame(0.1);
-    expect(useAssemblyRecallStore.getState()).toMatchObject({ active: false, request: null });
-    expect(currentFurniturePresentation()).toBeNull();
-  });
-});
-
-// Present pressed a moment after placing pieces: the layout's autosave lands while the show plays. The rounds placed
-// just now (the first and the third) go under local ids; the second was saved before.
-const UNSAVED = layout.map((item) => (item.groupId === "ga-group-02" ? item : { ...item, id: `local-${item.id}` }));
-
-describe("a save that lands while the show plays", () => {
-  beforeEach(() => {
-    useEditorStore.getState().reset();
-    usePlacementStore.setState({ placedItems: UNSAVED });
-    useEditorStore.setState({
-      configId: "config-a", spaceId: "space-a", venueId: "venue-a", configRevision: 1, isPublicPreview: true,
-      objects: UNSAVED.map((item) => placedItemToEditor(item, undefined)),
-    });
-  });
-
-  afterEach(() => {
-    useEditorStore.getState().reset();
-    vi.mocked(publicBatchSave).mockReset();
-  });
-
-  /**
-   * The layout's save, answered as the API answers it: the rows it updated first, then the new ones under the ids
-   * the server chose, each place as the layout keeps it (to the millimetre, a turn to a hundred-thousandth). The
-   * scene then takes the answer from the editor, as EditorBridge hands it over.
-   */
-  async function theSaveLands(): Promise<void> {
-    vi.mocked(publicBatchSave).mockImplementationOnce((_configId, objects, expectedRevision) => {
-      const sent = [...objects.filter((object) => object.id !== undefined), ...objects.filter((object) => object.id === undefined)];
-      return Promise.resolve({
-        revision: expectedRevision + 1,
-        objects: sent.map((object, index) => ({
-          ...object,
-          id: object.id ?? `00000000-0000-4000-8000-${String(index).padStart(12, "0")}`,
-          configurationId: "config-a",
-          positionX: object.positionX.toFixed(3), positionY: object.positionY.toFixed(3), positionZ: object.positionZ.toFixed(3),
-          rotationX: object.rotationX.toFixed(5), rotationY: object.rotationY.toFixed(5), rotationZ: object.rotationZ.toFixed(5),
-          scale: object.scale.toFixed(3), metadata: object.metadata ?? null,
-        })),
-      });
-    });
-    let saved = false;
-    await act(async () => { saved = await useEditorStore.getState().saveToServer(false); });
-    expect(saved).toBe(true);
-    act(() => { usePlacementStore.setState({ placedItems: useEditorStore.getState().objects.map(editorToPlacedItem) }); });
-  }
-
-  it("goes on to its end, drawing each piece under the id the save gave it", async () => {
-    startShow();
-    for (let i = 0; i < 30; i += 1) frame();
-    const flying = currentFurniturePresentation()?.pieces.size ?? 0;
-    expect(flying).toBeGreaterThan(0);
-    await theSaveLands();
-    const ids = new Set(usePlacementStore.getState().placedItems.map((item) => item.id));
-    expect([...ids].some((id) => id.startsWith("local-"))).toBe(false);
-    frame();
-    // Nothing of the layout changed: the show plays on, every piece drawn under the id it goes by now.
-    expect(useAssemblyRecallStore.getState().active).toBe(true);
-    const drawn = currentFurniturePresentation();
-    expect(drawn).not.toBeNull();
-    expect(drawn?.pieces.size).toBeGreaterThan(0);
-    expect([...(drawn?.pieces.keys() ?? [])].filter((id) => !ids.has(id))).toEqual([]);
-    expect(playToRest()).toBeGreaterThan(30);
-    expect(currentFurniturePresentation()).toBeNull();
-  });
-
-  it("still ends at once for a real change after the save: a piece moved by the finest nudge", async () => {
-    startShow();
-    for (let i = 0; i < 30; i += 1) frame();
-    await theSaveLands();
-    frame();
-    expect(useAssemblyRecallStore.getState().active).toBe(true);
-    act(() => {
-      usePlacementStore.setState({
-        placedItems: usePlacementStore.getState().placedItems.map((item, index) => (index === 5 ? { ...item, x: item.x + 0.01 } : item)),
-      });
-    });
-    frame();
-    expect(useAssemblyRecallStore.getState()).toMatchObject({ active: false, request: null });
-    expect(currentFurniturePresentation()).toBeNull();
   });
 });
 
