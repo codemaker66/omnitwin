@@ -34,6 +34,7 @@ import { DRAWN_BY_STAND_IN, NOT_MEASURED, ROUND_FOOTPRINT } from "../lib/raycast
 import { FurnitureProxy } from "./FurnitureProxy.js";
 import { InstancedFurnitureLayer } from "./editor/InstancedFurnitureLayer.js";
 import { drawnRotationY } from "./meshes/crafted/crafted-turn.js";
+import { roundDrawnSideFrom } from "./meshes/crafted/crafted-slugs.js";
 import { FurnitureSelectionOutlines } from "./editor/FurnitureSelectionOutlines.js";
 import { TableClothMesh } from "./meshes/TableClothMesh.js";
 import { AnimatedTableCloth } from "./meshes/AnimatedTableCloth.js";
@@ -244,17 +245,25 @@ export function placementViolationIds(
  * tape lands on it as a pick does (lib/measure-pick). The box is a little
  * larger than the piece (selectionBoxArgs: 2.5 cm each side and above), so a
  * tape on a top lands 2.5 cm above it. A round piece's box stands about its
- * circle, and a tape counts it only over the circle (ROUND_FOOTPRINT): a floor
- * click by a round table's rim, inside the box's corner, measures the floor.
+ * circle, and a tape meets it as the cylinder inside it, from the height its
+ * model draws a side (ROUND_FOOTPRINT, roundDrawnSideFrom): a floor click by a
+ * round's rim, inside the box's corner, measures the floor, and a click on a
+ * cloth's skirt measures the skirt.
  */
 const PICK_PROXY_FOR_AN_INSTANCED_PIECE = { [DRAWN_BY_STAND_IN]: true };
-const PICK_PROXY_FOR_AN_INSTANCED_ROUND_PIECE = { [DRAWN_BY_STAND_IN]: true, [ROUND_FOOTPRINT]: true };
 /** Beside its own drawn model the proxy stands in for nothing: the model takes the tape. */
 const PICK_PROXY_BESIDE_ITS_MODEL = {};
 
-function pickProxyUserData(renderModel: boolean, item: Pick<CatalogueItem, "tableShape">): Readonly<Record<string, boolean>> {
+function pickProxyUserData(
+  renderModel: boolean,
+  item: Pick<CatalogueItem, "tableShape" | "slug" | "height">,
+  scale: number,
+): Readonly<Record<string, boolean | number>> {
   if (renderModel) return PICK_PROXY_BESIDE_ITS_MODEL;
-  return item.tableShape === "round" ? PICK_PROXY_FOR_AN_INSTANCED_ROUND_PIECE : PICK_PROXY_FOR_AN_INSTANCED_PIECE;
+  if (item.tableShape !== "round") return PICK_PROXY_FOR_AN_INSTANCED_PIECE;
+  // The proxy's frame is centred half the piece's height above its base.
+  const height = item.height * scale;
+  return { [DRAWN_BY_STAND_IN]: true, [ROUND_FOOTPRINT]: height * (roundDrawnSideFrom(item.slug) - 0.5) };
 }
 
 function selectionBoxArgs(
@@ -690,6 +699,10 @@ const PlacedFurnitureItem = memo(function PlacedFurnitureItem({
     ),
     [catalogueItem, presentationScale],
   );
+  const pickProxyData = useMemo(
+    () => (catalogueItem === undefined ? PICK_PROXY_BESIDE_ITS_MODEL : pickProxyUserData(renderModel, catalogueItem, presentationScale)),
+    [catalogueItem, presentationScale, renderModel],
+  );
 
   if (
     catalogueItem === undefined
@@ -731,7 +744,7 @@ const PlacedFurnitureItem = memo(function PlacedFurnitureItem({
           ]}
           rotation={[0, placed.rotationY, 0]}
           visible={false}
-          userData={pickProxyUserData(renderModel, catalogueItem)}
+          userData={pickProxyData}
         >
           <boxGeometry args={memoizedSelectionArgs} />
           <meshBasicMaterial />

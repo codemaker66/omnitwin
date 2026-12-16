@@ -33,11 +33,12 @@ export const SELECTION_PICK_IGNORED = "selectionPickIgnored";
 export const DRAWN_BY_STAND_IN = "drawnByStandIn";
 
 /**
- * `userData` flag for a round piece's pick proxy (a round table, a poseur).
- * The proxy is a box about the piece's circle, so its corners stand well
- * clear of the piece: the measuring tools take a hit on it only over the
- * circle, as far round it as the box stands round its sides, and pass on to
- * what lies beyond (lib/measure-pick.ts).
+ * `userData` key on a round piece's pick proxy (a round table, a poseur). The
+ * proxy is a box about the piece's circle, so its corners stand well clear of
+ * the piece: the measuring tools meet it as the cylinder inside it, as far
+ * round the circle as the box stands round its sides, from this height (in
+ * the proxy's own frame) up to the box's top, where the model draws its side,
+ * and pass on to what lies beyond (lib/measure-pick.ts).
  */
 export const ROUND_FOOTPRINT = "roundFootprint";
 

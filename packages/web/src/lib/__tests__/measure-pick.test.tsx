@@ -29,7 +29,8 @@ import { usePlacementStore } from "../../stores/placement-store.js";
 import { useMeasurementStore } from "../../stores/measurement-store.js";
 import { PlacedFurniture } from "../../components/PlacedFurniture.js";
 import { MeasurementTool } from "../../components/MeasurementTool.js";
-import { getCatalogueItemBySlug } from "../catalogue.js";
+import { CATALOGUE_ITEMS, getCatalogueItemBySlug } from "../catalogue.js";
+import { hasRoundDrawnSide } from "../../components/meshes/crafted/crafted-slugs.js";
 import { createPlacedItem, type PlacedItem } from "../placement.js";
 
 // ---------------------------------------------------------------------------
@@ -73,7 +74,7 @@ function rayTo(target: Vector3, elevationDeg: number, azimuthDeg: number, distan
 
 function pick(root: Object3D, raycaster: Raycaster): Point3 | null {
   root.updateMatrixWorld(true);
-  return measuredPoint(raycaster.intersectObject(root, true));
+  return measuredPoint(raycaster.intersectObject(root, true), raycaster.ray);
 }
 
 function off(point: Point3 | null, target: Vector3): number {
@@ -328,6 +329,32 @@ describe("Measure on a table in the real planner scene", () => {
     // 0.85 m from the centre, under the 0.94 m the box stands round the rim.
     const top = new Vector3(1.6, 0.785, -1.1);
     expect(off(clickThroughTheScene(top), top)).toBeLessThan(0.005);
+  });
+
+  it("a click on a white-clothed round's skirt measures the skirt, as far out as the box stands", () => {
+    // The cloth falls to the floor all round: the side facing the camera, 0.94 m out from the centre at (1, -0.5),
+    // 0.4 m up. A hit there counts, where it is drawn; it must not fall through to the floor under the table.
+    const clothed = getCatalogueItemBySlug("round-table-6ft-white");
+    if (clothed === undefined) throw new Error("Missing the white-clothed 6ft round");
+    const skirt = new Vector3(1, 0.4, 0.44);
+    expect(off(clickThroughTheScene(skirt, { placed: createPlacedItem(clothed.id, 1, -0.5) }), skirt)).toBeLessThan(0.005);
+  });
+
+  // The bare round draws its side only at its top's edge, the top 3% of its 0.76 m: below lie its legs.
+  it("a click on a bare round's edge band measures the edge", () => {
+    const edge = new Vector3(1, 0.75, 0.44);
+    expect(off(clickThroughTheScene(edge), edge)).toBeLessThan(0.005);
+  });
+
+  it("a click seen under a bare round's top, past its legs, measures the floor there", () => {
+    const underTheTop = clickThroughTheScene(new Vector3(1, 0.3, 0.44));
+    expect(underTheTop?.[1] ?? Number.POSITIVE_INFINITY).toBeCloseTo(0, 6);
+  });
+
+  it("every round piece in the catalogue says how high its model draws its side", () => {
+    const rounds = CATALOGUE_ITEMS.filter((item) => item.tableShape === "round");
+    expect(rounds.length).toBeGreaterThan(0);
+    expect(rounds.filter((item) => !hasRoundDrawnSide(item.slug)).map((item) => item.slug)).toEqual([]);
   });
 
   it("a click on a turned trestle's top by its corner measures the top: its box is its own footprint", () => {
