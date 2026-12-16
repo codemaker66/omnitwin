@@ -606,9 +606,9 @@ export class Planner {
   }
 
   /** Places a piece, as a drop from the catalogue does, and the autosave follows. Its id. */
-  place(asset: string, positionX: number, positionZ = 1): string {
+  place(asset: string, positionX: number, positionZ = 1, positionY = 0): string {
     this.state.bumpHistoryEpoch();
-    this.state.addObject(asset, positionX, 0, positionZ);
+    this.state.addObject(asset, positionX, positionY, positionZ);
     this.page.bridge.scheduleAutoSave(!this.server.guest);
     return this.state.objects.at(-1)?.id ?? "";
   }

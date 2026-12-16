@@ -1,9 +1,11 @@
 import { appendFileSync, mkdirSync } from "node:fs";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import type { PlacedObject } from "../../../api/configurations.js";
 import type { EditorObject } from "../../../stores/editor-store.js";
 import { signedInPlannerDraftKey } from "../../anonymous-planner-draft.js";
 import {
-  CONFIG, Planner, ROUND_TABLE, StandInServer, loadPlannerPage, until, type PlannerModules, type SaveFate,
+  CONFIG, FIRST, Planner, ROUND_TABLE, SECOND, StandInServer, THIRD, loadPlannerPage, storedTable, until,
+  type Commit, type PlannerModules, type SaveFate,
 } from "./stand-in-layout.js";
 
 // ---------------------------------------------------------------------------
@@ -12,20 +14,33 @@ import {
 // Both place, move, dress, take away, undo and redo, their own tables and each
 // other's, on ground of their own or on one grid of spots.
 //
-// The rule, for every session, asked or not: a table is where the last person
-// who touched it left it, once, or gone because someone took it away. "Where
-// they left it" is read from that person's own screen just after their act;
-// "Keep mine" is an act of the chooser's on every table, "Show their version"
-// gives up the chooser's unsaved acts. Now and then another layout takes the id
-// of a table taken away here, so that bringing it back needs a new one.
+// The judge keeps its own record and reads nothing of the planner's to know
+// which table is which or whether two states are one. Every table has a name
+// the generator gives it: its height above the floor in millimetres, set as it
+// is placed, which the planner never changes. Two states are one when the
+// table stands on the same spot with the same centrepiece. What each person
+// did is what their own act changed on their own screen, read so, just after
+// it; "Keep mine" is an act of the chooser's on every table, and "Show their
+// version" gives up the chooser's acts not yet stored.
 //
-// A table only one person acted on is held to that rule, and no table may ever
-// stand twice, whoever acted on it. Two people's acts on one table meet in the
-// product's merge, which takes the later save, not the later act: such a table
-// may end as either of them left it last, whole, and never in a way neither
-// did. Told beside it: the tables whose last act no save ever stored (a
-// colleague's live change can take its place on screen first), and the tables
-// that changed on a person's screen while a question waited for their answer.
+// First rule, for every save stored: each table it places, takes away or
+// changes is one its person had an act on that no save had stored yet when the
+// save was sent, or the save is "Keep mine". Acts are netted per table: one
+// that leaves the table as stored (a step back of an act not yet sent, a step
+// back and forward over one that was) is no act, and an act already stored
+// explains no later save. A table changed by a save whose person did not
+// change it is wrong, whoever agrees with the ending afterwards.
+//
+// Second rule, at the end: a table is where the last person who touched it
+// left it, once, or gone because someone took it away. A table only one person
+// acted on is held to that, and no table may ever stand twice, whoever acted
+// on it. Two people's acts on one table meet in the product's merge, which
+// takes the later save, not the later act: such a table may end as either of
+// them left it last, whole, and never in a way neither did (the first rule
+// still holds every save that made it). Told beside it: the tables whose last
+// act no save ever stored, and the tables that changed on a person's screen
+// while a question waited for their answer. Now and then another layout takes
+// the id of a table taken away here, so that bringing it back needs a new one.
 //
 // No save may name a row twice, by its id and by its identity: the API would
 // take the last entry, and the planner reads every copy before it sends again.
@@ -62,7 +77,11 @@ const SESSIONS = Number(process.env["LAB_SESSIONS"] ?? "40");
  * and one with "Keep mine", and two stood (417); a save named by id and by identity a table taken away and brought back
  * while a colleague changed it (557); two people each brought back a removed table whose id another layout had taken,
  * each page gave the id up for a random one of its own, and two stood (398, 1761, 1882, 2629) or one stood where
- * neither had left it (5284).
+ * neither had left it (5284). Once the planner sends a different number of saves their dice tell other stories, so
+ * these seeds are no longer what guards those moments: named cases in piece-identity.test.ts are ("stands once when
+ * one puts it back with Undo after the other kept their version with it", "stands once when two people each put it
+ * back with Undo", "goes under the next replacement when the first is taken too"), and the rule that no save names a
+ * row twice, over every session.
  */
 const ONCE_WRONG: readonly { readonly seed: number; readonly ground: Ground }[] = [
   { seed: 417, ground: "one grid" }, { seed: 557, ground: "one grid" },
@@ -88,15 +107,226 @@ function seeded(seed: number): () => number {
   };
 }
 
+// --- the judge's own record ----------------------------------------------------------------------------------------
+
+/** How a table stands, as the judge reads it: its spot and its centrepiece. */
+interface Seen {
+  readonly x: number;
+  readonly z: number;
+  readonly centerpiece: string | null;
+}
+
+/** A table's name is its height above the floor in millimetres: one millimetre for each name the generator gives. */
+const HEIGHT_PER_NAME = 0.001;
+
+function nameOf(positionY: number | string): string {
+  return `t${String(Math.round(Number(positionY) / HEIGHT_PER_NAME))}`;
+}
+
+/** The layout's three tables as it opens with them, named t1, t2 and t3. */
+const NAMED_ROWS: readonly PlacedObject[] = [FIRST, SECOND, THIRD]
+  .map((id, index) => ({ ...storedTable(id, index + 1), positionY: (HEIGHT_PER_NAME * (index + 1)).toFixed(3) }));
+
+function seenOnPage(object: EditorObject): Seen {
+  return { x: object.positionX, z: object.positionZ, centerpiece: object.centerpiece ?? null };
+}
+
+function seenStored(row: PlacedObject): Seen {
+  const centerpiece: unknown = row.metadata?.centerpiece;
+  return { x: Number(row.positionX), z: Number(row.positionZ), centerpiece: typeof centerpiece === "string" ? centerpiece : null };
+}
+
+/** The same table, gone for both or standing alike. */
+function sameSeen(one: Seen | null, other: Seen | null): boolean {
+  if (one === null || other === null) return one === other;
+  return Math.abs(one.x - other.x) < 0.001 && Math.abs(one.z - other.z) < 0.001 && one.centerpiece === other.centerpiece;
+}
+
+function seenKey(seen: Seen): string {
+  return `${seen.x.toFixed(3)},${seen.z.toFixed(3)},${seen.centerpiece ?? "-"}`;
+}
+
+/** Each named table, every place it stands (more than one when it stands twice), in one order. */
+function byName<T>(items: readonly T[], height: (item: T) => number | string, seen: (item: T) => Seen): Map<string, Seen[]> {
+  const named = new Map<string, Seen[]>();
+  for (const item of items) {
+    const name = nameOf(height(item));
+    named.set(name, [...(named.get(name) ?? []), seen(item)]);
+  }
+  for (const states of named.values()) states.sort((a, b) => seenKey(a).localeCompare(seenKey(b)));
+  return named;
+}
+
+function pageByName(objects: readonly EditorObject[]): Map<string, Seen[]> {
+  return byName(objects, (object) => object.positionY, seenOnPage);
+}
+
+function storedByName(rows: readonly PlacedObject[]): Map<string, Seen[]> {
+  return byName(rows, (row) => row.positionY, seenStored);
+}
+
+/** Where one table stands; null where none does; undefined where it stands more than once. */
+function single(states: readonly Seen[] | undefined): Seen | null | undefined {
+  if (states === undefined || states.length === 0) return null;
+  return states.length === 1 ? states[0] ?? null : undefined;
+}
+
+function sameStates(one: readonly Seen[], other: readonly Seen[]): boolean {
+  return one.length === other.length && one.every((seen, index) => sameSeen(seen, other[index] ?? null));
+}
+
+/** An act no save has stored yet: how it left the table, and when. */
+interface Unsent {
+  readonly seen: Seen | null;
+  readonly atMs: number;
+}
+
+/** What one save carried as it was sent: its person's acts not yet stored, and whether it is "Keep mine". */
+interface Carried {
+  readonly unsent: ReadonlyMap<string, Unsent>;
+  readonly keepsAll: boolean;
+}
+
+/**
+ * The judge's record: each person's acts no save has stored yet, by table, netted; what each save carried as it was
+ * sent (by person and the revision it was sent against: the latest so far); and every table as last stored. Every
+ * save stored is judged as it is stored, against what it carried.
+ */
+class ActsJudge {
+  readonly unexplained: string[] = [];
+  readonly #server: StandInServer;
+  readonly #people: readonly { readonly userId: string; readonly name: string }[];
+  readonly #say: (line: string) => void;
+  readonly #unsent: Map<string, Unsent>[];
+  readonly #keepsAll: boolean[];
+  readonly #carried = new Map<string, Carried>();
+  /** Saves sent and not yet answered, as they were sent. */
+  readonly #out = new Set<{ readonly person: number; readonly carried: Carried }>();
+  #stored: Map<string, Seen[]>;
+
+  constructor(server: StandInServer, people: readonly { readonly userId: string; readonly name: string }[], say: (line: string) => void) {
+    this.#server = server;
+    this.#people = people;
+    this.#say = say;
+    this.#unsent = people.map(() => new Map<string, Unsent>());
+    this.#keepsAll = people.map(() => false);
+    this.#stored = storedByName(server.rows);
+    const commits = server.commits;
+    const push = commits.push.bind(commits);
+    commits.push = (...added: Commit[]): number => {
+      const length = push(...added);
+      for (const commit of added) this.#judge(commit);
+      return length;
+    };
+  }
+
+  /** The stand-in's fetch, noting what each save carries as it is sent. */
+  readonly fetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+    const href = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+    const path = new URL(href, "http://stand-in.invalid").pathname;
+    if ((init?.method ?? "GET") !== "POST" || !/\/objects\/batch$/u.test(path) || typeof init?.body !== "string") {
+      return this.#server.fetch(input, init);
+    }
+    const token = new Headers(init.headers).get("Authorization")?.replace(/^Bearer /u, "") ?? "";
+    const person = this.#people.findIndex((one) => one.userId === token);
+    const body = JSON.parse(init.body) as { readonly expectedRevision?: unknown };
+    if (person < 0 || typeof body.expectedRevision !== "number") return this.#server.fetch(input, init);
+    const carried: Carried = { unsent: new Map(this.#unsent[person]), keepsAll: this.#keepsAll[person] === true };
+    this.#carried.set(`${String(person)}|${String(body.expectedRevision)}`, carried);
+    const out = { person, carried };
+    this.#out.add(out);
+    try {
+      return await this.#server.fetch(input, init);
+    } finally {
+      this.#out.delete(out);
+    }
+  };
+
+  /** The person's own act: what it changed on their own screen, table by table. */
+  act(person: number, objects: () => readonly EditorObject[], run: () => void): readonly (readonly [string, Seen | null])[] {
+    const before = pageByName(objects());
+    run();
+    const after = pageByName(objects());
+    const changed: [string, Seen | null][] = [];
+    for (const name of new Set([...before.keys(), ...after.keys()])) {
+      const was = before.get(name) ?? [];
+      const now = after.get(name) ?? [];
+      if (sameStates(was, now)) continue;
+      const seen = now[0] ?? null;
+      changed.push([name, seen]);
+      this.#note(person, name, seen);
+    }
+    return changed;
+  }
+
+  /** "Keep mine": the chooser's next save is their act on every table. */
+  keepsAll(person: number): void {
+    this.#keepsAll[person] = true;
+  }
+
+  /** "Show their version": the chooser's acts not yet stored are given up. */
+  givesUp(person: number): void {
+    this.#unsent[person]?.clear();
+    this.#keepsAll[person] = false;
+  }
+
+  /**
+   * An act leaving the table as stored is no act, unless a save of the person's still out carries an act on it (that
+   * save may yet store it, and this act then undoes it).
+   */
+  #note(person: number, name: string, seen: Seen | null): void {
+    const unsent = this.#unsent[person];
+    if (unsent === undefined) return;
+    const stored = single(this.#stored.get(name));
+    const carriedOut = [...this.#out].some((out) => out.person === person && out.carried.unsent.has(name));
+    if (stored !== undefined && sameSeen(seen, stored) && !carriedOut) unsent.delete(name);
+    else unsent.set(name, { seen, atMs: Date.now() });
+  }
+
+  #judge(commit: Commit): void {
+    const person = this.#people.findIndex((one) => one.userId === commit.by);
+    const before = this.#stored;
+    const after = storedByName(commit.rows);
+    this.#stored = after;
+    const carried = this.#carried.get(`${String(person)}|${String(commit.revision - 1)}`);
+    const who = this.#people[person]?.name ?? commit.by;
+    for (const name of new Set([...before.keys(), ...after.keys()])) {
+      const was = before.get(name) ?? [];
+      const now = after.get(name) ?? [];
+      if (sameStates(was, now)) continue;
+      if (carried !== undefined && (carried.keepsAll || carried.unsent.has(name))) continue;
+      const what = now.length === 0 ? "took away" : was.length === 0 ? "placed" : now.length > was.length ? "placed again" : "changed";
+      this.unexplained.push(`${what} ${name} by ${who}`);
+      this.#say(`judge: ${who}'s save ${what} ${name}, which no act of theirs not yet stored did`);
+    }
+    if (carried === undefined || person < 0) return;
+    const unsent = this.#unsent[person];
+    for (const [name, act] of carried.unsent) {
+      const later = unsent?.get(name);
+      if (later === act) {
+        unsent?.delete(name);
+        continue;
+      }
+      // An act made while this save was out, which leaves the table as this save stored it, is no act.
+      const stored = single(after.get(name));
+      if (later !== undefined && stored !== undefined && sameSeen(later.seen, stored)
+        && ![...this.#out].some((out) => out.carried !== carried && out.person === person && out.carried.unsent.has(name))) unsent?.delete(name);
+    }
+    if (carried.keepsAll) this.#keepsAll[person] = false;
+  }
+}
+
+// --- the generated sessions ----------------------------------------------------------------------------------------
+
 /** How one person left a table last, and when: null when they took it away. */
 interface Left {
-  readonly state: EditorObject | null;
+  readonly state: Seen | null;
   readonly atMs: number;
 }
 
 /** What a table is expected to be at the end, and who acted on it. */
 interface Expected {
-  state: EditorObject | null;
+  state: Seen | null;
   readonly actors: Set<number>;
   last: number;
   /** When the last act on it was. */
@@ -117,6 +347,8 @@ interface Outcome {
   readonly refusedIdentities: number;
   /** Rows a save named more than once. */
   readonly namedTwice: number;
+  /** Tables a save placed, took away or changed that its person had no act on not yet stored. */
+  readonly unexplained: readonly string[];
   /** Failures on tables only one person acted on, and every table stored twice, whoever acted on it. */
   readonly own: readonly string[];
   /** Tables both acted on that did not end as the last act left them. */
@@ -134,16 +366,6 @@ interface Outcome {
   readonly sceneMoves: number;
 }
 
-function sameAsLeft(row: EditorObject, left: EditorObject): boolean {
-  return Math.abs(row.positionX - left.positionX) < 0.001 && Math.abs(row.positionZ - left.positionZ) < 0.001
-    && (row.centerpiece ?? null) === (left.centerpiece ?? null) && row.notes === left.notes;
-}
-
-/** The same table, gone for both or standing alike. */
-function alike(one: EditorObject | null, other: EditorObject | null): boolean {
-  return one === null || other === null ? one === other : sameAsLeft(one, other);
-}
-
 async function session(seed: number, ground: Ground): Promise<{ readonly outcome: Outcome; readonly story: readonly string[] }> {
   const random = seeded(seed * 7 + (ground === "one grid" ? 1 : 0));
   const between = (low: number, high: number): number => Math.round(low + random() * (high - low));
@@ -152,6 +374,7 @@ async function session(seed: number, ground: Ground): Promise<{ readonly outcome
   let sceneMoves = 0;
   const server = new StandInServer({
     knowsIdentities: !OLD_API,
+    rows: NAMED_ROWS,
     timing: { commitMs: between(20, 120), answerMs: between(1, 60), announceMs: 0, readMs: between(40, 250) },
   });
   const down = new Set<string>();
@@ -169,7 +392,8 @@ async function session(seed: number, ground: Ground): Promise<{ readonly outcome
     return how;
   };
   server.readFails = (person) => down.has(person);
-  vi.stubGlobal("fetch", server.fetch);
+  const judge = new ActsJudge(server, PEOPLE, say);
+  vi.stubGlobal("fetch", judge.fetch);
   const desks = PEOPLE.map((person, index) => new Planner(pages[index] ?? pages[0] as PlannerModules, person, server));
   for (const desk of desks) desk.open();
   await vi.advanceTimersByTimeAsync(3_000);
@@ -197,149 +421,72 @@ async function session(seed: number, ground: Ground): Promise<{ readonly outcome
   }));
   const changedWhileAsked: string[] = [];
 
-  // Every id a table has gone by (a row's, or a page's own), to the table it is.
+  // Every table by its name: what it is expected to be at the end, and who acted on it.
   const tables = new Map<string, Expected>();
-  const tableOf = new Map<string, string>();
-  const scoped = (person: number, id: string): string => (id.startsWith("local-") ? `${String(person)}:${id}` : id);
-  for (const row of server.rows) {
-    tables.set(row.id, { state: desks[0]?.page.store.placedObjectToEditor(row) ?? null, actors: new Set(), last: -1, atMs: -1, lefts: new Map() });
-    tableOf.set(row.id, row.id);
+  for (const [name, states] of storedByName(server.rows)) {
+    tables.set(name, { state: states[0] ?? null, actors: new Set(), last: -1, atMs: -1, lefts: new Map() });
   }
-  /**
-   * One table known by two names: a colleague acted on its row before its author's page had learned the row's id.
-   * The later act on it stands, and both people have acted on it.
-   */
-  const join = (into: string, from: string): void => {
-    const kept = tables.get(into);
-    const other = tables.get(from);
-    if (into === from || kept === undefined || other === undefined) return;
-    for (const actor of other.actors) kept.actors.add(actor);
-    for (const [actor, left] of other.lefts) {
-      const mine = kept.lefts.get(actor);
-      if (mine === undefined || left.atMs >= mine.atMs) kept.lefts.set(actor, left);
-    }
-    if (other.atMs > kept.atMs) {
-      kept.state = other.state;
-      kept.last = other.last;
-      kept.atMs = other.atMs;
-    }
-    tables.delete(from);
-    for (const [id, table] of [...tableOf]) if (table === from) tableOf.set(id, into);
+  let named = NAMED_ROWS.length;
+  const nextHeight = (): number => {
+    named += 1;
+    return HEIGHT_PER_NAME * named;
   };
-  /**
-   * Follows each id a page has renamed (an answer, an identity found, "Keep mine") to its table, and each identity
-   * its unanswered pieces were sent under, as the work kept on its device says: the row stored under one is that piece.
-   */
-  const learn = (person: number): void => {
+  /** Records what the person's own act did on their own screen. */
+  const act = (person: number, run: () => void): void => {
     const desk = desks[person];
     if (desk === undefined) return;
-    const kept: unknown = JSON.parse(localStorage.getItem(signedInPlannerDraftKey(desk.person.userId, CONFIG)) ?? "null");
-    const pairs = typeof kept === "object" && kept !== null ? (kept as { identities?: unknown }).identities : undefined;
-    const list: readonly unknown[] = Array.isArray(pairs) ? (pairs as unknown[]) : [];
-    for (const pair of list) {
-      if (!Array.isArray(pair)) continue;
-      const [localId, identity] = pair as unknown[];
-      if (typeof localId !== "string" || typeof identity !== "string") continue;
-      const table = tableOf.get(scoped(person, localId));
-      if (table === undefined) continue;
-      const known = tableOf.get(identity);
-      if (known === undefined) tableOf.set(identity, table);
-      else if (known !== table) join(table, known);
-    }
-    for (const id of [...tableOf.keys()]) {
-      if (id.includes(":") && !id.startsWith(`${String(person)}:`)) continue;
-      const table = tableOf.get(id);
-      const raw = id.includes(":") ? id.slice(id.indexOf(":") + 1) : id;
-      const now = desk.page.store.currentPieceId(raw);
-      if (table === undefined || now === raw) continue;
-      const known = tableOf.get(scoped(person, now));
-      if (known === undefined) tableOf.set(scoped(person, now), table);
-      else if (known !== table) join(table, known);
-    }
-  };
-  /** Records what the person's act did on their own screen, the step being undo or redo when named. */
-  const act = (person: number, run: () => void, step?: "undo" | "redo"): void => {
-    const desk = desks[person];
-    if (desk === undefined) return;
-    learn(person);
-    const before = new Map(desk.state.objects.map((object) => [object.id, object]));
-    const entry = step === "undo" ? desk.state.history.past.at(-1) : step === "redo" ? desk.state.history.future.at(-1) : undefined;
-    const coming = (step === "undo" ? entry?.removed : entry?.added)?.map((placed) => placed.object.id) ?? [];
-    run();
-    const after = desk.state.objects;
-    const afterIds = new Set(after.map((object) => object.id));
-    // A row a step brought back under a fresh local id is that row.
-    const fresh = after.filter((object) => !before.has(object.id) && !tableOf.has(scoped(person, object.id)));
-    const healedFrom = coming.filter((id) => !afterIds.has(id));
-    if (fresh.length === 1 && healedFrom.length === 1) {
-      const from = tableOf.get(scoped(person, healedFrom[0] ?? ""));
-      if (from !== undefined) tableOf.set(scoped(person, fresh[0]?.id ?? ""), from);
-    }
-    const touch = (id: string, state: EditorObject | null): void => {
-      let table = tableOf.get(scoped(person, id));
-      if (table === undefined) {
-        table = scoped(person, id);
-        tableOf.set(table, table);
-        tables.set(table, { state: null, actors: new Set(), last: person, atMs: Date.now(), lefts: new Map() });
+    for (const [name, state] of judge.act(person, () => desk.state.objects, run)) {
+      let expected = tables.get(name);
+      if (expected === undefined) {
+        expected = { state: null, actors: new Set(), last: person, atMs: Date.now(), lefts: new Map() };
+        tables.set(name, expected);
       }
-      const expected = tables.get(table);
-      if (expected === undefined) return;
       expected.state = state;
       expected.actors.add(person);
       expected.last = person;
       expected.atMs = Date.now();
       expected.lefts.set(person, { state, atMs: Date.now() });
-    };
-    for (const object of after) {
-      const prior = before.get(object.id);
-      if (prior === undefined || !desk.page.liveDocument.sameObjectState(prior, object)) touch(object.id, object);
     }
-    for (const id of before.keys()) if (!afterIds.has(id)) touch(id, null);
   };
   /** "Keep mine": the chooser's screen is their act on every table; "Show their version" gives up their unsaved acts. */
   const answer = (person: number, keep: boolean): void => {
     const desk = desks[person];
     if (desk === undefined || desk.state.saveConflict === null) return;
     asked = true;
-    learn(person);
     const seen = seenWhenAsked.get(person);
     // Counted once a question: an answer that fails leaves the same question standing.
     seenWhenAsked.delete(person);
     if (seen !== undefined) {
-      const byTable = (objects: readonly EditorObject[]): Map<string, EditorObject> =>
-        new Map(objects.map((object) => [tableOf.get(scoped(person, object.id)) ?? scoped(person, object.id), object]));
-      const then = byTable(seen);
-      const now = byTable(desk.state.objects);
-      for (const table of new Set([...then.keys(), ...now.keys()])) {
-        if (!alike(then.get(table) ?? null, now.get(table) ?? null)) changedWhileAsked.push(table);
+      const then = pageByName(seen);
+      const now = pageByName(desk.state.objects);
+      for (const name of new Set([...then.keys(), ...now.keys()])) {
+        if (!sameStates(then.get(name) ?? [], now.get(name) ?? [])) changedWhileAsked.push(name);
       }
     }
     if (keep) {
-      const mine = new Map<string, EditorObject>();
-      for (const object of desk.state.objects) {
-        const table = tableOf.get(scoped(person, object.id));
-        if (table !== undefined) mine.set(table, object);
-      }
-      for (const [table, expected] of tables) {
-        const state = mine.get(table) ?? null;
+      const mine = pageByName(desk.state.objects);
+      for (const [name, expected] of tables) {
+        const state = single(mine.get(name)) ?? mine.get(name)?.[0] ?? null;
         expected.lefts.set(person, { state, atMs: Date.now() });
-        const same = state === null ? expected.state === null : expected.state !== null && sameAsLeft(state, expected.state);
-        if (same) continue;
+        if (sameSeen(state, expected.state)) continue;
         expected.state = state;
         expected.actors.add(person);
         expected.last = person;
         expected.atMs = Date.now();
       }
       say(`${PEOPLE[person]?.name ?? ""} keeps theirs`);
+      judge.keepsAll(person);
       void desk.state.keepMine(true);
     } else {
-      const stored = new Map(server.rows.map((row) => [tableOf.get(row.id) ?? row.id, desk.page.store.placedObjectToEditor(row)]));
-      for (const [table, expected] of tables) {
-        if (expected.lefts.has(person)) expected.lefts.set(person, { state: stored.get(table) ?? null, atMs: Date.now() });
+      const stored = storedByName(server.rows);
+      for (const [name, expected] of tables) {
+        const state = stored.get(name)?.[0] ?? null;
+        if (expected.lefts.has(person)) expected.lefts.set(person, { state, atMs: Date.now() });
         if (expected.last !== person) continue;
-        expected.state = stored.get(table) ?? null;
+        expected.state = state;
       }
       say(`${PEOPLE[person]?.name ?? ""} takes their version`);
+      judge.givesUp(person);
       void desk.state.showTheirVersion(true);
     }
   };
@@ -354,9 +501,8 @@ async function session(seed: number, ground: Ground): Promise<{ readonly outcome
     // The stand-in refuses a read only while the person's link is down: any other reason is the planner's own fault.
     if (desk.state.error !== PLANNED_READ_FAILURE) console.error(`the layout could not be loaded: ${desk.state.error ?? "no reason given"}`);
     say(`${desk.person.name}'s page could not load the layout, and is reloaded again`);
-    learn(person);
     reopening.add(person);
-    void desk.reopen().finally(() => { reopening.delete(person); learn(person); });
+    void desk.reopen().finally(() => { reopening.delete(person); });
   };
   const steps: { readonly at: number; readonly order: number; readonly run: () => void }[] = [];
   const schedule = (at: number, run: () => void): void => { steps.push({ at, order: steps.length, run }); };
@@ -384,10 +530,11 @@ async function session(seed: number, ground: Ground): Promise<{ readonly outcome
       const spot = free();
       const name = PEOPLE[person]?.name ?? "";
       if (roll < 0.3 && spot !== undefined) {
-        say(`${name} places a table at ${String(spot.x)},${String(spot.z)}`);
-        act(person, () => { desk.place(ROUND_TABLE, spot.x, spot.z); });
+        const height = nextHeight();
+        say(`${name} places ${nameOf(height)} at ${String(spot.x)},${String(spot.z)}`);
+        act(person, () => { desk.place(ROUND_TABLE, spot.x, spot.z, height); });
       } else if (roll < 0.5 && chosen !== undefined && spot !== undefined) {
-        say(`${name} moves ${chosen.id} to ${String(spot.x)},${String(spot.z)}`);
+        say(`${name} moves ${nameOf(chosen.positionY)} (${chosen.id}) to ${String(spot.x)},${String(spot.z)}`);
         // Through the scene when no live drawing is shown: then the scene holds the document's pieces in its order.
         const viaScene = sceneDice() < 0.4 && desk.page.liveStore.useLayoutLiveStore.getState().overlay.size === 0;
         act(person, () => {
@@ -401,27 +548,26 @@ async function session(seed: number, ground: Ground): Promise<{ readonly outcome
           desk.page.bridge.scheduleAutoSave(true);
         });
       } else if (roll < 0.6 && chosen !== undefined) {
-        say(`${name} dresses ${chosen.id}`);
+        say(`${name} dresses ${nameOf(chosen.positionY)} (${chosen.id})`);
         act(person, () => {
           desk.state.bumpHistoryEpoch();
           desk.state.setObjectDressing(chosen.id, { centerpiece: chosen.centerpiece === null ? "Candles" : null });
           desk.page.bridge.scheduleAutoSave(true);
         });
       } else if (roll < 0.72 && chosen !== undefined) {
-        say(`${name} takes ${chosen.id} away`);
+        say(`${name} takes ${nameOf(chosen.positionY)} (${chosen.id}) away`);
         act(person, () => { desk.takeAway(chosen.id); });
       } else if (roll < 0.86) {
         say(`${name} undoes`);
-        act(person, () => { desk.state.undo(); }, "undo");
+        act(person, () => { desk.state.undo(); });
       } else if (roll < 0.97) {
         say(`${name} redoes`);
-        act(person, () => { desk.state.redo(); }, "redo");
+        act(person, () => { desk.state.redo(); });
       } else if (!reloaded && !down.has(desk.person.userId)) {
         reloaded = true;
         say(`${name}'s page reloads`);
-        learn(person);
         reopening.add(person);
-        void desk.reopen().finally(() => { reopening.delete(person); learn(person); });
+        void desk.reopen().finally(() => { reopening.delete(person); });
       }
     };
     let at = between(0, 2_000);
@@ -439,7 +585,6 @@ async function session(seed: number, ground: Ground): Promise<{ readonly outcome
   });
   for (const step of [...steps].sort((a, b) => a.at - b.at || a.order - b.order)) {
     await until(startMs, step.at);
-    desks.forEach((_, person) => { learn(person); });
     othersTakeIds();
     step.run();
   }
@@ -456,60 +601,52 @@ async function session(seed: number, ground: Ground): Promise<{ readonly outcome
     desks.forEach((_, person) => { answer(person, random() < 0.7); });
     for (const [person, desk] of desks.entries()) {
       await until(startMs, from + 12_000 + person * 2_000 + round * 15_000);
-      learn(person);
       void desk.page.bridge.flushAutoSave();
     }
   }
   await until(startMs, from + 90_000);
-  desks.forEach((_, person) => { learn(person); });
 
   // The verdict, table by table.
-  const rowsOf = new Map<string, EditorObject[]>();
+  const rowsOf = storedByName(server.rows);
   let strays = 0;
-  for (const row of server.rows) {
-    const table = tableOf.get(row.id);
-    if (table === undefined) {
-      strays += 1;
-      continue;
-    }
-    rowsOf.set(table, [...(rowsOf.get(table) ?? []), desks[0]?.page.store.placedObjectToEditor(row) ?? ({} as EditorObject)]);
-  }
+  for (const [name, rows] of rowsOf) if (!tables.has(name)) strays += rows.length;
   const own: string[] = [];
   const shared: string[] = [];
   const nobodys: string[] = [];
   const neverSaved: string[] = [];
   /** Whether a save made after this moment stored the table just so. */
-  const storedSo = (table: string, state: EditorObject | null, sinceMs: number): boolean => server.commits.some((commit) => {
+  const storedSo = (name: string, state: Seen | null, sinceMs: number): boolean => server.commits.some((commit) => {
     if (commit.atMs < sinceMs) return false;
-    const row = commit.rows.find((stored) => tableOf.get(stored.id) === table);
-    return alike(row === undefined ? null : desks[0]?.page.store.placedObjectToEditor(row) ?? null, state);
+    const states = storedByName(commit.rows).get(name) ?? [];
+    return states.length <= 1 && sameSeen(states[0] ?? null, state);
   });
-  for (const [table, expected] of tables) {
-    const rows = rowsOf.get(table) ?? [];
+  for (const [name, expected] of tables) {
+    const rows = rowsOf.get(name) ?? [];
     let failure: Failure | null = null;
     if (rows.length > 1) failure = "twice";
     else if (expected.state === null) failure = rows.length > 0 ? "back" : null;
     else if (rows.length === 0) failure = "gone";
-    else if (!sameAsLeft(rows[0] as EditorObject, expected.state)) failure = "elsewhere";
+    else if (!sameSeen(rows[0] ?? null, expected.state)) failure = "elsewhere";
     if (failure === null) continue;
     if (failure === "twice" || expected.actors.size < 2) {
-      own.push(`${failure} ${table}`);
+      own.push(`${failure} ${name}`);
       continue;
     }
-    shared.push(`${failure} ${table}`);
-    if (![...expected.lefts.values()].some((left) => alike(rows[0] ?? null, left.state))) nobodys.push(`${failure} ${table}`);
-    if (!storedSo(table, expected.state, expected.atMs)) neverSaved.push(`${failure} ${table}`);
+    shared.push(`${failure} ${name}`);
+    if (![...expected.lefts.values()].some((left) => sameSeen(rows[0] ?? null, left.state))) nobodys.push(`${failure} ${name}`);
+    if (!storedSo(name, expected.state, expected.atMs)) neverSaved.push(`${failure} ${name}`);
   }
   if (strays > 0) own.push(`stray x${String(strays)}`);
   const outcome: Outcome = {
     seed, ground, asked, reloaded,
     storedUnheard: server.commits.filter((commit) => !commit.heard).length,
     refusedIdentities: server.refusedIdentities.length, namedTwice: server.namedTwice.length,
+    unexplained: [...judge.unexplained],
     own, shared, nobodys, neverSaved, changedWhileAsked, strays,
     unsettled: desks.some((desk) => desk.state.isDirty || desk.state.saveConflict !== null || desk.state.configRevision !== server.revision),
     sceneMoves,
   };
-  say(`verdict ${JSON.stringify({ own, shared, nobodys, neverSaved, changedWhileAsked })}`);
+  say(`verdict ${JSON.stringify({ unexplained: outcome.unexplained, own, shared, nobodys, neverSaved, changedWhileAsked })}`);
   for (const stop of watching) stop();
   for (const desk of desks) desk.close();
   await vi.advanceTimersByTimeAsync(1_000);
@@ -526,30 +663,41 @@ const PLANNED_READ_FAILURE = "Service unavailable";
 /** What the planner says of a save the stand-in refused, cut off or answered for a gateway (the only ways it fails one). */
 const PLANNED_FAILURE = /save failed: (Network error|Service unavailable|Request failed \(HTTP 502\))/u;
 
+/**
+ * Counts every error the planner reports that is not one of the stand-in's planned refusals, and every error thrown
+ * taking a copy in, until stopped.
+ */
+function countUnplanned(): { readonly unplanned: Map<string, number>; readonly stop: () => void } {
+  const unplanned = new Map<string, number>();
+  const restore: (() => void)[] = [];
+  vi.spyOn(console, "error").mockImplementation((...said: readonly unknown[]) => {
+    const line = said.map((one) => (one instanceof Error ? `${one.name}: ${one.message}` : typeof one === "string" ? one : "")).join(" ").trim();
+    if (!PLANNED_FAILURE.test(line)) unplanned.set(line, (unplanned.get(line) ?? 0) + 1);
+  });
+  for (const page of pages) {
+    const { useEditorStore } = page.store;
+    const takeIn = useEditorStore.getState().adoptServerConfiguration;
+    restore.push(() => { useEditorStore.setState({ adoptServerConfiguration: takeIn }); });
+    useEditorStore.setState({
+      adoptServerConfiguration: (config, options) => {
+        try {
+          return takeIn(config, options);
+        } catch (error) {
+          const line = `taking a copy in: ${error instanceof Error ? `${error.name}: ${error.message}` : "not an Error"}`;
+          unplanned.set(line, (unplanned.get(line) ?? 0) + 1);
+          throw error;
+        }
+      },
+    });
+  }
+  return { unplanned, stop: () => { for (const undo of restore) undo(); } };
+}
+
 describe(`two people on one layout while answers are lost, on ${VARIANT}`, () => {
-  it("leaves every table where the last person who touched it left it, once, or gone because someone took it away", async () => {
+  it("stores no change a person did not make, and leaves every table where the last person who touched it left it, once, or gone", async () => {
     vi.useFakeTimers();
     localStorage.clear();
-    const unplanned = new Map<string, number>();
-    vi.spyOn(console, "error").mockImplementation((...said: readonly unknown[]) => {
-      const line = said.map((one) => (one instanceof Error ? `${one.name}: ${one.message}` : typeof one === "string" ? one : "")).join(" ").trim();
-      if (!PLANNED_FAILURE.test(line)) unplanned.set(line, (unplanned.get(line) ?? 0) + 1);
-    });
-    for (const page of pages) {
-      const { useEditorStore } = page.store;
-      const takeIn = useEditorStore.getState().adoptServerConfiguration;
-      useEditorStore.setState({
-        adoptServerConfiguration: (config, options) => {
-          try {
-            return takeIn(config, options);
-          } catch (error) {
-            const line = `taking a copy in: ${error instanceof Error ? `${error.name}: ${error.message}` : "not an Error"}`;
-            unplanned.set(line, (unplanned.get(line) ?? 0) + 1);
-            throw error;
-          }
-        },
-      });
-    }
+    const { unplanned, stop } = countUnplanned();
     const outcomes: Outcome[] = [];
     const stories: string[] = [];
     const besides: string[] = [];
@@ -563,7 +711,7 @@ describe(`two people on one layout while answers are lost, on ${VARIANT}`, () =>
       const { outcome, story } = await session(seed, ground);
       outcomes.push(outcome);
       const told = `${JSON.stringify(outcome)}\n${story.join("\n")}`;
-      if (outcome.own.length + outcome.nobodys.length + outcome.strays + outcome.namedTwice > 0) {
+      if (outcome.unexplained.length + outcome.own.length + outcome.nobodys.length + outcome.strays + outcome.namedTwice > 0) {
         if (stories.length < 40) stories.push(told);
       } else if (outcome.neverSaved.length + outcome.changedWhileAsked.length > 0 && besides.length < 10) besides.push(told);
     }
@@ -574,7 +722,7 @@ describe(`two people on one layout while answers are lost, on ${VARIANT}`, () =>
     const kinds = (list: (outcome: Outcome) => readonly string[]): Record<string, number> => {
       const tally: Record<string, number> = {};
       for (const outcome of outcomes) for (const line of list(outcome)) {
-        const kind = line.split(" ")[0] ?? "";
+        const kind = line.replace(/ (t\d+|x\d+)\b.*$/u, "");
         tally[kind] = (tally[kind] ?? 0) + 1;
       }
       return tally;
@@ -584,6 +732,7 @@ describe(`two people on one layout while answers are lost, on ${VARIANT}`, () =>
       asked: count((one) => one.asked).count, reloaded: count((one) => one.reloaded).count,
       storingUnheard: count((one) => one.storedUnheard > 0).count,
       refusedAnIdentity: count((one) => one.refusedIdentities > 0).count,
+      sessionsWithAnUnexplainedSave: count((one) => one.unexplained.length > 0), unexplainedByKind: kinds((one) => one.unexplained),
       sessionsNamingARowTwice: count((one) => one.namedTwice > 0),
       sessionsFailingOwnTables: count((one) => one.own.length > 0),
       sessionsWithAStray: count((one) => one.strays > 0),
@@ -596,6 +745,7 @@ describe(`two people on one layout while answers are lost, on ${VARIANT}`, () =>
       unsettled: count((one) => one.unsettled).count,
       unplannedFailures: Object.fromEntries([...unplanned].slice(0, 10)),
     };
+    stop();
     process.stdout.write(`${JSON.stringify(summary)}\n`);
     const out = process.env["LAB_OUT"];
     if (out !== undefined) {
@@ -604,12 +754,13 @@ describe(`two people on one layout while answers are lost, on ${VARIANT}`, () =>
       appendFileSync(`${out}/notes/identity-stories-${VARIANT}.txt`, `${[...stories, ...besides].join("\n\n")}\n`);
     }
     expect({
+      unexplained: summary.sessionsWithAnUnexplainedSave.count,
       own: summary.sessionsFailingOwnTables.count, strays: summary.sessionsWithAStray.count,
       nobodys: summary.sessionsEndingAsNobodyLeftIt.count, namedTwice: summary.sessionsNamingARowTwice.count,
       unsettled: summary.unsettled, unplanned: [...unplanned.keys()],
       // At least one session in five moves a table through the scene, in a run long enough to say so.
       sceneMovesEnough: outcomes.length < 50 || summary.sessionsWithASceneMove >= Math.floor(outcomes.length / 5),
-    }).toEqual({ own: 0, strays: 0, nobodys: 0, namedTwice: 0, unsettled: 0, unplanned: [], sceneMovesEnough: true });
+    }).toEqual({ unexplained: 0, own: 0, strays: 0, nobodys: 0, namedTwice: 0, unsettled: 0, unplanned: [], sceneMovesEnough: true });
   }, 2_400_000);
 });
 
@@ -772,4 +923,182 @@ describe("one person holding a table while the other takes it away and puts it b
     expect({ failures, metEnough: met >= Math.ceil(HELD_SESSIONS / 10), sceneEnough: throughScene >= Math.ceil(HELD_SESSIONS / 4) })
       .toEqual({ failures: [], metEnough: true, sceneEnough: true });
   }, 600_000);
+});
+
+// ---------------------------------------------------------------------------
+// Generated sessions of one order of events the sessions above meet only by
+// chance: a colleague is away with work kept on their device, having moved or
+// dressed a table there; the person takes a table away, and while or after its
+// removal is saved (its answer coming or lost) steps back and forward over it
+// two to four times inside one autosave pause, so that no save sends it; now
+// and then another layout takes the table's id; the colleague comes back,
+// reloads, is asked which version to keep, and keeps theirs, which still has
+// that table; afterwards the person now and then steps back once more or moves
+// another table. Judged by the same record as above: no save may place, take
+// away or change a table its person had no act on not yet stored ("Keep mine"
+// is the chooser's act on every table), no table may stand twice, no save may
+// name a row twice, and both pages must end settled. At least half the
+// sessions must meet the order itself: the colleague's kept version stores
+// the table again after the person's removal was stored.
+// ---------------------------------------------------------------------------
+
+const KEPT_SESSIONS = Number(process.env["LAB_KEPT_SESSIONS"] ?? "20");
+
+describe("a colleague away with kept work keeps their version with a table the other had brought back and taken away again", () => {
+  it("stores no change a person did not make, every table once, and both pages settled", async () => {
+    vi.useFakeTimers();
+    const { unplanned, stop } = countUnplanned();
+    const [herePage, therePage] = pages;
+    const [person, colleague] = PEOPLE;
+    if (herePage === undefined || therePage === undefined || person === undefined || colleague === undefined) throw new Error("two pages");
+    const failures: string[] = [];
+    const outcomes: string[] = [];
+    let met = 0;
+    for (let seed = 1; seed <= KEPT_SESSIONS; seed += 1) {
+      localStorage.clear();
+      const random = seeded(seed * 41 + 7);
+      const between = (low: number, high: number): number => Math.round(low + random() * (high - low));
+      const server = new StandInServer({
+        knowsIdentities: !OLD_API,
+        rows: NAMED_ROWS,
+        timing: { commitMs: between(20, 120), answerMs: between(1, 60), announceMs: 0, readMs: between(40, 250) },
+      });
+      let startMs = Date.now();
+      const story: string[] = [];
+      const say = (line: string): void => { story.push(`${((Date.now() - startMs) / 1000).toFixed(2)} s ${line}`); };
+      let away = true;
+      let settling = false;
+      server.fate = (who): SaveFate => {
+        const roll = random();
+        const how: SaveFate = settling ? "answered"
+          : who === colleague.userId && away ? "dropped-before-commit"
+            : roll < 0.6 ? "answered" : roll < 0.8 ? "dropped-after-commit" : "gateway-after-commit";
+        say(`${who} saves on ${String(server.revision)}: ${how}`);
+        return how;
+      };
+      server.readFails = (who) => who === colleague.userId && away;
+      const judge = new ActsJudge(server, PEOPLE, say);
+      vi.stubGlobal("fetch", judge.fetch);
+      server.dropRoom(colleague.userId);
+      const here = new Planner(herePage, person, server);
+      const there = new Planner(therePage, colleague, server);
+      here.open();
+      there.open();
+      await vi.advanceTimersByTimeAsync(3_000);
+      startMs = Date.now();
+      const act = (who: 0 | 1, run: () => void): void => {
+        const desk = who === 0 ? here : there;
+        judge.act(who, () => desk.state.objects, run);
+      };
+      const table = NAMED_ROWS[Math.floor(random() * NAMED_ROWS.length)]?.id ?? FIRST;
+      const another = NAMED_ROWS.find((row) => row.id !== table)?.id ?? SECOND;
+      const name = nameOf(NAMED_ROWS.find((row) => row.id === table)?.positionY ?? 0);
+      // The colleague, away, moves or dresses a table on their device: now and then the very table.
+      let at = between(100, 1_500);
+      await until(startMs, at);
+      const theirs = random() < 0.3 ? table : another;
+      if (random() < 0.5) {
+        say(`the colleague, away, moves ${theirs}`);
+        act(1, () => { there.move(theirs, between(4, 6)); });
+      } else {
+        say(`the colleague, away, dresses ${theirs}`);
+        act(1, () => {
+          there.state.bumpHistoryEpoch();
+          there.state.setObjectDressing(theirs, { centerpiece: "Candles" });
+          there.page.bridge.scheduleAutoSave(true);
+        });
+      }
+      // The person takes the table away; at the autosave's pace its removal goes, its answer coming or lost.
+      at += between(100, 1_000);
+      await until(startMs, at);
+      say(`the person takes ${name} away`);
+      act(0, () => { here.takeAway(table); });
+      at += between(1_500, 4_500);
+      await until(startMs, at);
+      if (random() < 0.4) {
+        server.takenElsewhere.add(table);
+        say(`another layout takes the id ${table}`);
+      }
+      // Back and forward, two to four steps, inside one autosave pause.
+      const strokes = 2 + Math.floor(random() * 3);
+      for (let stroke = 0; stroke < strokes; stroke += 1) {
+        at += between(50, 700);
+        await until(startMs, at);
+        say(`the person ${stroke % 2 === 0 ? "undoes" : "redoes"}`);
+        act(0, () => { if (stroke % 2 === 0) here.state.undo(); else here.state.redo(); });
+      }
+      // The colleague comes back, reloads, is asked which version to keep, and keeps theirs; their room comes back first or after.
+      at += between(200, 2_500);
+      await until(startMs, at);
+      away = false;
+      const roomFirst = random() < 0.5;
+      if (roomFirst) server.restoreRoom(colleague.userId);
+      say("the colleague is back, and reloads");
+      const reopening = there.reopen();
+      at += 600;
+      await until(startMs, at);
+      await reopening;
+      const storedBefore = server.commits.length;
+      if (there.state.saveConflict !== null) {
+        say("the colleague keeps theirs");
+        judge.keepsAll(1);
+        void there.state.keepMine(true);
+      }
+      at += between(1_500, 3_000);
+      await until(startMs, at);
+      if (!roomFirst) server.restoreRoom(colleague.userId);
+      const keptBack = server.commits.slice(storedBefore).some((commit) => commit.by === colleague.userId
+        && commit.rows.some((row) => nameOf(row.positionY) === name));
+      if (keptBack) met += 1;
+      // Afterwards, now and then, the person steps back once more, or moves another table.
+      const after = random();
+      at += between(500, 3_000);
+      await until(startMs, at);
+      if (after < 0.35) {
+        say("the person undoes");
+        act(0, () => { here.state.undo(); });
+      } else if (after < 0.55) {
+        say(`the person moves ${another}`);
+        act(0, () => { here.move(another, 7); });
+      }
+      // Every link healthy; any question kept; the work goes.
+      settling = true;
+      for (let round = 0; round < 3; round += 1) {
+        await until(startMs, at + 6_000 + round * 12_000);
+        for (const [who, desk] of [here, there].entries()) {
+          if (desk.state.saveConflict === null) continue;
+          judge.keepsAll(who);
+          void desk.state.keepMine(true);
+        }
+        await until(startMs, at + 9_000 + round * 12_000);
+        void here.page.bridge.flushAutoSave();
+        void there.page.bridge.flushAutoSave();
+      }
+      await until(startMs, at + 60_000);
+      const twice = [...storedByName(server.rows)].filter(([, states]) => states.length > 1).map(([stored]) => stored);
+      const settled = [here, there].every((desk) => !desk.state.isDirty && desk.state.saveConflict === null && desk.state.configRevision === server.revision);
+      const outcome = {
+        seed, table: name, keptBack, unexplained: [...judge.unexplained], twice, namedTwice: server.namedTwice.length, settled,
+      };
+      outcomes.push(JSON.stringify(outcome));
+      if (outcome.unexplained.length > 0 || twice.length > 0 || outcome.namedTwice > 0 || !settled) {
+        failures.push(`${JSON.stringify(outcome)}\n${story.join("\n")}`);
+      }
+      here.close();
+      there.close();
+      await vi.advanceTimersByTimeAsync(1_000);
+      vi.clearAllTimers();
+    }
+    stop();
+    const out = process.env["LAB_OUT"];
+    if (out !== undefined) {
+      mkdirSync(`${out}/notes`, { recursive: true });
+      appendFileSync(`${out}/notes/kept-sessions-${VARIANT}.jsonl`, outcomes.map((line) => `${line}\n`).join(""));
+      appendFileSync(`${out}/notes/kept-stories-${VARIANT}.txt`, `${failures.slice(0, 40).join("\n\n")}\n`);
+    }
+    process.stdout.write(`${JSON.stringify({ variant: VARIANT, keptSessions: KEPT_SESSIONS, met, failures: failures.length,
+      firstFailing: failures.slice(0, 10).map((failure) => failure.split("\n")[0] ?? "") })}\n`);
+    expect({ failures: failures.length, unplanned: [...unplanned.keys()], metEnough: met >= Math.ceil(KEPT_SESSIONS / 2) })
+      .toEqual({ failures: 0, unplanned: [], metEnough: true });
+  }, 2_400_000);
 });
