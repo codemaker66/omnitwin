@@ -643,6 +643,90 @@ export function combinedNote(theirs: string, mine: string, began: string): strin
   return [theirs.trimEnd(), ...added].filter((part) => part.trim() !== "").join("\n");
 }
 
+// ---------------------------------------------------------------------------
+// The note when someone else changed it too (the owner's decision of 5
+// December 2026: "Show both notes, let them choose"). What the box holds, the
+// two versions shown beside it (Theirs as the booking has it, Mine the
+// person's own, and the note Mine began as) and the choice pressed, through
+// each thing that can happen: typing, one of the three, and a refusal. The
+// promise: nothing the person wrote is lost whichever is pressed; no press
+// and no refusal puts someone else's line in Mine; with both shown and none
+// chosen, Save waits.
+// ---------------------------------------------------------------------------
+
+/** The two versions of a note shown side by side, and the note Mine began as. */
+export interface NoteVersions {
+  readonly theirs: string;
+  readonly mine: string;
+  readonly began: string;
+}
+
+/** One of the three. */
+export type NoteChoice = "theirs" | "mine" | "both";
+
+/** The note box, what is shown beside it, and what was pressed. With both
+ *  versions shown and no choice, or Keep mine, the box is Mine. */
+export interface NoteState {
+  readonly box: string;
+  readonly versions: NoteVersions | null;
+  readonly choice: NoteChoice | null;
+}
+
+/** Writing in the box. It is not a choice; it changes Mine only while the box
+ *  is Mine (nothing pressed yet, or Keep mine), never after Keep theirs or
+ *  Keep both, when the box holds someone else's words too. */
+export function noteTyped(state: NoteState, box: string): NoteState {
+  const boxIsMine = state.choice === null || state.choice === "mine";
+  return { ...state, box, versions: state.versions !== null && boxIsMine ? { ...state.versions, mine: box } : state.versions };
+}
+
+/** Mine, with every line written in the box since that is in none of Theirs,
+ *  Mine or the note Mine began as: nothing written is lost. */
+function mineWithWhatWasWritten(versions: NoteVersions, box: string): string {
+  return combinedNote(versions.mine, box, `${versions.theirs}\n${versions.began}`);
+}
+
+/** One of the three pressed. Both versions stay shown, whichever it is. */
+export function noteChosen(state: NoteState, choice: NoteChoice): NoteState {
+  const versions = state.versions;
+  if (versions === null) return state;
+  const mine = mineWithWhatWasWritten(versions, state.box);
+  const box = choice === "theirs" ? versions.theirs : choice === "mine" ? mine : combinedNote(versions.theirs, mine, versions.began);
+  return { box, versions: { ...versions, mine }, choice };
+}
+
+/** With both versions shown and none chosen, Save waits for one. */
+export function noteSaveWaits(state: Pick<NoteState, "versions" | "choice">): boolean {
+  return state.versions !== null && state.choice === null;
+}
+
+/**
+ * A change refused because someone else changed the booking since: its note
+ * was `shown` here and is `now`. With no versions shown yet, the one rule of
+ * the form: left as shown, the box takes the newer note; changed here and
+ * there, both are shown and the box is Mine. With versions already shown,
+ * Mine stays the person's own (with what was written since), begun where it
+ * began, beside Theirs as it is now, until the two agree. Nothing new for the
+ * note keeps the choice and the box: nobody presses twice for nothing. A
+ * newer Theirs asks again, whatever was pressed, with Mine in the box: the
+ * box never holds someone else's words while nothing is pressed.
+ */
+export function noteRefused(state: NoteState, shown: string, now: string): NoteState {
+  const versions = state.versions;
+  if (versions === null) {
+    const outcome = fieldOnNewerCopy(state.box, shown, now);
+    if (outcome === "takes-newer") return { box: now, versions: null, choice: null };
+    if (outcome === "contested") return { box: state.box, versions: { theirs: now, mine: state.box, began: shown }, choice: null };
+    return { box: state.box, versions: null, choice: null };
+  }
+  const mine = mineWithWhatWasWritten(versions, state.box);
+  // The person's own and the booking's agree: nothing is left to choose.
+  if (sameFormValue(mine, now)) return { box: now, versions: null, choice: null };
+  const next: NoteVersions = { theirs: now, mine, began: versions.began };
+  if (sameFormValue(now, versions.theirs)) return { box: state.box, versions: next, choice: state.choice };
+  return { box: mine, versions: next, choice: null };
+}
+
 /** The calendar entry for a booking as the API now gives it: every field the
  *  booking has, and the board's own words for its owner and event kept only
  *  while they still name the same person and event. */

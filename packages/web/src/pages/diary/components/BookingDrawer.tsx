@@ -47,7 +47,6 @@ function planHref(eventId: string, spaceId: string, rooms: readonly CalendarRoom
 import {
   allowedTransitionTargets,
   changedHoldDetails,
-  combinedNote,
   draftsNoLongerShown,
   entryAsItStands,
   formToConvertPayload,
@@ -58,12 +57,15 @@ import {
   initialDrawerForm,
   initialPromotionForm,
   namedFromBoard,
+  noteChosen,
+  noteRefused,
+  noteSaveWaits,
+  noteTyped,
   promotionDraft,
   promotionPayload,
   promotionSeen,
   rebaseDrawerForm,
   rebasePromotionForm,
-  sameFormValue,
   seenForChange,
   seenForSave,
   standingSeen,
@@ -74,6 +76,8 @@ import {
   type DrawerMode,
   type FieldErrors,
   type HideableField,
+  type NoteChoice,
+  type NoteVersions,
   type PromotionField,
   type PromotionForm,
 } from "../lib/drawer-form.js";
@@ -125,10 +129,9 @@ export interface BookingDrawerProps {
  *  versions the person chooses between. */
 interface ChangedElsewhere {
   readonly fields: readonly DrawerField[];
-  readonly note: { readonly theirs: string; readonly mine: string; readonly began: string } | null;
+  readonly note: NoteVersions | null;
 }
 
-type NoteChoice = "theirs" | "mine" | "both";
 const NOTE_CHOICES: readonly NoteChoice[] = ["theirs", "mine", "both"];
 const NOTE_CHOICE_WORDS: Readonly<Record<NoteChoice, string>> = {
   theirs: BOARD_COPY.seen.keepTheirs,
@@ -492,11 +495,11 @@ export function BookingDrawer(props: BookingDrawerProps): ReactElement {
     });
     if (key === "rank") setOptionChosen(true);
     // Writing in the note box with both versions in view is not a choice (the
-    // owner's words: "let them choose"): until one is pressed, or while the
-    // box holds the person's own, what they write is what Keep mine keeps.
-    if (key === "notes" && typeof value === "string" && (noteChoice === null || noteChoice === "mine")) {
+    // owner's words: "let them choose"); while the box holds the person's own,
+    // what they write is what Keep mine keeps (noteTyped).
+    if (key === "notes" && typeof value === "string") {
       setChangedElsewhere((previous) => (previous === null || previous.note === null
-        ? previous : { ...previous, note: { ...previous.note, mine: value } }));
+        ? previous : { ...previous, note: noteTyped({ box: value, versions: previous.note, choice: noteChoice }, value).versions }));
     }
   }
 
@@ -506,13 +509,11 @@ export function BookingDrawer(props: BookingDrawerProps): ReactElement {
   function chooseNote(choice: NoteChoice): void {
     const note = changedElsewhere?.note;
     if (note === undefined || note === null) return;
-    // Nothing written in the box is lost by a press: every line in it that is
-    // in none of Theirs, Mine or the note it began as joins Mine first.
-    const mine = combinedNote(note.mine, form.notes, `${note.theirs}\n${note.began}`);
-    const notes = choice === "theirs" ? note.theirs : choice === "mine" ? mine : combinedNote(note.theirs, mine, note.began);
+    // Nothing written in the box is lost by a press (noteChosen).
+    const chosen = noteChosen({ box: form.notes, versions: note, choice: noteChoice }, choice);
     setChangedElsewhere((previous) => (previous === null || previous.note === null
-      ? previous : { ...previous, note: { ...previous.note, mine } }));
-    setForm((previous) => ({ ...previous, notes }));
+      ? previous : { ...previous, note: chosen.versions }));
+    setForm((previous) => ({ ...previous, notes: chosen.box }));
     setNoteChoice(choice);
   }
 
@@ -536,25 +537,14 @@ export function BookingDrawer(props: BookingDrawerProps): ReactElement {
     // still differs from the booking as it stands: a refusal that brings
     // nothing new for it never withdraws the choice still to be made.
     const before = changedElsewhereNowRef.current;
-    const kept = before?.note ?? null;
     const beside: DrawerField[] = [...(before?.fields ?? []), ...promotionElsewhereNowRef.current];
-    if (kept !== null) beside.push("notes");
     const rebased = rebaseDrawerForm(draft, was, current, beside);
-    const theirsNow = current.notes ?? "";
-    // The person's own version, and the note it began as: what the box holds,
-    // begun from the note before any choice (or from Theirs once Keep both
-    // made it), unless Keep theirs put theirs in the box; then Mine as it was,
-    // with any line written in the box since that is in none of the three.
-    const choiceNow = noteChoiceNowRef.current;
-    const own = kept === null ? { mine: draft.notes, began: was.notes ?? "" }
-      : choiceNow === "theirs" ? { mine: combinedNote(kept.mine, draft.notes, `${kept.theirs}\n${kept.began}`), began: kept.began }
-        : { mine: draft.notes, began: choiceNow === "both" ? was.notes ?? "" : kept.began };
-    // Two notes already shown stay until that version and the booking's agree,
-    // with Theirs as it stands; a note newly changed on both sides is shown.
-    const note = kept !== null && !sameFormValue(own.mine, theirsNow) ? { theirs: theirsNow, ...own }
-      : rebased.contested.includes("notes") ? { theirs: theirsNow, mine: draft.notes, began: was.notes ?? "" } : null;
-    // A choice made over the same two stands: nobody presses twice for nothing.
-    const keepChoice = note !== null && kept !== null && sameFormValue(theirsNow, kept.theirs);
+    // The note by its own rule (noteRefused): the two versions, once shown,
+    // stay until the person's own and the booking's agree, and the box never
+    // holds someone else's words while nothing is pressed.
+    const noteNow = noteRefused({ box: draft.notes, versions: before?.note ?? null, choice: noteChoiceNowRef.current },
+      was.notes ?? "", current.notes ?? "");
+    const note = noteNow.versions;
     const fields = rebased.contested.filter((field) => field !== "notes");
     // What the person wrote that the booking no longer has (confirmed or
     // ended elsewhere) is never sent: each is said, the latest words kept.
@@ -563,13 +553,13 @@ export function BookingDrawer(props: BookingDrawerProps): ReactElement {
       setNotSaved((previous) => [...previous.filter((line) => !unsent.some((next) => next.field === line.field)), ...unsent]);
     }
     setAsItStands(current);
-    setForm(rebased.form);
+    setForm({ ...rebased.form, notes: noteNow.box });
     setChangedElsewhere({ fields, note });
     setNoteWaitSaid(false);
     // With nothing beside the draft any more, an earlier refusal's "shown
     // beside yours" would be untrue; a save's own refusal says its own.
     if (note === null && fields.length === 0) setSubmitError(null);
-    setNoteChoice(keepChoice ? noteChoiceNowRef.current : null);
+    setNoteChoice(noteNow.choice);
     onChangedElsewhere?.(current);
     return { current, shownBeside: note !== null || fields.length > 0 };
   }
@@ -633,7 +623,7 @@ export function BookingDrawer(props: BookingDrawerProps): ReactElement {
     // Two notes are shown: the save waits until the person presses one of the
     // three, and says so in the group, where focus goes. Writing in the box
     // is not a choice.
-    if (changedElsewhere !== null && changedElsewhere.note !== null && noteChoice === null) {
+    if (changedElsewhere !== null && noteSaveWaits({ versions: changedElsewhere.note, choice: noteChoice })) {
       noteChoiceRef.current?.focus();
       setNoteWaitSaid(true);
       return;

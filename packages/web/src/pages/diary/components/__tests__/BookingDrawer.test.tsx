@@ -1429,13 +1429,15 @@ describe("BookingDrawer — after a refusal, both forms by one rule", () => {
     await waitFor(() => { expect(updateBookingMock).toHaveBeenCalledTimes(2); });
     expect(updateBookingMock.mock.calls[1]?.[1]).toEqual({ notes: "Doors at 18:30\nCake by the south door", seen: { notes: "Doors at 18:30" } });
 
-    // Refused again: the newer note beside the person's, and the save waits once more.
+    // Refused again: the newer note beside the person's own (never the two
+    // put together), their own back in the box, and the save waits once more.
     await waitFor(() => {
       expect(within(screen.getByRole("group", { name: NOTE_VERSIONS })).getByText("Theirs").nextElementSibling?.textContent)
         .toBe("Doors at 18:30\nPiper at 18:45");
     });
     const choice = screen.getByRole("group", { name: NOTE_VERSIONS });
-    expect(within(choice).getByText("Mine").nextElementSibling?.textContent).toBe("Doors at 18:30\nCake by the south door");
+    expect(within(choice).getByText("Mine").nextElementSibling?.textContent).toBe("Doors at 18:00\nCake by the south door");
+    expect(notes.value).toBe("Doors at 18:00\nCake by the south door");
     expect(within(choice).getByRole("button", { name: "Keep both" }).getAttribute("aria-pressed")).toBe("false");
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
     expect(updateBookingMock).toHaveBeenCalledTimes(2);
@@ -1580,6 +1582,32 @@ describe("BookingDrawer — after a refusal, both forms by one rule", () => {
       expect(versions()).toEqual(["Doors at 19:00", MINE]);
       press("Keep both");
       expect(notes.value).toBe("Doors at 19:00\nCake by the south door");
+    });
+
+    it("keeps the person's own as Mine after Keep both, so Keep mine still gives back their own words", async () => {
+      const notes = await refusedTwice("Doors at 18:30", (choice) => {
+        fireEvent.click(within(choice).getByRole("button", { name: "Keep both" }));
+      });
+      expect(versions()).toEqual(["Doors at 18:30", MINE]);
+      expect(notes.value).toBe("Doors at 18:30\nCake by the south door");
+      press("Keep mine");
+      expect(notes.value).toBe(MINE);
+    });
+
+    it("asks again after Keep theirs when theirs has changed, with the person's own in the box, and keeps what they write there as theirs", async () => {
+      const notes = await refusedTwice("Doors at 19:00", (choice) => {
+        fireEvent.click(within(choice).getByRole("button", { name: "Keep theirs" }));
+      });
+      expect(versions()).toEqual(["Doors at 19:00", MINE]);
+      expect(notes.value).toBe(MINE);
+      const group = screen.getByRole("group", { name: NOTE_VERSIONS });
+      expect(within(group).getByRole("button", { name: "Keep theirs" }).getAttribute("aria-pressed")).toBe("false");
+      fireEvent.change(notes, { target: { value: `${MINE}\nFlorist at 17:00` } });
+      expect(versions()).toEqual(["Doors at 19:00", `${MINE}\nFlorist at 17:00`]);
+      fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+      expect(updateBookingMock).toHaveBeenCalledTimes(1);
+      press("Keep both");
+      expect(notes.value).toBe("Doors at 19:00\nCake by the south door\nFlorist at 17:00");
     });
 
     it("keeps a choice made over the same two, so Save then sends what the box holds without asking again", async () => {
