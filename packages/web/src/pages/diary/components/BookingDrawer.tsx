@@ -63,6 +63,7 @@ import {
   promotionSeen,
   rebaseDrawerForm,
   rebasePromotionForm,
+  sameFormValue,
   seenForChange,
   seenForSave,
   standingSeen,
@@ -342,6 +343,10 @@ export function BookingDrawer(props: BookingDrawerProps): ReactElement {
   useEffect(() => {
     changedElsewhereNowRef.current = changedElsewhere;
   }, [changedElsewhere]);
+  const noteChoiceNowRef = useRef(noteChoice);
+  useEffect(() => {
+    noteChoiceNowRef.current = noteChoice;
+  }, [noteChoice]);
   const promotionElsewhereNowRef = useRef(promotionElsewhere);
   useEffect(() => {
     promotionElsewhereNowRef.current = promotionElsewhere;
@@ -531,15 +536,25 @@ export function BookingDrawer(props: BookingDrawerProps): ReactElement {
     // still differs from the booking as it stands: a refusal that brings
     // nothing new for it never withdraws the choice still to be made.
     const before = changedElsewhereNowRef.current;
-    const beside: DrawerField[] = [...(before?.fields ?? []), ...promotionElsewhereNowRef.current];
-    if (before !== null && before.note !== null) beside.push("notes");
-    const rebased = rebaseDrawerForm(draft, was, current, beside);
     const kept = before?.note ?? null;
-    const note = !rebased.contested.includes("notes") ? null
-      : rebased.carried.includes("notes") && kept !== null
-        // Still the same two: theirs as it stands, mine as the person kept it.
-        ? { theirs: current.notes ?? "", mine: kept.mine, began: kept.began }
-        : { theirs: current.notes ?? "", mine: draft.notes, began: was.notes ?? "" };
+    const beside: DrawerField[] = [...(before?.fields ?? []), ...promotionElsewhereNowRef.current];
+    if (kept !== null) beside.push("notes");
+    const rebased = rebaseDrawerForm(draft, was, current, beside);
+    const theirsNow = current.notes ?? "";
+    // The person's own version, and the note it began as: what the box holds,
+    // begun from the note before any choice (or from Theirs once Keep both
+    // made it), unless Keep theirs put theirs in the box; then Mine as it was,
+    // with any line written in the box since that is in none of the three.
+    const choiceNow = noteChoiceNowRef.current;
+    const own = kept === null ? { mine: draft.notes, began: was.notes ?? "" }
+      : choiceNow === "theirs" ? { mine: combinedNote(kept.mine, draft.notes, `${kept.theirs}\n${kept.began}`), began: kept.began }
+        : { mine: draft.notes, began: choiceNow === "both" ? was.notes ?? "" : kept.began };
+    // Two notes already shown stay until that version and the booking's agree,
+    // with Theirs as it stands; a note newly changed on both sides is shown.
+    const note = kept !== null && !sameFormValue(own.mine, theirsNow) ? { theirs: theirsNow, ...own }
+      : rebased.contested.includes("notes") ? { theirs: theirsNow, mine: draft.notes, began: was.notes ?? "" } : null;
+    // A choice made over the same two stands: nobody presses twice for nothing.
+    const keepChoice = note !== null && kept !== null && sameFormValue(theirsNow, kept.theirs);
     const fields = rebased.contested.filter((field) => field !== "notes");
     // What the person wrote that the booking no longer has (confirmed or
     // ended elsewhere) is never sent: each is said, the latest words kept.
@@ -554,7 +569,7 @@ export function BookingDrawer(props: BookingDrawerProps): ReactElement {
     // With nothing beside the draft any more, an earlier refusal's "shown
     // beside yours" would be untrue; a save's own refusal says its own.
     if (note === null && fields.length === 0) setSubmitError(null);
-    setNoteChoice(null);
+    setNoteChoice(keepChoice ? noteChoiceNowRef.current : null);
     onChangedElsewhere?.(current);
     return { current, shownBeside: note !== null || fields.length > 0 };
   }

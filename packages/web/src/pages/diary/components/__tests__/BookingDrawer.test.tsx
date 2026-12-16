@@ -1540,6 +1540,60 @@ describe("BookingDrawer — after a refusal, both forms by one rule", () => {
     expect(within(question()).queryByText("Saved elsewhere: Call on Wednesday")).not.toBeNull();
     expect(within(question()).getByDisplayValue("Call on Monday")).toBeTruthy();
   });
+
+  describe("the two notes through a step refused over a later move", () => {
+    const guild = booking({ kind: "hold", state: "hold", title: "Guild dinner", rank: 1, ownerUserId: OWNER, notes: "Doors at 18:00",
+      decisionAt: "2026-09-30T11:00:00.000Z", nextAction: "Send the menus", nextActionDueAt: "2026-09-20T09:00:00.000Z" });
+    const moved = { updatedAt: "2026-09-16T14:40:00.000Z", startsAt: "2026-09-18T18:00:00.000Z", endsAt: "2026-09-18T23:00:00.000Z" };
+    const MINE = "Doors at 18:00\nCake by the south door";
+    /** The note refused against a colleague's 18:30; then Confirm refused
+     *  against the booking moved an hour on, its note then `later`. */
+    async function refusedTwice(later: string, choose: (choice: HTMLElement) => void): Promise<HTMLTextAreaElement> {
+      updateBookingMock.mockRejectedValueOnce(changedElsewhere(saved(guild, { notes: "Doors at 18:30" }), ["notes"]));
+      transitionBookingMock.mockRejectedValueOnce(changedElsewhere(saved(guild, { ...moved, notes: later }), ["startsAt", "endsAt"]));
+      render(drawerFor(guild));
+      const notes = screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Notes" });
+      fireEvent.change(notes, { target: { value: MINE } });
+      fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+      choose(await screen.findByRole("group", { name: NOTE_VERSIONS }));
+      fireEvent.click(screen.getByRole("button", { name: "Confirm it" }));
+      await screen.findByText("This booking was changed elsewhere at 15:40, so nothing was changed. It now stands as shown above.");
+      return notes;
+    }
+    const versions = (): (string | null)[] => Array.from(screen.queryByRole("group", { name: NOTE_VERSIONS })
+      ?.querySelectorAll(".diary-note-version-text") ?? []).map((version) => version.textContent);
+    const press = (name: string): void => {
+      fireEvent.click(within(screen.getByRole("group", { name: NOTE_VERSIONS })).getByRole("button", { name }));
+    };
+
+    it("keeps both after Keep theirs put theirs in the box, and Keep mine brings the person's own words back", async () => {
+      const notes = await refusedTwice("Doors at 18:30", (choice) => {
+        fireEvent.click(within(choice).getByRole("button", { name: "Keep theirs" }));
+      });
+      expect(versions()).toEqual(["Doors at 18:30", MINE]);
+      press("Keep mine");
+      expect(notes.value).toBe(MINE);
+    });
+
+    it("keeps both from the note the person's own began as when theirs has changed again, so Keep both adds only what the person wrote", async () => {
+      const notes = await refusedTwice("Doors at 19:00", () => undefined);
+      expect(versions()).toEqual(["Doors at 19:00", MINE]);
+      press("Keep both");
+      expect(notes.value).toBe("Doors at 19:00\nCake by the south door");
+    });
+
+    it("keeps a choice made over the same two, so Save then sends what the box holds without asking again", async () => {
+      await refusedTwice("Doors at 18:30", (choice) => {
+        fireEvent.click(within(choice).getByRole("button", { name: "Keep both" }));
+      });
+      updateBookingMock.mockResolvedValueOnce(saved(guild));
+      fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+      await waitFor(() => { expect(updateBookingMock).toHaveBeenCalledTimes(2); });
+      expect(updateBookingMock.mock.calls[1]?.[1]).toEqual({
+        notes: "Doors at 18:30\nCake by the south door", seen: { notes: "Doors at 18:30" },
+      });
+    });
+  });
 });
 
 // ---------------------------------------------------------------------------
