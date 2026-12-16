@@ -100,7 +100,8 @@ export const RIBBON_COPY = {
    *  true: the saved times are not known yet, or the move was not saved. */
   handleNotSaved: "The phases could not be saved.",
   priceLine: (amount: string): string => `${amount} · the venue's current rate for this window`,
-  priceNoSlot: "The venue's price sheet has no slot for this window. Ask the office for a price.",
+  /** What to do comes first: where the foot is short, the note gives way from its end. */
+  priceNoSlot: "Ask the office for a price: the venue's price sheet has no slot for this window.",
   priceSameDayOnly: "A price is shown for same-day windows only.",
   tickOn: "Tick on snap: on",
   tickOff: "Tick on snap: off",
