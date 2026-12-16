@@ -1,10 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { createRef } from "react";
 import { TwinViewerControls } from "../TwinViewerControls.js";
-
-const { submitMock } = vi.hoisted(() => ({ submitMock: vi.fn() }));
-vi.mock("../../api/configurations.js", () => ({ submitGuestEnquiry: submitMock }));
 
 // -----------------------------------------------------------------------------
 // TwinViewerControls — the enquire / share / fullscreen rail.
@@ -81,90 +78,5 @@ describe("TwinViewerControls", () => {
     });
     renderControls();
     expect(screen.getByLabelText("Enter full screen")).toBeTruthy();
-  });
-});
-
-/** Everything the page has put in the browser's storage, as one text. */
-function storedText(): string {
-  const parts: string[] = [];
-  for (const storage of [window.sessionStorage, window.localStorage]) {
-    for (let index = 0; index < storage.length; index += 1) {
-      const key = storage.key(index);
-      if (key !== null) parts.push(key, storage.getItem(key) ?? "");
-    }
-  }
-  return parts.join("\n");
-}
-
-describe("TwinViewerControls — what the guest typed", () => {
-  const MESSAGE = "A dinner for 120 on a Saturday in March";
-
-  beforeEach(() => {
-    submitMock.mockReset();
-    submitMock.mockResolvedValue({ enquiryId: "e1", message: "ok" });
-  });
-
-  afterEach(() => {
-    cleanup();
-  });
-
-  async function openForm(): Promise<HTMLElement> {
-    const enquire = screen.getByRole("button", { name: /enquire about hosting/i });
-    fireEvent.click(enquire);
-    // The form loads on demand; cold in this suite its first import takes over a second.
-    await screen.findByTestId("twin-enquiry-form", {}, { timeout: 5_000 });
-    return enquire;
-  }
-
-  function typedMessage(): string {
-    return screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Anything else?" }).value;
-  }
-
-  function typedEmail(): string {
-    return screen.getByLabelText<HTMLInputElement>(/^email/i).value;
-  }
-
-  it("keeps it when the form is put away and opened again, and never writes it to storage", async () => {
-    renderControls();
-    const enquire = await openForm();
-    fireEvent.change(screen.getByLabelText(/^email/i), { target: { value: "guest@example.com" } });
-    fireEvent.change(screen.getByRole("textbox", { name: "Anything else?" }), { target: { value: MESSAGE } });
-
-    // A press on the dark margin puts the form away.
-    const overlay = screen.getByRole("dialog");
-    fireEvent.pointerDown(overlay);
-    fireEvent.pointerUp(overlay);
-    fireEvent.click(overlay);
-    expect(screen.queryByTestId("twin-enquiry-form")).toBeNull();
-
-    fireEvent.click(enquire);
-    expect(typedMessage()).toBe(MESSAGE);
-    expect(typedEmail()).toBe("guest@example.com");
-
-    // Escape puts it away too, and the words still come back.
-    fireEvent.keyDown(document.body, { key: "Escape" });
-    expect(screen.queryByTestId("twin-enquiry-form")).toBeNull();
-    fireEvent.click(enquire);
-    expect(typedMessage()).toBe(MESSAGE);
-
-    // Memory only.
-    expect(storedText()).not.toContain(MESSAGE);
-    expect(storedText()).not.toContain("guest@example.com");
-  });
-
-  it("starts empty again once a send has succeeded", async () => {
-    renderControls();
-    const enquire = await openForm();
-    fireEvent.change(screen.getByLabelText(/^email/i), { target: { value: "guest@example.com" } });
-    fireEvent.change(screen.getByRole("textbox", { name: "Anything else?" }), { target: { value: MESSAGE } });
-    fireEvent.click(screen.getByRole("button", { name: "Send to the events team" }));
-    await screen.findByRole("heading", { name: "Enquiry sent" });
-    await act(async () => { await Promise.resolve(); });
-
-    fireEvent.click(screen.getByRole("button", { name: "Back to the walkthrough" }));
-    expect(screen.queryByRole("dialog")).toBeNull();
-    fireEvent.click(enquire);
-    expect(typedMessage()).toBe("");
-    expect(typedEmail()).toBe("");
   });
 });

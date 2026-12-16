@@ -231,10 +231,17 @@ export function isReplayStatusTerminal(status: number): boolean {
  *   - network error         → keep (we'll retry when back online)
  *   - terminal 4xx          → ack (drop the poison op; it can never land)
  *   - 401 (session ended)   → keep (it lands under whoever signs in next)
+ *   - 403 (not this person) → keep: a tablet goes round, and someone who may
+ *     read the sheet but not tick it (who drew the layout, and is not of the
+ *     venue's floor) signing in says nothing of the last hallkeeper's tick,
+ *     which waits for someone who may send it. A live tap refused 403 is still taken back at once
+ *     (isReplayStatusTerminal). The drain sends no more of that sheet's
+ *     ticks for them, goes on to the other sheets, and an open sheet tries
+ *     again on its QUEUE_RETRY_MS beat, as for 401.
  *   - retriable 5xx/408/429  → keep
  */
 export function resolveReplayDisposition(result: ReplayResult): ReplayDisposition {
   if (result.ok) return "ack";
-  if (result.status === null) return "keep";
+  if (result.status === null || result.status === 403) return "keep";
   return isReplayStatusTerminal(result.status) ? "ack" : "keep";
 }
