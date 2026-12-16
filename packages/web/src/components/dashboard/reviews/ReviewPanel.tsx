@@ -43,6 +43,9 @@ export interface ReviewContextState {
 export type SnapshotState =
   | { readonly status: "loading" }
   | { readonly status: "ready"; readonly snapshot: ConfigurationSheetSnapshot }
+  /** Read, but its plan does not fit the sheet this desk draws (an older or
+   *  newer shape): the version is known, and a decision names it. */
+  | { readonly status: "unshown"; readonly id: string; readonly version: number }
   | { readonly status: "none" }
   | { readonly status: "error" };
 
@@ -303,9 +306,10 @@ function NextStep(props: ReviewPanelProps): ReactElement {
   }
 
   // A decision names the version shown, so it waits while that version is
-  // read or could not be read: the reviewer decides only on a plan they can
-  // see, and the API never decides on one they did not. A layout with no
-  // submitted version on record is decided as before, naming none.
+  // read or could not be read: the reviewer decides only on a version they
+  // know, and the API never decides on one they did not. A version read whose
+  // plan cannot be drawn here is known, and named. A layout with no submitted
+  // version on record is decided as before, naming none.
   const planUnknown = props.snapshot.status === "loading" || props.snapshot.status === "error";
   const planHold = planUnknown && (
     props.snapshot.status === "loading"
@@ -568,6 +572,11 @@ function SubmittedPlan({ entry, snapshot, onRetry }: {
         </div>
       )}
       {snapshot.status === "ready" && <PlanFacts entry={entry} snapshot={snapshot.snapshot} />}
+      {snapshot.status === "unshown" && (
+        <p className="enq-next__hint" data-testid="review-plan-unshown">
+          {`Version ${snapshot.version.toLocaleString("en-GB")} cannot be shown here: open the layout to look it over.`}
+        </p>
+      )}
       <div className="enq-actions rev-tools">
         <a className="enq-quiet" href={`/plan/${entry.id}`} target="_blank" rel="noreferrer">
           Open the layout <ArrowUpRight size={16} aria-hidden="true" />

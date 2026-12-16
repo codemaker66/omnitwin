@@ -892,6 +892,22 @@ describe("a decision waits for the version it is made on", () => {
     expect(mocks.rejectLayout).toHaveBeenCalledTimes(2);
   });
 
+  it("keeps the decisions open on a version read whose plan cannot be shown here, and names it", async () => {
+    // The stored plan no longer fits the sheet this desk draws: reading it again would fail the same way.
+    const unshown: SnapshotEnvelope = { ...snapshotEnvelope(), payload: { drawnBy: "an older sheet" } };
+    mocks.getLatestSnapshot.mockResolvedValue(unshown);
+    render(<ReviewsView />);
+    await openReview();
+    expect((await screen.findByTestId("review-plan-unshown")).textContent)
+      .toBe("Version 2 cannot be shown here: open the layout to look it over.");
+    expect(screen.getByRole("link", { name: "Open the layout (opens in a new tab)" })).toBeDefined();
+    expect(screen.queryByTestId("review-plan-hold")).toBeNull();
+    await waitFor(() => { expect(decision("Approve…").disabled).toBe(false); });
+    fireEvent.click(decision("Approve…"));
+    fireEvent.click(screen.getByRole("button", { name: "Approve and email" }));
+    await waitFor(() => { expect(mocks.approveLayout).toHaveBeenCalledWith(CONFIG_ID, undefined, undefined, unshown.id); });
+  });
+
   it("decides a layout with no submitted version on record as before, naming none", async () => {
     mocks.getLatestSnapshot.mockRejectedValue(new ApiError(404, "No snapshot", "NOT_FOUND"));
     render(<ReviewsView />);
