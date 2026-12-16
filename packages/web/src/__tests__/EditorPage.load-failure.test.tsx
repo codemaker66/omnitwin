@@ -764,6 +764,21 @@ describe("a plan that will not open (T-837)", () => {
     });
   });
 
+  describe("a plan whose reload failed, once another plan has opened in its place", () => {
+    it("opens as a planner when it is read again, with no word of the reload that failed", async () => {
+      const router = await clashThenFailTheReload();
+      configApi.getPublicConfig.mockImplementation((id: string) => Promise.resolve(plan(id)));
+      await act(async () => { await router.navigate("/plan/plan-1"); });
+      await plannerOpenOn("plan-1");
+      expect(useEditorStore.getState().failedReload).toBeNull();
+
+      await act(async () => { await router.navigate(-1); });
+
+      await plannerOpenOn("plan-open");
+      expect(screen.queryByRole("heading", { name: /This plan would not/u })).toBeNull();
+    });
+  });
+
   describe("the screen taken away from elsewhere while the keyboard is on it", () => {
     it("gives its heading the keyboard when a sign-in has the plan read again and that read fails too", async () => {
       await openThenFailTheReload();
