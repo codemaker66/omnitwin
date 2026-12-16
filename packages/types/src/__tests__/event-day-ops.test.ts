@@ -220,7 +220,7 @@ describe("event-day ops contracts", () => {
       expect(EventDaySafeTextSchema.safeParse(`Note: ${phrase}.`).success).toBe(false);
       expect(EventDaySafeTextSchema.safeParse(`Note: ${phrase.toUpperCase()}.`).success).toBe(false);
       expect(/[ -]/u.test(phrase)).toBe(true);
-      expect(EventDaySafeTextSchema.safeParse(`Note: ${phrase.replace(/ /gu, " ").replace(/-/gu, "‑")}.`).success).toBe(true);
+      expect(EventDaySafeTextSchema.safeParse(`Note: ${phrase.replace(/ /gu, "\u00a0").replace(/-/gu, "\u2011")}.`).success).toBe(true);
     }
   });
 

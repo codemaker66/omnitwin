@@ -85,8 +85,8 @@ describe("staff's own words held together", () => {
   });
 
   it("holds only the phrases, and leaves every other word, space and hyphen as it was", () => {
-    expect(heldTogether("Drapes fire approved, side-door open, see below.")).toBe("Drapes fire approved, side-door open, see below.");
-    expect(heldTogether("Survey-grade scan of the side-room")).toBe("Survey‑grade scan of the side-room");
+    expect(heldTogether("Drapes fire approved, side-door open, see below.")).toBe("Drapes fire\u00a0approved, side-door open, see below.");
+    expect(heldTogether("Survey-grade scan of the side-room")).toBe("Survey\u2011grade scan of the side-room");
     expect(heldTogether("Use the north stair.")).toBe("Use the north stair.");
   });
 

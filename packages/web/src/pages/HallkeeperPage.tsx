@@ -819,7 +819,9 @@ export function HallkeeperPage(): React.ReactElement {
   // queued on a 5xx or a blip never sees an "online" event, so the timer is
   // what sends it; a try that finds no connection fails at once and costs
   // nothing. A reader who may not tick sends nothing: the server would refuse
-  // the venue team's queued ticks in their name, and a refused tick is dropped.
+  // the venue team's queued ticks in their name (403), which then wait for
+  // someone who may send them (resolveReplayDisposition), so each try would
+  // only spend requests.
   useEffect(() => {
     if (configId === undefined || checksReadOnly) return;
     drainQueue();
