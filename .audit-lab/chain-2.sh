@@ -1,19 +1,25 @@
 #!/usr/bin/env bash
-# "Show the other version" as the connection drops. The named cases of the question and the slate; the generated
-# sessions of two people on one layout, who now press it over a link that is down too, on this head and with today's
-# rule put back (the question let go before the other version is read); a fault the slate's case must see; then the
-# second half of the web suite.
+# Waiting for a connection, with the Neon driver over a WebSocket against the job's PostgreSQL: the same client suite,
+# the refused-BEGIN suite and model beside it unchanged, and the model of every order of a login, a holder letting go, a
+# limit passing and the pool closing, on both pools and both builds. Then each rule taken out alone.
+# Clean: every step without a fault exits 0; every step with one exits 1, on the line named in the message.
 set -u
 . .audit-lab/lib.sh
-S=src
-CHOICE=$S/stores/__tests__/editor-store-conflict-choice.test.ts
-SLATE_WORDS=$S/lib/__tests__/slate-save-state.test.ts
-SESSIONS=$S/lib/layout-live/__tests__/piece-identity-sessions.test.ts
-lab_step their-version-named - packages/web npx vitest run $CHOICE $SLATE_WORDS $S/components/planner-chrome/__tests__/slate.test.tsx $S/components/editor/cockpit/__tests__/ReferenceRoomHeader.test.tsx $S/__tests__/save-error-toast-timeline.test.tsx
-lab_step identity-sessions-this-head - packages/web env LAB_VARIANT=this-head LAB_SESSIONS=300 timeout 1500 npx vitest run "$SESSIONS"
-lab_note "today's rule put back (the question and the device's copy go first): the named case and the sessions must fail"
-lab_step their-version-let-go-named their-version-let-go-before-it-is-read packages/web npx vitest run $CHOICE
-lab_step identity-sessions-let-go their-version-let-go-before-it-is-read packages/web env LAB_VARIANT=let-go LAB_SESSIONS=300 timeout 1500 npx vitest run "$SESSIONS"
-lab_step failed-answer-unsaid a-failed-answer-is-not-said packages/web npx vitest run $SLATE_WORDS
-lab_note "the whole web suite, second half"
-lab_step web-suite-second-half - packages/web npx vitest run --shard=2/2
+. .audit-lab/shared.sh
+lab_step client-database - . bash .audit-lab/client-db.sh
+lab_note "the change: every step exits 0"
+lab_step neon-suite - packages/api npx vitest run --reporter=verbose "$NEON_SUITE"
+lab_step model - packages/api npx vitest run --reporter=verbose "$MODEL"
+lab_step refused-begin-neon-suite - packages/api npx vitest run --reporter=verbose "$BEGIN_NEON"
+lab_step refused-begin-model - packages/api npx vitest run --reporter=verbose "$BEGIN_MODEL"
+lab_note "each rule taken out alone: every step exits 1"
+lab_step neon-suite-limit-never-passes limit-never-passes packages/api npx vitest run --reporter=verbose "$NEON_SUITE" -t "ten connections held: one request"
+lab_step neon-suite-late-connection-kept late-connection-kept packages/api npx vitest run --reporter=verbose "$NEON_SUITE" -t "ten connections held: one request"
+lab_step neon-suite-health-checks-queue-each health-checks-queue-each packages/api npx vitest run --reporter=verbose "$NEON_SUITE" -t "a health check while ten"
+lab_step neon-suite-health-select-kept-open health-select-kept-open packages/api npx vitest run --reporter=verbose "$NEON_SUITE" -t "a health check whose SELECT 1"
+lab_step model-late-connection-kept late-connection-kept packages/api npx vitest run --reporter=verbose "$MODEL"
+lab_step model-refused-caller-answered-again refused-caller-answered-again packages/api npx vitest run --reporter=verbose "$MODEL"
+lab_step model-late-connection-released-twice late-connection-released-twice packages/api npx vitest run --reporter=verbose "$MODEL"
+lab_step model-episode-never-ends episode-never-ends packages/api npx vitest run --reporter=verbose "$MODEL"
+lab_note "the checkout is back: exits 0"
+lab_step model-after-the-faults - packages/api npx vitest run "$MODEL"
