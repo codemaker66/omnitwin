@@ -5,9 +5,9 @@ sign, certify, or publish a runtime asset.
 
 ## Source boundary
 
-- Source directory was inspected read-only: `F:\E57`.
+- Source directory was inspected read-only: the `E57` folder on the capture drive.
 - The directory contained 9,364 files in 64 directories (83.435 GiB total).
-- Staging must remain outside `F:\E57`; source files must never be renamed,
+- Staging must remain outside the `E57` folder on the capture drive; source files must never be renamed,
   rewritten, or timestamp-normalised in place.
 
 ## Primary source
@@ -92,7 +92,7 @@ than overwrite the staged file.
 ## Executed stage
 
 The factory completed a real non-destructive stage at
-`F:\VenviewerCaptureStaging\trades-hall-2026-07-10`:
+`VenviewerCaptureStaging\trades-hall-2026-07-10` on the capture drive:
 
 - 156 selected files: one primary E57 and 155 vendor-control files;
 - 22,277,494,876 staged payload bytes;

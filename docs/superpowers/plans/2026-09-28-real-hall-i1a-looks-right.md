@@ -6,26 +6,26 @@
 
 **Architecture:** Five contained changes on the existing native renderer (three 0.186 WebGPURenderer + the pnpm-patched first-party `GaussianSplat`). (1) One access function decides where splats run; preview builds join development. (2) The patched addon gains an `antialias` option and the splat host passes `false`, because every native loader already refuses (or after this plan refuses) anti-aliased sources. (3) Canvases showing a captured room use no tone mapping. (4) Device classification learns the form factor, so iPhones and Android phones leave the desktop tier. (5) A floor-skin package (photographic texture tiers, a 5 cm height grid and a floor-slab mask, built offline from the 28 September research) is drawn as an opaque mesh under the same transform as the splats, and the splat host hides the floor-slab splats with a per-splat mask test in the existing opacity node. Spec: `docs/superpowers/specs/2026-09-28-the-real-hall-design.md` (§3.2 A-lite, §3.4, §3.6, §3.7, §4 I1). Exact display-space splat blending (spec §3.2) is the follow-on plan I1b; this plan measured the gap first (see "Evidence this plan relies on").
 
-**Tech Stack:** React 18.3 + @react-three/fiber 8.18, three 0.186 (WebGPURenderer, TSL, pnpm patch), Zod, Vitest 4 + happy-dom, pnpm 9.15.4, Node 22.18, Python 3.13 (`C:/Python313/python.exe`, numpy, OpenCV, Pillow) for the offline floor-skin builder, Playwright (the existing drag-budget harness) for browser evidence.
+**Tech Stack:** React 18.3 + @react-three/fiber 8.18, three 0.186 (WebGPURenderer, TSL, pnpm patch), Zod, Vitest 4 + happy-dom, pnpm 9.15.4, Node 22.18, Python 3.13 (the local install, with numpy, OpenCV, Pillow) for the offline floor-skin builder, Playwright (the existing drag-budget harness) for browser evidence.
 
 ## Global Constraints
 
-- Work only in the worktree `D:/claude/real-hall/repo`, branch `claude/real-hall` (based on origin/master `5d06a9c9`). Never edit `C:/Users/blake/omnitwin2` (the shared, dirty checkout) or any other worktree.
+- Work only in the separate worktree `repo` (written `<real-hall worktree>` in the commands below; its parent folder is written `<real-hall scratch>`, for scratch files and evidence), branch `claude/real-hall` (based on origin/master `5d06a9c9`). Never edit the shared, dirty checkout or any other worktree.
 - Commit with explicit pathspecs only; inspect `git diff --cached --stat` before each commit; every message ends with a blank line and `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`.
 - Founder hold (19 September 2026) as amended by Blake on 28 September 2026: splats run in development and on preview deployments; production builds (venviewer.com) never show them. No query, saved state or role may override this.
 - TypeScript strict: no `any`, no `as unknown as`, no `console` in `src`, `import type` for types, `noUncheckedIndexedAccess` respected.
 - Tests: `pnpm --filter @omnitwin/web exec vitest run <path relative to packages/web>`, always in the foreground.
 - All visible loading and working states use `packages/web/src/components/shared/Activity.tsx`; this plan adds none.
-- Build-PC GPU rule (two power losses on 28 September under concurrent GPU load): one GPU-heavy job at a time; browser renders hold `D:/claude/visual-firstprinciples-20260928/gpu.lock` (JSON `{"owner":"<name>","since":"<ISO>"}`, deleted afterwards); render on demand, never a spinning animation loop.
-- Bulk and generated output goes under `D:/claude/`; staged room assets live under `D:/claude/splats/trades-hall/<room>/` (served in development by `SPLAT_STAGING_ROOT`; preview builds read the public R2 bucket directly, because since the 19 September hold every deployment redirects `/splats/*` to `/work-in-progress` — see Task 1b).
-- Source captures on `F:` are read-only; research inputs under `D:/claude/visual-firstprinciples-20260928/` are read-only inputs to this plan.
+- Build-PC GPU rule (two power losses on 28 September under concurrent GPU load): one GPU-heavy job at a time; browser renders hold `gpu.lock` in the research folder (written `<research folder>` below, the local `visual-firstprinciples-20260928` folder; JSON `{"owner":"<name>","since":"<ISO>"}`, deleted afterwards); render on demand, never a spinning animation loop.
+- Bulk and generated output goes in a local folder outside the repository; staged room assets live under `<splat staging folder>/trades-hall/<room>/` (the folder `SPLAT_STAGING_ROOT` points at in development; preview builds read the public R2 bucket directly, because since the 19 September hold every deployment redirects `/splats/*` to `/work-in-progress` — see Task 1b).
+- Source captures on `F:` are read-only; research inputs under `<research folder>/` are read-only inputs to this plan.
 - Floor-skin tiers by device tier: high 4096², medium 2048², low and poster 1024² per tile, two tiles per room floor (2.59 / 5.18 / 10.35 mm per texel). WebP with alpha for I1a; KTX2 arrives with I2.
 - Slab removal band: splat centres from 0.15 m below to 0.12 m above the floor plane, inside the floor outline inset about 9 cm from walls and fixtures.
 - Floor colour: default `photo` (the photographs as they are); `matched` multiplies by the measured splat/photo floor ratio `[0.708582, 0.575199, 0.62761]` (linear RGB). Blake chooses on the preview (`?floor=matched` in development and preview builds).
 
 ## Evidence this plan relies on (measured 28 September 2026)
 
-- Render proof in the product renderer (`D:/claude/visual-firstprinciples-20260928/render-proof/`): control match 53–63 dB; the photographic floor registers to the splats within 1–2 mm; a floor-slab cull between −0.15 m and +0.12 m left no haze above the floor.
+- Render proof in the product renderer (`<research folder>/render-proof/`): control match 53–63 dB; the photographic floor registers to the splats within 1–2 mm; a floor-slab cull between −0.15 m and +0.12 m left no haze above the floor.
 - Linear-light blending without the film curve (variant `H1L`) against display-space blending (`H1`): 32.5–34.2 dB on six views (plan view 25.1 dB), mean absolute difference 2.4–4.7 levels, concentrated on edges; today's view scores 23.0–25.8 dB against the same reference. I1a takes the H1L gain now; I1b closes the rest.
 - Floor colour ratio splat/photo (Arm A), linear RGB: `[0.708582, 0.575199, 0.62761]` (`render-proof/assets/ibl/gain.json`).
 
@@ -66,21 +66,21 @@
 - [ ] **Step 1: Install dependencies in the worktree**
 
 ```bash
-cd D:/claude/real-hall/repo && pnpm install --frozen-lockfile
+cd <real-hall worktree> && pnpm install --frozen-lockfile
 ```
 Expected: completes without errors; the store is on D: (pnpm picks a store on the project's drive).
 
 - [ ] **Step 2: Build shared types (the web typecheck needs their declarations)**
 
 ```bash
-cd D:/claude/real-hall/repo && pnpm --filter @omnitwin/types build
+cd <real-hall worktree> && pnpm --filter @omnitwin/types build
 ```
 Expected: exit 0.
 
 - [ ] **Step 3: Record the baseline of every test file this plan touches**
 
 ```bash
-cd D:/claude/real-hall/repo && pnpm --filter @omnitwin/web exec vitest run src/__tests__/splat-access.test.tsx src/lib/__tests__/native-splat-scene.test.ts src/lib/__tests__/native-splat-spz.test.ts 2>&1 | tail -8
+cd <real-hall worktree> && pnpm --filter @omnitwin/web exec vitest run src/__tests__/splat-access.test.tsx src/lib/__tests__/native-splat-scene.test.ts src/lib/__tests__/native-splat-spz.test.ts 2>&1 | tail -8
 ```
 Expected: all pass. Any failure: stop, the base is broken.
 
@@ -166,7 +166,7 @@ Expected: PASS, including every existing "production Gaussian splat hold" case.
 - [ ] **Step 5: Commit**
 
 ```bash
-cd D:/claude/real-hall/repo && git add packages/web/src/lib/splat-access.ts packages/web/src/vite-env.d.ts packages/web/vite.config.ts packages/web/src/__tests__/splat-access.test.tsx && git diff --cached --stat && git commit -m "feat(web): preview deployments may open splats; production keeps the hold (T-639)
+cd <real-hall worktree> && git add packages/web/src/lib/splat-access.ts packages/web/src/vite-env.d.ts packages/web/vite.config.ts packages/web/src/__tests__/splat-access.test.tsx && git diff --cached --stat && git commit -m "feat(web): preview deployments may open splats; production keeps the hold (T-639)
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 ```
@@ -247,13 +247,13 @@ Expected: FAIL — the addon lacks the option, the host passes nothing (`[undefi
 - [ ] **Step 5: Regenerate the three patch with the option**
 
 ```bash
-cd D:/claude/real-hall/repo && pnpm patch three@0.186.0 --edit-dir D:/claude/real-hall/three-edit
+cd <real-hall worktree> && pnpm patch three@0.186.0 --edit-dir <real-hall scratch>/three-edit
 ```
-Then create `D:/claude/real-hall/apply-antialias.mjs`:
+Then create `<real-hall scratch>/apply-antialias.mjs`:
 
 ```js
 import { readFileSync, writeFileSync } from "node:fs";
-const file = "D:/claude/real-hall/three-edit/examples/jsm/objects/GaussianSplat.js";
+const file = "<real-hall scratch>/three-edit/examples/jsm/objects/GaussianSplat.js";
 let code = readFileSync(file, "utf8");
 if (!code.includes("const BIN_COUNT = 65536;") || !code.includes("splitSH3")) throw new Error("not the production-patched addon");
 function once(from, to, all = false) {
@@ -271,7 +271,7 @@ console.log("antialias option applied");
 Run it, then commit the patch through pnpm:
 
 ```bash
-node D:/claude/real-hall/apply-antialias.mjs && cd D:/claude/real-hall/repo && pnpm patch-commit D:/claude/real-hall/three-edit && git diff --stat patches/three@0.186.0.patch
+node <real-hall scratch>/apply-antialias.mjs && cd <real-hall worktree> && pnpm patch-commit <real-hall scratch>/three-edit && git diff --stat patches/three@0.186.0.patch
 ```
 Expected: `antialias option applied`; pnpm rewrites `patches/three@0.186.0.patch` and reinstalls; the diff touches only that patch (a few added lines). The same three edits were proven in the render-proof harness (`render-proof/prep/make_addon_variant.mjs`), where `antialias: false` rendered correctly.
 
@@ -320,7 +320,7 @@ Expected: PASS (the last two guard the regenerated patch's other behaviour).
 - [ ] **Step 9: Commit**
 
 ```bash
-cd D:/claude/real-hall/repo && git add patches/three@0.186.0.patch patches/README.three-native-splats.md packages/web/src/lib/native-gaussian-addon.d.ts packages/web/src/lib/native-splat-spz.ts packages/web/src/lib/native-splat-scene.ts packages/web/src/lib/__tests__/native-addon-antialias.test.ts packages/web/src/lib/__tests__/native-splat-scene.test.ts packages/web/src/lib/__tests__/native-splat-spz.test.ts && git diff --cached --stat && git commit -m "fix(native-splats): no anti-aliasing dimming on sources trained without it (T-639)
+cd <real-hall worktree> && git add patches/three@0.186.0.patch patches/README.three-native-splats.md packages/web/src/lib/native-gaussian-addon.d.ts packages/web/src/lib/native-splat-spz.ts packages/web/src/lib/native-splat-scene.ts packages/web/src/lib/__tests__/native-addon-antialias.test.ts packages/web/src/lib/__tests__/native-splat-scene.test.ts packages/web/src/lib/__tests__/native-splat-spz.test.ts && git diff --cached --stat && git commit -m "fix(native-splats): no anti-aliasing dimming on sources trained without it (T-639)
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 ```
@@ -422,7 +422,7 @@ Expected: PASS (existing planner and walk tests still pass).
 - [ ] **Step 5: Commit**
 
 ```bash
-cd D:/claude/real-hall/repo && git add packages/web/src/lib/capture-display.ts packages/web/src/components/scene/CaptureToneMapping.tsx packages/web/src/components/editor/PlannerScene.tsx packages/web/src/components/rooms/RoomSplatScene.tsx packages/web/src/lib/__tests__/capture-display.test.ts && git diff --cached --stat && git commit -m "fix(web): captured rooms show as photographed, without the film curve (T-639)
+cd <real-hall worktree> && git add packages/web/src/lib/capture-display.ts packages/web/src/components/scene/CaptureToneMapping.tsx packages/web/src/components/editor/PlannerScene.tsx packages/web/src/components/rooms/RoomSplatScene.tsx packages/web/src/lib/__tests__/capture-display.test.ts && git diff --cached --stat && git commit -m "fix(web): captured rooms show as photographed, without the film curve (T-639)
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 ```
@@ -545,7 +545,7 @@ Expected: PASS.
 - [ ] **Step 5: Commit**
 
 ```bash
-cd D:/claude/real-hall/repo && git add packages/web/src/lib/device-tier.ts packages/web/src/stores/device-store.ts packages/web/src/hooks/use-splat-runtime-profile.ts packages/web/src/lib/__tests__/device-tier-context.test.ts && git diff --cached --stat && git commit -m "fix(web): phones and iPads get their own splat budgets, not a desktop card's (T-639)
+cd <real-hall worktree> && git add packages/web/src/lib/device-tier.ts packages/web/src/stores/device-store.ts packages/web/src/hooks/use-splat-runtime-profile.ts packages/web/src/lib/__tests__/device-tier-context.test.ts && git diff --cached --stat && git commit -m "fix(web): phones and iPads get their own splat budgets, not a desktop card's (T-639)
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 ```
@@ -557,10 +557,10 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 **Files:**
 - Create: `tools/floor-skin/build_floor_skin.py`
 - Create: `tools/floor-skin/README.md`
-- Output (not in the repo): `D:/claude/splats/trades-hall/grand-hall/floor-skin/v1/`
+- Output (not in the repo): `<splat staging folder>/trades-hall/grand-hall/floor-skin/v1/`
 
 **Interfaces:**
-- Consumes (read-only): `D:/claude/visual-firstprinciples-20260928/floor/floor.json` (texel → capture-frame affine, plane, polygon), `floor_{A_obj|B_pano}_2mm.png` (10600 × 5300 RGB), `floor_{A_obj|B_pano}_mask.png`, `floor_height_resid_5cm.png` (uint16: `round(mm*10)+32768`, 0 = outside).
+- Consumes (read-only): `<research folder>/floor/floor.json` (texel → capture-frame affine, plane, polygon), `floor_{A_obj|B_pano}_2mm.png` (10600 × 5300 RGB), `floor_{A_obj|B_pano}_mask.png`, `floor_height_resid_5cm.png` (uint16: `round(mm*10)+32768`, 0 = outside).
 - Produces (the package Tasks 6 and 8 read): `floor-skin.json` (schema below), `albedo-{4096|2048|1024}-{0|1}.webp` (RGBA, alpha = valid floor), `height-5cm.i16` (int16 LE, 0.1 mm units relative to the plane, −32768 outside), `slab-mask-1024x512.u8` (row-major, 255 = hide floor splats here).
 
 Manifest schema `venviewer.floor-skin.v1` (values shown are placeholders for the shape; the builder writes the real ones):
@@ -593,8 +593,8 @@ Reads the floor agent's floor.json, the 2 mm texture of one arm and its mask, an
 floor-slab mask and floor-skin.json. Inputs are read-only; outputs go to --out.
 
   python tools/floor-skin/build_floor_skin.py --arm A --room grand-hall \
-    --floor D:/claude/visual-firstprinciples-20260928/floor \
-    --out D:/claude/splats/trades-hall/grand-hall/floor-skin/v1
+    --floor <research folder>/floor \
+    --out <splat staging folder>/trades-hall/grand-hall/floor-skin/v1
 """
 import argparse, datetime, hashlib, json, os
 import numpy as np
@@ -704,16 +704,16 @@ if __name__ == "__main__":
 - [ ] **Step 2: Run it for Arm A and check the outputs**
 
 ```bash
-cd D:/claude/real-hall/repo && python tools/floor-skin/build_floor_skin.py --arm A --room grand-hall --floor D:/claude/visual-firstprinciples-20260928/floor --out D:/claude/splats/trades-hall/grand-hall/floor-skin/v1 && python -c "import json;m=json.load(open('D:/claude/splats/trades-hall/grand-hall/floor-skin/v1/floor-skin.json'));print(m['schema'],m['tiers']['high'],len(m['files']))"
+cd <real-hall worktree> && python tools/floor-skin/build_floor_skin.py --arm A --room grand-hall --floor <research folder>/floor --out <splat staging folder>/trades-hall/grand-hall/floor-skin/v1 && python -c "import json;m=json.load(open('<splat staging folder>/trades-hall/grand-hall/floor-skin/v1/floor-skin.json'));print(m['schema'],m['tiers']['high'],len(m['files']))"
 ```
 Expected: a JSON line with 8 files and a slab pixel count of roughly 400,000–480,000 (about 209 m² of the 225 m² grid is floor); then `venviewer.floor-skin.v1 {'size': 4096, 'files': [...]} 8`. Open `albedo-1024-0.webp` and `-1.webp` with the Read tool: the two halves of the oak floor, transparent outside it.
 
 - [ ] **Step 3: Verify the slab mask lands on the floor**
 
 ```bash
-python -c "import numpy as np;from PIL import Image;m=np.fromfile('D:/claude/splats/trades-hall/grand-hall/floor-skin/v1/slab-mask-1024x512.u8',np.uint8).reshape(512,1024);a=np.asarray(Image.open('D:/claude/visual-firstprinciples-20260928/floor/floor_A_obj_2048.jpg').convert('RGB').resize((1024,512)));o=a.astype(np.float32);o[m>0]=0.6*o[m>0]+[0,102,0];Image.fromarray(o.clip(0,255).astype(np.uint8)).save('D:/claude/real-hall/slab-check.jpg')"
+python -c "import numpy as np;from PIL import Image;m=np.fromfile('<splat staging folder>/trades-hall/grand-hall/floor-skin/v1/slab-mask-1024x512.u8',np.uint8).reshape(512,1024);a=np.asarray(Image.open('<research folder>/floor/floor_A_obj_2048.jpg').convert('RGB').resize((1024,512)));o=a.astype(np.float32);o[m>0]=0.6*o[m>0]+[0,102,0];Image.fromarray(o.clip(0,255).astype(np.uint8)).save('<real-hall scratch>/slab-check.jpg')"
 ```
-Expected: open `D:/claude/real-hall/slab-check.jpg`: green covers the oak floor, stops a few centimetres short of the skirting and fixtures, and nothing green lies outside the floor.
+Expected: open `<real-hall scratch>/slab-check.jpg`: green covers the oak floor, stops a few centimetres short of the skirting and fixtures, and nothing green lies outside the floor.
 
 - [ ] **Step 4: Write `tools/floor-skin/README.md`**
 
@@ -726,8 +726,8 @@ The package sits beside the room's splat tiles and is drawn under the same trans
 Build (inputs are the 28 September 2026 research outputs; nothing here reads F:):
 
     python tools/floor-skin/build_floor_skin.py --arm A --room grand-hall \
-      --floor D:/claude/visual-firstprinciples-20260928/floor \
-      --out D:/claude/splats/trades-hall/grand-hall/floor-skin/v1
+      --floor <research folder>/floor \
+      --out <splat staging folder>/trades-hall/grand-hall/floor-skin/v1
 
 Contents: `floor-skin.json` (schema `venviewer.floor-skin.v1`), texture tiers
 `albedo-{4096|2048|1024}-{0|1}.webp` (two 10.6 m tiles, alpha = measured floor),
@@ -745,7 +745,7 @@ pushing code that reads it.
 - [ ] **Step 5: Commit**
 
 ```bash
-cd D:/claude/real-hall/repo && git add tools/floor-skin/build_floor_skin.py tools/floor-skin/README.md && git diff --cached --stat && git commit -m "feat(tools): floor-skin package builder for measured photographic floors (T-639)
+cd <real-hall worktree> && git add tools/floor-skin/build_floor_skin.py tools/floor-skin/README.md && git diff --cached --stat && git commit -m "feat(tools): floor-skin package builder for measured photographic floors (T-639)
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 ```
@@ -1021,7 +1021,7 @@ Expected: PASS.
 - [ ] **Step 5: Commit**
 
 ```bash
-cd D:/claude/real-hall/repo && git add packages/web/src/lib/floor-skin.ts packages/web/src/lib/__tests__/floor-skin.test.ts && git diff --cached --stat && git commit -m "feat(web): floor-skin package reader and floor geometry (T-639)
+cd <real-hall worktree> && git add packages/web/src/lib/floor-skin.ts packages/web/src/lib/__tests__/floor-skin.test.ts && git diff --cached --stat && git commit -m "feat(web): floor-skin package reader and floor geometry (T-639)
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 ```
@@ -1248,7 +1248,7 @@ Expected: PASS.
 - [ ] **Step 6: Commit**
 
 ```bash
-cd D:/claude/real-hall/repo && git add packages/web/src/lib/splat-exclusion.ts packages/web/src/lib/native-splat-scene.ts packages/web/src/lib/__tests__/splat-exclusion.test.ts packages/web/src/lib/__tests__/native-splat-scene.test.ts && git diff --cached --stat && git commit -m "feat(native-splats): hide the splats a measured surface replaces (T-639)
+cd <real-hall worktree> && git add packages/web/src/lib/splat-exclusion.ts packages/web/src/lib/native-splat-scene.ts packages/web/src/lib/__tests__/splat-exclusion.test.ts packages/web/src/lib/__tests__/native-splat-scene.test.ts && git diff --cached --stat && git commit -m "feat(native-splats): hide the splats a measured surface replaces (T-639)
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 ```
@@ -1453,14 +1453,14 @@ Note for the implementer: the exclusion matrix is set once the group has its tra
 - [ ] **Step 4: Run the tests and the type check**
 
 ```bash
-cd D:/claude/real-hall/repo && pnpm --filter @omnitwin/web exec vitest run src/components/stage src/components/editor src/components/rooms && pnpm --filter @omnitwin/web typecheck
+cd <real-hall worktree> && pnpm --filter @omnitwin/web exec vitest run src/components/stage src/components/editor src/components/rooms && pnpm --filter @omnitwin/web typecheck
 ```
 Expected: PASS and no type errors. If `typecheck` is not a script in `packages/web/package.json`, run `pnpm --filter @omnitwin/web exec tsc --noEmit -p tsconfig.json`.
 
 - [ ] **Step 5: Commit**
 
 ```bash
-cd D:/claude/real-hall/repo && git add packages/web/src/components/stage packages/web/src/components/editor/PlannerScene.tsx packages/web/src/components/rooms/RoomSplatScene.tsx && git diff --cached --stat && git commit -m "feat(web): the Grand Hall stands on its own photographed floor (T-639)
+cd <real-hall worktree> && git add packages/web/src/components/stage packages/web/src/components/editor/PlannerScene.tsx packages/web/src/components/rooms/RoomSplatScene.tsx && git diff --cached --stat && git commit -m "feat(web): the Grand Hall stands on its own photographed floor (T-639)
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 ```
@@ -1469,23 +1469,23 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 
 ### Task 9: See it in a real browser (development build)
 
-**Files:** none in the repo; evidence under `D:/claude/real-hall/evidence/i1a/`.
+**Files:** none in the repo; evidence under `<real-hall scratch>/evidence/i1a/`.
 
 - [ ] **Step 1: Full checks**
 
 ```bash
-cd D:/claude/real-hall/repo && pnpm --filter @omnitwin/web exec vitest run 2>&1 | tail -6 && pnpm --filter @omnitwin/web lint && pnpm --filter @omnitwin/web typecheck && VITE_CLERK_PUBLISHABLE_KEY=pk_live_localbuildcheck pnpm --filter @omnitwin/web build 2>&1 | tail -3
+cd <real-hall worktree> && pnpm --filter @omnitwin/web exec vitest run 2>&1 | tail -6 && pnpm --filter @omnitwin/web lint && pnpm --filter @omnitwin/web typecheck && VITE_CLERK_PUBLISHABLE_KEY=pk_live_localbuildcheck pnpm --filter @omnitwin/web build 2>&1 | tail -3
 ```
 Expected: every test passes; lint, typecheck and build exit 0. Record the test counts in the session note.
 
-- [ ] **Step 2: Walk page before and after** — run the web dev server from this worktree with `SPLAT_STAGING_ROOT=D:\claude\splats` (add a `.claude/launch.json` entry in the worktree, port 5192, and start it with `preview_start`), and a second dev server from `D:/claude/visual-firstprinciples-20260928/repo` (origin/master, after `pnpm install` there) on port 5193. Holding the GPU lock, capture `/room/grand-hall?bare=1` from the same pose on both with the existing read-back harness:
+- [ ] **Step 2: Walk page before and after** — run the web dev server from this worktree with `SPLAT_STAGING_ROOT=<splat staging folder>` (add a `.claude/launch.json` entry in the worktree, port 5192, and start it with `preview_start`), and a second dev server from `<research folder>/repo` (origin/master, after `pnpm install` there) on port 5193. Holding the GPU lock, capture `/room/grand-hall?bare=1` from the same pose on both with the existing read-back harness:
 
 ```bash
-cd D:/claude/real-hall/repo && SPLAT_BUDGET_LABEL=i1a SHOT=true node packages/web/scripts/splat-drag-budget.mjs
+cd <real-hall worktree> && SPLAT_BUDGET_LABEL=i1a SHOT=true node packages/web/scripts/splat-drag-budget.mjs
 ```
 Read the script's header first for its URL and pose options and point it at each port in turn. Expected: the new frame shows boards on the floor, no pink cast and no haze over the floor; the old frame shows the smeared floor. Save both to the evidence folder and look at them with the Read tool.
 
-- [ ] **Step 2b: Choose the floor arm** — build arms A and C with the builder into `D:/claude/real-hall/floor-arms/<arm>/v1`, copy one at a time into `D:/claude/splats/trades-hall/grand-hall/floor-skin/v1/` (the development middleware sends package files `no-cache`), and capture the same poses for each, holding the GPU lock. Judge by eye: grain and joints, colour, seams, and the daylight baked into the photographs. Leave the winner staged; it is the package Task 10 publishes.
+- [ ] **Step 2b: Choose the floor arm** — build arms A and C with the builder into `<real-hall scratch>/floor-arms/<arm>/v1`, copy one at a time into `<splat staging folder>/trades-hall/grand-hall/floor-skin/v1/` (the development middleware sends package files `no-cache`), and capture the same poses for each, holding the GPU lock. Judge by eye: grain and joints, colour, seams, and the daylight baked into the photographs. Leave the winner staged; it is the package Task 10 publishes.
 
 - [ ] **Step 3: Planner check** — open `/plan?space=grand-hall` in the development build (the local stack from the project's local-dev notes, or the e2e plan-bootstrap stub), confirm the floor skin appears under the captured hall, the splats show no film curve, placing a table still works and `?floor=matched` switches the floor colour. Screenshot the planner overview with and without `?floor=matched`.
 
@@ -1500,7 +1500,7 @@ Read the script's header first for its URL and pose options and point it at each
 - [ ] **Step 1: Publish the floor-skin package to R2** (before any preview or production code reads it)
 
 ```bash
-cd D:/claude/real-hall/repo/packages/api && pnpm exec tsx src/scripts/publish-splat-tiles.ts --staged "D:\claude\splats" --package grand-hall/floor-skin/v1 --dry-run
+cd <real-hall worktree>/packages/api && pnpm exec tsx src/scripts/publish-splat-tiles.ts --staged "<splat staging folder>" --package grand-hall/floor-skin/v1 --dry-run
 ```
 Then the same command without `--dry-run` (the package mode from Task 10a publishes only that version directory, manifest last). Verify at the bucket, not the site, since every deployment redirects `/splats/*` under the hold: `curl -sI -H "Origin: https://example.vercel.app" https://pub-2bf1ea54c4c642d3b19067b97c55dc5d.r2.dev/splats/trades-hall/grand-hall/floor-skin/v1/floor-skin.json` → `200`, `Content-Type: application/json`, `Access-Control-Allow-Origin` echoed.
 
@@ -1509,7 +1509,7 @@ Then the same command without `--dry-run` (the package mode from Task 10a publis
 - [ ] **Step 3: Push and check the preview**
 
 ```bash
-cd D:/claude/real-hall/repo && git push && gh api repos/codemaker66/omnitwin/commits/$(git rev-parse HEAD)/status --jq '.statuses[] | [.context,.state,.target_url] | @tsv'
+cd <real-hall worktree> && git push && gh api repos/codemaker66/omnitwin/commits/$(git rev-parse HEAD)/status --jq '.statuses[] | [.context,.state,.target_url] | @tsv'
 ```
 Expected: a Vercel status with a preview URL. Open `<preview>/room/grand-hall` in the browser pane: the captured hall with the photographic floor (if Vercel Deployment Protection is on, the page asks for a Vercel login; report the preview as private). If the preview shows the "Work in progress" page, `VERCEL_ENV` did not reach the build: check for the literal `"preview"` in the preview's JavaScript bundle and report. In the network log, tiles and the floor package must come from `pub-2bf1ea54c4c642d3b19067b97c55dc5d.r2.dev`.
 

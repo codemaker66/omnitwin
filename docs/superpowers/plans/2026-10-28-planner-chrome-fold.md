@@ -44,7 +44,7 @@ New buttons (spines, fold marks, a hint, a save word, a phone seal) live in one 
 - **Review round (28 Oct).** An adversarial review confirmed 26 findings (17 once merged), all fixed before
   shipping. The spec records each decision where it applies: mark placement, a fold closing nothing, the phase
   preview's exit, focus, the crest's label, the live regions, AltGr, and what only fades. The findings are in
-  `D:/claude/planner-chrome-fold-20261028/review-findings.md`.
+  `review-findings.md`, kept outside the repository.
 - **Hint and target sizes.** The hint shows while fewer than 3 have been shown on the device, for about 4 s. Hit
   targets are at least 36 px, 44 px on coarse pointers.
 - **Files.** Do not edit `AssemblyReplay.tsx`, `GrandAssembly.tsx`, `FloatingWidgetFrame*`, `PlannerCockpit.css`,
