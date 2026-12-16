@@ -8,6 +8,7 @@ import {
 import { useSelectionStore } from "../selection-store.js";
 import { useActionLogStore } from "../action-log-store.js";
 import { canUndo, canRedo, undoLabel } from "../../lib/editor-history.js";
+import { approveLeavingWithoutWork } from "../../lib/planner-held-leaving.js";
 import { getCatalogueItem } from "../../lib/catalogue.js";
 import * as configApi from "../../api/configurations.js";
 import type { BatchObjectInput, PlacedObject } from "../../api/configurations.js";
@@ -648,7 +649,11 @@ describe("lifecycle clears", () => {
       objects: [],
     });
 
+    // The table is neither saved nor kept on this device, so the load is the
+    // person's choice to open the other layout without it.
+    approveLeavingWithoutWork("cfg-1");
     await store().loadConfiguration("cfg-2");
+    expect(store().configId).toBe("cfg-2");
     expect(canUndo(store().history)).toBe(false);
   });
 

@@ -1,9 +1,15 @@
 #!/usr/bin/env bash
-# The repository's own browser cases on this candidate, as its CI shards run them. Clean: every step exits 0.
+# Cases written by a reader of the never-discard change, on its head. Three are meant to fail there, each for the
+# reason its title names: two tabs' copies forgotten when together they come back to the older copy's starting
+# point; a change made while "Show the newer version" is still reading, let go with the rest; and a choice to go
+# without the work that is held again when the next layout takes more than ten seconds to read. One control (the
+# same choice after a quick read) must pass.
 set -u
 . .audit-lab/lib.sh
-export PWTEST_SHARD_WEIGHTS="117:20:37:67:31:49:97:27"
-lab_step browser-setup - . bash .audit-lab/browser-setup.sh
-told() { while IFS= read -r line; do lab_note "$line"; done < <(head -n 40 "$LAB_OUT/browser/$1/outcomes.txt" | cut -c1-330); }
-lab_step browser-specs - . bash .audit-lab/browser-run.sh specs e2e/button-action-audit.spec.ts e2e/event-day-offline.spec.ts e2e/keyboard-focus-performance.spec.ts e2e/mission-control.spec.ts e2e/operational-state-visual-performance.spec.ts e2e/sspp-hardening.spec.ts e2e/hallkeeper.spec.ts
-told specs
+PROBE=src/stores/__tests__/zz-lab-never-discard-reader.test.ts
+probe() { lab_probe never-discard-reader.test.ts "packages/web/$PROBE"; lab_step "$@"; }
+probe copies-that-come-back-to-the-start - packages/web npx vitest run "$PROBE" -t "together come back to where the older one started"
+probe change-while-the-newer-version-reads - packages/web npx vitest run "$PROBE" -t "while that version was still being read"
+probe choice-to-go-after-a-quick-read - packages/web npx vitest run "$PROBE" -t "after a quick read"
+probe choice-to-go-after-a-slow-read - packages/web npx vitest run "$PROBE" -t "after a slow read"
+probe every-reader-case - packages/web npx vitest run "$PROBE"
