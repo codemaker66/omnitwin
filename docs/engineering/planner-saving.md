@@ -19,7 +19,9 @@ guarantee.
   with the revision's compare-and-swap; a save sent as the page goes travels as
   `keepalive` when its body is at most 60,000 bytes (`api/client.ts`;
   browsers refuse more than 64 KiB of pending keepalive bodies). A larger
-  layout still goes, as an ordinary request, while the page stays.
+  layout still goes, as an ordinary request, while the page stays. Each piece
+  not yet answered carries its identity (`newId`, about 47 bytes more), so a
+  layout with many new pieces passes that budget sooner.
 
 ## Leaving (QoL D-01, D-X2, D-X3)
 
@@ -95,15 +97,26 @@ frozen as it hides). Nothing then guesses which stored piece is whose:
   When the copy proves which unanswered save landed (it holds a piece minted on
   this page that only that save carried), it is read as that save's answer.
 - A row an unanswered save left out may be gone by it: brought back with Undo,
-  it goes as new under its own id. A row the copy holds exactly as an
-  unanswered save sent it is the person's own state, so a move put back stays.
+  it goes as new under its own id. So does a piece their version deleted that
+  "Keep mine" brings back: two people who each bring the same piece back store
+  it once. While it stands under its local id, a colleague's live change to the
+  row gives it its id back (`yieldObjectsToRemote`), never a second one beside
+  it. A row the copy holds exactly as an unanswered save sent it is the
+  person's own state, so a move put back stays.
 - A copy is always read before anything is sent on its revision, so no piece
   goes by its row's id and by its identity both, and a colleague's change to a
   piece the person has not touched since it was sent stays.
 - A save refused because an identity is another layout's row
-  (`PIECE_IDENTITY_TAKEN`: a piece put back by Undo whose id has been taken
-  since) stored nothing. Those pieces take new identities and the save goes
-  again at once, once, and nobody is told.
+  (`PIECE_IDENTITY_TAKEN`: a piece put back by Undo or "Keep mine" whose id
+  has been taken since) stored nothing. Those pieces take new identities and
+  the save goes again at once, and nobody is told. Each new identity is made
+  from the refused one and the layout (`lib/unheard-save.ts`
+  `replacementIdentity`, a name-based UUID, the same in every release), so
+  two people who bring one removed piece back store it once; a copy holding a
+  piece's replacement and not its identity holds that piece, and an Undo
+  that brings the piece back while its replacement stands moves that row. A
+  replacement refused in turn has its own, twice at most in one save; then
+  the pieces take random identities, and one more refusal fails the save.
 
 The rules and what cannot be told apart are in `lib/unheard-save.ts`; the
 cases in `lib/layout-live/__tests__/piece-identity.test.ts` and

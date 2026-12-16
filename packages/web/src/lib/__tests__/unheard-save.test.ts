@@ -203,6 +203,24 @@ describe("a newer copy read for the planner's own pieces", () => {
     expect(own.base.find((one) => one.id === MINE)?.positionZ).toBe(5);
   });
 
+  it("reads a row put back under its own id as a piece made here: untouched since a save sent it, a colleague's later move of it stays", () => {
+    // SECOND's taking away was answered; the person put it back with Undo, a save sent it, and a colleague moved it since.
+    const own = ownPiecesIn([piece(FIRST, 1), piece(SECOND, 2, 5)], { objects: [piece(FIRST, 1), local("local-9", 2)], baseObjects: [piece(FIRST, 1)] },
+      new Map([["local-9", SECOND]]), [save([piece(FIRST, 1), piece(SECOND, 2)])], () => false, (identity) => identity === SECOND);
+    expect([...own.renames]).toEqual([["local-9", SECOND]]);
+    expect(own.base.find((one) => one.id === SECOND)?.positionZ).toBe(1);
+    expect(own.objects.find((one) => one.id === SECOND)?.positionZ).toBe(1);
+  });
+
+  it("proves nothing with a row put back under its own id: such a row was in everyone's copies once", () => {
+    // The person put SECOND back and moved FIRST in a save that never landed; the copy holds SECOND all the same.
+    const unlanded = save([piece(FIRST, 1, 4), piece(SECOND, 2)]);
+    const own = ownPiecesIn([piece(FIRST, 1), piece(SECOND, 2)], { objects: [piece(FIRST, 1, 4), local("local-9", 2)], baseObjects: [piece(FIRST, 1)] },
+      new Map([["local-9", SECOND]]), [unlanded], () => false, (identity) => identity === SECOND);
+    expect(own.base.find((one) => one.id === FIRST)?.positionZ).toBe(1);
+    expect(own.objects.find((one) => one.id === FIRST)?.positionZ).toBe(4);
+  });
+
   it("proves nothing with an identity it did not make in this session", () => {
     const own = ownPiecesIn([...BASE, piece(MINE, 6, 5)], { objects: [...BASE, local("local-1", 6)], baseObjects: BASE },
       new Map([["local-1", MINE]]), [save([...BASE, piece(MINE, 6)])], () => false);

@@ -29,11 +29,19 @@ import {
 //
 // No save may name a row twice, by its id and by its identity: the API would
 // take the last entry, and the planner reads every copy before it sends again.
+// And every session ends settled: on both pages nothing waits to be saved,
+// nobody is being asked, and the revision held is the one stored.
 //
 // Every save the stand-in refuses fails with one of three messages. Any other
 // failure the planner reports, and any error thrown while a copy of the layout
 // is taken in (the live room's reader catches those without a word), is a fault
 // of the planner's own, and fails the sessions even when every table ends right.
+//
+// A page reloaded as its link drops cannot read the layout: it says "Layout
+// could not be loaded" and shows no planner, so its person does nothing there
+// but reload it once their link is up, and the work this device kept comes
+// back then. Nobody presses that screen's one button, which starts another
+// draft and leaves the layout: these sessions are about this one.
 //
 // Not here: a note, and a guest whose notes are hidden from their own browser.
 // Those are named cases, in editor-store-guest-notes.test.ts and the suites
@@ -43,6 +51,18 @@ import {
 // ---------------------------------------------------------------------------
 
 const SESSIONS = Number(process.env["LAB_SESSIONS"] ?? "40");
+/**
+ * Sessions that once ended wrong, run every time: two people each brought the same removed table back, one with Undo
+ * and one with "Keep mine", and two stood (417); a save named by id and by identity a table taken away and brought back
+ * while a colleague changed it (557); two people each brought back a removed table whose id another layout had taken,
+ * each page gave the id up for a random one of its own, and two stood (398, 1761, 1882, 2629) or one stood where
+ * neither had left it (5284).
+ */
+const ONCE_WRONG: readonly { readonly seed: number; readonly ground: Ground }[] = [
+  { seed: 417, ground: "one grid" }, { seed: 557, ground: "one grid" },
+  { seed: 398, ground: "own ground" }, { seed: 1761, ground: "one grid" }, { seed: 1882, ground: "one grid" },
+  { seed: 2629, ground: "one grid" }, { seed: 5284, ground: "one grid" },
+];
 const ACTIVE_MS = 25_000;
 const VARIANT = process.env["LAB_VARIANT"] ?? "unnamed";
 const OLD_API = process.env["LAB_OLD_API"] === "1";
@@ -316,6 +336,15 @@ async function session(seed: number, ground: Ground): Promise<{ readonly outcome
   let asked = false;
   let reloaded = false;
   const reopening = new Set<number>();
+  /** A page that could not load the layout shows no planner: its person reloads it, once their link is up. */
+  const reloadAgain = (person: number): void => {
+    const desk = desks[person];
+    if (desk === undefined || reopening.has(person) || desk.state.configId !== null || down.has(desk.person.userId)) return;
+    say(`${desk.person.name}'s page could not load the layout, and is reloaded again`);
+    learn(person);
+    reopening.add(person);
+    void desk.reopen().finally(() => { reopening.delete(person); learn(person); });
+  };
   const steps: { readonly at: number; readonly order: number; readonly run: () => void }[] = [];
   const schedule = (at: number, run: () => void): void => { steps.push({ at, order: steps.length, run }); };
   desks.forEach((desk, person) => {
@@ -327,6 +356,10 @@ async function session(seed: number, ground: Ground): Promise<{ readonly outcome
     };
     const turn = (): void => {
       if (reopening.has(person)) return;
+      if (desk.state.configId === null) {
+        reloadAgain(person);
+        return;
+      }
       if (desk.state.saveConflict !== null) {
         const keep = random() < 0.7;
         answer(person, keep || down.has(desk.person.userId));
@@ -397,6 +430,7 @@ async function session(seed: number, ground: Ground): Promise<{ readonly outcome
   for (const desk of desks) server.dropRoom(desk.person.userId);
   await until(startMs, from + 100);
   for (const desk of desks) server.restoreRoom(desk.person.userId);
+  desks.forEach((_, person) => { reloadAgain(person); });
   for (let round = 0; round < 4; round += 1) {
     await until(startMs, from + 8_000 + round * 15_000);
     desks.forEach((_, person) => { answer(person, random() < 0.7); });
@@ -495,16 +529,19 @@ describe(`two people on one layout while answers are lost, on ${VARIANT}`, () =>
     const outcomes: Outcome[] = [];
     const stories: string[] = [];
     const besides: string[] = [];
-    for (let seed = 1; seed <= SESSIONS; seed += 1) {
-      for (const ground of ["own ground", "one grid"] as const) {
-        localStorage.clear();
-        const { outcome, story } = await session(seed, ground);
-        outcomes.push(outcome);
-        const told = `${JSON.stringify(outcome)}\n${story.join("\n")}`;
-        if (outcome.own.length + outcome.nobodys.length + outcome.strays + outcome.namedTwice > 0) {
-          if (stories.length < 40) stories.push(told);
-        } else if (outcome.neverSaved.length + outcome.changedWhileAsked.length > 0 && besides.length < 10) besides.push(told);
-      }
+    const runs = [
+      ...Array.from({ length: SESSIONS }, (_, index) => index + 1)
+        .flatMap((seed) => (["own ground", "one grid"] as const).map((ground) => ({ seed, ground }))),
+      ...ONCE_WRONG.filter(({ seed }) => seed > SESSIONS),
+    ];
+    for (const { seed, ground } of runs) {
+      localStorage.clear();
+      const { outcome, story } = await session(seed, ground);
+      outcomes.push(outcome);
+      const told = `${JSON.stringify(outcome)}\n${story.join("\n")}`;
+      if (outcome.own.length + outcome.nobodys.length + outcome.strays + outcome.namedTwice > 0) {
+        if (stories.length < 40) stories.push(told);
+      } else if (outcome.neverSaved.length + outcome.changedWhileAsked.length > 0 && besides.length < 10) besides.push(told);
     }
     const count = (found: (outcome: Outcome) => boolean): { count: number; firstSeeds: string[] } => {
       const hits = outcomes.filter(found);
@@ -543,7 +580,8 @@ describe(`two people on one layout while answers are lost, on ${VARIANT}`, () =>
     }
     expect({
       own: summary.sessionsFailingOwnTables.count, strays: summary.sessionsWithAStray.count,
-      nobodys: summary.sessionsEndingAsNobodyLeftIt.count, namedTwice: summary.sessionsNamingARowTwice.count, unplanned: [...unplanned.keys()],
-    }).toEqual({ own: 0, strays: 0, nobodys: 0, namedTwice: 0, unplanned: [] });
+      nobodys: summary.sessionsEndingAsNobodyLeftIt.count, namedTwice: summary.sessionsNamingARowTwice.count,
+      unsettled: summary.unsettled, unplanned: [...unplanned.keys()],
+    }).toEqual({ own: 0, strays: 0, nobodys: 0, namedTwice: 0, unsettled: 0, unplanned: [] });
   }, 2_400_000);
 });

@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import * as authBridge from "../../../api/auth-bridge.js";
 import * as configurations from "../../../api/configurations.js";
 import * as bridge from "../../../components/editor/EditorBridge.js";
@@ -7,11 +7,12 @@ import * as auth from "../../../stores/auth-store.js";
 import * as store from "../../../stores/editor-store.js";
 import * as liveStore from "../../../stores/layout-live-store.js";
 import * as selection from "../../../stores/selection-store.js";
+import { nameBasedUuid } from "../../name-based-uuid.js";
 import * as live from "../live-client.js";
 import * as liveDocument from "../live-document.js";
 import {
-  BANQUET_CHAIR, FIRST, Planner, ROUND_TABLE, SECOND, StandInServer, THIRD, storedTable, until,
-  type PlannerModules, type SaveFate,
+  BANQUET_CHAIR, CONFIG, FIRST, Planner, QUICK, ROUND_TABLE, SECOND, START_REVISION, StandInServer, THIRD, loadPlannerPage,
+  storedTable, until, type PlannerModules, type SaveFate,
 } from "./stand-in-layout.js";
 
 // ---------------------------------------------------------------------------
@@ -32,6 +33,20 @@ const PAGE: PlannerModules = { store, bridge, live, liveDocument, liveStore, sel
 const ME = { userId: "planner-here", name: "Planner Here" };
 const COLLEAGUE = "planner-there";
 const THEIRS = "00000000-0000-4000-8000-000000000777";
+
+/**
+ * The identity a piece takes in this layout when another layout has taken its own, as lib/unheard-save documents it:
+ * the name-based UUID of the layout and the refused identity, in a namespace of its own.
+ */
+function replacementIdentity(refused: string, configId: string): string {
+  return nameBasedUuid(nameBasedUuid("43033bd6-17fd-599e-b305-0bd60dec57f0", "piece-identity-replacement"), `${configId}:${refused}`);
+}
+
+/** The two replacements one save may come to: the refused identity's, then that one's. */
+function replacementsOf(identity: string, configId: string): readonly string[] {
+  const first = replacementIdentity(identity, configId);
+  return [first, replacementIdentity(first, configId)];
+}
 
 let planner: Planner | null = null;
 let startMs = 0;
@@ -130,12 +145,17 @@ describe("a save stored while its answer was lost", () => {
 });
 
 describe("an identity that is another layout's row", () => {
-  /** From here on every identity this page makes is another layout's row, until `enough` says so. */
-  function othersHaveEveryIdentity(server: StandInServer, enough: () => boolean): void {
+  /**
+   * From here on every identity this page makes is another layout's row, until `enough` says so; with
+   * `replacementsToo`, so is every replacement made from one in this layout.
+   */
+  function othersHaveEveryIdentity(server: StandInServer, enough: () => boolean, replacementsToo = false): void {
     const realRandom = crypto.randomUUID.bind(crypto);
     vi.spyOn(crypto, "randomUUID").mockImplementation(() => {
       const made = realRandom();
-      if (!enough()) server.takenElsewhere.add(made);
+      if (enough()) return made;
+      server.takenElsewhere.add(made);
+      if (replacementsToo) for (const replacement of replacementsOf(made, CONFIG)) server.takenElsewhere.add(replacement);
       return made;
     });
   }
@@ -184,18 +204,133 @@ describe("an identity that is another layout's row", () => {
     expectSettled(here, server);
   });
 
-  it("is asked for anew once a save, not without end: the save then fails, and the work stays", async () => {
+  it("is given up a few times in one save, not without end: the save then fails, and the work stays", async () => {
     const server = new StandInServer();
     const here = await open(server);
-    othersHaveEveryIdentity(server, () => false);
+    othersHaveEveryIdentity(server, () => false, true);
     here.place(ROUND_TABLE, 6);
     const saving = here.state.saveToServer(true);
     await until(startMs, 2_000);
     expect(await saving).toBe(false);
-    expect(server.counts.saves).toBe(2);
+    // Its identity, two replacements made from it, and a random one: four sendings, then the save stops.
+    expect(server.counts.saves).toBe(4);
     expect(here.state).toMatchObject({ saveErrorCode: "PIECE_IDENTITY_TAKEN", isDirty: true, isSaving: false, saveConflict: null });
     expect(here.shown().some((object) => object.positionX === 6)).toBe(true);
     expect(server.storedAt(6)).toEqual([]);
+  });
+});
+
+describe("a table brought back after another layout has taken its id", () => {
+  const THERE = { userId: COLLEAGUE, name: "Planner There" };
+  let colleaguePage: PlannerModules | null = null;
+  let colleague: Planner | null = null;
+  /** The most tables either page held at once on the second table's spot. */
+  let mostOnTheSpot = 0;
+  const watching: (() => void)[] = [];
+
+  beforeAll(async () => { colleaguePage = await loadPlannerPage(); }, 180_000);
+
+  afterEach(() => {
+    for (const stop of watching.splice(0)) stop();
+    colleague?.close();
+    colleague = null;
+  });
+
+  function watch(desk: Planner): void {
+    watching.push(desk.page.store.useEditorStore.subscribe((state) => {
+      mostOnTheSpot = Math.max(mostOnTheSpot, state.objects.filter((object) => Math.abs(object.positionX - 2) < 1e-6).length);
+    }));
+  }
+
+  /** The person in the room and the colleague with their link down; the colleague's first save never arrives. */
+  async function together(server: StandInServer): Promise<{ readonly here: Planner; readonly there: Planner }> {
+    const here = await open(server);
+    let colleagueSaves = 0;
+    server.fate = (person) => {
+      if (person !== COLLEAGUE) return "answered";
+      colleagueSaves += 1;
+      return colleagueSaves === 1 ? "dropped-before-commit" : "answered";
+    };
+    const page = colleaguePage;
+    if (page === null) throw new Error("the colleague's page did not load");
+    server.dropRoom(COLLEAGUE);
+    const there = new Planner(page, THERE, server);
+    colleague = there;
+    there.open();
+    mostOnTheSpot = 0;
+    watch(here);
+    watch(there);
+    return { here, there };
+  }
+
+  it("stands once when two people each put it back with Undo, and never twice on either screen", async () => {
+    const server = new StandInServer();
+    const { here, there } = await together(server);
+    // Both take the table away: the person's save is stored and answered, the colleague's never arrives.
+    here.takeAway(SECOND);
+    there.takeAway(SECOND);
+    await until(startMs, 4_000);
+    expect(server.storedAt(2)).toEqual([]);
+    server.takenElsewhere.add(SECOND);
+    // Both put it back with Undo: each page has the id refused, and sends the table under the identity every page of this layout makes from it.
+    here.state.undo();
+    await until(startMs, 5_000);
+    there.state.undo();
+    await until(startMs, 12_000);
+    server.restoreRoom(COLLEAGUE);
+    await until(startMs, 45_000);
+    expect(server.storedAt(2).map((row) => row.id)).toEqual([replacementIdentity(SECOND, CONFIG)]);
+    expect(mostOnTheSpot).toBe(1);
+    expectSettled(here, server);
+    expectSettled(there, server);
+  });
+
+  it("stands once when one puts it back with Undo after the other kept their version with it, and never twice on either screen", async () => {
+    const server = new StandInServer();
+    const { here, there } = await together(server);
+    // The person takes the table away and is answered; the colleague, who has not seen that, moves another, unsaved.
+    here.takeAway(SECOND);
+    there.move(FIRST, 5);
+    await until(startMs, 4_000);
+    server.takenElsewhere.add(SECOND);
+    // The colleague reloads, is asked which version to keep, and keeps theirs, which has the table.
+    const reopening = there.reopen();
+    await until(startMs, 4_500);
+    await reopening;
+    expect(there.state.saveConflict).not.toBeNull();
+    const keeping = there.state.keepMine(true);
+    await until(startMs, 6_000);
+    expect(await keeping).toBe(true);
+    // Its replacement is stored and reaches the person's screen; then the person puts the table back with Undo, onto that row.
+    expect(here.piecesAt(2).map((piece) => piece.id)).toEqual([replacementIdentity(SECOND, CONFIG)]);
+    here.state.undo();
+    expect(here.piecesAt(2).map((piece) => piece.id)).toEqual([replacementIdentity(SECOND, CONFIG)]);
+    await until(startMs, 12_000);
+    server.restoreRoom(COLLEAGUE);
+    await until(startMs, 45_000);
+    expect(server.storedAt(2).map((row) => row.id)).toEqual([replacementIdentity(SECOND, CONFIG)]);
+    expect(depthsAt(server, 1)).toEqual([5]);
+    expect(mostOnTheSpot).toBe(1);
+    expectSettled(here, server);
+    expectSettled(there, server);
+  });
+
+  it("goes under the next replacement when the first is taken too, stored once, and nobody is told", async () => {
+    const server = new StandInServer();
+    const here = await open(server);
+    const told: string[] = [];
+    watching.push(here.page.store.useEditorStore.subscribe((state) => { if (state.saveErrorCode === "PIECE_IDENTITY_TAKEN") told.push(state.saveError ?? ""); }));
+    here.takeAway(SECOND);
+    await until(startMs, 4_000);
+    const [first, next] = replacementsOf(SECOND, CONFIG);
+    server.takenElsewhere.add(SECOND);
+    server.takenElsewhere.add(first ?? "");
+    here.state.undo();
+    await until(startMs, 20_000);
+    expect(server.refusedIdentities).toEqual([[SECOND], [first]]);
+    expect(server.storedAt(2).map((row) => row.id)).toEqual([next]);
+    expect(told).toEqual([]);
+    expectSettled(here, server);
   });
 });
 
@@ -332,6 +467,50 @@ describe("a colleague's save between the lost answer and this planner's next rea
   });
 });
 
+describe("a table a colleague picks up and puts back in the live room while the person's save goes unanswered", () => {
+  const THERE = { userId: COLLEAGUE, name: "Planner There" };
+  let colleaguePage: PlannerModules | null = null;
+  let colleague: Planner | null = null;
+
+  beforeAll(async () => { colleaguePage = await loadPlannerPage(); }, 180_000);
+
+  afterEach(() => {
+    colleague?.close();
+    colleague = null;
+  });
+
+  it("stays where the person's stored move put it when their next save meets that move", async () => {
+    // Each save reaches the room 3 s after it is stored, so the person's next save goes before the room's read.
+    const server = new StandInServer({ timing: { ...QUICK, announceMs: 3_000 } });
+    const here = await open(server, ["gateway-after-commit"]);
+    // The move is stored at 3 s, and a gateway answers it with a failure.
+    here.move(SECOND, 4);
+    await until(startMs, 3_500);
+    expect(depthsAt(server, 2)).toEqual([4]);
+    const page = colleaguePage;
+    if (page === null) throw new Error("the colleague's page did not load");
+    const there = new Planner(page, THERE, server);
+    colleague = there;
+    there.open();
+    await until(startMs, 4_000);
+    // The colleague picks the table up and puts it back where it is stored: the person's screen gives it to them.
+    const token = there.state.beginHistoryGesture();
+    there.state.updateObject(SECOND, { positionZ: 6 });
+    await until(startMs, 4_100);
+    there.state.updateObject(SECOND, { positionZ: 4 });
+    if (token !== null) there.state.endHistoryGesture(token);
+    await until(startMs, 5_000);
+    expect(here.state.objects.find((piece) => piece.id === SECOND)?.positionZ).toBe(1);
+    // The person goes on; that save is refused, and the copy it reads is their own stored move, its answer lost.
+    here.move(THIRD, 2);
+    await until(startMs, 40_000);
+    expect(depthsAt(server, 2)).toEqual([4]);
+    expect(depthsAt(server, 3)).toEqual([2]);
+    expectSettled(here, server);
+    expectSettled(there, server);
+  });
+});
+
 describe("a colleague's table on the spot a person's table, never stored, has left", () => {
   type Since = "moved it on" | "took it away" | "undid the placing";
   /** The person's save is refused by a gateway at 3.06 s; at 3.2 s they act on their table; at 3.3 s the colleague saves one on the spot. */
@@ -431,6 +610,26 @@ describe("what a person put back after a save stored unheard", () => {
     await until(startMs, 30_000);
     expect(server.storedAt(2)).toHaveLength(0);
     expect(depthsAt(server, 3)).toEqual([2]);
+    expectSettled(here, server);
+  });
+
+  it("leaves a table put back with Undo where a colleague moved it after the save that stored it again went unanswered", async () => {
+    const server = new StandInServer();
+    const here = await open(server, ["answered", "dropped-after-commit"]);
+    here.takeAway(SECOND);
+    // The taking away is stored and answered at 3 s; at 5 s the person's link drops and they put the table back.
+    await until(startMs, 5_000);
+    expect(server.storedAt(2)).toEqual([]);
+    server.dropRoom(ME.userId);
+    here.state.undo();
+    // That save (8 s) stores the table again under its own id, and its answer is lost; then a colleague moves the table.
+    await until(startMs, 9_000);
+    expect(server.rows.filter((row) => row.id === SECOND).map((row) => Number(row.positionZ))).toEqual([1]);
+    server.colleagueMoves(COLLEAGUE, SECOND, 9);
+    await until(startMs, 12_000);
+    server.restoreRoom(ME.userId);
+    await until(startMs, 45_000);
+    expect(depthsAt(server, 2)).toEqual([9]);
     expectSettled(here, server);
   });
 
@@ -558,6 +757,33 @@ describe("a page put away or reloaded", () => {
     expectSettled(here, server);
   });
 
+  it("keeps a move made after a save that reaches the store only once the page has reloaded: the identities kept on the device prove nothing", async () => {
+    const server = new StandInServer();
+    // The first save takes two seconds longer to reach the store; the rest go as usual.
+    let first = true;
+    server.slowerBy = () => {
+      const longer = first ? 2_000 : 0;
+      first = false;
+      return longer;
+    };
+    const here = await open(server);
+    const table = here.place(ROUND_TABLE, 6, 5);
+    // That save goes at 3 s and is stored at about 5 s; meanwhile the table is moved and the page reloads, its link down.
+    await until(startMs, 3_500);
+    here.move(table, 1);
+    await until(startMs, 4_000);
+    server.dropRoom(ME.userId);
+    const reopening = here.reopen();
+    await until(startMs, 4_500);
+    await reopening;
+    // The reloaded page sends the moved table at about 7 s, and is refused for the placing stored meanwhile.
+    await until(startMs, 12_000);
+    server.restoreRoom(ME.userId);
+    await until(startMs, 45_000);
+    expect(depthsAt(server, 6)).toEqual([1]);
+    expectSettled(here, server);
+  });
+
   it("places nothing twice when the page reloads with more done since the save stored unheard", async () => {
     const server = new StandInServer();
     const here = await open(server, ["dropped-after-commit", "dropped-before-commit"]);
@@ -578,6 +804,34 @@ describe("a page put away or reloaded", () => {
     await until(startMs, 40_000);
     expect(server.storedAt(6)).toHaveLength(1);
     expect(server.storedAt(8)).toHaveLength(1);
+    expectSettled(here, server);
+  });
+
+  it("keeps the work on this device when a reload cannot read the layout, and the next reload brings it back and stores it once", async () => {
+    const server = new StandInServer();
+    const here = await open(server);
+    here.place(ROUND_TABLE, 6);
+    here.move(FIRST, 4);
+    // The link drops as the page reloads, before the autosave: the read is refused, and the page shows no layout.
+    await until(startMs, 1_000);
+    server.dropRoom(ME.userId);
+    server.readFails = () => true;
+    const failing = here.reopen();
+    await until(startMs, 2_000);
+    await failing;
+    expect({ open: here.state.configId, failed: here.state.error !== null }).toEqual({ open: null, failed: true });
+    await until(startMs, 10_000);
+    expect(server.counts.saves).toBe(0);
+    // Once the link is back the person reloads again: the work kept here comes back, as one step, and is saved.
+    server.readFails = () => false;
+    server.restoreRoom(ME.userId);
+    const reopening = here.reopen();
+    await until(startMs, 11_000);
+    await reopening;
+    expect(here.state.restoredFromDevice?.changes).toBe(2);
+    await until(startMs, 40_000);
+    expect(server.storedAt(6)).toHaveLength(1);
+    expect(depthsAt(server, 1)).toEqual([4]);
     expectSettled(here, server);
   });
 });
@@ -686,6 +940,34 @@ describe("a guest, who is never in the room", () => {
     expect(server.storedAt(6)).toHaveLength(1);
     expect(server.storedAt(8)).toHaveLength(1);
     expectSettled(here, server);
+  });
+});
+
+describe("the stand-in for the API", () => {
+  /** A save of one table sent straight to the stand-in, by the names given: its status and code. */
+  async function sentStraight(server: StandInServer, expectedRevision: number, names: { readonly id?: string; readonly newId?: string }): Promise<{ readonly status: number; readonly code: unknown }> {
+    const answering = server.fetch(`/configurations/${CONFIG}/objects/batch`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${ME.userId}` },
+      body: JSON.stringify({
+        expectedRevision,
+        objects: [{ ...names, assetDefinitionId: ROUND_TABLE, positionX: 6, positionY: 0, positionZ: 1, rotationX: 0, rotationY: 0, rotationZ: 0, scale: 1, sortOrder: 0 }],
+      }),
+    });
+    await vi.advanceTimersByTimeAsync(1_000);
+    const answer = await answering;
+    const body: unknown = await answer.json();
+    return { status: answer.status, code: typeof body === "object" && body !== null && "code" in body ? body.code : null };
+  }
+
+  it("refuses a piece named both ways, or by a name that is not a uuid, before it reads the revision, as the API does", async () => {
+    const server = new StandInServer();
+    const malformed = { status: 400, code: "VALIDATION_ERROR" };
+    expect(await sentStraight(server, START_REVISION - 1, { id: FIRST, newId: THEIRS })).toEqual(malformed);
+    expect(await sentStraight(server, START_REVISION - 1, { newId: "local-1" })).toEqual(malformed);
+    expect(await sentStraight(server, START_REVISION, { newId: "local-1" })).toEqual(malformed);
+    expect(await sentStraight(server, START_REVISION, { id: "first-table" })).toEqual(malformed);
+    expect({ revision: server.revision, rows: server.rows.length }).toEqual({ revision: START_REVISION, rows: 3 });
   });
 });
 
