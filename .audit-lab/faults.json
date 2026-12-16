@@ -100,12 +100,12 @@
     ]
   },
   "an-answered-piece-still-counts-as-made-here": {
-    "what": "a piece answered on this page still counts as made here, and its row as proof",
+    "what": "a piece answered on this page keeps its identity among the unanswered ones and still counts as made here, and its row as proof",
     "edits": [
       {
         "file": "packages/web/src/stores/editor-store.ts",
-        "from": "    if (identity !== undefined) pieceIdentities.minted.delete(identity);\n",
-        "to": ""
+        "from": "    if (identity !== undefined) pieceIdentities.minted.delete(identity);\n    ids.delete(localId);\n",
+        "to": "    void identity;\n"
       },
       {
         "file": "packages/web/src/lib/unheard-save.ts",

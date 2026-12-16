@@ -21,12 +21,15 @@ import {
 // A table only one person acted on is held to that rule, and no table may ever
 // stand twice, whoever acted on it. Two people's acts on one table meet in the
 // product's merge, which takes the later save, not the later act: such a table
-// may end as either of them left it last (its spot from one and its
-// centrepiece from the other included), and never in a way neither did.
+// may end as either of them left it last, whole, and never in a way neither
+// did. Told beside it: the tables whose last act no save ever stored (a
+// colleague's live change can take its place on screen first), and the tables
+// that changed on a person's screen while a question waited for their answer.
 //
 // Every save the stand-in refuses fails with one of three messages. Any other
-// failure the planner reports is a fault of the planner's own, and fails the
-// sessions even when every table ends right.
+// failure the planner reports, and any error thrown while a copy of the layout
+// is taken in (the live room's reader catches those without a word), is a fault
+// of the planner's own, and fails the sessions even when every table ends right.
 //
 // Not here: a note, and a guest whose notes are hidden from their own browser.
 // Those are named cases, in editor-store-guest-notes.test.ts and the suites
@@ -86,29 +89,23 @@ interface Outcome {
   readonly shared: readonly string[];
   /** Of those, the ones that ended as neither of them had left it. */
   readonly nobodys: readonly string[];
+  /** Of those, the ones whose last act no save stored after it was made. */
+  readonly neverSaved: readonly string[];
+  /** Tables that changed on the screen of a person who was being asked which version to keep. */
+  readonly changedWhileAsked: readonly string[];
   /** Rows no table of anyone's accounts for. */
   readonly strays: number;
   readonly unsettled: boolean;
 }
 
-function sameSpot(row: EditorObject, left: EditorObject): boolean {
-  return Math.abs(row.positionX - left.positionX) < 0.001 && Math.abs(row.positionZ - left.positionZ) < 0.001;
-}
-
-function sameDressing(row: EditorObject, left: EditorObject): boolean {
-  return (row.centerpiece ?? null) === (left.centerpiece ?? null) && row.notes === left.notes;
-}
-
 function sameAsLeft(row: EditorObject, left: EditorObject): boolean {
-  return sameSpot(row, left) && sameDressing(row, left);
+  return Math.abs(row.positionX - left.positionX) < 0.001 && Math.abs(row.positionZ - left.positionZ) < 0.001
+    && (row.centerpiece ?? null) === (left.centerpiece ?? null) && row.notes === left.notes;
 }
 
-/** Whether somebody left the table so: gone, or standing on this spot and, one of them, dressed like this. */
-function somebodyLeftItSo(row: EditorObject | null, lefts: ReadonlyMap<number, Left>): boolean {
-  const states = [...lefts.values()].map((left) => left.state);
-  if (row === null) return states.includes(null);
-  const standing = states.filter((state): state is EditorObject => state !== null);
-  return standing.some((state) => sameSpot(row, state)) && standing.some((state) => sameDressing(row, state));
+/** The same table, gone for both or standing alike. */
+function alike(one: EditorObject | null, other: EditorObject | null): boolean {
+  return one === null || other === null ? one === other : sameAsLeft(one, other);
 }
 
 async function session(seed: number, ground: Ground): Promise<{ readonly outcome: Outcome; readonly story: readonly string[] }> {
@@ -138,6 +135,14 @@ async function session(seed: number, ground: Ground): Promise<{ readonly outcome
   for (const desk of desks) desk.open();
   await vi.advanceTimersByTimeAsync(3_000);
   startMs = Date.now();
+
+  // What each person saw as they began to be asked which version to keep, until they answer.
+  const seenWhenAsked = new Map<number, readonly EditorObject[]>();
+  const watching = desks.map((desk, person) => desk.page.store.useEditorStore.subscribe((state, previous) => {
+    if (state.saveConflict !== null && previous.saveConflict === null) seenWhenAsked.set(person, previous.objects);
+    else if (state.saveConflict === null) seenWhenAsked.delete(person);
+  }));
+  const changedWhileAsked: string[] = [];
 
   // Every id a table has gone by (a row's, or a page's own), to the table it is.
   const tables = new Map<string, Expected>();
@@ -244,6 +249,16 @@ async function session(seed: number, ground: Ground): Promise<{ readonly outcome
     if (desk === undefined || desk.state.saveConflict === null) return;
     asked = true;
     learn(person);
+    const seen = seenWhenAsked.get(person);
+    if (seen !== undefined) {
+      const byTable = (objects: readonly EditorObject[]): Map<string, EditorObject> =>
+        new Map(objects.map((object) => [tableOf.get(scoped(person, object.id)) ?? scoped(person, object.id), object]));
+      const then = byTable(seen);
+      const now = byTable(desk.state.objects);
+      for (const table of new Set([...then.keys(), ...now.keys()])) {
+        if (!alike(then.get(table) ?? null, now.get(table) ?? null)) changedWhileAsked.push(table);
+      }
+    }
     if (keep) {
       const mine = new Map<string, EditorObject>();
       for (const object of desk.state.objects) {
@@ -383,6 +398,13 @@ async function session(seed: number, ground: Ground): Promise<{ readonly outcome
   const own: string[] = [];
   const shared: string[] = [];
   const nobodys: string[] = [];
+  const neverSaved: string[] = [];
+  /** Whether a save made after this moment stored the table just so. */
+  const storedSo = (table: string, state: EditorObject | null, sinceMs: number): boolean => server.commits.some((commit) => {
+    if (commit.atMs < sinceMs) return false;
+    const row = commit.rows.find((stored) => tableOf.get(stored.id) === table);
+    return alike(row === undefined ? null : desks[0]?.page.store.placedObjectToEditor(row) ?? null, state);
+  });
   for (const [table, expected] of tables) {
     const rows = rowsOf.get(table) ?? [];
     let failure: Failure | null = null;
@@ -396,16 +418,18 @@ async function session(seed: number, ground: Ground): Promise<{ readonly outcome
       continue;
     }
     shared.push(`${failure} ${table}`);
-    if (!somebodyLeftItSo(rows[0] ?? null, expected.lefts)) nobodys.push(`${failure} ${table}`);
+    if (![...expected.lefts.values()].some((left) => alike(rows[0] ?? null, left.state))) nobodys.push(`${failure} ${table}`);
+    if (!storedSo(table, expected.state, expected.atMs)) neverSaved.push(`${failure} ${table}`);
   }
   if (strays > 0) own.push(`stray x${String(strays)}`);
   const outcome: Outcome = {
     seed, ground, asked, reloaded,
     storedUnheard: server.commits.filter((commit) => !commit.heard).length,
-    own, shared, nobodys, strays,
+    own, shared, nobodys, neverSaved, changedWhileAsked, strays,
     unsettled: desks.some((desk) => desk.state.isDirty || desk.state.saveConflict !== null || desk.state.configRevision !== server.revision),
   };
-  say(`verdict ${JSON.stringify({ own, shared, nobodys })}`);
+  say(`verdict ${JSON.stringify({ own, shared, nobodys, neverSaved, changedWhileAsked })}`);
+  for (const stop of watching) stop();
   for (const desk of desks) desk.close();
   await vi.advanceTimersByTimeAsync(1_000);
   vi.clearAllTimers();
@@ -427,14 +451,33 @@ describe(`two people on one layout while answers are lost, on ${VARIANT}`, () =>
       const line = said.map((one) => (one instanceof Error ? `${one.name}: ${one.message}` : typeof one === "string" ? one : "")).join(" ").trim();
       if (!PLANNED_FAILURE.test(line)) unplanned.set(line, (unplanned.get(line) ?? 0) + 1);
     });
+    for (const page of pages) {
+      const { useEditorStore } = page.store;
+      const takeIn = useEditorStore.getState().adoptServerConfiguration;
+      useEditorStore.setState({
+        adoptServerConfiguration: (config, options) => {
+          try {
+            return takeIn(config, options);
+          } catch (error) {
+            const line = `taking a copy in: ${error instanceof Error ? `${error.name}: ${error.message}` : "not an Error"}`;
+            unplanned.set(line, (unplanned.get(line) ?? 0) + 1);
+            throw error;
+          }
+        },
+      });
+    }
     const outcomes: Outcome[] = [];
     const stories: string[] = [];
+    const besides: string[] = [];
     for (let seed = 1; seed <= SESSIONS; seed += 1) {
       for (const ground of ["own ground", "one grid"] as const) {
         localStorage.clear();
         const { outcome, story } = await session(seed, ground);
         outcomes.push(outcome);
-        if ((outcome.own.length > 0 || outcome.nobodys.length > 0 || outcome.strays > 0) && stories.length < 40) stories.push(`${JSON.stringify(outcome)}\n${story.join("\n")}`);
+        const told = `${JSON.stringify(outcome)}\n${story.join("\n")}`;
+        if (outcome.own.length + outcome.nobodys.length + outcome.strays > 0) {
+          if (stories.length < 40) stories.push(told);
+        } else if (outcome.neverSaved.length + outcome.changedWhileAsked.length > 0 && besides.length < 10) besides.push(told);
       }
     }
     const count = (found: (outcome: Outcome) => boolean): { count: number; firstSeeds: string[] } => {
@@ -458,6 +501,8 @@ describe(`two people on one layout while answers are lost, on ${VARIANT}`, () =>
       sessionsFailingSharedTables: count((one) => one.shared.length > 0),
       sessionsEndingAsNobodyLeftIt: count((one) => one.nobodys.length > 0),
       ownByKind: kinds((one) => one.own), sharedByKind: kinds((one) => one.shared), nobodysByKind: kinds((one) => one.nobodys),
+      sessionsWithAnActNeverSaved: count((one) => one.neverSaved.length > 0), neverSavedByKind: kinds((one) => one.neverSaved),
+      sessionsChangedWhileAsked: count((one) => one.changedWhileAsked.length > 0),
       unsettled: count((one) => one.unsettled).count,
       unplannedFailures: Object.fromEntries([...unplanned].slice(0, 10)),
     };
@@ -466,7 +511,7 @@ describe(`two people on one layout while answers are lost, on ${VARIANT}`, () =>
     if (out !== undefined) {
       mkdirSync(`${out}/notes`, { recursive: true });
       appendFileSync(`${out}/notes/identity-sessions-${VARIANT}.jsonl`, outcomes.map((outcome) => `${JSON.stringify(outcome)}\n`).join(""));
-      appendFileSync(`${out}/notes/identity-stories-${VARIANT}.txt`, `${stories.join("\n\n")}\n`);
+      appendFileSync(`${out}/notes/identity-stories-${VARIANT}.txt`, `${[...stories, ...besides].join("\n\n")}\n`);
     }
     expect({
       own: summary.sessionsFailingOwnTables.count, strays: summary.sessionsWithAStray.count,
