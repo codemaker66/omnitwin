@@ -896,6 +896,13 @@ describe("a layout still open in the page when the planner is asked for another"
     signedOutInAnotherTab(person.id);
     act(() => { useEditorStore.getState().updateObject("plan-a-table", { positionX: 4 }); });
     await act(async () => { await router.navigate("/plan/plan-b"); });
+    // Plan B cannot be read either: plan A stays, at its own address, with its changes, and the person chooses.
+    await waitFor(() => { expect(address(router)).toBe("/plan/plan-a"); });
+    expect(screen.getByTestId("planner-held-layout")).toBeTruthy();
+    expect(shownLayout()).toBe("plan-a");
+    expect(screen.queryByRole("heading", { name: "This plan would not open" })).toBeNull();
+    // They choose to open it without the changes: its read fails again, and that is shown at its address.
+    fireEvent.click(screen.getByRole("button", { name: "Open that layout without them" }));
     expect(await screen.findByRole("heading", { name: "This plan would not open" })).toBeTruthy();
 
     fireEvent.click(screen.getByRole("button", { name: "Start a new plan" }));

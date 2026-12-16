@@ -8,6 +8,8 @@ import {
 import type { Configuration } from "../../api/configurations.js";
 import { nextBackoffMs } from "../../pages/diary/lib/live-protocol.js";
 import {
+  forgetChangedOverColleague,
+  noteChangedOverColleague,
   setEditorConflictPolicy,
   setEditorLiveHooks,
   useEditorStore,
@@ -342,7 +344,11 @@ export class LayoutLiveClient {
         next.delete(id);
       }
     }
-    if (next !== null) this.#setOverlay(next);
+    if (next !== null) {
+      this.#setOverlay(next);
+      // Their change is the later one wherever it ends, even where it began.
+      noteChangedOverColleague([...overlay.keys()].filter((id) => !next.has(id)));
+    }
     if (this.#flushTimer !== null) return;
     // Leading edge: a placement, a delete or a drag's first frame goes now;
     // only the frames that follow within the interval wait to be coalesced.
@@ -433,9 +439,15 @@ export class LayoutLiveClient {
     const { overlay, claimedIds } = applyRemoteOps(useLayoutLiveStore.getState().overlay, frame, isPending, this.#now());
     this.#setOverlay(overlay);
     if (claimedIds.length === 0) return;
+    // A colleague's change after this person's: theirs is the later one now.
+    forgetChangedOverColleague(claimedIds);
 
     const modified = locallyModifiedIds(editor.baseObjects, editor.objects);
-    const yielding = claimedIds.filter((id) => modified.has(id));
+    // A piece this person took away that the later write takes away too is
+    // gone for both: nothing is handed back to bring it back.
+    const standing = new Set(editor.objects.map((object) => object.id));
+    const lastKind = new Map(frame.ops.map((op) => [op.kind === "put" ? op.object.id : op.id, op.kind]));
+    const yielding = claimedIds.filter((id) => modified.has(id) && (standing.has(id) || lastKind.get(id) !== "remove"));
     if (yielding.length > 0) editor.yieldObjectsToRemote(yielding);
 
     const landedOn = claimedIds.find((id) => modified.has(id) || selected.has(id));
