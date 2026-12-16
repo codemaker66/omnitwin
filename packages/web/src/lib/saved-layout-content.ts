@@ -5,19 +5,17 @@ import { getCatalogueItem } from "./catalogue.js";
 // Whether the server already holds a document (QoL D-X2).
 //
 // A save sent as the planner hides or closes may land after the page is gone,
-// and a save's answer can be lost on the way back, so the page never hears
-// that it landed. The server is then a revision ahead, and on revision numbers
-// alone that reads as someone else's change, a conflict to settle. What the two
-// hold settles it instead, as a matter of fact: every piece of the document is
-// on the server under the id it was sent by (its own, or for a piece not yet
-// answered the identity its planner sent it under: lib/unheard-save), stored as
-// it was sent, and nothing else is there. A piece never sent cannot be there.
-// Two pieces are never compared to decide whether they are one.
+// so the page never hears back: the copy this device kept still says it was
+// edited from the older revision. When the layout opens again the server is a
+// revision ahead, and on revision numbers alone that reads as someone else's
+// change, a conflict to settle. Comparing what the two hold settles it
+// instead: the same pieces, placed and dressed the same, is the same layout.
 //
 // Positions and scale are stored to the millimetre (numeric(8,3), (5,3)) and
 // turns to five places (numeric(8,5)), so a kept value matches the stored one
-// within half a unit of that precision. Sort order says nothing about the room
-// and is not compared.
+// within half a unit of that precision. A piece placed since the last save
+// has a local id here and the id the server gave it there, so those pair by
+// what they are. Sort order says nothing about the room and is not compared.
 // ---------------------------------------------------------------------------
 
 const METRE_TOLERANCE = 0.0005 + 1e-7;
@@ -63,18 +61,50 @@ export function sameSavedPiece(kept: EditorObject, stored: EditorObject): boolea
 }
 
 /**
- * True when the server's document is exactly this one, each piece of it given
- * under the id it was sent by: every piece is there under that id, stored as
- * it was sent, and no other row is.
+ * True when the server's document holds exactly the kept one: every piece
+ * the server knew is there unchanged, nothing else is, and each piece placed
+ * since (a local id) is matched by a stored piece of its own.
  */
-export function holdsDocument(stored: readonly EditorObject[], sent: readonly EditorObject[]): boolean {
-  if (stored.length !== sent.length) return false;
+export function serverHoldsLayout(
+  kept: readonly EditorObject[],
+  stored: readonly EditorObject[],
+  isLocalId: (id: string) => boolean,
+): boolean {
+  return matchSavedLayout(kept, stored, isLocalId) !== null;
+}
+
+/**
+ * The same comparison, answering which stored piece each piece placed since
+ * became (local id → the server's id); null when the server holds something
+ * else.
+ */
+export function matchSavedLayout(
+  kept: readonly EditorObject[],
+  stored: readonly EditorObject[],
+  isLocalId: (id: string) => boolean,
+): ReadonlyMap<string, string> | null {
+  if (kept.length !== stored.length) return null;
   const storedById = new Map(stored.map((object) => [object.id, object]));
-  const seen = new Set<string>();
-  for (const piece of sent) {
-    const row = storedById.get(piece.id);
-    if (row === undefined || seen.has(piece.id) || !sameSavedPiece(piece, row)) return false;
-    seen.add(piece.id);
+  const unclaimed = new Set(stored.map((object) => object.id));
+  const placedSince: EditorObject[] = [];
+  for (const object of kept) {
+    if (isLocalId(object.id)) {
+      placedSince.push(object);
+      continue;
+    }
+    const match = storedById.get(object.id);
+    if (match === undefined || !sameSavedPiece(object, match)) return null;
+    unclaimed.delete(object.id);
   }
-  return true;
+  const placed = new Map<string, string>();
+  for (const object of placedSince) {
+    const match = [...unclaimed].find((id) => {
+      const candidate = storedById.get(id);
+      return candidate !== undefined && sameSavedPiece(object, candidate);
+    });
+    if (match === undefined) return null;
+    unclaimed.delete(match);
+    placed.set(object.id, match);
+  }
+  return unclaimed.size === 0 ? placed : null;
 }

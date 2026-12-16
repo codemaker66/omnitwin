@@ -96,23 +96,3 @@ the first Railway deployment log after the change, which carries the
   (`{"status":"migrated","appliedBefore":…,"appliedAfter":…,"local":…}`) or its
   redacted failure reason.
 - `https://api.venviewer.com/health/version` reports the running commit.
-
-## A piece's identity: the API first, and never rolled back past it
-
-The batch save learned to store a new piece under the identity its planner made
-for it (`newId`, docs: [planner saving](planner-saving.md)) one release before
-the planner sends identities, and the two go live in that order:
-
-- **API step live, old page:** the page sends no identity and is answered as
-  before. Rolling the API step back alone is safe while no page sends identities.
-- **Both live:** a save sent again after its answer was lost stores each piece
-  once, and nobody is asked when a newer version is nothing but their own save.
-- **New page, old API** (the planner live first, or the API rolled back past its
-  step while the planner is live): the API drops `newId` and gives every new
-  piece an id of its own, so the same work sent again after a lost answer is
-  stored twice for a signed-in person, and a guest is asked, where the old
-  planner's likeness used to recognise it.
-
-So **while the planner step is live, the API must not be rolled back past its
-own step.** Rolling the planner back alone is safe: the API goes on answering
-saves without identities as before.
