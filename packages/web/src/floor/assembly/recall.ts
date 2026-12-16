@@ -247,10 +247,26 @@ export function notePressOverShow(over: boolean): void {
 let showHasTheRoom: () => boolean = () => false;
 /** Presses that went down while the show had the room, taken by the Assembly's own listener. */
 let pressesTheShowTook = new WeakSet<Event>();
+/** The Assembly on its stage now: the last to go on it. */
+let onStageNow: symbol | null = null;
 
-/** The Assembly, as it goes on its stage, says how to tell whether the show has the room; null as it leaves. */
-export function tellWhetherShowHasTheRoom(has: (() => boolean) | null): void {
-  showHasTheRoom = has ?? (() => false);
+/**
+ * The Assembly goes on its stage (it is mounted over the drawn hall): a replay asked for from now is taken up, and
+ * `hasTheRoom` tells whether its show holds the room or plays. The returned leave() takes it off its stage only if no
+ * Assembly has gone on since: a 3D view built again can mount the new Assembly before the old one has left, and the
+ * old one's leaving must not take the new one off its stage, nor drop its say over a press on the room.
+ */
+export function goOnStage(hasTheRoom: () => boolean): () => void {
+  const mine = Symbol("on stage");
+  onStageNow = mine;
+  showHasTheRoom = hasTheRoom;
+  useAssemblyRecallStore.setState({ onStage: true });
+  return () => {
+    if (onStageNow !== mine) return;
+    onStageNow = null;
+    showHasTheRoom = () => false;
+    useAssemblyRecallStore.setState({ onStage: false });
+  };
 }
 
 /** The Assembly's own listener takes a press that went down while the show had the room, before it acts on it. */
@@ -420,6 +436,7 @@ export function resetAssemblyRecallForTests(): void {
   pressOverShow = false;
   showHasTheRoom = () => false;
   pressesTheShowTook = new WeakSet<Event>();
+  onStageNow = null;
   nonce = 0;
   try { window.localStorage.removeItem(SEEN_KEY); } catch { /* none to forget */ }
   publishFurniturePresentation(null);

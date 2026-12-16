@@ -167,7 +167,9 @@ it also if we want to see it again"; `components/editor/planner-present.ts`):
 the command deck's Present on a desktop, the last row of the Grand Hall's
 View sheet on a phone or tablet. It asks through `requestAssemblyReplay()`,
 which refuses unless the Assembly is on its stage (`onStage`, set while
-`GrandAssembly` is mounted), at rest, over a furnished floor: a request with
+`GrandAssembly` is mounted; `goOnStage`, so a 3D view built again keeps the
+newer Assembly on it when the older leaves late), at rest, over a furnished
+floor: a request with
 nothing to take it up, or over an empty floor, would hold the room for a show
 that never comes. It refuses, too, within `REPLAY_SETTLE_MS` of the room
 being given back: a press on Present in the show's held ending brings the
@@ -214,7 +216,8 @@ on a device that asks for reduced motion), gone at rest.
     (`GrandAssembly.test.tsx`): four times the pace, the second press on the
     final framing, a press as the show comes to rest by pointer or by key, a
     late press swallowed and the Skip then gone, the Assembly on its stage
-    only while mounted, presses on the room, a double-click on Present
+    only while mounted (and kept on it when an older one leaves late), presses
+    on the room, a double-click on Present
     playing the whole show, and a long press that ended the show starting no
     other; a tap let through after a drag on the room, and a cancelled
     press forgotten; a finger held on a landed table during the show, with the

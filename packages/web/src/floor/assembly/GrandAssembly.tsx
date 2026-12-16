@@ -43,7 +43,7 @@ import { assemblySeed, createAssemblyShow, type AssemblyShow } from "./show.js";
 import type { CameraPose } from "./engine.js";
 import {
   EMPTY_ROOM, consumeAssemblyRequest, markLayoutSeen, notePressOverShow, pressBelongsToTheAsking, pressEndsAssembly, releaseHold,
-  speedUpAssembly, takeHold, takePressForTheShow, tellWhetherShowHasTheRoom, useAssemblyRecallStore,
+  goOnStage, speedUpAssembly, takeHold, takePressForTheShow, useAssemblyRecallStore,
   type AssemblyRequest,
 } from "./recall.js";
 
@@ -504,14 +504,13 @@ export function GrandAssembly({ onCamera }: GrandAssemblyProps): ReactElement {
   const mounted = useRef(false);
   useEffect(() => {
     mounted.current = true;
-    // On its stage until it leaves: a replay asked for meanwhile (Present) is taken up here.
-    useAssemblyRecallStore.setState({ onStage: true });
-    // While the show holds the room or plays, a press on the room is the show's alone, by touch as by mouse.
-    tellWhetherShowHasTheRoom(() => stage.current.kind !== "idle");
+    // On its stage until it leaves: a replay asked for meanwhile (Present) is taken up here. While the show holds the
+    // room or plays, a press on the room is the show's alone, by touch as by mouse. Leaving takes it off its stage only
+    // if no newer Assembly has gone on since (recall.ts, goOnStage).
+    const leave = goOnStage(() => stage.current.kind !== "idle");
     return () => {
       mounted.current = false;
-      tellWhetherShowHasTheRoom(null);
-      useAssemblyRecallStore.setState({ onStage: false });
+      leave();
     };
   }, []);
   useEffect(() => () => {

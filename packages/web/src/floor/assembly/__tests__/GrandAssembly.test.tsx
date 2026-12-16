@@ -46,7 +46,7 @@ const { ACCIO_CAMERA_LANDSCAPE } = await import("../accio.js");
 const { AssemblyReplay, REPLAY_SETTLE_MS } = await import("../AssemblyReplay.js");
 const { GrandAssembly } = await import("../GrandAssembly.js");
 const {
-  hasSeenLayout, holdRoomEmpty, requestAssemblyReplay, resetAssemblyRecallForTests, useAssemblyRecallStore,
+  hasSeenLayout, holdRoomEmpty, pressIsTheShows, requestAssemblyReplay, resetAssemblyRecallForTests, useAssemblyRecallStore,
 } = await import("../recall.js");
 const { grandHallDinner180 } = await import("../fixture.js");
 const { pressPlannerPresent } = await import("../../../components/editor/planner-present.js");
@@ -438,6 +438,23 @@ describe("a press on the room that ends with no click", () => {
     fireEvent(canvas, now(createEvent.pointerCancel(canvas)));
     // Not swallowed: a dispatch answers false only when something prevented the event's default.
     expect(fireEvent(canvas, now(createEvent.pointerUp(canvas)))).toBe(true);
+  });
+});
+
+describe("the Grand Assembly on its stage", () => {
+  it("stays on it, with its say over a press on the room, when an older Assembly leaves after the newer went on", () => {
+    // The 3D view built again: the new Assembly goes on its stage before the old one has left.
+    const older = render(<GrandAssembly onCamera={() => undefined} />);
+    render(<><GrandAssembly onCamera={() => undefined} /><AssemblyReplay /></>);
+    older.unmount();
+    expect(useAssemblyRecallStore.getState().onStage).toBe(true);
+    let asked = false;
+    act(() => { asked = requestAssemblyReplay(); });
+    expect(asked).toBe(true);
+    for (let i = 0; i < 6; i += 1) frame(0.1);
+    expect(useAssemblyRecallStore.getState().active).toBe(true);
+    // A finger on the room now is the show's: the planner's touch arbiter starts nothing with it.
+    expect(pressIsTheShows(new Event("pointerdown"))).toBe(true);
   });
 });
 
