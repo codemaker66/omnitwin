@@ -41,6 +41,12 @@ export const DRAWN_BY_STAND_IN = "drawnByStandIn";
  */
 export const ROUND_FOOTPRINT = "roundFootprint";
 
+/**
+ * `userData` flag for a subtree drawn over the room that is no surface in it,
+ * such as a piece's nameplate: the measuring tools pass through it.
+ */
+export const NOT_MEASURED = "notMeasured";
+
 /** `raycast` as three calls it: a gate may answer false, which three reads. */
 interface GatedRaycastTarget {
   raycast(caster: Raycaster, intersects: Intersection[]): unknown;

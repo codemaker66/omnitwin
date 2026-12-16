@@ -2,7 +2,7 @@ import { Mesh, Vector3, type Intersection, type Object3D } from "three";
 import type { Point3 } from "./measurement.js";
 import { detectWallHit, type WallHit } from "./guideline.js";
 import { PLANNER_INTERACTION_FLOOR_NAME } from "./planner-interaction-floor.js";
-import { DRAWN_BY_STAND_IN, ROUND_FOOTPRINT } from "./raycast-gate.js";
+import { DRAWN_BY_STAND_IN, NOT_MEASURED, ROUND_FOOTPRINT } from "./raycast-gate.js";
 
 // ---------------------------------------------------------------------------
 // Where a tape lands: the surface under the pointer.
@@ -16,7 +16,9 @@ import { DRAWN_BY_STAND_IN, ROUND_FOOTPRINT } from "./raycast-gate.js";
 // Three also hits meshes that are not drawn: a wall's click plane, the pick
 // box beside a piece's own drawn model, a wall faded away, a ceiling taken off.
 //
-// A tape ends on a mesh the scene draws. Hidden things that still count: the
+// A tape ends on a mesh the scene draws, and never on one drawn over the room
+// that is no surface in it, such as a piece's nameplate standing in mid-air
+// over every other surface (NOT_MEASURED). Hidden things that still count: the
 // planner's interaction floor, which is the floor in a captured room; the
 // meshes behind an opaque stand-in, which are what the stand-in draws; and a
 // placed piece's pick box while the instanced layer draws the piece, since the
@@ -54,6 +56,8 @@ export function isMeasuredSurface(object: Object3D): boolean {
   if (object.name === PLANNER_INTERACTION_FLOOR_NAME) return true;
   for (let node: Object3D | null = object; node !== null; node = node.parent) {
     if (!node.visible && node.userData[DRAWN_BY_STAND_IN] !== true) return false;
+    // Drawn over the room, never in it: a nameplate.
+    if (node.userData[NOT_MEASURED] === true) return false;
   }
   return true;
 }

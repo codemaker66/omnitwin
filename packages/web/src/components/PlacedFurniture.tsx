@@ -30,7 +30,7 @@ import {
   isDiningTableItem,
 } from "../lib/furniture-semantics.js";
 import { toRenderSpace } from "../constants/scale.js";
-import { DRAWN_BY_STAND_IN, ROUND_FOOTPRINT } from "../lib/raycast-gate.js";
+import { DRAWN_BY_STAND_IN, NOT_MEASURED, ROUND_FOOTPRINT } from "../lib/raycast-gate.js";
 import { FurnitureProxy } from "./FurnitureProxy.js";
 import { InstancedFurnitureLayer } from "./editor/InstancedFurnitureLayer.js";
 import { drawnRotationY } from "./meshes/crafted/crafted-turn.js";
@@ -292,6 +292,9 @@ interface NameplateTextureOptions {
   readonly groupedSeatCount?: number;
 }
 
+/** A plate is no surface in the room: the measuring tools pass through it (lib/measure-pick). */
+const NAMEPLATE_USER_DATA = { [NOT_MEASURED]: true };
+
 /** No plate is wider than this, in metres, so it never covers the layout it names. */
 export const NAMEPLATE_MAX_WIDTH_M = 2.4;
 /** A plate's lower edge stands this far above the top of its piece, in metres. */
@@ -543,11 +546,13 @@ function FurnitureNamePlate({
   const [width, height] = nameplatePlaneSize(texture.image.width, texture.image.height);
 
   // The group turns to the camera about the plate's lower edge, which stays
-  // NAMEPLATE_CLEARANCE_M above the piece however far the plate tilts.
+  // NAMEPLATE_CLEARANCE_M above the piece however far the plate tilts. It is
+  // drawn over everything and is no surface in the room: a tape passes it.
   return (
     <group
       ref={groupRef}
       name="item-nameplate"
+      userData={NAMEPLATE_USER_DATA}
       position={[position[0], position[1] + furnitureNamePlateYOffset(item, scale), position[2]]}
       rotation={[0, rotationY, 0]}
     >
