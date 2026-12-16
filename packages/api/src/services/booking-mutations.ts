@@ -580,7 +580,7 @@ async function updateBookingLocked(
       bookingId: row.id,
       eventId: row.eventId,
       from: { spaceId: row.spaceId, startsAt: row.startsAt, endsAt: row.endsAt },
-      to: { spaceId: updated.spaceId, startsAt: updated.startsAt },
+      to: { spaceId: updated.spaceId, startsAt: updated.startsAt, endsAt: updated.endsAt },
     });
   }
   // The floor reads the move on the Day Board until someone acknowledges it

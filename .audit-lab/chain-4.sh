@@ -1,55 +1,82 @@
 #!/usr/bin/env bash
-# Each of the planner's rules taken out alone: the cases named for it must fail. Then the change as code: both
-# typechecks, eslint on what changed, the tests that walk the web and API source trees, and the tooling
-# tests.
+# The sheet's times from the event's doors: chain 4. Every live booking the seed writes (the demo week and the crowded
+# day), read by the sheet on the default branch's code and on the change, side by side; the seed's wedding as served,
+# through the web's own surfaces; the database suites beside the sheet's timing and the Diary's move; the move rule's
+# new database cases on the default branch's code; and its planted faults on PostgreSQL.
 set -u
 . .audit-lab/lib.sh
-MASTER=7d0cc735da6fdb73ce3ba4aab83ee1f87d592300
-NAMED=src/lib/layout-live/__tests__/piece-identity.test.ts
-RULES=src/lib/__tests__/unheard-save.test.ts
-OVER=src/lib/layout-live/__tests__/changed-over-colleague.test.ts
-LEAVING=src/stores/__tests__/editor-store-leaving.test.ts
-GUEST=src/stores/__tests__/editor-store-guest-notes.test.ts
-SLATE=src/components/planner-chrome/__tests__/slate-refused-clear.test.tsx
-SESSIONS=src/lib/layout-live/__tests__/piece-identity-sessions.test.ts
-lab_note "the planner's rules taken out one at a time: every step below must fail"
-lab_step no-identity-sent no-identity-sent packages/web npx vitest run "$NAMED"
-lab_step no-identity-sent-generated no-identity-sent packages/web env LAB_SESSIONS=60 npx vitest run "$SESSIONS"
-lab_step copy-not-read a-newer-copy-not-read-for-own-pieces packages/web npx vitest run "$NAMED"
-lab_step nothing-remembered no-unanswered-save-remembered packages/web npx vitest run "$NAMED"
-lab_step sent-twice-forgotten a-save-sent-twice-forgotten packages/web npx vitest run "$NAMED" "$RULES"
-lab_step removed-row-back-as-itself a-row-an-unanswered-save-removed-brought-back-as-itself packages/web npx vitest run "$NAMED"
-lab_step put-back-row-under-a-new-identity a-row-brought-back-sent-under-a-new-identity packages/web npx vitest run "$NAMED"
-lab_step move-put-back-forgotten a-move-put-back-forgotten packages/web npx vitest run "$NAMED" "$RULES"
-lab_step proven-save-read-piece-by-piece a-proven-save-not-read-as-its-answer packages/web npx vitest run "$NAMED" "$RULES"
-lab_step untouched-piece-confirmed-as-the-row an-untouched-piece-confirmed-as-the-row packages/web npx vitest run "$RULES"
-lab_step document-given-the-row the-document-given-the-row packages/web npx vitest run "$NAMED"
-lab_step answered-piece-made-here an-answered-piece-still-counts-as-made-here packages/web npx vitest run "$NAMED"
-lab_step answered-piece-made-here-generated an-answered-piece-still-counts-as-made-here packages/web env LAB_SESSIONS=60 npx vitest run "$SESSIONS"
-lab_step answer-fails-by-itself-generated an-answer-that-fails-by-itself packages/web env LAB_SESSIONS=20 npx vitest run "$SESSIONS"
-lab_step confirmed-row-for-proof a-confirmed-row-taken-for-proof packages/web npx vitest run "$RULES"
-lab_step hidden-note-as-sent a-hidden-note-taken-as-sent packages/web npx vitest run "$RULES" "$GUEST" "$SLATE"
-lab_step hidden-note-copy-as-own-save a-copy-hiding-a-note-taken-as-own-save packages/web npx vitest run "$GUEST"
-lab_step kept-work-without-identities kept-work-judged-without-its-identities packages/web npx vitest run "$NAMED" "$LEAVING"
-lab_step identities-not-on-the-device identities-not-kept-on-the-device packages/web npx vitest run "$NAMED" "$LEAVING"
-lab_step own-save-taken-as-theirs an-own-save-not-taken-as-its-answer packages/web npx vitest run "$NAMED"
-lab_step selection-left a-selection-left-on-the-local-id packages/web npx vitest run "$NAMED"
-lab_step held-drag-left a-held-drag-not-told packages/web npx vitest run "$NAMED"
-lab_step room-not-told the-room-not-told packages/web npx vitest run "$NAMED"
-lab_step typed-words-left words-being-typed-not-told packages/web npx vitest run "$NAMED"
-lab_step over-a-colleague-rule-out over-a-colleague-rule-taken-out packages/web npx vitest run "$OVER" src/lib/layout-live/__tests__/live-document.test.ts
-lab_step every-edit-put-back-counts every-edit-put-back-counts packages/web npx vitest run "$OVER"
-lab_note "the change as code"
-lab_step web-typecheck - . pnpm --filter @omnitwin/web typecheck
-lab_step api-typecheck - . pnpm --filter @omnitwin/api typecheck
-WEB_CHANGED=$(git diff --name-only $MASTER HEAD -- packages/web | grep -E "\.tsx?$" | sed 's|^packages/web/||' | tr '\n' ' ')
-API_CHANGED=$(git diff --name-only $MASTER HEAD -- packages/api | grep -E "\.tsx?$" | sed 's|^packages/api/||' | tr '\n' ' ')
-lab_step web-eslint-changed - packages/web bash ../../.audit-lab/eslint-in-groups.sh $WEB_CHANGED
-lab_step api-eslint-changed - packages/api bash ../../.audit-lab/eslint-in-groups.sh $API_CHANGED
-WALKERS=$(git grep -l -E "readdirSync|readdir\(|import\.meta\.glob|globSync|fast-glob|walkSync|listFiles" HEAD -- packages/web/src | grep -E "\.test\.tsx?$" | sed 's|^HEAD:packages/web/||' | tr '\n' ' ')
-lab_note "the web tests that walk the source tree: $(echo $WALKERS | wc -w) files"
-lab_step web-source-walking - packages/web npx vitest run $WALKERS
-API_WALKERS=$(git grep -l -E "readdirSync|readdir\(|import\.meta\.glob|globSync|walkSync|readFileSync\(" HEAD -- packages/api/src/__tests__ | grep -E "\.test\.ts$" | grep -v -- "-postgres\.test\.ts$" | sed 's|^HEAD:packages/api/||' | tr '\n' ' ')
-lab_note "the API tests that read or walk its sources: $(echo $API_WALKERS | wc -w) files"
-lab_step api-source-walking - packages/api npx vitest run $API_WALKERS
-lab_step tooling - . bash -c 'node --test .github/scripts/*.test.mjs'
+SEED_URL=postgresql://postgres:postgres@127.0.0.1:55477/venviewer_sheet_seed_test
+OLD=27c17a0b291e02cb71f9b199e312bbb680500f93
+SHEET=packages/api/src/services/hallkeeper-sheet-v2-data.ts
+BIND=packages/api/src/services/event-binding.ts
+DECIDE=packages/api/src/services/decisions.ts
+SURVEY=src/__tests__/zz-lab-seed-sheet-times.test.ts
+PLATFORM_URL=postgresql://postgres:postgres@127.0.0.1:55477/venviewer_platform_test
+DEMO_URL=postgresql://postgres:postgres@127.0.0.1:55477/venviewer_internal_demo_review_test
+S6_URL=postgresql://postgres:postgres@127.0.0.1:55477/venviewer_s6_test
+MOVES=src/__tests__/diary-move-reaches-event-postgres.test.ts
+PROPOSALS=src/__tests__/window-proposals-postgres.test.ts
+DECISIONS_PG=src/__tests__/decisions-postgres.test.ts
+make_db() { lab_step "make-$1" - packages/api node -e "const { Client } = require('pg'); const c = new Client({ connectionString: 'postgresql://postgres:postgres@127.0.0.1:55477/postgres' }); c.connect().then(() => c.query('CREATE DATABASE $2')).then(() => c.end()).then(() => console.log('made'), (e) => { console.error(e); process.exit(1); });"; }
+
+# A database for the seed, migrated to the checkout, then seeded by the repository's own seed script. Each exits 0
+# ("made", "migrated", then the seed's own "Seed complete.").
+make_db seed-database venviewer_sheet_seed_test
+lab_step migrate-seed-database - packages/api node -e "const { Pool } = require('pg'); const { drizzle } = require('drizzle-orm/node-postgres'); const { migrate } = require('drizzle-orm/node-postgres/migrator'); const p = new Pool({ connectionString: '$SEED_URL' }); migrate(drizzle(p), { migrationsFolder: 'drizzle' }).then(() => p.end()).then(() => console.log('migrated'), (e) => { console.error(e); process.exit(1); });"
+lab_step run-the-seed - packages/api env DATABASE_URL=$SEED_URL npx tsx src/db/seed.ts
+
+# The survey on the default branch's sheet code (it also writes the crowded day beside the seed): exit 0, 1 passed.
+# It holds the seed's wedding to Setup from 06:00, guests in 09:00 and writes notes/seed-sheet-times-before.jsonl.
+lab_old $OLD $SHEET
+lab_probe seed-sheet-times.test.ts packages/api/$SURVEY
+lab_step seed-sheet-times-before - packages/api env LAB_SHEET_RUN=before npx vitest run $SURVEY
+# The same survey on the change: exit 0, 1 passed. The wedding reads Setup from 09:00, guests in 13:00; a booking whose
+# stored rows hold no doors (read apart from the sheet's code, in SQL) reads exactly as before, and one whose rows hold
+# doors reads them as guests in; the table is in notes/seed-sheet-times.md and in this step's log.
+lab_probe seed-sheet-times.test.ts packages/api/$SURVEY
+lab_step seed-sheet-times-after - packages/api env LAB_SHEET_RUN=after npx vitest run $SURVEY
+
+# The wedding as served before and after, through the web's time card, print line and Day Board line: exit 0, 2 passed.
+lab_probe web-sheet-surfaces.test.tsx packages/web/src/components/hallkeeper/__tests__/zz-lab-sheet-surfaces.test.tsx
+lab_step web-sheet-surfaces-served - packages/web npx vitest run src/components/hallkeeper/__tests__/zz-lab-sheet-surfaces.test.tsx
+
+# The database suites that read the sheet's times or move its phases: exit 0, all passed (the Diary's move with 2 new
+# cases, the decisions with 1, the window proposals with 1).
+lab_step platform-sheet-suites - packages/api env VENVIEWER_PLATFORM_TEST_DATABASE_URL=$PLATFORM_URL npx vitest run $MOVES $DECISIONS_PG src/__tests__/booking-event-bind-postgres.test.ts src/__tests__/hallkeeper-phase-plan-postgres.test.ts src/__tests__/configuration-review-loop-postgres.test.ts src/__tests__/floor-changes-postgres.test.ts
+make_db s6-database venviewer_s6_test
+lab_step window-proposals - packages/api env VENVIEWER_S6_TEST_DATABASE_URL=$S6_URL npx vitest run $PROPOSALS
+make_db demo-review-database venviewer_internal_demo_review_test
+lab_step internal-demo-review - packages/api env VENVIEWER_INTERNAL_DEMO_TEST_DATABASE_URL=$DEMO_URL npx vitest run src/__tests__/internal-demo-review-postgres.test.ts
+
+# ---------------------------------------------------------------------------------------------------------------
+# The move rule's new database cases on the default branch's move (every phase by the start's move). Each step exits
+# 1 with 1 failed, the rest skipped.
+# ---------------------------------------------------------------------------------------------------------------
+# Fails at expect(await placed(setup)).toEqual(["2026-11-21T10:00:00.000Z", 180, hall]): received [10:00, 240].
+lab_old $OLD $BIND $DECIDE
+lab_step before-start-edge-moves - packages/api env VENVIEWER_PLATFORM_TEST_DATABASE_URL=$PLATFORM_URL npx vitest run $MOVES -t "when the booking.s start edge moves"
+# Fails at the first expect: the Setup received at 2026-11-28T14:00 (moved five hours with the start).
+lab_old $OLD $BIND $DECIDE
+lab_step before-past-the-setup - packages/api env VENVIEWER_PLATFORM_TEST_DATABASE_URL=$PLATFORM_URL npx vitest run $MOVES -t "start moves past the Setup.s end"
+# Fails at the first expect(await where()): received the Setup [17:00, 120] and the speeches at 20:00.
+lab_old $OLD $BIND $DECIDE
+lab_step before-proposal-moves - packages/api env VENVIEWER_S6_TEST_DATABASE_URL=$S6_URL npx vitest run $PROPOSALS -t "moves the event.s phases with a proposal moved whole"
+# Fails at expect(decision.assumptions).toContain("1 of its event's timed phases ..."): the decision says 2.
+lab_old $OLD $BIND $DECIDE
+lab_step before-decision-earlier-start - packages/api env VENVIEWER_PLATFORM_TEST_DATABASE_URL=$PLATFORM_URL npx vitest run $DECISIONS_PG -t "prepares and carries out an earlier start"
+
+# ---------------------------------------------------------------------------------------------------------------
+# Planted faults on the move rule, on PostgreSQL. Each step exits 1 with the cases named failing.
+# ---------------------------------------------------------------------------------------------------------------
+# 2 failed: both new cases of the Diary's move (the Setup at [10:00, 240]; the Setup at 14:00).
+lab_step fault-start-edge-pg phases-shift-by-the-start-edge packages/api env VENVIEWER_PLATFORM_TEST_DATABASE_URL=$PLATFORM_URL npx vitest run $MOVES -t "when the booking.s start edge moves|start moves past the Setup.s end"
+# 2 failed: "moves the phases by the move alone ... the room and the length change together" (the phases left in the
+# Grand Hall) and "takes the room's phases to the room the booking moves to".
+lab_step fault-left-in-old-room phases-left-in-the-old-room packages/api env VENVIEWER_PLATFORM_TEST_DATABASE_URL=$PLATFORM_URL npx vitest run $MOVES -t "start moves past the Setup.s end|takes the room.s phases to the room"
+# 1 failed: "moves the event's dates and its room's phases with the booking, forward and back" (the Setup not moved).
+lab_step fault-diary-old-end diary-move-given-the-old-end packages/api env VENVIEWER_PLATFORM_TEST_DATABASE_URL=$PLATFORM_URL npx vitest run $MOVES -t "forward and back"
+# 1 failed: the proposal's case, at its last expect: moved whole, it is read as a change of length, so the Setup
+# reads [17:00, 180] and the speeches stay at 21:00.
+lab_step fault-proposal-old-end proposal-move-given-the-old-end packages/api env VENVIEWER_S6_TEST_DATABASE_URL=$S6_URL npx vitest run $PROPOSALS -t "moves the event.s phases with a proposal moved whole"
+# 1 failed: the decision's case, at expect(decision.assumptions): it says 2 phases move, though the Diary moves 1.
+lab_step fault-decision-start-edge-pg decision-shifts-by-the-start-edge packages/api env VENVIEWER_PLATFORM_TEST_DATABASE_URL=$PLATFORM_URL npx vitest run $DECISIONS_PG -t "prepares and carries out an earlier start"
