@@ -84,6 +84,9 @@ const AnonymousPlannerDraftSchema = z.object({
    *  draft from before drafts said so, which counts as "had not". */
   notesIncluded: z.boolean().optional(),
   objects: z.array(EditorObjectDraftSchema).max(MAX_DRAFT_OBJECTS),
+  /** Each piece not yet answered and the identity it was sent under (lib/unheard-save), so
+   *  that after a reload it goes again under the same one. Absent on older drafts. */
+  identities: z.array(z.tuple([z.string().min(1), z.uuid()])).max(MAX_DRAFT_OBJECTS).optional(),
 });
 
 export type AnonymousPlannerDraft = z.infer<typeof AnonymousPlannerDraftSchema>;
@@ -106,6 +109,8 @@ export interface PersistAnonymousPlannerDraftInput {
   readonly writerPageId?: string;
   /** The open plan was read with its notes (the editor's notesIncluded). */
   readonly notesIncluded?: boolean;
+  /** The identity each piece not yet answered was sent under, by its local id. */
+  readonly identities?: ReadonlyMap<string, string>;
 }
 
 export interface ReadPlannerDraftExpectation {
@@ -230,6 +235,11 @@ export function persistAnonymousPlannerDraft(
   if (storage === null) return false;
 
   const base = input.baseObjects === undefined ? undefined : baseDelta(input.baseObjects, input.objects);
+  const sentUnder = input.identities ?? new Map<string, string>();
+  const identities = input.objects.flatMap((object): [string, string][] => {
+    const identity = sentUnder.get(object.id);
+    return identity === undefined ? [] : [[object.id, identity]];
+  });
   const draft: AnonymousPlannerDraft = {
     version: DRAFT_VERSION,
     configId: input.configId,
@@ -243,6 +253,7 @@ export function persistAnonymousPlannerDraft(
     ...(base === undefined ? {} : { base }),
     ...(input.notesIncluded === true ? { notesIncluded: true } : {}),
     objects: [...input.objects],
+    ...(identities.length === 0 ? {} : { identities }),
   };
 
   try {
