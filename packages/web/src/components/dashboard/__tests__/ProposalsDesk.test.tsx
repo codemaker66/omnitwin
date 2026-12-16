@@ -5465,7 +5465,9 @@ describe("an accepted proposal is not archived while a deposit or a signature is
 
     mocks.getProposalDeposit.mockResolvedValue({ availability: "test", requests: [WITHDRAWN] });
     fireEvent.click(panel.getByTestId("deposit-withdraw"));
-    expect(await panel.findByText("That did not go through. The proposal is as it was.")).toBeDefined();
+    const plain = await panel.findByText("That did not go through. The proposal is as it was.");
+    // Shown, not spoken: it would be heard as the withdrawal just made having failed.
+    expect(plain.getAttribute("role")).toBeNull();
     expect(panel.queryByTestId("archive-due")).toBeNull();
     expect(panel.queryByTestId("show-deposit")).toBeNull();
     // Still accepted, and Archive is there to press again.
