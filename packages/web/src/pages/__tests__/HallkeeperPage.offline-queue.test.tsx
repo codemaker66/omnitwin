@@ -527,8 +527,8 @@ describe("ticks still waiting to be sent stand on the sheet", () => {
     expect(screen.queryByRole("status", { name: ONE_PENDING })).toBeNull();
   });
 
-  // A tablet goes round. Someone who may read the sheet but not tick it (the
-  // layout's own customer) signs in: the server refuses the last hallkeeper's
+  // A tablet goes round. Someone who may read the sheet but not tick it (who
+  // drew the layout, and is not of the venue's floor) signs in: the server refuses the last hallkeeper's
   // queued tick for them (403), which says nothing of the tick. It stays on
   // the device, holds back no other tick, asks nobody to sign in, and is sent
   // once someone who may send it is signed in.
@@ -551,6 +551,19 @@ describe("ticks still waiting to be sent stand on the sheet", () => {
     act(() => { window.dispatchEvent(new Event("online")); });
     await queueIsEmpty();
     expect(server.ticked(CONFIG_A)).toBe(true);
+  });
+
+  it("asks once for a sheet whose person may not tick it, not once for each of its ticks, and loses none of them", async () => {
+    await enqueueProgress(CONFIG_A, ROW_KEY, true, null);
+    await enqueueProgress(CONFIG_A, OTHER_ROW_KEY, true, null);
+    await enqueueProgress(CONFIG_B, ROW_KEY, true, null);
+    const server = serve({ onWrite: (write) => (write.configId === CONFIG_B ? "take" : new Response(null, { status: 403 })) });
+    mount();
+    await waitFor(() => { expect(server.ticked(CONFIG_B)).toBe(true); });
+    await settle();
+
+    expect(server.writes.filter((write) => write.configId === CONFIG_A)).toHaveLength(1);
+    expect((await listPendingProgress()).map((op) => op.rowKey).sort()).toEqual([ROW_KEY, OTHER_ROW_KEY].sort());
   });
 
   it("ignores an answer about another event's ticks: the sheet's own stay where its first read put them", async () => {

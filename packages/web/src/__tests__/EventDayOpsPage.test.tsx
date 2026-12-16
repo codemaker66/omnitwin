@@ -3740,6 +3740,51 @@ describe("EventDayOpsPage", () => {
       }
     });
 
+    // The page stays, and the draft with it, when the person goes to another
+    // event's board: the same words there are that event's own report.
+    it("sends the same words pressed on another event, while the first event's report is still on its way, under an id of their own", async () => {
+      const OTHER_EVENT = "00000000-0000-4000-8000-000000003097";
+      const otherBoard: EventDayOpsBoard = { ...boardFixture(), event: { ...boardFixture().event, id: OTHER_EVENT, name: "Other event day" } };
+      const navigateTo: { current: ((path: string) => void) | null } = { current: null };
+      function Navigator(): null {
+        const navigate = useNavigate();
+        navigateTo.current = (path) => { void navigate(path); };
+        return null;
+      }
+      const sent = await standInApi(() => new Promise<Response>(() => undefined));
+      mockGetEventDayOpsBoard.mockImplementation((id: string) => Promise.resolve(id === OTHER_EVENT ? otherBoard : boardFixture()));
+      const report = (): void => {
+        fireEvent.change(screen.getByLabelText("Title"), { target: { value: queuedIssue.title } });
+        fireEvent.change(screen.getByLabelText("Detail"), { target: { value: queuedIssue.detail } });
+        fireEvent.click(screen.getByRole("button", { name: "Log issue" }));
+      };
+      try {
+        render(
+          <MemoryRouter initialEntries={[`/ops/events/${EVENT_ID}`]}>
+            <Navigator />
+            <Routes>
+              <Route path="/ops/events/:eventId" element={<EventDayOpsPage />} />
+            </Routes>
+          </MemoryRouter>,
+        );
+        await screen.findByText("Issue report");
+        report();
+        await waitFor(() => { expect(sent).toHaveLength(1); });
+        act(() => { navigateTo.current?.(`/ops/events/${OTHER_EVENT}`); });
+        await screen.findByRole("heading", { level: 1, name: "Other event day" });
+        report();
+        await waitFor(() => { expect(sent).toHaveLength(2); });
+
+        const reports = sent.map((request) => CreateEventDayIssueInputSchema.parse(request.body));
+        expect(sent.map((request) => request.path.includes(OTHER_EVENT))).toEqual([false, true]);
+        expect(reports[0]?.id).toMatch(ISSUE_ID);
+        expect(reports[1]?.id).toMatch(ISSUE_ID);
+        expect(reports[1]?.id).not.toBe(reports[0]?.id);
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    });
+
     // The web and the API go live some minutes apart, in either order. Before
     // the API that takes an issue's own id is live, the page meets one that
     // refuses it.

@@ -1171,8 +1171,9 @@ export function EventDayOpsPage(): ReactElement {
     // A press of the very words still on their way from a press before it
     // (a double tap: the draft stays until the first is answered) is that
     // same report, and goes under its id, so the server logs it once. Any
-    // other press is a report of its own, under an id of its own.
-    const words = JSON.stringify([issueDraft.title, issueDraft.detail, issueDraft.severity]);
+    // other press is a report of its own, under an id of its own; so is the
+    // same report on another event, which the draft can be carried to.
+    const words = JSON.stringify([eventId, issueDraft.title, issueDraft.detail, issueDraft.severity]);
     const out = issuesOut.current.get(words);
     const id = out?.id ?? newIssueId();
     if (out !== undefined) out.presses += 1;

@@ -39,6 +39,10 @@ import { PUBLIC_CLAIM_PHRASES, type EventDayIssue, type EventDayOpsBoard } from 
  *  always cut them. */
 const LINE_LIMIT = 500;
 
+/** Written as escapes: typed out, they look like the plain ones, and an editor can turn them into those. */
+const NO_BREAK_SPACE = "\u00a0";
+const NO_BREAK_HYPHEN = "\u2011";
+
 /** The rule's own phrases, as it reads them (whole words, any case). */
 const PUBLIC_CLAIM = new RegExp(`\\b(?:${PUBLIC_CLAIM_PHRASES.join("|")})\\b`, "giu");
 
@@ -53,7 +57,7 @@ const PUBLIC_CLAIM = new RegExp(`\\b(?:${PUBLIC_CLAIM_PHRASES.join("|")})\\b`, "
 export function heldTogether(text: string): string {
   let held = text;
   for (;;) {
-    const next = held.replace(PUBLIC_CLAIM, (phrase) => phrase.replace(/ /gu, " ").replace(/-/gu, "‑"));
+    const next = held.replace(PUBLIC_CLAIM, (phrase) => phrase.replace(/ /gu, NO_BREAK_SPACE).replace(/-/gu, NO_BREAK_HYPHEN));
     if (next === held) return held;
     held = next;
   }
