@@ -239,8 +239,6 @@ export function createRectangularGridGeometry(
   return geometry;
 }
 
-// Timber frame beams defined in lib/timber-frame.ts, rendered by TimberFrame component.
-
 /** Dome radius in meters (7m diameter dome). */
 export const DOME_RADIUS = 3.5;
 

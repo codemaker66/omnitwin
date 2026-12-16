@@ -7,8 +7,8 @@ import { isSceneFurniturePlacement } from "./table-dressing.js";
 // ---------------------------------------------------------------------------
 // Seating counts from a placed layout — the single source of truth for the
 // round/banquet/chair tallies that feed inferSeatingStyle and the capacity
-// engine. Extracted from PlannerSpatialHud so the planner HUD, the enquiry
-// modal, and any other surface all derive seating the same way (T-429).
+// engine, so the enquiry modal and any other surface all derive seating the
+// same way (T-429).
 // ---------------------------------------------------------------------------
 
 /**

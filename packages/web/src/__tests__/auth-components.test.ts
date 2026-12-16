@@ -197,13 +197,6 @@ afterEach(() => {
   vi.resetModules();
 });
 
-describe("UserMenu", () => {
-  it("exports a component", async () => {
-    const { UserMenu } = await import("../components/auth/UserMenu.js");
-    expect(typeof UserMenu).toBe("function");
-  });
-});
-
 describe("ClerkAuthBridge", () => {
   it("exports a component", async () => {
     const { ClerkAuthBridge } = await import("../components/auth/ClerkAuthBridge.js");
