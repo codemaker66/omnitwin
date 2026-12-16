@@ -162,6 +162,8 @@ export class StandInServer {
   fate: (person: string) => SaveFate = () => "answered";
   /** Whether a read of this person's fails (503). */
   readFails: (person: string) => boolean = () => false;
+  /** How much longer this person's saves take to reach the store, on a slower link. */
+  slowerBy: (person: string) => number = () => 0;
   readonly guest: boolean;
   /** Whether it stores a new piece under the identity sent with it; an API from before identities ignores them. */
   knowsIdentities: boolean;
@@ -262,7 +264,7 @@ export class StandInServer {
   async #save(person: string, body: { readonly expectedRevision: number; readonly objects: readonly BatchObjectInput[] }): Promise<Response> {
     this.counts.saves += 1;
     const fate = this.fate(person);
-    await wait(this.timing.commitMs);
+    await wait(this.timing.commitMs + this.slowerBy(person));
     if (fate === "dropped-before-commit") throw lostOnTheWay();
     if (fate === "unavailable") return json(503, { error: "Service unavailable", code: "SERVICE_UNAVAILABLE" });
     if (body.expectedRevision !== this.revision) {

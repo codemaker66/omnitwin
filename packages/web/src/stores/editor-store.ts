@@ -91,7 +91,7 @@ import { flushActionLog } from "./action-log-sync.js";
 import { postActionBatch } from "../api/action-log.js";
 import { isLayoutTimelineMutationLocked, onLayoutTimelineMutationLockChange } from "../lib/layout-timeline-preview-lock.js";
 import { createOneShotHandoff } from "../lib/one-shot-handoff.js";
-import { changedBetween, locallyModifiedIds, rebaseOntoServer } from "../lib/layout-live/live-document.js";
+import { changedBetween, locallyModifiedIds, rebaseOntoServer, sameObjectState } from "../lib/layout-live/live-document.js";
 import { holdsDocument } from "../lib/saved-layout-content.js";
 import {
   UnheardSaves,
@@ -650,10 +650,47 @@ function notifyLocalChange(before: readonly EditorObject[], after: readonly Edit
     const prior = new Map(before.map((object) => [object.id, object]));
     for (const object of after) {
       // Re-edited by this person: it is theirs again (their write is later).
-      if (yieldedIds.has(object.id) && prior.get(object.id) !== object) yieldedIds.delete(object.id);
+      if (yieldedIds.has(object.id) && prior.get(object.id) !== object) {
+        yieldedIds.delete(object.id);
+        changedOverColleague.add(object.id);
+      }
     }
   }
   liveHooks?.onLocalChange(before, after);
+}
+
+/**
+ * Pieces this person changed after a colleague's live change to them: theirs
+ * is the later change wherever it ends, back where the confirmed copy has the
+ * piece included, so a merge counts it as touched (rebaseOntoServer). Only
+ * such pieces: an edit put back over a change the person never saw is no
+ * change. Forgotten when the colleague changes the piece live again, when a
+ * copy of the server's holds the piece as the person has it, and with the
+ * configuration session.
+ */
+const changedOverColleague = new Set<string>();
+
+/** The live room: this person's edit replaced a colleague's live change to these pieces on screen. */
+export function noteChangedOverColleague(ids: Iterable<string>): void {
+  for (const id of ids) changedOverColleague.add(id);
+}
+
+/** The live room: a colleague changed these pieces live again, after this person. */
+export function forgetChangedOverColleague(ids: Iterable<string>): void {
+  for (const id of ids) changedOverColleague.delete(id);
+}
+
+/** Forgets each piece the confirmed copy now holds as the person has it, or that is gone from the document. */
+function settleChangedOverColleague(): void {
+  if (changedOverColleague.size === 0) return;
+  const s = useEditorStore.getState();
+  const confirmed = new Map(s.baseObjects.map((object) => [object.id, object]));
+  const present = new Map(s.objects.map((object) => [object.id, object]));
+  for (const id of [...changedOverColleague]) {
+    const mine = present.get(id);
+    const row = confirmed.get(id);
+    if (mine === undefined || (row !== undefined && sameObjectState(row, mine))) changedOverColleague.delete(id);
+  }
 }
 
 /** Keep yielded objects equal to the server's copy. */
@@ -1418,6 +1455,7 @@ export const useEditorStore = create<EditorStore>()(withSaveFacts((set, get) => 
       const leftBehind = lostOnLeaving ?? get().leftBehind;
       configurationSession += 1;
       yieldedIds.clear();
+      changedOverColleague.clear();
       healedCopies.clear();
       // Restored work goes on under the identities its pieces were sent under.
       for (const [localId, identity] of restoredDraft?.identities ?? []) identities().set(localId, identity);
@@ -1535,6 +1573,7 @@ export const useEditorStore = create<EditorStore>()(withSaveFacts((set, get) => 
       if (request !== configurationLoadRequest || shouldOpen?.() === false) throw new Error("A different layout was opened while this draft was being created.");
       configurationSession += 1;
       yieldedIds.clear();
+      changedOverColleague.clear();
       healedCopies.clear();
       conflictServerCopy = null;
       set({
@@ -1933,7 +1972,8 @@ export const useEditorStore = create<EditorStore>()(withSaveFacts((set, get) => 
     const history = forgetHistoryIds(s.history, changedBetween(s.baseObjects, server));
     const modified = locallyModifiedIds(s.baseObjects, s.objects);
     const hasLocalEdits = [...modified].some((id) => !yieldedIds.has(id))
-      || s.baseObjects.some((object) => !s.objects.some((local) => local.id === object.id));
+      || s.baseObjects.some((object) => !s.objects.some((local) => local.id === object.id))
+      || s.objects.some((object) => changedOverColleague.has(object.id));
     if (!hasLocalEdits) {
       yieldedIds.clear();
       set({
@@ -1952,7 +1992,7 @@ export const useEditorStore = create<EditorStore>()(withSaveFacts((set, get) => 
       conflictServerCopy = null;
       return { status: "adopted", lostToRemoteDelete: [] };
     }
-    const rebased = rebaseOntoServer({ server, base: s.baseObjects, local: s.objects, yielded: yieldedIds });
+    const rebased = rebaseOntoServer({ server, base: s.baseObjects, local: s.objects, yielded: yieldedIds, changedOverColleague });
     yieldedIds.clear();
     set({
       objects: rebased.objects,
@@ -1966,6 +2006,7 @@ export const useEditorStore = create<EditorStore>()(withSaveFacts((set, get) => 
       ...reviewFacts,
     });
     conflictServerCopy = null;
+    settleChangedOverColleague();
     // The rebased edits still need to reach the server.
     if (options.requestSave !== false) requestAutosave();
     return { status: "rebased", lostToRemoteDelete: rebased.lostToRemoteDelete };
@@ -2011,6 +2052,7 @@ export const useEditorStore = create<EditorStore>()(withSaveFacts((set, get) => 
     activeHistoryGesture = null;
     interactionEpoch++;
     yieldedIds.clear();
+    changedOverColleague.clear();
     healedCopies.clear();
     useCockpitStore.getState().setPlannedGuestCount(null);
     conflictServerCopy = null;
@@ -2639,6 +2681,7 @@ async function saveDocument(
     conflictServerCopy = null;
     // This save made the next revision: none sent against the same one before it landed.
     unheardSaves().forget();
+    settleChangedOverColleague();
     // Same configuration, so the log's scope is unchanged and its unsent
     // tail must survive to be flushed below — but an unaligned save just
     // installed an EMPTY timeline, restarting gesture seqs at 1. Reset the
@@ -2856,6 +2899,7 @@ function takeAnsweredCopy(theirs: configApi.Configuration, copy: readonly Editor
     ...workArrived(latest.leftBehind, theirs.id),
   });
   conflictServerCopy = null;
+  settleChangedOverColleague();
 }
 
 /** The undo label of work restored from this device. */

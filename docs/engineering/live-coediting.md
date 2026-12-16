@@ -73,7 +73,11 @@ Code: `packages/web/src/lib/layout-live/` (pure core and the socket client),
    echoed, a peer's higher sequence wins.
 4. **Yield.** When a later peer write lands on an object this person changed, that
    object returns to the server copy and stays tied to it (also after a save's echo)
-   until this person edits it again, so no save resends the older value.
+   until this person edits it again, so no save resends the older value. An edit
+   made over a peer's live change (ending a yield, or replacing their entry on
+   screen) is the later write wherever it ends, back at the server copy included,
+   so the merge keeps it (`changedOverColleague`); the peer's next live change, or
+   a server copy that holds the object as this person has it, ends that.
 5. **Adopt or rebase.** On `layout.changed` with a newer revision the client
    refetches: a clean editor adopts the server document wholesale; a dirty one keeps
    its changed objects and takes everything else from the server
