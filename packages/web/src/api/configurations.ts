@@ -139,6 +139,10 @@ export type GuestEnquiryResponse = z.infer<typeof GuestEnquiryResponseSchema>;
 
 export interface BatchObjectInput {
   readonly id?: string;
+  /** For a piece not yet answered: the identity this planner made for it the
+   *  first time it was sent, which the API stores it under (lib/unheard-save).
+   *  An API that does not know it drops it and gives the piece an id of its own. */
+  readonly newId?: string;
   readonly assetDefinitionId: string;
   readonly positionX: number;
   readonly positionY: number;
