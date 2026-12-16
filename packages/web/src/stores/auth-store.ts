@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { forgetNotices } from "./toast-store.js";
 
 // ---------------------------------------------------------------------------
 // Auth store — Clerk compatibility shim
@@ -135,3 +136,13 @@ export const useAuthStore = create<AuthStore>((set) => ({
 
   clearError: () => { set({ error: null }); },
 }));
+
+// Whoever signs out, or is replaced by another person, takes their notices
+// with them, as their unsaved planner work leaves the device: a notice that
+// stays until dismissed holds their own work, and the next person at a
+// shared computer must never see it. Every way a person leaves passes here,
+// whether a sign-out button, the sign-in provider ending the session or
+// another account signing in.
+useAuthStore.subscribe((state, previous) => {
+  if (previous.user !== null && (state.user === null || state.user.id !== previous.user.id)) forgetNotices();
+});

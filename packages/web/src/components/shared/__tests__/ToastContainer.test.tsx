@@ -34,6 +34,23 @@ afterEach(() => {
 });
 
 describe("ToastContainer", () => {
+  it("names which notice each Dismiss takes away, and keeps staying notices until each is dismissed", () => {
+    render(<ToastContainer />);
+    act(() => {
+      useToastStore.getState().addToast("Henderson wedding: the value £15,000 was not saved.", "error", { stay: true });
+      useToastStore.getState().addToast("Merchants dinner: the next step \"Send the menus\" did not save. It is as it was.", "error", { stay: true });
+    });
+    expect(screen.getAllByRole("button", { name: /^Dismiss notification: /u }).map((button) => button.getAttribute("aria-label"))).toEqual([
+      "Dismiss notification: Henderson wedding: the value £15,000 was not saved.",
+      "Dismiss notification: Merchants dinner: the next step \"Send the menus\" did not save. It is as it was.",
+    ]);
+    pass(60_000);
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss notification: Henderson wedding: the value £15,000 was not saved." }));
+    expect(screen.getAllByRole("alert").map((notice) => notice.textContent)).toEqual([
+      "Merchants dinner: the next step \"Send the menus\" did not save. It is as it was.×",
+    ]);
+  });
+
   it("has its live region on the page before any notification, so the first is announced", () => {
     render(<ToastContainer />);
     const before = region();
@@ -74,7 +91,7 @@ describe("ToastContainer", () => {
   it("keeps it while the keyboard is inside it, whatever the pointer does", () => {
     render(<ToastContainer />);
     say("The status could not be changed", "error");
-    const dismiss = screen.getByRole("button", { name: "Dismiss notification" });
+    const dismiss = screen.getByRole("button", { name: /^Dismiss notification: /u });
 
     fireEvent.mouseEnter(region());
     // Really focused: where the keyboard is gets looked up, not remembered.
@@ -110,7 +127,7 @@ describe("ToastContainer", () => {
   it("lets later notifications go after one is dismissed from the keyboard", () => {
     render(<ToastContainer />);
     say("The status could not be changed", "error");
-    const dismiss = screen.getByRole("button", { name: "Dismiss notification" });
+    const dismiss = screen.getByRole("button", { name: /^Dismiss notification: /u });
     dismiss.focus();
     expect(document.activeElement).toBe(dismiss);
     fireEvent.click(dismiss);
@@ -127,7 +144,7 @@ describe("ToastContainer", () => {
     origin.focus();
     say("Venue settings saved");
     say("Opportunity created. It is in the pipeline.");
-    const [first, second] = screen.getAllByRole("button", { name: "Dismiss notification" });
+    const [first, second] = screen.getAllByRole("button", { name: /^Dismiss notification: /u });
     if (first === undefined || second === undefined) throw new Error("Two notifications were expected");
 
     // Tab from the page into the notifications.
@@ -148,7 +165,7 @@ describe("ToastContainer", () => {
     render(<ToastContainer />);
     say("Enquiry declined", "info");
     fireEvent.mouseEnter(region());
-    fireEvent.click(screen.getByRole("button", { name: "Dismiss notification" }));
+    fireEvent.click(screen.getByRole("button", { name: /^Dismiss notification: /u }));
     // No mouseleave arrives until the pointer next moves; the stack is empty.
     say("Venue settings saved");
     pass(4000);
@@ -164,7 +181,7 @@ describe("ToastContainer", () => {
     render(<ToastContainer />);
     say("The status could not be changed", "error");
     expect(screen.getByRole("alert").textContent).toContain("could not be changed");
-    fireEvent.click(screen.getByRole("button", { name: "Dismiss notification" }));
+    fireEvent.click(screen.getByRole("button", { name: /^Dismiss notification: /u }));
     expect(region().textContent).toBe("");
   });
 });

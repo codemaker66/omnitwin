@@ -99,6 +99,10 @@ export function ToastContainer(): React.ReactElement {
       style={{
         position: "fixed", top: 16, right: 16, zIndex: 500,
         display: "flex", flexDirection: "column", gap: 8,
+        // Notices that stay until dismissed can pile up: the stack never runs
+        // past the bottom of the screen, where a pointer could not reach them,
+        // but scrolls within it.
+        maxHeight: "calc(100dvh - 32px)", overflowY: "auto", overscrollBehavior: "contain",
         fontFamily: "Inter, ui-sans-serif, system-ui, sans-serif",
       }}
     >
@@ -125,7 +129,8 @@ export function ToastContainer(): React.ReactElement {
                 cursor: "pointer", fontSize: 16, lineHeight: 1,
                 color: "var(--vv-forest-soft)", padding: 0,
               }}
-              aria-label="Dismiss notification"
+              // Several can sit together: each says which it takes away.
+              aria-label={`Dismiss notification: ${t.message}`}
             >
               &times;
             </button>

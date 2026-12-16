@@ -884,7 +884,7 @@ describe("a colleague's change to the same deal", () => {
     expect(notice.textContent).toContain(
       "Henderson wedding: the next step \"Send the menus\" due 9 Oct 2026 was not saved. It was changed elsewhere; open the deal to see what was saved.",
     );
-    fireEvent.click(within(toasts.container).getByRole("button", { name: "Dismiss notification" }));
+    fireEvent.click(within(toasts.container).getByRole("button", { name: /^Dismiss notification: /u }));
     expect(within(toasts.container).queryByRole("alert")).toBeNull();
   });
 

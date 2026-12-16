@@ -39,6 +39,19 @@ let held = false;
 /** Active timers keyed by toast ID. Cleaned up on manual removal or unmount. */
 const activeTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
+/**
+ * Takes every notice away at once, staying ones included, with their clocks.
+ * A person signing out takes their notices with them: one that stays holds
+ * their own work (a deal's name and a figure), and on a shared computer the
+ * next person must never see it (auth-store.ts calls this).
+ */
+export function forgetNotices(): void {
+  for (const timer of activeTimers.values()) clearTimeout(timer);
+  activeTimers.clear();
+  held = false;
+  useToastStore.setState({ toasts: [] });
+}
+
 export const useToastStore = create<ToastState>((set, get) => {
   const startClock = (id: string): void => {
     const timer = setTimeout(() => {
