@@ -81,12 +81,11 @@ import { GOLD, BORDER, CARD_BG, INPUT_BG, TEXT_MUT, TEXT_SEC } from "../../const
 // a long special-instructions block.
 // ---------------------------------------------------------------------------
 
-/** A close that has not happened yet, and the sheet it was asked for over. */
+/** A close that has not happened yet, and the draft it was asked for over. */
 interface CloseAsked {
   /** Asking whether to save first, or waiting for a save's answer. */
   readonly how: "asking" | "saving";
-  readonly draft: EventInstructions | null;
-  readonly ticked: boolean;
+  readonly draft: EventInstructions;
 }
 
 export interface EventDetailsPanelProps {
@@ -232,12 +231,13 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
     return () => { guard.cancelled = true; };
   }, [open, configId, isPublicPreview, userId, userRole, loadAttempt]);
 
-  // A close belongs to the sheet as it stood when it was asked for. Going on
-  // with the sheet calls it off, whether it was asking or waiting: a question
-  // that came up mid-word would take the keyboard, and the next space would
-  // answer it. So does another layout's sheet taking this one's place.
-  const closing = closeAsked !== null && closeAsked.draft === state && closeAsked.ticked === memory.ticked ? closeAsked.how : null;
-  const askToClose = (how: CloseAsked["how"]): void => { setCloseAsked({ how, draft: state, ticked: memory.ticked }); };
+  // A close belongs to the draft it was asked for over. Going on with the
+  // sheet calls it off, whether it was asking or waiting: a question that came
+  // up mid-word would take the keyboard, and the next space would answer it.
+  // So does another layout's sheet taking this one's place. (The "remember"
+  // box is not part of the draft: setRememberTicked calls the close off.)
+  const closing = closeAsked !== null && closeAsked.draft === state ? closeAsked.how : null;
+  const askToClose = (how: CloseAsked["how"]): void => { if (state !== null) setCloseAsked({ how, draft: state }); };
 
   const allergyNote = state?.dietary?.otherAllergies ?? "";
 
@@ -255,8 +255,11 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
 
   // Close, × and Escape. A save on its way is waited for, so its refusal is
   // seen. Asked again while the question stands, the keyboard goes back to it.
+  // With nothing loaded there is nothing to lose, and a save still out is an
+  // earlier opening's.
   const requestClose = (): void => {
-    if (closing === "asking") firstAnswerRef.current?.focus();
+    if (state === null) onClose();
+    else if (closing === "asking") firstAnswerRef.current?.focus();
     else if (saving) askToClose("saving");
     else if (unsaved) askToClose("asking");
     else onClose();
@@ -417,8 +420,9 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
       const memoryError = await applyMemoryStep(memoryStep, configId, changed ? null : payload.dietary?.otherAllergies ?? "", inTime);
       if (memoryError !== null) setError(memoryError);
       // With the layout unwritten, the save was the remembered note alone:
-      // saved once that step is done, never when it was refused.
-      else if (!changed) setSavedAt(new Date());
+      // saved once that step is done, never when it was refused, and only on
+      // the sheet it was saved from.
+      else if (!changed && serverStateRef.current === before) setSavedAt(new Date());
     } catch (err) {
       const reason = err instanceof Error ? err.message : "Failed to save";
       setError(reason === NO_ANSWER ? `${NO_ANSWER} This may not be saved: check your connection, then save again.` : reason);
@@ -531,6 +535,7 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
     setMemory((m) => ({ ...m, prefilled: false }));
   };
   const setRememberTicked = (ticked: boolean): void => {
+    setCloseAsked(null);
     setMemory((m) => ({ ...m, ticked }));
   };
   const memoryControl = (

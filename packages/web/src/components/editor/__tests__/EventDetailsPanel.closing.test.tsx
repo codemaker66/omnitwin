@@ -412,6 +412,27 @@ describe("closing Event details with changes not saved (T-881)", () => {
     expect(within(footer()).getByRole("status").textContent).toBe("");
   });
 
+  it("closes at once while the sheet is still loading, an earlier save still out, and never by itself later", async () => {
+    const save = holdTheSave();
+    const { onClose, show } = await openAndType();
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => { expect(patchMock).toHaveBeenCalledTimes(1); });
+    // Put away by the planner and opened again, the sheet reads the layout afresh, and that read is slow.
+    show(false);
+    getConfigMock.mockReturnValueOnce(new Promise(() => undefined));
+    show(true);
+    expect(screen.getByText("Loading…")).toBeTruthy();
+
+    pressClose();
+
+    expect(onClose).toHaveBeenCalledTimes(1);
+    show(false);
+    await save.land();
+    show(true);
+    await screen.findByDisplayValue("Old text");
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
   it("asks nothing about another layout than the one it was asked on", async () => {
     await openAndType();
     pressClose();

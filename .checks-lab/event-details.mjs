@@ -95,9 +95,12 @@ try {
         });
         await page.screenshot({ path: join(OUT, `${LABEL}-question.png`) });
       }
-      await page.keyboard.press("Escape");
+      // Back to the words: by the question's own answer where Close asked it, by Escape for the other two.
+      const by = name === "Close" ? "Keep editing" : "Escape";
+      if (by === "Escape") await page.keyboard.press("Escape");
+      else await press(question.getByRole("button", { name: by }));
       await page.waitForTimeout(300);
-      row.afterEscape = { asked: await asked(), sheetStillOpen: await shown(), words: await words.inputValue(), wordsInTheWindow: await inTheWindow(words), keyboardInTheWords: await words.evaluate((node) => document.activeElement === node) };
+      row.afterGoingBack = { by, asked: await asked(), sheetStillOpen: await shown(), words: await words.inputValue(), wordsInTheWindow: await inTheWindow(words), keyboardInTheWords: await words.evaluate((node) => document.activeElement === node) };
       await close();
       await page.waitForTimeout(300);
       await press(question.getByRole("button", { name: "Discard changes" }));

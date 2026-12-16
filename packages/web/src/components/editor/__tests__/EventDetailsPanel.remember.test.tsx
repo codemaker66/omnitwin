@@ -130,6 +130,26 @@ describe("the first ask", () => {
     expect(box().checked).toBe(true);
   });
 
+  it("does not call the next layout's sheet saved when the note it was still remembering is", async () => {
+    getConfigMock.mockResolvedValue(layout({ dietaryNote: NOTE }));
+    let land: () => void = () => undefined;
+    rememberMock.mockReturnValueOnce(new Promise((resolve) => { land = () => { resolve(remembered()); }; }));
+    render(<EventDetailsPanel open onClose={() => undefined} />);
+    await screen.findByDisplayValue("Loaded");
+    fireEvent.click(box());
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => { expect(rememberMock).toHaveBeenCalledTimes(1); });
+    getConfigMock.mockResolvedValue(layout({ dietaryNote: "One guest: milk." }));
+    act(() => { useEditorStore.setState({ configId: "cfg-next" }); });
+    await screen.findByDisplayValue("One guest: milk.");
+
+    await act(async () => { land(); await Promise.resolve(); });
+
+    await waitFor(() => { expect(screen.queryByRole("button", { name: "Saving…" })).toBeNull(); });
+    expect(patchMock).not.toHaveBeenCalled();
+    expect(screen.queryByText(/^Saved at/u)).toBeNull();
+  });
+
   it("says plainly when the layout saved but the note was not remembered", async () => {
     getConfigMock.mockResolvedValue(layout());
     rememberMock.mockRejectedValue(new ApiError(503, "The service is busy.", "UNAVAILABLE"));
@@ -400,6 +420,28 @@ describe("closing the sheet over the allergy note", () => {
     expect(onClose).not.toHaveBeenCalled();
     closeSheet();
     expect(screen.getByRole("alertdialog", { name: "Save before closing?" })).toBeTruthy();
+  });
+
+  it("stays called off when the box is put back as it was before the save lands", async () => {
+    getConfigMock.mockResolvedValue(layout());
+    let land: () => void = () => undefined;
+    patchMock.mockImplementationOnce(() => new Promise<object>((resolve) => { land = () => { resolve({}); }; }));
+    const onClose = vi.fn();
+    render(<EventDetailsPanel open onClose={onClose} />);
+    await screen.findByDisplayValue("Loaded");
+    fireEvent.click(screen.getByRole("button", { name: /Add dietary counts/u }));
+    fireEvent.change(screen.getByPlaceholderText(/One guest: shellfish/u), { target: { value: NOTE } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => { expect(patchMock).toHaveBeenCalledTimes(1); });
+    closeSheet();
+    fireEvent.click(box());
+    fireEvent.click(box());
+
+    await act(async () => { land(); await Promise.resolve(); });
+
+    await waitFor(() => { expect(screen.queryByRole("button", { name: "Saving…" })).toBeNull(); });
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.queryByRole("alertdialog")).toBeNull();
   });
 
   it("still asks when the save that landed changed what is remembered as well as the layout", async () => {

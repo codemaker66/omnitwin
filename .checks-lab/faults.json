@@ -64,6 +64,16 @@
   "from": "  useLayoutEffect(() => {\n    if (closing !== \"saving\" || saving) return;",
   "to": "  useEffect(() => {\n    if (closing !== \"saving\" || saving) return;"
  },
+ "waits-over-a-sheet-still-loading": {
+  "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
+  "from": "    if (state === null) onClose();\n    else if (closing === \"asking\")",
+  "to": "    if (closing === \"asking\")"
+ },
+ "note-saved-said-on-another-sheet": {
+  "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
+  "from": "      else if (!changed && serverStateRef.current === before) setSavedAt(new Date());",
+  "to": "      else if (!changed) setSavedAt(new Date());"
+ },
  "refused-save-closes-anyway": {
   "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
   "from": "    if (error === null && !unsaved) onClose();",
@@ -96,18 +106,18 @@
  },
  "typing-does-not-answer": {
   "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
-  "from": "closeAsked.draft === state && closeAsked.ticked === memory.ticked ? closeAsked.how : null;",
-  "to": "closeAsked.ticked === memory.ticked ? closeAsked.how : null;"
+  "from": "const closing = closeAsked !== null && closeAsked.draft === state ? closeAsked.how : null;",
+  "to": "const closing = closeAsked !== null ? closeAsked.how : null;"
  },
  "waiting-close-goes-on-under-typing": {
   "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
-  "from": "closeAsked.draft === state && closeAsked.ticked === memory.ticked ? closeAsked.how : null;",
-  "to": "(closeAsked.how === \"saving\" || closeAsked.draft === state) && closeAsked.ticked === memory.ticked ? closeAsked.how : null;"
+  "from": "const closing = closeAsked !== null && closeAsked.draft === state ? closeAsked.how : null;",
+  "to": "const closing = closeAsked !== null && (closeAsked.how === \"saving\" || closeAsked.draft === state) ? closeAsked.how : null;"
  },
  "box-ticked-under-a-waiting-close": {
   "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
-  "from": "closeAsked.draft === state && closeAsked.ticked === memory.ticked ? closeAsked.how : null;",
-  "to": "closeAsked.draft === state ? closeAsked.how : null;"
+  "from": "    setCloseAsked(null);\n    setMemory((m) => ({ ...m, ticked }));",
+  "to": "    setMemory((m) => ({ ...m, ticked }));"
  },
  "remembering-waited-for-for-ever": {
   "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
@@ -146,8 +156,8 @@
  },
  "asked-again-does-nothing": {
   "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
-  "from": "    if (closing === \"asking\") firstAnswerRef.current?.focus();\n    else if (saving)",
-  "to": "    if (closing === \"asking\") return;\n    if (saving)"
+  "from": "    else if (closing === \"asking\") firstAnswerRef.current?.focus();\n",
+  "to": "    else if (closing === \"asking\") return;\n"
  },
  "save-and-close-only-saves": {
   "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
