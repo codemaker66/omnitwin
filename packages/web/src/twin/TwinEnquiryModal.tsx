@@ -1,13 +1,10 @@
 import {
-  Fragment,
   useCallback,
   useEffect,
   useRef,
   useState,
   type FormEvent,
   type KeyboardEvent,
-  type MouseEvent as ReactMouseEvent,
-  type PointerEvent as ReactPointerEvent,
   type ReactElement,
 } from "react";
 import {
@@ -18,7 +15,7 @@ import {
 import { ActivityIndicator } from "../components/shared/Activity.js";
 import { EnquiryTrapField, useEnquiryTrap } from "../components/shared/EnquiryTrap.js";
 import { submitGuestEnquiry } from "../api/configurations.js";
-import { useEscapeToClose, useFocusTrap } from "../lib/use-focus-trap.js";
+import { useFocusTrap } from "../lib/use-focus-trap.js";
 import { isValidEmail } from "../lib/email-validation.js";
 import { guestToday } from "../lib/guest-today.js";
 import { messageLengthProblem } from "../lib/enquiry-message-length.js";
@@ -36,11 +33,6 @@ import {
   twinEnquireSuccessBody,
   twinEnquireTitle,
 } from "./twin-copy.js";
-import {
-  EMPTY_TWIN_ENQUIRY_DRAFT,
-  isEmptyTwinEnquiryDraft,
-  type TwinEnquiryDraft,
-} from "./enquiry-draft.js";
 
 // -----------------------------------------------------------------------------
 // TwinEnquiryModal — the one-click, stay-in-the-twin enquiry (finding [2]).
@@ -50,49 +42,29 @@ import {
 // endpoint anchors to the venue and routes to its hallkeepers (a real, DB-
 // persisted lead, not a mailto). Deliberately self-contained rather than forking
 // the planner's GuestEnquiryModal, which is coupled to placement/room stores the
-// twin does not have. It keeps that form's rules: focus-trapped, email
-// required, Escape closes it wherever focus is, and nothing closes it while a
-// send is on its way. What the guest typed is held above it (enquiry-draft.ts)
-// until a send succeeds. The dark margin closes it only for a press that began
-// and ended there, because a drag that starts in the message and is let go
-// outside the panel is still writing.
+// twin does not have. Focus-trapped, Escape/overlay to close, email required.
 // -----------------------------------------------------------------------------
 
 export interface TwinEnquiryModalProps {
   readonly venueName: string;
-  /** The form is put away: after it was sent, or without sending. */
   readonly onClose: () => void;
-  /** What the guest typed before, kept above the form: the form opens with it. */
-  readonly draft?: TwinEnquiryDraft;
-  /** Told each change to what the guest has typed, until a send succeeds. */
-  readonly onDraftChange?: (draft: TwinEnquiryDraft) => void;
-  /** The enquiry reached the venue, so the kept draft can go. */
-  readonly onSent?: () => void;
 }
 
 export function TwinEnquiryModal({
   venueName,
   onClose,
-  draft = EMPTY_TWIN_ENQUIRY_DRAFT,
-  onDraftChange,
-  onSent,
 }: TwinEnquiryModalProps): ReactElement {
-  // Read once, as the form opens; from then on the fields are the form's own.
-  const [opening] = useState(draft);
-  const [email, setEmail] = useState(opening.email);
-  const [phone, setPhone] = useState(opening.phone);
-  const [name, setName] = useState(opening.name);
-  const [eventDate, setEventDate] = useState(opening.eventDate);
-  const [eventType, setEventType] = useState(opening.eventType);
-  const [guestCount, setGuestCount] = useState(opening.guestCount);
-  const [message, setMessage] = useState(opening.message);
+  const [email, setEmail] = useState("");
+  const [phone, setPhone] = useState("");
+  const [name, setName] = useState("");
+  const [eventDate, setEventDate] = useState("");
+  const [eventType, setEventType] = useState("");
+  const [guestCount, setGuestCount] = useState("");
+  const [message, setMessage] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [emailTouched, setEmailTouched] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitted, setSubmitted] = useState(false);
-  /** The address the venue has, as it was sent: the field can still be edited
-   *  while a send is on its way, and the receipt must not name that edit. */
-  const [sentTo, setSentTo] = useState("");
   /** Counts Sends; the alert below is a new one each Send (review of #405, F1). */
   const [sends, setSends] = useState(0);
   /** Whether a Send has held the message for its length; from then on the
@@ -105,19 +77,9 @@ export function TwinEnquiryModal({
   const messageRef = useRef<HTMLTextAreaElement>(null);
   const messageProblemRef = useRef<HTMLParagraphElement>(null);
   const dateRef = useRef<HTMLInputElement>(null);
-  const successHeadingRef = useRef<HTMLHeadingElement>(null);
   const trapRef = useFocusTrap<HTMLDivElement>();
-  /** Where the press now on the overlay stands: begun on the dark margin, or
-   *  begun and ended there. Only the second closes the form. */
-  const marginPress = useRef<"began" | "ended" | null>(null);
-  /** The hidden field no person reaches, and how long the form is open. A
-   *  form that opens with what this guest typed earlier may rightly be sent at
-   *  once, so it sends no time (as the planner's form does). */
-  const { inputRef: hiddenFieldRef, read: readHiddenTrap } = useEnquiryTrap(
-    isEmptyTwinEnquiryDraft(opening),
-  );
-  const onDraftChangeRef = useRef(onDraftChange);
-  onDraftChangeRef.current = onDraftChange;
+  /** The hidden field no person reaches, and how long the form is open. */
+  const { inputRef: hiddenFieldRef, read: readHiddenTrap } = useEnquiryTrap();
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -127,19 +89,6 @@ export function TwinEnquiryModal({
       window.clearTimeout(timer);
     };
   }, []);
-
-  // Every change goes up to the draft held above the form, until the send
-  // succeeds; after that there is nothing left to keep.
-  useEffect(() => {
-    if (submitted) return;
-    onDraftChangeRef.current?.({ email, phone, name, eventDate, eventType, guestCount, message });
-  }, [submitted, email, phone, name, eventDate, eventType, guestCount, message]);
-
-  // Sent: the reader is taken to the answer, which the status region below
-  // also says (the planner's form does the same).
-  useEffect(() => {
-    if (submitted) successHeadingRef.current?.focus();
-  }, [submitted]);
 
   // A held message: focus goes to it once its sentence is drawn beside it,
   // and the sentence is brought into view with it (review of #405, Q1).
@@ -173,21 +122,18 @@ export function TwinEnquiryModal({
         setMessageHolds((count) => count + 1);
         return;
       }
-      // The whole number the field shows: a number field takes 1e2 for 100,
-      // and reading it digit by digit would stop at the e.
       const parsedGuests =
-        guestCount.trim() === "" ? undefined : Math.trunc(Number(guestCount));
+        guestCount.trim() === "" ? undefined : Number.parseInt(guestCount, 10);
       const guests =
         parsedGuests !== undefined && Number.isFinite(parsedGuests) && parsedGuests >= 0
           ? parsedGuests
           : undefined;
-      const address = email.trim();
       setIsSubmitting(true);
       void submitGuestEnquiry({
         // The DATABASE slug, never the twin manifest's asset slug — the two
         // namespaces differ and the asset slug 404s. See TRADES_HALL_ASSET_SLUG.
         venueSlug: TRADES_HALL_ENQUIRY_VENUE_SLUG,
-        email: address,
+        email: email.trim(),
         phone: phone.trim() !== "" ? phone.trim() : undefined,
         name: name.trim() !== "" ? name.trim() : undefined,
         eventDate: eventDate !== "" ? eventDate : undefined,
@@ -197,9 +143,7 @@ export function TwinEnquiryModal({
         ...readHiddenTrap(),
       })
         .then(() => {
-          setSentTo(address);
           setSubmitted(true);
-          onSent?.();
         })
         .catch((err: unknown) => {
           setError(err instanceof Error ? err.message : TWIN_ENQUIRE_GENERIC_ERROR);
@@ -208,292 +152,264 @@ export function TwinEnquiryModal({
           setIsSubmitting(false);
         });
     },
-    [email, phone, name, eventDate, eventType, guestCount, message, emailValid, readHiddenTrap, onSent],
+    [email, phone, name, eventDate, eventType, guestCount, message, emailValid, readHiddenTrap],
   );
 
-  // Not while the enquiry is on its way: closing then would hide whether it
-  // arrived (the planner's form keeps the same rule). Every way out goes
-  // through here, and what was typed is kept either way.
-  const close = useCallback((): void => {
-    if (!isSubmitting) onClose();
-  }, [isSubmitting, onClose]);
-  // Escape closes it wherever focus is, through the one keyboard owner; while
-  // a send is on its way the layer stands down and Escape does nothing.
-  useEscapeToClose(close, !isSubmitting);
-
-  // Every press but Escape stays in the dialog. The walk listens on the
-  // window, so an arrow, W or S meant for a field or a button here would walk,
-  // turn or zoom the tour behind it. Escape goes on to the window, where the
-  // dialog's layer answers it.
-  const keepKeysInDialog = useCallback((event: KeyboardEvent): void => {
-    if (event.key !== "Escape") event.stopPropagation();
-  }, []);
-
-  const onOverlayPointerDown = useCallback((event: ReactPointerEvent<HTMLDivElement>): void => {
-    marginPress.current = event.target === event.currentTarget ? "began" : null;
-  }, []);
-  const onOverlayPointerUp = useCallback((event: ReactPointerEvent<HTMLDivElement>): void => {
-    marginPress.current =
-      marginPress.current === "began" && event.target === event.currentTarget ? "ended" : null;
-  }, []);
-  const onOverlayClick = useCallback(
-    (event: ReactMouseEvent<HTMLDivElement>): void => {
-      const wholePressOnMargin =
-        marginPress.current === "ended" && event.target === event.currentTarget;
-      marginPress.current = null;
-      if (wholePressOnMargin) close();
+  const onKeyDown = useCallback(
+    (event: KeyboardEvent): void => {
+      if (event.key === "Escape") {
+        onClose();
+      }
     },
-    [close],
+    [onClose],
   );
 
-  // The outcome, said once. The region is on the page from the first frame
-  // and the words are put into it when the send succeeds, so a screen reader
-  // hears them arrive. Focus goes to the heading, which names the outcome; the
-  // region says, in the success screen's own words, who has the enquiry and
-  // where they will reply.
-  const outcome = submitted ? `${twinEnquireSuccessBody(venueName)} ${sentTo}` : "";
+  if (submitted) {
+    return (
+      <div
+        className="vv-twin-enq-overlay"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="vv-twin-enq-success-title"
+        tabIndex={-1}
+        onClick={onClose}
+      >
+        <div
+          ref={trapRef}
+          className="vv-twin-enq-panel vv-twin-enq-panel--success"
+          onClick={(event) => {
+            event.stopPropagation();
+          }}
+          onKeyDown={onKeyDown}
+        >
+          <div className="vv-twin-enq-check" aria-hidden>
+            ✓
+          </div>
+          <h2 id="vv-twin-enq-success-title" className="vv-twin-enq-title">
+            {TWIN_ENQUIRE_SUCCESS_TITLE}
+          </h2>
+          <p className="vv-twin-enq-sub">{twinEnquireSuccessBody(venueName)}</p>
+          <p className="vv-twin-enq-email">{email}</p>
+          <button type="button" className="vv-twin-enq-submit" onClick={onClose}>
+            {TWIN_ENQUIRE_DONE}
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div
       className="vv-twin-enq-overlay"
       role="dialog"
       aria-modal="true"
-      aria-labelledby={submitted ? "vv-twin-enq-success-title" : "vv-twin-enq-title"}
+      aria-labelledby="vv-twin-enq-title"
       tabIndex={-1}
-      onPointerDown={onOverlayPointerDown}
-      onPointerUp={onOverlayPointerUp}
-      onClick={onOverlayClick}
-      onKeyDown={keepKeysInDialog}
+      onClick={onClose}
     >
       <div
         ref={trapRef}
-        className={submitted ? "vv-twin-enq-panel vv-twin-enq-panel--success" : "vv-twin-enq-panel"}
+        className="vv-twin-enq-panel"
         onClick={(event) => {
           event.stopPropagation();
         }}
+        onKeyDown={onKeyDown}
       >
-        <p className="vv-sr-only" role="status" aria-live="polite" aria-atomic="true">
-          {outcome}
-        </p>
-        {submitted ? (
-          <Fragment key="sent">
-            <div className="vv-twin-enq-check" aria-hidden>
-              ✓
-            </div>
-            <h2
-              ref={successHeadingRef}
-              id="vv-twin-enq-success-title"
-              className="vv-twin-enq-title"
-              tabIndex={-1}
-            >
-              {TWIN_ENQUIRE_SUCCESS_TITLE}
-            </h2>
-            <p className="vv-twin-enq-sub">{twinEnquireSuccessBody(venueName)}</p>
-            <p className="vv-twin-enq-email">{sentTo}</p>
-            <button type="button" className="vv-twin-enq-submit" onClick={close}>
-              {TWIN_ENQUIRE_DONE}
-            </button>
-          </Fragment>
-        ) : (
-          <Fragment key="form">
-            <button
-              type="button"
-              className="vv-twin-enq-close"
-              aria-label={TWIN_ENQUIRE_CLOSE}
-              disabled={isSubmitting}
-              onClick={close}
-            >
-              ×
-            </button>
-            <p className="vv-twin-enq-eyebrow">{TWIN_ENQUIRE_EYEBROW}</p>
-            <h2 id="vv-twin-enq-title" className="vv-twin-enq-title">
-              {twinEnquireTitle(venueName)}
-            </h2>
-            <p className="vv-twin-enq-sub">{TWIN_ENQUIRE_SUBHEAD}</p>
+        <button
+          type="button"
+          className="vv-twin-enq-close"
+          aria-label={TWIN_ENQUIRE_CLOSE}
+          onClick={onClose}
+        >
+          ×
+        </button>
+        <p className="vv-twin-enq-eyebrow">{TWIN_ENQUIRE_EYEBROW}</p>
+        <h2 id="vv-twin-enq-title" className="vv-twin-enq-title">
+          {twinEnquireTitle(venueName)}
+        </h2>
+        <p className="vv-twin-enq-sub">{TWIN_ENQUIRE_SUBHEAD}</p>
 
-            {/* What Send found, spoken even when focus does not move (Enter in
-                the email field). A new alert each Send, so the same problem
-                found again is heard again (review of #405, F1). */}
-            {error !== null && (
-              <div key={sends} role="alert" className="vv-twin-enq-error">
-                {error}
-              </div>
-            )}
+        {/* What Send found, spoken even when focus does not move (Enter in
+            the email field). A new alert each Send, so the same problem
+            found again is heard again (review of #405, F1). */}
+        {error !== null && (
+          <div key={sends} role="alert" className="vv-twin-enq-error">
+            {error}
+          </div>
+        )}
 
-            <form onSubmit={onSubmit} data-testid="twin-enquiry-form">
-              <label className="vv-twin-enq-label" htmlFor="tw-enq-email">
-                Email *
+        <form onSubmit={onSubmit} data-testid="twin-enquiry-form">
+          <label className="vv-twin-enq-label" htmlFor="tw-enq-email">
+            Email *
+          </label>
+          <input
+            ref={emailRef}
+            id="tw-enq-email"
+            type="email"
+            required
+            autoComplete="email"
+            className="vv-twin-enq-input"
+            value={email}
+            onChange={(event) => {
+              setEmail(event.target.value);
+            }}
+            onBlur={() => {
+              setEmailTouched(true);
+            }}
+            placeholder="you@example.com"
+          />
+          {showEmailHint && (
+            <div className="vv-twin-enq-hint">Almost — just needs a valid email address</div>
+          )}
+
+          <div className="vv-twin-enq-row">
+            <div>
+              <label className="vv-twin-enq-label" htmlFor="tw-enq-name">
+                Your name
               </label>
               <input
-                ref={emailRef}
-                id="tw-enq-email"
-                type="email"
-                required
-                autoComplete="email"
+                id="tw-enq-name"
+                type="text"
+                autoComplete="name"
+                maxLength={GUEST_ENQUIRY_LIMITS.nameLength}
                 className="vv-twin-enq-input"
-                value={email}
+                value={name}
                 onChange={(event) => {
-                  setEmail(event.target.value);
+                  setName(event.target.value);
                 }}
-                onBlur={() => {
-                  setEmailTouched(true);
-                }}
-                placeholder="you@example.com"
+                placeholder="Name or organisation"
               />
-              {showEmailHint && (
-                <div className="vv-twin-enq-hint">Almost — just needs a valid email address</div>
-              )}
-
-              <div className="vv-twin-enq-row">
-                <div>
-                  <label className="vv-twin-enq-label" htmlFor="tw-enq-name">
-                    Your name
-                  </label>
-                  <input
-                    id="tw-enq-name"
-                    type="text"
-                    autoComplete="name"
-                    maxLength={GUEST_ENQUIRY_LIMITS.nameLength}
-                    className="vv-twin-enq-input"
-                    value={name}
-                    onChange={(event) => {
-                      setName(event.target.value);
-                    }}
-                    placeholder="Name or organisation"
-                  />
-                </div>
-                <div>
-                  <label className="vv-twin-enq-label" htmlFor="tw-enq-phone">
-                    Phone
-                  </label>
-                  <input
-                    id="tw-enq-phone"
-                    type="tel"
-                    autoComplete="tel"
-                    maxLength={GUEST_ENQUIRY_LIMITS.phoneLength}
-                    className="vv-twin-enq-input"
-                    value={phone}
-                    onChange={(event) => {
-                      setPhone(event.target.value);
-                    }}
-                    placeholder="+44 …"
-                  />
-                </div>
-              </div>
-
-              <div className="vv-twin-enq-row">
-                <div>
-                  <label className="vv-twin-enq-label" htmlFor="tw-enq-date">
-                    Event date
-                  </label>
-                  {/* No date before the guest's own today (Blake, 13 November
-                      2026): the browser refuses one in its own words. */}
-                  <input
-                    ref={dateRef}
-                    id="tw-enq-date"
-                    type="date"
-                    min={guestToday()}
-                    max={GUEST_ENQUIRY_LATEST_EVENT_DATE}
-                    className="vv-twin-enq-input"
-                    value={eventDate}
-                    onChange={(event) => {
-                      setEventDate(event.target.value);
-                    }}
-                  />
-                </div>
-                <div>
-                  <label className="vv-twin-enq-label" htmlFor="tw-enq-guests">
-                    Guests
-                  </label>
-                  <input
-                    id="tw-enq-guests"
-                    type="number"
-                    min="0"
-                    max={GUEST_ENQUIRY_LIMITS.guestCount}
-                    className="vv-twin-enq-input"
-                    value={guestCount}
-                    onChange={(event) => {
-                      setGuestCount(event.target.value);
-                    }}
-                    placeholder="Approx."
-                  />
-                </div>
-              </div>
-
-              <label className="vv-twin-enq-label" htmlFor="tw-enq-type">
-                Event type
+            </div>
+            <div>
+              <label className="vv-twin-enq-label" htmlFor="tw-enq-phone">
+                Phone
               </label>
-              <select
-                id="tw-enq-type"
-                className="vv-twin-enq-input vv-twin-enq-select"
-                value={eventType}
+              <input
+                id="tw-enq-phone"
+                type="tel"
+                autoComplete="tel"
+                maxLength={GUEST_ENQUIRY_LIMITS.phoneLength}
+                className="vv-twin-enq-input"
+                value={phone}
                 onChange={(event) => {
-                  setEventType(event.target.value);
+                  setPhone(event.target.value);
                 }}
-              >
-                <option value="">What are you planning?</option>
-                <option value="wedding">Wedding</option>
-                <option value="corporate">Corporate event</option>
-                <option value="ceremony">Ceremony</option>
-                <option value="concert">Concert or performance</option>
-                <option value="private">Private celebration</option>
-                <option value="other">Something else</option>
-              </select>
-
-              <label className="vv-twin-enq-label" htmlFor="tw-enq-message">
-                Anything else?
-              </label>
-              {/* Beside the message, where focus lands, never only above the
-                  form, which a phone has scrolled out of view (review of #405,
-                  Q1). An alert at each Send that holds it; a plain line, its
-                  number following the message, once the guest edits (Q2). */}
-              {messageProblem !== null && (
-                <p
-                  key={messageHolds}
-                  ref={messageProblemRef}
-                  id="tw-enq-message-problem"
-                  className="vv-twin-enq-error vv-twin-enq-error--field"
-                  role={messageHolds > 0 ? "alert" : undefined}
-                >
-                  {messageProblem}
-                </p>
-              )}
-              <textarea
-                ref={messageRef}
-                id="tw-enq-message"
-                className="vv-twin-enq-input vv-twin-enq-textarea"
-                value={message}
-                aria-invalid={messageProblem !== null}
-                aria-describedby={messageProblem !== null ? "tw-enq-message-problem" : undefined}
-                onChange={(event) => {
-                  setMessage(event.target.value);
-                  setMessageHolds(0);
-                }}
-                placeholder="Tell us about your event"
+                placeholder="+44 …"
               />
+            </div>
+          </div>
 
-              <EnquiryTrapField inputRef={hiddenFieldRef} />
-
-              <button
-                type="submit"
-                className="vv-twin-enq-submit"
-                disabled={isSubmitting}
-                aria-busy={isSubmitting}
-                onClick={() => {
-                  // Today is read as Send checks the form, never only when it was
-                  // drawn: a form left open past midnight takes the new day. The
-                  // click comes before the browser checks the fields (Enter in a
-                  // field clicks this button too).
-                  if (dateRef.current !== null) dateRef.current.min = guestToday();
+          <div className="vv-twin-enq-row">
+            <div>
+              <label className="vv-twin-enq-label" htmlFor="tw-enq-date">
+                Event date
+              </label>
+              {/* No date before the guest's own today (Blake, 13 November
+                  2026): the browser refuses one in its own words. */}
+              <input
+                ref={dateRef}
+                id="tw-enq-date"
+                type="date"
+                min={guestToday()}
+                max={GUEST_ENQUIRY_LATEST_EVENT_DATE}
+                className="vv-twin-enq-input"
+                value={eventDate}
+                onChange={(event) => {
+                  setEventDate(event.target.value);
                 }}
-              >
-                {isSubmitting && <ActivityIndicator size={18} />}
-                {isSubmitting ? TWIN_ENQUIRE_SENDING : TWIN_ENQUIRE_CTA}
-              </button>
-              <p className="vv-twin-enq-trust">{TWIN_ENQUIRE_TRUST}</p>
-            </form>
-          </Fragment>
-        )}
+              />
+            </div>
+            <div>
+              <label className="vv-twin-enq-label" htmlFor="tw-enq-guests">
+                Guests
+              </label>
+              <input
+                id="tw-enq-guests"
+                type="number"
+                min="0"
+                max={GUEST_ENQUIRY_LIMITS.guestCount}
+                className="vv-twin-enq-input"
+                value={guestCount}
+                onChange={(event) => {
+                  setGuestCount(event.target.value);
+                }}
+                placeholder="Approx."
+              />
+            </div>
+          </div>
+
+          <label className="vv-twin-enq-label" htmlFor="tw-enq-type">
+            Event type
+          </label>
+          <select
+            id="tw-enq-type"
+            className="vv-twin-enq-input vv-twin-enq-select"
+            value={eventType}
+            onChange={(event) => {
+              setEventType(event.target.value);
+            }}
+          >
+            <option value="">What are you planning?</option>
+            <option value="wedding">Wedding</option>
+            <option value="corporate">Corporate event</option>
+            <option value="ceremony">Ceremony</option>
+            <option value="concert">Concert or performance</option>
+            <option value="private">Private celebration</option>
+            <option value="other">Something else</option>
+          </select>
+
+          <label className="vv-twin-enq-label" htmlFor="tw-enq-message">
+            Anything else?
+          </label>
+          {/* Beside the message, where focus lands, never only above the
+              form, which a phone has scrolled out of view (review of #405,
+              Q1). An alert at each Send that holds it; a plain line, its
+              number following the message, once the guest edits (Q2). */}
+          {messageProblem !== null && (
+            <p
+              key={messageHolds}
+              ref={messageProblemRef}
+              id="tw-enq-message-problem"
+              className="vv-twin-enq-error vv-twin-enq-error--field"
+              role={messageHolds > 0 ? "alert" : undefined}
+            >
+              {messageProblem}
+            </p>
+          )}
+          <textarea
+            ref={messageRef}
+            id="tw-enq-message"
+            className="vv-twin-enq-input vv-twin-enq-textarea"
+            value={message}
+            aria-invalid={messageProblem !== null}
+            aria-describedby={messageProblem !== null ? "tw-enq-message-problem" : undefined}
+            onChange={(event) => {
+              setMessage(event.target.value);
+              setMessageHolds(0);
+            }}
+            placeholder="Tell us about your event"
+          />
+
+          <EnquiryTrapField inputRef={hiddenFieldRef} />
+
+          <button
+            type="submit"
+            className="vv-twin-enq-submit"
+            disabled={isSubmitting}
+            aria-busy={isSubmitting}
+            onClick={() => {
+              // Today is read as Send checks the form, never only when it was
+              // drawn: a form left open past midnight takes the new day. The
+              // click comes before the browser checks the fields (Enter in a
+              // field clicks this button too).
+              if (dateRef.current !== null) dateRef.current.min = guestToday();
+            }}
+          >
+            {isSubmitting && <ActivityIndicator size={18} />}
+            {isSubmitting ? TWIN_ENQUIRE_SENDING : TWIN_ENQUIRE_CTA}
+          </button>
+          <p className="vv-twin-enq-trust">{TWIN_ENQUIRE_TRUST}</p>
+        </form>
       </div>
     </div>
   );
