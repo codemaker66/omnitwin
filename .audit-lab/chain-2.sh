@@ -1,89 +1,61 @@
 #!/usr/bin/env bash
-# A Diary write says what the person saw, the web half: chain 2. The shared types: their suites, typecheck and own lint command
-# whole, each part of the shared rule taken out alone, and the new cases on the branch's head before this work. The
-# web package's own lint command whole, and the new web cases on that head. The repository's tooling tests. Then the
-# repository's own browser cases of the Diary, the Day Board, the living timetable and the enquiry pages, as its CI
-# shards run them; the extended Diary case on that head, and with the note group's focus planted away.
+# The branch's new and edited cases and the suites beside every file it changes, three ways: on the candidate
+# (every step exits 0); on the pushed head's sources, the files named taken as they were there (steps marked
+# must-pass exit 0, steps marked must-fail fail on the case named); and on the candidate with one fault planted
+# for each rule (every step must fail). Then the hall as built under the planner's old raycast, written down.
 set -u
 . .audit-lab/lib.sh
-BEFORE=62105a72837b40f9cab16f6cd829676f76cee239
-SEEN=src/__tests__/booking-seen.test.ts
-TYPES=packages/types/src/booking.ts
-DRAWER=src/pages/diary/components/__tests__/BookingDrawer.test.tsx
-BOARD=src/pages/diary/__tests__/DiaryBoardPage.test.tsx
-FORM=src/pages/diary/lib/__tests__/drawer-form-seen.test.ts
-W=packages/web/src/pages/diary
+BEFORE=45343e9b81910387907eb28f6d5abf426e4f1b26
+S=packages/web/src
+OLD_TAPE="$S/lib/measure-pick.ts $S/lib/raycast-gate.ts $S/components/PlacedFurniture.tsx $S/components/MeasurementTool.tsx"
+NEW="src/lib/__tests__/measure-pick.test.tsx src/components/__tests__/PlacedFurniture.nameplates.test.tsx src/__tests__/blueprint-status-ask.test.tsx src/__tests__/blueprint-from-store.test.tsx src/components/__tests__/MeasurementTool.hand.test.tsx src/components/grand-hall/__tests__/hall-cut-raycast.test.ts"
 
-lab_note "the change: every step exits 0"
-lab_step types-tests - packages/types npx vitest run --reporter=verbose
-lab_step types-typecheck - . pnpm --filter @omnitwin/types typecheck
-lab_step types-lint-whole - . pnpm --filter @omnitwin/types lint
-lab_step web-lint-whole - . pnpm --filter @omnitwin/web lint
-lab_step tooling-tests - . node --test .github/scripts/*.test.mjs
+lab_note "the candidate: every step exits 0"
+lab_step new-and-edited-cases - packages/web npx vitest run $NEW
+lab_step new-cases-three-times - packages/web bash -c "for run in 1 2 3; do npx vitest run $NEW || exit 1; done"
+lab_step cases-beside-the-tape - packages/web npx vitest run src/components/__tests__/MeasurementTool.surface.test.tsx src/components/__tests__/TapeMeasure.test.ts src/lib/__tests__/raycast-gate.test.ts src/lib/__tests__/guideline.test.ts src/lib/__tests__/measurement.test.ts src/stores/__tests__/guideline-store.test.ts src/stores/__tests__/measurement-store.test.ts src/components/__tests__/PlacedFurniture.fidelity.test.tsx src/components/__tests__/PlacedFurniture.generated-proxy.test.ts src/components/__tests__/PlacedFurniture.table-settings.test.tsx src/__tests__/PlacedFurniture.test.ts src/components/editor/__tests__/InstancedFurnitureLayer.editable.test.tsx src/components/editor/__tests__/FurnitureMotion.instanced.test.tsx src/components/__tests__/SelectionSystem.template-pick.test.tsx src/components/__tests__/PlacementGhost.pointer.test.tsx src/lib/__tests__/furniture-selection-outline.test.ts
+lab_step cases-beside-the-crafted-slugs - packages/web npx vitest run src/components/meshes/crafted src/lib/set-down
+lab_step cases-beside-the-2d-view - packages/web npx vitest run src/__tests__/blueprint-demo-keys.test.tsx src/components/truth/__tests__/TruthModeIndicator.test.tsx src/components/editor/cockpit/__tests__/banned-verdicts.test.tsx src/components/editor/cockpit/__tests__/EvidenceLensPanel.test.tsx src/__tests__/public-claim-guard.test.ts src/__tests__/house-tokens.test.ts src/lib/blueprint/__tests__
+lab_step cases-beside-the-hall - packages/web npx vitest run src/components/grand-hall src/components/editor/__tests__/PlannerScene.recorded-hall.test.tsx src/components/__tests__/GrandHallRoom.test.tsx
 
-lab_note "each part of the shared rule taken out alone must fail the case named for it"
-lab_step fault-what-is-set-refused what-is-being-set-not-accepted packages/types npx vitest run --reporter=verbose "$SEEN" -t "holds what was seen, or what is being set"
-lab_step fault-instants-as-text instants-compared-as-text packages/types npx vitest run --reporter=verbose "$SEEN" -t "by the moment it names"
-lab_step fault-seen-not-matched seen-fields-not-matched-to-the-change packages/types npx vitest run --reporter=verbose "$SEEN" -t "any other set of fields"
-lab_step fault-standing-not-required step-standing-not-required packages/types npx vitest run --reporter=verbose "$SEEN" -t "only part of its standing"
-lab_step fault-change-may-not-say-its-standing a-change-may-not-say-its-standing packages/types npx vitest run --reporter=verbose "$SEEN" -t "takes what a change assumed"
-lab_step fault-change-may-say-any-field a-change-may-say-any-field-it-assumed packages/types npx vitest run --reporter=verbose "$SEEN" -t "any other set of fields"
-lab_step fault-step-standing-taken-without-its-event a-step-standing-taken-without-its-event packages/types npx vitest run --reporter=verbose "$SEEN" -t "takes a step's event with its standing"
-lab_step fault-step-standing-without-its-event a-step-standing-without-its-event packages/types npx vitest run --reporter=verbose "$SEEN" -t "takes a step's event with its standing"
-lab_step fault-change-field-not-seen a-change-field-left-out-of-what-is-seen packages/types npx vitest run --reporter=verbose "$SEEN" -t "names each field of a change"
+lab_note "the pushed head's sources (${BEFORE:0:9}) under the new cases"
+lab_old "$BEFORE" $OLD_TAPE
+lab_step round-box-corner-before-must-fail - packages/web npx vitest run src/lib/__tests__/measure-pick.test.tsx -t "under its box's corner"
+lab_old "$BEFORE" $OLD_TAPE
+lab_step tops-skirt-and-edge-before-must-pass - packages/web npx vitest run src/lib/__tests__/measure-pick.test.tsx -t "inside its circle|turned trestle|white-clothed round's skirt|bare round's edge band"
+lab_old "$BEFORE" $OLD_TAPE
+lab_step clothed-corner-before-must-fail - packages/web npx vitest run src/lib/__tests__/measure-pick.test.tsx -t "box corner, clear of its cloth"
+lab_old "$BEFORE" $OLD_TAPE
+lab_step under-a-bare-top-before-must-fail - packages/web npx vitest run src/lib/__tests__/measure-pick.test.tsx -t "under a bare round's top"
+lab_old "$BEFORE" $OLD_TAPE
+lab_step nameplate-takes-the-tape-before-must-fail - packages/web npx vitest run src/components/__tests__/PlacedFurniture.nameplates.test.tsx -t "no surface for the tape"
+lab_old "$BEFORE" $S/pages/BlueprintPage.tsx
+lab_step ask-hint-a-tooltip-before-must-fail - packages/web npx vitest run src/__tests__/blueprint-status-ask.test.tsx -t "says beside it"
 
-lab_note "the branch's head before this work (${BEFORE:0:9}), the shared rule: the first two must fail; the last two pass there, guarding what that rule already did"
-lab_old "$BEFORE" "$TYPES"
-lab_step before-change-says-its-standing - packages/types npx vitest run --reporter=verbose "$SEEN" -t "takes what a change assumed"
-lab_old "$BEFORE" "$TYPES"
-lab_step before-step-says-its-event - packages/types npx vitest run --reporter=verbose "$SEEN" -t "takes a step's event with its standing"
-lab_old "$BEFORE" "$TYPES"
-lab_step before-every-field-has-a-word - packages/types npx vitest run --reporter=verbose "$SEEN" -t "names each field of a change"
-lab_old "$BEFORE" "$TYPES"
-lab_step before-no-other-field-assumed - packages/types npx vitest run --reporter=verbose "$SEEN" -t "any other set of fields"
+lab_note "one fault planted for each rule: every step must fail"
+lab_step side-never-met-fault round-side-never-met packages/web npx vitest run src/lib/__tests__/measure-pick.test.tsx -t "white-clothed round's skirt|bare round's edge band"
+lab_step box-met-whole-fault round-box-met-whole packages/web npx vitest run src/lib/__tests__/measure-pick.test.tsx -t "real planner scene"
+lab_step round-flag-fault round-piece-proxy-unflagged packages/web npx vitest run src/lib/__tests__/measure-pick.test.tsx -t "under its box's corner"
+lab_step every-box-round-fault every-pick-box-taken-round packages/web npx vitest run src/lib/__tests__/measure-pick.test.tsx -t "turned trestle"
+lab_step no-ray-fault measure-passes-no-ray packages/web npx vitest run src/lib/__tests__/measure-pick.test.tsx -t "box corner, clear of its cloth"
+lab_step bare-round-to-the-floor-fault bare-round-drawn-to-the-floor packages/web npx vitest run src/lib/__tests__/measure-pick.test.tsx -t "under a bare round's top"
+lab_step nameplate-flag-fault nameplate-unflagged packages/web npx vitest run src/components/__tests__/PlacedFurniture.nameplates.test.tsx -t "no surface for the tape"
+lab_step not-measured-fault tape-ignores-not-measured packages/web npx vitest run src/components/__tests__/PlacedFurniture.nameplates.test.tsx -t "no surface for the tape"
+lab_step ask-hint-fault ask-hint-only-a-tooltip packages/web npx vitest run src/__tests__/blueprint-status-ask.test.tsx -t "says beside it"
+lab_step faint-ink-fault ask-hint-in-faint-ink packages/web npx vitest run src/__tests__/blueprint-status-ask.test.tsx -t "against the bar's paper"
+lab_step faint-fallback-fault ask-fallback-in-faint-ink packages/web npx vitest run src/__tests__/blueprint-status-ask.test.tsx -t "no address to ask"
+lab_step put-away-tape-fault t-tape-measures-while-put-away packages/web npx vitest run src/components/__tests__/MeasurementTool.hand.test.tsx -t "starts no guideline"
+lab_step hall-every-hit-fault hall-raycast-keeps-every-hit packages/web npx vitest run src/components/grand-hall/__tests__/hall-cut-raycast.test.ts -t "raycast under the cuts"
+lab_step hall-corner-fault hall-corner-takes-its-own-cut packages/web npx vitest run src/components/grand-hall/__tests__/hall-cut-raycast.test.ts -t "raycast under the cuts|walls' mask"
+lab_step hall-ceiling-fault hall-ceiling-never-cut packages/web npx vitest run src/components/grand-hall/__tests__/hall-cut-raycast.test.ts -t "raycast under the cuts"
+lab_step hall-lintel-fault hall-lintel-rule-dropped packages/web npx vitest run src/components/grand-hall/__tests__/hall-cut-raycast.test.ts -t "walls' mask"
+lab_step hall-bay-fault hall-bay-rule-dropped packages/web npx vitest run src/components/grand-hall/__tests__/hall-cut-raycast.test.ts -t "walls' mask"
+lab_step bay-raycasts-swapped-fault hall-bay-raycasts-swapped packages/web npx vitest run src/components/grand-hall/__tests__/hall-cut-raycast.test.ts -t "clears a cut bay for the walls"
+lab_step cuts-read-once-fault hall-raycast-reads-the-cuts-once packages/web npx vitest run src/components/grand-hall/__tests__/hall-cut-raycast.test.ts -t "reads the cuts at each cast"
+lab_step wall-wiring-fault hall-wall-meshes-keep-three-raycast packages/web npx vitest run src/components/grand-hall/__tests__/hall-cut-raycast.test.ts -t "is what GrandHallModel gives"
+lab_step new-mesh-set-fault hall-new-mesh-set-keeps-three-raycast packages/web npx vitest run src/components/grand-hall/__tests__/hall-cut-raycast.test.ts -t "is what GrandHallModel gives"
 
-lab_note "the branch's head before this work, the web: each step must fail, at the case's own expectation"
-lab_old "$BEFORE" "$W/components/BookingDrawer.tsx"
-lab_step before-provisional-over-a-lost - packages/web npx vitest run --reporter=verbose "$DRAWER" -t "says a step to provisional refused over a booking marked lost"
-lab_old "$BEFORE" "$W/components/BookingDrawer.tsx"
-lab_step before-release-over-a-lost - packages/web npx vitest run --reporter=verbose "$DRAWER" -t "says a release refused over a booking marked lost"
-lab_old "$BEFORE" "$W/components/BookingDrawer.tsx"
-lab_step before-confirm-over-a-released - packages/web npx vitest run --reporter=verbose "$DRAWER" -t "says Confirm refused over a booking released"
-lab_old "$BEFORE" "$W/components/BookingDrawer.tsx" "$W/board-copy.ts"
-lab_step before-note-wait-said - packages/web npx vitest run --reporter=verbose "$DRAWER" -t "waits for one of the three to be pressed"
-lab_old "$BEFORE" "$W/components/BookingDrawer.tsx"
-lab_step before-extension-standing - packages/web npx vitest run --reporter=verbose "$DRAWER" -t "offers a week more beside Confirm it"
-lab_old "$BEFORE" "$W/components/BookingDrawer.tsx" "$W/lib/drawer-form.ts"
-lab_step before-hold-detail-save - packages/web npx vitest run --reporter=verbose "$DRAWER" -t "saves a hold's next action saying it saw a hold"
-lab_old "$BEFORE" "$W/lib/drawer-form.ts"
-lab_step before-step-standing-event - packages/web npx vitest run --reporter=verbose "$FORM" -t "gives a step its standing, room, event and hours"
-lab_old "$BEFORE" "$W/DiaryBoardPage.tsx" "$W/lib/board-drag.ts"
-lab_step before-move-from-the-lift - packages/web npx vitest run --reporter=verbose "$BOARD" -t "when it was lifted"
-lab_old "$BEFORE" "$W/lib/board-drag.ts"
-lab_step before-lift-carried - packages/web npx vitest run --reporter=verbose src/pages/diary/lib/__tests__/board-drag.test.ts -t "carries where the block stood"
-lab_old "$BEFORE" "$W/DiaryBoardPage.tsx"
-lab_step before-own-move-held - packages/web npx vitest run --reporter=verbose "$BOARD" -t "holds the board's own move over a read"
-lab_old "$BEFORE" "$W/DiaryBoardPage.tsx"
-lab_step before-saved-booking-held - packages/web npx vitest run --reporter=verbose "$BOARD" -t "holds a booking saved from the drawer until"
-lab_old "$BEFORE" "$W/DiaryBoardPage.tsx"
-lab_step before-saved-booking-kept-on-failure - packages/web npx vitest run --reporter=verbose "$BOARD" -t "when the read after the save fails"
-lab_old "$BEFORE" "$W/components/BookingDrawer.tsx" "$W/lib/drawer-form.ts"
-lab_step before-question-beside-through-a-refusal - packages/web npx vitest run --reporter=verbose "$DRAWER" -t "keeps a detail saved elsewhere beside the question's own"
-lab_old "$BEFORE" "$W/DiaryBoardPage.tsx"
-lab_step before-move-kept-through-another-week - packages/web npx vitest run --reporter=verbose "$BOARD" -t "through a visit to another week"
-lab_old "$BEFORE" "$W/DiaryBoardPage.tsx"
-lab_step before-save-over-an-earlier-move - packages/web npx vitest run --reporter=verbose "$BOARD" -t "over the board's own earlier move"
-
-lab_note "the repository's own browser cases: every step exits 0"
-export PWTEST_SHARD_WEIGHTS="117:20:37:67:31:49:97:27"
-lab_step browser-setup - . bash .audit-lab/browser-setup.sh
-told() { while IFS= read -r line; do lab_note "$line"; done < <(head -n 14 "$LAB_OUT/browser/$1/outcomes.txt" | cut -c1-330); }
-lab_step browser-specs - . bash .audit-lab/browser-run.sh specs e2e/diary-timetable.spec.ts e2e/day-board.spec.ts e2e/living-timetable-slot.spec.ts e2e/living-timetable-offline-steps.spec.ts e2e/enquiries-diary-answer.spec.ts e2e/enquiries-hand-offs.spec.ts
-told specs
-lab_note "the extended Diary case on the head before this work: it must fail, at the two notes' group or the step's refusal"
-lab_old "$BEFORE" "$W/components/BookingDrawer.tsx" "$W/board-copy.ts" "$W/diary-board.css" "$W/lib/drawer-form.ts" "$W/DiaryBoardPage.tsx" "$W/lib/board-drag.ts" "$W/lib/undo-stack.ts"
-lab_step browser-before - . bash .audit-lab/browser-run.sh before e2e/diary-timetable.spec.ts -g "books where it is clicked"
-told before
-lab_note "the same case with the note group's focus shown only from the keyboard: it must fail on the group's outline"
-lab_step browser-focus-fault note-group-focus-shown-only-from-the-keyboard . bash .audit-lab/browser-run.sh focus-fault e2e/diary-timetable.spec.ts -g "books where it is clicked"
-told focus-fault
+lab_note "the hall as built under the planner's old raycast and under the cuts, written down: it exits 0"
+lab_probe zz-lab-hall-three-raycast.test.ts $S/components/grand-hall/__tests__/zz-lab-hall-three-raycast.test.ts
+lab_step hall-three-raycast-numbers - packages/web npx vitest run src/components/grand-hall/__tests__/zz-lab-hall-three-raycast.test.ts
+[ -f "$LAB_OUT/notes/hall-three-raycast.jsonl" ] && lab_note "$(tail -n 1 "$LAB_OUT/notes/hall-three-raycast.jsonl")"
