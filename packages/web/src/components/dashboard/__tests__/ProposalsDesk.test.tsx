@@ -5562,6 +5562,7 @@ describe("an accepted proposal is not archived while a deposit or a signature is
       expect(working.textContent).toBe("Archiving…");
       expect(working.getAttribute("aria-busy")).toBe("true");
       expect(working.hasAttribute("disabled")).toBe(true);
+      expect(working.querySelector("[data-activity-indicator]")).not.toBeNull();
       expect(panel.getByTestId("archive-button").textContent).toBe("Archive");
       expect(panel.getByTestId("archive-button").hasAttribute("disabled")).toBe(true);
 
