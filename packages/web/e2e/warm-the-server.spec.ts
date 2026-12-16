@@ -13,7 +13,8 @@ import warmTheServer from "./support/warm-the-server.js";
 // sends on to the API's origin, and has a worker do the same and open a socket. A plain context shows that all three
 // arrive; the warm-up must let none of them, and must fail for the page's own read. The answer that sends a read on
 // carries a great deal of headers. The browser repeats them when it announces the second hop and not when it holds it,
-// which makes the hold come first: the order in which Playwright loses the hop's address.
+// so the hold comes first about five times in six: the order in which Playwright loses the hop's address. The warm-up
+// must notice the read in either order.
 
 interface Stand {
   readonly origin: string;
