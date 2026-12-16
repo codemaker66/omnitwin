@@ -41,6 +41,21 @@ words are in `lib/editor-save-status.ts` (`restoreReceipt`, `leftBehindWords`,
 `heldLayoutChange`). The new chrome shows them under the slate's plane; today's
 chrome docks them where its save-error toast docks.
 
+## A piece's identity in the batch save
+
+Both batch routes (`packages/api/src/routes/placed-objects.ts`,
+`public-configs.ts`) accept, for a piece sent without `id`, a `newId`: a uuid
+its planner made for it, taken in small letters. Inside the save's transaction
+a `newId` that is already a row of this layout is that row
+(`lib/placed-object-batch.ts` `ownIdentities`), so a save sent again after its
+answer was lost rewrites what the first one stored; any other is inserted under
+it, except one that is a row of another layout, which is never touched (that
+piece takes an id of the database's, as before). The same identity twice in one
+batch is one piece, its last entry, and the floor rule looks a piece up by id
+or identity. A page that sends no `newId` is answered as before, and an API
+that does not know it drops it. The cases are on PostgreSQL in
+`packages/api/src/__tests__/placed-object-batch-postgres.test.ts`.
+
 ## A save whose answer is lost
 
 The batch save is stored whole or not at all, against the revision it names;

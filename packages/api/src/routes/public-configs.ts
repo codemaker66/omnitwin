@@ -151,8 +151,9 @@ function withoutVenueNotes<T extends { readonly reviewNote: string | null; reado
 const BatchObjectItem = z.object({
   id: z.uuid().optional(),
   // For a piece without an id: the identity its planner made for it, which it
-  // is stored under (lib/placed-object-batch.ts ownIdentities).
-  newId: z.uuid().optional(),
+  // is stored under (lib/placed-object-batch.ts ownIdentities). In small letters,
+  // as the database answers it, so the same identity is always the same row.
+  newId: z.uuid().toLowerCase().optional(),
   assetDefinitionId: z.uuid(),
   positionX: z.number(),
   positionY: z.number(),
