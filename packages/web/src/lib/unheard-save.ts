@@ -311,6 +311,9 @@ function provenSave(proof: readonly string[], saves: readonly UnheardSave[]): Un
  * - A piece put back as new under its own id, whose row the copy no longer
  *   holds though no save that may have landed removed it, is that row again:
  *   someone else removed it.
+ * - An identity whose piece is no longer in the person's document, not made
+ *   here and sent by none of the saves, is read for nothing: the row the copy
+ *   holds under it arrives as a colleague's, never as the person's own.
  *
  * A row whose note this browser is not shown is never taken for one a save
  * sent: what it holds is not known here. No piece is compared with another.
@@ -330,15 +333,24 @@ export function ownPiecesIn(
   const landed = provenSave(proof, saves);
   const landedSent = new Map((landed?.sent ?? []).map((piece) => [piece.id, piece]));
   const mayBeGone = landed === null ? removedBy(saves) : landed.removed;
-  const renames = new Map<string, string>();
-  for (const [localId, identity] of identities) {
-    if (rows.has(identity) || landedSent.has(identity) || (confirmed.has(identity) && !mayBeGone.has(identity))) {
-      renames.set(localId, identity);
-    }
-  }
   const sentStates = new Map<string, EditorObject[]>();
   for (const save of saves) {
     for (const piece of save.sent) sentStates.set(piece.id, [...(sentStates.get(piece.id) ?? []), piece]);
+  }
+  // An entry whose piece the person no longer has, which this page did not make
+  // and no save that may have landed sent (a row a step back returned, which the
+  // step forward took away again before any save), says nothing of the copy: a
+  // row under its identity is someone else's, and arrives as theirs. The entry
+  // stays, so a later step back that returns the piece lands on that row.
+  const inDocument = new Set(held.objects.map((piece) => piece.id));
+  const speaksFor = (localId: string, identity: string): boolean =>
+    inDocument.has(localId) || madeHere(identity) || sentStates.has(identity);
+  const renames = new Map<string, string>();
+  for (const [localId, identity] of identities) {
+    if (!speaksFor(localId, identity)) continue;
+    if (rows.has(identity) || landedSent.has(identity) || (confirmed.has(identity) && !mayBeGone.has(identity))) {
+      renames.set(localId, identity);
+    }
   }
   /** The row, where it is this state that was sent as stored; else the state itself. */
   const asStored = (sent: EditorObject): EditorObject => {
@@ -356,9 +368,9 @@ export function ownPiecesIn(
     const placed = landed.sent.filter((piece) => !confirmed.has(piece.id));
     base = [...kept, ...placed].map(asStored);
   } else {
-    const joining = [...identities.values()].flatMap((identity) => {
+    const joining = [...identities].flatMap(([localId, identity]) => {
       const row = rows.get(identity);
-      if (row === undefined || confirmed.has(identity)) return [];
+      if (row === undefined || confirmed.has(identity) || !speaksFor(localId, identity)) return [];
       const mine = now.get(identity);
       const states = sentStates.get(identity) ?? [];
       const untouchedSince = mine !== undefined && (madeHere(identity) || broughtBackHere(identity)) && states.length > 0

@@ -110,6 +110,11 @@ frozen as it hides). Nothing then guesses which stored piece is whose:
   change the person makes to it meanwhile is theirs, over the colleague's. A
   row the copy holds exactly as an unanswered save sent it is the person's own
   state, so a move put back stays.
+- An identity speaks for the person only while its piece is in their document,
+  or the page made it, or an unanswered save sent it. A row brought back and
+  taken away again before any save keeps its identity, but a copy holding that
+  row holds a colleague's (they kept their version with it): it arrives as
+  theirs, and no save of the person's takes it away.
 - A copy is always read before anything is sent on its revision, so no piece
   goes by its row's id and by its identity both, and a colleague's change to a
   piece the person has not touched since it was sent stays.

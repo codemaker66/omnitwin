@@ -346,6 +346,113 @@ describe("a table brought back after another layout has taken its id", () => {
   });
 });
 
+describe("a table a colleague keeps, which the person had put back with Undo and taken away again before any save sent it", () => {
+  const THERE = { userId: COLLEAGUE, name: "Planner There" };
+  let colleaguePage: PlannerModules | null = null;
+  let colleague: Planner | null = null;
+  /** The most tables either page held at once on the second table's spot. */
+  let mostOnTheSpot = 0;
+  const watching: (() => void)[] = [];
+
+  beforeAll(async () => { colleaguePage = await loadPlannerPage(); }, 180_000);
+
+  afterEach(() => {
+    for (const stop of watching.splice(0)) stop();
+    colleague?.close();
+    colleague = null;
+  });
+
+  /**
+   * The person in the room, their saves ending as `mine` says and then answered; the colleague with their link down,
+   * their first save never arriving, so their work waits on their device.
+   */
+  async function colleagueAway(server: StandInServer, mine: readonly SaveFate[] = []): Promise<{ readonly here: Planner; readonly there: Planner }> {
+    const here = await open(server);
+    const queue = [...mine];
+    let colleagueSaves = 0;
+    server.fate = (person) => {
+      if (person !== COLLEAGUE) return queue.shift() ?? "answered";
+      colleagueSaves += 1;
+      return colleagueSaves === 1 ? "dropped-before-commit" : "answered";
+    };
+    const page = colleaguePage;
+    if (page === null) throw new Error("the colleague's page did not load");
+    server.dropRoom(COLLEAGUE);
+    const there = new Planner(page, THERE, server);
+    colleague = there;
+    there.open();
+    mostOnTheSpot = 0;
+    for (const desk of [here, there]) {
+      watching.push(desk.page.store.useEditorStore.subscribe((state) => {
+        mostOnTheSpot = Math.max(mostOnTheSpot, state.objects.filter((object) => Math.abs(object.positionX - 2) < 1e-6).length);
+      }));
+    }
+    return { here, there };
+  }
+
+  /**
+   * The person takes the second table away, and at 4 s, its removal stored, puts it back with Undo and takes it away
+   * again with Redo, inside one autosave pause; `meanwhile` runs between. The colleague, who moved the first table on
+   * their device, then reloads, is asked which version to keep, and keeps theirs, which has the second table.
+   */
+  async function keptByTheColleague(here: Planner, there: Planner, meanwhile?: () => void): Promise<void> {
+    here.takeAway(SECOND);
+    there.move(FIRST, 5);
+    await until(startMs, 4_000);
+    expect(here.piecesAt(2)).toEqual([]);
+    meanwhile?.();
+    here.state.undo();
+    expect(here.piecesAt(2)).toHaveLength(1);
+    here.state.redo();
+    expect(here.piecesAt(2)).toEqual([]);
+    const reopening = there.reopen();
+    await until(startMs, 4_500);
+    await reopening;
+    expect(there.state.saveConflict).not.toBeNull();
+    const keeping = there.state.keepMine(true);
+    await until(startMs, 6_000);
+    expect(await keeping).toBe(true);
+  }
+
+  /** The row the colleague kept stands, on both pages and stored, once; no save of the person's took it away. */
+  async function expectKept(here: Planner, there: Planner, server: StandInServer, row: string): Promise<void> {
+    expect(server.storedAt(2).map((stored) => stored.id)).toEqual([row]);
+    await until(startMs, 12_000);
+    expect(here.piecesAt(2).map((piece) => piece.id)).toEqual([row]);
+    server.restoreRoom(COLLEAGUE);
+    await until(startMs, 45_000);
+    expect(server.storedAt(2).map((stored) => stored.id)).toEqual([row]);
+    expect(server.commits.filter((commit) => commit.by === ME.userId && commit.removed.includes(row)).length).toBe(row === SECOND ? 1 : 0);
+    expect(depthsAt(server, 1)).toEqual([5]);
+    expect(mostOnTheSpot).toBe(1);
+    expectSettled(here, server);
+    expectSettled(there, server);
+  }
+
+  it("stays where the colleague kept it, on both pages and stored", async () => {
+    const server = new StandInServer();
+    const { here, there } = await colleagueAway(server);
+    await keptByTheColleague(here, there);
+    await expectKept(here, there, server, SECOND);
+  });
+
+  it("stays where the colleague kept it under its replacement, when another layout has taken its id", async () => {
+    const server = new StandInServer();
+    const { here, there } = await colleagueAway(server);
+    await keptByTheColleague(here, there, () => { server.takenElsewhere.add(SECOND); });
+    await expectKept(here, there, server, replacementIdentity(SECOND, CONFIG));
+  });
+
+  it("stays where the colleague kept it, when the person's removal was stored unheard and taken in before the Undo", async () => {
+    const server = new StandInServer();
+    const { here, there } = await colleagueAway(server, ["gateway-after-commit"]);
+    await keptByTheColleague(here, there, () => {
+      expect({ revision: here.state.configRevision, removed: server.storedAt(2) }).toEqual({ revision: server.revision, removed: [] });
+    });
+    await expectKept(here, there, server, SECOND);
+  });
+});
+
 describe("a table taken away and put back with Undo while a colleague is moving it", () => {
   const THERE = { userId: COLLEAGUE, name: "Planner There" };
   let colleaguePage: PlannerModules | null = null;
