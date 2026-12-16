@@ -218,8 +218,7 @@ export function VenueSettings(): ReactElement {
       <div className="venue-settings__sheet" data-register="ivory">
         <header className="venue-settings__head">
           <div>
-            {/* The page's own first-level heading, drawn as before. */}
-            <h1 id="venue-settings-title">Venue settings</h1>
+            <h2 id="venue-settings-title">Venue settings</h2>
             <p>The name and address people see across Venviewer.</p>
           </div>
           {editsVenue && (
@@ -360,7 +359,7 @@ export function VenueSettings(): ReactElement {
                   <span aria-hidden="true">{markInitials(name || venue.name)}</span>
                 )}
               </div>
-              <h2>{name.trim() || venue.name}</h2>
+              <h3>{name.trim() || venue.name}</h3>
               <p>{address.trim() || venue.address}</p>
             </div>
 

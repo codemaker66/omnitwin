@@ -1,4 +1,4 @@
-import { Fragment, type ReactElement } from "react";
+import type { ReactElement } from "react";
 import type { CompetitorWatch } from "@omnitwin/types";
 import { ActivityIndicator, ActivityStatus } from "../../shared/Activity.js";
 import type { WatchBusy } from "./CompetitorPanels.js";
@@ -96,39 +96,35 @@ export function CompetitorLedger({ read, titleId, openId, busy, onRetry, onOpen,
               const latest = latestFigure(competitor);
               const tile = latest === null ? null : dateTile(latest.seenOn);
               const attention = attentionOf(competitor);
+              const figure = latest === null ? "No figure recorded yet" : `${figureWords(latest)}, ${latest.packageName}`;
               const seen = latest === null ? null : `${seenWords(latest.seenOn, latest.capturedByName)} · ${FRESHNESS_WORDS[latest.freshness]}`;
+              const label = [
+                competitor.name, figure, seen, reviewWords(competitor), ...attention.map((entry) => ATTENTION_WORDS[entry]),
+              ].filter((part): part is string => part !== null).join(". ");
               return (
                 <li key={competitor.id}>
                   <button type="button" className="enq-row pdk-row cw-row" data-row-key={`competitor:${competitor.id}`}
-                    aria-current={openId === competitor.id ? "true" : undefined}
+                    aria-current={openId === competitor.id ? "true" : undefined} aria-label={`${label}.`}
                     onClick={() => { onOpen(competitor.id); }}>
-                    {/* Named by what a person would say to pick it out: the venue, its
-                        figure and what wants doing, then the package the figure is for
-                        and when it was seen, in full. The short tile, the reason the
-                        venue is watched and the seen line are for the eye. */}
                     {tile === null ? (
-                      <span className="enq-date cw-date--none" aria-hidden="true" data-unspoken><span className="enq-date__month">No figure</span></span>
+                      <span className="enq-date cw-date--none" aria-hidden="true"><span className="enq-date__month">No figure</span></span>
                     ) : (
-                      <span className="enq-date" aria-hidden="true" data-unspoken>
+                      <span className="enq-date" aria-hidden="true">
                         <span className="enq-date__weekday">Seen</span>
                         <span className="enq-date__day">{tile.day}</span>
                         <span className="enq-date__month">{tile.month}</span>
                       </span>
                     )}
-                    <span className="enq-row__main">
+                    <span className="enq-row__main" aria-hidden="true">
                       <span className="enq-row__title">{competitor.name}</span>
-                      <span className="enq-row__meta" aria-hidden="true" data-unspoken>{competitor.reason}</span>
-                      <span className="pdk-row__change" aria-hidden="true" data-unspoken>{seen ?? "No figure recorded yet"} · {reviewWords(competitor)}</span>
+                      <span className="enq-row__meta">{competitor.reason}</span>
+                      <span className="pdk-row__change">{seen ?? "No figure recorded yet"} · {reviewWords(competitor)}</span>
                     </span>
-                    <span className="enq-row__side">
-                      {latest === null ? null : " "}<span className="cw-figure">{latest === null ? "" : figureWords(latest)}</span>
+                    <span className="enq-row__side" aria-hidden="true">
+                      <span className="cw-figure">{latest === null ? "" : figureWords(latest)}</span>
                       {attention.map((entry) => (
-                        <Fragment key={entry}>{" "}<span className="enq-chip pdk-chip cw-chip" data-attention={entry}>{ATTENTION_WORDS[entry]}</span></Fragment>
+                        <span key={entry} className="enq-chip pdk-chip cw-chip" data-attention={entry}>{ATTENTION_WORDS[entry]}</span>
                       ))}
-                    </span>
-                    <span className="vv-sr-only">
-                      {[latest?.packageName ?? null, seen ?? "No figure recorded yet", competitor.reviewDue ? null : reviewWords(competitor)]
-                        .filter((part): part is string => part !== null).map((part) => `, ${part}`).join("")}
                     </span>
                   </button>
                 </li>
