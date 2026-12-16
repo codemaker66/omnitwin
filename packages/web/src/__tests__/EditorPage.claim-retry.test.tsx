@@ -73,6 +73,7 @@ const { PlannerAuthBoundary } = await import("../router.js");
 const { useAuthStore } = await import("../stores/auth-store.js");
 const { useEditorStore } = await import("../stores/editor-store.js");
 const eventKind = await import("../lib/event-kind-record.js");
+const { usePlannerArrivalStore } = await import("../stores/planner-arrival-store.js");
 
 const venue: Venue = { id: "venue-trades", name: "Trades Hall", slug: "trades-hall", address: "85 Glassford Street", logoUrl: null, brandColour: null };
 const reception: Space = { id: "space-reception", venueId: venue.id, name: "Reception Room", slug: "reception-room", widthM: "12", lengthM: "10", heightM: "4", floorPlanOutline: [] };
@@ -131,7 +132,12 @@ function claimAnswers(...answers: readonly (Error | "claimed")[]): void {
 }
 
 /** A signed-in guest's own draft, opened at its address, whose first claim failed as `first`. */
-async function openWithFailedClaim(first: Error): Promise<void> {
+/** The arrival's curtain goes, as it does once the room is drawn. */
+function curtainLifts(): void {
+  act(() => { usePlannerArrivalStore.getState().dismissImmediately(); });
+}
+
+async function openWithFailedClaim(first: Error, lift = true): Promise<void> {
   useAuthStore.getState().setUser(client);
   track("draft-1");
   configApi.getConfig.mockRejectedValue(REFUSED);
@@ -142,6 +148,7 @@ async function openWithFailedClaim(first: Error): Promise<void> {
   await waitFor(() => { expect(configApi.claimConfig).toHaveBeenCalledTimes(1); });
   // Its failure has come back to the page.
   await act(async () => { await new Promise((resolve) => { setTimeout(resolve, 0); }); });
+  if (lift) curtainLifts();
 }
 
 function notice(): Promise<HTMLElement> {
@@ -327,6 +334,19 @@ describe("a signed-in guest whose plan did not reach their account", () => {
     act(() => { useEditorStore.setState({ isLoading: false }); });
     await waitFor(() => { expect(useEditorStore.getState().isPublicPreview).toBe(false); });
     expect(configApi.claimConfig).toHaveBeenCalledTimes(2);
+  });
+
+  it("says a failure that came under the arrival's curtain once the curtain goes, where a screen reader hears it", async () => {
+    await openWithFailedClaim(NO_CONNECTION, false);
+    expect(usePlannerArrivalStore.getState().phase).toBe("covering");
+    // Under the cover the planner is inert: nothing is put there to be missed.
+    expect(screen.queryByTestId("planner-claim-notice")).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
+
+    curtainLifts();
+    const alert = within(await notice()).getByRole("alert");
+    expect(alert.textContent).toBe(NOT_ADDED);
+    expect(alert.closest("[inert]")).toBeNull();
   });
 
   it("can be put away, and goes on asking by itself", async () => {

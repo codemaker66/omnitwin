@@ -1,5 +1,6 @@
 import { useState, type ReactElement } from "react";
 import { retryPlannerClaim, usePlannerClaimTrouble } from "../../hooks/use-planner-draft-claim.js";
+import { isThresholdCovering, usePlannerArrivalStore } from "../../stores/planner-arrival-store.js";
 import { ActivityStatus } from "../shared/Activity.js";
 
 // ---------------------------------------------------------------------------
@@ -12,6 +13,12 @@ import { ActivityStatus } from "../shared/Activity.js";
 // claim is on its way, or waits for the page to allow it (a save under way),
 // its working state. Put away, it stays away for that plan and person; a
 // claim asked again by itself goes on.
+//
+// The planner page mounts it beside the arrival's curtain, not behind it: the
+// planner is inert while the curtain covers, and an alert put there is not
+// heard, nor heard later, since its words do not change. It stays off the
+// page until the curtain goes, so it is put there, and heard, then, and
+// offers no control under the cover.
 // ---------------------------------------------------------------------------
 
 const noticeStyle: React.CSSProperties = {
@@ -48,7 +55,8 @@ export function PlannerClaimNotice(): ReactElement | null {
   const trouble = usePlannerClaimTrouble((state) => state.trouble);
   const working = usePlannerClaimTrouble((state) => state.trying || state.waiting);
   const [putAwayFor, setPutAwayFor] = useState<string | null>(null);
-  if (trouble === null) return null;
+  const covered = usePlannerArrivalStore((state) => isThresholdCovering(state.phase));
+  if (trouble === null || covered) return null;
   const whose = JSON.stringify([trouble.configId, trouble.userId]);
   if (putAwayFor === whose) return null;
   return (

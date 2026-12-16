@@ -913,6 +913,9 @@ export function EditorPage(): React.ReactElement {
       <PlannerBehindCurtain>
         <PlannerChrome />
       </PlannerBehindCurtain>
+      {/* A plan that did not reach the person's account says so, in any chrome. Beside the curtain's inert
+          planner, not in it, so its alert is heard; it waits for the curtain to go (PlannerClaimNotice). */}
+      <PlannerClaimNotice />
       {!hasOuterArrivalHost && <PlannerThreshold />}
     </>
   );
@@ -1029,8 +1032,7 @@ function PlannerChrome(): React.ReactElement {
     return () => { setMountedPlannerChrome(null); };
   }, [chrome]);
   const hasOuterArrivalHost = useHasOuterPlannerArrivalHost();
-  // A plan that did not reach the person's account says so, in any chrome.
-  if (chrome === "v1") return <><PlannerCommsLayer /><PlannerClaimNotice /></>;
+  if (chrome === "v1") return <PlannerCommsLayer />;
   const media = resolveArrivalMedia({ pathname: location.pathname, search: location.search });
   return (
     <Suspense
@@ -1047,7 +1049,6 @@ function PlannerChrome(): React.ReactElement {
     >
       <PlannerWorkContext.Provider value={NO_2D_VIEW}>
         {chrome === "hud" ? <PlannerHud /> : <PlannerChromeV2 />}
-        <PlannerClaimNotice />
       </PlannerWorkContext.Provider>
     </Suspense>
   );
