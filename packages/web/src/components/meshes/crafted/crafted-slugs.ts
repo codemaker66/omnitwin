@@ -55,41 +55,6 @@ export const CRAFTED_FURNITURE_SLUGS = [
 export type CraftedFurnitureSlug = (typeof CRAFTED_FURNITURE_SLUGS)[number];
 
 /**
- * How high a round piece's model draws its side all the way round, as a
- * fraction of the piece's height from the floor (crafted-tables.ts). A cloth
- * or cover that falls to the floor draws it from 0; the café round's cloth
- * from its hem, 0.3 of the height; a bare round or poseur only its top's
- * edge, the top 3% (below it stand legs or a column, which a click sees past).
- * The tape meets a round piece's pick box only where the model is drawn
- * (lib/measure-pick.ts).
- */
-const ROUND_DRAWN_SIDE_FROM = {
-  "round-table-6ft-white": 0,
-  "round-table-6ft-black": 0,
-  "cake-cutting-table": 0,
-  "poseur-table-white": 0,
-  "poseur-table-black": 0,
-  "round-cafe-table-white": 0.3,
-  "round-table-6ft": 0.97,
-  "poseur-table": 0.97,
-} as const satisfies Partial<Record<CraftedFurnitureSlug, number>>;
-
-const roundDrawnSides: Readonly<Record<string, number>> = ROUND_DRAWN_SIDE_FROM;
-
-/** Whether this slug's round model says how high it draws its side. */
-export function hasRoundDrawnSide(slug: string): boolean {
-  return Object.hasOwn(roundDrawnSides, slug);
-}
-
-/**
- * The fraction of its height from which a round piece draws its side; a
- * round piece not listed is taken as drawn to the floor, as its pick box is.
- */
-export function roundDrawnSideFrom(slug: string): number {
-  return roundDrawnSides[slug] ?? 0;
-}
-
-/**
  * The folder of the current crafted previews. Files under a versioned
  * folder are served immutable (vercel.json), so a redesign that changes how
  * a piece looks re-renders the previews into a new folder.
