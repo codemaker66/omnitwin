@@ -137,7 +137,7 @@ export interface EventMap {
     readonly configId: string;
     readonly revision: number;
     readonly actorUserId: string | null;
-    readonly source: "authenticated_batch" | "public_batch" | "websocket_autosave";
+    readonly source: "authenticated_batch" | "public_batch";
     readonly at: string;
   };
   readonly "notification.created": {

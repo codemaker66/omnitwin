@@ -1,11 +1,9 @@
 import { randomUUID } from "node:crypto";
-import Fastify, { type FastifyInstance } from "fastify";
-import websocket from "@fastify/websocket";
+import type { FastifyInstance } from "fastify";
 import { Pool, type PoolClient } from "pg";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import * as schema from "../db/schema.js";
-import { registerAutoSave } from "../ws/auto-save.js";
 
 // ---------------------------------------------------------------------------
 // A guest plan's notes through the signed-in routes (T-759; the release
@@ -47,9 +45,6 @@ const HELD_PIECE_OMITTED = { code: "HELD_PIECE_OMITTED", error: "Nothing was sav
 describe.skipIf(target === undefined)("a guest plan's notes through the signed-in routes, through the whole app", () => {
   let pool: Pool;
   let server: FastifyInstance;
-  /** The planner socket alone (/ws/configurations), with what it logs at error level kept. */
-  let socketServer: FastifyInstance;
-  const socketLogs: string[] = [];
   const venueId = randomUUID();
   const spaceId = randomUUID();
   const chairId = randomUUID();
@@ -71,14 +66,9 @@ describe.skipIf(target === undefined)("a guest plan's notes through the signed-i
     process.env["JWT_SECRET"] = "test-jwt-secret-that-is-at-least-32-characters-long";
     const { buildServer } = await import("../index.js");
     server = await buildServer();
-    socketServer = Fastify({ logger: { level: "error", stream: { write: (line: string) => { socketLogs.push(line); } } } });
-    await socketServer.register(websocket);
-    await registerAutoSave(socketServer, db);
-    await socketServer.ready();
   }, 180_000);
 
   afterAll(async () => {
-    await socketServer?.close();
     await server?.close();
     await pool?.end();
   });
@@ -356,79 +346,6 @@ describe.skipIf(target === undefined)("a guest plan's notes through the signed-i
     } finally {
       if (open) await holder.query("ROLLBACK");
       holder.release();
-    }
-  }, 60_000);
-
-  // -------------------------------------------------------------------------
-  // The planner socket (/ws/configurations). Its updates cannot touch a note
-  // (they carry no details and keep the stored ones); its removals can. No
-  // planner sends them, but they go as the single-piece removal does. On a
-  // migrated database no socket save commits: the revision log's source check
-  // has never admitted the socket's (the planner saves through the batch), so
-  // a removal let through goes on to that insert and stops there.
-  // -------------------------------------------------------------------------
-
-  interface Frame { readonly type: string; readonly code?: string; readonly message?: string; readonly [key: string]: unknown }
-
-  /** A socket signed in as the venue's staff member on the plan, keeping every frame. */
-  async function staffSocket(planId: string): Promise<{ send: (frame: Record<string, unknown>) => void; next: (type: string) => Promise<Frame>; close: () => void }> {
-    const ws = await socketServer.injectWS(`/ws/configurations/${planId}`);
-    const frames: Frame[] = [];
-    const waiters: { type: string; resolve: (frame: Frame) => void }[] = [];
-    ws.on("message", (raw: Buffer) => {
-      const frame = JSON.parse(raw.toString("utf-8")) as Frame;
-      const at = waiters.findIndex((waiter) => waiter.type === frame.type);
-      if (at === -1) { frames.push(frame); return; }
-      waiters.splice(at, 1)[0]?.resolve(frame);
-    });
-    const socket = {
-      send: (frame: Record<string, unknown>) => { ws.send(JSON.stringify(frame)); },
-      next: (type: string): Promise<Frame> => {
-        const at = frames.findIndex((frame) => frame.type === type);
-        if (at !== -1) return Promise.resolve(frames.splice(at, 1)[0] as Frame);
-        return new Promise((resolve, reject) => {
-          const timer = setTimeout(() => { reject(new Error(`No ${type} frame; received ${JSON.stringify(frames)}`)); }, 10_000);
-          waiters.push({ type, resolve: (frame) => { clearTimeout(timer); resolve(frame); } });
-        });
-      },
-      close: () => { ws.terminate(); },
-    };
-    socket.send({ type: "auth", token: JSON.stringify({ id: staffId, role: "staff", platformRole: "none", venueId }) });
-    await socket.next("authenticated");
-    return socket;
-  }
-
-  it("refuses a socket removal of a guest plan's noted piece that does not say it read the note, and keeps the piece", async () => {
-    const { plan, withNote } = await guestPlan();
-    const before = await history(plan.id);
-    const socket = await staffSocket(plan.id);
-    try {
-      socket.send({ type: "delete_object", expectedRevision: plan.revision, objectId: withNote.id });
-      socket.send({ type: "flush" });
-      expect(await socket.next("error")).toMatchObject({ code: HELD_PIECE_OMITTED.code, message: HELD_PIECE_OMITTED.error });
-      expect(await notesNow(plan.id)).toEqual({ 2: ALLERGY, 4: null });
-      expect(await history(plan.id)).toEqual(before);
-    } finally {
-      socket.close();
-    }
-  }, 60_000);
-
-  it("lets through a socket removal that says it read the note, and one on a layout that is not a guest plan", async () => {
-    const said = await guestPlan();
-    const own = await ownLayout();
-    for (const [fixture, word] of [[said, { notesIncluded: true }], [own, {}]] as const) {
-      socketLogs.length = 0;
-      const socket = await staffSocket(fixture.plan.id);
-      try {
-        socket.send({ type: "delete_object", expectedRevision: fixture.plan.revision, objectId: fixture.withNote.id, ...word });
-        socket.send({ type: "flush" });
-        // Not refused for the note: it goes on past the removal to the revision
-        // log, where every socket save on a migrated database stops.
-        expect(await socket.next("error")).toMatchObject({ code: "AUTOSAVE_FAILED" });
-        expect(socketLogs.join("\n")).toContain("configuration_layout_revisions");
-      } finally {
-        socket.close();
-      }
     }
   }, 60_000);
 
