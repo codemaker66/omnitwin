@@ -139,7 +139,7 @@ async function session(seed: number, ground: Ground): Promise<{ readonly outcome
   // What each person saw as they began to be asked which version to keep, until they answer.
   const seenWhenAsked = new Map<number, readonly EditorObject[]>();
   const watching = desks.map((desk, person) => desk.page.store.useEditorStore.subscribe((state, previous) => {
-    if (state.saveConflict !== null && previous.saveConflict === null) seenWhenAsked.set(person, previous.objects);
+    if (state.saveConflict !== null && previous.saveConflict === null) seenWhenAsked.set(person, state.objects);
     else if (state.saveConflict === null) seenWhenAsked.delete(person);
   }));
   const changedWhileAsked: string[] = [];
@@ -250,6 +250,8 @@ async function session(seed: number, ground: Ground): Promise<{ readonly outcome
     asked = true;
     learn(person);
     const seen = seenWhenAsked.get(person);
+    // Counted once a question: an answer that fails leaves the same question standing.
+    seenWhenAsked.delete(person);
     if (seen !== undefined) {
       const byTable = (objects: readonly EditorObject[]): Map<string, EditorObject> =>
         new Map(objects.map((object) => [tableOf.get(scoped(person, object.id)) ?? scoped(person, object.id), object]));
