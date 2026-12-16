@@ -201,7 +201,7 @@ describe("the raycast each of the hall's meshes takes (GrandHallModel)", () => {
   });
 });
 
-describe("the hall as built, from the planner's opening view outside the door wall", () => {
+describe("the hall as built, from its Room pose outside the door wall (HallViewDirector)", () => {
   it("lets a click on the floor deep in the hall land on the floor, past every face the cutaway has taken away", () => {
     const bytes = readFileSync(path.resolve("public/rooms/grand-hall/survey-2026-07-11/walls-relief.bin"));
     const relief = parseWallRelief(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength));
@@ -221,8 +221,10 @@ describe("the hall as built, from the planner's opening view outside the door wa
     }
     const origin = new Vector3(...camera);
     const missed: string[] = [];
-    for (const x of [-7, -3.5, 0, 3.5, 7]) {
-      for (const z of [-3, -1.5, 0, 1.5, 3]) {
+    // Every metre along the hall and across its middle: 119 floor points, among them one where three's own
+    // raycast stops on the door wall's relief above its cut.
+    for (let x = -8; x <= 8; x += 1) {
+      for (let z = -3; z <= 3; z += 1) {
         const target = new Vector3(x, 0, z);
         const first = new Raycaster(origin, target.clone().sub(origin).normalize()).intersectObjects(meshes, false)[0];
         const off = first === undefined ? Number.POSITIVE_INFINITY : first.point.distanceTo(target);
