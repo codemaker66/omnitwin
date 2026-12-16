@@ -1,9 +1,10 @@
 # A measurement on a throwaway branch, never to be merged. It gates nothing.
 # The reduced-motion room-resolve case took 21.9 s to its first frame once in
-# CI, against 3 to 6 s as a rule. This asks two things on hosted runners: how
-# long a freshly started browser takes to give a page its first WebGL context,
-# and what the page does until the stage reads developing, on a freshly
-# started development server each time, as a browser shard meets it.
+# CI, against 3 to 6 s as a rule. A first round showed that a freshly started
+# browser's first WebGL context is not what it waits for, and that the page
+# alone on a fresh server is quicker and steadier than in a shard. This round
+# runs it as shard 8 does: after the one case that goes before it there, on a
+# freshly started server each time, with the page's own account of its wait.
 name: Reduced-motion first-frame probe
 
 on:
@@ -21,7 +22,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        sample: [1, 2, 3, 4]
+        sample: [1, 2, 3, 4, 5, 6]
     env:
       E2E_CAPTURE_CACHE_DIR: /tmp/venviewer-e2e-captures-v1
     steps:
@@ -64,34 +65,40 @@ jobs:
           lscpu | grep -E 'Model name|^CPU\(s\)' || true
           free -m | head -2
 
-      - name: A fresh browser's first WebGL context, four hundred times
-        continue-on-error: true
-        working-directory: packages/web
-        run: xvfb-run --auto-servernum node --no-warnings e2e/rm-probe/gl-launch.mjs 400
-
-      - name: The page until the stage reads developing, on a freshly started server each time
+      - name: As shard 8 runs it, on a freshly started server each time
         working-directory: packages/web
         env:
           E2E_WARM_UP: "1"
           DEBUG: "pw:browser*"
           DEBUG_COLORS: "0"
         run: |
-          end=$(( $(date +%s) + 1320 ))
+          mkdir -p slow-runs
+          end=$(( $(date +%s) + 2400 ))
           i=0
           while [ $(date +%s) -lt $end ]; do
             i=$((i+1))
-            rm -rf node_modules/.vite
+            rm -rf node_modules/.vite test-results
             rc=0
-            xvfb-run --auto-servernum pnpm exec playwright test e2e/rm-first-frame-probe.spec.ts --workers=1 --retries=0 --reporter=list > it.txt 2>&1 || rc=$?
+            xvfb-run --auto-servernum pnpm exec playwright test e2e/amissing-book-integration.spec.ts e2e/rm-first-frame-probe.spec.ts -g "blocked storage does not prevent starting|what the page does until" --workers=1 --retries=0 --reporter=list > it.txt 2>&1 || rc=$?
             sed -i 's/\x1b\[[0-9;]*[A-Za-z]//g' it.txt
-            echo "IT $i rc=$rc $(grep -a -o 'Warmed the development server[^;]*' it.txt | sed 's/Warmed the development server at http:..localhost:5173 before the first case/warmed/') $(grep -a -m1 'RMPROBE ' it.txt)"
-            if grep -a -q 'RMPROBE SLOW' it.txt || [ $rc -ne 0 ]; then
-              grep -a -E 'RMPROBE-|CARD-A2|Error|error TS|Timeout' it.txt | cut -c1-6000 | head -12
+            echo "IT $i $(date -u +%H:%M:%S) rc=$rc $(grep -a -o 'Warmed the development server[^;]*' it.txt | sed 's/Warmed the development server at http:..localhost:5173 before the first case/warmed/') | $(grep -a -c ' passed\| ok ' it.txt) | $(grep -a -m1 'RMPROBE ' it.txt)"
+            if grep -a -q 'RMPROBE SLO[W]' it.txt || [ $rc -ne 0 ]; then
+              grep -a -E 'RMPROBE-|CARD-A2|Error|Timeout' it.txt | cut -c1-9000 | head -12
               echo "--- the browser's own output"
-              grep -a 'pw:browser' it.txt | grep -a -E '\[err\]|\[out\]' | sed 's/^.*pw:browser //' | cut -c1-300 | head -60
+              grep -a 'pw:browser' it.txt | grep -a -E '\[err\]|\[out\]' | sed 's/^.*pw:browser //' | grep -a -v -E 'Vulkan|vkCreate|^\[pid=[0-9]+\]\[err\] *$' | cut -c1-300 | head -60
               echo "--- end of try $i"
-            elif [ $i -le 3 ]; then
-              grep -a 'RMPROBE-CONTEXTS' it.txt | cut -c1-700
+              mkdir -p slow-runs/try-$i && cp it.txt slow-runs/try-$i/ && cp -r test-results slow-runs/try-$i/ 2>/dev/null || true
+            elif [ $i -le 2 ]; then
+              grep -a 'RMPROBE-CONTEXTS' it.txt | cut -c1-900
             fi
           done
           echo "ROUNDS $i"
+
+      - name: Keep the slow runs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rm-probe-${{ github.run_id }}-sample-${{ matrix.sample }}
+          path: packages/web/slow-runs/
+          if-no-files-found: ignore
+          retention-days: 7
