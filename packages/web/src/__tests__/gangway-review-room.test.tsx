@@ -1,6 +1,7 @@
 import { TRADES_HALL_ROOMS, type GangwayReview } from "@omnitwin/types";
-import { act, cleanup, render } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import type { ReactElement } from "react";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "../api/client.js";
 import * as configApi from "../api/configurations.js";
@@ -8,11 +9,13 @@ import type { Configuration, PlacedObject } from "../api/configurations.js";
 import * as spacesApi from "../api/spaces.js";
 import type { Space } from "../api/spaces.js";
 import { EditorBridge, __resetEditorBridgeMountCountForTests, placedItemToEditor } from "../components/editor/EditorBridge.js";
-import { GRAND_HALL_RENDER_DIMENSIONS } from "../constants/scale.js";
+import { submitConfigurationForReview } from "../components/editor/SubmitForReviewPanel.js";
+import { GRAND_HALL_RENDER_DIMENSIONS, scaleForRendering } from "../constants/scale.js";
 import { usePlannerRoomDimensions } from "../hooks/use-planner-room-dimensions.js";
 import { GANGWAY_RECORD_DELAY_MS, layoutGangwayReview, resetGangwayReviewRecordForTesting } from "../lib/gangway-review-record.js";
 import type { PlacedItem } from "../lib/placement.js";
 import { cardParamsFor, stampSetup } from "../lib/setup-cards.js";
+import { EditorPage } from "../pages/EditorPage.js";
 import { useAuthStore, type AuthUser } from "../stores/auth-store.js";
 import { useDoorClearSpaceStore } from "../stores/door-clear-space-store.js";
 import { editorToBatch, useEditorStore } from "../stores/editor-store.js";
@@ -28,6 +31,8 @@ import { useRoomDimensionsStore } from "../stores/room-dimensions-store.js";
 // have, and lost the venue's decision on one it has.
 //
 // The real bridge, store, room hook and review; only the network is replaced.
+// The last cases are the planner's own page and its 2D plan, with the 3D room
+// and the heavy panels replaced.
 // ---------------------------------------------------------------------------
 
 vi.mock("../api/configurations.js", async (importOriginal) => ({
@@ -41,7 +46,33 @@ vi.mock("../api/spaces.js", async (importOriginal) => ({
   getSpace: vi.fn(),
 }));
 vi.mock("../api/action-log.js", () => ({ postActionBatch: vi.fn(() => Promise.resolve({ accepted: 0, duplicates: 0 })) }));
-vi.mock("../hooks/use-trades-hall-venue.js", () => ({ useTradesHallVenue: () => true }));
+vi.mock("../hooks/use-trades-hall-venue.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../hooks/use-trades-hall-venue.js")>()),
+  useTradesHallVenue: () => true,
+}));
+const api = vi.hoisted(() => ({ submitForReview: vi.fn() }));
+vi.mock("../api/configuration-reviews.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../api/configuration-reviews.js")>()),
+  submitForReview: api.submitForReview,
+}));
+vi.mock("../App.js", () => ({ App: () => null }));
+vi.mock("../components/editor/cockpit/PlannerCockpit.js", async () => {
+  const { usePlannerWork } = await import("../components/scene/planner-work.js");
+  return {
+    // As a 3D view that cannot draw does, offers the 2D plan in its place.
+    PlannerCockpit: () => {
+      const continueIn2d = usePlannerWork()?.continueIn2d ?? null;
+      return continueIn2d === null ? null : <button type="button" onClick={continueIn2d}>Continue in 2D</button>;
+    },
+  };
+});
+vi.mock("../components/editor/SaveSendPanel.js", () => ({ SaveSendPanel: () => null }));
+vi.mock("../components/editor/SubmitForReviewPanel.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../components/editor/SubmitForReviewPanel.js")>()),
+  SubmitForReviewPanel: () => null,
+}));
+vi.mock("../components/editor/ObjectNotePanel.js", () => ({ ObjectNotePanel: () => null }));
+vi.mock("../components/editor/EventDetailsPanel.js", () => ({ EventDetailsPanel: () => null }));
 
 const LAYOUT = "00000000-0000-4000-8000-00000000c0f1";
 const OTHER = "00000000-0000-4000-8000-00000000c0f2";
@@ -204,7 +235,7 @@ describe("the gangway review of a layout whose room has not been read", () => {
     expect(saves()).toBe(1);
   });
 
-  it("waits for the 3D room to take the room's size, where the 2D plan was opened before the read came back", async () => {
+  it("waits until something in the page has taken the room's size, however long after its read", async () => {
     let readTheRoom: (row: Space) => void = () => undefined;
     vi.mocked(spacesApi.getSpace).mockReturnValue(new Promise((resolve) => { readTheRoom = resolve; }));
     const { rerender } = render(<Planner />);
@@ -349,5 +380,77 @@ describe("the gangway review after a change the store saves", () => {
     await wait(PAUSE_MS);
 
     expect([saves(), reads()]).toEqual([0, 0]);
+  });
+});
+
+// The size and the doors were once kept by the 3D room alone. The 2D plan takes its place, so a planner that went to
+// the plan before the room had been read never took them: its review was never recorded, and it could not be sent.
+describe("the planner's page, in its 2D plan, with the 3D room never shown", () => {
+  const ROOMS = TRADES_HALL_ROOMS;
+  /** A smaller room of the same venue, whose doors are not recorded. */
+  function smallerRoom(): Space {
+    const room = ROOMS.find((one) => one.slug !== ROOMS[0].slug);
+    if (room === undefined) throw new Error("no second room");
+    const span = (along: readonly number[]): string => String(Math.max(...along) - Math.min(...along));
+    const outline = [...room.floorPlanOutline];
+    return { ...HALL_ROW, id: "00000000-0000-4000-8000-000000000052", name: "A smaller room", slug: room.slug, heightM: "3.2",
+      widthM: span(outline.map((point) => point.x)), lengthM: span(outline.map((point) => point.y)), floorPlanOutline: outline };
+  }
+
+  beforeEach(() => {
+    // The page waits for parts of itself, so its clock moves on by itself as well as when the test moves it.
+    vi.useRealTimers();
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    api.submitForReview.mockReset().mockResolvedValue({ reviewStatus: "submitted" });
+  });
+
+  /** The layout opened at its address, and its 2D plan gone to before the room has been read. */
+  async function openTheTwoDimensionalPlan(): Promise<void> {
+    render(
+      <MemoryRouter initialEntries={[`/plan/${LAYOUT}`]}>
+        <Routes><Route path="/plan/:code" element={<EditorPage />} /></Routes>
+      </MemoryRouter>,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Continue in 2D" }));
+    expect(screen.queryByRole("button", { name: "Continue in 2D" })).toBeNull();
+    expect(useEditorStore.getState()).toMatchObject({ configId: LAYOUT, space: null });
+  }
+
+  async function send(): Promise<string> {
+    let status = "";
+    await act(async () => { status = await submitConfigurationForReview(LAYOUT); });
+    return status;
+  }
+
+  it.each([["the Grand Hall", HALL_ROW, "grand-hall"], ["a smaller room", smallerRoom(), null]] as const)(
+    "records %s's own review after a move, and sends the layout, once the room has been read", async (_name, row, recordedRoom) => {
+      server.set(LAYOUT, { ...layout(LAYOUT, ROUND, DECIDED), spaceId: row.id });
+      let readTheRoom: (room: Space) => void = () => undefined;
+      vi.mocked(spacesApi.getSpace).mockReturnValue(new Promise((resolve) => { readTheRoom = resolve; }));
+      await openTheTwoDimensionalPlan();
+
+      await act(async () => { readTheRoom(row); await Promise.resolve(); });
+      nudge();
+      await wait(PAUSE_MS);
+
+      const own = scaleForRendering({ width: Number(row.widthM), length: Number(row.lengthM), height: Number(row.heightM) });
+      const kept = useRoomDimensionsStore.getState();
+      expect([kept.roomId, useDoorClearSpaceStore.getState().recordedRoom]).toEqual([row.id, recordedRoom]);
+      expect(kept.dimensions.width).toBeCloseTo(own.width, 2);
+      expect(kept.dimensions.length).toBeCloseTo(own.length, 2);
+      expect(saves()).toBe(1);
+      expect(written()).toEqual([{ layout: LAYOUT, review: roomsOwn() }]);
+      expect(await send()).toBe("submitted");
+      expect(api.submitForReview).toHaveBeenCalledTimes(1);
+    });
+
+  it("says that the room has not loaded, and sends nothing, when the room's read has failed", async () => {
+    vi.mocked(spacesApi.getSpace).mockRejectedValue(new ApiError(0, "Network error", "NETWORK_ERROR"));
+    await openTheTwoDimensionalPlan();
+
+    await expect(send()).rejects.toThrow("This layout is saved, but its room has not loaded yet, so it was not sent. Try again in a moment, or reload the page.");
+
+    expect(api.submitForReview).not.toHaveBeenCalled();
+    expect(written()).toEqual([]);
   });
 });

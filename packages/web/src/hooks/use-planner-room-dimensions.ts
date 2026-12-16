@@ -12,9 +12,10 @@ import { useModelledGrandHall } from "../components/grand-hall/hall-space.js";
 import { useTradesHallVenue } from "./use-trades-hall-venue.js";
 
 // ---------------------------------------------------------------------------
-// The planner's room size, shared by today's editor (App) and the new
-// chrome's room stage (T-671). Both read the loaded space, render at its
-// size, and tell the section, bookmark and room-size stores, and the door
+// The planner's room size, shared by today's editor (App), the page round it,
+// whose 2D plan takes App's place (T-856), and the new chrome's room stage
+// (T-671). Each reads the loaded space, renders at its
+// size, and tells the section, bookmark and room-size stores, and the door
 // store which doors keep a clear space: the Grand Hall's surveyed doors when
 // the room is the recorded Grand Hall (isRecordedGrandHall, the test of its
 // walls and its model), none in a room whose doors are not recorded.

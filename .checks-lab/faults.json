@@ -86,8 +86,23 @@
  },
  "record-judges-by-no-room": {
   "file": "packages/web/src/lib/gangway-review-record.ts",
-  "from": "  if (!holdsOwnRoom()) throw new Error(\"The layout's room has not been read, so its gangway review was not recorded.\");\n",
+  "from": "  if (!holdsOwnRoom()) throw new GangwayRoomNotReadError();\n",
   "to": ""
+ },
+ "page-keeps-no-room-size": {
+  "file": "packages/web/src/pages/EditorPage.tsx",
+  "from": "  usePlannerRoomDimensions();\n",
+  "to": ""
+ },
+ "send-blames-the-review-for-an-unread-room": {
+  "file": "packages/web/src/components/editor/SubmitForReviewPanel.tsx",
+  "from": "error instanceof GangwayRoomNotReadError",
+  "to": "error === null"
+ },
+ "send-blames-the-room-for-any-failure": {
+  "file": "packages/web/src/components/editor/SubmitForReviewPanel.tsx",
+  "from": "error instanceof GangwayRoomNotReadError",
+  "to": "error !== null"
  },
  "any-room-will-do": {
   "file": "packages/web/src/lib/gangway-review-record.ts",

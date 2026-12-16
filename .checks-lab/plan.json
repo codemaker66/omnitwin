@@ -38,6 +38,21 @@
      "expect": "fail"
     },
     {
+     "name": "red-second",
+     "tests": "room.txt",
+     "workers": 4,
+     "old": {
+      "commit": "dfad607e8902e41a5c8c13c0dccf92c61296bf63",
+      "paths": [
+       "packages/web/src/pages/EditorPage.tsx",
+       "packages/web/src/components/editor/SubmitForReviewPanel.tsx",
+       "packages/web/src/lib/gangway-review-record.ts",
+       "packages/web/src/hooks/use-planner-room-dimensions.ts"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
      "name": "near",
      "tests": "near.txt",
      "workers": 4
@@ -52,7 +67,7 @@
     {
      "name": "eslint",
      "dir": "packages/web",
-     "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/__tests__/editor-bridge.test.ts src/__tests__/gangway-review-room.test.tsx src/__tests__/timeline-preview-action-isolation.test.tsx src/components/editor/EditorBridge.tsx src/hooks/__tests__/planner-room-floor.test.tsx src/hooks/use-planner-room-dimensions.ts src/lib/__tests__/gangway-review-record.test.ts src/lib/__tests__/gangway-review.against-walls.test.ts src/lib/gangway-review-record.ts src/stores/__tests__/editor-store-history.test.ts src/stores/editor-store.ts src/stores/room-dimensions-store.ts"
+     "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/__tests__/editor-bridge.test.ts src/__tests__/gangway-review-room.test.tsx src/__tests__/timeline-preview-action-isolation.test.tsx src/components/editor/EditorBridge.tsx src/components/editor/SubmitForReviewPanel.tsx src/hooks/__tests__/planner-room-floor.test.tsx src/hooks/use-planner-room-dimensions.ts src/lib/__tests__/gangway-review-record.test.ts src/lib/__tests__/gangway-review.against-walls.test.ts src/lib/gangway-review-record.ts src/pages/EditorPage.tsx src/stores/__tests__/editor-store-history.test.ts src/stores/editor-store.ts src/stores/room-dimensions-store.ts"
     },
     {
      "name": "web-typecheck",
@@ -75,6 +90,7 @@
      "review-read-signed-in-once-at-mount",
      "review-skips-unsaved-work-that-may-go",
      "timer-does-not-wait-for-the-room",
+     "page-keeps-no-room-size",
      "any-room-will-do",
      "hook-names-no-room"
     ]
@@ -98,6 +114,7 @@
      "refused-save-sent-again-for-the-review",
      "record-without-its-pause",
      "owed-review-forgotten",
+     "send-blames-the-review-for-an-unread-room",
      "room-known-from-the-layout-alone",
      "naming-the-room-replaces-its-size"
     ]
@@ -114,6 +131,7 @@
      "offline-save-tried-for-the-review",
      "record-for-the-layout-switched-to",
      "record-judges-by-no-room",
+     "send-blames-the-room-for-any-failure",
      "owed-review-goes-to-the-next-layout"
     ]
    }
