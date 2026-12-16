@@ -4,7 +4,7 @@
 > verifies reached master as `a39df9a7` and `ff754a8d`. Its migration `0064_venue_inventory` is
 > `0065_venue_inventory` in master, and "all 63 journal entries through 0064" describes the branch's journal.
 
-Date: 2026-09-05. Product: Venviewer. Implementation commit: `bdc15bc3` on `codex/venue-inventory-admin`, worktree `D:/claude/venviewer-inventory-admin-20260905`. Base: `150e9d3d`; inventory domain foundation cherry-picked as `63e3b45b`. This report documents the tested source in that implementation commit.
+Date: 2026-09-05. Product: Venviewer. Implementation commit: `bdc15bc3` on `codex/venue-inventory-admin`, worktree `venviewer-inventory-admin-20260905`. Base: `150e9d3d`; inventory domain foundation cherry-picked as `63e3b45b`. This report documents the tested source in that implementation commit.
 
 ## Delivered behavior
 
@@ -25,7 +25,7 @@ The new surface uses the supplied sublime references and the generated Presence 
 
 ## Actual local integration
 
-A new PostgreSQL 16 cluster was initialized under `D:/claude/venviewer-inventory-db-20260905/data`, bound to loopback port 54329. Its database is `venviewer_inventory_20260905`. The existing repository Neon websocket bridge on port 54331 connects the real production database driver to this local cluster. All 63 journal entries through 0064 migrated successfully. No production connection string or production inventory was used.
+A new PostgreSQL 16 cluster was initialized in a local data folder, bound to loopback port 54329. Its database is `venviewer_inventory_20260905`. The existing repository Neon websocket bridge on port 54331 connects the real production database driver to this local cluster. All 63 journal entries through 0064 migrated successfully. No production connection string or production inventory was used.
 
 The browser exercised the real Fastify server on port 4385 and Vite on port 4384. Identity used the repository's explicit development/E2E identity mechanism with `NODE_ENV=test`; this proves route authority behavior, not live Clerk token issuance or production deployment configuration. Inventory responses were not mocked. One test deliberately forwards a write to the real server and aborts its response afterward to reproduce an ambiguous network outcome.
 
@@ -56,9 +56,9 @@ The first broad API run finished with 2 failures, 2,787 passed and 31 skipped in
 
 ## Visual evidence
 
-Concept: `D:/claude/venviewer-inventory-study-20260905/inventory-desktop-concept.png`, SHA-256 `14A775E7073A670B89738F371B8D100EDAD9EA5B66ABD13243C0137452E14C6E`. This generated image is a design input with fictional sample data, not an application capture or a room-fidelity reference.
+Concept: `inventory-desktop-concept.png`, SHA-256 `14A775E7073A670B89738F371B8D100EDAD9EA5B66ABD13243C0137452E14C6E`. This generated image is a design input with fictional sample data, not an application capture or a room-fidelity reference.
 
-Actual browser artifacts and logs are under `D:/claude/venviewer-inventory-evidence-20260905/`. Earlier full-page modal screenshots were unsuitable for judging the fixed sheet: keyboard navigation scrolled the sheet, and the page could be captured during its 200 ms entrance. Final captures wait for the animation to finish, assert opacity 1 and the solid background color, reset the sheet scroll, and capture the viewport. Ledger captures retain the full page. Root and the UI agent inspect the final screenshots before closure.
+Actual browser artifacts and logs are in the local evidence folder. Earlier full-page modal screenshots were unsuitable for judging the fixed sheet: keyboard navigation scrolled the sheet, and the page could be captured during its 200 ms entrance. Final captures wait for the animation to finish, assert opacity 1 and the solid background color, reset the sheet scroll, and capture the viewport. Ledger captures retain the full page. Root and the UI agent inspect the final screenshots before closure.
 
 ## Reproduce the browser fixture
 
@@ -83,7 +83,7 @@ T-590/V2 court remains Claude-owned. T-581 planner delivery remains on its isola
 
 ## Closure
 
-Root and the UI agent inspected the final rendered desktop/tablet/phone captures; the sheet is opaque, content does not collide, labels and counts are readable, and no horizontal overflow was found. The screenshot manifest records file hashes at `D:/claude/venviewer-inventory-evidence-20260905/visual-manifest.json`.
+Root and the UI agent inspected the final rendered desktop/tablet/phone captures; the sheet is opaque, content does not collide, labels and counts are readable, and no horizontal overflow was found. The screenshot manifest records file hashes in `visual-manifest.json`.
 
 The production build retains the previously observed unmatched `@media (max-width: 640px)` CSS warning outside the inventory stylesheet and an expected outside-root output-directory notice. Neither is described as fixed by this work. The browser integration uses development identity; building production assets is not a production sign-in test.
 

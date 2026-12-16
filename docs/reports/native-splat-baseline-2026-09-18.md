@@ -47,7 +47,7 @@ Removing a dependency alone does not establish a runtime improvement.
 ## Experiment
 
 Evidence and executable harness:
-`C:/Users/blake/omnitwin2/.codex-tmp/native-splat-20260918/` (retained local evidence).
+`.codex-tmp/native-splat-20260918/` (retained local evidence).
 The report's final results derive from `results.json` and the preserved raw
 `full-*.log`/`tile-*.log` browser records, not historical measurements.
 
@@ -294,7 +294,7 @@ The static images show the same nonblank wall/clock/portrait view; they do not
 establish pixel equivalence, motion-artifact acceptance or founder approval.
 
 Evidence is retained in
-`D:/codex/venviewer-native-splats-20260918/output/playwright/native-migration/matched-footprint-20260918/`:
+the local `matched-footprint-20260918` evidence folder:
 the nine `native-final-*`, `spark-product-*` and `spark-controlled-*` raw logs,
 three PNGs, executable harness, `results.json`, `source-provenance.json` and
 `validation.json`. The validator independently recalculates every FPS result,
@@ -347,7 +347,7 @@ not an idle-view FPS claim. Frame intervals still measure browser scheduling,
 not GPU timestamps or guaranteed display presentation.
 
 Evidence is in
-`D:/codex/venviewer-native-splats-20260918/output/playwright/native-migration/recovery-baseline-20260918/`.
+the local `recovery-baseline-20260918` evidence folder.
 All nine raw records have zero recorded errors or focus/visibility changes.
 The validator independently recalculates FPS, checks matching source/count/SH,
 camera/canvas/browser and rehashes all 23 renderer/config/harness inputs.

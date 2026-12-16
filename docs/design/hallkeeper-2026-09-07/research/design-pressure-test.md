@@ -2,7 +2,7 @@
 
 7 September 2026 · T-606 independent design critique · proposed interaction design
 
-Reviewed the current [workflow](../workflow.md) and the initial interactive study at `C:/Users/blake/.codex/visualizations/2026/09/07/01a07bad-cdd7-72f2-88e3-2ff82e1fe7fe/hallkeeper-day.html`. This is source inspection and a veteran-perspective design exercise. It is not evidence from hallkeeper interviews, a browser usability test or a live service. No runtime files, venue records or other owners' scope were changed.
+Reviewed the current [workflow](../workflow.md) and the initial interactive study, `hallkeeper-day.html`, kept in Codex's local data folder. This is source inspection and a veteran-perspective design exercise. It is not evidence from hallkeeper interviews, a browser usability test or a live service. No runtime files, venue records or other owners' scope were changed.
 
 ## The change the next design needs
 

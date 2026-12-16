@@ -36,7 +36,7 @@ Source review and diff hygiene passed. The first focused Vitest run passed
 170/171 cases: homepage, room tour, venue information and auth-return suites
 passed; the new ordinary cross-configuration timeline case failed. Its assertion
 was retained while correcting the external URL/effect ordering. This failed
-evidence is retained in `D:/claude/venviewer-navigation-tests-20260907.log`.
+evidence is retained in `venviewer-navigation-tests-20260907.log`, kept outside the repository.
 The full 52-case timeline suite then passed after `5cb8ff62`, including the
 unchanged failing regression and existing deep-link, motion and freeze cases.
 The affected set therefore passes 171/171 across those runs.
@@ -82,7 +82,7 @@ The release executor confirmed production source
 `7f2a701b4dade7d9d6048a82511ffa83cf4ff821`, Vercel Production deployment
 `6314446074` successful at 18:43:44 UTC, and the matching API healthy/ready.
 Its provider receipt is retained at
-`D:/claude/venviewer-presentation-readiness-20260907/live-provider-7f2a701.json`.
+`live-provider-7f2a701.json`, kept outside the repository.
 The exact candidate passed combined typecheck, build and lint, plus 934 affected
 web tests in 65 files; these are separate from this slice's earlier 171 cases.
 
@@ -99,7 +99,7 @@ Actual browser checks on the newly published `https://venviewer.com/`:
   document scroll width is 375 px, with no horizontal overflow. The actual
   homepage-to-venue-information link was exercised. Screenshots are retained in
   this task's CUA tool output, with the exact captured image bytes saved at
-  `D:/claude/venviewer-presentation-readiness-20260907/navigation-live/`:
+  the local `navigation-live` folder:
   `home-desktop-7f2a701.jpg`, `home-mobile-7f2a701.jpg`,
   `venue-mobile-7f2a701.jpg` and `hallkeeper-7f2a701.jpg`. No alternate browser
   capture or image editing was used. The temporary viewport was reset and
@@ -152,9 +152,9 @@ The release candidate has one additional unrelated unavailable-state case,
 which the patch preserves. Parent source review and patch applicability passed.
 
 Retained evidence:
-`D:/claude/venviewer-navigation-timeline-utc-repro-20260907.log`,
-`D:/claude/venviewer-navigation-timeline-utc-fixed-20260907.log`, and
-`D:/claude/venviewer-navigation-timeline-london-fixed-20260907.log`.
+`venviewer-navigation-timeline-utc-repro-20260907.log`,
+`venviewer-navigation-timeline-utc-fixed-20260907.log`, and
+`venviewer-navigation-timeline-london-fixed-20260907.log`, all kept outside the repository.
 The exclusive executor integrated that two-file commit as `d6aa0190` for its
 follow-up release. Parent review then found a related failure path: when the
 automatic anchor changes civil date, publishing the previous render's date
@@ -170,15 +170,15 @@ candidate's extra unavailable-range case is preserved. Failed fork-worker
 startup was retained as runner evidence and is not represented as a test result.
 
 The additional failure and pass evidence is saved at
-`D:/claude/venviewer-navigation-timeline-anchor-error-repro-threads-20260907.log`
-and `D:/claude/venviewer-navigation-timeline-anchor-error-fixed-20260907.log`.
+`venviewer-navigation-timeline-anchor-error-repro-threads-20260907.log`
+and `venviewer-navigation-timeline-anchor-error-fixed-20260907.log`, both kept outside the repository.
 The sole executor integrated the final qualified guard into production source
 `2805f78e5b94e34a95e052407180ed2ed2a9e063`; the follow-up is deployed.
 
 ## Final production delivery
 
 The final web deployment succeeded at 19:39 UTC on 7 September. The executor's
-receipt is `D:/claude/venviewer-presentation-readiness-20260907/live-provider-2805f78e.json`:
+receipt is `live-provider-2805f78e.json`, kept outside the repository:
 deployment `6315127880`, public entry `/assets/index-KV0_vdZi.js`, and healthy
 `https://api.venviewer.com` at the unchanged API runtime `7f2a701b`. The executor
 reports the final type, lint and build gates passed; retained full-web and worker

@@ -17,7 +17,7 @@ Room and layout examples are illustrative. Future AI assistance is labelled prod
 - Independent source/content/accessibility review completed. Founder aesthetic acceptance and physical device performance are not claimed.
 - Full local web typecheck/build initially blocked by borrowed dependencies resolving @omnitwin/types to stale venviewer-demo-spark-teardown output. This is an environment limitation, not a passing full gate. Coordinated release must verify with its current private dependency graph before publication. First build also detected a copied development Clerk key; later build uses the real public production key derived from venviewer.com and the production API origin. No private key is stored in source.
 
-Evidence retained at D:/claude/venviewer-elaine-showcase-20260907/output/playwright/verification.json, chapter PNGs and output/pdf. PDF public asset is packages/web/public/demo/venviewer-elaine-showcase.pdf. Source and final release evidence follow in the session log.
+Evidence retained outside the repository: output/playwright/verification.json, chapter PNGs and output/pdf. PDF public asset is packages/web/public/demo/venviewer-elaine-showcase.pdf. Source and final release evidence follow in the session log.
 
 ## Production delivery and live verification — 18:46 UTC
 
@@ -30,4 +30,4 @@ The public PDF returned HTTP 200 application/pdf, 4,442,916 bytes. Download SHA-
 - https://venviewer.com/demo
 - https://venviewer.com/demo/venviewer-elaine-showcase.pdf
 
-Live evidence: `D:/claude/venviewer-elaine-showcase-20260907/output/playwright/live-verification.json`, live-prefixed chapter PNGs, `live-download.pdf`. The demonstration page is delivered and verified live; founder aesthetic acceptance and measured physical-device performance remain unclaimed.
+Live evidence (kept outside the repository): `output/playwright/live-verification.json`, live-prefixed chapter PNGs, `live-download.pdf`. The demonstration page is delivered and verified live; founder aesthetic acceptance and measured physical-device performance remain unclaimed.

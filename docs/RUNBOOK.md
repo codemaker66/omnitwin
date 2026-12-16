@@ -83,7 +83,7 @@ Railway → Deployments → find the last green deployment → "..." menu →
 
 ### API runtime
 
-- **Claude:** `mcp__railway__get-logs workspacePath=C:/Users/blake/omnitwin2 logType=deploy lines=100`
+- **Claude:** `mcp__railway__get-logs workspacePath=<repository root> logType=deploy lines=100`
 - **CLI:** `railway logs`
 - Filter: append `filter="@level:error"` or `filter="rate limit"` to either.
 

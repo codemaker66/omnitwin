@@ -126,9 +126,10 @@ describe("event details save actions", () => {
 
     if (releasePatch === undefined) throw new Error("patch was never started");
     releasePatch();
-    await waitFor(() => { expect(screen.getByText(/Saved at/)).toBeTruthy(); });
+    await waitFor(() => { expect(screen.queryByRole("button", { name: "Saving…" })).toBeNull(); });
 
     expect(loggedIntents()).toEqual([]); // B's log carries no fabricated A-record
+    expect(screen.queryByText(/Saved at/)).toBeNull(); // nor is B's sheet called saved
   });
 
   it("a save that lands after the sheet is closed and reopened logs what the server held before it, not nothing", async () => {
@@ -143,8 +144,8 @@ describe("event details save actions", () => {
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => { expect(patchMock).toHaveBeenCalledTimes(1); });
 
-    // Escape and Close work during a save; reopening starts a fresh read,
-    // which is still in flight when the PATCH lands.
+    // Closed from outside during the save and opened again, the sheet starts
+    // a fresh read, which is still in flight when the PATCH lands.
     getConfigMock.mockImplementationOnce(() => new Promise(() => undefined));
     rerender(<EventDetailsPanel open={false} onClose={() => undefined} />);
     rerender(<EventDetailsPanel open onClose={() => undefined} />);
@@ -190,12 +191,15 @@ describe("event details keep unsaved edits", () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
-  it("still closes on the Close button with unsaved edits", async () => {
+  // It closed at once, and the edits with it, until T-881. What it asks, and every answer, is in
+  // EventDetailsPanel.closing.test.tsx.
+  it("asks before the Close button closes it over unsaved edits", async () => {
     const onClose = vi.fn();
     render(<EventDetailsPanel open onClose={onClose} />);
     fireEvent.change(await screen.findByDisplayValue("Old text"), { target: { value: "New text" } });
     fireEvent.click(screen.getAllByRole("button", { name: "Close" })[0] ?? document.body);
-    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.getByRole("alertdialog", { name: "Save before closing?" })).toBeTruthy();
   });
 });
 

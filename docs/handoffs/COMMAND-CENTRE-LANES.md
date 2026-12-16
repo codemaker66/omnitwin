@@ -5,7 +5,7 @@ This file is the bridge (sessions cannot see each other's registries).
 
 ## Who holds what
 
-**App-session lane (worktree C:\omni-board):**
+**App-session lane (separate worktree `omni-board`):**
 - SHIPPED to origin/master: Day Board S1 (T-556, PR #9), When ribbon S2
   (T-557, PR #10), plus the CI Test repair (numpy deps + twin manifest
   skip — Test has been green since).
@@ -88,7 +88,7 @@ Deferred past C2: codex's historical-runtime BINDINGS (its 0063 →
 would become 0064) and admission/HistoricalRuntimeLayer — a later slice.
 
 
-## Stage-programme lane (session: Stage /goal, this worktree C:\Users\blake\omnitwin2)
+## Stage-programme lane (session: Stage /goal, this repository's working copy)
 
 A SECOND goal is live in this repo: the Stage programme (plan inside the
 captured room). S1 is on origin/master as of 6c9fe366 (T-559 — renumbered from

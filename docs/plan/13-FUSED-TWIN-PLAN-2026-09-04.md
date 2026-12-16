@@ -12,7 +12,7 @@ PSNR 50 is not a novel-view number; no radiance field of a real room has reached
 
 | question | answer | evidence |
 |---|---|---|
-| Is rendering the bottleneck? | No. One host renders 6.02 M at 176 fps on the 4090; 165-181 live. | docs/reports/splat-drag-budget-2026-09-03.md; D:\claude\fused-twin-2026-09-04\records |
+| Is rendering the bottleneck? | No. One host renders 6.02 M at 176 fps on the 4090; 165-181 live. | docs/reports/splat-drag-budget-2026-09-03.md; the fused-twin records folder, kept outside the repository |
 | Why the snap-back? | A re-render re-seated the camera 2.5 times a second. Fixed (b10dc065, f16d4398). | .claude/gotchas/interior-camera-pose-identity.md |
 | Why a metre-high view? | The staging tool took the mesh's lowest edge as the floor; five rooms were 0.5-0.6 m too low. Fixed (ab244e1c, T-578). | tools/xgrids-lcc2/scripts/sog-floor-census.py |
 | Why the blur? | The floor is content: 794,351 discs, median 1.9 cm, opacity 0.30, 3,560 per m²; walls carry 15,800 per m² of 0.75 cm opaque ones. maxStdDev, DPR and SH change nothing on the floor. | records/sog-floor-census-auto.json, montage-floor-*.png |

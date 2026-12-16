@@ -96,7 +96,7 @@ The retained `ci-2805-summary.json` audit also confirms required PostgreSQL pass
 Its 60 observed E2E failure identities were already present in 7f, but they remain
 real qualification gaps: visual differences, missing Twin baselines, measured
 room-hop latency above its limit and drag frames. Prior occurrence does not make
-these failures harmless. Receipt: `D:/claude/venviewer-presentation-readiness-20260907/ci-2805-summary.json`.
+these failures harmless. Receipt: `ci-2805-summary.json`, kept outside the repository.
 
 **Full CI E2E is not green.** Live furniture moving-camera performance is
 inconclusive after trusted-pointer interruption. No 60 fps, physical-device,
@@ -124,16 +124,16 @@ back; no further runtime change is included in this documentation update.
 ## Evidence
 
 Source-specific receipts and `presentation-runbook.md` are retained under
-`D:/claude/venviewer-presentation-readiness-20260907`, including
+the local evidence folder, including
 `live-provider-7f2a701.json`, `live-provider-2805f78e.json`, `live-provider-3b1d3389.json`,
 `preservation-after-live-qa-inventory-20260907.json` and the source-specific gate
 directories. Provider screenshots and their capture provenance are in
 `navigation-live/`. API no-op evidence is
-`D:/claude/venviewer-platform-evidence-20260907/live-event-noop-7f2a701b.json`.
+`live-event-noop-7f2a701b.json`, kept outside the repository.
 Private venue browser evidence remains outside Git.
 
 Final auth and provider observations are retained in
-`D:/claude/venviewer-client-onboarding-20260907/output/playwright/onboarding-live-verification.json`
+`onboarding-live-verification.json`
 and `onboarding-provider-alias-proof.md` in the same directory. The final provider
 screenshot was emitted inline in the originating task; that tool returned no
 filesystem image path. The earlier `navigation-live/` images concern 2805.
@@ -147,4 +147,4 @@ Canonical changed-flow reports:
 - [Hallkeeper](../design/hallkeeper-2026-09-07/live-verification.md)
 - [Onboarding owner guide](../operations/client-onboarding.md)
 - [Diary design and limits](../../design-qa.md), with actual production review at
-  `D:/claude/venviewer-diary-redesign-evidence-20260907/production/live-review.md`
+  `live-review.md`, kept outside the repository
