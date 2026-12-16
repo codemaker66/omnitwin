@@ -21,11 +21,12 @@
   pointer-events: none;
 }
 
+/* Phones and tablets: on the bottom bar, under the placement line (VerticalToolbox). */
 .door-clear-notice.is-mobile {
-  top: auto;
-  /* Phones: above the bottom toolbar and the placement line's slot. */
-  bottom: calc(var(--toolbox-bottom, 0px) + max(14px, env(safe-area-inset-bottom)) + 64px);
-  max-width: calc(100vw - 32px);
+  position: static;
+  align-self: center;
+  max-width: min(520px, 100%);
+  transform: none;
 }
 
 /* The new chrome: in the zone above the dock, which places it on every width. */

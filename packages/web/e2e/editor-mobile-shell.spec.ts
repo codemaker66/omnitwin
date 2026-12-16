@@ -609,6 +609,45 @@ test.describe("Small phone canvas placement", () => {
     await testInfo.attach("small-phone-placed-table", { body: await page.screenshot(), contentType: "image/png" });
   });
 
+  test("a tap that can set nothing down says why above the bar and its card, where it can be read", async ({ page }, testInfo) => {
+    const add = await openAsVisitor(page);
+    const chairs = await tapTheFloorWithATable(page, testInfo, add);
+    await page.waitForTimeout(pastTheDoubleTapWindow);
+    await chairs.getByRole("button", { name: "Table only", exact: true }).tap();
+    await expect(chairs).toBeHidden();
+
+    // The next table is in hand already. It is put where that one stands: the first clear floor point is the same one again.
+    const card = page.getByTestId("mobile-planner-sheet");
+    await expect(card).toBeVisible();
+    const taken = await visibleFloorPoint(page);
+    if (taken === null) throw new Error("No visible floor point where the first table stands");
+    await page.touchscreen.tap(taken.x, taken.y);
+    const line = page.getByTestId("placement-notice");
+    await expect(line).toBeVisible();
+    await expect(line).not.toHaveText("");
+
+    // It takes no pointer, so what is drawn over it is asked about with the pointer let through to it for a moment.
+    const stands = await line.evaluate((node) => {
+      node.style.pointerEvents = "auto";
+      const box = node.getBoundingClientRect();
+      const across = [0.04, 0.27, 0.5, 0.73, 0.96].map((share) => document.elementFromPoint(box.left + box.width * share, box.top + box.height / 2));
+      node.style.pointerEvents = "";
+      return {
+        words: node.textContent,
+        nothingOverIt: across.every((one) => one !== null && (one === node || node.contains(one))),
+        insideTheWindow: box.left >= 0 && box.top >= 0 && box.right <= innerWidth && box.bottom <= innerHeight,
+        foot: box.bottom,
+      };
+    });
+    // Measured first: the line clears itself after six seconds, and a screenshot can take that long on a busy runner.
+    await testInfo.attach("small-phone-refused-tap", { body: await page.screenshot(), contentType: "image/png" });
+    expect(stands, JSON.stringify(stands)).toMatchObject({ nothingOverIt: true, insideTheWindow: true });
+    // The notice about a table before a door, when there is one, stands in the same column and has no place of its own.
+    await expect(page.getByTestId("door-clear-notice-region")).toHaveCSS("position", "static");
+    // Nor does it cover the card that says what to do next.
+    expect(stands.foot).toBeLessThanOrEqual((await card.boundingBox())?.y ?? 0);
+  });
+
   test("the tap that opens the seats question does not answer it", async ({ page }, testInfo) => {
     const add = await openAsVisitor(page);
     const chairs = await tapTheFloorWithATable(page, testInfo, add);

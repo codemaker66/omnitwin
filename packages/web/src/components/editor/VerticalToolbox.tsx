@@ -232,7 +232,8 @@ const assetRowStyle: React.CSSProperties = {
   display: "flex", alignItems: "center", gap: 11, padding: "10px 10px",
   borderRadius: 12, cursor: "pointer", fontSize: 13, color: "#ddd",
   transition: "background 0.15s, border-color 0.15s",
-  touchAction: "none",
+  // A finger moving up or down the list scrolls it, from a row as from anywhere else.
+  touchAction: "pan-y",
   userSelect: "none",
   WebkitUserSelect: "none",
 };
@@ -704,7 +705,7 @@ if (typeof document !== "undefined" && document.getElementById(PANEL_ANIM_ID) ==
       user-select: none;
       -webkit-user-select: none;
       -webkit-user-drag: none;
-      touch-action: none;
+      touch-action: pan-y;
     }
     .omni-asset-row * {
       user-select: none;
@@ -1349,12 +1350,21 @@ interface MobilePlannerDockProps {
   readonly onDeleteSelected: () => void;
 }
 
-const mobileDockWrapperStyle: React.CSSProperties = {
+/** The foot of a phone's or a tablet's screen: the bar, and the notices standing on it (`phoneNotices`). */
+const mobileFootStyle: React.CSSProperties = {
   position: "fixed",
   left: "max(12px, env(safe-area-inset-left))",
   right: "max(12px, env(safe-area-inset-right))",
   bottom: "calc(var(--client-event-dock-height, var(--cockpit-bottom-height, 0px)) + env(safe-area-inset-bottom) + 10px)",
   zIndex: 64,
+  display: "flex",
+  flexDirection: "column",
+  gap: 10,
+  pointerEvents: "none",
+};
+
+/** The bar, under whatever card it carries: the piece in hand, the one chosen, or More. */
+const mobileDockWrapperStyle: React.CSSProperties = {
   display: "flex",
   flexDirection: "column",
   gap: 10,
@@ -1463,6 +1473,11 @@ function MobileDockButton(action: MobileDockAction): React.ReactElement {
   );
 }
 
+/** A finger that moves at once looks round the room, so the hold has to be said (lib/touch-arbiter). A mouse just drags. */
+function HowAFingerMovesIt(): React.ReactElement | null {
+  return useIsCoarsePointer() ? <div style={mobileSheetDetailStyle}>To move: hold for a moment, then drag.</div> : null;
+}
+
 function MobilePlannerDock({
   mode,
   activeTool,
@@ -1534,7 +1549,7 @@ function MobilePlannerDock({
         <div data-testid="mobile-planner-sheet" style={mobileSheetStyle}>
           <div style={mobileSheetTitleStyle}>Tap to place {placingName ?? "item"}</div>
           <div style={mobileSheetDetailStyle}>
-            Tap a clear spot in the hall. Drag before lifting to refine the position.
+            Tap a clear spot in the hall, or hold and drag to choose one.
           </div>
         </div>
       ) : null}
@@ -1542,7 +1557,8 @@ function MobilePlannerDock({
       {mode === "selected" ? (
         <div data-testid="mobile-object-sheet" style={mobileSheetStyle}>
           <div style={mobileSheetTitleStyle}>{selectedName ?? "Selected item"}</div>
-          <div style={mobileSheetDetailStyle}>{selectedDetail ?? "Drag in the scene to move. Use Done when placed."}</div>
+          {selectedDetail !== null && <div style={mobileSheetDetailStyle}>{selectedDetail}</div>}
+          <HowAFingerMovesIt />
           <div id="mobile-object-notes" />
         </div>
       ) : null}
@@ -1599,7 +1615,19 @@ function shouldRenderDesktopToolbar(mobileChrome: boolean): boolean {
   return !mobileChrome;
 }
 
-export function VerticalToolbox({ compactDesktop = false }: { readonly compactDesktop?: boolean }): React.ReactElement {
+interface VerticalToolboxProps {
+  readonly compactDesktop?: boolean;
+  /**
+   * The planner's one-line notices on a phone or a tablet, where this draws
+   * the bottom bar. They stand on the bar and on any card it carries. Each used
+   * to keep its own distance from the foot of the window, by a height the stage
+   * they are drawn in sets to zero (PlannerCockpit.css): the bar hid the line
+   * that says why a tap set nothing down.
+   */
+  readonly phoneNotices?: React.ReactNode;
+}
+
+export function VerticalToolbox({ compactDesktop = false, phoneNotices }: VerticalToolboxProps): React.ReactElement {
   const [desktopMoreOpen, setDesktopMoreOpen] = useState(false);
   const navigate = useNavigate();
   // Narrow-viewport flag: ≤640 CSS px. Drives the bottom-rail layout AND
@@ -1656,7 +1684,8 @@ export function VerticalToolbox({ compactDesktop = false }: { readonly compactDe
   const [searchQuery, setSearchQuery] = useState("");
   const [catalogueDragPreview, setCatalogueDragPreview] = useState<CatalogueDragPreview | null>(null);
   const categoryRefs = useRef<Map<FurnitureCategory, HTMLDivElement>>(new Map());
-  const suppressNextAssetClickRef = useRef(false);
+  // The drag whose own click is still to be swallowed, or null.
+  const suppressNextAssetClickRef = useRef<object | null>(null);
   const catalogueDragRafRef = useRef<number | null>(null);
   const catalogueDragCleanupRef = useRef<(() => void) | null>(null);
   const [onboardingDismissed, setOnboardingDismissed] = useState<boolean>(() => {
@@ -1907,7 +1936,13 @@ export function VerticalToolbox({ compactDesktop = false }: { readonly compactDe
     const pointerId = event.pointerId;
     const startX = event.clientX;
     const startY = event.clientY;
+    // Under a finger or a pen the list scrolls (touch-action: pan-y), and a
+    // move that is mostly up or down is that, though its first few pixels still
+    // arrive here. Only a sideways one picks the piece up. A mouse has a wheel
+    // to scroll with, so whichever way it drags, it has the piece.
+    const scrollsTheList = event.pointerType !== "mouse";
     let dragging = false;
+    const thisDrag = {};
 
     const clearDragChrome = (): void => {
       document.body.classList.remove("omni-catalogue-dragging");
@@ -1920,12 +1955,19 @@ export function VerticalToolbox({ compactDesktop = false }: { readonly compactDe
       window.removeEventListener("pointercancel", onPointerCancel);
       clearDragChrome();
       catalogueDragCleanupRef.current = null;
+      // A click this release brings with it has been swallowed by the time this
+      // runs. Most bring none, since a drag ends somewhere else, and the mark
+      // left standing would swallow the next one, meant for a piece. A drag
+      // begun since has a mark of its own, which is not this one's to clear.
+      window.setTimeout(() => {
+        if (suppressNextAssetClickRef.current === thisDrag) suppressNextAssetClickRef.current = null;
+      }, 0);
     };
 
     function beginDrag(clientX: number, clientY: number): void {
       if (dragging) return;
       dragging = true;
-      suppressNextAssetClickRef.current = true;
+      suppressNextAssetClickRef.current = thisDrag;
       document.body.classList.add("omni-catalogue-dragging");
       document.body.style.cursor = "grabbing";
       useCatalogueStore.getState().startDrag(item.id);
@@ -1934,8 +1976,9 @@ export function VerticalToolbox({ compactDesktop = false }: { readonly compactDe
 
     function onPointerMove(moveEvent: PointerEvent): void {
       if (moveEvent.pointerId !== pointerId) return;
-      const distance = Math.hypot(moveEvent.clientX - startX, moveEvent.clientY - startY);
-      if (!dragging && distance >= CATALOGUE_DRAG_THRESHOLD_PX) {
+      const across = Math.abs(moveEvent.clientX - startX);
+      const along = Math.abs(moveEvent.clientY - startY);
+      if (!dragging && Math.hypot(across, along) >= CATALOGUE_DRAG_THRESHOLD_PX && (!scrollsTheList || across > along)) {
         beginDrag(moveEvent.clientX, moveEvent.clientY);
       }
       if (dragging) {
@@ -1968,6 +2011,11 @@ export function VerticalToolbox({ compactDesktop = false }: { readonly compactDe
         usePlacementStore.getState().clearGhost();
         useSelectionStore.getState().setActiveGuides([]);
       }
+      // A frame already asked for would put the preview back after this clears it.
+      if (catalogueDragRafRef.current !== null) {
+        window.cancelAnimationFrame(catalogueDragRafRef.current);
+        catalogueDragRafRef.current = null;
+      }
       setCatalogueDragPreview(null);
     }
 
@@ -1978,8 +2026,8 @@ export function VerticalToolbox({ compactDesktop = false }: { readonly compactDe
   }, [queueCatalogueDragPreview, settleCatalogueDragPreview]);
 
   const handleAssetClick = useCallback((item: CatalogueItem) => {
-    if (suppressNextAssetClickRef.current) {
-      suppressNextAssetClickRef.current = false;
+    if (suppressNextAssetClickRef.current !== null) {
+      suppressNextAssetClickRef.current = null;
       return;
     }
     useCatalogueStore.getState().selectItem(item.id);
@@ -2082,38 +2130,41 @@ export function VerticalToolbox({ compactDesktop = false }: { readonly compactDe
       )}
 
       {mobileChrome ? (
-        <MobilePlannerDock
-          mode={mobileMode}
-          activeTool={activeTool}
-          panelOpen={panelOpen}
-          cameraOpen={cameraOpen}
-          moreOpen={mobileMoreOpen}
-          snapEnabled={snapEnabled}
-          allWallsUp={allWallsUp}
-          canUndo={canUndo}
-          canRedo={canRedo}
-          isAuthenticated={isAuthenticated}
-          selectedName={selectedName}
-          selectedDetail={selectedDetail}
-          placingName={placingCatalogueItem?.name ?? null}
-          onSelect={() => { handleToolClick("select"); }}
-          onAdd={() => { handleToolClick("add"); }}
-          onMarkup={() => { handleToolClick("draw"); }}
-          onCamera={handleCameraToggle}
-          onMore={handleMobileMoreToggle}
-          onDismissMore={() => { setMobileMoreOpen(false); }}
-          onSnap={handleSnapToggle}
-          onWalls={handleToggleAllWalls}
-          onUndo={handleUndo}
-          onRedo={handleRedo}
-          onGenerateSheet={handleGenerateSheet}
-          onAuth={handleAuth}
-          onRotatePlacement={handleRotatePlacement}
-          onCancelPlacement={handleCancelPlacement}
-          onDoneSelected={handleDoneSelected}
-          onRotateSelected={handleRotateSelected}
-          onDeleteSelected={handleDeleteSelected}
-        />
+        <div className="mobile-planner-foot" style={mobileFootStyle}>
+          {phoneNotices}
+          <MobilePlannerDock
+            mode={mobileMode}
+            activeTool={activeTool}
+            panelOpen={panelOpen}
+            cameraOpen={cameraOpen}
+            moreOpen={mobileMoreOpen}
+            snapEnabled={snapEnabled}
+            allWallsUp={allWallsUp}
+            canUndo={canUndo}
+            canRedo={canRedo}
+            isAuthenticated={isAuthenticated}
+            selectedName={selectedName}
+            selectedDetail={selectedDetail}
+            placingName={placingCatalogueItem?.name ?? null}
+            onSelect={() => { handleToolClick("select"); }}
+            onAdd={() => { handleToolClick("add"); }}
+            onMarkup={() => { handleToolClick("draw"); }}
+            onCamera={handleCameraToggle}
+            onMore={handleMobileMoreToggle}
+            onDismissMore={() => { setMobileMoreOpen(false); }}
+            onSnap={handleSnapToggle}
+            onWalls={handleToggleAllWalls}
+            onUndo={handleUndo}
+            onRedo={handleRedo}
+            onGenerateSheet={handleGenerateSheet}
+            onAuth={handleAuth}
+            onRotatePlacement={handleRotatePlacement}
+            onCancelPlacement={handleCancelPlacement}
+            onDoneSelected={handleDoneSelected}
+            onRotateSelected={handleRotateSelected}
+            onDeleteSelected={handleDeleteSelected}
+          />
+        </div>
       ) : null}
 
       {compactDesktop && !mobileChrome && <button type="button" className="reference-more-tools"
@@ -2243,7 +2294,7 @@ export function VerticalToolbox({ compactDesktop = false }: { readonly compactDe
               color: "#f4e5c7", background: "#27221b", border: "1px solid #756346", cursor: "pointer" }}>
             <X size={20} aria-hidden />
           </button>}
-          <div style={mobileChrome ? { maxHeight: "inherit", overflowY: "auto", padding: "24px 18px", boxSizing: "border-box" } : { display: "contents" }}>
+          <div style={mobileChrome ? { maxHeight: "inherit", overflowY: "auto", overscrollBehavior: "contain", padding: "24px 18px", boxSizing: "border-box" } : { display: "contents" }}>
           <div style={{ ...catalogueHeroStyle, ...(mobileChrome ? { paddingRight: 44 } : {}) }}>
             <div style={{ width: 40, height: 3, borderRadius: 2, background: `linear-gradient(90deg, ${GOLD}, rgba(201, 138, 91,0.12))`, marginBottom: 12 }} />
             <div style={{ fontSize: 11, fontWeight: 700, textTransform: "uppercase" as const, letterSpacing: 2.4, color: GOLD, marginBottom: 4 }}>
@@ -2253,7 +2304,9 @@ export function VerticalToolbox({ compactDesktop = false }: { readonly compactDe
               Build the room
             </div>
             <div style={{ marginTop: 8, color: "rgba(255,246,224,0.58)", fontSize: 12, lineHeight: 1.45 }}>
-              Drag chairs into rows or blocks. Drop cloths and place settings straight onto selected tables.
+              {mobileChrome
+                ? "Tap a piece, then tap the floor to set it down."
+                : "Drag chairs into rows or blocks. Drop cloths and place settings straight onto selected tables."}
             </div>
           </div>
 
