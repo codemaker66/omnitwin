@@ -1,7 +1,7 @@
 # Browser release verification
 
-The reviewed browser inventory has 460 cases. Eight hosted CPU shards execute
-455 cases; the five Twin performance cases execute on the existing RTX 4090
+The reviewed browser inventory has 461 cases. Eight hosted CPU shards execute
+456 cases; the five Twin performance cases execute on the existing RTX 4090
 through WSL D3D12. The final hosted job reconciles every case against the
 reviewed inventory, including the original skips and expected failures.
 
@@ -292,6 +292,13 @@ development server: with stand-in servers, nothing its page sends reaches an
 API, on another origin or through the server itself, on open or as the page
 is left (`warm-the-server.spec.ts`); this changes the inventory from 457 to
 460 and the CPU partition from 452 to 455.
+
+On 16 December 2026 one ordinary case is admitted to the phone planner's
+spec, placed after the shard warm-up's admission (T-887). A tap that can set
+nothing down says why above the bottom bar and the card it carries, where it
+can be read: the line is asked what is drawn over it and whether it is inside
+the window (`editor-mobile-shell.spec.ts`); this changes the inventory from
+460 to 461 and the CPU partition from 455 to 456.
 
 The 30 September admission follows Blake's replacement of the Craft quiz with
 The Amissing Book (T-641). The old quiz's 26 threshold, questionnaire and result

@@ -1054,6 +1054,20 @@
       ],
       "expectedStatus": "passed",
       "limits": "This is reviewed inventory admission, not execution evidence. These three cases were absent from sourceRunId, sourceReports and the earlier admissions. They run the warm-up against stand-in servers on the test's own machine, so they prove what its browser context refuses there (other origins, writes, the API's address, other sockets, a service worker, and what a page sends as it is left) and that its last check fails on a redirected read; they do not prove that the real planner sends nothing else, that going offline adds anything behind the route, or the warm-up's effect on timing; every current case still requires execution in the hosted browser gate. The listing bytes carry the checkout's absolute paths and the listing's start time, so a re-listing reproduces this identity, not this hash."
+    },
+    {
+      "date": "2026-12-16",
+      "reason": "On a phone or a tablet the line that says why a tap set nothing down was drawn behind the bottom bar (T-887). One case holds where it now stands: a table is set down, the next is tapped onto the same spot, and the line that answers is asked what is drawn over it, whether it is inside the window, and whether it ends above the card of the piece in hand; the notice about a door is asked whether it stands in the same column.",
+      "sourceCommit": "456287a3684c7723fb5e8eee98444f46e81cde34",
+      "sourceFile": "packages/web/e2e/editor-mobile-shell.spec.ts",
+      "sourceFileGitBlobSha256": "5a09ac22ec4f81c592be7f7d7a775d41ad81c10548a2c53e765ded846e2fa12e",
+      "inventoryCommand": "pnpm --filter @omnitwin/web exec playwright test --list --update-snapshots=none --reporter=json",
+      "inventorySha256": "d042edf1109f6e7d589553e5aa5e7f496347a1e4e001a0c224f8daef8649cb82",
+      "caseIds": [
+        "0566ce7e918d6e1cf20c-b7466a1ce42d592aaec8"
+      ],
+      "expectedStatus": "passed",
+      "limits": "This is reviewed inventory admission, not execution evidence. This case was absent from sourceRunId, sourceReports and the earlier admissions. It runs at one phone size against a stand-in API, so it proves that the line stands clear of the bar and of the card there; it does not prove the same on a tablet, nor with a timeline open at the foot of the screen, nor that the furniture list scrolls under a finger, which unit cases and measured journeys hold; every current case still requires execution in the hosted browser gate. The listing is the one the release gate's own job made at this pull request's first run, where it refused the case as not yet reviewed; its bytes carry the checkout's absolute paths and the listing's start time, so a re-listing reproduces this identity, not this hash."
     }
   ],
   "cases": [
@@ -5962,6 +5976,17 @@
       "suitePath": [
         "warm-the-server.spec.ts",
         "the browser shards' warm-up"
+      ],
+      "project": "chromium",
+      "expectedStatus": "passed"
+    },
+    {
+      "id": "0566ce7e918d6e1cf20c-b7466a1ce42d592aaec8",
+      "file": "editor-mobile-shell.spec.ts",
+      "title": "a tap that can set nothing down says why above the bar and its card, where it can be read",
+      "suitePath": [
+        "editor-mobile-shell.spec.ts",
+        "Small phone canvas placement"
       ],
       "project": "chromium",
       "expectedStatus": "passed"

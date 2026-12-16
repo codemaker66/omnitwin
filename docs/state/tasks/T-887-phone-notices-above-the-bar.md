@@ -1,6 +1,6 @@
 # T-887: on a phone, what the planner says stands above the bar, and the furniture list scrolls
 
-- Status: in-progress. In review.
+- Status: in-progress. In review as [#663](https://github.com/codemaker66/omnitwin/pull/663).
 - Impact: 4. Effort: 1 day. Dependencies: T-817.
 - Source: found in the T-817 pass. The list: 9 December 2026, by reading the code. The hidden line: 16 December, in a browser run of another change, which could not press a button drawn under the bar.
 
@@ -17,7 +17,7 @@ In today's planner, the first three on phones and tablets:
 ## Checked
 
 - 16 December 2026, at `456287a36`, which is this change on master `c8a95a836`, on GitHub's hosted Linux runners:
-  - The cases that pin the change: 19 in two files; 12 fail on master. A new case in `e2e/editor-mobile-shell.spec.ts` sets a table down, taps the same spot with the next, and asks what is drawn over the answer: it fails on master, and the whole spec passes with the change.
+  - The cases that pin the change: 19 in two files; 12 fail on master. A new case in `e2e/editor-mobile-shell.spec.ts` sets a table down, taps the same spot with the next, and asks what is drawn over the answer: it fails on master, and the whole spec passes with the change. The case is admitted to the reviewed browser inventory (460 cases become 461).
   - Those and the nearest test files: 698 cases in 31 files, none failing. Every web test file that mentions the planner's page, its bar or its notices: 1,745 cases in 86 files, none failing. 7 more are skipped by their own rule: checks of a finished build.
   - Lint on the changed files and the web typecheck: clean. The files that pin the change, ten times over beside four busy processes: no failure.
   - 18 copies of the changed code, each with one decision removed or inverted, after a control run with none (19 cases, all passing). All 18 were caught. They are all in the components; the two stylesheets are held by the browser spec and the journeys.
