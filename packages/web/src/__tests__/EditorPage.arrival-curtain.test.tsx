@@ -232,10 +232,10 @@ describe("EditorPage under the arrival curtain", () => {
 
   it("covers the room again when a new plan is asked for from that screen and the layout still open cannot be left", async () => {
     // "Dinner" is open with a change that can be neither saved (the connection is gone) nor kept on this device
-    // (its owner was signed out of this browser in another tab). Another plan's link, opened over it, will not
-    // open, and that screen lifts the curtain. Start a new plan then tries to leave Dinner, which cannot be left
-    // without losing the change, so the page goes back to Dinner's own address and its room mounts again. The
-    // room must not draw unready in view.
+    // (its owner was signed out of this browser in another tab). Another plan's link, opened over it, waits for the
+    // change; opened without it, it will not open, and that screen lifts the curtain. Start a new plan then tries to
+    // leave Dinner, which cannot be left without losing the change, so the page goes back to Dinner's own address
+    // and its room mounts again. The room must not draw unready in view.
     const table = { id: "dinner-table", configurationId: "Dinner", assetDefinitionId: "round-table-6ft", positionX: "1", positionY: "0",
       positionZ: "2", rotationX: "0", rotationY: "0", rotationZ: "0", scale: "1", sortOrder: 0, metadata: null };
     const noConnection = (): Promise<never> => Promise.reject(new TypeError("Failed to fetch"));
@@ -249,6 +249,10 @@ describe("EditorPage under the arrival curtain", () => {
     expect(useEditorStore.getState()).toMatchObject({ isDirty: true, keptOnDevice: false });
 
     act(() => { go("/plan/Other"); });
+    // Its read fails too: Dinner stays, at its own address, and the person chooses to open the other without it.
+    await waitFor(() => { expect(screen.getByTestId("location").textContent).toBe("/plan/Dinner"); });
+    const withoutIt = await screen.findByText("Open that layout without them");
+    act(() => { withoutIt.click(); });
     expect(await screen.findByRole("heading", { name: "This plan would not open" })).toBeTruthy();
     expectUncovered();
 

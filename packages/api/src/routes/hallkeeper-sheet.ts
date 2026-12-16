@@ -7,7 +7,7 @@ import {
   events,
   hallkeeperProgress,
 } from "../db/schema.js";
-import { assembleSheetDataV2, ApprovedSnapshotUnavailableError, linkedEventIds, servedRequestedEvent, type SheetDataV2Internal } from "../services/hallkeeper-sheet-v2-data.js";
+import { assembleSheetDataV2, ApprovedSnapshotUnavailableError, linkedEventIds, type SheetDataV2Internal } from "../services/hallkeeper-sheet-v2-data.js";
 import { generateSheetPdfV2 } from "../services/hallkeeper-pdf-v2.js";
 import { authenticate } from "../middleware/auth.js";
 import type { JwtUser } from "../middleware/auth.js";
@@ -118,11 +118,8 @@ async function progressEventOf(
   query: unknown,
 ): Promise<{ readonly eventId: string | null; readonly linkedEvents: number }> {
   const linked = await linkedEventIds(db, configId);
-  // A cancelled event is read as one the layout does not serve, as the
-  // sheet's times read it (servedRequestedEvent), so ticks and times agree.
-  const requested = await servedRequestedEvent(db, linked, requestedEventId(query));
   return {
-    eventId: progressEventFor({ linkedEventIds: linked, requestedEventId: requested }),
+    eventId: progressEventFor({ linkedEventIds: linked, requestedEventId: requestedEventId(query) }),
     linkedEvents: linked.length,
   };
 }

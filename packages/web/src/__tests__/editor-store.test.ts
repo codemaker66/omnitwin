@@ -692,11 +692,11 @@ describe("saveToServer", () => {
 });
 
 // Asking for the saved version after a save clash (the Reload a clash offers)
-// lets this person's unsaved work go. It used to stay in the page, unsaved,
-// until the read landed, with this device's copy already deleted and still
-// said to be kept. So it was sent once more as the planner gave way to the
-// loading screen, and a read that failed left it to be sent again, to the very
-// plan that could not be read, by whatever next settled the layout's work (T-837).
+// lets nothing go until that version is there: the question, the work and its
+// copy on this device stay while it is read. A read that fails leaves all three
+// and says so; nothing is sent meanwhile, for a save waits for the question, and
+// nothing is said to be kept that is not (T-837: the work used to be dropped
+// with its copy first and then sent again after a failed read).
 describe("asking for the saved version after a save clash", () => {
   const theirVersion = {
     ...mockConfig,
@@ -715,8 +715,8 @@ describe("asking for the saved version after a save clash", () => {
   async function unsavedWorkMeetsAClash(): Promise<ReturnType<typeof useEditorStore.getState>["objects"]> {
     configMock.getPublicConfig.mockResolvedValue(mockConfig);
     await useEditorStore.getState().loadConfiguration("cfg-1", false);
-    const base = useEditorStore.getState().objects;
     useEditorStore.getState().updateObject("obj-1", { positionX: 9 });
+    const work = useEditorStore.getState().objects;
     conflictApi.parseRevisionConflict.mockReturnValueOnce({
       expectedRevision: 1, currentRevision: 2, message: "Layout changed on the server.", changedBy: null, changedAt: null,
     });
@@ -726,19 +726,20 @@ describe("asking for the saved version after a save clash", () => {
     await useEditorStore.getState().saveToServer(false);
     expect(useEditorStore.getState()).toMatchObject({ isDirty: true, keptOnDevice: true, isSaving: false });
     expect(useEditorStore.getState().saveConflict).not.toBeNull();
-    return base;
+    return work;
   }
 
-  /** The person asks for the saved version, and its read fails. */
+  /** The person asks for the saved version, and its read fails: the question stands, and says so. */
   async function askForTheSavedVersionAndFail(): Promise<void> {
     configMock.getPublicConfig.mockRejectedValue(new Error("Network failed"));
     await useEditorStore.getState().reloadAfterConflict(false);
-    expect(useEditorStore.getState().error).toBe("Network failed");
+    expect(useEditorStore.getState()).toMatchObject({ error: null, saveError: "The newer version could not be read, so nothing was saved. Try again." });
+    expect(useEditorStore.getState().saveConflict).not.toBeNull();
   }
 
-  it("lets the unsaved work go at once, so a read that then fails leaves nothing to send or to call kept", async () => {
+  it("keeps the work, its copy on this device and the question when the read fails, and sends nothing meanwhile", async () => {
     const { saveBeforeLayoutChange, setEditorLiveHooks } = await import("../stores/editor-store.js");
-    const base = await unsavedWorkMeetsAClash();
+    const work = await unsavedWorkMeetsAClash();
     const savesAtTheClash = configMock.publicBatchSave.mock.calls.length;
     const toldTheRoom = vi.fn();
     setEditorLiveHooks({ onLocalChange: toldTheRoom, onSaved: vi.fn() });
@@ -747,53 +748,41 @@ describe("asking for the saved version after a save clash", () => {
       await askForTheSavedVersionAndFail();
 
       const after = useEditorStore.getState();
-      expect(after).toMatchObject({ isDirty: false, keptOnDevice: false, pendingChanges: 0, saveConflict: null });
-      expect(after.objects).toEqual(base);
-      expect(localStorage.getItem(anonymousPlannerDraftKey("cfg-1"))).toBeNull();
-      // Others in the room may hold the newer version: this page's older document is not sent to them as a change.
+      expect(after).toMatchObject({ isDirty: true, keptOnDevice: true });
+      expect(after.objects).toBe(work);
+      expect(localStorage.getItem(anonymousPlannerDraftKey("cfg-1"))).not.toBeNull();
+      // Nothing changed on this page, so nothing is told to the room.
       expect(toldTheRoom).not.toHaveBeenCalled();
-      // Neither a step back nor a step forward brings the work back.
-      after.undo();
-      useEditorStore.getState().redo();
-      expect(useEditorStore.getState().objects).toEqual(base);
-      expect(useEditorStore.getState().isDirty).toBe(false);
-      // Whatever settles this layout's work next sends nothing and notes nothing as kept.
-      await expect(saveBeforeLayoutChange()).resolves.toBe("saved");
+      // Whatever settles this layout's work next sends nothing while the question stands, and the work is kept here.
+      await expect(saveBeforeLayoutChange()).resolves.toBe("kept");
       expect(configMock.publicBatchSave.mock.calls.length).toBe(savesAtTheClash);
-      expect(useEditorStore.getState().leftBehind).toBeNull();
     } finally {
       setEditorLiveHooks(null);
     }
   });
 
-  it("keeps what was done in the action log, as a reload that works does, and goes on recording afterwards", async () => {
-    const { useActionLogStore } = await import("../stores/action-log-store.js");
+  it("opens the saved version in the work's place once it can be read, and only then lets the work and its copy go", async () => {
     await unsavedWorkMeetsAClash();
-    // A further change after the clash: its gesture is still open when the saved version is asked for.
-    useEditorStore.getState().bumpHistoryEpoch();
-    useEditorStore.getState().updateObject("obj-1", { positionZ: 7 });
-    const logged = useActionLogStore.getState().entries.length;
-
     await askForTheSavedVersionAndFail();
+    const saves = configMock.publicBatchSave.mock.calls.length;
+    configMock.getPublicConfig.mockResolvedValue(theirVersion);
 
-    // That gesture is sealed into the log before the timeline starts again.
-    expect(useActionLogStore.getState().entries.length).toBe(logged + 1);
-    // A gesture on the new timeline is recorded once the next one buries it.
-    useEditorStore.getState().updateObject("obj-1", { positionX: 3 });
-    useEditorStore.getState().bumpHistoryEpoch();
-    useEditorStore.getState().updateObject("obj-1", { positionZ: 4 });
-    expect(useActionLogStore.getState().entries.length).toBe(logged + 2);
+    await useEditorStore.getState().reloadAfterConflict(false);
+
+    expect(useEditorStore.getState()).toMatchObject({ isDirty: false, keptOnDevice: false, saveConflict: null, configRevision: 2, error: null });
+    expect(useEditorStore.getState().objects[0]?.positionX).toBe(5 * RENDER_SCALE);
+    expect(localStorage.getItem(anonymousPlannerDraftKey("cfg-1"))).toBeNull();
+    expect(configMock.publicBatchSave.mock.calls.length).toBe(saves);
   });
 
-  it("ends a drag still in progress, whose document is gone", async () => {
+  it("leaves a drag still in progress its document while the read fails", async () => {
     await unsavedWorkMeetsAClash();
     const drag = useEditorStore.getState().beginHistoryGesture();
     if (drag === null) throw new Error("the drag did not begin");
-    expect(useEditorStore.getState().isHistoryGestureCurrent(drag)).toBe(true);
 
     await askForTheSavedVersionAndFail();
 
-    expect(useEditorStore.getState().isHistoryGestureCurrent(drag)).toBe(false);
+    expect(useEditorStore.getState().isHistoryGestureCurrent(drag)).toBe(true);
   });
 
   it("leaves a note about another layout's work standing", async () => {
@@ -815,7 +804,8 @@ describe("asking for the saved version after a save clash", () => {
     const sent = useEditorStore.getState().objects;
     const saves = configMock.publicBatchSave.mock.calls.length;
 
-    await askForTheSavedVersionAndFail();
+    configMock.getPublicConfig.mockRejectedValue(new Error("Network failed"));
+    await useEditorStore.getState().reloadAfterConflict(false);
 
     // The document is the one that save carries: their version is not put under it as if it were a change made here.
     expect(useEditorStore.getState().objects).toBe(sent);
