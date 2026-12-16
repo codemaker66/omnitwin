@@ -67,7 +67,10 @@ plays it also if we want to see it again." (`flag.ts`, remembered per device in
   even where every open plays, and in development's double mount too. On a device that asks for
   reduced motion an opening nobody asked for is not held at all: the layout
   is shown as placed at once.
-- `GrandAssembly.tsx` (lazy, fetched where it may play), the director:
+- `GrandAssembly.tsx` (fetched where it may play, and put on its stage only
+  once its code is in hand: where that download fails, the room stands as
+  placed with no show and nothing held, and the 3D view carries on), the
+  director:
   - **Hold:** keeps the room empty at the opening view while the hall's
     surfaces arrive.
   - **Play:** each frame it publishes the show, moves the groups, raises the
@@ -206,7 +209,11 @@ on a device that asks for reduced motion), gone at rest.
     asked for, a reload of the open layout that unmounts the planner on its
     way (in development's double mount, and for a layout that opened empty),
     a doubled press, and a press that went down while the show had the room;
-  - the channel's byte-exact restore through the real instanced layer and shadows.
+  - the channel's byte-exact restore through the real instanced layer and shadows;
+  - the planner whose show file cannot be had
+    (`components/editor/__tests__/PlannerScene.assembly-code.test.tsx`): the 3D
+    hall kept, nothing of the show put in it, the layout let go as placed and
+    no later opening held.
 - **e2e:** `e2e/grand-assembly.spec.ts` on the real `/plan` route: it plays,
   rests, hands the camera back and writes nothing; Escape; with no flag it
   plays the first time, the Skip hurries it to its end (every state the
