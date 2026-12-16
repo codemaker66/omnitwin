@@ -386,7 +386,7 @@ describe("a name typed while a new piece's first save lands", () => {
     expect(useBookmarkStore.getState().pendingNavigationId).toBe(bookmark?.id);
   });
 
-  it("keeps the form open, with the name in it, when the piece has gone from the room", () => {
+  it("keeps the form open, with the name in it, when the piece has gone from the room, and says the name was not saved", () => {
     openComposer({ ...BASE_DRAFT, placedItemId: localId });
     fireEvent.click(screen.getByTestId("camera-reference-toggle"));
     fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Bride" } });
@@ -396,5 +396,7 @@ describe("a name typed while a new piece's first save lands", () => {
     expect(useCameraReferenceStore.getState().draft).not.toBeNull();
     expect(screen.getByLabelText<HTMLInputElement>("Name").value).toBe("Bride");
     expect(useBookmarkStore.getState().bookmarks).toHaveLength(0);
+    expect(screen.getByTestId("camera-reference-not-saved").textContent).toBe("The name was not saved: this piece could not be found.");
+    expect(screen.getByTestId("camera-reference-not-saved").getAttribute("role")).toBe("status");
   });
 });

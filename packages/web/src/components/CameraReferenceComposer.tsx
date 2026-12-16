@@ -191,6 +191,8 @@ export function CameraReferenceComposer(): React.ReactElement | null {
   const [customHeightM, setCustomHeightM] = useState(DEFAULT_CUSTOM_EYE_HEIGHT_M);
   const [dialogPosition, setDialogPosition] = useState<CameraReferenceDialogPosition | null>(null);
   const [isDraggingDialog, setIsDraggingDialog] = useState(false);
+  /** Save was refused: no piece in the room goes by the id the form holds. */
+  const [nameNotSaved, setNameNotSaved] = useState(false);
   const nameInputRef = useRef<HTMLInputElement>(null);
   const panelRef = useRef<HTMLFormElement>(null);
   const dragStateRef = useRef<DragState | null>(null);
@@ -201,6 +203,7 @@ export function CameraReferenceComposer(): React.ReactElement | null {
       return;
     }
     setName(draft.suggestedName);
+    setNameNotSaved(false);
     setIncludeCameraReference(draft.source === "floor");
     setHeightMode(draft.source === "furniture" ? "sitting" : "standing");
     setCustomHeightM(DEFAULT_CUSTOM_EYE_HEIGHT_M);
@@ -254,8 +257,12 @@ export function CameraReferenceComposer(): React.ReactElement | null {
     const heldId = activeDraft.placedItemId ?? null;
     const pieceId = heldId === null ? null : pieceNamedNow(heldId);
     if (isFurnitureLabelMode) {
-      // A piece that has gone keeps the form open, with the name in it.
-      if (pieceId === null) return;
+      // A piece that has gone (or that a first save renamed without saying
+      // to what) keeps the form open, with the name in it, and says so.
+      if (pieceId === null) {
+        setNameNotSaved(true);
+        return;
+      }
       usePlacementStore.getState().setItemLabel(pieceId, cleanName);
     }
     if (!cameraControlsVisible) {
@@ -533,6 +540,14 @@ export function CameraReferenceComposer(): React.ReactElement | null {
           )}
         </div>
       )}
+
+      <p
+        role="status"
+        data-testid="camera-reference-not-saved"
+        style={{ margin: nameNotSaved ? "12px 0 0" : 0, fontSize: 13, lineHeight: 1.4, color: "#f4f0e8", ...nonSelectableChromeStyle }}
+      >
+        {nameNotSaved ? "The name was not saved: this piece could not be found." : ""}
+      </p>
 
       <button
         type="submit"
