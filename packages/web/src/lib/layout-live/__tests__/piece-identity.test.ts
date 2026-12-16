@@ -7,7 +7,7 @@ import * as auth from "../../../stores/auth-store.js";
 import * as store from "../../../stores/editor-store.js";
 import * as liveStore from "../../../stores/layout-live-store.js";
 import * as selection from "../../../stores/selection-store.js";
-import { replacementIdentity, replacementsOf } from "../../unheard-save.js";
+import { nameBasedUuid } from "../../name-based-uuid.js";
 import * as live from "../live-client.js";
 import * as liveDocument from "../live-document.js";
 import {
@@ -33,6 +33,20 @@ const PAGE: PlannerModules = { store, bridge, live, liveDocument, liveStore, sel
 const ME = { userId: "planner-here", name: "Planner Here" };
 const COLLEAGUE = "planner-there";
 const THEIRS = "00000000-0000-4000-8000-000000000777";
+
+/**
+ * The identity a piece takes in this layout when another layout has taken its own, as lib/unheard-save documents it:
+ * the name-based UUID of the layout and the refused identity, in a namespace of its own.
+ */
+function replacementIdentity(refused: string, configId: string): string {
+  return nameBasedUuid(nameBasedUuid("43033bd6-17fd-599e-b305-0bd60dec57f0", "piece-identity-replacement"), `${configId}:${refused}`);
+}
+
+/** The two replacements one save may come to: the refused identity's, then that one's. */
+function replacementsOf(identity: string, configId: string): readonly string[] {
+  const first = replacementIdentity(identity, configId);
+  return [first, replacementIdentity(first, configId)];
+}
 
 let planner: Planner | null = null;
 let startMs = 0;
