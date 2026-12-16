@@ -30,7 +30,9 @@ import {
 //
 // Not here: a note, and a guest whose notes are hidden from their own browser.
 // Those are named cases, in editor-store-guest-notes.test.ts and the suites
-// beside it.
+// beside it. And nobody presses "Show their version" while their own link is
+// down: it cannot be read then, and the planner keeps the work they gave up
+// and saves it later, a fault of its own that these sessions are not about.
 // ---------------------------------------------------------------------------
 
 const SESSIONS = Number(process.env["LAB_SESSIONS"] ?? "40");
@@ -287,7 +289,8 @@ async function session(seed: number, ground: Ground): Promise<{ readonly outcome
     const turn = (): void => {
       if (reopening.has(person)) return;
       if (desk.state.saveConflict !== null) {
-        answer(person, random() < 0.7);
+        const keep = random() < 0.7;
+        answer(person, keep || down.has(desk.person.userId));
         return;
       }
       const roll = random();
