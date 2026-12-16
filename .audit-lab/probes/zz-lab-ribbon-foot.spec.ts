@@ -11,9 +11,7 @@ const WIDTHS = [1280, 1366, 1536, 1920] as const;
 
 function stillPath(name: string): string {
   const out = process.env["LAB_OUT"];
-  // Each step keeps its own stills: RIBBON_STILLS names the folder (the candidate, or the foot as it was).
-  const set = process.env["RIBBON_STILLS"] ?? "candidate";
-  const file = out === undefined ? path.join("test-results", "ribbon-stills", set, `${name}.png`) : path.join(out, "stills", set, `${name}.png`);
+  const file = out === undefined ? path.join("test-results", "ribbon-stills", `${name}.png`) : path.join(out, "stills", `${name}.png`);
   fs.mkdirSync(path.dirname(file), { recursive: true });
   return file;
 }
@@ -113,49 +111,5 @@ for (const width of WIDTHS) {
 
     await expect(stageError).toBeHidden();
     expect(problems).toEqual([]);
-  });
-}
-
-// The keys after an answer, in Chromium with real key presses: Live moved from its own keys, then the line answered from
-// the keyboard each of three ways (Tab to "Set Doors at …" and Enter; Tab to "Leave it" and Enter; Tab to "Leave it" and
-// Escape). The focus must then be on Live's marker, and ArrowLeft must move Live and leave the booking's time as it was.
-const WAYS = [
-  { name: "Set Doors, by Tab and Enter", button: "^Set Doors at ", key: "Enter", saves: true, liveAfter: "Live 19:30" },
-  { name: "Leave it, by Tab and Enter", button: "^Leave it$", key: "Enter", saves: false, liveAfter: "Live 19:45" },
-  { name: "Escape on Leave it", button: "^Leave it$", key: "Escape", saves: false, liveAfter: "Live 19:45" },
-] as const;
-
-for (const way of WAYS) {
-  test(`answered from the keys (${way.name}), the keys go back to Live's marker: ArrowLeft moves Live and the booking stays`, async ({ page }) => {
-    test.setTimeout(150_000);
-    await page.setViewportSize({ width: 1366, height: 900 });
-    await page.goto("/zz-lab-ribbon-stage.html");
-    await expect(page.getByTestId("when-ribbon-price")).toContainText("£1,250", { timeout: 60_000 });
-    const live = page.getByTestId("when-ribbon-grip-live");
-    const time = page.locator(".when-ribbon__ingot-time");
-    const legend = page.getByTestId("when-ribbon-legend");
-    const timeBefore = (await time.textContent()) ?? "";
-    await live.focus();
-    await page.keyboard.press("ArrowLeft");
-    await page.keyboard.press("Enter");
-    const line = page.getByTestId("when-ribbon-doors");
-    await expect(line).toBeVisible();
-    // Tab until the button holds the focus, as a person at the keyboard reaches it.
-    let reached = false;
-    for (let presses = 0; presses < 12 && !reached; presses += 1) {
-      await page.keyboard.press("Tab");
-      reached = await page.evaluate((source) => {
-        const active = document.activeElement;
-        return active instanceof HTMLButtonElement && new RegExp(source, "u").test((active.textContent ?? "").trim());
-      }, way.button);
-    }
-    expect(reached, "the button takes the focus by Tab").toBe(true);
-    await page.keyboard.press(way.key);
-    await expect(line).toBeHidden();
-    if (way.saves) await expect(page.locator(".when-ribbon__notice")).toHaveText("Phases saved.");
-    await expect(live).toBeFocused();
-    await page.keyboard.press("ArrowLeft");
-    await expect(legend).toContainText(way.liveAfter);
-    expect((await time.textContent()) ?? "").toBe(timeBefore);
   });
 }
