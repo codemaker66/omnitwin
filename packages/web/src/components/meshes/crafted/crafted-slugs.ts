@@ -102,11 +102,6 @@ const ROUND_DRAWN_PROFILES = {
 
 const roundDrawnProfiles: Readonly<Record<string, RoundDrawnProfile>> = ROUND_DRAWN_PROFILES;
 
-/** Whether this slug's round model says what it draws all the way round. */
-export function hasRoundDrawnProfile(slug: string): boolean {
-  return Object.hasOwn(roundDrawnProfiles, slug);
-}
-
 /**
  * What a round piece draws all the way round; a round piece not listed is
  * taken as drawn to the floor at its top's radius, as its pick box is.

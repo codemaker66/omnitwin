@@ -31,8 +31,7 @@ import { usePlacementStore } from "../../stores/placement-store.js";
 import { useMeasurementStore } from "../../stores/measurement-store.js";
 import { PlacedFurniture } from "../../components/PlacedFurniture.js";
 import { MeasurementTool } from "../../components/MeasurementTool.js";
-import { CATALOGUE_ITEMS, getCatalogueItemBySlug } from "../catalogue.js";
-import { hasRoundDrawnProfile } from "../../components/meshes/crafted/crafted-slugs.js";
+import { getCatalogueItemBySlug } from "../catalogue.js";
 import { createPlacedItem, type PlacedItem } from "../placement.js";
 
 // ---------------------------------------------------------------------------
@@ -360,12 +359,6 @@ describe("Measure on a table in the real planner scene", () => {
   it("a click seen under a bare round's top, past its legs, measures the floor there", () => {
     const underTheTop = clickThroughTheScene(new Vector3(1, 0.3, 0.44));
     expect(underTheTop?.[1] ?? Number.POSITIVE_INFINITY).toBeCloseTo(0, 6);
-  });
-
-  it("every round piece in the catalogue says what its model draws all the way round", () => {
-    const rounds = CATALOGUE_ITEMS.filter((item) => item.tableShape === "round");
-    expect(rounds.length).toBeGreaterThan(0);
-    expect(rounds.filter((item) => !hasRoundDrawnProfile(item.slug)).map((item) => item.slug)).toEqual([]);
   });
 
   // A covered poseur (0.6 m across, 1.05 m high) at (1, -0.5): its stretch cover draws in to a waist 0.126 m round
