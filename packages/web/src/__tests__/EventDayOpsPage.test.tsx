@@ -3654,11 +3654,13 @@ describe("EventDayOpsPage", () => {
     });
 
     // A row with no author was queued before rows carried one: it cannot be
-    // shown to be the refused person's own, so it is kept for the next.
-    it("keeps a queued task status with no author that the server refuses for the person signed in", async () => {
+    // shown to be the refused person's own, so it is kept for the next. While
+    // a sign-in is still being checked the page knows nobody yet, though its
+    // requests already go as that person.
+    it.each(["the person signed in", "someone whose sign-in is still being checked"])("keeps a queued task status with no author that the server refuses for %s", async (who) => {
       const queue = await deviceQueue();
       await queue.enqueueTaskStatus(TASK_ID, { status: "done", idempotencyKey: "queued-before-authors" });
-      signInAs(SECOND_PERSON);
+      if (who === "the person signed in") signInAs(SECOND_PERSON);
       try {
         mockGetEventDayOpsBoard.mockResolvedValue(boardFixture());
         mockUpdateOpsTaskStatus.mockRejectedValue(new ApiError(403, "Insufficient permissions", "FORBIDDEN"));
@@ -3668,6 +3670,33 @@ describe("EventDayOpsPage", () => {
         await comeBackOnline();
         expect(mockUpdateOpsTaskStatus).toHaveBeenCalledTimes(1);
         expect((await queue.list()).map((op) => op.kind)).toEqual(["task_status"]);
+      } finally {
+        signOut();
+      }
+    });
+
+    it.each([
+      ["something between the tablet and the server refuses them", "UNKNOWN", false],
+      ["someone else signs in while they are on their way", "FORBIDDEN", true],
+    ])("keeps the rows of the very person who made them when %s", async (_why, code, changes) => {
+      const queue = await deviceQueue();
+      const author = { authorUserId: FIRST_PERSON.id, authorName: FIRST_PERSON.name };
+      await queue.enqueueIssueCreate(EVENT_ID, queuedIssue, undefined, author);
+      await queue.enqueueTaskStatus(TASK_ID, { status: "done", idempotencyKey: "queued-by-this-person" }, author);
+      signInAs(FIRST_PERSON);
+      try {
+        mockGetEventDayOpsBoard.mockResolvedValue(boardFixture());
+        const refuse = (): Promise<never> => {
+          if (changes) signInAs(SECOND_PERSON);
+          return Promise.reject(new ApiError(403, "Request failed (HTTP 403)", code));
+        };
+        mockCreateEventDayIssue.mockImplementation(refuse);
+        mockUpdateOpsTaskStatus.mockImplementation(refuse);
+        renderPage();
+        await screen.findByText("Issue report");
+
+        await comeBackOnline();
+        expect((await queue.list()).map((op) => op.kind).sort()).toEqual(["issue_create", "task_status"]);
       } finally {
         signOut();
       }

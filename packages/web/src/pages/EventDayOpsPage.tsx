@@ -244,9 +244,10 @@ function refusedStaffWords(err: unknown): boolean {
  *  again, under whoever signs in next. Nor is a refusal (403) of a person who
  *  did not make the change: on a shared tablet a row is sent under the next
  *  person on purpose, and it waits for someone the event's venue team
- *  includes. A refusal of the very person who made it is the server's answer
- *  to the change itself, and the row goes, as it always did (sentByItsAuthor).
- *  Nor is this page's own schema refusing the row before it
+ *  includes. The server's refusal (FORBIDDEN) of the very person who made it
+ *  is its answer to the change itself, and the row goes, as it always did
+ *  (sentByItsAuthor); a 403 from anything on the way there, a venue's content
+ *  filter say, is no answer of the server's. Nor is this page's own schema refusing the row before it
  *  is sent (a ZodError): the row may have been written by another version of
  *  the page (both input schemas are strict, so one field more is refused).
  *  Nor is an API from before staff's own words refusing them
@@ -255,15 +256,17 @@ function refusedStaffWords(err: unknown): boolean {
 function keepsQueuedRow(err: unknown, byItsAuthor: boolean): boolean {
   if (err instanceof ZodError || refusedStaffWords(err)) return true;
   if (isRetriableError(err)) return true;
-  return err instanceof ApiError && (err.status === 401 || (err.status === 403 && !byItsAuthor));
+  if (!(err instanceof ApiError)) return false;
+  return err.status === 401 || (err.status === 403 && !(byItsAuthor && err.code === "FORBIDDEN"));
 }
 
-/** Whether a queued row is being sent by the person who made it: its author
- *  is the one signed in now. A row queued before rows carried an author is
- *  taken for someone else's while anybody is signed in. Read before the
- *  request goes: its answer is about whoever was signed in then. */
+/** Whether the person signed in now is the one who made a queued row. A row
+ *  queued before rows carried an author is never taken for anybody's own.
+ *  Read as the row goes and again when its answer is in: the answer is about
+ *  whoever was signed in as it went, and where that may have changed on the
+ *  way the row is kept. */
 function sentByItsAuthor(authorUserId: string | undefined): boolean {
-  return (authorUserId ?? null) === (useAuthStore.getState().user?.id ?? null);
+  return authorUserId !== undefined && authorUserId === useAuthStore.getState().user?.id;
 }
 
 /** What a failed send's answer says of the session: true when the server
@@ -564,7 +567,7 @@ async function replayQueuedTaskStatus(
     heard(false);
   } catch (err) {
     heard(sessionEndedBy(err));
-    if (keepsQueuedRow(err, byItsAuthor)) {
+    if (keepsQueuedRow(err, byItsAuthor && sentByItsAuthor(op.authorUserId))) {
       if (press !== undefined) press.outcome = "unsent";
       return undefined;
     }
@@ -938,7 +941,7 @@ export function EventDayOpsPage(): ReactElement {
           await ackEventDayOp(op.queueKey);
         } catch (err) {
           heard(sessionEndedBy(err));
-          if (!keepsQueuedRow(err, byItsAuthor)) {
+          if (!keepsQueuedRow(err, byItsAuthor && sentByItsAuthor(op.authorUserId))) {
             await ackEventDayOp(op.queueKey);
           }
         }
