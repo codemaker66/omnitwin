@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { mkdir, writeFile } from "node:fs/promises";
-import { dirname } from "node:path";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import type { PublicProposal, PublicProposalPayload } from "../src/api/proposals.js";
 import type { SupplierAcknowledgement, SupplierSafePackView } from "../src/api/supplier-coordination.js";
 import {
@@ -15,7 +16,10 @@ const SAMPLE_MS = Number.parseInt(process.env.FRAME_BUDGET_SAMPLE_MS ?? "1200", 
 const TARGET_FRAME_MS = 16.7;
 const PASS_P95_MS = Number.parseFloat(process.env.FRAME_BUDGET_PASS_P95_MS ?? "18.5");
 const MAX_SUSTAINED_OVER_BUDGET = Number.parseInt(process.env.FRAME_BUDGET_MAX_SUSTAINED ?? "1", 10);
-const ARTIFACT_DIR = "C:/Users/blake/omnitwin2/artifacts/t469-production-live-route-pass-2026-06-21";
+// Where the report and screenshots go: the folder the production receipt workflow names, else
+// the repository's own artifacts folder, which git ignores.
+const ARTIFACT_DIR = process.env["PRODUCTION_ROUTE_PASS_DIR"]
+  ?? resolve(dirname(fileURLToPath(import.meta.url)), "../../../artifacts/t469-production-live-route-pass-2026-06-21");
 const LIVE_BASE_URL = process.env["E2E_BASE_URL"];
 const REPORT_PATH = `${ARTIFACT_DIR}/report.json`;
 const NOW = "2026-06-21T15:00:00.000Z";

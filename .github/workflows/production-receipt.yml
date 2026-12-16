@@ -248,6 +248,8 @@ jobs:
         env:
           E2E_BASE_URL: https://venviewer.com
           E2E_START_SERVER: "false"
+          # The spec writes its report and screenshots straight into the kept evidence.
+          PRODUCTION_ROUTE_PASS_DIR: ${{ github.workspace }}/production-evidence/route-pass
         run: pnpm --filter @omnitwin/web exec playwright test e2e/production-live-route-pass.spec.ts --project=chromium --reporter=line
 
       - name: Photograph the public pages
@@ -257,15 +259,13 @@ jobs:
           echo "### Public pages" >> "$GITHUB_STEP_SUMMARY"
           pnpm --filter @omnitwin/web exec node ../../.github/scripts/photograph-production.mjs "$GITHUB_WORKSPACE/production-evidence/photographs" | tee -a "$GITHUB_STEP_SUMMARY"
 
-      - name: Gather the route pass report
+      - name: Say whether the route pass kept its report
         if: ${{ !cancelled() }}
         run: |
-          # The spec writes under a Windows-shaped path, relative on Linux; an
-          # artifact path may not contain its colon, so copy it out.
-          report="packages/web/C:/Users/blake/omnitwin2/artifacts/t469-production-live-route-pass-2026-06-21"
-          if [[ -d "$report" ]]; then
-            mkdir -p production-evidence/route-pass
-            cp -R "$report"/. production-evidence/route-pass/
+          if [[ -f production-evidence/route-pass/report.json ]]; then
+            echo "- The route pass report is kept with the evidence." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "::warning::The route pass wrote no report."
           fi
 
       - name: Keep the evidence
