@@ -14,7 +14,8 @@ import {
   PROPOSAL_STATUSES_REQUIRING_SENT_AT,
   RecordProposalEngagementSchema,
   ACCEPTED_DUE_CODE,
-  type AcceptedDue,
+  ARCHIVED_UNSIGNED_NOTE,
+  type AcceptedDueDetails,
   type EventPlanAudienceRole,
   type EventPlanChangeSurface,
   type ProposalCommentAuthorType,
@@ -62,7 +63,7 @@ import { COMMERCIAL_AUDIENCE_ROLES, notifyCommercialTeam, notifyVenueRoles } fro
 import { clientAnswerNotice, proposalDeskPath } from "../services/client-answer-notice.js";
 import { canRenderPersistedLayout } from "../services/layout-coordinate-space.js";
 import { moveDealWithProposal } from "../services/deal-stage-from-proposal.js";
-import { acceptedDue } from "../services/accepted-due.js";
+import { acceptedDue, archivesUnsigned } from "../services/accepted-due.js";
 import {
   countProposalView,
   enquiryAnsweredByProposal,
@@ -112,6 +113,14 @@ const UpdateProposalBody = z.object({
 const TransitionBody = z.object({
   status: z.enum(PROPOSAL_STATES),
   note: z.string().max(1000).nullable().optional(),
+  /** The second step of archiving an accepted proposal refused only for its
+   *  contract's signature: the unsigned version that refusal named. The
+   *  history then records the archive as made with the contract unsigned, in
+   *  its own words, so no note of the caller's goes with it. */
+  unsignedContractVersionId: z.uuid().optional(),
+}).refine((body) => body.unsignedContractVersionId === undefined || (body.status === "archived" && (body.note ?? null) === null), {
+  message: "An unsigned contract version is named only to archive, and without a note.",
+  path: ["unsignedContractVersionId"],
 });
 
 // The version a new one was written from (the desk's composer). With it, a
@@ -932,7 +941,12 @@ export async function proposalRoutes(
       // the admin's override) only with nothing due on it, read under the
       // hold the deposit and contract routes take before adding either.
       const due = held.status === "accepted" && parsed.data.status !== "accepted" ? await acceptedDue(tx, held.id) : null;
-      if (due !== null) return { due };
+      // The one way past, for a signature alone: the archive asked for again
+      // naming the version left unsigned. Its history row, written below in
+      // this transaction, records it with who and when; if that row cannot
+      // be written, nothing is archived.
+      const unsigned = due !== null && archivesUnsigned(due, parsed.data.status, parsed.data.unsignedContractVersionId);
+      if (due !== null && !unsigned) return { due };
       // A send shows the client the version held here. The team marking it
       // accepted gives no name, so no earlier acceptance's name stands.
       // An answer is on the version the link shows, recorded if it was not.
@@ -950,7 +964,7 @@ export async function proposalRoutes(
         fromStatus,
         toStatus: parsed.data.status,
         changedBy: request.user.id,
-        note: parsed.data.note ?? null,
+        note: unsigned ? ARCHIVED_UNSIGNED_NOTE : parsed.data.note ?? null,
       });
       if (parsed.data.status === "sent") await stampSendAsFirstReply(tx, row, request.user);
       // Answered as its row on the desk now reads, read with the move: the
@@ -1666,7 +1680,7 @@ const STATUS_CHANGED = {
 } as const;
 
 /** An accepted proposal kept accepted while a deposit or a signature is due: what is due goes in the details. */
-function dueRefusal(due: AcceptedDue): { readonly error: string; readonly code: typeof ACCEPTED_DUE_CODE; readonly details: AcceptedDue } {
+function dueRefusal(due: AcceptedDueDetails): { readonly error: string; readonly code: typeof ACCEPTED_DUE_CODE; readonly details: AcceptedDueDetails } {
   return { error: "A deposit or a contract signature is still due on this accepted proposal.", code: ACCEPTED_DUE_CODE, details: due };
 }
 

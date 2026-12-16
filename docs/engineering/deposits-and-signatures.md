@@ -64,7 +64,8 @@ at the merge slot, and in production since. Deposits stay off there until the St
   states (goal 06). Neither flow touches the Diary.
 - **An accepted proposal leaves accepted only with nothing due.** Archiving it, any other move the admin's override
   makes out of accepted, and a platform admin's delete of it are refused with 409 `DEPOSIT_OR_SIGNATURE_DUE` while
-  money or a signature is due, and `details` says which (`{ deposit, contract }`). `services/accepted-due.ts` reads it
+  money or a signature is due, and `details` says which (`{ deposit, contract, contractVersionId }`, the last naming
+  the latest version when it is unsigned). `services/accepted-due.ts` reads it
   inside the transaction that holds the proposal's row, the hold the deposit and contract routes take before adding
   either; everything that changes them without that hold (a payment landing, a request withdrawn, a signature given)
   only moves towards nothing due, so a read a moment behind refuses once and never archives with something due. The
@@ -90,6 +91,15 @@ at the merge slot, and in production since. Deposits stay off there until the St
   its section below reads otherwise (a withdrawal, a payment, a signature), and if none is left the desk still says
   the press did not go through. Once archived from accepted, the desk shows the contract and the deposit read only,
   as the client's link does.
+- **A signature alone has one way past; money due has none.** When the refusal names only the signature, the desk
+  offers "Archive without the signature", which sends the archive again with `unsignedContractVersionId`, the version
+  the refusal named. The transition route archives only if, under the same hold, nothing but that version's signature
+  is due (`archivesUnsigned` in `services/accepted-due.ts`): a deposit due, a version prepared since, or a version of
+  another proposal is refused as before, and the field is refused (400) on any other move or beside a note. The
+  history row the move writes in the same transaction is the record: who (`changed_by`), when (`created_at`) and
+  `note` "Archived with the contract unsigned." (`ARCHIVED_UNSIGNED_NOTE`), which the desk's History shows as that
+  sentence; if the row cannot be written, nothing is archived. A client who signs before the second step leaves an
+  ordinary archive, with no such note.
 
 ## Checks
 
@@ -121,9 +131,12 @@ set. CI creates it in each Test (API) job.
   refund is kept, so a failed refund still reads as refunded. Check it in Stripe.
 - A client who presses Pay on a request that no longer matches its accepted version notifies the team each time
   (rate-limited to 20 an hour per link).
-- A contract the client never signs keeps the proposal accepted for good: no route takes a prepared version back
-  (versions are immutable), and a new version is unsigned too. Whether the venue may set one aside is the owner's
-  decision, still to be made.
+- A contract the client never signs is left on record unsigned once the venue archives without the signature; no
+  route takes a prepared version back (versions are immutable). The desk's History says when it was archived so, not
+  by whom: the person is on the history row (`changed_by`), as for every move.
+- The client's Sign reads the proposal without holding it, so a signature pressed in the same moment as an archive
+  without it can still be kept, just after: the archive's record stays true of its own moment, and the desk then shows
+  the contract signed, read only.
 - A report from Stripe of another amount, arriving after the archive, turns a paid deposit into `mismatch` on an
   archived proposal (a mismatch, once seen, stays). It shows on the desk, read only; check it in Stripe.
 - A proposal the admin's override moves out of accepted (once nothing is due) to anything but archived keeps its

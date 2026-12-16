@@ -260,6 +260,20 @@ export const AcceptedDueSchema = z.object({
 });
 export type AcceptedDue = z.infer<typeof AcceptedDueSchema>;
 
+/**
+ * The refusal's details: what is due, and the contract version that is
+ * unsigned (null when none is). When the signature is all that is due, an
+ * archive that names this version back goes through anyway, and its history
+ * says so (`ARCHIVED_UNSIGNED_NOTE`).
+ */
+export const AcceptedDueDetailsSchema = AcceptedDueSchema.extend({
+  contractVersionId: z.uuid().nullable(),
+});
+export type AcceptedDueDetails = z.infer<typeof AcceptedDueDetailsSchema>;
+
+/** What the proposal's history records, with who and when, for an archive made with the contract unsigned. */
+export const ARCHIVED_UNSIGNED_NOTE = "Archived with the contract unsigned.";
+
 export const DepositRequestViewSchema = z.object({
   id: z.uuid(),
   state: DepositRequestStateSchema,

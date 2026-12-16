@@ -1,5 +1,5 @@
 import { and, eq, isNull } from "drizzle-orm";
-import { depositDue, depositRequestState, type AcceptedDue } from "@omnitwin/types";
+import { depositDue, depositRequestState, type AcceptedDue, type AcceptedDueDetails } from "@omnitwin/types";
 import { depositPayments, proposalContractSignatures, proposalDepositRequests } from "../db/schema.js";
 import type { Database } from "../db/client.js";
 import { paymentRowState } from "./payments/deposit-ledger.js";
@@ -11,7 +11,11 @@ import { latestContractVersion } from "./contracts.js";
 // either is due the proposal stays accepted: archiving it, or any other move
 // out of accepted, would leave the client with a deposit they can no longer
 // pay or a contract they can no longer sign (both ask for an accepted
-// proposal), and nothing at the venue would have said so.
+// proposal), and nothing at the venue would have said so. One way past, for
+// a signature alone: an archive refused for it may be made again as a step
+// of its own (`archivesUnsigned`), and the history it writes in the same
+// transaction says it was archived with the contract unsigned, by whom and
+// when. Money due has no way past.
 //
 // Read inside the transaction that holds the proposal's row. A deposit is
 // asked for and a contract prepared only under that same hold, so neither can
@@ -30,8 +34,8 @@ import { latestContractVersion } from "./contracts.js";
 
 type Reader = Pick<Database, "select">;
 
-/** What is still due on the proposal, or null when nothing is. */
-export async function acceptedDue(db: Reader, proposalId: string): Promise<AcceptedDue | null> {
+/** What is still due on the proposal, with the version left unsigned, or null when nothing is. */
+export async function acceptedDue(db: Reader, proposalId: string): Promise<AcceptedDueDetails | null> {
   // At most one request is in force (proposal_deposit_requests_one_in_force).
   const [inForce] = await db.select().from(proposalDepositRequests)
     .where(and(eq(proposalDepositRequests.proposalId, proposalId), isNull(proposalDepositRequests.cancelledAt)))
@@ -43,12 +47,29 @@ export async function acceptedDue(db: Reader, proposalId: string): Promise<Accep
   }
   // Only the latest version can be signed; an earlier signature does not sign it.
   let contract: AcceptedDue["contract"] = null;
+  let contractVersionId: string | null = null;
   const latest = await latestContractVersion(db, proposalId);
   if (latest !== undefined) {
     const [signature] = await db.select({ id: proposalContractSignatures.id }).from(proposalContractSignatures)
       .where(eq(proposalContractSignatures.contractVersionId, latest.id))
       .limit(1);
-    if (signature === undefined) contract = "unsigned";
+    if (signature === undefined) {
+      contract = "unsigned";
+      contractVersionId = latest.id;
+    }
   }
-  return deposit === null && contract === null ? null : { deposit, contract };
+  return deposit === null && contract === null ? null : { deposit, contract, contractVersionId };
+}
+
+/**
+ * Whether an archive goes through with the contract unsigned: the second
+ * step, taken after a refusal that named only the signature. Only an
+ * archive; never while money is due (a deposit still refuses, with no way
+ * past it); and only naming the very version left unsigned on this
+ * proposal, so the step cannot be carried to another proposal, nor past a
+ * version prepared since it was refused.
+ */
+export function archivesUnsigned(due: AcceptedDueDetails, toStatus: string, namedVersionId: string | undefined): boolean {
+  return toStatus === "archived" && due.deposit === null && due.contract === "unsigned"
+    && namedVersionId !== undefined && namedVersionId === due.contractVersionId;
 }
