@@ -1,0 +1,237 @@
+{
+  "an-unpaid-deposit-read-as-nothing-due": {
+    "what": "the deposit request in force is never read as due, so an accepted proposal is archived while its deposit is unpaid and the client's Pay is refused",
+    "edits": [
+      {
+        "file": "packages/api/src/services/accepted-due.ts",
+        "from": "    deposit = depositDue({ state: depositRequestState(false, attempts.map((attempt) => ({ state: paymentRowState(attempt) }))), cancelledAt: inForce.cancelledAt });",
+        "to": "    deposit = attempts.length < 0 ? \"unpaid\" : null;"
+      }
+    ]
+  },
+  "an-unsigned-contract-read-as-nothing-due": {
+    "what": "the latest contract version is never read as unsigned, so an accepted proposal is archived while its contract is unsigned and the client's Sign is refused",
+    "edits": [
+      {
+        "file": "packages/api/src/services/accepted-due.ts",
+        "from": "    if (signature === undefined) contract = \"unsigned\";",
+        "to": "    if (signature === null) contract = \"unsigned\";"
+      }
+    ]
+  },
+  "an-earlier-signature-taken-for-the-latest-version": {
+    "what": "a signature on any version counts, so a later version the client has not signed lets the proposal be archived",
+    "edits": [
+      {
+        "file": "packages/api/src/services/accepted-due.ts",
+        "from": "import { depositPayments, proposalContractSignatures, proposalDepositRequests } from \"../db/schema.js\";",
+        "to": "import { depositPayments, proposalContractSignatures, proposalContractVersions, proposalDepositRequests } from \"../db/schema.js\";"
+      },
+      {
+        "file": "packages/api/src/services/accepted-due.ts",
+        "from": "      .where(eq(proposalContractSignatures.contractVersionId, latest.id))",
+        "to": "      .innerJoin(proposalContractVersions, eq(proposalContractVersions.id, proposalContractSignatures.contractVersionId))\n      .where(eq(proposalContractVersions.proposalId, proposalId))"
+      }
+    ]
+  },
+  "a-signature-owed-on-every-version": {
+    "what": "every contract version prepared is owed a signature, not only the latest, so a proposal whose terms were replaced before the client signed stays accepted for ever: the replaced version can never be signed",
+    "edits": [
+      {
+        "file": "packages/api/src/services/accepted-due.ts",
+        "from": "import { depositPayments, proposalContractSignatures, proposalDepositRequests } from \"../db/schema.js\";",
+        "to": "import { depositPayments, proposalContractSignatures, proposalContractVersions, proposalDepositRequests } from \"../db/schema.js\";"
+      },
+      {
+        "file": "packages/api/src/services/accepted-due.ts",
+        "from": "  const latest = await latestContractVersion(db, proposalId);\n  if (latest !== undefined) {\n    const [signature] = await db.select({ id: proposalContractSignatures.id }).from(proposalContractSignatures)\n      .where(eq(proposalContractSignatures.contractVersionId, latest.id))\n      .limit(1);\n    if (signature === undefined) contract = \"unsigned\";\n  }",
+        "to": "  const versions = await db.select({ id: proposalContractVersions.id }).from(proposalContractVersions)\n    .where(eq(proposalContractVersions.proposalId, proposalId));\n  for (const version of versions) {\n    const [signature] = await db.select({ id: proposalContractSignatures.id }).from(proposalContractSignatures)\n      .where(eq(proposalContractSignatures.contractVersionId, version.id))\n      .limit(1);\n    if (signature === undefined) contract = \"unsigned\";\n  }"
+      }
+    ]
+  },
+  "a-withdrawn-request-read-as-in-force": {
+    "what": "any deposit request is read, not only the one in force, so one withdrawn earlier can hide the one asked for since and the proposal is archived unpaid",
+    "edits": [
+      {
+        "file": "packages/api/src/services/accepted-due.ts",
+        "from": "    .where(and(eq(proposalDepositRequests.proposalId, proposalId), isNull(proposalDepositRequests.cancelledAt)))",
+        "to": "    .where(eq(proposalDepositRequests.proposalId, proposalId))"
+      }
+    ]
+  },
+  "due-read-before-the-proposal-is-held": {
+    "what": "what is due is read before the proposal's row is held, so a deposit asked for while the archive waits for the row lands and the proposal is archived with it unpaid",
+    "edits": [
+      {
+        "file": "packages/api/src/routes/proposals.ts",
+        "from": "    const updated = await db.transaction(async (tx) => {\n      const held = await holdProposal(tx, params.data.id);\n      if (held?.status !== fromStatus) return null;",
+        "to": "    const early = await acceptedDue(db, params.data.id);\n    const updated = await db.transaction(async (tx) => {\n      const held = await holdProposal(tx, params.data.id);\n      if (held?.status !== fromStatus) return null;"
+      },
+      {
+        "file": "packages/api/src/routes/proposals.ts",
+        "from": "? await acceptedDue(tx, held.id) : null;",
+        "to": "? early : null;"
+      }
+    ]
+  },
+  "only-the-archive-waits-not-the-other-moves": {
+    "what": "only Archive waits on what is due, so the admin's override moves an accepted proposal anywhere else with its deposit unpaid",
+    "edits": [
+      {
+        "file": "packages/api/src/routes/proposals.ts",
+        "from": "      const due = held.status === \"accepted\" && parsed.data.status !== \"accepted\" ? ",
+        "to": "      const due = held.status === \"accepted\" && parsed.data.status === \"archived\" ? "
+      }
+    ]
+  },
+  "the-platform-admin-delete-does-not-wait": {
+    "what": "a platform admin deletes an accepted proposal with its contract unsigned, so the client's link and the desk lose it",
+    "edits": [
+      {
+        "file": "packages/api/src/routes/proposals.ts",
+        "from": "      const due = proposal.status === \"accepted\" ? await acceptedDue(tx, proposal.id) : null;",
+        "to": "      const due = proposal.status === \"accepted\" ? null : await acceptedDue(tx, proposal.id);"
+      }
+    ]
+  },
+  "an-unconfirmed-bank-payment-read-as-settled": {
+    "what": "a bank payment Stripe has not confirmed counts as paid, so the proposal is archived and a later failure leaves the client unable to pay again",
+    "edits": [
+      {
+        "file": "packages/types/src/deposits.ts",
+        "from": "    case \"processing\": return \"paying\";",
+        "to": "    case \"processing\": return null;"
+      }
+    ]
+  },
+  "a-full-refund-read-as-money-due": {
+    "what": "a deposit paid and refunded in full counts as money due, so a proposal whose request can never be paid again stays accepted",
+    "edits": [
+      {
+        "file": "packages/types/src/deposits.ts",
+        "from": "    case \"partially_refunded\":\n    case \"refunded\":\n    case \"cancelled\":\n      return null;",
+        "to": "    case \"partially_refunded\":\n    case \"cancelled\":\n      return null;\n    case \"refunded\":\n      return \"unpaid\";"
+      }
+    ]
+  },
+  "a-withdrawn-request-with-money-on-its-way-read-as-due": {
+    "what": "a withdrawn deposit request still answers as due when a bank payment or a payment at another amount is on its record, so the next caller holds a proposal on money it no longer asks for",
+    "edits": [
+      {
+        "file": "packages/types/src/deposits.ts",
+        "from": "  if (request.cancelledAt !== null) return null;\n  switch (request.state) {",
+        "to": "  switch (request.state) {"
+      }
+    ]
+  },
+  "a-mismatch-said-as-waiting-on-stripe": {
+    "what": "a payment Stripe reported at another amount is said as a bank payment still to be confirmed, so a booker waits for Stripe instead of checking the payment and withdrawing",
+    "edits": [
+      {
+        "file": "packages/web/src/components/dashboard/proposals/proposals-desk-format.ts",
+        "from": "  mismatch: \"Not archived while Stripe's payment does not match the deposit asked for.\",",
+        "to": "  mismatch: \"Not archived until Stripe confirms the deposit's bank payment.\","
+      }
+    ]
+  },
+  "the-reasons-stand-after-the-section-reads-otherwise": {
+    "what": "a refused Archive keeps saying the deposit asked for is unpaid after the section below reads it withdrawn",
+    "edits": [
+      {
+        "file": "packages/web/src/components/dashboard/proposals/proposals-desk-format.ts",
+        "from": "    deposit: readOtherwise(deposit, due.deposit) ? null : due.deposit,",
+        "to": "    deposit: due.deposit,"
+      }
+    ]
+  },
+  "an-older-read-taken-for-a-new-one": {
+    "what": "a section's read from before the refusal is taken as news, so a reason can go while the section has not yet read again",
+    "edits": [
+      {
+        "file": "packages/web/src/components/dashboard/proposals/proposals-desk-format.ts",
+        "from": "    said !== null && section !== null && section.read >= since && section.due !== said;",
+        "to": "    said !== null && section !== null && section.due !== said;"
+      }
+    ]
+  },
+  "the-way-on-offered-only-for-unpaid": {
+    "what": "Show the deposit is offered only for an unpaid deposit, not for a bank payment on its way or a payment at another amount",
+    "edits": [
+      {
+        "file": "packages/web/src/components/dashboard/proposals/ProposalPanel.tsx",
+        "from": "          {standing.deposit !== null && (",
+        "to": "          {standing.deposit === \"unpaid\" && ("
+      }
+    ]
+  },
+  "the-refusal-said-without-its-reasons": {
+    "what": "the desk drops what the API says is due, so a refused Archive says only that it did not go through",
+    "edits": [
+      {
+        "file": "packages/web/src/components/dashboard/ProposalsDesk.tsx",
+        "from": "        const due = dueIn(error);",
+        "to": "        const due = dueIn(null);"
+      }
+    ]
+  },
+  "the-records-not-read-again-after-a-refusal": {
+    "what": "a refused Archive does not read the contract and the deposit again, so they can show older words than the reason beside the button",
+    "edits": [
+      {
+        "file": "packages/web/src/components/dashboard/ProposalsDesk.tsx",
+        "from": "        if (due !== null) setReads((current) => ({ ...current, records: current.records + 1 }));",
+        "to": "        if (due === undefined) setReads((current) => ({ ...current, records: current.records + 1 }));"
+      }
+    ]
+  },
+  "the-way-on-stops-short-of-the-withdrawal": {
+    "what": "Show the deposit brings the section into view but leaves focus off its Withdraw, so the way on takes another search",
+    "edits": [
+      {
+        "file": "packages/web/src/components/dashboard/proposals/ProposalPanel.tsx",
+        "from": "  (section.querySelector<HTMLElement>(\"[data-testid='deposit-withdraw']\") ?? section).focus();",
+        "to": "  section.focus();"
+      }
+    ]
+  },
+  "an-archived-proposal-hides-its-contract-and-deposit": {
+    "what": "an accepted proposal once archived shows neither its contract nor its deposit on the desk, as before",
+    "edits": [
+      {
+        "file": "packages/web/src/components/dashboard/proposals/proposals-desk-format.ts",
+        "from": "  return row.status === \"archived\" && row.linkOpen ? \"read only\" : null;",
+        "to": "  return row.status === \"archived\" && row.linkOpen ? null : null;"
+      }
+    ]
+  },
+  "an-archived-deposit-still-offers-withdrawal": {
+    "what": "the deposit of an archived proposal still offers Withdraw, so a record shown read only can be changed",
+    "edits": [
+      {
+        "file": "packages/web/src/components/dashboard/proposals/DepositPanel.tsx",
+        "from": "      {!readOnly && depositWithdrawable(request) && (",
+        "to": "      {depositWithdrawable(request) && ("
+      }
+    ]
+  },
+  "an-archived-contract-still-offers-changes": {
+    "what": "the contract of an archived proposal still offers to change its terms or prepare one, so a record shown read only can be changed",
+    "edits": [
+      {
+        "file": "packages/web/src/components/dashboard/proposals/ContractPanel.tsx",
+        "from": "      {readOnly ? (",
+        "to": "      {readOnly && false ? ("
+      }
+    ]
+  },
+  "a-good-withdrawal-heard-as-a-failure": {
+    "what": "the plain sentence is spoken as the last reason goes, so a person who has just withdrawn the deposit hears that it did not go through",
+    "edits": [
+      {
+        "file": "packages/web/src/components/dashboard/proposals/ProposalPanel.tsx",
+        "from": "role={failure.due === undefined ? \"alert\" : undefined}",
+        "to": "role=\"alert\""
+      }
+    ]
+  }
+}

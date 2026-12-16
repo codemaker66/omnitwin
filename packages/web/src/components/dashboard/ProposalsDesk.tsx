@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent, type ReactElement } from "react";
 import {
-  findUnsupportedProposalClaim, PROPOSAL_VERSION_PAYLOAD_SCHEMA_VERSION, ProposalVersionPayloadSchema, type ProposalNextVersion,
-  type ProposalVersionPayload,
+  ACCEPTED_DUE_CODE, AcceptedDueSchema, findUnsupportedProposalClaim, PROPOSAL_VERSION_PAYLOAD_SCHEMA_VERSION, ProposalVersionPayloadSchema,
+  type AcceptedDue, type ProposalNextVersion, type ProposalVersionPayload,
 } from "@omnitwin/types";
 import { Plus, X } from "lucide-react";
 import { ApiError } from "../../api/client.js";
@@ -25,8 +25,8 @@ import { recallDraft, recallKept, rememberDraft, subscribeKept, updateKept, type
 import { ProposalsLedger } from "./proposals/ProposalsLedger.js";
 import { ProposalsStages } from "./proposals/ProposalsStages.js";
 import {
-  groupRows, groupWords, layoutChoice, proposalStatusWords, proposalsSummary, sameWords, startedAgainWords, type ComposerDraft, type KeptVersion, type LayoutChoice,
-  type ProposalFilter,
+  dueSentences, groupRows, groupWords, layoutChoice, proposalStatusWords, proposalsSummary, sameWords, startedAgainWords, type ComposerDraft, type KeptVersion,
+  type LayoutChoice, type ProposalFilter,
 } from "./proposals/proposals-desk-format.js";
 import "./enquiries/EnquiriesDesk.css";
 import "./pipeline/PipelineDesk.css";
@@ -102,6 +102,14 @@ const LAYOUT_UNCONFIRMED_WORDS = "The change could not be confirmed. The layout 
  *  its links changed as it arrived. The start line above says what is known
  *  of it now, checked again or not, so this claims nothing more. */
 const TAKEN_CHANGED_WORDS = "The layout or the event's details changed before the version arrived, so it did not save. Your changes are still here.";
+
+/** What the API says is still due when it keeps a proposal accepted, or null
+ *  for any other refusal (or details from an API this page cannot read). */
+function dueIn(error: unknown): AcceptedDue | null {
+  if (!(error instanceof ApiError) || error.code !== ACCEPTED_DUE_CODE) return null;
+  const due = AcceptedDueSchema.safeParse(error.details);
+  return due.success && dueSentences(due.data).length > 0 ? due.data : null;
+}
 
 function isEditable(target: EventTarget | null): boolean {
   return target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement
@@ -214,7 +222,7 @@ function PersonalDesk({ proposalId = null, onProposalShown, onOpenDeal, person }
   const keptDrafts = useSyncExternalStore(subscribeKept, () => recallKept(person));
   const setKeptDrafts = useCallback((update: (current: KeptCopies) => KeptCopies): void => { updateKept(person, update); }, [person]);
   const [creating, setCreating] = useState(false);
-  const [reads, setReads] = useState({ latest: 0, history: 0, comments: 0, next: 0 });
+  const [reads, setReads] = useState({ latest: 0, history: 0, comments: 0, next: 0, records: 0 });
   const listRequest = useLatestRequest();
   // The proposal that should be open, and each time it should be read again.
   // The read is an effect keyed on it, so a read cut short (a newer proposal,
@@ -506,11 +514,17 @@ function PersonalDesk({ proposalId = null, onProposalShown, onOpenDeal, person }
       if (openIdRef.current === id) {
         const moved = error instanceof ApiError && MOVED_CODES.includes(error.code);
         const taken = where === "version" && error instanceof ApiError && error.code === "REVISION_CONFLICT";
+        // Kept accepted for what is still due: said beside the step, and the
+        // contract and the deposit read again so they show what the API saw.
+        // Its plain words stand once each reason has gone with a change below.
+        const due = dueIn(error);
         setFailure({
           where,
           message: error instanceof RefusedHere ? error.message : taken ? TAKEN_CHANGED_WORDS : moved ? MOVED_WORDS[where] : FAILURE_WORDS[where],
           ...(composer === undefined ? {} : { composer }), moved,
+          ...(due === null ? {} : { due }),
         });
+        if (due !== null) setReads((current) => ({ ...current, records: current.records + 1 }));
         if (moved) {
           readAgain(id);
           // The latest version too, even when the proposal's number has not
@@ -549,7 +563,8 @@ function PersonalDesk({ proposalId = null, onProposalShown, onOpenDeal, person }
     stepClosedRef.current = { id, status: moved.status };
     setStampKey(Date.now());
     readAgain(id);
-    setReads((current) => ({ ...current, history: current.history + 1 }));
+    // The contract and the deposit too: archived, they show what was on record as it went.
+    setReads((current) => ({ ...current, history: current.history + 1, records: current.records + 1 }));
     readList(Math.max(PAGE, rows.length));
     return `The proposal is ${proposalStatusWords(to).toLowerCase()}.`;
   });
@@ -805,6 +820,7 @@ function PersonalDesk({ proposalId = null, onProposalShown, onOpenDeal, person }
     onRetryHistory: () => { setReads((current) => ({ ...current, history: current.history + 1 })); },
     onRetryComments: () => { setReads((current) => ({ ...current, comments: current.comments + 1 })); },
     onOpenDeal: onOpenDeal ?? null,
+    recordsRead: reads.records,
   };
 
   return (
