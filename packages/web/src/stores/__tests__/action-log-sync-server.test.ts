@@ -542,7 +542,7 @@ describe("a save during a larger upload: what it found is kept and gets one atte
     expect(recorded).toEqual([entry(1).id, entry(2).id, entry(3).id]);
   });
 
-  it("gives it that attempt when the upload in flight never answers and the 30 seconds pass after another layout opened", async () => {
+  it("gives it that attempt when the upload in flight never answers and the 60 seconds pass after another layout opened", async () => {
     vi.useFakeTimers();
     try {
       open(LAYOUT, [large(1)]);
@@ -559,7 +559,7 @@ describe("a save during a larger upload: what it found is kept and gets one atte
       void flushActionLog({ revision: 2, post });
       open(OTHER_LAYOUT, []);
 
-      await vi.advanceTimersByTimeAsync(30_000);
+      await vi.advanceTimersByTimeAsync(ACTION_LOG_UPLOAD_TIMEOUT_MS);
       await vi.waitFor(() => { expect(recorded).toEqual([entry(1).id, entry(2).id, entry(3).id]); });
       expect(vi.mocked(post).mock.calls.map(([configId]) => configId)).toEqual([LAYOUT, LAYOUT, LAYOUT]);
     } finally {
@@ -676,10 +676,12 @@ describe("a save during a larger upload: what it found is kept and gets one atte
       useActionLogStore.getState().append(entry(2));
       await flushActionLog({ revision: 2, post: vi.fn<ActionLogPost>(() => Promise.reject(new ApiError(503, "Unavailable", "UNAVAILABLE"))) });
       expect(vi.getTimerCount()).toBe(1);
-      // This save takes the waiting try's place, and its own wait runs out.
+      // This save takes the waiting try's place. Its request keeps two timers,
+      // its wait and the time its bytes count as going up; then its wait runs
+      // out (25 seconds and a fraction for a request this small).
       void flushActionLog({ revision: 3, post: vi.fn<ActionLogPost>(() => new Promise(() => undefined)) });
-      expect(vi.getTimerCount()).toBe(1);
-      await vi.advanceTimersByTimeAsync(8_100);
+      expect(vi.getTimerCount()).toBe(2);
+      await vi.advanceTimersByTimeAsync(26_000);
       expect(vi.getTimerCount()).toBe(1);
       await flushActionLog({ revision: 4, post: vi.fn<ActionLogPost>(() => { throw new Error("thrown at once"); }) });
       expect(vi.getTimerCount()).toBe(1);
@@ -690,14 +692,14 @@ describe("a save during a larger upload: what it found is kept and gets one atte
     }
   });
 
-  it("bounds a large upload at 30 seconds, aborts it, and treats it as a network failure: the next save sends the same entries", async () => {
-    expect(ACTION_LOG_UPLOAD_TIMEOUT_MS).toBe(30_000);
+  it("bounds a large upload at 60 seconds, the API's own limit for receiving a body, aborts it, and treats it as a network failure: the next save sends the same entries", async () => {
+    expect(ACTION_LOG_UPLOAD_TIMEOUT_MS).toBe(60_000);
     vi.useFakeTimers();
     try {
       open(LAYOUT, [large(1), entry(2)]);
       const never = vi.fn<ActionLogPost>(() => new Promise(() => undefined));
       void flushActionLog({ revision: 1, post: never });
-      await vi.advanceTimersByTimeAsync(30_000);
+      await vi.advanceTimersByTimeAsync(60_000);
       expect(never.mock.calls[0]?.[2]?.aborted).toBe(true);
       expect(aside()).toEqual([]);
 
@@ -728,7 +730,8 @@ describe("a save during a larger upload: what it found is kept and gets one atte
       });
       open(LAYOUT, [entry(1), entry(2)]);
       void flushActionLog({ revision: 1, post: landedThenSilent });
-      await vi.advanceTimersByTimeAsync(9_000);
+      // Past its wait: 25 seconds and a fraction for a request this small.
+      await vi.advanceTimersByTimeAsync(26_000);
 
       void flushActionLog({ revision: 2, post: server });
       await vi.waitFor(() => { expect(useActionLogStore.getState().sentCount).toBe(2); });

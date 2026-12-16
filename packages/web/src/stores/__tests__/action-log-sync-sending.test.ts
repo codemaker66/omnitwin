@@ -9,8 +9,9 @@ import {
 import { ApiError } from "../../api/client.js";
 import { useAuthStore, type AuthUser } from "../auth-store.js";
 import {
-  ACTION_LOG_PACK_BYTES,
+  ACTION_LOG_AT_ONCE_BYTES,
   ACTION_LOG_RETRY_WAITS_MS,
+  ACTION_LOG_SLOWEST_UPLINK_BYTES_PER_SECOND,
   ACTION_LOG_UPLOAD_TIMEOUT_MS,
   actionLogAnswerWaitMs,
   endActionLogRetries,
@@ -22,9 +23,10 @@ import {
 import { ACTION_LOG_FOLD_COUNT, MAX_ACTION_LOG_ENTRIES, useActionLogStore } from "../action-log-store.js";
 
 // ---------------------------------------------------------------------------
-// When the change record is sent, and in what order it may land. A tail that
-// fits one request goes at once, whatever is in the air; a larger one goes one
-// upload at a time; a failure time can cure is tried again without a save. The
+// When the change record is sent, and in what order it may land. A small tail
+// goes at once while little of the layout's history is going up; any other
+// goes one upload at a time, in smaller requests once one has been given up; a
+// failure time can cure is tried again without a save. The
 // server keeps each id once, in the order requests land, and the history is
 // replayed in that order: so the cases look at what the server holds.
 // What the server refuses, and what is set aside for it, is
@@ -177,7 +179,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe("a tail that fits one request goes at once, whatever is in the air", () => {
+describe("a small tail goes at once while little of the layout's history is going up", () => {
   it.each([
     { label: "the earlier request lands first", order: [0, 1] },
     { label: "the later request lands before the earlier one", order: [1, 0] },
@@ -252,16 +254,73 @@ describe("a tail that fits one request goes at once, whatever is in the air", ()
   }
 
   it.each([
-    { label: "exactly one request's load", bytes: ACTION_LOG_PACK_BYTES, requests: 2 },
-    { label: "one byte more", bytes: ACTION_LOG_PACK_BYTES + 1, requests: 1 },
-  ])("takes $label to fit or not by its bytes", ({ bytes, requests }) => {
+    { label: "exactly half of what may go up at once", bytes: ACTION_LOG_AT_ONCE_BYTES / 2, requests: 3 },
+    { label: "one byte more", bytes: ACTION_LOG_AT_ONCE_BYTES / 2 + 1, requests: 2 },
+  ])("lets a second copy of a tail go at once beside the first only while both come to the bound: a tail of $label", ({ bytes, requests }) => {
     const server = standIn();
     open(LAYOUT, [ofRequestBytes(1, bytes)]);
     void save(server.post);
     expect(server.requests[0]?.bytes).toBe(bytes);
-    // A second save: at once beside the first, or after it.
+    // The second save goes at once while both copies come to the bound;
+    // otherwise it starts the layout's one larger upload, and the third save
+    // waits for that. With two copies at once, the third starts that upload.
+    void save(server.post);
     void save(server.post);
     expect(server.requests).toHaveLength(requests);
+  });
+
+  it("starts the larger upload with a tail too large to go beside what is going up, and sends what a save finds meanwhile after it", async () => {
+    const server = standIn();
+    open(LAYOUT, [entry(1, "a".repeat(20_000))]);
+    void save(server.post);
+    append(entry(2));
+    void save(server.post, 2);
+    append(entry(3));
+    void save(server.post, 3);
+    // The first went at once; the second, with it, comes to more than the
+    // bound, and goes as the layout's larger upload; the third waits for that.
+    expect(server.sent()).toEqual([ids(1), ids(1, 2)]);
+    await server.succeed(1);
+    expect(server.sent()).toEqual([ids(1), ids(1, 2), ids(3)]);
+    await server.succeed(2);
+    await server.succeed(0);
+    expect(server.stored()).toEqual(ids(1, 2, 3));
+    expect(cursor()).toBe(3);
+  });
+
+  it.each([
+    { label: "while its bytes may still be going up", after: -1, requests: 2 },
+    { label: "once they have had time to go up at the slowest uplink", after: 0, requests: 3 },
+  ])("counts a request that is only waiting for its answer as holding nothing back: $label", async ({ after, requests }) => {
+    const server = standIn();
+    const bytes = 20_000;
+    open(LAYOUT, [ofRequestBytes(1, bytes)]);
+    void save(server.post);
+    await tick((bytes * 1000) / ACTION_LOG_SLOWEST_UPLINK_BYTES_PER_SECOND + after);
+    // Beside the first, the second save's copy comes to more than the bound,
+    // and starts the larger upload, which the third waits for. Once the first
+    // only waits for its answer, the second goes at once and the third starts
+    // that upload.
+    append(entry(2));
+    void save(server.post, 2);
+    append(entry(3));
+    void save(server.post, 3);
+    expect(server.requests).toHaveLength(requests);
+    expect(server.requests[0]?.signal?.aborted).toBe(false);
+  });
+
+  it("counts a request as going up no longer once it has been answered", async () => {
+    const server = standIn();
+    open(LAYOUT, [entry(1, "a".repeat(20_000))]);
+    void save(server.post);
+    await server.succeed(0);
+    // Had the first still counted, the second would have started the larger
+    // upload, and the third would have waited for it.
+    append(entry(2, "a".repeat(20_000)));
+    void save(server.post, 2);
+    append(entry(3));
+    void save(server.post, 3);
+    expect(server.sent()).toEqual([ids(1), ids(2), ids(2, 3)]);
   });
 
   it("takes the stated batch limit into what fits", async () => {
@@ -324,6 +383,26 @@ describe("a larger tail goes one upload at a time, and an absorbed save gets one
     expect(server.requests).toHaveLength(2);
   });
 
+  it("leaves out of that attempt what a request at once has recorded since", async () => {
+    const server = standIn();
+    open(LAYOUT, [large(1), entry(2)]);
+    void save(server.post);
+    append(entry(3));
+    void save(server.post, 2);
+    await server.succeed(0);
+    append(entry(4));
+    void save(server.post, 3);
+    // The second save was absorbed with 1 to 3; the third went at once with 2 to 4.
+    expect(server.sent()).toEqual([ids(1), ids(2), ids(2, 3, 4)]);
+    await server.succeed(2);
+    await server.succeed(1);
+    await tick(10 * MINUTE);
+    // Everything the absorbed save found is recorded: its attempt sends nothing.
+    expect(server.sent()).toHaveLength(3);
+    expect(server.stored()).toEqual(ids(1, 2, 3, 4));
+    expect(cursor()).toBe(4);
+  });
+
   it("is still one attempt: when it fails too, the next try waits its turn", async () => {
     const server = standIn();
     open(LAYOUT, [large(1)]);
@@ -363,7 +442,7 @@ describe("the order the server stores", () => {
     open(OTHER_LAYOUT);
     open(LAYOUT, [entry(2)]);
     void save(server.post, 2);
-    await tick(9_000);
+    await tick(Math.ceil(actionLogAnswerWaitMs(server.requests[0]?.bytes ?? 0)));
     expect(server.requests[0]?.signal?.aborted).toBe(true);
     expect(server.sent()).toEqual([ids(1), ids(2)]);
     await server.succeed(1);
@@ -371,10 +450,10 @@ describe("the order the server stores", () => {
   });
 
   it("holds the first landing after a fold of the log, of a request from before it, ahead of everything the folded log sends", async () => {
-    // Four hundred entries go at once. Before they land the log reaches its
-    // cap, and its oldest thousand, those among them, become one summary.
+    // A hundred entries go at once. Before they land the log reaches its cap,
+    // and its oldest thousand, those among them, become one summary.
     const server = standIn();
-    const before = 400;
+    const before = 100;
     const last = MAX_ACTION_LOG_ENTRIES + 1;
     open(LAYOUT, range(1, before).map((n) => entry(n)));
     void save(server.post);
@@ -471,19 +550,19 @@ describe("the order the server stores", () => {
 
 describe("the wait for an answer is tied to the size", () => {
   it.each([
-    { bytes: 0, wait: 8_000 },
-    { bytes: 8_000, wait: 9_000 },
-    { bytes: 100_000, wait: 20_500 },
-    { bytes: 176_000, wait: 30_000 },
-    { bytes: 2_000_000, wait: 30_000 },
+    { bytes: 0, wait: 25_000 },
+    { bytes: 2_000, wait: 26_000 },
+    { bytes: 50_000, wait: 50_000 },
+    { bytes: 70_000, wait: 60_000 },
+    { bytes: 2_000_000, wait: 60_000 },
   ])("gives $bytes bytes $wait ms", ({ bytes, wait }) => {
     expect(actionLogAnswerWaitMs(bytes)).toBe(wait);
   });
 
   it.each([
-    { label: "a small request", first: entry(1), atLeast: 8_000, atMost: 8_100 },
-    { label: "one of a hundred thousand bytes", first: entry(1, "a".repeat(100_000)), atLeast: 20_500, atMost: 20_600 },
-    { label: "a larger entry", first: large(1), atLeast: 30_000, atMost: 30_000 },
+    { label: "a small request", first: entry(1), atLeast: 25_000, atMost: 25_200 },
+    { label: "one of twenty thousand bytes", first: entry(1, "a".repeat(20_000)), atLeast: 35_000, atMost: 35_200 },
+    { label: "a larger entry", first: large(1), atLeast: 60_000, atMost: 60_000 },
   ])("gives up and aborts $label when its wait is over, and not before", async ({ first, atLeast, atMost }) => {
     const server = standIn();
     open(LAYOUT, [first]);
@@ -495,6 +574,34 @@ describe("the wait for an answer is tied to the size", () => {
     expect(server.requests[0]?.signal?.aborted).toBe(false);
     await tick(2);
     expect(server.requests[0]?.signal?.aborted).toBe(true);
+  });
+});
+
+describe("a request given up makes the ones after it smaller", () => {
+  /** An entry of thirty thousand bytes and a little more. */
+  function piece(n: number): Action {
+    return entry(n, "a".repeat(30_000));
+  }
+
+  it("halves what one request carries after each one given up, down to 64 kB, and still sends an entry larger than that whole", async () => {
+    const server = standIn();
+    open(LAYOUT, [...range(1, 10).map(piece), large(11)]);
+    const carried: (readonly string[])[] = [];
+    // Each request in turn gets no answer and is given up; the next save sends the tail again.
+    for (const revision of [1, 2, 3, 4]) {
+      void save(server.post, revision);
+      const last = server.requests.at(-1);
+      carried.push(last?.ids ?? []);
+      await tick(Math.ceil(actionLogAnswerWaitMs(last?.bytes ?? 0)));
+      expect(last?.signal?.aborted).toBe(true);
+    }
+    // About 256 kB, then 128, then 64, and 64 again.
+    expect(carried).toEqual([ids(...range(1, 8)), ids(1, 2, 3, 4), ids(1, 2), ids(1, 2)]);
+
+    void save(server.post, 5);
+    for (let index = 4; index < server.requests.length; index += 1) await server.succeed(index);
+    expect(server.sent().slice(4)).toEqual([ids(1, 2), ids(3, 4), ids(5, 6), ids(7, 8), ids(9, 10), ids(11)]);
+    expect(server.stored()).toEqual(ids(...range(1, 11)));
   });
 });
 
@@ -609,6 +716,21 @@ describe("a failed upload is tried again without a save", () => {
     await server.fail(1, answered(429));
     await tick(60 * MINUTE);
     expect(server.requests).toHaveLength(2);
+  });
+
+  it("still tries a later save's request that gets no answer when an earlier save's request is refused for an ended session", async () => {
+    const server = standIn();
+    open(LAYOUT, [entry(1)]);
+    void save(server.post);
+    append(entry(2));
+    void save(server.post, 2);
+    expect(server.sent()).toEqual([ids(1), ids(1, 2)]);
+    // The earlier request's sign-in ran out on its way: that says nothing of the later one's.
+    await server.fail(0, answered(401));
+    await tick(Math.ceil(actionLogAnswerWaitMs(server.requests[1]?.bytes ?? 0)));
+    expect(server.requests[1]?.signal?.aborted).toBe(true);
+    await tick(5_000);
+    expect(server.sent().slice(2)).toEqual([ids(1, 2)]);
   });
 
   it("tries a larger tail again as one upload", async () => {
@@ -802,6 +924,34 @@ describe("what one person's save found is not sent in another's session", () => 
     useAuthStore.getState().setUser(null);
     await server.fail(0);
     expect(server.sent()).toEqual([ids(1), ids(1)]);
+  });
+
+  it("sends nothing more of an upload once someone else's sign-in is being checked, before the API has said who it is", async () => {
+    const server = standIn();
+    useAuthStore.getState().beginAccessCheck("", "first-sign-in");
+    useAuthStore.getState().confirmUser(FIONA);
+    open(LAYOUT, [large(1), entry(2)]);
+    void save(server.post);
+    // The first person signs out in another tab and the second signs in: the
+    // second's sign-in is in use for every request from now on, though nobody
+    // is confirmed yet.
+    useAuthStore.getState().setUser(null);
+    useAuthStore.getState().beginAccessCheck("", "second-sign-in");
+    await server.succeed(0);
+    await tick(60 * MINUTE);
+    expect(server.sent()).toEqual([ids(1)]);
+  });
+
+  it("goes on with the upload when the same person signs in again, while that sign-in is being checked", async () => {
+    const server = standIn();
+    useAuthStore.getState().beginAccessCheck("", "first-sign-in");
+    useAuthStore.getState().confirmUser(FIONA);
+    open(LAYOUT, [large(1), entry(2)]);
+    void save(server.post);
+    useAuthStore.getState().setUser(null);
+    useAuthStore.getState().beginAccessCheck("", "first-sign-in");
+    await server.succeed(0);
+    expect(server.sent()).toEqual([ids(1), ids(2)]);
   });
 
   it("drops what was kept for the person before when the next one saves the layout during the same upload", async () => {
@@ -1051,7 +1201,9 @@ describe("whatever order saves, landings, failures and folds come in", () => {
   }, 120_000);
 
   it("does so for a log that folds beside a request in the air", async () => {
-    const entries = ACTION_LOG_FOLD_COUNT + 200;
+    // A hundred and fifty unsent, few enough to go at once, so that the request
+    // in the air is one that went at once.
+    const entries = ACTION_LOG_FOLD_COUNT + 50;
     for (const seed of range(1, 40)) {
       const { folds } = await play(seed, { entries, sent: ACTION_LOG_FOLD_COUNT - 100, burst: MAX_ACTION_LOG_ENTRIES - entries + 1 + (seed % 5), closes: seed % 2 === 0 });
       expect(folds).toBeGreaterThan(0);

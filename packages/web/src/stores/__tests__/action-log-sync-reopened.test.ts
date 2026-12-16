@@ -120,6 +120,50 @@ describe("a layout opened again while its earlier log is still being sent", () =
     await tick(600_000);
     expect(server.stored()).toEqual(ids(1, 2, 3));
   });
+
+  it("holds its first save back until every request of the earlier log is over, not only the first to end", async () => {
+    const server = standIn();
+    open(LAYOUT, [entry(1)]);
+    save(server.post);
+    append(entry(2));
+    save(server.post, 2);
+    open(OTHER_LAYOUT);
+    open(LAYOUT, [entry(3)]);
+    save(server.post, 3);
+    expect(server.sent()).toEqual([ids(1), ids(1, 2)]);
+    await server.succeed(0);
+    // The earlier log's second request is still in the air: going now and
+    // landing first, 3 would be stored before 2.
+    for (let index = server.sent().length - 1; index >= 1; index -= 1) await server.succeed(index);
+    for (let index = 2; index < server.sent().length; index += 1) await server.succeed(index);
+    await tick(600_000);
+    expect(server.stored()).toEqual(ids(1, 2, 3));
+  });
+
+  it("holds an absorbed save's attempt that carries both logs back until the earlier log's small request is over", async () => {
+    const server = standIn();
+    open(LAYOUT, [large(1), entry(2)]);
+    save(server.post);
+    append(entry(3));
+    save(server.post, 2);
+    await server.succeed(0);
+    append(entry(4));
+    save(server.post, 3);
+    open(OTHER_LAYOUT);
+    open(LAYOUT, [entry(5)]);
+    save(server.post, 4);
+    // The second save was absorbed with 1 to 3, the third went at once with 2
+    // to 4, and the fourth, in the new log, was absorbed with 5. Once 2 is
+    // recorded, the attempt carries 3 and 5: entries of two logs.
+    await server.succeed(1);
+    expect(server.sent()).toEqual([ids(1), ids(2), ids(2, 3, 4)]);
+    // Going now and landing first, 5 would be stored before 4.
+    for (let index = server.sent().length - 1; index > 2; index -= 1) await server.succeed(index);
+    await server.succeed(2);
+    for (let index = 3; index < server.sent().length; index += 1) await server.succeed(index);
+    await tick(600_000);
+    expect(server.stored()).toEqual(ids(1, 2, 3, 4, 5));
+  });
 });
 
 describe("what becomes of the layout left behind", () => {

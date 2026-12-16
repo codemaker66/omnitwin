@@ -9,10 +9,11 @@ import { useAuthStore } from "./auth-store.js";
 // the existing save/config boundaries (the log never does per-frame work).
 //
 // What goes: at a save, everything unsent from the cursor on, in order, in
-// requests of about 256 kB (an entry larger than that goes alone, never
-// split), each with a fresh batchId. The cursor advances only over entries the
-// API recorded or set aside, and failures are swallowed — the audit channel
-// must never break the save it rides beside.
+// requests of about 256 kB, less once one has been given up (an entry larger
+// than a request goes alone, never split), each with a fresh batchId. The
+// cursor advances only over entries the API recorded or set aside, and
+// failures are swallowed — the audit channel must never break the save it
+// rides beside.
 //
 // A try without a save and an absorbed save's attempt, both below, send nothing
 // after the last entry the log held when their save asked. What was recorded
@@ -23,18 +24,27 @@ import { useAuthStore } from "./auth-store.js";
 // entry as they were before the fold.
 //
 // When it goes:
-// - A tail that fits one request goes at once, whatever is in the air: a
-//   request that gets no answer holds back nothing made after it.
-// - A larger tail goes one upload at a time per layout. A save that comes
-//   meanwhile with a larger tail is absorbed: what it found unsent is kept,
-//   and gets one attempt after that upload, whatever became of it, even when
-//   another layout has opened by then.
+// - A tail that fits one request goes at once while what of the layout's
+//   history is going up, this tail included, is ACTION_LOG_AT_ONCE_BYTES at
+//   most. A request counts as going up until it is answered, fails or is given
+//   up, and no longer than its bytes take at the slowest uplink this is made
+//   for; after that it is only waiting for the server, and holds nothing back.
+//   So copies of a tail never crowd a slow uplink, and a request that gets no
+//   answer holds back nothing made after it.
+// - Any other tail goes one upload at a time per layout. A save that comes
+//   meanwhile and does not go at once is absorbed: what it found unsent is
+//   kept, and gets one attempt after that upload, whatever became of it, even
+//   when another layout has opened by then.
 // - A request is given up after a time tied to its size, as a network failure.
+//   The requests after it then carry half as much, down to a floor, for the
+//   rest of the visit.
 // - An upload that failed in a way time can cure (no answer, 408, any 5xx) is
 //   tried again without a save, while the log it came from is still the open
 //   one and something its save found is still unsent: one try waiting at a
 //   time, longer apart each time, six at most. A save sends at once, in place
-//   of a try still waiting, and starts that count again.
+//   of a try still waiting, and starts that count again. An answer only a
+//   save can follow (below) ends the tries only when it answers a request of
+//   the latest save.
 //
 // Why two requests in the air are safe, though the history is replayed in the
 // order the server stored it: no request starts past the cursor. In one log,
@@ -44,14 +54,15 @@ import { useAuthStore } from "./auth-store.js";
 // entries in order, and the other finds those already there and adds only what
 // comes after them (the server keeps each id once, ON CONFLICT DO NOTHING). A
 // small entry never overtakes a larger one recorded before it, because the
-// larger one is in the same tail, and that tail does not fit one request. This
+// larger one is in the same tail, which is then too large to go at once. This
 // holds within one log as long as no fold has put a summary in place of its
 // oldest entries. A log after a fold, or a new log of a layout opened again,
 // holds nothing of what the earlier requests carry (an absorbed save's copy
 // from before the fold among them), so what it has to send waits until each of
-// those has been answered or given up. A request given up may still land. Within
-// one log that changes nothing: it adds the next entries in order, or none. An
-// earlier log's may then land after the new log's first, out of turn; nothing
+// those has been answered or given up. A request given up may still land.
+// Within one log, with no fold since it was sent, that changes nothing: it adds
+// the next entries in order, or none. One from an earlier log, or from before a
+// fold of this one, may land after what was sent since, out of turn; nothing
 // here can tell that it will.
 //
 // What can never be recorded is the server's word, not this file's: an entry
@@ -71,6 +82,18 @@ export type { ActionLogLimits } from "../lib/action-log-limits.js";
 /** About how much one request carries, unless a single entry is larger. */
 export const ACTION_LOG_PACK_BYTES = 256 * 1024;
 
+/** The smallest that requests are made after requests have been given up:
+ *  about this much each, unless a single entry is larger. */
+export const ACTION_LOG_LEAST_PACK_BYTES = 64 * 1024;
+
+/** How much of a layout's history may be going up when a tail goes at once,
+ *  that tail included. */
+export const ACTION_LOG_AT_ONCE_BYTES = 32 * 1024;
+
+/** The slowest uplink this is made for. A request counts as going up for no
+ *  longer than its bytes take at this rate. */
+export const ACTION_LOG_SLOWEST_UPLINK_BYTES_PER_SECOND = 4_000;
+
 export type ActionLogPost = (
   configId: string,
   batch: ActionLogBatch,
@@ -78,15 +101,16 @@ export type ActionLogPost = (
 ) => Promise<{ readonly accepted: number; readonly duplicates: number; readonly limits?: ActionLogLimits | undefined }>;
 
 /** The longest any request may take before it is given up as a network
- *  failure: long enough for a large batch over a venue's slow uplink. */
-export const ACTION_LOG_UPLOAD_TIMEOUT_MS = 30_000;
+ *  failure: 60 seconds, the API's own limit for receiving a body. */
+export const ACTION_LOG_UPLOAD_TIMEOUT_MS = 60_000;
 
-/** How long a request of this many bytes may take: 8 seconds, and one more
- *  for every 8,000 bytes, up to ACTION_LOG_UPLOAD_TIMEOUT_MS. A request given
- *  up may still have landed; sent again, its entries are answered as
- *  duplicates (the server keeps each id once) and settle. */
+/** How long a request of this many bytes may take: 25 seconds for the server,
+ *  and the time its bytes take at 2,000 bytes a second (one second more for
+ *  every 2,000 bytes), up to ACTION_LOG_UPLOAD_TIMEOUT_MS. A request given up
+ *  may still have landed; sent again, its entries are answered as duplicates
+ *  (the server keeps each id once) and settle. */
 export function actionLogAnswerWaitMs(bytes: number): number {
-  return Math.min(ACTION_LOG_UPLOAD_TIMEOUT_MS, 8_000 + bytes / 8);
+  return Math.min(ACTION_LOG_UPLOAD_TIMEOUT_MS, 25_000 + bytes / 2);
 }
 
 /** How long after each failure in turn the unsent tail is tried again without
@@ -97,6 +121,22 @@ export const ACTION_LOG_RETRY_WAITS_MS: readonly number[] = [5_000, 10_000, 20_0
  *  until one has, or when the API is older than this sender. */
 let statedLimits: ActionLogLimits | null = null;
 
+/** About how much one request carries now: ACTION_LOG_PACK_BYTES, halved by
+ *  each request given up down to ACTION_LOG_LEAST_PACK_BYTES, for the rest of
+ *  the visit. */
+let packBytes = ACTION_LOG_PACK_BYTES;
+
+/** A request whose bytes count as going up. */
+interface GoingUp {
+  readonly configId: string;
+  readonly bytes: number;
+}
+
+/** The requests going up: each from when it is sent until it is answered,
+ *  fails or is given up, and for no longer than its bytes take at
+ *  ACTION_LOG_SLOWEST_UPLINK_BYTES_PER_SECOND. */
+const goingUp = new Set<GoingUp>();
+
 /** What a save asks for. */
 interface SaveOrder {
   readonly revision: number;
@@ -104,9 +144,11 @@ interface SaveOrder {
   /** The id of the last entry the log held then; null when it held none.
    *  Nothing after it is sent in this save's name. */
   readonly through: string | null;
-  /** Who was signed in. The server records whoever is signed in when a request
-   *  goes as the one who sent it. */
+  /** Who was signed in: the person the API confirmed, and the sign-in identity
+   *  of that person or of a check under way. The server records whoever is
+   *  signed in when a request goes as the one who sent it. */
   readonly person: string | null;
+  readonly identity: string | null;
 }
 
 /** Entries on their way, in one request or several, one after another. */
@@ -137,7 +179,7 @@ interface Sending {
   done: Promise<void>;
 }
 
-/** The one upload of a larger tail that a layout may have in the air. */
+/** A layout's one larger upload: a tail that did not go at once. */
 interface Flight extends Sending {
   /** The latest save absorbed while this flight was up. */
   again: SaveOrder | null;
@@ -154,7 +196,7 @@ interface Flight extends Sending {
  *  back another's. */
 const flights = new Map<string, Flight>();
 
-/** The tails that fitted one request and went at once, until each is over. */
+/** The tails that went at once, until each is over. */
 const atOnce = new Set<Sending>();
 
 /** The tries a failed upload has without a save: one record for the open log,
@@ -179,13 +221,16 @@ export function endActionLogRetries(): void {
 
 export function resetActionLogSyncForTests(): void {
   statedLimits = null;
+  packBytes = ACTION_LOG_PACK_BYTES;
+  goingUp.clear();
   flights.clear();
   atOnce.clear();
   endActionLogRetries();
 }
 
-function personSignedIn(): string | null {
-  return useAuthStore.getState().user?.id ?? null;
+function signedIn(): { readonly person: string | null; readonly identity: string | null } {
+  const { user, accessIdentity } = useAuthStore.getState();
+  return { person: user?.id ?? null, identity: accessIdentity };
 }
 
 /** The whole of a flush is fenced (not just the POST): callers fire-and-forget
@@ -206,7 +251,7 @@ export function flushActionLog(options: {
 }): Promise<void> {
   return fenced(() => {
     const { entries, generation } = useActionLogStore.getState();
-    const order: SaveOrder = { revision: options.revision, post: options.post, through: entries.at(-1)?.id ?? null, person: personSignedIn() };
+    const order: SaveOrder = { revision: options.revision, post: options.post, through: entries.at(-1)?.id ?? null, ...signedIn() };
     endActionLogRetries();
     retry = { generation, order, tries: 0, timer: undefined };
     return sendUnsent(order);
@@ -214,7 +259,7 @@ export function flushActionLog(options: {
 }
 
 /** Sends what the open log has unsent, up to where the save found its end: at
- *  once when it fits one request, else as the layout's one larger upload, or
+ *  once when it is small enough, else as the layout's one larger upload, or
  *  after the one already in the air. */
 function sendUnsent(order: SaveOrder): Promise<void> {
   const { configId, generation, entries } = useActionLogStore.getState();
@@ -226,7 +271,7 @@ function sendUnsent(order: SaveOrder): Promise<void> {
   const tail = unsentOf(configId, order.through);
   if (tail.length === 0) return Promise.resolve();
 
-  if (ofAnotherLog(configId, head).length === 0 && fitsOneRequest(tail, order.revision)) {
+  if (ofAnotherLog(configId, head).length === 0 && goesAtOnce(configId, tail, order.revision)) {
     const sending: Sending = { configId, head, done: Promise.resolve() };
     atOnce.add(sending);
     sending.done = goAtOnce(sending, { configId, generation, order, settled: new Set() }, tail);
@@ -297,6 +342,9 @@ async function fly(flight: Flight, firstOrder: SaveOrder, tail: readonly Action[
  *  is still unsent, else not before the next save. */
 function conclude(upload: Upload, outcome: Outcome): void {
   if (outcome === "settled" || retry === null || retry.generation !== upload.generation) return;
+  // An earlier save's request refused (its sign-in ran out on a slow upload,
+  // say) says nothing of the latest save's own: those tries stay.
+  if (outcome === "save" && upload.order !== retry.order) return;
   if (outcome === "save" || unsentOf(upload.configId, retry.order.through).length === 0) {
     endActionLogRetries();
     return;
@@ -378,14 +426,14 @@ function envelopeBytes(revision: number): number {
 }
 
 /** As many of these entries as one request carries, from the first on and in
- *  order: to about ACTION_LOG_PACK_BYTES (within the stated request limit and
- *  batch size), a first entry larger than that alone, and never two entries
+ *  order: to about packBytes (within the stated request limit and batch
+ *  size), a first entry larger than that alone, and never two entries
  *  with one id, however its letters are cased (a uuid column holds them as
  *  one). None when no request could ever carry the first. Reads no further
  *  than it has to: a save that finds a long tail measures one request of it. */
 function pack(entries: readonly Action[], revision: number): { readonly items: readonly Sized[]; readonly bytes: number } {
   const alone = statedLimits?.requestBytes ?? Number.POSITIVE_INFINITY;
-  const together = Math.min(ACTION_LOG_PACK_BYTES, alone);
+  const together = Math.min(packBytes, alone);
   const most = Math.min(ACTION_LOG_MAX_BATCH, statedLimits?.batchActions ?? ACTION_LOG_MAX_BATCH);
   const items: Sized[] = [];
   const ids = new Set<string>();
@@ -404,9 +452,13 @@ function pack(entries: readonly Action[], revision: number): { readonly items: r
   return { items, bytes };
 }
 
-function fitsOneRequest(tail: readonly Action[], revision: number): boolean {
+/** Whether this tail goes at once: it fits one request, and with what of the
+ *  layout's history is going up it comes to ACTION_LOG_AT_ONCE_BYTES at most. */
+function goesAtOnce(configId: string, tail: readonly Action[], revision: number): boolean {
+  let beside = 0;
+  for (const request of goingUp) if (request.configId === configId) beside += request.bytes;
   const { items, bytes } = pack(tail, revision);
-  return items.length === tail.length && bytes <= ACTION_LOG_PACK_BYTES;
+  return items.length === tail.length && bytes + beside <= ACTION_LOG_AT_ONCE_BYTES;
 }
 
 /** Sends these entries request after request, each only once the one before it
@@ -473,14 +525,19 @@ function timeCanCure(status: number | null): boolean {
 }
 
 /** One request, given up after the wait its size allows: the request is
- *  aborted and the upload fails as a network failure does. */
+ *  aborted, the requests after it carry half as much, and the upload fails as
+ *  a network failure does. */
 async function request(post: ActionLogPost, configId: string, batch: ActionLogBatch, bytes: number): ReturnType<ActionLogPost> {
   const controller = new AbortController();
   const wait = actionLogAnswerWaitMs(bytes);
+  const up: GoingUp = { configId, bytes };
+  goingUp.add(up);
+  const sent = setTimeout(() => { goingUp.delete(up); }, (bytes * 1000) / ACTION_LOG_SLOWEST_UPLINK_BYTES_PER_SECOND);
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<never>((_resolve, reject) => {
     timer = setTimeout(() => {
       controller.abort();
+      packBytes = Math.max(ACTION_LOG_LEAST_PACK_BYTES, packBytes / 2);
       reject(new Error(`action log upload gave no answer in ${(wait / 1000).toFixed(1)} seconds`));
     }, wait);
   });
@@ -488,16 +545,20 @@ async function request(post: ActionLogPost, configId: string, batch: ActionLogBa
     return await Promise.race([post(configId, batch, controller.signal), timeout]);
   } finally {
     clearTimeout(timer);
+    clearTimeout(sent);
+    goingUp.delete(up);
   }
 }
 
 async function send(upload: Upload, items: readonly Sized[]): Promise<Outcome> {
   const { configId, order } = upload;
   // Nothing of this save goes out in the session of someone who signed in
-  // since. With nobody signed in a request still goes, as it always did: the
-  // last one is often sent as the planner closes.
-  const person = personSignedIn();
-  if (person !== null && person !== order.person) return "save";
+  // since, the moment while their sign-in is being checked included: its
+  // identity is known as the check begins, the person only once the API has
+  // answered. With nobody signed in a request still goes, as it always did:
+  // the last one is often sent as the planner closes.
+  const { person, identity } = signedIn();
+  if ((person !== null && person !== order.person) || (identity !== null && identity !== order.identity)) return "save";
   const bytes = items.reduce((sum, item) => sum + item.bytes, envelopeBytes(order.revision) + items.length - 1);
   try {
     const answer = await request(order.post, configId, {
