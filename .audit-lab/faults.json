@@ -1,91 +1,166 @@
 {
-  "tape-threshold-back-in-the-library": {
-    "what": "the tape's library holds a 1.05 m fire exit minimum again",
+  "a-held-table-kept-at-the-persons-place": {
+    "what": "a save's lost answer, read from a newer copy, keeps a table held for a colleague's later write at the person's older place, so the next save sends it there",
     "edits": [
       {
-        "file": "packages/web/src/lib/measurement.ts",
-        "from": "/** A 3D point as a tuple. */\n",
-        "to": "/** Fire exit minimum clearance in real metres. */\nexport const FIRE_EXIT_MINIMUM_M = 1.05;\n\n/** A 3D point as a tuple. */\n"
+        "file": "packages/web/src/stores/editor-store.ts",
+        "from": "  const objects = snapYieldedToBase(latest.objects, copy);\n",
+        "to": "  const objects = latest.objects;\n"
       }
     ]
   },
-  "tape-speaks-an-exit-verdict": {
-    "what": "a tape under 1.05 m is named narrower than the 1.05 m an exit route needs again",
+  "a-put-back-identity-not-recorded": {
+    "what": "a row brought back under its own id is not recorded as brought back on this page, so a colleague's later change to it is taken for the person's",
     "edits": [
       {
-        "file": "packages/web/src/components/MeasurementTool.tsx",
-        "from": "  return formatDistance(distance);\n}",
-        "to": "  return distance < 1.05 ? `${formatDistance(distance)} · narrower than the 1.05 m an exit route needs` : formatDistance(distance);\n}"
+        "file": "packages/web/src/stores/editor-store.ts",
+        "from": "    identities().set(copy, original);\n    pieceIdentities.broughtBack.add(original);\n",
+        "to": "    identities().set(copy, original);\n"
       }
     ]
   },
-  "tape-label-red-when-short": {
-    "what": "the label of a tape under 1.05 m turns red again",
+  "a-put-back-row-not-read-as-made-here": {
+    "what": "a row brought back under its own id is never read as untouched since a save sent it",
     "edits": [
       {
-        "file": "packages/web/src/components/MeasurementTool.tsx",
-        "from": "            style={labelStyle}\n",
-        "to": "            style={distance < 1.05 ? { ...labelStyle, background: \"rgba(220, 30, 30, 0.9)\" } : labelStyle}\n"
+        "file": "packages/web/src/lib/unheard-save.ts",
+        "from": "(madeHere(identity) || broughtBackHere(identity)) && states.length > 0",
+        "to": "madeHere(identity) && states.length > 0"
       }
     ]
   },
-  "tape-line-green-or-red-by-length": {
-    "what": "the tape's line and ends turn green at 1.05 m and red under it again",
+  "a-put-back-row-taken-as-proof": {
+    "what": "a copy holding a row brought back under its own id is taken as proof that a save of this page's landed",
     "edits": [
       {
-        "file": "packages/web/src/components/MeasurementTool.tsx",
-        "from": "  const color = GUIDELINE_COLOR;\n",
-        "to": "  const color = distance < 1.05 ? \"#ee2222\" : \"#22cc44\";\n"
+        "file": "packages/web/src/lib/unheard-save.ts",
+        "from": "const proof = [...identities.values()].filter((identity) => madeHere(identity) && rows.has(identity)",
+        "to": "const proof = [...identities.values()].filter((identity) => (madeHere(identity) || broughtBackHere(identity)) && rows.has(identity)"
       }
     ]
   },
-  "tape-tool-out-of-the-guard": {
-    "what": "the tape leaves the roots the planner verdict guard reads",
+  "identities-kept-on-the-device-read-as-put-back": {
+    "what": "the identities of work restored from the device's copy are read as rows brought back on this page",
     "edits": [
       {
-        "file": "packages/web/src/__tests__/public-claim-guard.test.ts",
-        "from": "  \"src/components/MeasurementTool.tsx\",\n",
+        "file": "packages/web/src/stores/editor-store.ts",
+        "from": "      for (const [localId, identity] of restoredDraft?.identities ?? []) identities().set(localId, identity);\n",
+        "to": "      for (const [localId, identity] of restoredDraft?.identities ?? []) {\n        identities().set(localId, identity);\n        pieceIdentities.broughtBack.add(identity);\n      }\n"
+      }
+    ]
+  },
+  "a-malformed-save-read-after-its-revision": {
+    "what": "the stand-in reads a save's revision before it refuses the save as malformed, unlike the API",
+    "edits": [
+      {
+        "file": "packages/web/src/lib/layout-live/__tests__/stand-in-layout.ts",
+        "from": "    if (this.#malformed(body.objects)) {\n",
+        "to": "    if (body.expectedRevision === this.revision && this.#malformed(body.objects)) {\n"
+      }
+    ]
+  },
+  "a-failed-reload-is-acted-on": {
+    "what": "in the generated sessions a person goes on acting on a page whose reload could not read the layout, instead of reloading it once their link is up",
+    "edits": [
+      {
+        "file": "packages/web/src/lib/layout-live/__tests__/piece-identity-sessions.test.ts",
+        "from": "      if (desk.state.configId === null) {\n        reloadAgain(person);\n        return;\n      }\n",
         "to": ""
       }
     ]
   },
-  "tape-library-out-of-the-guard": {
-    "what": "the tape's library leaves the roots the planner verdict guard reads",
+  "a-failed-reload-never-reloaded-again": {
+    "what": "in the generated sessions a page whose reload could not read the layout is acted on and never reloaded, as before the judge was repaired",
     "edits": [
       {
-        "file": "packages/web/src/__tests__/public-claim-guard.test.ts",
-        "from": "  \"src/lib/measurement.ts\",\n",
+        "file": "packages/web/src/lib/layout-live/__tests__/piece-identity-sessions.test.ts",
+        "from": "      if (desk.state.configId === null) {\n        reloadAgain(person);\n        return;\n      }\n",
+        "to": ""
+      },
+      {
+        "file": "packages/web/src/lib/layout-live/__tests__/piece-identity-sessions.test.ts",
+        "from": "  desks.forEach((_, person) => { reloadAgain(person); });\n",
         "to": ""
       }
     ]
   },
-  "tape-says-a-gangway-is-too-narrow": {
-    "what": "a tape under 1.05 m is named a gangway too narrow",
+  "a-failed-load-lets-go-of-kept-work": {
+    "what": "a load that cannot read the layout throws away the work this device kept for it",
     "edits": [
       {
-        "file": "packages/web/src/components/MeasurementTool.tsx",
-        "from": "  return formatDistance(distance);\n}",
-        "to": "  return distance < 1.05 ? `${formatDistance(distance)} · Gangway too narrow` : formatDistance(distance);\n}"
+        "file": "packages/web/src/stores/editor-store.ts",
+        "from": "      const message = err instanceof Error ? err.message : \"Failed to load configuration\";\n",
+        "to": "      discardPlannerDraft(configId, draftOwner());\n      const message = err instanceof Error ? err.message : \"Failed to load configuration\";\n"
       }
     ]
   },
-  "solver-wording-off-the-owners-list": {
-    "what": "the solver's fire exit wording is no longer left for the owner to rule on",
+  "an-identity-not-checked-as-a-uuid": {
+    "what": "the stand-in takes an identity that is not a uuid, unlike the API",
     "edits": [
       {
-        "file": "packages/web/src/__tests__/public-claim-guard.test.ts",
-        "from": "    words: \"below minimum clearance\",\n",
-        "to": "    words: \"no such words\",\n"
+        "file": "packages/web/src/lib/layout-live/__tests__/stand-in-layout.ts",
+        "from": "!A_UUID.safeParse(input.newId).success",
+        "to": "false"
       }
     ]
   },
-  "solver-wording-changed-under-the-list": {
-    "what": "the solver's fire exit wording changes while the guard still leaves it for the owner",
+  "a-random-replacement-again": {
+    "what": "a piece whose identity another layout has taken goes again under a random identity of its own page, as before, so two pages that bring one removed table back store it twice",
     "edits": [
       {
-        "file": "packages/types/src/solver/compliance.ts",
-        "from": "`below minimum clearance ${",
-        "to": "`under the planning exit setting ${"
+        "file": "packages/web/src/stores/editor-store.ts",
+        "from": "    const replacement = configId !== null && refusedBefore.length < DERIVED_REPLACEMENTS ? replacementIdentity(identity, configId) : null;\n",
+        "to": "    const replacement: string | null = null;\n"
+      }
+    ]
+  },
+  "a-copy-holding-the-replacement-not-followed": {
+    "what": "a page that reads a copy holding the replacement another page sent for a piece it has under the refused identity shows that table twice",
+    "edits": [
+      {
+        "file": "packages/web/src/stores/editor-store.ts",
+        "from": "  if (s.configId !== null) identitiesReplaced(replacedIn(copy, identities(), s.configId));\n",
+        "to": ""
+      }
+    ]
+  },
+  "a-step-back-beside-the-standing-replacement": {
+    "what": "an Undo that brings back a table whose replacement already stands puts a second one beside it",
+    "edits": [
+      {
+        "file": "packages/web/src/stores/editor-store.ts",
+        "from": "  if (step.healed.size === 0 || configId === null) return step;\n",
+        "to": "  if (step.healed.size >= 0) return step;\n"
+      }
+    ]
+  },
+  "keep-mine-brings-a-piece-back-under-a-fresh-identity": {
+    "what": "a piece their version deleted goes under an identity of its own when the person keeps theirs, so a colleague who brings it back too stores a second one",
+    "edits": [
+      {
+        "file": "packages/web/src/stores/editor-store.ts",
+        "from": "      comeBackAsNew(rekeyed);",
+        "to": "      // left out"
+      }
+    ]
+  },
+  "a-piece-back-under-its-old-id-is-known-by-the-one-between": {
+    "what": "a piece that goes by an id it had before is still looked for under the local id it had in between",
+    "edits": [
+      {
+        "file": "packages/web/src/stores/editor-store.ts",
+        "from": "    renamedPieces.ids.delete(to);",
+        "to": "    // left out"
+      }
+    ]
+  },
+  "a-yielded-row-stands-beside-its-own-copy": {
+    "what": "a table taken away and brought back stands twice once a colleague changes it live: the copy and the row",
+    "edits": [
+      {
+        "file": "packages/web/src/stores/editor-store.ts",
+        "from": "      return row !== undefined && yielding.has(row) ? [[object.id, row]] : [];",
+        "to": "      return row === undefined ? [] : [];"
       }
     ]
   }
