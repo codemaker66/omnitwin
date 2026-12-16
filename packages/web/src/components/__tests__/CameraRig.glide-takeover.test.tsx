@@ -385,6 +385,9 @@ describe("leaving a saved viewpoint gives the planner's view back, however it is
     mount();
     lookThroughViewpoint();
     act(() => { useBookmarkStore.getState().startTour(buildShowcaseTour(dimensions)); });
+    // Off from the press itself: before the tour's first frame (which turns
+    // the orbit off on every frame it draws), a drag must not reach the orbit.
+    expect(controls().enabled).toBe(false);
     frame();
     expect(useBookmarkStore.getState().tour).not.toBeNull();
     expect(controls().enabled).toBe(false);
