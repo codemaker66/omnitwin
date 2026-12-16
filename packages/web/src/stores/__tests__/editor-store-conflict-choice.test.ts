@@ -19,7 +19,7 @@ import {
 
 // ---------------------------------------------------------------------------
 // A change made elsewhere is the person's to settle: "Show their version" or
-// "Keep mine", and whichever they keep the other stays in History. Nothing is
+// "Keep mine"; looking at theirs leaves one Undo back to mine. Nothing is
 // silently overwritten, merged or dropped meanwhile, in the live room ("rebase"
 // policy) as much as out of it. The real 409 parser, draft storage and change
 // summary run; only the network (and, where named, Web Locks) is replaced.

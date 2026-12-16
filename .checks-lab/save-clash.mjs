@@ -41,7 +41,7 @@ for (const name of CASES) {
   page.on("dialog", (dialog) => { row.dialogs.push(dialog.type()); void dialog.accept().catch(() => undefined); });
   const press = (locator) => (run.touch ? locator.tap() : locator.click());
   const layout = () => api.layouts.get(ID);
-  const held = () => layout().objects.map((object) => `${object.metadata?.displayLabel ?? "?"}@${Number(object.positionX).toFixed(1)}`).sort();
+  const held = () => layout().objects.map((object) => `${object.metadata?.displayLabel ?? "?"}@${Number(object.positionX).toFixed(2)},${Number(object.positionZ).toFixed(2)}`).sort();
   const shot = (what) => page.screenshot({ path: join(OUT, `${LABEL}-${name}-${what}.png`) }).catch(() => undefined);
   const step = (what, facts = {}) => { row.steps.push({ what, at: Date.now() - api.startedAt, server: held(), revision: layout().revision, ...facts }); };
   const notice = page.getByRole("region", { name: /changed/u });
@@ -72,6 +72,8 @@ for (const name of CASES) {
       && !(document.querySelector("[data-testid=planner-behind-threshold]")?.hasAttribute("inert") ?? false)), 60000);
     await page.waitForTimeout(1000);
     step("opened");
+    // The arrow keys move a piece by the camera's own left and right, so either of its two positions may change.
+    const startOfTable1 = held().find((one) => one.startsWith("Table 1@"));
 
     // Someone else.
     const theirs = layout();
@@ -139,7 +141,7 @@ for (const name of CASES) {
     // This person's version on the server: what they had and changed, and nothing of the other's.
     const mineStands = () => (run.touch
       ? layout().objects.length === 1 && !held().some((one) => /^Table [89]@/u.test(one))
-      : layout().objects.length === 3 && [1, 2, 3].every((n) => held().some((one) => one.startsWith(`Table ${String(n)}@`))) && !held().includes("Table 1@-6.0"));
+      : layout().objects.length === 3 && [1, 2, 3].every((n) => held().some((one) => one.startsWith(`Table ${String(n)}@`))) && !held().includes(startOfTable1));
 
     if (name === "show-undo") {
       const shell = await page.evaluate(() => { window.__sameCanvas = document.querySelector("canvas"); return window.__sameCanvas !== null; });
