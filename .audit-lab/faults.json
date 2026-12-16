@@ -1,156 +1,281 @@
 {
-  "a-new-piece-stored-under-an-id-of-the-databases": {
-    "what": "a piece's identity is ignored when it is inserted",
+  "no-identity-sent": {
+    "what": "the planner sends its new pieces without their identities",
     "edits": [
       {
-        "file": "packages/api/src/lib/placed-object-batch.ts",
-        "from": "    ...(id === undefined ? {} : { id }),\n",
-        "to": "    ...(id === undefined ? {} : {}),\n"
+        "file": "packages/web/src/stores/editor-store.ts",
+        "from": "    return { ...item, newId: identity };\n",
+        "to": "    return item;\n"
       }
     ]
   },
-  "an-identity-standing-here-not-taken-for-that-row": {
-    "what": "a piece sent under the id of a row of this layout is not made that row before the write",
+  "a-newer-copy-not-read-for-own-pieces": {
+    "what": "a newer copy is taken in without looking for the planner's own pieces in it",
     "edits": [
       {
-        "file": "packages/api/src/lib/placed-object-batch.ts",
-        "from": "  if (identities.length === 0) return items;\n",
-        "to": "  if (identities.length >= 0) return items;\n"
+        "file": "packages/web/src/stores/editor-store.ts",
+        "from": "  if (s.configRevision === null || revision <= s.configRevision) return;\n  const saves = unheardSaves()",
+        "to": "  if (s.configRevision === null || revision <= s.configRevision || revision > 0) return;\n  const saves = unheardSaves()"
       }
     ]
   },
-  "an-identity-of-another-layout-taken-for-this-ones": {
-    "what": "a piece sent under the id of another layout's row is taken for a row of this one",
+  "no-unanswered-save-remembered": {
+    "what": "a save that goes is not remembered while its answer may still be one that landed",
     "edits": [
       {
-        "file": "packages/api/src/lib/placed-object-batch.ts",
-        "from": "    .where(and(eq(placedObjects.configurationId, configurationId), inArray(placedObjects.id, identities)));\n",
-        "to": "    .where(inArray(placedObjects.id, identities));\n"
+        "file": "packages/web/src/stores/editor-store.ts",
+        "from": "    thisSave = unheardSaves().sending({ session, configId, revision, ...asSent(objects, batch, sentBase) });\n",
+        "to": "    thisSave = null;\n"
       }
     ]
   },
-  "an-identity-already-a-row-inserted-again": {
-    "what": "the insert under an identity does not give way to a row that already has it",
+  "a-save-sent-twice-forgotten": {
+    "what": "a refusal naming the revision a save would have made is taken as a plain refusal",
     "edits": [
       {
-        "file": "packages/api/src/lib/placed-object-batch.ts",
-        "from": "  return underIdentities ? insert.onConflictDoNothing({ target: placedObjects.id }).returning() : insert.returning();\n",
-        "to": "  return underIdentities ? insert.returning() : insert.returning();\n"
+        "file": "packages/web/src/lib/unheard-save.ts",
+        "from": "  if (save === null || conflict.currentRevision !== save.revision + 1) return false;\n",
+        "to": "  if (save === null || conflict.currentRevision > 0) return false;\n"
       }
     ]
   },
-  "one-identity-twice-stored-twice": {
-    "what": "the same identity twice in one batch is not one piece, its last entry",
+  "a-row-an-unanswered-save-removed-brought-back-as-itself": {
+    "what": "Undo brings back a row an unanswered save left out under its own id, as if no save had removed it",
     "edits": [
       {
-        "file": "packages/api/src/lib/placed-object-batch.ts",
-        "from": "  const pieces = items.filter((item, index) => item.newId === undefined || lastEntry.get(item.newId) === index);\n",
-        "to": "  const pieces = items.filter(() => true);\n"
+        "file": "packages/web/src/stores/editor-store.ts",
+        "from": "  const stored = new Set(state.baseObjects.map((object) => object.id).filter((id) => !mayBeGone.has(id)));\n",
+        "to": "  const stored = new Set(state.baseObjects.map((object) => object.id));\n"
       }
     ]
   },
-  "new-pieces-answered-out-of-order": {
-    "what": "the inserted rows are answered identities first, not in the order sent",
+  "a-row-brought-back-sent-under-a-new-identity": {
+    "what": "a row Undo or Redo brings back as new is sent under a fresh identity, not its own id",
     "edits": [
       {
-        "file": "packages/api/src/lib/placed-object-batch.ts",
-        "from": "  let next = 0;\n  return pieces.flatMap((item) => {\n",
-        "to": "  if (pieces.length > 0) return [...storedUnder, ...storedElse];\n  let next = 0;\n  return pieces.flatMap((item) => {\n"
+        "file": "packages/web/src/stores/editor-store.ts",
+        "from": "    identities().set(copy, original);\n",
+        "to": ""
       }
     ]
   },
-  "the-floor-rule-blind-to-identities": {
-    "what": "the floor rule looks a piece up by its id only, on both routes",
+  "a-move-put-back-forgotten": {
+    "what": "a known row a copy holds exactly as an unanswered save sent it is not taken as the person's own state",
     "edits": [
       {
-        "file": "packages/api/src/routes/placed-objects.ts",
-        "from": "params.data.configId, parsed.data.objects.map(underIdentity));",
-        "to": "params.data.configId, parsed.data.objects);"
+        "file": "packages/web/src/lib/unheard-save.ts",
+        "from": "      return (sentStates.get(piece.id) ?? []).some((sent) => sameSavedPiece(sent, row)) ? row : piece;\n",
+        "to": "      return piece;\n"
+      }
+    ]
+  },
+  "a-proven-save-not-read-as-its-answer": {
+    "what": "a copy that proves which save landed is read piece by piece, not as that save's answer",
+    "edits": [
+      {
+        "file": "packages/web/src/lib/unheard-save.ts",
+        "from": "  return carrying.length === 1 ? carrying[0] ?? null : null;\n",
+        "to": "  return carrying.length < 0 ? carrying[0] ?? null : null;\n"
+      }
+    ]
+  },
+  "an-untouched-piece-confirmed-as-the-row": {
+    "what": "a piece made here and untouched since every save that carried it is confirmed as the row, not as sent",
+    "edits": [
+      {
+        "file": "packages/web/src/lib/unheard-save.ts",
+        "from": "      return [untouchedSince ? asStored(states[0] ?? row) : row];\n",
+        "to": "      return [row];\n"
+      }
+    ]
+  },
+  "the-document-given-the-row": {
+    "what": "reading a copy writes the stored row into the person's document for each piece a save sent",
+    "edits": [
+      {
+        "file": "packages/web/src/lib/unheard-save.ts",
+        "from": "    const id = renames.get(piece.id);\n    return id === undefined ? piece : { ...piece, id };\n",
+        "to": "    const id = renames.get(piece.id);\n    const row = rows.get(id ?? piece.id);\n    if (row !== undefined && (sentStates.get(id ?? piece.id) ?? []).length > 0) return row;\n    return id === undefined ? piece : { ...piece, id };\n"
+      }
+    ]
+  },
+  "an-answered-piece-still-counts-as-made-here": {
+    "what": "a piece answered on this page keeps its identity among the unanswered ones and still counts as made here, and its row as proof",
+    "edits": [
+      {
+        "file": "packages/web/src/stores/editor-store.ts",
+        "from": "    if (identity !== undefined) pieceIdentities.minted.delete(identity);\n    ids.delete(localId);\n",
+        "to": "    void identity;\n"
       },
       {
-        "file": "packages/api/src/routes/public-configs.ts",
-        "from": "params.data.configId, parsed.data.objects.map(underIdentity));",
-        "to": "params.data.configId, parsed.data.objects);"
+        "file": "packages/web/src/lib/unheard-save.ts",
+        "from": "madeHere(identity) && rows.has(identity) && !confirmed.has(identity));\n",
+        "to": "madeHere(identity) && rows.has(identity));\n"
       }
     ]
   },
-  "a-guest-answer-showing-a-held-note": {
-    "what": "a guest's answer treats a row sent under its identity as one the save placed, note and all",
+  "a-confirmed-row-taken-for-proof": {
+    "what": "a row the confirmed document holds is taken for proof that a save landed",
     "edits": [
       {
-        "file": "packages/api/src/routes/public-configs.ts",
-        "from": "    const id = piece.id ?? piece.newId;\n",
-        "to": "    const id = piece.id;\n"
+        "file": "packages/web/src/lib/unheard-save.ts",
+        "from": "madeHere(identity) && rows.has(identity) && !confirmed.has(identity));\n",
+        "to": "madeHere(identity) && rows.has(identity));\n"
       }
     ]
   },
-  "an-identity-in-capitals-taken-as-sent": {
-    "what": "an identity in capital letters is taken as sent on both routes, not in small letters",
+  "a-hidden-note-taken-as-sent": {
+    "what": "a row whose note is kept from this browser is read as a piece a save sent",
     "edits": [
       {
-        "file": "packages/api/src/routes/placed-objects.ts",
-        "from": "  newId: z.uuid().toLowerCase().optional(),\n",
-        "to": "  newId: z.uuid().optional(),\n"
+        "file": "packages/web/src/lib/unheard-save.ts",
+        "from": "    return row !== undefined && row.noteHeld !== true && sameSavedPiece(sent, row) ? row : sent;\n",
+        "to": "    return row !== undefined && sameSavedPiece(sent, row) ? row : sent;\n"
       },
       {
-        "file": "packages/api/src/routes/public-configs.ts",
-        "from": "  newId: z.uuid().toLowerCase().optional(),\n",
-        "to": "  newId: z.uuid().optional(),\n"
+        "file": "packages/web/src/lib/unheard-save.ts",
+        "from": "      if (row === undefined || row === piece || row.noteHeld === true || sameObjectState(piece, row)) return piece;\n",
+        "to": "      if (row === undefined || row === piece || sameObjectState(piece, row)) return piece;\n"
       }
     ]
   },
-  "an-id-in-capitals-taken-as-sent": {
-    "what": "a piece's id in capital letters is taken as sent on both routes, not in small letters",
+  "a-copy-hiding-a-note-taken-as-own-save": {
+    "what": "a newer copy hiding a note the person had on record is taken for their own save",
     "edits": [
       {
-        "file": "packages/api/src/routes/placed-objects.ts",
-        "from": "  id: z.uuid().toLowerCase().optional(),\n",
-        "to": "  id: z.uuid().optional(),\n"
-      },
-      {
-        "file": "packages/api/src/routes/public-configs.ts",
-        "from": "  id: z.uuid().toLowerCase().optional(),\n",
-        "to": "  id: z.uuid().optional(),\n"
+        "file": "packages/web/src/stores/editor-store.ts",
+        "from": "  if (copy.some((row) => row.noteHeld === true && onRecord.has(row.id))) return false;\n",
+        "to": ""
       }
     ]
   },
-  "a-row-named-twice-answered-twice": {
-    "what": "a row the batch names by its id and by its identity is answered and logged twice",
+  "kept-work-judged-without-its-identities": {
+    "what": "work kept on the device is judged held by the server without the identities it was sent under",
     "edits": [
       {
-        "file": "packages/api/src/lib/placed-object-batch.ts",
-        "from": "  return named.filter((item, index) => item.id === undefined || !here.has(item.id) || lastEntry.get(item.id) === index);\n",
-        "to": "  return named.filter((item, index) => item.id === undefined || lastEntry.get(item.id) !== -1 - index);\n"
+        "file": "packages/web/src/stores/editor-store.ts",
+        "from": "  const sentUnder = new Map(draft.identities ?? []);\n",
+        "to": "  const sentUnder = new Map<string, string>();\n"
       }
     ]
   },
-  "a-taken-identity-answered-as-saved": {
-    "what": "a save with a piece whose identity is another layout's row is answered as saved, without that piece",
+  "identities-not-kept-on-the-device": {
+    "what": "the device copy is written without the identities its pieces were sent under",
     "edits": [
       {
-        "file": "packages/api/src/lib/placed-object-batch.ts",
-        "from": "  if (taken.length > 0) return refuseTaken(taken);\n",
-        "to": "  if (taken.length > pieces.length) return refuseTaken(taken);\n"
+        "file": "packages/web/src/stores/editor-store.ts",
+        "from": "    identities: identities(),\n  });\n}\n",
+        "to": "  });\n}\n"
       }
     ]
   },
-  "identities-stored-in-the-order-sent": {
-    "what": "identities are stored in the batch's order, not in one order for every save",
+  "an-own-save-not-taken-as-its-answer": {
+    "what": "a newer copy that is nothing but the planner's own save is taken as someone else's version",
     "edits": [
       {
-        "file": "packages/api/src/lib/placed-object-batch.ts",
-        "from": "    .sort((one, other) => (one.identity < other.identity ? -1 : 1));\n",
-        "to": "    .filter((one) => one.identity.length > 0);\n"
+        "file": "packages/web/src/stores/editor-store.ts",
+        "from": "  if (ownSaveIn(copy, unheardSaves().heldAt(configurationSession, theirs.id, s.configRevision)) === null) return false;\n",
+        "to": "  if (ownSaveIn(copy, unheardSaves().heldAt(configurationSession, theirs.id, s.configRevision)) !== undefined) return false;\n"
       }
     ]
   },
-  "an-id-and-an-identity-at-once-taken": {
-    "what": "a piece that carries an id and an identity both is taken",
+  "a-selection-left-on-the-local-id": {
+    "what": "the selection is not told a piece's row id",
     "edits": [
       {
-        "file": "packages/api/src/lib/placed-object-batch.ts",
-        "from": "  return item.id === undefined || item.newId === undefined;\n",
-        "to": "  return item.id === undefined || item.newId === undefined || item.id !== \"\";\n"
+        "file": "packages/web/src/stores/editor-store.ts",
+        "from": "  if ([...selection.selectedIds].some((id) => renames.has(id))) {\n    selection.selectMultiple([...selection.selectedIds].map((id) => renames.get(id) ?? id));\n",
+        "to": "  if ([...selection.selectedIds].some((id) => renames.has(id))) {\n    selection.selectMultiple([...selection.selectedIds]);\n"
+      }
+    ]
+  },
+  "a-held-drag-not-told": {
+    "what": "a drag held while the copy is read is not told the piece's row id",
+    "edits": [
+      {
+        "file": "packages/web/src/stores/editor-store.ts",
+        "from": "    for (const [from, to] of renames) objectIds.set(from, to);\n",
+        "to": ""
+      }
+    ]
+  },
+  "the-room-not-told": {
+    "what": "the live room is not told a piece's row id when it comes from a copy",
+    "edits": [
+      {
+        "file": "packages/web/src/stores/editor-store.ts",
+        "from": "  liveHooks?.onSaved(revision, renames);\n",
+        "to": ""
+      }
+    ]
+  },
+  "words-being-typed-not-told": {
+    "what": "words being typed for a piece are not told its row id when it comes from a copy",
+    "edits": [
+      {
+        "file": "packages/web/src/stores/editor-store.ts",
+        "from": "  recordRenames(renames);\n  piecesAnswered(renames.keys());\n",
+        "to": "  piecesAnswered(renames.keys());\n"
+      }
+    ]
+  },
+  "over-a-colleague-rule-taken-out": {
+    "what": "the merge counts an edit made over a colleague's live change only where it differs from the confirmed copy",
+    "edits": [
+      {
+        "file": "packages/web/src/lib/layout-live/live-document.ts",
+        "from": " || changedOverColleague?.has(object.id) === true);\n",
+        "to": " || false);\n"
+      }
+    ]
+  },
+  "every-edit-put-back-counts": {
+    "what": "every piece a person edits counts as changed in the merge, seen colleague's change or not",
+    "edits": [
+      {
+        "file": "packages/web/src/stores/editor-store.ts",
+        "from": "  liveHooks?.onLocalChange(before, after);\n}\n\n/**\n * Pieces this person changed after",
+        "to": "  for (const object of after) changedOverColleague.add(object.id);\n  liveHooks?.onLocalChange(before, after);\n}\n\n/**\n * Pieces this person changed after"
+      }
+    ]
+  },
+  "an-answer-that-fails-by-itself": {
+    "what": "the save takes its answer in under a name its own constant hides, so every answered save fails on the page",
+    "edits": [
+      {
+        "file": "packages/web/src/stores/editor-store.ts",
+        "from": "\n    piecesAnswered(idMap.keys());",
+        "to": "\n    (answered as unknown as (ids: Iterable<string>) => void)(idMap.keys());"
+      }
+    ]
+  },
+  "a-taken-identity-not-given-up": {
+    "what": "a save refused for an identity another layout has taken is not sent again under a new one",
+    "edits": [
+      {
+        "file": "packages/web/src/stores/editor-store.ts",
+        "from": "    if (!again && identitiesGivenUp(identitiesTaken(err) ?? [])) {\n",
+        "to": "    if (again && identitiesGivenUp(identitiesTaken(err) ?? [])) {\n"
+      }
+    ]
+  },
+  "a-taken-identity-asked-for-without-end": {
+    "what": "a save refused for a taken identity goes again as often as it is refused",
+    "edits": [
+      {
+        "file": "packages/web/src/stores/editor-store.ts",
+        "from": "      return await saveDocument(isAuthenticated, keeping, transport, true);\n",
+        "to": "      return await saveDocument(isAuthenticated, keeping, transport, false);\n"
+      }
+    ]
+  },
+  "a-placed-piece-still-named-by-its-identity": {
+    "what": "the saves that settle out-of-date notes name a piece the first of them placed by its id and its identity both",
+    "edits": [
+      {
+        "file": "packages/web/src/stores/editor-store.ts",
+        "from": "      return id === undefined ? going : { ...going, id, newId: undefined };\n",
+        "to": "      return id === undefined ? going : { ...going, id };\n"
       }
     ]
   }
