@@ -15,7 +15,8 @@
   padding: 16px;
   border: 1px solid rgba(201, 138, 91, 0.5);
   border-radius: 12px;
-  background: rgba(20, 19, 17, 0.97);
+  /* Solid: on a phone it stands over the pale card above the bar, whose words would show through. */
+  background: #141311;
   box-shadow: 0 8px 24px -8px rgba(0, 0, 0, 0.6);
   color: #f5f0e8;
   font-family: "Inter", system-ui, sans-serif;
