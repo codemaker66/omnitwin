@@ -349,10 +349,19 @@ describe("leaving a saved viewpoint gives the planner's view back, however it is
     const { rerender } = render(<CameraRig dimensions={dimensions} />);
     framesUntilRest(400);
     const planner = lookThroughViewpoint();
+    const camera = harness.camera;
+    if (camera === null) throw new Error("Missing camera");
+    // What the preview took as it began, and puts back as it ends.
+    const eye = { position: camera.position.clone(), target: controls().target.clone() };
     rerender(<CameraRig dimensions={dimensions} suspended />);
     exitPov();
     frame();
     expect(controls().enabled).toBe(false);
+    // The preview lets go: it puts its camera back as it found it, at eye height,
+    // with the orbit off for the rig to choose its owner (FrozenLayoutPreviewCamera).
+    camera.position.copy(eye.position);
+    controls().target.copy(eye.target);
+    controls().enabled = false;
     rerender(<CameraRig dimensions={dimensions} />);
     frame();
     expectPlannersView(planner);
