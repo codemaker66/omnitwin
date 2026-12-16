@@ -255,7 +255,8 @@ export async function proposalShareContractRoutes(server: FastifyInstance, opts:
       const kept = await db.transaction(async (tx) => {
         const [held] = await tx.select().from(proposals).where(eq(proposals.id, proposal.id)).limit(1).for("update");
         const now = await latestContractVersion(tx, proposal.id);
-        if (held === undefined || held.deletedAt !== null || now?.id !== latest.id || !signable(held, now, document)) return null;
+        if (now?.id !== latest.id) return "changed" as const;
+        if (held === undefined || held.deletedAt !== null || !signable(held, now, document)) return "not signable" as const;
         const [row] = await tx.insert(proposalContractSignatures).values({
           venueId: proposal.venueId,
           contractVersionId: latest.id,
@@ -270,7 +271,8 @@ export async function proposalShareContractRoutes(server: FastifyInstance, opts:
         if (row === undefined) throw new Error("signature insert returned no row");
         return row.signedAt;
       });
-      if (kept === null) return await reply.status(409).send(NOT_SIGNABLE);
+      if (kept === "changed") return await reply.status(409).send(CONTRACT_CHANGED);
+      if (kept === "not signable") return await reply.status(409).send(NOT_SIGNABLE);
       signedAt = kept;
     } catch (error) {
       if (!isUniqueViolation(error)) throw error;
