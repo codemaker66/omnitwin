@@ -204,8 +204,18 @@ function refusedSeenAsUnknownField(caught: unknown): boolean {
  * page that runs ahead of its API: the web and the API go live minutes apart,
  * in either order, and either can be rolled back alone. An API from before
  * refuses the word it does not know, and the change is sent once more as it
- * used to be, and judged as it used to be. To be removed once an API that
- * knows it is live and no rollback to one without it is planned.
+ * used to be, and judged as it used to be.
+ *
+ * Over the live socket that costs more than a second request. The API from
+ * before answers the command with an error frame, on which the page closes
+ * the socket: Live goes off, the change goes by request, and Live is back
+ * about a second later, when the board and the tray are read again and
+ * colleagues see this person leave and return. Each change does it again for
+ * as long as the page meets that API. Nothing is lost or written twice: the
+ * command keeps its id.
+ *
+ * Removed by T-??? once no page can meet an API from before: the API that
+ * knows the word is live, and no rollback to one without it is planned.
  */
 export async function updateBookingAsSeen(bookingId: string, patch: EditBookingPatch): Promise<Booking> {
   try {
