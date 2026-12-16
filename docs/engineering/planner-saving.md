@@ -99,7 +99,10 @@ frozen as it hides). Nothing then guesses which stored piece is whose:
 - A row an unanswered save left out may be gone by it: brought back with Undo,
   it goes as new under its own id. So does a piece their version deleted that
   "Keep mine" brings back: two people who each bring the same piece back store
-  it once. While it stands under its local id, a colleague's live change to the
+  it once. A newer copy taken in that no longer holds such a row keeps the step
+  that took it away, as an answer does: it is the person's own change, not
+  someone else's (`adoptServerConfiguration`), so Undo still brings it back.
+  While it stands under its local id, a colleague's live change to the
   row never puts a second one beside it (`yieldObjectsToRemote`); the piece
   takes the row's id at once only when no save of the person's is out and none
   that may have landed removed the row, and otherwise keeps its identity, to be

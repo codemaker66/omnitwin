@@ -607,8 +607,8 @@ describe(`two people on one layout while answers are lost, on ${VARIANT}`, () =>
       own: summary.sessionsFailingOwnTables.count, strays: summary.sessionsWithAStray.count,
       nobodys: summary.sessionsEndingAsNobodyLeftIt.count, namedTwice: summary.sessionsNamingARowTwice.count,
       unsettled: summary.unsettled, unplanned: [...unplanned.keys()],
-      // At least one session in five moves a table through the scene.
-      sceneMovesEnough: summary.sessionsWithASceneMove >= Math.floor(outcomes.length / 5),
+      // At least one session in five moves a table through the scene, in a run long enough to say so.
+      sceneMovesEnough: outcomes.length < 50 || summary.sessionsWithASceneMove >= Math.floor(outcomes.length / 5),
     }).toEqual({ own: 0, strays: 0, nobodys: 0, namedTwice: 0, unsettled: 0, unplanned: [], sceneMovesEnough: true });
   }, 2_400_000);
 });

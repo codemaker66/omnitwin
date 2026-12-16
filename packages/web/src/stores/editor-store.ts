@@ -2107,9 +2107,15 @@ export const useEditorStore = create<EditorStore>()(withSaveFacts((set, get) => 
     }
     // Undo never replays this person's older values over another person's
     // later change: forget the steps' parts for every object someone else
-    // changed. Seal the open gesture first so the action log keeps it.
+    // changed. A row a save of this person's that may have landed took away,
+    // and the copy no longer holds, is their own change, as after an answered
+    // save: its steps stay, so Undo brings it back (it goes as new under its
+    // own id). Seal the open gesture first so the action log keeps it.
     actionEmitter.flush(s.history);
-    const history = forgetHistoryIds(s.history, changedBetween(s.baseObjects, server));
+    const takenAwayHere = removedBy(unheardSaves().heldAt(configurationSession, s.configId, s.configRevision));
+    const inCopy = new Set(server.map((object) => object.id));
+    const changedElsewhere = new Set([...changedBetween(s.baseObjects, server)].filter((id) => !takenAwayHere.has(id) || inCopy.has(id)));
+    const history = forgetHistoryIds(s.history, changedElsewhere);
     const modified = locallyModifiedIds(s.baseObjects, s.objects);
     const hasLocalEdits = [...modified].some((id) => !yieldedIds.has(id))
       || s.baseObjects.some((object) => !s.objects.some((local) => local.id === object.id))
