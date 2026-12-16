@@ -5,6 +5,8 @@ const THIS_MACHINE = new Set(["localhost", "127.0.0.1", "[::1]"]);
 const EMPTY_PAGE = "/e2e-warm-up-empty-page";
 /** The app's own module that says where its API is; the development server serves it. */
 const WHERE_THE_API_IS = "/src/config/env.ts";
+/** Where nothing listens. The browser is told to reach every address but the server's own through a proxy here. */
+const NOWHERE = "http://127.0.0.1:1";
 const WARM_UP = "The browser shards' warm-up (E2E_WARM_UP)";
 
 const toTheLog = (line: string): void => { process.stdout.write(`${line}\n`); };
@@ -30,24 +32,23 @@ interface WithBaseUrl {
  * The page is taken offline and left before the browser closes, so that what a planner sends as its page goes is
  * refused too. It is for a development server on this machine and refuses any other.
  *
- * Three things those refusals do not reach, because Playwright does not put them through a route:
- * - the later hops of a redirect. The development server redirects nowhere else; should it, the hop does leave, and the
- *   setup then fails for it, answered or not. That is read from the browser's own account of the page's requests.
- *   Playwright's account will not do: when the browser holds a hop before it has announced it, Playwright takes the hop
- *   for the first request started again, and gives its answer the first request's address. A hop followed inside a
- *   worker is in Playwright's account alone.
- * - a socket opened inside a worker. The planner opens none; it would have to be closed here if it ever did.
- * - a request the browser makes with no frame or no network id of its own. Playwright continues it without the
- *   route and never reports it, so neither the refusals nor that last check see it. A page cannot make one by
- *   asking for it, and going offline before leaving covers the moment a browser makes its own.
+ * Playwright does not ask the route about everything: not about a redirect's later hops, a socket opened inside a
+ * worker, or a request the browser makes with no frame or no network id of its own. None of those can leave for another
+ * address either, because the browser reaches every address but the server's own through a proxy where nothing listens.
+ * What they can still reach is the server itself, so they would matter if the API were ever served through it.
+ *
+ * The development server sends no read on to another address. Should it, the setup fails and names where. It reads that
+ * from the browser's own account of the page's requests, because Playwright's can be wrong here: when the browser holds
+ * a redirect's second hop before it has announced it, Playwright takes the hop for the first request started again and
+ * keeps the first request's address for it. A hop followed inside a worker is refused and not named.
  *
  * Any failure stops the run before a case has started, and says so: a cold server is a cost, but a warm-up that
  * stopped working unnoticed would bring the cost back unseen.
  *
  * e2e/warm-the-server.spec.ts holds it to this with stand-in servers. What those cases show is the route refusing
- * each request, the writes a page sends as it leaves among them, the service-worker block, and the last check
- * failing on a redirected read. Going offline is a second line behind the route, and failing on an answer from
- * elsewhere is a second line behind the browser's account; no case can tell either apart.
+ * each request, the writes a page sends as it leaves among them, the service-worker block, the proxy stopping what the
+ * route is not asked about, and the last check failing on a redirected read. Going offline is a second line behind the
+ * route, and failing on an answer from elsewhere is a second line behind the proxy; no case can tell either apart.
  *
  * `report` takes the one line it says when it has finished: the job's log, unless a caller wants the line itself.
  */
@@ -80,14 +81,17 @@ export default async function warmTheServer(config: WithBaseUrl, report: (line: 
 
   const started = Date.now();
   const refused = new Set<string>();
-  const reachedElsewhere = new Set<string>();
+  const pastTheRoute = new Set<string>();
   const noteUnlessARead = (url: string, method: string): void => {
-    if (!readFromTheServer(url, method)) reachedElsewhere.add(`${method} ${new URL(url).origin}`);
+    if (!readFromTheServer(url, method)) pastTheRoute.add(`${method} ${new URL(url).origin}`);
   };
   const open: { browser: Browser | null } = { browser: null };
   let doing = "start its browser";
   const warm = async (): Promise<{ readonly api: URL; readonly quiet: boolean }> => {
-    const browser = await chromium.launch();
+    // "<-loopback>" first: it puts this machine's own addresses behind the proxy too, and a later rule overrides an
+    // earlier one, so the server's own address and port are then the only ones reached directly.
+    const port = target.port === "" ? (target.protocol === "https:" ? "443" : "80") : target.port;
+    const browser = await chromium.launch({ proxy: { server: NOWHERE, bypass: `<-loopback>,${target.hostname}:${port}` } });
     open.browser = browser;
     const context = await browser.newContext({ serviceWorkers: "block" });
     await context.route("**/*", async (route) => {
@@ -114,7 +118,7 @@ export default async function warmTheServer(config: WithBaseUrl, report: (line: 
     });
     context.on("response", (response) => { noteUnlessARead(response.url(), response.request().method()); });
     const page = await context.newPage();
-    // The browser's own account: it announces a redirect's later hop with the answer that sent the request on.
+    // The browser's own account: it announces a redirect's later hop together with the answer that sent the read on.
     const account = await context.newCDPSession(page);
     account.on("Network.requestWillBeSent", ({ request, redirectResponse }) => {
       if (redirectResponse !== undefined) noteUnlessARead(request.url, request.method);
@@ -165,8 +169,8 @@ export default async function warmTheServer(config: WithBaseUrl, report: (line: 
     clearTimeout(overdue);
     await open.browser?.close();
   }
-  if (reachedElsewhere.size > 0) {
-    throw new Error(`${WARM_UP}, for ${target.href}, reached something other than a read of the development server: ${[...reachedElsewhere].join(", ")}. No case has run.`);
+  if (pastTheRoute.size > 0) {
+    throw new Error(`${WARM_UP}, for ${target.href}, asked past its route for something other than a read of the development server: ${[...pastTheRoute].join(", ")}. No case has run.`);
   }
   const seconds = ((Date.now() - started) / 1000).toFixed(1);
   const turnedAway = refused.size === 0 ? "nothing was asked of anything else" : `refused before they left: ${[...refused].join(", ")}`;
