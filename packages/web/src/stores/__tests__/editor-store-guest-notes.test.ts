@@ -2758,7 +2758,7 @@ describe("no save names words this browser has not shown the person, over seeded
       const [, pieces, , options] = sent;
       for (const piece of pieces) {
         if (piece.replacesNote === undefined || piece.id === undefined || shownOn(piece.id).has(piece.replacesNote)) continue;
-        // The maker keeps their own version over the other, which stays in History (XA2, found as designed).
+        // The maker keeps their own version over the other, as they chose to (XA2, found as designed).
         if (keepingOver?.get(piece.id) === piece.replacesNote) {
           keptOverTheirs += 1;
           theMakersToOverwrite.add(piece.replacesNote);
