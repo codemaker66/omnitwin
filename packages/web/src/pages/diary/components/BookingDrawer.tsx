@@ -854,9 +854,10 @@ export function BookingDrawer(props: BookingDrawerProps): ReactElement {
   }
 
   // Under the refusal that left them: the step's line when a step was refused,
-  // otherwise the form's. They stay until the drawer closes.
+  // otherwise the form's. They are spoken as it is, and stay until the drawer
+  // closes.
   const notSavedLines = notSaved.length === 0 ? null : (
-    <div className="diary-not-saved">
+    <div role="alert">
       {notSaved.map((line) => (
         <p key={line.field} className="diary-drawer-note">
           {BOARD_COPY.seen.notSavedDetail(BOARD_COPY.drawer.fields[line.field], writtenWords(line.field, line.written, nowMs))}

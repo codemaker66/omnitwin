@@ -359,9 +359,11 @@ export function formToUpdatePayload(
   if (shows("nextActionDueAt") && timeChanged("nextActionDueAt")) patch["nextActionDueAt"] = times.values["nextActionDueAt"];
   // Notes are nullable on the wire, so clearing the box sends `null` (erase
   // the note), not `undefined` (leave it alone). An older server may omit
-  // the field entirely; that reads as "no note", the same as null.
+  // the field entirely; that reads as "no note", the same as null. Both sides
+  // are compared trimmed, so a note stored with spaces around it is not sent
+  // when nobody touched it.
   const notes = emptyToUndefined(form.notes) ?? null;
-  if (notes !== (original.notes ?? null)) patch["notes"] = notes;
+  if (notes !== (emptyToUndefined(original.notes ?? "") ?? null)) patch["notes"] = notes;
 
   const parsed = UpdateBookingSchema.safeParse(patch);
   if (!parsed.success) return { ok: false, fieldErrors: issuesToFieldErrors(parsed.error.issues) };

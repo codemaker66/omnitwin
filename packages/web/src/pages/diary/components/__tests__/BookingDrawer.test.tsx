@@ -1330,7 +1330,9 @@ describe("BookingDrawer — after a refusal, both forms by one rule", () => {
     fireEvent.change(screen.getByDisplayValue("Guild dinner"), { target: { value: "Guild dinner and dance" } });
     fireEvent.change(screen.getByLabelText(/^Option/u), { target: { value: "3" } });
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
-    expect((await screen.findByRole("alert")).textContent).toBe("This booking was changed elsewhere at 15:32, so nothing was saved.");
+    const [refusal, unsent] = await screen.findAllByRole("alert");
+    expect(refusal?.textContent).toBe("This booking was changed elsewhere at 15:32, so nothing was saved.");
+    expect(unsent?.textContent).toBe("Not saved: Option, 3");
     expect(updateBookingMock.mock.calls[0]?.[1]).toMatchObject({ rank: 3, seen: { rank: 2 } });
     expect(screen.queryByLabelText(/^Option/u)).toBeNull();
     // Never sent, so said, where the person can copy it.
@@ -1356,9 +1358,9 @@ describe("BookingDrawer — after a refusal, both forms by one rule", () => {
     fireEvent.change(within(question()).getByLabelText("Next action due"), { target: { value: "2026-10-01T10:00" } });
     fireEvent.click(within(question()).getByRole("button", { name: "Make it provisional" }));
 
-    const alert = await screen.findByRole("alert");
-    expect(alert.textContent).toBe("This booking was changed elsewhere at 15:32, so nothing was changed. It now stands as shown above.");
-    const lines = Array.from(alert.parentElement?.querySelectorAll(".diary-not-saved p") ?? []).map((line) => line.textContent);
+    const [refusal, unsent] = await screen.findAllByRole("alert");
+    expect(refusal?.textContent).toBe("This booking was changed elsewhere at 15:32, so nothing was changed. It now stands as shown above.");
+    const lines = Array.from(unsent?.querySelectorAll("p") ?? []).map((line) => line.textContent);
     expect(lines).toEqual(["Not saved: Next action, Send the dinner menus by Friday", "Not saved: Next action due, Thu 1 Oct 10:00"]);
     // A confirmed booking's form has no next action: nothing hidden is sent.
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));

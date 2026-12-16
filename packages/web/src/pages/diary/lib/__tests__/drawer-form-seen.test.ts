@@ -206,6 +206,12 @@ describe("what the edit form sends", () => {
     expect(result.ok && result.payload).toEqual({ notes: "Cake" });
   });
 
+  it("sends no note the person left, though it is stored with spaces around it", () => {
+    const original = entry({ notes: " Doors at 18:00\n" });
+    const result = formToUpdatePayload({ ...initialDrawerForm({ kind: "edit", booking: original }), title: "Guild breakfast" }, original);
+    expect(result.ok && result.payload).toEqual({ title: "Guild breakfast" });
+  });
+
   it("sends no time the person left in the hour the clocks go back", () => {
     // 01:30 on Sunday 25 October 2026 comes twice on the venue's clock; this is the second.
     const original = entry({ startsAt: "2026-10-25T01:30:00.000Z", endsAt: "2026-10-25T03:00:00.000Z" });
