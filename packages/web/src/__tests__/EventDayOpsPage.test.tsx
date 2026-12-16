@@ -3263,6 +3263,8 @@ describe("EventDayOpsPage", () => {
     };
     /** An id as this page makes one for an issue. */
     const ISSUE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u;
+    /** Any such id, where an expected value holds one. */
+    const AN_ISSUE_ID: unknown = expect.stringMatching(ISSUE_ID);
 
     /** One request the page sent, as the API's stand-in saw it. */
     interface Sent {
@@ -3459,7 +3461,7 @@ describe("EventDayOpsPage", () => {
         expect(storedTask).toEqual(expect.objectContaining(author));
         expect(storedTask?.input.status).toBe("done");
         // With the id the page made when it was logged, kept for its replay.
-        expect(storedIssue).toEqual(expect.objectContaining({ ...author, input: { ...queuedIssue, severity: "attention", id: expect.stringMatching(ISSUE_ID) } }));
+        expect(storedIssue).toEqual(expect.objectContaining({ ...author, input: { ...queuedIssue, severity: "attention", id: AN_ISSUE_ID } }));
 
         // The first person's session ends: the next sync carries no token,
         // is refused, and keeps both rows.
@@ -3520,7 +3522,7 @@ describe("EventDayOpsPage", () => {
           method: "POST",
           path: `/events/${EVENT_ID}/issues`,
           staffWords: STAFF_WORDS_AS_WRITTEN,
-          body: { ...queuedIssue, severity: "attention", id: expect.stringMatching(ISSUE_ID) },
+          body: { ...queuedIssue, severity: "attention", id: AN_ISSUE_ID },
         }]);
         // Every read of the board asks for the words as written too.
         const reads = sent.filter((request) => request.path === `/events/${EVENT_ID}/ops-board`);
@@ -3618,31 +3620,90 @@ describe("EventDayOpsPage", () => {
     // next person on purpose; a refusal of that person (403: not of this
     // event's venue team, or not on the floor) says nothing of the change, so
     // the row waits for someone who may send it.
-    it("keeps a queued issue and task status the server refuses for the person signed in now, and sends both once someone it takes is", async () => {
+    it("keeps a queued issue and task status the server refuses for the next person signed in, and sends both once someone it takes is", async () => {
       const queue = await deviceQueue();
-      await queue.enqueueIssueCreate(EVENT_ID, queuedIssue);
-      await queue.enqueueTaskStatus(TASK_ID, { status: "done", idempotencyKey: "queued-by-the-last-person" });
-      const forbidden = new ApiError(403, "Insufficient permissions", "FORBIDDEN");
-      mockGetEventDayOpsBoard.mockResolvedValue(boardFixture());
-      mockCreateEventDayIssue.mockRejectedValue(forbidden);
-      mockUpdateOpsTaskStatus.mockRejectedValue(forbidden);
-      renderPage();
-      await screen.findByText("Issue report");
+      const lastPerson = { authorUserId: FIRST_PERSON.id, authorName: FIRST_PERSON.name };
+      await queue.enqueueIssueCreate(EVENT_ID, queuedIssue, undefined, lastPerson);
+      await queue.enqueueTaskStatus(TASK_ID, { status: "done", idempotencyKey: "queued-by-the-last-person" }, lastPerson);
+      signInAs(SECOND_PERSON);
+      try {
+        const forbidden = new ApiError(403, "Insufficient permissions", "FORBIDDEN");
+        mockGetEventDayOpsBoard.mockResolvedValue(boardFixture());
+        mockCreateEventDayIssue.mockRejectedValue(forbidden);
+        mockUpdateOpsTaskStatus.mockRejectedValue(forbidden);
+        renderPage();
+        await screen.findByText("Issue report");
 
-      await comeBackOnline();
-      expect(mockCreateEventDayIssue).toHaveBeenCalledTimes(1);
-      expect(mockUpdateOpsTaskStatus).toHaveBeenCalledTimes(1);
-      expect((await queue.list()).map((op) => op.kind).sort()).toEqual(["issue_create", "task_status"]);
-      expect(screen.getByText("2 pending sync")).toBeTruthy();
-      // Not a session that ended: nobody is asked to sign in again.
-      expect(screen.queryByText(SIGN_IN_AGAIN)).toBeNull();
+        await comeBackOnline();
+        expect(mockCreateEventDayIssue).toHaveBeenCalledTimes(1);
+        expect(mockUpdateOpsTaskStatus).toHaveBeenCalledTimes(1);
+        expect((await queue.list()).map((op) => op.kind).sort()).toEqual(["issue_create", "task_status"]);
+        expect(screen.getByText("2 pending sync")).toBeTruthy();
+        // Not a session that ended: nobody is asked to sign in again.
+        expect(screen.queryByText(SIGN_IN_AGAIN)).toBeNull();
 
-      mockCreateEventDayIssue.mockResolvedValue(openIssueFixture());
-      mockUpdateOpsTaskStatus.mockResolvedValue(task("done"));
-      await comeBackOnline();
-      expect(mockCreateEventDayIssue).toHaveBeenLastCalledWith(EVENT_ID, queuedIssue);
-      expect(mockUpdateOpsTaskStatus).toHaveBeenLastCalledWith(TASK_ID, expect.objectContaining({ idempotencyKey: "queued-by-the-last-person" }));
-      expect(await queue.list()).toEqual([]);
+        mockCreateEventDayIssue.mockResolvedValue(openIssueFixture());
+        mockUpdateOpsTaskStatus.mockResolvedValue(task("done"));
+        await comeBackOnline();
+        expect(mockCreateEventDayIssue).toHaveBeenLastCalledWith(EVENT_ID, queuedIssue);
+        expect(mockUpdateOpsTaskStatus).toHaveBeenLastCalledWith(TASK_ID, expect.objectContaining({ idempotencyKey: "queued-by-the-last-person" }));
+        expect(await queue.list()).toEqual([]);
+      } finally {
+        signOut();
+      }
+    });
+
+    // A row with no author was queued before rows carried one: it cannot be
+    // shown to be the refused person's own, so it is kept for the next.
+    it("keeps a queued task status with no author that the server refuses for the person signed in", async () => {
+      const queue = await deviceQueue();
+      await queue.enqueueTaskStatus(TASK_ID, { status: "done", idempotencyKey: "queued-before-authors" });
+      signInAs(SECOND_PERSON);
+      try {
+        mockGetEventDayOpsBoard.mockResolvedValue(boardFixture());
+        mockUpdateOpsTaskStatus.mockRejectedValue(new ApiError(403, "Insufficient permissions", "FORBIDDEN"));
+        renderPage();
+        await screen.findByText("Issue report");
+
+        await comeBackOnline();
+        expect(mockUpdateOpsTaskStatus).toHaveBeenCalledTimes(1);
+        expect((await queue.list()).map((op) => op.kind)).toEqual(["task_status"]);
+      } finally {
+        signOut();
+      }
+    });
+
+    // The refusal of the very person who made a change is the server's answer
+    // to the change: kept, it would be sent again under the next person, who
+    // never made it.
+    it("lets go of a queued issue and task status the server refuses for the very person who made them", async () => {
+      const queue = await deviceQueue();
+      const author = { authorUserId: FIRST_PERSON.id, authorName: FIRST_PERSON.name };
+      await queue.enqueueIssueCreate(EVENT_ID, queuedIssue, undefined, author);
+      await queue.enqueueTaskStatus(TASK_ID, { status: "done", idempotencyKey: "queued-by-this-person" }, author);
+      signInAs(FIRST_PERSON);
+      try {
+        const forbidden = new ApiError(403, "Insufficient permissions", "FORBIDDEN");
+        mockGetEventDayOpsBoard.mockResolvedValue(boardFixture());
+        mockCreateEventDayIssue.mockRejectedValue(forbidden);
+        mockUpdateOpsTaskStatus.mockRejectedValue(forbidden);
+        renderPage();
+        await screen.findByText("Issue report");
+
+        await comeBackOnline();
+        expect(mockCreateEventDayIssue).toHaveBeenCalledTimes(1);
+        expect(mockUpdateOpsTaskStatus).toHaveBeenCalledTimes(1);
+        expect(await queue.list()).toEqual([]);
+        expect(screen.queryByText(/pending sync/u)).toBeNull();
+
+        // Nothing of it goes again, under this person or the next.
+        signInAs(SECOND_PERSON);
+        await comeBackOnline();
+        expect(mockCreateEventDayIssue).toHaveBeenCalledTimes(1);
+        expect(mockUpdateOpsTaskStatus).toHaveBeenCalledTimes(1);
+      } finally {
+        signOut();
+      }
     });
 
     // The whole story of a report whose answer never came: logged in the
@@ -3801,7 +3862,7 @@ describe("EventDayOpsPage", () => {
 
           expect(await screen.findByText("Issue logged. Staff and hallkeepers are notified.")).toBeTruthy();
           expect(sent.map((request) => request.body)).toEqual([
-            { ...queuedIssue, severity: "attention", id: expect.stringMatching(ISSUE_ID) },
+            { ...queuedIssue, severity: "attention", id: AN_ISSUE_ID },
             { ...queuedIssue, severity: "attention" },
           ]);
           expect(mockEnqueueEventDayIssueCreate).not.toHaveBeenCalled();

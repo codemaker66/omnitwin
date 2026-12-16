@@ -241,18 +241,29 @@ function refusedStaffWords(err: unknown): boolean {
  *  the server refused it for a reason that can never change. An expired
  *  session (401) is no such reason: the client asks for a fresh token for
  *  every request, so the same change may land once someone is signed in
- *  again, under whoever signs in next. Nor is a refusal of the person signed
- *  in now (403): on a shared tablet the row may be someone else's, sent under
- *  the next person on purpose, and it waits for someone the event's venue
- *  team includes. Nor is this page's own schema refusing the row before it
+ *  again, under whoever signs in next. Nor is a refusal (403) of a person who
+ *  did not make the change: on a shared tablet a row is sent under the next
+ *  person on purpose, and it waits for someone the event's venue team
+ *  includes. A refusal of the very person who made it is the server's answer
+ *  to the change itself, and the row goes, as it always did (sentByItsAuthor).
+ *  Nor is this page's own schema refusing the row before it
  *  is sent (a ZodError): the row may have been written by another version of
  *  the page (both input schemas are strict, so one field more is refused).
  *  Nor is an API from before staff's own words refusing them
  *  (refusedStaffWords). A change pressed live that meets any of these is not
  *  queued; the page says at once that it was not saved. */
-function keepsQueuedRow(err: unknown): boolean {
+function keepsQueuedRow(err: unknown, byItsAuthor: boolean): boolean {
   if (err instanceof ZodError || refusedStaffWords(err)) return true;
-  return isRetriableError(err) || (err instanceof ApiError && (err.status === 401 || err.status === 403));
+  if (isRetriableError(err)) return true;
+  return err instanceof ApiError && (err.status === 401 || (err.status === 403 && !byItsAuthor));
+}
+
+/** Whether a queued row is being sent by the person who made it: its author
+ *  is the one signed in now. A row queued before rows carried an author is
+ *  taken for someone else's while anybody is signed in. Read before the
+ *  request goes: its answer is about whoever was signed in then. */
+function sentByItsAuthor(authorUserId: string | undefined): boolean {
+  return (authorUserId ?? null) === (useAuthStore.getState().user?.id ?? null);
 }
 
 /** What a failed send's answer says of the session: true when the server
@@ -546,13 +557,14 @@ async function replayQueuedTaskStatus(
     press.outcome = "sending";
     press.heldBack = false;
   }
+  const byItsAuthor = sentByItsAuthor(op.authorUserId);
   let answer: OpsTask;
   try {
     answer = await sendQueuedStatus(op.opsTaskId, input);
     heard(false);
   } catch (err) {
     heard(sessionEndedBy(err));
-    if (keepsQueuedRow(err)) {
+    if (keepsQueuedRow(err, byItsAuthor)) {
       if (press !== undefined) press.outcome = "unsent";
       return undefined;
     }
@@ -887,6 +899,7 @@ export function EventDayOpsPage(): ReactElement {
         // are the Day Board's to replay; they stay queued here, untouched,
         // for that screen.
         if (op.kind !== "task_status" && op.kind !== "issue_create") continue;
+        const byItsAuthor = sentByItsAuthor(op.authorUserId);
         try {
           if (op.kind === "task_status") {
             // The rule at taskPresses: the server's answer is handled there,
@@ -925,7 +938,7 @@ export function EventDayOpsPage(): ReactElement {
           await ackEventDayOp(op.queueKey);
         } catch (err) {
           heard(sessionEndedBy(err));
-          if (!keepsQueuedRow(err)) {
+          if (!keepsQueuedRow(err, byItsAuthor)) {
             await ackEventDayOp(op.queueKey);
           }
         }

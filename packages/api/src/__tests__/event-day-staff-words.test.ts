@@ -18,7 +18,7 @@ import { boardForOlderPages, heldTogether, issueForOlderPages, staffNote, status
 
 /** The words a person reads, whatever space or hyphen characters carry them. */
 function asRead(text: string): string {
-  return text.replace(/ /gu, " ").replace(/‑/gu, "-");
+  return text.replace(/\u00a0/gu, " ").replace(/\u2011/gu, "-");
 }
 
 /** What a reader carrying the rule makes of the text: it must take it. */

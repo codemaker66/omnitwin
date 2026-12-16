@@ -77,7 +77,7 @@ const LOCK_WAIT_CASE_MS = 30_000;
 
 /** The words a person reads, whatever space or hyphen characters carry them. */
 function asRead(text: string): string {
-  return text.replace(/ /gu, " ").replace(/‑/gu, "-");
+  return text.replace(/\u00a0/gu, " ").replace(/\u2011/gu, "-");
 }
 
 /** Text made of the rule's own phrases thrown together at random, the same
