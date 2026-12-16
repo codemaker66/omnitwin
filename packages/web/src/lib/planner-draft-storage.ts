@@ -98,16 +98,11 @@ export function sweepExpiredPlannerDrafts(nowMs: number = Date.now()): number {
   return removed;
 }
 
-/** How many layouts this person has unsaved work for, kept on this device. Two
- *  tabs' copies of one layout (`<key>:<page>`, anonymous-planner-draft.ts) are one layout. */
+/** How many layouts this person has unsaved work for, kept on this device. */
 export function countPlannerDraftsOf(ownerUserId: string, nowMs: number = Date.now()): number {
   const storage = deviceStorage();
   if (storage === null) return 0;
-  const prefix = ownerPrefix(ownerUserId);
-  const layouts = keysStartingWith(storage, [prefix])
-    .filter((key) => isLive(storage, key, nowMs))
-    .map((key) => key.slice(prefix.length).split(":")[0] ?? "");
-  return new Set(layouts).size;
+  return keysStartingWith(storage, [ownerPrefix(ownerUserId)]).filter((key) => isLive(storage, key, nowMs)).length;
 }
 
 /** Told to other open tabs, before the purge, so a planner tab still holding

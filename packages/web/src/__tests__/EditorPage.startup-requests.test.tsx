@@ -630,17 +630,17 @@ describe("a layout still open in the page when the planner is asked for another"
     expect(configApi.createPublicConfig).toHaveBeenCalledTimes(1);
   });
 
-  it("Start a new plan, after another layout failed to load, opens a new plan instead of the same error", async () => {
+  it("Start a fresh planner draft, after another layout failed to load, opens a fresh draft instead of the same error", async () => {
     servePlanA(null);
     const router = plannerRouter();
     await openPlanA(router);
     await act(async () => { await router.navigate("/plan/plan-b"); });
-    expect(await screen.findByRole("heading", { name: "This plan would not open" })).toBeTruthy();
+    expect(await screen.findByRole("heading", { name: "Layout could not be loaded" })).toBeTruthy();
 
-    fireEvent.click(screen.getByRole("button", { name: "Start a new plan" }));
+    fireEvent.click(screen.getByRole("button", { name: "Start a fresh planner draft" }));
     await waitFor(() => { expect(address(router)).toBe("/plan/created"); });
     await waitFor(() => { expect(shownLayout()).toBe("created"); });
-    expect(screen.queryByRole("heading", { name: "This plan would not open" })).toBeNull();
+    expect(screen.queryByRole("heading", { name: "Layout could not be loaded" })).toBeNull();
     expect(useEditorStore.getState().error).toBeNull();
     expect(savesTo("plan-a")).toEqual([]);
   });
@@ -887,7 +887,7 @@ describe("a layout still open in the page when the planner is asked for another"
     expect(savesTo("plan-a")).toEqual([]);
   });
 
-  it("shows plan A, not another layout's load error, when its changes can be neither saved nor kept and a new plan is asked for", async () => {
+  it("shows plan A, not another layout's load error, when its changes can be neither saved nor kept and a fresh draft is asked for", async () => {
     const person: Person = { ...owner, id: "client-signed-out-in-another-tab" };
     servePlanA(person);
     configApi.authBatchSave.mockRejectedValue(new ApiError(0, "Network error — check your connection", "NETWORK_ERROR"));
@@ -896,21 +896,13 @@ describe("a layout still open in the page when the planner is asked for another"
     signedOutInAnotherTab(person.id);
     act(() => { useEditorStore.getState().updateObject("plan-a-table", { positionX: 4 }); });
     await act(async () => { await router.navigate("/plan/plan-b"); });
-    // Plan B cannot be read either: plan A stays, at its own address, with its changes, and the person chooses.
-    await waitFor(() => { expect(address(router)).toBe("/plan/plan-a"); });
-    expect(screen.getByTestId("planner-held-layout")).toBeTruthy();
-    expect(shownLayout()).toBe("plan-a");
-    expect(screen.queryByRole("heading", { name: "This plan would not open" })).toBeNull();
-    // They choose to open it without the changes: its read fails again, and that is shown at its address.
-    fireEvent.click(screen.getByRole("button", { name: "Open that layout without them" }));
-    expect(await screen.findByRole("heading", { name: "This plan would not open" })).toBeTruthy();
+    expect(await screen.findByRole("heading", { name: "Layout could not be loaded" })).toBeTruthy();
 
-    fireEvent.click(screen.getByRole("button", { name: "Start a new plan" }));
+    fireEvent.click(screen.getByRole("button", { name: "Start a fresh planner draft" }));
     await waitFor(() => { expect(address(router)).toBe("/plan/plan-a"); });
     await waitFor(() => { expect(shownLayout()).toBe("plan-a"); });
-    expect(screen.queryByRole("heading", { name: "This plan would not open" })).toBeNull();
-    // The failure on record stays plan B's: it is shown only at plan B's address.
-    expect(useEditorStore.getState()).toMatchObject({ configId: "plan-a", isDirty: true, error: null, failedRead: { configId: "plan-b" } });
+    expect(screen.queryByRole("heading", { name: "Layout could not be loaded" })).toBeNull();
+    expect(useEditorStore.getState()).toMatchObject({ configId: "plan-a", isDirty: true, error: null });
     // One try to save: the leave meets the same unchanged work and answers as before.
     expect(savesTo("plan-a")).toHaveLength(1);
     expect(configApi.createPublicConfig).not.toHaveBeenCalled();

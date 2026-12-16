@@ -219,31 +219,12 @@ function buildHealMap<T extends HistoryObject>(
   return healMap;
 }
 
-/**
- * The pieces a step puts back that the document does not hold already, once
- * the step's own removals are made. One that came back another way (a newer
- * copy of the server's, a colleague's change) stays as it is: a step never
- * makes two of one piece, under its own id or a fresh one.
- */
-function missingFrom<T extends HistoryObject>(
-  objects: readonly T[],
-  leaving: readonly PlacedAt<T>[],
-  returning: readonly PlacedAt<T>[],
-): readonly PlacedAt<T>[] {
-  const going = new Set(leaving.map((placed) => placed.object.id));
-  const standing = new Set(objects.map((object) => object.id).filter((id) => !going.has(id)));
-  return returning.filter((placed) => !standing.has(placed.object.id));
-}
-
 function insertAscending<T extends HistoryObject>(
   doc: T[],
   placed: readonly PlacedAt<T>[],
 ): void {
-  const standing = new Set(doc.map((object) => object.id));
   const byIndex = [...placed].sort((a, b) => a.index - b.index);
   for (const { object, index } of byIndex) {
-    if (standing.has(object.id)) continue;
-    standing.add(object.id);
     doc.splice(Math.min(index, doc.length), 0, object);
   }
 }
@@ -282,7 +263,7 @@ export function performUndo<T extends HistoryObject>(
   if (entry === undefined) {
     return null;
   }
-  const healMap = buildHealMap(missingFrom(objects, entry.added, entry.removed), ids);
+  const healMap = buildHealMap(entry.removed, ids);
   const healed = healMap.size === 0 ? entry : remapEntry(entry, healMap);
   return {
     history: remapHistoryIds(
@@ -305,7 +286,7 @@ export function performRedo<T extends HistoryObject>(
   if (entry === undefined) {
     return null;
   }
-  const healMap = buildHealMap(missingFrom(objects, entry.removed, entry.added), ids);
+  const healMap = buildHealMap(entry.added, ids);
   const healed = healMap.size === 0 ? entry : remapEntry(entry, healMap);
   return {
     history: remapHistoryIds(

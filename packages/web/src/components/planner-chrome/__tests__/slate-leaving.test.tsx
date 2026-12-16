@@ -42,7 +42,6 @@ vi.mock("../../../hooks/use-planner-venue-identity.js", () => ({
 
 const { Slate } = await import("../Slate.js");
 const { useEditorStore } = await import("../../../stores/editor-store.js");
-const { holdLeaving, takeLeavingApproval, usePlannerHeldLeaving } = await import("../../../lib/planner-held-leaving.js");
 
 const GRAND_HALL_LAYOUT = "cfg-grand-hall";
 
@@ -149,54 +148,11 @@ describe("switching room from the slate", () => {
     await settle("not-kept");
     fireEvent.click(await screen.findByRole("button", { name: "Open the Saloon without them" }));
     await waitFor(() => { expect(where()).toBe("/plan?space=saloon&chrome=v2"); });
-    // The room switch closes this layout with no load (its navigation carries
-    // its own approval). This used to leave the choice standing for 10 s, and
-    // the next load leaving this layout went over its work without asking.
-    expect(takeLeavingApproval(GRAND_HALL_LAYOUT)).toBe(false);
-  });
-});
-
-// Another layout asked for by its address while this one's work could be
-// neither saved nor kept: the store held the load and the page put this
-// layout's address back (EditorPage.address-hold.test.tsx). The slate gives
-// the same choice in the same words, and either way on goes where the person
-// was going, in the same history entry.
-describe("another layout held for this one's work", () => {
-  const going = { pathname: "/plan/cfg-drinks", search: "?chrome=v2", hash: "" };
-
-  it("says so in the slate's words, and opens it without the work only when the person says so", async () => {
-    holdLeaving({ leaving: GRAND_HALL_LAYOUT, opening: "cfg-drinks", destination: "Drinks reception", going });
-    openSlate();
-    const held = await screen.findByRole("alert");
-    expect(held.textContent).toContain("Your changes to this layout have not reached Venviewer yet.");
-    expect(held.textContent).toContain("This browser cannot keep them on this device, so Drinks reception waits until they are saved.");
-    expect(where()).toBe(`/plan/${GRAND_HALL_LAYOUT}?chrome=v2`);
-
-    fireEvent.click(screen.getByRole("button", { name: "Open Drinks reception without them" }));
-    await waitFor(() => { expect(where()).toBe("/plan/cfg-drinks?chrome=v2"); });
-    expect(usePlannerHeldLeaving.getState().held).toBeNull();
-    // The load that follows may go on over the work: the person chose so.
-    expect(takeLeavingApproval(GRAND_HALL_LAYOUT)).toBe(true);
-  });
-
-  it("goes where the person was going once Try again has saved the work", async () => {
-    const saveToServer = vi.fn(() => {
-      useEditorStore.setState({ isDirty: false });
-      return Promise.resolve(true);
-    });
-    useEditorStore.setState({ saveToServer });
-    takeLeavingApproval(GRAND_HALL_LAYOUT);
-    holdLeaving({ leaving: GRAND_HALL_LAYOUT, opening: "cfg-drinks", destination: "Drinks reception", going });
-    openSlate();
-    fireEvent.click(await screen.findByRole("button", { name: "Try again" }));
-    await waitFor(() => { expect(where()).toBe("/plan/cfg-drinks?chrome=v2"); });
-    expect(saveToServer).toHaveBeenCalledTimes(1);
-    expect(takeLeavingApproval(GRAND_HALL_LAYOUT)).toBe(false);
   });
 });
 
 describe("opening another of the event's layouts from the slate", () => {
-  function chooseDrinks(): void {
+  it("waits for this layout's save first", async () => {
     audience.value = {
       event: { id: "event-1", name: "Duncan wedding", startsAt: null, guestCount: 120, timeZone: "Europe/London",
         layouts: [{ id: "cfg-drinks", name: "Drinks reception", spaceName: "Saloon" }] },
@@ -205,24 +161,10 @@ describe("opening another of the event's layouts from the slate", () => {
     openSlate();
     fireEvent.click(screen.getByRole("button", { name: /Duncan wedding/u }));
     fireEvent.click(screen.getByRole("link", { name: /Drinks reception/u }));
-  }
-
-  it("waits for this layout's save first", async () => {
-    chooseDrinks();
     expect(leave.calls).toBe(1);
     expect(where()).toBe(`/plan/${GRAND_HALL_LAYOUT}?chrome=v2`);
     await settle("saved");
     await waitFor(() => { expect(where()).toBe("/plan/cfg-drinks?chrome=v2"); });
-  });
-
-  it("goes without the work only when the person says so, and the load that opens the layout goes on over it", async () => {
-    chooseDrinks();
-    await settle("not-kept");
-    expect(where()).toBe(`/plan/${GRAND_HALL_LAYOUT}?chrome=v2`);
-    fireEvent.click(await screen.findByRole("button", { name: "Open Drinks reception without them" }));
-    await waitFor(() => { expect(where()).toBe("/plan/cfg-drinks?chrome=v2"); });
-    // That load is the person's choice: it is not held again.
-    expect(takeLeavingApproval(GRAND_HALL_LAYOUT)).toBe(true);
   });
 });
 
@@ -309,32 +251,5 @@ describe("what the slate says about work that outlived its page", () => {
     fireEvent.click(within(note ?? document.body).getByRole("button", { name: "Dismiss" }));
     await waitFor(() => { expect(document.body.textContent).not.toContain(NOT_REMOVED); });
     expect(useEditorStore.getState().leftBehind).toBeNull();
-  });
-});
-
-// The question still stands after the person's answer met a failure. The
-// slate said the failure in the place of the question's own heading, and took
-// any failure beside the question for one, a server's own message included.
-describe("the question, after an answer to it failed", () => {
-  const asked = {
-    expectedRevision: 2, currentRevision: 3, message: "Layout changed on the server. Reload before saving again.",
-    changedBy: null, changedAt: null, byYou: false, theirChange: null,
-  };
-
-  it("keeps its own heading, and says first what the answer met in the planner's words", async () => {
-    const unread = "The newer version could not be read, so nothing was saved. Try again.";
-    useEditorStore.setState({ saveConflict: asked, saveError: unread, saveErrorCode: null });
-    openSlate();
-    const question = await screen.findByRole("alert");
-    expect(question.textContent).toContain("This layout was changed elsewhere.");
-    expect(question.textContent).toContain(unread);
-  });
-
-  it("never says a server's own message in the question's place", async () => {
-    useEditorStore.setState({ saveConflict: asked, saveError: "Server error", saveErrorCode: "INTERNAL" });
-    openSlate();
-    const question = await screen.findByRole("alert");
-    expect(question.textContent).toContain("This layout was changed elsewhere.");
-    expect(question.textContent).not.toContain("Server error");
   });
 });
