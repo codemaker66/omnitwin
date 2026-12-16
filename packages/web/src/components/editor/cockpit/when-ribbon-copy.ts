@@ -87,9 +87,14 @@ export const RIBBON_COPY = {
   handleEnd: "Ends",
   handleSaved: "Phases saved.",
   /** A save that stored a marker the person did not move, at the time drawn
-   *  for it: "Phases saved, with Doors at 19:30." The hallkeeper's sheet goes
-   *  by that time, so it is said. */
+   *  for it: "Phases saved, with Live at 20:00." (a first Doors move writes
+   *  the guests' arrival to Live as drawn). */
   handleSavedWith: (markers: readonly string[]): string => `Phases saved, with ${markers.join(" and ")}.`,
+  /** Live moved where Doors is only drawn: nothing is sent, and the line
+   *  offers to set Doors at the time shown, with the Live asked for. */
+  doorsFirst: "Set Doors first. Live ends the guests' arrival, which starts at Doors.",
+  doorsSetAt: (time: string): string => `Set Doors at ${time}`,
+  doorsLeave: "Leave it",
   handleFailed: "The phases could not be saved. The markers show the saved times.",
   /** The same failure's first sentence alone, where the second would not be
    *  true: the saved times are not known yet, or the move was not saved. */

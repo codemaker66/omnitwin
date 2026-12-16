@@ -3710,17 +3710,221 @@ describe("WhenRibbon phase markers on an event the product made", () => {
     await waitFor(() => { expect(noticeText()).toBe("Confirmed 18:30 – 23:30."); });
   });
 
-  // --- what a save stores that nobody moved -------------------------------------
+  // --- Doors is stored only at a time a person set ---------------------------------
 
-  it.each(["answered", "with its answer lost"] as const)("moving only Live with no Doors set stores the arrival from Doors as drawn, and says so: Phases saved, with Doors at 19:30 (%s)", async (how) => {
+  const DOORS_FIRST = "Set Doors first. Live ends the guests' arrival, which starts at Doors.";
+  /** The line that asks for Doors, when it stands. */
+  const doorsLine = (): HTMLElement | null => screen.queryByTestId("when-ribbon-doors");
+  const setDoorsAt = (time: string): HTMLElement => screen.getByRole("button", { name: `Set Doors at ${time}` });
+  /** The ribbon's polite spoken line. */
+  const spokenLine = (): string => document.querySelector(".when-ribbon__sr")?.textContent ?? "";
+  /** Live let go a quarter hour earlier than drawn (20:00), from the keys or by the pointer. */
+  function liveAQuarterEarlier(how: "keys" | "the pointer"): void {
+    const live = screen.getByTestId("when-ribbon-grip-live");
+    if (how === "keys") {
+      fireEvent.keyDown(live, { key: "ArrowLeft" });
+      fireEvent.keyDown(screen.getByTestId("when-ribbon-grip-live"), { key: "Enter" });
+      return;
+    }
+    fireEvent.pointerDown(live, { pointerId: 4, clientX: 300 });
+    fireEvent.pointerMove(live, { pointerId: 4, clientX: 290 });
+    fireEvent.pointerUp(screen.getByTestId("when-ribbon-grip-live"), { pointerId: 4, clientX: 290 });
+  }
+  const LIVE_ASKED_LEGEND = "Setup 18:30 · Doors 19:30 · Live 19:45 · Clear-down 22:30 · Ends 23:30";
+
+  it.each(["keys", "the pointer"] as const)("moving only Live where Doors is only drawn sends nothing, and one line says what is missing, with Set Doors at 19:30 and Leave it; the markers keep the Live asked for (%s)", async (how) => {
+    serve(apiDefaultPhases(EVENT));
+    renderEvening(apiDefaultPhases(EVENT));
+    await screen.findByTestId("when-ribbon-grip-live");
+    liveAQuarterEarlier(how);
+    await settle();
+    expect(moveMock).not.toHaveBeenCalled();
+    const line = doorsLine();
+    expect(line?.getAttribute("role")).toBe("alertdialog");
+    expect(line?.getAttribute("aria-label")).toBe(DOORS_FIRST);
+    expect(line?.textContent).toBe(`${DOORS_FIRST}Set Doors at 19:30Leave it`);
+    expect(setDoorsAt("19:30")).toHaveProperty("disabled", false);
+    expect(legend()).toBe(LIVE_ASKED_LEGEND);
+    expect(noticeText()).toBeNull();
+    expect(spokenLine()).toBe(DOORS_FIRST);
+  });
+
+  it.each(["answered", "with its answer lost"] as const)("Set Doors at 19:30 stores one arrival, from Doors as shown to the Live asked for, and the line gives way to Phases saved (%s)", async (how) => {
     const server = serve(apiDefaultPhases(EVENT));
     if (how === "with its answer lost") {
       moveMock.mockImplementation((_eventId: string, body: EventPhaseMove) => { server.write(body); return Promise.reject(network()); });
     }
     renderEvening(server.stored());
     await moveAndSave("live", "ArrowLeft");
+    expect(moveMock).not.toHaveBeenCalled();
+    fireEvent.click(setDoorsAt("19:30"));
+    await untilQuiet();
+    expect(moveMock).toHaveBeenCalledTimes(1);
     expect(sentChanges()).toEqual([[ARRIVAL_ID, { startsAt: atEvening(60), durationMinutes: 15, spaceId: ROOM }]]);
-    expect(noticeText()).toBe("Phases saved, with Doors at 19:30.");
+    expect(sentCreates()).toEqual([]);
+    expect(doorsLine()).toBeNull();
+    expect(noticeText()).toBe("Phases saved.");
+    expect(legend()).toBe(LIVE_ASKED_LEGEND);
+  });
+
+  it.each(["Leave it", "Escape"] as const)("%s puts Live back where it was drawn and sends nothing, and the spoken line empties", async (how) => {
+    serve(apiDefaultPhases(EVENT));
+    renderEvening(apiDefaultPhases(EVENT));
+    await moveAndSave("live", "ArrowLeft");
+    expect(doorsLine()).not.toBeNull();
+    if (how === "Leave it") fireEvent.click(screen.getByRole("button", { name: "Leave it" }));
+    else fireEvent.keyDown(screen.getByTestId("when-ribbon-grip-live"), { key: "Escape", code: "Escape" });
+    await settle();
+    expect(doorsLine()).toBeNull();
+    expect(legend()).toBe(DEFAULT_LEGEND);
+    expect(spokenLine()).toBe("");
+    expect(moveMock).not.toHaveBeenCalled();
+  });
+
+  it.each(["keys", "the pointer"] as const)("moving Doors answers the line: it goes at once, and the save stores that Doors with the Live asked for, asking nothing again (%s)", async (how) => {
+    serve(apiDefaultPhases(EVENT));
+    renderEvening(apiDefaultPhases(EVENT));
+    await moveAndSave("live", "ArrowLeft");
+    expect(doorsLine()).not.toBeNull();
+    const doors = screen.getByTestId("when-ribbon-grip-doors");
+    if (how === "keys") {
+      fireEvent.keyDown(doors, { key: "ArrowLeft" });
+      expect(doorsLine()).toBeNull();
+      expect(legend()).toBe("Setup 18:30 · Doors 19:15 · Live 19:45 · Clear-down 22:30 · Ends 23:30");
+      fireEvent.keyDown(screen.getByTestId("when-ribbon-grip-doors"), { key: "Enter" });
+    } else {
+      fireEvent.pointerDown(doors, { pointerId: 5, clientX: 200 });
+      fireEvent.pointerMove(doors, { pointerId: 5, clientX: 190 });
+      expect(doorsLine()).toBeNull();
+      fireEvent.pointerUp(screen.getByTestId("when-ribbon-grip-doors"), { pointerId: 5, clientX: 190 });
+    }
+    await untilQuiet();
+    expect(doorsLine()).toBeNull();
+    expect(moveMock).toHaveBeenCalledTimes(1);
+    expect(sentChanges()).toEqual([[ARRIVAL_ID, { startsAt: atEvening(45), durationMinutes: 30, spaceId: ROOM }]]);
+    expect(sentCreates()).toEqual([{ templateKey: null, spaceId: ROOM, name: "Setup", startsAt: atEvening(0), durationMinutes: 45, opsTasksCount: 0, reviewGatesCount: 0 }]);
+    expect(noticeText()).toBe("Phases saved.");
+  });
+
+  it("with the line open, a time typed for the booking moves it: the line goes with the markers it kept, and no phase is written", async () => {
+    serve(apiDefaultPhases(EVENT));
+    moveBookingMock.mockResolvedValue({});
+    renderEvening(apiDefaultPhases(EVENT), bookingAt(0, 300, "hold"));
+    await moveAndSave("live", "ArrowLeft");
+    expect(doorsLine()).not.toBeNull();
+    fireEvent.change(entry(), { target: { value: "20:00-23:00" } });
+    fireEvent.submit(entry().closest("form") ?? entry());
+    await waitFor(() => { expect(moveBookingMock).toHaveBeenCalledTimes(1); });
+    expect(doorsLine()).toBeNull();
+    expect(spokenLine()).toBe("");
+    await untilQuiet();
+    expect(doorsLine()).toBeNull();
+    expect(moveMock).not.toHaveBeenCalled();
+  });
+
+  it("with the line open, a late read that brings a colleague's arrival ends it: their Doors and Live stand, and nothing is written", async () => {
+    const before = apiDefaultPhases(EVENT);
+    const server = serve(before);
+    let saves = 0;
+    moveMock.mockImplementation((eventId: string, move: EventPhaseMove) => {
+      saves += 1;
+      return saves === 1 ? Promise.reject(new ApiError(403, "Insufficient permissions", "FORBIDDEN")) : server.move(eventId, move);
+    });
+    const late = deferred<Graph>();
+    getPhaseGraphMock.mockImplementationOnce(() => late.promise);
+    renderEvening(before);
+    const clearDown = await screen.findByTestId("when-ribbon-grip-clear-down");
+    ownClock();
+    // A Clear-down save refused; the read after it is late.
+    fireEvent.keyDown(clearDown, { key: "ArrowLeft" });
+    fireEvent.keyDown(clearDown, { key: "Enter" });
+    await waitFor(() => { expect(alertText()).toBe(NOT_SAVED); });
+    // Past the read's bound the markers are free again: Live alone is let go, and the line asks for Doors.
+    await advance(5_600);
+    liveAQuarterEarlier("keys");
+    await settle();
+    expect(doorsLine()).not.toBeNull();
+    // One line: the refusal's sentence waits behind it.
+    expect(alertText()).toBeNull();
+    // The read answers now: a colleague has since saved the arrival, 19:15 to 20:00.
+    const theirs = timed({ arrival: [45, 45] });
+    server.set(theirs);
+    await act(async () => {
+      late.resolve({ event: { id: EVENT, venueId: VENUE }, phases: theirs });
+      await late.promise;
+    });
+    await settle();
+    expect(doorsLine()).toBeNull();
+    expect(legend()).toBe("Setup 18:30 · Doors 19:15 · Live 20:00 · Clear-down 22:30 · Ends 23:30");
+    expect(spokenLine()).toBe("");
+    expect(saves).toBe(1);
+  }, 25_000);
+
+  it.each([
+    ["an hour later", 60, 360, ROOM],
+    ["the other room", 0, 300, OTHER_ROOM],
+    ["the next day", 24 * 60, 24 * 60 + 300, ROOM],
+  ] as const)("with the line open, a colleague moves the booking to %s: the line goes with the markers it kept, and nothing is written", async (_where, start, end, room) => {
+    serve(apiDefaultPhases(EVENT));
+    renderEvening(apiDefaultPhases(EVENT));
+    await moveAndSave("live", "ArrowLeft");
+    expect(doorsLine()).not.toBeNull();
+    getCalendarMock.mockResolvedValue(calendarFixture([bookingAt(start, end, "ink", room)]));
+    act(() => { live.refetch?.(); });
+    await waitFor(() => { expect(doorsLine()).toBeNull(); });
+    expect(spokenLine()).toBe("");
+    await untilQuiet();
+    expect(doorsLine()).toBeNull();
+    expect(moveMock).not.toHaveBeenCalled();
+  });
+
+  it("with the line open, its control waits while a confirmation holds the lock, and once the lock is given back it sets Doors and saves the Live asked for", async () => {
+    serve(apiDefaultPhases(EVENT));
+    const confirmation = deferred<ReturnType<typeof confirmedAnswer>>();
+    transitionBookingMock.mockImplementationOnce(() => confirmation.promise);
+    renderEvening(apiDefaultPhases(EVENT), bookingAt(0, 300, "hold"));
+    await moveAndSave("live", "ArrowLeft");
+    expect(setDoorsAt("19:30")).toHaveProperty("disabled", false);
+    fireEvent.click(screen.getByTestId("when-ribbon-confirm-hold"));
+    fireEvent.click(screen.getByText("Confirm it"));
+    await waitFor(() => { expect(setDoorsAt("19:30")).toHaveProperty("disabled", true); });
+    expect(screen.getByText("Saving event times…")).toBeTruthy();
+    expect(moveMock).not.toHaveBeenCalled();
+    await act(async () => {
+      confirmation.resolve(confirmedAnswer(EVENING, EVENING + 300 * MIN));
+      await confirmation.promise;
+    });
+    await waitFor(() => { expect(setDoorsAt("19:30")).toHaveProperty("disabled", false); });
+    expect(legend()).toBe(LIVE_ASKED_LEGEND);
+    fireEvent.click(setDoorsAt("19:30"));
+    await untilQuiet();
+    expect(sentChanges()).toEqual([[ARRIVAL_ID, { startsAt: atEvening(60), durationMinutes: 15, spaceId: ROOM }]]);
+    expect(noticeText()).toBe("Phases saved.");
+  });
+
+  it("with the line open, the ribbon closing sends nothing", async () => {
+    serve(apiDefaultPhases(EVENT));
+    renderEvening(apiDefaultPhases(EVENT));
+    await moveAndSave("live", "ArrowLeft");
+    expect(doorsLine()).not.toBeNull();
+    cleanup();
+    await act(async () => { await new Promise((resolve) => { setTimeout(resolve, 50); }); });
+    expect(moveMock).not.toHaveBeenCalled();
+  });
+
+  it("where setting Doors could not be sent whole either (an event with neither its arrival nor its clear-down, both markers moved), nothing is asked: the short sentence", async () => {
+    const bare = apiDefaultPhases(EVENT).filter((phase) => phase.templateKey !== "arrival" && phase.templateKey !== "breakdown");
+    serve(bare);
+    renderEvening(bare);
+    const live = await screen.findByTestId("when-ribbon-grip-live");
+    fireEvent.keyDown(live, { key: "ArrowLeft" });
+    fireEvent.keyDown(screen.getByTestId("when-ribbon-grip-clear-down"), { key: "ArrowLeft" });
+    expect(legend()).toBe("Setup 18:30 · Doors 19:30 · Live 19:45 · Clear-down 22:15 · Ends 23:30");
+    fireEvent.keyDown(screen.getByTestId("when-ribbon-grip-clear-down"), { key: "Enter" });
+    await settle();
+    expect(moveMock).not.toHaveBeenCalled();
+    expect(doorsLine()).toBeNull();
+    expect(alertText()).toBe(NOT_SAVED);
   });
 
   it("moving only Live where the arrival is saved at Doors says only that the phases were saved", async () => {

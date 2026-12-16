@@ -772,6 +772,30 @@ function spanMinutes(startMs: number, endMs: number): number {
   return Math.max(0, Math.round((endMs - startMs) / MINUTE_MS));
 }
 
+/** How a save is planned. */
+export interface RibbonPlanOptions {
+  readonly defaults?: RibbonHandleDefaults;
+  /** The person has set Doors at the time the markers show, though the
+   *  marker did not move: the line's "Set Doors at …". */
+  readonly doorsSet?: boolean;
+}
+
+/** What one save sends, and why it sends nothing when Doors is not set. */
+export interface RibbonPhasePlan {
+  readonly writes: readonly RibbonPhaseWrite[];
+  /** The Doors time the save would have stored as the start of the guests'
+   *  arrival though nobody set it; null when there is none. When it is set,
+   *  `writes` is empty. */
+  readonly doorsUnset: number | null;
+}
+
+/** The start of the event's arrival as stored, in whichever room; null when
+ *  it has none, no time, or a time that cannot be read. */
+function heldArrivalStart(phases: readonly RibbonPhaseInput[], arrival: RibbonPhaseWrite): number | null {
+  const stored = arrival.phaseId === null ? undefined : phases.find((phase) => phase.id === arrival.phaseId);
+  return stored === undefined ? null : storedSpan(stored)?.startMs ?? null;
+}
+
 /** The writes one save sends: a plan from the event's phases as the API
  *  holds them, the booking, the event's other live bookings, and the markers
  *  as the person left them. Only the inner markers count: the outer edges are
@@ -786,20 +810,33 @@ function spanMinutes(startMs: number, endMs: number): number {
  *  order setup, arrival, breakdown, and new phases last; the server writes a
  *  request whole or not at all. Applying the writes and deriving again shows
  *  the moved markers where the person left them, and every saved one where it
- *  was. */
-export function ribbonPhaseWrites(
+ *  was.
+ *
+ *  The start of the arrival is the time the guests come in, and once stored
+ *  nothing can tell a drawn time from a chosen one. So the arrival is written
+ *  from a start only a person set: Doors moved in this save, Doors set at the
+ *  time shown (`doorsSet`), or the start the event's arrival already holds.
+ *  Moving Live alone where Doors is only drawn (the default an hour after the
+ *  start, the end of a saved Setup, or a saved arrival's start cut to the
+ *  booking's) writes nothing, and the plan names the Doors time to set. So
+ *  on an event with no arrival phase at all (seeded or hand-made rows), Live
+ *  alone no longer makes one: Doors set at the time shown does, and a Doors
+ *  move does where the event already has its Setup (a request makes one
+ *  phase). */
+export function planRibbonPhases(
   next: RibbonHandles,
   phases: readonly RibbonPhaseInput[],
   booking: BookingSpan,
   others: readonly BookingSpan[] = [],
-  defaults: RibbonHandleDefaults = RIBBON_HANDLE_DEFAULTS,
-): readonly RibbonPhaseWrite[] {
-  const shown = deriveRibbonHandles(booking, phases, defaults);
+  options: RibbonPlanOptions = {},
+): RibbonPhasePlan {
+  const shown = deriveRibbonHandles(booking, phases, options.defaults ?? RIBBON_HANDLE_DEFAULTS);
   const moved: RibbonHandles = { ...shown, doorsMs: next.doorsMs, liveMs: next.liveMs, clearDownMs: next.clearDownMs };
+  const nothing: RibbonPhasePlan = { writes: [], doorsUnset: null };
   // Doors is the time guests arrive: a Doors move that cannot write the
   // event's arrival (held by another booking of the event, or in another
   // room) writes nothing, not a Setup on its own.
-  if (moved.doorsMs !== shown.doorsMs && ownedPhase(phases, "arrival", booking, others).state === "kept") return [];
+  if (moved.doorsMs !== shown.doorsMs && ownedPhase(phases, "arrival", booking, others).state === "kept") return nothing;
   const changes: RibbonPhaseWrite[] = [];
   const creates: RibbonPhaseWrite[] = [];
   for (const templateKey of RIBBON_HANDLE_KEYS) {
@@ -825,25 +862,44 @@ export function ribbonPhaseWrites(
     }
     changes.push({ op: durationMinutes === 0 ? "delete" : "update", ...write });
   }
-  return [...changes, ...creates];
+  const writes = [...changes, ...creates];
+  // A collapsed arrival is written too (to no length, at its start), so the
+  // rule holds for every write of it.
+  const arrival = writes.find((write) => write.templateKey === "arrival");
+  const doorsSet = options.doorsSet === true || moved.doorsMs !== shown.doorsMs;
+  if (arrival !== undefined && !doorsSet) {
+    const startMs = Date.parse(arrival.startsAt);
+    if (startMs !== heldArrivalStart(phases, arrival)) return { writes: [], doorsUnset: startMs };
+  }
+  return { writes, doorsUnset: null };
+}
+
+/** The writes one save sends (planRibbonPhases): none when Doors is only
+ *  drawn and the save would store it as the guests' arrival. */
+export function ribbonPhaseWrites(
+  next: RibbonHandles,
+  phases: readonly RibbonPhaseInput[],
+  booking: BookingSpan,
+  others: readonly BookingSpan[] = [],
+  defaults: RibbonHandleDefaults = RIBBON_HANDLE_DEFAULTS,
+): readonly RibbonPhaseWrite[] {
+  return planRibbonPhases(next, phases, booking, others, { defaults }).writes;
 }
 
 /** A marker a save stores at a time the person did not set. */
 export interface RibbonStampedMarker {
-  readonly marker: "doors" | "live";
+  readonly marker: "live";
   readonly ms: number;
 }
 
 /** The markers a save stores that the person did not move, at the time they
- *  were drawn, where the event did not already hold that time: the edges of
- *  the arrival it writes that came from the markers as drawn. Moving Live
- *  alone writes the arrival from Doors as drawn (a default, or a saved
- *  arrival the booking has cut or left behind); a first Doors move writes it
- *  to Live as drawn. Clear-down stamps nothing (it writes its own start and
- *  the booking's own end), nor does a Setup (the booking's own start and
- *  Doors, which then moved). The hallkeeper's sheet goes by the arrival's
- *  start, so the ribbon says these times. `writes` is what ribbonPhaseWrites
- *  planned from the same markers, phases and booking. */
+ *  were drawn, where the event did not already hold that time: a first Doors
+ *  move writes the arrival to Live as drawn. Doors is never one of them: a
+ *  save that would store Doors as drawn sends nothing (planRibbonPhases).
+ *  Clear-down stamps nothing (it writes its own start and the booking's own
+ *  end), nor does a Setup (the booking's own start and Doors, which then
+ *  moved). `writes` is what planRibbonPhases planned from the same markers,
+ *  phases and booking. */
 export function ribbonStampedMarkers(
   next: RibbonHandles,
   phases: readonly RibbonPhaseInput[],
@@ -854,14 +910,10 @@ export function ribbonStampedMarkers(
   const arrival = writes.find((write) => write.templateKey === "arrival");
   if (arrival === undefined) return [];
   const shown = deriveRibbonHandles(booking, phases, defaults);
-  const startMs = Date.parse(arrival.startsAt);
-  const endMs = startMs + arrival.durationMinutes * MINUTE_MS;
+  const endMs = Date.parse(arrival.startsAt) + arrival.durationMinutes * MINUTE_MS;
   const stored = arrival.phaseId === null ? undefined : phases.find((phase) => phase.id === arrival.phaseId);
   const held = stored === undefined ? null : storedSpan(stored);
-  const stamped: RibbonStampedMarker[] = [];
-  if (next.doorsMs === shown.doorsMs && held?.startMs !== startMs) stamped.push({ marker: "doors", ms: startMs });
-  if (next.liveMs === shown.liveMs && held?.endMs !== endMs) stamped.push({ marker: "live", ms: endMs });
-  return stamped;
+  return next.liveMs === shown.liveMs && held?.endMs !== endMs ? [{ marker: "live", ms: endMs }] : [];
 }
 
 // --- the client's day (goal 19 S6) ------------------------------------------

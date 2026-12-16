@@ -46,7 +46,7 @@ import {
   dropRibbonDrag,
   moveRibbonDrag,
   moveRibbonHandle,
-  ribbonPhaseWrites,
+  planRibbonPhases,
   ribbonStampedMarkers,
   typedRibbonDrag,
   type RibbonDay,
@@ -764,6 +764,12 @@ function RibbonBody({
   const [handleDraft, setHandleDraft] = useState<RibbonHandles | null>(null);
   const handleDraftRef = useRef<RibbonHandles | null>(null);
   const handleSessionRef = useRef<HandleSession | null>(null);
+  // The markers' draft that a save found asking for Doors (Live moved where
+  // Doors is only drawn). Its line stands while that same draft is on the
+  // markers: whatever replaces the draft (a nudge or drag of any marker,
+  // Escape, "Leave it", a change of the booking or of the phases read) ends
+  // it, and a Doors move then answers it.
+  const [doorsAsked, setDoorsAsked] = useState<RibbonHandles | null>(null);
   // One write at a time (the office's): a phase save with the read that may
   // follow it, and the booking's own move, Undo and typed times with the read
   // of the phases a move took with it. Taken inside each write, so no gesture,
@@ -1767,12 +1773,32 @@ function RibbonBody({
   // A marker let go that cannot be saved (nothing it moved is this booking's
   // to write, a plan one request cannot carry whole, times not yet read,
   // another write out) sends nothing and says so.
+  // Live moved where Doors is only drawn would store the drawn Doors as the
+  // time the guests come in, which nothing could tell from a chosen one
+  // afterwards (planRibbonPhases): nothing is sent, the markers stay where the
+  // person left them, and the line asks for Doors with one control that sets
+  // it at the time shown, keeping the Live they asked for (`doorsSet`).
   const saveHandles = useCallback(
-    (next: RibbonHandles) => {
+    (next: RibbonHandles, doorsSet = false) => {
       setHandleDraftBoth(null);
       if (day === null || office === null || self === null || savedHandles === null) return;
       const notSaved = (): void => { setNotice({ kind: "error", text: RIBBON_COPY.handleNotSaved }); };
-      const writes = ribbonPhaseWrites(next, phaseInputs, { spaceId: day.spaceId, startMs: self.startMs, endMs: self.endMs }, day.otherBookings);
+      const span = { spaceId: day.spaceId, startMs: self.startMs, endMs: self.endMs };
+      const plannedOn = self.id;
+      const named = { id: plannedOn, startsAt: iso(self.startMs), endsAt: iso(self.endMs), spaceId: day.spaceId };
+      const plan = planRibbonPhases(next, phaseInputs, span, day.otherBookings, { doorsSet });
+      // Asked only on times known, and only where setting Doors could then be
+      // sent whole; otherwise the short sentence, as for any marker that
+      // cannot be saved. While another write holds the lock the line waits
+      // for it, and its control with it.
+      if (plan.doorsUnset !== null && phasesKnownRef.current
+        && ribbonPhaseMove(planRibbonPhases(next, phaseInputs, span, day.otherBookings, { doorsSet: true }).writes, phases, named) !== null) {
+        setHandleDraftBoth(next);
+        setDoorsAsked(next);
+        setAnnouncement(RIBBON_COPY.doorsFirst);
+        return;
+      }
+      const writes = plan.writes;
       if (writes.length === 0) {
         // A marker moved over only a phase this booking does not write (in
         // another room, held by another booking of the event, or a Setup
@@ -1781,8 +1807,7 @@ function RibbonBody({
         return;
       }
       const before = phases;
-      const plannedOn = self.id;
-      const move = ribbonPhaseMove(writes, before, { id: plannedOn, startsAt: iso(self.startMs), endsAt: iso(self.endMs), spaceId: day.spaceId });
+      const move = ribbonPhaseMove(writes, before, named);
       if (move === null || !phasesKnownRef.current || !beginWork("saving")) {
         notSaved();
         return;
@@ -1790,9 +1815,9 @@ function RibbonBody({
       const eventId = office.eventId;
       const bookingChanges = bookingChangesRef.current;
       // What a save that lands says: the markers it stored at a time the
-      // person did not set are named, with that time (the hallkeeper's sheet
-      // goes by it); otherwise the short sentence.
-      const stamped = ribbonStampedMarkers(next, phaseInputs, { spaceId: day.spaceId, startMs: self.startMs, endMs: self.endMs }, writes);
+      // person did not set are named, with that time; otherwise the short
+      // sentence.
+      const stamped = ribbonStampedMarkers(next, phaseInputs, span, writes);
       const savedText = stamped.length === 0
         ? RIBBON_COPY.handleSaved
         : RIBBON_COPY.handleSavedWith(stamped.map((one) => `${handleLabel(one.marker)} at ${formatWallTime(one.ms, timeZone)}`));
@@ -1926,8 +1951,23 @@ function RibbonBody({
       },
     [handleDraft, handles, pending, saveHandles, setHandleDraftBoth, tick, timeZone, touchToSettle, writable],
   );
-  // So is a phase handle moved from the keyboard and not yet saved. A handle
-  // held by the pointer is left to its pointer, which saves on release.
+  // The line that asks for Doors: its control sets Doors at the time shown and
+  // saves the Live asked for; "Leave it" puts Live back, as Escape does (the
+  // layer below), and the spoken line with it.
+  const doorsQuestion = doorsAsked !== null && doorsAsked === handleDraft ? doorsAsked : null;
+  const setDoorsShown = useCallback((draft: RibbonHandles) => {
+    setDoorsAsked(null);
+    setAnnouncement("");
+    saveHandles(draft, true);
+  }, [saveHandles]);
+  const leaveDoors = useCallback(() => {
+    setDoorsAsked(null);
+    setHandleDraftBoth(null);
+    setAnnouncement("");
+  }, [setHandleDraftBoth]);
+  // So is a phase handle moved from the keyboard and not yet saved, and the
+  // markers kept for the line that asks for Doors. A handle held by the
+  // pointer is left to its pointer, which saves on release.
   useEscapeLayer("operation", {
     element: stripRef,
     open: () => handleDraftRef.current !== null && handleSessionRef.current === null && writable && handles !== null && pending === null,
@@ -2269,7 +2309,28 @@ function RibbonBody({
             </button>
           </span>
         ) : null}
-        {notice !== null && pending === null ? (
+        {doorsQuestion !== null && pending === null ? (
+          <span
+            className="when-ribbon__confirm"
+            data-testid="when-ribbon-doors"
+            role="alertdialog"
+            aria-label={RIBBON_COPY.doorsFirst}
+          >
+            {RIBBON_COPY.doorsFirst}
+            <button
+              type="button"
+              className="when-ribbon__button when-ribbon__button--primary"
+              disabled={work !== null || held}
+              onClick={() => { setDoorsShown(doorsQuestion); }}
+            >
+              {RIBBON_COPY.doorsSetAt(formatWallTime(doorsQuestion.doorsMs, timeZone))}
+            </button>
+            <button type="button" className="when-ribbon__button" onClick={leaveDoors}>
+              {RIBBON_COPY.doorsLeave}
+            </button>
+          </span>
+        ) : null}
+        {notice !== null && pending === null && doorsQuestion === null ? (
           <span
             className={`when-ribbon__notice when-ribbon__notice--${notice.kind === "moved" && notice.warned ? "warning" : notice.kind}`}
             role={notice.kind === "error" ? "alert" : "status"}

@@ -9,6 +9,7 @@ import { apiDefaultPhases, apiEventPhase } from "./event-phase-fixtures.js";
 import {
   deriveRibbonHandles,
   moveRibbonHandle,
+  planRibbonPhases,
   ribbonPhaseWrites,
   type RibbonHandle,
   type RibbonHandleKey,
@@ -433,7 +434,13 @@ describe("the ribbon's save as a plan, on every event shape its markers meet", (
       // event's arrival (kept: held by another booking of the event) saves
       // nothing, its Setup included.
       const doorsWithoutArrival = one.marker === "doors" && targetOf(one.shape, "arrival", one.slot) === "kept";
-      for (const key of doorsWithoutArrival ? [] : BOUNDED[one.marker] ?? []) {
+      // And Live ends the arrival that starts at Doors: Live alone writes the
+      // arrival only where the event already holds it starting where Doors
+      // stands. Anywhere else Doors is only drawn (the default, a Setup's end,
+      // a saved start cut to the booking's), and Live alone plans nothing.
+      const arrivalStart = one.shape.placements.arrival?.startsAt ?? null;
+      const liveWithoutDoors = one.marker === "live" && (arrivalStart === null || Date.parse(arrivalStart) !== one.before.doorsMs);
+      for (const key of doorsWithoutArrival || liveWithoutDoors ? [] : BOUNDED[one.marker] ?? []) {
         const span = spanOf(one.after, key);
         if (sameSpan(spanOf(one.before, key), span)) continue;
         // Markers left crossed describe no span: nothing to write.
@@ -496,6 +503,73 @@ describe("the ribbon's save as a plan, on every event shape its markers meet", (
       if (again.length > 0) violations.push(`${one.where}: planning again with no movement gives ${again.map(describeWrite).join(", ")}`);
     }
     expect(report(violations)).toEqual([]);
+  }, LONG);
+
+  it("never stores a Doors time nobody set: whenever a plan writes the arrival and Doors did not move, it writes the start the event already held, and that is often", () => {
+    const violations: string[] = [];
+    /** Plans that wrote the arrival with Doors unmoved, from the start the event held. */
+    let keptStart = 0;
+    for (const one of cases()) {
+      const held = one.shape.placements.arrival?.startsAt ?? null;
+      if (one.after.doorsMs !== one.before.doorsMs) continue;
+      for (const write of one.writes) {
+        if (write.templateKey !== "arrival") continue;
+        if (held === null || Date.parse(write.startsAt) !== Date.parse(held)) {
+          violations.push(`${one.where}: writes the arrival from ${clock(Date.parse(write.startsAt))}, the event held ${held === null ? "no start" : clock(Date.parse(held))}, and Doors did not move`);
+        } else {
+          keptStart += 1;
+        }
+      }
+    }
+    expect(report(violations)).toEqual([]);
+    // The promise is not kept by refusing everything: Live alone still saves
+    // where the event holds the arrival starting at Doors.
+    expect(keptStart).toBeGreaterThanOrEqual(1000);
+  }, LONG);
+
+  it("Live alone where Doors is only drawn plans nothing and names Doors as drawn, often; with Doors set at the time shown it writes the arrival alone, from Doors to the Live asked for, and the server takes it", async () => {
+    const violations: string[] = [];
+    /** Plans that would have stored Doors as drawn, and planned nothing. */
+    let refused = 0;
+    /** The same markers with Doors set at the time shown (the line's control), saved. */
+    let setAndSaved = 0;
+    for (const one of cases()) {
+      const inputs = phaseInputsFor(one.shape.phases);
+      const doorsMoved = one.after.doorsMs !== one.before.doorsMs;
+      const plan = planRibbonPhases(one.after, inputs, one.slot);
+      if (plan.doorsUnset === null) continue;
+      refused += 1;
+      if (plan.writes.length > 0 || doorsMoved || plan.doorsUnset !== one.after.doorsMs) {
+        violations.push(`${one.where}: asks for Doors at ${clock(plan.doorsUnset)} yet plans ${plan.writes.map(describeWrite).join(", ") || "nothing"}`);
+        continue;
+      }
+      const withDoors = planRibbonPhases(one.after, inputs, one.slot, [], { doorsSet: true });
+      const expected = `${clock(one.after.doorsMs)} +${String(Math.round((one.after.liveMs - one.after.doorsMs) / MIN))}m`;
+      const planned = withDoors.writes.map(describeWrite);
+      // The arrival alone (collapsed to no length where Live was put onto Doors).
+      const arrivalAlone = planned.length === 1 && /^(update|delete) arrival /u.test(planned[0] ?? "") && (planned[0] ?? "").endsWith(expected);
+      if (withDoors.doorsUnset !== null || !arrivalAlone) {
+        violations.push(`${one.where}: with Doors set at ${clock(one.after.doorsMs)}, plans [${planned.join(", ")}], expected the arrival alone at ${expected}`);
+        continue;
+      }
+      stored = [...one.shape.phases];
+      createdCount = 0;
+      const outcome = await save(withDoors.writes, one.shape.phases, one.slot);
+      if (outcome.kind !== "saved") {
+        violations.push(`${one.where}: with Doors set, the server answered ${outcome.kind}`);
+        continue;
+      }
+      const shown = deriveRibbonHandles(one.slot, phaseInputsFor(stored));
+      if (shown.doorsMs !== one.after.doorsMs || shown.liveMs !== one.after.liveMs) {
+        violations.push(`${one.where}: with Doors set and saved, Doors and Live read ${clock(shown.doorsMs)} and ${clock(shown.liveMs)}, set at ${clock(one.after.doorsMs)} and ${clock(one.after.liveMs)}`);
+        continue;
+      }
+      setAndSaved += 1;
+    }
+    expect(report(violations)).toEqual([]);
+    // The drawn Doors is met often, and every time the line's control saves.
+    expect(refused).toBeGreaterThanOrEqual(1000);
+    expect(setAndSaved).toBe(refused);
   }, LONG);
 
   it("a save that gets no answer is known by reading the event again: whole when the server wrote it, untouched when it did not, and the same save sent again is refused, never made twice", async () => {

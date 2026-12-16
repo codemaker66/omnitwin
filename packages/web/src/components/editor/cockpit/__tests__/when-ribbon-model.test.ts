@@ -11,9 +11,11 @@ import {
   dropRibbonDrag,
   moveRibbonDrag,
   moveRibbonHandle,
+  planRibbonPhases,
   resolveTurnaroundGuideline,
   ribbonBookingTitle,
   ribbonPhaseWrites,
+  ribbonStampedMarkers,
   typedRibbonDrag,
   type RibbonHandle,
   type RibbonHandles,
@@ -997,6 +999,66 @@ describe("phase handles (goal 19 S6)", () => {
         ["s-shown", "setup"],
         ["p-arrival", "arrival"],
       ]);
+    });
+
+    describe("Doors is stored only at a time a person set", () => {
+      // The defaults on this hire: Doors 10:00, an hour after the start, and Live 10:30.
+      const UNTIMED_ARRIVAL: RibbonPhaseInput = { ...ARRIVAL_PHASE, startsAt: null, endsAt: null };
+      const liveTo = (phases: readonly RibbonPhaseInput[], clock: string, slot = HIRE): RibbonHandles =>
+        moveRibbonHandle(deriveRibbonHandles(slot, phases), "live", at(clock));
+
+      it.each([
+        ["an untimed arrival: the default an hour after the start", [UNTIMED_ARRIVAL], "10:15", "10:00"],
+        ["no arrival phase at all: the same default", [], "10:15", "10:00"],
+        ["only a Setup saved: the Setup's end", [SETUP_PHASE], "10:45", "10:30"],
+        ["an arrival saved from before the booking's start: its start cut to the booking's", [phaseInput("p-arrival", "arrival", "Arrival", at("08:30"), at("10:00"))], "09:45", "09:00"],
+        ["an untimed arrival, Live put onto Doors: no length, still a start", [UNTIMED_ARRIVAL], "09:00", "10:00"],
+      ] as const)("moving Live alone where Doors is only drawn plans nothing and names Doors as drawn: %s", (_name, phases, live, doors) => {
+        const next = liveTo(phases, live);
+        expect(next.liveMs).not.toBe(deriveRibbonHandles(HIRE, phases).liveMs);
+        expect(ribbonPhaseWrites(next, phases, HIRE)).toEqual([]);
+        expect(planRibbonPhases(next, phases, HIRE)).toEqual({ writes: [], doorsUnset: at(doors) });
+      });
+
+      it("where the arrival is saved starting at Doors, Live alone writes it from that start", () => {
+        expect(planRibbonPhases(liveTo([ARRIVAL_PHASE], "11:00"), [ARRIVAL_PHASE], HIRE)).toEqual({
+          writes: [{ op: "update", phaseId: "p-arrival", templateKey: "arrival", name: "Arrival", startsAt: iso(at("10:30")), durationMinutes: 30 }],
+          doorsUnset: null,
+        });
+      });
+
+      it("with Doors set at the time shown, Live alone writes one arrival from Doors as shown to the Live asked for, and no Setup", () => {
+        const set = { doorsSet: true } as const;
+        expect(planRibbonPhases(liveTo([UNTIMED_ARRIVAL], "10:15"), [UNTIMED_ARRIVAL], HIRE, [], set)).toEqual({
+          writes: [{ op: "update", phaseId: "p-arrival", templateKey: "arrival", name: "Arrival", startsAt: iso(at("10:00")), durationMinutes: 15 }],
+          doorsUnset: null,
+        });
+        expect(planRibbonPhases(liveTo([], "10:15"), [], HIRE, [], set).writes).toEqual([
+          { op: "create", phaseId: null, templateKey: "arrival", name: "Arrival", startsAt: iso(at("10:00")), durationMinutes: 15 },
+        ]);
+        expect(planRibbonPhases(liveTo([SETUP_PHASE], "10:45"), [SETUP_PHASE], HIRE, [], set).writes).toEqual([
+          { op: "create", phaseId: null, templateKey: "arrival", name: "Arrival", startsAt: iso(at("10:30")), durationMinutes: 15 },
+        ]);
+      });
+
+      it("a Doors move sets Doors: its save goes, and writes the arrival from where Doors was put", () => {
+        const next = moveRibbonHandle(deriveRibbonHandles(HIRE, [UNTIMED_ARRIVAL]), "doors", at("09:45"));
+        const plan = planRibbonPhases(next, [UNTIMED_ARRIVAL], HIRE);
+        expect(plan.doorsUnset).toBeNull();
+        expect(plan.writes.map((write) => [write.op, write.templateKey, write.startsAt])).toEqual([
+          ["update", "arrival", iso(at("09:45"))],
+          ["create", "setup", iso(at("09:00"))],
+        ]);
+      });
+
+      it("a save names only Live as stored where nobody moved it: a first Doors move stores Live as drawn; Doors set by the line is not named", () => {
+        const doorsMoved = moveRibbonHandle(deriveRibbonHandles(HIRE, [UNTIMED_ARRIVAL]), "doors", at("09:45"));
+        const firstDoors = planRibbonPhases(doorsMoved, [UNTIMED_ARRIVAL], HIRE).writes;
+        expect(ribbonStampedMarkers(doorsMoved, [UNTIMED_ARRIVAL], HIRE, firstDoors)).toEqual([{ marker: "live", ms: at("10:30") }]);
+        const liveAsked = liveTo([UNTIMED_ARRIVAL], "10:15");
+        const withDoorsSet = planRibbonPhases(liveAsked, [UNTIMED_ARRIVAL], HIRE, [], { doorsSet: true }).writes;
+        expect(ribbonStampedMarkers(liveAsked, [UNTIMED_ARRIVAL], HIRE, withDoorsSet)).toEqual([]);
+      });
     });
 
     it("phase names a client may read carry none of the office's words", () => {
