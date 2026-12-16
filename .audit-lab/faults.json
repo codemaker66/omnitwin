@@ -1,221 +1,86 @@
 {
-  "setup-end-read-as-doors": {
-    "what": "the end of the room's Setup inside the hire is read as the doors when no arrival starts there, as before the change",
+  "round-side-never-met": {
+    "what": "the tape meets a round piece only on its top, never on the side its model draws (a cloth's skirt)",
     "edits": [
       {
-        "file": "packages/types/src/sheet-brief.ts",
-        "from": "  if (doorsMs === null) return null;\n\n  let setupMs = startMs;",
-        "to": "  for (const phase of roomPhases) {\n    const end = \"endsAt\" in phase && typeof phase.endsAt === \"string\" ? instantMs(phase.endsAt) : null;\n    if (doorsMs === null && isRoomSetupPhase(phase) && inHire(end)) doorsMs = end;\n  }\n  if (doorsMs === null) return null;\n\n  let setupMs = startMs;"
+        "file": "packages/web/src/lib/measure-pick.ts",
+        "from": "      if (t >= 0 && y >= from && y <= top && (best === null || t < best)) best = t;",
+        "to": "      if (t >= 0 && y >= top + 1 && y <= top && (best === null || t < best)) best = t;"
       }
     ]
   },
-  "arrival-before-the-hire-taken-as-doors": {
-    "what": "an arrival up to a day before the booking starts is taken as its doors",
+  "round-box-met-whole": {
+    "what": "the tape meets a round piece's pick box wherever it is hit, its corners included",
     "edits": [
       {
-        "file": "packages/types/src/sheet-brief.ts",
-        "from": "ms >= startMs && ms < endMs",
-        "to": "ms >= startMs - HIRE_LEAD_MS && ms < endMs"
+        "file": "packages/web/src/lib/measure-pick.ts",
+        "from": "  if (typeof drawnFrom !== \"number\" || !(object instanceof Mesh)) return here;",
+        "to": "  if (typeof drawnFrom !== \"string\" || !(object instanceof Mesh)) return here;"
       }
     ]
   },
-  "doors-at-the-hire-end-taken": {
-    "what": "an arrival at the very minute the booking ends is taken as inside it",
+  "measure-passes-no-ray": {
+    "what": "Measure gives the tape only its hits, not its ray, so a round piece's box side counts as drawn",
     "edits": [
       {
-        "file": "packages/types/src/sheet-brief.ts",
-        "from": "ms >= startMs && ms < endMs",
-        "to": "ms >= startMs && ms <= endMs"
+        "file": "packages/web/src/components/MeasurementTool.tsx",
+        "from": "    const point = measuredPoint(raycaster.intersectObjects(scene.children, true), raycaster.ray);",
+        "to": "    const point = measuredPoint(raycaster.intersectObjects(scene.children, true));"
       }
     ]
   },
-  "setup-window-opened-two-days-before": {
-    "what": "a phase up to two days before the hire opens its setup window, not only one within the day before",
+  "bare-round-drawn-to-the-floor": {
+    "what": "the bare 6 ft round is taken as drawn down its side to the floor, its legs as a solid side",
     "edits": [
       {
-        "file": "packages/types/src/sheet-brief.ts",
-        "from": "at >= startMs - HIRE_LEAD_MS) setupMs = at;",
-        "to": "at >= startMs - 2 * HIRE_LEAD_MS) setupMs = at;"
+        "file": "packages/web/src/components/meshes/crafted/crafted-slugs.ts",
+        "from": "  \"round-table-6ft\": 0.97,",
+        "to": "  \"round-table-6ft\": 0,"
       }
     ]
   },
-  "arrival-found-by-name-only": {
-    "what": "the arrival is found by its name alone, so a renamed arrival is missed and another kind of phase named Arrival is taken",
+  "ask-hint-in-faint-ink": {
+    "what": "the 2D Ask sentence is set in the page's faint ink, 3.1:1 on its paper",
     "edits": [
       {
-        "file": "packages/types/src/sheet-brief.ts",
-        "from": "const isArrival = (phase: PhaseKind): boolean => phase.templateKey === \"arrival\" || (isKeyless(phase) && isNamed(phase, \"arrival\"));",
-        "to": "const isArrival = (phase: PhaseKind): boolean => isNamed(phase, \"arrival\");"
+        "file": "packages/web/src/pages/BlueprintPage.tsx",
+        "from": "          <span id={askHintId} style={{ color: INK, fontSize: 12 }}>{NOT_RECORDED_ASK_HINT}</span>",
+        "to": "          <span id={askHintId} style={{ color: INK_FAINT, fontSize: 12 }}>{NOT_RECORDED_ASK_HINT}</span>"
       }
     ]
   },
-  "latest-arrival-taken-as-doors": {
-    "what": "of two arrivals inside the hire, the later one is taken as the doors",
+  "hall-bay-raycasts-swapped": {
+    "what": "the hall's meshes take the bay-clearing raycast for the wrong materials",
     "edits": [
       {
-        "file": "packages/types/src/sheet-brief.ts",
-        "from": "(doorsMs === null || at < doorsMs)) doorsMs = at;",
-        "to": "(doorsMs === null || at > doorsMs)) doorsMs = at;"
+        "file": "packages/web/src/components/grand-hall/hall-cut-raycast.ts",
+        "from": "  return (key) => (sectionMaskClearsBays(key) ? clearing : keeping);",
+        "to": "  return (key) => (sectionMaskClearsBays(key) ? keeping : clearing);"
       }
     ]
   },
-  "setup-matched-whatever-its-key": {
-    "what": "any phase named Setup counts as the room's Setup, whatever kind the office gave it, so the Diary opens it with the hire",
+  "hall-raycast-reads-the-cuts-once": {
+    "what": "the hall's raycast keeps the cuts it was made with, not the frame's",
     "edits": [
       {
-        "file": "packages/types/src/sheet-brief.ts",
-        "from": "  return isKeyless(phase) && isNamed(phase, \"setup\");",
-        "to": "  return isNamed(phase, \"setup\");"
+        "file": "packages/web/src/components/grand-hall/hall-cut-raycast.ts",
+        "from": "  const clearing = underTheCuts(true);",
+        "to": "  const first = cuts();\n  const clearing = underTheCuts(true);"
+      },
+      {
+        "file": "packages/web/src/components/grand-hall/hall-cut-raycast.ts",
+        "from": "    raycastUnderTheCuts(this, raycaster, intersects, cuts(), clearsBays);",
+        "to": "    raycastUnderTheCuts(this, raycaster, intersects, first, clearsBays);"
       }
     ]
   },
-  "phases-read-from-every-room": {
-    "what": "the sheet reads the event's phases in every room, so another room's doors become this room's",
+  "hall-wall-meshes-keep-three-raycast": {
+    "what": "the modelled hall's wall meshes keep three's own raycast, which meets faces above the cut",
     "edits": [
       {
-        "file": "packages/api/src/services/hallkeeper-sheet-v2-data.ts",
-        "from": "      inArray(eventPhases.eventId, eventIds),\n      eq(eventPhases.spaceId, config.spaceId),\n      isNotNull(eventPhases.startsAt),",
-        "to": "      inArray(eventPhases.eventId, eventIds),\n      isNotNull(eventPhases.startsAt),"
-      }
-    ]
-  },
-  "roomless-arrival-read-as-this-rooms": {
-    "what": "a timed phase in no room is read as a phase of the sheet's room, so an arrival in no room gives it doors",
-    "edits": [
-      {
-        "file": "packages/api/src/services/hallkeeper-sheet-v2-data.ts",
-        "from": "      eq(eventPhases.spaceId, config.spaceId),\n      isNotNull(eventPhases.startsAt),",
-        "to": "      sql`(${eventPhases.spaceId} = ${config.spaceId} or ${eventPhases.spaceId} is null)`,\n      isNotNull(eventPhases.startsAt),"
-      }
-    ]
-  },
-  "doors-taken-from-another-linked-event": {
-    "what": "a booking takes the doors of any event linked to the same layout, not only its own event's",
-    "edits": [
-      {
-        "file": "packages/api/src/services/hallkeeper-sheet-v2-data.ts",
-        "from": "      .filter((phase) => phase.eventId === booking.eventId && Number.isFinite(phase.startsAt.getTime()))",
-        "to": "      .filter((phase) => Number.isFinite(phase.startsAt.getTime()))"
-      }
-    ]
-  },
-  "changeover-rule-opens-setup-before-the-doors": {
-    "what": "with doors saved, the setup start is still the changeover time before guests come in, not the hire's start",
-    "edits": [
-      {
-        "file": "packages/api/src/services/hallkeeper-sheet-v2-data.ts",
-        "from": "    if (doors !== null) return doorsTiming(doors);",
-        "to": "    if (doors !== null) return deriveSheetTiming(new Date(doors.guestsIn), null, turnaroundMinutes);"
-      }
-    ]
-  },
-  "phase-search-stops-at-the-hire-start": {
-    "what": "the sheet reads phases only up to the booking's start, as before, so doors inside the hire are never seen",
-    "edits": [
-      {
-        "file": "packages/api/src/services/hallkeeper-sheet-v2-data.ts",
-        "from": "      lt(eventPhases.startsAt, booking.endsAt),",
-        "to": "      sql`${eventPhases.startsAt} <= ${booking.startsAt}`,"
-      }
-    ]
-  },
-  "phases-shift-by-the-start-edge": {
-    "what": "a booking's phases move by however far its start moves, even when its end stays, so a change of length moves the doors",
-    "edits": [
-      {
-        "file": "packages/api/src/services/event-binding.ts",
-        "from": "  const move = bookingMove(from, to, timeZone);",
-        "to": "  const move = to.startsAt.getTime() - from.startsAt.getTime();"
-      }
-    ]
-  },
-  "move-read-off-the-venue-clock": {
-    "what": "whether a booking moved whole is read in instants, not on the venue's clock, so a move through the night the clocks change counts as a change of length",
-    "edits": [
-      {
-        "file": "packages/api/src/services/event-binding.ts",
-        "from": "  const move = bookingMove(from, to, timeZone);",
-        "to": "  const move = bookingMove(from, to, \"UTC\");"
-      }
-    ]
-  },
-  "setup-shifted-not-reopened": {
-    "what": "the room's Setup that began at the booking's start is moved like any phase, so after a change of the start it no longer opens with the hire",
-    "edits": [
-      {
-        "file": "packages/api/src/services/event-binding.ts",
-        "from": "  if (hireSetup && newStartMs !== startMs && newStartMs <= endMs) {",
-        "to": "  if (hireSetup && newStartMs !== startMs && newStartMs <= endMs && phase.durationMinutes < 0) {"
-      }
-    ]
-  },
-  "setup-reopened-past-its-end": {
-    "what": "the room's Setup takes a new start even past its end, so it is left with a negative length",
-    "edits": [
-      {
-        "file": "packages/api/src/services/event-binding.ts",
-        "from": "  if (hireSetup && newStartMs !== startMs && newStartMs <= endMs) {",
-        "to": "  if (hireSetup && newStartMs !== startMs) {"
-      }
-    ]
-  },
-  "any-phase-at-the-start-reopened": {
-    "what": "every phase that began at the booking's start takes a new start, an arrival and a phase the office keyed otherwise among them",
-    "edits": [
-      {
-        "file": "packages/api/src/services/event-binding.ts",
-        "from": "  const hireSetup = isRoomSetupPhase(phase) && phase.startsAt.getTime() === from.startsAt.getTime();",
-        "to": "  const hireSetup = phase.startsAt.getTime() === from.startsAt.getTime();"
-      }
-    ]
-  },
-  "short-setup-left-behind": {
-    "what": "the hire's Setup of an hour or less no longer opens with the hire, so a later start leaves it before the hire and an earlier one leaves it short",
-    "edits": [
-      {
-        "file": "packages/api/src/services/event-binding.ts",
-        "from": "  const hireSetup = isRoomSetupPhase(phase) && phase.startsAt.getTime() === from.startsAt.getTime();",
-        "to": "  const hireSetup = isRoomSetupPhase(phase) && phase.durationMinutes > 60 && phase.startsAt.getTime() === from.startsAt.getTime();"
-      }
-    ]
-  },
-  "phases-left-in-the-old-room": {
-    "what": "a phase whose times stay is not written, so a change of room and length together leaves it in the old room",
-    "edits": [
-      {
-        "file": "packages/api/src/services/event-binding.ts",
-        "from": "      && move.to.spaceId === move.from.spaceId) continue;",
-        "to": ") continue;"
-      }
-    ]
-  },
-  "decision-shifts-by-the-start-edge": {
-    "what": "a prepared decision moves the phases by however far the start moves, not where the Diary puts them",
-    "edits": [
-      {
-        "file": "packages/api/src/services/decisions.ts",
-        "from": "  const next = carriedPhaseAfter({ templateKey: phase.templateKey ?? null, name: phase.name, startsAt: phase.startsAt, durationMinutes }, booking, to, world.timeZone);",
-        "to": "  const next = { startsAt: new Date(phase.startsAt.getTime() + to.startsAt.getTime() - booking.startsAt.getTime()), durationMinutes };"
-      }
-    ]
-  },
-  "proposal-move-given-the-old-end": {
-    "what": "a window proposal tells the phase move the hold's old end, so a proposal moved whole moves the phases as a change of length",
-    "edits": [
-      {
-        "file": "packages/api/src/services/window-proposals.ts",
-        "from": "          to: { spaceId: space.id, startsAt, endsAt },",
-        "to": "          to: { spaceId: space.id, startsAt, endsAt: lockedHold.endsAt },"
-      }
-    ]
-  },
-  "diary-move-given-the-old-end": {
-    "what": "the Diary tells the phase move the booking's old end, so a booking moved whole moves its phases as a change of length",
-    "edits": [
-      {
-        "file": "packages/api/src/services/booking-mutations.ts",
-        "from": "      to: { spaceId: updated.spaceId, startsAt: updated.startsAt, endsAt: updated.endsAt },",
-        "to": "      to: { spaceId: updated.spaceId, startsAt: updated.startsAt, endsAt: row.endsAt },"
+        "file": "packages/web/src/components/grand-hall/GrandHallModel.tsx",
+        "from": "name={`grand-hall-walls-${key}`} geometry={part} material={material} frustumCulled={false} receiveShadow={sun !== null} raycast={hallRaycast(key)} />",
+        "to": "name={`grand-hall-walls-${key}`} geometry={part} material={material} frustumCulled={false} receiveShadow={sun !== null} />"
       }
     ]
   }
