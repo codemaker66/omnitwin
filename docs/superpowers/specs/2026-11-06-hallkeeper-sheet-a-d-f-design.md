@@ -238,21 +238,15 @@ before the booking (the Day Board's setup start) or the booking start less the r
 day's Grand Hall breakfast (Setup phase 07:00, doors 08:00) printed "Room ready 07:00".
 
 - **One rule, `sheetTimes()` in `@omnitwin/types`,** read by the PDF, the phone card, the print line and the Day
-  Board's line (through the API's summary). Setup from is `timing.setupBy`; guests in is `timing.eventStart` (see
-  the next point); Ready by is the planner's typed final-touches time when given, else guests in. The frozen
+  Board's line (through the API's summary). Setup from is `timing.setupBy`; guests in is `timing.eventStart`, the
+  booking's start; Ready by is the planner's typed final-touches time when given, else guests in. The frozen
   snapshot keeps its shape: `setupBy` keeps its historical name, documented at its definition as the window's start,
   so approved sheets print the new times from fields they already hold.
-- **Guests in was built as the booking's start**, as the Day Board (doors) and the Diary ("Doors in") read it, which
-  is what the chosen option named; the planner's When ribbon read a booking the other way (the hire window, opening
-  with a Setup phase inside it), left for its own ruling. **The owner ruled on 5 December 2026** that a booking's
-  start is the start of the hire window, set-up included, and that the sheet takes Guests in and Ready by from the
-  doors phase (`docs/engineering/decisions.md`). So Guests in is now the start of the event's arrival phase in the
-  room when it lies inside the booking (`hireDoors`), and Setup from then opens at the hire's start, or at an earlier
-  phase of the event in the room within the day before it. Without such a phase Guests in is still the booking's
-  start; the end of a Setup phase is never read as the doors. On 16 December 2026 the ribbon could not save the
-  arrival of an event the product made (the event already holds an untimed one, and the ribbon asked to create a
-  second), so a booking whose markers were moved there still read its start as guests in; the Day Board's doors and
-  the Diary's "Doors in" read the booking's start.
+- **Guests in is the booking's start**, as the Day Board (doors) and the Diary ("Doors in") read it, which is what
+  Blake's option named. The planner's When ribbon reads a booking the other way (the hire window, opening with a
+  Setup phase inside it); that disagreement is older than this fix, is shared by the Day Board and the Diary, and is
+  left for its own ruling. For a booking whose inner handles were dragged on the ribbon, every surface still reads
+  the setup start as guests in.
 - **The header has five facts:** Setup from (with "60 min to set the room"), Ready by ("when guests come in", or "15
   min before guests come in"), Guests in (day and zone), Guests, Room. Widths start at 108, 126, 96 and 74 pt, the
   room the rest (a time's numeral is 79 pt), with 8 pt either side of each rule. No one set of widths holds on one

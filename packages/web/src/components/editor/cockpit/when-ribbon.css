@@ -236,15 +236,10 @@
 
 /* --- foot ----------------------------------------------------------------- */
 
-/* The ribbon clips what runs past its edge, so the foot wraps instead: the
-   questions and the sentence come first and are never cut, and the
-   disclosure, the legend and the price give way, onto the next line or
-   shortened. */
 .when-ribbon__foot {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  gap: 4px 12px;
+  gap: 12px;
   min-height: 16px;
   min-width: 0;
 }
@@ -260,12 +255,10 @@
 .when-ribbon__confirm,
 .when-ribbon__notice {
   display: inline-flex;
-  flex-wrap: wrap;
   align-items: center;
-  gap: 4px 8px;
-  max-width: 100%;
-  min-width: 0;
+  gap: 8px;
   font-size: 0.7rem;
+  white-space: nowrap;
 }
 
 .when-ribbon__confirm { color: var(--house-text-1, #f4efe6); }
@@ -286,7 +279,6 @@
   border: 1px solid rgba(246, 241, 232, 0.22);
   border-radius: 5px;
   padding: 2px 9px;
-  white-space: nowrap;
   cursor: pointer;
 }
 
@@ -376,9 +368,6 @@
   font-size: 0.6875rem;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
   color: rgba(244, 239, 230, 0.8);
 }
 .when-ribbon__price { color: var(--house-accent-copper, #c98a5b); }
