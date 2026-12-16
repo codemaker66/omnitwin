@@ -394,6 +394,36 @@ describe("a table taken away and put back with Undo while a colleague is moving 
     });
   }
 
+  it("stands once, where the colleague left it, when the person puts it back with Undo after taking in their own stored removal", async () => {
+    const server = new StandInServer();
+    const here = await open(server, ["gateway-after-commit"]);
+    const page = colleaguePage;
+    if (page === null) throw new Error("the colleague's page did not load");
+    const there = new Planner(page, THERE, server);
+    colleague = there;
+    there.open();
+    await until(startMs, 500);
+    const token = there.state.beginHistoryGesture();
+    if (token === null) throw new Error("the colleague took hold of the table");
+    there.state.updateObject(SECOND, { positionZ: 3 });
+    // The person takes the table away; that save (1.1 s) is stored, a gateway loses its answer, and the live room gives
+    // the person's page the stored copy. Then they put the table back with Undo.
+    await until(startMs, 700);
+    here.takeAway(SECOND);
+    await until(startMs, 1_400);
+    expect({ revision: here.state.configRevision, onScreen: here.piecesAt(2) }).toEqual({ revision: server.revision, onScreen: [] });
+    here.state.undo();
+    expect(here.piecesAt(2)).toHaveLength(1);
+    await until(startMs, 1_500);
+    there.state.updateObject(SECOND, { positionZ: 5 });
+    await until(startMs, 3_000);
+    there.state.endHistoryGesture(token);
+    await until(startMs, 45_000);
+    expect(depthsAt(server, 2)).toEqual([5]);
+    expectSettled(here, server);
+    expectSettled(there, server);
+  });
+
   it("leaves the table to the colleague when the person drags another one on the page, which rebuilds every piece", async () => {
     const server = new StandInServer();
     // The person's removal takes long to reach the store: the colleague's save gets there first.
@@ -740,6 +770,21 @@ describe("what a person put back after a save stored unheard", () => {
     await until(startMs, 30_000);
     expect(server.storedAt(2)).toHaveLength(0);
     expect(depthsAt(server, 3)).toEqual([2]);
+    expectSettled(here, server);
+  });
+
+  it("puts back with Undo a table whose taking away was stored unheard, after the page has taken in the stored copy", async () => {
+    const server = new StandInServer();
+    const here = await open(server, ["gateway-after-commit"]);
+    here.takeAway(SECOND);
+    // The save (3 s) is stored and a gateway loses its answer; the live room then gives the page the stored copy.
+    await until(startMs, 4_000);
+    expect(server.storedAt(2)).toEqual([]);
+    expect({ revision: here.state.configRevision, onScreen: here.piecesAt(2) }).toEqual({ revision: server.revision, onScreen: [] });
+    here.state.undo();
+    expect(here.piecesAt(2)).toHaveLength(1);
+    await until(startMs, 30_000);
+    expect(server.storedAt(2).map((row) => row.id)).toEqual([SECOND]);
     expectSettled(here, server);
   });
 
