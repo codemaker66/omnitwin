@@ -1,7 +1,7 @@
 # The hallkeeper sheet, redesigned: "the brief, then the room"
 
 18 October 2026. Blake chose direction A of three rendered directions
-(evidence: `D:/claude/hallkeeper-sheet-redesign-20261018/review/`, PDFs and
+(evidence: the `review/` folder kept outside the repository, PDFs and
 true-size pages; spike code in `spike/`). This document is what to build.
 
 ## Why

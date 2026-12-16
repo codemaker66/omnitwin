@@ -4,12 +4,12 @@ Date: 2026-09-07. Built-in image_gen edit mode; one call for this asset. Origina
 
 ## Provenance
 
-- Source: `E:/downloads/blueprints/south gallery.png`
+- Source: `south gallery.png`, from a local blueprints folder
 - Source SHA-256: `444C708FC8881BCF97C772029469353FFB4656477E71F1C698EB1950F8C2E1E5`
 - Selection: `packages/web/public/room-plans/cleaned/south-gallery.png`
 - Output: 1131 × 1391 PNG
 - Output SHA-256: `523B5598B96364A7751CDAB7D39D21F7431E6A566445487C1B0E746F785FD841`
-- Original generated output retained: `C:/Users/blake/.codex/generated_images/01a07bb3-3749-7b51-9816-2ba69baef8da/exec-43a0c7d0-0af4-4ed7-8ae6-a56ba4328282.png`
+- Original generated output retained: `exec-43a0c7d0-0af4-4ed7-8ae6-a56ba4328282.png` in Codex's local data folder
 
 ## Visual check and limitations
 

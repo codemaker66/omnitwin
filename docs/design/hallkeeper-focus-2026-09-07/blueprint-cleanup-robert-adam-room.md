@@ -4,12 +4,12 @@ Date: 2026-09-07. Built-in image_gen edit mode; one call for this asset. Origina
 
 ## Provenance
 
-- Source: `E:/downloads/blueprints/robert adam.png`
+- Source: `robert adam.png`, from a local blueprints folder
 - Source SHA-256: `EEC9A44415D8C842392E664419DF2088F132FD80B5CB5108F797BE65845F63F3`
 - Selection: `packages/web/public/room-plans/cleaned/robert-adam-room.png`
 - Output: 1254 × 1254 PNG
 - Output SHA-256: `981040FAC6156894DBDDF3AA16463DAEFE10583AB5A6FB8A4A22D5D81D4DC7F5`
-- Original generated output retained: `C:/Users/blake/.codex/generated_images/01a07bb3-3749-7b51-9816-2ba69baef8da/exec-62e49fd4-0080-4530-875b-f4a10acce52b.png`
+- Original generated output retained: `exec-62e49fd4-0080-4530-875b-f4a10acce52b.png` in Codex's local data folder
 
 ## Visual check and limitations
 

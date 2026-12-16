@@ -4,13 +4,13 @@ Date: 2026-09-07. Built-in image_gen edit mode; initial edit plus one targeted c
 
 ## Provenance
 
-- Source: `E:/downloads/blueprints/north gallary.png`
+- Source: `north gallary.png`, from a local blueprints folder
 - Source SHA-256: `3A0777EEE2FDDA048C30EA7E2995E2EAAC29AFC9314FB437C038D526701CE7EA`
 - No selected public derivative. The initial public copy was removed after review rejected its proportion drift.
 - Rejected first candidate: `docs/design/hallkeeper-focus-2026-09-07/rejected-assets/north-gallery-v1-rejected.png`
 - Output: 1019 × 1543 PNG
 - Output SHA-256: `69A9073F7E49D6BC42BD609C1E007CC87077B27A12CDB1176A1F079B28456662`
-- Original generated output retained: `C:/Users/blake/.codex/generated_images/01a07bb3-3749-7b51-9816-2ba69baef8da/exec-241d55a4-8a53-4baa-8311-5dbbade1656b.png`
+- Original generated output retained: `exec-241d55a4-8a53-4baa-8311-5dbbade1656b.png` in Codex's local data folder
 
 ## Visual check and limitations
 
@@ -25,7 +25,7 @@ Compared the viewed source and generated output. This is a cleaned reference ill
 ## Targeted correction and result
 
 - Correction output: `docs/design/hallkeeper-focus-2026-09-07/rejected-assets/north-gallery-v2-rejected.png`
-- Original output retained: `C:/Users/blake/.codex/generated_images/01a07bb3-3749-7b51-9816-2ba69baef8da/exec-dcfc7b71-dd5b-416c-9cb3-66fca308d8fd.png`
+- Original output retained: `exec-dcfc7b71-dd5b-416c-9cb3-66fca308d8fd.png` in Codex's local data folder
 - SHA-256: `9C37CD4D849C325748D98AE1949780ED2AA4D66F80492FFB6420D80AACB09A44`
 - Single-stroke wall styling is improved, the left-room identity and handed curve are retained, and chairs are removed. However, comparison with the original still shows a taller/slimmer outline. The correction does not satisfy the requested source-proportion preservation; it is also rejected and not copied into public assets.
 - Use the original source reference pending a faithful derivative. No measurement or current-layout guarantee follows from either candidate.

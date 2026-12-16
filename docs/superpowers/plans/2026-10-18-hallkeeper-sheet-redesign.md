@@ -8,7 +8,7 @@
 
 **Tech Stack:** TypeScript strict, pdfkit 0.18 (fontkit inside), qrcode 1.5.4, Zod, Vitest, fontTools (offline font cut only).
 
-**Spec:** `docs/superpowers/specs/2026-10-18-hallkeeper-sheet-redesign-design.md`. Spike (throwaway, reference only): `D:/claude/hallkeeper-sheet-redesign-20261018/spike/{kit,blocks,directions}.mts`.
+**Spec:** `docs/superpowers/specs/2026-10-18-hallkeeper-sheet-redesign-design.md`. Spike (throwaway, reference only, kept outside the repository): `spike/{kit,blocks,directions}.mts`.
 
 ## Global Constraints
 
@@ -35,7 +35,7 @@
 ### Task 1: Static House fonts and the face picker
 
 **Files:**
-- Create: `packages/api/scripts/build-sheet-fonts.py` (from `D:/claude/hallkeeper-sheet-redesign-20261018/scripts/build_sheet_fonts.py`, plus writing `coverage.json`)
+- Create: `packages/api/scripts/build-sheet-fonts.py` (from `build_sheet_fonts.py` in the task's local scripts folder, plus writing `coverage.json`)
 - Create: `packages/api/assets/fonts/{Newsreader-DisplayLight,Newsreader-Regular,Newsreader-Medium,Newsreader-Italic,Inter-Regular,Inter-Medium,Inter-SemiBold}.ttf`, `coverage.json`, `newsreader-OFL.txt`, `inter-OFL.txt` (copied from `packages/web/src/styles/fonts/licences/`), `provenance.json` (source file names and SHA-256 of inputs and outputs)
 - Create: `packages/api/src/services/sheet-pdf/fonts.ts`
 - Test: `packages/api/src/__tests__/sheet-pdf-fonts.test.ts`
@@ -133,7 +133,7 @@ Layout rules (exact): page 1 = header, facts, keep in view, two columns (day 54%
 - [ ] **Step 4:** Run `vitest run src/__tests__/hallkeeper-pdf-v2.test.ts`; expect FAIL.
 - [ ] **Step 5:** Implement the modules (port from the spike; no `any`; `Doc` is `PDFKit.PDFDocument`).
 - [ ] **Step 6:** Run `hallkeeper-pdf-v2.test.ts`, `sheet-pdf-privacy.test.ts`, `sheet-paper-check.test.ts`, `hallkeeper-sheet-v2.test.ts`, `hallkeeper-floor-plan.test.ts` one at a time; expect PASS. Run `pnpm --filter @omnitwin/api typecheck` and `pnpm --filter @omnitwin/api lint`.
-- [ ] **Step 7:** Render the four fixtures to `D:/claude/hallkeeper-sheet-redesign-20261018/final/`, rasterise at 96 and 192 dpi plus greyscale, inspect every page; fix and repeat until clean.
+- [ ] **Step 7:** Render the four fixtures to the task's local `final/` folder, rasterise at 96 and 192 dpi plus greyscale, inspect every page; fix and repeat until clean.
 - [ ] **Step 8:** Commit.
 
 ### Task 6: Records, review and shipping
