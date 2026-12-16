@@ -1,15 +1,12 @@
 #!/usr/bin/env bash
-# Scenes: what a person should get when two people work on one event over a bad connection, on this ribbon and on the
-# one before it; what is left of an option that is called off, on PostgreSQL; and seven rules of a real browser.
+# Two changes to the planner's live client joined: reads asked only when the server holds something new, and a piece's
+# own identity. The typecheck, the web package's own lint, the live room's and the editor store's suites, and the
+# generated sessions of two people while answers are lost. Every step exits 0.
 set -u
 . .audit-lab/lib.sh
-. .audit-lab/steps.sh
-
-lab_note "each scene asks for what a person should get: a failing scene is a finding, not a broken step"
-scenes scenes-on-this-ribbon
-scenes scenes-on-the-ribbon-before before
-lab_note "the route and the Diary on PostgreSQL: an option called off after its Doors were set"
-route_case called-off-option-on-postgres
-lab_note "a real browser: where keys go when a focused button goes or is disabled, what a read-only field takes, and how a drag ends"
-lab_step install-a-browser - . timeout -k 15 420 pnpm --filter @omnitwin/web exec playwright install --with-deps chromium
-lab_step page-keys - packages/web timeout -k 15 120 node ../../.audit-lab/probes/page-keys.mjs
+L=src/lib/layout-live/__tests__
+lab_step web-typecheck - . pnpm --filter @omnitwin/web typecheck
+lab_step web-lint-as-ci - . pnpm --filter @omnitwin/web lint
+lab_step live-room-suites - packages/web npx vitest run src/lib/layout-live src/stores/__tests__/editor-store-live.test.ts
+lab_step editor-store-suites - packages/web npx vitest run src/stores/__tests__/editor-store src/__tests__/editor-store.test.ts
+lab_step sessions-on-the-two-together - packages/web env LAB_VARIANT=both-together LAB_SESSIONS=300 timeout 1500 npx vitest run $L/piece-identity-sessions.test.ts
