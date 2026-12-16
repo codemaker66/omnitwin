@@ -24,7 +24,7 @@ proto._onRequestPaused = function (info, event) {
   const waiting = this.t876Told?.get(key); if (waiting) { this.t876Told.delete(key); told.call(this, ...waiting); }
 };
 for (const [name, warm] of [["master's check", warmOld], ['fixed check', warmNew]]) {
-  const seen = {}; turned = 0;
+  globalThis.T876_NO_WORKER = warm === warmOld; const seen = {}; turned = 0;
   for (let i = 0; i < 60; i += 1) {
     const stands = await pair('its own origin', true);
     let outcome = 'missed';

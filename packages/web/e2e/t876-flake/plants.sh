@@ -13,3 +13,5 @@ plant answer-from-elsewhere 'context.on("response", (response) => { noteUnlessAR
 plant no-proxy 'chromium.launch({ proxy: { server: NOWHERE, bypass: `<-loopback>,${target.hostname}:${port}` } });' 'chromium.launch(); void port; void NOWHERE;'
 plant loopback-open 'bypass: `<-loopback>,${target.hostname}:${port}`' 'bypass: `<loopback>,${target.hostname}:${port}`'
 plant any-port 'bypass: `<-loopback>,${target.hostname}:${port}`' 'bypass: `<-loopback>,${target.hostname}`'
+plant order-swapped 'bypass: `<-loopback>,${target.hostname}:${port}`' 'bypass: `${target.hostname}:${port},<-loopback>`'
+plant server-left-out 'bypass: `<-loopback>,${target.hostname}:${port}`' 'bypass: "<-loopback>"'

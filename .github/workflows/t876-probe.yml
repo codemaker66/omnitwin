@@ -51,6 +51,16 @@ jobs:
           lscpu | grep -E 'Model name|^CPU\(s\)|BogoMIPS' || true
           free -m
 
+      - name: Lint and types of the two files as they will be
+        if: matrix.sample == 1
+        continue-on-error: true
+        working-directory: packages/web
+        run: |
+          pnpm exec eslint e2e/support/warm-the-server.ts e2e/warm-the-server.spec.ts && echo "LINT clean" || echo "LINT faults"
+          pnpm exec tsc -p e2e --noEmit > types.txt 2>&1 || true
+          echo "TYPES lines naming the two files: $(grep -c 'warm-the-server' types.txt || true); lines in all: $(grep -c 'error TS' types.txt || true)"
+          grep 'warm-the-server' types.txt | head -10 || true
+
       - name: The warm-up against the real development server, three cold starts
         working-directory: packages/web
         env:

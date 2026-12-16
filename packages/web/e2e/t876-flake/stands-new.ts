@@ -85,7 +85,7 @@ function plannerPage(apiBase: string, goesRoundTheRoute: boolean): string {
     fetch(api + "/configurations", { method: "POST", body: "{}" }).catch(() => {});
     fetch("/own-file.json").catch(() => {});
     fetch("/write-through-the-site", { method: "POST", body: "x" }).catch(() => {});
-    ${goesRoundTheRoute ? ROUND_THE_ROUTE : ""}
+    ${goesRoundTheRoute ? (globalThis as unknown as { T876_NO_WORKER: boolean }).T876_NO_WORKER ? ROUND_THE_ROUTE.replace("new Worker(", "void (") : ROUND_THE_ROUTE : ""}
     try { new WebSocket(api.replace(/^http/, "ws") + "/socket"); } catch {}
     if (navigator.serviceWorker) navigator.serviceWorker.register(${JSON.stringify(WORKER)}).catch(() => {});
     const leave = () => {

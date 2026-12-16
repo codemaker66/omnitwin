@@ -35,7 +35,7 @@ const order = () => {
 for (const deal of [0, 200_000]) {
   globalThis.T876_DEAL = deal;
   for (const name of ['old', 'new']) {
-    const seen = {}; const n = 100;
+    globalThis.T876_NO_WORKER = name === 'old'; const seen = {}; const n = 100;
     for (let i = 0; i < n; i += 1) {
       kept = [];
       const stands = await forms[name].pair();
@@ -44,7 +44,7 @@ for (const deal of [0, 200_000]) {
       const k = `${order()}, ${outcome}, arrived: ${[...new Set(stands.api.seen)].sort().join(' + ') || 'nothing'}`; seen[k] = (seen[k] ?? 0) + 1;
       await stands.close();
     }
-    console.log(`RECORD ${new Date().toISOString().slice(11, 19)} ${deal} characters, ${name === 'old' ? "master's check" : 'fixed check'}: ${JSON.stringify(seen)}`);
+    console.log(`RECORD ${new Date().toISOString().slice(11, 19)} ${deal} characters, ${name === 'old' ? "master's check" : 'fixed check, with the worker'}: ${JSON.stringify(seen)}`);
   }
 }
 process.exit(0);
