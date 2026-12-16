@@ -42,13 +42,26 @@ describe("ToastContainer", () => {
     });
     expect(screen.getAllByRole("button", { name: /^Dismiss notification: /u }).map((button) => button.getAttribute("aria-label"))).toEqual([
       "Dismiss notification: Henderson wedding: the value £15,000 was not saved.",
-      "Dismiss notification: Merchants dinner: the next step \"Send the menus\" did not save. It is as it was.",
+      "Dismiss notification: Merchants dinner: the next step \"Send the menus\" did not save.",
     ]);
     pass(60_000);
     fireEvent.click(screen.getByRole("button", { name: "Dismiss notification: Henderson wedding: the value £15,000 was not saved." }));
     expect(screen.getAllByRole("alert").map((notice) => notice.textContent)).toEqual([
       "Merchants dinner: the next step \"Send the menus\" did not save. It is as it was.×",
     ]);
+  });
+
+  it("names a long notice's Dismiss in a few words, cut at a word with an ellipsis", () => {
+    render(<ToastContainer />);
+    const long = "Third deal: the next step \"Send the menus, the revised floor plan for the Grand Hall with the top table moved to "
+      + "the north wall, and the wine list\" due 9 Oct 2026 was not saved. It was changed elsewhere; open the deal to see what was saved.";
+    act(() => { useToastStore.getState().addToast(long, "error", { stay: true }); });
+    const name = screen.getByRole("button", { name: /^Dismiss notification: /u }).getAttribute("aria-label") ?? "";
+    const said = name.slice("Dismiss notification: ".length);
+    expect(said.length).toBeLessThanOrEqual(80);
+    expect(said.endsWith("…")).toBe(true);
+    expect(said.startsWith("Third deal: the next step \"Send the menus, the revised floor plan")).toBe(true);
+    expect(long.startsWith(said.slice(0, -1))).toBe(true);
   });
 
   it("has its live region on the page before any notification, so the first is announced", () => {

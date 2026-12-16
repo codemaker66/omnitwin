@@ -46,6 +46,29 @@ describe("a person's notices leave with them", () => {
     expect(notices()).toEqual([]);
   });
 
+  it("keeps them through an access check that fails for the same person, who finds them on their return", () => {
+    useAuthStore.getState().setUser(person("u1"));
+    useToastStore.getState().addToast(NOTICE, "error", { stay: true });
+    useAuthStore.getState().beginAccessCheck("", "identity-1");
+    useAuthStore.getState().failAccessCheck("The connection dropped.", false);
+    expect(notices()).toEqual([NOTICE]);
+    useAuthStore.getState().setUser(person("u1"));
+    expect(notices()).toEqual([NOTICE]);
+  });
+
+  it("leaves none when a different person is confirmed after a failed check, or the failed check ends in sign-out", () => {
+    useAuthStore.getState().setUser(person("u1"));
+    useToastStore.getState().addToast(NOTICE, "error", { stay: true });
+    useAuthStore.getState().failAccessCheck("The connection dropped.", false);
+    useAuthStore.getState().setUser(person("u2", "hallkeeper"));
+    expect(notices()).toEqual([]);
+
+    useToastStore.getState().addToast(NOTICE, "error", { stay: true });
+    useAuthStore.getState().failAccessCheck("The connection dropped.", false);
+    useAuthStore.getState().logout();
+    expect(notices()).toEqual([]);
+  });
+
   it("keeps them while the same person is confirmed again behind the page", () => {
     const signedIn = person("u1");
     useAuthStore.getState().setUser(signedIn);
