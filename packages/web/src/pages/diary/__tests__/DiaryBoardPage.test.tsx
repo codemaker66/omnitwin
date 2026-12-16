@@ -1672,6 +1672,33 @@ describe("DiaryBoardPage — Needs attention, venue-wide (roadmap N3)", () => {
     expect(await screen.findByText("Showing the 1 most urgent of 60.")).toBeDefined();
   });
 
+  it("opens a listed hold as the board holds it, so the person's own save still on its way is never met as a change made elsewhere", async () => {
+    const macleod = fixture().entries.find((entry) => entry.id === HOLD_ID);
+    if (macleod?.entryType !== "booking") throw new Error("fixture changed");
+    getCalendarMock.mockResolvedValue(withAttention([macleod]));
+    updateBookingAsSeenMock.mockReset()
+      .mockResolvedValueOnce(macleodSavedAs("MacLeod ceilidh"))
+      .mockResolvedValueOnce(macleodSavedAs("MacLeod ceilidh and supper"));
+    renderPage();
+    fireEvent.keyDown(await screen.findByRole("button", { name: /^MacLeod wedding — Provisional/u }), { key: "Enter" });
+    // The board's reads after the save are slow to land.
+    getCalendarMock.mockImplementation(() => new Promise<CalendarResponse>(() => undefined));
+    fireEvent.change(await screen.findByDisplayValue("MacLeod wedding"), { target: { value: "MacLeod ceilidh" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    expect(await screen.findByText("Saved MacLeod ceilidh.")).toBeDefined();
+
+    // Needs attention still lists what the read said; opened from there, the
+    // drawer has the booking as saved, and a change to it says so.
+    const panel = screen.getByRole("region", { name: "Needs attention" });
+    fireEvent.click(within(panel).getByRole("button", { name: /MacLeod wedding/u }));
+    const drawer = await screen.findByRole("dialog", { name: "Booking details" });
+    expect(within(drawer).queryByDisplayValue("MacLeod ceilidh")).not.toBeNull();
+    fireEvent.change(within(drawer).getByDisplayValue("MacLeod ceilidh"), { target: { value: "MacLeod ceilidh and supper" } });
+    fireEvent.click(within(drawer).getByRole("button", { name: "Save changes" }));
+    expect(await screen.findByText("Saved MacLeod ceilidh and supper.")).toBeDefined();
+    expect(updateBookingAsSeenMock.mock.calls[1]).toEqual([HOLD_ID, { title: "MacLeod ceilidh and supper", seen: { title: "MacLeod ceilidh" } }]);
+  });
+
   it("keeps an older server's range list, and says it covers only the range", async () => {
     getCalendarMock.mockResolvedValue({ ...fixture(), entries: [fixture().entries[0]] as CalendarEntry[] });
     renderPage();

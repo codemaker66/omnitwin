@@ -439,23 +439,26 @@ export function DiaryBoardPage(): ReactElement {
     [setSearchParams],
   );
 
-  const entries: readonly CalendarEntry[] = useMemo(() => {
-    const raw = data?.entries ?? [];
-    // A held write stands everywhere until its own read has settled, then on
-    // the range it was asked on alone: any other range's read is newer.
+  /** A booking as the board holds it: the person's own save from the drawer
+   *  and own move stand over a read of it until that read has settled. A
+   *  held write stands everywhere until its own read has settled, then on the
+   *  range it was asked on alone: any other range's read is newer. */
+  const heldCopy = useCallback((entry: CalendarBookingEntry): CalendarBookingEntry => {
     const standsHere = (held: object): boolean => {
       const since = readSinceRef.current.get(held);
       return since === undefined || since.rangeKey === rangeKey;
     };
-    const withOverrides = raw.map((entry) => {
-      if (entry.entryType !== "booking") return entry;
-      const saved = savedCopies.get(entry.id);
-      const held = saved === undefined || !standsHere(saved) ? entry : entryAsItStands(entry, saved);
-      const override = overrides.get(entry.id);
-      return override === undefined || !standsHere(override) ? held : { ...held, ...override };
-    });
+    const saved = savedCopies.get(entry.id);
+    const held = saved === undefined || !standsHere(saved) ? entry : entryAsItStands(entry, saved);
+    const override = overrides.get(entry.id);
+    return override === undefined || !standsHere(override) ? held : { ...held, ...override };
+  }, [overrides, rangeKey, readSinceCount, savedCopies]);
+
+  const entries: readonly CalendarEntry[] = useMemo(() => {
+    const raw = data?.entries ?? [];
+    const withOverrides = raw.map((entry) => (entry.entryType === "booking" ? heldCopy(entry) : entry));
     return filterBoardEntries(withOverrides, { showExited });
-  }, [data, overrides, rangeKey, readSinceCount, savedCopies, showExited]);
+  }, [data, heldCopy, showExited]);
 
   const bookingById = useMemo(() => {
     const map = new Map<string, CalendarBookingEntry>();
@@ -1146,9 +1149,15 @@ export function DiaryBoardPage(): ReactElement {
 
   // Stable identities, so the memoised overview skips page renders that do
   // not change what it shows (toasts, presence, refresh status, enquiries).
+  // The side lists (decisions due, next actions, contested dates) list the
+  // read's own copies: the drawer opens the booking as the board holds it, so
+  // the person's own save or move still on its way is never met as a change
+  // made elsewhere.
+  const asTheBoardHasIt = useRef((entry: CalendarBookingEntry): CalendarBookingEntry => entry);
+  useLayoutEffect(() => { asTheBoardHasIt.current = (entry) => bookingById.get(entry.id) ?? heldCopy(entry); });
   const openBookingFromOverview = useCallback(
     (entry: CalendarBookingEntry) => {
-      openDrawer({ kind: "edit", booking: entry });
+      openDrawer({ kind: "edit", booking: asTheBoardHasIt.current(entry) });
     },
     [openDrawer],
   );
