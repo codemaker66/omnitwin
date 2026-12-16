@@ -72,8 +72,8 @@ jobs:
           E2E_WARM_UP: "1"
         run: |
           : > gpu-files.txt
-          evict_gpu() { xargs -a gpu-files.txt python3 e2e/rm-probe/evict.py; }
-          resident() { if [ -s gpu-files.txt ]; then python3 e2e/rm-probe/resident.py gpu-files.txt "$1"; fi; }
+          evict_gpu() { xargs -a gpu-files.txt python3 e2e/rm-probe/evict.py || true; }
+          resident() { if [ -s gpu-files.txt ]; then python3 e2e/rm-probe/resident.py gpu-files.txt "$1" || true; fi; }
           drop_all() { sync; echo 3 | sudo tee /proc/sys/vm/drop_caches > /dev/null; }
           one() { # the arm's name
             rm -rf node_modules/.vite test-results
@@ -86,12 +86,14 @@ jobs:
             resident "$1 after"
             echo "ARM $1 $(date -u +%H:%M:%S) rc=$rc $(grep -a -o 'Warmed the development server[^;]*' it.txt | sed 's/Warmed the development server at http:..localhost:5173 before the first case/warmed/') | $(grep -a -m1 'RMPROBE ' it.txt)"
             if [ $rc -ne 0 ]; then grep -a -E 'Error|Timeout' it.txt | cut -c1-400 | head -6; fi
-            if [ "$2" = say ] || grep -a -q 'RMPROBE SLO[W]' it.txt; then grep -a -E 'RMPROBE-' it.txt | cut -c1-3500; python3 e2e/rm-probe/gpu-story.py watch.log it.txt; fi
+            if [ "$2" = say ] || grep -a -q 'RMPROBE SLO[W]' it.txt; then grep -a -E 'RMPROBE-' it.txt | cut -c1-3500; python3 e2e/rm-probe/gpu-story.py watch.log it.txt || true; fi
           }
           one first-time say
           one warm say
           xvfb-run --auto-servernum node --no-warnings e2e/rm-probe/gpu-files.mjs gpu-files.txt
-          drop_all; echo "reading the graphics files from disk:"; time xargs -a gpu-files.txt cat > /dev/null
+          grep -v mesa_shader_cache gpu-files.txt > kept.txt; mv kept.txt gpu-files.txt
+          drop_all; echo "reading the graphics files from disk:"; resident "check, emptied"; time { xargs -a gpu-files.txt cat > /dev/null || true; }
+          resident "check, just read"; evict_gpu; resident "check, these files evicted"
           end=$(( $(date +%s) + 1500 ))
           i=0
           while [ $(date +%s) -lt $end ]; do
@@ -100,7 +102,7 @@ jobs:
             drop_all; one all-evicted $say
             evict_gpu > /dev/null; one graphics-files-evicted $say
             drop_all; xvfb-run --auto-servernum node --no-warnings e2e/rm-probe/gl-launch.mjs 1 | grep -a 'GL SUMMARY' | cut -c1-120; one all-evicted-then-one-launch $say
-            drop_all; xargs -a gpu-files.txt cat > /dev/null; one all-evicted-then-files-read $say
+            drop_all; xargs -a gpu-files.txt cat > /dev/null || true; one all-evicted-then-files-read $say
             one warm $say
           done
           echo "ROUNDS $i"
@@ -124,6 +126,7 @@ jobs:
           fi
 
       - name: Where the page-load case's time goes, eight times
+        if: always()
         working-directory: packages/web
         env:
           E2E_WARM_UP: "1"
