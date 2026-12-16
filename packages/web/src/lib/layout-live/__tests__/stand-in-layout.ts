@@ -64,6 +64,9 @@ export interface Commit {
   readonly revision: number;
   readonly by: string;
   readonly heard: boolean;
+  /** When it was stored, and every row as it stored them. */
+  readonly atMs: number;
+  readonly rows: readonly PlacedObject[];
   readonly placed: readonly string[];
   readonly moved: readonly string[];
   readonly removed: readonly string[];
@@ -257,7 +260,7 @@ export class StandInServer {
     for (const row of rows) {
       if (placed.includes(row.id)) this.placedIn.set(row.id, { revision: this.revision, by: person, positionX: Number(row.positionX) });
     }
-    this.commits.push({ revision: this.revision, by: person, heard, placed, moved, removed });
+    this.commits.push({ revision: this.revision, by: person, heard, atMs: Date.now(), rows, placed, moved, removed });
     return this.revision;
   }
 
