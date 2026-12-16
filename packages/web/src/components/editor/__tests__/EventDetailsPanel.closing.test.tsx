@@ -152,6 +152,27 @@ describe("closing Event details with changes not saved (T-881)", () => {
     expect(question()).toBeTruthy();
   });
 
+  it("asks about a close pressed the moment that reason is shown, on however slow a machine", async () => {
+    patchMock.mockImplementationOnce(() => Promise.reject(new Error("The server could not save the details.")));
+    await openAndType();
+    pressClose();
+    // A machine so slow that React hands the turn back after each piece of its work: this clock
+    // leaps whenever it is read. Anything left for after the reason is shown then runs late.
+    let now = performance.now();
+    const clock = vi.spyOn(performance, "now").mockImplementation(() => { now += 6; return now; });
+    try {
+      answer("Save and close");
+      await waitFor(async () => {
+        while (within(footer()).queryByRole("alert") === null) await new Promise<void>((turn) => { setImmediate(turn); });
+        pressClose();
+      });
+    } finally {
+      clock.mockRestore();
+    }
+
+    expect(question().textContent).toContain("Save before closing?");
+  });
+
   it("closes and sends nothing when the changes are discarded, and the browser then has nothing to ask about", async () => {
     const { onClose, show } = await openAndType();
     pressClose();

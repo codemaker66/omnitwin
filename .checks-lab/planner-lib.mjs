@@ -93,10 +93,11 @@ export function serveBuild(root) {
 export const VENUE = { id: "qol-venue-trades", name: "Trades Hall", slug: "trades-hall-glasgow", address: "85 Glassford Street", logoUrl: null, brandColour: null };
 const room = (id, name, slug, widthM, lengthM, heightM) => ({
   id, venueId: VENUE.id, name, slug, widthM: String(widthM), lengthM: String(lengthM), heightM: String(heightM),
-  floorPlanOutline: [{ x: 0, y: 0 }, { x: widthM, y: 0 }, { x: widthM, y: lengthM }, { x: 0, y: lengthM }],
+  // Centred on the room's middle, as the seed stores it. The planner knows the recorded Grand Hall by this outline (T-773).
+  floorPlanOutline: [{ x: -widthM / 2, y: -lengthM / 2 }, { x: widthM / 2, y: -lengthM / 2 }, { x: widthM / 2, y: lengthM / 2 }, { x: -widthM / 2, y: lengthM / 2 }],
 });
-export const GRAND_HALL = room("qol-space-grand", "Grand Hall", "grand-hall", 21, 10.5, 7);
-export const SALOON = room("qol-space-saloon", "Saloon", "saloon", 12, 8, 6);
+export const GRAND_HALL = room("qol-space-grand", "Grand Hall", "grand-hall", 21.14, 10.59, 6.7);
+export const SALOON = room("qol-space-saloon", "Saloon", "saloon", 12, 7, 5.4);
 const SPACES = [GRAND_HALL, SALOON];
 
 // Canonical catalogue identities (packages/types/src/asset-catalogue.ts), as the house tour script uses them.

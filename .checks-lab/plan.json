@@ -22,6 +22,13 @@
      "workers": 4
     },
     {
+     "name": "repeat",
+     "tests": "closing.txt",
+     "workers": 4,
+     "times": 20,
+     "busy": 4
+    },
+    {
      "name": "eslint",
      "dir": "packages/web",
      "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/components/editor/EventDetailsPanel.tsx src/components/editor/EventDetailsCloseQuestion.tsx src/api/client.ts src/api/configurations.ts src/components/editor/__tests__/EventDetailsPanel.closing.test.tsx src/components/editor/__tests__/EventDetailsPanel.action-log.test.tsx src/components/editor/__tests__/EventDetailsPanel.remember.test.tsx"
@@ -86,6 +93,7 @@
      "remember-box-counted-with-nothing-to-write",
      "close-does-not-wait-for-the-save",
      "second-close-does-not-wait",
+     "settled-a-moment-late",
      "refused-save-closes-anyway",
      "words-typed-meanwhile-closed-over",
      "waiting-is-not-said",

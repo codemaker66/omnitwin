@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { ActivityIndicator, ActivityStatus } from "../shared/Activity.js";
 import { useEscapeToClose, useFocusTrap } from "../../lib/use-focus-trap.js";
 import type {
@@ -269,8 +269,10 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
 
   // The save that a close was waiting for has its answer. Refused: the sheet
   // stays, and says why. Landed: it closes, unless more was typed meanwhile,
-  // which is asked about like any other change.
-  useEffect(() => {
+  // which is asked about like any other change. Settled in the same step that
+  // shows the answer: settled a moment later, it would take away a question
+  // that a press in between had just asked.
+  useLayoutEffect(() => {
     if (closing !== "saving" || saving) return;
     setCloseAsked((asked) => (asked !== null && error === null && unsaved ? { ...asked, how: "asking" } : null));
     if (error === null && !unsaved) onClose();
