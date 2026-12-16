@@ -1,13 +1,18 @@
 #!/usr/bin/env bash
-# Three changes to the planner joined: a shared layout read only when it holds something new, a piece's own identity,
-# and unsaved work never let go of by itself. The typecheck, the lint, the live room's, the editor store's and the
-# planner chrome's suites, then eighteen hundred generated sessions of two people. Every step exits 0.
+# A save's answer lost on the way back, as a person meets it, on the live stack: the planner's save reaches the
+# server and is stored, the browser's own routing drops the answer, and the planner goes on. Six stories: alone and
+# left to itself; alone, then the next autosave; alone, then a reload at once; three tables, one moved and one taken
+# away since; beside a colleague who works on; the connection dropped with the answer, and back. Each reads what is
+# stored and what each screen shows at every step, and counts pieces standing twice. Each tells every step before
+# it is judged. Uses only what every version has (the stores the page serves, the database), so it runs on any tree.
 set -u
 . .audit-lab/lib.sh
-L=src/lib/layout-live/__tests__
-lab_step web-typecheck - . pnpm --filter @omnitwin/web typecheck
-lab_step web-lint-as-ci - . pnpm --filter @omnitwin/web lint
-lab_step live-room-suites - packages/web npx vitest run $L/live-client.test.ts $L/live-document.test.ts $L/piece-identity.test.ts $L/changed-over-colleague.test.ts src/stores/__tests__/editor-store-live.test.ts
-lab_step editor-store-suites - packages/web npx vitest run src/stores/__tests__/editor-store src/__tests__/editor-store.test.ts
-lab_step planner-chrome-suites - packages/web npx vitest run src/components/planner-chrome src/components/editor/__tests__
-lab_step sessions-on-the-three-together - packages/web env LAB_VARIANT=three-together LAB_SESSIONS=900 timeout 2000 npx vitest run $L/piece-identity-sessions.test.ts
+. .audit-lab/stack-steps.sh
+
+stack_up_or_stop
+
+lab_note "a lost answer, six stories (each judged on its own; one finding never stops the next)"
+lab_probe zz-lab-live-stack.ts packages/web/e2e/zz-lab-live-stack.ts
+lab_probe zz-lab-lost-answer.spec.ts packages/web/e2e/zz-lab-lost-answer.spec.ts
+lab_step lost-answer-stories - . bash .audit-lab/run-browsers.sh lost-answer-stories e2e/zz-lab-lost-answer.spec.ts
+notes_to_table lost-answer.txt "the stories wrote nothing to notes/lost-answer.txt: read logs/$LAB_CHAIN-lost-answer-stories.log"
