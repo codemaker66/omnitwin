@@ -1,306 +1,136 @@
 {
-  "limit-never-passes": {
-    "what": "a caller's limit is a thousand times longer: in practice a request waits for a connection without end again",
+  "round-box-counted-whole": {
+    "what": "a hit anywhere on a round piece's pick box counts again, its corners included",
     "edits": [
       {
-        "file": "packages/api/src/db/connection-wait.ts",
-        "from": "    if (callback === undefined) return connectPromised(limitMs, true, nobody);",
-        "to": "    if (callback === undefined) return connectPromised(limitMs * 1000, true, nobody);"
-      },
-      {
-        "file": "packages/api/src/db/connection-wait.ts",
-        "from": "    wait(limitMs, true, callback, nobody);",
-        "to": "    wait(limitMs * 1000, true, callback, nobody);"
+        "file": "packages/web/src/lib/measure-pick.ts",
+        "from": "  if (object.userData[ROUND_FOOTPRINT] !== true || !(object instanceof Mesh)) return true;",
+        "to": "  if (object.userData[ROUND_FOOTPRINT] !== \"never\" || !(object instanceof Mesh)) return true;"
       }
     ]
   },
-  "each-wait-takes-a-fresh-limit": {
-    "what": "a request's waits each take a person's whole wait afresh instead of what its budget leaves, so a request that waits several times outlives its socket",
+  "round-piece-proxy-unflagged": {
+    "what": "a round piece's pick box loses the flag that says it stands about a circle",
     "edits": [
       {
-        "file": "packages/api/src/db/connection-wait.ts",
-        "from": "    return wouldQueue() ? Math.min(own, budget.deadline - Date.now()) : own;",
-        "to": "    return own;"
+        "file": "packages/web/src/components/PlacedFurniture.tsx",
+        "from": "  return item.tableShape === \"round\" ? PICK_PROXY_FOR_AN_INSTANCED_ROUND_PIECE : PICK_PROXY_FOR_AN_INSTANCED_PIECE;",
+        "to": "  return item.tableShape === \"never\" ? PICK_PROXY_FOR_AN_INSTANCED_ROUND_PIECE : PICK_PROXY_FOR_AN_INSTANCED_PIECE;"
       }
     ]
   },
-  "spent-budget-still-queues": {
-    "what": "a request whose time for waiting has run out still joins the pool's queue, and can be lent a connection",
+  "every-pick-box-taken-round": {
+    "what": "every pick box is counted only over a circle, a trestle's and a chair's too",
     "edits": [
       {
-        "file": "packages/api/src/db/connection-wait.ts",
-        "from": "    if (limitMs <= 0) {",
-        "to": "    if (limitMs <= 0 && limitMs > 0) {"
+        "file": "packages/web/src/lib/measure-pick.ts",
+        "from": "  if (object.userData[ROUND_FOOTPRINT] !== true || !(object instanceof Mesh)) return true;",
+        "to": "  if (!(object instanceof Mesh)) return true;"
       }
     ]
   },
-  "late-connection-kept": {
-    "what": "the connection that comes for a refused caller is never given back, so the pool loses it",
+  "nameplate-unflagged": {
+    "what": "a piece's nameplate loses the flag that says it is no surface in the room",
     "edits": [
       {
-        "file": "packages/api/src/db/connection-wait.ts",
-        "from": "          client.release();\n          settle();",
-        "to": "          settle();"
-      }
-    ]
-  },
-  "refused-caller-answered-again": {
-    "what": "the connection that comes for a refused caller is handed to it as well, so it is answered twice and its statement runs",
-    "edits": [
-      {
-        "file": "packages/api/src/db/connection-wait.ts",
-        "from": "      if (client !== undefined) {\n        queueMicrotask(() => {\n          client.release();\n          settle();\n        });\n      }",
-        "to": "      callback(error, client, done);"
-      }
-    ]
-  },
-  "late-connection-released-twice": {
-    "what": "the connection that comes for a refused caller is given back twice",
-    "edits": [
-      {
-        "file": "packages/api/src/db/connection-wait.ts",
-        "from": "          client.release();\n          settle();",
-        "to": "          client.release();\n          client.release();\n          settle();"
-      }
-    ]
-  },
-  "episode-never-ends": {
-    "what": "the line that says requests are answered again is never written",
-    "edits": [
-      {
-        "file": "packages/api/src/db/connection-wait.ts",
-        "from": "    if (episode === null || !episode.quietPassed) return;",
-        "to": "    if (episode === null || episode.refused >= 0) return;"
-      }
-    ]
-  },
-  "episode-ends-only-when-a-caller-is-served": {
-    "what": "the episode ends only when a caller is handed a connection, so on a pool that goes quiet its last line waits for the next request",
-    "edits": [
-      {
-        "file": "packages/api/src/db/connection-wait.ts",
-        "from": "    if (!episode.servedSince && pool.waitingCount > 0) return;",
-        "to": "    if (!episode.servedSince) return;"
-      }
-    ]
-  },
-  "episode-ends-without-a-quiet-time": {
-    "what": "the episode ends the moment the queue empties, so a pool hovering at capacity writes a pair of lines for each refusal",
-    "edits": [
-      {
-        "file": "packages/api/src/db/connection-wait.ts",
-        "from": "    if (episode === null || !episode.quietPassed) return;",
-        "to": "    if (episode === null) return;"
-      }
-    ]
-  },
-  "health-refusals-counted-as-people": {
-    "what": "a health check's refusal opens and counts an episode, as a person's does",
-    "edits": [
-      {
-        "file": "packages/api/src/db/connection-wait.ts",
-        "from": "      const refusal = refusalNow(limitMs);\n      if (counted) refused(refusal);",
-        "to": "      const refusal = refusalNow(limitMs);\n      refused(refusal);"
-      }
-    ]
-  },
-  "notice-waits-with-the-request": {
-    "what": "work beside a request waits for its connections as the person's request does, so a busy moment drops a notice instead of delaying it",
-    "edits": [
-      {
-        "file": "packages/api/src/db/connection-wait.ts",
-        "from": "  const running = keptUntilClosed(unattended(before === undefined ? work : () => before.then(() => work(), () => work())));",
-        "to": "  const running = keptUntilClosed(before === undefined ? work() : before.then(() => work(), () => work()));"
-      }
-    ]
-  },
-  "notice-holds-the-answer": {
-    "what": "the request waits for its notices however long they take, past its own time",
-    "edits": [
-      {
-        "file": "packages/api/src/db/connection-wait.ts",
-        "from": "  lastBeside.set(budget, running.then(() => undefined, () => undefined));\n  return new Promise<void>((resolve, reject) => {",
-        "to": "  lastBeside.set(budget, running.then(() => undefined, () => undefined));\n  if (budget.waitMs > 0) return running;\n  return new Promise<void>((resolve, reject) => {"
-      }
-    ]
-  },
-  "email-waits-with-the-request": {
-    "what": "an e-mail sent from a request waits for its connection as the person's request does",
-    "edits": [
-      {
-        "file": "packages/api/src/services/email.ts",
-        "from": "  unattended(() => setImmediate(() => {",
-        "to": "  ((run: () => NodeJS.Immediate) => run())(() => setImmediate(() => {"
-      }
-    ]
-  },
-  "push-waits-with-the-request": {
-    "what": "a push a request sets off waits for its connection as the person's request does",
-    "edits": [
-      {
-        "file": "packages/api/src/services/push-triggers.ts",
-        "from": "  return keptUntilClosed(unattended(() => replied(db, reply, deps)));",
-        "to": "  return keptUntilClosed(replied(db, reply, deps));"
-      }
-    ]
-  },
-  "push-record-refusal-written-as-failed": {
-    "what": "a delivered push whose record cannot be written is written down as failed instead",
-    "edits": [
-      {
-        "file": "packages/api/src/services/push.ts",
-        "from": "      deps.logger?.warn({ event: \"push.record_failed\", subscriptionId: device.id, status: \"sent\", err: recordError }, \"push.record_failed\");",
-        "to": "      await db.update(pushSends).set({ status: \"failed\", statusCode: delivered.statusCode, lastError: \"record refused\" }).where(eq(pushSends.id, row.id));"
-      }
-    ]
-  },
-  "push-claim-refusal-stops-the-loop": {
-    "what": "one device's claim that cannot be written stops the loop, so the venue's other devices are never told",
-    "edits": [
-      {
-        "file": "packages/api/src/services/push.ts",
-        "from": "      deps.logger?.warn({ event: \"push.claim_failed\", subscriptionId: device.id, err: error }, \"push.claim_failed\");\n      continue;",
-        "to": "      throw error;"
-      }
-    ]
-  },
-  "dietary-guard-hides-refusal": {
-    "what": "the remembered-note store turns a refused connection into a failed write, answered 500 and reported",
-    "edits": [
-      {
-        "file": "packages/api/src/services/dietary-memory.ts",
-        "from": "    throw connectionWaitRefusalIn(error) ?? new DietaryMemoryWriteError(error);",
-        "to": "    throw new DietaryMemoryWriteError(error);"
-      }
-    ]
-  },
-  "refusal-answered-as-a-server-error": {
-    "what": "the error handler no longer knows a refusal: the request is answered 500 Internal server error",
-    "edits": [
-      {
-        "file": "packages/api/src/middleware/error-normalizer.ts",
-        "from": "    if (refusal !== null) {",
-        "to": "    if (refusal === undefined) {"
-      }
-    ]
-  },
-  "lock-check-fails-open": {
-    "what": "a save's lock check fails open on a refusal, so the save waits for a connection a second time in the route",
-    "edits": [
-      {
-        "file": "packages/api/src/middleware/require-editable-config.ts",
-        "from": "      if (connectionWaitRefusalIn(err) !== null) throw err;\n",
+        "file": "packages/web/src/components/PlacedFurniture.tsx",
+        "from": "      userData={NAMEPLATE_USER_DATA}\n",
         "to": ""
       }
     ]
   },
-  "health-checks-queue-each": {
-    "what": "every health check takes its own place in the pool's queue, however full it is",
+  "tape-ignores-not-measured": {
+    "what": "the tape takes a subtree flagged as no surface in the room, a nameplate",
     "edits": [
       {
-        "file": "packages/api/src/db/client.ts",
-        "from": "    if (!saturated(pool)) return probeOnce(limited, read, () => undefined);",
-        "to": "    if (saturated(pool) || !saturated(pool)) return probeOnce(limited, read, () => undefined);"
+        "file": "packages/web/src/lib/measure-pick.ts",
+        "from": "    if (node.userData[NOT_MEASURED] === true) return false;",
+        "to": "    if (node.userData[NOT_MEASURED] === \"never\") return false;"
       }
     ]
   },
-  "health-checks-queue-again-after-a-refusal": {
-    "what": "once a health check has been refused, the next one asked while the pool is still full takes another place in its queue",
+  "ask-hint-only-a-tooltip": {
+    "what": "the 2D status bar's Ask link says what it does only in a hover tooltip again",
     "edits": [
       {
-        "file": "packages/api/src/db/client.ts",
-        "from": "    if (queued && refusedAs !== null) return Promise.resolve(refusedAs);",
-        "to": "    if (queued && refusedAs !== null && !queued) return Promise.resolve(refusedAs);"
+        "file": "packages/web/src/pages/BlueprintPage.tsx",
+        "from": "          <a style={ghostCtaStyle} href={escapeAsk.href} aria-describedby={askHintId}>{escapeAsk.label}</a>",
+        "to": "          <a style={ghostCtaStyle} href={escapeAsk.href} title={NOT_RECORDED_ASK_HINT}>{escapeAsk.label}</a>"
+      },
+      {
+        "file": "packages/web/src/pages/BlueprintPage.tsx",
+        "from": "          <span id={askHintId} style={{ color: INK_FAINT, fontSize: 12 }}>{NOT_RECORDED_ASK_HINT}</span>\n",
+        "to": ""
       }
     ]
   },
-  "health-waits-past-its-limit": {
-    "what": "a health check waits four times its limit for a connection",
+  "t-tape-measures-while-put-away": {
+    "what": "the T tape still starts a guideline on a wall click after it has been put away",
     "edits": [
       {
-        "file": "packages/api/src/db/client.ts",
-        "from": "    lent = await limited.connectWithin(HEALTH_PROBE_MS, left);",
-        "to": "    lent = await limited.connectWithin(HEALTH_PROBE_MS * 4, left);"
+        "file": "packages/web/src/components/TapeMeasure.tsx",
+        "from": "    if (!useGuidelineStore.getState().active) return;\n",
+        "to": ""
+      },
+      {
+        "file": "packages/web/src/components/TapeMeasure.tsx",
+        "from": "    if (!active) return;\n",
+        "to": ""
+      },
+      {
+        "file": "packages/web/src/stores/guideline-store.ts",
+        "from": "    if (!state.active) return;\n",
+        "to": ""
       }
     ]
   },
-  "health-statement-given-no-floor": {
-    "what": "a health check lent its connection at the end of its wait gives SELECT 1 no time, reports the database unreachable and closes a healthy connection",
+  "hall-raycast-keeps-every-hit": {
+    "what": "the hall's raycast keeps every hit, faces above a wall's cut included",
     "edits": [
       {
-        "file": "packages/api/src/db/client.ts",
-        "from": "Math.max(HEALTH_STATEMENT_FLOOR_MS, HEALTH_PROBE_MS - (Date.now() - startedAt))",
-        "to": "Math.max(0, HEALTH_PROBE_MS - (Date.now() - startedAt))"
+        "file": "packages/web/src/components/grand-hall/hall-cut-raycast.ts",
+        "from": "    if (drawn) {",
+        "to": "    if (drawn || !drawn) {"
       }
     ]
   },
-  "health-select-kept-open": {
-    "what": "a health check whose SELECT 1 did not answer gives its connection back to be lent again instead of closing it",
+  "hall-corner-takes-its-own-cut": {
+    "what": "relief in a corner is cut at its own wall's cut, not the lower of the two",
     "edits": [
       {
-        "file": "packages/api/src/db/client.ts",
-        "from": "    client.release(new Error(\"The health check's statement did not answer in time\"));",
-        "to": "    client.release();"
+        "file": "packages/web/src/components/grand-hall/hall-cut-raycast.ts",
+        "from": "  if (!(y < Math.min(own, cutOf(neighbour, cuts)))) return false;",
+        "to": "  if (!(y < own)) return false;"
       }
     ]
   },
-  "spent-budget-refused-with-room": {
-    "what": "a request whose time for waiting has run out is refused at once even with an idle connection or room to make one",
+  "hall-ceiling-never-cut": {
+    "what": "the ceiling's faces take no cut in the raycast, so the overview's ceiling takes a click",
     "edits": [
       {
-        "file": "packages/api/src/db/connection-wait.ts",
-        "from": "    return wouldQueue() ? Math.min(own, budget.deadline - Date.now()) : own;",
-        "to": "    return Math.min(own, budget.deadline - Date.now());"
+        "file": "packages/web/src/components/grand-hall/hall-cut-raycast.ts",
+        "from": "wall < 3.5 ? 3 : 4;",
+        "to": "wall < 3.5 ? 3 : 5;"
       }
     ]
   },
-  "budget-begins-before-the-body": {
-    "what": "a request's budget begins when it arrives, so a body slow to arrive spends it, and its waits in a full pool are refused at once",
+  "hall-lintel-rule-dropped": {
+    "what": "relief over a doorway whose lintel the cut has taken still takes a click",
     "edits": [
       {
-        "file": "packages/api/src/middleware/connection-budget.ts",
-        "from": "  server.addHook(\"preValidation\", (_request, reply, done) => {\n    withinConnectionBudget({ deadline: Date.now() + budgetMs, waitMs, answered: () => reply.sent }, done);\n  });",
-        "to": "  const arrived = new WeakMap<object, number>();\n  server.addHook(\"onRequest\", (request, _reply, done) => {\n    arrived.set(request, Date.now());\n    done();\n  });\n  server.addHook(\"preValidation\", (request, reply, done) => {\n    withinConnectionBudget({ deadline: (arrived.get(request) ?? Date.now()) + budgetMs, waitMs, answered: () => reply.sent }, done);\n  });"
+        "file": "packages/web/src/components/grand-hall/hall-cut-raycast.ts",
+        "from": "  if (own < LINTEL_RELEASE) {",
+        "to": "  if (own < -1000) {"
       }
     ]
   },
-  "work-beside-out-of-order": {
-    "what": "a request's second piece of work beside it does not wait for the first, so after its deadline a change can be announced before its deal moves",
+  "hall-bay-rule-dropped": {
+    "what": "photographed relief in a window bay the cut has cleared still takes a click",
     "edits": [
       {
-        "file": "packages/api/src/db/connection-wait.ts",
-        "from": "  const before = lastBeside.get(budget);",
-        "to": "  const before: Promise<void> | undefined = undefined;"
-      }
-    ]
-  },
-  "pool-ends-before-work-beside": {
-    "what": "a closing pool ends at once, so work beside a request still waiting for a connection is dropped at a deploy",
-    "edits": [
-      {
-        "file": "packages/api/src/db/client.ts",
-        "from": "      closing ??= workBesideSettled(WORK_BESIDE_CLOSE_MS).then(() => pool.end());",
-        "to": "      closing ??= pool.end();"
-      }
-    ]
-  },
-  "spent-refusal-logged-as-a-wait": {
-    "what": "callers refused at once are logged as if they had waited 0 ms for a connection",
-    "edits": [
-      {
-        "file": "packages/api/src/db/connection-wait.ts",
-        "from": "${event.limitMs === 0 ? \"their requests' time for waiting had run out\" : `no connection within ${String(event.limitMs)} ms`}",
-        "to": "no connection within ${String(event.limitMs)} ms"
-      }
-    ]
-  },
-  "health-answer-at-once-always-pool-full": {
-    "what": "a health check asked again while a refused check's place is still queued always says every connection is in use, even when the database does not answer",
-    "edits": [
-      {
-        "file": "packages/api/src/db/client.ts",
-        "from": "    if (queued && refusedAs !== null) return Promise.resolve(refusedAs);",
-        "to": "    if (queued && refusedAs !== null) return Promise.resolve<ProbeOutcome<T>>({ status: \"pool-full\" });"
+        "file": "packages/web/src/components/grand-hall/hall-cut-raycast.ts",
+        "from": "  if (clearsBays && frame !== undefined) {",
+        "to": "  if (clearsBays && frame === undefined) {"
       }
     ]
   }

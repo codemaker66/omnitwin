@@ -8,7 +8,6 @@ import {
 } from "@omnitwin/types";
 import { configurations, rememberedDietaryNotes, venues } from "../db/schema.js";
 import type { Database } from "../db/client.js";
-import { connectionWaitRefusalIn } from "../db/connection-wait.js";
 
 // ---------------------------------------------------------------------------
 // Remembered allergy notes — "ask once, then remember" (Blake, 17 October
@@ -56,15 +55,12 @@ export function sqlStateOf(error: unknown): string | null {
 }
 
 /** Every write to the store goes through here: whatever fails comes back as
- *  a DietaryMemoryWriteError, never as the database's own description. A
- *  write refused for want of a connection comes back as that refusal itself,
- *  taken out of drizzle's wrapping (which repeats the query's parameters): it
- *  carries a code and a limit only, and is answered 503, not reported. */
+ *  a DietaryMemoryWriteError, never as the database's own description. */
 export async function guardDietaryMemoryWrite<T>(write: () => PromiseLike<T>): Promise<T> {
   try {
     return await write();
   } catch (error) {
-    throw connectionWaitRefusalIn(error) ?? new DietaryMemoryWriteError(error);
+    throw new DietaryMemoryWriteError(error);
   }
 }
 
