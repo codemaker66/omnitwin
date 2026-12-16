@@ -30,6 +30,7 @@ import {
   isDiningTableItem,
 } from "../lib/furniture-semantics.js";
 import { toRenderSpace } from "../constants/scale.js";
+import { DRAWN_BY_STAND_IN, NOT_MEASURED, ROUND_FOOTPRINT } from "../lib/raycast-gate.js";
 import { FurnitureProxy } from "./FurnitureProxy.js";
 import { InstancedFurnitureLayer } from "./editor/InstancedFurnitureLayer.js";
 import { drawnRotationY } from "./meshes/crafted/crafted-turn.js";
@@ -237,6 +238,25 @@ export function placementViolationIds(
   return ids;
 }
 
+/**
+ * The pick proxy of a piece InstancedFurnitureLayer draws: the layer's meshes
+ * take no raycast, so this hidden box is what a click on the piece meets, and a
+ * tape lands on it as a pick does (lib/measure-pick). The box is a little
+ * larger than the piece (selectionBoxArgs: 2.5 cm each side and above), so a
+ * tape on a top lands 2.5 cm above it. A round piece's box stands about its
+ * circle, and a tape counts it only over the circle (ROUND_FOOTPRINT): a floor
+ * click by a round table's rim, inside the box's corner, measures the floor.
+ */
+const PICK_PROXY_FOR_AN_INSTANCED_PIECE = { [DRAWN_BY_STAND_IN]: true };
+const PICK_PROXY_FOR_AN_INSTANCED_ROUND_PIECE = { [DRAWN_BY_STAND_IN]: true, [ROUND_FOOTPRINT]: true };
+/** Beside its own drawn model the proxy stands in for nothing: the model takes the tape. */
+const PICK_PROXY_BESIDE_ITS_MODEL = {};
+
+function pickProxyUserData(renderModel: boolean, item: Pick<CatalogueItem, "tableShape">): Readonly<Record<string, boolean>> {
+  if (renderModel) return PICK_PROXY_BESIDE_ITS_MODEL;
+  return item.tableShape === "round" ? PICK_PROXY_FOR_AN_INSTANCED_ROUND_PIECE : PICK_PROXY_FOR_AN_INSTANCED_PIECE;
+}
+
 function selectionBoxArgs(
   item: { width: number; height: number; depth: number },
   scale: number,
@@ -271,6 +291,9 @@ interface NameplateTextureOptions {
   /** Chairs grouped with the plate's table; a plate without one names only its label. */
   readonly groupedSeatCount?: number;
 }
+
+/** A plate is no surface in the room: the measuring tools pass through it (lib/measure-pick). */
+const NAMEPLATE_USER_DATA = { [NOT_MEASURED]: true };
 
 /** No plate is wider than this, in metres, so it never covers the layout it names. */
 export const NAMEPLATE_MAX_WIDTH_M = 2.4;
@@ -523,11 +546,13 @@ function FurnitureNamePlate({
   const [width, height] = nameplatePlaneSize(texture.image.width, texture.image.height);
 
   // The group turns to the camera about the plate's lower edge, which stays
-  // NAMEPLATE_CLEARANCE_M above the piece however far the plate tilts.
+  // NAMEPLATE_CLEARANCE_M above the piece however far the plate tilts. It is
+  // drawn over everything and is no surface in the room: a tape passes it.
   return (
     <group
       ref={groupRef}
       name="item-nameplate"
+      userData={NAMEPLATE_USER_DATA}
       position={[position[0], position[1] + furnitureNamePlateYOffset(item, scale), position[2]]}
       rotation={[0, rotationY, 0]}
     >
@@ -706,6 +731,7 @@ const PlacedFurnitureItem = memo(function PlacedFurnitureItem({
           ]}
           rotation={[0, placed.rotationY, 0]}
           visible={false}
+          userData={pickProxyUserData(renderModel, catalogueItem)}
         >
           <boxGeometry args={memoizedSelectionArgs} />
           <meshBasicMaterial />
