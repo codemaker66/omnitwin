@@ -25,7 +25,9 @@ import {
   type PrepareBookingTimeMove,
 } from "@omnitwin/types";
 import type { Database } from "../db/client.js";
+import { connectionWaitRefusalIn } from "../db/connection-wait.js";
 import { bookings, decisionEvents, decisions, eventPhases, events, turnaroundRules, venues } from "../db/schema.js";
+import { captureBackgroundError } from "../observability/sentry.js";
 import { canReadDiary } from "../utils/query.js";
 import {
   bookingMutationStateDigest,
@@ -973,16 +975,19 @@ export async function decideDecision(
     if (step.carryingOut) {
       // Everything in the step rolled back: the decision is still prepared, and
       // the error is kept in its history so the next person sees it happened.
-      // That history needs a connection of its own; one that cannot be had (a
-      // full pool) never takes the place of the step's error, which is what
-      // the person is answered and what is logged.
+      // That history needs a connection of its own; its failure never takes
+      // the place of the step's error, which is what the person is answered
+      // and what is logged. A refused connection is said once in the pool's
+      // lines; any other failure of the history is reported here, once.
       try {
         const [row] = await db.select({ id: decisions.id, venueId: decisions.venueId }).from(decisions).where(eq(decisions.id, decisionId)).limit(1);
         if (row !== undefined) {
           await appendEvent(db, row, "execution_error", actor.id, { optionId: input.optionId, message: "The change could not be completed; nothing was changed." });
         }
-      } catch {
-        // The step's error below is the one that counts.
+      } catch (historyError) {
+        if (connectionWaitRefusalIn(historyError) === null) {
+          captureBackgroundError(historyError, { "decision.event": "decision.history_write_failed", "decision.id": decisionId });
+        }
       }
     }
     throw error;
