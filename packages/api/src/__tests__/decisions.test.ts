@@ -69,7 +69,7 @@ describe("where a change of a booking's times puts its phases", () => {
   // December 2026): its phases follow it moved whole, by its suppliers' rule,
   // and a change of its length moves none of them, its arrival among them; the
   // room's Setup that began at its start keeps opening with the hire, whatever
-  // its length, and keeps its end.
+  // its length, and keeps its end, unless the new start passes that end.
   const LONDON = "Europe/London";
   const at = (iso: string): Date => new Date(iso);
   // A wedding booked 09:00 to 02:00, its Setup from 09:00 for four hours and its ceremony and reception from 13:00.

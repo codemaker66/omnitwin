@@ -360,8 +360,8 @@ describe.skipIf(explicitUrl === undefined)("resolveTiming reads the right bookin
    *  02:00, its Setup phase in the room from 09:00 for four hours, the
    *  ceremony and reception from 13:00, and the room's wedding changeover
    *  time three hours. The sheet printed Setup from 06:00 and guests in 09:00.
-   *  The seed saves no doors phase; `doors` times one in the room at 13:00, as
-   *  a Doors move on the ribbon saves it. */
+   *  The seed gives the wedding no doors phase; `doors` times one in the room
+   *  at 13:00, as a Doors move on the ribbon saves it. */
   async function seedsWedding(doors: boolean) {
     const f = await seed();
     const [eventId] = f.eventIds;

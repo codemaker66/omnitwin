@@ -66,7 +66,8 @@ const clock = (iso: string, guestsIn: string): string => sheetClock(iso, guestsI
 
 // The seed's wedding (Saturday 19 September 2026, BST): booked 09:00 to 02:00,
 // its Setup phase in the room from 09:00 for four hours, the ceremony and
-// reception from 13:00, the teardown from 00:30. The seed saves no arrival.
+// reception from 13:00, the teardown from 00:30. The seed gives the wedding no
+// arrival phase (its demo week's other events have untimed ones).
 const WEDDING = { startsAt: "2026-09-19T08:00:00.000Z", endsAt: "2026-09-20T01:00:00.000Z" };
 const WEDDING_PHASES: readonly CalendarPhase[] = [
   phase("Setup", "2026-09-19T08:00:00.000Z", 240),

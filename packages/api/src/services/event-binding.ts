@@ -299,11 +299,12 @@ export interface CarriedPhase {
  *
  * One phase is the hire's own: the room's Setup (isRoomSetupPhase) that began
  * exactly at the booking's start, whatever its length. When the start moves
- * by more than the move, it takes the new start and keeps its end, so the
- * set-up still opens with the hire and is never left before it; a new start
- * at its end leaves it no length, and the start going back opens it again. A
- * new start past its end leaves it where the move puts it: the office has
- * moved the hire past it, and the phase keeps the planner's hours. Its end is
+ * by more than the move to a new start at or before its end, it takes the new
+ * start and keeps its end, so the set-up still opens with the hire; a new
+ * start at its end leaves it no length, and the start going back opens it
+ * again. A new start past its end leaves it where the move puts it, before
+ * the hire: the office has moved the hire past it, and the phase keeps the
+ * planner's hours. Its end is
  * never the sheet's doors. A change is undone exactly by its reverse, unless
  * it set a Setup on the hire's new start from elsewhere: that Setup is then
  * the hire's own by every mark it has, and opens with the hire. The Diary

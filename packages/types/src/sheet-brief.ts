@@ -157,6 +157,14 @@ export function sheetTimes(sheet: Pick<HallkeeperSheetV2, "timing" | "instructio
 // that passes the doors (guests in then reads later than the arrival saved),
 // and an earlier end at or before them. The arrival then lies outside the
 // booking and is not read.
+//
+// The arrival's start is trusted as a time a person set, so a writer that
+// stores a drawn default as the arrival (a ribbon saving the Doors it drew
+// when only Live was moved) prints that default as the doors. Two changes
+// still move the arrival later than guests come: both edges changed in one
+// save by different amounts the same way move it by the smaller amount, and a
+// booking moved whole across a clock change keeps it beside the start, which
+// can land it an hour later on the clock.
 
 /** A booking's window, start to end. */
 export interface HireWindow {
@@ -193,8 +201,8 @@ const isArrival = (phase: PhaseKind): boolean => phase.templateKey === "arrival"
  * The room's own set-up: a key-less phase named Setup (the phase table admits
  * no "setup" key), as the When ribbon writes it from the booking's start. Its
  * end is never read as the doors (hireDoors). The Diary keeps it opening with
- * the hire when the booking's start moves (carriedPhaseAfter in the API's
- * event-binding.ts).
+ * the hire when the booking's start moves to a time at or before its end
+ * (carriedPhaseAfter in the API's event-binding.ts).
  */
 export function isRoomSetupPhase(phase: { readonly templateKey?: string | null; readonly name: string }): boolean {
   return isKeyless(phase) && isNamed(phase, "setup");
