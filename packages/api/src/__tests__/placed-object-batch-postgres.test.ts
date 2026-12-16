@@ -723,6 +723,16 @@ describe.skipIf(target === undefined)("placed-object batch saves on migrated Pos
           expect((logged?.payload as { objects?: { id: string }[] } | undefined)?.objects?.map((row) => row.id)).toEqual([identity]);
         });
 
+        it("is one row under it in small letters, whatever letters it came in", async () => {
+          const configId = await configuration({ guest });
+          const identity = randomUUID();
+          const first = await save(configId, 1, [item(0, { newId: identity.toUpperCase() })], guest);
+          expect(ids(first.objects)).toEqual([identity]);
+          const again = await save(configId, first.revision, [item(0, { newId: identity.toUpperCase(), positionX: 4 })], guest);
+          expect(ids(again.objects)).toEqual([identity]);
+          expect((await stored(configId)).map((row) => [row.id, row.positionX])).toEqual([[identity, "4.000"]]);
+        });
+
         it("stands once when the same save is sent again on the revision it made", async () => {
           const configId = await configuration({ guest });
           const batch = [item(0, { newId: randomUUID() }), item(1, { newId: randomUUID() })];
