@@ -12,6 +12,11 @@ import type { LayoutLiveClient, LiveSocket } from "../live-client.js";
 // change is put in one order and sent to both. What is asked: once both stop,
 // do the two screens and the saved layout agree, and does each piece end as
 // the last change to it left it.
+//
+// A save refused twice in a row asks the person which version to keep, and
+// until they answer their planner neither saves nor takes anything in. So a
+// session is counted with its questions, and a second set of sessions has
+// people who answer them.
 // ---------------------------------------------------------------------------
 
 vi.mock("../../../api/spaces.js", () => ({ getSpace: vi.fn(async () => Promise.reject(new Error("no space in tests"))) }));
@@ -22,9 +27,13 @@ vi.mock("../../../api/action-log.js", () => ({
 const LAYOUT = "00000000-0000-4000-8000-0000000000e0";
 const VENUE = "00000000-0000-4000-8000-0000000000a1";
 const PIECES = ["00000000-0000-4000-8000-000000000001", "00000000-0000-4000-8000-000000000002", "00000000-0000-4000-8000-000000000003"];
-const [TABLE = "", OTHER = ""] = PIECES;
+const [TABLE = "", OTHER = "", THIRD = ""] = PIECES;
+const PLACES = ["the first table", "the second table", "the third table"];
 type Name = "ana" | "bo";
 const NAMES: readonly Name[] = ["ana", "bo"];
+const CALLED: Readonly<Record<Name, string>> = { ana: "Ana", bo: "Bo" };
+/** A piece in plain words: one of the three the layout opened with, or one an undo put back as a new row. */
+const called = (id: string): string => PLACES[PIECES.indexOf(id)] ?? "a table put back";
 
 function wire(id: string, positionX: number): PlacedObject {
   return { id, configurationId: LAYOUT, assetDefinitionId: "9a6c1f3e-0000-4000-8000-0000000000aa", positionX: String(positionX), positionY: "0",
@@ -64,7 +73,13 @@ class World {
   #seq = 0;
   #made = 0;
   conflicts = 0;
+  /** How often each planner was asked to keep their version or take the other's. */
+  readonly asked: Record<Name, number> = { ana: 0, bo: 0 };
+  /** What happened, in plain words, from the first change on. */
+  readonly story: string[] = [];
+  began = Date.now();
   constructor(readonly next: () => number, readonly slowShare = 0) {}
+  say(text: string): void { this.story.push(`${String(Date.now() - this.began).padStart(7)} ms  ${text}`); }
   lag(low: number, high: number): number { return Math.round(low + this.next() * (high - low)); }
 
   receive(from: RoomSocket, frame: { readonly type: string; readonly ops?: readonly LiveOp[]; readonly revision?: number; readonly ids?: unknown }): void {
@@ -88,10 +103,12 @@ class World {
   save(name: Name, batch: readonly BatchObjectInput[], expected: number): Promise<{ revision: number; objects: PlacedObject[] }> {
     const up = this.slow[name].shift() ?? (this.next() < this.slowShare ? this.lag(900, 4_000) : this.lag(20, 220));
     const down = this.lag(10, 120);
+    this.say(`${CALLED[name]}'s planner saves, on top of revision ${String(expected)}`);
     return new Promise((resolve, reject) => {
       setTimeout(() => {
         if (expected !== this.revision) {
           this.conflicts += 1;
+          this.say(`that save of ${CALLED[name]}'s is refused: the layout is at revision ${String(this.revision)} by now`);
           const { ApiError } = planners.get(name)?.at.client ?? { ApiError: Error as never };
           const refusal = new ApiError(409, "Layout changed on the server.", "REVISION_CONFLICT", { expectedRevision: expected, currentRevision: this.revision, changedBy: null, changedAt: null });
           setTimeout(() => { reject(refusal); }, down);
@@ -102,6 +119,7 @@ class World {
         this.rows = new Map(rows.map((row) => [row.id, row]));
         this.revision += 1;
         const { revision } = this;
+        this.say(`that save of ${CALLED[name]}'s is kept, as revision ${String(revision)}`);
         for (const socket of this.sockets) socket.deliver({ type: "layout.changed", revision, actorUserId: `user-${name}` });
         setTimeout(() => { resolve({ revision, objects: rows.map((row) => ({ ...row })) }); }, down);
       }, up);
@@ -175,7 +193,7 @@ async function openTogether(next: () => number, slowShare = 0): Promise<void> {
     store.useEditorStore.setState({ configId: LAYOUT, configRevision: 3, isPublicPreview: false, objects, baseObjects: objects,
       history: { past: [], future: [] }, selectedObjectId: null, isDirty: false });
     store.beginActionLogForConfig(LAYOUT);
-    auth.useAuthStore.getState().setUser({ id: `user-${name}`, email: `${name}@example.test`, role: "staff", platformRole: "none", venueId: VENUE, name });
+    auth.useAuthStore.getState().setUser({ id: `user-${name}`, email: "", role: "staff", platformRole: "none", venueId: VENUE, name });
     bridge.setAutoSaveDelayOverride(live.CO_EDITING_AUTOSAVE_MS);
     store.setEditorAutosaveRequester(() => { bridge.scheduleAutoSave(true); });
     room.useLayoutLiveStore.getState().resetLive();
@@ -221,9 +239,48 @@ function note(line: Record<string, unknown>): void {
   appendFileSync(`${out}/notes/two-planners.jsonl`, `${JSON.stringify({ step: process.env["LAB_STEP"] ?? null, ...line })}\n`);
 }
 
+/** A view in plain words. */
+function inWords(view: Readonly<Record<string, number>>): string {
+  const opened = PIECES.map((id) => `${called(id)} ${id in view ? `at ${String(view[id])}` : "gone"}`);
+  return [...opened, ...Object.entries(view).filter(([id]) => !PIECES.includes(id)).map(([, x]) => `a table put back at ${String(x)}`)].join(", ");
+}
+
+interface Answer { readonly keeps: boolean; readonly afterMs: number }
+/**
+ * Counts each time a planner asks its person which version to keep. With
+ * someone to answer, they read it for some seconds and press one of its two
+ * buttons, again if the answer meets yet another save.
+ */
+function atTheQuestion(answer: (() => Answer) | null): () => void {
+  const here = world;
+  const stops = NAMES.map((name) => {
+    let reading = false;
+    const read = (): void => {
+      if (answer === null || reading) return;
+      reading = true;
+      const { keeps, afterMs } = answer();
+      setTimeout(() => {
+        reading = false;
+        const state = editor(name);
+        if (here !== world || state.saveConflict === null) return;
+        here.say(`${CALLED[name]} answers: ${keeps ? "keep mine" : "show the other version"}`);
+        const done: Promise<unknown> = keeps ? state.keepMine(true) : state.showTheirVersion(true);
+        void done.catch(() => undefined).then(() => { if (here === world && editor(name).saveConflict !== null) read(); });
+      }, afterMs);
+    };
+    return of(name).at.store.useEditorStore.subscribe((state, previous) => {
+      if (state.saveConflict === null || previous.saveConflict !== null) return;
+      here.asked[name] += 1;
+      here.say(`${CALLED[name]}'s planner stops and asks: keep yours, or show the other version?`);
+      read();
+    });
+  });
+  return () => { for (const stop of stops) stop(); };
+}
+
 /** Once both have stopped for a while: the two screens and the saved layout. */
-async function settled(): Promise<{ readonly ana: Readonly<Record<string, number>>; readonly bo: Readonly<Record<string, number>>; readonly saved: Readonly<Record<string, number>> }> {
-  await tick(25_000);
+async function settled(waitMs = 25_000): Promise<{ readonly ana: Readonly<Record<string, number>>; readonly bo: Readonly<Record<string, number>>; readonly saved: Readonly<Record<string, number>> }> {
+  await tick(waitMs);
   return { ana: screen("ana"), bo: screen("bo"), saved: saved() };
 }
 
@@ -319,6 +376,45 @@ describe("a table one planner takes away while the other works on it", () => {
   });
 });
 
+describe("a save refused twice in a row", () => {
+  it.each([
+    { label: "keeps her version", keeps: true, end: { [TABLE]: 2, [THIRD]: 2 } },
+    { label: "takes the other's", keeps: false, end: { [TABLE]: -2, [OTHER]: 6, [THIRD]: 5 } },
+  ])("asks her, saves nothing of hers and takes nothing in until she answers, and then both agree when she $label", async ({ keeps, end }) => {
+    await openTogether(steady);
+    const stop = atTheQuestion(null);
+    // Both move a table at once. Bo's save lands first; hers is refused, laid over his version and sent again, slowly.
+    world.slow.ana.push(200, 900);
+    world.slow.bo.push(40, 40);
+    move("ana", TABLE, 2);
+    await tick(10);
+    move("bo", OTHER, 6);
+    await tick(890);
+    // Bo's next save lands before that second one does, so it is refused too.
+    move("bo", THIRD, 5);
+    await tick(1_500);
+    expect(world.conflicts).toBe(2);
+    expect(world.asked).toEqual({ ana: 1, bo: 0 });
+    // She goes on: Bo sees the second table go, live.
+    takeAway("ana", OTHER);
+    await tick(2_000);
+    expect(Object.keys(screen("bo"))).not.toContain(OTHER);
+    // Unanswered, none of it is saved, and it is gone from Bo's screen some seconds later. Nothing of his reaches hers.
+    const waiting = await settled();
+    expect(waiting.saved).toEqual({ [TABLE]: -2, [OTHER]: 6, [THIRD]: 5 });
+    expect(waiting.bo).toEqual(waiting.saved);
+    expect(waiting.ana).toEqual({ [TABLE]: 2, [THIRD]: 2 });
+    const answered: Promise<unknown> = keeps ? editor("ana").keepMine(true) : editor("ana").showTheirVersion(true);
+    await tick(2_000);
+    await answered;
+    const after = await settled();
+    stop();
+    expect(after.saved).toEqual(end);
+    expect(after.ana).toEqual(end);
+    expect(after.bo).toEqual(end);
+  });
+});
+
 describe("generated sessions of two planners on three tables", () => {
   function seeded(seed: number): () => number {
     let state = seed >>> 0;
@@ -331,10 +427,26 @@ describe("generated sessions of two planners on three tables", () => {
   }
   const pick = <T,>(items: readonly T[], roll: number): T | undefined => items[Math.floor(roll * items.length)];
 
-  /** How a session ended: in agreement or not, and each first table against the last change the room heard of it. */
-  async function session(seed: number, slowShare: number): Promise<{ readonly apart: boolean; readonly cameBack: number; readonly vanished: number; readonly elsewhere: number; readonly conflicts: number; readonly removals: number }> {
-    const next = seeded(seed);
+  interface Ending {
+    /** A screen differs from the saved layout. */
+    readonly apart: boolean;
+    /** Planners still waiting for an answer at the end, and the questions put in all. */
+    readonly open: number;
+    readonly asked: number;
+    /** The three tables against the last live change to each: taken away and back, moved and gone, or standing elsewhere. */
+    readonly cameBack: number;
+    readonly vanished: number;
+    readonly elsewhere: number;
+    readonly conflicts: number;
+    readonly removals: number;
+    readonly story: readonly string[];
+  }
+
+  async function session(seed: number, slowShare: number, answered: boolean): Promise<Ending> {
+    const next = seeded(seed), mind = seeded(seed + 2_000_003);
     await openTogether(seeded(seed + 1_000_003), slowShare);
+    world.began = Date.now();
+    const stop = atTheQuestion(answered ? () => ({ keeps: mind() < 0.6, afterMs: 1_500 + Math.floor(mind() * 5_000) }) : null);
     let removals = 0;
     const turns = NAMES.flatMap((name) => { let at = 0; return Array.from({ length: 7 + Math.floor(next() * 6) }, () => { at += 80 + next() * 1_400; return { name, at }; }); })
       .sort((a, b) => a.at - b.at);
@@ -345,12 +457,15 @@ describe("generated sessions of two planners on three tables", () => {
       const inSight = Object.keys(screen(turn.name));
       const mine = editor(turn.name).objects.filter((object) => inSight.includes(object.id));
       const roll = next(), target = pick(mine, next()), x = Math.round(next() * 36 - 18) / 4;
-      if (roll < 0.5) { if (target !== undefined) move(turn.name, target.id, x); }
-      else if (roll < 0.72) { if (target !== undefined) { removals += 1; takeAway(turn.name, target.id); } }
-      else if (roll < 0.88) editor(turn.name).undo();
-      else if (roll < 0.93) editor(turn.name).redo();
+      const who = CALLED[turn.name], { past, future } = editor(turn.name).history;
+      if (roll < 0.5) { if (target !== undefined) { world.say(`${who} moves ${called(target.id)} to ${String(x)}`); move(turn.name, target.id, x); } }
+      else if (roll < 0.72) { if (target !== undefined) { removals += 1; world.say(`${who} takes ${called(target.id)} away`); takeAway(turn.name, target.id); } }
+      else if (roll < 0.88) { if (past.length > 0) world.say(`${who} undoes`); editor(turn.name).undo(); }
+      else if (roll < 0.93) { if (future.length > 0) world.say(`${who} redoes`); editor(turn.name).redo(); }
     }
-    const end = await settled();
+    world.say("both stop");
+    const end = await settled(answered ? 60_000 : 25_000);
+    stop();
     const apart = JSON.stringify(end.ana) !== JSON.stringify(end.saved) || JSON.stringify(end.bo) !== JSON.stringify(end.saved);
     let cameBack = 0, vanished = 0, elsewhere = 0;
     for (const id of PIECES) {
@@ -360,30 +475,48 @@ describe("generated sessions of two planners on three tables", () => {
       else if (last.kind === "put" && at === undefined) vanished += 1;
       else if (last.kind === "put" && at !== undefined && Math.abs(at - (last.x ?? 0)) > 0.001) elsewhere += 1;
     }
-    const result = { apart, cameBack, vanished, elsewhere, conflicts: world.conflicts, removals };
+    const waiting = NAMES.filter((name) => editor(name).saveConflict !== null);
+    const story = [...world.story,
+      `   Ana's screen: ${inWords(end.ana)}`, `    Bo's screen: ${inWords(end.bo)}`, `   saved layout: ${inWords(end.saved)}`,
+      `   still to answer: ${waiting.length === 0 ? "nobody" : waiting.map((name) => CALLED[name]).join(" and ")}`];
+    const result = { apart, open: waiting.length, asked: world.asked.ana + world.asked.bo, cameBack, vanished, elsewhere, conflicts: world.conflicts, removals, story };
     await leave();
     return result;
   }
 
   it.each([
-    { label: "quick saves", slowShare: 0 },
-    { label: "a third of the saves slow", slowShare: 0.33 },
-  ])("ends with both screens and the saved layout in agreement, $label", async ({ label, slowShare }) => {
-    const total = { sessions: 0, apart: 0, cameBack: 0, vanished: 0, elsewhere: 0, conflicts: 0, removals: 0 };
-    const seeds: Record<"apart" | "cameBack" | "vanished" | "elsewhere", number[]> = { apart: [], cameBack: [], vanished: [], elsewhere: [] };
-    for (let seed = 1; seed <= 300; seed += 1) {
-      const run = await session(seed, slowShare);
-      total.sessions += 1; total.conflicts += run.conflicts; total.removals += run.removals;
-      total.cameBack += run.cameBack; total.vanished += run.vanished; total.elsewhere += run.elsewhere;
-      if (run.apart) { total.apart += 1; seeds.apart.push(seed); }
-      if (run.cameBack > 0) seeds.cameBack.push(seed);
-      if (run.vanished > 0) seeds.vanished.push(seed);
-      if (run.elsewhere > 0) seeds.elsewhere.push(seed);
+    { label: "quick saves, nobody answers", slowShare: 0, answered: false, sessions: 300 },
+    { label: "a third of the saves slow, nobody answers", slowShare: 0.33, answered: false, sessions: 300 },
+    { label: "quick saves, each question answered", slowShare: 0, answered: true, sessions: 1_500 },
+    { label: "a third of the saves slow, each question answered", slowShare: 0.33, answered: true, sessions: 1_500 },
+  ])("part only where a question waits, and bring no removed table back where none was put: $label", async ({ label, slowShare, answered, sessions }) => {
+    const total = { sessions: 0, apart: 0, apartWithNoQuestionOpen: 0, sessionsAsked: 0, questions: 0, openAtTheEnd: 0, refusedSaves: 0, removals: 0 };
+    /** Where no question was put: every session ran on saves and live changes alone. */
+    const neverAsked = { sessions: 0, apart: 0, removedTablesBack: 0, movedTablesGone: 0, tablesElsewhere: 0 };
+    const seeds: Record<"apart" | "apartWithNoQuestionOpen" | "removedTableBackThoughNobodyWasAsked" | "tableElsewhereThoughNobodyWasAsked", number[]> =
+      { apart: [], apartWithNoQuestionOpen: [], removedTableBackThoughNobodyWasAsked: [], tableElsewhereThoughNobodyWasAsked: [] };
+    const told: { readonly why: string; readonly seed: number; readonly story: readonly string[] }[] = [];
+    const tell = (why: string, seed: number, story: readonly string[]): void => { if (told.filter((one) => one.why === why).length < 2) told.push({ why, seed, story }); };
+    for (let seed = 1; seed <= sessions; seed += 1) {
+      const run = await session(seed, slowShare, answered);
+      total.sessions += 1; total.refusedSaves += run.conflicts; total.removals += run.removals; total.questions += run.asked;
+      if (run.asked > 0) total.sessionsAsked += 1;
+      if (run.open > 0) total.openAtTheEnd += 1;
+      if (run.apart) { total.apart += 1; seeds.apart.push(seed); tell("the screens and the saved layout part", seed, run.story); }
+      if (run.apart && run.open === 0) { total.apartWithNoQuestionOpen += 1; seeds.apartWithNoQuestionOpen.push(seed); tell("they part with no question open", seed, run.story); }
+      if (run.asked > 0) continue;
+      neverAsked.sessions += 1; neverAsked.removedTablesBack += run.cameBack; neverAsked.movedTablesGone += run.vanished; neverAsked.tablesElsewhere += run.elsewhere;
+      if (run.apart) neverAsked.apart += 1;
+      if (run.cameBack > 0) { seeds.removedTableBackThoughNobodyWasAsked.push(seed); tell("a removed table is back though nobody was asked", seed, run.story); }
+      if (run.elsewhere > 0) { seeds.tableElsewhereThoughNobodyWasAsked.push(seed); tell("a table is not where it was last put though nobody was asked", seed, run.story); }
     }
-    const first = Object.fromEntries(Object.entries(seeds).map(([kind, list]) => [kind, list.slice(0, 12)]));
-    note({ what: "two planners", label, ...total, first });
-    console.info(`two planners, ${label}: ${JSON.stringify(total)} first seeds ${JSON.stringify(first)}`);
-    expect(total.removals).toBeGreaterThan(300);
-    expect(total.apart).toBe(0);
+    const first = Object.fromEntries(Object.entries(seeds).map(([kind, list]) => [kind, list.slice(0, 25)]));
+    note({ what: "two planners", label, ...total, neverAsked, first });
+    console.info([`two planners, ${label}: ${JSON.stringify(total)}`, `   where nobody was asked: ${JSON.stringify(neverAsked)}`, `   first sessions: ${JSON.stringify(first)}`,
+      ...told.flatMap((one) => [`session ${String(one.seed)}, ${one.why}:`, ...one.story])].join("\n"));
+    expect(total.removals).toBeGreaterThan(sessions);
+    expect({ apartWithNoQuestionOpen: total.apartWithNoQuestionOpen, neverAskedApart: neverAsked.apart, removedTablesBack: neverAsked.removedTablesBack,
+      tablesElsewhere: neverAsked.tablesElsewhere, openOnceAnswered: answered ? total.openAtTheEnd : 0, apartOnceAnswered: answered ? total.apart : 0 })
+      .toEqual({ apartWithNoQuestionOpen: 0, neverAskedApart: 0, removedTablesBack: 0, tablesElsewhere: 0, openOnceAnswered: 0, apartOnceAnswered: 0 });
   }, 900_000);
 });

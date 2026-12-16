@@ -1,12 +1,14 @@
 {
   "taking-away-a-piece-leaves-it-yielded": {
     "what": "a piece taken away after a colleague moved it live still counts as theirs, so their next save brings it back",
-    "edits": [
-      {
-        "file": "packages/web/src/stores/editor-store.ts",
-        "from": "    for (const id of prior.keys()) if (yieldedIds.has(id) && !present.has(id)) yieldedIds.delete(id);\n",
-        "to": ""
-      }
-    ]
+    "edits": [{ "file": "packages/web/src/stores/editor-store.ts", "from": "    for (const id of prior.keys()) if (yieldedIds.has(id) && !present.has(id)) yieldedIds.delete(id);\n", "to": "" }]
+  },
+  "another-layout-asks-the-old-question": {
+    "what": "opening another layout asks whether the one left behind is a public preview, so the last change of venue staff on a guest's draft is sent to no history",
+    "edits": [{ "file": "packages/web/src/stores/editor-store.ts", "from": "      const previousIsSent = usesSignedInRoutes(get(), useAuthStore.getState().isAuthenticated);\n", "to": "      const previousIsSent = !get().isPublicPreview;\n" }]
+  },
+  "another-layout-sends-whoever-it-is": {
+    "what": "opening another layout sends the history of the one left behind for a guest and a client too, whom its route refuses",
+    "edits": [{ "file": "packages/web/src/stores/editor-store.ts", "from": "      const previousIsSent = usesSignedInRoutes(get(), useAuthStore.getState().isAuthenticated);\n", "to": "      const previousIsSent = true;\n" }]
   }
 }

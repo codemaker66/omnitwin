@@ -3,7 +3,7 @@ import { beginActionLogForConfig, placedObjectToEditor, useEditorStore } from ".
 import { resetActionLogSyncForTests } from "../action-log-sync.js";
 import { useActionLogStore } from "../action-log-store.js";
 import { useAuthStore } from "../auth-store.js";
-import { authBatchSave, getConfig, type BatchObjectInput, type Configuration, type PlacedObject } from "../../api/configurations.js";
+import { authBatchSave, getConfig, getPublicConfig, publicBatchSave, type BatchObjectInput, type Configuration, type PlacedObject } from "../../api/configurations.js";
 import { postActionBatch } from "../../api/action-log.js";
 
 // ---------------------------------------------------------------------------
@@ -11,7 +11,9 @@ import { postActionBatch } from "../../api/action-log.js";
 // to the other layout's address). The layout left behind is saved first, and
 // its history should hold the move: in a layout of the planner's own, and in a
 // guest's draft that venue staff are working on, which is saved by the same
-// route.
+// route. The history's own route takes only people who are signed in and may
+// work on the layout, so a guest's changes to their own plan, and a client's,
+// are saved by the public route and go to no history.
 // ---------------------------------------------------------------------------
 
 vi.mock("../../api/configurations.js", async (importOriginal) => ({
@@ -50,14 +52,18 @@ beforeEach(() => {
   store().reset();
   useActionLogStore.getState().reset();
   posts.mockClear();
-  useAuthStore.getState().setUser({ id: "user-staff", email: "staff@example.test", role: "staff", platformRole: "none", venueId: VENUE, name: "Staff" });
-  vi.mocked(authBatchSave).mockReset();
-  vi.mocked(authBatchSave).mockImplementation((_layout, batch: readonly BatchObjectInput[], expected) => later({ revision: expected + 1,
-    objects: batch.map((sent) => wire(sent.id ?? "unnamed", sent.positionX, LAYOUT)) }, 120));
+  useAuthStore.getState().setUser({ id: "user-staff", email: "", role: "staff", platformRole: "none", venueId: VENUE, name: "Staff" });
+  for (const save of [authBatchSave, publicBatchSave]) {
+    vi.mocked(save).mockReset();
+    vi.mocked(save).mockImplementation((_layout, batch: readonly BatchObjectInput[], expected) => later({ revision: expected + 1,
+      objects: batch.map((sent) => wire(sent.id ?? "unnamed", sent.positionX, LAYOUT)) }, 120));
+  }
   const next: Configuration = { id: NEXT_LAYOUT, spaceId: "00000000-0000-4000-8000-000000000052", venueId: VENUE, userId: null, name: "Drinks reception",
     isPublicPreview: false, revision: 4, objects: [], updatedAt: new Date(Date.UTC(2026, 9, 27)).toISOString() };
   vi.mocked(getConfig).mockReset();
   vi.mocked(getConfig).mockImplementation(() => later(next, 150));
+  vi.mocked(getPublicConfig).mockReset();
+  vi.mocked(getPublicConfig).mockImplementation(() => later({ ...next, isPublicPreview: true, notesIncluded: true }, 150));
 });
 afterEach(() => { resetActionLogSyncForTests(); useAuthStore.getState().setUser(null); vi.useRealTimers(); });
 
@@ -81,5 +87,27 @@ describe("a table moved just before another layout is opened", () => {
     // The layout itself was saved with the move in it.
     expect(vi.mocked(authBatchSave).mock.calls.map(([, batch]) => batch[0]?.positionX)).toEqual([2]);
     expect(movesRecorded()).toEqual([2]);
+  });
+
+  it.each([
+    { who: "a guest who is not signed in", person: null, after: 100 },
+    { who: "a guest who is not signed in", person: null, after: 400 },
+    { who: "a client signed in on a plan nobody owns", person: { id: "user-client", email: "", role: "client", platformRole: "none" as const, venueId: null, name: "Client" }, after: 100 },
+    { who: "a client signed in on a plan nobody owns", person: { id: "user-client", email: "", role: "client", platformRole: "none" as const, venueId: null, name: "Client" }, after: 400 },
+  ])("is saved and sent to no history for $who, opened $after ms after the move", async ({ person, after }) => {
+    useAuthStore.getState().setUser(person);
+    const objects = [placedObjectToEditor(wire(TABLE, 1, LAYOUT))];
+    useEditorStore.setState({ configId: LAYOUT, spaceId: "00000000-0000-4000-8000-000000000051", venueId: VENUE, configRevision: 3, isPublicPreview: true, notesIncluded: true,
+      objects, baseObjects: objects, history: { past: [], future: [] }, selectedObjectId: null, isDirty: false });
+    beginActionLogForConfig(LAYOUT);
+    store().updateObject(TABLE, { positionX: 2 });
+    await vi.advanceTimersByTimeAsync(after);
+    const opening = store().loadConfiguration(NEXT_LAYOUT, person !== null);
+    await vi.advanceTimersByTimeAsync(5_000);
+    await opening;
+    expect(store().configId).toBe(NEXT_LAYOUT);
+    expect(vi.mocked(publicBatchSave).mock.calls.map(([, batch]) => batch[0]?.positionX)).toEqual([2]);
+    expect(authBatchSave).not.toHaveBeenCalled();
+    expect(posts).not.toHaveBeenCalled();
   });
 });
