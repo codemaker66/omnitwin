@@ -251,3 +251,129 @@ describe("what keeps the camera", () => {
     expect(controls().enabled).toBe(false);
   });
 });
+
+// ---------------------------------------------------------------------------
+// Leaving a saved viewpoint gives the planner's own view back, with orbit and
+// wheel zoom, however it is left. Exit POV on the command deck ends the
+// viewpoint in the store; it used to leave the camera held at eye height with
+// orbit and zoom off, and only Escape gave the view back.
+// ---------------------------------------------------------------------------
+
+const EYE: CameraBookmark = { id: "eye", name: "By the fireplace", kind: "reference", position: [2, 1.6, 3], target: [0, 1.5, 0] };
+
+interface PlannerPose { readonly position: Vector3; readonly target: Vector3 }
+
+/** Asks for the viewpoint as its button does; returns the planner's view as it was. */
+function startFlightIntoViewpoint(): PlannerPose {
+  const camera = harness.camera;
+  if (camera === null) throw new Error("Missing camera");
+  const planner = { position: camera.position.clone(), target: controls().target.clone() };
+  act(() => {
+    useBookmarkStore.setState({ bookmarks: [EYE] });
+    useBookmarkStore.getState().requestNavigation(EYE.id);
+  });
+  for (let index = 0; index < 4; index++) frame();
+  expect(useBookmarkStore.getState().transition).not.toBeNull();
+  expect(useBookmarkStore.getState().activeReferenceId).toBe(EYE.id);
+  return planner;
+}
+
+/** Flies into the viewpoint and lands there: eye height, orbit off. */
+function lookThroughViewpoint(): PlannerPose {
+  const planner = startFlightIntoViewpoint();
+  for (let index = 0; index < 400 && useBookmarkStore.getState().transition !== null; index++) frame();
+  frame();
+  expect(useBookmarkStore.getState().transition).toBeNull();
+  expect(controls().enabled).toBe(false);
+  expect(harness.camera?.position.y).toBeLessThan(EYE.position[1] + 0.5);
+  return planner;
+}
+
+/** What Exit POV on the command deck does (PlannerCommandDeck). */
+function exitPov(): void {
+  act(() => { useBookmarkStore.setState({ activeReferenceId: null }); });
+}
+
+function pressEscape(): void {
+  act(() => { window.dispatchEvent(new KeyboardEvent("keydown", { code: "Escape", key: "Escape", bubbles: true })); });
+}
+
+function deleteViewpoint(): void {
+  act(() => { useBookmarkStore.getState().removeBookmark(EYE.id); });
+}
+
+/** The planner's view is back where it was, the orbit is on and the wheel zooms. */
+function expectPlannersView(planner: PlannerPose): void {
+  const camera = harness.camera;
+  if (camera === null) throw new Error("Missing camera");
+  const store = useBookmarkStore.getState();
+  expect(store.activeReferenceId).toBeNull();
+  expect(store.transition).toBeNull();
+  expect(store.pendingNavigationId).toBeNull();
+  expect(controls().enabled).toBe(true);
+  expect(camera.position.distanceTo(planner.position)).toBeLessThan(1e-3);
+  expect(controls().target.distanceTo(planner.target)).toBeLessThan(1e-3);
+  const range = camera.position.distanceTo(controls().target);
+  act(() => { canvas().dispatchEvent(new WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY: -120 })); });
+  framesUntilRest(400);
+  expect(Math.abs(camera.position.distanceTo(controls().target) - range)).toBeGreaterThan(0.05);
+}
+
+describe("leaving a saved viewpoint gives the planner's view back, however it is left", () => {
+  afterEach(() => { useBookmarkStore.setState({ bookmarks: [] }); });
+
+  it.each([
+    ["Exit POV on the command deck", exitPov],
+    ["Escape", pressEscape],
+    ["deleting the viewpoint", deleteViewpoint],
+  ])("%s, once arrived", (_way, leave) => {
+    mount();
+    const planner = lookThroughViewpoint();
+    leave();
+    frame();
+    expectPlannersView(planner);
+  });
+
+  it.each([
+    ["Exit POV on the command deck", exitPov],
+    ["Escape", pressEscape],
+  ])("%s, during the flight in: the flight stops", (_way, leave) => {
+    mount();
+    const planner = startFlightIntoViewpoint();
+    leave();
+    frame();
+    expectPlannersView(planner);
+  });
+
+  it("Exit POV pressed while a preview holds the camera, once the preview lets go", () => {
+    const { rerender } = render(<CameraRig dimensions={dimensions} />);
+    framesUntilRest(400);
+    const planner = lookThroughViewpoint();
+    rerender(<CameraRig dimensions={dimensions} suspended />);
+    exitPov();
+    frame();
+    expect(controls().enabled).toBe(false);
+    rerender(<CameraRig dimensions={dimensions} />);
+    frame();
+    expectPlannersView(planner);
+  });
+
+  it("Present started from a viewpoint keeps the orbit off while it plays, and gives it back when it ends", () => {
+    mount();
+    lookThroughViewpoint();
+    act(() => { useBookmarkStore.getState().startTour(buildShowcaseTour(dimensions)); });
+    frame();
+    expect(useBookmarkStore.getState().tour).not.toBeNull();
+    expect(controls().enabled).toBe(false);
+    pressEscape();
+    frame();
+    expect(useBookmarkStore.getState().tour).toBeNull();
+    expect(controls().enabled).toBe(true);
+    const camera = harness.camera;
+    if (camera === null) throw new Error("Missing camera");
+    const range = camera.position.distanceTo(controls().target);
+    act(() => { canvas().dispatchEvent(new WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY: -120 })); });
+    framesUntilRest(400);
+    expect(Math.abs(camera.position.distanceTo(controls().target) - range)).toBeGreaterThan(0.05);
+  });
+});
