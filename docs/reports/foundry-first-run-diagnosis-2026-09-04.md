@@ -53,4 +53,4 @@ The container filesystem is ephemeral: the venv and the gsplat clone live on `/w
 
 ## 7. Cost and files
 
-About 1.5 h of pod time ($5.20) across two starts. Laptop: `D:\claude\splat-perf\gh-configb\` (renders, overlays, crops), `D:\claude\colmap-gh\{subset-model.py, diag-sweep.sh, zone-run.sh, gsplat-*-1.5.3.py}`. Volume: `/workspace/omnitwin/runs/{gh-configb-20260903T225152Z, diag-20260904T001413Z, zone-20260904T002803Z}` and `/workspace/omnitwin/subsets/`.
+About 1.5 h of pod time ($5.20) across two starts. Laptop: the local `gh-configb` folder (renders, overlays, crops), `{subset-model.py, diag-sweep.sh, zone-run.sh, gsplat-*-1.5.3.py}`. Volume: `/workspace/omnitwin/runs/{gh-configb-20260903T225152Z, diag-20260904T001413Z, zone-20260904T002803Z}` and `/workspace/omnitwin/subsets/`.
