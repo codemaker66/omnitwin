@@ -267,7 +267,8 @@ export async function emulate(page: Page): Promise<Emulated> {
         const row = [...WEEK, ...DECISIONS].find((candidate) => candidate.id === bookingId);
         ws.send(JSON.stringify(row === undefined
           ? { type: "diary.ack", commandId, outcome: "rejected", replay: false, status: 404, code: "NOT_FOUND", error: "Booking not found" }
-          : { type: "diary.ack", commandId, outcome: "applied", replay: false, status: 200, booking: asBooking(row, payload) }));
+          // What the person saw is only compared; no booking holds it.
+          : { type: "diary.ack", commandId, outcome: "applied", replay: false, status: 200, booking: asBooking(row, { ...payload, seen: undefined }) }));
       }
     });
   });
