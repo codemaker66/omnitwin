@@ -1,306 +1,691 @@
 {
-  "limit-never-passes": {
-    "what": "a caller's limit is a thousand times longer: in practice a request waits for a connection without end again",
+  "update-judges-nothing-it-was-told": {
+    "what": "the update judges none of the fields the person said they saw, so a note is saved over a colleague's newer one",
     "edits": [
       {
-        "file": "packages/api/src/db/connection-wait.ts",
-        "from": "    if (callback === undefined) return connectPromised(limitMs, true, nobody);",
-        "to": "    if (callback === undefined) return connectPromised(limitMs * 1000, true, nobody);"
-      },
-      {
-        "file": "packages/api/src/db/connection-wait.ts",
-        "from": "    wait(limitMs, true, callback, nobody);",
-        "to": "    wait(limitMs * 1000, true, callback, nobody);"
+        "file": "packages/api/src/services/booking-mutations.ts",
+        "from": "    const refused = changedSinceSeen(row, seen, changes);",
+        "to": "    const refused = changedSinceSeen(row, {}, changes);"
       }
     ]
   },
-  "each-wait-takes-a-fresh-limit": {
-    "what": "a request's waits each take a person's whole wait afresh instead of what its budget leaves, so a request that waits several times outlives its socket",
+  "step-judged-only-after-its-own-rules": {
+    "what": "a step is judged against what the person saw only after its own rules, so a coordinator's release of a booking confirmed elsewhere is answered as an impossible step",
     "edits": [
       {
-        "file": "packages/api/src/db/connection-wait.ts",
-        "from": "    return wouldQueue() ? Math.min(own, budget.deadline - Date.now()) : own;",
-        "to": "    return own;"
+        "file": "packages/api/src/services/booking-mutations.ts",
+        "from": "  if (seen !== undefined && DIARY_WRITE_ROLES.has(actor.role)) {",
+        "to": "  if (seen !== undefined && actor.role === \"nobody\") {"
       }
     ]
   },
-  "spent-budget-still-queues": {
-    "what": "a request whose time for waiting has run out still joins the pool's queue, and can be lent a connection",
+  "step-not-judged-again-under-the-lock": {
+    "what": "a step is not judged again under the booking's lock, so a next action changed while the step waits is written over",
     "edits": [
       {
-        "file": "packages/api/src/db/connection-wait.ts",
-        "from": "    if (limitMs <= 0) {",
-        "to": "    if (limitMs < -1e12) {"
+        "file": "packages/api/src/services/booking-mutations.ts",
+        "from": "      if (!(\"ok\" in current) && seen !== undefined) {",
+        "to": "      if (!(\"ok\" in current) && seen === null) {"
       }
     ]
   },
-  "late-connection-kept": {
-    "what": "the connection that comes for a refused caller is never given back, so the pool loses it",
+  "stale-step-told-without-the-booking": {
+    "what": "a step found changed while it waited is told as before, without the booking as it stands",
     "edits": [
       {
-        "file": "packages/api/src/db/connection-wait.ts",
-        "from": "          client.release();\n          settle();",
-        "to": "          settle();"
+        "file": "packages/api/src/services/booking-mutations.ts",
+        "from": "  if (seen === undefined) return BOOKING_STATE_CHANGED;",
+        "to": "  return BOOKING_STATE_CHANGED;"
       }
     ]
   },
-  "refused-caller-answered-again": {
-    "what": "the connection that comes for a refused caller is handed to it as well, so it is answered twice and its statement runs",
+  "command-refusal-drops-the-booking": {
+    "what": "the live channel's refusal and the keyed request's carry no details, so the page is not shown what was saved",
     "edits": [
       {
-        "file": "packages/api/src/db/connection-wait.ts",
-        "from": "      if (client !== undefined) {\n        queueMicrotask(() => {\n          client.release();\n          settle();\n        });\n      }",
-        "to": "      callback(error, client, done);"
+        "file": "packages/api/src/services/diary-commands.ts",
+        "from": "        ...(fresh.details === undefined ? {} : { details: fresh.details }),",
+        "to": "        ...({}),"
       }
     ]
   },
-  "late-connection-released-twice": {
-    "what": "the connection that comes for a refused caller is given back twice",
+  "drawer-saves-without-what-was-seen": {
+    "what": "the drawer's save says nothing of what the person saw",
     "edits": [
       {
-        "file": "packages/api/src/db/connection-wait.ts",
-        "from": "          client.release();\n          settle();",
-        "to": "          client.release();\n          client.release();\n          settle();"
+        "file": "packages/web/src/pages/diary/components/BookingDrawer.tsx",
+        "from": "    updateBookingAsSeen(mode.booking.id, { ...result.payload, seen })",
+        "to": "    updateBookingAsSeen(mode.booking.id, result.payload)"
       }
     ]
   },
-  "episode-never-ends": {
-    "what": "the line that says requests are answered again is never written",
+  "note-saved-over-without-a-choice": {
+    "what": "after a refusal the save goes ahead without the person choosing between the two notes",
     "edits": [
       {
-        "file": "packages/api/src/db/connection-wait.ts",
-        "from": "    if (episode === null || !episode.quietPassed) return;",
-        "to": "    if (episode === null || episode.refused >= 0) return;"
+        "file": "packages/web/src/pages/diary/components/BookingDrawer.tsx",
+        "from": "    if (changedElsewhere !== null && changedElsewhere.note !== null && noteChoice === null) {\n      noteChoiceRef.current?.focus();",
+        "to": "    if (changedElsewhere === undefined) {\n      noteChoiceRef.current?.focus();"
       }
     ]
   },
-  "episode-ends-only-when-a-caller-is-served": {
-    "what": "the episode ends only when a caller is handed a connection, so on a pool that goes quiet its last line waits for the next request",
+  "choosing-a-note-hides-the-other": {
+    "what": "pressing one of the two notes takes both versions away, so the other is lost",
     "edits": [
       {
-        "file": "packages/api/src/db/connection-wait.ts",
-        "from": "    if (!episode.servedSince && pool.waitingCount > 0) return;",
-        "to": "    if (!episode.servedSince) return;"
+        "file": "packages/web/src/pages/diary/components/BookingDrawer.tsx",
+        "from": "    setNoteChoice(choice);\n  }",
+        "to": "    setNoteChoice(choice);\n    setChangedElsewhere(null);\n  }"
       }
     ]
   },
-  "episode-ends-without-a-quiet-time": {
-    "what": "the episode ends the moment the queue empties, so a pool hovering at capacity writes a pair of lines for each refusal",
+  "keep-both-drops-what-was-added": {
+    "what": "keeping both notes keeps only theirs, dropping what the person added",
     "edits": [
       {
-        "file": "packages/api/src/db/connection-wait.ts",
-        "from": "    if (episode === null || !episode.quietPassed) return;",
-        "to": "    if (episode === null) return;"
+        "file": "packages/web/src/pages/diary/lib/drawer-form.ts",
+        "from": "  return [theirs.trimEnd(), ...added].filter((part) => part.trim() !== \"\").join(\"\\n\");",
+        "to": "  return [theirs.trimEnd()].filter((part) => part.trim() !== \"\").join(\"\\n\");"
       }
     ]
   },
-  "health-refusals-counted-as-people": {
-    "what": "a health check's refusal opens and counts an episode, as a person's does",
+  "untouched-field-keeps-the-old-copy": {
+    "what": "a field the person left alone keeps the old copy after a refusal, so the next save puts it back over the colleague's",
     "edits": [
       {
-        "file": "packages/api/src/db/connection-wait.ts",
-        "from": "      const refusal = refusalNow(limitMs);\n      if (counted) refused(refusal);",
-        "to": "      const refusal = refusalNow(limitMs);\n      refused(refusal);"
+        "file": "packages/web/src/pages/diary/lib/drawer-form.ts",
+        "from": "    const outcome = fieldOnNewerCopy(form[field], filled[field], newer[field]);\n    if (outcome === \"takes-newer\") taken[field] = newer[field];\n    else if (outcome === \"contested\" && fieldShown(field, newer.kind)) contested.push(field);",
+        "to": "    const outcome = fieldOnNewerCopy(form[field], filled[field], newer[field]);\n    if (outcome === \"takes-newer\") taken[field] = form[field];\n    else if (outcome === \"contested\" && fieldShown(field, newer.kind)) contested.push(field);"
       }
     ]
   },
-  "notice-waits-with-the-request": {
-    "what": "work beside a request waits for its connections as the person's request does, so a busy moment drops a notice instead of delaying it",
+  "step-sent-without-its-standing": {
+    "what": "ending a booking from the drawer says nothing of the standing, room and hours it was pressed on",
     "edits": [
       {
-        "file": "packages/api/src/db/connection-wait.ts",
-        "from": "  const running = keptUntilClosed(unattended(before === undefined ? work : () => before.then(() => work(), () => work())));",
-        "to": "  const running = keptUntilClosed(before === undefined ? work() : before.then(() => work(), () => work()));"
+        "file": "packages/web/src/pages/diary/components/BookingDrawer.tsx",
+        "from": "    transitionBooking(mode.booking.id, toState, note, undefined, reason ?? undefined, seen)",
+        "to": "    transitionBooking(mode.booking.id, toState, note, undefined, reason ?? undefined)"
       }
     ]
   },
-  "notice-holds-the-answer": {
-    "what": "the request waits for its notices however long they take, past its own time",
+  "refused-step-keeps-the-old-copy": {
+    "what": "after a refused step the drawer keeps showing the booking as it opened",
     "edits": [
       {
-        "file": "packages/api/src/db/connection-wait.ts",
-        "from": "  lastBeside.set(budget, running.then(() => undefined, () => undefined));\n  return new Promise<void>((resolve, reject) => {",
-        "to": "  lastBeside.set(budget, running.then(() => undefined, () => undefined));\n  if (budget.waitMs > 0) return running;\n  return new Promise<void>((resolve, reject) => {"
+        "file": "packages/web/src/pages/diary/components/BookingDrawer.tsx",
+        "from": "    setAsItStands(current);",
+        "to": "    setAsItStands(null);"
       }
     ]
   },
-  "email-waits-with-the-request": {
-    "what": "an e-mail sent from a request waits for its connection as the person's request does",
+  "promotion-sends-details-left-as-shown": {
+    "what": "making interest only provisional sends every hold detail, including those left as the question was filled",
     "edits": [
       {
-        "file": "packages/api/src/services/email.ts",
-        "from": "  unattended(() => setImmediate(() => {",
-        "to": "  ((run: () => NodeJS.Immediate) => run())(() => setImmediate(() => {"
+        "file": "packages/web/src/pages/diary/components/BookingDrawer.tsx",
+        "from": "    const hold = changedHoldDetails(result.hold, promotion, filled.form, filled.from);",
+        "to": "    const hold = result.hold;"
       }
     ]
   },
-  "push-waits-with-the-request": {
-    "what": "a push a request sets off waits for its connection as the person's request does",
+  "undo-says-the-place-before-the-move": {
+    "what": "Undo says the booking stood where it was before the move, not where the move left it",
     "edits": [
       {
-        "file": "packages/api/src/services/push-triggers.ts",
-        "from": "  return keptUntilClosed(unattended(() => replied(db, reply, deps)));",
-        "to": "  return keptUntilClosed(replied(db, reply, deps));"
+        "file": "packages/web/src/pages/diary/DiaryBoardPage.tsx",
+        "from": "    applyMove(entry.bookingId, entry.title, entry.after, entry.before, null);",
+        "to": "    applyMove(entry.bookingId, entry.title, entry.before, entry.before, null);"
       }
     ]
   },
-  "push-record-refusal-written-as-failed": {
-    "what": "a delivered push whose record cannot be written is written down as failed instead",
+  "move-refusal-said-as-a-failure": {
+    "what": "a move refused because the booking moved since is said as a failure to save",
     "edits": [
       {
-        "file": "packages/api/src/services/push.ts",
-        "from": "      deps.logger?.warn({ event: \"push.record_failed\", subscriptionId: device.id, status: \"sent\", err: recordError }, \"push.record_failed\");",
-        "to": "      await db.update(pushSends).set({ status: \"failed\", statusCode: delivered.statusCode, lastError: \"record refused\" }).where(eq(pushSends.id, row.id));"
+        "file": "packages/web/src/pages/diary/DiaryBoardPage.tsx",
+        "from": "          const movedSince = caught instanceof ApiError && caught.code === BOOKING_CHANGED_SINCE_SEEN;",
+        "to": "          const movedSince = false;"
       }
     ]
   },
-  "push-claim-refusal-stops-the-loop": {
-    "what": "one device's claim that cannot be written stops the loop, so the venue's other devices are never told",
+  "older-api-refusal-not-sent-again": {
+    "what": "an API from before refuses the word and the change is never sent again without it",
     "edits": [
       {
-        "file": "packages/api/src/services/push.ts",
-        "from": "      deps.logger?.warn({ event: \"push.claim_failed\", subscriptionId: device.id, err: error }, \"push.claim_failed\");\n      continue;",
-        "to": "      throw error;"
+        "file": "packages/web/src/api/diary.ts",
+        "from": "    if (patch.seen === undefined || !refusedSeenAsUnknownField(caught)) throw caught;",
+        "to": "    if (patch.seen === undefined || caught !== null) throw caught;"
       }
     ]
   },
-  "dietary-guard-hides-refusal": {
-    "what": "the remembered-note store turns a refused connection into a failed write, answered 500 and reported",
+  "resent-with-the-word-still-in-it": {
+    "what": "the change sent again to an API from before still carries the word it refused",
     "edits": [
       {
-        "file": "packages/api/src/services/dietary-memory.ts",
-        "from": "    throw connectionWaitRefusalIn(error) ?? new DietaryMemoryWriteError(error);",
-        "to": "    throw new DietaryMemoryWriteError(error);"
+        "file": "packages/web/src/api/diary.ts",
+        "from": "    return updateBooking(bookingId, asBefore);",
+        "to": "    return updateBooking(bookingId, patch);"
       }
     ]
   },
-  "refusal-answered-as-a-server-error": {
-    "what": "the error handler no longer knows a refusal: the request is answered 500 Internal server error",
+  "replayed-refusal-not-read-again": {
+    "what": "a replayed refusal with only its code is not answered with the booking as it stands",
     "edits": [
       {
-        "file": "packages/api/src/middleware/error-normalizer.ts",
-        "from": "    if (refusal !== null) {",
-        "to": "    if (refusal === undefined) {"
+        "file": "packages/web/src/api/diary.ts",
+        "from": "  const booking = await getBooking(bookingId);",
+        "to": "  if (told.data === undefined) return null;\n  const booking = await getBooking(bookingId);"
       }
     ]
   },
-  "lock-check-fails-open": {
-    "what": "a save's lock check fails open on a refusal, so the save waits for a connection a second time in the route",
+  "what-is-being-set-not-accepted": {
+    "what": "a field that already holds what the write sets is refused as changed",
     "edits": [
       {
-        "file": "packages/api/src/middleware/require-editable-config.ts",
-        "from": "      if (connectionWaitRefusalIn(err) !== null) throw err;\n",
+        "file": "packages/types/src/booking.ts",
+        "from": "    return set === undefined || !sameSeenValue(field, now, set);",
+        "to": "    return true;"
+      }
+    ]
+  },
+  "instants-compared-as-text": {
+    "what": "instants are compared as text, so the same moment spelt another way reads as changed",
+    "edits": [
+      {
+        "file": "packages/types/src/booking.ts",
+        "from": "    return Date.parse(left) === Date.parse(right);",
+        "to": "    return left === right;"
+      }
+    ]
+  },
+  "seen-fields-not-matched-to-the-change": {
+    "what": "what was seen is taken for any set of fields, not exactly those the change makes",
+    "edits": [
+      {
+        "file": "packages/types/src/booking.ts",
+        "from": "    if (seen !== undefined && !sameFieldNames(namedFields(seen), namedFields(changes))) {",
+        "to": "    if (seen === null) {"
+      }
+    ]
+  },
+  "step-standing-not-required": {
+    "what": "a step may say what it saw without its standing, room and hours",
+    "edits": [
+      {
+        "file": "packages/types/src/booking.ts",
+        "from": "  || sameFieldNames(namedFields(input.seen), [...BOOKING_STANDING_SEEN_FIELDS, ...namedFields(input.hold ?? {})].sort()), {",
+        "to": "  || sameFieldNames(namedFields(input.seen), namedFields(input.seen)), {"
+      }
+    ]
+  },
+  "question-not-brought-up-to-date": {
+    "what": "after a refusal that leaves the booking interest only, the question keeps the values it was filled with",
+    "edits": [
+      {
+        "file": "packages/web/src/pages/diary/components/BookingDrawer.tsx",
+        "from": "        setPromotion(rebased.form);",
+        "to": "        setPromotion(asked);"
+      }
+    ]
+  },
+  "a-hidden-option-sent": {
+    "what": "the edit form sends an option number it no longer shows",
+    "edits": [
+      {
+        "file": "packages/web/src/pages/diary/lib/drawer-form.ts",
+        "from": "  if (shows(\"rank\") && rank !== undefined && Number(rank) !== original.rank) {",
+        "to": "  if (rank !== undefined && Number(rank) !== original.rank) {"
+      }
+    ]
+  },
+  "note-choice-kept-across-refusals": {
+    "what": "a refusal that brings a newer note keeps the choice made over the older one, so the save no longer waits",
+    "edits": [
+      {
+        "file": "packages/web/src/pages/diary/components/BookingDrawer.tsx",
+        "from": "    setNoteChoice(keepChoice ? noteChoiceNowRef.current : null);",
+        "to": "    setNoteChoice(noteChoiceNowRef.current);"
+      }
+    ]
+  },
+  "form-taken-from-when-save-was-pressed": {
+    "what": "a refusal is set against the form as it was when Save was pressed, not as it is now",
+    "edits": [
+      {
+        "file": "packages/web/src/pages/diary/components/BookingDrawer.tsx",
+        "from": "    const draft: DrawerForm = { ...formNowRef.current, ...carried };",
+        "to": "    const draft: DrawerForm = { ...form, ...carried };"
+      }
+    ]
+  },
+  "board-not-told-of-the-change": {
+    "what": "the drawer does not tell the board of a change made elsewhere",
+    "edits": [
+      {
+        "file": "packages/web/src/pages/diary/components/BookingDrawer.tsx",
+        "from": "    onChangedElsewhere?.(current);\n    return { current, shownBeside",
+        "to": "    return { current, shownBeside"
+      }
+    ]
+  },
+  "board-not-read-again": {
+    "what": "the board does not read again after the drawer meets a change made elsewhere",
+    "edits": [
+      {
+        "file": "packages/web/src/pages/diary/DiaryBoardPage.tsx",
+        "from": "            setDrawerAsItStands(asItStands);\n            refetch();",
+        "to": "            setDrawerAsItStands(asItStands);"
+      }
+    ]
+  },
+  "ladder-from-the-opened-copy": {
+    "what": "the holds around a booking open in the drawer are worked out from the copy it opened with",
+    "edits": [
+      {
+        "file": "packages/web/src/pages/diary/DiaryBoardPage.tsx",
+        "from": "    ? (drawerAsItStands?.id === drawer.mode.booking.id ? drawerAsItStands : drawer.mode.booking)",
+        "to": "    ? drawer.mode.booking"
+      }
+    ]
+  },
+  "carried-words-thrown-away": {
+    "what": "what the person wrote in a question that no longer applies is thrown away",
+    "edits": [
+      {
+        "file": "packages/web/src/pages/diary/components/BookingDrawer.tsx",
+        "from": "          showAsItStands(refusal.booking, promotionDraft(asked, filled.form));",
+        "to": "          showAsItStands(refusal.booking);"
+      }
+    ]
+  },
+  "writing-not-kept-as-mine": {
+    "what": "what the person writes with both notes shown is not what Keep mine keeps",
+    "edits": [
+      {
+        "file": "packages/web/src/pages/diary/components/BookingDrawer.tsx",
+        "from": "        ? previous : { ...previous, note: { ...previous.note, mine: value } }));",
+        "to": "        ? previous : previous));"
+      }
+    ]
+  },
+  "shown-beside-said-always": {
+    "what": "the drawer says the saved version is shown beside the draft when nothing is",
+    "edits": [
+      {
+        "file": "packages/web/src/pages/diary/components/BookingDrawer.tsx",
+        "from": "        setSubmitError(shown.shownBeside ? `${said} ${BOARD_COPY.seen.shownBeside}` : said);",
+        "to": "        setSubmitError(`${said} ${BOARD_COPY.seen.shownBeside}`);"
+      }
+    ]
+  },
+  "untitled-booking-named-blank": {
+    "what": "a move refused for an untitled booking begins with nothing where the booking is named",
+    "edits": [
+      {
+        "file": "packages/web/src/pages/diary/board-copy.ts",
+        "from": "      `${title.trim() === \"\" ? \"This booking\" : title.trim()} has been moved since",
+        "to": "      `${title} has been moved since"
+      }
+    ]
+  },
+  "time-with-seconds-sent": {
+    "what": "a time stored with seconds, or in the hour the clocks go back, is sent although nobody touched it",
+    "edits": [
+      {
+        "file": "packages/web/src/pages/diary/lib/drawer-form.ts",
+        "from": "    times.values[field] !== undefined && !sameFormValue(form[field], filled[field]);",
+        "to": "    times.values[field] !== undefined && times.values[field] !== original[field];"
+      }
+    ]
+  },
+  "outdated-undo-kept": {
+    "what": "an Undo of a move a drawer save has since moved on is kept, so Undo meets the person's own change as one made elsewhere",
+    "edits": [
+      {
+        "file": "packages/web/src/pages/diary/lib/undo-stack.ts",
+        "from": "  if (last === undefined || samePlace(last.after, saved)) return stack;",
+        "to": "  return stack;"
+      }
+    ]
+  },
+  "change-elsewhere-never-shown-beside": {
+    "what": "a field both people changed is never shown beside the draft, so a save replaces what its person never saw",
+    "edits": [
+      {
+        "file": "packages/web/src/pages/diary/lib/drawer-form.ts",
+        "from": "  return !sameFormValue(filled, newer) && !sameFormValue(draft, newer) ? \"contested\" : \"keeps-draft\";",
+        "to": "  return \"keeps-draft\";"
+      }
+    ]
+  },
+  "a-press-drops-the-written-line": {
+    "what": "pressing one of the three after writing in the note box drops the lines written there",
+    "edits": [
+      {
+        "file": "packages/web/src/pages/diary/components/BookingDrawer.tsx",
+        "from": "    const mine = combinedNote(note.mine, form.notes, `${note.theirs}\\n${note.began}`);",
+        "to": "    const mine = note.mine;"
+      }
+    ]
+  },
+  "a-hidden-detail-not-said": {
+    "what": "a detail the person wrote that the booking no longer has is neither sent nor said",
+    "edits": [
+      {
+        "file": "packages/web/src/pages/diary/components/BookingDrawer.tsx",
+        "from": "    const unsent = draftsNoLongerShown(draft, was, current.kind).map((field) => ({ field, written: draft[field] }));",
+        "to": "    const unsent: { field: HideableField; written: string | boolean }[] = [];"
+      }
+    ]
+  },
+  "own-move-said-as-someone-elses": {
+    "what": "a quick second move refused while the board's own first was out is said as someone else's move",
+    "edits": [
+      {
+        "file": "packages/web/src/pages/diary/DiaryBoardPage.tsx",
+        "from": "            ? (mine.overlapped ? BOARD_COPY.undo.failed : BOARD_COPY.undo.movedSince(title))",
+        "to": "            ? BOARD_COPY.undo.movedSince(title)"
+      }
+    ]
+  },
+  "suggested-option-said-saved-elsewhere": {
+    "what": "an option the board only suggested is said to have been saved elsewhere",
+    "edits": [
+      {
+        "file": "packages/web/src/pages/diary/lib/drawer-form.ts",
+        "from": "    else if (outcome === \"contested\" && (field !== \"rank\" || now.rank !== null)) contested.push(field);",
+        "to": "    else if (outcome === \"contested\") contested.push(field);"
+      }
+    ]
+  },
+  "a-note-with-spaces-sent": {
+    "what": "a note stored with spaces around it is sent as changed although nobody touched it, so a save of another field meets a colleague's newer note",
+    "edits": [
+      {
+        "file": "packages/web/src/pages/diary/lib/drawer-form.ts",
+        "from": "  if (notes !== (emptyToUndefined(original.notes ?? \"\") ?? null)) patch[\"notes\"] = notes;",
+        "to": "  if (notes !== (original.notes ?? null)) patch[\"notes\"] = notes;"
+      }
+    ]
+  },
+  "a-change-may-not-say-its-standing": {
+    "what": "a change may not say what it assumed of the booking's standing beside the fields it changes, so an extension that says the hold it was pressed on is refused as malformed",
+    "edits": [
+      {
+        "file": "packages/types/src/booking.ts",
+        "from": "  return Object.fromEntries(Object.entries(seen).filter(([field]) => changed.includes(field) || !standing.includes(field)));",
+        "to": "  return seen;"
+      }
+    ]
+  },
+  "a-change-may-say-any-field-it-assumed": {
+    "what": "a change may name any field as one it assumed, not only the standing, room, event and hours",
+    "edits": [
+      {
+        "file": "packages/types/src/booking.ts",
+        "from": "  return Object.fromEntries(Object.entries(seen).filter(([field]) => changed.includes(field) || !standing.includes(field)));",
+        "to": "  return Object.fromEntries(Object.entries(seen).filter(([field]) => changed.includes(field)));"
+      }
+    ]
+  },
+  "a-step-standing-without-its-event": {
+    "what": "a step's standing leaves out its event, so a booking moved to another event since is not refused",
+    "edits": [
+      {
+        "file": "packages/types/src/booking.ts",
+        "from": "export const BOOKING_STANDING_SEEN_FIELDS = [\"state\", \"spaceId\", \"eventId\", \"startsAt\", \"endsAt\"]",
+        "to": "export const BOOKING_STANDING_SEEN_FIELDS = [\"state\", \"spaceId\", \"startsAt\", \"endsAt\"]"
+      }
+    ]
+  },
+  "a-change-field-left-out-of-what-is-seen": {
+    "what": "a field a change can set has no word for what was seen of it, so its saves that say what they saw would be refused as malformed",
+    "edits": [
+      {
+        "file": "packages/types/src/booking.ts",
+        "from": "  \"seriesId\",\n  \"notes\",\n] as const;",
+        "to": "  \"notes\",\n] as const;"
+      }
+    ]
+  },
+  "a-decision-date-on-a-booking-not-a-hold": {
+    "what": "a decision date is written on a booking confirmed since, from a page that says nothing of what it saw",
+    "edits": [
+      {
+        "file": "packages/api/src/services/booking-mutations.ts",
+        "from": "  if (patch.decisionAt !== undefined && row.kind !== \"hold\") {",
+        "to": "  if (patch.decisionAt !== undefined && row.kind === \"nothing\") {"
+      }
+    ]
+  },
+  "refusal-hidden-once-no-step-is-left": {
+    "what": "a step refused over a booking ended elsewhere shows nothing: no refusal, no line of what was not saved",
+    "edits": [
+      {
+        "file": "packages/web/src/pages/diary/components/BookingDrawer.tsx",
+        "from": "      {mode.kind === \"edit\" && transitions.length === 0 && stepError !== null ? (",
+        "to": "      {mode.kind === \"edit\" && transitions.length < 0 && stepError !== null ? ("
+      }
+    ]
+  },
+  "ending-reason-not-said": {
+    "what": "the reason typed for a step that no longer applies is not said once its question has gone",
+    "edits": [
+      {
+        "file": "packages/web/src/pages/diary/components/BookingDrawer.tsx",
+        "from": "            setNotSaved((previous) => [...previous.filter((line) => line.field !== \"reason\"), reason]);",
+        "to": "            setNotSaved((previous) => previous);"
+      }
+    ]
+  },
+  "step-refusal-not-focused": {
+    "what": "focus is not put on a step's refusal, so it drops to the page when the button pressed has gone",
+    "edits": [
+      {
+        "file": "packages/web/src/pages/diary/components/BookingDrawer.tsx",
+        "from": "    stepRefusalRef.current?.focus();",
+        "to": "    void stepRefusalRef.current;"
+      }
+    ]
+  },
+  "note-wait-said-nowhere": {
+    "what": "Save pressed with both notes shown and neither kept says nothing of what it waits for",
+    "edits": [
+      {
+        "file": "packages/web/src/pages/diary/components/BookingDrawer.tsx",
+        "from": "      setNoteWaitSaid(true);\n",
         "to": ""
       }
     ]
   },
-  "health-checks-queue-each": {
-    "what": "every health check takes its own place in the pool's queue, however full it is",
+  "note-group-named-as-the-note-box": {
+    "what": "the group of the two notes has the note box's own name",
     "edits": [
       {
-        "file": "packages/api/src/db/client.ts",
-        "from": "    if (!saturated(pool)) return probeOnce(limited, read, () => undefined);",
-        "to": "    if (saturated(pool) || !saturated(pool)) return probeOnce(limited, read, () => undefined);"
+        "file": "packages/web/src/pages/diary/components/BookingDrawer.tsx",
+        "from": "aria-label={BOARD_COPY.seen.noteVersions}",
+        "to": "aria-label={BOARD_COPY.drawer.fields.notes}"
       }
     ]
   },
-  "health-checks-queue-again-after-a-refusal": {
-    "what": "once a health check has been refused, the next one asked while the pool is still full takes another place in its queue",
+  "extension-says-no-standing": {
+    "what": "an extension says only the decision date it saw, so a hold confirmed, moved or retimed elsewhere since takes it",
     "edits": [
       {
-        "file": "packages/api/src/db/client.ts",
-        "from": "    if (queued && refusedAs !== null) return Promise.resolve(refusedAs);",
-        "to": "    if (queued && refusedAs !== null && !queued) return Promise.resolve(refusedAs);"
+        "file": "packages/web/src/pages/diary/components/BookingDrawer.tsx",
+        "from": "    const seen = { ...seenForChange(change, mode.booking), ...standingSeen(mode.booking) };",
+        "to": "    const seen = seenForChange(change, mode.booking);"
       }
     ]
   },
-  "health-waits-past-its-limit": {
-    "what": "a health check waits four times its limit for a connection",
+  "hold-detail-save-says-no-standing": {
+    "what": "a save of a hold's details does not say it saw a hold, so one confirmed elsewhere since takes them where no form shows them",
     "edits": [
       {
-        "file": "packages/api/src/db/client.ts",
-        "from": "    lent = await limited.connectWithin(HEALTH_PROBE_MS, left);",
-        "to": "    lent = await limited.connectWithin(HEALTH_PROBE_MS * 4, left);"
+        "file": "packages/web/src/pages/diary/lib/drawer-form.ts",
+        "from": "  return HOLD_DETAIL_FIELDS.some((field) => change[field] !== undefined) ? { ...seen, state: shown.state } : seen;",
+        "to": "  return seen;"
       }
     ]
   },
-  "health-statement-given-no-floor": {
-    "what": "a health check lent its connection at the end of its wait gives SELECT 1 no time, reports the database unreachable and closes a healthy connection",
+  "drawer-step-standing-without-its-event": {
+    "what": "a step from the drawer says its standing, room and hours but not its event",
     "edits": [
       {
-        "file": "packages/api/src/db/client.ts",
-        "from": "Math.max(HEALTH_STATEMENT_FLOOR_MS, HEALTH_PROBE_MS - (Date.now() - startedAt))",
-        "to": "Math.max(0, HEALTH_PROBE_MS - (Date.now() - startedAt))"
+        "file": "packages/web/src/pages/diary/lib/drawer-form.ts",
+        "from": "  return { state: shown.state, spaceId: shown.spaceId, eventId: shown.eventId, startsAt: shown.startsAt, endsAt: shown.endsAt };",
+        "to": "  return { state: shown.state, spaceId: shown.spaceId, startsAt: shown.startsAt, endsAt: shown.endsAt };"
       }
     ]
   },
-  "health-select-kept-open": {
-    "what": "a health check whose SELECT 1 did not answer gives its connection back to be lent again instead of closing it",
+  "move-judged-where-it-was-dropped": {
+    "what": "a move says the place the board shows when it is dropped, so a colleague's move that reached the board during the drag is written over",
     "edits": [
       {
-        "file": "packages/api/src/db/client.ts",
-        "from": "    client.release(new Error(\"The health check's statement did not answer in time\"));",
-        "to": "    client.release();"
+        "file": "packages/web/src/pages/diary/DiaryBoardPage.tsx",
+        "from": "      const before: MoveSnapshot = payload.origin;",
+        "to": "      const before: MoveSnapshot = { spaceId: entry.spaceId, startsAt: entry.startsAt, endsAt: entry.endsAt };"
       }
     ]
   },
-  "spent-budget-refused-with-room": {
-    "what": "a request whose time for waiting has run out is refused at once even with an idle connection or room to make one",
+  "saved-booking-not-held": {
+    "what": "a booking saved from the drawer is not held on the board until it is read again, so reopened at once it shows what came before",
     "edits": [
       {
-        "file": "packages/api/src/db/connection-wait.ts",
-        "from": "    return wouldQueue() ? Math.min(own, budget.deadline - Date.now()) : own;",
-        "to": "    return Math.min(own, budget.deadline - Date.now());"
+        "file": "packages/web/src/pages/diary/DiaryBoardPage.tsx",
+        "from": "        setSavedCopies((previous) => new Map(previous).set(saved.id, saved));",
+        "to": "        setSavedCopies((previous) => previous);"
       }
     ]
   },
-  "budget-begins-before-the-body": {
-    "what": "a request's budget begins when it arrives, so a body slow to arrive spends it, and its waits in a full pool are refused at once",
+  "note-group-focus-shown-only-from-the-keyboard": {
+    "what": "the group of the two notes shows its focus only when the keyboard put it there, so after Save is clicked nothing shows where focus went",
     "edits": [
       {
-        "file": "packages/api/src/middleware/connection-budget.ts",
-        "from": "    withinConnectionBudget({ deadline: Date.now() + budgetMs, waitMs, answered: () => reply.sent }, done);",
-        "to": "    withinConnectionBudget({ deadline: Date.now() - reply.elapsedTime + budgetMs, waitMs, answered: () => reply.sent }, done);"
+        "file": "packages/web/src/pages/diary/diary-board.css",
+        "from": ".diary-note-choice:focus, .diary-note-choice:focus-visible { outline: 2px solid #4d7a5a; outline-offset: 2px; }",
+        "to": ".diary-note-choice:focus-visible { outline: 2px solid #4d7a5a; outline-offset: 2px; }"
       }
     ]
   },
-  "work-beside-out-of-order": {
-    "what": "a request's second piece of work beside it does not wait for the first, so after its deadline a change can be announced before its deal moves",
+  "a-difference-shown-beside-withdrawn-by-a-refusal": {
+    "what": "a refusal that brings nothing new for a note or a value already shown beside the draft takes it away, and with it the wait for a choice, so the next save writes over the colleague's note",
     "edits": [
       {
-        "file": "packages/api/src/db/connection-wait.ts",
-        "from": "  const before = lastBeside.get(budget);",
-        "to": "  const before: Promise<void> | undefined = undefined;"
+        "file": "packages/web/src/pages/diary/lib/drawer-form.ts",
+        "from": "  return beside.filter((field) => !sameFormValue(draft[field], filled[field]) && !sameFormValue(draft[field], newer[field]));",
+        "to": "  return beside.filter(() => false);"
       }
     ]
   },
-  "pool-ends-before-work-beside": {
-    "what": "a closing pool ends at once, so work beside a request still waiting for a connection is dropped at a deploy",
+  "held-write-let-go-on-another-range": {
+    "what": "the board lets go of its own write when a read of another week or view lands, so coming back shows the booking where it was before",
     "edits": [
       {
-        "file": "packages/api/src/db/client.ts",
-        "from": "      closing ??= workBesideSettled(WORK_BESIDE_CLOSE_MS).then(() => pool.end());",
-        "to": "      closing ??= pool.end();"
+        "file": "packages/web/src/pages/diary/DiaryBoardPage.tsx",
+        "from": "      if (since.rangeKey === rangeKey && shownAs > since.shownBefore) read.add(held);",
+        "to": "      if (shownAs > since.shownBefore) read.add(held);"
       }
     ]
   },
-  "spent-refusal-logged-as-a-wait": {
-    "what": "callers refused at once are logged as if they had waited 0 ms for a connection",
+  "held-write-let-go-on-a-read-from-before": {
+    "what": "the board lets go of its own write on a read it showed before that write's own read, or still shows after that read failed",
     "edits": [
       {
-        "file": "packages/api/src/db/connection-wait.ts",
-        "from": "${event.limitMs === 0 ? \"their requests' time for waiting had run out\" : `no connection within ${String(event.limitMs)} ms`}",
-        "to": "no connection within ${String(event.limitMs)} ms"
+        "file": "packages/web/src/pages/diary/DiaryBoardPage.tsx",
+        "from": "      if (since.rangeKey === rangeKey && shownAs > since.shownBefore) read.add(held);",
+        "to": "      if (since.rangeKey === rangeKey) read.add(held);"
       }
     ]
   },
-  "health-answer-at-once-always-pool-full": {
-    "what": "a health check asked again while a refused check's place is still queued always says every connection is in use, even when the database does not answer",
+  "held-write-stands-on-every-range": {
+    "what": "a write the board holds for its own week stands over another week's newer read too",
     "edits": [
       {
-        "file": "packages/api/src/db/client.ts",
-        "from": "    if (queued && refusedAs !== null) return Promise.resolve(refusedAs);",
-        "to": "    if (queued && refusedAs !== null) return Promise.resolve<ProbeOutcome<T>>({ status: \"pool-full\" });"
+        "file": "packages/web/src/pages/diary/DiaryBoardPage.tsx",
+        "from": "      return since === undefined || since.rangeKey === rangeKey;",
+        "to": "      return true;"
+      }
+    ]
+  },
+  "board-moves-cleared-on-every-read": {
+    "what": "the board drops its own moves on every read, one from before a move still on its way included",
+    "edits": [
+      {
+        "file": "packages/web/src/pages/diary/DiaryBoardPage.tsx",
+        "from": "    if (data === null) return;\n    const shownReads = shownReadsRef.current;",
+        "to": "    setOverrides((previous) => (previous.size === 0 ? previous : new Map()));\n    if (data === null) return;\n    const shownReads = shownReadsRef.current;"
+      }
+    ]
+  },
+  "held-writes-never-let-go": {
+    "what": "the board never lets go of its own writes, so a colleague's later change never shows",
+    "edits": [
+      {
+        "file": "packages/web/src/pages/diary/DiaryBoardPage.tsx",
+        "from": "    for (const held of read) readSinceRef.current.delete(held);\n    setOverrides((previous) => withoutHeld(previous, read));\n    setSavedCopies((previous) => withoutHeld(previous, read));",
+        "to": "    for (const held of read) readSinceRef.current.delete(held);"
+      }
+    ]
+  },
+  "a-save-left-under-an-earlier-move": {
+    "what": "a booking saved from the drawer stays under the board's earlier move of it, so the board shows the move's times, not the saved ones",
+    "edits": [
+      {
+        "file": "packages/web/src/pages/diary/DiaryBoardPage.tsx",
+        "from": "        if (!movesOutRef.current.has(saved.id)) setOverrides((previous) => withoutBooking(previous, saved.id));",
+        "to": ""
+      }
+    ]
+  },
+  "a-step-standing-taken-without-its-event": {
+    "what": "a step that names its standing without its event is taken, and judged without it",
+    "edits": [
+      {
+        "file": "packages/types/src/booking.ts",
+        "from": "  || sameFieldNames(namedFields(input.seen), [...BOOKING_STANDING_SEEN_FIELDS, ...namedFields(input.hold ?? {})].sort()), {",
+        "to": "  || sameFieldNames(namedFields(input.seen).filter((field) => field !== \"eventId\"), [...BOOKING_STANDING_SEEN_FIELDS, ...namedFields(input.hold ?? {})].filter((field) => field !== \"eventId\").sort()), {"
+      }
+    ]
+  },
+  "a-choice-over-the-same-two-asked-again": {
+    "what": "a choice made over the same two notes is withdrawn by a refusal that brings nothing new, so Save asks for it again",
+    "edits": [
+      {
+        "file": "packages/web/src/pages/diary/components/BookingDrawer.tsx",
+        "from": "    setNoteChoice(keepChoice ? noteChoiceNowRef.current : null);",
+        "to": "    setNoteChoice(null);"
+      }
+    ]
+  },
+  "two-notes-dropped-once-theirs-is-kept": {
+    "what": "after Keep theirs a refusal that brings nothing new takes the two notes away, and the person's own words with them",
+    "edits": [
+      {
+        "file": "packages/web/src/pages/diary/components/BookingDrawer.tsx",
+        "from": "      : choiceNow === \"theirs\" ? { mine: combinedNote(kept.mine, draft.notes, `${kept.theirs}\\n${kept.began}`), began: kept.began }",
+        "to": "      : choiceNow === \"theirs\" ? { mine: draft.notes, began: kept.began }"
+      }
+    ]
+  },
+  "a-note-changed-again-merged-from-the-first-theirs": {
+    "what": "a note changed again while the choice waits is merged from the colleague's first version, so Keep both adds back a line the colleague took out",
+    "edits": [
+      {
+        "file": "packages/web/src/pages/diary/components/BookingDrawer.tsx",
+        "from": "        : { mine: draft.notes, began: choiceNow === \"both\" ? was.notes ?? \"\" : kept.began };",
+        "to": "        : { mine: draft.notes, began: was.notes ?? \"\" };"
+      }
+    ]
+  },
+  "a-move-on-its-way-dropped-under-a-save": {
+    "what": "a save from the drawer drops the board's move of the booking that is still on its way, so the board shows the place before it",
+    "edits": [
+      {
+        "file": "packages/web/src/pages/diary/DiaryBoardPage.tsx",
+        "from": "        if (!movesOutRef.current.has(saved.id)) setOverrides((previous) => withoutBooking(previous, saved.id));",
+        "to": "        setOverrides((previous) => withoutBooking(previous, saved.id));"
       }
     ]
   }
