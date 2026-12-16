@@ -72,7 +72,8 @@ plays it also if we want to see it again." (`flag.ts`, remembered per device in
   placed with no show and nothing held, and the 3D view carries on), the
   director:
   - **Hold:** keeps the room empty at the opening view while the hall's
-    surfaces arrive.
+    surfaces arrive. A floor that empties under it (an undo, a co-editor)
+    gives the room back once that wait is over: there is nothing to set.
   - **Play:** each frame it publishes the show, moves the groups, raises the
     windows' light and places the camera.
   - **Camera:** it owns the camera through CameraRig's `suspended` prop.

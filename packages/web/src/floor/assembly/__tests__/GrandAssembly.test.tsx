@@ -437,6 +437,21 @@ describe("a press on the room that ends with no click", () => {
   });
 });
 
+describe("the Grand Assembly's hold before the show", () => {
+  it("gives the room back by itself when the floor empties under it: there is nothing left to set", () => {
+    render(<><GrandAssembly onCamera={() => undefined} /><AssemblyReplay /></>);
+    act(() => { requestAssemblyReplay(); });
+    frame(0.1);
+    expect(useAssemblyRecallStore.getState().active).toBe(true);
+    // Before the first piece comes, the floor empties under the hold: an undo of what was just placed, a co-editor.
+    act(() => { usePlacementStore.setState({ placedItems: [] }); });
+    // Past the longest the show waits for the hall's surfaces, the room is the planner's again.
+    for (let i = 0; i < 50; i += 1) frame(0.1);
+    expect(useAssemblyRecallStore.getState()).toMatchObject({ active: false, request: null });
+    expect(currentFurniturePresentation()).toBeNull();
+  });
+});
+
 /**
  * A furnished layout opening under the arrival's curtain, as the planner opens one: the curtain covering
  * (EditorPage), the room held empty and the opening announced (recall.ts), the planner behind the curtain held out of

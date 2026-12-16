@@ -607,8 +607,13 @@ export function GrandAssembly({ onCamera }: GrandAssemblyProps): ReactElement {
       const surfaces = useHallViewStore.getState().surfaces;
       const surfacesIn = surfaces !== null && (surfaces.total <= 0 || surfaces.loaded + surfaces.failed >= surfaces.total);
       const waited = started - current.since;
-      const ready = usePlacementStore.getState().placedItems.length > 0
-        && ((surfacesIn && waited >= EMPTY_BEAT_MS) || waited >= SURFACES_WAIT_MS);
+      const furnished = usePlacementStore.getState().placedItems.length > 0;
+      if (!furnished && waited >= SURFACES_WAIT_MS) {
+        // The floor emptied under the hold (an undo, a co-editor): there is nothing to set, and the room is given back.
+        cancel();
+        return;
+      }
+      const ready = furnished && ((surfacesIn && waited >= EMPTY_BEAT_MS) || waited >= SURFACES_WAIT_MS);
       if (ready) {
         consumeAssemblyRequest(current.request);
         // Seen here from now on: by default it opens as placed next time.
