@@ -14,10 +14,11 @@ import { placedObjects } from "../db/schema.js";
 //
 // A piece the planner has not yet had answered goes with an identity the
 // planner made for it (`newId`), the same every time it is sent, and is stored
-// under it. So a save sent again after its answer was lost means the same
-// thing twice: a piece it placed is that row, never a second one
-// (ownIdentities). An identity that is a row of another layout is never
-// touched: that piece is stored under an id of the database's, as before.
+// under it, or the save is refused whole: never under any other id. So a save
+// sent again after its answer was lost means the same thing twice: a piece it
+// placed is that row, never a second one (ownIdentities). An identity that is
+// a row of another layout is never touched, and refuses the save
+// (identityTakenRefusal).
 // ---------------------------------------------------------------------------
 
 type Transaction = Parameters<Parameters<Database["transaction"]>[0]>[0];
@@ -41,12 +42,45 @@ export interface PlacedObjectBatchItem {
 }
 
 /**
+ * How a piece is named in a batch: by its row's id, or, for one its planner
+ * has not had answered, by the identity made for it. Never both: which of the
+ * two was meant could not be told.
+ */
+export function namedOneWay(item: Pick<PlacedObjectBatchItem, "id" | "newId">): boolean {
+  return item.id === undefined || item.newId === undefined;
+}
+export const NAMED_BOTH_WAYS = "A piece is sent by its id or by the identity its planner made for it, not both";
+
+/**
+ * The refusal of a save with a new piece whose identity is a row of another
+ * layout. Nothing of the save is stored: under any other id the piece could
+ * not be known again by its planner if this answer were lost, and the save
+ * sent again would place it twice. The planner makes the piece a new identity
+ * and sends the save again. Identities are random, so this is a piece put back
+ * under an id another layout has taken since, or a fault in what was sent.
+ *
+ * It names only identities this save sent. Whoever holds an id learns from it
+ * that the id is in use somewhere; ids are 122 random bits, so none can be
+ * found by trying.
+ */
+export function identityTakenRefusal(identities: readonly string[]) {
+  return {
+    error: "Nothing was saved: a piece could not be added. Try again.",
+    code: "PIECE_IDENTITY_TAKEN",
+    details: { identities },
+  } as const;
+}
+
+/**
  * The batch with each piece whose identity (`newId`) is already a row of this
  * layout sent as that row (`id`): a save stored while its answer was lost and
  * sent again, or a piece put back under the id it had. The guest-note settling
- * and the write then treat it as the row it is. Must run inside the save's
- * transaction, after its revision is advanced, so that no other save of this
- * layout adds or removes a row before the batch is written.
+ * and the write then treat it as the row it is. A row the batch names more
+ * than once, by its identity among them, is one piece, its last entry, and is
+ * written, answered and logged once: a planner that has read its own piece
+ * back can send it by both. Must run inside the save's transaction, after its
+ * revision is advanced, so that no other save of this layout adds or removes a
+ * row before the batch is written.
  */
 export async function ownIdentities<T extends PlacedObjectBatchItem>(
   tx: Transaction,
@@ -60,9 +94,12 @@ export async function ownIdentities<T extends PlacedObjectBatchItem>(
     .where(and(eq(placedObjects.configurationId, configurationId), inArray(placedObjects.id, identities)));
   if (rows.length === 0) return items;
   const here = new Set(rows.map((row) => row.id));
-  return items.map((item) => (item.id === undefined && item.newId !== undefined && here.has(item.newId)
+  const named = items.map((item) => (item.id === undefined && item.newId !== undefined && here.has(item.newId)
     ? underIdentity(item)
     : item));
+  const lastEntry = new Map<string, number>();
+  named.forEach((item, index) => { if (item.id !== undefined) lastEntry.set(item.id, index); });
+  return named.filter((item, index) => item.id === undefined || !here.has(item.id) || lastEntry.get(item.id) === index);
 }
 
 /**
@@ -85,12 +122,15 @@ export function underIdentity<T extends PlacedObjectBatchItem>(item: T): T {
  * Returns the rewritten rows in batch order followed by the inserted rows in
  * batch order, as the per-object writes did. When an id repeats, its last
  * entry wins, as it did when each entry was written in turn, and so does an
- * identity. Must run inside the caller's transaction.
+ * identity. A new piece whose identity is another layout's row ends the save
+ * through `refuseTaken`, which must roll the caller's transaction back: by
+ * then rows have been removed and rewritten. Must run inside that transaction.
  */
 export async function syncPlacedObjectBatch(
   tx: Transaction,
   configurationId: string,
   items: readonly PlacedObjectBatchItem[],
+  refuseTaken: (identities: readonly string[]) => never,
 ): Promise<PlacedObjectRow[]> {
   const latestById = new Map<string, PlacedObjectBatchItem>();
   const toInsert: PlacedObjectBatchItem[] = [];
@@ -156,7 +196,7 @@ export async function syncPlacedObjectBatch(
     }
   }
 
-  if (toInsert.length > 0) results.push(...await insertPieces(tx, configurationId, toInsert));
+  if (toInsert.length > 0) results.push(...await insertPieces(tx, configurationId, toInsert, refuseTaken));
 
   return results;
 }
@@ -200,25 +240,35 @@ async function insertRows(
  * an identity is stored under it, and the same identity twice is one piece,
  * its last entry. An identity that is already a row (another layout's, or one
  * another save is committing at this moment: the insert waits for it) is
- * never touched, and that piece is stored under an id of the database's.
+ * never touched, and ends the save (`refuseTaken`). Identities are inserted in
+ * one order whatever the batch's, so two layouts' saves that hold the same
+ * ones wait one behind the other, never each for the other.
  */
 async function insertPieces(
   tx: Transaction,
   configurationId: string,
   items: readonly PlacedObjectBatchItem[],
+  refuseTaken: (identities: readonly string[]) => never,
 ): Promise<PlacedObjectRow[]> {
   const lastEntry = new Map<string, number>();
   items.forEach((item, index) => { if (item.newId !== undefined) lastEntry.set(item.newId, index); });
   const pieces = items.filter((item, index) => item.newId === undefined || lastEntry.get(item.newId) === index);
-  const withIdentity = pieces.filter((item) => item.newId !== undefined);
-  const storedUnder = withIdentity.length === 0 ? [] : await insertRows(tx, withIdentity.map((item) => newRow(configurationId, item, item.newId)), true);
-  const underIdentityRow = new Map(storedUnder.map((row) => [row.id, row]));
-  const rest = pieces.filter((item) => item.newId === undefined || !underIdentityRow.has(item.newId));
-  const storedElse = rest.length === 0 ? [] : await insertRows(tx, rest.map((item) => newRow(configurationId, item, undefined)), false);
+  const identified = pieces.flatMap((item) => (item.newId === undefined ? [] : [{ item, identity: item.newId }]))
+    .sort((one, other) => (one.identity < other.identity ? -1 : 1));
+  const storedUnder = identified.length === 0
+    ? []
+    : await insertRows(tx, identified.map(({ item, identity }) => newRow(configurationId, item, identity)), true);
+  const rowUnder = new Map(storedUnder.map((row) => [row.id, row]));
+  const taken = identified.flatMap(({ identity }) => (rowUnder.has(identity) ? [] : [identity]));
+  if (taken.length > 0) return refuseTaken(taken);
+  const others = pieces.filter((item) => item.newId === undefined);
+  const storedElse = others.length === 0 ? [] : await insertRows(tx, others.map((item) => newRow(configurationId, item, undefined)), false);
   let next = 0;
   return pieces.flatMap((item) => {
-    const row = item.newId === undefined ? undefined : underIdentityRow.get(item.newId);
-    if (row !== undefined) return [row];
+    if (item.newId !== undefined) {
+      const row = rowUnder.get(item.newId);
+      return row === undefined ? [] : [row];
+    }
     const made = storedElse[next];
     next += 1;
     return made === undefined ? [] : [made];
