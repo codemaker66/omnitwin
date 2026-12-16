@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import type { PlacedItem, TableClothStyle, TableSettingStyle } from "../lib/placement.js";
+import { cutToLength } from "../lib/whole-characters.js";
 import {
   createPlacedItem,
   generatePlacedId,
@@ -869,7 +870,7 @@ export const usePlacementStore = create<PlacementState>()((set, get) => ({
 
   setItemLabel: (id: string, label: string) => {
     if (isLayoutTimelineMutationLocked()) return;
-    const normalized = label.trim().slice(0, 80);
+    const normalized = cutToLength(label.trim(), 80);
     const state = get();
     const current = state.placedItems.find((item) => item.id === id);
     if (current === undefined) return;
