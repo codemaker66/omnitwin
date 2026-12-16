@@ -707,7 +707,7 @@ test.describe("T-469 dashboard drawer visual and frame-budget pass", () => {
 
     await page.goto("/dashboard?view=reviews");
     await page.waitForSelector("#dashboard-main", { timeout: 15_000 });
-    await page.locator("button[data-review-id]").filter({ has: page.locator(".enq-row__title", { hasText: /^Reception Room dinner review$/u }) }).click();
+    await page.locator('button[data-review-id][aria-label^="Reception Room dinner review,"]').click();
     await expect(page.getByRole("heading", { level: 2, name: "Reception Room dinner review" })).toBeVisible();
     await expect(page.getByText("Version 1, frozen Thu 18 Jun, 10:00")).toBeVisible();
     await page.getByRole("button", { name: "Approve…" }).click();

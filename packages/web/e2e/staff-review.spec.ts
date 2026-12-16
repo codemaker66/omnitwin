@@ -177,9 +177,8 @@ async function openPendingReviews(page: Page): Promise<void> {
     .toBeVisible({ timeout: 8_000 });
 }
 
-/** The review's row, by the title it shows; its name is what the row shows. */
 function queueRow(page: Page) {
-  return page.locator("button[data-review-id]").filter({ has: page.locator(".enq-row__title", { hasText: /^Anderson Wedding Reception$/u }) });
+  return page.locator('button[data-review-id][aria-label^="Anderson Wedding Reception,"]');
 }
 
 test.describe("Staff review — pending list", () => {
@@ -194,7 +193,7 @@ test.describe("Staff review — pending list", () => {
     await expect(review).toBeVisible({ timeout: 8_000 });
     await expect(review).toContainText("To start");
     await expect(review).toContainText("Grand Hall · 120 guests · Planned by Morag Anderson");
-    await expect(review).toHaveAccessibleName(/^Anderson Wedding Reception .*, Saturday 13 June 2026$/u);
+    await expect(review).toHaveAttribute("aria-label", /event Sat 13 Jun 2026/u);
   });
 
   test("opening a pending review shows its detail + available actions", async ({ page }) => {

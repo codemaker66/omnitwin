@@ -196,23 +196,14 @@ export function groupStartingPoints(upcoming: readonly RecentEnquiry[], recent: 
 }
 
 /** The words a row is read out as. */
-const ROW_KIND: Readonly<Record<ResultRow["kind"], string>> = {
-  user: "client", lead: "guest", contact: "contact", account: "organisation", deal: "deal", proposal: "proposal",
-  layout: "layout, opens in a new tab", enquiry: "enquiry",
-};
-
 export function rowLabel(row: ResultRow): string {
+  const kind: Readonly<Record<ResultRow["kind"], string>> = {
+    user: "client", lead: "guest", contact: "contact", account: "organisation", deal: "deal", proposal: "proposal",
+    layout: "layout, opens in a new tab", enquiry: "enquiry",
+  };
   const date = "date" in row ? eventDateLong(row.date) : null;
-  return [row.title, ROW_KIND[row.kind], date, row.detail === "" ? null : row.detail]
+  return [row.title, kind[row.kind], date, row.detail === "" ? null : row.detail]
     .filter((part): part is string => part !== null).join(", ");
-}
-
-/** What a row's name adds after the words it shows: what kind of thing it is,
- *  and the event's whole date. The shown words come first so a person can say
- *  what they see. */
-export function rowAside(row: ResultRow): string {
-  const date = "date" in row ? eventDateLong(row.date) : null;
-  return ["", ROW_KIND[row.kind], date].filter((part): part is string => part !== null).join(", ");
 }
 
 // ---------------------------------------------------------------------------

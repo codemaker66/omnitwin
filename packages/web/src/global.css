@@ -100,18 +100,6 @@ summary:focus-visible {
   box-shadow: var(--vv-focus-halo);
 }
 
-/* A date or time field is typed in its parts (day, month, year; hours,
-   minutes), and the browser draws no keyboard ring on the field while one of
-   its parts has the focus. It wears the ring whenever it holds the focus, as
-   a text field does. The field's kinds sit inside :where, so the rule weighs
-   no more than input:focus (0,1,1): a focus style a form gives its own fields
-   by class (the twin's enquiry form's gold) still wins. */
-input:where([type="date"], [type="time"], [type="datetime-local"], [type="month"], [type="week"]):is(:focus, :focus-within) {
-  outline: var(--vv-focus-ring);
-  outline-offset: var(--vv-focus-ring-offset);
-  box-shadow: var(--vv-focus-halo);
-}
-
 button:disabled,
 [aria-disabled="true"] {
   cursor: not-allowed;
