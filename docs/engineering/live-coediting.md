@@ -75,13 +75,41 @@ Code: `packages/web/src/lib/layout-live/` (pure core and the socket client),
    echoed, a peer's higher sequence wins.
 4. **Yield.** When a later peer write lands on an object this person changed, that
    object returns to the server copy and stays tied to it (also after a save's echo)
-   until this person edits it again, so no save resends the older value.
-5. **Adopt or rebase.** On `layout.changed` with a newer revision the client
-   refetches: a clean editor adopts the server document wholesale; a dirty one keeps
-   its changed objects and takes everything else from the server
-   (`rebaseOntoServer`). An object this person changed that someone else deleted is
-   dropped with a notice, not resurrected (the batch cannot update a deleted row).
-   While live, a 409 does the same and retries once instead of asking for a reload.
+   until this person edits it again, so no save resends the older value. An edit
+   made over a peer's live change (ending a yield, or replacing their entry on
+   screen) is the later write wherever it ends, back at the server copy included,
+   so the merge keeps it (`changedOverColleague`); the peer's next live change, or
+   a server copy that holds the object as this person has it, ends that.
+5. **Read when behind, then adopt or rebase.** Reading the layout costs a request
+   from the person's allowance. Each `layout.changed` only raises the latest revision
+   announced; joining or rejoining the room owes one read. One read goes when the
+   latest revision announced is above the one held (or a join is owed), no read is
+   out, and neither this person's own save nor a pointer gesture of theirs owns the
+   document (`isSaving`, `isEditorGestureActive()`): one read for every announcement
+   so far. While a save or a gesture owns the document nothing is sent; the question
+   is asked again on every change to the editor's store and on the overlay's
+   one-second sweep, never by a timer of its own. A read that answers while a save or
+   a gesture has taken the document is kept, through a dropped room too, and adopted
+   once the document is free if it is newer than the revision then held; one more
+   read follows for anything announced since. A clean editor adopts the server
+   document wholesale; a dirty one keeps its changed objects and takes everything
+   else from the server (`rebaseOntoServer`). An object this person changed that
+   someone else deleted is dropped with a notice, not resurrected (the batch cannot
+   update a deleted row). A read that fails stays owed: none goes out until a wait is
+   over (2 s, then 4, 8, 16 and 30 s each time). News (an announcement or a join) ends
+   a wait once 2 s have passed since the failure; a dead link brings none. A wait
+   longer than the longest (a clock set back) is over, and an answer starts the waits
+   again. Joining the room starts them again too, and its read goes at once: a read
+   still out no longer counts, though its answer is a copy like any other. One at
+   most is left out so: in a room that keeps dropping over a slow link the next join
+   waits for the newest read, and there are never more than two out. A refusal
+   time does not cure (401, 403, 404, or an answer the page cannot read) is not tried
+   again by itself, and holds back only what was known when its read was sent: news
+   since then asks once. While live, a 409 rebases and retries once instead of
+   asking for a reload. The layout's save
+   (`POST /configurations/:configId/objects/batch`, 120 a minute) and its whole read
+   (`GET /configurations/:id`, 180 a minute, no HEAD) each have an allowance of
+   their own per person, apart from the 100 a minute everything else draws on.
 6. **Pace.** A gesture's first change is sent at once; the frames after it are
    coalesced to one per 50 ms. While someone else is in the layout the autosave
    debounce drops from 3 s to 400 ms, so the room converges on the server's truth

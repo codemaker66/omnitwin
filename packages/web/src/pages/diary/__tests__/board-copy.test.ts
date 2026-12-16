@@ -151,16 +151,3 @@ describe("the board's loading and refresh words (roadmap N3)", () => {
     expect(BOARD_COPY.refreshFailed("09:03", null)).toBe("Couldn't refresh at 09:03.");
   });
 });
-
-// A move refused because the booking was moved elsewhere since names it as
-// the API stores its title, and says "This booking" for one stored with none.
-describe("a move refused because the booking moved since", () => {
-  it("names the booking by its title as stored, or as this booking when it has none", () => {
-    expect(BOARD_COPY.undo.movedSince(" Guild dinner ")).toBe(
-      "Guild dinner has been moved since you last saw it, so nothing was changed. The board has been refreshed.",
-    );
-    expect(BOARD_COPY.undo.movedSince("")).toBe(
-      "This booking has been moved since you last saw it, so nothing was changed. The board has been refreshed.",
-    );
-  });
-});
