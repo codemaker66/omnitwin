@@ -296,6 +296,59 @@ describe("MeasureLayer", () => {
     expect(onDismiss).toHaveBeenCalledTimes(1);
   });
 
+  it("keeps the measurement when Escape is pressed in an open dialog, such as the enquiry form", () => {
+    const onDismiss = vi.fn();
+    const onClear = vi.fn();
+    render(
+      <>
+        <MeasureLayer points={[FROM, TO]} onDismiss={onDismiss} onClear={onClear} />
+        <div role="dialog" aria-modal="true">
+          <input aria-label="Email" />
+        </div>
+      </>,
+    );
+    const field = screen.getByRole("textbox", { name: "Email" });
+    field.focus();
+    fireEvent.keyDown(field, { key: "Escape" });
+    // The dialog's own Escape is meant: the picks and the tool stay.
+    expect(onClear).not.toHaveBeenCalled();
+    expect(onDismiss).not.toHaveBeenCalled();
+  });
+
+  it("keeps the measurement while a modal dialog is open, even when focus has fallen to the page", () => {
+    const onDismiss = vi.fn();
+    const onClear = vi.fn();
+    function Scene({ dialogOpen }: { readonly dialogOpen: boolean }): ReactElement {
+      return (
+        <>
+          <MeasureLayer points={[FROM, TO]} onDismiss={onDismiss} onClear={onClear} />
+          {dialogOpen && <div role="dialog" aria-modal="true" />}
+        </>
+      );
+    }
+    const view = render(<Scene dialogOpen />);
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(onClear).not.toHaveBeenCalled();
+    expect(onDismiss).not.toHaveBeenCalled();
+
+    // The dialog closed: Escape is the measure tool's again.
+    view.rerender(<Scene dialogOpen={false} />);
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(onClear).toHaveBeenCalledTimes(1);
+    expect(onDismiss).not.toHaveBeenCalled();
+  });
+
+  it("leaves an Escape another control has already answered", () => {
+    const onDismiss = vi.fn();
+    const onClear = vi.fn();
+    render(<MeasureLayer points={[FROM, TO]} onDismiss={onDismiss} onClear={onClear} />);
+    const answered = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
+    answered.preventDefault();
+    window.dispatchEvent(answered);
+    expect(onClear).not.toHaveBeenCalled();
+    expect(onDismiss).not.toHaveBeenCalled();
+  });
+
   it("stops listening for Escape once it is put away", () => {
     const onDismiss = vi.fn();
     const { unmount } = render(<MeasureLayer points={[]} onDismiss={onDismiss} />);

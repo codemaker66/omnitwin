@@ -17,6 +17,7 @@ import {
 } from "./twin-copy.js";
 import { ActivityIndicator } from "../components/shared/Activity.js";
 import { useFullscreen } from "./useFullscreen.js";
+import { EMPTY_TWIN_ENQUIRY_DRAFT, type TwinEnquiryDraft } from "./enquiry-draft.js";
 
 // -----------------------------------------------------------------------------
 // TwinViewerControls — the right-edge utility rail (finding [2]/[4]/[5]).
@@ -100,6 +101,9 @@ export function TwinViewerControls({
   const [enquireOpen, setEnquireOpen] = useState(false);
   const [EnquiryForm, setEnquiryForm] = useState<EnquiryModal | null>(null);
   const [enquiryLoading, setEnquiryLoading] = useState(false);
+  // What the guest has typed, held here so closing the form keeps it until a
+  // send succeeds. Memory only, never storage (enquiry-draft.ts).
+  const [enquiryDraft, setEnquiryDraft] = useState<TwinEnquiryDraft>(EMPTY_TWIN_ENQUIRY_DRAFT);
   const revertTimer = useRef<number | null>(null);
 
   const onShare = useCallback((): void => {
@@ -154,6 +158,11 @@ export function TwinViewerControls({
       {enquireOpen && EnquiryForm !== null && (
         <EnquiryForm
           venueName={venueName}
+          draft={enquiryDraft}
+          onDraftChange={setEnquiryDraft}
+          onSent={() => {
+            setEnquiryDraft(EMPTY_TWIN_ENQUIRY_DRAFT);
+          }}
           onClose={() => {
             setEnquireOpen(false);
           }}
