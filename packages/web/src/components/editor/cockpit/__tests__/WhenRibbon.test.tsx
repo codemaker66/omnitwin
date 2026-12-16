@@ -3832,6 +3832,30 @@ describe("WhenRibbon phase markers on an event the product made", () => {
     await waitFor(() => { expect(alertText()).toBe("The Diary could not record that change."); });
   });
 
+  it("a move refused after a calendar read has landed since it went out says only that the Diary could not record it, and the bar shows where that read has the booking", async () => {
+    serve(apiDefaultPhases(EVENT));
+    let refuse: () => void = () => undefined;
+    moveBookingMock.mockImplementation(() => new Promise((_resolve, reject) => {
+      refuse = () => { reject(new ApiError(422, "Not a time the Diary takes", "VALIDATION_ERROR")); };
+    }));
+    let at = 0;
+    getCalendarMock.mockImplementation(() => Promise.resolve(calendarFixture([bookingAt(at, at + 300, "hold")])));
+    renderEvening(apiDefaultPhases(EVENT), bookingAt(0, 300, "hold"));
+    const ingot = await screen.findByTestId("when-ribbon-ingot");
+    await settle();
+    fireEvent.keyDown(ingot, { key: "ArrowRight" });
+    fireEvent.keyDown(ingot, { key: "Enter" });
+    await waitFor(() => { expect(moveBookingMock).toHaveBeenCalledTimes(1); });
+    // A colleague's move is read while this one is out: kept underneath.
+    at = 60;
+    act(() => { live.refetch?.(); });
+    await settle();
+    expect(bar()).toContain("18:45");
+    await act(async () => { refuse(); await Promise.resolve(); });
+    await waitFor(() => { expect(alertText()).toBe("The Diary could not record that change."); });
+    expect(bar()).toContain("19:30");
+  });
+
   // --- a refusal because the booking moved -------------------------------------------
 
   it("a refusal because the booking moved, while the bar's own move is untold, holds the bar: it sends nothing from the place the Diary refused", async () => {
