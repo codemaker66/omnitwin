@@ -4,6 +4,7 @@ import type { PlacedObject } from "../../api/configurations.js";
 import { ApiError } from "../../api/client.js";
 import { signedInPlannerDraftKey } from "../../lib/anonymous-planner-draft.js";
 import { undoLabel } from "../../lib/editor-history.js";
+import { approveLeavingWithoutWork, usePlannerHeldLeaving } from "../../lib/planner-held-leaving.js";
 import { useAuthStore, type AuthUser } from "../auth-store.js";
 import * as actionLogApi from "../../api/action-log.js";
 import { useActionLogStore } from "../action-log-store.js";
@@ -386,6 +387,57 @@ describe("opening another layout sends the outgoing layout's work first (D-X3)",
     vi.mocked(configApi.getConfig).mockResolvedValueOnce(grandHall(2, BASE_WIRE));
     await store().loadConfiguration(GRAND_HALL_LAYOUT, true);
     expect(store().leftBehind).toBeNull();
+  });
+});
+
+// Opening another layout by its address (a link, Back or Forward) while this
+// one's work can be neither saved nor kept here: the load used to go on, the
+// work was gone, and only the next layout said so.
+describe("a load of another layout over work this device cannot keep", () => {
+  function banquetMoved(): EditorObject[] {
+    // Over the draft size cap (1,000 pieces) this device keeps no copy.
+    const banquet = Array.from({ length: 1001 }, (_, index) => editor(`00000000-0000-4000-8000-${String(index).padStart(12, "0")}`, index));
+    open(banquet, false);
+    store().updateObject(banquet[0]?.id ?? "", { positionX: 0.5 });
+    expect(store().keptOnDevice).toBe(false);
+    return banquet;
+  }
+
+  it("holds, as the slate's switch does: the layout and the move stay, and the hold names where the person was going", async () => {
+    const banquet = banquetMoved();
+    vi.mocked(configApi.authBatchSave).mockRejectedValue(new ApiError(500, "Server error", "INTERNAL"));
+    vi.mocked(configApi.getConfig).mockResolvedValue(saloon());
+
+    await store().loadConfiguration(SALOON_LAYOUT, true);
+    expect(store()).toMatchObject({ configId: GRAND_HALL_LAYOUT, isDirty: true, isLoading: false, leftBehind: null });
+    expect(store().objects.find((object) => object.id === banquet[0]?.id)?.positionX).toBe(0.5);
+    expect(usePlannerHeldLeaving.getState().held).toEqual({
+      leaving: GRAND_HALL_LAYOUT, opening: SALOON_LAYOUT, destination: "Drinks reception", going: null,
+    });
+
+    // The person chooses to open it without them: it opens, and says the work is lost.
+    approveLeavingWithoutWork(GRAND_HALL_LAYOUT);
+    await store().loadConfiguration(SALOON_LAYOUT, true);
+    expect(store().configId).toBe(SALOON_LAYOUT);
+    expect(store().leftBehind).toMatchObject({ configId: GRAND_HALL_LAYOUT, kept: false });
+    expect(usePlannerHeldLeaving.getState().held).toBeNull();
+  });
+
+  it("goes on once the work is saved, with nothing held", async () => {
+    banquetMoved();
+    vi.mocked(configApi.authBatchSave).mockRejectedValueOnce(new ApiError(500, "Server error", "INTERNAL"));
+    vi.mocked(configApi.getConfig).mockResolvedValue(saloon());
+    await store().loadConfiguration(SALOON_LAYOUT, true);
+    expect(store().configId).toBe(GRAND_HALL_LAYOUT);
+
+    // Try again: the save lands, and the layout asked for opens.
+    const sent = store().objects;
+    vi.mocked(configApi.authBatchSave).mockResolvedValueOnce({ objects: sent.map((object) => wire(object.id, object.positionX)), revision: 3 });
+    expect(await store().saveToServer(true)).toBe(true);
+    await store().loadConfiguration(SALOON_LAYOUT, true);
+    expect(store().configId).toBe(SALOON_LAYOUT);
+    expect(store().leftBehind).toBeNull();
+    expect(usePlannerHeldLeaving.getState().held).toBeNull();
   });
 });
 
