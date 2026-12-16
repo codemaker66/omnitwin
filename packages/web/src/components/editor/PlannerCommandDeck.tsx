@@ -146,6 +146,7 @@ export const PlannerCommandDeck = memo(function PlannerCommandDeck({ compact = f
   const markupActive = useMarkupStore((s) => s.active);
   const markupStrokeCount = useMarkupStore((s) => s.strokes.length);
   const hasClearedDrawing = useMarkupStore((s) => s.clearedStrokes !== null);
+  const drawingKeptOnDevice = useMarkupStore((s) => s.keptOnDevice);
   const activeReferenceId = useBookmarkStore((s) => s.activeReferenceId);
   const selectedIds = useSelectionStore((s) => s.selectedIds);
   const allPlacedItems = usePlacementStore((s) => s.placedItems);
@@ -215,7 +216,10 @@ export const PlannerCommandDeck = memo(function PlannerCommandDeck({ compact = f
       return {
         copy: {
           title: "Draw planning notes on the floor",
-          detail: "Drawings stay in this layout.",
+          // Only what the device does: where its storage is refused or full, this tab holds the drawing.
+          detail: drawingKeptOnDevice
+            ? "Drawings for this layout are kept on this device."
+            : "Drawings for this layout are kept in this tab until it closes.",
           metric: `${markupStrokeCount.toLocaleString("en-GB")} stroke${markupStrokeCount === 1 ? "" : "s"}`,
         },
         actions: [
@@ -457,6 +461,7 @@ export const PlannerCommandDeck = memo(function PlannerCommandDeck({ compact = f
     chairCount,
     drawerOpen,
     diningTableCount,
+    drawingKeptOnDevice,
     history,
     hasClearedDrawing,
     markupActive,

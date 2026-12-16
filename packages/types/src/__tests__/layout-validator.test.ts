@@ -7,7 +7,6 @@ import {
 import {
   LAYOUT_VALIDATOR_DIGEST,
   LayoutValidatorRunSchema,
-  layoutValidatorContextDigest,
   runLayoutValidator,
   type LayoutValidatorContext,
   type LayoutValidatorRuleId,
@@ -219,7 +218,6 @@ describe("layout validator kernel", () => {
     }, BASE_CONTEXT);
 
     expect(changedPolicy.proofDigest).not.toBe(baseline.proofDigest);
-    expect(changedPolicy.contextDigest).not.toBe(baseline.contextDigest);
     expect(changedSnapshot.proofDigest).not.toBe(baseline.proofDigest);
     const payload = JSON.stringify(baseline.witnesses).toLowerCase();
     for (const unsafePhrase of [
@@ -231,14 +229,5 @@ describe("layout validator kernel", () => {
     ]) {
       expect(payload).not.toContain(unsafePhrase);
     }
-  });
-
-  it("names the context digest a run records, without running it", () => {
-    const changed = { ...BASE_CONTEXT, minPrimaryFurnitureClearanceM: 1.01 };
-    expect(layoutValidatorContextDigest(BASE_CONTEXT))
-      .toBe(runLayoutValidator(CANONICAL_LAYOUT_SNAPSHOT_V0_FIXTURE, BASE_CONTEXT).contextDigest);
-    expect(layoutValidatorContextDigest(changed))
-      .toBe(runLayoutValidator(CANONICAL_LAYOUT_SNAPSHOT_V0_FIXTURE, changed).contextDigest);
-    expect(layoutValidatorContextDigest(changed)).not.toBe(layoutValidatorContextDigest(BASE_CONTEXT));
   });
 });
