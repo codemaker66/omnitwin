@@ -1,31 +1,126 @@
 {
-  "tape-surface-misplaced": {
-    "what": "the tape's hidden copy of a round piece stands 5 cm along from where the piece is drawn",
+  "queued-report-keeps-its-id-inside": {
+    "what": "a report queued on the tablet keeps its id inside what is sent, so a board from before issues carried an id refuses it on every sync and it never goes",
     "edits": [
       {
-        "file": "packages/web/src/components/PlacedFurniture.tsx",
-        "from": "          name=\"item-tape-surface\"\n          position={[placed.x, placed.y, placed.z]}",
-        "to": "          name=\"item-tape-surface\"\n          position={[placed.x + 0.05, placed.y, placed.z]}"
+        "file": "packages/web/src/lib/event-day-offline-queue.ts",
+        "from": "      const { id: issueId, ...input } = report;\n",
+        "to": "      const { id: issueId } = report;\n      const input = report;\n"
       }
     ]
   },
-  "tape-surface-unturned": {
-    "what": "the tape meets a round piece as if it were not turned",
+  "queued-report-sent-without-its-id": {
+    "what": "a queued report is sent without the id it was logged under, so a report whose first answer was lost is logged twice",
     "edits": [
       {
-        "file": "packages/web/src/components/PlacedFurniture.tsx",
-        "from": "          name=\"item-tape-surface\"\n          position={[placed.x, placed.y, placed.z]}\n          rotation={[0, drawnRotationY(placed), 0]}",
-        "to": "          name=\"item-tape-surface\"\n          position={[placed.x, placed.y, placed.z]}\n          rotation={[0, placed.rotationY, 0]}"
+        "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+        "from": "          await sendIssue(op.eventId, op.input, op.issueId);",
+        "to": "          await sendIssue(op.eventId, op.input);"
       }
     ]
   },
-  "tape-surface-unscaled": {
-    "what": "the tape meets a round piece at its catalogue size, not the size it is drawn",
+  "issue-sender-read-only-when-its-answer-is-in": {
+    "what": "who was signed in as a queued report went is not asked, so when its author signs in on its way the refusal of the person it went under lets it go",
     "edits": [
       {
-        "file": "packages/web/src/components/PlacedFurniture.tsx",
-        "from": "          scale={presentationScale}\n          visible={false}\n          userData={TAPE_SURFACE_USER_DATA}",
-        "to": "          visible={false}\n          userData={TAPE_SURFACE_USER_DATA}"
+        "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+        "from": "        const byItsAuthor = sentByItsAuthor(op.authorUserId);\n        try {",
+        "to": "        const byItsAuthor = true;\n        try {"
+      }
+    ]
+  },
+  "task-sender-read-only-when-its-answer-is-in": {
+    "what": "who was signed in as a queued task status went is not asked, so when its author signs in on its way the refusal of the person it went under lets it go",
+    "edits": [
+      {
+        "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+        "from": "  const byItsAuthor = sentByItsAuthor(op.authorUserId);\n  let answer: OpsTask;",
+        "to": "  const byItsAuthor = true;\n  let answer: OpsTask;"
+      }
+    ]
+  },
+  "issue-not-resent-without-its-id": {
+    "what": "an API from before an issue's own id refuses the field and the report is not sent again without it",
+    "edits": [
+      {
+        "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+        "from": "    if (!refusedAsUnknownField(err, \"id\")) throw err;",
+        "to": "    throw err;"
+      }
+    ]
+  },
+  "queued-report-takes-a-new-id": {
+    "what": "a report whose answer never came is queued under a new id, so its replay is logged as a second issue",
+    "edits": [
+      {
+        "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+        "from": "          return enqueueEventDayIssueCreate(eventId, input, author)",
+        "to": "          return enqueueEventDayIssueCreate(eventId, { ...input, id: newIssueId() }, author)"
+      }
+    ]
+  },
+  "forbidden-drops-a-queued-row": {
+    "what": "a change one person queued is deleted when the API refuses the next person on the tablet",
+    "edits": [
+      {
+        "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+        "from": "  return err.status === 401 || (err.status === 403 && !(byItsAuthor && err.code === \"FORBIDDEN\"));",
+        "to": "  return err.status === 401;"
+      }
+    ]
+  },
+  "own-refusal-keeps-the-row": {
+    "what": "a change the server refuses for the very person who made it stays queued and goes again under the next person",
+    "edits": [
+      {
+        "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+        "from": "  return authorUserId !== undefined && authorUserId === useAuthStore.getState().user?.id;",
+        "to": "  return false;"
+      }
+    ]
+  },
+  "a-row-of-nobodys-taken-for-ones-own": {
+    "what": "a queued row that names nobody is taken for the sender's own while the page knows nobody yet",
+    "edits": [
+      {
+        "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+        "from": "  return authorUserId !== undefined && authorUserId === useAuthStore.getState().user?.id;",
+        "to": "  return (authorUserId ?? null) === (useAuthStore.getState().user?.id ?? null);"
+      }
+    ]
+  },
+  "any-403-taken-for-the-servers-answer": {
+    "what": "a 403 from anything on the way to the server lets go of the change of the person who made it",
+    "edits": [
+      {
+        "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+        "from": "  return err.status === 401 || (err.status === 403 && !(byItsAuthor && err.code === \"FORBIDDEN\"));",
+        "to": "  return err.status === 401 || (err.status === 403 && !byItsAuthor);"
+      }
+    ]
+  },
+  "the-sender-read-only-as-the-row-goes": {
+    "what": "whoever signs in while a row is on its way is not noticed, and the row is let go",
+    "edits": [
+      {
+        "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+        "from": "    if (keepsQueuedRow(err, byItsAuthor && sentByItsAuthor(op.authorUserId))) {",
+        "to": "    if (keepsQueuedRow(err, byItsAuthor)) {"
+      },
+      {
+        "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+        "from": "          if (!keepsQueuedRow(err, byItsAuthor && sentByItsAuthor(op.authorUserId))) {",
+        "to": "          if (!keepsQueuedRow(err, byItsAuthor)) {"
+      }
+    ]
+  },
+  "held-hyphen-not-the-no-break-one": {
+    "what": "a phrase is held together with a hyphen that is not the no-break one, so the held words differ from what the tests expect",
+    "edits": [
+      {
+        "file": "packages/api/src/services/event-day-staff-words.ts",
+        "from": "const NO_BREAK_HYPHEN = \"\\u2011\";",
+        "to": "const NO_BREAK_HYPHEN = \"\\u2010\";"
       }
     ]
   }
