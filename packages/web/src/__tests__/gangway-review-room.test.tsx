@@ -95,7 +95,7 @@ const saves = (): number => vi.mocked(configApi.authBatchSave).mock.calls.length
 const reads = (): number => vi.mocked(configApi.getConfig).mock.calls.length;
 /** Every review written, and to which layout. */
 const written = (): readonly { readonly layout: string; readonly review: GangwayReview | null | undefined }[] => (
-  vi.mocked(configApi.patchConfigMetadata).mock.calls.map(([id, metadata]) => ({ layout: id, review: metadata.gangwayReview })));
+  vi.mocked(configApi.patchConfigMetadata).mock.calls.map(([id, metadata]) => ({ layout: id, review: metadata?.gangwayReview })));
 
 function RoomSize(): null {
   usePlannerRoomDimensions();
@@ -316,6 +316,27 @@ describe("the gangway review after a change the store saves", () => {
     expect([saves(), reads()]).toEqual([2, 1]);
     expect(written()).toEqual([{ layout: LAYOUT, review: roomsOwn() }]);
     log.mockRestore();
+  });
+
+  it("sends what was changed while a save was out, and then looks at the review, without waiting for another pause", async () => {
+    render(<Planner />);
+    await open();
+    vi.mocked(configApi.getConfig).mockClear();
+    let land: () => void = () => undefined;
+    vi.mocked(configApi.authBatchSave).mockImplementationOnce((id, batch, expected) => new Promise((resolve) => {
+      land = () => { resolve({ revision: expected + 1, objects: batch.map((piece, index) => stored(id, piece, piece.id ?? `stored-${String(index)}`)) }); };
+    }));
+    nudge();
+    await wait(PAUSE_MS);
+    expect([saves(), reads()]).toEqual([1, 0]);
+    // Moved again while that save is out: the review asked for at the first move is still waiting for it.
+    nudge();
+
+    await act(async () => { land(); await Promise.resolve(); });
+    await wait(200);
+
+    expect([saves(), reads()]).toEqual([2, 1]);
+    expect(written()).toEqual([{ layout: LAYOUT, review: roomsOwn() }]);
   });
 
   it("sends nothing while the device is offline", async () => {
