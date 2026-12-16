@@ -23,8 +23,9 @@ export const GUEST_PHOTOS_STORE = "photos";
 export const PORTRAIT_PRUNE_GRACE_MS = 60 * 60 * 1000;
 
 /**
- * How long a plan's mark of erasure is kept: it holds no picture and no name, and it must outlive any
- * tab left open on the erased list, so that tab can never store a portrait for it.
+ * How long a plan's mark of erasure is kept: thirty days. It holds no picture and no name. A tab left
+ * open (or frozen) on the erased list outlives it only if it stays so for more than thirty days; until
+ * then that tab stores no portrait for the erased list.
  */
 export const ERASE_MARK_LIFE_MS = 30 * 24 * 60 * 60 * 1000;
 
@@ -86,8 +87,8 @@ export interface GuestPhotoStore {
    * a new mark of erasure, in one step, so anything stored since the first step goes with them. The
    * mark refuses, in every tab, portraits begun for a view taken before it. It moves no tab's view.
    * Resolves whether the portraits are gone. A mark that cannot be written (storage full) does not stop
-   * the delete, but then no other tab is refused: a portrait one stores before it takes the removal up
-   * stays until then.
+   * the delete, but then no other tab is refused by it: a portrait one stores meanwhile stays until that
+   * tab finds the list removed, at its next read of the list or its next save, and then goes.
    */
   erasePlan(planId: string): Promise<boolean>;
   /**
@@ -294,7 +295,7 @@ export function createGuestPhotoStore(handle: CacheHandle<unknown>, options: Gue
       try {
         for (const row of await handle.list()) {
           if (row.key.startsWith(ERASED_PREFIX)) {
-            // A mark holds no picture: it stays its own long life, so no tab left open outlives it.
+            // A mark holds no picture: it is kept its thirty days, which only a tab left open (or frozen) longer outlives.
             if (keepMarksSinceMs === undefined || storedSince(row.stored.storedAt, keepMarksSinceMs)) continue;
             await handle.delete(row.key);
             continue;
@@ -495,8 +496,12 @@ export interface GuestListStore {
    * is still replaced, and the answer says so, so the page can say so, unless
    * the caller asked to give way to it. The answer carries the stamp written:
    * the caller's next `loaded`. When nothing is stored and the caller had
-   * loaded a copy, nothing is written. Nor is anything written over a list
-   * kept by a later version of the kit: the answer is then "not-kept".
+   * loaded a copy, nothing is written. Nor is anything written, or given way
+   * to, when the copy the caller loaded was removed since and another list is
+   * stored now (a save held across another tab's Delete and that tab's new
+   * list): the answer is "removed-elsewhere", as when nothing is stored. Nor is
+   * anything written over a list kept by a later version of the kit: the
+   * answer is then "not-kept".
    *
    * The paper's version never goes down on the device. When another tab's
    * copy had been printed under a larger number than the list being saved, or
@@ -535,9 +540,10 @@ export interface GuestListStore {
  * Runs a piece of work alone: nothing else that asks through the same lock
  * runs until it has finished. A save reads, writes and reads back in three
  * steps of the store, so without this another tab's delete could land between
- * them and its names be written back.
+ * them and its names be written back. The work is told whether it runs holding the
+ * browser's lock (`guarded`), or without one, in a browser that gives none.
  */
-export type Exclusive = <T>(work: () => Promise<T>) => Promise<Alone<T>>;
+export type Exclusive = <T>(work: (guarded: boolean) => Promise<T>) => Promise<Alone<T>>;
 
 /** What became of work asked to run alone: it ran, or another tab held the lock too long and it was not started. */
 export type Alone<T> = { readonly ran: true; readonly value: T } | { readonly ran: false };
@@ -565,7 +571,7 @@ export const LOCK_WAIT_MS = 2_000;
 const acrossTabs: Exclusive = async <T>(work: () => Promise<T>): Promise<Alone<T>> => {
   // Typed as always present, but an older browser has no `locks`, or has it empty.
   const locks = typeof navigator === "undefined" ? undefined : (navigator.locks as LockManager | null | undefined);
-  if (locks === undefined || locks === null) return { ran: true, value: await work() };
+  if (locks === undefined || locks === null) return { ran: true, value: await work(false) };
   const asked: { work: Promise<T> | null; gaveUp: boolean } = { work: null, gaveUp: false };
   /** One request for the lock, with a signal and a bound of its own. Resolves once the request has ended, whichever way. */
   const ask = async (): Promise<void> => {
@@ -579,7 +585,7 @@ const acrossTabs: Exclusive = async <T>(work: () => Promise<T>): Promise<Alone<T
       clearTimeout(bound);
       // Started inside a promise: work that threw as it started would reject that promise, and
       // so count as started. It can never be started a second time below.
-      asked.work = (async () => work())();
+      asked.work = (async () => work(true))();
       return asked.work.then(() => undefined, () => undefined);
     };
     try {
@@ -596,7 +602,7 @@ const acrossTabs: Exclusive = async <T>(work: () => Promise<T>): Promise<Alone<T
   if (asked.work !== null) return { ran: true, value: await asked.work };
   if (asked.gaveUp) return { ran: false };
   // Refused twice: this browser gives no lock.
-  return { ran: true, value: await work() };
+  return { ran: true, value: await work(false) };
 };
 
 export function createGuestListStore(
@@ -627,7 +633,28 @@ export function createGuestListStore(
     }
   }
 
-  async function save(list: GuestList, loaded: Stamp | null, opts?: SaveOptions): Promise<Saved> {
+  /**
+   * Whether the list a tab loaded has been removed since, now that another list is stored. Known by the
+   * plan's mark of erasure: a Delete or a sweep leaves a new one only once the list has gone, so a mark
+   * that is no longer the one the page took up with its list says its list was removed. When the mark
+   * could not be written (storage full), known under the cross-tab lock by the stored list's revision:
+   * every save counts one more than the larger of the stored copy's and its own loaded copy's, so a
+   * later copy of the list this tab loaded always counts higher, and a stored copy that does not was
+   * started after a removal. Without the lock a save can land out of turn and count lower, so the
+   * revision is not read then.
+   */
+  async function removedSince(planId: string, stored: GuestList, loaded: Stamp | null, guarded: boolean): Promise<boolean> {
+    if (photos !== undefined) {
+      const view = photos.viewOf(planId);
+      if (view !== undefined) {
+        const mark = await photos.readView(planId);
+        if (mark !== undefined && mark !== view) return true;
+      }
+    }
+    return guarded && loaded !== null && stored.revision <= loaded.revision;
+  }
+
+  async function save(list: GuestList, loaded: Stamp | null, opts: SaveOptions | undefined, guarded: boolean): Promise<Saved> {
     // A list that open would refuse is never written; the stored copy stays as it was.
     const checked = GuestListSchema.safeParse(list);
     if (!checked.success) return { kind: "not-kept" };
@@ -650,6 +677,13 @@ export function createGuestListStore(
         const parsed = GuestListSchema.safeParse(stored.value);
         if (parsed.success) storedRevision = parsed.data.revision;
         anothers = !(parsed.success && loaded !== null && sameStamp(stampOf(parsed.data), loaded));
+        // The copy this tab loaded was removed since, and the list stored now is another one, started
+        // after the removal: this tab's list is not written over it, nor does it give way to it. The page
+        // takes the removal up, and with it the mark as it stands now, and a change it made goes with the
+        // removed list.
+        if (anothers && parsed.success && (await removedSince(checked.data.planId, parsed.data, loaded, guarded))) {
+          return photos === undefined ? { kind: "removed-elsewhere" } : { kind: "removed-elsewhere", view: await photos.readView(checked.data.planId) };
+        }
         // Asked to give way: another's valid copy stands, and nothing is written.
         if (anothers && parsed.success && opts?.yieldToOther === true) {
           // The page takes the other copy up, and with it the mark as it stands now.
@@ -769,7 +803,7 @@ export function createGuestListStore(
       for (const photoId of photoIds) await photos.remove(planId, photoId);
     },
     save: async (list, loaded, opts) => {
-      const alone = await exclusive(() => save(list, loaded, opts));
+      const alone = await exclusive((guarded) => save(list, loaded, opts, guarded));
       return alone.ran ? alone.value : { kind: "busy" };
     },
     erase: async (planId) => {
