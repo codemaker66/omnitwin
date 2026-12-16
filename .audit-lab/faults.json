@@ -1,31 +1,151 @@
 {
-  "tape-surface-misplaced": {
-    "what": "the tape's hidden copy of a round piece stands 5 cm along from where the piece is drawn",
+  "account-button-named-apart-from-its-words": {
+    "what": "the staff header's account button is named \"Account\" again, over the initials, name and role it shows",
     "edits": [
       {
-        "file": "packages/web/src/components/PlacedFurniture.tsx",
-        "from": "          name=\"item-tape-surface\"\n          position={[placed.x, placed.y, placed.z]}",
-        "to": "          name=\"item-tape-surface\"\n          position={[placed.x + 0.05, placed.y, placed.z]}"
+        "file": "packages/web/src/components/dashboard/DashboardLayout.tsx",
+        "from": "              aria-expanded={openMenu === \"account\"} aria-controls={`${menuId}-account`}",
+        "to": "              aria-label=\"Account\" aria-expanded={openMenu === \"account\"} aria-controls={`${menuId}-account`}"
       }
     ]
   },
-  "tape-surface-unturned": {
-    "what": "the tape meets a round piece as if it were not turned",
+  "enquiry-stage-named-apart-from-its-count": {
+    "what": "each Enquiries stage filter is named by its stage alone again, over the count and stage it shows",
     "edits": [
       {
-        "file": "packages/web/src/components/PlacedFurniture.tsx",
-        "from": "          name=\"item-tape-surface\"\n          position={[placed.x, placed.y, placed.z]}\n          rotation={[0, drawnRotationY(placed), 0]}",
-        "to": "          name=\"item-tape-surface\"\n          position={[placed.x, placed.y, placed.z]}\n          rotation={[0, placed.rotationY, 0]}"
+        "file": "packages/web/src/components/dashboard/enquiries/EnquiryStages.tsx",
+        "from": "            aria-pressed={filter === stage}\n            onClick={() => { onFilter(stage); }}\n          >",
+        "to": "            aria-pressed={filter === stage}\n            aria-label={label}\n            onClick={() => { onFilter(stage); }}\n          >"
       }
     ]
   },
-  "tape-surface-unscaled": {
-    "what": "the tape meets a round piece at its catalogue size, not the size it is drawn",
+  "narrow-diary-block-loses-its-title": {
+    "what": "a timeline block too narrow to show its title drops the title from its name",
     "edits": [
       {
-        "file": "packages/web/src/components/PlacedFurniture.tsx",
-        "from": "          scale={presentationScale}\n          visible={false}\n          userData={TAPE_SURFACE_USER_DATA}",
-        "to": "          visible={false}\n          userData={TAPE_SURFACE_USER_DATA}"
+        "file": "packages/web/src/pages/diary/components/BoardGrid.tsx",
+        "from": "        <span className={showsTitle ? \"diary-block-title\" : \"vv-sr-only\"}>{block.entry.title}</span>{\" \"}",
+        "to": "        {showsTitle ? <span className=\"diary-block-title\">{block.entry.title}</span> : null}{\" \"}"
+      }
+    ]
+  },
+  "header-height-never-kept-as-scroll-padding": {
+    "what": "the staff shell no longer sets the page's scroll padding to the header's height when it opens",
+    "edits": [
+      {
+        "file": "packages/web/src/components/dashboard/DashboardLayout.tsx",
+        "from": "    keepClear();\n",
+        "to": ""
+      }
+    ]
+  },
+  "whole-welcome-panel-scrolls": {
+    "what": "the Diary's first-visit panel scrolls as a whole again, taking its button below the window",
+    "edits": [
+      {
+        "file": "packages/web/src/pages/diary/diary-board.css",
+        "from": "max-height: calc(100dvh - 40px); overflow: hidden; background: #fffdf4;",
+        "to": "max-height: calc(100dvh - 40px); overflow: auto; background: #fffdf4;"
+      }
+    ]
+  },
+  "rooms-rail-out-of-the-tab-order": {
+    "what": "the home page's rooms rail has no place in the tab order again",
+    "edits": [
+      {
+        "file": "packages/web/src/pages/RoomsHomePage.tsx",
+        "from": "<div className=\"rooms__track\" tabIndex={0} role=\"group\"",
+        "to": "<div className=\"rooms__track\" role=\"group\""
+      }
+    ]
+  },
+  "workspace-heading-never-drawn": {
+    "what": "the staff shell never names a view that draws no first-level heading of its own",
+    "edits": [
+      {
+        "file": "packages/web/src/components/dashboard/DashboardLayout.tsx",
+        "from": "{viewHasHeading ? null : <h1 className=\"vv-sr-only\" data-workspace-heading>{workspaceName}</h1>}",
+        "to": "{null}"
+      }
+    ]
+  },
+  "setup-bar-as-a-plain-block": {
+    "what": "the hallkeeper sheet's setup bar is a plain block carrying a name again, not a progress bar",
+    "edits": [
+      {
+        "file": "packages/web/src/components/hallkeeper/HallkeeperWorkspace.tsx",
+        "from": "<div className=\"hkf-progress\" role=\"progressbar\" aria-label=\"Setup checklist progress\"",
+        "to": "<div className=\"hkf-progress\" aria-label=\"Setup checklist progress\""
+      }
+    ]
+  },
+  "date-fields-ringed-only-for-visible-focus": {
+    "what": "date and time fields wear the house ring only for keyboard-visible focus again",
+    "edits": [
+      {
+        "file": "packages/web/src/global.css",
+        "from": "[type=\"week\"]):is(:focus, :focus-within) {",
+        "to": "[type=\"week\"]):is(:focus-visible) {"
+      }
+    ]
+  },
+  "date-field-ring-outweighs-a-form": {
+    "what": "the date and time fields' ring weighs as much as a form's own focus style, and can beat it",
+    "edits": [
+      {
+        "file": "packages/web/src/global.css",
+        "from": "input:where([type=\"date\"], [type=\"time\"], [type=\"datetime-local\"], [type=\"month\"], [type=\"week\"]):is(:focus, :focus-within) {",
+        "to": "input:is([type=\"date\"], [type=\"time\"], [type=\"datetime-local\"], [type=\"month\"], [type=\"week\"]):is(:focus, :focus-within) {"
+      }
+    ]
+  },
+  "welcome-words-out-of-the-tab-order": {
+    "what": "the Diary first-visit panel's scrolling words have no place in the tab order",
+    "edits": [
+      {
+        "file": "packages/web/src/pages/diary/components/WelcomePanel.tsx",
+        "from": "role=\"region\" aria-labelledby={titleId} tabIndex={0}>",
+        "to": "role=\"region\" aria-labelledby={titleId}>"
+      }
+    ]
+  },
+  "workspace-heading-said-again-under-a-view-heading": {
+    "what": "the staff shell's unseen page heading stays beside a view's own heading that already says the page's name",
+    "edits": [
+      {
+        "file": "packages/web/src/components/dashboard/DashboardLayout.tsx",
+        "from": "\n        || Array.from(main.querySelectorAll(\"h2, h3, h4, h5, h6, [role='heading']:not([data-workspace-heading])\")).some(saysPageName));",
+        "to": ");"
+      }
+    ]
+  },
+  "workspace-heading-in-the-body-ink": {
+    "what": "the staff shell's unseen page heading takes the body's dark ink onto the dark workspace again",
+    "edits": [
+      {
+        "file": "packages/web/src/components/dashboard/DashboardLayout.css",
+        "from": ".dashboard-layout-content > [data-workspace-heading] { color: #fff7e8; background: #132b25; }\n",
+        "to": ""
+      }
+    ]
+  },
+  "agenda-description-tied-by-the-booking-id": {
+    "what": "a booking on the phone's agenda is tied to its hours and day by an id built from the booking's own id, which a space breaks",
+    "edits": [
+      {
+        "file": "packages/web/src/pages/diary/components/BoardAgenda.tsx",
+        "from": "const moreAboutId = `${moreId}-${String(day.startMs)}-${String(position)}`;",
+        "to": "const moreAboutId = `${moreId}-${entry.id}-${String(day.startMs)}`;"
+      }
+    ]
+  },
+  "settings-title-a-level-down": {
+    "what": "the Venue settings view draws its title a level down again, leaving the page to be named by the shell",
+    "edits": [
+      {
+        "file": "packages/web/src/components/dashboard/VenueSettings.tsx",
+        "from": "<h1 id=\"venue-settings-title\">Venue settings</h1>",
+        "to": "<h2 id=\"venue-settings-title\">Venue settings</h2>"
       }
     ]
   }

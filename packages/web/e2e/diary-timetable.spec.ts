@@ -34,7 +34,7 @@ test.describe("Diary timetable", () => {
     let releaseNextWeek: () => void = () => undefined;
     emulated.calendarPlan.set(nextWeek, new Promise<void>((resolve) => { releaseNextWeek = resolve; }));
     await openDiary(page);
-    const hammermen = page.getByRole("button", { name: /^Hammermen annual dinner — /u });
+    const hammermen = page.locator("button[id^=\"diary-block-\"]", { hasText: "Hammermen annual dinner" });
     await expect(hammermen).toBeVisible();
     const boardTop = async (): Promise<number> => (await page.locator(".diary-layout").boundingBox())?.y ?? Number.NaN;
     const settledTop = await boardTop();
@@ -87,8 +87,8 @@ test.describe("Diary timetable", () => {
     found.push(...await unreadableText(page, ".diary-page", "overview"));
     // Commitment by luminance (roadmap N3): the confirmed dinner's fill is the
     // darker, 3:1 or more against the 1st-option wedding's, on both boards.
-    const confirmed = page.getByRole("button", { name: /^Hammermen annual dinner — /u });
-    const firstOption = page.getByRole("button", { name: /^MacLeod wedding — /u });
+    const confirmed = page.locator("button[id^=\"diary-block-\"]", { hasText: "Hammermen annual dinner" });
+    const firstOption = page.locator("button[id^=\"diary-block-\"]", { hasText: "MacLeod wedding" });
     const overviewFills = await fillContrast(confirmed, firstOption);
     expect(overviewFills.ordered).toBe(true);
     expect(overviewFills.ratio).toBeGreaterThanOrEqual(3);
@@ -103,7 +103,7 @@ test.describe("Diary timetable", () => {
     found.push(...await unreadableText(page, ".diary-page", "day"));
     await page.getByRole("button", { name: "Week", exact: true }).click();
     await page.getByRole("button", { name: "Overview" }).click();
-    await page.getByRole("button", { name: /^Hammermen annual dinner — /u }).click();
+    await page.locator("button[id^=\"diary-block-\"]", { hasText: "Hammermen annual dinner" }).click();
     const drawer = page.getByRole("dialog", { name: "Booking details" });
     await drawer.getByRole("button", { name: "Cancel the booking…", exact: true }).click();
     await expect(drawer.getByRole("group", { name: /^Cancel .*\?$/u })).toBeVisible();
@@ -205,7 +205,7 @@ test.describe("Diary timetable", () => {
     await page.keyboard.press("ArrowUp");
     await expect(page.getByRole("button", { name: /^New booking — Grand Hall, Wed,? 16 Sept?$/u })).toBeFocused();
     await page.keyboard.press("ArrowRight");
-    const dinner = page.getByRole("button", { name: /^Hammermen annual dinner — /u });
+    const dinner = page.locator("button[id^=\"diary-block-\"]", { hasText: "Hammermen annual dinner" });
     await expect(dinner).toBeFocused();
     await page.keyboard.press("Enter");
     const opened = page.getByRole("dialog", { name: "Booking details" });
@@ -240,7 +240,7 @@ test.describe("Diary timetable", () => {
 
     // The drawer states owner and client, keeps the note, and saves an edit
     // of it; the board move that follows does not re-read the tray.
-    await page.getByRole("button", { name: /^MacLeod wedding — /u }).click();
+    await page.locator("button[id^=\"diary-block-\"]", { hasText: "MacLeod wedding" }).click();
     const details = page.getByRole("dialog", { name: "Booking details" });
     const summary = details.getByRole("region", { name: "Booking summary" });
     await expect(summary).toContainText("Elaine Gray");
@@ -272,7 +272,7 @@ test.describe("Diary timetable on a phone", () => {
     const emulated = await emulate(page);
     await openDiary(page, "/diary?view=day&date=2026-09-19");
     const scroller = page.locator(".diary-scroll");
-    const block = page.getByRole("button", { name: /^MacLeod wedding — /u });
+    const block = page.locator("button[id^=\"diary-block-\"]", { hasText: "MacLeod wedding" });
     // Bring the block's start to the left edge of the lane, beside the rail.
     await block.evaluate((element) => {
       const lane = element.closest<HTMLElement>(".diary-scroll");

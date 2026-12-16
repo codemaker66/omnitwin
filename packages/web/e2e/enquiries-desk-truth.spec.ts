@@ -72,7 +72,7 @@ async function unreadableLead(page: Page, state: string): Promise<string[]> {
  */
 async function arriveAtDesk(page: Page): Promise<void> {
   await page.goto("/dashboard?view=enquiries");
-  await expect(page.getByRole("button", { name: /^Elaine Fraser,/u })).toBeVisible({ timeout: 20_000 });
+  await expect(page.locator("button[data-enquiry-id]").filter({ has: page.locator(".enq-row__title").getByText("Elaine Fraser", { exact: true }) })).toBeVisible({ timeout: 20_000 });
 }
 
 async function openDesk(page: Page): Promise<void> {
@@ -115,9 +115,9 @@ test.describe("Enquiries desk, the truth about a lead", () => {
     await openDesk(page);
 
     // The planner's enquiry names the room its guest laid out, once the rooms are read.
-    const planned = page.getByRole("button", { name: /^Ross MacLeod,/u });
+    const planned = page.locator("button[data-enquiry-id]").filter({ has: page.locator(".enq-row__title").getByText("Ross MacLeod", { exact: true }) });
     await expect(planned).toContainText("Grand Hall");
-    const roomless = page.getByRole("button", { name: /^Elaine Fraser,/u });
+    const roomless = page.locator("button[data-enquiry-id]").filter({ has: page.locator(".enq-row__title").getByText("Elaine Fraser", { exact: true }) });
     await expect(roomless).not.toContainText("Grand Hall");
     await expect(roomless).toContainText("“Is Saturday 14 May free? We are about 120.”");
 
@@ -140,7 +140,7 @@ test.describe("Enquiries desk, the truth about a lead", () => {
   test("keeps the source chip beside the stage on a phone, inside the screen", async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await openDesk(page);
-    await page.getByRole("button", { name: /^Elaine Fraser,/u }).click();
+    await page.locator("button[data-enquiry-id]").filter({ has: page.locator(".enq-row__title").getByText("Elaine Fraser", { exact: true }) }).click();
     const panel = page.getByRole("region", { name: "Elaine Fraser" });
     const chip = panel.getByText("From the walkthrough", { exact: true });
     await expect(chip).toBeVisible();
@@ -153,7 +153,7 @@ test.describe("Enquiries desk, the truth about a lead", () => {
     // A long facts line wraps on a phone rather than ending in an ellipsis,
     // and the occasion reads as words.
     await arriveAtDesk(page);
-    const facts = page.getByRole("button", { name: /^Ross MacLeod,/u }).locator(".enq-row__meta");
+    const facts = page.locator("button[data-enquiry-id]").filter({ has: page.locator(".enq-row__title").getByText("Ross MacLeod", { exact: true }) }).locator(".enq-row__meta");
     await expect(facts).toHaveText("Concert or performance · 1,200 guests · Grand Hall · layout attached");
     const shape = await facts.evaluate((element) => {
       const range = document.createRange();

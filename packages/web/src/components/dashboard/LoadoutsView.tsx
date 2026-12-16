@@ -235,7 +235,8 @@ export function LoadoutsView(): React.ReactElement {
 
       <div style={{ ...panelStyle, padding: 18, display: "flex", alignItems: "center", justifyContent: "space-between", gap: 16, flexWrap: "wrap" }}>
         <div>
-          <h3 style={{ fontSize: 22, fontFamily: "var(--house-serif)", fontWeight: 650, lineHeight: 1.2, margin: "4px 0 0", letterSpacing: 0 }}>Reference loadouts</h3>
+          {/* The page's own first-level heading. */}
+          <h1 style={{ fontSize: 22, fontFamily: "var(--house-serif)", fontWeight: 650, lineHeight: 1.2, margin: "4px 0 0", letterSpacing: 0 }}>Reference loadouts</h1>
         </div>
         <button type="button" style={{ ...btnStyle, opacity: selectedSpaceId === null ? 0.5 : 1 }}
           disabled={selectedSpaceId === null}
@@ -312,7 +313,7 @@ export function LoadoutsView(): React.ReactElement {
           tabIndex={-1}
         >
           <div ref={createModalRef} style={{ ...panelStyle, padding: 24, width: 420, maxWidth: "90vw" }} onClick={(e) => { e.stopPropagation(); }}>
-            <h3 id="loadout-create-title" style={{ fontSize: 20, fontWeight: 700, margin: "0 0 16px", color: "#fff7e8" }}>New reference loadout</h3>
+            <h2 id="loadout-create-title" style={{ fontSize: 20, fontWeight: 700, margin: "0 0 16px", color: "#fff7e8" }}>New reference loadout</h2>
             {createError !== null && (
               <div role="alert" data-testid="loadout-create-error" style={{ ...alertStyle, marginBottom: 12 }}>
                 {createError}

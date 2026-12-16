@@ -109,6 +109,11 @@
    one otherwise framed the entire workspace); the next Tab lands on the
    view's first control, which shows the copper ring as every control does. */
 .dashboard-layout-content:focus { outline: none; }
+/* The workspace's unseen first-level heading names a page for a screen
+   reader alone and is clipped to nothing. It carries the shell's own ivory
+   on the shell's own ground, so its words would read wherever it sits,
+   rather than the body's forest ink on the dark workspace. */
+.dashboard-layout-content > [data-workspace-heading] { color: #fff7e8; background: #132b25; }
 .dashboard-layout-main--inventory { background: #7f9182; }
 .dashboard-layout-main--inventory .dashboard-layout-content { padding: 0; }
 .dashboard-layout-main--diary { background: #f6f4eb; color: #183d32; }
@@ -130,7 +135,12 @@
    below that it is its magnifier, as on a phone. */
 @media (max-width: 1535px) {
   .dashboard-layout-find { justify-content: center; width: 44px; padding: 0; }
-  .dashboard-layout-find-label, .dashboard-layout-find-key { display: none; }
+  .dashboard-layout-find-key { display: none; }
+  /* Off the screen, not out of the name: the button is still called "Find". */
+  .dashboard-layout-find-label {
+    position: absolute; width: 1px; height: 1px; min-width: 0; margin: -1px; padding: 0;
+    overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0;
+  }
 }
 /* The compact row (no account name, tighter gaps). From 1150 px the full row
    with the bell already overflowed at 1151-1200 px; from 1365 px it fits. */
@@ -139,7 +149,12 @@
   .dashboard-layout-identity { gap: 16px; }
   .dashboard-layout-venue { padding-left: 16px; }
   .dashboard-layout-title { max-width: 13ch; }
-  .dashboard-layout-account-name { display: none; }
+  /* Off the screen, not out of the name: the account button is still called
+     by the person's name and role. */
+  .dashboard-layout-account-name {
+    position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0;
+    overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0;
+  }
   .dashboard-layout-navigation { justify-content: center; gap: 8px; }
 }
 /* A 1024 px tablet keeps the one row: the items draw in a little rather than
@@ -164,7 +179,7 @@
   .dashboard-layout-tools { grid-area: account; align-self: start; gap: 8px; }
   /* On a phone Find is its magnifier alone, a 44 px target beside the account. */
   .dashboard-layout-find { justify-content: center; width: 44px; padding: 0; }
-  .dashboard-layout-find-label, .dashboard-layout-find-key { display: none; }
+  .dashboard-layout-find-key { display: none; }
   .dashboard-layout-account-button { gap: 7px; min-height: 44px; }
   .dashboard-layout-avatar { width: 36px; height: 36px; flex-basis: 36px; font-size: 0.85rem; }
   /* The phone row carries up to five destinations, the unread chip and More.

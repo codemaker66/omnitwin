@@ -1,18 +1,28 @@
 #!/usr/bin/env bash
-# The round-piece cases, the new case that holds the tape's copy of a round piece to the instanced layer's slot,
-# and the suites beside the files this round touches (the tape, the furniture, the selection). On the candidate
-# every step exits 0; with each fault planted the step must fail on the case named.
+# The candidate's web package whole: the typecheck (sources and browser cases), eslint on every web file the
+# change touches, the whole web suite, the web tests that walk the source tree, and the repository's tooling
+# tests. Every step exits 0.
 set -u
 . .audit-lab/lib.sh
-NEW="src/lib/__tests__/measure-pick-round-pieces.test.tsx src/lib/__tests__/measure-pick.test.tsx"
-
-lab_note "the candidate: every step exits 0"
-lab_step round-piece-cases - packages/web npx vitest run $NEW
-lab_step round-piece-cases-three-times - packages/web bash -c "for run in 1 2 3; do npx vitest run $NEW || exit 1; done"
-lab_step cases-beside-the-selection - packages/web npx vitest run src/components/__tests__/SelectionSystem src/components/__tests__/PlacementGhost src/lib/__tests__/raycast-gate.test.ts src/lib/__tests__/furniture-selection-outline.test.ts src/components/__tests__/CameraRig.test.ts
-lab_step cases-beside-the-furniture - packages/web npx vitest run src/components/__tests__/PlacedFurniture src/__tests__/PlacedFurniture.test.ts src/components/editor/__tests__/InstancedFurnitureLayer src/components/editor/__tests__/FurnitureMotion src/components/__tests__/MeasurementTool src/components/__tests__/TapeMeasure.test.ts src/components/meshes/crafted
-
-lab_note "one fault planted for each part of where the copy stands: every step must fail"
-lab_step misplaced-fault tape-surface-misplaced packages/web npx vitest run src/lib/__tests__/measure-pick-round-pieces.test.tsx -t "instanced layer draws it"
-lab_step unturned-fault tape-surface-unturned packages/web npx vitest run src/lib/__tests__/measure-pick-round-pieces.test.tsx -t "instanced layer draws it"
-lab_step unscaled-fault tape-surface-unscaled packages/web npx vitest run src/lib/__tests__/measure-pick-round-pieces.test.tsx -t "instanced layer draws it"
+BEFORE=93151911cb8e55b55fedfabf9fc38066d575a279
+lab_step web-typecheck - . pnpm --filter @omnitwin/web typecheck
+CHANGED=""
+if git fetch --quiet --depth=1 origin "$BEFORE"; then
+  CHANGED=$(git diff --name-only FETCH_HEAD HEAD -- packages/web | grep -E '\.(ts|tsx)$' | sed 's|^packages/web/||' | tr '\n' ' ')
+fi
+lab_note "web files the change touches: $(echo $CHANGED | wc -w)"
+if [ -n "$CHANGED" ]; then
+  lab_step web-eslint-changed - packages/web node --max-old-space-size=6144 ./node_modules/eslint/bin/eslint.js $CHANGED
+else
+  lab_note "the changed files could not be listed against ${BEFORE:0:9}: eslint did not run"
+fi
+lab_step web-suite - packages/web npx vitest run
+WALK='readdirSync|readdir\(|import\.meta\.glob|globSync|fast-glob|walkSync|listFiles'
+WEB_WALKERS=$(git grep -l -E "$WALK" -- 'packages/web/src' | grep -E '\.test\.tsx?$' | sed 's|^packages/web/||' | tr '\n' ' ')
+lab_note "web tests that walk the source: $(echo $WEB_WALKERS | wc -w) files"
+if [ -n "$WEB_WALKERS" ]; then lab_step web-source-walkers - packages/web npx vitest run $WEB_WALKERS; else lab_note "no web test walks the source"; fi
+lab_step tooling-tests - . node --test .github/scripts/*.test.mjs
+lab_note "the repository's own browser cases this change touches that passed on the first run: every step exits 0"
+lab_step browser-setup - . bash .audit-lab/browser-setup.sh
+lab_step browser-touched - . bash .audit-lab/browser-run.sh touched e2e/clients-desk.spec.ts e2e/diary-timetable.spec.ts e2e/enquiries-desk-truth.spec.ts e2e/enquiries-diary-answer.spec.ts e2e/enquiries-hand-offs.spec.ts e2e/reviews-desk.spec.ts e2e/venue-inventory-live.spec.ts e2e/venue-inventory-reservations-live.spec.ts e2e/venue-inventory-style-live.spec.ts
+while IFS= read -r line; do lab_note "$line"; done < <(head -n 14 "$LAB_OUT/browser/touched/outcomes.txt" | cut -c1-330)

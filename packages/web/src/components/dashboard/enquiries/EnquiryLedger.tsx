@@ -6,7 +6,7 @@ import { StageChip } from "./EnquiryStages.js";
 import type { RoomLookup } from "./use-venue-rooms.js";
 import {
   eventDateParts, eventLead, groupByReceived, guestsPhrase, messageExcerpt, relativeAge, requestKind, requestWords,
-  stageLabel, stageTone, venueYear,
+  spokenEventDate, stageTone, venueYear,
 } from "./enquiry-desk-format.js";
 import { waitedFor } from "./reply-format.js";
 
@@ -146,22 +146,12 @@ function LedgerRow({ enquiry, selected, tabbable, nowMs, year, roomName, stampKe
   const request = requestKind(enquiry.eventType);
   const date = eventDateParts(enquiry.preferredDate);
   const passed = eventLead(enquiry.preferredDate, nowMs) === "date has passed";
-  const name = enquiryName(enquiry);
   const details = enquiryDetails(enquiry, roomName);
   const quote = messageExcerpt(enquiry.message);
   const age = relativeAge(enquiry.createdAt, nowMs);
   // The alarm's own record, read with the list: a reply recorded here since
   // clears the mark at once.
   const waiting = overdueSinceMs !== null && (enquiry.firstResponseAt ?? null) === null ? waitedFor(overdueSinceMs, nowMs) : null;
-  const label = [
-    name,
-    stageLabel(enquiry.state, request !== null),
-    request !== null ? null
-      : date === null ? "event date to be confirmed" : `event ${date.full}${passed ? ", date has passed" : ""}`,
-    ...details,
-    age === null ? null : `received ${age}`,
-    waiting === null ? null : `no reply recorded after ${waiting}`,
-  ].filter((part): part is string => part !== null).join(", ");
 
   return (
     <button
@@ -170,22 +160,25 @@ function LedgerRow({ enquiry, selected, tabbable, nowMs, year, roomName, stampKe
       data-tone={stageTone(enquiry.state)}
       data-enquiry-id={enquiry.id}
       aria-current={selected ? "true" : undefined}
-      aria-label={label}
       tabIndex={tabbable ? 0 : -1}
       onClick={() => { onOpen(enquiry); }}
       onFocus={() => { onFocus(enquiry.id); }}
     >
+      {/* Named by what a person would say to pick it out, in this order: who
+          it is, what decides whether to open it (what it asks for, the stage,
+          its age, no reply), then the event's whole date. The date tile, whose
+          date is said in full, and the cut-off message are for the eye alone. */}
       {request !== null ? (
         <span className="enq-date enq-date--request" aria-hidden="true">
           {request === "access" ? <KeyRound size={20} strokeWidth={1.5} /> : <Building2 size={20} strokeWidth={1.5} />}
         </span>
       ) : date === null ? (
-        <span className="enq-date enq-date--open" aria-hidden="true">
+        <span className="enq-date enq-date--open" aria-hidden="true" data-unspoken>
           <span className="enq-date__weekday">Date</span>
           <span className="enq-date__day">TBC</span>
         </span>
       ) : (
-        <span className={`enq-date${passed ? " enq-date--past" : ""}`} aria-hidden="true">
+        <span className={`enq-date${passed ? " enq-date--past" : ""}`} aria-hidden="true" data-unspoken>
           <span className="enq-date__weekday">{date.weekday}</span>
           <span className="enq-date__day">{date.day}</span>
           <span className="enq-date__month">
@@ -193,16 +186,17 @@ function LedgerRow({ enquiry, selected, tabbable, nowMs, year, roomName, stampKe
           </span>
         </span>
       )}
-      <span className="enq-row__main" aria-hidden="true">
+      <span className="enq-row__main">
         <span className="enq-row__title"><EnquiryNameText enquiry={enquiry} /></span>
-        {details.length > 0 && <span className="enq-row__meta">{details.join(" · ")}</span>}
-        {quote !== null && <span className="enq-row__quote">“{quote}”</span>}
+        {details.length > 0 && <>{" "}<span className="enq-row__meta">{details.join(" · ")}</span></>}
+        {quote !== null && <span className="enq-row__quote" aria-hidden="true" data-unspoken>“{quote}”</span>}
       </span>
-      <span className="enq-row__side" aria-hidden="true">
-        <StageChip key={stampKey ?? "still"} state={enquiry.state} stamped={stampKey !== null} request={request !== null} />
-        {age !== null && <span className="enq-row__age">{age}</span>}
-        {waiting !== null && <span className="enq-row__alarm" data-testid="reply-alarm-mark">No reply · {waiting}</span>}
+      <span className="enq-row__side">
+        {" "}<StageChip key={stampKey ?? "still"} state={enquiry.state} stamped={stampKey !== null} request={request !== null} />
+        {age !== null && <>{" "}<span className="enq-row__age">{age}</span></>}
+        {waiting !== null && <>{" "}<span className="enq-row__alarm" data-testid="reply-alarm-mark">No reply · {waiting}</span></>}
       </span>
+      {request === null && <span className="vv-sr-only">, {spokenEventDate(enquiry.preferredDate, nowMs)}</span>}
     </button>
   );
 }
