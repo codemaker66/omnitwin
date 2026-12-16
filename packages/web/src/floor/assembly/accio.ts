@@ -223,6 +223,12 @@ export interface AccioFlight {
   readonly cruise: number;
   /** Half its larger plan dimension, metres, for the reveal's growth limit. */
   readonly reach: number;
+  /**
+   * Whether the reveal's growth limit would keep it short of its own size where it stands: set beside the window
+   * wall, along from the opening, or too large for the opening it stands before. Such a piece is held to the limit
+   * only while it is in its window's opening.
+   */
+  readonly limitedAtItsPlace: boolean;
   /** The route's turn in front of the window: it leaves the reveal square to the wall. */
   readonly turnX: number;
   readonly turnZ: number;
@@ -250,11 +256,16 @@ function nearestWindows(windows: readonly AccioWindow[], x: number, round: boole
   return [...(usable.length > 0 ? usable : windows)].sort((a, b) => Math.abs(a.x - x) - Math.abs(b.x - x) || a.x - b.x);
 }
 
+/** The largest growth a window's reveal allows a piece of this reach at (x, z). */
+function revealLimit(window: AccioWindow, reach: number, x: number, z: number): number {
+  if (z >= window.faceZ + reach) return 1;
+  const room = window.width / 2 - ACCIO_REVEAL_MARGIN - Math.abs(x - window.x);
+  return clamp(room / Math.max(0.01, reach), ACCIO_BIRTH_SIZE, 1);
+}
+
 /** The largest growth the reveal allows at (x, z): a round squeezes through a narrow sash. */
 export function accioGrowthLimit(flight: AccioFlight, x: number, z: number): number {
-  if (z >= flight.window.faceZ + flight.reach) return 1;
-  const room = flight.window.width / 2 - ACCIO_REVEAL_MARGIN - Math.abs(x - flight.window.x);
-  return clamp(room / Math.max(0.01, flight.reach), ACCIO_BIRTH_SIZE, 1);
+  return revealLimit(flight.window, flight.reach, x, z);
 }
 
 export interface AccioOptions {
@@ -318,6 +329,7 @@ export function accioModel(options: AccioOptions = {}): AccioModel {
       approachZ: seated ? piece.z + (outZ / out) * SEAT_APPROACH : piece.z,
       cruise,
       reach,
+      limitedAtItsPlace: revealLimit(window, reach, piece.x, piece.z) < 1,
       acrossX: -viewZ / view,
       acrossZ: viewX / view,
       swing: pieceRandom(seed, piece.id, 7) < 0.5 ? -1 : 1,
@@ -402,7 +414,14 @@ export function accioModel(options: AccioOptions = {}): AccioModel {
         ? q * q * flight.sz + 2 * p * q * flight.turnZ + p * p * piece.z + flight.acrossZ * motion.sway.value
         : q * q * q * flight.sz + 3 * p * q * q * flight.turnZ + 3 * p * p * q * flight.approachZ + p * p * p * piece.z;
       const y = motion.alt.value;
-      const limit = accioGrowthLimit(flight, x, z);
+      // The reveal's limit is for a piece in its window's opening. A piece that stands clear of it keeps to it
+      // wherever it flies, as it always has. One that the limit would keep short of its own size where it stands is
+      // out of its opening once its middle has come out from the wall by its own reach, or it has been let go above
+      // its place: from there it grows to its size, so it comes to rest and the show ends.
+      if (flight.limitedAtItsPlace && !motion.cleared && (motion.phase === 1 || z >= flight.window.faceZ + flight.reach)) {
+        motion.cleared = true;
+      }
+      const limit = motion.cleared ? 1 : accioGrowthLimit(flight, x, z);
       tick(motion.grow, limit, ACCIO_SPRINGS.emerge, dt);
       // However the spring lags, never wider than the reveal it is passing.
       if (motion.grow.value > limit) motion.grow.value = limit;
