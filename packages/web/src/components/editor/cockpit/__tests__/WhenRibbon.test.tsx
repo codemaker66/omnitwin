@@ -3945,6 +3945,73 @@ describe("WhenRibbon phase markers on an event the product made", () => {
     expect(alertText()).toBe(NOT_SAVED);
   });
 
+  it("what must be answered or read comes first in the foot, before the disclosure, the legend and the price: the line that asks for Doors, the question about moving a confirmed booking, and an error sentence", async () => {
+    serve(apiDefaultPhases(EVENT));
+    moveMock.mockImplementation(() => Promise.reject(new ApiError(403, "Insufficient permissions", "FORBIDDEN")));
+    renderEvening(apiDefaultPhases(EVENT));
+    const firstInFoot = (): Element | null => document.querySelector(".when-ribbon__foot")?.firstElementChild ?? null;
+    await moveAndSave("live", "ArrowLeft");
+    expect(doorsLine()).not.toBeNull();
+    expect(firstInFoot()).toBe(doorsLine());
+    fireEvent.click(screen.getByRole("button", { name: "Leave it" }));
+    // A confirmed booking: the bar's move asks first.
+    const ingot = screen.getByTestId("when-ribbon-ingot");
+    fireEvent.keyDown(ingot, { key: "ArrowRight" });
+    fireEvent.keyDown(screen.getByTestId("when-ribbon-ingot"), { key: "Enter" });
+    expect(firstInFoot()).toBe(screen.getByTestId("when-ribbon-confirm"));
+    fireEvent.click(screen.getByRole("button", { name: "Leave it" }));
+    // A refused save says so.
+    await moveAndSave("clear-down", "ArrowLeft");
+    expect(alertText()).toBe(NOT_SAVED);
+    expect(firstInFoot()).toBe(screen.getByRole("alert"));
+  });
+
+  it("with the line open, a time typed that cannot be read shows its hint beside the line", async () => {
+    serve(apiDefaultPhases(EVENT));
+    renderEvening(apiDefaultPhases(EVENT));
+    await moveAndSave("live", "ArrowLeft");
+    expect(doorsLine()).not.toBeNull();
+    fireEvent.change(entry(), { target: { value: "25:00" } });
+    fireEvent.submit(entry().closest("form") ?? entry());
+    await settle();
+    expect(doorsLine()).not.toBeNull();
+    expect(noticeText()).toContain("24 hours");
+    expect(moveMock).not.toHaveBeenCalled();
+  });
+
+  it("with the line open, a confirmation that does not go through says so beside the line, and the line stays", async () => {
+    serve(apiDefaultPhases(EVENT));
+    transitionBookingMock.mockImplementationOnce(() => Promise.reject(new ApiError(409, "Changed", "BOOKING_STATE_CHANGED")));
+    renderEvening(apiDefaultPhases(EVENT), bookingAt(0, 300, "hold"));
+    await moveAndSave("live", "ArrowLeft");
+    expect(doorsLine()).not.toBeNull();
+    fireEvent.click(screen.getByTestId("when-ribbon-confirm-hold"));
+    fireEvent.click(screen.getByText("Confirm it"));
+    await waitFor(() => { expect(alertText()).toBe("The Diary could not confirm that. The time stays provisional."); });
+    expect(doorsLine()).not.toBeNull();
+    expect(moveMock).not.toHaveBeenCalled();
+  });
+
+  it.each(["Set Doors at 19:30", "Leave it", "Escape on Leave it"] as const)("answered from the keys (%s), the keys go back to Live's marker: the next ArrowLeft moves Live, and the bar stays where it is", async (how) => {
+    serve(apiDefaultPhases(EVENT));
+    moveBookingMock.mockResolvedValue({});
+    // A provisional booking: a move of the bar would go without a question.
+    renderEvening(apiDefaultPhases(EVENT), bookingAt(0, 300, "hold"));
+    await moveAndSave("live", "ArrowLeft");
+    const button = how === "Set Doors at 19:30" ? setDoorsAt("19:30") : screen.getByRole("button", { name: "Leave it" });
+    act(() => { button.focus(); });
+    if (how === "Escape on Leave it") fireEvent.keyDown(button, { key: "Escape", code: "Escape" });
+    else fireEvent.click(button);
+    await untilQuiet();
+    expect(doorsLine()).toBeNull();
+    const live = screen.getByTestId("when-ribbon-grip-live");
+    expect(document.activeElement).toBe(live);
+    fireEvent.keyDown(live, { key: "ArrowLeft" });
+    expect(legend()).toContain(how === "Set Doors at 19:30" ? "Live 19:30" : "Live 19:45");
+    expect(bar()).toContain("18:30 – 23:30");
+    expect(moveBookingMock).not.toHaveBeenCalled();
+  });
+
   it("moving only Live where the arrival is saved at Doors says only that the phases were saved", async () => {
     const phases = timed({ arrival: [60, 30] });
     serve(phases);

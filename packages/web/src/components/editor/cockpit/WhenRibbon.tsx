@@ -1807,6 +1807,9 @@ function RibbonBody({
       if (plan.doorsUnset !== null && phasesKnownRef.current
         && ribbonPhaseMove(planRibbonPhases(next, phaseInputs, span, day.otherBookings, { doorsSet: true }).writes, phases, named) !== null) {
         setHandleDraftBoth(next);
+        // The line takes the place of what a save says; an older sentence
+        // goes, and whatever is said after it shows beside it.
+        setNotice(null);
         setDoorsAsked(next);
         setAnnouncement(RIBBON_COPY.doorsFirst);
         return;
@@ -1979,25 +1982,38 @@ function RibbonBody({
   // saves the Live asked for; "Leave it" puts Live back, as Escape does (the
   // layer below), and the spoken line with it.
   const doorsQuestion = doorsAsked !== null && doorsAsked === handleDraft ? doorsAsked : null;
+  const doorsLineRef = useRef<HTMLSpanElement | null>(null);
+  // The line is about Live: answered from the keys, the keys go back to Live's
+  // marker, not to the bar, where the next arrow and Enter would move the
+  // booking itself. Answered with the pointer, the arrows stay the room's.
+  const focusLiveMarker = useCallback(() => {
+    stripRef.current?.querySelector<HTMLElement>(".when-ribbon__grip--live")?.focus({ preventScroll: true });
+  }, []);
   const setDoorsShown = useCallback((draft: RibbonHandles) => {
     setDoorsAsked(null);
     setAnnouncement("");
+    if (lastInputWasKeys()) focusLiveMarker();
     saveHandles(draft, true);
-  }, [saveHandles]);
+  }, [focusLiveMarker, saveHandles]);
   const leaveDoors = useCallback(() => {
     setDoorsAsked(null);
     setHandleDraftBoth(null);
     setAnnouncement("");
-  }, [setHandleDraftBoth]);
+    if (lastInputWasKeys()) focusLiveMarker();
+  }, [focusLiveMarker, setHandleDraftBoth]);
   // So is a phase handle moved from the keyboard and not yet saved, and the
   // markers kept for the line that asks for Doors. A handle held by the
-  // pointer is left to its pointer, which saves on release.
+  // pointer is left to its pointer, which saves on release. Escape pressed on
+  // one of the line's buttons gives the keys back to Live's marker, as its
+  // answers do.
   useEscapeLayer("operation", {
     element: stripRef,
     open: () => handleDraftRef.current !== null && handleSessionRef.current === null && writable && handles !== null && pending === null,
     onEscape: () => {
+      const fromLine = doorsLineRef.current?.contains(document.activeElement) === true;
       setHandleDraftBoth(null);
       setAnnouncement("");
+      if (fromLine) focusLiveMarker();
     },
   });
   const shownStartMs = self === null
@@ -2268,21 +2284,11 @@ function RibbonBody({
           }) : null}
         </div>
       </div>
+      {/* What must be answered or read comes first in the foot (the questions,
+          then the sentence), and the foot wraps rather than run past the
+          ribbon's edge, which clips: the disclosure, the legend and the price
+          give way. */}
       <div className="when-ribbon__foot">
-        <span className="when-ribbon__disclosure">{RIBBON_COPY.disclosure}</span>
-        {office !== null && writable && handles !== null ? (
-          <span className="when-ribbon__legend" data-testid="when-ribbon-legend" title={RIBBON_COPY.handleHint}>
-            {handleLegend(handles, timeZone)}
-          </span>
-        ) : null}
-        {work === "saving" ? <ActivityStatus>Saving phases…</ActivityStatus> : null}
-        {price.kind === "working" ? (
-          <ActivityStatus>Working out the price…</ActivityStatus>
-        ) : price.kind === "ready" || price.kind === "note" ? (
-          <span className={`when-ribbon__price${price.kind === "note" ? " when-ribbon__price--note" : ""}`} data-testid="when-ribbon-price">
-            {price.text}
-          </span>
-        ) : null}
         {pending !== null ? (
           <span
             className="when-ribbon__confirm"
@@ -2335,6 +2341,7 @@ function RibbonBody({
         ) : null}
         {doorsQuestion !== null && pending === null ? (
           <span
+            ref={doorsLineRef}
             className="when-ribbon__confirm"
             data-testid="when-ribbon-doors"
             role="alertdialog"
@@ -2354,7 +2361,7 @@ function RibbonBody({
             </button>
           </span>
         ) : null}
-        {notice !== null && pending === null && doorsQuestion === null ? (
+        {notice !== null && pending === null ? (
           <span
             className={`when-ribbon__notice when-ribbon__notice--${notice.kind === "moved" && notice.warned ? "warning" : notice.kind}`}
             role={notice.kind === "error" ? "alert" : "status"}
@@ -2365,6 +2372,20 @@ function RibbonBody({
                 {RIBBON_COPY.undo}
               </button>
             ) : null}
+          </span>
+        ) : null}
+        <span className="when-ribbon__disclosure">{RIBBON_COPY.disclosure}</span>
+        {office !== null && writable && handles !== null ? (
+          <span className="when-ribbon__legend" data-testid="when-ribbon-legend" title={RIBBON_COPY.handleHint}>
+            {handleLegend(handles, timeZone)}
+          </span>
+        ) : null}
+        {work === "saving" ? <ActivityStatus>Saving phases…</ActivityStatus> : null}
+        {price.kind === "working" ? (
+          <ActivityStatus>Working out the price…</ActivityStatus>
+        ) : price.kind === "ready" || price.kind === "note" ? (
+          <span className={`when-ribbon__price${price.kind === "note" ? " when-ribbon__price--note" : ""}`} data-testid="when-ribbon-price">
+            {price.text}
           </span>
         ) : null}
         {canConfirmHold ? (
