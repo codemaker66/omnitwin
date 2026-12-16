@@ -42,13 +42,6 @@ cannot be used to enumerate sheets. "Current" uses the same rule the sheet is
 served by: the layout is approved and its newest approved snapshot carries the
 layout's own approval time.
 
-"Current" is about the layout, not the hours. Approval freezes the layout, and
-the sheet's times (Setup from, Ready by, Guests in) are read from the Diary
-booking and the event's phases at every read (`resolveTiming` in
-`services/hallkeeper-sheet-v2-data.ts`), so a printed copy can be current and
-still carry hours the Diary has since moved. Nothing on the check, the sheet or
-the reviews desk says that the hours have moved since a copy was printed.
-
 The page (`packages/web/src/pages/SheetCheckPage.tsx`) says the answer in one
 sentence with the next step ("Ask the duty manager for v9 before setting up").
 When the request cannot reach the server it says "Can't check: no signal" and
