@@ -72,8 +72,9 @@ jobs:
           E2E_WARM_UP: "1"
         run: |
           : > gpu-files.txt
-          evict_gpu() { xargs -a gpu-files.txt python3 e2e/rm-probe/evict.py || true; }
-          resident() { if [ -s gpu-files.txt ]; then python3 e2e/rm-probe/resident.py gpu-files.txt "$1" || true; fi; }
+          evict_gpu() { xargs -a gpu-files.txt sudo python3 e2e/rm-probe/evict.py || true; }
+          # As root: the kernel answers "all in memory" when anyone else asks about a file they do not own.
+          resident() { if [ -s gpu-files.txt ]; then sudo python3 e2e/rm-probe/resident.py gpu-files.txt "$1" || true; fi; }
           drop_all() { sync; echo 3 | sudo tee /proc/sys/vm/drop_caches > /dev/null; }
           one() { # the arm's name
             rm -rf node_modules/.vite test-results
