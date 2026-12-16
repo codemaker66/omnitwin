@@ -358,6 +358,29 @@ describe("leaving a saved viewpoint gives the planner's view back, however it is
     expectPlannersView(planner);
   });
 
+  it("a plain view chosen while looking through a viewpoint glides there, and the orbit is on when it lands", () => {
+    mount();
+    const planner = lookThroughViewpoint();
+    const camera = harness.camera;
+    if (camera === null) throw new Error("Missing camera");
+    const side: CameraBookmark = { id: "side", name: "Side", position: [8, 6, 8], target: [0, 1, 0] };
+    const { x, y, z } = controls().target;
+    // As a view button outside the rig's frame loop starts it (the hall's Plan and Room views).
+    act(() => { useBookmarkStore.getState().startTransition(side, [camera.position.x, camera.position.y, camera.position.z], [x, y, z]); });
+    expect(useBookmarkStore.getState().transition).not.toBeNull();
+    for (let index = 0; index < 400 && useBookmarkStore.getState().transition !== null; index++) frame();
+    frame();
+    expect(useBookmarkStore.getState().transition).toBeNull();
+    expect(useBookmarkStore.getState().activeReferenceId).toBeNull();
+    expect(camera.position.distanceTo(new Vector3(...side.position))).toBeLessThan(0.25);
+    expect(camera.position.distanceTo(planner.position)).toBeGreaterThan(1);
+    expect(controls().enabled).toBe(true);
+    const range = camera.position.distanceTo(controls().target);
+    act(() => { canvas().dispatchEvent(new WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY: -120 })); });
+    framesUntilRest(400);
+    expect(Math.abs(camera.position.distanceTo(controls().target) - range)).toBeGreaterThan(0.05);
+  });
+
   it("Present started from a viewpoint keeps the orbit off while it plays, and gives it back when it ends", () => {
     mount();
     lookThroughViewpoint();

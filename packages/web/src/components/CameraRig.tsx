@@ -500,8 +500,17 @@ export function CameraRig({ dimensions, footprint = null, smoothControls = true,
     leaveSavedViewpoint();
   }, [leaveHumanPovMode, leaveSavedViewpoint]);
   useEffect(() => useBookmarkStore.subscribe((state, previous) => {
-    if (state.activeReferenceId === null && previous.activeReferenceId !== null) followEndedViewpoint();
-  }), [followEndedViewpoint]);
+    if (state.activeReferenceId !== null || previous.activeReferenceId === null) return;
+    if (state.transition !== null && state.transition !== previous.transition) {
+      // A view chosen outside the frame loop has begun its glide: the eye view
+      // ends where it is, and the glide carries the camera on from there.
+      if (!suspendedRef.current && (humanPovActiveRef.current || humanPovRestorePoseRef.current !== null)) {
+        leaveHumanPovMode(false);
+      }
+      return;
+    }
+    followEndedViewpoint();
+  }), [followEndedViewpoint, leaveHumanPovMode]);
   useEffect(() => {
     if (!suspended) followEndedViewpoint();
   }, [suspended, followEndedViewpoint]);
