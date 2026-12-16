@@ -204,7 +204,9 @@ export function CompetitorPanel(props: {
       )}
 
       <FiguresSection competitor={competitor} busy={busy} onRecord={props.onRecord} onSourceGone={props.onSourceGone} />
-      <PageCheckSection competitor={competitor} timeZone={timeZone} busy={busy}
+      {/* Its ticks are for one site: a website or page changed under them
+          asks for them again. */}
+      <PageCheckSection key={`${competitor.website ?? ""}\n${competitor.pricePageUrl ?? ""}`} competitor={competitor} timeZone={timeZone} busy={busy}
         onAllow={props.onAllowCheck} onStop={props.onStopCheck} onDismiss={props.onDismissChange}
         onRecord={() => { props.onRecord(latest); }} />
       <LossesSection competitor={competitor} timeZone={timeZone} />

@@ -339,6 +339,15 @@ export type CaptureCreateInput = z.input<typeof CaptureCreateSchema>;
 export const PageCheckPermissionSchema = z.object({
   termsRead: z.literal(true),
   robotsRead: z.literal(true),
+  /** The website and page the person read the terms and robots.txt of, as
+   *  the watch showed them. Under the venue's row lock an address changed
+   *  since refuses the permission, with the watch as it stands. An API from
+   *  before it refuses the key (this schema is strict), and the page sends
+   *  the permission again without it. */
+  seen: z.object({
+    website: z.string().max(2000).nullable(),
+    pricePageUrl: z.string().max(2000).nullable(),
+  }).strict().optional(),
 }).strict();
 export type PageCheckPermission = z.infer<typeof PageCheckPermissionSchema>;
 

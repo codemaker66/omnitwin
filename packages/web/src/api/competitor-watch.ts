@@ -13,6 +13,7 @@ import {
   type CompetitorUpdate,
   type CompetitorWatch,
   type MarketContext,
+  type PageCheckPermission,
   type PageCheckRun,
 } from "@omnitwin/types";
 import { ApiError, api } from "./client.js";
@@ -135,8 +136,23 @@ export async function markReviewed(venueId: string, competitorId: string): Promi
   return (await api.post(`${base(venueId)}/${encodeURIComponent(competitorId)}/reviewed`, {}, undefined, AfterWrite)).watch;
 }
 
-export async function allowPageCheck(venueId: string, competitorId: string): Promise<CompetitorWatch> {
-  return (await api.put(`${base(venueId)}/${encodeURIComponent(competitorId)}/page-check`, { termsRead: true, robotsRead: true }, AfterWrite)).watch;
+/**
+ * Allows the weekly check, naming the website and page the person read the
+ * terms and robots.txt of. An address changed since is refused, with the
+ * watch as it stands (competitorChangedSinceSeen). An API from before
+ * refuses the word it does not know, and the permission is sent once more
+ * without it, judged as it used to be: on the address as it stands.
+ */
+export async function allowPageCheck(venueId: string, competitorId: string, seen?: PageCheckPermission["seen"]): Promise<CompetitorWatch> {
+  const allow = async (body: PageCheckPermission): Promise<CompetitorWatch> =>
+    (await api.put(`${base(venueId)}/${encodeURIComponent(competitorId)}/page-check`, body, AfterWrite)).watch;
+  if (seen === undefined) return allow({ termsRead: true, robotsRead: true });
+  try {
+    return await allow({ termsRead: true, robotsRead: true, seen });
+  } catch (caught) {
+    if (!refusedSeenAsUnknownField(caught)) throw caught;
+    return allow({ termsRead: true, robotsRead: true });
+  }
 }
 
 export async function stopPageCheck(venueId: string, competitorId: string): Promise<CompetitorWatch> {

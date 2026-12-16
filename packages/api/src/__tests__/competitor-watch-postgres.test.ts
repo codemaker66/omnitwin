@@ -843,4 +843,60 @@ describe.skipIf(testUrl === undefined)("the competitor watch on isolated Postgre
     expect(now.price_page_url).toBeNull();
     expect(now.checks_allowed_at).toBeNull();
   });
+
+  const OTHER_SITE = { website: "https://www.glasgowartclub.co.uk", pricePageUrl: "https://www.glasgowartclub.co.uk/weddings/" };
+
+  function allowSeen(id: string, seen: { website: string | null; pricePageUrl: string | null }): Promise<LightMyRequestResponse> {
+    return server.inject({
+      method: "PUT", url: `/venues/${VENUE}/competitor-watch/${id}/page-check`, headers: asManager,
+      payload: { termsRead: true, robotsRead: true, seen },
+    });
+  }
+
+  it("never allows the weekly check for a site a colleague put in after the person read the old one's terms, in either order", async () => {
+    const set = await startSet();
+    const voco = idOf(set, VOCO);
+    const opened = set.competitors.find((entry) => entry.id === voco);
+    if (opened === undefined) throw new Error("voco is not in the set");
+    const shown = { website: opened.website, pricePageUrl: opened.pricePageUrl };
+    // The colleague moves it to another valid site first: the allow names the old one, and is refused.
+    expect((await changeVenue(voco, OTHER_SITE, asAdmin)).statusCode).toBe(200);
+    const refused = await allowSeen(voco, shown);
+    expect(refused.statusCode).toBe(409);
+    const body = refused.json<{ code: string; details: { fields: string[]; watch: unknown } }>();
+    expect(body.code).toBe("COMPETITOR_CHANGED_SINCE_SEEN");
+    expect(body.details.fields).toEqual(["website", "pricePageUrl"]);
+    expect(CompetitorWatchSchema.parse(body.details.watch).competitors.find((entry) => entry.id === voco)?.pricePageUrl).toBe(OTHER_SITE.pricePageUrl);
+    expect((await storedVenue(voco)).checks_allowed_at).toBeNull();
+    // The other order: allowed for the site shown, then moved by the colleague, which turns it off.
+    expect((await allowSeen(voco, OTHER_SITE)).statusCode).toBe(200);
+    expect((await storedVenue(voco)).checks_allowed_at).not.toBeNull();
+    expect((await changeVenue(voco, { website: shown.website, pricePageUrl: shown.pricePageUrl }, asAdmin)).statusCode).toBe(200);
+    expect((await storedVenue(voco)).checks_allowed_at).toBeNull();
+  });
+
+  it("judges the site an allow names under the venue's lock, so a move to another site while it waits is refused", async () => {
+    const set = await startSet();
+    const voco = idOf(set, VOCO);
+    const opened = set.competitors.find((entry) => entry.id === voco);
+    if (opened === undefined) throw new Error("voco is not in the set");
+    const colleague = await pool.connect();
+    try {
+      await colleague.query("BEGIN");
+      await colleague.query("SELECT 1 FROM competitor_venues WHERE id = $1 FOR UPDATE", [voco]);
+      const waiting = allowSeen(voco, { website: opened.website, pricePageUrl: opened.pricePageUrl });
+      await waitingForLock();
+      await colleague.query("UPDATE competitor_venues SET website = $2, price_page_url = $3, updated_at = now() WHERE id = $1",
+        [voco, OTHER_SITE.website, OTHER_SITE.pricePageUrl]);
+      await colleague.query("COMMIT");
+      const refused = await waiting;
+      expect(refused.statusCode).toBe(409);
+      expect(refused.json<{ code: string }>().code).toBe("COMPETITOR_CHANGED_SINCE_SEEN");
+    } finally {
+      colleague.release();
+    }
+    const now = await storedVenue(voco);
+    expect(now.price_page_url).toBe(OTHER_SITE.pricePageUrl);
+    expect(now.checks_allowed_at).toBeNull();
+  });
 });

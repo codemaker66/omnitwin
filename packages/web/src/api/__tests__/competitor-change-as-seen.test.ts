@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CompetitorCreateSchema } from "@omnitwin/types";
-import { changeCompetitorAsSeen, competitorChangedSinceSeen } from "../competitor-watch.js";
+import { z } from "zod";
+import { allowPageCheck, changeCompetitorAsSeen, competitorChangedSinceSeen } from "../competitor-watch.js";
 import { _resetTokenGetterForTests } from "../auth-bridge.js";
 import { competitor, watch } from "../../components/dashboard/pricing/__tests__/competitor-watch-fixtures.js";
 
@@ -34,6 +35,36 @@ function olderApiRefusal(body: unknown): Response {
 
 beforeEach(() => { fetchMock.mockReset(); vi.stubGlobal("fetch", fetchMock); _resetTokenGetterForTests(); });
 afterEach(() => { vi.unstubAllGlobals(); });
+
+describe("the weekly check, allowed for the site the person saw", () => {
+  const SEEN = { website: "https://grandcentral.vocohotels.com", pricePageUrl: "https://grandcentral.vocohotels.com/wedding-packages/" };
+
+  it("is sent naming the site, and once more without it to an API that does not know the word", async () => {
+    // The API from before: its permission was these two ticks, strictly; its
+    // route answered a refusal with the issues.
+    const older = z.object({ termsRead: z.literal(true), robotsRead: z.literal(true) }).strict()
+      .safeParse({ termsRead: true, robotsRead: true, seen: SEEN });
+    if (older.success) throw new Error("the older schema took the permission");
+    fetchMock
+      .mockResolvedValueOnce(answer(400, {
+        error: "Record that the site's terms and its robots.txt were both read and allow the check.", code: "VALIDATION_ERROR", details: older.error.issues,
+      }))
+      .mockResolvedValueOnce(answer(200, { data: { watch: watch({ competitors: [competitor()] }) } }));
+    await allowPageCheck("v1", "c1", SEEN);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(sentBody(0)).toEqual({ termsRead: true, robotsRead: true, seen: SEEN });
+    expect(sentBody(1)).toEqual({ termsRead: true, robotsRead: true });
+  });
+
+  it("is not sent again when the site was changed elsewhere", async () => {
+    fetchMock.mockResolvedValueOnce(answer(409, {
+      error: "This venue was changed elsewhere after it was opened here, so nothing was changed.", code: "COMPETITOR_CHANGED_SINCE_SEEN",
+      details: { fields: ["pricePageUrl"], changedAt: "2026-10-17T13:32:00.000Z", watch: watch({ competitors: [competitor()] }) },
+    }));
+    await expect(allowPageCheck("v1", "c1", SEEN)).rejects.toMatchObject({ status: 409, code: "COMPETITOR_CHANGED_SINCE_SEEN" });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+});
 
 describe("a change to a venue in the set, as the person saw it", () => {
   it("is sent with what was seen, and once more without it to an API that does not know the word", async () => {

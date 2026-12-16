@@ -332,8 +332,30 @@ describe("the weekly page check", () => {
     fireEvent.click(screen.getByLabelText("I have read its robots.txt, and it allows this page"));
     expect((allow as HTMLButtonElement).disabled).toBe(false);
     fireEvent.click(allow);
-    await waitFor(() => { expect(mocks.allowPageCheck).toHaveBeenCalledWith(VENUE, VOCO); });
+    // It names the site whose terms and robots.txt the person read.
+    await waitFor(() => {
+      expect(mocks.allowPageCheck).toHaveBeenCalledWith(VENUE, VOCO, {
+        website: "https://grandcentral.vocohotels.com", pricePageUrl: "https://grandcentral.vocohotels.com/wedding-packages/",
+      });
+    });
     expect(await screen.findByText("The weekly page check for voco Grand Central is on, under your name.")).toBeTruthy();
+  });
+
+  it("allows nothing for a site a colleague put in since, shows it, and asks for the ticks again", async () => {
+    const moved = competitor({ website: "https://www.glasgowartclub.co.uk", pricePageUrl: "https://www.glasgowartclub.co.uk/weddings/" });
+    mocks.allowPageCheck.mockRejectedValueOnce(new ApiError(409, "This venue was changed elsewhere after it was opened here, so nothing was changed.",
+      "COMPETITOR_CHANGED_SINCE_SEEN", { fields: ["website", "pricePageUrl"], changedAt: "2026-10-17T13:32:00.000Z", watch: watch({ competitors: [moved, ART] }) }));
+    await openWatch(2);
+    fireEvent.click(await screen.findByRole("button", { name: /^voco Grand Central\./u }));
+    fireEvent.click(screen.getByLabelText("I have read the site's terms, and they allow an automated check"));
+    fireEvent.click(screen.getByLabelText("I have read its robots.txt, and it allows this page"));
+    fireEvent.click(screen.getByRole("button", { name: "Allow the weekly check" }));
+
+    expect(await screen.findByText(/^This venue was changed elsewhere (at|on) [^,]*14:32, so nothing was changed\. It now stands as shown above\.$/u)).toBeTruthy();
+    expect(screen.getByRole("link", { name: "https://www.glasgowartclub.co.uk/weddings/ (opens in a new tab)" })).toBeTruthy();
+    expect((screen.getByLabelText("I have read the site's terms, and they allow an automated check") as HTMLInputElement).checked).toBe(false);
+    expect((screen.getByRole("button", { name: "Allow the weekly check" }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.queryByText("The weekly page check for voco Grand Central is on, under your name.")).toBeNull();
   });
 
   it("checks the allowed pages on request and says what it did", async () => {

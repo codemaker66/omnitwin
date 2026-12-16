@@ -23,7 +23,7 @@ import { AdvicePanel, DeskOverview, RatePanel } from "./PricingPanels.js";
 import {
   CaptureForm, CompetitorForm, CompetitorPanel, WatchOverview, type CompetitorChangeOutcome, type WatchBusy,
 } from "./CompetitorPanels.js";
-import { notSavedWords } from "../changed-elsewhere.js";
+import { notChangedWords, notSavedWords } from "../changed-elsewhere.js";
 import { CompetitorLedger, type WatchRead } from "./CompetitorWatch.js";
 import { MarketContextCard } from "./MarketContext.js";
 import { runWords } from "./competitor-watch-format.js";
@@ -443,6 +443,33 @@ export function PricingDesk(): ReactElement {
     }
   };
 
+  /**
+   * The weekly check, allowed for the website and page the person was shown.
+   * Refused because a colleague changed the address since, nothing is
+   * allowed: the panel shows the address as it now stands, says so, and the
+   * ticks are asked for again, for that site.
+   */
+  const allowCheck = async (competitor: CompetitorWatch["competitors"][number]): Promise<void> => {
+    if (venueId === null || watchBusy !== null) return;
+    setWatchBusy("allow");
+    setPanelError(null);
+    try {
+      const next = await watchApi.allowPageCheck(venueId, competitor.id, { website: competitor.website, pricePageUrl: competitor.pricePageUrl });
+      setWatchRead({ status: "ready", watch: next, refreshing: false });
+      setNotice({ kind: "said", text: `The weekly page check for ${competitor.name} is on, under your name.` });
+    } catch (error: unknown) {
+      const refused = await watchApi.competitorChangedSinceSeen(error, venueId, watchApi.getCompetitorWatch).catch(() => null);
+      if (refused === null) {
+        setPanelError(errorWords(error, "The check could not be turned on. It is still off."));
+        return;
+      }
+      setWatchRead({ status: "ready", watch: refused.watch, refreshing: false });
+      setPanelError(notChangedWords("venue", refused.changedAt, Date.now(), refused.watch.timezone));
+    } finally {
+      setWatchBusy(null);
+    }
+  };
+
   /** A step on the open venue; removing it closes the panel. */
   const competitorStep = (kind: WatchBusy, step: () => Promise<CompetitorWatch>, said: string | null, fallback: string): void => {
     watchWrite(kind, async () => ({ watch: await step(), said, then: kind === "remove" ? null : "keep" }), fallback);
@@ -709,9 +736,7 @@ export function PricingDesk(): ReactElement {
           onRemove={() => {
             competitorStep("remove", () => watchApi.removeCompetitor(venueId, openCompetitor.id), `Removed ${openCompetitor.name} from the set. Its figures are kept.`, "It could not be removed. It is still in the set.");
           }}
-          onAllowCheck={() => {
-            competitorStep("allow", () => watchApi.allowPageCheck(venueId, openCompetitor.id), `The weekly page check for ${openCompetitor.name} is on, under your name.`, "The check could not be turned on. It is still off.");
-          }}
+          onAllowCheck={() => { void allowCheck(openCompetitor); }}
           onStopCheck={() => {
             competitorStep("stop", () => watchApi.stopPageCheck(venueId, openCompetitor.id), `The weekly page check for ${openCompetitor.name} is off.`, "The check could not be turned off. It is still on.");
           }}

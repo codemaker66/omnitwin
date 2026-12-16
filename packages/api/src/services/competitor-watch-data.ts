@@ -506,18 +506,43 @@ export async function removeCompetitor(db: Database, venueId: string, competitor
 }
 
 /**
- * The weekly check, allowed for the page and website as they stand: both are
- * read and judged under the venue's row lock and the permission written in
- * the same transaction, so an address a colleague changes meanwhile is either
- * judged here or resets the permission after it, never switched on unjudged.
+ * The weekly check, allowed for the page and website the person was shown:
+ * both are read and judged under the venue's row lock and the permission
+ * written in the same transaction. An address a colleague changed since
+ * refuses it, so the check is never switched on for a site whose terms
+ * nobody read; one changed afterwards resets it. A permission from a page
+ * that says nothing of what it saw (a page from before this) is judged on
+ * the address as it stands, as before.
  */
-export async function allowPageCheck(db: Database, venueId: string, competitorId: string, actorId: string, now: Date): Promise<WatchWrite<object>> {
+export async function allowPageCheck(
+  db: Database,
+  venueId: string,
+  competitorId: string,
+  actorId: string,
+  now: Date,
+  seen?: { readonly website: string | null; readonly pricePageUrl: string | null },
+): Promise<WatchWrite<object>> {
   return db.transaction(async (tx): Promise<WatchWrite<object>> => {
     const [current] = await tx.select().from(competitorVenues)
       .where(and(eq(competitorVenues.id, competitorId), eq(competitorVenues.venueId, venueId), isNull(competitorVenues.removedAt)))
       .limit(1)
       .for("no key update");
     if (current === undefined) return NOT_IN_SET;
+    // The terms and robots.txt the person read were those of the site they
+    // were shown: an address changed since is not theirs to allow.
+    if (seen !== undefined) {
+      const fields = competitorFieldsChangedSinceSeen(
+        { name: current.name, website: current.website, pricePageUrl: current.pricePageUrl, tier: current.tier, reason: current.reason },
+        { website: seen.website, pricePageUrl: seen.pricePageUrl },
+        {},
+      );
+      if (fields.length > 0) {
+        return {
+          ...refusal(409, COMPETITOR_CHANGED_SINCE_SEEN, "This venue was changed elsewhere after it was opened here, so nothing was changed."),
+          changedSinceSeen: { fields, changedAt: current.updatedAt },
+        };
+      }
+    }
     if (current.pricePageUrl === null) return refusal(409, "NO_PAGE", "Record the page to check first, on the venue's own website.");
     const refused = pricePageRefusal(current.pricePageUrl, current.website);
     if (refused !== null) return refusal(409, "ADDRESS_REFUSED", refused);
