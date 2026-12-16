@@ -14,8 +14,8 @@
     "edits": [
       {
         "file": "packages/web/src/components/MarkupPersistence.tsx",
-        "from": "  try {\n    window.localStorage.setItem(key, value);\n  } catch {\n    // Refused or full: the drawing stays on this page only.\n  }",
-        "to": "  window.localStorage.setItem(key, value);"
+        "from": "  try {\n    window.localStorage.setItem(key, value);\n    return true;\n  } catch {\n    return false;\n  }",
+        "to": "  window.localStorage.setItem(key, value);\n  return true;"
       }
     ]
   },
@@ -84,8 +84,8 @@
     "edits": [
       {
         "file": "packages/web/src/components/CameraReferenceComposer.tsx",
-        "from": "      if (pieceId === null) return;",
-        "to": "      if (pieceId === null) { closeDraft(); return; }"
+        "from": "      if (pieceId === null) {\n        setNameNotSaved(true);\n        return;\n      }",
+        "to": "      if (pieceId === null) {\n        closeDraft();\n        return;\n      }"
       }
     ]
   },
@@ -99,13 +99,88 @@
       }
     ]
   },
-  "markup-writes-the-rendered-strokes": {
-    "what": "the drawn-notes saver writes the drawing of the render, not the one the store holds",
+  "opening-writes-back": {
+    "what": "opening a layout writes its drawing straight back",
     "edits": [
       {
         "file": "packages/web/src/components/MarkupPersistence.tsx",
-        "from": "keepMarkup(key, serializePlannerMarkup(useMarkupStore.getState().strokes));",
-        "to": "keepMarkup(key, serializePlannerMarkup(strokes));"
+        "from": "    if (current === loadedStrokesRef.current) return;\n",
+        "to": ""
+      }
+    ]
+  },
+  "opening-writes-what-was-on-the-page": {
+    "what": "opening a layout writes back what the page held before it",
+    "edits": [
+      {
+        "file": "packages/web/src/components/MarkupPersistence.tsx",
+        "from": "    if (current === loadedStrokesRef.current) return;\n",
+        "to": ""
+      },
+      {
+        "file": "packages/web/src/components/MarkupPersistence.tsx",
+        "from": "keepMarkup(key, serializePlannerMarkup(current))",
+        "to": "keepMarkup(key, serializePlannerMarkup(strokes))"
+      }
+    ]
+  },
+  "page-copy-not-read": {
+    "what": "a remount reads the drawing from storage, not what this tab holds",
+    "edits": [
+      {
+        "file": "packages/web/src/components/MarkupPersistence.tsx",
+        "from": "    markup.loadStrokes(unkept ?? parsePlannerMarkup(stored ?? null));",
+        "to": "    markup.loadStrokes(parsePlannerMarkup(stored ?? null));"
+      }
+    ]
+  },
+  "page-copy-never-let-go": {
+    "what": "this tab keeps its copy after the device has kept the drawing",
+    "edits": [
+      {
+        "file": "packages/web/src/components/MarkupPersistence.tsx",
+        "from": "    markup.holdUnkeptDrawing(key, kept ? null : current);",
+        "to": "    markup.holdUnkeptDrawing(key, current);"
+      }
+    ]
+  },
+  "device-said-to-keep-what-it-refused": {
+    "what": "the drawing is said to be kept on the device after a refused write",
+    "edits": [
+      {
+        "file": "packages/web/src/components/MarkupPersistence.tsx",
+        "from": "    markup.setKeptOnDevice(kept);",
+        "to": "    markup.setKeptOnDevice(true);"
+      }
+    ]
+  },
+  "deck-always-says-kept-on-device": {
+    "what": "the deck says the drawing is kept on the device whatever the device does",
+    "edits": [
+      {
+        "file": "packages/web/src/components/editor/PlannerCommandDeck.tsx",
+        "from": "          detail: drawingKeptOnDevice\n",
+        "to": "          detail: true\n"
+      }
+    ]
+  },
+  "refused-save-says-nothing": {
+    "what": "the name form says nothing when it refuses Save",
+    "edits": [
+      {
+        "file": "packages/web/src/components/CameraReferenceComposer.tsx",
+        "from": "        setNameNotSaved(true);\n",
+        "to": ""
+      }
+    ]
+  },
+  "preview-guard-removed": {
+    "what": "the rig leaves a viewpoint while a preview still holds the camera",
+    "edits": [
+      {
+        "file": "packages/web/src/components/CameraRig.tsx",
+        "from": "    if (suspendedRef.current) return;\n    const store = useBookmarkStore.getState();\n    if (store.activeReferenceId !== null) return;",
+        "to": "    const store = useBookmarkStore.getState();\n    if (store.activeReferenceId !== null) return;"
       }
     ]
   }

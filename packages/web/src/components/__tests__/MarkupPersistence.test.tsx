@@ -138,6 +138,8 @@ afterEach(() => {
   } finally {
     restoreStorage();
     stopCapturing();
+    // What this tab holds outlives a case: each case starts with none.
+    useMarkupStore.setState({ unkeptDrawings: new Map<string, readonly MarkupStroke[]>(), keptOnDevice: true });
     useMarkupStore.getState().loadStrokes([]);
     useMarkupStore.getState().setActive(false);
     useEditorStore.setState({ configId: null });
@@ -232,5 +234,89 @@ describe("the drawing kept for each layout is its own", () => {
     expect(strokeIds()).toEqual(["markup-5"]);
     expect(fake.kept.get(OTHER_KEY)).toBe(theirs);
     expect(fake.kept.get(KEY)).toBe(ours);
+  });
+});
+
+// The 2D plan takes the 3D view off the page and puts it back, as does any
+// other remount. What was drawn used to be read again from storage then: where
+// storage is refused that was no drawing at all, and where it is full the last
+// drawing it kept, so every stroke since was lost.
+describe("what is drawn stays on the page through a remount", () => {
+  const OTHER = "2e3f4a5b-6c7d-4e8f-9a0b-1c2d3e4f5a6b";
+
+  function strokeIds(): string[] {
+    return useMarkupStore.getState().strokes.map((stroke) => stroke.id);
+  }
+
+  /** As the 2D plan does: the 3D view leaves the page and comes back. */
+  function toThePlanAndBack(): void {
+    cleanup();
+    openLayout();
+  }
+
+  it("keeps the drawing where site data is blocked, and says this tab holds it", () => {
+    blockSiteData();
+    openLayout();
+    draw();
+    toThePlanAndBack();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(strokeIds()).toEqual(["markup-1"]);
+    expect(useMarkupStore.getState().keptOnDevice).toBe(false);
+  });
+
+  it("keeps the strokes drawn after the storage filled, over the older drawing it kept", () => {
+    const fake = fakeStorage({ kept: serializePlannerMarkup([KEPT_STROKE]) });
+    fake.writesLeft = 0;
+    installStorage(fake.storage);
+    openLayout();
+    draw();
+    expect(strokeIds()).toEqual(["markup-1", "markup-2"]);
+    toThePlanAndBack();
+    expect(strokeIds()).toEqual(["markup-1", "markup-2"]);
+    expect(useMarkupStore.getState().keptOnDevice).toBe(false);
+    // Once the storage takes it again, the device keeps it and says so.
+    fake.writesLeft = Number.POSITIVE_INFINITY;
+    draw();
+    expect(useMarkupStore.getState().keptOnDevice).toBe(true);
+    expect(fake.kept.get(KEY)).toBe(serializePlannerMarkup(useMarkupStore.getState().strokes));
+  });
+
+  it("says this tab holds the drawing as soon as the storage refuses it", () => {
+    const fake = fakeStorage({ kept: serializePlannerMarkup([KEPT_STROKE]) });
+    fake.writesLeft = 0;
+    installStorage(fake.storage);
+    openLayout();
+    draw();
+    expect(useMarkupStore.getState().keptOnDevice).toBe(false);
+  });
+
+  it("never shows one layout's drawing on another", () => {
+    blockSiteData();
+    openLayout();
+    draw();
+    act(() => { useEditorStore.setState({ configId: OTHER }); });
+    expect(strokeIds()).toEqual([]);
+    act(() => { useEditorStore.setState({ configId: LAYOUT }); });
+    expect(strokeIds()).toEqual(["markup-1"]);
+  });
+
+  it("lets go of its copy once the device keeps the drawing, so a newer one kept from another tab shows", () => {
+    const fake = fakeStorage({});
+    installStorage(fake.storage);
+    openLayout();
+    draw();
+    const theirs = serializePlannerMarkup([{ ...KEPT_STROKE, id: "markup-7" }]);
+    fake.kept.set(KEY, theirs);
+    toThePlanAndBack();
+    expect(strokeIds()).toEqual(["markup-7"]);
+  });
+
+  it("writes nothing back as a layout opens, so a kept drawing it cannot read as one stays as it was", () => {
+    const fake = fakeStorage({ kept: "{ not a drawing" });
+    installStorage(fake.storage);
+    openLayout();
+    expect(strokeIds()).toEqual([]);
+    expect(fake.writes).toEqual([]);
+    expect(fake.kept.get(KEY)).toBe("{ not a drawing");
   });
 });
