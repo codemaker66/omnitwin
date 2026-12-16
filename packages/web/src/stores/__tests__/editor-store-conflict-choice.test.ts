@@ -637,6 +637,27 @@ describe("Show their version puts theirs on the floor in place, one step back fr
     expect(useActionLogStore.getState().entries.length).toBeGreaterThan(atTheSwap);
   });
 
+  it("leaves another open tab's unsaved work on this device to that tab", async () => {
+    await meetElaine();
+    // That tab wrote the shared copy last. The reload deleted it whoever wrote it.
+    keptDraft([editor(T1, 55, "Table 1")], 2, "another-tab");
+    const theirsOnThisDevice = localStorage.getItem(DRAFT_KEY);
+    vi.mocked(configApi.getConfig).mockResolvedValueOnce(serverConfig(3, THEIRS_WIRE));
+
+    expect(await store().showTheirVersion(true)).toBe(true);
+
+    expect(localStorage.getItem(DRAFT_KEY)).toBe(theirsOnThisDevice);
+  });
+
+  it("takes the server's word that the layout can be edited again, as any read of it does", async () => {
+    await meetElaine();
+    useEditorStore.setState({ reviewLockRefused: true });
+    expect(store().lockReason).toBe("in-review");
+    vi.mocked(configApi.getConfig).mockResolvedValueOnce(serverConfig(3, THEIRS_WIRE, { reviewStatus: "draft" }));
+    await store().showTheirVersion(true);
+    expect(store()).toMatchObject({ reviewStatus: "draft", lockReason: null });
+  });
+
   it("leaves a note about another layout's work standing", async () => {
     await meetElaine();
     const note = { configId: "cfg-other", roomName: "Saloon", kept: true, savesOnReturn: true };

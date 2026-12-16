@@ -259,6 +259,19 @@ describe("a save clash, with the planner's real bridge", () => {
     expect(savedOver()).toEqual([3, 4, 5]);
   });
 
+  it("goes on asking when Keep mine cannot reach the server for want of a connection", async () => {
+    await moveTheTableThenMeetAClash();
+    act(() => { useEditorStore.setState({ isOnline: false }); });
+    configApi.publicBatchSave.mockRejectedValueOnce(NO_CONNECTION);
+
+    await choose("Keep mine");
+
+    // Offline is not a failure, so no error is left standing. The choice is.
+    await waitFor(() => { expect(useEditorStore.getState()).toMatchObject({ isSaving: false, saveError: null }); });
+    expect(within(notice()).getByRole("button", { name: "Keep mine" })).toBeTruthy();
+    expect(tableInTheRoom()).toBeCloseTo(mine, 5);
+  });
+
   it("saves nothing while the choice is put away, and keeps the work on this device", async () => {
     await moveTheTableThenMeetAClash();
     fireEvent.click(within(notice()).getByRole("button", { name: "Not now" }));
