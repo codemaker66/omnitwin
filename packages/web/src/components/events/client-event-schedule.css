@@ -20,7 +20,7 @@
 .client-event-phases > li { display: flex; align-items: flex-start; gap: 17px; padding: 20px 0; border-bottom: 1px solid var(--event-line); }
 .client-event-phase-number { flex: none; display: grid; place-items: center; width: 34px; height: 34px; background: #e5ece1; border-radius: 50%; color: #5b745f; font-size: 11px; font-weight: 600; }
 .client-event-phase-copy { min-width: 0; }
-.client-event-phase-copy h3 { font: 400 21px/1.25 var(--house-serif); margin: 3px 0 9px; overflow-wrap: anywhere; }
+.client-event-phase-copy :is(h2, h3) { font: 400 21px/1.25 var(--house-serif); margin: 3px 0 9px; overflow-wrap: anywhere; }
 .client-event-phase-copy p { display: flex; align-items: flex-start; gap: 7px; margin: 5px 0; color: var(--event-muted); font-size: 12px; line-height: 1.5; }
 .client-event-phase-copy p svg { flex: none; margin-top: 2px; }
 .client-event-empty,

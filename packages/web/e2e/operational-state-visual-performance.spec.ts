@@ -1367,7 +1367,15 @@ test.describe("T-469 operational route visual and CDP frame-budget pass", () => 
     await expect(acknowledgementError).toBeVisible();
     // Clicking the lower acknowledgement action can scroll the failure out of view.
     // Frame the actual error, including the current dashboard shell, for this state.
-    await acknowledgementError.evaluate((element) => { element.scrollIntoView({ block: "center", behavior: "instant" }); });
+    // The picture has it in the middle of the whole screen, header and all: the page
+    // keeps what it scrolls to clear of its header, so that is set aside for this.
+    await acknowledgementError.evaluate((element) => {
+      const page = document.documentElement;
+      const keptClear = page.style.scrollPaddingTop;
+      page.style.scrollPaddingTop = "0px";
+      element.scrollIntoView({ block: "center", behavior: "instant" });
+      page.style.scrollPaddingTop = keptClear;
+    });
     await expect(acknowledgementError).toBeInViewport();
 
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);

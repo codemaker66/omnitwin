@@ -60,7 +60,7 @@ import { PanoStage } from "./PanoStage.js";
 import { stepSpring, type SpringState } from "../lib/springs.js";
 import { e57PointToThree, e57QuatToThree } from "./twin-basis.js";
 import { decodeTwinLook, encodeTwinLook, type TwinLook } from "./twin-look.js";
-import { planUsherRide } from "./travel-route.js";
+import { MAX_USHER_HOPS, shortestRoute } from "./travel-route.js";
 import { FloorConstellation } from "./shell/FloorConstellation.js";
 import { QuickActions } from "./shell/QuickActions.js";
 import { RoomDossier } from "./shell/RoomDossier.js";
@@ -1416,9 +1416,8 @@ export function TwinViewer({ manifest, assetBase }: TwinViewerProps): ReactEleme
   // the visitor's mental model of how the building connects. The queue feeds
   // the existing hop machine one neighbour at a time, so all the chained-hop
   // craft (fov-surge suppression, base-tier deferral, seamless crossfade)
-  // applies automatically. A second pick mid-ride short-circuits straight to
-  // that target; a pick during a single glide rides on from where it lands;
-  // any manual travel clears the ride.
+  // applies automatically. A second pick mid-glide short-circuits straight to
+  // that target; any manual travel clears the ride.
   useEffect(() => {
     if (hopping || usherQueue.length === 0) {
       return;
@@ -1516,26 +1515,30 @@ export function TwinViewer({ manifest, assetBase }: TwinViewerProps): ReactEleme
   // quick-action rail must behave identically — a room reached by naming it
   // should glide exactly as a room reached by pointing at it — and the fallback
   // ladder below is subtle enough that two hand-maintained versions would drift.
-  // The decision itself is planUsherRide (travel-route.ts), pure and tested on
-  // its own: a pick during a glide rides on from where that glide lands.
   const usherTo = useCallback(
     (id: string): void => {
-      const plan = planUsherRide(
-        {
-          fromId: walk.currentId,
-          landingId: walk.targetId,
-          ridePending: usherQueue.length > 0,
-          toId: id,
-          reducedMotion: prefersReducedMotion(),
-        },
-        manifest.edges,
-      );
-      if (plan.kind === "teleport") {
+      // Reduced motion keeps the instant teleport: a chain of instant swaps
+      // would strobe, which is the very thing the preference asks us not to do.
+      if (prefersReducedMotion()) {
+        walk.hopTo(id, { teleport: true });
+        return;
+      }
+      // A second pick mid-ride short-circuits to that target rather than
+      // queueing behind the journey the visitor has just changed their mind
+      // about.
+      if (usherQueue.length > 0) {
         setUsherQueue([]);
         walk.hopTo(id, { teleport: true });
         return;
       }
-      setUsherQueue(plan.steps);
+      const route = shortestRoute(walk.currentId, id, manifest.edges);
+      // Unreachable or marathon routes teleport instead of trapping the visitor
+      // in a two-minute walk they cannot cancel.
+      if (route === null || route.length === 0 || route.length > MAX_USHER_HOPS) {
+        walk.hopTo(id, { teleport: true });
+        return;
+      }
+      setUsherQueue(route);
     },
     [manifest.edges, usherQueue.length, walk],
   );

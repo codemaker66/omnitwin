@@ -1,0 +1,18 @@
+{
+  "enquiry-row-reads-the-whole-message": {
+    "what": "an Enquiries row reads the client's whole message out in its name",
+    "dir": "packages/web/src/components/dashboard/enquiries",
+    "startsWith": "EnquiryL",
+    "endsWith": ".tsx",
+    "from": "<span className=\"enq-row__quote\" aria-hidden=\"true\" data-unspoken>",
+    "to": "<span className=\"enq-row__quote\">"
+  },
+  "review-row-says-its-age-twice": {
+    "what": "a Pending reviews row says its age twice, as drawn and again with what it counts from",
+    "dir": "packages/web/src/components/dashboard/reviews",
+    "startsWith": "ReviewL",
+    "endsWith": ".tsx",
+    "from": " aria-hidden=\"true\" data-unspoken>{age}</span>)}",
+    "to": ">{age}</span>)}"
+  }
+}

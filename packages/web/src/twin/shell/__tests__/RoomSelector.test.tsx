@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, createEvent, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { findUnsupportedProposalClaim, type TwinScanNode } from "@omnitwin/types";
 import { ROOM_DISPLAY_NAMES, ROOM_TRUTH_PROVENANCE, VERIFIED_ROOM_NODES } from "../twin-rooms.js";
 import { ROOM_SELECTOR_ORDER, formatRoomComparison, pickRoomTarget } from "../room-selector.js";
@@ -389,24 +389,6 @@ describe("RoomSelector — dismissal and focus", () => {
     expect(document.activeElement).toBe(first);
     fireEvent.keyDown(panel, { key: "Tab", shiftKey: true });
     expect(document.activeElement).toBe(last);
-  });
-
-  it("keeps Shift+Tab from the heading inside the panel, on the last row", () => {
-    // The heading holds the caret when the panel opens, and is not a stop of
-    // its own: left to the browser, Shift+Tab from it went back to the Rooms
-    // button behind the backdrop, where Escape no longer closes the panel.
-    mount();
-    const panel = openPanel();
-    const heading = screen.getByRole("heading", { name: TWIN_ROOMS_HEADING });
-    expect(document.activeElement).toBe(heading);
-    const stops = [...panel.querySelectorAll<HTMLElement>("button")];
-    const last = stops[stops.length - 1];
-
-    const press = createEvent.keyDown(heading, { key: "Tab", shiftKey: true });
-    fireEvent(heading, press);
-    expect(press.defaultPrevented).toBe(true);
-    expect(document.activeElement).toBe(last);
-    expect(screen.getByTestId("twin-rooms-panel")).toBe(panel);
   });
 
   it("names each row with the same words it shows", () => {

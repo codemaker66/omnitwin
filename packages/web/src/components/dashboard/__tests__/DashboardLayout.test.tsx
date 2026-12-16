@@ -165,7 +165,7 @@ describe("DashboardLayout navigation", () => {
     act(() => { screen.getByRole("button", { name: "Workspace action" }).focus(); });
     expect(more.getAttribute("aria-expanded")).toBe("false");
     fireEvent.click(more);
-    fireEvent.click(screen.getByRole("button", { name: "Account: Elaine Campbell" }));
+    fireEvent.click(screen.getByRole("button", { name: /^EC Elaine Campbell /u }));
     expect(more.getAttribute("aria-expanded")).toBe("false");
     expect(screen.getByRole("button", { name: "Sign Out" })).toBeDefined();
     fireEvent.pointerDown(screen.getByRole("main"));
@@ -225,7 +225,7 @@ describe("DashboardLayout navigation", () => {
   it("signs out of both Clerk and the local auth store", async () => {
     renderShell();
     await screen.findByText("Trades Hall");
-    fireEvent.click(screen.getByRole("button", { name: "Account: Elaine Campbell" }));
+    fireEvent.click(screen.getByRole("button", { name: /^EC Elaine Campbell /u }));
     expect(screen.getByText("elaine@example.test")).toBeDefined();
     fireEvent.click(screen.getByRole("button", { name: "Sign Out" }));
     expect(mocks.signOut).toHaveBeenCalledOnce();
@@ -236,7 +236,7 @@ describe("DashboardLayout navigation", () => {
     mocks.bypass.mockReturnValue(true);
     renderShell();
     await screen.findByText("Trades Hall");
-    fireEvent.click(screen.getByRole("button", { name: "Account: Elaine Campbell" }));
+    fireEvent.click(screen.getByRole("button", { name: /^EC Elaine Campbell /u }));
     fireEvent.click(screen.getByRole("button", { name: "Sign Out" }));
     expect(mocks.signOut).not.toHaveBeenCalled();
     expect(useAuthStore.getState().user).toBeNull();
@@ -260,7 +260,7 @@ describe("DashboardLayout navigation", () => {
     mocks.bypass.mockReturnValue(localFixture);
     renderGuardedShell();
     await screen.findByText("Trades Hall");
-    fireEvent.click(screen.getByRole("button", { name: "Account: Elaine Campbell" }));
+    fireEvent.click(screen.getByRole("button", { name: /^EC Elaine Campbell /u }));
     fireEvent.click(screen.getByRole("button", { name: "Sign Out" }));
     await screen.findByRole("dialog", { name: "Sign out with an unfinished correction?" });
     expect(useAuthStore.getState().user).toEqual(admin);
@@ -268,7 +268,7 @@ describe("DashboardLayout navigation", () => {
     fireEvent.click(screen.getByRole("button", { name: "Keep editing" }));
     await waitFor(() => { expect(document.activeElement).toBe(screen.getByLabelText("Owned")); });
     expect(screen.getByLabelText<HTMLInputElement>("Owned").value).toBe("210");
-    fireEvent.click(screen.getByRole("button", { name: "Account: Elaine Campbell" }));
+    fireEvent.click(screen.getByRole("button", { name: /^EC Elaine Campbell /u }));
     fireEvent.click(screen.getByRole("button", { name: "Sign Out" }));
     fireEvent.click(await screen.findByRole("button", { name: "Discard and sign out" }));
     expect(await screen.findByRole("heading", { name: "Signed out" })).toBeDefined();
@@ -282,7 +282,7 @@ describe("DashboardLayout navigation", () => {
     renderGuardedShell(() => saved);
     await screen.findByText("Trades Hall");
     fireEvent.click(screen.getByRole("button", { name: "Save correction" }));
-    fireEvent.click(screen.getByRole("button", { name: "Account: Elaine Campbell" }));
+    fireEvent.click(screen.getByRole("button", { name: /^EC Elaine Campbell /u }));
     fireEvent.click(screen.getByRole("button", { name: "Sign Out" }));
     await screen.findByRole("dialog", { name: "Saving your stock correction" });
     expect(screen.getByRole<HTMLButtonElement>("button", { name: "Discard and sign out" }).disabled).toBe(true);
@@ -300,7 +300,7 @@ describe("DashboardLayout navigation", () => {
     updateKept("admin-1", () => ({ p2: [{ draft: words, composer: 2, why: null }] }));
     renderShell();
     await screen.findByText("Trades Hall");
-    const account = screen.getByRole("button", { name: "Account: Elaine Campbell" });
+    const account = screen.getByRole("button", { name: /^EC Elaine Campbell /u });
     fireEvent.click(account);
     // As a click gives a button focus, in the menu that then closes.
     const signOutButton = screen.getByRole("button", { name: "Sign Out" });
@@ -330,7 +330,7 @@ describe("DashboardLayout navigation", () => {
     try {
       renderShell();
       await screen.findByText("Trades Hall");
-      fireEvent.click(screen.getByRole("button", { name: "Account: Elaine Campbell" }));
+      fireEvent.click(screen.getByRole("button", { name: /^EC Elaine Campbell /u }));
       fireEvent.click(screen.getByRole("button", { name: "Sign Out" }));
       const question = await screen.findByRole("dialog", { name: "Sign out with layout changes not saved?" });
       expect(question.textContent).toContain("Your changes to one layout are not saved yet. They are kept on this device; signing out removes them.");
@@ -338,7 +338,7 @@ describe("DashboardLayout navigation", () => {
       expect(localStorage.getItem(mine)).not.toBeNull();
       expect(mocks.signOut).not.toHaveBeenCalled();
 
-      fireEvent.click(screen.getByRole("button", { name: "Account: Elaine Campbell" }));
+      fireEvent.click(screen.getByRole("button", { name: /^EC Elaine Campbell /u }));
       fireEvent.click(screen.getByRole("button", { name: "Sign Out" }));
       fireEvent.click(await screen.findByRole("button", { name: "Discard and sign out" }));
       await waitFor(() => { expect(mocks.signOut).toHaveBeenCalledOnce(); });
@@ -355,7 +355,7 @@ describe("DashboardLayout navigation", () => {
     rememberDraft("admin-1", "p1", { composer: 1, start: 1, draft: { message: "Words not yet saved.", capacityNote: "", lines: [] } });
     renderShell();
     await screen.findByText("Trades Hall");
-    const account = screen.getByRole("button", { name: "Account: Elaine Campbell" });
+    const account = screen.getByRole("button", { name: /^EC Elaine Campbell /u });
     fireEvent.click(account);
     (document.activeElement as HTMLElement | null)?.blur();
     fireEvent.click(screen.getByRole("button", { name: "Sign Out" }));
@@ -369,7 +369,7 @@ describe("DashboardLayout navigation", () => {
     rememberDraft("someone-else", "p1", { composer: 1, start: 1, draft: words });
     renderShell();
     await screen.findByText("Trades Hall");
-    fireEvent.click(screen.getByRole("button", { name: "Account: Elaine Campbell" }));
+    fireEvent.click(screen.getByRole("button", { name: /^EC Elaine Campbell /u }));
     fireEvent.click(screen.getByRole("button", { name: "Sign Out" }));
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(mocks.signOut).toHaveBeenCalledOnce();
@@ -385,7 +385,7 @@ describe("DashboardLayout navigation", () => {
     rememberDraft("admin-1", "p1", { composer: 1, start: 1, draft: { message: "Words not yet saved.", capacityNote: "", lines: [] } });
     renderGuardedShell();
     await screen.findByText("Trades Hall");
-    fireEvent.click(screen.getByRole("button", { name: "Account: Elaine Campbell" }));
+    fireEvent.click(screen.getByRole("button", { name: /^EC Elaine Campbell /u }));
     fireEvent.click(screen.getByRole("button", { name: "Sign Out" }));
     const correction = await screen.findByRole("dialog", { name: "Sign out with an unfinished correction?" });
     fireEvent.click(within(correction).getByRole("button", { name: "Discard and sign out" }));
@@ -452,7 +452,7 @@ describe("DashboardLayout navigation", () => {
     renderGuardedShell(() => saved);
     await screen.findByText("Trades Hall");
     fireEvent.click(screen.getByRole("button", { name: "Save correction" }));
-    fireEvent.click(screen.getByRole("button", { name: "Account: Elaine Campbell" }));
+    fireEvent.click(screen.getByRole("button", { name: /^EC Elaine Campbell /u }));
     fireEvent.click(screen.getByRole("button", { name: "Sign Out" }));
     await screen.findByRole("dialog", { name: "Saving your stock correction" });
     await act(async () => { rejectSave?.(new Error("Network unavailable")); await saved.catch(() => undefined); });
@@ -697,7 +697,7 @@ describe("DashboardLayout orientation", () => {
     mocks.bypass.mockReturnValue(true);
     const first = renderView("proposals");
     await screen.findByText("Trades Hall");
-    fireEvent.click(screen.getByRole("button", { name: "Account: Elaine Campbell" }));
+    fireEvent.click(screen.getByRole("button", { name: /^EC Elaine Campbell /u }));
     fireEvent.click(screen.getByRole("button", { name: "Sign Out" }));
     first.unmount();
 

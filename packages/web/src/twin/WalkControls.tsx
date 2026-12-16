@@ -8,7 +8,6 @@ import {
   type SpringState,
 } from "../lib/springs.js";
 import { prefersReducedMotion } from "./reduced-motion.js";
-import { pressBelongsElsewhere } from "./tour-keys.js";
 
 // -----------------------------------------------------------------------------
 // WalkControls — first-person look + fov zoom for the twin walkthrough.
@@ -58,6 +57,19 @@ export const FOV_SPRING: SpringConfig = { stiffness: 160, damping: 26 };
  *  held key into continuous motion; the look/fov springs smooth each nudge. */
 export const KEY_LOOK_STEP_RAD = 0.06;
 export const KEY_FOV_STEP_DEG = 3;
+
+/** Does focus sit on a control that owns the keyboard (typing / the minimap
+ *  listbox)? Then look/zoom keys are left alone. Mirrors TravelControls. */
+function typingFocus(): boolean {
+  const active = document.activeElement;
+  return (
+    active instanceof HTMLElement &&
+    (active.tagName === "INPUT" ||
+      active.tagName === "TEXTAREA" ||
+      active.isContentEditable ||
+      active.getAttribute("role") === "listbox")
+  );
+}
 
 // — release inertia (the flick) —
 
@@ -343,11 +355,7 @@ export function WalkControls({ enabled }: WalkControlsProps): null {
     // Each key nudges the same spring targets the drag/wheel do, so the motion
     // is identically smoothed; OS auto-repeat makes a held key glide.
     const onKeyDown = (event: KeyboardEvent): void => {
-      // Ctrl/Cmd/Alt + and − are the browser's page zoom, and a field's or a
-      // dialog's keys are its own: left alone and left uncancelled
-      // (tour-keys.ts). Ctrl+wheel on the canvas stays a zoom of the view:
-      // that is how a trackpad pinch arrives.
-      if (pressBelongsElsewhere(event)) {
+      if (typingFocus()) {
         return;
       }
       const step = KEY_LOOK_STEP_RAD;
