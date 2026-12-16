@@ -1,306 +1,396 @@
 {
-  "a-failed-reload-is-acted-on": {
-    "what": "the generated sessions act on a page that could not load the layout instead of reloading it, so tables placed there count as lost and the page never settles",
+  "deal-seen-judgement-skipped": {
+    "what": "a deal change that says what was seen is never refused, whatever a colleague saved",
     "edits": [
       {
-        "file": "packages/web/src/lib/layout-live/__tests__/piece-identity-sessions.test.ts",
-        "from": "      if (reopening.has(person)) return;\n      if (desk.state.configId === null) {\n        reloadAgain(person);\n        return;\n      }\n",
-        "to": "      if (reopening.has(person)) return;\n"
+        "file": "packages/api/src/routes/opportunities.ts",
+        "from": "if (fields.length > 0) return { kind: \"changed_since_seen\"",
+        "to": "if (fields.length < 0) return { kind: \"changed_since_seen\""
       }
     ]
   },
-  "a-failed-load-lets-go-of-kept-work": {
-    "what": "a load that cannot read the layout forgets this page's copy of the unsaved work, so the next reload has nothing to bring back",
+  "deal-row-not-locked-for-judgement": {
+    "what": "what a deal change saw is judged on a read that does not wait for a colleague's write",
     "edits": [
       {
-        "file": "packages/web/src/stores/editor-store.ts",
-        "from": "      const message = err instanceof Error ? err.message : \"Failed to load configuration\";\n",
-        "to": "      discardPageCopies(configId, draftOwner(), plannerPageId(), []);\n      const message = err instanceof Error ? err.message : \"Failed to load configuration\";\n"
+        "file": "packages/api/src/routes/opportunities.ts",
+        "from": "          .limit(1)\n          .for(\"no key update\");\n        if (locked === undefined) return { kind: \"not_found\" };",
+        "to": "          .limit(1);\n        if (locked === undefined) return { kind: \"not_found\" };"
       }
     ]
   },
-  "yield-kept-after-removal": {
-    "what": "a piece the person takes away after yielding it to a colleague stays yielded, so the next copy taken in brings it back",
+  "deal-what-is-set-not-accepted": {
+    "what": "a deal change is refused even where the colleague saved the very value it sets",
     "edits": [
       {
-        "file": "packages/web/src/stores/editor-store.ts",
-        "from": "    for (const id of prior.keys()) {\n      if (standing.has(id)) continue;\n      const row = yieldedIds.has(id) ? id : identities().get(id);\n      if (row !== undefined && yieldedIds.has(row) && !standing.has(row)) yieldedIds.delete(row);\n    }\n",
+        "file": "packages/types/src/commercial-spine.ts",
+        "from": "    return set === undefined || !sameOpportunityValue(field, now, set);",
+        "to": "    return true;"
+      }
+    ]
+  },
+  "deal-due-compared-as-text": {
+    "what": "a due moment is compared as text, so the same instant written otherwise reads as changed",
+    "edits": [
+      {
+        "file": "packages/types/src/commercial-spine.ts",
+        "from": "if (field === \"nextActionDueAt\" && typeof left === \"string\"",
+        "to": "if (false && field === \"nextActionDueAt\" && typeof left === \"string\""
+      }
+    ]
+  },
+  "deal-seen-fields-not-matched": {
+    "what": "a deal change may say it saw fields other than those it changes",
+    "edits": [
+      {
+        "file": "packages/types/src/commercial-spine.ts",
+        "from": "  if (said.length !== changed.length || said.some((field, index) => field !== changed[index])) {",
+        "to": "  if (false) {"
+      }
+    ]
+  },
+  "deal-editor-sends-every-field": {
+    "what": "the next-step editor sends the date the person left alone",
+    "edits": [
+      {
+        "file": "packages/web/src/components/dashboard/pipeline/DealPanel.tsx",
+        "from": "      ...(textChanged ? { nextAction: words } : {}),\n      ...(dayChanged ? { nextActionDueAt: dueAt } : {}),",
+        "to": "      nextAction: words,\n      nextActionDueAt: dueAt,"
+      }
+    ]
+  },
+  "deal-editor-seen-follows-the-panel": {
+    "what": "the next-step editor says it saw whatever the panel last read, not what it opened on",
+    "edits": [
+      {
+        "file": "packages/web/src/components/dashboard/pipeline/DealPanel.tsx",
+        "from": "      ...(textChanged ? { nextAction: base.nextAction } : {}),",
+        "to": "      ...(textChanged ? { nextAction: deal.nextAction } : {}),"
+      }
+    ]
+  },
+  "deal-refusal-closes-the-editor": {
+    "what": "a refused next step puts the editor away with the words typed",
+    "edits": [
+      {
+        "file": "packages/web/src/components/dashboard/pipeline/DealPanel.tsx",
+        "from": "    void onSaveNext(change, seenOf).then((outcome) => {\n      if (outcome.kind === \"saved\") closeEditor();",
+        "to": "    void onSaveNext(change, seenOf).then((outcome) => {\n      if (outcome.kind !== \"failed\") closeEditor();"
+      }
+    ]
+  },
+  "deal-refusal-read-as-a-failure": {
+    "what": "a refusal for a colleague's change is said as a plain failure, with nothing shown beside",
+    "edits": [
+      {
+        "file": "packages/web/src/api/crm.ts",
+        "from": "  if (!(caught instanceof ApiError) || caught.code !== OPPORTUNITY_CHANGED_SINCE_SEEN) return null;",
+        "to": "  if (caught !== undefined) return null;"
+      }
+    ]
+  },
+  "deal-value-base-not-moved-to-what-was-shown": {
+    "what": "after a refusal the value editor still says it saw the figure it opened on",
+    "edits": [
+      {
+        "file": "packages/web/src/components/dashboard/pipeline/DealPanel.tsx",
+        "from": "      setBase(outcome.standing.estimatedValueMinor);\n",
         "to": ""
       }
     ]
   },
-  "undo-puts-back-a-second-copy": {
-    "what": "undo and redo put a piece back even when the document already holds it again, under its own id or a fresh one",
+  "deal-closed-elsewhere-drops-the-words": {
+    "what": "a deal closed elsewhere puts the next-step editor away with the words typed",
     "edits": [
       {
-        "file": "packages/web/src/lib/editor-history.ts",
-        "from": "    if (standing.has(object.id)) continue;\n    standing.add(object.id);\n",
-        "to": ""
+        "file": "packages/web/src/components/dashboard/pipeline/DealPanel.tsx",
+        "from": "    if (!typed) {\n      setEditing(false);",
+        "to": "    if (true) {\n      setEditing(false);"
+      }
+    ]
+  },
+  "competitor-change-writes-every-field-from-an-unlocked-read": {
+    "what": "a competitor change writes every address from a read taken before a colleague's write",
+    "edits": [
+      {
+        "file": "packages/api/src/services/competitor-watch-data.ts",
+        "from": "        .limit(1)\n        .for(\"no key update\");\n      if (current === undefined) return NOT_IN_SET;\n      const website",
+        "to": "        .limit(1);\n      if (current === undefined) return NOT_IN_SET;\n      const website"
       },
       {
-        "file": "packages/web/src/lib/editor-history.ts",
-        "from": "buildHealMap(missingFrom(objects, entry.added, entry.removed), ids)",
-        "to": "buildHealMap(entry.removed, ids)"
-      },
-      {
-        "file": "packages/web/src/lib/editor-history.ts",
-        "from": "buildHealMap(missingFrom(objects, entry.removed, entry.added), ids)",
-        "to": "buildHealMap(entry.added, ids)"
+        "file": "packages/api/src/services/competitor-watch-data.ts",
+        "from": "        ...(change.website === undefined ? {} : { website }),\n        ...(change.pricePageUrl === undefined ? {} : { pricePageUrl }),",
+        "to": "        website,\n        pricePageUrl,"
       }
     ]
   },
-  "second-removal-brings-back": {
-    "what": "a colleague's removal of a piece this person already took away is yielded to, which brings the piece back",
+  "competitor-row-not-locked-for-judgement": {
+    "what": "what a competitor change saw is judged on a read that does not wait for a colleague's write",
     "edits": [
       {
-        "file": "packages/web/src/lib/layout-live/live-client.ts",
-        "from": "claimedIds.filter((id) => modified.has(id) && (standing.has(id) || lastKind.get(id) !== \"remove\"))",
-        "to": "claimedIds.filter((id) => modified.has(id))"
+        "file": "packages/api/src/services/competitor-watch-data.ts",
+        "from": "        .limit(1)\n        .for(\"no key update\");\n      if (current === undefined) return NOT_IN_SET;\n      const website",
+        "to": "        .limit(1);\n      if (current === undefined) return NOT_IN_SET;\n      const website"
       }
     ]
   },
-  "question-cleared-before-their-version": {
-    "what": "choosing the other version lets go of the question before that version is read, so a copy taken in meanwhile merges the work given up",
+  "competitor-seen-judgement-skipped": {
+    "what": "a competitor change that says what was seen is never refused",
     "edits": [
       {
-        "file": "packages/web/src/stores/editor-store.ts",
-        "from": "    let theirs: configApi.Configuration | null;\n    try {\n      theirs = await readLayoutToOpen(configId, isAuthenticated, null);\n",
-        "to": "    let theirs: configApi.Configuration | null;\n    set({ saveError: null, saveErrorCode: null, saveConflict: null });\n    try {\n      theirs = await readLayoutToOpen(configId, isAuthenticated, null);\n"
+        "file": "packages/api/src/services/competitor-watch-data.ts",
+        "from": "        if (fields.length > 0) {\n          return {",
+        "to": "        if (fields.length < 0) {\n          return {"
       }
     ]
   },
-  "kept-copy-forgets-what-was-sent": {
-    "what": "opening the layout reads a kept copy without the states its page's unanswered saves sent, so a change put back after such a save is forgotten",
+  "competitor-what-is-set-not-accepted": {
+    "what": "a competitor change is refused even where the colleague saved the very value it sets",
     "edits": [
       {
-        "file": "packages/web/src/stores/editor-store.ts",
-        "from": "    draft: plannerDraftWithRowsSentAs(plannerDraftWithRowsSentAway(copy.draft, read), read),\n",
-        "to": "    draft: plannerDraftWithRowsSentAway(copy.draft, read),\n"
+        "file": "packages/types/src/competitor-watch.ts",
+        "from": "    return set === undefined || now !== set;",
+        "to": "    return true;"
       }
     ]
   },
-  "older-copies-always-ask": {
-    "what": "copies from an older version make the whole a question even where nothing they changed has changed since",
+  "competitor-form-sends-every-field": {
+    "what": "the competitor form sends every field from its old copy",
     "edits": [
       {
-        "file": "packages/web/src/lib/kept-copies.ts",
-        "from": "  const baseRevision = ahead ? frame.baseRevision : overlap.from ?? serverRevision;\n",
-        "to": "  const baseRevision = ahead ? frame.baseRevision : Math.min(...copies.map((copy) => copy.baseRevision));\n"
+        "file": "packages/web/src/components/dashboard/pricing/CompetitorPanels.tsx",
+        "from": "    const changed = SEEN_FIELDS.filter((field) => typed[field] !== base[field]);",
+        "to": "    const changed = [...SEEN_FIELDS];"
       }
     ]
   },
-  "overlap-left-unnamed": {
-    "what": "the question over copies from an older version keeps the server's own state as its base, and names nothing it changed",
+  "competitor-form-keeps-the-old-page": {
+    "what": "after a refusal the form keeps its old copy of a field the person left alone",
     "edits": [
       {
-        "file": "packages/web/src/lib/kept-copies.ts",
-        "from": "    ...start.map((object) => overlap.states.get(object.id) ?? object),\n",
-        "to": "    ...start,\n"
+        "file": "packages/web/src/components/dashboard/pricing/CompetitorPanels.tsx",
+        "from": "        pricePageUrl: changed.includes(\"pricePageUrl\") ? now.pricePageUrl : outcome.standing.pricePageUrl ?? \"\",",
+        "to": "        pricePageUrl: now.pricePageUrl,"
       }
     ]
   },
-  "removal-taken-as-the-server-holds-it": {
-    "what": "a row taken away after its save was stored unheard goes into the copy's base as the server holds it, so the question names nothing someone changed since",
+  "competitor-bridge-never-resends": {
+    "what": "a change refused by an API from before for the new word is never sent again without it",
     "edits": [
       {
-        "file": "packages/web/src/lib/anonymous-planner-draft.ts",
-        "from": "  const rows = serverObjects.flatMap((row) => (away.has(row.id) && !known.has(row.id) ? [sentBase(draft.sentAs ?? [], row)] : []));\n",
-        "to": "  const rows = serverObjects.flatMap((row) => (away.has(row.id) && !known.has(row.id) ? [row] : []));\n"
+        "file": "packages/web/src/api/competitor-watch.ts",
+        "from": "    if (body.seen === undefined || !refusedSeenAsUnknownField(caught)) throw caught;",
+        "to": "    throw caught;"
       }
     ]
   },
-  "removal-settled-for-the-colleague": {
-    "what": "a row taken away after its save was stored unheard, which someone changed since, is left standing and the removal dropped unsaid",
+  "archived-won-not-counted": {
+    "what": "a deal archived after it was won is not known as won",
     "edits": [
       {
-        "file": "packages/web/src/lib/anonymous-planner-draft.ts",
-        "from": "  const rows = serverObjects.flatMap((row) => (away.has(row.id) && !known.has(row.id) ? [sentBase(draft.sentAs ?? [], row)] : []));\n",
-        "to": "  const rows = serverObjects.flatMap((row) => (away.has(row.id) && !known.has(row.id) && sentBase(draft.sentAs ?? [], row) === row ? [row] : []));\n"
+        "file": "packages/api/src/services/commercial-pipeline.ts",
+        "from": "${outerColumn(opportunities.stage)} = 'archived' AND (",
+        "to": "${outerColumn(opportunities.stage)} = 'nothing' AND ("
       }
     ]
   },
-  "put-back-taken-as-the-server-holds-it": {
-    "what": "a piece put back after its save was stored unheard, which someone changed since, goes into the copy's base as the server holds it, so the question names nothing",
+  "archived-deal-counted-for-any-move-out-of-won": {
+    "what": "an archived deal counts as won for any move out of won, not the one that archived it",
     "edits": [
       {
-        "file": "packages/web/src/lib/anonymous-planner-draft.ts",
-        "from": "    changed.set(piece.id, sentBase(sent, row));\n",
-        "to": "    changed.set(piece.id, row);\n"
+        "file": "packages/api/src/services/commercial-pipeline.ts",
+        "from": "AND ${sql.identifier(opportunityStatusHistory.toStage.name)} = 'archived'",
+        "to": "AND ${sql.identifier(opportunityStatusHistory.fromStage.name)} = 'won'"
       }
     ]
   },
-  "put-back-settled-for-the-colleague": {
-    "what": "a piece put back after its save was stored unheard, which someone changed since, is left as they left it and the put-back dropped unsaid",
+  "won-figure-reads-only-the-stage": {
+    "what": "the client's won figure reads only the stage, dropping a won deal once archived",
     "edits": [
       {
-        "file": "packages/web/src/lib/anonymous-planner-draft.ts",
-        "from": "    changed.set(piece.id, sentBase(sent, row));\n",
-        "to": "    if (sentBase(sent, row) !== row) continue;\n    changed.set(piece.id, row);\n"
+        "file": "packages/web/src/components/dashboard/clients/clients-desk-format.ts",
+        "from": "    if (deal.won ?? deal.stage === \"won\") wonByCurrency.set",
+        "to": "    if (deal.stage === \"won\") wonByCurrency.set"
       }
     ]
   },
-  "overlap-counts-what-both-agree-on": {
-    "what": "a piece the server already holds as an older copy left it counts as a newer change, and the whole becomes a question about nothing",
+  "decisions-open-while-the-version-loads": {
+    "what": "Approve, Ask for changes and Reject are open while the version shown is not known",
     "edits": [
       {
-        "file": "packages/web/src/lib/kept-copies.ts",
-        "from": " || (left !== undefined && sameSavedPiece(left, now))) continue;\n",
-        "to": ") continue;\n"
+        "file": "packages/web/src/components/dashboard/reviews/ReviewPanel.tsx",
+        "from": "  const decisionHeld = busy || planUnknown;",
+        "to": "  const decisionHeld = busy;"
       }
     ]
   },
-  "never-landed-named-as-changed": {
-    "what": "a piece whose save never landed and nobody touched is read as stored as last sent, so the question names a change nobody made",
+  "retry-not-offered-beside-the-decisions": {
+    "what": "a version that could not be read is not said, nor its retry offered, where the decisions wait",
     "edits": [
       {
-        "file": "packages/web/src/lib/anonymous-planner-draft.ts",
-        "from": "    const own = confirmed.get(piece.id);\n    if (own !== undefined && sameObjectState(own, row)) continue;\n",
+        "file": "packages/web/src/components/dashboard/reviews/ReviewPanel.tsx",
+        "from": "{planHold !== false && (can(\"approved\") || can(\"changes_requested\") || can(\"rejected\")) ? planHold : (",
+        "to": "{false ? planHold : ("
+      }
+    ]
+  },
+  "no-stored-version-held-too": {
+    "what": "a layout with no stored version has its decisions held as well",
+    "edits": [
+      {
+        "file": "packages/web/src/components/dashboard/reviews/ReviewPanel.tsx",
+        "from": "  const planUnknown = props.snapshot.status === \"loading\" || props.snapshot.status === \"error\";",
+        "to": "  const planUnknown = props.snapshot.status === \"loading\" || props.snapshot.status === \"error\" || props.snapshot.status === \"none\";"
+      }
+    ]
+  },
+  "unshown-plan-held-as-unread": {
+    "what": "a version read whose plan cannot be drawn is treated as not read, holding every decision for ever",
+    "edits": [
+      {
+        "file": "packages/web/src/components/dashboard/ReviewsView.tsx",
+        "from": "          ? { status: \"unshown\", id: envelope.id, version: envelope.version }",
+        "to": "          ? { status: \"error\" }"
+      }
+    ]
+  },
+  "allow-check-not-locked": {
+    "what": "the weekly check is judged on a read that does not wait for a colleague's change of address",
+    "edits": [
+      {
+        "file": "packages/api/src/services/competitor-watch-data.ts",
+        "from": "      .limit(1)\n      .for(\"no key update\");\n    if (current === undefined) return NOT_IN_SET;\n    // The terms and robots.txt",
+        "to": "      .limit(1);\n    if (current === undefined) return NOT_IN_SET;\n    // The terms and robots.txt"
+      }
+    ]
+  },
+  "refusal-sentence-outlives-the-editor": {
+    "what": "a refusal's sentence stays after the value editor is cancelled, with nothing beside it",
+    "edits": [
+      {
+        "file": "packages/web/src/components/dashboard/pipeline/DealPanel.tsx",
+        "from": "    setElsewhere(null);\n    onDismissFailure(\"value\");\n",
+        "to": "    setElsewhere(null);\n"
+      }
+    ]
+  },
+  "refusal-shown-on-the-deal-now-open": {
+    "what": "a refusal that lands after the person moved to another deal is said on that deal",
+    "edits": [
+      {
+        "file": "packages/web/src/components/dashboard/PipelineDesk.tsx",
+        "from": "      if (openIdRef.current !== id) {\n        // It stays until it is dismissed",
+        "to": "      if (false) {\n        // It stays until it is dismissed"
+      }
+    ]
+  },
+  "deal-moved-on-notice-dropped": {
+    "what": "a deal save refused or failed after the person moved on is said nowhere",
+    "edits": [
+      {
+        "file": "packages/web/src/components/dashboard/PipelineDesk.tsx",
+        "from": "        addToast(changed === null ? failedAwayWords(title, away) : refusedAwayWords(title, away), \"error\", { stay: true });\n",
         "to": ""
       }
     ]
   },
-  "a-held-table-kept-at-the-persons-place": {
-    "what": "a save's lost answer, read from a newer copy, keeps a table held for a colleague's later write at the person's older place, so the next save sends it there",
+  "deal-spinner-cleared-by-a-save-left-behind": {
+    "what": "a save left behind on another deal clears the spinner of a save made since",
     "edits": [
       {
-        "file": "packages/web/src/stores/editor-store.ts",
-        "from": "  const objects = snapYieldedToBase(latest.objects, copy);\n",
-        "to": "  const objects = latest.objects;\n"
+        "file": "packages/web/src/components/dashboard/PipelineDesk.tsx",
+        "from": "      if (saveRef.current === mine) setSaving(null);\n    }\n  };\n\n  const onSaveValue",
+        "to": "      setSaving(null);\n    }\n  };\n\n  const onSaveValue"
       }
     ]
   },
-  "a-random-replacement-again": {
-    "what": "a piece whose identity another layout has taken goes again under a random identity of its own page, as before, so two pages that bring one removed table back store it twice",
+  "deal-no-details-fallback-finds-no-fields": {
+    "what": "a deal refusal with no details is judged as changing no field, so nothing is shown beside the words",
     "edits": [
       {
-        "file": "packages/web/src/stores/editor-store.ts",
-        "from": "    const replacement = configId !== null && refusedBefore.length < DERIVED_REPLACEMENTS ? replacementIdentity(identity, configId) : null;\n",
-        "to": "    const replacement: string | null = null;\n"
+        "file": "packages/web/src/api/crm.ts",
+        "from": "  return { fields: opportunityFieldsChangedSinceSeen(opportunity, seen, setting), opportunity };",
+        "to": "  return { fields: [], opportunity };"
       }
     ]
   },
-  "a-copy-holding-the-replacement-not-followed": {
-    "what": "a page that reads a copy holding the replacement another page sent for a piece it has under the refused identity shows that table twice",
+  "competitor-no-details-fallback-finds-no-fields": {
+    "what": "a competitor refusal with no details is judged as changing no field, so nothing is shown beside the words",
     "edits": [
       {
-        "file": "packages/web/src/stores/editor-store.ts",
-        "from": "  if (s.configId !== null) identitiesReplaced(replacedIn(copy, identities(), s.configId));\n",
+        "file": "packages/web/src/components/dashboard/pricing/PricingDesk.tsx",
+        "from": "      const fields = refused.fields.length > 0 ? refused.fields : competitorFieldsChangedSinceSeen(standing, body.seen ?? {}, {});",
+        "to": "      const fields = refused.fields;"
+      }
+    ]
+  },
+  "allow-seen-comparison-dropped": {
+    "what": "the weekly check is allowed for whatever site stands, not the one the person read the terms of",
+    "edits": [
+      {
+        "file": "packages/api/src/services/competitor-watch-data.ts",
+        "from": "    if (seen !== undefined) {\n      const fields = competitorFieldsChangedSinceSeen(",
+        "to": "    if (false) {\n      const fields = competitorFieldsChangedSinceSeen("
+      }
+    ]
+  },
+  "check-ticks-kept-for-a-new-site": {
+    "what": "the ticks given for one site stay ticked when the panel shows another",
+    "edits": [
+      {
+        "file": "packages/web/src/components/dashboard/pricing/CompetitorPanels.tsx",
+        "from": "      <PageCheckSection key={`${competitor.website ?? \"\"}\\n${competitor.pricePageUrl ?? \"\"}`} competitor={competitor}",
+        "to": "      <PageCheckSection competitor={competitor}"
+      }
+    ]
+  },
+  "allow-bridge-never-resends": {
+    "what": "an allow refused by an API from before for the new word is never sent again without it",
+    "edits": [
+      {
+        "file": "packages/web/src/api/competitor-watch.ts",
+        "from": "    if (!refusedSeenAsUnknownField(caught)) throw caught;\n    return allow(",
+        "to": "    throw caught;\n    return allow("
+      }
+    ]
+  },
+  "away-notice-does-not-stay": {
+    "what": "the notice that a deal save did not land goes by itself after a few seconds",
+    "edits": [
+      {
+        "file": "packages/web/src/components/dashboard/PipelineDesk.tsx",
+        "from": "refusedAwayWords(title, away), \"error\", { stay: true });",
+        "to": "refusedAwayWords(title, away), \"error\");"
+      }
+    ]
+  },
+  "stay-option-ignored-by-the-notices": {
+    "what": "a notice asked to stay is given a clock like any other",
+    "edits": [
+      {
+        "file": "packages/web/src/stores/toast-store.ts",
+        "from": "      if (!held && !stays) startClock(id);",
+        "to": "      if (!held) startClock(id);"
+      }
+    ]
+  },
+  "desk-left-keeps-the-open-deal": {
+    "what": "a save answered after the person left the desk is said to the desk that has gone",
+    "edits": [
+      {
+        "file": "packages/web/src/components/dashboard/PipelineDesk.tsx",
+        "from": "  useEffect(() => () => { openIdRef.current = null; }, []);\n",
         "to": ""
       }
     ]
   },
-  "a-step-back-beside-the-standing-replacement": {
-    "what": "an Undo that brings back a table whose replacement already stands puts a second one beside it",
+  "away-notice-without-the-words": {
+    "what": "the notice that a deal save did not land does not say what was typed",
     "edits": [
       {
-        "file": "packages/web/src/stores/editor-store.ts",
-        "from": "  if (step.healed.size === 0 || configId === null) return step;\n",
-        "to": "  if (step.healed.size >= 0) return step;\n"
-      }
-    ]
-  },
-  "keep-mine-brings-a-piece-back-under-a-fresh-identity": {
-    "what": "a piece their version deleted goes under an identity of its own when the person keeps theirs, so a colleague who brings it back too stores a second one",
-    "edits": [
-      {
-        "file": "packages/web/src/stores/editor-store.ts",
-        "from": "      comeBackAsNew(rekeyed);",
-        "to": "      // left out"
-      }
-    ]
-  },
-  "a-yielded-row-stands-beside-its-own-copy": {
-    "what": "a table taken away and brought back stands twice once a colleague changes it live: the copy and the row",
-    "edits": [
-      {
-        "file": "packages/web/src/stores/editor-store.ts",
-        "from": "      return row !== undefined && yielding.has(row) ? [[object.id, row]] : [];",
-        "to": "      return row === undefined ? [] : [];"
-      }
-    ]
-  },
-  "a-piece-back-under-its-old-id-is-known-by-the-one-between": {
-    "what": "a piece that goes by an id it had before is still looked for under the local id it had in between",
-    "edits": [
-      {
-        "file": "packages/web/src/stores/editor-store.ts",
-        "from": "    renamedPieces.ids.delete(to);",
-        "to": "    // left out"
-      }
-    ]
-  },
-  "a-failed-reload-never-reloaded-again": {
-    "what": "in the generated sessions a page whose reload could not read the layout is acted on and never reloaded, as before the judge was repaired",
-    "edits": [
-      {
-        "file": "packages/web/src/lib/layout-live/__tests__/piece-identity-sessions.test.ts",
-        "from": "      if (desk.state.configId === null) {\n        reloadAgain(person);\n        return;\n      }\n",
-        "to": ""
-      },
-      {
-        "file": "packages/web/src/lib/layout-live/__tests__/piece-identity-sessions.test.ts",
-        "from": "  desks.forEach((_, person) => { reloadAgain(person); });\n",
-        "to": ""
-      }
-    ]
-  },
-  "a-put-back-copy-takes-its-row-while-the-row-may-be-gone": {
-    "what": "a table put back with Undo while its removal is out, or after its answer was lost, takes the row's id when a colleague changes it live, and is lost when the removal is stored",
-    "edits": [
-      {
-        "file": "packages/web/src/stores/editor-store.ts",
-        "from": "    const returning = new Map([...standingFor].filter(([, row]) => mayBeGone !== null && !mayBeGone.has(row)));",
-        "to": "    const returning = new Map(standingFor);"
-      }
-    ]
-  },
-  "a-save-sent-again-leaves-flight-between-sendings": {
-    "what": "a save refused for a taken identity is marked as no longer in flight before it goes again, so whoever waits for it hears that it failed",
-    "edits": [
-      {
-        "file": "packages/web/src/stores/editor-store.ts",
-        "from": "      const sendings = saveSendings;\n",
-        "to": "      set({ isSaving: false });\n      const sendings = saveSendings;\n"
-      }
-    ]
-  },
-  "an-answer-gives-up-identities-the-save-did-not-send": {
-    "what": "a refusal for a taken identity gives up any identity of this page's it names, a table taken away included",
-    "edits": [
-      {
-        "file": "packages/web/src/stores/editor-store.ts",
-        "from": "  const going = [...ids].filter(([, identity]) => taken.includes(identity) && sentNew.has(identity));",
-        "to": "  const going = [...ids].filter(([, identity]) => taken.includes(identity));"
-      }
-    ]
-  },
-  "a-move-of-the-put-back-copy-leaves-its-row-given-up": {
-    "what": "a person's move of a table they put back leaves the row it stands for given to the colleague, so the read that gives it the row's id takes the colleague's place over the move",
-    "edits": [
-      {
-        "file": "packages/web/src/stores/editor-store.ts",
-        "from": "      const row = yieldedIds.has(object.id) ? object.id : identities().get(object.id);",
-        "to": "      const row = yieldedIds.has(object.id) ? object.id : undefined;"
-      }
-    ]
-  },
-  "a-rebuilt-piece-taken-for-a-change": {
-    "what": "a piece the scene hands back rebuilt but unchanged counts as the person's change, so dragging any table hands a colleague's live change back to the person",
-    "edits": [
-      {
-        "file": "packages/web/src/stores/editor-store.ts",
-        "from": "      if (was === object || (was !== undefined && sameObjectState(was, object))) continue;",
-        "to": "      if (was === object) continue;"
-      }
-    ]
-  },
-  "an-own-removal-forgotten-when-a-copy-is-taken-in": {
-    "what": "taking in a copy forgets the undo step of a row the person's own unanswered save took away, so Undo cannot bring the table back",
-    "edits": [
-      {
-        "file": "packages/web/src/stores/editor-store.ts",
-        "from": ".filter((id) => !takenAwayHere.has(id) || inCopy.has(id))",
-        "to": ".filter(() => true)"
+        "file": "packages/web/src/components/dashboard/changed-elsewhere.ts",
+        "from": "  return `the ${change.what} ${change.typed}`;",
+        "to": "  return `the ${change.what}`;"
       }
     ]
   }

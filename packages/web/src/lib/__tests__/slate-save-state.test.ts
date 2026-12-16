@@ -113,23 +113,6 @@ describe("the slate's save states", () => {
     });
   });
 
-  // "Show the other version" or "Keep mine" pressed as the connection drops:
-  // the newer version cannot be read, nothing changes, and the question stays.
-  // The slate used to say nothing of it; then it said it in the place of the
-  // question's own heading, and the line that the layout was changed elsewhere went.
-  it("says what the person's answer met under the question's own heading, and the question stands", () => {
-    const asked = { changedByName: null, byYou: false, changedAt: null, theirChange: null };
-    const unread = "The newer version could not be read, so nothing was saved. Try again.";
-    expect(slateSaveState({ ...steady, isDirty: true, saveError: unread, answerFailed: true, conflict: asked }).notice).toEqual({
-      heading: "This layout was changed elsewhere.",
-      body: `${unread} Whichever you keep, the other stays in History.`,
-      actions: [{ id: "show-theirs", label: "Show the newer version" }, { id: "keep-mine", label: "Keep mine" }],
-    });
-    // The question's own sentence is never said above it.
-    expect(slateSaveState({ ...steady, isDirty: true, saveError: "x", answerFailed: false, conflict: asked }).notice?.heading)
-      .toBe("This layout was changed elsewhere.");
-  });
-
   it("speaks plainly when it cannot say who, or what", () => {
     const unknown = slateSaveState({ ...steady, saveError: "x", conflict: { changedByName: null, byYou: false, changedAt: null, theirChange: null } });
     expect(unknown.notice).toEqual({

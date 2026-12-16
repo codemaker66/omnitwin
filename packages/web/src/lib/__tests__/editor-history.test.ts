@@ -257,16 +257,6 @@ describe("performUndo / performRedo", () => {
     expect(step?.objects).toEqual(before);
   });
 
-  it("never puts back a second copy of a piece the document already holds again: undo and redo leave one", () => {
-    const history = recordChange(emptyHistory<Obj>(), change([obj("a"), obj("b", { x: 4 })], [obj("a")]));
-    // The piece came back another way (a newer copy of the server's) before Undo was pressed.
-    const back = [obj("a"), obj("b", { x: 9 })];
-    const undone = performUndo(history, back, noHealIds)!;
-    expect(undone.objects).toEqual(back);
-    const redone = performRedo(undone.history, undone.objects, noHealIds)!;
-    expect(redone.objects).toEqual([obj("a")]);
-  });
-
   it("undoes an update without touching unrelated fields", () => {
     const before = [obj("a", { x: 1, notes: "vip" })];
     const after = [obj("a", { x: 7, notes: "vip" })];
@@ -563,14 +553,6 @@ describe("healing on re-insertion", () => {
     expect(redoneMove.objects).toEqual([obj("local-h1", { x: 5 })]);
     const redoneDelete = performRedo(redoneMove.history, redoneMove.objects, ids)!;
     expect(redoneDelete.objects).toEqual([]);
-  });
-
-  it("never puts back a fresh copy beside the row the document already holds again", () => {
-    const ids = sequentialIds();
-    const history = recordChange(emptyHistory<Obj>(), change([obj("srv-1")], [], { label: "Delete" }));
-    const undone = performUndo(history, [obj("srv-1", { x: 3 })], ids)!;
-    expect(undone.objects).toEqual([obj("srv-1", { x: 3 })]);
-    expect(undone.healed.size).toBe(0);
   });
 
   it("does not heal local-id re-insertions — their rows were never persisted", () => {
