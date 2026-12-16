@@ -47,7 +47,10 @@ export function MarkupPersistence(): null {
   useEffect(() => {
     if (typeof window === "undefined") return;
     if (loadedKeyRef.current !== key) return;
-    keepMarkup(key, serializePlannerMarkup(strokes));
+    // The drawing the store holds now, never this render's: as a layout opens,
+    // this render still holds what was on the page before (the last layout's
+    // drawing, or none), and the load above has just replaced it.
+    keepMarkup(key, serializePlannerMarkup(useMarkupStore.getState().strokes));
   }, [key, strokes]);
 
   return null;

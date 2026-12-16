@@ -38,27 +38,37 @@ class Boundary extends Component<{ readonly children: ReactNode }, { readonly er
 interface FakeStorage {
   readonly storage: Storage;
   readonly writes: string[];
+  /** What it holds, by key. */
+  readonly kept: Map<string, string>;
+  /** How many more writes it takes before it is full; unlimited unless set. */
+  writesLeft: number;
 }
 
 function fakeStorage(options: { readonly refuseRead?: boolean; readonly refuseWrite?: boolean; readonly kept?: string }): FakeStorage {
   const writes: string[] = [];
   const kept = new Map<string, string>(options.kept === undefined ? [] : [[KEY, options.kept]]);
-  const storage: Storage = {
-    get length() { return kept.size; },
-    clear: () => { kept.clear(); },
-    key: () => null,
-    getItem: (key) => {
-      if (options.refuseRead === true) throw new DOMException("The operation is insecure.", "SecurityError");
-      return kept.get(key) ?? null;
+  const fake: FakeStorage = {
+    storage: {
+      get length() { return kept.size; },
+      clear: () => { kept.clear(); },
+      key: () => null,
+      getItem: (key) => {
+        if (options.refuseRead === true) throw new DOMException("The operation is insecure.", "SecurityError");
+        return kept.get(key) ?? null;
+      },
+      setItem: (key, value) => {
+        if (options.refuseWrite === true || fake.writesLeft <= 0) throw new DOMException("The quota has been exceeded.", "QuotaExceededError");
+        fake.writesLeft -= 1;
+        writes.push(key);
+        kept.set(key, value);
+      },
+      removeItem: (key) => { kept.delete(key); },
     },
-    setItem: (key, value) => {
-      if (options.refuseWrite === true) throw new DOMException("The quota has been exceeded.", "QuotaExceededError");
-      writes.push(key);
-      kept.set(key, value);
-    },
-    removeItem: (key) => { kept.delete(key); },
+    writes,
+    kept,
+    writesLeft: Number.POSITIVE_INFINITY,
   };
-  return { storage, writes };
+  return fake;
 }
 
 const realStorage = Object.getOwnPropertyDescriptor(window, "localStorage");
@@ -157,5 +167,45 @@ describe("the drawn notes on a browser whose storage is refused or full", () => 
     openLayout();
     expect(useMarkupStore.getState().strokes).toHaveLength(1);
     expect(allowing.writes.every((key) => key === KEY)).toBe(true);
+  });
+});
+
+// As a layout opens, the page still holds what was drawn before it (the last
+// layout's drawing, or none). That used to be written under the opening
+// layout first, and put right only by a second write: a storage that took the
+// first and refused the second left the opening layout with the wrong drawing.
+describe("the drawing kept for each layout is its own", () => {
+  const OTHER = "9c8b7a65-4321-4fed-8cba-0123456789ab";
+  const OTHER_KEY = `venviewer:planner-markup:v1:${OTHER}`;
+
+  function strokeIds(): string[] {
+    return useMarkupStore.getState().strokes.map((stroke) => stroke.id);
+  }
+
+  it("opening a layout never writes the drawing that was on the page before over the one kept", () => {
+    const kept = serializePlannerMarkup([KEPT_STROKE]);
+    const fake = fakeStorage({ kept });
+    // Room for one more write, then the storage is full.
+    fake.writesLeft = 1;
+    installStorage(fake.storage);
+    openLayout();
+    expect(strokeIds()).toEqual(["markup-1"]);
+    expect(fake.kept.get(KEY)).toBe(kept);
+  });
+
+  it("changing layout keeps each layout's own drawing, even when the storage fills as it changes", () => {
+    const ours = serializePlannerMarkup([KEPT_STROKE]);
+    const theirs = serializePlannerMarkup([{ ...KEPT_STROKE, id: "markup-5" }]);
+    const fake = fakeStorage({ kept: ours });
+    fake.kept.set(OTHER_KEY, theirs);
+    installStorage(fake.storage);
+    openLayout();
+    expect(strokeIds()).toEqual(["markup-1"]);
+
+    fake.writesLeft = 1;
+    act(() => { useEditorStore.setState({ configId: OTHER }); });
+    expect(strokeIds()).toEqual(["markup-5"]);
+    expect(fake.kept.get(OTHER_KEY)).toBe(theirs);
+    expect(fake.kept.get(KEY)).toBe(ours);
   });
 });
