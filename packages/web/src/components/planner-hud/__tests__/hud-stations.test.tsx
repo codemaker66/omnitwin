@@ -1,4 +1,5 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { TRADES_HALL_ROOMS } from "@omnitwin/types";
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { StrictMode } from "react";
@@ -93,8 +94,9 @@ function setGuests(count: number | null): void {
   act(() => { useCockpitStore.getState().setPlannedGuestCount(count); });
 }
 
+/** The Grand Hall's recorded survey, as the planner's room hook sets it for the recorded hall: its doors, exits and walls. */
 function recordDoors(): void {
-  act(() => { useDoorClearSpaceStore.getState().setRoomSpaces(GRAND_HALL_DOOR_CLEAR_SPACES); });
+  act(() => { useDoorClearSpaceStore.getState().setRecordedRoom("grand-hall"); });
 }
 
 /**
@@ -176,11 +178,11 @@ function chosenIds(): readonly string[] {
 
 /** Where a device keeps its answers to the event's question: lib/event-kind-record's own key, which it does not export. */
 const EVENT_KIND_STORAGE_KEY = "venviewer.planner.eventKind";
-/** The Grand Hall as the editor holds an open room. */
+/** The Grand Hall as the editor holds an open room: the row production stores (T-773 R3: any other row is a plain room). */
 const GRAND_HALL_SPACE = {
   id: "space-grand-hall", venueId: "venue-trades-hall", name: "Grand Hall", slug: "grand-hall",
-  widthM: "21", lengthM: "10.5", heightM: "7",
-  floorPlanOutline: [{ x: 0, y: 0 }, { x: 21, y: 0 }, { x: 21, y: 10.5 }, { x: 0, y: 10.5 }],
+  widthM: "21.14", lengthM: "10.59", heightM: "7",
+  floorPlanOutline: [...TRADES_HALL_ROOMS[0].floorPlanOutline],
 };
 /** A layout's review state as the editor starts with it, put back after a test that locks one. */
 const REVIEW_STATUS_AT_REST = useEditorStore.getState().reviewStatus;
@@ -632,7 +634,7 @@ describe("the one primary key", () => {
     const round = getCatalogueItemBySlug(DEFAULT_PLANNER_ROUND_TABLE_SLUG);
     if (round === undefined) throw new Error("the planner's round table is in the catalogue");
     act(() => { usePlacementStore.getState().autoArrangeBanquet(round.id, 40, 10, grandHallExits()); });
-    const laid = roomFacts({ items: usePlacementStore.getState().placedItems, guests: 40, roomSlug: "grand-hall", doorSpaces: GRAND_HALL_DOOR_CLEAR_SPACES, kind: "wedding", room: GRAND_HALL_RENDER_DIMENSIONS });
+    const laid = roomFacts({ items: usePlacementStore.getState().placedItems, guests: 40, roomSlug: "grand-hall", doorSpaces: GRAND_HALL_DOOR_CLEAR_SPACES, recordedRoom: "grand-hall", kind: "wedding", room: GRAND_HALL_RENDER_DIMENSIONS });
     expect(laid.aisles.band).toBe("tight");
     expect(laid.aisles.tightestGapM).toBeGreaterThan(0.7);
     expect(laid.aisles.tightestGapM).toBeLessThan(0.8);
@@ -682,7 +684,7 @@ describe("the one primary key", () => {
     act(() => { usePlacementStore.getState().autoArrangeBanquet(round.id, 80, 10, grandHallExits()); });
     expect(tables()).toHaveLength(8);
     // What the planner's own lay-out measures: its narrowest gap is between two dining tables, at its own spacing.
-    const laid = roomFacts({ items: usePlacementStore.getState().placedItems, guests: 80, roomSlug: "grand-hall", doorSpaces: GRAND_HALL_DOOR_CLEAR_SPACES, kind: null, room: GRAND_HALL_RENDER_DIMENSIONS });
+    const laid = roomFacts({ items: usePlacementStore.getState().placedItems, guests: 80, roomSlug: "grand-hall", doorSpaces: GRAND_HALL_DOOR_CLEAR_SPACES, recordedRoom: "grand-hall", kind: null, room: GRAND_HALL_RENDER_DIMENSIONS });
     expect(laid.aisles.asLaid).toBe(true);
     expect(laid.aisles.band).toBe("tight");
     // By the circulation scale's own measure the planner's rounds of ten stand about 0.65 m apart: over its spacing.
@@ -706,7 +708,7 @@ describe("the one primary key", () => {
     const unit = new Set(createGroupMemberIdsLookup(all)(pair.aId));
     expect(unit.size).toBeGreaterThan(1);
     setPlaced(all.map((item) => (unit.has(item.id) ? { ...item, x: item.x + push.x, z: item.z + push.z } : item)));
-    const pushed = roomFacts({ items: usePlacementStore.getState().placedItems, guests: 80, roomSlug: "grand-hall", doorSpaces: GRAND_HALL_DOOR_CLEAR_SPACES, kind: null, room: GRAND_HALL_RENDER_DIMENSIONS });
+    const pushed = roomFacts({ items: usePlacementStore.getState().placedItems, guests: 80, roomSlug: "grand-hall", doorSpaces: GRAND_HALL_DOOR_CLEAR_SPACES, recordedRoom: "grand-hall", kind: null, room: GRAND_HALL_RENDER_DIMENSIONS });
     expect(pushed.aisles.tightestGapM).toBeCloseTo(0.5, 2);
     // The screen reads a moved piece once it has come to rest.
     await waitFor(() => { expect(primaryKey().textContent).toBe("Open up the narrowest gap"); });

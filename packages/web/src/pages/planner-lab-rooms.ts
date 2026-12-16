@@ -51,7 +51,8 @@ export function plannerLabRoom(search: string): Space | null {
 
 /** The size the planner draws and places in for a room, as its own hooks work it out from the room's data. */
 export function plannerLabRoomDimensions(space: Space): SpaceDimensions {
-  const geometry = resolveRoomGeometry(space);
+  // The lab answers for its made-up venue as Trades Hall (PLANNER_LAB_VENUE_ID), so its venue read is true.
+  const geometry = resolveRoomGeometry(space, true);
   if (geometry === null) return scaleForRendering({ width: parseFloat(space.widthM), length: parseFloat(space.lengthM), height: parseFloat(space.heightM) });
   const bounds = computeBoundingBox(geometry.wallPolygon);
   return scaleForRendering({ width: bounds.width, length: bounds.depth, height: geometry.ceilingHeight });
