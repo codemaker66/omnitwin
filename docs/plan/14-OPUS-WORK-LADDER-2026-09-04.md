@@ -140,7 +140,7 @@ Blake sent ChatGPT the six decisions the REVISED section rests on (the brief and
 
 ### W4 · The Matterport E57 registered to the served frame, and its 49 sweep poses with it (local or pod; after W3, same tool)
 
-**Why.** The E57 (`cloud_0.e57` on the capture drive, 20.5 GB, hall = sweeps 0-48; also raw/matterport/cloud_0.e57 in R2 after W2) carries the LiDAR floor and the tripod positions of the 148 8K panoramas (the `TH Panoramic` folder on the capture drive, 8192×4096; Blake: "a splat using only the panoramic images ... gave us clearer walls"). Registering the E57 to GH_2 puts every panorama's tripod position into the served frame, which is what the floor bake and the fused training need.
+**Why.** The E57 (`cloud_0.e57` on the capture drive, 20.5 GB, hall = sweeps 0-48; also raw/matterport/cloud_0.e57 in R2 after W2) carries the LiDAR floor and the tripod positions of the 148 8K panoramas (the `TH Panoramic` folder on the capture drive, 8192×4096; Blake noted on 4 September that a splat using only the panoramic images gave clearer walls). Registering the E57 to GH_2 puts every panorama's tripod position into the served frame, which is what the floor bake and the fused training need.
 
 **Design (decided).** Read sweeps 0-48 with pye57 (pip), keep every 10th point, register with the same tool as W3 (source: E57 cloud; target: GH_2 mesh vertices cropped). Then write the 49 sweep origins transformed into the scene frame to `matterport-sweeps-in-gh2.json`, kept outside the repository. Verify on one panorama by eye: choose a sweep, render the viewer at its transformed position at eye height facing the fireplace, and put the corresponding 8K panorama's forward cube face beside it; the fireplace and the name boards must sit within a few percent of the frame width of each other.
 
@@ -187,4 +187,4 @@ Only after W5 or W7 has produced a Grand Hall that Blake prefers at the court. T
 
 ## 3. Standing rows to keep honest
 
-T-576 (the Monday demo) closes on Monday evening with what Elaine saw and what she asked for. T-579 (the ladder) is done; T-580, T-581, T-583 are in W0 and W6. Open a task row for every card when you start it (T-584 onward), and close it with the evidence line.
+T-576 (the Monday demo) closes on Monday evening with what the venue admin saw and what she asked for. T-579 (the ladder) is done; T-580, T-581, T-583 are in W0 and W6. Open a task row for every card when you start it (T-584 onward), and close it with the evidence line.

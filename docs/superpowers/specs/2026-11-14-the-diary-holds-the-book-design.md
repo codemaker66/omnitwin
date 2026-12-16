@@ -70,7 +70,7 @@ A venue will not switch to a diary that does not hold its book, and the plan's f
 cannot go into one (platform plan, section 5.6). The plan's text for this piece is
 `docs/superpowers/specs/2026-11-13-platform-plan-design.md:313-320`. The October design's rule stands: the importer
 comes first, and no room is shown publicly as "available" or "free" until its forward book is reconciled
-(`docs/superpowers/specs/2026-10-18-replacement-map-design.md:62`, `:117`).
+(`docs/superpowers/specs/2026-10-18-replacement-map-design.md:60`, `:115`).
 
 **Not this piece:** money and the forward value (piece K, the switching day, which joins its money to bookings by
 the old ids this piece keeps); the event page (piece C); the People screens (piece D); sending from the product
@@ -628,7 +628,7 @@ around the clock" (`packages/api/src/services/escalation-scheduler.ts:12-13`).
 
 **C. Release automatically at the decision date.** *Why not:* Blake's rule of 18 October: confirming a date,
 releasing a hold or a refund waits for one tap by a named person
-(`docs/superpowers/specs/2026-10-18-replacement-map-design.md:63-65`).
+(`docs/superpowers/specs/2026-10-18-replacement-map-design.md:61-63`).
 
 ### 8.3 What happens
 

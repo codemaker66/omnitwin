@@ -12,7 +12,7 @@ The biggest upgrade is not a new feature. Venviewer should stop telling people t
 
 ## The one thing
 
-Ship the bind (event-spine Phase A) and use it to run the first real Trades Hall event end to end with Elaine and a working hallkeeper (goals/HUMAN.md item 1). The bind means every hold or ink, from every writer, creates or joins its event in the same database transaction, and the event's status is derived from its bookings.
+Ship the bind (event-spine Phase A) and use it to run the first real Trades Hall event end to end with the venue admin and a working hallkeeper (goals/HUMAN.md item 1). The bind means every hold or ink, from every writer, creates or joins its event in the same database transaction, and the event's status is derived from its bookings.
 
 Why this comes first:
 - July named it 'the one thing', and it has still not shipped. Holds created from enquiries are inserted with eventId null (verified: packages/api/src/routes/bookings.ts:354). The only link today is a manual two-write 'start plan' that its own code says can orphan events.
@@ -92,10 +92,10 @@ Change the staff manifest (name Venviewer, start at the role's own surface) only
 ## Sequence
 
 - **Weeks 1-2**: Take down the live false claims and the defects that cost hours: fix-first items 1 to 7. These cover published capacity, verdicts built on assumed inputs including the ADB and NFPA citations, invented prices, the MCP 'free' token, staff pricing writes, front-page copy within the splat hold, and the competitor table. _Proves it when:_ A CI banned-verdict test fails on any within, fits, pass or valid shown for a structural, electrical, egress or occupancy question. No public surface shows 339, 'Within WLL', £5,044 or a bare 'free'. A staff-role pricing POST returns 403 in a route test and in a read-only probe against production.
-- **Weeks 1-2**: One 90-minute decision meeting between Blake and the Trades Hall office, using the founder decisions below. It answers A1, A2, A3, A5, A6 and A8, the MCP default, whether sales may place holds, and who changes prices. It also names the first real event and books Elaine plus a working hallkeeper for it. _Proves it when:_ The answers and the named event date are recorded in docs/sessions/2026-10-xx.md and docs/operations/people-matrix.md, and the A5 sample export is requested from the venue.
+- **Weeks 1-2**: One 90-minute decision meeting between Blake and the Trades Hall office, using the founder decisions below. It answers A1, A2, A3, A5, A6 and A8, the MCP default, whether sales may place holds, and who changes prices. It also names the first real event and books the venue admin plus a working hallkeeper for it. _Proves it when:_ The answers and the named event date are recorded in docs/sessions/2026-10-xx.md and docs/operations/people-matrix.md, and the A5 sample export is requested from the venue.
 - **Weeks 1-2**: Measure before building. Shadow one real Saturday with no software. Start a two-week tally of inbound calls on event mornings (06:00-10:00) and a four-week enquiry log by channel. Collect the venue's paper into the local venue-facts folder: one BEO or function sheet, terms, the lock-up list, the key ledger, the alarm panel zone list with 12 months of isolation history, and the last 12 months' disputed invoices. _Proves it when:_ Baseline numbers exist for morning calls, first-reply time, enquiries by channel, list rekeying minutes, changes after the lock and dispute causes, and the venue-facts folder holds the named documents.
 - **Weeks 1-2 (started), landing by week 4**: Start event-spine Phase A. In parallel, ship the cheap built-or-decided items: the promoted-owner notice in the same transaction, hold reminders on after Blake's dry run, the version line and status-only QR on the sheet, and the doors 'Issue pass' screen with mandatory expiry and the plain supplier page. _Proves it when:_ The notification log shows every resequence producing an owner notice. The reminder cron runs, with clients never emailed. A stale printed sheet scanned after a change says 'superseded'. The cross-scope leak test passes as a release gate.
-- **Days 15-90**: The bind lands: the foreign key changes to RESTRICT, a backfill runs with a review list, the conditional CHECK and the CI invariant go in, and 'start plan' is removed. Then July's proving moment runs on a seeded multi-room wedding (Saloon ceremony, Grand Hall dinner). After that comes the first real Trades Hall event, carried end to end by Elaine and a working hallkeeper. _Proves it when:_ A read-only SQL invariant shows zero holds or inks without an event, in CI and once in production. Releasing a competing ladder hold leaves no live draft event in ops views. On the real event, the load-in time set on the Board prints as the same Glasgow time on the hallkeeper's sheet, recorded by Elaine and the hallkeeper, not by us.
+- **Days 15-90**: The bind lands: the foreign key changes to RESTRICT, a backfill runs with a review list, the conditional CHECK and the CI invariant go in, and 'start plan' is removed. Then July's proving moment runs on a seeded multi-room wedding (Saloon ceremony, Grand Hall dinner). After that comes the first real Trades Hall event, carried end to end by the venue admin and a working hallkeeper. _Proves it when:_ A read-only SQL invariant shows zero holds or inks without an event, in CI and once in production. Releasing a competing ladder hold leaves no live draft event in ops views. On the real event, the load-in time set on the Board prints as the same Glasgow time on the hallkeeper's sheet, recorded by the venue admin and the hallkeeper, not by us.
 - **Days 15-90**: Lay the platform foundations several items silently assume:
 - An Article 28 processor agreement between the Trades House and Venviewer, a record of processing, the DPIA programme and an updated sub-processor list.
 - A durable job runner (single-fire, idempotent).
@@ -289,18 +289,18 @@ Collect the paper behind the night: function sheet or BEO, terms, the lock-up li
 
 3. Signed-in journeys on real phones. Each person uses their own device and is observed, not helped. Each journey is timed and asked one ease question.
 - The sales lead logs a phone enquiry (target 15 seconds) and prepares a hold.
-- Elaine places two holds for a multi-room wedding, answers 'Same event or new?', inks it, and opens the event with no 'start plan'.
+- The venue admin places two holds for a multi-room wedding, answers 'Same event or new?', inks it, and opens the event with no 'start plan'.
 - The hallkeeper opens today's Day Board in the cellar in airplane mode, prints the sheet, and scans a stale printout, which must say 'superseded'.
 - Five regular suppliers (florist, outside caterer, piper or band, AV firm, van driver) open their pass from SMS, WhatsApp or Gmail in the app they normally use, find the door and time, and tap 'I've read it'.
 - A couple and a parent over 65 open a shared plan and sign a sealed demo agreement with a one-time code.
 - The duty manager signs off the show report at close.
 - Finance ticks a deposit and reconciles one month.
 
-4. The first real event end to end (within 90 days), with Elaine, a working hallkeeper and a consenting client.
+4. The first real event end to end (within 90 days), with the venue admin, a working hallkeeper and a consenting client.
 
 Named measures, with the decision each one drives:
 - Holds or inks without an event: zero.
-- Load-in set on the Board equals the printed Glasgow time, recorded by Elaine and the hallkeeper. Any mismatch blocks release.
+- Load-in set on the Board equals the printed Glasgow time, recorded by the venue admin and the hallkeeper. Any mismatch blocks release.
 - Morning calls against the baseline. If 'which door' calls are a small share, cut doors stage 2.
 - Suppliers acknowledging unaided before arrival. Fewer than 3 of 5 means rework the pass before stage 2.
 - Duty manager sign-off of two minutes or less. If he would not sign at 00:40, the report is wrong.

@@ -109,7 +109,7 @@ that fails without it:
   a row's end names the end piece; else just beside its piece, its ink (its glyphs' own outlines, so a name with no
   descenders sits as near its piece above it as below) 1.5 pt from that piece and at least twice as far from every
   other piece, number and name, so it never reads as a neighbour's;
-  else the caption names it (`No room to name on this plan: …`, the wording Blake chose on 14 November, by the question
+  else the caption names it ("No room to name on this plan: …", the wording Blake chose on 14 November, by the question
   form; "Too small to name here" read as if the piece were too small, and both glance testers of the chairs line
   found it ambiguous). The 60% plan had dropped "Top table". The
   setup page's small plan sets names the same way and names under itself any it has no room for, so the crew handed

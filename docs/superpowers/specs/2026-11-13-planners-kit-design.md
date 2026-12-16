@@ -356,7 +356,7 @@ Decided by Blake on 13 November 2026, by button.
 | Do you approve the design: a planner owns their own event at any venue (approach B)? | Approve it, as recommended |
 | Is the look of the mock-up's four screens right to build on? | Yes, build on it, as recommended |
 | Is the test in section 8 the right test for the kit being done? | Yes, that test, as recommended |
-| Who gets the kit first, and when may guests' names be kept on Venviewer's servers? | Five invited planners, as recommended. They work on their own devices, where no guest's name reaches us. Accounts that keep names, and sign-up for everyone, open after the terms have been reviewed |
+| Who gets the kit first, and when may guests' names be kept on Venviewer's servers? | Five invited planners, as recommended. They work on their own devices, where no guest's name reaches us. Accounts that keep names, and sign-up for everyone, open after a solicitor has read the terms |
 
 Still his, when they are built: the first version of the planner's terms and of the page for guests, before
 anyone outside sees them; and the words on the venue's page about Venviewer for venues.

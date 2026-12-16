@@ -5,7 +5,7 @@ switching field reporting on, reading p75 for goal 07's report, or timing the ph
 enquiry.
 
 Goal 07 judges the front of house on Core Web Vitals at the 75th percentile on
-production, by device class (LCP ≤ 2.5 s, INP ≤ 200 ms, CLS ≤ 0.1), and on "Elaine's
+production, by device class (LCP ≤ 2.5 s, INP ≤ 200 ms, CLS ≤ 0.1), and on "[the venue admin]'s
 client goes from the home to a sent enquiry in under two minutes without a dead end, on
 a phone". Lab numbers (the best lab LCP was 5.2 s) are not field numbers, and nothing
 recorded field vitals before this.
@@ -280,8 +280,8 @@ page links to, not in every footer.
 2. merge #355, the privacy page's paragraph ("How fast our pages are", below) and the
    "Don't measure my visits" switch, a way to object that works on an iPhone
    (above), re-dating the policy to the day it goes live;
-3. have the outside reviewer's reply, which Blake chose to wait for (13 November 2026, as
-   recommended). What was put to the reviewer is kept in a note
+3. have the solicitor's reply, which Blake chose to wait for (13 November 2026, as
+   recommended). What was put to them is kept in a note
    outside this repository (#355's review, 18 November 2026), and that note promises
    the measurement stays off until then;
 4. set `WEB_VITALS_COLLECTION=on` on the API;
@@ -320,7 +320,7 @@ transaction for about one request in ten, whether or not anything failed) keep n
 browser-supplied header beyond the host and content length (`scrubTransaction`,
 `packages/api/src/observability/redact.ts`), and both of the page's Sentry entries
 say what such a record carries, with "no internet address" since 20 November (Blake chose
-the wording `internet address`, as recommended). To wait for the reply (as recommended): switching on waits for
+the wording "internet address", as recommended). To wait for the reply (as recommended): switching on waits for
 that reply (step 3 above). To change both
 (as recommended): the switch says where the browser blocks storage that "your visits in
 this browser are never measured", and why. To name every condition (as recommended): the

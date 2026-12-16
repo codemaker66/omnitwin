@@ -5777,7 +5777,7 @@
    },
    {
     "name": "Venviewer showcase deck (/demo)",
-    "audience": "venue buyers: a sales presentation, personalised for Elaine at Trades Hall",
+    "audience": "venue buyers: a sales presentation, personalised for the Trades Hall venue admin",
     "routes": [
      "/demo"
     ],
@@ -5819,7 +5819,7 @@
      }
     ],
     "questionsForBlake": [
-     "Should /demo stay public with Elaine's name and the PDF, be put behind a share link, or be made generic?"
+     "Should /demo stay public with the venue admin's name and the PDF, be put behind a share link, or be made generic?"
     ],
     "evidence": [
      "packages/web/src/pages/demo/DemoShowcasePage.tsx:61 (personalised edition line)",
