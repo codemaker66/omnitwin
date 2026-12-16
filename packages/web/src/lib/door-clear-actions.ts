@@ -47,9 +47,11 @@ export function moveDoorBlockersClear(): number {
         maxDistanceM: MOVE_CLEAR_REACH_M,
       });
       if (slide.kind !== "slide") continue;
-      const dx = toRenderSpace(slide.dx);
-      const dz = toRenderSpace(slide.dz);
-      placement.moveItemsByDelta(ids, dx, dz);
+      // Held to the room's edge as a person's own move is (lib/room-edge): the slide is planned in the room's
+      // rectangle, and a room with a floor of its own may end short of it.
+      const move = placement.moveItemsInRoom(ids, toRenderSpace(slide.dx), toRenderSpace(slide.dz));
+      if (move === null || (move.dx === 0 && move.dz === 0)) continue;
+      const { dx, dz } = move;
       announceDoorSlide({ ids: blocker.ids, dx, dz });
       for (const door of slide.doors) kept.add(door);
       moved += 1;

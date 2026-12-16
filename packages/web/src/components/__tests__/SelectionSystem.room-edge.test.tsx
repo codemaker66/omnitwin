@@ -1,0 +1,411 @@
+import { act, cleanup, fireEvent, render } from "@testing-library/react";
+import { BoxGeometry, Group, Mesh, MeshBasicMaterial, PerspectiveCamera, Plane, Raycaster, Scene, Vector2, Vector3 } from "three";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { TRADES_HALL_ROOMS, placementsOutsideFloor } from "@omnitwin/types";
+import { SelectionSystem } from "../SelectionSystem.js";
+import type { Space } from "../../api/spaces.js";
+import { getCatalogueItem, getCatalogueItemBySlug, type CatalogueItem } from "../../lib/catalogue.js";
+import { computeRotatedFootprint, createPlacedItem, isWithinRoomBounds, type PlacedItem } from "../../lib/placement.js";
+import { createTableGroup } from "../../lib/table-group.js";
+import { setPlannerFeaturesForTesting } from "../../lib/planner-features.js";
+import { LIFT_HOLD_MS, ghostRaisePx } from "../../lib/touch-arbiter.js";
+import { useCatalogueStore } from "../../stores/catalogue-store.js";
+import { useCockpitStore } from "../../stores/cockpit-store.js";
+import { useEditorStore } from "../../stores/editor-store.js";
+import { usePlacementStore } from "../../stores/placement-store.js";
+import { useRoomDimensionsStore } from "../../stores/room-dimensions-store.js";
+import { useSelectionStore } from "../../stores/selection-store.js";
+import { useToolStore } from "../../stores/tool-store.js";
+import { useTouchGestureStore } from "../../stores/touch-gesture-store.js";
+import { usePlacementNoticeStore } from "../../stores/placement-notice-store.js";
+import { useLayoutTimelinePreviewStore } from "../../stores/layout-timeline-preview-store.js";
+
+// ---------------------------------------------------------------------------
+// A piece in the hand. The point a person grabs stays under the pointer at
+// the height it was grabbed, whatever the camera's height, for a mouse, a pen
+// and a finger; and the room's edge stops the piece, which slides along it
+// and is let go in the room, where its save is kept.
+//
+// The expected place is derived here from the geometry alone: where the
+// pointer's ray meets the level plane at the grabbed height (three's Ray,
+// the same canvas arithmetic the planner uses), less where the press met the
+// piece. Measured on the floor instead, a piece grabbed g metres up runs
+// h / (h - g) times as far as the pointer for a camera h metres up.
+// ---------------------------------------------------------------------------
+
+const renderer = vi.hoisted(() => ({ value: {} as Record<string, unknown> }));
+vi.mock("@react-three/fiber", () => ({ useThree: () => renderer.value }));
+vi.mock("../../lib/reduced-motion.js", () => ({ prefersReducedMotion: () => true }));
+
+const CANVAS = 400;
+let canvas: HTMLCanvasElement;
+let scene: Scene;
+let camera: PerspectiveCamera;
+let now = 0;
+const disposables: { dispose(): void }[] = [];
+
+/** A seeded stream of numbers in [0, 1): each case is the same on every run. */
+function seeded(seed: number): () => number {
+  let state = seed >>> 0;
+  return () => {
+    state = (state + 0x6d2b79f5) >>> 0;
+    let t = state;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4_294_967_296;
+  };
+}
+
+function catalogue(slug: string): CatalogueItem {
+  const item = getCatalogueItemBySlug(slug);
+  if (item === undefined) throw new Error(`Missing catalogue fixture ${slug}`);
+  return item;
+}
+
+/** The Grand Hall as its row stores it: 21.14 x 10.59 m, centred. */
+const GRAND_HALL: Space = {
+  id: "s-gh", venueId: "v-th", name: "Grand Hall", slug: "grand-hall",
+  widthM: "21.14", lengthM: "10.59", heightM: "6.70",
+  floorPlanOutline: [...TRADES_HALL_ROOMS[0].floorPlanOutline],
+};
+/** The hall's walls as the planner draws them, at the scan's 21.135 x 10.59 m. */
+const HALL_WALLS = { width: 21.135, length: 10.59, height: 6.7 } as const;
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "requestAnimationFrame", "cancelAnimationFrame"] });
+  now = 1_000;
+  vi.spyOn(performance, "now").mockImplementation(() => now);
+  setPlannerFeaturesForTesting({ touchArbiter: true });
+  useLayoutTimelinePreviewStore.getState().clear();
+  useEditorStore.getState().reset();
+  useSelectionStore.getState().clearSelection();
+  useCatalogueStore.getState().clearSelection();
+  useToolStore.getState().setTool("select");
+  useCockpitStore.setState({ walkMode: false, cameraInteractionActive: false });
+  useTouchGestureStore.getState().end(-Infinity);
+  usePlacementNoticeStore.getState().dismiss();
+  canvas = document.createElement("canvas");
+  const captured = new Set<number>();
+  canvas.setPointerCapture = (id) => { captured.add(id); };
+  canvas.hasPointerCapture = (id) => captured.has(id);
+  canvas.releasePointerCapture = (id) => { captured.delete(id); };
+  document.body.append(canvas);
+  vi.spyOn(canvas, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, CANVAS, CANVAS));
+  Object.defineProperty(window, "innerHeight", { configurable: true, value: 852 });
+  camera = new PerspectiveCamera(50, 1, 0.1, 200);
+  scene = new Scene();
+});
+
+afterEach(() => {
+  cleanup();
+  canvas.remove();
+  for (const item of disposables.splice(0)) item.dispose();
+  setPlannerFeaturesForTesting(null);
+  useEditorStore.getState().reset();
+  useRoomDimensionsStore.getState().setDimensions({ width: 21.135, length: 10.59, height: 6.7 });
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
+
+/** The camera `height` metres up, `back` metres south of `at`, looking at it on the floor. */
+function aim(at: { readonly x: number; readonly z: number }, height: number, back: number): void {
+  camera.position.set(at.x, height, at.z + back);
+  camera.lookAt(at.x, 0, at.z);
+  camera.updateMatrixWorld();
+  camera.updateProjectionMatrix();
+}
+
+/** The piece's pick box, standing on the floor `top` metres high where the piece stands, as the planner draws one. */
+function standPickBox(piece: PlacedItem, item: CatalogueItem, top: number): void {
+  scene.clear();
+  const root = new Group();
+  root.name = "placed-furniture";
+  const furniture = new Group();
+  furniture.name = `furniture-${piece.id}`;
+  furniture.position.set(piece.x, 0, piece.z);
+  const geometry = new BoxGeometry(item.width, top, item.depth);
+  const material = new MeshBasicMaterial();
+  const box = new Mesh(geometry, material);
+  box.position.y = top / 2;
+  furniture.add(box);
+  root.add(furniture);
+  scene.add(root);
+  scene.updateMatrixWorld(true);
+  disposables.push(geometry, material);
+  renderer.value = { scene, camera, raycaster: new Raycaster(), gl: { domElement: canvas }, invalidate: vi.fn() };
+}
+
+/** Where a world point shows on the canvas, to the whole pixel, as a pointer reports it. */
+function screenOf(x: number, y: number, z: number): { readonly x: number; readonly y: number } {
+  const projected = new Vector3(x, y, z).project(camera);
+  return { x: Math.round((projected.x + 1) * CANVAS / 2), y: Math.round((1 - projected.y) * CANVAS / 2) };
+}
+
+/** Where the pointer's ray at a canvas point meets the level plane `height` metres up: derived here, not asked of the planner. */
+function rayAt(at: { readonly x: number; readonly y: number }, height: number): { readonly x: number; readonly z: number } {
+  const caster = new Raycaster();
+  caster.setFromCamera(new Vector2((at.x / CANVAS) * 2 - 1, -(at.y / CANVAS) * 2 + 1), camera);
+  const hit = caster.ray.intersectPlane(new Plane(new Vector3(0, 1, 0), -height), new Vector3());
+  if (hit === null) throw new Error("The ray never meets that plane");
+  return { x: hit.x, z: hit.z };
+}
+
+function onCanvas(at: { readonly x: number; readonly y: number }): boolean {
+  return at.x >= 8 && at.x <= CANVAS - 8 && at.y >= 8 && at.y <= CANVAS - 8;
+}
+
+function pointer(type: "pointerDown" | "pointerMove" | "pointerUp", pointerType: "mouse" | "pen" | "touch", at: { readonly x: number; readonly y: number }, time: number): void {
+  act(() => {
+    const elapsed = Math.max(0, time - now);
+    now = time;
+    vi.advanceTimersByTime(elapsed);
+    fireEvent[type](canvas, { pointerId: 1, pointerType, isPrimary: true, button: 0,
+      buttons: type === "pointerUp" ? 0 : 1, clientX: at.x, clientY: at.y });
+  });
+}
+
+function placedNow(id: string): PlacedItem {
+  const found = usePlacementStore.getState().placedItems.find((item) => item.id === id);
+  if (found === undefined) throw new Error("The piece is gone");
+  return found;
+}
+
+interface HandCase {
+  readonly slug: string;
+  readonly top: number;
+  readonly height: number;
+  readonly back: number;
+  readonly start: { readonly x: number; readonly z: number };
+  readonly target: { readonly x: number; readonly z: number };
+}
+
+/** Generated hands: pieces grabbed by their tops at chair, table and poseur height, cameras from eye height to 20 m. */
+function handCases(seed: number, count: number): readonly HandCase[] {
+  const next = seeded(seed);
+  const pieces = [["banquet-chair", 0.45], ["round-table-6ft", 0.74], ["trestle-6ft", 0.74], ["poseur-table", 1.1]] as const;
+  const cases: HandCase[] = [];
+  while (cases.length < count) {
+    const [slug, top] = pieces[Math.floor(next() * pieces.length)] ?? pieces[0];
+    const height = top + 0.9 + next() * 19;
+    const start = { x: (next() - 0.5) * 8, z: (next() - 0.5) * 4 };
+    const angle = next() * Math.PI * 2;
+    const reach = 0.5 + next() * 1.5;
+    cases.push({ slug, top, height, back: 1.5 + height * (0.4 + next() * 0.8), start, target: { x: start.x + Math.cos(angle) * reach, z: start.z + Math.sin(angle) * reach } });
+  }
+  return cases;
+}
+
+describe("a piece in the hand stays under the pointer where it was grabbed", () => {
+  for (const pointerType of ["mouse", "pen"] as const) {
+    it(`by a ${pointerType}, at every camera height: the grabbed point is where the pointer's ray meets its height`, () => {
+      // A room so large its walls stop nothing here: this is the hand alone.
+      useRoomDimensionsStore.getState().setDimensions({ width: 60, length: 60, height: 7 });
+      let checked = 0;
+      for (const [index, hand] of handCases(pointerType === "mouse" ? 20_261_216 : 20_261_217, 40).entries()) {
+        cleanup();
+        const item = catalogue(hand.slug);
+        const piece = createPlacedItem(item.id, hand.start.x, hand.start.z);
+        usePlacementStore.setState({ placedItems: [piece], snapEnabled: false, ghostPosition: null });
+        useSelectionStore.getState().clearSelection();
+        aim(hand.start, hand.height, hand.back);
+        standPickBox(piece, item, hand.top);
+        const press = screenOf(hand.start.x, hand.top, hand.start.z);
+        const goal = screenOf(hand.target.x, hand.top, hand.target.z);
+        if (!onCanvas(press) || !onCanvas(goal) || Math.hypot(goal.x - press.x, goal.y - press.y) < 12) continue;
+        render(<SelectionSystem />);
+        // Where the press met the piece, at its top: what the hand holds.
+        const held = rayAt(press, hand.top);
+        const grab = { x: held.x - hand.start.x, z: held.z - hand.start.z };
+        const t0 = 2_000 + index * 1_000;
+        pointer("pointerDown", pointerType, press, t0);
+        const middle = { x: Math.round((press.x + goal.x) / 2), y: Math.round((press.y + goal.y) / 2) };
+        pointer("pointerMove", pointerType, middle, t0 + 16);
+        pointer("pointerMove", pointerType, goal, t0 + 32);
+        const under = rayAt(goal, hand.top);
+        const carried = placedNow(piece.id);
+        expect({ x: carried.x + grab.x, z: carried.z + grab.z, case: index }).toEqual({ x: expect.closeTo(under.x, 6), z: expect.closeTo(under.z, 6), case: index });
+        pointer("pointerUp", pointerType, goal, t0 + 48);
+        // Let go where it was carried: the snap is off, and nothing here is near a wall.
+        expect(placedNow(piece.id).x).toBeCloseTo(under.x - grab.x, 6);
+        checked += 1;
+      }
+      expect(checked).toBeGreaterThanOrEqual(25);
+    });
+  }
+
+  it("by a finger, at every camera height: the grabbed point rides the lift's raise above the finger, and follows it", () => {
+    useRoomDimensionsStore.getState().setDimensions({ width: 60, length: 60, height: 7 });
+    const raise = ghostRaisePx(852);
+    let checked = 0;
+    for (const [index, hand] of handCases(20_261_218, 24).entries()) {
+      cleanup();
+      useTouchGestureStore.getState().end(-Infinity);
+      const item = catalogue(hand.slug);
+      const piece = createPlacedItem(item.id, hand.start.x, hand.start.z);
+      usePlacementStore.setState({ placedItems: [piece], snapEnabled: false, ghostPosition: null });
+      useSelectionStore.getState().clearSelection();
+      aim(hand.start, hand.height, hand.back);
+      standPickBox(piece, item, hand.top);
+      const press = screenOf(hand.start.x, hand.top, hand.start.z);
+      const goal = screenOf(hand.target.x, hand.top, hand.target.z);
+      const finger = { x: goal.x, y: goal.y + raise };
+      if (!onCanvas(press) || !onCanvas({ x: press.x, y: press.y - raise }) || !onCanvas(finger) || !onCanvas(goal)) continue;
+      render(<SelectionSystem />);
+      const held = rayAt(press, hand.top);
+      const grab = { x: held.x - hand.start.x, z: held.z - hand.start.z };
+      const t0 = 2_000 + index * 2_000;
+      pointer("pointerDown", "touch", press, t0);
+      act(() => { now = t0 + LIFT_HOLD_MS + 20; vi.advanceTimersByTime(LIFT_HOLD_MS + 20); });
+      expect(useTouchGestureStore.getState().mode).toBe("lift");
+      // The finger moves; the piece rides `raise` px above it, its grabbed point under that spot.
+      pointer("pointerMove", "touch", finger, t0 + 600);
+      const under = rayAt(goal, hand.top);
+      const carried = placedNow(piece.id);
+      expect({ x: carried.x + grab.x, z: carried.z + grab.z, case: index }).toEqual({ x: expect.closeTo(under.x, 6), z: expect.closeTo(under.z, 6), case: index });
+      pointer("pointerUp", "touch", finger, t0 + 700);
+      checked += 1;
+    }
+    expect(checked).toBeGreaterThanOrEqual(12);
+  });
+});
+
+/** Every piece of the layout whose footprint crosses the walls the planner draws, or whose save the API would refuse. */
+function outsideTheRoom(): readonly string[] {
+  const placed = usePlacementStore.getState().placedItems;
+  const refused = new Set(placementsOutsideFloor(placed.map((piece) => ({ positionX: piece.x, positionZ: piece.z })), GRAND_HALL.floorPlanOutline).map(({ index }) => index));
+  return placed.flatMap((piece, index) => {
+    const item = getCatalogueItem(piece.catalogueItemId);
+    const through = item !== undefined && !isWithinRoomBounds(piece.x, piece.z, item, piece.rotationY, HALL_WALLS, piece.scale);
+    return refused.has(index) || through ? [`${piece.id} at ${piece.x.toFixed(3)}, ${piece.z.toFixed(3)}`] : [];
+  });
+}
+
+/** How far the layout's footprints reach toward each wall: the least gap to it, metres. */
+function gapsToWalls(): { readonly west: number; readonly east: number; readonly north: number; readonly south: number } {
+  let west = Infinity;
+  let east = Infinity;
+  let north = Infinity;
+  let south = Infinity;
+  for (const piece of usePlacementStore.getState().placedItems) {
+    const item = getCatalogueItem(piece.catalogueItemId);
+    if (item === undefined) continue;
+    const { halfW, halfD } = computeRotatedFootprint(item, piece.rotationY, piece.scale);
+    west = Math.min(west, piece.x - halfW + HALL_WALLS.width / 2);
+    east = Math.min(east, HALL_WALLS.width / 2 - (piece.x + halfW));
+    north = Math.min(north, piece.z - halfD + HALL_WALLS.length / 2);
+    south = Math.min(south, HALL_WALLS.length / 2 - (piece.z + halfD));
+  }
+  return { west, east, north, south };
+}
+
+describe("a table carried past a wall of the Grand Hall", () => {
+  const walls = [
+    { wall: "west", push: { x: -1, z: 0 } },
+    { wall: "east", push: { x: 1, z: 0 } },
+    { wall: "north", push: { x: 0, z: -1 } },
+    { wall: "south", push: { x: 0, z: 1 } },
+  ] as const;
+  for (const { wall, push } of walls) {
+    for (const [view, height] of [["low", 1.7], ["high", 9]] as const) {
+      it(`stops at the ${wall} wall with its chairs, slides along it, and is let go in the room (${view} camera)`, () => {
+        useRoomDimensionsStore.getState().setDimensions(HALL_WALLS);
+        useEditorStore.setState({ space: GRAND_HALL });
+        const table = catalogue("round-table-6ft");
+        const next = seeded(20_261_219 + height * 10 + (push.x + 2) * 3 + push.z);
+        const top = 0.74;
+        let checked = 0;
+        for (let round = 0; round < 8 && checked < 3; round += 1) {
+          cleanup();
+          // A round of eight well inside, a few metres from the wall.
+          const start = { x: push.x === 0 ? (next() - 0.5) * 10 : push.x * (5 + next() * 2), z: push.z === 0 ? (next() - 0.5) * 3 : push.z * (1 + next()) };
+          // A round with its eight chairs, and on every other round a round alone, whose flush spot by the long walls is nearer the grid line past the wall.
+          const group = createTableGroup(table.id, start.x, start.z, 0, round % 2 === 0 ? 8 : 0);
+          const primary = group.find((piece) => piece.catalogueItemId === table.id);
+          if (primary === undefined) throw new Error("Missing the round");
+          usePlacementStore.setState({ placedItems: group, snapEnabled: true, ghostPosition: null });
+          useSelectionStore.getState().clearSelection();
+          // The camera behind the table from the wall it goes to, looking past it toward that wall.
+          camera.position.set(start.x - push.x * (height + 2), height, start.z - push.z * (height + 2) + (push.z === 0 ? height * 0.6 : 0));
+          camera.lookAt(start.x + push.x * 2, 0, start.z + push.z * 2);
+          camera.updateMatrixWorld();
+          camera.updateProjectionMatrix();
+          standPickBox(primary, table, top);
+          const press = screenOf(start.x, top, start.z);
+          // The hand goes past the wall, by half a metre to three, drifting up to a metre along it.
+          const along = (next() - 0.5) * 2;
+          const beyond = 0.5 + next() * 2.5;
+          const wallLine = push.x === 0 ? HALL_WALLS.length / 2 : HALL_WALLS.width / 2;
+          const reach = wallLine + beyond - Math.abs(push.x === 0 ? start.z : start.x);
+          const path = Array.from({ length: 12 }, (_unused, i) => {
+            const f = (i + 1) / 12;
+            return screenOf(start.x + push.x * reach * f + (push.x === 0 ? along * f : 0), top, start.z + push.z * reach * f + (push.z === 0 ? along * f : 0));
+          });
+          const last = path.at(-1);
+          if (last === undefined || !onCanvas(press) || !path.every(onCanvas)) continue;
+          render(<SelectionSystem />);
+          const held = rayAt(press, top);
+          const grab = { x: held.x - start.x, z: held.z - start.z };
+          const t0 = 2_000 + round * 5_000;
+          pointer("pointerDown", "mouse", press, t0);
+          for (const [i, at] of path.entries()) pointer("pointerMove", "mouse", at, t0 + (i + 1) * 16);
+          // In the hand: in the room, its chairs flush against the wall it was pushed to.
+          expect(outsideTheRoom()).toEqual([]);
+          expect(gapsToWalls()[wall]).toBeLessThan(0.001);
+          // And along the wall it went where the hand went: the grabbed point under the pointer along the wall.
+          const under = rayAt(last, top);
+          const carried = placedNow(primary.id);
+          if (push.x === 0) expect(carried.x + grab.x).toBeCloseTo(under.x, 6);
+          else expect(carried.z + grab.z).toBeCloseTo(under.z, 6);
+          pointer("pointerUp", "mouse", last, t0 + 400);
+          // Let go: still in the room, the grid taking it only where it keeps the room.
+          expect(outsideTheRoom()).toEqual([]);
+          checked += 1;
+        }
+        expect(checked).toBe(3);
+      });
+    }
+  }
+});
+
+describe("a piece already standing outside the room, where a save refuses it", () => {
+  function carry(to: { readonly x: number; readonly z: number }, from: { readonly x: number; readonly z: number }, t0: number): void {
+    const top = 0.45;
+    const press = screenOf(from.x, top, from.z);
+    pointer("pointerDown", "mouse", press, t0);
+    for (let step = 1; step <= 6; step += 1) {
+      const f = step / 6;
+      pointer("pointerMove", "mouse", screenOf(from.x + (to.x - from.x) * f, top, from.z + (to.z - from.z) * f), t0 + step * 16);
+    }
+    pointer("pointerUp", "mouse", screenOf(to.x, top, to.z), t0 + 200);
+  }
+
+  function setUp(): PlacedItem {
+    useRoomDimensionsStore.getState().setDimensions(HALL_WALLS);
+    useEditorStore.setState({ space: GRAND_HALL });
+    const chair = catalogue("banquet-chair");
+    // Stored before the hall's outline was what it is: its centre 0.23 m past the west wall.
+    const piece = createPlacedItem(chair.id, -10.8, 0);
+    usePlacementStore.setState({ placedItems: [piece], snapEnabled: false, ghostPosition: null });
+    camera.position.set(-6, 4, 3);
+    camera.lookAt(-10, 0, 0);
+    camera.updateMatrixWorld();
+    camera.updateProjectionMatrix();
+    standPickBox(piece, chair, 0.45);
+    return piece;
+  }
+
+  it("is set back where it was taken up when it is let go still outside, and the line says why; carried back in, it stays", () => {
+    const piece = setUp();
+    render(<SelectionSystem />);
+    carry({ x: -11.2, z: 0.6 }, { x: -10.8, z: 0 }, 2_000);
+    expect(placedNow(piece.id).x).toBeCloseTo(-10.8, 9);
+    expect(placedNow(piece.id).z).toBeCloseTo(0, 9);
+    expect(usePlacementNoticeStore.getState().notice?.text).toBe("Set back where it was. A piece cannot be set down outside the room's walls.");
+    usePlacementNoticeStore.getState().dismiss();
+    // Carried back into the room it follows the hand, and is let go where the hand lets it go.
+    carry({ x: -8.5, z: 0.5 }, { x: -10.8, z: 0 }, 4_000);
+    expect(placedNow(piece.id).x).toBeCloseTo(-8.5, 1);
+    expect(outsideTheRoom()).toEqual([]);
+    expect(usePlacementNoticeStore.getState().notice).toBeNull();
+  });
+});

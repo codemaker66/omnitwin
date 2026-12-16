@@ -1,0 +1,217 @@
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { TRADES_HALL_ROOMS, TRADES_HALL_ROOM_FLOORS, placementsOutsideFloor, type FloorPlanPoint } from "@omnitwin/types";
+import type { Space } from "../../api/spaces.js";
+import { SelectedFurnitureInspector } from "../../components/editor/cockpit/SelectedFurnitureInspector.js";
+import { getCatalogueItem, getCatalogueItemBySlug } from "../catalogue.js";
+import { computeRotatedFootprint, isWithinRoomBounds, type PlacedItem } from "../placement.js";
+import { nudgeSelection, turnSelection, turnedAboutTheirTables } from "../planner-keymap.js";
+import { NO_PIER_RUNS, plannerRoomOf, type PlannerRoomDimensions } from "../room-floor.js";
+import { createTableGroup } from "../table-group.js";
+import { useEditorStore } from "../../stores/editor-store.js";
+import { usePlacementNoticeStore } from "../../stores/placement-notice-store.js";
+import { usePlacementStore } from "../../stores/placement-store.js";
+import { useRoomDimensionsStore } from "../../stores/room-dimensions-store.js";
+import { useSelectionStore } from "../../stores/selection-store.js";
+import { useLayoutTimelinePreviewStore } from "../../stores/layout-timeline-preview-store.js";
+
+// ---------------------------------------------------------------------------
+// The keys and the inspector keep a piece in the room, in every Trades Hall
+// room: arrow nudges stop at the walls and slide along them, a typed X or Z
+// past a wall takes the piece to it, and a turn that would swing a chair out
+// of the room is not made. "In the room" is the API's rule for a save (the
+// centre on the stored outline, @omnitwin/types placementsOutsideFloor) and
+// the planner's own for a footprint on the walls it draws.
+// ---------------------------------------------------------------------------
+
+function seeded(seed: number): () => number {
+  let state = seed >>> 0;
+  return () => {
+    state = (state + 0x6d2b79f5) >>> 0;
+    let t = state;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4_294_967_296;
+  };
+}
+
+function catalogueId(slug: string): string {
+  const item = getCatalogueItemBySlug(slug);
+  if (item === undefined) throw new Error(`Missing catalogue fixture ${slug}`);
+  return item.id;
+}
+
+interface Room {
+  readonly name: string;
+  readonly space: Space;
+  /** The walls the planner draws, as its room store holds them. */
+  readonly walls: PlannerRoomDimensions;
+}
+
+function roomOf(name: string, slug: string, outline: readonly FloorPlanPoint[], walls: PlannerRoomDimensions): Room {
+  return { name, walls, space: { id: `s-${slug}`, venueId: "v-th", name, slug, widthM: "1", lengthM: "1", heightM: "4", floorPlanOutline: [...outline] } };
+}
+
+const ROOMS: readonly Room[] = [
+  // The Grand Hall's walls are drawn at the scan's 21.135 m; its row stores 21.14 m.
+  roomOf("Grand Hall", "grand-hall", TRADES_HALL_ROOMS[0].floorPlanOutline, { width: 21.135, length: 10.59, height: 6.7 }),
+  ...(["saloon", "reception-room", "robert-adam-room"] as const).map((slug) => {
+    const { outline } = TRADES_HALL_ROOM_FLOORS[slug];
+    return roomOf(slug, slug, outline, plannerRoomOf(outline.map(({ x, y }) => [x, y] as const), 4, NO_PIER_RUNS));
+  }),
+];
+
+const HALL: Room = ROOMS[0] ?? roomOf("Grand Hall", "grand-hall", TRADES_HALL_ROOMS[0].floorPlanOutline, { width: 21.135, length: 10.59, height: 6.7 });
+
+function openRoom(room: Room): void {
+  useRoomDimensionsStore.getState().setDimensions(room.walls);
+  useEditorStore.setState({ space: room.space });
+}
+
+/** The pieces that stand outside the room: through its walls, or where a save of them would be refused. */
+function outside(room: Room): readonly string[] {
+  const placed = usePlacementStore.getState().placedItems;
+  const refused = new Set(placementsOutsideFloor(placed.map((piece) => ({ positionX: piece.x, positionZ: piece.z })), room.space.floorPlanOutline).map(({ index }) => index));
+  return placed.flatMap((piece, index) => {
+    const item = getCatalogueItem(piece.catalogueItemId);
+    const through = item !== undefined && !isWithinRoomBounds(piece.x, piece.z, item, piece.rotationY, room.walls, piece.scale);
+    return refused.has(index) || through ? [`${room.name}: ${piece.id} at ${piece.x.toFixed(3)}, ${piece.z.toFixed(3)}`] : [];
+  });
+}
+
+/** A table of `chairs` set at a random spot where it stands wholly in the room. */
+function setTableInRoom(room: Room, slug: string, chairs: number, next: () => number): PlacedItem {
+  const xs = room.space.floorPlanOutline.map((point) => point.x);
+  const zs = room.space.floorPlanOutline.map((point) => point.y);
+  for (let attempt = 0; attempt < 500; attempt += 1) {
+    const x = Math.min(...xs) + next() * (Math.max(...xs) - Math.min(...xs));
+    const z = Math.min(...zs) + next() * (Math.max(...zs) - Math.min(...zs));
+    const group = createTableGroup(catalogueId(slug), x, z, 0, chairs);
+    usePlacementStore.setState({ placedItems: group, snapEnabled: false });
+    if (outside(room).length > 0) continue;
+    const [table] = group;
+    if (table === undefined) break;
+    useSelectionStore.getState().select(table.id);
+    return table;
+  }
+  throw new Error(`No spot in ${room.name} holds the table`);
+}
+
+beforeEach(() => {
+  useLayoutTimelinePreviewStore.getState().clear();
+  useEditorStore.getState().reset();
+  useSelectionStore.getState().clearSelection();
+  usePlacementNoticeStore.getState().dismiss();
+});
+
+afterEach(() => {
+  cleanup();
+  useEditorStore.getState().reset();
+  usePlacementStore.setState({ placedItems: [] });
+  useRoomDimensionsStore.getState().setDimensions({ width: 21.135, length: 10.59, height: 6.7 });
+});
+
+describe("arrow nudges in every Trades Hall room", () => {
+  for (const room of ROOMS) {
+    it(`never leave a piece outside the ${room.name}: they stop at its walls and slide along them`, () => {
+      openRoom(room);
+      const next = seeded(20_261_216 + room.name.length);
+      for (let round = 0; round < 6; round += 1) {
+        const table = setTableInRoom(room, round % 2 === 0 ? "round-table-6ft" : "trestle-6ft", round % 3 === 0 ? 0 : 6, next);
+        // Mostly one way, toward a wall, with a sideways wander: a person walking a table across the room by the keys.
+        const heading = next() * Math.PI * 2;
+        let moves = 0;
+        for (let press = 0; press < 40; press += 1) {
+          const wander = heading + (next() - 0.5) * 1.2;
+          const metres = [0.01, 0.1, 1, 2.5][Math.floor(next() * 4)] ?? 0.1;
+          const before = usePlacementStore.getState().placedItems.find((piece) => piece.id === table.id);
+          nudgeSelection({ x: Math.cos(wander), z: Math.sin(wander) }, metres);
+          const after = usePlacementStore.getState().placedItems.find((piece) => piece.id === table.id);
+          if (before?.x !== after?.x || before?.z !== after?.z) moves += 1;
+          expect(outside(room)).toEqual([]);
+        }
+        // It went somewhere: the keys moved it, and the walls stopped it.
+        expect(moves).toBeGreaterThanOrEqual(3);
+        // Nothing stood outside, so no nudge was refused.
+        expect(usePlacementNoticeStore.getState().notice).toBeNull();
+      }
+    });
+  }
+});
+
+describe("a position typed in the inspector", () => {
+  function typeIn(label: string, value: string): void {
+    const control = screen.getByRole("spinbutton", { name: label });
+    fireEvent.change(control, { target: { value } });
+    fireEvent.blur(control);
+  }
+
+  it("past a wall of the Grand Hall takes the table and its chairs to the wall, and one inside lands where typed", () => {
+    const hall = HALL;
+    openRoom(hall);
+    const group = createTableGroup(catalogueId("round-table-6ft"), 0, 0, 0, 8);
+    const [table] = group;
+    if (table === undefined) throw new Error("Missing the table");
+    usePlacementStore.setState({ placedItems: group, snapEnabled: false });
+    useSelectionStore.getState().select(table.id);
+    render(<SelectedFurnitureInspector />);
+    typeIn("X (m)", "-15");
+    expect(outside(hall)).toEqual([]);
+    const west = Math.min(...usePlacementStore.getState().placedItems.map((piece) => {
+      const item = getCatalogueItem(piece.catalogueItemId);
+      return item === undefined ? Infinity : piece.x - computeRotatedFootprint(item, piece.rotationY, piece.scale).halfW;
+    }));
+    // Flush against the west wall, as the planner draws it: 21.135 m across.
+    expect(west + 21.135 / 2).toBeLessThan(0.05);
+    typeIn("Z (m)", "9");
+    expect(outside(hall)).toEqual([]);
+    typeIn("X (m)", "-3.25");
+    typeIn("Z (m)", "0.5");
+    const placed = usePlacementStore.getState().placedItems.find((piece) => piece.id === table.id);
+    expect(placed?.x).toBeCloseTo(-3.25, 9);
+    expect(placed?.z).toBeCloseTo(0.5, 9);
+  });
+});
+
+describe("a turn of a table with its chairs beside a wall", () => {
+  it("that would swing a chair out of the room is not made, and the line says why; one that keeps them in is made", () => {
+    const hall = HALL;
+    openRoom(hall);
+    const trestle = catalogueId("trestle-6ft");
+    let swings = 0;
+    for (const side of [-1, 1]) {
+      for (const along of ["x", "z"] as const) {
+        // A trestle with its chairs, set as near the wall as it stands wholly in the room.
+        let placed: readonly PlacedItem[] = [];
+        for (let gap = 0; gap < 3; gap += 0.005) {
+          const line = along === "x" ? 21.135 / 2 : 10.59 / 2;
+          const centre = side * (line - gap);
+          const group = createTableGroup(trestle, along === "x" ? centre : 0, along === "x" ? 0 : centre, 0, 8);
+          usePlacementStore.setState({ placedItems: group, snapEnabled: false });
+          if (outside(hall).length === 0) {
+            placed = group;
+            break;
+          }
+        }
+        const [table] = placed;
+        if (table === undefined) throw new Error("No spot by the wall holds the trestle");
+        useSelectionStore.getState().select(table.id);
+        usePlacementNoticeStore.getState().dismiss();
+        const turned = turnedAboutTheirTables(placed, new Set([table.id]), Math.PI / 2);
+        const wouldLeave = placementsOutsideFloor([...turned.values()].map((pose) => ({ positionX: pose.x, positionZ: pose.z })), hall.space.floorPlanOutline).length > 0;
+        turnSelection(Math.PI / 2);
+        const refused = placementsOutsideFloor(usePlacementStore.getState().placedItems.map((piece) => ({ positionX: piece.x, positionZ: piece.z })), hall.space.floorPlanOutline);
+        expect(refused).toEqual([]);
+        if (wouldLeave) {
+          swings += 1;
+          expect(usePlacementStore.getState().placedItems).toEqual(placed);
+          expect(usePlacementNoticeStore.getState().notice?.text).toBe("Not turned: a piece would stand outside the room's walls.");
+        } else {
+          expect(usePlacementStore.getState().placedItems.find((piece) => piece.id === table.id)?.rotationY).toBeCloseTo(Math.PI / 2, 9);
+        }
+      }
+    }
+    // The fixture holds a turn that would swing a chair out: otherwise this case shows nothing.
+    expect(swings).toBeGreaterThan(0);
+  });
+});

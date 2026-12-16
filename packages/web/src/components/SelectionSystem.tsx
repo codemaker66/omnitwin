@@ -3,7 +3,9 @@ import { useThree } from "@react-three/fiber";
 import { Vector2, Vector3, Plane } from "three";
 import type { Object3D, Camera, Raycaster } from "three";
 import { useSelectionStore } from "../stores/selection-store.js";
-import { usePlacementStore } from "../stores/placement-store.js";
+import { currentRoomEdge, usePlacementStore } from "../stores/placement-store.js";
+import { postPlacementNotice } from "../stores/placement-notice-store.js";
+import { keepInRoom, saveKeepsAll } from "../lib/room-edge.js";
 import { useEditorStore } from "../stores/editor-store.js";
 import { useCatalogueStore } from "../stores/catalogue-store.js";
 import { useChairDialogStore } from "../stores/chair-dialog-store.js";
@@ -70,6 +72,8 @@ import {
 // ---------------------------------------------------------------------------
 
 const FLOOR_PLANE = new Plane(new Vector3(0, 1, 0), 0);
+/** The level plane a carried piece is held on: the height it was grabbed at. */
+const _grabPlane = new Plane(new Vector3(0, 1, 0), 0);
 const _floorHit = new Vector3();
 /** Reusable Vector2 for NDC coordinates — avoids per-event allocation. */
 const _ndc = new Vector2();
@@ -77,8 +81,14 @@ const _ndc = new Vector2();
 const _worldPos = new Vector3();
 
 /**
- * Raycast from screen pixel to the floor plane (y=0).
- * Returns world XZ coordinates or null if the ray is parallel to the floor.
+ * Raycast from screen pixel to the level plane `height` metres up: the floor
+ * (y = 0) unless a height is given. Returns world XZ coordinates or null if
+ * the ray never meets that plane (parallel to it, or pointing away).
+ *
+ * A carried piece is held on the plane at the height it was grabbed, so the
+ * point grabbed stays under the pointer: measured on the floor instead, a
+ * table grabbed by its top 0.74 m up ran h / (h − 0.74) times as far as the
+ * pointer for a camera h metres up.
  */
 function screenToFloor(
   clientX: number,
@@ -86,14 +96,22 @@ function screenToFloor(
   rect: DOMRect,
   cam: Camera,
   rc: Raycaster,
+  height = 0,
 ): { x: number; z: number } | null {
   const ndcX = ((clientX - rect.left) / rect.width) * 2 - 1;
   const ndcY = -((clientY - rect.top) / rect.height) * 2 + 1;
   rc.setFromCamera(_ndc.set(ndcX, ndcY), cam);
-  const hit = rc.ray.intersectPlane(FLOOR_PLANE, _floorHit);
+  _grabPlane.constant = -height;
+  const hit = rc.ray.intersectPlane(height === 0 ? FLOOR_PLANE : _grabPlane, _floorHit);
   if (hit === null) return null;
   return { x: hit.x, z: hit.z };
 }
+
+/** No settle onto the grid: where every way onto it would leave the room. */
+const OFF_THE_GRID: readonly [number, number] = [0, 0];
+
+/** Said when a piece let go where a save would refuse it is set back where it was taken up. */
+export const SET_BACK_OUTSIDE_ROOM = "Set back where it was. A piece cannot be set down outside the room's walls.";
 
 /** A short buzz where the phone has one (Android; Safari on iOS has no vibration). */
 function haptic(ms: number): void {
@@ -251,6 +269,10 @@ export function SelectionSystem(): null {
   const carry = useRef<CarrySpeed>(CARRY_AT_REST);
   const dragItemId = useRef<string | null>(null);
   const dragGrabOffset = useRef<{ x: number; z: number }>({ x: 0, z: 0 });
+  /** How high the carried piece was grabbed, metres: the plane the drag holds it on. */
+  const dragGrabHeight = useRef(0);
+  /** Where the carried piece stood when it was taken up, to set it back there if it cannot be set down where let go. */
+  const dragOrigin = useRef<{ x: number; z: number } | null>(null);
   // Which hand the drag belongs to, decided at pointer-down from the tool
   // store: Select and Move share the move gesture; Rotate and Scale sweep
   // around the primary item's centre.
@@ -354,7 +376,12 @@ export function SelectionSystem(): null {
     // Cache canvas rect — refreshed on pointer down (covers resize between interactions)
     let cachedRect = canvasEl.getBoundingClientRect();
 
-    function interactionTargetAt(clientX: number, clientY: number): { readonly itemId: string | null; readonly wallKey: WallKey | null } {
+    function interactionTargetAt(clientX: number, clientY: number): {
+      readonly itemId: string | null;
+      readonly wallKey: WallKey | null;
+      /** How high the press met the piece, metres: where a drag of it takes hold. */
+      readonly grabY: number;
+    } {
       cachedRect = canvasEl.getBoundingClientRect();
       const ndcX = ((clientX - cachedRect.left) / cachedRect.width) * 2 - 1;
       const ndcY = -((clientY - cachedRect.top) / cachedRect.height) * 2 + 1;
@@ -363,11 +390,14 @@ export function SelectionSystem(): null {
       // Only furniture and keyed walls can answer, so a subtree that holds
       // neither (the drawn hall) is not tested at all.
       const allIntersects = intersectSelectable(raycaster, scene.children);
-      const found: { itemId: string | null; wallKey: WallKey | null } = { itemId: null, wallKey: null };
+      const found: { itemId: string | null; wallKey: WallKey | null; grabY: number } = { itemId: null, wallKey: null, grabY: 0 };
       for (const inter of allIntersects) {
         if (found.itemId === null) {
           found.itemId = findFurnitureItemId(inter.object);
-          if (found.itemId !== null) break;
+          if (found.itemId !== null) {
+            found.grabY = Math.max(0, inter.point.y);
+            break;
+          }
         }
         if (found.wallKey === null) {
           const wk = findWallKey(inter.object);
@@ -402,6 +432,8 @@ export function SelectionSystem(): null {
       if (isMarquee.current) useSelectionStore.getState().endMarquee();
       isMarquee.current = false;
       dragItemId.current = null;
+      dragGrabHeight.current = 0;
+      dragOrigin.current = null;
       lastMovingIds.current = new Set();
       // Every press passes through here, so no drag inherits the speed of
       // one that was cancelled, blurred or refused mid-carry.
@@ -421,9 +453,10 @@ export function SelectionSystem(): null {
      * so a drag works whatever the room's outline.
      */
     function moveDragTo(clientX: number, clientY: number): void {
-      const floorHit = screenToFloor(clientX, clientY, cachedRect, camera, raycaster);
+      // The point grabbed follows the pointer at the height it was grabbed.
+      const grabHit = screenToFloor(clientX, clientY, cachedRect, camera, raycaster, dragGrabHeight.current);
       const primaryId = dragItemId.current;
-      if (floorHit === null || primaryId === null) return;
+      if (grabHit === null || primaryId === null) return;
       const selectedIds = useSelectionStore.getState().selectedIds;
       // Read placed items once for the entire handler — consistent snapshot
       const placedItems = usePlacementStore.getState().placedItems;
@@ -432,14 +465,27 @@ export function SelectionSystem(): null {
       // Move all items in the moving set (selected + group members)
       const primary = placedItems.find((p) => p.id === primaryId);
       if (primary === undefined) return;
-      const frame = computeFluidFurnitureDragFrame(
+      let frame = computeFluidFurnitureDragFrame(
         primary,
-        { x: floorHit.x, z: floorHit.z },
+        { x: grabHit.x, z: grabHit.z },
         dragGrabOffset.current,
         placedItems,
         allMovingIds,
       );
-      usePlacementStore.getState().moveItemsByDelta(allMovingIds, frame.dx, frame.dz);
+      // The room's edge stops the pieces and they slide along it (lib/room-edge). A set with a piece
+      // already standing where a save refuses it follows the hand until it is back in the room.
+      const placement = usePlacementStore.getState();
+      const move = placement.moveItemsInRoom(allMovingIds, frame.dx, frame.dz);
+      if (move === null) placement.moveItemsByDelta(allMovingIds, frame.dx, frame.dz);
+      else if (move.held) {
+        frame = computeFluidFurnitureDragFrame(
+          primary,
+          { x: primary.x + move.dx + dragGrabOffset.current.x, z: primary.z + move.dz + dragGrabOffset.current.z },
+          dragGrabOffset.current,
+          placedItems,
+          allMovingIds,
+        );
+      }
       useSelectionStore.getState().setActiveGuides(frame.guides);
       lastMovingIds.current = allMovingIds;
       // Carried pieces lean a little back from the way they travel.
@@ -460,10 +506,22 @@ export function SelectionSystem(): null {
         // each member separately would shear a table ring apart.
         const placement = usePlacementStore.getState();
         const primary = placement.placedItems.find((p) => p.id === dragItemId.current);
-        if (placement.snapEnabled && primary !== undefined && lastMovingIds.current.size > 0) {
+        const edge = currentRoomEdge();
+        const moving = placement.placedItems.filter((item) => lastMovingIds.current.has(item.id));
+        const origin = dragOrigin.current;
+        if (primary !== undefined && origin !== null && moving.length > 0 && !saveKeepsAll(edge, moving)) {
+          // Let go where a save would refuse it (it was taken up already outside the room and
+          // not brought back in): it goes back where it was taken up, where it is kept.
+          placement.moveItemsByDelta(lastMovingIds.current, origin.x - primary.x, origin.z - primary.z);
+          postPlacementNotice(SET_BACK_OUTSIDE_ROOM);
+        } else if (placement.snapEnabled && primary !== undefined && lastMovingIds.current.size > 0) {
           const snapped = snapPositionToGrid(primary.x, primary.z);
-          const settleDx = snapped[0] - primary.x;
-          const settleDz = snapped[2] - primary.z;
+          // The grid takes the set only where it keeps the room: both ways, else the one way that does, else neither.
+          const fits = (dx: number, dz: number): boolean => keepInRoom(edge, moving, dx, dz)?.held === false;
+          const onGridX = snapped[0] - primary.x;
+          const onGridZ = snapped[2] - primary.z;
+          const tries: readonly (readonly [number, number])[] = [[onGridX, onGridZ], [onGridX, 0], [0, onGridZ]];
+          const [settleDx, settleDz] = tries.find(([dx, dz]) => fits(dx, dz)) ?? OFF_THE_GRID;
           if (settleDx !== 0 || settleDz !== 0) {
             placement.moveItemsByDelta(lastMovingIds.current, settleDx, settleDz);
             if (!prefersReducedMotion()) {
@@ -497,6 +555,8 @@ export function SelectionSystem(): null {
     let actedMode: TouchMode = "idle";
     let touchPointer: number | null = null;
     let pressedPiece: string | null = null;
+    /** How high the finger's press met the piece, metres: where its lift takes hold. */
+    let pressedGrabY = 0;
     /**
      * The history gesture a press on a piece opens, as a mouse press on one
      * does (onPointerDown): a save that lands during the hold remaps the
@@ -593,8 +653,8 @@ export function SelectionSystem(): null {
       // until then the piece is still under the id it was pressed on; the drag follows the new id.
       const item = itemId === null ? undefined : (placedItems.find((placed) => placed.id === itemId)
         ?? placedItems.find((placed) => placed.id === pressed));
-      const floorPos = screenToFloor(finger.x, finger.y, cachedRect, camera, raycaster);
-      if (itemId === null || item === undefined || floorPos === null) {
+      const grabPos = screenToFloor(finger.x, finger.y, cachedRect, camera, raycaster, pressedGrabY);
+      if (itemId === null || item === undefined || grabPos === null) {
         closePointerGesture();
         return false;
       }
@@ -602,9 +662,12 @@ export function SelectionSystem(): null {
       for (const gid of getGroupMemberIds(item.id, placedItems)) clearFurnitureSettle(gid);
       dragPointerId.current = pointerId;
       dragItemId.current = itemId;
-      dragGrabOffset.current = { x: floorPos.x - item.x, z: floorPos.z - item.z };
+      // Held where the finger met it, at that height, as a mouse holds a piece.
+      dragGrabHeight.current = pressedGrabY;
+      dragGrabOffset.current = { x: grabPos.x - item.x, z: grabPos.z - item.z };
       gestureKind.current = "move";
       liftOrigin = { x: item.x, z: item.z };
+      dragOrigin.current = liftOrigin;
       try {
         canvasEl.setPointerCapture(pointerId);
       } catch {
@@ -712,7 +775,9 @@ export function SelectionSystem(): null {
         || useCockpitStore.getState().walkMode || useLayoutTimelinePreviewStore.getState().mode !== "inactive") return;
       arbitrated.add(event);
       const armed = useCatalogueStore.getState().selectedItemId !== null;
-      pressedPiece = armed ? null : interactionTargetAt(event.clientX, event.clientY).itemId;
+      const pressed = armed ? null : interactionTargetAt(event.clientX, event.clientY);
+      pressedPiece = pressed?.itemId ?? null;
+      pressedGrabY = pressed?.grabY ?? 0;
       if (pressedPiece !== null) {
         // As a mouse press on a piece (onPointerDown), the gesture opens at the press, not at the
         // lift 300 ms later: a save landing in the hold then remaps the piece's id through it (the
@@ -862,12 +927,16 @@ export function SelectionSystem(): null {
           clearFurnitureSettle(gid);
         }
         const floorPos = screenToFloor(event.clientX, event.clientY, cachedRect, camera, raycaster);
+        // A move holds the piece where the press met it, at that height; a turn or a resize sweeps on the floor.
+        const grabPos = screenToFloor(event.clientX, event.clientY, cachedRect, camera, raycaster, found.grabY);
         const item = placedItems.find((placed) => placed.id === found.itemId);
-        if (floorPos !== null && item !== undefined) {
+        if (floorPos !== null && grabPos !== null && item !== undefined) {
+          dragGrabHeight.current = found.grabY;
           dragGrabOffset.current = {
-            x: floorPos.x - item.x,
-            z: floorPos.z - item.z,
+            x: grabPos.x - item.x,
+            z: grabPos.z - item.z,
           };
+          dragOrigin.current = { x: item.x, z: item.z };
           gestureCentre.current = { x: item.x, z: item.z };
           gestureGrabFloor.current = { x: floorPos.x, z: floorPos.z };
         }

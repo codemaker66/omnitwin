@@ -12,7 +12,9 @@ import { SCALE_MIN, SCALE_MAX } from "../../../lib/planner-tools.js";
 import { canApplyTableLinenToItem, effectiveTableLinenStyle, isDiningTableItem } from "../../../lib/furniture-semantics.js";
 import { dispatchPlannerToolbarCommand } from "../../../lib/planner-toolbar-events.js";
 import { useEscapeLayer } from "../../../lib/planner-keys.js";
-import { asOneUndoStep } from "../../../lib/planner-keymap.js";
+import { NOT_MOVED_OUTSIDE_ROOM, asOneUndoStep } from "../../../lib/planner-keymap.js";
+import { postPlacementNotice } from "../../../stores/placement-notice-store.js";
+import type { RoomMove } from "../../../lib/room-edge.js";
 import { referenceSceneEntries, referenceSceneSummary, referenceSelection, type ReferenceSceneEntry } from "../../../lib/reference-scene-model.js";
 import { floorNames, withFloorNames } from "../../../lib/floor-names.js";
 import { countLabel } from "../../../lib/count-label.js";
@@ -89,8 +91,12 @@ function InspectorTransforms({ primary, members, ids }: {
   const item = primary.item;
   const scale = normalizeFurnitureScale(item.scale);
   const group = members.length > 1;
+  // A typed position past the room's edge takes the piece to the edge, the way it was going (lib/room-edge);
+  // the field then shows where it stands. One standing outside, where a save refuses it, moves only back in.
   const move = (axis: "x" | "z", metres: number): void => {
-    asOneUndoStep(() => { usePlacementStore.getState().moveItemsByDelta(ids, axis === "x" ? toRenderSpace(metres) - item.x : 0, axis === "z" ? toRenderSpace(metres) - item.z : 0); });
+    const moved: { move: RoomMove | null | undefined } = { move: undefined };
+    asOneUndoStep(() => { moved.move = usePlacementStore.getState().moveItemsInRoom(ids, axis === "x" ? toRenderSpace(metres) - item.x : 0, axis === "z" ? toRenderSpace(metres) - item.z : 0); });
+    if (moved.move === null) postPlacementNotice(NOT_MOVED_OUTSIDE_ROOM);
   };
   const rotate = (degrees: number): void => {
     const delta = degrees * Math.PI / 180 - item.rotationY;
