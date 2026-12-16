@@ -1,4 +1,5 @@
 import { test, expect, type Locator, type Page, type Route } from "@playwright/test";
+import { TRADES_HALL_ROOMS } from "@omnitwin/types";
 import { captureLaunchOptions } from "./support/capture-launch";
 
 // ---------------------------------------------------------------------------
@@ -72,20 +73,17 @@ const MOCK_VENUE = {
   brandColour: null,
 };
 
+// The Grand Hall as production stores it: the registry's recorded row, centred on the origin, so the planner opens
+// it as the modelled hall with its arrival (T-773 R3: any other row named "Grand Hall" is a plain room).
 const MOCK_SPACE = {
   id: SPACE_ID,
   venueId: VENUE_ID,
   name: "Grand Hall",
   slug: "grand-hall",
-  widthM: "21",
-  lengthM: "10.5",
+  widthM: "21.14",
+  lengthM: "10.59",
   heightM: "7",
-  floorPlanOutline: [
-    { x: 0, y: 0 },
-    { x: 21, y: 0 },
-    { x: 21, y: 10.5 },
-    { x: 0, y: 10.5 },
-  ],
+  floorPlanOutline: [...TRADES_HALL_ROOMS[0].floorPlanOutline],
 };
 
 const MOCK_OBJECT: MockPlacedObject = {
