@@ -436,7 +436,7 @@ describe("end-to-end workflow: venue setup lifecycle", () => {
 
   // Step 6: Create user (Clerk handles registration)
   const createUserData = {
-    email: "hallkeeper@tradeshall.co.uk",
+    email: "hallkeeper@example.test",
     name: "Hamish McKenzie",
     role: "hallkeeper" as const,
     venueId: VENUE_ID,
@@ -726,7 +726,7 @@ describe("type-level compatibility", () => {
     const user: User = UserSchema.parse({
       id: USER_ID,
       clerkId: null,
-      email: "admin@tradeshall.co.uk",
+      email: "admin@example.test",
       name: "Admin",
       displayName: null,
       phone: null,
