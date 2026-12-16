@@ -1,9 +1,9 @@
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { ActivityIndicator } from "../shared/Activity.js";
-import { captureEditorSession, isCurrentEditorSession, useEditorStore } from "../../stores/editor-store.js";
+import { useEditorStore } from "../../stores/editor-store.js";
 import { GuestEnquiryModal } from "./GuestEnquiryModal.js";
 import { useIsCoarsePointer, useIsNarrowViewport } from "../../hooks/use-media-query.js";
-import { prepareLayoutForGuestEnquiry } from "./send-layout-flow.js";
+import { useSendPress } from "./use-send-press.js";
 import { FloatingWidgetFrame, type FloatingWidgetPlacement } from "../shared/FloatingWidgetFrame.js";
 import { useCockpitStore } from "../../stores/cockpit-store.js";
 import { useLayoutTimelinePreviewStore } from "../../stores/layout-timeline-preview-store.js";
@@ -61,6 +61,20 @@ const sendBtn: React.CSSProperties = {
   boxShadow: "0 2px 12px rgba(201, 138, 91,0.2)",
 };
 
+const stoppedStyle: React.CSSProperties = {
+  boxSizing: "border-box",
+  margin: "8px 0 0",
+  padding: "8px 12px",
+  border: "1px solid rgba(201, 138, 91,0.5)",
+  borderRadius: 8,
+  background: "rgba(20,19,17,0.95)",
+  color: "#f5f0e8",
+  fontSize: 12.5,
+  lineHeight: 1.4,
+};
+/** In the desk's fixed corner the button stays where it was pressed, and the words go in the clear space under it. */
+const underTheButton: React.CSSProperties = { position: "absolute", top: "100%", left: 0, right: 0 };
+
 export function SaveSendPanel({
   avoidRightDock = false,
   embedded = false,
@@ -73,15 +87,7 @@ export function SaveSendPanel({
   const cameraInteractionActive = useCockpitStore((state) => state.cameraInteractionActive);
   const timelinePreviewActive = useLayoutTimelinePreviewStore((state) => state.mode !== "inactive");
   const [showEnquiry, setShowEnquiry] = useState(false);
-  const [flushing, setFlushing] = useState(false);
-  const mountedRef = useRef(true);
-
-  useEffect(() => {
-    mountedRef.current = true;
-    return () => {
-      mountedRef.current = false;
-    };
-  }, []);
+  const { preparing: flushing, stoppedBy, press } = useSendPress(() => { setShowEnquiry(true); });
 
   if (!hasObjects || configId === null) return null;
   // The guest enquiry (POST /public/enquiries) accepts only a guest's draft. A
@@ -92,31 +98,18 @@ export function SaveSendPanel({
   if (isNarrow || isTouch) return null;
 
   const handleSend = (): void => {
-    if (timelinePreviewActive) return;
-    const session = captureEditorSession();
-    setFlushing(true);
-    void prepareLayoutForGuestEnquiry(configId)
-      .then((readyToSend) => {
-        if (!mountedRef.current) return;
-        setFlushing(false);
-        if (readyToSend && isCurrentEditorSession(session)) {
-          setShowEnquiry(true);
-        }
-      })
-      .catch(() => {
-        if (mountedRef.current) {
-          setFlushing(false);
-        }
-      });
+    if (!timelinePreviewActive) press(configId);
   };
 
-  const sendAction = <button type="button" aria-label="Send to Events Team"
+  const sendAction = <><button type="button" aria-label="Send to Events Team"
     style={{ ...sendBtn, opacity: flushing || timelinePreviewActive ? 0.6 : 1 }}
     onClick={handleSend} disabled={flushing || timelinePreviewActive} aria-busy={flushing}
     title={timelinePreviewActive ? "Exit the room timeline preview before sending this saved plan." : undefined}>
     {flushing && <ActivityIndicator size={18} />}
     {flushing ? "Preparing layout" : timelinePreviewActive ? "Exit preview to send" : "Send to Events Team"}
-  </button>;
+  </button>
+    {stoppedBy !== null && <p role="alert" style={embedded ? { ...stoppedStyle, ...underTheButton } : stoppedStyle}>{stoppedBy}</p>}
+  </>;
   return (
     <>
       {embedded ? <div className="reference-handoff-action" data-testid="save-send-panel">{sendAction}</div> : <FloatingWidgetFrame

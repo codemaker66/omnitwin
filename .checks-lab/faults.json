@@ -1,0 +1,87 @@
+{
+ "failure-answered-with-silence": {
+  "file": "packages/web/src/components/editor/use-send-press.ts",
+  "from": "      else if (send.because !== null) setStopped({ configId, because: send.because });\n",
+  "to": ""
+ },
+ "form-not-opened": {
+  "file": "packages/web/src/components/editor/use-send-press.ts",
+  "from": "      if (send.ready) onReady();\n      else if",
+  "to": "      if (!send.ready)"
+ },
+ "form-opened-all-the-same": {
+  "file": "packages/web/src/components/editor/use-send-press.ts",
+  "from": "      if (send.ready) onReady();\n      else if",
+  "to": "      onReady();\n      if (!send.ready)"
+ },
+ "button-left-busy": {
+  "file": "packages/web/src/components/editor/use-send-press.ts",
+  "from": "      setPreparing(false);\n",
+  "to": ""
+ },
+ "old-reason-said-over-a-new-press": {
+  "file": "packages/web/src/components/editor/use-send-press.ts",
+  "from": "    setPreparing(true);\n    setStopped(null);\n",
+  "to": "    setPreparing(true);\n"
+ },
+ "said-of-the-next-layout": {
+  "file": "packages/web/src/components/editor/use-send-press.ts",
+  "from": "stopped !== null && stopped.configId === openLayout ? stopped.because : null",
+  "to": "stopped !== null ? stopped.because : null"
+ },
+ "opens-after-its-button-has-gone": {
+  "file": "packages/web/src/components/editor/use-send-press.ts",
+  "from": "      if (!mounted.current) return;\n",
+  "to": ""
+ },
+ "said-of-a-layout-left": {
+  "file": "packages/web/src/components/editor/use-send-press.ts",
+  "from": "  if (!isCurrentEditorSession(session)) return { ready: false, because: null };\n",
+  "to": ""
+ },
+ "a-throw-left-unanswered": {
+  "file": "packages/web/src/components/editor/use-send-press.ts",
+  "from": ".catch(() => false);",
+  "to": ";"
+ },
+ "clash-said-as-something-else": {
+  "file": "packages/web/src/components/editor/use-send-press.ts",
+  "from": "  if (saveConflict !== null) {",
+  "to": "  if (saveConflict !== null && saveError === null) {"
+ },
+ "offline-said-as-a-failure": {
+  "file": "packages/web/src/components/editor/use-send-press.ts",
+  "from": "  if (!isOnline) {",
+  "to": "  if (!isOnline && saveError !== null) {"
+ },
+ "kept-here-when-it-is-not": {
+  "file": "packages/web/src/components/editor/use-send-press.ts",
+  "from": "    return keptOnDevice\n",
+  "to": "    return !isOnline\n"
+ },
+ "failure-said-of-a-save-under-way": {
+  "file": "packages/web/src/components/editor/use-send-press.ts",
+  "from": "  if (saveError !== null) return",
+  "to": "  if (saveError !== undefined) return"
+ },
+ "preview-not-said": {
+  "file": "packages/web/src/components/editor/use-send-press.ts",
+  "from": "  if (isLayoutTimelineMutationLocked()) return \"Not sent yet: leave the preview first, then send again.\";\n",
+  "to": ""
+ },
+ "desk-says-nothing": {
+  "file": "packages/web/src/components/editor/SaveSendPanel.tsx",
+  "from": "    {stoppedBy !== null && <p",
+  "to": "    {stoppedBy === undefined && <p"
+ },
+ "phone-says-nothing": {
+  "file": "packages/web/src/components/editor/MobilePlannerTopBar.tsx",
+  "from": "        {stoppedBy !== null && <p",
+  "to": "        {stoppedBy === undefined && <p"
+ },
+ "sheet-says-nothing": {
+  "file": "packages/web/src/components/planner-hud/HudSheets.tsx",
+  "from": "          {stoppedBy !== null ? <p",
+  "to": "          {stoppedBy === undefined ? <p"
+ }
+}
