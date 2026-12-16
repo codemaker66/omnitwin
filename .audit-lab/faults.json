@@ -1,11 +1,261 @@
 {
-  "wait-of-yesterday": {
-    "what": "a request is given up after 8 seconds and one more for every 8,000 bytes, 30 at most",
+  "phases-read-from-every-room": {
+    "what": "the sheet reads the event's phases in every room, so another room's doors become this room's",
     "edits": [
       {
-        "file": "packages/web/src/stores/action-log-sync.ts",
-        "from": "  return Math.min(ACTION_LOG_UPLOAD_TIMEOUT_MS, 25_000 + bytes / 2);",
-        "to": "  return Math.min(30_000, 8_000 + bytes / 8);"
+        "file": "packages/api/src/services/hallkeeper-sheet-v2-data.ts",
+        "from": "      inArray(eventPhases.eventId, eventIds),\n      eq(eventPhases.spaceId, config.spaceId),\n      isNotNull(eventPhases.startsAt),",
+        "to": "      inArray(eventPhases.eventId, eventIds),\n      isNotNull(eventPhases.startsAt),"
+      }
+    ]
+  },
+  "roomless-arrival-read-as-this-rooms": {
+    "what": "a timed phase in no room is read as a phase of the sheet's room, so an arrival in no room gives it doors",
+    "edits": [
+      {
+        "file": "packages/api/src/services/hallkeeper-sheet-v2-data.ts",
+        "from": "      eq(eventPhases.spaceId, config.spaceId),\n      isNotNull(eventPhases.startsAt),",
+        "to": "      sql`(${eventPhases.spaceId} = ${config.spaceId} or ${eventPhases.spaceId} is null)`,\n      isNotNull(eventPhases.startsAt),"
+      }
+    ]
+  },
+  "doors-taken-from-another-linked-event": {
+    "what": "a booking takes the doors of any event linked to the same layout, not only its own event's",
+    "edits": [
+      {
+        "file": "packages/api/src/services/hallkeeper-sheet-v2-data.ts",
+        "from": "      .filter((phase) => phase.eventId === booking.eventId && Number.isFinite(phase.startsAt.getTime()))",
+        "to": "      .filter((phase) => Number.isFinite(phase.startsAt.getTime()))"
+      }
+    ]
+  },
+  "changeover-rule-opens-setup-before-the-doors": {
+    "what": "with doors saved, the setup start is still the changeover time before guests come in, not the hire's start",
+    "edits": [
+      {
+        "file": "packages/api/src/services/hallkeeper-sheet-v2-data.ts",
+        "from": "    if (doors !== null) return doorsTiming(doors);",
+        "to": "    if (doors !== null) return deriveSheetTiming(new Date(doors.guestsIn), null, turnaroundMinutes);"
+      }
+    ]
+  },
+  "phase-search-stops-at-the-hire-start": {
+    "what": "the sheet reads phases only up to the booking's start, as before, so doors inside the hire are never seen",
+    "edits": [
+      {
+        "file": "packages/api/src/services/hallkeeper-sheet-v2-data.ts",
+        "from": "      lt(eventPhases.startsAt, booking.endsAt),",
+        "to": "      sql`${eventPhases.startsAt} <= ${booking.startsAt}`,"
+      }
+    ]
+  },
+  "ribbon-default-setup-read-as-doors": {
+    "what": "a Setup of an hour or less, the ribbon's default among them, is read as the doors",
+    "edits": [
+      {
+        "file": "packages/types/src/sheet-brief.ts",
+        "from": "      if (to - from <= RIBBON_DEFAULT_SETUP_MS) continue;\n",
+        "to": ""
+      }
+    ]
+  },
+  "earliest-setup-end-taken": {
+    "what": "of two Setup ends inside the hire, the earlier is taken as the doors",
+    "edits": [
+      {
+        "file": "packages/types/src/sheet-brief.ts",
+        "from": "      if (doorsMs === null || to > doorsMs) doorsMs = to;",
+        "to": "      if (doorsMs === null || to < doorsMs) doorsMs = to;"
+      }
+    ]
+  },
+  "setup-end-never-read-as-doors": {
+    "what": "the end of the room's Setup phase is never read as the doors, only an arrival phase is",
+    "edits": [
+      {
+        "file": "packages/types/src/sheet-brief.ts",
+        "from": "  if (doorsMs === null) {\n    // Setup runs until the doors, so the last end inside the hire is theirs.\n",
+        "to": "  if (doorsMs === null && roomPhases.length < 0) {\n    // Setup runs until the doors, so the last end inside the hire is theirs.\n"
+      }
+    ]
+  },
+  "arrival-before-the-hire-taken-as-doors": {
+    "what": "an arrival up to a day before the booking starts is taken as its doors",
+    "edits": [
+      {
+        "file": "packages/types/src/sheet-brief.ts",
+        "from": "ms >= startMs && ms < endMs",
+        "to": "ms >= startMs - HIRE_LEAD_MS && ms < endMs"
+      }
+    ]
+  },
+  "doors-at-the-hire-end-taken": {
+    "what": "doors at the very minute the booking ends are taken as inside it",
+    "edits": [
+      {
+        "file": "packages/types/src/sheet-brief.ts",
+        "from": "ms >= startMs && ms < endMs",
+        "to": "ms >= startMs && ms <= endMs"
+      }
+    ]
+  },
+  "setup-end-outranks-the-arrival": {
+    "what": "a Setup phase that ends after the arrival phase starts decides the doors instead of the arrival",
+    "edits": [
+      {
+        "file": "packages/types/src/sheet-brief.ts",
+        "from": "  if (doorsMs === null) {\n    // Setup runs until the doors",
+        "to": "  {\n    // Setup runs until the doors"
+      }
+    ]
+  },
+  "setup-window-opened-two-days-before": {
+    "what": "a phase up to two days before the hire opens its setup window, not only one within the day before",
+    "edits": [
+      {
+        "file": "packages/types/src/sheet-brief.ts",
+        "from": "at >= startMs - HIRE_LEAD_MS) setupMs = at;",
+        "to": "at >= startMs - 2 * HIRE_LEAD_MS) setupMs = at;"
+      }
+    ]
+  },
+  "arrival-found-by-name-only": {
+    "what": "the arrival is found by its name alone, so a renamed arrival is missed and another kind of phase named Arrival is taken",
+    "edits": [
+      {
+        "file": "packages/types/src/sheet-brief.ts",
+        "from": "const isArrival = (phase: PhaseKind): boolean => phase.templateKey === \"arrival\" || (isKeyless(phase) && isNamed(phase, \"arrival\"));",
+        "to": "const isArrival = (phase: PhaseKind): boolean => isNamed(phase, \"arrival\");"
+      }
+    ]
+  },
+  "setup-matched-whatever-its-key": {
+    "what": "any phase named Setup counts as the room's Setup, whatever kind the office gave it",
+    "edits": [
+      {
+        "file": "packages/types/src/sheet-brief.ts",
+        "from": "  return isKeyless(phase) && isNamed(phase, \"setup\");",
+        "to": "  return isNamed(phase, \"setup\");"
+      }
+    ]
+  },
+  "latest-arrival-taken-as-doors": {
+    "what": "of two arrivals inside the hire, the later one is taken as the doors",
+    "edits": [
+      {
+        "file": "packages/types/src/sheet-brief.ts",
+        "from": "(doorsMs === null || at < doorsMs)) doorsMs = at;",
+        "to": "(doorsMs === null || at > doorsMs)) doorsMs = at;"
+      }
+    ]
+  },
+  "phases-shift-by-the-start-edge": {
+    "what": "a booking's phases move by however far its start moves, even when its end stays, so a change of length moves the doors",
+    "edits": [
+      {
+        "file": "packages/api/src/services/event-binding.ts",
+        "from": "  const move = bookingMove(from, to, timeZone);",
+        "to": "  const move = to.startsAt.getTime() - from.startsAt.getTime();"
+      }
+    ]
+  },
+  "move-read-off-the-venue-clock": {
+    "what": "whether a booking moved whole is read in instants, not on the venue's clock, so a move through the night the clocks change counts as a change of length",
+    "edits": [
+      {
+        "file": "packages/api/src/services/event-binding.ts",
+        "from": "  const move = bookingMove(from, to, timeZone);",
+        "to": "  const move = bookingMove(from, to, \"UTC\");"
+      }
+    ]
+  },
+  "setup-shifted-not-reopened": {
+    "what": "the room's Setup that began at the booking's start is moved like any phase, so after a change of the start it no longer opens with the hire",
+    "edits": [
+      {
+        "file": "packages/api/src/services/event-binding.ts",
+        "from": "  if (hireSetup && newStartMs !== startMs && newStartMs <= endMs) {",
+        "to": "  if (hireSetup && newStartMs !== startMs && newStartMs <= endMs && phase.durationMinutes < 0) {"
+      }
+    ]
+  },
+  "setup-reopened-past-its-end": {
+    "what": "the room's Setup takes a new start even past its end, so it is left with a negative length",
+    "edits": [
+      {
+        "file": "packages/api/src/services/event-binding.ts",
+        "from": "  if (hireSetup && newStartMs !== startMs && newStartMs <= endMs) {",
+        "to": "  if (hireSetup && newStartMs !== startMs) {"
+      }
+    ]
+  },
+  "any-phase-at-the-start-reopened": {
+    "what": "every phase over an hour that began at the booking's start takes a new start, a phase the office keyed otherwise among them",
+    "edits": [
+      {
+        "file": "packages/api/src/services/event-binding.ts",
+        "from": "  const hireSetup = isRoomSetupPhase(phase) && phase.durationMinutes > RIBBON_DEFAULT_SETUP_MINUTES",
+        "to": "  const hireSetup = phase.durationMinutes > RIBBON_DEFAULT_SETUP_MINUTES"
+      }
+    ]
+  },
+  "phases-left-in-the-old-room": {
+    "what": "a phase whose times stay is not written, so a change of room and length together leaves it in the old room",
+    "edits": [
+      {
+        "file": "packages/api/src/services/event-binding.ts",
+        "from": "      && move.to.spaceId === move.from.spaceId) continue;",
+        "to": ") continue;"
+      }
+    ]
+  },
+  "decision-shifts-by-the-start-edge": {
+    "what": "a prepared decision moves the phases by however far the start moves, not where the Diary puts them",
+    "edits": [
+      {
+        "file": "packages/api/src/services/decisions.ts",
+        "from": "  const next = carriedPhaseAfter({ templateKey: phase.templateKey ?? null, name: phase.name, startsAt: phase.startsAt, durationMinutes }, booking, to, world.timeZone);",
+        "to": "  const next = { startsAt: new Date(phase.startsAt.getTime() + to.startsAt.getTime() - booking.startsAt.getTime()), durationMinutes };"
+      }
+    ]
+  },
+  "proposal-move-given-the-old-end": {
+    "what": "a window proposal tells the phase move the hold's old end, so a proposal moved whole moves the phases as a change of length",
+    "edits": [
+      {
+        "file": "packages/api/src/services/window-proposals.ts",
+        "from": "          to: { spaceId: space.id, startsAt, endsAt },",
+        "to": "          to: { spaceId: space.id, startsAt, endsAt: lockedHold.endsAt },"
+      }
+    ]
+  },
+  "diary-move-given-the-old-end": {
+    "what": "the Diary tells the phase move the booking's old end, so a booking moved whole moves its phases as a change of length",
+    "edits": [
+      {
+        "file": "packages/api/src/services/booking-mutations.ts",
+        "from": "      to: { spaceId: updated.spaceId, startsAt: updated.startsAt, endsAt: updated.endsAt },",
+        "to": "      to: { spaceId: updated.spaceId, startsAt: updated.startsAt, endsAt: row.endsAt },"
+      }
+    ]
+  },
+  "short-setup-read-as-doors-off-the-start": {
+    "what": "a Setup of an hour or less is left unread only when it starts at the booking's start, so one a start move left behind is read as the doors",
+    "edits": [
+      {
+        "file": "packages/types/src/sheet-brief.ts",
+        "from": "      if (to - from <= RIBBON_DEFAULT_SETUP_MS) continue;",
+        "to": "      if (from === startMs && to - from <= RIBBON_DEFAULT_SETUP_MS) continue;"
+      }
+    ]
+  },
+  "short-setup-reopened": {
+    "what": "the hire's Setup of an hour or less takes a new start too, so the ribbon's default grows past an hour into doors",
+    "edits": [
+      {
+        "file": "packages/api/src/services/event-binding.ts",
+        "from": "  const hireSetup = isRoomSetupPhase(phase) && phase.durationMinutes > RIBBON_DEFAULT_SETUP_MINUTES\n    && phase.startsAt.getTime() === from.startsAt.getTime();",
+        "to": "  const hireSetup = isRoomSetupPhase(phase)\n    && phase.startsAt.getTime() === from.startsAt.getTime();"
       }
     ]
   }

@@ -117,14 +117,7 @@ Limits:
 - 11 December 2026, the fast path's first live run: run 48846922034 on that pull request finished in 35 seconds. The scope job found `.github` unchanged from its base, the rule found one changed file and called it records only, and the committed-source policy accepted the head. `Test` passed on that decision. Every other job was skipped, the GPU check among them, and all six required checks were satisfied.
 - 12 December 2026: a full run by itself uses every hosted runner that may run at once. The number of runners, not the tests, now limits a shorter run: more API or browser shards than this make other jobs wait, and two runs in flight make each other's jobs wait.
 
-## A follow-up: browser cases on the path a product host takes
-
-- On the development server, where the browser suite runs, the app allows splats; on a product host it does not. So every Grand Hall case goes through the splat welcome before the drawn hall, which no visitor to the product does. Since #615 a case can refuse splats with a key set before the page's first script and open the planner as a product host does.
-- Making that the suite's default was measured on hosted runners and not done: there is no CI time to gain today. The fullest desktop planner case went from 18.2 to 18.5 seconds to 22.3 to 22.9 on the quickest runners and from 25.0 to 29.8, with one timeout, on the slowest; phone cases were 1 to 1.5 seconds slower; 205 cases on one kind of runner took 15.0 minutes against 15.2; and 24 cases need splats and fail without them. What a case waits for on that path is the drawn hall's first compile and the curtain's counted frames, and a software renderer is slow at both.
-- To be revisited for faithfulness, not speed, once the hall's first compile and the curtain's counted frames are cheaper on a software renderer. It is T-880, deferred, with the task that owns the planner's arrival on slow links.
-
 ## Open
 
-- A processor line in the browser shard's log. The shard's job prints nothing about its machine, so every timing argument of 13 and 14 December 2026 had to read the kind of runner from the times of its cases. One line from `lscpu` in that job would settle it. It is a change to `ci.yml`, so it goes through the full path and its own review.
 - The first API-only pull request after #596's merge will be the first to take that path against master itself. None had run by the end of 13 December 2026; note its run here.
 - The release review of #603 left two minor points for a later pull request, each to be closed or written down as a limit if closing it costs too much. The tie between a listed line and its file's reads misses a glob over the other package's name, such as `"../api*/src"` or `"packages/*/src"`: such a line can still be listed with a reason alone. And the search for anything able to read the record files misses a pattern that starts with the first letters of a name below `docs/`.

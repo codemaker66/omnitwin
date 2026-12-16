@@ -28,7 +28,7 @@ import { flushAutoSave, scheduleAutoSave, watchReconnectAutosave } from "../Edit
 // ---------------------------------------------------------------------------
 
 vi.mock("../../../stores/auth-store.js", () => ({
-  useAuthStore: { getState: () => ({ isAuthenticated: true }), subscribe: () => () => undefined },
+  useAuthStore: { getState: () => ({ isAuthenticated: true }) },
 }));
 
 type EditorState = ReturnType<typeof useEditorStore.getState>;

@@ -17,15 +17,6 @@
         "packages/web/src/styles/fonts/files packages/api/assets/fonts"
       ]
     },
-    "packages/api/src/__tests__/dietary-retention-postgres.test.ts": {
-      "why": "Reads the file of places where the planner writes a piece's note, which the web app's action-log contract test holds to what the planner sends, and runs the real retention pass over an action of each kind with a note at each place.",
-      "reads": [
-        "packages/web/src/__tests__/fixtures/planner-note-places.json"
-      ],
-      "lines": [
-        "const file: unknown = JSON.parse(readFileSync(new URL(\"../../../web/src/__tests__/fixtures/planner-note-places.json\", import.meta.url), \"utf8\"));"
-      ]
-    },
     "packages/api/src/__tests__/fixtures/served-wedding-sheet.json": {
       "why": "A sentence in the fixture that says which web test renders it. The fixture reads nothing; the web test that reads it is listed under its own name.",
       "lines": [
