@@ -1,31 +1,17 @@
 #!/usr/bin/env bash
-# The new cases on the pushed head's sources, each failing on the line named for it; the whole named file there; then
-# the suites beside the store: the editor store's, the live room's, the bridge's and the device copy's, and a change
-# made over a colleague's live change.
+# The held-table sessions as the family first ran them, on the pushed head's planner: the twenty sessions whose table ended nowhere, each
+# told request by request (who saved, against which revision, what each page held, what each was told, and every stored
+# revision), then two thousand sessions untold, listing those whose table ends nowhere or twice. Both steps exit 0.
 set -u
 . .audit-lab/lib.sh
 PUSHED=7e059547e6108d14f2bf7518018982d786ae2ca8
+MASTER=e2ff4b4a68cc3e7fe152ffec45f3ed8a40b5d942
 WEB=packages/web/src
-S=src
-NAMED=$S/lib/layout-live/__tests__/piece-identity.test.ts
-LEAVING=$S/stores/__tests__/editor-store-leaving.test.ts
-WAITING="keeps a person who waits for the save waiting while it goes again"
-NOT_SENT="gives up nothing when the answer names the identity of a table taken away"
-LATER_MOVE="keeps the person's move of the table they put back"
-OTHER_DRAG="leaves the table to the colleague when the person drags another one on the page"
-lab_note "the pushed head's store under this head's cases: every step below fails"
-lab_old "$PUSHED" "$WEB/stores/editor-store.ts"
-lab_step waiting-on-the-pushed-store - packages/web npx vitest run --reporter=verbose "$NAMED" -t "$WAITING"
-lab_old "$PUSHED" "$WEB/stores/editor-store.ts"
-lab_step later-move-on-the-pushed-store - packages/web npx vitest run --reporter=verbose "$NAMED" -t "$LATER_MOVE"
-lab_old "$PUSHED" "$WEB/stores/editor-store.ts"
-lab_step other-drag-on-the-pushed-store - packages/web npx vitest run --reporter=verbose "$NAMED" -t "$OTHER_DRAG"
-lab_old "$PUSHED" "$WEB/stores/editor-store.ts"
-lab_step identities-not-sent-on-the-pushed-store - packages/web npx vitest run --reporter=verbose "$LEAVING" -t "$NOT_SENT"
-lab_note "the whole named file on the pushed head's three sources: ten cases fail (a held table, a put-back table, the stand-in, the three taken-id cases, the four sendings, the waiting person, the later move of a table put back, a drag of another table on the page); the rest pass"
-lab_old "$PUSHED" "$WEB/stores/editor-store.ts" "$WEB/lib/unheard-save.ts" "$WEB/lib/layout-live/__tests__/stand-in-layout.ts"
-lab_step named-cases-on-the-pushed-sources - packages/web npx vitest run --reporter=verbose "$NAMED"
-lab_note "the suites beside the store: every step exits 0"
-lab_step editor-store-suites - packages/web npx vitest run $S/stores/__tests__/editor-store
-lab_step live-room-suites - packages/web npx vitest run $S/lib/layout-live/__tests__/live-client.test.ts $S/lib/layout-live/__tests__/live-document.test.ts $S/lib/layout-live/__tests__/changed-over-colleague.test.ts
-lab_step bridge-and-device-copy-suites - packages/web npx vitest run $S/components/editor/__tests__/editor-bridge-autosave.test.ts $S/components/editor/__tests__/editor-bridge-leave.test.tsx $S/components/editor/__tests__/restored-work-autosave.test.tsx $S/lib/__tests__/anonymous-planner-draft.test.ts $S/components/planner-chrome/__tests__/slate-refused-clear.test.tsx $S/components/planner-chrome/__tests__/slate-leaving.test.tsx
+PLANNER_ON_MASTER="$WEB/stores/editor-store.ts $WEB/lib/saved-layout-content.ts $WEB/lib/anonymous-planner-draft.ts $WEB/api/configurations.ts $WEB/lib/layout-live/live-document.ts $WEB/lib/layout-live/live-client.ts"
+PROBE=src/lib/layout-live/__tests__/zz-lab-held-trace.test.ts
+lab_old "$PUSHED" "$WEB/stores/editor-store.ts" "$WEB/lib/unheard-save.ts"
+lab_probe zz-lab-held-trace.test.ts packages/web/$PROBE
+lab_step twenty-told - packages/web env LAB_VARIANT=pushed-head-twenty LAB_HELD_TRACE_SEEDS=53,81,94,177,223,239,322,360,663,948,1019,1086,1088,1438,1455,1549,1712,1930,1960,1985 timeout 1200 npx vitest run --reporter=verbose "$PROBE"
+lab_old "$PUSHED" "$WEB/stores/editor-store.ts" "$WEB/lib/unheard-save.ts"
+lab_probe zz-lab-held-trace.test.ts packages/web/$PROBE
+lab_step two-thousand-listed - packages/web env LAB_VARIANT=pushed-head-two-thousand LAB_HELD_SESSIONS=2000 timeout 1500 npx vitest run --reporter=verbose "$PROBE"
