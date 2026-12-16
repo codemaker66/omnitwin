@@ -18,9 +18,12 @@ runs (which travel with the outline, because they name its runs by index),
 where the outline came from, and the stored shapes it may replace
 (`supersedes`). Everything else takes it from there:
 
-- the planner's drawn walls (`packages/web/src/data/room-geometries.ts`, one
-  array per room, so `PIER_RUNS` in `lib/room-floor.ts` still attaches by
-  identity);
+- the planner's pier runs (`pierRunsFor` in `packages/web/src/lib/room-floor.ts`),
+  which apply to a room only while its stored outline is its record's, point for
+  point (below); the planner draws the walls themselves from the stored row;
+- the named entries in `packages/web/src/data/room-geometries.ts`, which keep
+  each room's presentation for the planner and its polygon for the pages that
+  show Trades Hall's own rooms;
 - `TRADES_HALL_ROOMS`, which lives beside the records (moved from `space.ts`, so the enquiry forms' bundles, which carry `space.ts`, do not carry the floors), and the API's seed;
 - migration `0110_trades_hall_drawn_floors`, written from the records; a test
   pins its literals to a frozen copy and checks the records still hold or
@@ -101,11 +104,87 @@ supersedes.
    2c7eb8b6 and live (4 December 2026).
 2. **R2, the data**: the registry, the seed, migration 0110 and its reverse, the
    readers that assumed a centred room, public discovery's kept sizes, and no
-   Reception Room size in a new proposal. Merges after R1 is live and census A
-   (both done, 4 December 2026). After its deploy, census C: the public rooms
+   Reception Room size in a new proposal. Merged as dc151e8a and live (6
+   December 2026). Census C passed at 2026-12-06T15:26:29Z: the public rooms
    read gives each room 0110's outline exactly, with width and length its
    bounds.
-3. **R3, the planner reads the row**, after census C.
+3. **R3, the planner reads the row** (below), after census C.
+
+## The planner reads the row (R3)
+
+The planner draws every room from its stored outline (`resolveRoomGeometry` in
+`packages/web/src/data/room-geometries.ts`), so it places, snaps and bounds
+furniture on the floor the API judges, and an admin's edit of an outline or a
+new venue's room draws as stored. Every room's walls are its row's, with one
+exception, the Grand Hall's, stated exactly below:
+
+- **Named presentation.** A named Trades Hall room keeps its ceiling height and
+  features from its entry, and only while the venue read
+  (`useTradesHallVenue`) is not false. Another venue's "Saloon" is its own row
+  and its own height. The Grand Hall's entry is the recorded hall's alone
+  (below).
+- **The Grand Hall: one predicate** (the release lead's ruling A on #544,
+  8 December 2026). `isRecordedGrandHall(space, venue)` in
+  `room-geometries.ts` holds for a space named "Grand Hall" whose venue read is
+  not false and whose stored outline is the recorded hall: the Grand Hall's
+  outline in `TRADES_HALL_ROOMS` (`@omnitwin/types`), the one migration 0106
+  wrote, point for point (to 1e-9) and in the same order (`isRecordedOutline`,
+  the comparison the pier runs use). It alone decides everything the planner
+  keeps for the hall:
+  - the scan's walls (21.135 by 10.59 m, centred) under the 6.7 m coffered
+    ceiling and the dome (`resolveRoomGeometry`). The recorded row is the
+    measured hall rounded up to the centimetre so that it contains those walls
+    (`packages/api/src/db/grand-hall-e57.ts`): the planner draws the hall where
+    the scan measured it, 2.5 mm inside the row at each end, and the API judges
+    the row;
+  - the modelled hall (`GrandHallModel`) with its light, views, moods, walk,
+    stage, Assembly, Present and captions: `isModelledGrandHall` and
+    `useModelledGrandHall` (`components/grand-hall/hall-identity.ts` and
+    `hall-space.ts`), which read the planner space's name and stored outline;
+  - the hall's photographs and relief fetched as the planner's route matches
+    (`lib/planner-route-start.ts`), which asks the same test of the row it has
+    just read, before the editor loads;
+  - its capture, floor skin and capture arrival (`plannerCaptureRoom` in
+    `hooks/use-room-runtime-splat.ts`), which the scene, the layer controls and
+    the outliner read;
+  - its surveyed doors, the exits Lay out serves and its walls' names: the room
+    hook sets the door store's `recordedRoom` by the predicate, and Lay out, the
+    gangway review and its record read it, never the space's slug.
+
+  **The consequence: editing the Grand Hall's outline away from the recorded
+  row makes the planner draw that row as a plain room, with no model, because
+  the model is the recorded hall.** So does a second space named "Grand Hall"
+  and another venue's hall, its read still out included: each is its own walls
+  at its own height (`RoomMesh`), with no dome, model, hall views, walk, hall
+  captions, capture or recorded doors, and the planner judges every piece on
+  that row, the floor it shows. The one thing still keyed on the name is the
+  procedural shell's styling (parquet and the hall's ornaments), T-815.
+  Production's one Grand Hall holds the recorded row, so nothing changes live.
+  The arrival curtain's picture is not part of this: it is the room's arrival
+  image, chosen by the room's slug and the venue, and claims nothing of a floor.
+- **Pier runs** (`pierRunsFor` in `lib/room-floor.ts`) come from the room's
+  record, by its slug, only while its stored outline equals the record's point
+  for point (to 1e-9, in the record's order) and the venue read is not false
+  (Trades Hall, or still unread). An edited outline, or another venue's room of
+  the same slug, has none, and every run keeps the band beyond its corners'
+  stretch.
+- **One floor per room.** The converted walls are kept by the space's id, its
+  name, its stored height, whether its named presentation applies and its
+  outline's exact text, and the floor built from them by those walls and their
+  pier runs. So a room read again hands the room store the same floor object
+  and nothing downstream recomputes, while it is among the last 32 rooms read:
+  each read makes a room the newest, and the least recently read is dropped.
+
+The blueprint plan frames the same walls (`lib/blueprint/adapt.ts`). Every
+reader passes the venue read, which `resolveRoomGeometry` and the blueprint's
+`AdaptInput` require, so the compiler names a caller that has none: the room
+hook, `PlannerScene` and the blueprint page pass `useTradesHallVenue`'s answer,
+and the planner lab passes true for its made-up Trades Hall venue. While the
+read is still out (null) a room is taken to be Trades Hall's, the same
+optimistic rule as the modelled Grand Hall.
+
+Two follow-ups from R3's first review, T-814 and T-815, are under Known limits
+below.
 
 ## Rolling R2 back
 
@@ -248,3 +327,25 @@ floor's bounds, so the two can differ for a shaped room.
   which in the Robert Adam Room's floor (average y 6.15) lies outside the walls;
   the replay snaps them to the nearest walkable cell, so its walking figures
   there are approximate. Choosing points inside the floor is T-801's, after R3.
+- **Degenerate outlines** (T-814). The API accepts any outline of three or more
+  points, a zero-area or self-cancelling one included. The planner finds no
+  floor in an area of 0, and a centred bow-tie passes as a centred rectangle, so
+  it plans such a room on the centred rectangle of its bounds while the API
+  judges the row. Pre-existing for unnamed rooms; since R3 it reaches Trades
+  Hall's named rooms too, whose named walls masked such a row before. Refusing
+  such outlines at the API, or planning an area of 0 as no floor, is T-814's.
+- **The Grand Hall's styling by name** (T-815). `PlannerScene` styles a room
+  named "Grand Hall" as the hall (parquet and the hall's ornaments) by its name
+  alone, another venue's and any non-recorded row included; its walls, floor
+  and height are its row's. Guarding it by the hall's predicate
+  (`isRecordedGrandHall`) is T-815's.
+- **Other rooms' captures and surveyed models follow the slug, not the row.**
+  The Saloon's, Reception Room's and Robert Adam Room's staged captures
+  (`plannerCaptureRoom`) and a surveyed room's model
+  (`components/surveyed-room`) are aligned to their recorded floors but are
+  chosen by the space's slug and venue alone. A shaped room whose outline is
+  edited away from its record would show them where the record lies while the
+  planner judges the edited row. Production holds the records, captures are
+  held there (`gaussianSplatsAvailable`) and surveyed rooms are asked for per
+  device, so nothing differs live; ruling A covers the Grand Hall only. A
+  follow-up row is owed.
