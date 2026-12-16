@@ -10,7 +10,11 @@ import { registerConnectionBudget } from "../middleware/connection-budget.js";
 import { registerErrorNormalizer } from "../middleware/error-normalizer.js";
 import { configurationReviewRoutes } from "../routes/configuration-reviews.js";
 import { enquiryRoutes } from "../routes/enquiries.js";
+import { eventRoutes } from "../routes/events.js";
 import { publicEnquiryRoutes } from "../routes/public-enquiries.js";
+import { referencePhotoRoutes } from "../routes/reference-photos.js";
+import { requestRoutes } from "../routes/requests.js";
+import { revenueScenarioRoutes } from "../routes/revenue-analytics.js";
 import { venueTeamRoutes } from "../routes/venue-team.js";
 import { isEmailDeliveryConfigured } from "../services/email.js";
 
@@ -24,7 +28,11 @@ import { isEmailDeliveryConfigured } from "../services/email.js";
 // person's limit: refused, they answered 503 for a move that stood (a retry
 // was refused as already made), or were dropped. A team invitation's answer
 // says whether its email went, so that send stays in the request; what it
-// needs read for the email is read before the invitation is written.
+// needs read for the email is read before the invitation is written. And a
+// write whose answer is read back (a step on a request, a new event, a revenue
+// scenario, a reference photo, a new order of photos) reads it on its own
+// connection before it commits: read after, it was refused, answered 503 for a
+// write that stood, and sending it again stored it twice.
 //
 // The API's own pool, as its factory builds it, on the migrated disposable
 // platform database, with the request's budget and the error handler as the
@@ -104,6 +112,10 @@ describe.skipIf(target === undefined)("a move's notices while every database con
     await server.register(enquiryRoutes, { db: connection.db, prefix: "/enquiries" });
     await server.register(publicEnquiryRoutes, { db: connection.db, prefix: "/public" });
     await server.register(venueTeamRoutes, { db: connection.db, prefix: "/venues/:venueId/team" });
+    await server.register(requestRoutes, { db: connection.db, prefix: "/requests" });
+    await server.register(eventRoutes, { db: connection.db, prefix: "/events" });
+    await server.register(revenueScenarioRoutes, { db: connection.db, prefix: "/revenue-scenarios" });
+    await server.register(referencePhotoRoutes, { db: connection.db, prefix: "/loadouts/:loadoutId/photos" });
     await server.ready();
   }, 60_000);
 
@@ -298,5 +310,96 @@ describe.skipIf(target === undefined)("a move's notices while every database con
     const open = await drizzle(fixturePool, { schema }).select({ status: schema.userInvitations.status }).from(schema.userInvitations)
       .where(and(eq(schema.userInvitations.venueId, f.venueId), eq(schema.userInvitations.email, "colleague@example.test")));
     expect(open.map((row) => row.status)).toEqual(["pending"]);
+  }, 60_000);
+
+  /** The administrator, named, as a step on a request records who took it. */
+  function namedAdmin(f: Fixture): string {
+    return `Bearer ${JSON.stringify({ id: f.users.admin, email: " ", name: "Admin", role: "admin", platformRole: "none", venueId: f.venueId })}`;
+  }
+
+  /** A sending made while every connection is in use: answered as stored, within the request's deadline. */
+  async function storedWhileEveryConnectionIsInUse(send: () => Promise<LightMyRequestResponse>, status: number): Promise<LightMyRequestResponse> {
+    const { response, answeredMs } = await whileEveryConnectionIsInUse(send);
+    expect({ status: response.statusCode, withinTheBudget: answeredMs < BUDGET_MS + 1_500 }).toEqual({ status, withinTheBudget: true });
+    return response;
+  }
+
+  it("a step on a request taken while every connection is in use is answered 200 with its room, and is recorded once", async () => {
+    const f = await fixture();
+    const fixtures = drizzle(fixturePool, { schema });
+    const requestId = randomUUID();
+    await fixtures.insert(schema.requests).values({
+      id: requestId, venueId: f.venueId, roomId: f.spaceId, kind: "access", urgency: "routine",
+      requestedByUserId: f.users.staff, requestedByName: "Staff", requestedByRole: "staff", audienceRoles: ["admin"], idempotencyKey: randomUUID(),
+    });
+    const response = await storedWhileEveryConnectionIsInUse(() => server.inject({
+      method: "PATCH", url: `/requests/${requestId}`, payload: { to: "acknowledged" }, headers: { authorization: namedAdmin(f) },
+    }), 200);
+    expect(response.json<{ data: { state: string; roomName: string | null } }>().data).toMatchObject({ state: "acknowledged", roomName: "TEST ONLY Room" });
+    const steps = await fixtures.select({ toState: schema.requestStatusHistory.toState }).from(schema.requestStatusHistory)
+      .where(eq(schema.requestStatusHistory.requestId, requestId));
+    expect(steps.map((step) => step.toState)).toEqual(["acknowledged"]);
+  }, 60_000);
+
+  it("an event made while every connection is in use is answered 201 with its phases, and is stored once", async () => {
+    const f = await fixture();
+    const response = await storedWhileEveryConnectionIsInUse(() => server.inject({
+      method: "POST", url: "/events", payload: { venueId: f.venueId, name: "TEST ONLY event" }, headers: { authorization: token(f, "admin") },
+    }), 201);
+    const graph = response.json<{ data: { event: { name: string }; phases: unknown[] } }>().data;
+    expect(graph.event.name).toBe("TEST ONLY event");
+    expect(graph.phases.length).toBeGreaterThan(0);
+    const stored = await drizzle(fixturePool, { schema }).select({ id: schema.events.id }).from(schema.events).where(eq(schema.events.venueId, f.venueId));
+    expect(stored).toHaveLength(1);
+  }, 60_000);
+
+  it("a revenue scenario made while every connection is in use is answered 201, and is stored once", async () => {
+    const f = await fixture();
+    const response = await storedWhileEveryConnectionIsInUse(() => server.inject({
+      method: "POST", url: "/revenue-scenarios", payload: { venueId: f.venueId, name: "TEST ONLY scenario", estimatedRevenueMinor: 100_000 },
+      headers: { authorization: token(f, "admin") },
+    }), 201);
+    expect(response.json<{ data: { scenario: { name: string } } }>().data.scenario.name).toBe("TEST ONLY scenario");
+    const stored = await drizzle(fixturePool, { schema }).select({ id: schema.revenueScenarios.id }).from(schema.revenueScenarios)
+      .where(eq(schema.revenueScenarios.venueId, f.venueId));
+    expect(stored).toHaveLength(1);
+  }, 60_000);
+
+  /** A reference loadout in the fixture's room, with `photos` files uploaded to it. */
+  async function loadoutWithFiles(f: Fixture, photos: number): Promise<{ readonly loadoutId: string; readonly fileIds: readonly string[] }> {
+    const fixtures = drizzle(fixturePool, { schema });
+    const loadoutId = randomUUID();
+    await fixtures.insert(schema.referenceLoadouts).values({ id: loadoutId, spaceId: f.spaceId, venueId: f.venueId, name: "TEST ONLY loadout", createdBy: f.users.admin });
+    const fileIds = Array.from({ length: photos }, () => randomUUID());
+    await fixtures.insert(schema.files).values(fileIds.map((id) => ({
+      id, fileKey: `test-only/${id}.jpg`, filename: "photo.jpg", contentType: "image/jpeg", context: "loadout", contextId: loadoutId, uploadedBy: f.users.admin,
+    })));
+    return { loadoutId, fileIds };
+  }
+
+  it("a reference photo added while every connection is in use is answered 201, and is added once", async () => {
+    const f = await fixture();
+    const { loadoutId, fileIds } = await loadoutWithFiles(f, 1);
+    const response = await storedWhileEveryConnectionIsInUse(() => server.inject({
+      method: "POST", url: `/loadouts/${loadoutId}/photos`, payload: { fileId: fileIds[0] }, headers: { authorization: token(f, "admin") },
+    }), 201);
+    expect(response.json<{ data: { fileId: string } }>().data.fileId).toBe(fileIds[0]);
+    const stored = await drizzle(fixturePool, { schema }).select({ id: schema.referencePhotos.id }).from(schema.referencePhotos)
+      .where(eq(schema.referencePhotos.loadoutId, loadoutId));
+    expect(stored).toHaveLength(1);
+  }, 60_000);
+
+  it("reference photos put in a new order while every connection is in use are answered 200 in that order", async () => {
+    const f = await fixture();
+    const { loadoutId, fileIds } = await loadoutWithFiles(f, 2);
+    const photoIds = [randomUUID(), randomUUID()];
+    await drizzle(fixturePool, { schema }).insert(schema.referencePhotos).values(photoIds.map((id, index) => ({
+      id, loadoutId, fileId: fileIds[index] ?? "", sortOrder: index,
+    })));
+    const reversed = [...photoIds].reverse();
+    const response = await storedWhileEveryConnectionIsInUse(() => server.inject({
+      method: "POST", url: `/loadouts/${loadoutId}/photos/reorder`, payload: { photoIds: reversed }, headers: { authorization: token(f, "admin") },
+    }), 200);
+    expect(response.json<{ data: { id: string }[] }>().data.map((photo) => photo.id)).toEqual(reversed);
   }, 60_000);
 });

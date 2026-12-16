@@ -271,7 +271,7 @@ const PhaseGraphQuery = z.object({
 });
 
 async function buildPhaseGraph(
-  db: Database,
+  db: Pick<Database, "select">,
   eventRow: EventRow,
   options: { readonly snapshotPayloads: "include" | "omit" } = { snapshotPayloads: "include" },
 ): Promise<EventPhaseGraph> {
@@ -467,14 +467,17 @@ export async function eventRoutes(server: FastifyInstance, opts: { db: Database 
         notes: phase.notes,
       }));
       await tx.insert(eventPhases).values(defaultPhaseValues);
-      return eventRow;
+      // The answer, read on the event's own connection before it commits. Read
+      // after, it could be refused in a full pool: the event stood but was
+      // answered 503, and sending it again made a second event.
+      return buildPhaseGraph(tx, eventRow);
     });
 
     if (created === null) {
       return reply.status(500).send({ error: "Failed to create event", code: "EVENT_CREATE_FAILED" });
     }
 
-    return reply.status(201).send({ data: await buildPhaseGraph(db, created) });
+    return reply.status(201).send({ data: created });
   });
 
   server.get("/:id", { preHandler: [authenticate] }, async (request, reply) => {
