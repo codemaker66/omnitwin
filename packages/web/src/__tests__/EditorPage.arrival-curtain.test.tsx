@@ -1,6 +1,6 @@
 import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import type { EventPhaseGraph } from "@omnitwin/types";
-import type { ReactElement } from "react";
+import { useEffect, type ReactElement } from "react";
 import { MemoryRouter, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Configuration, ConfigurationSummary } from "../api/configurations.js";
@@ -65,7 +65,7 @@ const { EditorPage } = await import("../pages/EditorPage.js");
 const { PlannerArrivalShell } = await import("../components/editor/PlannerArrivalShell.js");
 const { WorkspaceAccessGate } = await import("../components/auth/WorkspaceAccessGate.js");
 const { useAuthStore } = await import("../stores/auth-store.js");
-const { useEditorStore } = await import("../stores/editor-store.js");
+const { onPlannerDraftStorageChange, useEditorStore } = await import("../stores/editor-store.js");
 const { usePlannerArrivalStore } = await import("../stores/planner-arrival-store.js");
 const { clearRememberedArrivalRoomsForTests } = await import("../components/shared/arrival-media.js");
 
@@ -106,9 +106,27 @@ function OperationsStandIn(): ReactElement {
     <button type="button" onClick={() => { void navigate(-1); }}>Back</button></main>;
 }
 
+/** The sign-in page, reached from the failure screen's own link, with a way back like the browser's Back. */
+function SignInStandIn(): ReactElement {
+  const navigate = useNavigate();
+  return <main><h1>Sign-in page</h1>
+    <button type="button" onClick={() => { void navigate(-1); }}>Back</button></main>;
+}
+
 /** Where the router is, for tests that follow a hand-off to another address. */
 function LocationProbe(): ReactElement {
   return <output data-testid="location">{useLocation().pathname}</output>;
+}
+
+/** Moves the page to another address, as a link followed inside the app does. */
+let go: (to: string) => void = () => undefined;
+function Navigator(): null {
+  const navigate = useNavigate();
+  useEffect(() => {
+    go = (to) => { void navigate(to); };
+    return () => { go = () => undefined; };
+  }, [navigate]);
+  return null;
 }
 
 /**
@@ -123,11 +141,13 @@ function renderUnderShell(initialEntry: string, layoutRoute: "stand-in" | "plann
   render(
     <MemoryRouter initialEntries={[initialEntry]}>
       <LocationProbe />
+      <Navigator />
       <Routes>
         <Route element={<PlannerArrivalShell />}>
           <Route path="/plan" element={<EditorPage />} />
           <Route path="/plan/:code" element={layoutElement} />
           <Route path="/ops/events/:eventId" element={<OperationsStandIn />} />
+          <Route path="/login" element={<SignInStandIn />} />
         </Route>
       </Routes>
     </MemoryRouter>,
@@ -181,14 +201,64 @@ describe("EditorPage under the arrival curtain", () => {
     expectUncovered();
   });
 
-  it("lifts the curtain off a layout that could not be loaded when the visitor comes back to it", async () => {
-    // A layout whose reload failed (after "show their version") keeps its id with the error. Coming back to its
-    // address with Forward then shows "Layout could not be loaded" in the very first render, before the shell
+  it("lifts the curtain off a plan that would not load again when the visitor comes back to it", async () => {
+    // A layout whose reload failed (after "show their version") keeps its id with the failure. Coming back to its
+    // address with Forward then shows "This plan would not load again" in the very first render, before the shell
     // begins the arrival, and the page does not load it again because the address names the layout it holds.
-    useEditorStore.setState({ configId: "Dinner", isLoading: false, error: "The layout could not be reloaded." });
+    useEditorStore.setState({ configId: "Dinner", isLoading: false, error: "The layout could not be reloaded.",
+      failedRead: { configId: "Dinner", signedIn: true } });
     renderUnderShell("/plan/Dinner", "planner");
-    expect(await screen.findByRole("heading", { name: "Layout could not be loaded" })).toBeTruthy();
+    expect(await screen.findByRole("heading", { name: "This plan would not load again" })).toBeTruthy();
     expectUncovered();
+    // Only the screen's own lift answers a curtain begun after its first render, and only a lift leaves this mark.
+    expect(usePlannerArrivalStore.getState().liftedForScreen).toBe(true);
+  });
+
+  it("keeps the screen for a plan that would not open uncovered when a signed-out visitor goes to sign in and comes Back", async () => {
+    // Back mounts the planner again at the plan's address. It reads the plan afresh under the curtain, and when
+    // that read fails too the screen comes out from under it.
+    useAuthStore.getState().setUser(null);
+    configMock.getPublicConfig.mockRejectedValue(new TypeError("Failed to fetch"));
+    renderUnderShell("/plan/Dinner", "planner");
+    expect(await screen.findByRole("heading", { name: "This plan would not open" })).toBeTruthy();
+    expectUncovered();
+    act(() => { screen.getByRole("link", { name: "Sign in" }).click(); });
+    expect(await screen.findByRole("heading", { name: "Sign-in page" })).toBeTruthy();
+    act(() => { screen.getByRole("button", { name: "Back" }).click(); });
+    expect(await screen.findByRole("heading", { name: "This plan would not open" })).toBeTruthy();
+    expectUncovered();
+    expect(configMock.getPublicConfig).toHaveBeenCalledTimes(2);
+  });
+
+  it("covers the room again when a new plan is asked for from that screen and the layout still open cannot be left", async () => {
+    // "Dinner" is open with a change that can be neither saved (the connection is gone) nor kept on this device
+    // (its owner was signed out of this browser in another tab). Another plan's link, opened over it, will not
+    // open, and that screen lifts the curtain. Start a new plan then tries to leave Dinner, which cannot be left
+    // without losing the change, so the page goes back to Dinner's own address and its room mounts again. The
+    // room must not draw unready in view.
+    const table = { id: "dinner-table", configurationId: "Dinner", assetDefinitionId: "round-table-6ft", positionX: "1", positionY: "0",
+      positionZ: "2", rotationX: "0", rotationY: "0", rotationZ: "0", scale: "1", sortOrder: 0, metadata: null };
+    const noConnection = (): Promise<never> => Promise.reject(new TypeError("Failed to fetch"));
+    configMock.getConfig.mockImplementation((id) => (id === "Dinner" ? Promise.resolve({ ...savedConfig("Dinner"), objects: [table] }) : noConnection()));
+    configMock.getPublicConfig.mockImplementation(noConnection);
+    configMock.authBatchSave.mockImplementation(noConnection);
+    renderUnderShell("/plan/Dinner", "planner");
+    expect(await screen.findByTestId("mock-planner-cockpit")).toBeTruthy();
+    onPlannerDraftStorageChange({ key: "venviewer:planner-drafts-signed-out", newValue: JSON.stringify({ userId: eventOwner.id, atMs: Date.now() }) });
+    act(() => { useEditorStore.getState().updateObject("dinner-table", { positionX: 4 }); });
+    expect(useEditorStore.getState()).toMatchObject({ isDirty: true, keptOnDevice: false });
+
+    act(() => { go("/plan/Other"); });
+    expect(await screen.findByRole("heading", { name: "This plan would not open" })).toBeTruthy();
+    expectUncovered();
+
+    act(() => { screen.getByRole("button", { name: "Start a new plan" }).click(); });
+    await waitFor(() => { expect(screen.getByTestId("location").textContent).toBe("/plan/Dinner"); });
+    expect(await screen.findByTestId("mock-planner-cockpit")).toBeTruthy();
+    expect(usePlannerArrivalStore.getState().phase).toBe("covering");
+    expect(screen.getByTestId("planner-threshold")).toBeTruthy();
+    expect(useEditorStore.getState()).toMatchObject({ configId: "Dinner", isDirty: true });
+    expect(configMock.createPublicConfig).not.toHaveBeenCalled();
   });
 
   it("hands a one-layout event link on to the planner's own arrival", async () => {
