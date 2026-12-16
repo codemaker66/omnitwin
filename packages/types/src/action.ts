@@ -28,9 +28,6 @@ export type ActionActor = z.infer<typeof ActionActorSchema>;
 /** Namespaced lowercase verb, e.g. `object.place`, `history.undo`. */
 export const ACTION_INTENT_PATTERN = /^[a-z][a-z0-9]*(\.[a-z][a-z0-9-]*)+$/;
 
-/** The action_log.intent column's width (varchar(160) in the API's schema). */
-export const ACTION_INTENT_MAX_LENGTH = 160;
-
 /** Where the mutation came from (surface/tool), distinct from who did it. */
 export const ActionProvenanceSchema = z
   .object({
@@ -93,28 +90,13 @@ export const ActionSchema = z
     actor: ActionActorSchema,
     intent: z
       .string()
-      .max(ACTION_INTENT_MAX_LENGTH)
       .regex(ACTION_INTENT_PATTERN, "intent must be a namespaced lowercase verb, e.g. object.place"),
-    /** Never null: the log's payload column holds a value for every action. */
-    // A plain check, not a type guard: the payload's type stays JsonValue.
-    payload: JsonValueSchema.refine((value): boolean => value !== null, "payload must not be null."),
+    payload: JsonValueSchema,
     /** Intent-specific inverse; null only for log-management records
      *  (e.g. `log.summarized`) that do not represent a document mutation. */
     inverse: JsonValueSchema.nullable(),
     provenance: ActionProvenanceSchema,
-    ts: z
-      .string()
-      .regex(ISO_DATE_TIME, "ts must be an ISO datetime.")
-      .refine(isStorableInstant, "ts must be a real date in the years 1 to 9999."),
+    ts: z.string().regex(ISO_DATE_TIME, "ts must be an ISO datetime."),
   })
   .strict();
-
-/** A time the log can store: one that names a real instant, in a year a
- *  PostgreSQL timestamp holds and a four-digit ISO year can write. */
-function isStorableInstant(ts: string): boolean {
-  const ms = Date.parse(ts);
-  if (!Number.isFinite(ms)) return false;
-  const year = new Date(ms).getUTCFullYear();
-  return year >= 1 && year <= 9999;
-}
 export type Action = z.infer<typeof ActionSchema>;

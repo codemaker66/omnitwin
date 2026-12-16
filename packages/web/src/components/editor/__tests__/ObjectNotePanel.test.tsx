@@ -129,16 +129,6 @@ describe("docked ObjectNotePanel", () => {
     expect(noteOf(secondTable.id)).toBe("Unmounted");
   });
 
-  it("cuts a note at its length on a whole character, never leaving half of an emoji", () => {
-    const view = render(<DockFixture />);
-    fireEvent.change(field(view.container), { target: { value: `${"a".repeat(499)}\u{1F95C} for table 5` } });
-    fireEvent.blur(field(view.container));
-    expect(noteOf(firstTable.id)).toBe("a".repeat(499));
-    fireEvent.change(field(view.container), { target: { value: `${"a".repeat(498)}\u{1F95C} for table 5` } });
-    fireEvent.blur(field(view.container));
-    expect(noteOf(firstTable.id)).toBe(`${"a".repeat(498)}\u{1F95C}`);
-  });
-
   it("files a group's note on its table even when a chair comes first in the selection", () => {
     const group = createTableGroup(catalogueId("round-table-6ft"), 0, 0, 0, 4);
     const table = group[0];

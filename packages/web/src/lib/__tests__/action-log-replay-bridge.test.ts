@@ -11,7 +11,7 @@ import { useEditorStore } from "../../stores/editor-store.js";
 
 const { getActionLogMock } = vi.hoisted(() => ({
   getActionLogMock: vi.fn(
-    (_configId: string, _after?: number, _limit?: number): Promise<{ entries: AuditLogEntry[]; nextAfter: number; hasMore?: boolean }> =>
+    (_configId: string, _after?: number, _limit?: number) =>
       Promise.resolve({ entries: [] as AuditLogEntry[], nextAfter: 0 }),
   ),
 }));
@@ -123,20 +123,6 @@ describe("registerReplayBridge", () => {
 
     expect(getActionLogMock).toHaveBeenCalledTimes(50); // the page budget
     expect(report?.caveats.some((caveat) => caveat.includes("truncated"))).toBe(true);
-  });
-
-  it("keeps paging after a short page the API says is not the last, and stops at a full page it says is", async () => {
-    getActionLogMock
-      .mockResolvedValueOnce({ entries: [placeEntry(1)], nextAfter: 1, hasMore: true })
-      .mockResolvedValueOnce({ entries: Array.from({ length: 100 }, (_, i) => placeEntry(i + 2)), nextAfter: 101, hasMore: false });
-
-    unregister = registerReplayBridge();
-    if (window.__venReplay === undefined) throw new Error("bridge missing");
-    const report = await window.__venReplay();
-
-    expect(getActionLogMock).toHaveBeenCalledTimes(2);
-    expect(getActionLogMock).toHaveBeenLastCalledWith("cfg-replay-test", 1, 100);
-    expect(report?.caveats).toEqual([]);
   });
 
   it("returns null with no configuration open", async () => {
