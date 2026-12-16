@@ -437,7 +437,7 @@ describe("the link verdict with nothing to measure", () => {
     expect(verdict()).toEqual({ link: "light", reason: "stored", rate: undefined });
   });
 
-  it("takes a plate revalidated with a 304 for a cached one", () => {
+  it("is full with a plate revalidated with a 304 and all the page's code from the cache", () => {
     const revalidated: FakeEntry = { name: `${location.origin}${POSTER}`, transferSize: 350, encodedBodySize: 193_000, responseStart: 370, responseEnd: 380 };
     boot({ entries: [revalidated, ...REPEAT.slice(1)] });
     advanceTo(390);
@@ -448,12 +448,16 @@ describe("the link verdict with nothing to measure", () => {
     // A returning visitor: the plate revalidated (its 304 sends headers, not its 193 KB), the entry and react-vendor
     // from the cache, and the planner's chunk, not yet in the cache, still coming at 200 B/ms. The repeat visit is
     // decided at the plate, not held for that chunk's reading or the deadline, as a plate from the cache is.
+    // Full is the verdict with nothing measured, not a judgement of this line: a download still on its way has no
+    // timing entry yet, and the verdict is in before the chunk's 200 B/ms could be read.
     const revalidated: FakeEntry = { name: `${location.origin}${POSTER}`, transferSize: 350, encodedBodySize: 193_000, responseStart: 370, responseEnd: 380 };
     boot({ entries: [revalidated, ...REPEAT.slice(1), net("/assets/EditorPage-c.js", 459_799, 400, 2_699)] });
     advanceTo(385);
     expect(verdict().link).toBe("pending");
     advanceTo(390);
     expect(verdict()).toEqual({ link: "full", reason: "no-reading", rate: undefined });
+    // The event the film and the early hall downloads wait on goes out at the plate, and only once.
+    expect(page.events).toBe(1);
     advanceTo(5_000);
     expect(page.events).toBe(1);
   });
