@@ -326,6 +326,7 @@ export function EditorPage(): React.ReactElement {
   const storeConfigId = useEditorStore((s) => s.configId);
   const isLoading = useEditorStore((s) => s.isLoading);
   const failedRead = useEditorStore((s) => s.failedRead);
+  const failedReload = useEditorStore((s) => s.failedReload);
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
   const authLoading = useAuthStore((s) => s.isLoading);
   const authRole = useAuthStore((s) => s.user?.role ?? null);
@@ -369,9 +370,14 @@ export function EditorPage(): React.ReactElement {
   }, [authRole, authVenueId, isAuthenticated]);
   const wantedSpaceSlug = searchParams.get("space") ?? PLANNER_DEFAULT_SPACE_SLUG;
   // A read's failure stands for this page only while the page is at that
-  // plan's address. The store keeps the last failure whatever the page has
-  // moved to since (T-837).
-  const failedHere = failedRead !== null && failedRead.configId === urlConfigId ? failedRead : null;
+  // plan's address. The store keeps the newest failure whatever the page has
+  // moved to since, and, apart from it, the open layout's own failed reload:
+  // another plan's read failing in between leaves that one standing, or the
+  // page would show the layout as a planner on a document nothing had read
+  // (T-837).
+  const failedHere = failedRead !== null && failedRead.configId === urlConfigId ? failedRead
+    : failedReload !== null && failedReload.configId === urlConfigId && urlConfigId === storeConfigId ? failedReload
+      : null;
   // The address's plan this visit has begun to read. For a plan that is not
   // the open layout, a failure on record before then is an earlier visit's,
   // and is not shown.
@@ -522,7 +528,8 @@ export function EditorPage(): React.ReactElement {
           return;
         case "not-kept":
           // A load error still in the store is another layout's (its address
-          // asked for that one); at its own address this layout shows.
+          // asked for that one); at its own address this layout shows, or the
+          // screen for its own failed reload.
           if (useEditorStore.getState().error !== null) useEditorStore.setState({ error: null });
           void navigate({ pathname: `/plan/${leavingLayout}`, search: leftLayoutSearch }, { replace: true });
           return;
@@ -942,7 +949,7 @@ function planLoadFailureWords({ online, signInKnown, signedIn, ownPlansOnly, was
 function PlanLoadFailure({ planId, triedAgain }: {
   /** The plan whose read failed: the one the address names. */
   readonly planId: string;
-  /** The plan Try again was last pressed for here; read when the screen is shown again. */
+  /** The plan whose screen last went with the keyboard on it; read when the screen is shown again. */
   readonly triedAgain: { current: string | null };
 }): React.ReactElement {
   const navigate = useNavigate();
@@ -953,11 +960,17 @@ function PlanLoadFailure({ planId, triedAgain }: {
   const signInKnown = useAuthStore((s) => !s.isLoading);
   const ownPlansOnly = useAuthStore((s) => s.user !== null && s.user.platformRole === "none" && hasRole(CLIENT_SIDE_ROLES, s.user.role));
 
-  // The screen is back after Try again, pressed here for this plan, failed
-  // again. The button the keyboard was on went with the screen, so the keyboard
-  // goes to the heading that says where things stand. On plain arrival nothing
-  // takes it, and another plan's screen is an arrival.
+  // The screen is back after it went with the keyboard on it: Try again was
+  // pressed here for this plan and failed again, or a sign-in or a sign-out
+  // elsewhere had the plan read again. What the keyboard was on went with the
+  // screen, so the keyboard goes to the heading that says where things stand.
+  // On plain arrival nothing takes it, and another plan's screen is an arrival.
   const heading = useRef<HTMLHeadingElement | null>(null);
+  const panel = useRef<HTMLElement | null>(null);
+  // As the screen goes, before its elements leave the page: was the keyboard on it?
+  useLayoutEffect(() => () => {
+    if (panel.current?.contains(document.activeElement) === true) triedAgain.current = planId;
+  }, [planId, triedAgain]);
   useEffect(() => {
     if (triedAgain.current === planId) heading.current?.focus();
     triedAgain.current = null;
@@ -977,7 +990,7 @@ function PlanLoadFailure({ planId, triedAgain }: {
   return (
     <div className="vv-route-state">
       <ArrivalCurtainLift />
-      <section className="vv-state-panel" role="alert">
+      <section ref={panel} className="vv-state-panel" role="alert">
         <h1 ref={heading} tabIndex={-1}>{wasOpen ? "This plan would not load again" : "This plan would not open"}</h1>
         <p>{planLoadFailureWords({ online, signInKnown, signedIn, ownPlansOnly, wasOpen })}</p>
         <div className="vv-state-actions">

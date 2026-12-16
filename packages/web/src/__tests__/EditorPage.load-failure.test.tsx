@@ -722,6 +722,75 @@ describe("a plan that will not open (T-837)", () => {
     });
   });
 
+  // The store used to keep only the newest read to fail. Another plan's read failing in between then made this
+  // one pass for read: it came back as a planner on the document from before the clash, whose next save was refused
+  // as a clash with nothing to settle it, and which a sign-in would have saved as the person's own.
+  describe("a plan whose reload failed, after another plan's read has failed since", () => {
+    /** The clash, the failed reload, another plan's link whose read fails too, and Back. */
+    async function awayToAFailingLinkAndBack(): Promise<{ readonly router: Router; readonly readsOnTheWayBack: number }> {
+      const router = await clashThenFailTheReload();
+      await act(async () => { await router.navigate("/plan/plan-1"); });
+      await wouldNotOpen();
+      expect(useEditorStore.getState().configId).toBe("plan-open");
+      const reads = configApi.getPublicConfig.mock.calls.length;
+      await act(async () => { await router.navigate(-1); });
+      await settle();
+      return { router, readsOnTheWayBack: configApi.getPublicConfig.mock.calls.length - reads };
+    }
+
+    it("shows its screen again on coming back to it, and reads nothing", async () => {
+      const { router, readsOnTheWayBack } = await awayToAFailingLinkAndBack();
+      expect(address(router)).toBe("/plan/plan-open");
+      await wouldNotLoadAgain();
+      expect(readsOnTheWayBack).toBe(0);
+    });
+
+    it("offers no planner on the document from before the clash, so nothing of it can be changed or saved from there", async () => {
+      await awayToAFailingLinkAndBack();
+      await wouldNotLoadAgain();
+      expect(screen.queryByTestId("planner-3d-shell")).toBeNull();
+      expect(useEditorStore.getState()).toMatchObject({ configId: "plan-open", isDirty: false, failedReload: { configId: "plan-open", signedIn: false } });
+    });
+
+    it("is read again by Try again, and opens as a planner once that read comes back", async () => {
+      await awayToAFailingLinkAndBack();
+      await wouldNotLoadAgain();
+      configApi.getPublicConfig.mockResolvedValue(plan("plan-open"));
+
+      press("Try again");
+
+      await plannerOpenOn("plan-open");
+      expect(useEditorStore.getState().failedReload).toBeNull();
+    });
+  });
+
+  describe("the screen taken away from elsewhere while the keyboard is on it", () => {
+    it("gives its heading the keyboard when a sign-in has the plan read again and that read fails too", async () => {
+      await openThenFailTheReload();
+      const tryAgain = screen.getByRole("button", { name: "Try again" });
+      tryAgain.focus();
+      expect(document.activeElement).toBe(tryAgain);
+      configApi.getConfig.mockRejectedValue(NO_CONNECTION);
+
+      act(() => { useAuthStore.getState().setUser(client); });
+
+      await waitFor(() => { expect(configApi.getConfig).toHaveBeenCalled(); });
+      await wouldNotLoadAgain();
+      expect(document.activeElement).toBe(screen.getByRole("heading", { name: "This plan would not load again" }));
+    });
+
+    it("takes the keyboard from nowhere when it was not on the screen", async () => {
+      await openThenFailTheReload();
+      configApi.getConfig.mockRejectedValue(NO_CONNECTION);
+
+      act(() => { useAuthStore.getState().setUser(client); });
+
+      await waitFor(() => { expect(configApi.getConfig).toHaveBeenCalled(); });
+      await wouldNotLoadAgain();
+      expect(document.activeElement).toBe(document.body);
+    });
+  });
+
   describe("another layout still open under the link that failed", () => {
     it("tries the plan the address names, not the layout still open", async () => {
       const router = await openThenFailAnotherPlansLink();
