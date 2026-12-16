@@ -1,6 +1,0 @@
-src/__tests__/gangway-review-room.test.tsx
-src/lib/__tests__/gangway-review-record.test.ts
-src/hooks/__tests__/planner-room-floor.test.tsx
-src/__tests__/editor-bridge.test.ts
-src/stores/__tests__/editor-store-history.test.ts
-src/__tests__/timeline-preview-action-isolation.test.tsx

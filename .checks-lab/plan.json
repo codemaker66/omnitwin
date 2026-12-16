@@ -1,46 +1,19 @@
 {
  "parts": {
   "1": {
-   "steps": []
+   "steps": [
+    {
+     "name": "inventory",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/web exec playwright test --list --update-snapshots=none --reporter=json > \"$LAB_OUT/inventory.json\" && sha256sum \"$LAB_OUT/inventory.json\" && wc -c \"$LAB_OUT/inventory.json\""
+    }
+   ]
   },
   "2": {
    "steps": []
   },
   "3": {
-   "steps": [
-    {
-     "name": "browser",
-     "run": "bash .checks-lab/install-browser.sh"
-    },
-    {
-     "name": "spec-after",
-     "dir": "packages/web",
-     "run": "CI=1 pnpm exec playwright test e2e/planner-submit.spec.ts --repeat-each=3 --retries=0 --reporter=list && echo passed; status=$?; cp -r test-results \"$LAB_OUT/spec-after\" 2>/dev/null; exit $status"
-    },
-    {
-     "name": "spec-busy",
-     "dir": "packages/web",
-     "run": "yes > /dev/null & A=$!; yes > /dev/null & B=$!; yes > /dev/null & C=$!; { CI=1 pnpm exec playwright test e2e/planner-submit.spec.ts --repeat-each=2 --retries=0 --reporter=list && echo passed; status=$?; cp -r test-results \"$LAB_OUT/spec-busy\" 2>/dev/null; }; kill $A $B $C; exit $status"
-    },
-    {
-     "name": "spec-red",
-     "dir": "packages/web",
-     "old": {
-      "commit": "b1c79373d33c9d2d4837a3922c19db384a174aaa",
-      "paths": [
-       "packages/web/src/components/editor/SubmitForReviewPanel.tsx",
-       "packages/web/src/lib/gangway-review-record.ts"
-      ]
-     },
-     "run": "CI=1 pnpm exec playwright test e2e/planner-submit.spec.ts -g \"could not be loaded\" --retries=0 --reporter=line && echo passed; status=$?; cp -r test-results \"$LAB_OUT/spec-red\" 2>/dev/null; exit $status",
-     "expect": "fail"
-    },
-    {
-     "name": "shard",
-     "dir": ".",
-     "run": "for k in 1 2 3 4 5 6 7 8; do echo \"shard $k holds $(E2E_CAPTURE_CACHE_DIR=/tmp/venviewer-e2e-captures-v1 PWTEST_SHARD_WEIGHTS=117:20:37:67:31:49:97:27 pnpm --filter @omnitwin/web exec playwright test --list --test-list-invert=../../.github/gpu/gpu-tests.txt --update-snapshots=none --shard=$k/8 --reporter=line 2>/dev/null | grep -c planner-submit) of the file's cases\"; done && E2E_CAPTURE_CACHE_DIR=/tmp/venviewer-e2e-captures-v1 PWTEST_SHARD_WEIGHTS=117:20:37:67:31:49:97:27 pnpm --filter @omnitwin/web e2e:stage-captures && E2E_CAPTURE_CACHE_DIR=/tmp/venviewer-e2e-captures-v1 PWTEST_SHARD_WEIGHTS=117:20:37:67:31:49:97:27 E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm --filter @omnitwin/web e2e --test-list-invert=../../.github/gpu/gpu-tests.txt --update-snapshots=none --shard=6/8; status=$?; cp -r packages/web/test-results \"$LAB_OUT/shard\" 2>/dev/null; exit $status"
-    }
-   ]
+   "steps": []
   },
   "4": {
    "steps": []

@@ -1,2 +1,0 @@
-src/__tests__/gangway-review-room.test.tsx
-src/lib/__tests__/gangway-review-record.test.ts

@@ -1,2 +1,0 @@
-src/__tests__/editor-bridge.test.ts
-src/stores/__tests__/editor-store-history.test.ts
