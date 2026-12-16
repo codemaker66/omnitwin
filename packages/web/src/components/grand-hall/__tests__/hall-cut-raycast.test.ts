@@ -157,7 +157,7 @@ describe("the raycast each of the hall's meshes takes (GrandHallModel)", () => {
   if (frame === undefined) throw new Error("No window wall");
   const y = slot.clearFrom + 0.05;
   const [x, , z] = wallPoint(frame, (slot.u0 + slot.u1) / 2, y, -(BAY_FRONT + slot.glass) / 2);
-  const cleared = [NONE, NONE, NONE, NONE, NONE];
+  const cleared: number[] = [NONE, NONE, NONE, NONE, NONE];
   cleared[slot.wall] = Math.min(slot.head - 0.01, y + 0.5);
   const whole = [NONE, NONE, NONE, NONE, NONE];
 
