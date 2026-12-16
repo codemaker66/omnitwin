@@ -21,15 +21,23 @@ export { anonymousPlannerDraftKey, signedInPlannerDraftKey };
 // past can be restored as unsaved work that meets the conflict honestly
 // rather than overwriting the newer copy or being thrown away.
 //
-// Tabs share the key. Each draft names the page that wrote it
-// (planner-page-lock.ts), so a page with nothing unsaved never removes another
-// page's work, and a second tab can tell another open tab's in-progress work
-// from work a closed tab left behind. Expiry and sign-out housekeeping live in
+// Each draft names the page that wrote it (planner-page-lock.ts). A page never
+// writes over another page's work: it keeps its copy under the layout's key
+// when that key is free, its own already, or holds a copy this page brought
+// back and carries; otherwise under a key of its own, the layout's key and its
+// page id (`<key>:<page>`). Pages from before this kept everything under the
+// layout's key alone, and still read it, so the first page with unsaved work
+// keeps its copy where they look. A page with nothing unsaved removes only its
+// own copy and those it carries, and a second tab can tell another open tab's
+// in-progress work from work a closed tab left behind. Bringing several copies
+// back together is kept-copies.ts; expiry and sign-out housekeeping live in
 // planner-draft-storage.ts.
 // ---------------------------------------------------------------------------
 
 const DRAFT_VERSION = 1;
 const MAX_DRAFT_OBJECTS = 1_000;
+/** More copies than one person could have left of one layout. */
+const MAX_CARRIED_COPIES = 100;
 
 const EditorObjectDraftSchema = z.object({
   id: z.string().min(1),
@@ -55,6 +63,13 @@ const EditorObjectDraftSchema = z.object({
   notes: z.string(),
   // The server's mark that the piece holds a note this browser is not shown.
   noteHeld: z.boolean().optional(),
+});
+
+/** A copy another copy holds the work of: the page that wrote it, when, and the highest numbered local id in it. */
+const CarriedCopySchema = z.object({
+  page: z.string().min(1).max(100).nullable(),
+  at: z.number().int().nonnegative(),
+  through: z.number().int().nonnegative(),
 });
 
 /** The server document a draft was edited from, as what the draft changed. */
@@ -84,10 +99,48 @@ const AnonymousPlannerDraftSchema = z.object({
    *  draft from before drafts said so, which counts as "had not". */
   notesIncluded: z.boolean().optional(),
   objects: z.array(EditorObjectDraftSchema).max(MAX_DRAFT_OBJECTS),
+  /** Each piece not yet answered and the identity it was sent under (lib/unheard-save), so
+   *  that after a reload it goes again under the same one. Absent on older drafts. */
+  identities: z.array(z.tuple([z.string().min(1), z.uuid()])).max(MAX_DRAFT_OBJECTS).optional(),
+  /** The copies of other pages whose work this one holds: they were brought back into its page. Pages from before
+   *  this neither write nor read it. Absent for none. */
+  carries: z.array(CarriedCopySchema).max(MAX_CARRIED_COPIES).optional(),
 });
 
 export type AnonymousPlannerDraft = z.infer<typeof AnonymousPlannerDraftSchema>;
 type DraftObject = AnonymousPlannerDraft["objects"][number];
+
+/** A copy of a layout's unsaved work on this device, and the key it is under. */
+export interface KeptCopy {
+  readonly key: string;
+  readonly draft: AnonymousPlannerDraft;
+}
+
+/** A copy this page brought back and holds the work of: where it is, and its mark (who wrote it, when). */
+export interface CarriedCopy {
+  readonly key: string;
+  readonly page: string | null;
+  readonly at: number;
+  /** Its highest numbered local id: a piece numbered up to it, in two copies that both carry this one, is one piece. */
+  readonly through: number;
+}
+
+const NUMBERED_LOCAL_ID = /^local-(\d+)$/u;
+
+/** The highest `local-<n>` among these pieces; 0 for none. */
+export function highestNumberedLocalId(objects: readonly { readonly id: string }[]): number {
+  let highest = 0;
+  for (const object of objects) {
+    const match = NUMBERED_LOCAL_ID.exec(object.id);
+    if (match?.[1] !== undefined) highest = Math.max(highest, Number(match[1]));
+  }
+  return highest;
+}
+
+/** This copy, as a page that brought it back carries it. */
+export function carriedCopyOf(copy: KeptCopy): CarriedCopy {
+  return { key: copy.key, page: copy.draft.writerPageId ?? null, at: copy.draft.updatedAtMs, through: highestNumberedLocalId(copy.draft.objects) };
+}
 
 export interface PersistAnonymousPlannerDraftInput {
   readonly configId: string | null;
@@ -106,6 +159,11 @@ export interface PersistAnonymousPlannerDraftInput {
   readonly writerPageId?: string;
   /** The open plan was read with its notes (the editor's notesIncluded). */
   readonly notesIncluded?: boolean;
+  /** The identity each piece not yet answered was sent under, by its local id. */
+  readonly identities?: ReadonlyMap<string, string>;
+  /** Copies of other pages this page brought back and holds the work of (kept-copies.ts). The copy written says so,
+   *  and they go once it is written, or once the work is saved; never while this page's own work is not kept. */
+  readonly carries?: readonly CarriedCopy[];
 }
 
 export interface ReadPlannerDraftExpectation {
@@ -146,29 +204,94 @@ function removeKey(key: string): void {
   }
 }
 
-/** The page that wrote the draft under this key; undefined when none says. */
-function storedWriter(storage: Storage, key: string): string | undefined {
+/** Who wrote the copy under a key, and when; null when nothing is there. A value that cannot be read says neither. */
+interface CopyMark {
+  readonly page: string | undefined;
+  readonly at: number | undefined;
+}
+
+/** The mark of a stored value. */
+function markIn(raw: string): CopyMark {
   try {
-    const raw = storage.getItem(key);
-    if (raw === null) return undefined;
     const parsed: unknown = JSON.parse(raw);
-    if (typeof parsed !== "object" || parsed === null) return undefined;
-    const writer: unknown = Reflect.get(parsed, "writerPageId");
-    return typeof writer === "string" ? writer : undefined;
+    if (typeof parsed !== "object" || parsed === null) return { page: undefined, at: undefined };
+    const page: unknown = Reflect.get(parsed, "writerPageId");
+    const at: unknown = Reflect.get(parsed, "updatedAtMs");
+    return { page: typeof page === "string" ? page : undefined, at: typeof at === "number" ? at : undefined };
   } catch {
-    return undefined;
+    return { page: undefined, at: undefined };
   }
 }
 
-/** Remove this page's own copy; another page's in-progress work is left alone. */
+function storedMark(storage: Storage, key: string): CopyMark | null {
+  let raw: string | null;
+  try {
+    raw = storage.getItem(key);
+  } catch {
+    return { page: undefined, at: undefined };
+  }
+  return raw === null ? null : markIn(raw);
+}
+
+/** The page a stored value names as its writer (a storage event's new value); undefined when it names none. */
+export function plannerDraftWriterIn(raw: string): string | undefined {
+  return markIn(raw).page;
+}
+
+function hasKey(storage: Storage, key: string): boolean {
+  try {
+    return storage.getItem(key) !== null;
+  } catch {
+    return false;
+  }
+}
+
+/** The key a page keeps its own copy under when the layout's key holds another page's work. */
+function pageKey(layoutKey: string, pageId: string): string {
+  return `${layoutKey}:${pageId}`;
+}
+
+/** Every key under this prefix, read before any is removed. */
+function keysUnder(storage: Storage, prefix: string): string[] {
+  const keys: string[] = [];
+  try {
+    for (let index = 0; index < storage.length; index += 1) {
+      const key = storage.key(index);
+      if (key !== null && key.startsWith(prefix)) keys.push(key);
+    }
+  } catch {
+    return [];
+  }
+  return keys;
+}
+
+/** Remove the copy under the layout's key if it is this page's; another page's in-progress work is left alone. */
 function removeUnlessAnotherPages(key: string, writerPageId: string | undefined): void {
   if (writerPageId !== undefined) {
     const storage = storageAvailable();
     if (storage === null) return;
-    const writer = storedWriter(storage, key);
+    const writer = storedMark(storage, key)?.page;
     if (writer !== undefined && writer !== writerPageId) return;
   }
   removeKey(key);
+}
+
+/** Remove this page's own copies of a layout: under the layout's key if it is this page's, and under its own key. */
+function removeOwnCopies(layoutKey: string, writerPageId: string | undefined): void {
+  removeUnlessAnotherPages(layoutKey, writerPageId);
+  if (writerPageId !== undefined) removeKey(pageKey(layoutKey, writerPageId));
+}
+
+/** Remove each carried copy still as it was carried (a key since written again holds other work); never `written`. */
+function removeCarried(carried: readonly CarriedCopy[], written: string | null): void {
+  const storage = storageAvailable();
+  if (storage === null) return;
+  for (const copy of carried) {
+    if (copy.key === written) continue;
+    const mark = storedMark(storage, copy.key);
+    if (mark === null || (mark.page ?? null) !== copy.page || mark.at !== copy.at) continue;
+    removeKey(copy.key);
+  }
 }
 
 /** Forget every copy of this layout's unsaved work on this device: the
@@ -178,9 +301,51 @@ export function discardPlannerDraft(configId: string, ownerUserId: string | null
   removeKey(anonymousPlannerDraftKey(configId));
 }
 
+/**
+ * Forget the work one page gave up (the person chose the server's version):
+ * its own copies, the person's and a guest's, and the copies it carried, whose
+ * work was on its screen. Other pages' copies stay.
+ */
+export function discardPageCopies(configId: string, ownerUserId: string | null, writerPageId: string, carried: readonly CarriedCopy[]): void {
+  if (ownerUserId !== null) removeOwnCopies(signedInPlannerDraftKey(ownerUserId, configId), writerPageId);
+  removeOwnCopies(anonymousPlannerDraftKey(configId), writerPageId);
+  removeCarried(carried, null);
+}
+
 /** Forget the one copy this draft was read from (the server already holds it). */
 export function forgetPlannerDraft(draft: AnonymousPlannerDraft): void {
   removeKey(draftKey(draft.configId, draft.ownerUserId ?? null));
+}
+
+/** Forget these copies (the server already holds their work, or they change nothing), each only if still as read. */
+export function forgetKeptCopies(copies: readonly KeptCopy[]): void {
+  removeCarried(copies.map(carriedCopyOf), null);
+}
+
+/** Where this page's copy of a layout is: the layout's key, its own key, or nowhere (null). */
+export function plannerDraftCopyKey(configId: string, ownerUserId: string | null, writerPageId: string): string | null {
+  const storage = storageAvailable();
+  if (storage === null) return null;
+  const layoutKey = draftKey(configId, ownerUserId);
+  if (storedMark(storage, layoutKey)?.page === writerPageId) return layoutKey;
+  const own = pageKey(layoutKey, writerPageId);
+  return hasKey(storage, own) ? own : null;
+}
+
+/**
+ * The key this page keeps its copy under (see the header): the layout's key
+ * when it is this page's already; its own key once it has one; the layout's
+ * key when nothing is there, or a copy this page carries; else its own. No
+ * other page's work is ever written over.
+ */
+function keyToKeep(storage: Storage, layoutKey: string, writerPageId: string, carried: readonly CarriedCopy[]): string {
+  const own = pageKey(layoutKey, writerPageId);
+  const holder = storedMark(storage, layoutKey);
+  if (holder?.page === writerPageId) return layoutKey;
+  if (hasKey(storage, own)) return own;
+  if (holder === null) return layoutKey;
+  const heldHere = carried.some((copy) => copy.key === layoutKey && copy.page === (holder.page ?? null) && copy.at === holder.at);
+  return heldHere ? layoutKey : own;
 }
 
 function baseDelta(
@@ -209,10 +374,11 @@ export function persistAnonymousPlannerDraft(
   if (input.configId === null) return false;
   const owner = input.ownerUserId ?? null;
   const writer = input.writerPageId;
+  const carried = input.carries ?? [];
   // A guest copy is obsolete once the layout is claimed, or once a signed-in
   // person's own copy (which restored it) carries the work: left behind, it
   // would come back later as an old draft meeting a conflict of its own.
-  if (!input.isPublicPreview || owner !== null) removeUnlessAnotherPages(anonymousPlannerDraftKey(input.configId), writer);
+  if (!input.isPublicPreview || owner !== null) removeOwnCopies(anonymousPlannerDraftKey(input.configId), writer);
   // Private work with no signed-in owner has no key it could safely live under.
   if (owner === null && !input.isPublicPreview) return false;
   const key = draftKey(input.configId, owner);
@@ -220,7 +386,10 @@ export function persistAnonymousPlannerDraft(
   if (!input.isDirty || input.objects.length > MAX_DRAFT_OBJECTS) {
     // Over the cap an older copy would restore less than the person has:
     // drop it rather than offer it later as their work.
-    removeUnlessAnotherPages(key, writer);
+    removeOwnCopies(key, writer);
+    // Saved, the work of the copies brought back is on the server. Over the
+    // cap it is in this page alone: those copies stay.
+    if (!input.isDirty) removeCarried(carried, null);
     return false;
   }
 
@@ -228,8 +397,15 @@ export function persistAnonymousPlannerDraft(
 
   const storage = storageAvailable();
   if (storage === null) return false;
+  const target = writer === undefined ? key : keyToKeep(storage, key, writer, carried);
+  const carries = carried.filter((copy) => copy.page !== writer).map(({ page, at, through }) => ({ page, at, through }));
 
   const base = input.baseObjects === undefined ? undefined : baseDelta(input.baseObjects, input.objects);
+  const sentUnder = input.identities ?? new Map<string, string>();
+  const identities = input.objects.flatMap((object): [string, string][] => {
+    const identity = sentUnder.get(object.id);
+    return identity === undefined ? [] : [[object.id, identity]];
+  });
   const draft: AnonymousPlannerDraft = {
     version: DRAFT_VERSION,
     configId: input.configId,
@@ -243,16 +419,41 @@ export function persistAnonymousPlannerDraft(
     ...(base === undefined ? {} : { base }),
     ...(input.notesIncluded === true ? { notesIncluded: true } : {}),
     objects: [...input.objects],
+    ...(identities.length === 0 ? {} : { identities }),
+    ...(carries.length === 0 ? {} : { carries: carries.slice(-MAX_CARRIED_COPIES) }),
   };
 
   try {
-    storage.setItem(key, JSON.stringify(draft));
-    return true;
+    storage.setItem(target, JSON.stringify(draft));
   } catch {
     // Quota/private-mode failures leave the live editor untouched, and the
-    // work is honestly not kept on this device.
+    // work is honestly not kept on this device. Nothing else was written or
+    // removed: every other copy, a carried one included, is as it was.
     return false;
   }
+  // Kept under the layout's key, an older copy under this page's own key goes.
+  if (writer !== undefined && target === key) removeKey(pageKey(key, writer));
+  // The copies brought back are held in this one now.
+  removeCarried(carried, target);
+  return true;
+}
+
+/**
+ * Every copy of this layout's unsaved work on this device for this person (or
+ * for a guest): under the layout's key and under each page's own key. One that
+ * cannot be read, names another layout or person, has expired, or is from
+ * another revision without its base goes, as readAnonymousPlannerDraft's.
+ */
+export function readPlannerDraftCopies(configId: string, expected: ReadPlannerDraftExpectation): KeptCopy[] {
+  const storage = storageAvailable();
+  if (storage === null) return [];
+  const layoutKey = draftKey(configId, expected.ownerUserId ?? null);
+  const copies: KeptCopy[] = [];
+  for (const key of [layoutKey, ...keysUnder(storage, `${layoutKey}:`)]) {
+    const draft = readDraftAt(storage, key, configId, expected);
+    if (draft !== null) copies.push({ key, draft });
+  }
+  return copies;
 }
 
 /**
@@ -267,9 +468,17 @@ export function readAnonymousPlannerDraft(
 ): AnonymousPlannerDraft | null {
   const storage = storageAvailable();
   if (storage === null) return null;
+  return readDraftAt(storage, draftKey(configId, expected.ownerUserId ?? null), configId, expected);
+}
 
+/** The draft under one key, as readAnonymousPlannerDraft reads it; one that cannot be offered goes. */
+function readDraftAt(
+  storage: Storage,
+  key: string,
+  configId: string,
+  expected: ReadPlannerDraftExpectation,
+): AnonymousPlannerDraft | null {
   const owner = expected.ownerUserId ?? null;
-  const key = draftKey(configId, owner);
   let raw: string | null;
   try {
     raw = storage.getItem(key);
