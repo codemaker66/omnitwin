@@ -154,6 +154,8 @@ export class FakeApi {
   /** The next N reads of a layout fail with failReadStatus (a plan that will not open, T-837). */
   failReads = 0;
   failReadStatus = 503;
+  /** A save's piece whose row is gone is dropped, as the real API's full sync drops it; off, it is taken as a new one. */
+  strictIds = false;
   startedAt = Date.now();
 
   mint(prefix) { const id = `${prefix}-${String(this.nextId).padStart(4, "0")}`; this.nextId += 1; return id; }
@@ -194,7 +196,7 @@ export class FakeApi {
       scale: fixed(object.scale, 3), sortOrder: object.sortOrder, metadata: object.metadata ?? null,
     });
     const updates = body.objects.filter((object) => typeof object.id === "string" && kept.has(object.id));
-    const inserts = body.objects.filter((object) => typeof object.id !== "string" || !kept.has(object.id));
+    const inserts = body.objects.filter((object) => typeof object.id !== "string" || (!this.strictIds && !kept.has(object.id)));
     layout.objects = [...updates.map((object) => row(object, object.id)), ...inserts.map((object) => row(object, this.mint("row")))];
     layout.revision += 1;
     layout.updatedAt = new Date().toISOString();

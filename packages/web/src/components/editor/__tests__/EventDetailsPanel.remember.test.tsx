@@ -361,6 +361,24 @@ describe("closing the sheet over the allergy note", () => {
     expect(patchMock.mock.calls[0]?.[1].instructions.dietary?.otherAllergies).toBe(NOTE);
   });
 
+  it("has the browser ask nothing about a note the sheet filled in by itself, and ask once the client has changed something", async () => {
+    getConfigMock.mockResolvedValue(layout({ instructions: false }));
+    listMock.mockResolvedValue([remembered()]);
+    render(<EventDetailsPanel open onClose={() => undefined} />);
+    const note = await screen.findByDisplayValue(NOTE);
+    const browserAsks = (): boolean => {
+      const leaving = new Event("beforeunload", { cancelable: true });
+      window.dispatchEvent(leaving);
+      return leaving.defaultPrevented;
+    };
+    // Opened again after a reload, it is filled in again.
+    expect(browserAsks()).toBe(false);
+
+    fireEvent.change(note, { target: { value: `${NOTE} One: nuts.` } });
+
+    expect(browserAsks()).toBe(true);
+  });
+
   it("closes once saved, and never asks again, when the words typed and ticked are the ones already remembered from this layout", async () => {
     getConfigMock.mockResolvedValue(layout({ dietaryNote: "One guest: nuts." }));
     listMock.mockResolvedValue([remembered({ sourceLayout: { id: "cfg-now", name: "This year" } })]);

@@ -7,9 +7,11 @@
      "tests": "closing.txt",
      "workers": 4,
      "old": {
-      "commit": "0ce5c2c921c8d9b8c66f0bfffdbd529efa0a6168",
+      "commit": "dd8a45d29d75529c151a574da3b6d8392b4e481e",
       "paths": [
-       "packages/web/src/components/editor/EventDetailsPanel.tsx"
+       "packages/web/src/components/editor/EventDetailsPanel.tsx",
+       "packages/web/src/api/client.ts",
+       "packages/web/src/api/configurations.ts"
       ]
      },
      "expect": "fail"
@@ -22,7 +24,7 @@
     {
      "name": "eslint",
      "dir": "packages/web",
-     "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/components/editor/EventDetailsPanel.tsx src/components/editor/EventDetailsCloseQuestion.tsx src/components/editor/__tests__/EventDetailsPanel.closing.test.tsx src/components/editor/__tests__/EventDetailsPanel.action-log.test.tsx src/components/editor/__tests__/EventDetailsPanel.remember.test.tsx"
+     "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/components/editor/EventDetailsPanel.tsx src/components/editor/EventDetailsCloseQuestion.tsx src/api/client.ts src/api/configurations.ts src/components/editor/__tests__/EventDetailsPanel.closing.test.tsx src/components/editor/__tests__/EventDetailsPanel.action-log.test.tsx src/components/editor/__tests__/EventDetailsPanel.remember.test.tsx"
     },
     {
      "name": "web-typecheck",
@@ -38,7 +40,32 @@
      "tests": "wide.txt",
      "workers": 4
     }
-   ]
+   ],
+   "faults": {
+    "against": "closing.txt",
+    "workers": 4,
+    "names": [
+     "typing-does-not-answer",
+     "keyboard-left-where-it-was",
+     "keyboard-taken-from-the-words",
+     "keyboard-not-given-back",
+     "keyboard-lost-with-the-old-close",
+     "asked-again-does-nothing",
+     "save-and-close-only-saves",
+     "save-and-close-does-not-save",
+     "discard-does-not-close",
+     "keep-editing-closes",
+     "save-offered-when-it-cannot-be",
+     "refusal-said-at-the-top",
+     "page-goes-without-a-question",
+     "page-asks-once-the-sheet-is-closed",
+     "page-asks-with-nothing-unsaved",
+     "page-asks-about-a-filled-in-note",
+     "page-never-asks-on-a-filled-in-sheet",
+     "saving-does-not-come-first",
+     "asks-to-save-what-cannot-be"
+    ]
+   }
   },
   "3": {
    "faults": {
@@ -48,25 +75,22 @@
      "close-button-closes-at-once",
      "cross-closes-at-once",
      "escape-closes-at-once",
+     "escape-asks-again-for-ever",
+     "escape-heard-under-a-preview",
      "asks-with-nothing-unsaved",
      "contact-without-a-name-not-counted",
      "empty-contact-counted-as-work",
      "remember-box-not-counted",
      "remember-box-counted-with-nothing-to-write",
      "close-does-not-wait-for-the-save",
-     "second-close-goes-on-waiting",
+     "second-close-does-not-wait",
      "refused-save-closes-anyway",
      "words-typed-meanwhile-closed-over",
      "waiting-is-not-said",
-     "save-and-close-only-saves",
-     "save-and-close-does-not-save",
-     "discard-does-not-close",
-     "keep-editing-closes",
-     "save-offered-when-it-cannot-be",
-     "page-goes-without-a-question",
-     "page-asks-with-nothing-unsaved",
-     "escape-on-the-question-discards",
-     "keyboard-not-on-saving"
+     "waits-for-ever",
+     "given-up-on-but-not-called-off",
+     "older-read-taken-for-an-edit",
+     "question-left-for-another-layout"
     ]
    }
   },
@@ -83,9 +107,11 @@
     {
      "name": "journey-before",
      "old": {
-      "commit": "0ce5c2c921c8d9b8c66f0bfffdbd529efa0a6168",
+      "commit": "dd8a45d29d75529c151a574da3b6d8392b4e481e",
       "paths": [
-       "packages/web/src/components/editor/EventDetailsPanel.tsx"
+       "packages/web/src/components/editor/EventDetailsPanel.tsx",
+       "packages/web/src/api/client.ts",
+       "packages/web/src/api/configurations.ts"
       ]
      },
      "run": "bash .checks-lab/with-dev-server.sh before 'QOL_SOFTWARE=1 node .checks-lab/event-details.mjs --base http://127.0.0.1:5199 --device lap-1366 --label before-lap-1366 --out \"$LAB_OUT/event-details\"'"

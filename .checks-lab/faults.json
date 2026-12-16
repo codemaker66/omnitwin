@@ -1,8 +1,8 @@
 {
  "close-button-closes-at-once": {
   "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
-  "from": "<button type=\"button\" onClick={requestClose} style={secondaryBtnStyle}>Close</button>",
-  "to": "<button type=\"button\" onClick={onClose} style={secondaryBtnStyle}>Close</button>"
+  "from": "                  ref={closeButtonRef}\n                  type=\"button\"\n                  onClick={requestClose}",
+  "to": "                  ref={closeButtonRef}\n                  type=\"button\"\n                  onClick={onClose}"
  },
  "cross-closes-at-once": {
   "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
@@ -11,13 +11,23 @@
  },
  "escape-closes-at-once": {
   "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
-  "from": "useEscapeToClose(requestClose, open && !timelinePreviewActive);",
-  "to": "useEscapeToClose(onClose, open && !timelinePreviewActive);"
+  "from": "    if (closing === \"asking\") setClosing(null);\n    else requestClose();",
+  "to": "    if (closing === \"asking\") setClosing(null);\n    else onClose();"
+ },
+ "escape-asks-again-for-ever": {
+  "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
+  "from": "    if (closing === \"asking\") setClosing(null);\n    else requestClose();",
+  "to": "    requestClose();"
+ },
+ "escape-heard-under-a-preview": {
+  "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
+  "from": "  }, open && !timelinePreviewActive);",
+  "to": "  }, open);"
  },
  "asks-with-nothing-unsaved": {
   "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
-  "from": "    } else if (!saving && unsaved) {",
-  "to": "    } else if (!saving && state !== null) {"
+  "from": "    else if (unsaved) setClosing(\"asking\");\n    else onClose();",
+  "to": "    else if (state !== null) setClosing(\"asking\");\n    else onClose();"
  },
  "contact-without-a-name-not-counted": {
   "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
@@ -41,72 +51,142 @@
  },
  "close-does-not-wait-for-the-save": {
   "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
-  "from": "    if (saving && !closeAfterSave) {\n      setCloseAfterSave(true);",
-  "to": "    if (saving && !closeAfterSave) {\n      onClose();"
+  "from": "    else if (saving) setClosing(\"saving\");\n",
+  "to": "    else if (saving) onClose();\n"
  },
- "second-close-goes-on-waiting": {
+ "second-close-does-not-wait": {
   "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
-  "from": "    if (saving && !closeAfterSave) {",
-  "to": "    if (saving) {"
+  "from": "    else if (saving) setClosing(\"saving\");\n",
+  "to": "    else if (saving && closing === null) setClosing(\"saving\");\n    else if (saving) onClose();\n"
  },
  "refused-save-closes-anyway": {
   "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
-  "from": "    if (error !== null) return;\n    if (unsaved) setAskingToClose(true);",
-  "to": "    if (unsaved && error === null) setAskingToClose(true);"
+  "from": "    if (error === null && !unsaved) onClose();",
+  "to": "    if (!unsaved || error !== null) onClose();"
  },
  "words-typed-meanwhile-closed-over": {
   "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
-  "from": "    if (unsaved) setAskingToClose(true);\n    else onClose();\n  }, [closeAfterSave",
-  "to": "    onClose();\n  }, [closeAfterSave"
+  "from": "    if (error === null && !unsaved) onClose();",
+  "to": "    if (error === null) onClose();"
  },
  "waiting-is-not-said": {
   "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
-  "from": "{closeAfterSave ? CLOSES_WHEN_SAVED : \"\"}",
+  "from": "{closing === \"saving\" ? \"Closing once this is saved.\" : \"\"}",
   "to": "{\"\"}"
+ },
+ "waits-for-ever": {
+  "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
+  "from": "        limit.abort();\n        reject(new Error(NO_ANSWER));",
+  "to": "        void reject;"
+ },
+ "given-up-on-but-not-called-off": {
+  "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
+  "from": "        limit.abort();\n        reject(new Error(NO_ANSWER));",
+  "to": "        reject(new Error(NO_ANSWER));"
+ },
+ "older-read-taken-for-an-edit": {
+  "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
+  "from": "          if (serverStateRef.current === before) serverStateRef.current = payload;",
+  "to": "          serverStateRef.current = payload;"
+ },
+ "question-left-for-another-layout": {
+  "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
+  "from": "    setClosing(null);\n    setFilledIn(null);\n    setMemory(MEMORY_OFF);",
+  "to": "    setFilledIn(null);\n    setMemory(MEMORY_OFF);"
+ },
+ "typing-does-not-answer": {
+  "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
+  "from": "  useEffect(() => { setClosing((now) => (now === \"asking\" ? null : now)); }, [state, memory]);\n",
+  "to": ""
+ },
+ "keyboard-left-where-it-was": {
+  "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
+  "from": "    firstAnswerRef.current?.focus();\n    return () => {",
+  "to": "    return () => {"
+ },
+ "keyboard-taken-from-the-words": {
+  "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
+  "from": "      if (at !== null && at !== document.body) return;\n",
+  "to": ""
+ },
+ "keyboard-not-given-back": {
+  "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
+  "from": "      if (from instanceof HTMLElement && from !== document.body && from.isConnected) from.focus();\n      else closeButtonRef.current?.focus();",
+  "to": "      void from;"
+ },
+ "keyboard-lost-with-the-old-close": {
+  "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
+  "from": "from !== document.body && from.isConnected) from.focus();",
+  "to": "from.isConnected) from.focus();"
+ },
+ "asked-again-does-nothing": {
+  "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
+  "from": "    if (closing === \"asking\") firstAnswerRef.current?.focus();\n    else if (saving)",
+  "to": "    if (closing === \"asking\") return;\n    if (saving)"
  },
  "save-and-close-only-saves": {
   "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
-  "from": "setAskingToClose(false); setCloseAfterSave(true); void handleSave();",
-  "to": "setAskingToClose(false); void handleSave();"
+  "from": "onSave={() => { setClosing(\"saving\"); void handleSave(); }}",
+  "to": "onSave={() => { setClosing(null); void handleSave(); }}"
  },
  "save-and-close-does-not-save": {
   "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
-  "from": "setAskingToClose(false); setCloseAfterSave(true); void handleSave();",
-  "to": "setAskingToClose(false); onClose();"
+  "from": "onSave={() => { setClosing(\"saving\"); void handleSave(); }}",
+  "to": "onSave={() => { setClosing(null); onClose(); }}"
  },
  "discard-does-not-close": {
   "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
-  "from": "onDiscard={() => { setAskingToClose(false); onClose(); }}",
-  "to": "onDiscard={() => { setAskingToClose(false); }}"
+  "from": "onDiscard={() => { setClosing(null); onClose(); }}",
+  "to": "onDiscard={() => { setClosing(null); }}"
  },
  "keep-editing-closes": {
   "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
-  "from": "onKeep={() => { setAskingToClose(false); }}",
-  "to": "onKeep={() => { setAskingToClose(false); onClose(); }}"
+  "from": "onKeep={() => { setClosing(null); }}",
+  "to": "onKeep={() => { setClosing(null); onClose(); }}"
  },
  "save-offered-when-it-cannot-be": {
   "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
   "from": "blockedBy={state !== null && contactHasNoName(state.dayOfContact) ? CONTACT_NEEDS_A_NAME : null}",
   "to": "blockedBy={null}"
  },
+ "refusal-said-at-the-top": {
+  "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
+  "from": "          {error !== null && (\n            <div role=\"alert\" style={{ fontSize: 12, color: \"#ef4444\", background: \"rgba(239,68,68,0.1)\", padding: 10, borderRadius: 6 }}>\n              {error}\n            </div>\n          )}\n          {closing === \"asking\" ? (",
+  "to": "          {closing === \"asking\" ? ("
+ },
  "page-goes-without-a-question": {
   "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
   "from": "=> { event.preventDefault(); };\n    window.addEventListener(\"beforeunload\", ask);",
   "to": "=> { void event; };\n    window.addEventListener(\"beforeunload\", ask);"
  },
+ "page-asks-once-the-sheet-is-closed": {
+  "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
+  "from": "    if (!open || !unsaved || onlyFilledIn) return;",
+  "to": "    if (!unsaved || onlyFilledIn) return;"
+ },
  "page-asks-with-nothing-unsaved": {
   "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
-  "from": "    if (!open || !unsaved) return;\n    const ask",
-  "to": "    if (!open) return;\n    const ask"
+  "from": "    if (!open || !unsaved || onlyFilledIn) return;",
+  "to": "    if (!open || onlyFilledIn) return;"
  },
- "escape-on-the-question-discards": {
-  "file": "packages/web/src/components/editor/EventDetailsCloseQuestion.tsx",
-  "from": "useEscapeToClose(onKeep);",
-  "to": "useEscapeToClose(onDiscard);"
+ "page-asks-about-a-filled-in-note": {
+  "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
+  "from": "    if (!open || !unsaved || onlyFilledIn) return;",
+  "to": "    if (!open || !unsaved) return;"
  },
- "keyboard-not-on-saving": {
+ "page-never-asks-on-a-filled-in-sheet": {
+  "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
+  "from": "state !== null && state === filledIn && !memoryChoiceChanged(memory, allergyNote);",
+  "to": "state !== null && filledIn !== null;"
+ },
+ "saving-does-not-come-first": {
   "file": "packages/web/src/components/editor/EventDetailsCloseQuestion.tsx",
-  "from": "          {blockedBy === null && <button type=\"button\" style={firstStyle} onClick={onSave}>Save and close</button>}\n          <button type=\"button\" style={blockedBy === null ? otherStyle : firstStyle} onClick={onKeep}>Keep editing</button>",
-  "to": "          <button type=\"button\" style={blockedBy === null ? otherStyle : firstStyle} onClick={onKeep}>Keep editing</button>\n          {blockedBy === null && <button type=\"button\" style={firstStyle} onClick={onSave}>Save and close</button>}"
+  "from": "        {canSave && <button ref={firstAnswerRef} type=\"button\" style={firstStyle} onClick={onSave}>Save and close</button>}\n        <button ref={canSave ? undefined : firstAnswerRef}",
+  "to": "        {canSave && <button type=\"button\" style={firstStyle} onClick={onSave}>Save and close</button>}\n        <button ref={firstAnswerRef}"
+ },
+ "asks-to-save-what-cannot-be": {
+  "file": "packages/web/src/components/editor/EventDetailsCloseQuestion.tsx",
+  "from": "{canSave ? \"Save before closing?\" : \"Close without saving?\"}",
+  "to": "{\"Save before closing?\"}"
  }
 }

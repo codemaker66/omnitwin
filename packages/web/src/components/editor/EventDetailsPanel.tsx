@@ -112,10 +112,14 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
   // its Try again button stay where the focus is while a retry runs.
   const [loadError, setLoadError] = useState<{ readonly configId: string; readonly reason: string } | null>(null);
   const [loadAttempt, setLoadAttempt] = useState(0);
-  // Closing over changes that are not saved asks first (T-881), and a close
-  // asked for while a save is on its way waits for that save's answer.
-  const [askingToClose, setAskingToClose] = useState(false);
-  const [closeAfterSave, setCloseAfterSave] = useState(false);
+  // Closing over changes that are not saved asks first, in the footer, and a
+  // close asked for while a save is on its way waits for its answer (T-881).
+  const [closing, setClosing] = useState<"asking" | "saving" | null>(null);
+  const closeButtonRef = useRef<HTMLButtonElement>(null);
+  const firstAnswerRef = useRef<HTMLButtonElement>(null);
+  // The draft as this sheet filled it in from the remembered allergy note;
+  // null when it filled in nothing.
+  const [filledIn, setFilledIn] = useState<EventInstructions | null>(null);
   const [savedAt, setSavedAt] = useState<Date | null>(null);
   // The blob the server held before the pending edits — set at hydration,
   // advanced after each successful save. It is the action log's inverse
@@ -134,8 +138,8 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
   useEffect(() => {
     if (!open || configId === null) return;
     // The sheet starts afresh: no question or waiting close from before.
-    setAskingToClose(false);
-    setCloseAfterSave(false);
+    setClosing(null);
+    setFilledIn(null);
     setMemory(MEMORY_OFF);
     if (isPublicPreview) {
       // Public-preview configs aren't reachable via the auth endpoints.
@@ -198,9 +202,11 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
           setState(hydrated);
         } else {
           serverStateRef.current = emptyEventInstructions();
-          setState(prefilling && remembered !== null
+          const filled = prefilling && remembered !== null
             ? { ...emptyEventInstructions(), dietary: { ...emptyDietarySummary(), otherAllergies: remembered.otherAllergies } }
-            : emptyEventInstructions());
+            : null;
+          setFilledIn(filled);
+          setState(filled ?? emptyEventInstructions());
         }
         if (memoryStatus !== "off") {
           const ticked = startsTicked(remembered, loaded?.dietary?.otherAllergies ?? "", prefilling);
@@ -234,39 +240,56 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
       || contactWaitsForName(state.dayOfContact));
 
   // Close, × and Escape. A save on its way is waited for, so its refusal is
-  // seen; but no request has a time limit, so a second press closes at once
-  // and the save goes on behind it, as any press did before T-881.
+  // seen. Asked again while the question stands, the keyboard goes back to it.
   const requestClose = (): void => {
-    if (saving && !closeAfterSave) {
-      setCloseAfterSave(true);
-    } else if (!saving && unsaved) {
-      setAskingToClose(true);
-    } else {
-      setCloseAfterSave(false);
-      onClose();
-    }
+    if (closing === "asking") firstAnswerRef.current?.focus();
+    else if (saving) setClosing("saving");
+    else if (unsaved) setClosing("asking");
+    else onClose();
   };
-  useEscapeToClose(requestClose, open && !timelinePreviewActive);
+  // Escape answers the question too: back to the words.
+  useEscapeToClose(() => {
+    if (closing === "asking") setClosing(null);
+    else requestClose();
+  }, open && !timelinePreviewActive);
 
   // The save that a close was waiting for has its answer. Refused: the sheet
   // stays, and says why. Landed: it closes, unless more was typed meanwhile,
   // which is asked about like any other change.
   useEffect(() => {
-    if (!closeAfterSave || saving) return;
-    setCloseAfterSave(false);
-    if (error !== null) return;
-    if (unsaved) setAskingToClose(true);
-    else onClose();
-  }, [closeAfterSave, saving, error, unsaved, onClose]);
+    if (closing !== "saving" || saving) return;
+    setClosing(error === null && unsaved ? "asking" : null);
+    if (error === null && !unsaved) onClose();
+  }, [closing, saving, error, unsaved, onClose]);
+
+  // Going on with the words answers the question as well.
+  useEffect(() => { setClosing((now) => (now === "asking" ? null : now)); }, [state, memory]);
+
+  // The question has the keyboard while it stands, and gives it back to where
+  // it was, unless the person has taken it somewhere else.
+  useEffect(() => {
+    if (closing !== "asking") return;
+    const from = document.activeElement;
+    firstAnswerRef.current?.focus();
+    return () => {
+      const at = document.activeElement;
+      if (at !== null && at !== document.body) return;
+      // The Close button that asked has made way for the question, and is a new one now.
+      if (from instanceof HTMLElement && from !== document.body && from.isConnected) from.focus();
+      else closeButtonRef.current?.focus();
+    };
+  }, [closing]);
 
   // A reload or a closed tab would take the typing with it, and nothing keeps
-  // it on this device: the browser asks first.
+  // it on this device: the browser asks first. A remembered note this sheet
+  // filled in by itself is filled in again, so it is not asked about.
+  const onlyFilledIn = state !== null && state === filledIn && !memoryChoiceChanged(memory, allergyNote);
   useEffect(() => {
-    if (!open || !unsaved) return;
+    if (!open || !unsaved || onlyFilledIn) return;
     const ask = (event: BeforeUnloadEvent): void => { event.preventDefault(); };
     window.addEventListener("beforeunload", ask);
     return () => { window.removeEventListener("beforeunload", ask); };
-  }, [open, unsaved]);
+  }, [open, unsaved, onlyFilledIn]);
 
   if (!open || timelinePreviewActive) return null;
 
@@ -280,19 +303,20 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
   // passes the sheet's note as `unwrittenNote`, and the layout is read again
   // first: if its note is no longer that one, a colleague has saved since the
   // sheet opened, the client never saw those words, and nothing is remembered.
-  const applyMemoryStep = async (step: MemoryStep, savedConfigId: string, unwrittenNote: string | null): Promise<string | null> => {
+  // Each request is waited for as long as the save as a whole (`inTime`).
+  const applyMemoryStep = async (step: MemoryStep, savedConfigId: string, unwrittenNote: string | null, inTime: InTime): Promise<string | null> => {
     if (step === "none") return null;
     const remembered = memory.remembered;
     const stillHere = (): boolean => useEditorStore.getState().configId === savedConfigId;
     try {
       if (step === "remember") {
-        if (unwrittenNote !== null && await layoutAllergyNoteNow(savedConfigId) !== unwrittenNote) {
+        if (unwrittenNote !== null && await inTime(layoutAllergyNoteNow(savedConfigId)) !== unwrittenNote) {
           return NOTE_CHANGED_SINCE_OPENED;
         }
-        const note = await rememberDietaryNote(savedConfigId);
+        const note = await inTime(rememberDietaryNote(savedConfigId));
         if (stillHere()) setMemory((m) => ({ ...m, status: "ready", remembered: note, initiallyTicked: true, ticked: true }));
       } else if (remembered !== null) {
-        await removeRememberedDietaryNote(remembered.id);
+        await inTime(removeRememberedDietaryNote(remembered.id));
         if (stillHere()) setMemory((m) => ({ ...m, remembered: null, initiallyTicked: false, ticked: false }));
       }
       return null;
@@ -336,10 +360,21 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
     if (!changed && memoryStep === "none") return;
     setSaving(true);
     setError(null);
+    // The sheet does not close over a save that has no answer, and no request
+    // has a time limit of its own: this save has one.
+    const limit = new AbortController();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<never>((_resolve, reject) => {
+      timer = setTimeout(() => {
+        limit.abort();
+        reject(new Error(NO_ANSWER));
+      }, SAVE_ANSWER_MS);
+    });
+    const inTime: InTime = (request) => Promise.race([late, request]);
     try {
       if (changed) {
         if (isLayoutTimelineMutationLocked()) return;
-        await patchConfigMetadata(configId, { instructions: payload });
+        await inTime(patchConfigMetadata(configId, { instructions: payload }, limit.signal));
         // G4: one Action per changed save.
         //
         // Guarded: the panel survives /plan/A → /plan/B navigation (same
@@ -359,20 +394,25 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
             payload: redactAllergyNote({ instructions: payload }),
             inverse: redactAllergyNote({ instructions: before }),
           });
-          serverStateRef.current = payload;
+          // Only while the sheet still stands on what this save began from:
+          // filled afresh meanwhile, it holds an older copy, which would then
+          // pass for an edit of the person's and be offered for saving.
+          if (serverStateRef.current === before) serverStateRef.current = payload;
           // The note is on this layout now, whether or not it came from memory.
           setMemory((m) => (m.prefilled ? { ...m, prefilled: false } : m));
         }
         setSavedAt(new Date());
       }
-      const memoryError = await applyMemoryStep(memoryStep, configId, changed ? null : payload.dietary?.otherAllergies ?? "");
+      const memoryError = await applyMemoryStep(memoryStep, configId, changed ? null : payload.dietary?.otherAllergies ?? "", inTime);
       if (memoryError !== null) setError(memoryError);
       // With the layout unwritten, the save was the remembered note alone:
       // saved once that step is done, never when it was refused.
       else if (!changed) setSavedAt(new Date());
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to save");
+      const reason = err instanceof Error ? err.message : "Failed to save";
+      setError(reason === NO_ANSWER ? `${NO_ANSWER} This may not be saved: check your connection, then save again.` : reason);
     } finally {
+      clearTimeout(timer);
       setSaving(false);
     }
   };
@@ -637,6 +677,8 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
         background: "rgba(0,0,0,0.6)",
         display: "flex", alignItems: "flex-start", justifyContent: "center",
         overflowY: "auto",
+        // A field reached with Tab stops clear of the footer, which stays in view.
+        scrollPaddingBottom: 96,
       }}
       onClick={() => { if (!unsaved) onClose(); }}
     >
@@ -703,12 +745,6 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
               </button>
             </div>
           )}
-          {error !== null && (
-            <div role="alert" style={{ fontSize: 12, color: "#ef4444", background: "rgba(239,68,68,0.1)", padding: 10, borderRadius: 6 }}>
-              {error}
-            </div>
-          )}
-
           {!signInRequired && state !== null && (
             <>
               <Section title="Special instructions">
@@ -888,48 +924,74 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
           )}
         </div>
 
-        <footer style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: 18, borderTop: `1px solid ${BORDER}`, background: "#17171a" }}>
-          <div style={{ fontSize: 11, color: TEXT_SEC }}>
-            <span role="status">{closeAfterSave ? CLOSES_WHEN_SAVED : ""}</span>
-            {closeAfterSave ? null : unsaved
-              ? "Unsaved changes"
-              : savedAt !== null ? `Saved at ${savedAt.toLocaleTimeString()}` : "No unsaved changes"}
-          </div>
-          <div style={{ display: "flex", gap: 8 }}>
-            <button type="button" onClick={requestClose} style={secondaryBtnStyle}>Close</button>
-            {!signInRequired && (
-              <button
-                type="button"
-                onClick={() => { void handleSave(); }}
-                disabled={saveBlocked}
-                style={{
-                  ...primaryBtnStyle,
-                  opacity: saveBlocked ? 0.6 : 1,
-                  cursor: saveBlocked ? "default" : "pointer",
-                }}
-              >
-                {saving && <ActivityIndicator size={18} />}
-                {saving ? "Saving…" : "Save"}
-              </button>
-            )}
-          </div>
+        {/* The footer stays in view however long the sheet is: what it asks, and why a save was refused, are said
+            where the person is, and Save is always in reach. */}
+        <footer style={{
+          position: "sticky", bottom: 0, display: "flex", flexDirection: "column", gap: 12,
+          padding: 18, borderTop: `1px solid ${BORDER}`, borderRadius: "0 0 12px 12px", background: "#17171a",
+        }}>
+          {error !== null && (
+            <div role="alert" style={{ fontSize: 12, color: "#ef4444", background: "rgba(239,68,68,0.1)", padding: 10, borderRadius: 6 }}>
+              {error}
+            </div>
+          )}
+          {closing === "asking" ? (
+            <EventDetailsCloseQuestion
+              firstAnswerRef={firstAnswerRef}
+              blockedBy={state !== null && contactHasNoName(state.dayOfContact) ? CONTACT_NEEDS_A_NAME : null}
+              onSave={() => { setClosing("saving"); void handleSave(); }}
+              onDiscard={() => { setClosing(null); onClose(); }}
+              onKeep={() => { setClosing(null); }}
+            />
+          ) : (
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
+              <div style={{ fontSize: 11, color: TEXT_SEC }}>
+                <span role="status">{closing === "saving" ? "Closing once this is saved." : ""}</span>
+                {closing === "saving" ? null : unsaved
+                  ? "Unsaved changes"
+                  : savedAt !== null ? `Saved at ${savedAt.toLocaleTimeString()}` : "No unsaved changes"}
+              </div>
+              <div style={{ display: "flex", gap: 8 }}>
+                <button
+                  ref={closeButtonRef}
+                  type="button"
+                  onClick={requestClose}
+                  aria-disabled={closing === "saving"}
+                  style={{ ...secondaryBtnStyle, ...(closing === "saving" ? { opacity: 0.6, cursor: "default" } : {}) }}
+                >
+                  Close
+                </button>
+                {!signInRequired && (
+                  <button
+                    type="button"
+                    onClick={() => { void handleSave(); }}
+                    disabled={saveBlocked}
+                    style={{
+                      ...primaryBtnStyle,
+                      opacity: saveBlocked ? 0.6 : 1,
+                      cursor: saveBlocked ? "default" : "pointer",
+                    }}
+                  >
+                    {saving && <ActivityIndicator size={18} />}
+                    {saving ? "Saving…" : "Save"}
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
         </footer>
-
-        {askingToClose && (
-          <EventDetailsCloseQuestion
-            blockedBy={state !== null && contactHasNoName(state.dayOfContact) ? CONTACT_NEEDS_A_NAME : null}
-            onSave={() => { setAskingToClose(false); setCloseAfterSave(true); void handleSave(); }}
-            onDiscard={() => { setAskingToClose(false); onClose(); }}
-            onKeep={() => { setAskingToClose(false); }}
-          />
-        )}
       </div>
     </div>
   );
 }
 
 const CONTACT_NEEDS_A_NAME = "The day-of contact needs a name before this can be saved.";
-const CLOSES_WHEN_SAVED = "Closing once this is saved. Press Close again to close now.";
+
+/** How long a save is waited for before the sheet says it has had no answer. */
+const SAVE_ANSWER_MS = 15_000;
+const NO_ANSWER = "There was no answer in time.";
+/** A request of a save, waited for no longer than the save itself. */
+type InTime = <T>(request: Promise<T>) => Promise<T>;
 
 /** The remembered-note step found the layout's note changed since the sheet opened. */
 const NOTE_CHANGED_SINCE_OPENED = "This layout's allergy note has changed since you opened it. Reopen the details to see it.";

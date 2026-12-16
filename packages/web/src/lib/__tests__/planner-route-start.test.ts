@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { TRADES_HALL_ROOMS } from "@omnitwin/types";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Space, Venue } from "../../api/spaces.js";
 import type { GpuReading } from "../gpu-class.js";
@@ -29,12 +30,15 @@ const { plannerBootstrapAddress, startPlannerRoute } = await import("../planner-
 const trades: Venue = { id: "venue-trades", name: "Trades Hall", slug: "trades-hall-glasgow", address: "85 Glassford Street", logoUrl: null, brandColour: null };
 const city: Venue = { id: "venue-city", name: "City Rooms", slug: "city-rooms", address: "1 George Square", logoUrl: null, brandColour: null };
 
-function room(venue: Venue, slug: string, name: string): Space {
-  return { id: `${venue.id}-${slug}`, venueId: venue.id, name, slug, widthM: "30", lengthM: "15", heightM: "12", floorPlanOutline: [] };
+function room(venue: Venue, slug: string, name: string, floorPlanOutline: Space["floorPlanOutline"] = []): Space {
+  return { id: `${venue.id}-${slug}`, venueId: venue.id, name, slug, widthM: "30", lengthM: "15", heightM: "12", floorPlanOutline };
 }
-const grandHall = room(trades, "grand-hall", "Grand Hall");
+// The hall's recorded row, the only one drawn as the modelled hall (T-773 R3).
+const recordedOutline = TRADES_HALL_ROOMS[0].floorPlanOutline;
+const grandHall = room(trades, "grand-hall", "Grand Hall", [...recordedOutline]);
 const reception = room(trades, "reception-room", "Reception Room");
-const cityGrandHall = room(city, "grand-hall", "Grand Hall");
+// Another venue's hall, stored with the same outline: only its venue tells it from Trades Hall's.
+const cityGrandHall = room(city, "grand-hall", "Grand Hall", [...recordedOutline]);
 
 const PHONE = { userAgent: "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Mobile Safari/537.36", maxTouchPoints: 5 };
 const DESKTOP = { userAgent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36", maxTouchPoints: 0 };
@@ -181,6 +185,18 @@ describe("the Grand Hall's first files", () => {
   ] as const)("do not start for %s", async (_case, address) => {
     startPlannerRoute(address);
     await settle();
+    expect(startHallSurveyFiles).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["with one corner moved 1 cm", recordedOutline.map((point, i) => (i === 0 ? { x: point.x + 0.01, y: point.y } : point))],
+    ["stored from the corner", recordedOutline.map((point) => ({ x: point.x + 10.57, y: point.y + 5.295 }))],
+    ["with no outline", []],
+  ] as const)("do not start for a Grand Hall row %s: it is drawn as stored, without the hall's photographs", async (_case, outline) => {
+    spaces.listSpaces.mockResolvedValue([room(trades, "grand-hall", "Grand Hall", [...outline]), reception]);
+    startPlannerRoute(plan("?space=grand-hall"));
+    await settle();
+    expect(spaces.listSpaces).toHaveBeenCalledTimes(1);
     expect(startHallSurveyFiles).not.toHaveBeenCalled();
   });
 });

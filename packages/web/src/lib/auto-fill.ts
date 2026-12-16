@@ -2240,14 +2240,19 @@ export function fillRefillIds(placedItems: readonly PlacedItem[], fillTable: Cat
   return ids;
 }
 
-/** A room's ways out by its slug: the Grand Hall's surveyed doors; for any other room, not recorded (null), so every wall carries a gangway. */
-export function roomExits(roomSlug: string | null): readonly RoomExit[] | null {
-  return roomSlug === "grand-hall" ? grandHallExits() : null;
+/**
+ * A recorded room's ways out, by its key in lib/door-clear-spaces: the Grand
+ * Hall's surveyed doors. The planner passes the door store's recordedRoom, the
+ * recorded Grand Hall's alone (isRecordedGrandHall), never a space's own slug.
+ * Any other room's are not recorded (null), so every wall carries a gangway.
+ */
+export function roomExits(recordedRoom: string | null): readonly RoomExit[] | null {
+  return recordedRoom === "grand-hall" ? grandHallExits() : null;
 }
 
-/** A room's walls as its staff name them, for the review's words; undefined where they are not recorded. */
-export function roomWallNames(roomSlug: string | null): Readonly<Record<RoomSide, string>> | undefined {
-  return roomSlug === "grand-hall" ? GRAND_HALL_WALL_NAMES : undefined;
+/** A recorded room's walls as its staff name them (keyed as roomExits), for the review's words; undefined where they are not recorded. */
+export function roomWallNames(recordedRoom: string | null): Readonly<Record<RoomSide, string>> | undefined {
+  return recordedRoom === "grand-hall" ? GRAND_HALL_WALL_NAMES : undefined;
 }
 
 /** Fill over what is placed: the plan, and the round groups it sets anew. */

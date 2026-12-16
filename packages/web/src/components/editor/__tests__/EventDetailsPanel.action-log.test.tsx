@@ -198,7 +198,7 @@ describe("event details keep unsaved edits", () => {
     fireEvent.change(await screen.findByDisplayValue("Old text"), { target: { value: "New text" } });
     fireEvent.click(screen.getAllByRole("button", { name: "Close" })[0] ?? document.body);
     expect(onClose).not.toHaveBeenCalled();
-    expect(screen.getByRole("alertdialog", { name: "Save your changes before closing?" })).toBeTruthy();
+    expect(screen.getByRole("alertdialog", { name: "Save before closing?" })).toBeTruthy();
   });
 });
 

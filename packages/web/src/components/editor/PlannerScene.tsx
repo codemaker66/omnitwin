@@ -286,9 +286,10 @@ function PlannerScenePrecompiler({
 
 function useRoomDimensions(): SpaceDimensions {
   const space = useEditorStore((s) => s.space);
+  const tradesHallVenue = useTradesHallVenue(space?.venueId ?? null);
   return useMemo(() => {
     if (space === null) return GRAND_HALL_RENDER_DIMENSIONS;
-    const geom = resolveRoomGeometry(space);
+    const geom = resolveRoomGeometry(space, tradesHallVenue);
     if (geom !== null) {
       const bbox = computeBoundingBox(geom.wallPolygon);
       return scaleForRendering({ width: bbox.width, length: bbox.depth, height: geom.ceilingHeight });
@@ -298,24 +299,26 @@ function useRoomDimensions(): SpaceDimensions {
       length: parseFloat(space.lengthM),
       height: parseFloat(space.heightM),
     });
-  }, [space]);
+  }, [space, tradesHallVenue]);
 }
 
 /**
  * Where the room's outline lies on the floor (its box, scaled as its
  * dimensions are): the camera holds every pan within it and its margin, so an
- * outline drawn off the origin stays within reach (T-724). Null where the room
- * is drawn about its origin from its width and length.
+ * outline drawn off the origin stays within reach (T-724). The walls are the
+ * ones the scene draws, by the same venue read (resolveRoomGeometry). Null
+ * where the room is drawn about its origin from its width and length.
  */
 function useRoomFootprint(): FloorFootprint | null {
   const space = useEditorStore((s) => s.space);
+  const tradesHallVenue = useTradesHallVenue(space?.venueId ?? null);
   return useMemo(() => {
     if (space === null) return null;
-    const geom = resolveRoomGeometry(space);
+    const geom = resolveRoomGeometry(space, tradesHallVenue);
     if (geom === null) return null;
     const box = computeBoundingBox(geom.wallPolygon);
     return { minX: toRenderSpace(box.minX), maxX: toRenderSpace(box.maxX), minZ: toRenderSpace(box.minZ), maxZ: toRenderSpace(box.maxZ) };
-  }, [space]);
+  }, [space, tradesHallVenue]);
 }
 
 /** How long after the last wheel tick the camera counts as still driving —
@@ -379,14 +382,18 @@ export function PlannerScene({ inCanvas }: {
   // allocates a fresh wallPolygon per call, and this component re-renders on
   // every chunk arrival — an unmemoized call would thrash the ink layer's
   // geometry memo during the develop window (reviewer MEDIUM finding).
+  const tradesHallVenue = useTradesHallVenue(space?.venueId ?? null);
   const roomGeometry = useMemo(
-    () => (space !== null ? resolveRoomGeometry(space) : null),
-    [space],
+    () => (space !== null ? resolveRoomGeometry(space, tradesHallVenue) : null),
+    [space, tradesHallVenue],
   );
+  // The procedural shell's styling (parquet, ornaments) by the name alone, a named limit (T-815); it decides no wall.
   const roomVariant = space?.name === "Grand Hall" ? "grand-hall" : "generic";
-  // The Grand Hall is drawn as the real room: generated architecture with its
-  // own light, moods and cutaway, instead of the generic procedural shell.
-  // Its capture, where one may be shown, appears only when asked for.
+  // The recorded Grand Hall (isRecordedGrandHall, the walls' own test) is drawn
+  // as the real room: generated architecture with its own light, moods and
+  // cutaway, instead of the generic procedural shell. Its capture, where one
+  // may be shown, appears only when asked for. Any other row named "Grand
+  // Hall" is the procedural shell on its own row, with none of these.
   const realHall = useModelledGrandHall();
   const hallMood = useHallViewStore((state) => state.mood);
   // A planner screen that shows the hall as a stage says so (hall-stage.ts).
@@ -470,9 +477,10 @@ export function PlannerScene({ inCanvas }: {
       plannerArrivalPolicy.choose(arrivalKey);
       return;
     }
-    if (!plannerArrivalPolicy.claim(arrivalKey, roomSlug === "grand-hall" && hasAsset && walkData !== null)) return;
+    // The walk into the capture is the recorded hall's arrival: its capture mounts for no other row (plannerCaptureRoom).
+    if (!plannerArrivalPolicy.claim(arrivalKey, realHall && hasAsset && walkData !== null)) return;
     useCockpitStore.setState({ layerMode: "splat", walkMode: true });
-  }, [arrivalKey, assemblyAsked, assemblyPlayMode, configId, hasAsset, layoutFurnished, layoutLoading, roomSlug, timelinePreviewActive, walkData]);
+  }, [arrivalKey, assemblyAsked, assemblyPlayMode, configId, hasAsset, layoutFurnished, layoutLoading, realHall, timelinePreviewActive, walkData]);
   // If the room changes to one with no walk data, the mode cannot stand.
   useEffect(() => {
     if (walkMode && walkData === null) useCockpitStore.getState().setWalkMode(false);
@@ -588,8 +596,8 @@ export function PlannerScene({ inCanvas }: {
       ? previous : new Set([...previous, arrivalKey]));
   }, [arrivalKey]);
   // Initial arrival only. A byte-decoded chunk is not yet a visible room.
-  // Once entered (or bypassed), later refinements never cover the workspace.
-  const showArrival = arrivalKey !== null && roomSlug === "grand-hall" && !timelinePreviewActive
+  // Once entered (or bypassed), later refinements never cover the workspace. The recorded hall's alone, as its capture is.
+  const showArrival = arrivalKey !== null && realHall && !timelinePreviewActive
     && sceneLayerMode !== "mesh"
     && !enteredRooms.has(arrivalKey) && !captureFailed && !canvasUnavailable
     && (splatStatus === "loading" || hasAsset);

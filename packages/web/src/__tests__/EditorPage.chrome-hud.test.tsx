@@ -1,4 +1,5 @@
 import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { TRADES_HALL_ROOMS } from "@omnitwin/types";
 import { useEffect } from "react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -49,6 +50,7 @@ vi.mock("../lib/hud/room-seals.js", async (importOriginal) => {
 
 const { EditorPage } = await import("../pages/EditorPage.js");
 const { useEditorStore } = await import("../stores/editor-store.js");
+const { useDoorClearSpaceStore } = await import("../stores/door-clear-space-store.js");
 const { useCockpitStore } = await import("../stores/cockpit-store.js");
 const { usePlannerHudStore } = await import("../stores/planner-hud-store.js");
 const { PLANNER_CHROME_STORAGE_KEY, mountedPlannerChrome } = await import("../lib/planner-chrome-flag.js");
@@ -221,21 +223,26 @@ describe("the other chromes beside the HUD", () => {
 // doing: with a room known, it asks; today's planner and the second chrome never do, so nothing of it runs for a
 // planner without the flag.
 describe("the room's gangway design, worked out in an idle moment", () => {
+  // The Grand Hall as production stores its row: the recorded hall, whose surveyed doors the review reads (T-773 R3).
   const A_ROOM = {
     id: "space-grand-hall", venueId: "venue-trades-hall", name: "Grand Hall", slug: "grand-hall",
-    widthM: "21", lengthM: "10.5", heightM: "7",
-    floorPlanOutline: [{ x: 0, y: 0 }, { x: 21, y: 0 }, { x: 21, y: 10.5 }, { x: 0, y: 10.5 }],
+    widthM: "21.14", lengthM: "10.59", heightM: "7",
+    floorPlanOutline: [...TRADES_HALL_ROOMS[0].floorPlanOutline],
   };
   const asked = vi.mocked(warmGangwayDesignWhenIdle);
 
   beforeEach(() => {
     rememberTradesHallVenue(A_ROOM.venueId, true);
     useEditorStore.setState({ space: A_ROOM });
+    // The room stage is stood in for here, so its room hook does not run: the recorded hall's survey is set as that
+    // hook sets it for the recorded Grand Hall (isRecordedGrandHall), and the review is warmed with it.
+    useDoorClearSpaceStore.getState().setRecordedRoom("grand-hall");
     asked.mockClear();
   });
 
   afterEach(() => {
     useEditorStore.setState({ space: null });
+    useDoorClearSpaceStore.getState().setRoomSpaces(null);
     resetTradesHallVenueReads();
   });
 

@@ -43,12 +43,17 @@ async function openSheet() {
   await page.waitForTimeout(300);
 }
 const WAYS = {
-  "Close": () => press(sheet.locator("footer").getByRole("button", { name: "Close" })),
-  "the cross": () => press(sheet.locator("header").getByRole("button", { name: "Close" })),
+  "Close": () => press(sheet.locator("footer").getByRole("button", { name: "Close", exact: true })),
+  "the cross": () => press(sheet.locator("header").getByRole("button", { name: "Close", exact: true })),
   "Escape": () => page.keyboard.press("Escape"),
 };
 const asked = async () => (await question.count()) > 0 && question.first().isVisible();
 const shown = async () => (await sheet.count()) > 0 && sheet.first().isVisible();
+/** Whether a part of the page is wholly inside the window, where a person can read it. */
+const inTheWindow = (locator) => locator.first().evaluate((node) => {
+  const box = node.getBoundingClientRect();
+  return box.left >= 0 && box.top >= 0 && box.right <= innerWidth && box.bottom <= innerHeight;
+});
 
 try {
   api.seed({ id: ID, name: "Event details", objects: [] });
@@ -71,6 +76,12 @@ try {
     await close();
     await page.waitForTimeout(500);
     const row = { way: name, asked: await asked(), sheetStillOpen: await shown() };
+    if (row.asked) row.questionInTheWindow = await inTheWindow(question);
+    if (row.asked && name === "Escape") {
+      // Typed at the top of the sheet, left with Escape: are the words themselves still in view beside the question?
+      row.wordsInTheWindow = await inTheWindow(words);
+      await page.screenshot({ path: join(OUT, `${LABEL}-escape.png`) });
+    }
     if (row.asked) {
       if (result.question === null) {
         result.question = await question.first().evaluate((node) => {
@@ -79,6 +90,7 @@ try {
             words: node.textContent, insideTheWindow: box.left >= 0 && box.top >= 0 && box.right <= innerWidth && box.bottom <= innerHeight,
             box: { w: Math.round(box.width), h: Math.round(box.height) }, keyboardOn: document.activeElement?.textContent ?? null,
             buttons: [...node.querySelectorAll("button")].map((one) => { const b = one.getBoundingClientRect(); return { name: one.textContent, w: Math.round(b.width), h: Math.round(b.height) }; }),
+            overAnotherDialog: node.getAttribute("aria-modal") === "true",
           };
         });
         await page.screenshot({ path: join(OUT, `${LABEL}-question.png`) });
@@ -97,7 +109,7 @@ try {
     row.wordsWhenOpenedAgain = await words.inputValue();
     row.wordsBefore = before;
     result.ways.push(row);
-    await press(sheet.locator("footer").getByRole("button", { name: "Close" }));
+    await press(sheet.locator("footer").getByRole("button", { name: "Close", exact: true }));
     await page.waitForTimeout(300);
   }
 
@@ -122,11 +134,11 @@ try {
     await page.waitForTimeout(300);
     await press(question.getByRole("button", { name: "Save and close" }));
     await sheet.getByRole("alert").waitFor({ state: "visible", timeout: 10000 });
-    result.answers.push({ answer: "Save and close, refused by the server", sheetStillOpen: await shown(), asked: await asked(), says: await sheet.getByRole("alert").textContent(), words: await words.inputValue() });
+    result.answers.push({ answer: "Save and close, refused by the server", sheetStillOpen: await shown(), asked: await asked(), says: await sheet.getByRole("alert").textContent(), saidInTheWindow: await inTheWindow(sheet.getByRole("alert")), words: await words.inputValue() });
     await page.screenshot({ path: join(OUT, `${LABEL}-refused.png`) });
     await page.unroute("**/configurations/*", patch);
 
-    // A save that takes long: a close waits for it and says so, and a second press does not wait.
+    // A save that takes long: a close waits for it and says so, and pressed again it goes on waiting.
     let release = () => undefined;
     const answered = new Promise((resolve) => { release = resolve; });
     const slow = async (route) => { if (route.request().method() === "PATCH") await answered; await route.fallback(); };
@@ -136,13 +148,13 @@ try {
     await page.waitForTimeout(400);
     result.answers.push({ answer: "Close while a save is on its way", sheetStillOpen: await shown(), asked: await asked(), says: await sheet.locator("footer").getByRole("status").textContent() });
     await page.screenshot({ path: join(OUT, `${LABEL}-waiting.png`) });
-    await WAYS.Close();
+    await page.keyboard.press("Escape");
     await page.waitForTimeout(300);
-    result.answers.push({ answer: "Close pressed again", sheetStillOpen: await shown() });
+    result.answers.push({ answer: "Escape pressed as well", sheetStillOpen: await shown() });
     release();
-    await page.waitForTimeout(600);
+    await sheet.waitFor({ state: "hidden", timeout: 10000 });
     await page.unroute("**/configurations/*", slow);
-    result.answers.push({ answer: "that save, gone on behind", savedOnTheServer: saved() });
+    result.answers.push({ answer: "that save landed", sheetStillOpen: await shown(), savedOnTheServer: saved() });
     await openSheet();
     await words.fill(WORDS);
 

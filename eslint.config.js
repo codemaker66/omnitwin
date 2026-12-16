@@ -68,7 +68,7 @@ export default tseslint.config(
     },
   },
   {
-    files: ["**/seed.ts", "**/email.ts", "**/auto-save.ts"],
+    files: ["**/seed.ts", "**/email.ts"],
     rules: {
       "no-console": "off",
     },
