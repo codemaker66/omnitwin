@@ -1,4 +1,4 @@
-import { placementInFloor, placementsOutsideFloor, positionUnchanged, type FloorPlanPoint } from "@omnitwin/types";
+import { distanceToEdge, placementInFloor, placementsOutsideFloor, pointInPolygon, positionUnchanged, type FloorPlanPoint } from "@omnitwin/types";
 import { toRealWorld } from "../constants/scale.js";
 import { getCatalogueItem } from "./catalogue.js";
 import { computeRotatedFootprint } from "./placement.js";
@@ -190,6 +190,21 @@ function keptAt(edge: RoomEdge, moving: readonly MovingPiece[], dx: number, dz: 
   return true;
 }
 
+/**
+ * Whether no move of up to `reach` can take this piece out of the room, so a
+ * move need not ask about it: its footprint grown by `reach` on every side
+ * stands on the floor (so does every place the footprint can reach), and its
+ * centre is further than `reach` inside the saved outline. A large selection
+ * dragged along a wall then asks only about the pieces near it.
+ */
+function clearBy(edge: RoomEdge, piece: MovingPiece, reach: number): boolean {
+  if (piece.depth !== 0 || !piece.saved) return false;
+  if (!footprintOnFloor(edge, piece.x, piece.z, piece.halfW + reach, piece.halfD + reach)) return false;
+  if (edge.saved === null) return true;
+  const centre = { x: toRealWorld(piece.x), y: toRealWorld(piece.z) };
+  return pointInPolygon(centre, edge.saved) && distanceToEdge(centre, edge.saved) > toRealWorld(reach);
+}
+
 /** The longest stride a move is checked in, render space, so a piece does not pass a pier between two checks. */
 const STRIDE = 0.05;
 /** Halvings that find where a stride meets the edge: 0.05 m / 2^24, well under a micrometre. */
@@ -231,7 +246,9 @@ function furthest(kept: (dx: number, dz: number) => boolean, ax: number, az: num
  * the pieces are back in the room; a nudge stays where it is).
  */
 export function keepInRoom(edge: RoomEdge, pieces: readonly EdgePiece[], dx: number, dz: number): RoomMove | null {
-  const moving = movingPieces(edge, pieces);
+  // Every place the move and its slides reach lies within its length of where the pieces stand.
+  const reach = Math.hypot(dx, dz);
+  const moving = movingPieces(edge, pieces).filter((piece) => !clearBy(edge, piece, reach));
   const kept = (x: number, z: number): boolean => keptAt(edge, moving, x, z);
   if (kept(dx, dz)) return { dx, dz, held: false };
   if (moving.some((piece) => !piece.saved)) return null;
