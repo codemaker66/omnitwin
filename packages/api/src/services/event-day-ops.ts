@@ -4,6 +4,7 @@ import {
   EventDayChangesSinceLastHandoffSchema,
   EventDayIssueSchema,
   EventDayOpsBoardSchema,
+  EventDaySafeTextSchema,
   EventDaySetupProgressSchema,
   EventDaySupplierArrivalSchema,
   EventPhaseSchema,
@@ -14,6 +15,7 @@ import {
   TaskCompletionEventSchema,
   UpdateEventDayIssueInputSchema,
   UpdateOpsTaskStatusInputSchema,
+  safePlanningLanguage,
   type CreateEventDayIssueInput,
   type Event,
   type EventDayChangesSinceLastHandoff,
@@ -46,7 +48,6 @@ import { getOpsHandoffPackBundle } from "./ops-compiler.js";
 import { newestHandoffPack } from "./newest-handoff-pack.js";
 import { recordEventPlanChange } from "./event-plan-lifecycle.js";
 import { clipped } from "./client-answer-notice.js";
-import { staffNote, statusLine } from "./event-day-staff-words.js";
 
 /**
  * Who the event's change feed names for a tick or a logged issue (the signed-in
@@ -100,10 +101,6 @@ export interface UpdateOpsTaskStatusResult {
 export class EventDayTaskNotFoundError extends Error {}
 export class EventDayIssueNotFoundError extends Error {}
 
-/** A new issue whose id, made on the device, is already another event's
- *  issue: nothing was written. */
-export class EventDayIssueIdTakenError extends Error {}
-
 /** A replayed status pressed against a status the task no longer holds
  *  (#418): nothing was written, and `task` is the task as it stands. */
 export class EventDayTaskStatusConflictError extends Error {
@@ -118,6 +115,13 @@ function toIso(value: Date): string {
 
 function toIsoOrNull(value: Date | null): string | null {
   return value === null ? null : value.toISOString();
+}
+
+function safeEventDayText(text: string, maxLength = 3600): string {
+  const cleaned = safePlanningLanguage(text).trim();
+  const fallback = cleaned.length > 0 ? cleaned : "No event-day note was captured.";
+  const bounded = fallback.length <= maxLength ? fallback : `${fallback.slice(0, maxLength - 3).trim()}...`;
+  return EventDaySafeTextSchema.parse(bounded);
 }
 
 export function resolveTaskStatusTransition(
@@ -320,8 +324,7 @@ function buildEscalationNotes(
   const notes: string[] = [];
   for (const issue of issues) {
     if (issue.severity === "urgent" && issue.status !== "closed") {
-      // The staff's own words, as written (event-day-staff-words.ts).
-      notes.push(staffNote(issue.escalationNote ?? `${issue.title}: ${issue.detail}`));
+      notes.push(safeEventDayText(issue.escalationNote ?? `${issue.title}: ${issue.detail}`, 500));
     }
   }
   for (const update of updates) {
@@ -545,7 +548,7 @@ async function updateOpsTaskStatusIfStillHeld(
       eventId: joined.event.id,
       phaseId: updatedTask.phaseId,
       kind: parsed.status === "blocked" ? "escalation" : "setup",
-      message: statusLine(`Task "${updatedTask.title}" moved from ${fromStatus} to ${parsed.status}.`),
+      message: safeEventDayText(`Task "${updatedTask.title}" moved from ${fromStatus} to ${parsed.status}.`, 500),
       createdBy: actorUserId,
     });
     await recordTickCopy(tx, joined.event, updatedTask, completion.id, { fromStatus, toStatus: parsed.status }, actorUserId, changeActor);
@@ -625,7 +628,7 @@ export async function updateOpsTaskStatus(
       eventId: joined.event.id,
       phaseId: updatedTask.phaseId,
       kind: transition.toStatus === "blocked" ? "escalation" : "setup",
-      message: statusLine(`Task "${updatedTask.title}" moved from ${transition.fromStatus} to ${transition.toStatus}.`),
+      message: safeEventDayText(`Task "${updatedTask.title}" moved from ${transition.fromStatus} to ${transition.toStatus}.`, 500),
       createdBy: input.actorUserId,
     });
 
@@ -649,14 +652,6 @@ export async function updateOpsTaskStatus(
  */
 export const EVENT_DAY_ISSUE_AUDIENCE: readonly EventPlanAudienceRole[] = ["staff", "hallkeeper"];
 
-/** A logged issue, and whether it was already held: a report sent again
- *  under the id the device made for it (replayed), answered with the issue
- *  as it stands and nothing written. */
-export interface LoggedEventDayIssue {
-  readonly issue: EventDayIssue;
-  readonly replayed: boolean;
-}
-
 export async function createEventDayIssue(
   db: Database,
   input: CreateEventDayIssueInput & {
@@ -665,29 +660,7 @@ export async function createEventDayIssue(
     readonly changeActor?: EventDayChangeActor;
   },
 ): Promise<EventDayIssue> {
-  return (await logEventDayIssue(db, input)).issue;
-}
-
-/**
- * Logs an issue, with its board line and its change-feed copy, in one
- * transaction. An issue sent with the id the device made for it, which this
- * event already holds, is that same report sent again (its answer never came
- * and the page queued it, or two syncs sent it at once): it is answered with
- * the issue as it stands, and nothing more is written, so the floor is not
- * told twice. The primary key decides, so two such sends at once write one
- * issue: the second waits on the first's insert and finds it. An id another
- * event holds is refused (EventDayIssueIdTakenError), with nothing written.
- */
-export async function logEventDayIssue(
-  db: Database,
-  input: CreateEventDayIssueInput & {
-    readonly eventId: string;
-    readonly actorUserId: string | null;
-    readonly changeActor?: EventDayChangeActor;
-  },
-): Promise<LoggedEventDayIssue> {
   const parsed = CreateEventDayIssueInputSchema.parse({
-    id: input.id,
     phaseId: input.phaseId,
     opsTaskId: input.opsTaskId,
     title: input.title,
@@ -705,7 +678,6 @@ export async function logEventDayIssue(
       .where(eq(events.id, input.eventId)).for("key share");
     if (event === undefined) throw new Error("The event-day issue's event no longer exists.");
     const [created] = await tx.insert(eventDayIssues).values({
-      ...(parsed.id === undefined ? {} : { id: parsed.id }),
       eventId: input.eventId,
       phaseId: parsed.phaseId ?? null,
       opsTaskId: parsed.opsTaskId ?? null,
@@ -717,23 +689,14 @@ export async function logEventDayIssue(
       reportedBy: input.actorUserId,
       assignedTo: null,
       escalationNote: parsed.escalationNote ?? null,
-    }).onConflictDoNothing({ target: eventDayIssues.id }).returning();
-    if (created === undefined) {
-      // Only an id the device made can meet one already held.
-      const [held] = parsed.id === undefined
-        ? []
-        : await tx.select().from(eventDayIssues).where(eq(eventDayIssues.id, parsed.id)).limit(1);
-      if (held === undefined || held.eventId !== event.id) {
-        throw new EventDayIssueIdTakenError("This issue's id is already another issue's.");
-      }
-      return { issue: serializeIssue(held), replayed: true };
-    }
+    }).returning();
+    if (created === undefined) throw new Error("Event-day issue insertion returned no row.");
 
     await tx.insert(opsStatusUpdates).values({
       eventId: input.eventId,
       phaseId: created.phaseId,
       kind: parsed.severity === "urgent" ? "escalation" : "general",
-      message: statusLine(`Issue logged: ${created.title}.`),
+      message: safeEventDayText(`Issue logged: ${created.title}.`, 500),
       createdBy: input.actorUserId,
     });
 
@@ -757,7 +720,7 @@ export async function logEventDayIssue(
       });
     }
 
-    return { issue, replayed: false };
+    return issue;
   });
 }
 
@@ -813,7 +776,7 @@ export async function updateEventDayIssue(
       eventId: input.eventId,
       phaseId: updated.phaseId,
       kind: updated.severity === "urgent" && updated.status !== "closed" ? "escalation" : "general",
-      message: statusLine(`Issue "${updated.title}" updated to ${updated.status}.`),
+      message: safeEventDayText(`Issue "${updated.title}" updated to ${updated.status}.`, 500),
       createdBy: input.actorUserId,
     });
 

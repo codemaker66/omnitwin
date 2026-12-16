@@ -7,6 +7,7 @@ import {
   type ConfigurationReviewStatus,
 } from "@omnitwin/types";
 import type { Database } from "../db/client.js";
+import { connectionWaitRefusalIn } from "../db/connection-wait.js";
 
 type Transaction = Parameters<Parameters<Database["transaction"]>[0]>[0];
 import { configurations } from "../db/schema.js";
@@ -156,6 +157,9 @@ export function requireEditableConfig(
         .limit(1);
       row = rows[0];
     } catch (err) {
+      // No connection within the limit: answered 503 at once. Failing open
+      // would make the request wait for a connection a second time in the route.
+      if (connectionWaitRefusalIn(err) !== null) throw err;
       request.log.error(
         { err, configId: id, userId: request.user.id },
         "require-editable-config: DB lookup failed; failing open so the route's own handling runs",

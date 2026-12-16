@@ -39,8 +39,6 @@ export const PLATFORM_POSTGRES_TEST_FILES = [
   "src/__tests__/event-day-awaiting-acknowledgement-postgres.test.ts",
   // ...and a queued task status replayed later: written only while the task holds what it was pressed against (#418).
   "src/__tests__/event-day-task-replay-postgres.test.ts",
-  // ...and staff's own words, served as written or held together for an older page, never reworded; a report sent again, logged once.
-  "src/__tests__/event-day-staff-words-postgres.test.ts",
   "src/__tests__/db-client-local.test.ts",
   "src/__tests__/sheet-snapshot-retention-postgres.test.ts",
   "src/__tests__/dietary-retention-postgres.test.ts",

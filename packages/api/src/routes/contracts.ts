@@ -13,6 +13,7 @@ import {
 } from "@omnitwin/types";
 import { proposalContractSignatures, proposalContractVersions, proposals } from "../db/schema.js";
 import type { Database } from "../db/client.js";
+import { besideTheRequest } from "../db/connection-wait.js";
 import { authenticate } from "../middleware/auth.js";
 import { canManageCommercial } from "../utils/query.js";
 import { proposalClient } from "../services/proposal-client.js";
@@ -271,18 +272,22 @@ export async function proposalShareContractRoutes(server: FastifyInstance, opts:
       return { data: { signerName: existing.signerName, signedAt: existing.signedAt.toISOString(), already: true } };
     }
 
-    // After the signature is kept, and never a condition of it.
-    try {
-      await notifyCommercialTeam(db, {
-        venueId: proposal.venueId,
-        title: "Contract signed",
-        body: `${body.data.signerName} signed version ${String(latest.version)} of the contract for ${proposal.title}.`,
-        severity: "info",
-        actionPath: proposalDeskPath(proposal.id),
-      });
-    } catch (err) {
-      request.log.error({ event: "contract.notice_failed", contractVersionId: latest.id, err }, "contract signed but the team's notice could not be written");
-    }
+    // After the signature is kept, and never a condition of it. A busy
+    // minute delays the notice rather than dropping it, and it never holds
+    // the answer past the request's own time.
+    await besideTheRequest(async () => {
+      try {
+        await notifyCommercialTeam(db, {
+          venueId: proposal.venueId,
+          title: "Contract signed",
+          body: `${body.data.signerName} signed version ${String(latest.version)} of the contract for ${proposal.title}.`,
+          severity: "info",
+          actionPath: proposalDeskPath(proposal.id),
+        });
+      } catch (err) {
+        request.log.error({ event: "contract.notice_failed", contractVersionId: latest.id, err }, "contract signed but the team's notice could not be written");
+      }
+    });
     return reply.status(201).send({ data: { signerName: body.data.signerName, signedAt: signedAt.toISOString(), already: false } });
   });
 }
