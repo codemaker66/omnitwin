@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { codeOnly } from "./helpers/source-text.js";
 
 // ---------------------------------------------------------------------------
 // Every notice a route sends once its write has committed runs beside the
@@ -18,8 +19,12 @@ const SOURCE = join(import.meta.dirname, "..");
 /** The calls a notice may run inside: the helper itself, and the review routes' own wrapper of it. */
 const BESIDE = ["besideTheRequest(", "noticesAfterMove("] as const;
 
-/** Each notice, by its file and a line of its own. */
-const NOTICES: readonly { readonly file: string; readonly notice: string; readonly what: string }[] = [
+/**
+ * Each notice, by its file and a line of its own, and how often that line stands in the file. A read a notice needs
+ * is a line of it too: moved out in front of the wrapper, the person's request waits for it again. Every occurrence
+ * must stand inside the wrapper, so a second copy outside it is named as well.
+ */
+const NOTICES: readonly { readonly file: string; readonly notice: string; readonly what: string; readonly times?: number }[] = [
   { file: "routes/public-enquiries.ts", notice: "const notified = await notifyCommercialTeam(db, {", what: "a stored enquiry's notice and emails" },
   { file: "routes/stripe-webhook.ts", notice: "announce(db, outcome, request.log)", what: "a deposit payment's notice" },
   { file: "routes/deposits.ts", notice: "title: \"Deposit could not be paid\",", what: "a deposit mismatch's notice" },
@@ -29,42 +34,19 @@ const NOTICES: readonly { readonly file: string; readonly notice: string; readon
   { file: "routes/supplier-coordination.ts", notice: "audienceRoles: SUPPLIER_RESPONSE_AUDIENCE,", what: "a supplier reply's notice" },
   { file: "services/ai-usage.ts", notice: "await tx.insert(aiUsageLedger).values(entry);", what: "an AI call's usage record" },
   { file: "routes/configuration-reviews.ts", notice: "await notices();", what: "a review move's notices" },
+  { file: "routes/configuration-reviews.ts", notice: "const ctx = await loadReviewEmailContext(db, config, request.user);", what: "each review move's read of who is emailed", times: 4 },
+  {
+    file: "routes/configuration-reviews.ts", notice: "const latest = await getLatestSnapshot(db, config.id);\n      const snapshotVersion = latest?.version ?? 1;",
+    what: "a rejection's and a request for changes' read of the version they name", times: 2,
+  },
   { file: "routes/enquiries.ts", notice: "idempotencyKey: `enquiry-approved:${enquiry.id}`,", what: "an enquiry decision's email" },
+  { file: "routes/enquiries.ts", notice: ".from(spaces).where(eq(spaces.id, enquiry.spaceId))", what: "an enquiry decision's read of the room it names" },
+  { file: "routes/enquiries.ts", notice: ".from(venues).where(eq(venues.id, enquiry.venueId))", what: "an enquiry decision's read of the venue it names" },
   { file: "routes/events.ts", notice: "await recordEventPlanChange(db, {", what: "an event phase's change note" },
 ];
 
 /** The review routes' four moves each hand their notices to the wrapper. */
 const REVIEW_MOVES = ["\"submit\"", "\"approve\"", "\"reject\"", "\"request-changes\""] as const;
-
-/** The text with its strings and comments blanked, so brackets in them are not counted. Same length as the text. */
-function codeOnly(text: string): string {
-  let out = "";
-  let at = 0;
-  while (at < text.length) {
-    const two = text.slice(at, at + 2);
-    const one = text.charAt(at);
-    if (two === "//") {
-      const end = text.indexOf("\n", at);
-      const stop = end === -1 ? text.length : end;
-      out += " ".repeat(stop - at);
-      at = stop;
-    } else if (two === "/*") {
-      const end = text.indexOf("*/", at + 2);
-      const stop = end === -1 ? text.length : end + 2;
-      out += text.slice(at, stop).replace(/[^\n]/gu, " ");
-      at = stop;
-    } else if (one === "\"" || one === "'" || one === "`") {
-      let stop = at + 1;
-      while (stop < text.length && text.charAt(stop) !== one) stop += text.charAt(stop) === "\\" ? 2 : 1;
-      out += " ".repeat(Math.min(stop + 1, text.length) - at);
-      at = stop + 1;
-    } else {
-      out += one;
-      at += 1;
-    }
-  }
-  return out;
-}
 
 /** Whether the text at `index` stands inside the brackets of one of the calls named. */
 function standsInside(text: string, index: number, calls: readonly string[]): boolean {
@@ -90,10 +72,12 @@ function standsInside(text: string, index: number, calls: readonly string[]): bo
 
 describe("every notice after a committed write runs beside the request", () => {
   it.each(NOTICES.map((entry) => [entry.what, entry] as const))("%s", (_what, entry) => {
-    const text = readFileSync(join(SOURCE, entry.file), "utf8");
-    const index = text.indexOf(entry.notice);
-    expect(index, `${entry.file} no longer holds its notice's line`).toBeGreaterThan(-1);
-    expect(standsInside(text, index, BESIDE), `${entry.file}: ${entry.what} runs inside the person's request`).toBe(true);
+    // Line endings as the checkout has them: the anchors are written with \n.
+    const text = readFileSync(join(SOURCE, entry.file), "utf8").replace(/\r\n/gu, "\n");
+    const found: number[] = [];
+    for (let at = text.indexOf(entry.notice); at !== -1; at = text.indexOf(entry.notice, at + 1)) found.push(at);
+    expect(found.length, `${entry.file} no longer holds its notice's line as often as it did`).toBe(entry.times ?? 1);
+    expect(found.filter((at) => !standsInside(text, at, BESIDE)).length, `${entry.file}: ${entry.what} runs inside the person's request`).toBe(0);
   });
 
   it("each review move hands its notices to the wrapper that runs them beside the request", () => {
