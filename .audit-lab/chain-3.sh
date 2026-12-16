@@ -1,45 +1,30 @@
 #!/usr/bin/env bash
-# The new browser case: three times over on the candidate (exits 0); on the pushed head's drawn-notes saver
-# (must fail, on the Draw tools' Undo after the 2D plan); with the tab's copy planted away (must fail, the
-# same way); with the sentence left only in the deck's hidden copy (must fail, on the sentence); stills of the
-# Draw tools for the owner (taken whatever the step's outcome; exits 0 when each says what it should); the
-# browser suite's own listing read against the reviewed inventory (exits 0; its sha256 is for the admission);
-# and the whole spec the case is in, three times over (exits 0).
+# The web package whole: its typecheck, its lint whole (src and e2e), the web tests that walk the source tree and the
+# repository's tooling tests; then the repository's own browser cases of the opening show, a finger on the room and
+# the planner's arrival, the lab's own browser probe of a show file that cannot be had, and the lab's stills of the worst
+# moments by the hall's walls. Every step exits 0.
 set -u
 . .audit-lab/lib.sh
-PUSHED=59e662f6fc7612f9e91044945ffa5db29b3f5ba5
-NEW_CASE="refuses the site its storage"
+S=packages/web/src
+lab_step web-typecheck - . pnpm --filter @omnitwin/web typecheck
+lab_step web-lint-whole - . pnpm --filter @omnitwin/web lint
+WALK='readdirSync|readdir\(|import\.meta\.glob|globSync|fast-glob|walkSync|listFiles'
+WEB_WALKERS=$(git grep -l -E "$WALK" -- 'packages/web/src' | grep -E '\.test\.tsx?$' | sed 's|^packages/web/||' | tr '\n' ' ')
+lab_note "web tests that walk the source: $(echo $WEB_WALKERS | wc -w) files"
+if [ -n "$WEB_WALKERS" ]; then lab_step web-source-walkers - packages/web npx vitest run $WEB_WALKERS; else lab_note "no web test walks the source"; fi
+lab_step tooling-tests - . node --test .github/scripts/*.test.mjs
+lab_note "the browser cases of the opening show, of a finger on the room, of the planner's arrival and its chrome: every step exits 0"
 export PWTEST_SHARD_WEIGHTS="117:20:37:67:31:49:97:27"
-told() { while IFS= read -r line; do lab_note "$line"; done < <(head -n 14 "$LAB_OUT/browser/$1/outcomes.txt" | cut -c1-330); }
 lab_step browser-setup - . bash .audit-lab/browser-setup.sh
-
-lab_note "the candidate: the new case three times over, no retries; every try passes"
-lab_step new-case-three-times - . bash .audit-lab/browser-run.sh new-case e2e/editor.spec.ts -g "$NEW_CASE" --repeat-each=3 --retries=0
-told new-case
-
-lab_note "the pushed head's drawn-notes saver (${PUSHED:0:9}): the new case must fail on the Draw tools' Undo after the 2D plan"
-lab_old "$PUSHED" packages/web/src/components/MarkupPersistence.tsx
-lab_step new-case-before - . bash .audit-lab/browser-run.sh new-case-before e2e/editor.spec.ts -g "$NEW_CASE" --retries=0
-told new-case-before
-
-lab_note "the tab's copy of the drawing planted away: the new case must fail the same way"
-lab_step new-case-copy-fault page-copy-not-read . bash .audit-lab/browser-run.sh new-case-copy-fault e2e/editor.spec.ts -g "$NEW_CASE" --retries=0
-told new-case-copy-fault
-
-lab_note "the sentence left only in the deck's copy, which the planner page hides: the new case must fail on the sentence"
-lab_step new-case-hidden-words-fault drawing-words-only-in-the-hidden-deck . bash .audit-lab/browser-run.sh new-case-hidden-words e2e/editor.spec.ts -g "$NEW_CASE" --retries=0
-told new-case-hidden-words
-
-lab_note "stills of the Draw tools at 1280x720, 1920x1080 and a phone's 390x844, refusing and keeping storage, in stills/"
-lab_probe drawing-stills.spec.ts packages/web/e2e/zz-lab-drawing-stills.spec.ts
-lab_step draw-tools-stills - . bash .audit-lab/browser-run.sh stills e2e/zz-lab-drawing-stills.spec.ts --retries=0
-told stills
-
-lab_note "the suite's own listing against the reviewed inventory: one case not yet reviewed, the new one"
-mkdir -p "$LAB_OUT/inventory"
-lab_step inventory-listing - . bash -c 'pnpm --filter @omnitwin/web exec playwright test --list --update-snapshots=none --reporter=json > "$LAB_OUT/inventory/listing.json" && sha256sum "$LAB_OUT/inventory/listing.json"'
-lab_step inventory-identity - . node .audit-lab/inventory-check.mjs "$LAB_OUT/inventory/listing.json"
-
-lab_note "the whole spec the new case is in, three times over, no retries; every try passes"
-lab_step editor-spec-three-times - . bash .audit-lab/browser-run.sh editor-spec e2e/editor.spec.ts --repeat-each=3 --retries=0
-told editor-spec
+lab_step browser-show-and-touch - . bash .audit-lab/browser-run.sh show-and-touch e2e/grand-assembly.spec.ts e2e/planner-touch-arbiter.spec.ts e2e/planner-arrival-curtain.spec.ts e2e/planner-chrome-v2-clear.spec.ts
+while IFS= read -r line; do lab_note "$line"; done < <(head -n 14 "$LAB_OUT/browser/show-and-touch/outcomes.txt" | cut -c1-330)
+lab_note "the lab's browser probe: the real planner in the Grand Hall with every request for the show's file aborted; the hall stands furnished, with no failure card and no Skip, and Present does what it does without the show; notes/show-file-fails.json and .png say what a person sees"
+lab_probe show-file-fails.spec.ts packages/web/e2e/zz-lab-show-file-fails.spec.ts
+lab_step browser-show-file-fails - . bash .audit-lab/browser-run.sh show-file-fails e2e/zz-lab-show-file-fails.spec.ts
+while IFS= read -r line; do lab_note "$line"; done < <(head -n 6 "$LAB_OUT/browser/show-file-fails/outcomes.txt" | cut -c1-330)
+lab_note "the worst moments by the hall's walls, drawn in the real planner with the catalogue's own models: the lab's unit probe finds them as the every-wall case does (the projector screen let out of the limit at its sharpest change of speed, three samples 1/120 s apart; the projector screen and the mic stand where a corner of their boxes goes deepest into the window wall in the show as it plays today, and into any other wall), its log gives each place and moment, and notes/wall-frames/frames.json; the browser probe draws each from the show's own camera, from inside the hall close to the wall and from above, notes/wall-stills/*.png, with notes/wall-stills/stills.json"
+lab_probe wall-frames.test.ts $S/floor/assembly/__tests__/zz-lab-wall-frames.test.ts
+lab_step wall-frames - packages/web env LAB_OUT="$LAB_OUT" npx vitest run src/floor/assembly/__tests__/zz-lab-wall-frames.test.ts
+lab_probe wall-stills.spec.ts packages/web/e2e/zz-lab-wall-stills.spec.ts
+lab_step browser-wall-stills - . bash .audit-lab/browser-run.sh wall-stills e2e/zz-lab-wall-stills.spec.ts --retries=0
+while IFS= read -r line; do lab_note "$line"; done < <(head -n 6 "$LAB_OUT/browser/wall-stills/outcomes.txt" | cut -c1-330)

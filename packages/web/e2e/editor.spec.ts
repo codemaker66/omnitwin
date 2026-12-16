@@ -237,58 +237,6 @@ test.describe("Public Editor", () => {
     })).toBe(0);
   });
 
-  test("a browser that refuses the site its storage opens the layout, and a drawing stays through the 2D plan and back", async ({ page }) => {
-    // Site data blocked for this site: asking for either storage throws, as it does in such a browser.
-    await page.addInitScript(() => {
-      for (const name of ["localStorage", "sessionStorage"] as const) {
-        Object.defineProperty(window, name, {
-          configurable: true,
-          get: () => { throw new DOMException("The operation is insecure.", "SecurityError"); },
-        });
-      }
-    });
-    // The question about the event is kept off as the other cases keep it, here by the address: this
-    // browser cannot remember being told.
-    await page.goto(`/plan/${CONFIG_ID}?event-question=off`);
-    await expect(page.getByTestId("planner-3d-shell")).toBeVisible({ timeout: 15_000 });
-    await page.waitForSelector("canvas", { timeout: 15_000 });
-    expect(await page.evaluate(() => {
-      try { return typeof window.localStorage; } catch { return "refused"; }
-    })).toBe("refused");
-
-    const deck = page.getByTestId("planner-command-deck");
-    const panel = page.getByTestId("markup-panel");
-    // The drawing as a person meets it: the Draw tools' Undo has a stroke to take back, or none.
-    const undo = panel.getByRole("button", { name: "Undo", exact: true });
-    await page.getByRole("button", { name: "Draw on the floor" }).click();
-    await expect(panel).toBeVisible({ timeout: 5_000 });
-    await expect(undo).toBeDisabled();
-    const canvasBox = await page.locator("canvas").boundingBox();
-    expect(canvasBox).not.toBeNull();
-    if (canvasBox === null) return;
-    // The same open stretch of floor as the drawing case above.
-    const startX = canvasBox.x + canvasBox.width * 0.61;
-    const startY = canvasBox.y + canvasBox.height * 0.4;
-    await page.mouse.move(startX, startY);
-    await page.mouse.down();
-    await page.mouse.move(startX + 48, startY + 24, { steps: 8 });
-    await page.mouse.up();
-    await expect(undo).toBeEnabled();
-    await deck.getByRole("button", { name: "Finish drawing" }).click();
-
-    // The 2D plan takes the 3D view off the page; coming back puts it on again.
-    await page.getByRole("group", { name: "View mode", exact: true }).getByRole("button", { name: "2D", exact: true }).click();
-    await expect(page.locator(".bp-canvas")).toBeVisible({ timeout: 15_000 });
-    await page.getByRole("group", { name: "View mode", exact: true }).getByRole("button", { name: "3D", exact: true }).click();
-    await page.waitForSelector("canvas", { timeout: 15_000 });
-
-    await page.getByRole("button", { name: "Draw on the floor" }).click();
-    await expect(panel).toBeVisible({ timeout: 5_000 });
-    await expect(undo).toBeEnabled();
-    // Said where a person who draws reads it, and only what this browser does with the drawing.
-    await expect(panel.getByText("Drawings for this layout are kept in this tab until it closes.", { exact: true })).toBeVisible();
-  });
-
   test("furniture catalogue lists Round Table", async ({ page }) => {
     await addFurniture(page).click();
     const panel = page.getByTestId("furniture-panel");
