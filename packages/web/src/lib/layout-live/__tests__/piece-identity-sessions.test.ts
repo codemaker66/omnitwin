@@ -37,6 +37,12 @@ import {
 // is taken in (the live room's reader catches those without a word), is a fault
 // of the planner's own, and fails the sessions even when every table ends right.
 //
+// A page reloaded as its link drops cannot read the layout: it says "Layout
+// could not be loaded" and shows no planner, so its person does nothing there
+// but reload it once their link is up, and the work this device kept comes
+// back then. Nobody presses that screen's one button, which starts another
+// draft and leaves the layout: these sessions are about this one.
+//
 // Not here: a note, and a guest whose notes are hidden from their own browser.
 // Those are named cases, in editor-store-guest-notes.test.ts and the suites
 // beside it. And nobody presses "Show their version" while their own link is
@@ -318,6 +324,15 @@ async function session(seed: number, ground: Ground): Promise<{ readonly outcome
   let asked = false;
   let reloaded = false;
   const reopening = new Set<number>();
+  /** A page that could not load the layout shows no planner: its person reloads it, once their link is up. */
+  const reloadAgain = (person: number): void => {
+    const desk = desks[person];
+    if (desk === undefined || reopening.has(person) || desk.state.configId !== null || down.has(desk.person.userId)) return;
+    say(`${desk.person.name}'s page could not load the layout, and is reloaded again`);
+    learn(person);
+    reopening.add(person);
+    void desk.reopen().finally(() => { reopening.delete(person); learn(person); });
+  };
   const steps: { readonly at: number; readonly order: number; readonly run: () => void }[] = [];
   const schedule = (at: number, run: () => void): void => { steps.push({ at, order: steps.length, run }); };
   desks.forEach((desk, person) => {
@@ -329,6 +344,10 @@ async function session(seed: number, ground: Ground): Promise<{ readonly outcome
     };
     const turn = (): void => {
       if (reopening.has(person)) return;
+      if (desk.state.configId === null) {
+        reloadAgain(person);
+        return;
+      }
       if (desk.state.saveConflict !== null) {
         const keep = random() < 0.7;
         answer(person, keep || down.has(desk.person.userId));
@@ -399,6 +418,7 @@ async function session(seed: number, ground: Ground): Promise<{ readonly outcome
   for (const desk of desks) server.dropRoom(desk.person.userId);
   await until(startMs, from + 100);
   for (const desk of desks) server.restoreRoom(desk.person.userId);
+  desks.forEach((_, person) => { reloadAgain(person); });
   for (let round = 0; round < 4; round += 1) {
     await until(startMs, from + 8_000 + round * 15_000);
     desks.forEach((_, person) => { answer(person, random() < 0.7); });
