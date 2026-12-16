@@ -5,6 +5,7 @@ import { useMarkupStore } from "../markup-store.js";
 import { useCatalogueStore } from "../catalogue-store.js";
 import { useSelectionStore } from "../selection-store.js";
 import { useGuidelineStore } from "../guideline-store.js";
+import { usePlacementStore } from "../placement-store.js";
 
 // ---------------------------------------------------------------------------
 // One authoritative tool mode, composed with the measurement store's own
@@ -98,6 +99,37 @@ describe("tool-store", () => {
     expect(useSelectionStore.getState().selectedIds.size).toBe(0);
     expect(useMeasurementStore.getState().active).toBe(false);
     expect(useGuidelineStore.getState().active).toBe(false);
+  });
+
+  it("taking up Measure puts down the piece in hand and keeps the selection", () => {
+    useCatalogueStore.getState().selectItem("round-table-6ft");
+    usePlacementStore.setState({ ghostPosition: [1, 0, 1] });
+    useSelectionStore.getState().selectMultiple(["a"]);
+
+    useToolStore.getState().setTool("measure");
+
+    expect(useCatalogueStore.getState().selectedItemId).toBeNull();
+    expect(usePlacementStore.getState().ghostPosition).toBeNull();
+    expect(useSelectionStore.getState().selectedIds).toEqual(new Set(["a"]));
+    expect(useMeasurementStore.getState().active).toBe(true);
+  });
+
+  it("taking up the T tape puts down the piece in hand; putting it away leaves a piece taken since", () => {
+    useCatalogueStore.getState().selectItem("round-table-6ft");
+    useSelectionStore.getState().selectMultiple(["a"]);
+
+    useGuidelineStore.getState().toggle();
+    expect(useGuidelineStore.getState().active).toBe(true);
+    expect(useCatalogueStore.getState().selectedItemId).toBeNull();
+    expect(useSelectionStore.getState().selectedIds).toEqual(new Set(["a"]));
+
+    useCatalogueStore.getState().selectItem("round-table-6ft");
+    useGuidelineStore.getState().toggle();
+    expect(useGuidelineStore.getState().active).toBe(false);
+    expect(useCatalogueStore.getState().selectedItemId).toBe("round-table-6ft");
+
+    useGuidelineStore.getState().activate();
+    expect(useCatalogueStore.getState().selectedItemId).toBeNull();
   });
 
   it("whatever puts the pen down elsewhere, the store follows, so D picks it up again", () => {
