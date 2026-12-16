@@ -22,6 +22,7 @@ import { accountRoute } from "../../lib/role-routing.js";
 import { useBookmarkStore } from "../../stores/bookmark-store.js";
 import { setWallsFull, useVisibilityStore } from "../../stores/visibility-store.js";
 import { useMarkupStore, MARKUP_COLOR_VALUES, type MarkupColor } from "../../stores/markup-store.js";
+import { drawingKeptWords } from "../../lib/drawing-kept-words.js";
 import { useToolStore } from "../../stores/tool-store.js";
 import { useCockpitStore } from "../../stores/cockpit-store.js";
 import type { PlannerTool } from "../../lib/planner-tools.js";
@@ -395,6 +396,7 @@ function MarkupToolPanel({
   const strokes = useMarkupStore((state) => state.strokes);
   const draftStroke = useMarkupStore((state) => state.draftStroke);
   const hasClearedDrawing = useMarkupStore((state) => state.clearedStrokes !== null);
+  const drawingKeptOnDevice = useMarkupStore((state) => state.keptOnDevice);
   const cameraInteractionActive = useCockpitStore((state) => state.cameraInteractionActive);
   const canUndoMarkup = draftStroke !== null || strokes.length > 0 || hasClearedDrawing;
   const widthLabel = selectedWidth < 0.024 ? "Fine" : selectedWidth > 0.052 ? "Bold" : "Signature";
@@ -437,6 +439,10 @@ function MarkupToolPanel({
 
       <div style={markupPanelDetailStyle}>
         {mobileChrome ? "Sketch service routes, staging notes, photo angles, or quick diagrams directly in the scene." : "Routes, staging notes, and camera marks."}
+      </div>
+      {/* Where the drawing is kept, only as the device does it; said again as it changes. */}
+      <div role="status" data-testid="markup-kept-words" style={markupPanelDetailStyle}>
+        {drawingKeptWords(drawingKeptOnDevice)}
       </div>
 
       <div style={{ marginTop: mobileChrome ? 15 : 10, display: "grid", gap: mobileChrome ? 9 : 6 }}>

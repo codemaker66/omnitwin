@@ -159,8 +159,8 @@
     "edits": [
       {
         "file": "packages/web/src/components/editor/PlannerCommandDeck.tsx",
-        "from": "          detail: drawingKeptOnDevice\n",
-        "to": "          detail: true\n"
+        "from": "          detail: drawingKeptWords(drawingKeptOnDevice),",
+        "to": "          detail: drawingKeptWords(true),"
       }
     ]
   },
@@ -181,6 +181,16 @@
         "file": "packages/web/src/components/CameraRig.tsx",
         "from": "    if (suspendedRef.current) return;\n    const store = useBookmarkStore.getState();\n    if (store.activeReferenceId !== null) return;",
         "to": "    const store = useBookmarkStore.getState();\n    if (store.activeReferenceId !== null) return;"
+      }
+    ]
+  },
+  "drawing-words-only-in-the-hidden-deck": {
+    "what": "the sentence on where the drawing is kept is left only in the deck copy the planner page hides",
+    "edits": [
+      {
+        "file": "packages/web/src/components/editor/VerticalToolbox.tsx",
+        "from": "      <div role=\"status\" data-testid=\"markup-kept-words\" style={markupPanelDetailStyle}>\n        {drawingKeptWords(drawingKeptOnDevice)}\n      </div>\n",
+        "to": ""
       }
     ]
   }
