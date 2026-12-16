@@ -1,0 +1,132 @@
+{
+  "begin-outside-the-guard": {
+    "what": "drizzle's node-postgres session (the module build the API runs) sends BEGIN before its try again, as upstream does: a refused BEGIN keeps its client",
+    "edits": [
+      {
+        "file": "packages/api/node_modules/drizzle-orm/node-postgres/session.js",
+        "from": "    try {\n      await tx.execute(sql`begin${config ? sql` ${tx.getTransactionConfigSQL(config)}` : void 0}`);\n    } catch (error) {\n      // Patched in this repository (see its patches/README.md): a pooled client whose BEGIN\n      // failed goes back to the pool, which closes it (a truthy argument) instead of lending\n      // it again, and the caller gets the very same error.\n      if (isPool) session.client.release(error || true);\n      throw error;\n    }\n",
+        "to": "    await tx.execute(sql`begin${config ? sql` ${tx.getTransactionConfigSQL(config)}` : void 0}`);\n"
+      }
+    ]
+  },
+  "neon-begin-outside-the-guard": {
+    "what": "drizzle's neon-serverless session (the module build production runs) sends BEGIN before its try again: a refused BEGIN keeps its client",
+    "edits": [
+      {
+        "file": "packages/api/node_modules/drizzle-orm/neon-serverless/session.js",
+        "from": "    try {\n      await tx.execute(sql`begin ${tx.getTransactionConfigSQL(config)}`);\n    } catch (error) {\n      // Patched in this repository (see its patches/README.md): a pooled client whose BEGIN\n      // failed goes back to the pool, which closes it (a truthy argument) instead of lending\n      // it again, and the caller gets the very same error.\n      if (this.client instanceof Pool) session.client.release(error || true);\n      throw error;\n    }\n",
+        "to": "    await tx.execute(sql`begin ${tx.getTransactionConfigSQL(config)}`);\n"
+      }
+    ]
+  },
+  "commonjs-begin-outside-the-guard": {
+    "what": "drizzle's node-postgres session in its CommonJS build sends BEGIN before its try again",
+    "edits": [
+      {
+        "file": "packages/api/node_modules/drizzle-orm/node-postgres/session.cjs",
+        "from": "    try {\n      await tx.execute(import_sql.sql`begin${config ? import_sql.sql` ${tx.getTransactionConfigSQL(config)}` : void 0}`);\n    } catch (error) {\n      // Patched in this repository (see its patches/README.md): a pooled client whose BEGIN\n      // failed goes back to the pool, which closes it (a truthy argument) instead of lending\n      // it again, and the caller gets the very same error.\n      if (isPool) session.client.release(error || true);\n      throw error;\n    }\n",
+        "to": "    await tx.execute(import_sql.sql`begin${config ? import_sql.sql` ${tx.getTransactionConfigSQL(config)}` : void 0}`);\n"
+      }
+    ]
+  },
+  "neon-commonjs-begin-outside-the-guard": {
+    "what": "drizzle's neon-serverless session in its CommonJS build sends BEGIN before its try again",
+    "edits": [
+      {
+        "file": "packages/api/node_modules/drizzle-orm/neon-serverless/session.cjs",
+        "from": "    try {\n      await tx.execute(import_sql.sql`begin ${tx.getTransactionConfigSQL(config)}`);\n    } catch (error) {\n      // Patched in this repository (see its patches/README.md): a pooled client whose BEGIN\n      // failed goes back to the pool, which closes it (a truthy argument) instead of lending\n      // it again, and the caller gets the very same error.\n      if (this.client instanceof import_serverless.Pool) session.client.release(error || true);\n      throw error;\n    }\n",
+        "to": "    await tx.execute(import_sql.sql`begin ${tx.getTransactionConfigSQL(config)}`);\n"
+      }
+    ]
+  },
+  "refused-client-lent-again": {
+    "what": "a client whose BEGIN failed goes back to the pool to be lent again, not closed (node-postgres, module build)",
+    "edits": [
+      {
+        "file": "packages/api/node_modules/drizzle-orm/node-postgres/session.js",
+        "from": "      if (isPool) session.client.release(error || true);\n",
+        "to": "      if (isPool) session.client.release();\n"
+      }
+    ]
+  },
+  "neon-refused-client-lent-again": {
+    "what": "a client whose BEGIN failed goes back to the pool to be lent again, not closed (neon-serverless, module build)",
+    "edits": [
+      {
+        "file": "packages/api/node_modules/drizzle-orm/neon-serverless/session.js",
+        "from": "      if (this.client instanceof Pool) session.client.release(error || true);\n",
+        "to": "      if (this.client instanceof Pool) session.client.release();\n"
+      }
+    ]
+  },
+  "begin-error-replaced": {
+    "what": "a failed BEGIN reaches its caller as another error, not the driver's own (node-postgres, module build)",
+    "edits": [
+      {
+        "file": "packages/api/node_modules/drizzle-orm/node-postgres/session.js",
+        "from": "      if (isPool) session.client.release(error || true);\n      throw error;\n",
+        "to": "      if (isPool) session.client.release(error || true);\n      throw new Error(\"BEGIN failed\");\n"
+      }
+    ]
+  },
+  "client-released-twice": {
+    "what": "a client whose BEGIN failed is given back twice (node-postgres, module build)",
+    "edits": [
+      {
+        "file": "packages/api/node_modules/drizzle-orm/node-postgres/session.js",
+        "from": "      if (isPool) session.client.release(error || true);\n",
+        "to": "      if (isPool) session.client.release(error || true);\n      if (isPool) session.client.release(error || true);\n"
+      }
+    ]
+  },
+  "rollback-failure-lent-again": {
+    "what": "a client whose ROLLBACK failed goes back to the pool to be lent again, inside its transaction (node-postgres, module build)",
+    "edits": [
+      {
+        "file": "packages/api/node_modules/drizzle-orm/node-postgres/session.js",
+        "from": "        rollbackError = failure || true;\n",
+        "to": ""
+      }
+    ]
+  },
+  "neon-rollback-failure-lent-again": {
+    "what": "a client whose ROLLBACK failed goes back to the pool to be lent again, inside its transaction (neon-serverless, module build)",
+    "edits": [
+      {
+        "file": "packages/api/node_modules/drizzle-orm/neon-serverless/session.js",
+        "from": "        rollbackError = failure || true;\n",
+        "to": ""
+      }
+    ]
+  },
+  "guard-dropped": {
+    "what": "drizzle gives back a client whose BEGIN failed even when the caller holds it, not the pool (node-postgres, module build)",
+    "edits": [
+      {
+        "file": "packages/api/node_modules/drizzle-orm/node-postgres/session.js",
+        "from": "      if (isPool) session.client.release(error || true);\n",
+        "to": "      session.client.release(error || true);\n"
+      }
+    ]
+  },
+  "neon-guard-dropped": {
+    "what": "drizzle gives back a client whose BEGIN failed even when the caller holds it, not the pool (neon-serverless, module build)",
+    "edits": [
+      {
+        "file": "packages/api/node_modules/drizzle-orm/neon-serverless/session.js",
+        "from": "      if (this.client instanceof Pool) session.client.release(error || true);\n",
+        "to": "      session.client.release(error || true);\n"
+      }
+    ]
+  },
+  "drizzle-upgraded-patch-left": {
+    "what": "the API's manifest asks for drizzle-orm 0.45.4 while the patch still names 0.45.2",
+    "edits": [
+      {
+        "file": "packages/api/package.json",
+        "from": "    \"drizzle-orm\": \"0.45.2\",\n",
+        "to": "    \"drizzle-orm\": \"0.45.4\",\n"
+      }
+    ]
+  }
+}
