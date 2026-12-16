@@ -1,4 +1,5 @@
-import { claimConfig } from "../api/configurations.js";
+import { ApiError } from "../api/client.js";
+import { claimConfig, getConfig } from "../api/configurations.js";
 import { TRACKED_CONFIGS_KEY, isEntryFor, readTrackedEntries, trackedClaimSecret } from "./tracked-claim-secret.js";
 
 // ---------------------------------------------------------------------------
@@ -32,11 +33,23 @@ export type DraftClaim = "claimed" | "not-created-here";
  * sent, when this browser holds no secret for it: the plan was opened from a
  * link, made in another browser, or made before claim secrets. Rejects with
  * the server's error when the claim is refused or does not arrive.
+ *
+ * A claim whose answer was lost (the connection dropped as it returned) may
+ * have landed. Asked again, the server says the plan is already claimed; the
+ * plan is then read through the signed-in route, and it counts as claimed
+ * only when it now belongs to `ownerId`, the person this claim is for. Never
+ * a second claim, and never someone else's plan.
  */
-export async function claimTrackedDraft(configId: string): Promise<DraftClaim> {
+export async function claimTrackedDraft(configId: string, ownerId: string | null = null): Promise<DraftClaim> {
   const claimSecret = trackedClaimSecret(configId);
   if (claimSecret === null) return "not-created-here";
-  await claimConfig(configId, claimSecret);
+  try {
+    await claimConfig(configId, claimSecret);
+  } catch (error: unknown) {
+    if (!(error instanceof ApiError && error.code === "ALREADY_CLAIMED") || ownerId === null) throw error;
+    const owner = await getConfig(configId).then((config) => config.userId, () => null);
+    if (owner !== ownerId) throw error;
+  }
   forgetClaimSecret(configId);
   return "claimed";
 }

@@ -26,6 +26,7 @@ import { MobilePlannerTopBar } from "../components/editor/MobilePlannerTopBar.js
 import { EventLinkedPlannerBootstrap } from "../components/editor/EventLinkedPlannerBootstrap.js";
 import { SubmitForReviewPanel } from "../components/editor/SubmitForReviewPanel.js";
 import { PlannerLeavingNotes } from "../components/editor/PlannerLeavingNotes.js";
+import { PlannerClaimNotice } from "../components/editor/PlannerClaimNotice.js";
 import { EditorBridge } from "../components/editor/EditorBridge.js";
 import { LayoutLiveLayer } from "../components/editor/LayoutLiveLayer.js";
 import { PlannerCockpit } from "../components/editor/cockpit/PlannerCockpit.js";
@@ -885,7 +886,8 @@ function PlannerChrome(): React.ReactElement {
     return () => { setMountedPlannerChrome(null); };
   }, [chrome]);
   const hasOuterArrivalHost = useHasOuterPlannerArrivalHost();
-  if (chrome === "v1") return <PlannerCommsLayer />;
+  // A plan that did not reach the person's account says so, in any chrome.
+  if (chrome === "v1") return <><PlannerCommsLayer /><PlannerClaimNotice /></>;
   const media = resolveArrivalMedia({ pathname: location.pathname, search: location.search });
   return (
     <Suspense
@@ -902,6 +904,7 @@ function PlannerChrome(): React.ReactElement {
     >
       <PlannerWorkContext.Provider value={NO_2D_VIEW}>
         {chrome === "hud" ? <PlannerHud /> : <PlannerChromeV2 />}
+        <PlannerClaimNotice />
       </PlannerWorkContext.Provider>
     </Suspense>
   );
