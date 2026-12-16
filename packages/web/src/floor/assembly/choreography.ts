@@ -32,6 +32,8 @@ export interface PieceDescription {
   /** Half its width and half its depth as drawn, metres: its plan before it is turned. */
   readonly halfWidth: number;
   readonly halfDepth: number;
+  /** Its plan is a circle (a round table), not the rectangle of its width and depth. */
+  readonly roundPlan: boolean;
 }
 
 /** Describes a placed item, or returns null for rows that are not drawn furniture. */
@@ -52,6 +54,8 @@ export interface AssemblyPiece {
   /** Half its width and half its depth as drawn, metres: its plan before it is turned. */
   readonly halfWidth: number;
   readonly halfDepth: number;
+  /** Its plan is a circle (a round table), not the rectangle of its width and depth. */
+  readonly roundPlan: boolean;
   /** A chair's table (same group), or null. */
   readonly tableId: string | null;
   /** A chair's place round its table, 0-based by angle; -1 for other pieces. */
@@ -135,6 +139,7 @@ export function diffLayouts(from: readonly PlacedItem[], to: readonly PlacedItem
       radius: description.radius,
       halfWidth: description.halfWidth,
       halfDepth: description.halfDepth,
+      roundPlan: description.roundPlan,
       tableId: seat?.tableId ?? null,
       seat: seat?.seat ?? -1,
       seats: seat?.seats ?? (description.role === "table" ? (chairsByTable.get(item.id)?.length ?? 0) : 0),

@@ -43,6 +43,7 @@ export const describePiece: DescribePiece = (item) => {
     radius: (Math.max(catalogue.width, catalogue.depth) * scale) / 2,
     halfWidth: (catalogue.width * scale) / 2,
     halfDepth: (catalogue.depth * scale) / 2,
+    roundPlan: catalogue.tableShape === "round",
   };
 };
 
