@@ -362,13 +362,64 @@ describe("closing Event details with changes not saved (T-881)", () => {
 
     await act(async () => { await vi.advanceTimersByTimeAsync(1_500); });
 
-    expect(within(footer()).getByRole("alert").textContent).toBe("There was no answer in time. This may not be saved: check your connection, then save again.");
+    expect(within(footer()).getByRole("alert").textContent).toBe("The server did not answer in time. This may not be saved: check your connection, then save again.");
     // Called off as well as given up on. A server that has it already may still store it, which is why it may not be saved.
     expect(sent?.aborted).toBe(true);
     expect(onClose).not.toHaveBeenCalled();
     pressClose();
     answer("Discard changes");
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("leaves a save to land once the page has taken the sheet down, where nobody could be told it was given up on", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const save = holdTheSave();
+    await openAndType();
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => { expect(patchMock).toHaveBeenCalledTimes(1); });
+    // Back, a link or another layout: the planner's page takes the sheet down, and the request goes on.
+    cleanup();
+
+    await act(async () => { await vi.advanceTimersByTimeAsync(20_000); });
+
+    expect(patchMock.mock.calls[0]?.[2]?.aborted).toBe(false);
+    await save.land();
+    expect(useActionLogStore.getState().entries.map((entry) => entry.intent)).toEqual(["event.details.update"]);
+  });
+
+  it("sends a fresh request when saved again after one was given up on, and records the change once, with what the server held before it", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    holdTheSave();
+    await openAndType();
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await act(async () => { await vi.advanceTimersByTimeAsync(15_500); });
+    expect(within(footer()).getByRole("alert")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => { expect(screen.getByText(/^Saved at/u)).toBeTruthy(); });
+
+    const [first, second] = patchMock.mock.calls.map((call) => call[2]);
+    expect(first?.aborted).toBe(true);
+    expect(second).not.toBe(first);
+    expect(second?.aborted).toBe(false);
+    const entries = useActionLogStore.getState().entries;
+    expect(entries.map((entry) => entry.intent)).toEqual(["event.details.update"]);
+    expect(entries[0]?.inverse).toMatchObject({ instructions: { specialInstructions: "Old text" } });
+  });
+
+  it("puts a save's late failure on the sheet it began on, not on the sheet opened since", async () => {
+    const save = holdTheSave();
+    const { show } = await openAndType();
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => { expect(patchMock).toHaveBeenCalledTimes(1); });
+    // Taken down by its host mid-save and shown again: a fresh read fills it.
+    show(false);
+    show(true);
+    await screen.findByDisplayValue("Old text");
+
+    await save.refuse("The server could not save the details.");
+
+    expect(within(footer()).queryByRole("alert")).toBeNull();
   });
 
   // Found in review: the sheet filled afresh from an older read while a save
@@ -396,6 +447,8 @@ describe("closing Event details with changes not saved (T-881)", () => {
     expect(patchMock).toHaveBeenCalledTimes(1);
   });
 
+  // The planner's page takes the sheet down while another layout loads, so this and the next case hold the sheet's
+  // own guards, for any host that keeps it mounted, and are not a journey through the page.
   it("closes nothing over another layout when a save it was waiting for lands", async () => {
     const save = holdTheSave();
     const { onClose } = await openAndType();

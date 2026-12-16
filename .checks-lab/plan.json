@@ -52,6 +52,8 @@
     "against": "closing.txt",
     "workers": 4,
     "names": [
+     "typing-does-not-answer",
+     "waiting-close-goes-on-under-typing",
      "box-ticked-under-a-waiting-close",
      "remembering-waited-for-for-ever",
      "no-answer-said-as-a-refusal",
@@ -97,14 +99,15 @@
      "settled-a-moment-late",
      "waits-over-a-sheet-still-loading",
      "note-saved-said-on-another-sheet",
+     "given-up-on-after-the-sheet-has-gone",
+     "click-beside-closes-mid-save",
+     "late-failure-said-on-another-sheet",
      "refused-save-closes-anyway",
      "words-typed-meanwhile-closed-over",
      "waiting-is-not-said",
      "waits-for-ever",
      "given-up-on-but-not-called-off",
-     "older-read-taken-for-an-edit",
-     "typing-does-not-answer",
-     "waiting-close-goes-on-under-typing"
+     "older-read-taken-for-an-edit"
     ]
    }
   },

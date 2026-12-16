@@ -71,8 +71,23 @@
  },
  "note-saved-said-on-another-sheet": {
   "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
-  "from": "      else if (!changed && serverStateRef.current === before) setSavedAt(new Date());",
-  "to": "      else if (!changed) setSavedAt(new Date());"
+  "from": "} else if (!changed && serverStateRef.current === before) setSavedAt(new Date());",
+  "to": "} else if (!changed) setSavedAt(new Date());"
+ },
+ "given-up-on-after-the-sheet-has-gone": {
+  "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
+  "from": "        if (!mountedRef.current) return;\n",
+  "to": ""
+ },
+ "click-beside-closes-mid-save": {
+  "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
+  "from": "if (!unsaved && !saving) onClose();",
+  "to": "if (!unsaved) onClose();"
+ },
+ "late-failure-said-on-another-sheet": {
+  "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
+  "from": "      if (stillThisSheet()) setError(reason === NO_ANSWER",
+  "to": "      setError(reason === NO_ANSWER"
  },
  "refused-save-closes-anyway": {
   "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",

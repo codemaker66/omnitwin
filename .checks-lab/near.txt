@@ -7,3 +7,4 @@ src/components/editor/__tests__/EventDetailsPanel.remember.test.tsx
 src/components/editor/__tests__/EventDetailsPanel.test.ts
 src/__tests__/planner-keyboard-owner.test.ts
 src/lib/__tests__/use-focus-trap.test.tsx
+src/__tests__/api-client.test.ts

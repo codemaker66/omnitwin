@@ -444,6 +444,25 @@ describe("closing the sheet over the allergy note", () => {
     expect(screen.queryByRole("alertdialog")).toBeNull();
   });
 
+  it("does not close for a click beside it while the note is still being remembered, so that a refusal is seen", async () => {
+    getConfigMock.mockResolvedValue(layout({ instructions: false }));
+    listMock.mockResolvedValue([remembered()]);
+    let refuse: (reason: unknown) => void = () => undefined;
+    rememberMock.mockReturnValue(new Promise((_resolve, reject) => { refuse = reject; }));
+    const onClose = vi.fn();
+    render(<EventDetailsPanel open onClose={onClose} />);
+    await screen.findByDisplayValue(NOTE);
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    // The layout is saved by now, and nothing typed is unsaved; the note is still on its way to being remembered.
+    await waitFor(() => { expect(rememberMock).toHaveBeenCalledTimes(1); });
+
+    fireEvent.click(screen.getByRole("dialog", { name: "Event details" }));
+    expect(onClose).not.toHaveBeenCalled();
+
+    await act(async () => { refuse(new ApiError(503, "The service is busy.", "UNAVAILABLE")); await Promise.resolve(); });
+    expect((await screen.findByRole("alert")).textContent).toContain("the note was not remembered");
+  });
+
   it("still asks when the save that landed changed what is remembered as well as the layout", async () => {
     getConfigMock.mockResolvedValue(layout({ instructions: false }));
     listMock.mockResolvedValue([remembered()]);
@@ -480,7 +499,7 @@ describe("closing the sheet over the allergy note", () => {
 
       await act(async () => { await vi.advanceTimersByTimeAsync(15_000); });
 
-      expect(screen.getByRole("alert").textContent).toBe("Your layout is saved, but the note may not have been remembered. There was no answer in time. Save again to try once more.");
+      expect(screen.getByRole("alert").textContent).toBe("Your layout is saved, but the note may not have been remembered. The server did not answer in time. Save again to try once more.");
       expect(onClose).not.toHaveBeenCalled();
     } finally {
       vi.useRealTimers();
