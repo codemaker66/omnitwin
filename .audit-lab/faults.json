@@ -1,211 +1,111 @@
 {
-  "strafe-walks-the-wrong-way": {
-    "what": "D and the right arrow walk to the viewpoint on the visitor's left again, and A and the left arrow to the right",
+  "account-button-named-apart-from-its-words": {
+    "what": "the staff header's account button is named \"Account\" again, over the initials, name and role it shows",
     "edits": [
       {
-        "file": "packages/web/src/twin/TravelControls.tsx",
-        "from": "      const dirX = (fx / flat) * move.forward + (-fz / flat) * move.right;",
-        "to": "      const dirX = (fx / flat) * move.forward + (-fz / flat) * -move.right;"
-      },
-      {
-        "file": "packages/web/src/twin/TravelControls.tsx",
-        "from": "      const dirZ = (fz / flat) * move.forward + (fx / flat) * move.right;",
-        "to": "      const dirZ = (fz / flat) * move.forward + (fx / flat) * -move.right;"
+        "file": "packages/web/src/components/dashboard/DashboardLayout.tsx",
+        "from": "              aria-expanded={openMenu === \"account\"} aria-controls={`${menuId}-account`}",
+        "to": "              aria-label=\"Account\" aria-expanded={openMenu === \"account\"} aria-controls={`${menuId}-account`}"
       }
     ]
   },
-  "browser-shortcuts-taken-by-the-tour": {
-    "what": "a key held with Ctrl, Cmd or Alt walks, turns or zooms the tour, and the browser's own shortcut is cancelled",
+  "enquiry-stage-named-apart-from-its-count": {
+    "what": "each Enquiries stage filter is named by its stage alone again, over the count and stage it shows",
     "edits": [
       {
-        "file": "packages/web/src/twin/tour-keys.ts",
-        "from": "  if (event.ctrlKey || event.metaKey || event.altKey) {\n    return true;\n  }\n",
+        "file": "packages/web/src/components/dashboard/enquiries/EnquiryStages.tsx",
+        "from": "            aria-pressed={filter === stage}\n            onClick={() => { onFilter(stage); }}\n          >",
+        "to": "            aria-pressed={filter === stage}\n            aria-label={label}\n            onClick={() => { onFilter(stage); }}\n          >"
+      }
+    ]
+  },
+  "narrow-diary-block-loses-its-title": {
+    "what": "a timeline block too narrow to show its title drops the title from its name",
+    "edits": [
+      {
+        "file": "packages/web/src/pages/diary/components/BoardGrid.tsx",
+        "from": "        <span className={showsTitle ? \"diary-block-title\" : \"vv-sr-only\"}>{block.entry.title}</span>{\" \"}",
+        "to": "        {showsTitle ? <span className=\"diary-block-title\">{block.entry.title}</span> : null}{\" \"}"
+      }
+    ]
+  },
+  "header-height-never-kept-as-scroll-padding": {
+    "what": "the staff shell no longer sets the page's scroll padding to the header's height when it opens",
+    "edits": [
+      {
+        "file": "packages/web/src/components/dashboard/DashboardLayout.tsx",
+        "from": "    keepClear();\n",
         "to": ""
       }
     ]
   },
-  "select-keys-taken-by-the-tour": {
-    "what": "the arrows and first letters pressed in a select walk and turn the tour instead of choosing",
+  "whole-welcome-panel-scrolls": {
+    "what": "the Diary's first-visit panel scrolls as a whole again, taking its button below the window",
     "edits": [
       {
-        "file": "packages/web/src/twin/tour-keys.ts",
-        "from": "    element instanceof HTMLTextAreaElement ||\n    element instanceof HTMLSelectElement\n",
-        "to": "    element instanceof HTMLTextAreaElement\n"
+        "file": "packages/web/src/pages/diary/diary-board.css",
+        "from": "max-height: calc(100dvh - 40px); overflow: hidden; background: #fffdf4;",
+        "to": "max-height: calc(100dvh - 40px); overflow: auto; background: #fffdf4;"
       }
     ]
   },
-  "dialog-presses-reach-the-tour": {
-    "what": "a press made in a dialog, or while a modal dialog is open, walks, turns or zooms the tour behind it",
+  "rooms-rail-out-of-the-tab-order": {
+    "what": "the home page's rooms rail has no place in the tab order again",
     "edits": [
       {
-        "file": "packages/web/src/twin/tour-keys.ts",
-        "from": "(takesItsOwnKeys(at) || at.closest(DIALOG) !== null)",
-        "to": "takesItsOwnKeys(at)"
-      },
-      {
-        "file": "packages/web/src/twin/tour-keys.ts",
-        "from": "  return document.querySelector(OPEN_MODAL) !== null;",
-        "to": "  return false;"
+        "file": "packages/web/src/pages/RoomsHomePage.tsx",
+        "from": "<div className=\"rooms__track\" tabIndex={0} role=\"group\"",
+        "to": "<div className=\"rooms__track\" role=\"group\""
       }
     ]
   },
-  "used-presses-acted-on-again": {
-    "what": "an arrow the Walk, Dollhouse and Plan switch has already used also walks the tour, and an answered Escape still clears a measurement",
+  "workspace-heading-never-drawn": {
+    "what": "the staff shell never names a view that draws no first-level heading of its own",
     "edits": [
       {
-        "file": "packages/web/src/twin/tour-keys.ts",
-        "from": "  if (event.defaultPrevented) {\n    return true;\n  }\n",
-        "to": ""
+        "file": "packages/web/src/components/dashboard/DashboardLayout.tsx",
+        "from": "{viewHasHeading ? null : <h1 className=\"vv-sr-only\" data-workspace-heading>{workspaceName}</h1>}",
+        "to": "{null}"
       }
     ]
   },
-  "form-keys-travel-on-to-the-tour": {
-    "what": "key presses in the enquiry form travel on to the window, where the tour behind it hears them",
+  "setup-bar-as-a-plain-block": {
+    "what": "the hallkeeper sheet's setup bar is a plain block carrying a name again, not a progress bar",
     "edits": [
       {
-        "file": "packages/web/src/twin/TwinEnquiryModal.tsx",
-        "from": "    if (event.key !== \"Escape\") event.stopPropagation();",
-        "to": "    if (event.key === \"Unidentified\") event.stopPropagation();"
+        "file": "packages/web/src/components/hallkeeper/HallkeeperWorkspace.tsx",
+        "from": "<div className=\"hkf-progress\" role=\"progressbar\" aria-label=\"Setup checklist progress\"",
+        "to": "<div className=\"hkf-progress\" aria-label=\"Setup checklist progress\""
       }
     ]
   },
-  "typed-words-lost-on-close": {
-    "what": "putting the enquiry form away throws away what the guest typed, so it opens empty again",
+  "date-fields-ringed-only-for-visible-focus": {
+    "what": "date and time fields wear the house ring only for keyboard-visible focus again",
     "edits": [
       {
-        "file": "packages/web/src/twin/TwinViewerControls.tsx",
-        "from": "          draft={enquiryDraft}\n",
-        "to": "          draft={EMPTY_TWIN_ENQUIRY_DRAFT}\n"
+        "file": "packages/web/src/global.css",
+        "from": "[type=\"week\"]):is(:focus, :focus-within) {",
+        "to": "[type=\"week\"]):is(:focus-visible) {"
       }
     ]
   },
-  "closes-while-a-send-is-on-its-way": {
-    "what": "the enquiry form can be put away by a press on the dark margin while its send is still on the way",
+  "date-field-ring-outweighs-a-form": {
+    "what": "the date and time fields' ring weighs as much as a form's own focus style, and can beat it",
     "edits": [
       {
-        "file": "packages/web/src/twin/TwinEnquiryModal.tsx",
-        "from": "    if (!isSubmitting) onClose();",
-        "to": "    onClose();"
+        "file": "packages/web/src/global.css",
+        "from": "input:where([type=\"date\"], [type=\"time\"], [type=\"datetime-local\"], [type=\"month\"], [type=\"week\"]):is(:focus, :focus-within) {",
+        "to": "input:is([type=\"date\"], [type=\"time\"], [type=\"datetime-local\"], [type=\"month\"], [type=\"week\"]):is(:focus, :focus-within) {"
       }
     ]
   },
-  "margin-closes-on-a-drag-from-the-panel": {
-    "what": "a drag that starts in the message and is let go on the dark margin closes the form",
+  "welcome-words-out-of-the-tab-order": {
+    "what": "the Diary first-visit panel's scrolling words have no place in the tab order",
     "edits": [
       {
-        "file": "packages/web/src/twin/TwinEnquiryModal.tsx",
-        "from": "      if (wholePressOnMargin) close();",
-        "to": "      close();"
-      }
-    ]
-  },
-  "typed-words-kept-after-a-send": {
-    "what": "after a send has succeeded, the form opens again holding the enquiry already sent",
-    "edits": [
-      {
-        "file": "packages/web/src/twin/TwinViewerControls.tsx",
-        "from": "            setEnquiryDraft(EMPTY_TWIN_ENQUIRY_DRAFT);",
-        "to": "            setEnquiryDraft((kept) => kept);"
-      }
-    ]
-  },
-  "focus-left-behind-after-a-send": {
-    "what": "after a send, focus is not taken to the heading that names the outcome",
-    "edits": [
-      {
-        "file": "packages/web/src/twin/TwinEnquiryModal.tsx",
-        "from": "    if (submitted) successHeadingRef.current?.focus();",
-        "to": "    if (submitted) successHeadingRef.current?.blur();"
-      }
-    ]
-  },
-  "outcome-region-made-with-its-words": {
-    "what": "the status region is made afresh with the outcome already in it, which a screen reader does not announce",
-    "edits": [
-      {
-        "file": "packages/web/src/twin/TwinEnquiryModal.tsx",
-        "from": "        <p className=\"vv-sr-only\" role=\"status\" aria-live=\"polite\" aria-atomic=\"true\">",
-        "to": "        <p key={String(submitted)} className=\"vv-sr-only\" role=\"status\" aria-live=\"polite\" aria-atomic=\"true\">"
-      }
-    ]
-  },
-  "escape-only-from-inside-the-form": {
-    "what": "Escape no longer closes the enquiry form wherever focus is",
-    "edits": [
-      {
-        "file": "packages/web/src/twin/TwinEnquiryModal.tsx",
-        "from": "  useEscapeToClose(close, !isSubmitting);",
-        "to": "  useEscapeToClose(close, false);"
-      }
-    ]
-  },
-  "measure-escape-blind-to-dialogs": {
-    "what": "Escape pressed in the enquiry form or another open dialog clears the measurement behind it",
-    "edits": [
-      {
-        "file": "packages/web/src/twin/measure/MeasureLayer.tsx",
-        "from": "      if (event.key !== \"Escape\" || pressBelongsElsewhere(event)) {",
-        "to": "      if (event.key !== \"Escape\") {"
-      }
-    ]
-  },
-  "heading-shift-tab-leaves-the-panel": {
-    "what": "Shift and Tab from the Rooms panel's heading leave the panel for the button behind the backdrop",
-    "edits": [
-      {
-        "file": "packages/web/src/twin/shell/RoomSelector.tsx",
-        "from": "          active === headingRef.current ||\n",
-        "to": ""
-      }
-    ]
-  },
-  "ride-planned-from-the-viewpoint-left": {
-    "what": "a room picked while a glide is in flight is routed from the viewpoint being left, so the visitor can stay where the glide put them",
-    "edits": [
-      {
-        "file": "packages/web/src/twin/travel-route.ts",
-        "from": "  const route = shortestRoute(pick.landingId ?? pick.fromId, pick.toId, edges);",
-        "to": "  const route = shortestRoute(pick.fromId, pick.toId, edges);"
-      }
-    ]
-  },
-  "dot-breathes-under-reduced-motion": {
-    "what": "for a visitor who asks for reduced motion the current dot still pulses and keeps the view redrawing",
-    "edits": [
-      {
-        "file": "packages/web/src/twin/DollhouseStage.tsx",
-        "from": "      if (prefersReducedMotion()) {",
-        "to": "      if (prefersReducedMotion() && !isCurrent) {"
-      }
-    ]
-  },
-  "shift-tab-from-a-focused-heading-leaves": {
-    "what": "Shift and Tab from a heading a dialog has put focus on leave the dialog for the page behind it",
-    "edits": [
-      {
-        "file": "packages/web/src/lib/use-focus-trap.ts",
-        "from": "        if (active === first || beforeFirst) {",
-        "to": "        if (active === first) {"
-      }
-    ]
-  },
-  "receipt-names-an-address-edited-later": {
-    "what": "the receipt names what the email field holds when the answer arrives, which may not be the address that was sent",
-    "edits": [
-      {
-        "file": "packages/web/src/twin/TwinEnquiryModal.tsx",
-        "from": "          setSentTo(address);",
-        "to": "          setSentTo(emailRef.current?.value ?? \"\");"
-      }
-    ]
-  },
-  "guest-count-read-up-to-the-first-letter": {
-    "what": "a guest count typed as 1e2 is sent as one guest",
-    "edits": [
-      {
-        "file": "packages/web/src/twin/TwinEnquiryModal.tsx",
-        "from": "Math.trunc(Number(guestCount))",
-        "to": "Number.parseInt(guestCount, 10)"
+        "file": "packages/web/src/pages/diary/components/WelcomePanel.tsx",
+        "from": "role=\"region\" aria-labelledby={titleId} tabIndex={0}>",
+        "to": "role=\"region\" aria-labelledby={titleId}>"
       }
     ]
   }

@@ -394,10 +394,11 @@ function CandidateCard(props: {
         className="event-architect-select"
         disabled={props.selectionLocked || props.selectingCandidateId !== null}
         onClick={() => { props.onSelect(candidate); }}
-        aria-label={isSelected ? `${STRATEGY_LABELS[candidate.strategy]} selected` : `Select ${STRATEGY_LABELS[candidate.strategy]}`}
       >
         {isSelecting ? <ActivityIndicator /> : isSelected ? <Check aria-hidden="true" /> : <ArrowRight aria-hidden="true" />}
         {isSelecting ? "Saving exact snapshot" : isSelected ? "Selected" : "Use this layout"}
+        {/* Named by its own words first, then which layout it is. */}
+        <span className="vv-sr-only">: {STRATEGY_LABELS[candidate.strategy]}</span>
       </button>
     </article>
   );

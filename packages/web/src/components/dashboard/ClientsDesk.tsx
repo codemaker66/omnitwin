@@ -9,7 +9,7 @@ import { ActivityStatus } from "../shared/Activity.js";
 import { deskGreeting, eventDateParts, eventLead, venueYear } from "./enquiries/enquiry-desk-format.js";
 import { ClientPanel } from "./clients/ClientPanel.js";
 import {
-  enquiryStateWords, groupResults, groupStartingPoints, initials, rowLabel, sameClient,
+  enquiryStateWords, groupResults, groupStartingPoints, initials, rowAside, rowLabel, sameClient,
   type ClientRef, type ResultGroup, type ResultRow,
 } from "./clients/clients-desk-format.js";
 import "./enquiries/EnquiriesDesk.css";
@@ -380,12 +380,12 @@ function ClientRow({ row, year, nowMs, open, onActivate }: {
   const passed = "date" in row && eventLead(row.date, nowMs) === "date has passed";
   const tile = row.kind === "deal" || row.kind === "enquiry" ? (
     date === null ? (
-      <span className="enq-date enq-date--open" aria-hidden="true">
+      <span className="enq-date enq-date--open" aria-hidden="true" data-unspoken>
         <span className="enq-date__weekday">Date</span>
         <span className="enq-date__day">TBC</span>
       </span>
     ) : (
-      <span className={`enq-date${passed ? " enq-date--past" : ""}`} aria-hidden="true">
+      <span className={`enq-date${passed ? " enq-date--past" : ""}`} aria-hidden="true" data-unspoken>
         <span className="enq-date__weekday">{date.weekday}</span>
         <span className="enq-date__day">{date.day}</span>
         <span className="enq-date__month">{date.month}{Number(date.year) === year ? "" : ` ’${date.year.slice(2)}`}</span>
@@ -394,29 +394,32 @@ function ClientRow({ row, year, nowMs, open, onActivate }: {
   ) : row.kind === "account" ? (
     <span className="cl-tile" aria-hidden="true"><Building2 size={20} strokeWidth={1.5} /></span>
   ) : row.kind === "proposal" ? (
-    <span className="cl-tile cl-tile--proposal" aria-hidden="true"><FileText size={18} strokeWidth={1.5} /><span>v{row.version}</span></span>
+    <span className="cl-tile cl-tile--proposal" aria-hidden="true" data-unspoken><FileText size={18} strokeWidth={1.5} /><span>v{row.version}</span></span>
   ) : row.kind === "layout" ? (
     <span className="cl-tile" aria-hidden="true"><LayoutGrid size={20} strokeWidth={1.5} /></span>
   ) : (
-    <span className="cl-tile cl-tile--person" aria-hidden="true">{initials(row.title)}</span>
+    <span className="cl-tile cl-tile--person" aria-hidden="true" data-unspoken>{initials(row.title)}</span>
   );
   const body = (
     <>
       {tile}
-      <span className="enq-row__main" aria-hidden="true">
+      {/* Named by what a person would say to pick it out: the name, its facts
+          and stage, then what kind of thing it is and the event's whole date.
+          The tile (initials, a short date, a version) is for the eye alone. */}
+      <span className="enq-row__main">
         <span className="enq-row__title">{row.title}</span>
-        {row.detail !== "" && <span className="enq-row__meta">{row.detail}</span>}
+        {row.detail !== "" && <>{" "}<span className="enq-row__meta">{row.detail}</span></>}
       </span>
-      <span className="enq-row__side" aria-hidden="true">
-        {row.kind === "enquiry" && <span className="enq-chip cl-chip">{enquiryStateWords(row.state)}</span>}
-        {row.kind === "layout" && <ArrowUpRight size={16} />}
+      <span className="enq-row__side">
+        {row.kind === "enquiry" && <>{" "}<span className="enq-chip cl-chip">{enquiryStateWords(row.state)}</span></>}
+        {row.kind === "layout" && <ArrowUpRight aria-hidden="true" size={16} />}
       </span>
+      <span className="vv-sr-only">{rowAside(row)}</span>
     </>
   );
   if (row.kind === "layout") {
     return (
-      <a className="enq-row cl-row" href={`/plan/${row.id}`} target="_blank" rel="noreferrer" data-row-key={row.key}
-        aria-label={rowLabel(row)}>
+      <a className="enq-row cl-row" href={`/plan/${row.id}`} target="_blank" rel="noreferrer" data-row-key={row.key}>
         {body}
       </a>
     );
@@ -425,7 +428,7 @@ function ClientRow({ row, year, nowMs, open, onActivate }: {
     return <div className="enq-row cl-row cl-row--still" aria-label={rowLabel(row)} role="group">{body}</div>;
   }
   return (
-    <button type="button" className="enq-row cl-row" data-row-key={row.key} aria-label={rowLabel(row)}
+    <button type="button" className="enq-row cl-row" data-row-key={row.key}
       aria-current={open ? "true" : undefined} onClick={() => { onActivate(row); }}>
       {body}
     </button>

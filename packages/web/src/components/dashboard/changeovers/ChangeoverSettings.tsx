@@ -229,7 +229,7 @@ export function ChangeoverSettings({ venueId, canEdit }: { readonly venueId: str
                       <div className="changeovers__actions">
                         {rule.confirmedAt === null && (
                           <button type="button" className="changeovers__primary" disabled={busy !== null} aria-busy={saving}
-                            aria-label={`Keep ${changeoverDurationWords(rule.minutes)} for ${scope}`}
+                            aria-label={`Keep ${changeoverDuration(rule.minutes)} for ${scope}`}
                             onClick={() => { void save(rule, rule.minutes); }}>
                             {saving && <ActivityIndicator size={14} />}
                             Keep {changeoverDuration(rule.minutes)}

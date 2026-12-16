@@ -2172,7 +2172,7 @@ test.describe("SS++ representative button behavior", () => {
     await expect(page.getByText("Nothing waiting on you.")).toBeVisible();
     await page.keyboard.press("Escape");
 
-    const account = page.getByRole("button", { name: /^Account: / });
+    const account = page.getByRole("button", { name: /, account$/u });
     await account.click();
     await onScreen(await account.getAttribute("aria-controls"));
   });
@@ -2667,7 +2667,7 @@ test.describe("SS++ deep modal, drawer, role, disabled, and error states", () =>
     await page.getByRole("button", { name: "Pending reviews" }).click();
     await expect(page.getByRole("heading", { level: 1, name: "Pending reviews" })).toBeVisible();
 
-    await page.locator('button[data-review-id][aria-label^="Reception Room dinner review,"]').click();
+    await page.locator("button[data-review-id]").filter({ has: page.locator(".enq-row__title", { hasText: /^Reception Room dinner review$/u }) }).click();
     await expect(page.getByRole("heading", { level: 2, name: "Reception Room dinner review" })).toBeVisible();
     await page.getByRole("button", { name: "Ask for changes…" }).click();
 
@@ -2696,7 +2696,7 @@ test.describe("SS++ deep modal, drawer, role, disabled, and error states", () =>
     await page.waitForSelector("#dashboard-main", { timeout: 15_000 });
     await expect(page.getByTestId("reviews-load-error")).toContainText("The queue could not be read");
     await page.getByTestId("reviews-load-error").getByRole("button", { name: "Try again" }).click();
-    await page.locator('button[data-review-id][aria-label^="Reception Room dinner review,"]').click();
+    await page.locator("button[data-review-id]").filter({ has: page.locator(".enq-row__title", { hasText: /^Reception Room dinner review$/u }) }).click();
 
     await expect(page.getByTestId("review-context-error")).toContainText("button audit review history failure");
     await expect(page.getByRole("button", { name: "Approve…" })).toHaveCount(0);

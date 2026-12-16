@@ -253,6 +253,15 @@ export function eventDateLong(preferredDate: string | null): string | null {
   return `${weekday} ${String(date.day)} ${MONTHS_LONG[date.month - 1] ?? ""} ${String(date.year)}`;
 }
 
+/** The event's date as a row's name ends with it: the whole date the short
+ *  tile stands for, "date to be confirmed" where the tile says "Date TBC",
+ *  and whether the date has passed, which the tile shows only by its shade. */
+export function spokenEventDate(preferredDate: string | null, nowMs: number): string {
+  const date = eventDateLong(preferredDate);
+  if (date === null) return "date to be confirmed";
+  return eventLead(preferredDate, nowMs) === "date has passed" ? `${date}, the date has passed` : date;
+}
+
 /** How far off the event is from the venue's today: "today", "tomorrow",
  *  "in 5 days", "in 3 weeks", "in 8 months", "in 2 years", or
  *  "date has passed". Null when there is no date. */

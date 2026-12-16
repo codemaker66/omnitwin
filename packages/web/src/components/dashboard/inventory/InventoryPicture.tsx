@@ -65,8 +65,11 @@ export function inventoryPictureSource(name: string, assetId?: string): string |
   return modelPreview ?? illustration(name)?.src ?? null;
 }
 
-export function InventoryPicture({ name, assetId, hero = false }: {
+export function InventoryPicture({ name, assetId, hero = false, inNamedControl = false }: {
   readonly name: string; readonly assetId?: string; readonly hero?: boolean;
+  /** Inside a control whose own words name the item: the picture adds nothing
+   *  to that name, so it is not read out. */
+  readonly inNamedControl?: boolean;
 }): ReactElement {
   const modelPreview = assetId === undefined ? undefined : modelPreviewUrl(assetId);
   const art = modelPreview === undefined ? illustration(name) : null;
@@ -75,7 +78,7 @@ export function InventoryPicture({ name, assetId, hero = false }: {
   const [failedSource, setFailedSource] = useState<string | null>(null);
   return <figure className={`inventory-picture${hero ? " inventory-picture--hero" : ""}`}>
     {src !== null && failedSource !== src ? <><img srcSet={art?.srcSet} sizes={art === null ? undefined : inventoryPictureSizes(art.aspect, hero)}
-      src={src} alt={`${name}, ${caption.toLowerCase()}`} decoding="async"
+      src={src} alt={inNamedControl ? "" : `${name}, ${caption.toLowerCase()}`} decoding="async"
       loading={hero ? "eager" : "lazy"} onError={() => { setFailedSource(src); }} />
       {hero ? <figcaption>{caption}</figcaption> : null}</> : <figcaption>{modelPreview === undefined ? "Equipment photo not added" : "Model preview unavailable"}</figcaption>}
   </figure>;

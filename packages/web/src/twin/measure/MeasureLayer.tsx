@@ -13,7 +13,6 @@ import {
   measureRiseWord,
 } from "./measure-copy.js";
 import { measureBetween, type MeasureVec3 } from "./measure-math.js";
-import { pressBelongsElsewhere } from "../tour-keys.js";
 import "./measure.css";
 
 // -----------------------------------------------------------------------------
@@ -35,10 +34,7 @@ import "./measure.css";
 // MOUNTING IS ARMING. There is no `active` prop. The tool exists while it is
 // mounted and its Escape listener lives exactly that long — a window listener
 // that outlived its component would quietly swallow Escape for the fullscreen
-// control and the enquiry modal. While it is mounted it still leaves an Escape
-// that belongs to something else: one pressed while a dialog is open (the
-// enquiry form's Escape closes the form, never the visitor's measurement), or
-// one a control has already used (tour-keys.ts).
+// control and the enquiry modal.
 //
 // It floats over a live 3D view, which drives the same three rules the room
 // dossier records. The frame takes no pointer events and only the panel takes
@@ -130,7 +126,7 @@ export function MeasureLayer({
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent): void => {
-      if (event.key !== "Escape" || pressBelongsElsewhere(event)) {
+      if (event.key !== "Escape") {
         return;
       }
       // The two-stage Escape every drawing tool uses: the first press throws
