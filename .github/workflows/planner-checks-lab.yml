@@ -1,0 +1,86 @@
+# =============================================================================
+# Planner checks: lab (T-817): measuring only, never merged
+# =============================================================================
+# Runs only on pushes to branches named claude/t817-checks-lab-*. It reads no
+# secret, deploys nothing and changes nothing outside its own runner. Each of
+# four jobs checks out the pushed commit, installs, builds the shared types and
+# runs one part of .checks-lab/plan.json: test files, lint and typechecks, or
+# the web tests against copies of the code with one decision changed
+# (.checks-lab/faults.json), each put back before the next.
+#
+# The artifact (14 days) holds every log and report; the run summary gets the
+# results.
+# =============================================================================
+
+name: "Planner checks: lab"
+
+on:
+  push:
+    branches:
+      - "claude/t817-checks-lab-*"
+
+concurrency:
+  group: planner-checks-lab-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  part:
+    name: Part ${{ matrix.part }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        part: [1, 2, 3, 4]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v4.4.0
+        with:
+          version: 9.15.4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build @omnitwin/types (required by the web test runtime)
+        run: pnpm --filter @omnitwin/types build
+
+      - name: Run this part
+        run: |
+          set -o pipefail
+          export LAB_OUT="$RUNNER_TEMP/checks-lab"
+          echo "LAB_OUT=$LAB_OUT" >> "$GITHUB_ENV"
+          mkdir -p "$LAB_OUT"
+          node .checks-lab/run.mjs ${{ matrix.part }} 2>&1 | tee "$LAB_OUT/part-${{ matrix.part }}.out"
+
+      - name: Put the results in the run summary
+        if: always()
+        run: |
+          { echo "### Part ${{ matrix.part }}"; echo; echo '```'; cat "$LAB_OUT/results-${{ matrix.part }}.txt" 2>/dev/null || echo "no results were written"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload the logs and reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: planner-checks-lab-${{ github.run_id }}-${{ github.run_attempt }}-part-${{ matrix.part }}
+          path: ${{ env.LAB_OUT }}/
+          if-no-files-found: warn
+          retention-days: 14

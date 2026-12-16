@@ -1,0 +1,27 @@
+{
+ "phone-says-nothing": {
+  "file": "packages/web/src/components/editor/VerticalToolbox.tsx",
+  "from": "          {phoneNotices}\n",
+  "to": ""
+ },
+ "line-above-the-door-notice": {
+  "file": "packages/web/src/App.tsx",
+  "from": "<><DoorClearNotice mobile /><PlacementNotice mobile /></>",
+  "to": "<><PlacementNotice mobile /><DoorClearNotice mobile /></>"
+ },
+ "phone-says-it-twice": {
+  "file": "packages/web/src/App.tsx",
+  "from": "{!timelinePreviewActive && !mobileChrome && <PlacementNotice />}",
+  "to": "{!timelinePreviewActive && <PlacementNotice />}"
+ },
+ "laptop-says-nothing": {
+  "file": "packages/web/src/App.tsx",
+  "from": "{!timelinePreviewActive && !mobileChrome && <PlacementNotice />}",
+  "to": "{!timelinePreviewActive && mobileChrome && <PlacementNotice />}"
+ },
+ "laptop-loses-the-door-notice": {
+  "file": "packages/web/src/App.tsx",
+  "from": "{!timelinePreviewActive && !mobileChrome && <DoorClearNotice />}",
+  "to": ""
+ }
+}

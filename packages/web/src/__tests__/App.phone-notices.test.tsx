@@ -1,0 +1,61 @@
+import { act, cleanup, render, screen } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { App } from "../App.js";
+import { usePlacementNoticeStore } from "../stores/placement-notice-store.js";
+
+// On a phone or a tablet the planner's one-line notices ("The venue has 4 of
+// these...", a table in front of a door) stand on the bottom bar. They were
+// placed by a height the stage they are drawn in sets to nothing, so the bar
+// covered them, and a tap that could place nothing seemed to do nothing. How
+// they look on a real screen is measured in e2e/editor-mobile-shell.spec.ts.
+
+const media = vi.hoisted(() => ({ narrow: false, coarse: false }));
+
+vi.mock("../hooks/use-media-query.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../hooks/use-media-query.js")>()),
+  useIsNarrowViewport: () => media.narrow,
+  useIsCoarsePointer: () => media.coarse,
+}));
+// Only what stands round the room is this suite's.
+vi.mock("../components/editor/PlannerScene.js", () => ({ PlannerScene: () => <div data-testid="room" /> }));
+vi.mock("react-router-dom", () => ({ useNavigate: () => vi.fn() }));
+
+beforeEach(() => {
+  media.narrow = false;
+  media.coarse = false;
+  usePlacementNoticeStore.getState().dismiss();
+});
+
+afterEach(() => {
+  cleanup();
+  usePlacementNoticeStore.getState().dismiss();
+});
+
+describe.each([
+  { device: "a phone", narrow: true, coarse: true },
+  { device: "a tablet, whose wide screen still takes touch", narrow: false, coarse: true },
+])("the planner's notices on $device", ({ narrow, coarse }) => {
+  it("stand on the bottom bar, the line about the last tap nearest to it, and are no part of it", () => {
+    media.narrow = narrow;
+    media.coarse = coarse;
+    render(<App compactDesktop />);
+    act(() => { usePlacementNoticeStore.getState().post("None left in store"); });
+
+    const bar = screen.getByTestId("planner-toolbar");
+    const line = screen.getByTestId("placement-notice-region");
+    const door = screen.getByTestId("door-clear-notice-region");
+    expect(line.textContent).toBe("None left in store");
+    // One column: the door's notice, the line, then the bar with whatever card it carries.
+    expect([...(bar.parentElement?.children ?? [])]).toEqual([door, line, bar]);
+    // Beside the bar and not inside it: the bar is hidden whole when the planner's chrome is cleared away.
+    expect(bar.contains(line)).toBe(false);
+  });
+});
+
+it("leaves them where they were on a laptop, which has no bar there", () => {
+  render(<App compactDesktop />);
+  act(() => { usePlacementNoticeStore.getState().post("None left in store"); });
+  expect(screen.getByTestId("placement-notice-region").className).toBe("placement-notice");
+  expect(screen.getByTestId("placement-notice-region").closest(".mobile-planner-foot")).toBeNull();
+  expect(screen.getByTestId("door-clear-notice-region").className).toBe("door-clear-notice");
+});

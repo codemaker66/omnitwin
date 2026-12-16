@@ -1349,12 +1349,21 @@ interface MobilePlannerDockProps {
   readonly onDeleteSelected: () => void;
 }
 
-const mobileDockWrapperStyle: React.CSSProperties = {
+/** The foot of a phone's or a tablet's screen: the bar, and the notices standing on it (`phoneNotices`). */
+const mobileFootStyle: React.CSSProperties = {
   position: "fixed",
   left: "max(12px, env(safe-area-inset-left))",
   right: "max(12px, env(safe-area-inset-right))",
   bottom: "calc(var(--client-event-dock-height, var(--cockpit-bottom-height, 0px)) + env(safe-area-inset-bottom) + 10px)",
   zIndex: 64,
+  display: "flex",
+  flexDirection: "column",
+  gap: 10,
+  pointerEvents: "none",
+};
+
+/** The bar, under whatever card it carries: the piece in hand, the one chosen, or More. */
+const mobileDockWrapperStyle: React.CSSProperties = {
   display: "flex",
   flexDirection: "column",
   gap: 10,
@@ -1599,7 +1608,18 @@ function shouldRenderDesktopToolbar(mobileChrome: boolean): boolean {
   return !mobileChrome;
 }
 
-export function VerticalToolbox({ compactDesktop = false }: { readonly compactDesktop?: boolean }): React.ReactElement {
+interface VerticalToolboxProps {
+  readonly compactDesktop?: boolean;
+  /**
+   * The planner's one-line notices on a phone or a tablet, where this draws
+   * the bottom bar. They stand on the bar and on any card it carries. Each used
+   * to keep its own distance from the foot of the window, by a height the stage
+   * they are drawn in sets to zero (PlannerCockpit.css), and was behind the bar.
+   */
+  readonly phoneNotices?: React.ReactNode;
+}
+
+export function VerticalToolbox({ compactDesktop = false, phoneNotices }: VerticalToolboxProps): React.ReactElement {
   const [desktopMoreOpen, setDesktopMoreOpen] = useState(false);
   const navigate = useNavigate();
   // Narrow-viewport flag: ≤640 CSS px. Drives the bottom-rail layout AND
@@ -2082,38 +2102,41 @@ export function VerticalToolbox({ compactDesktop = false }: { readonly compactDe
       )}
 
       {mobileChrome ? (
-        <MobilePlannerDock
-          mode={mobileMode}
-          activeTool={activeTool}
-          panelOpen={panelOpen}
-          cameraOpen={cameraOpen}
-          moreOpen={mobileMoreOpen}
-          snapEnabled={snapEnabled}
-          allWallsUp={allWallsUp}
-          canUndo={canUndo}
-          canRedo={canRedo}
-          isAuthenticated={isAuthenticated}
-          selectedName={selectedName}
-          selectedDetail={selectedDetail}
-          placingName={placingCatalogueItem?.name ?? null}
-          onSelect={() => { handleToolClick("select"); }}
-          onAdd={() => { handleToolClick("add"); }}
-          onMarkup={() => { handleToolClick("draw"); }}
-          onCamera={handleCameraToggle}
-          onMore={handleMobileMoreToggle}
-          onDismissMore={() => { setMobileMoreOpen(false); }}
-          onSnap={handleSnapToggle}
-          onWalls={handleToggleAllWalls}
-          onUndo={handleUndo}
-          onRedo={handleRedo}
-          onGenerateSheet={handleGenerateSheet}
-          onAuth={handleAuth}
-          onRotatePlacement={handleRotatePlacement}
-          onCancelPlacement={handleCancelPlacement}
-          onDoneSelected={handleDoneSelected}
-          onRotateSelected={handleRotateSelected}
-          onDeleteSelected={handleDeleteSelected}
-        />
+        <div className="mobile-planner-foot" style={mobileFootStyle}>
+          {phoneNotices}
+          <MobilePlannerDock
+            mode={mobileMode}
+            activeTool={activeTool}
+            panelOpen={panelOpen}
+            cameraOpen={cameraOpen}
+            moreOpen={mobileMoreOpen}
+            snapEnabled={snapEnabled}
+            allWallsUp={allWallsUp}
+            canUndo={canUndo}
+            canRedo={canRedo}
+            isAuthenticated={isAuthenticated}
+            selectedName={selectedName}
+            selectedDetail={selectedDetail}
+            placingName={placingCatalogueItem?.name ?? null}
+            onSelect={() => { handleToolClick("select"); }}
+            onAdd={() => { handleToolClick("add"); }}
+            onMarkup={() => { handleToolClick("draw"); }}
+            onCamera={handleCameraToggle}
+            onMore={handleMobileMoreToggle}
+            onDismissMore={() => { setMobileMoreOpen(false); }}
+            onSnap={handleSnapToggle}
+            onWalls={handleToggleAllWalls}
+            onUndo={handleUndo}
+            onRedo={handleRedo}
+            onGenerateSheet={handleGenerateSheet}
+            onAuth={handleAuth}
+            onRotatePlacement={handleRotatePlacement}
+            onCancelPlacement={handleCancelPlacement}
+            onDoneSelected={handleDoneSelected}
+            onRotateSelected={handleRotateSelected}
+            onDeleteSelected={handleDeleteSelected}
+          />
+        </div>
       ) : null}
 
       {compactDesktop && !mobileChrome && <button type="button" className="reference-more-tools"

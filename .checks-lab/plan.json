@@ -1,0 +1,117 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "red",
+     "tests": "own.txt",
+     "workers": 4,
+     "old": {
+      "commit": "95637d4db5b9b86b54854fea421cbe25395b59a1",
+      "paths": [
+       "packages/web/src/App.tsx",
+       "packages/web/src/components/editor/DoorClearNotice.css",
+       "packages/web/src/components/editor/PlacementNotice.css",
+       "packages/web/src/components/editor/VerticalToolbox.tsx"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "near",
+     "tests": "near.txt",
+     "workers": 4
+    },
+    {
+     "name": "repeat",
+     "tests": "own.txt",
+     "workers": 1,
+     "times": 10,
+     "busy": 4
+    },
+    {
+     "name": "eslint",
+     "dir": "packages/web",
+     "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js e2e/editor-mobile-shell.spec.ts src/App.tsx src/__tests__/App.phone-notices.test.tsx src/components/editor/VerticalToolbox.tsx"
+    },
+    {
+     "name": "web-typecheck",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/web typecheck"
+    }
+   ],
+   "faults": {
+    "against": "own.txt",
+    "workers": 4,
+    "names": [
+     "phone-says-nothing",
+     "line-above-the-door-notice",
+     "phone-says-it-twice",
+     "laptop-says-nothing",
+     "laptop-loses-the-door-notice"
+    ]
+   }
+  },
+  "2": {
+   "steps": [
+    {
+     "name": "wide",
+     "tests": "wide.txt",
+     "workers": 4
+    }
+   ]
+  },
+  "3": {
+   "steps": [
+    {
+     "name": "browser",
+     "run": "bash .checks-lab/install-browser.sh"
+    },
+    {
+     "name": "spec-after",
+     "dir": "packages/web",
+     "run": "CI=1 pnpm exec playwright test e2e/editor-mobile-shell.spec.ts  --retries=0 --reporter=line && echo passed; status=$?; cp -r test-results \"$LAB_OUT/spec-after\" 2>/dev/null; exit $status"
+    },
+    {
+     "name": "spec-before",
+     "dir": "packages/web",
+     "old": {
+      "commit": "95637d4db5b9b86b54854fea421cbe25395b59a1",
+      "paths": [
+       "packages/web/src/App.tsx",
+       "packages/web/src/components/editor/DoorClearNotice.css",
+       "packages/web/src/components/editor/PlacementNotice.css",
+       "packages/web/src/components/editor/VerticalToolbox.tsx"
+      ]
+     },
+     "run": "CI=1 pnpm exec playwright test e2e/editor-mobile-shell.spec.ts -g \"a tap that can set nothing down\" --retries=0 --reporter=line && echo passed; status=$?; cp -r test-results \"$LAB_OUT/spec-before\" 2>/dev/null; exit $status",
+     "expect": "fail"
+    }
+   ]
+  },
+  "4": {
+   "steps": [
+    {
+     "name": "browser",
+     "run": "bash .checks-lab/install-browser.sh"
+    },
+    {
+     "name": "build-after",
+     "run": "bash .checks-lab/build.sh HEAD \"$RUNNER_TEMP/builds/after\""
+    },
+    {
+     "name": "journeys-after",
+     "run": "QOL_SOFTWARE=1 node .checks-lab/phone-notices.mjs --build \"$RUNNER_TEMP/builds/after\" --device phone --label after-phone --out \"$LAB_OUT/phone-notices\" ; QOL_SOFTWARE=1 node .checks-lab/phone-notices.mjs --build \"$RUNNER_TEMP/builds/after\" --device phone-320 --label after-phone-320 --out \"$LAB_OUT/phone-notices\" ; QOL_SOFTWARE=1 node .checks-lab/phone-notices.mjs --build \"$RUNNER_TEMP/builds/after\" --device tablet --label after-tablet --out \"$LAB_OUT/phone-notices\""
+    },
+    {
+     "name": "build-before",
+     "run": "bash .checks-lab/build.sh 95637d4db5b9b86b54854fea421cbe25395b59a1 \"$RUNNER_TEMP/builds/before\""
+    },
+    {
+     "name": "journeys-before",
+     "run": "QOL_SOFTWARE=1 node .checks-lab/phone-notices.mjs --build \"$RUNNER_TEMP/builds/before\" --device phone --label before-phone --out \"$LAB_OUT/phone-notices\" ; QOL_SOFTWARE=1 node .checks-lab/phone-notices.mjs --build \"$RUNNER_TEMP/builds/before\" --device phone-320 --label before-phone-320 --out \"$LAB_OUT/phone-notices\" ; QOL_SOFTWARE=1 node .checks-lab/phone-notices.mjs --build \"$RUNNER_TEMP/builds/before\" --device tablet --label before-tablet --out \"$LAB_OUT/phone-notices\""
+    }
+   ]
+  }
+ }
+}

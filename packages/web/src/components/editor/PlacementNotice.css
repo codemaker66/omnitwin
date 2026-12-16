@@ -20,11 +20,19 @@
   pointer-events: none;
 }
 
+/* The 2D plan on a phone, which has no bar at its foot. */
 .placement-notice.is-mobile {
   left: 50%;
-  /* Phones have no command deck: sit just above the bottom toolbar. */
   bottom: calc(var(--toolbox-bottom, 0px) + max(14px, env(safe-area-inset-bottom)));
   max-width: calc(100vw - 32px);
+}
+
+/* The room on a phone or a tablet: on the bottom bar and any card it carries (VerticalToolbox). */
+.mobile-planner-foot > .placement-notice.is-mobile {
+  position: static;
+  align-self: center;
+  max-width: min(460px, 100%);
+  transform: none;
 }
 
 .placement-notice__line {
