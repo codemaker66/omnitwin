@@ -140,6 +140,26 @@ describe("a layout opened again while its earlier log is still being sent", () =
     expect(server.stored()).toEqual(ids(1, 2, 3));
   });
 
+  it("holds its first save back for an earlier request still in the air when the last one has failed", async () => {
+    const server = standIn();
+    open(LAYOUT, [entry(1)]);
+    save(server.post);
+    append(entry(2));
+    save(server.post, 2);
+    open(OTHER_LAYOUT);
+    open(LAYOUT, [entry(3)]);
+    save(server.post, 3);
+    expect(server.sent()).toEqual([ids(1), ids(1, 2)]);
+    await server.fail(1);
+    // The earlier log's first request is still in the air: going now and
+    // landing first, 3 would be stored before 1. (2 went with the layout.)
+    for (let index = server.sent().length - 1; index >= 2; index -= 1) await server.succeed(index);
+    await server.succeed(0);
+    for (let index = 2; index < server.sent().length; index += 1) await server.succeed(index);
+    await tick(600_000);
+    expect(server.stored()).toEqual(ids(1, 3));
+  });
+
   it("holds an absorbed save's attempt that carries both logs back until the earlier log's small request is over", async () => {
     const server = standIn();
     open(LAYOUT, [large(1), entry(2)]);

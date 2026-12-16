@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { ACTION_LOG_MAX_BATCH, utf8ByteLength, type Action, type ActionLogBatch } from "@omnitwin/types";
+import { signedInIdentityNow } from "../api/auth-bridge.js";
 import { ActionLogLimitsSchema, type ActionLogLimits } from "../lib/action-log-limits.js";
 import { useActionLogStore, type ActionSetAsideReason } from "./action-log-store.js";
 import { useAuthStore } from "./auth-store.js";
@@ -28,16 +29,21 @@ import { useAuthStore } from "./auth-store.js";
 //   history is going up, this tail included, is ACTION_LOG_AT_ONCE_BYTES at
 //   most. A request counts as going up until it is answered, fails or is given
 //   up, and no longer than its bytes take at the slowest uplink this is made
-//   for; after that it is only waiting for the server, and holds nothing back.
-//   So copies of a tail never crowd a slow uplink, and a request that gets no
-//   answer holds back nothing made after it.
+//   for. After that its bytes no longer count, but what it carries stays in
+//   every later tail until it is answered: while a request carrying more than
+//   ACTION_LOG_AT_ONCE_BYTES waits for its answer, every later save waits
+//   behind it, until it is answered or given up. On an uplink of at least that
+//   speed that the history has to itself, copies of a tail add at most
+//   ACTION_LOG_AT_ONCE_BYTES beside the layout's one larger upload. What other
+//   layouts send, and the layouts' own saves, are not counted.
 // - Any other tail goes one upload at a time per layout. A save that comes
 //   meanwhile and does not go at once is absorbed: what it found unsent is
 //   kept, and gets one attempt after that upload, whatever became of it, even
 //   when another layout has opened by then.
 // - A request is given up after a time tied to its size, as a network failure.
 //   The requests after it then carry half as much, down to a floor, for the
-//   rest of the visit.
+//   rest of the visit, whatever was given up: a small one that the server
+//   stalled on halves them as a large one that the uplink could not carry does.
 // - An upload that failed in a way time can cure (no answer, 408, any 5xx) is
 //   tried again without a save, while the log it came from is still the open
 //   one and something its save found is still unsent: one try waiting at a
@@ -282,7 +288,8 @@ function sendUnsent(order: SaveOrder): Promise<void> {
   if (running !== undefined) {
     // Kept now, while the store still holds this layout's log: the caller may
     // open another layout in the same tick.
-    if (running.again !== null && running.again.person !== order.person) running.kept.clear();
+    // Nothing kept for one person, or for nobody, goes with the next one's.
+    if (running.again !== null && (running.again.person !== order.person || running.again.identity !== order.identity)) running.kept.clear();
     running.again = order;
     running.kept.set(generation, { head, entries: tail });
     return running.done;
@@ -519,7 +526,9 @@ function readRefusal(error: unknown): {
  *  no answer (no status, or 0 from the API client), a timeout, or a failure of
  *  the server's own. Never the rate limit (429): one more request then draws
  *  on an allowance already used up, which on an older API is the one the
- *  layout's own saves draw on. */
+ *  layout's own saves draw on. An older save's request answered so ends no
+ *  newer save's tries (conclude): a newer request that got no answer is still
+ *  tried, the first time 5 seconds later. */
 function timeCanCure(status: number | null): boolean {
   return status === null || status === 0 || status === 408 || status >= 500;
 }
@@ -553,12 +562,16 @@ async function request(post: ActionLogPost, configId: string, batch: ActionLogBa
 async function send(upload: Upload, items: readonly Sized[]): Promise<Outcome> {
   const { configId, order } = upload;
   // Nothing of this save goes out in the session of someone who signed in
-  // since, the moment while their sign-in is being checked included: its
-  // identity is known as the check begins, the person only once the API has
-  // answered. With nobody signed in a request still goes, as it always did:
-  // the last one is often sent as the planner closes.
+  // since. The person is known once the API has answered their check, their
+  // identity as the check begins, and before that, for the moment until this
+  // page has noticed them, only by the sign-in provider's own word, which is
+  // also whose token the request would carry. With nobody signed in a request
+  // still goes, as it always did: the last one is often sent as the planner
+  // closes.
   const { person, identity } = signedIn();
-  if ((person !== null && person !== order.person) || (identity !== null && identity !== order.identity)) return "save";
+  const bearer = signedInIdentityNow();
+  if ((person !== null && person !== order.person) || (identity !== null && identity !== order.identity)
+    || (bearer !== null && bearer !== order.identity)) return "save";
   const bytes = items.reduce((sum, item) => sum + item.bytes, envelopeBytes(order.revision) + items.length - 1);
   try {
     const answer = await request(order.post, configId, {

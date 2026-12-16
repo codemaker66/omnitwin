@@ -6,6 +6,7 @@ import {
   utf8ByteLength,
   type Action,
 } from "@omnitwin/types";
+import { _resetTokenGetterForTests, setTokenGetter } from "../../api/auth-bridge.js";
 import { ApiError } from "../../api/client.js";
 import { useAuthStore, type AuthUser } from "../auth-store.js";
 import {
@@ -174,6 +175,7 @@ beforeEach(() => {
 
 afterEach(() => {
   resetActionLogSyncForTests();
+  _resetTokenGetterForTests();
   useAuthStore.getState().setUser(null);
   vi.useRealTimers();
   vi.restoreAllMocks();
@@ -397,10 +399,12 @@ describe("a larger tail goes one upload at a time, and an absorbed save gets one
     await server.succeed(2);
     await server.succeed(1);
     await tick(10 * MINUTE);
-    // Everything the absorbed save found is recorded: its attempt sends nothing.
-    expect(server.sent()).toHaveLength(3);
+    // Whatever else was sent lands too, the latest first: the server still holds the changes in the order they were made.
+    for (let index = server.requests.length - 1; index > 2; index -= 1) await server.succeed(index);
     expect(server.stored()).toEqual(ids(1, 2, 3, 4));
     expect(cursor()).toBe(4);
+    // Everything the absorbed save found is recorded: its attempt sends nothing.
+    expect(server.sent()).toHaveLength(3);
   });
 
   it("is still one attempt: when it fails too, the next try waits its turn", async () => {
@@ -940,6 +944,42 @@ describe("what one person's save found is not sent in another's session", () => 
     await server.succeed(0);
     await tick(60 * MINUTE);
     expect(server.sent()).toEqual([ids(1)]);
+  });
+
+  it("sends nothing in the moment before the page has noticed that someone else has taken this person's place", async () => {
+    const server = standIn();
+    // Whom the sign-in provider's token speaks for, at once; the auth store learns of it later.
+    let bearer: string | null = "first-sign-in";
+    setTokenGetter(() => Promise.resolve("token"), () => bearer);
+    useAuthStore.getState().beginAccessCheck("", "first-sign-in");
+    useAuthStore.getState().confirmUser(FIONA);
+    open(LAYOUT, [large(1), entry(2)]);
+    void save(server.post);
+    bearer = "second-sign-in";
+    await server.succeed(0);
+    append(entry(3));
+    void save(server.post, 2);
+    await tick(60 * MINUTE);
+    expect(server.sent()).toEqual([ids(1)]);
+
+    // With nobody signed in it still goes, as the planner closes.
+    bearer = null;
+    void save(server.post, 3);
+    expect(server.sent()).toEqual([ids(1), ids(2, 3)]);
+  });
+
+  it("drops what was kept with nobody signed in once the next sign-in is being checked", async () => {
+    const server = standIn();
+    open(LAYOUT, [large(1)]);
+    void save(server.post);
+    append(entry(2));
+    void save(server.post, 2);
+    open(OTHER_LAYOUT);
+    useAuthStore.getState().beginAccessCheck("", "next-sign-in");
+    open(LAYOUT, [entry(3)]);
+    void save(server.post, 3);
+    await server.fail(0);
+    expect(server.sent()).toEqual([ids(1), ids(3)]);
   });
 
   it("goes on with the upload when the same person signs in again, while that sign-in is being checked", async () => {
