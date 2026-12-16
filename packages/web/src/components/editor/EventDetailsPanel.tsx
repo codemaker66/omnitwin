@@ -125,6 +125,12 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
   const [closeAsked, setCloseAsked] = useState<CloseAsked | null>(null);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
   const firstAnswerRef = useRef<HTMLButtonElement>(null);
+  // Whether the sheet is still in the page: a save's time limit is for someone waiting at it.
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => { mountedRef.current = false; };
+  }, []);
   // The draft as this sheet filled it in from the remembered allergy note;
   // null when it filled in nothing.
   const [filledIn, setFilledIn] = useState<EventInstructions | null>(null);
@@ -372,6 +378,10 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
     // faithful deep-equal here.
     const changed = before === null || JSON.stringify(before) !== JSON.stringify(payload);
     if (!changed && memoryStep === "none") return;
+    // Whether the sheet still stands on what this save began from, or on what
+    // it wrote. Filled afresh meanwhile (opened again, or for another layout),
+    // it is not this save's to call saved, nor to put its failure on.
+    const stillThisSheet = (): boolean => serverStateRef.current === before || serverStateRef.current === payload;
     setSaving(true);
     setError(null);
     // The sheet does not close over a save that has no answer, and no request
@@ -380,6 +390,10 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
     let timer: ReturnType<typeof setTimeout> | undefined;
     const late = new Promise<never>((_resolve, reject) => {
       timer = setTimeout(() => {
+        // Given up on only for someone still at the sheet, who is told. Once the
+        // page has taken it down (Back, a link, another layout) nobody could
+        // be: the request is left to land, as it was before it had a limit.
+        if (!mountedRef.current) return;
         limit.abort();
         reject(new Error(NO_ANSWER));
       }, SAVE_ANSWER_MS);
@@ -391,9 +405,11 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
         await inTime(patchConfigMetadata(configId, { instructions: payload }, limit.signal));
         // G4: one Action per changed save.
         //
-        // Guarded: the panel survives /plan/A → /plan/B navigation (same
-        // route element, no remount), so a PATCH for A can resolve after the
-        // log has switched to B and serverStateRef holds B's hydration. That
+        // Guarded: a PATCH for layout A can answer after layout B has taken the
+        // store and its log. The planner's page takes this sheet down while a
+        // layout loads (EditorPage shows its loading screen in the planner's
+        // place), but the request outlives the sheet, and a host that kept the
+        // sheet mounted would hold B's read in serverStateRef by then. That
         // continuation must not append to B's log (the record would be
         // fabricated from B's data) nor clobber B's baseline.
         if (useEditorStore.getState().configId === configId) {
@@ -418,14 +434,15 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
         }
       }
       const memoryError = await applyMemoryStep(memoryStep, configId, changed ? null : payload.dietary?.otherAllergies ?? "", inTime);
-      if (memoryError !== null) setError(memoryError);
+      if (memoryError !== null) {
+        if (stillThisSheet()) setError(memoryError);
       // With the layout unwritten, the save was the remembered note alone:
       // saved once that step is done, never when it was refused, and only on
       // the sheet it was saved from.
-      else if (!changed && serverStateRef.current === before) setSavedAt(new Date());
+      } else if (!changed && serverStateRef.current === before) setSavedAt(new Date());
     } catch (err) {
       const reason = err instanceof Error ? err.message : "Failed to save";
-      setError(reason === NO_ANSWER ? `${NO_ANSWER} This may not be saved: check your connection, then save again.` : reason);
+      if (stillThisSheet()) setError(reason === NO_ANSWER ? `${NO_ANSWER} This may not be saved: check your connection, then save again.` : reason);
     } finally {
       clearTimeout(timer);
       setSaving(false);
@@ -694,7 +711,8 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
         display: "flex", alignItems: "flex-start", justifyContent: "center",
         overflowY: "auto",
       }}
-      onClick={() => { if (!unsaved) onClose(); }}
+      // A close waits for a save, from beside the sheet too: its answer may be a refusal.
+      onClick={() => { if (!unsaved && !saving) onClose(); }}
     >
       <div
         ref={dialogRef}
@@ -1012,7 +1030,7 @@ const CLOSING_ONCE_SAVED = "Closing once this is saved.";
 
 /** How long a save is waited for before the sheet says it has had no answer. */
 const SAVE_ANSWER_MS = 15_000;
-const NO_ANSWER = "There was no answer in time.";
+const NO_ANSWER = "The server did not answer in time.";
 /** A request of a save, waited for no longer than the save itself. */
 type InTime = <T>(request: Promise<T>) => Promise<T>;
 
