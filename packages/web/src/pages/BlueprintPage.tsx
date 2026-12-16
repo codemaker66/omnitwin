@@ -2,7 +2,6 @@ import {
   Fragment,
   useCallback,
   useEffect,
-  useId,
   useMemo,
   useReducer,
   useRef,
@@ -47,13 +46,10 @@ import {
 } from "../lib/blueprint/adapt.js";
 import { canRedo, canUndo } from "../lib/editor-history.js";
 import { useEditorStore } from "../stores/editor-store.js";
-import { useSelectionStore } from "../stores/selection-store.js";
 import { copyForEditorSaveStatus, deriveEditorSaveStatus } from "../lib/editor-save-status.js";
 import { refusedOverHeldNote } from "../lib/guest-plan-notes.js";
 import { ActivityIndicator } from "../components/shared/Activity.js";
 import { PlacementNotice } from "../components/editor/PlacementNotice.js";
-import { NOT_RECORDED_ASK_HINT } from "../components/editor/cockpit/NotRecorded.js";
-import { usePlannerTruth } from "../hooks/use-planner-truth.js";
 import { useIsCoarsePointer, useIsNarrowViewport } from "../hooks/use-media-query.js";
 import { useTradesHallVenue } from "../hooks/use-trades-hall-venue.js";
 import { useCockpitStore } from "../stores/cockpit-store.js";
@@ -771,12 +767,9 @@ function BlueprintFromStore(): ReactElement {
 
   const metrics = useMemo(() => computeStatusMetrics(scene), [scene]);
 
-  // The shared selection too: the note and dressing panel follows it before
-  // the editor's, so a 3D selection left in it would take a note typed here.
   const handleSelect = (id: string | null): void => {
     const s = useEditorStore.getState();
-    const selection = useSelectionStore.getState();
-    if (id === null) { selection.clearSelection(); s.deselectObject(); } else { selection.select(id); s.selectObject(id); }
+    if (id === null) s.deselectObject(); else s.selectObject(id);
   };
 
   // Dispatch drag-to-move to the editor store so the 3D view reflects
@@ -2291,29 +2284,16 @@ function estimateTargetForKind(scene: BlueprintScene, kind: BlueprintItem["kind"
 // ---------------------------------------------------------------------------
 
 function StatusBar({ metrics, enquireHref, onExportPng }: { metrics: ReturnType<typeof computeStatusMetrics>; enquireHref: string | null; onExportPng: (() => void) | null }): ReactElement {
-  // Escape routes and the room's maximum are the venue's fire risk
-  // assessment's to state, and no plan records them. The Grand Hall's four
-  // doors are recorded, to keep floor clear in front of them
-  // (door-clear-spaces.ts), which says nothing of a route out. So "Not
-  // recorded" with the person to ask, as the 3D view's Evidence lens says it
-  // (docs/engineering/planner-honest-numbers.md).
-  const escapeAsk = usePlannerTruth().ask("escape-routes");
-  const askHintId = useId();
   return (
     <div className="bp-status-bar" style={statusBar}>
       <StatusChip label={metrics.seatsArePlaced ? "Seats placed" : "Seats"} value={String(metrics.totalSeats)} />
       <StatusChip label="Rounds" value={String(metrics.roundCount)} />
       <StatusChip label="Floor used" value={`${String(metrics.floorUsedPercent)}%`} />
-      <StatusChip label="Escape routes and maximum" value="Not recorded" />
-      {escapeAsk.href !== null ? (
-        <>
-          <a style={ghostCtaStyle} href={escapeAsk.href} aria-describedby={askHintId}>{escapeAsk.label}</a>
-          {/* Said in words beside the link, as NotRecorded says it, never only in a tooltip a finger cannot raise. */}
-          <span id={askHintId} style={{ color: INK_FAINT, fontSize: 12 }}>{NOT_RECORDED_ASK_HINT}</span>
-        </>
-      ) : (
-        <span style={{ color: INK_FAINT, fontSize: 12 }}>{escapeAsk.fallback}</span>
-      )}
+      <StatusChip
+        label="Egress draft"
+        value={metrics.fireEgressClear ? "Looks clear" : "Needs review"}
+        highlight={metrics.fireEgressClear ? "ok" : "warn"}
+      />
       <div style={{ flex: 1 }} />
       {onExportPng !== null ? (
         <button type="button" style={ghostCtaStyle} onClick={onExportPng}>Export PNG</button>
@@ -2325,12 +2305,14 @@ function StatusBar({ metrics, enquireHref, onExportPng }: { metrics: ReturnType<
   );
 }
 
-function StatusChip({ label, value }: { label: string; value: string }): ReactElement {
+function StatusChip({ label, value, highlight }: { label: string; value: string; highlight?: "ok" | "warn" }): ReactElement {
+  const okColor = "#2e7a3a";
+  const warnColor = ACCENT_RED;
   return (
     <div style={statusChip}>
       <span style={{ color: INK_FAINT, fontSize: 12 }}>{label}</span>
       <span style={{
-        color: INK,
+        color: highlight === "ok" ? okColor : highlight === "warn" ? warnColor : INK,
         fontSize: 13,
         fontWeight: 500,
       }}>{value}</span>
