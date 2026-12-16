@@ -113,5 +113,15 @@
         "to": "  const going = [...ids].filter(([, identity]) => taken.includes(identity));"
       }
     ]
+  },
+  "a-move-of-the-put-back-copy-leaves-its-row-given-up": {
+    "what": "a person's move of a table they put back leaves the row it stands for given to the colleague, so the read that gives it the row's id takes the colleague's place over the move",
+    "edits": [
+      {
+        "file": "packages/web/src/stores/editor-store.ts",
+        "from": "      const row = yieldedIds.has(object.id) ? object.id : identities().get(object.id);",
+        "to": "      const row = yieldedIds.has(object.id) ? object.id : undefined;"
+      }
+    ]
   }
 }

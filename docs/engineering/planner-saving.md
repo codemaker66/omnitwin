@@ -103,8 +103,10 @@ frozen as it hides). Nothing then guesses which stored piece is whose:
   row never puts a second one beside it (`yieldObjectsToRemote`); the piece
   takes the row's id at once only when no save of the person's is out and none
   that may have landed removed the row, and otherwise keeps its identity, to be
-  stored again if the row is gone and to be the row if a copy holds it. A row the copy holds exactly as an unanswered save sent it is the
-  person's own state, so a move put back stays.
+  stored again if the row is gone and to be the row if a copy holds it; a
+  change the person makes to it meanwhile is theirs, over the colleague's. A
+  row the copy holds exactly as an unanswered save sent it is the person's own
+  state, so a move put back stays.
 - A copy is always read before anything is sent on its revision, so no piece
   goes by its row's id and by its identity both, and a colleague's change to a
   piece the person has not touched since it was sent stays.
