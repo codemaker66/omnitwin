@@ -336,7 +336,9 @@ describe("EditorBridge component", () => {
       resetGangwayReviewRecordForTesting();
       useAuthStore.getState().setUser({ id: "client-1", email: "client@example.test", name: "Client", role: "client", platformRole: "none", venueId: null });
       const { pieceId, unmountBridge } = await bridgeOverSavedLayout();
-      useEditorStore.setState({ isPublicPreview: false });
+      const { useRoomDimensionsStore } = await import("../stores/room-dimensions-store.js");
+      useEditorStore.setState({ isPublicPreview: false, spaceId: "space-1" });
+      useRoomDimensionsStore.getState().setRoomId("space-1");
       // The server takes the save, and answers with the row it now holds only when the test lets it.
       let landTheSave: (() => void) | undefined;
       vi.mocked(configApi.authBatchSave).mockImplementation((_configId, batch, expectedRevision) => new Promise((resolve) => {
@@ -374,6 +376,7 @@ describe("EditorBridge component", () => {
         vi.useRealTimers();
         resetGangwayReviewRecordForTesting();
         useAuthStore.getState().setUser(null);
+        useRoomDimensionsStore.getState().setRoomId(null);
       }
 
       unmountBridge();
