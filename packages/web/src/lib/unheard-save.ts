@@ -102,10 +102,12 @@ export const DERIVED_REPLACEMENTS = 2;
  * one and the API stores the piece once, however many people bring it back
  * (packages/api lib/placed-object-batch ownIdentities). Two layouts that each
  * had one identity refused arrive at two. SHA-1 spreads honest identities as
- * well as random ones; anyone who knows a layout and one of its rows can work
- * the replacements out, and by storing them in a layout of their own can delay
- * a save by DERIVED_REPLACEMENTS refusals, never stop it: the store then takes
- * a random identity (editor-store identitiesGivenUp).
+ * well as random ones. Anyone who can read a layout (a guest plan's link is
+ * enough) knows its rows' ids and can work the replacements out: by storing a
+ * deleted row's id and both its replacements in a layout of their own, they
+ * delay a save by DERIVED_REPLACEMENTS refusals and make the pages take random
+ * identities, so two people who bring that table back store it twice. They
+ * can never stop a save (editor-store identitiesGivenUp).
  */
 export function replacementIdentity(refused: string, configId: string): string {
   return nameBasedUuid(REPLACEMENT_NAMESPACE, `${configId.toLowerCase()}:${refused.toLowerCase()}`);

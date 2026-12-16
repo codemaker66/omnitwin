@@ -114,7 +114,10 @@ frozen as it hides). Nothing then guesses which stored piece is whose:
   the save goes again at once, and nobody is told. Each new identity is made
   from the refused one and the layout (`lib/unheard-save.ts`
   `replacementIdentity`, a name-based UUID, the same in every release), so
-  two people who bring one removed piece back store it once; a copy holding a
+  two people who bring one removed piece back store it once, unless both its
+  replacements are taken as well (someone who can read the layout, a guest
+  plan's link included, can store them in a layout of their own: the pages
+  then take random identities and the piece is stored twice); a copy holding a
   piece's replacement and not its identity holds that piece, and an Undo
   that brings the piece back while its replacement stands moves that row. A
   replacement refused in turn has its own, twice at most in one save; then

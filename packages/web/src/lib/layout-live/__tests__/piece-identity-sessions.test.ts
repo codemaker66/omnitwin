@@ -340,6 +340,8 @@ async function session(seed: number, ground: Ground): Promise<{ readonly outcome
   const reloadAgain = (person: number): void => {
     const desk = desks[person];
     if (desk === undefined || reopening.has(person) || desk.state.configId !== null || down.has(desk.person.userId)) return;
+    // The stand-in refuses a read only while the person's link is down: any other reason is the planner's own fault.
+    if (desk.state.error !== PLANNED_READ_FAILURE) console.error(`the layout could not be loaded: ${desk.state.error ?? "no reason given"}`);
     say(`${desk.person.name}'s page could not load the layout, and is reloaded again`);
     learn(person);
     reopening.add(person);
@@ -498,6 +500,9 @@ async function session(seed: number, ground: Ground): Promise<{ readonly outcome
 
 beforeAll(async () => { pages = [await loadPlannerPage(), await loadPlannerPage()]; }, 180_000);
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
+
+/** What a load says when the stand-in refuses its read, the only way it refuses one. */
+const PLANNED_READ_FAILURE = "Service unavailable";
 
 /** What the planner says of a save the stand-in refused, cut off or answered for a gateway (the only ways it fails one). */
 const PLANNED_FAILURE = /save failed: (Network error|Service unavailable|Request failed \(HTTP 502\))/u;
