@@ -85,7 +85,7 @@ describe("ChangeoverSettings", () => {
   it("says who sets the times, not \"Try again\", when the API refuses the change (dash-ops-2)", async () => {
     mocks.update.mockRejectedValue(new ApiError(403, "Insufficient permissions", "FORBIDDEN"));
     render(<ChangeoverSettings venueId={VENUE} canEdit />);
-    fireEvent.click(await screen.findByRole("button", { name: "Keep 1 h 30 for All rooms, any event" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Keep 1 hour 30 minutes for All rooms, any event" }));
     expect(await screen.findByText("The venue's administrators, managers and office staff set changeover times. Nothing has changed.")).toBeDefined();
     expect(screen.queryByText(/Try again/u)).toBeNull();
   });
@@ -106,7 +106,7 @@ describe("ChangeoverSettings", () => {
     mocks.update.mockResolvedValue({ ...ALL, confirmedAt: "2026-09-26T20:00:00.000Z", updatedByName: "Elaine MacGregor",
       updatedAt: "2026-09-26T20:00:00.000Z" });
     render(<ChangeoverSettings venueId={VENUE} canEdit />);
-    fireEvent.click(await screen.findByRole("button", { name: "Keep 1 h 30 for All rooms, any event" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Keep 1 hour 30 minutes for All rooms, any event" }));
     await waitFor(() => { expect(mocks.update).toHaveBeenCalledWith(VENUE, ALL, 90); });
     expect(await within(row("All rooms", "Any event")).findByText("Set by Elaine MacGregor, 26 Sep 2026")).toBeDefined();
   });

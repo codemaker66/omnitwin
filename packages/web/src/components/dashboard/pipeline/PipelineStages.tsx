@@ -47,17 +47,17 @@ export function PipelineStages({ filter, counts, values, currency, onFilter }: P
             type="button"
             className={`enq-stage enq-stage--${stage === "all" ? "all" : dealStageTone(stage)}`}
             aria-pressed={filter === stage}
+            aria-label={[label, count === null ? null : shown, worth].filter((part): part is string => part !== null).join(", ")}
             onClick={() => { onFilter(stage); }}
           >
-            {/* Named by what it shows, in its order ("2 Qualified £15,000"). */}
-            <span className={`enq-stage__count${count !== null && count > 0 ? " enq-stage__count--has" : ""}`}>
+            <span className={`enq-stage__count${count !== null && count > 0 ? " enq-stage__count--has" : ""}`} aria-hidden="true">
               {shown}
-            </span>{" "}
-            <span className="enq-stage__label">
+            </span>
+            <span className="enq-stage__label" aria-hidden="true">
               {stage !== "all" && <span className="enq-dot" data-tone={dealStageTone(stage)} />}
               {label}
-            </span>{" "}
-            <span className="pl-stage__value">{worth}</span>
+            </span>
+            <span className="pl-stage__value" aria-hidden="true">{worth}</span>
           </button>
         );
       })}

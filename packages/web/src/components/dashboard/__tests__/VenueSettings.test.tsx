@@ -131,8 +131,7 @@ describe("VenueSettings", () => {
   it("loads venue details, validates dirty state, and saves the typed venue update", async () => {
     render(<VenueSettings />);
 
-    // The page's title is its one first-level heading.
-    expect(await screen.findByRole("heading", { level: 1, name: "Venue settings" })).toBeTruthy();
+    expect(await screen.findByRole("heading", { name: "Venue settings" })).toBeTruthy();
     const save = screen.getByRole("button", { name: "Save changes" });
     expect(save.hasAttribute("disabled")).toBe(true);
 

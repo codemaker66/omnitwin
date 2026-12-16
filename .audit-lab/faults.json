@@ -1,151 +1,126 @@
 {
-  "account-button-named-apart-from-its-words": {
-    "what": "the staff header's account button is named \"Account\" again, over the initials, name and role it shows",
+  "queued-report-keeps-its-id-inside": {
+    "what": "a report queued on the tablet keeps its id inside what is sent, so a board from before issues carried an id refuses it on every sync and it never goes",
     "edits": [
       {
-        "file": "packages/web/src/components/dashboard/DashboardLayout.tsx",
-        "from": "              aria-expanded={openMenu === \"account\"} aria-controls={`${menuId}-account`}",
-        "to": "              aria-label=\"Account\" aria-expanded={openMenu === \"account\"} aria-controls={`${menuId}-account`}"
+        "file": "packages/web/src/lib/event-day-offline-queue.ts",
+        "from": "      const { id: issueId, ...input } = report;\n",
+        "to": "      const { id: issueId } = report;\n      const input = report;\n"
       }
     ]
   },
-  "enquiry-stage-named-apart-from-its-count": {
-    "what": "each Enquiries stage filter is named by its stage alone again, over the count and stage it shows",
+  "queued-report-sent-without-its-id": {
+    "what": "a queued report is sent without the id it was logged under, so a report whose first answer was lost is logged twice",
     "edits": [
       {
-        "file": "packages/web/src/components/dashboard/enquiries/EnquiryStages.tsx",
-        "from": "            aria-pressed={filter === stage}\n            onClick={() => { onFilter(stage); }}\n          >",
-        "to": "            aria-pressed={filter === stage}\n            aria-label={label}\n            onClick={() => { onFilter(stage); }}\n          >"
+        "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+        "from": "          await sendIssue(op.eventId, op.input, op.issueId);",
+        "to": "          await sendIssue(op.eventId, op.input);"
       }
     ]
   },
-  "narrow-diary-block-loses-its-title": {
-    "what": "a timeline block too narrow to show its title drops the title from its name",
+  "issue-sender-read-only-when-its-answer-is-in": {
+    "what": "who was signed in as a queued report went is not asked, so when its author signs in on its way the refusal of the person it went under lets it go",
     "edits": [
       {
-        "file": "packages/web/src/pages/diary/components/BoardGrid.tsx",
-        "from": "        <span className={showsTitle ? \"diary-block-title\" : \"vv-sr-only\"}>{block.entry.title}</span>{\" \"}",
-        "to": "        {showsTitle ? <span className=\"diary-block-title\">{block.entry.title}</span> : null}{\" \"}"
+        "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+        "from": "        const byItsAuthor = sentByItsAuthor(op.authorUserId);\n        try {",
+        "to": "        const byItsAuthor = true;\n        try {"
       }
     ]
   },
-  "header-height-never-kept-as-scroll-padding": {
-    "what": "the staff shell no longer sets the page's scroll padding to the header's height when it opens",
+  "task-sender-read-only-when-its-answer-is-in": {
+    "what": "who was signed in as a queued task status went is not asked, so when its author signs in on its way the refusal of the person it went under lets it go",
     "edits": [
       {
-        "file": "packages/web/src/components/dashboard/DashboardLayout.tsx",
-        "from": "    keepClear();\n",
-        "to": ""
+        "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+        "from": "  const byItsAuthor = sentByItsAuthor(op.authorUserId);\n  let answer: OpsTask;",
+        "to": "  const byItsAuthor = true;\n  let answer: OpsTask;"
       }
     ]
   },
-  "whole-welcome-panel-scrolls": {
-    "what": "the Diary's first-visit panel scrolls as a whole again, taking its button below the window",
+  "issue-not-resent-without-its-id": {
+    "what": "an API from before an issue's own id refuses the field and the report is not sent again without it",
     "edits": [
       {
-        "file": "packages/web/src/pages/diary/diary-board.css",
-        "from": "max-height: calc(100dvh - 40px); overflow: hidden; background: #fffdf4;",
-        "to": "max-height: calc(100dvh - 40px); overflow: auto; background: #fffdf4;"
+        "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+        "from": "    if (!refusedAsUnknownField(err, \"id\")) throw err;",
+        "to": "    throw err;"
       }
     ]
   },
-  "rooms-rail-out-of-the-tab-order": {
-    "what": "the home page's rooms rail has no place in the tab order again",
+  "queued-report-takes-a-new-id": {
+    "what": "a report whose answer never came is queued under a new id, so its replay is logged as a second issue",
     "edits": [
       {
-        "file": "packages/web/src/pages/RoomsHomePage.tsx",
-        "from": "<div className=\"rooms__track\" tabIndex={0} role=\"group\"",
-        "to": "<div className=\"rooms__track\" role=\"group\""
+        "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+        "from": "          return enqueueEventDayIssueCreate(eventId, input, author)",
+        "to": "          return enqueueEventDayIssueCreate(eventId, { ...input, id: newIssueId() }, author)"
       }
     ]
   },
-  "workspace-heading-never-drawn": {
-    "what": "the staff shell never names a view that draws no first-level heading of its own",
+  "forbidden-drops-a-queued-row": {
+    "what": "a change one person queued is deleted when the API refuses the next person on the tablet",
     "edits": [
       {
-        "file": "packages/web/src/components/dashboard/DashboardLayout.tsx",
-        "from": "{viewHasHeading ? null : <h1 className=\"vv-sr-only\" data-workspace-heading>{workspaceName}</h1>}",
-        "to": "{null}"
+        "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+        "from": "  return err.status === 401 || (err.status === 403 && !(byItsAuthor && err.code === \"FORBIDDEN\"));",
+        "to": "  return err.status === 401;"
       }
     ]
   },
-  "setup-bar-as-a-plain-block": {
-    "what": "the hallkeeper sheet's setup bar is a plain block carrying a name again, not a progress bar",
+  "own-refusal-keeps-the-row": {
+    "what": "a change the server refuses for the very person who made it stays queued and goes again under the next person",
     "edits": [
       {
-        "file": "packages/web/src/components/hallkeeper/HallkeeperWorkspace.tsx",
-        "from": "<div className=\"hkf-progress\" role=\"progressbar\" aria-label=\"Setup checklist progress\"",
-        "to": "<div className=\"hkf-progress\" aria-label=\"Setup checklist progress\""
+        "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+        "from": "  return authorUserId !== undefined && authorUserId === useAuthStore.getState().user?.id;",
+        "to": "  return false;"
       }
     ]
   },
-  "date-fields-ringed-only-for-visible-focus": {
-    "what": "date and time fields wear the house ring only for keyboard-visible focus again",
+  "a-row-of-nobodys-taken-for-ones-own": {
+    "what": "a queued row that names nobody is taken for the sender's own while the page knows nobody yet",
     "edits": [
       {
-        "file": "packages/web/src/global.css",
-        "from": "[type=\"week\"]):is(:focus, :focus-within) {",
-        "to": "[type=\"week\"]):is(:focus-visible) {"
+        "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+        "from": "  return authorUserId !== undefined && authorUserId === useAuthStore.getState().user?.id;",
+        "to": "  return (authorUserId ?? null) === (useAuthStore.getState().user?.id ?? null);"
       }
     ]
   },
-  "date-field-ring-outweighs-a-form": {
-    "what": "the date and time fields' ring weighs as much as a form's own focus style, and can beat it",
+  "any-403-taken-for-the-servers-answer": {
+    "what": "a 403 from anything on the way to the server lets go of the change of the person who made it",
     "edits": [
       {
-        "file": "packages/web/src/global.css",
-        "from": "input:where([type=\"date\"], [type=\"time\"], [type=\"datetime-local\"], [type=\"month\"], [type=\"week\"]):is(:focus, :focus-within) {",
-        "to": "input:is([type=\"date\"], [type=\"time\"], [type=\"datetime-local\"], [type=\"month\"], [type=\"week\"]):is(:focus, :focus-within) {"
+        "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+        "from": "  return err.status === 401 || (err.status === 403 && !(byItsAuthor && err.code === \"FORBIDDEN\"));",
+        "to": "  return err.status === 401 || (err.status === 403 && !byItsAuthor);"
       }
     ]
   },
-  "welcome-words-out-of-the-tab-order": {
-    "what": "the Diary first-visit panel's scrolling words have no place in the tab order",
+  "the-sender-read-only-as-the-row-goes": {
+    "what": "whoever signs in while a row is on its way is not noticed, and the row is let go",
     "edits": [
       {
-        "file": "packages/web/src/pages/diary/components/WelcomePanel.tsx",
-        "from": "role=\"region\" aria-labelledby={titleId} tabIndex={0}>",
-        "to": "role=\"region\" aria-labelledby={titleId}>"
+        "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+        "from": "    if (keepsQueuedRow(err, byItsAuthor && sentByItsAuthor(op.authorUserId))) {",
+        "to": "    if (keepsQueuedRow(err, byItsAuthor)) {"
+      },
+      {
+        "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+        "from": "          if (!keepsQueuedRow(err, byItsAuthor && sentByItsAuthor(op.authorUserId))) {",
+        "to": "          if (!keepsQueuedRow(err, byItsAuthor)) {"
       }
     ]
   },
-  "workspace-heading-said-again-under-a-view-heading": {
-    "what": "the staff shell's unseen page heading stays beside a view's own heading that already says the page's name",
+  "held-hyphen-not-the-no-break-one": {
+    "what": "a phrase is held together with a hyphen that is not the no-break one, so the held words differ from what the tests expect",
     "edits": [
       {
-        "file": "packages/web/src/components/dashboard/DashboardLayout.tsx",
-        "from": "\n        || Array.from(main.querySelectorAll(\"h2, h3, h4, h5, h6, [role='heading']:not([data-workspace-heading])\")).some(saysPageName));",
-        "to": ");"
-      }
-    ]
-  },
-  "workspace-heading-in-the-body-ink": {
-    "what": "the staff shell's unseen page heading takes the body's dark ink onto the dark workspace again",
-    "edits": [
-      {
-        "file": "packages/web/src/components/dashboard/DashboardLayout.css",
-        "from": ".dashboard-layout-content > [data-workspace-heading] { color: #fff7e8; background: #132b25; }\n",
-        "to": ""
-      }
-    ]
-  },
-  "agenda-description-tied-by-the-booking-id": {
-    "what": "a booking on the phone's agenda is tied to its hours and day by an id built from the booking's own id, which a space breaks",
-    "edits": [
-      {
-        "file": "packages/web/src/pages/diary/components/BoardAgenda.tsx",
-        "from": "const moreAboutId = `${moreId}-${String(day.startMs)}-${String(position)}`;",
-        "to": "const moreAboutId = `${moreId}-${entry.id}-${String(day.startMs)}`;"
-      }
-    ]
-  },
-  "settings-title-a-level-down": {
-    "what": "the Venue settings view draws its title a level down again, leaving the page to be named by the shell",
-    "edits": [
-      {
-        "file": "packages/web/src/components/dashboard/VenueSettings.tsx",
-        "from": "<h1 id=\"venue-settings-title\">Venue settings</h1>",
-        "to": "<h2 id=\"venue-settings-title\">Venue settings</h2>"
+        "file": "packages/api/src/services/event-day-staff-words.ts",
+        "from": "const NO_BREAK_HYPHEN = \"\\u2011\";",
+        "to": "const NO_BREAK_HYPHEN = \"\\u2010\";"
       }
     ]
   }
