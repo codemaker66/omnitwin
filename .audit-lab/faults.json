@@ -1,0 +1,112 @@
+{
+  "reuse-ignores-the-room": {
+    "what": "an unedited layout's earlier evidence is reused whatever room it states",
+    "edits": [
+      {
+        "file": "packages/api/src/services/saved-layout-evidence.ts",
+        "from": "const roomUnchanged = sameCanonicalJson(evidence.venueRuntime, room);",
+        "to": "const roomUnchanged = true;"
+      }
+    ]
+  },
+  "reuse-compares-only-the-outline": {
+    "what": "the reuse compares the room's outline but not its runtime package, size or name",
+    "edits": [
+      {
+        "file": "packages/api/src/services/saved-layout-evidence.ts",
+        "from": "const roomUnchanged = sameCanonicalJson(evidence.venueRuntime, room);",
+        "to": "const roomUnchanged = evidence.venueRuntime.floorPlanOutlineDigest === room.floorPlanOutlineDigest;"
+      }
+    ]
+  },
+  "reuse-ignores-the-planning-policy": {
+    "what": "evidence made under another planning policy is reused",
+    "edits": [
+      {
+        "file": "packages/api/src/services/saved-layout-evidence.ts",
+        "from": "const policyUnchanged = sameCanonicalJson(evidence.policyBundle, planningPolicyBundle());",
+        "to": "const policyUnchanged = true;"
+      }
+    ]
+  },
+  "reuse-ignores-the-tolerances": {
+    "what": "evidence made under other planning tolerances is reused",
+    "edits": [
+      {
+        "file": "packages/api/src/services/saved-layout-evidence.ts",
+        "from": "const tolerancesUnchanged = sameCanonicalJson(evidence.tolerancePolicy, planningTolerancePolicy());",
+        "to": "const tolerancesUnchanged = true;"
+      }
+    ]
+  },
+  "reuse-ignores-the-validator": {
+    "what": "a run another validator made is reused",
+    "edits": [
+      {
+        "file": "packages/api/src/services/saved-layout-evidence.ts",
+        "from": "const validatorUnchanged = run.data.validatorDigest === LAYOUT_VALIDATOR_DIGEST;",
+        "to": "const validatorUnchanged = true;"
+      }
+    ]
+  },
+  "reuse-ignores-the-validator-context": {
+    "what": "a run made under another validator context is reused",
+    "edits": [
+      {
+        "file": "packages/api/src/services/saved-layout-evidence.ts",
+        "from": "const contextUnchanged = run.data.contextDigest === layoutValidatorContextDigest(planningValidatorContext());",
+        "to": "const contextUnchanged = true;"
+      }
+    ]
+  },
+  "reuse-ignores-the-instructions": {
+    "what": "evidence stating instructions since reworded is reused",
+    "edits": [
+      {
+        "file": "packages/api/src/services/saved-layout-evidence.ts",
+        "from": "const instructionsUnchanged = evidence.eventMetadata.specialInstructions === statedInstructions(configuration);",
+        "to": "const instructionsUnchanged = true;"
+      }
+    ]
+  },
+  "reuse-ignores-the-maker": {
+    "what": "evidence naming a maker the layout no longer has is reused",
+    "edits": [
+      {
+        "file": "packages/api/src/services/saved-layout-evidence.ts",
+        "from": "const authorUnchanged = evidence.createdBy === configuration.userId;",
+        "to": "const authorUnchanged = true;"
+      }
+    ]
+  },
+  "room-read-without-its-schema": {
+    "what": "the room is compared as read, untrimmed and with a size that may not be a number",
+    "edits": [
+      {
+        "file": "packages/api/src/services/saved-layout-evidence.ts",
+        "from": "return LayoutSnapshotVenueRuntimeReferenceSchema.parse(await loadRoomSource(tx, configuration));",
+        "to": "return await loadRoomSource(tx, configuration);"
+      }
+    ]
+  },
+  "room-read-only-when-rebuilding": {
+    "what": "the room is read only when evidence is built anew, so a room that is gone is never noticed on reuse",
+    "edits": [
+      {
+        "file": "packages/api/src/services/saved-layout-evidence.ts",
+        "from": "  const room = await currentRoom(tx, input.configuration);\n  if (sameRevision !== null && evidenceStatesToday(sameRevision.payload, input.proof, room, input.configuration)) return sameRevision;",
+        "to": "  if (sameRevision !== null) return sameRevision;\n  const room = await currentRoom(tx, input.configuration);"
+      }
+    ]
+  },
+  "context-digest-ignores-the-context": {
+    "what": "the validator's context digest is the same for every context",
+    "edits": [
+      {
+        "file": "packages/types/src/layout-validator.ts",
+        "from": "    `${LAYOUT_VALIDATOR_DOMAIN_PREFIX}context\\n${stableCanonicalJson(context as CanonicalJsonValue)}`,",
+        "to": "    `${LAYOUT_VALIDATOR_DOMAIN_PREFIX}context\\n`,"
+      }
+    ]
+  }
+}
