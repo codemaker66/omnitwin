@@ -344,6 +344,53 @@ describe("offline during Keep mine", () => {
   });
 });
 
+// "Show the other version", pressed as the connection drops. It used to let go
+// of the question and of this device's copy, and only then read the other
+// version: when that read failed, the page went on with the work the person
+// had given up, and later saved it over the newer version.
+describe("Show the other version while it cannot be read", () => {
+  const theirs = (): EditorObject[] => THEIRS_WIRE.map((row) => placedObjectToEditor(row));
+
+  it("keeps the question and the work, on screen and on this device, sends nothing, and opens the version once it can be read", async () => {
+    await meetElaine();
+    expect(localStorage.getItem(DRAFT_KEY)).not.toBeNull();
+    vi.mocked(configApi.getConfig).mockRejectedValueOnce(new ApiError(0, "Network error", "NETWORK_ERROR"));
+
+    await store().showTheirVersion(true);
+    expect(store().saveConflict?.currentRevision).toBe(3);
+    expect(store().saveError).toBe("The newer version could not be read, so nothing was saved. Try again.");
+    expect(store()).toMatchObject({ isLoading: false, error: null, isDirty: true });
+    expect(store().objects).toEqual(MINE);
+    expect(localStorage.getItem(DRAFT_KEY)).not.toBeNull();
+    // Whatever asks for a save next, nothing goes over the newer version.
+    expect(await store().saveToServer(true)).toBe(false);
+    expect(configApi.authBatchSave).toHaveBeenCalledTimes(1);
+
+    vi.mocked(configApi.getConfig).mockResolvedValueOnce(serverConfig(3, THEIRS_WIRE));
+    await store().showTheirVersion(true);
+    expect(store().objects).toEqual(theirs());
+    expect(store()).toMatchObject({ saveConflict: null, saveError: null, isDirty: false, configRevision: 3, keptOnDevice: false });
+    expect(localStorage.getItem(DRAFT_KEY)).toBeNull();
+  });
+
+  it("lets go of nothing while the read is out, and never puts a loading screen in the planner's place", async () => {
+    await meetElaine();
+    const read = deferred<configApi.Configuration>();
+    vi.mocked(configApi.getConfig).mockReturnValueOnce(read.promise);
+    const showing = store().showTheirVersion(true);
+    await Promise.resolve();
+    expect(store()).toMatchObject({ isLoading: false, isDirty: true });
+    expect(store().saveConflict).not.toBeNull();
+    expect(store().objects).toEqual(MINE);
+    expect(localStorage.getItem(DRAFT_KEY)).not.toBeNull();
+
+    read.resolve(serverConfig(3, THEIRS_WIRE));
+    await showing;
+    expect(store().objects).toEqual(theirs());
+    expect(store()).toMatchObject({ saveConflict: null, isLoading: false, isDirty: false });
+  });
+});
+
 describe("a pending conflict waits for the person (finding 7)", () => {
   it("lets no other save through, and dismissing the message never dismisses the choice", async () => {
     await meetElaine();
@@ -405,13 +452,24 @@ describe("tabs share a layout's draft key (finding 6)", () => {
     expect(stored?.objects.find((object) => object.id === T1)?.positionX).toBe(50);
   });
 
-  it("stops claiming the work is kept here once another tab's work replaced it, without writing over it", () => {
+  // This used to stop at saying the work was no longer kept: once the tab had
+  // closed, its work was gone, though it had been told it was kept.
+  it("keeps its work under a key of its own once another tab's work replaced its copy, without writing over that", () => {
     open(BASE, false);
     store().updateObject(T1, { positionX: 50 });
     localStorage.setItem(DRAFT_KEY, "another tab's draft");
     storageEvent(DRAFT_KEY, "another tab's draft");
-    expect(store().keptOnDevice).toBe(false);
+    expect(store().keptOnDevice).toBe(true);
     expect(localStorage.getItem(DRAFT_KEY)).toBe("another tab's draft");
+    const ownKeys = Object.keys(localStorage).filter((key) => key.startsWith(`${DRAFT_KEY}:`));
+    expect(ownKeys).toHaveLength(1);
+    const own = JSON.parse(localStorage.getItem(ownKeys[0] ?? "") ?? "null") as { objects: EditorObject[] } | null;
+    expect(own?.objects.find((object) => object.id === T1)?.positionX).toBe(50);
+    // Its next edit goes on there, and the other tab's copy stays as it is.
+    store().updateObject(T1, { positionX: 51 });
+    expect(localStorage.getItem(DRAFT_KEY)).toBe("another tab's draft");
+    const after = JSON.parse(localStorage.getItem(ownKeys[0] ?? "") ?? "null") as { objects: EditorObject[] } | null;
+    expect(after?.objects.find((object) => object.id === T1)?.positionX).toBe(51);
   });
 
   it("leaves another open tab's unsaved work to that tab: opens the saved version and keeps the draft", async () => {
