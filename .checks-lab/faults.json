@@ -19,6 +19,41 @@
   "from": "{!timelinePreviewActive && !mobileChrome && <PlacementNotice />}",
   "to": "{!timelinePreviewActive && mobileChrome && <PlacementNotice />}"
  },
+ "row-stops-the-scroll": {
+  "file": "packages/web/src/components/editor/VerticalToolbox.tsx",
+  "from": "  touchAction: \"pan-y\",\n",
+  "to": "  touchAction: \"none\",\n"
+ },
+ "finger-up-picks-it-up": {
+  "file": "packages/web/src/components/editor/VerticalToolbox.tsx",
+  "from": " && (!scrollsTheList || across > along)) {",
+  "to": ") {"
+ },
+ "pen-up-picks-it-up": {
+  "file": "packages/web/src/components/editor/VerticalToolbox.tsx",
+  "from": "const scrollsTheList = event.pointerType !== \"mouse\";",
+  "to": "const scrollsTheList = event.pointerType === \"touch\";"
+ },
+ "finger-never-picks-it-up": {
+  "file": "packages/web/src/components/editor/VerticalToolbox.tsx",
+  "from": "(!scrollsTheList || across > along)",
+  "to": "!scrollsTheList"
+ },
+ "mouse-only-sideways": {
+  "file": "packages/web/src/components/editor/VerticalToolbox.tsx",
+  "from": "(!scrollsTheList || across > along)",
+  "to": "across > along"
+ },
+ "phone-told-to-drag": {
+  "file": "packages/web/src/components/editor/VerticalToolbox.tsx",
+  "from": "{mobileChrome\n                ? \"Tap a piece, then tap the floor to set it down.\"\n                : ",
+  "to": "{"
+ },
+ "hold-not-said": {
+  "file": "packages/web/src/components/editor/VerticalToolbox.tsx",
+  "from": "          <div style={mobileSheetDetailStyle}>To move: hold for a moment, then drag.</div>\n",
+  "to": ""
+ },
  "laptop-loses-the-door-notice": {
   "file": "packages/web/src/App.tsx",
   "from": "{!timelinePreviewActive && !mobileChrome && <DoorClearNotice />}",

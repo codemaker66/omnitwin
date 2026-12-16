@@ -1,7 +1,7 @@
 // On a phone or a tablet: when a tap can set nothing down, can the person read why? And the notice about a table in front of a door?
 //   node journey-phone-notices.mjs --build <dist> [--device phone|phone-320|tablet] [--out <dir>] [--label NAME]
 // The production build against the stand-in API held in memory. (1) An empty plan: a 6 ft round is set down, and the next one
-// is put on the very same spot. (2) A plan saved with a table in front of the main door. Each notice is measured against the
+// is put on the very same spot. (2) A plan saved with a table in front of the door by the fireplace, then that table chosen. Each notice is measured against the
 // window, and asked what is drawn over it at five points across; and whether it covers the bar or the card the bar carries.
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -55,8 +55,8 @@ for (const name of CASES) {
   });
   try {
     const [round] = roundsOfTen(1, ID);
-    // The main door is in the middle of its long wall, at x 0 (hall-spec), and its clear space runs 1.5 m into the room.
-    api.seed({ id: ID, name: "Phone notices", objects: name === "refused-tap" ? [] : [{ ...round, id: "a0a0a0a0-0000-4000-8000-000000000001", positionX: option("door-x", "0.000"), positionZ: "4.300", sortOrder: 1, metadata: { displayLabel: "Table 1" } }] });
+    // The door by the fireplace is the one a touch screen's first view shows: at x -8.87 in its long wall (hall-spec), its clear space 1.5 m into the room.
+    api.seed({ id: ID, name: "Phone notices", objects: name === "refused-tap" ? [] : [{ ...round, id: "a0a0a0a0-0000-4000-8000-000000000001", positionX: option("door-x", "-8.870"), positionZ: "4.300", sortOrder: 1, metadata: { displayLabel: "Table 1" } }] });
     await page.goto(run.url(`/plan/${ID}`), { waitUntil: "domcontentloaded", timeout: 90000 });
     await page.getByTestId("mobile-planner-topbar").waitFor({ state: "visible", timeout: 90000 });
     const began = Date.now();
@@ -96,9 +96,23 @@ for (const name of CASES) {
       await page.waitForTimeout(600);
       row.notice = await measure("door-clear-notice");
       const move = page.getByTestId("door-clear-notice-move").first();
-      row.canBePressed = await move.evaluate((node) => { const b = node.getBoundingClientRect(); const on = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2); return on !== null && (on === node || node.contains(on)); });
+      const pressable = () => move.evaluate((node) => { const b = node.getBoundingClientRect(); const on = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2); return on !== null && (on === node || node.contains(on)); });
+      row.canBePressed = await pressable();
+      await shot("notice");
+      // The same with that table chosen, when the bar carries the table's card: the table is looked for with a few taps on the floor by the door.
+      const size = page.viewportSize();
+      const chosen = page.getByTestId("mobile-object-sheet");
+      for (const [x, y] of [[0.5, 0.56], [0.5, 0.53], [0.45, 0.56], [0.55, 0.56], [0.4, 0.55], [0.6, 0.55], [0.5, 0.6], [0.35, 0.57], [0.65, 0.57]]) {
+        await page.touchscreen.tap(Math.round(size.width * x), Math.round(size.height * y));
+        if (await chosen.waitFor({ state: "visible", timeout: 900 }).then(() => true, () => false)) { row.chosenAt = [x, y]; break; }
+      }
+      if (row.chosenAt !== undefined) {
+        await page.waitForTimeout(700);
+        row.whileChosen = { ...(await measure("door-clear-notice")), canBePressed: await pressable() };
+        await shot("chosen");
+      }
     }
-    await shot("notice");
+    if (name === "refused-tap") await shot("notice");
   } catch (error) {
     row.failure = String(error?.stack ?? error).slice(0, 900);
     await shot("failure");

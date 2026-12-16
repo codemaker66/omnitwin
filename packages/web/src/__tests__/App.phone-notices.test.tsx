@@ -3,11 +3,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "../App.js";
 import { usePlacementNoticeStore } from "../stores/placement-notice-store.js";
 
-// On a phone or a tablet the planner's one-line notices ("The venue has 4 of
-// these...", a table in front of a door) stand on the bottom bar. They were
-// placed by a height the stage they are drawn in sets to nothing, so the bar
-// covered them, and a tap that could place nothing seemed to do nothing. How
-// they look on a real screen is measured in e2e/editor-mobile-shell.spec.ts.
+// On a phone or a tablet the planner's one-line notices (why a tap set nothing
+// down, a table in front of a door) stand on the bottom bar. They kept a
+// distance of their own from the foot of the window, by a height the stage they
+// are drawn in sets to zero: the bar hid the first, and the tap seemed to do
+// nothing. Where they stand on a real screen is measured in
+// e2e/editor-mobile-shell.spec.ts.
 
 const media = vi.hoisted(() => ({ narrow: false, coarse: false }));
 

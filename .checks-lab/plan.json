@@ -32,7 +32,7 @@
     {
      "name": "eslint",
      "dir": "packages/web",
-     "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js e2e/editor-mobile-shell.spec.ts src/App.tsx src/__tests__/App.phone-notices.test.tsx src/components/editor/VerticalToolbox.tsx"
+     "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js e2e/editor-mobile-shell.spec.ts src/App.tsx src/__tests__/App.phone-notices.test.tsx src/components/editor/VerticalToolbox.tsx src/components/editor/__tests__/VerticalToolbox.touch-list.test.tsx"
     },
     {
      "name": "web-typecheck",
@@ -48,6 +48,13 @@
      "line-above-the-door-notice",
      "phone-says-it-twice",
      "laptop-says-nothing",
+     "row-stops-the-scroll",
+     "finger-up-picks-it-up",
+     "pen-up-picks-it-up",
+     "finger-never-picks-it-up",
+     "mouse-only-sideways",
+     "phone-told-to-drag",
+     "hold-not-said",
      "laptop-loses-the-door-notice"
     ]
    }
@@ -101,7 +108,7 @@
     },
     {
      "name": "journeys-after",
-     "run": "QOL_SOFTWARE=1 node .checks-lab/phone-notices.mjs --build \"$RUNNER_TEMP/builds/after\" --device phone --label after-phone --out \"$LAB_OUT/phone-notices\" ; QOL_SOFTWARE=1 node .checks-lab/phone-notices.mjs --build \"$RUNNER_TEMP/builds/after\" --device phone-320 --label after-phone-320 --out \"$LAB_OUT/phone-notices\" ; QOL_SOFTWARE=1 node .checks-lab/phone-notices.mjs --build \"$RUNNER_TEMP/builds/after\" --device tablet --label after-tablet --out \"$LAB_OUT/phone-notices\""
+     "run": "QOL_SOFTWARE=1 node .checks-lab/phone-notices.mjs --build \"$RUNNER_TEMP/builds/after\" --device phone --label after-phone --out \"$LAB_OUT/phone-notices\" ; QOL_SOFTWARE=1 node .checks-lab/phone-list.mjs --build \"$RUNNER_TEMP/builds/after\" --device phone --label after-phone --out \"$LAB_OUT/phone-list\" ; QOL_SOFTWARE=1 node .checks-lab/phone-notices.mjs --build \"$RUNNER_TEMP/builds/after\" --device phone-320 --label after-phone-320 --out \"$LAB_OUT/phone-notices\" ; QOL_SOFTWARE=1 node .checks-lab/phone-list.mjs --build \"$RUNNER_TEMP/builds/after\" --device phone-320 --label after-phone-320 --out \"$LAB_OUT/phone-list\" ; QOL_SOFTWARE=1 node .checks-lab/phone-notices.mjs --build \"$RUNNER_TEMP/builds/after\" --device tablet --label after-tablet --out \"$LAB_OUT/phone-notices\" ; QOL_SOFTWARE=1 node .checks-lab/phone-list.mjs --build \"$RUNNER_TEMP/builds/after\" --device tablet --label after-tablet --out \"$LAB_OUT/phone-list\""
     },
     {
      "name": "build-before",
@@ -109,7 +116,7 @@
     },
     {
      "name": "journeys-before",
-     "run": "QOL_SOFTWARE=1 node .checks-lab/phone-notices.mjs --build \"$RUNNER_TEMP/builds/before\" --device phone --label before-phone --out \"$LAB_OUT/phone-notices\" ; QOL_SOFTWARE=1 node .checks-lab/phone-notices.mjs --build \"$RUNNER_TEMP/builds/before\" --device phone-320 --label before-phone-320 --out \"$LAB_OUT/phone-notices\" ; QOL_SOFTWARE=1 node .checks-lab/phone-notices.mjs --build \"$RUNNER_TEMP/builds/before\" --device tablet --label before-tablet --out \"$LAB_OUT/phone-notices\""
+     "run": "QOL_SOFTWARE=1 node .checks-lab/phone-notices.mjs --build \"$RUNNER_TEMP/builds/before\" --device phone --label before-phone --out \"$LAB_OUT/phone-notices\" ; QOL_SOFTWARE=1 node .checks-lab/phone-list.mjs --build \"$RUNNER_TEMP/builds/before\" --device phone --label before-phone --out \"$LAB_OUT/phone-list\" ; QOL_SOFTWARE=1 node .checks-lab/phone-notices.mjs --build \"$RUNNER_TEMP/builds/before\" --device phone-320 --label before-phone-320 --out \"$LAB_OUT/phone-notices\" ; QOL_SOFTWARE=1 node .checks-lab/phone-list.mjs --build \"$RUNNER_TEMP/builds/before\" --device phone-320 --label before-phone-320 --out \"$LAB_OUT/phone-list\" ; QOL_SOFTWARE=1 node .checks-lab/phone-notices.mjs --build \"$RUNNER_TEMP/builds/before\" --device tablet --label before-tablet --out \"$LAB_OUT/phone-notices\" ; QOL_SOFTWARE=1 node .checks-lab/phone-list.mjs --build \"$RUNNER_TEMP/builds/before\" --device tablet --label before-tablet --out \"$LAB_OUT/phone-list\""
     }
    ]
   }
