@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import {
   DIETARY_MEMORY_CONSENT,
   emptyDietarySummary,
@@ -337,6 +337,45 @@ describe("the next event", () => {
     expect(listMock).toHaveBeenCalledTimes(1);
     expect(screen.queryByDisplayValue(NOTE)).toBeNull();
     expect(screen.queryByRole("button", { name: "Fill in your remembered note" })).toBeNull();
+  });
+});
+
+// T-881: the sheet asks before it closes over something not saved.
+describe("closing the sheet over the allergy note", () => {
+  const closeSheet = (): void => { fireEvent.click(within(screen.getByRole("contentinfo")).getByRole("button", { name: "Close" })); };
+  const saveAndClose = (): void => { fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Save and close" })); };
+
+  it("asks about a note filled in from the last event, which is not on this layout until it is saved", async () => {
+    getConfigMock.mockResolvedValue(layout({ instructions: false }));
+    listMock.mockResolvedValue([remembered()]);
+    rememberMock.mockResolvedValue(remembered({ sourceLayout: { id: "cfg-now", name: "This year" } }));
+    const onClose = vi.fn();
+    render(<EventDetailsPanel open onClose={onClose} />);
+    await screen.findByDisplayValue(NOTE);
+
+    closeSheet();
+    expect(onClose).not.toHaveBeenCalled();
+    saveAndClose();
+
+    await waitFor(() => { expect(onClose).toHaveBeenCalledTimes(1); });
+    expect(patchMock.mock.calls[0]?.[1].instructions.dietary?.otherAllergies).toBe(NOTE);
+  });
+
+  it("closes once saved, and never asks again, when the words typed and ticked are the ones already remembered from this layout", async () => {
+    getConfigMock.mockResolvedValue(layout({ dietaryNote: "One guest: nuts." }));
+    listMock.mockResolvedValue([remembered({ sourceLayout: { id: "cfg-now", name: "This year" } })]);
+    const onClose = vi.fn();
+    render(<EventDetailsPanel open onClose={onClose} />);
+    fireEvent.change(await screen.findByDisplayValue("One guest: nuts."), { target: { value: NOTE } });
+    fireEvent.click(box());
+
+    closeSheet();
+    saveAndClose();
+
+    await waitFor(() => { expect(onClose).toHaveBeenCalledTimes(1); });
+    expect(patchMock).toHaveBeenCalledTimes(1);
+    expect(rememberMock).not.toHaveBeenCalled();
+    expect(screen.queryByRole("alertdialog")).toBeNull();
   });
 });
 

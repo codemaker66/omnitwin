@@ -223,13 +223,14 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
 
   // Edits not yet saved: the draft, as it would be sent, differs from what
   // the server holds (both keep emptyEventInstructions()'s key order), or the
-  // client changed the "remember" box, or a day-of contact has something in it
-  // but no name yet, which the draft as sent leaves out. A click beside the
-  // sheet then leaves it open; Close, × and Escape ask first (T-881). Every
-  // one of them used to discard the edits silently.
+  // client changed the "remember" box so that saving would do something about
+  // it, or a day-of contact has something in it but no name yet, which the
+  // draft as sent leaves out. A click beside the sheet then leaves it open;
+  // Close, × and Escape ask first (T-881). Every one of them used to discard
+  // the edits silently.
   const unsaved = state !== null && serverStateRef.current !== null
     && (JSON.stringify(normalizeForSave(state)) !== JSON.stringify(serverStateRef.current)
-      || memoryChoiceChanged(memory, allergyNote)
+      || (memoryChoiceChanged(memory, allergyNote) && configId !== null && memoryStepOnSave(memory, allergyNote, configId) !== "none")
       || contactWaitsForName(state.dayOfContact));
 
   // Close, × and Escape. A save on its way is waited for, so its refusal is

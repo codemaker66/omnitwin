@@ -22,7 +22,7 @@
     {
      "name": "eslint",
      "dir": "packages/web",
-     "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/components/editor/EventDetailsPanel.tsx src/components/editor/EventDetailsCloseQuestion.tsx src/components/editor/__tests__/EventDetailsPanel.closing.test.tsx src/components/editor/__tests__/EventDetailsPanel.action-log.test.tsx"
+     "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/components/editor/EventDetailsPanel.tsx src/components/editor/EventDetailsCloseQuestion.tsx src/components/editor/__tests__/EventDetailsPanel.closing.test.tsx src/components/editor/__tests__/EventDetailsPanel.action-log.test.tsx src/components/editor/__tests__/EventDetailsPanel.remember.test.tsx"
     },
     {
      "name": "web-typecheck",
@@ -51,6 +51,8 @@
      "asks-with-nothing-unsaved",
      "contact-without-a-name-not-counted",
      "empty-contact-counted-as-work",
+     "remember-box-not-counted",
+     "remember-box-counted-with-nothing-to-write",
      "close-does-not-wait-for-the-save",
      "second-close-goes-on-waiting",
      "refused-save-closes-anyway",

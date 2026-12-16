@@ -126,6 +126,26 @@ try {
     await page.screenshot({ path: join(OUT, `${LABEL}-refused.png`) });
     await page.unroute("**/configurations/*", patch);
 
+    // A save that takes long: a close waits for it and says so, and a second press does not wait.
+    let release = () => undefined;
+    const answered = new Promise((resolve) => { release = resolve; });
+    const slow = async (route) => { if (route.request().method() === "PATCH") await answered; await route.fallback(); };
+    await page.route("**/configurations/*", slow);
+    await press(sheet.locator("footer").getByRole("button", { name: "Save" }));
+    await WAYS.Close();
+    await page.waitForTimeout(400);
+    result.answers.push({ answer: "Close while a save is on its way", sheetStillOpen: await shown(), asked: await asked(), says: await sheet.locator("footer").getByRole("status").textContent() });
+    await page.screenshot({ path: join(OUT, `${LABEL}-waiting.png`) });
+    await WAYS.Close();
+    await page.waitForTimeout(300);
+    result.answers.push({ answer: "Close pressed again", sheetStillOpen: await shown() });
+    release();
+    await page.waitForTimeout(600);
+    await page.unroute("**/configurations/*", slow);
+    result.answers.push({ answer: "that save, gone on behind", savedOnTheServer: saved() });
+    await openSheet();
+    await words.fill(WORDS);
+
     // The browser's own question when the page itself goes.
     await page.evaluate(() => { window.__left = false; });
     await page.reload({ waitUntil: "domcontentloaded", timeout: 180000 });

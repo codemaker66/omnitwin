@@ -20,7 +20,7 @@ export interface EventDetailsCloseQuestionProps {
 }
 
 const buttonStyle: React.CSSProperties = {
-  minHeight: 44, padding: "8px 16px", fontSize: 13, fontWeight: 600,
+  flex: "1 1 auto", minHeight: 44, padding: "8px 16px", fontSize: 13, fontWeight: 600,
   borderRadius: 6, cursor: "pointer", fontFamily: "inherit",
 };
 const firstStyle: React.CSSProperties = { ...buttonStyle, background: GOLD, color: "#111", border: "none" };
@@ -43,11 +43,11 @@ export function EventDetailsCloseQuestion({ blockedBy, onSave, onDiscard, onKeep
         aria-modal="true"
         aria-labelledby={titleId}
         aria-describedby={wordsId}
-        style={{ width: 420, maxWidth: "100%", boxSizing: "border-box", padding: 20, background: CARD_BG, border: `1px solid ${BORDER}`, borderRadius: 12, color: "#ddd" }}
+        style={{ width: 460, maxWidth: "100%", boxSizing: "border-box", padding: 20, background: CARD_BG, border: `1px solid ${BORDER}`, borderRadius: 12, color: "#ddd" }}
       >
         <h3 id={titleId} style={{ margin: 0, fontSize: 16, color: "#fff" }}>Save your changes before closing?</h3>
         <p id={wordsId} style={{ margin: "8px 0 16px", fontSize: 13, lineHeight: 1.5, color: TEXT_SEC }}>
-          {blockedBy ?? "What you have changed here is not saved yet. Discarding it cannot be undone."}
+          {blockedBy ?? "This sheet has changes that are not saved yet. Discarding them cannot be undone."}
         </p>
         <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
           {blockedBy === null && <button type="button" style={firstStyle} onClick={onSave}>Save and close</button>}

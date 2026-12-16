@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { emptyEventInstructions } from "@omnitwin/types";
+import { emptyEventInstructions, type EventInstructions } from "@omnitwin/types";
 import { EventDetailsPanel } from "../EventDetailsPanel.js";
 import { useEditorStore } from "../../../stores/editor-store.js";
 import { useActionLogStore } from "../../../stores/action-log-store.js";
@@ -13,7 +13,7 @@ import { useAuthStore } from "../../../stores/auth-store.js";
 
 const { getConfigMock, patchMock } = vi.hoisted(() => ({
   getConfigMock: vi.fn(),
-  patchMock: vi.fn(() => Promise.resolve({})),
+  patchMock: vi.fn((_configId: string, _body: { readonly instructions: EventInstructions }) => Promise.resolve({})),
 }));
 
 vi.mock("../../../api/configurations.js", () => ({
@@ -80,7 +80,8 @@ describe("closing Event details with changes not saved (T-881)", () => {
 
     await waitFor(() => { expect(onClose).toHaveBeenCalledTimes(1); });
     expect(patchMock).toHaveBeenCalledTimes(1);
-    expect(patchMock).toHaveBeenCalledWith("cfg-evt", { instructions: expect.objectContaining({ specialInstructions: "Piper arrives at 18:40" }) });
+    expect(patchMock.mock.calls[0]?.[0]).toBe("cfg-evt");
+    expect(patchMock.mock.calls[0]?.[1].instructions.specialInstructions).toBe("Piper arrives at 18:40");
   });
 
   it("closes only once that save has landed", async () => {
@@ -150,6 +151,16 @@ describe("closing Event details with changes not saved (T-881)", () => {
     WAYS[0]?.[1]();
     answer("Discard changes");
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("closes at once over a contact that was added and left empty", async () => {
+    const { onClose } = await openSheet();
+    fireEvent.click(screen.getByRole("button", { name: "+ Add day-of contact" }));
+
+    WAYS[0]?.[1]();
+
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("alertdialog")).toBeNull();
   });
 
   it.each(WAYS)("closes at once with %s when nothing is unsaved", async (_way, close) => {

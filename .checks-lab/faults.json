@@ -29,6 +29,16 @@
   "from": "[contact.role, contact.phone, contact.email].some((field) => field.trim() !== \"\");",
   "to": "[contact.role, contact.phone, contact.email].length > 0;"
  },
+ "remember-box-not-counted": {
+  "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
+  "from": "\n      || (memoryChoiceChanged(memory, allergyNote) && configId !== null && memoryStepOnSave(memory, allergyNote, configId) !== \"none\")",
+  "to": ""
+ },
+ "remember-box-counted-with-nothing-to-write": {
+  "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
+  "from": "(memoryChoiceChanged(memory, allergyNote) && configId !== null && memoryStepOnSave(memory, allergyNote, configId) !== \"none\")",
+  "to": "memoryChoiceChanged(memory, allergyNote)"
+ },
  "close-does-not-wait-for-the-save": {
   "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
   "from": "    if (saving && !closeAfterSave) {\n      setCloseAfterSave(true);",
