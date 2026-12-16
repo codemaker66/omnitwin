@@ -474,6 +474,49 @@ describe("a browser that is not shown the plan's notes", () => {
     expect(saveSent(2).args).toBe(3);
   });
 
+  // The note carried onto the newer version is what this browser last knew,
+  // not the server's word: someone else may have rewritten it there.
+  it("takes no piece away from the newer version while the note it carried onto it is not confirmed", async () => {
+    await ownNoteMeetsRevision6([placed(A, { noteHeld: true }), placed(B, { noteHeld: true })]);
+    expect(await store().showTheirVersion(false)).toBe(true);
+
+    store().removeObject(B);
+
+    expect(store().objects.map((object) => object.id)).toContain(B);
+    expect(usePlacementNoticeStore.getState().notice?.text ?? "").toMatch(/still being saved/u);
+  });
+
+  // The maker's browser reads every note. Work it kept here from a page that
+  // had read the plan without them does not hold them all, so a step back to
+  // that work must never pass for the maker clearing one.
+  it("clears no note staff wrote when the maker looks at their version and goes back to work that never read it", async () => {
+    const STAFF = "TEST ONLY staff: wheelchair space";
+    persistAnonymousPlannerDraft({
+      configId: PLAN, spaceId: SPACE, venueId: VENUE, configRevision: 4, isPublicPreview: true,
+      objects: [kept(A, "", 5), kept(B)], baseObjects: [kept(A), kept(B)], isDirty: true,
+    });
+    const server: PlanOnServer = { revision: 4, notes: new Map() };
+    serveTheApi(server, placed, { madeHere: true });
+    await open(plan([placed(A), placed(B)], true));
+    expect(store()).toMatchObject({ notesIncluded: false, isDirty: true, saveConflict: null });
+
+    // Staff write on B in a version of their own, which the maker's next save meets.
+    server.revision = 5;
+    server.notes.set(B, STAFF);
+    vi.mocked(configApi.getPublicConfig).mockResolvedValue({ ...plan([placed(A), placed(B, { notes: STAFF })], true), revision: 5 });
+    expect(await store().saveToServer(false)).toBe(false);
+    expect(store().saveConflict?.currentRevision).toBe(5);
+
+    expect(await store().showTheirVersion(false)).toBe(true);
+    expect(noteHeldOn(store(), B)).toBe(true);
+    store().undo();
+    expect(await store().saveToServer(false)).toBe(true);
+
+    expect(saveSent(1).declared).toBeUndefined();
+    expect(sentPiece(1, B).replacesNote).toBeUndefined();
+    expect(server.notes.get(B)).toBe(STAFF);
+  });
+
   it("brings its own version back with Undo even when theirs has a new piece holding a note, and leaves that piece standing", async () => {
     const THEIR_NEW = "0a0a0a0a-0000-4000-8000-0000000000c9";
     await ownNoteMeetsRevision6([placed(A, { noteHeld: true }), placed(B, { noteHeld: true }), placed(THEIR_NEW, { noteHeld: true }, 4)]);
