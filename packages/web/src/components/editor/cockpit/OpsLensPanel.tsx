@@ -146,6 +146,10 @@ export function OpsLensPanel(): ReactElement {
   const [phase, setPhase] = useState<OpsPhase>("idle");
   const [error, setError] = useState<string | null>(null);
   const [pack, setPack] = useState<OpsHandoffPackBundle | null>(null);
+  // The event the pack on screen was compiled with (null: none). The note
+  // speaks of that pack: one compiled without this event is not on its board,
+  // whatever the event's link says by now.
+  const [compiledFor, setCompiledFor] = useState<string | null>(null);
   // Whether the last compile made a new pack, or returned the event's
   // standing pack because the plan had not changed (T-695 review H6).
   const [packCreated, setPackCreated] = useState(true);
@@ -175,6 +179,13 @@ export function OpsLensPanel(): ReactElement {
     : settledBinding !== null && settledBinding.key === bindingKey
       ? settledBinding.state
       : BINDING_IDLE;
+
+  // What the note says: of the pack on screen when there is one. A pack
+  // compiled without this event (its read had failed, or the link came later)
+  // is not attached, though the next compile would be.
+  const shownBinding: EventBinding = pack !== null && compiledFor !== linkedEventId && binding.kind === "bound"
+    ? BINDING_IDLE
+    : binding;
 
   // Only an IN-FLIGHT request is shared, so a double press cannot issue two
   // writes. Nothing rejected is ever cached: the next explicit compile retries.
@@ -209,11 +220,11 @@ export function OpsLensPanel(): ReactElement {
         // An event that could not be bound is left off the compile call: the
         // server would refuse it, and an unbound pack is what this panel
         // produced before the event chain existed.
-        return compileOpsHandoffPack(outcome.kind === "bound" && eventId !== null
-          ? { configId, eventId }
-          : { configId });
+        const sent = outcome.kind === "bound" && eventId !== null ? eventId : null;
+        return compileOpsHandoffPack(sent !== null ? { configId, eventId: sent } : { configId })
+          .then((compiled) => ({ ...compiled, sent }));
       })
-      .then(({ bundle, created }) => { setPack(bundle); setPackCreated(created); setPhase("idle"); })
+      .then(({ bundle, created, sent }) => { setPack(bundle); setPackCreated(created); setCompiledFor(sent); setPhase("idle"); })
       .catch((error: unknown) => {
         setError(opsCompilationErrorMessage(error));
         setPhase("error");
@@ -272,10 +283,10 @@ export function OpsLensPanel(): ReactElement {
 
         {canCompile && linkedEventName !== null && (
           <p
-            className={binding.kind === "unbound" ? "lens-panel__note lens-panel__note--warn" : "lens-panel__note"}
+            className={shownBinding.kind === "unbound" ? "lens-panel__note lens-panel__note--warn" : "lens-panel__note"}
             data-testid="ops-event-binding"
           >
-            {bindingNote(linkedEventName, binding)}
+            {bindingNote(linkedEventName, shownBinding)}
           </p>
         )}
 

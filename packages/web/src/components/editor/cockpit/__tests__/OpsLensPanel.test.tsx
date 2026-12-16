@@ -585,4 +585,32 @@ describe("OpsLensPanel: the event the planner was opened from", () => {
       vi.useRealTimers();
     }
   });
+
+  it("never says a pack compiled without the event reaches its board when the event's answer comes late", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      signInHallkeeper();
+      const read = held();
+      renderPanel(`?eventId=${EVENT_ID}`);
+      await act(async () => { vi.advanceTimersByTime(LINKED_EVENT_READ_WAIT_MS); await Promise.resolve(); });
+      expect(screen.getByTestId("ops-event-unread")).toBeTruthy();
+
+      // The hallkeeper compiles on the warning: the pack goes without the event.
+      fireEvent.click(screen.getByTestId("ops-compile"));
+      await waitFor(() => { expect(screen.getByTestId("ops-pack-result")).toBeTruthy(); });
+      expect(mocks.compileOpsHandoffPack).toHaveBeenLastCalledWith({ configId: CONFIG_ID });
+
+      // The event's answer lands late: the layout is linked, but this pack is not on the board.
+      await act(async () => { read.answer(linkedGraph()); await Promise.resolve(); });
+      const note = await screen.findByTestId("ops-event-binding");
+      expect(note.textContent).not.toMatch(/this pack reaches the event day board/);
+      expect(note.textContent).toBe("Not attached to Baxter wedding yet — compiling attaches it so the pack reaches the event day board.");
+
+      fireEvent.click(screen.getByTestId("ops-compile"));
+      await waitFor(() => { expect(mocks.compileOpsHandoffPack).toHaveBeenLastCalledWith({ configId: CONFIG_ID, eventId: EVENT_ID }); });
+      await waitFor(() => { expect(screen.getByTestId("ops-event-binding").textContent).toMatch(/^Attached to Baxter wedding/); });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
