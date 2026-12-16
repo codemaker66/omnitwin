@@ -15,7 +15,7 @@ jobs:
   repeats:
     name: The stand-in cases (sample ${{ matrix.sample }})
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 110
     strategy:
       fail-fast: false
       matrix:
@@ -51,13 +51,13 @@ jobs:
           lscpu | grep -E 'Model name|^CPU\(s\)|BogoMIPS' || true
           free -m
 
-      - name: The three cases in rotation, every failure in full
+      - name: The three cases in rotation as they stood when one failed, every failure in full
         working-directory: packages/web
         run: |
-          for round in "150 1" "700 4"; do
+          for round in "200 1" "900 4"; do
             set -- $round
-            xvfb-run --auto-servernum pnpm exec playwright test e2e/t876-stand-ins-new.spec.ts --repeat-each=$1 --workers=$2 --retries=0 --trace=off --reporter=dot --output=test-results-x > out.txt 2>&1 || true
+            xvfb-run --auto-servernum pnpm exec playwright test e2e/t876-stand-ins-new.spec.ts --repeat-each=$1 --workers=$2 --retries=0 --trace=off --global-timeout=3000000 --reporter=dot --output=test-results-x > out.txt 2>&1 || true
             sed -i 's/\x1b\[[0-9;]*[A-Za-z]//g' out.txt
-            echo "RESULT $(date -u +%H:%M:%S) repeats=$1 workers=$2 $(grep -E '^ +[0-9]+ (passed|failed|flaky)' out.txt | tr -s ' ' | tr '\n' ';')"
+            echo "RESULT $(date -u +%H:%M:%S) repeats=$1 workers=$2 $(grep -E '^ +[0-9]+ (passed|failed|flaky|interrupted|did not run)' out.txt | tr -s ' ' | tr '\n' ';')"
             grep -a -E -A16 '^ +[0-9]+\) ' out.txt | head -200 || true
           done
