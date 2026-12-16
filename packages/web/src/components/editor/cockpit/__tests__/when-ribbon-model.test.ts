@@ -1012,6 +1012,7 @@ describe("phase handles (goal 19 S6)", () => {
         ["no arrival phase at all: the same default", [], "10:15", "10:00"],
         ["only a Setup saved: the Setup's end", [SETUP_PHASE], "10:45", "10:30"],
         ["an arrival saved from before the booking's start: its start cut to the booking's", [phaseInput("p-arrival", "arrival", "Arrival", at("08:30"), at("10:00"))], "09:45", "09:00"],
+        ["an arrival the booking has left behind, saved 07:30 when the booking began earlier: the default hour", [phaseInput("p-arrival", "arrival", "Arrival", at("07:30"), at("08:00"))], "10:15", "10:00"],
         ["an untimed arrival, Live put onto Doors: no length, still a start", [UNTIMED_ARRIVAL], "09:00", "10:00"],
       ] as const)("moving Live alone where Doors is only drawn plans nothing and names Doors as drawn: %s", (_name, phases, live, doors) => {
         const next = liveTo(phases, live);

@@ -3767,6 +3767,24 @@ describe("WhenRibbon phase markers on an event the product made", () => {
     expect(legend()).toBe(LIVE_ASKED_LEGEND);
   });
 
+  it("an arrival its booking has left behind (saved 18:00 while the booking began at 15:00, its start since moved to 18:30): Live alone sends nothing, the same line asks for Doors, and its control sets the arrival at the Doors shown, in this room", async () => {
+    // Setup 15:00 to 18:00 and the arrival 18:00 to 18:30 were saved on the longer booking.
+    const phases = [...timed({ arrival: [-30, 30] }), setupPhase(-210, 180)];
+    serve(phases);
+    renderEvening(phases, bookingAt(0, 270));
+    await screen.findByTestId("when-ribbon-grip-live");
+    expect(legend()).toBe("Setup 18:30 · Doors 19:30 · Live 20:00 · Clear-down 22:00 · Ends 23:00");
+    liveAQuarterEarlier("keys");
+    await settle();
+    expect(moveMock).not.toHaveBeenCalled();
+    expect(doorsLine()?.textContent).toBe(`${DOORS_FIRST}Set Doors at 19:30Leave it`);
+    fireEvent.click(setDoorsAt("19:30"));
+    await untilQuiet();
+    expect(sentChanges()).toEqual([[ARRIVAL_ID, { startsAt: atEvening(60), durationMinutes: 15, spaceId: ROOM }]]);
+    expect(noticeText()).toBe("Phases saved.");
+    expect(legend()).toBe("Setup 18:30 · Doors 19:30 · Live 19:45 · Clear-down 22:00 · Ends 23:00");
+  });
+
   it.each(["Leave it", "Escape"] as const)("%s puts Live back where it was drawn and sends nothing, and the spoken line empties", async (how) => {
     serve(apiDefaultPhases(EVENT));
     renderEvening(apiDefaultPhases(EVENT));

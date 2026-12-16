@@ -816,9 +816,12 @@ function heldArrivalStart(phases: readonly RibbonPhaseInput[], arrival: RibbonPh
  *  nothing can tell a drawn time from a chosen one. So the arrival is written
  *  from a start only a person set: Doors moved in this save, Doors set at the
  *  time shown (`doorsSet`), or the start the event's arrival already holds.
- *  Moving Live alone where Doors is only drawn (the default an hour after the
- *  start, the end of a saved Setup, or a saved arrival's start cut to the
- *  booking's) writes nothing, and the plan names the Doors time to set. So
+ *  Moving Live alone where Doors is only drawn writes nothing, and the plan
+ *  names the Doors time to set: where the arrival has no time yet, where the
+ *  booking has left it behind (its start or end moved past it, or a move to
+ *  another day or room), Doors stands on the default an hour after the start
+ *  or on a saved Setup's end; where a saved arrival crosses the booking's
+ *  start, Doors stands on the booking's start, not the arrival's. So
  *  on an event with no arrival phase at all (seeded or hand-made rows), Live
  *  alone no longer makes one: Doors set at the time shown does, and a Doors
  *  move does where the event already has its Setup (a request makes one
