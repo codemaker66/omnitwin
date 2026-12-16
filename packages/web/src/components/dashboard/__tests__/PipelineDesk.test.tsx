@@ -4,6 +4,7 @@ import { Profiler, StrictMode } from "react";
 import { ApiError } from "../../../api/client.js";
 import { PipelineDesk } from "../PipelineDesk.js";
 import { useToastStore } from "../../../stores/toast-store.js";
+import { ToastContainer } from "../../shared/ToastContainer.js";
 
 // ---------------------------------------------------------------------------
 // The pipeline desk (roadmap X1): open deals by when their next step is due,
@@ -832,8 +833,8 @@ describe("a colleague's change to the same deal", () => {
   });
 
   for (const [answer, notice] of [
-    ["refused", "Henderson wedding: the value was not saved. It was changed elsewhere; open the deal to see what was saved."],
-    ["failed", "Henderson wedding: The value did not save. It is as it was."],
+    ["refused", "Henderson wedding: the value £15,000 was not saved. It was changed elsewhere; open the deal to see what was saved."],
+    ["failed", "Henderson wedding: the value £15,000 did not save. It is as it was."],
   ] as const) {
     it(`says a save ${answer} after the person moved to another deal in a notice naming its deal, and nothing on the deal now open`, async () => {
       useToastStore.setState({ toasts: [] });
@@ -854,11 +855,38 @@ describe("a colleague's change to the same deal", () => {
         answerWith(answer === "refused" ? changedSince(["estimatedValueMinor"], { estimatedValueMinor: 1_900_000 }) : new Error("Unavailable"));
         await Promise.resolve();
       });
-      await waitFor(() => { expect(useToastStore.getState().toasts.map((toast) => [toast.message, toast.type])).toEqual([[notice, "error"]]); });
+      // It names what was typed, which went with the panel, and stays until it is dismissed.
+      await waitFor(() => { expect(useToastStore.getState().toasts.map((toast) => [toast.message, toast.type, toast.stays])).toEqual([[notice, "error", true]]); });
       expect(screen.queryByText(/changed elsewhere/u)).toBeNull();
       expect(screen.queryByText("The value did not save. It is as it was.")).toBeNull();
     });
   }
+
+  it("says a next step not saved because the person left the desk in a notice that stays, naming the deal and the words", async () => {
+    useToastStore.setState({ toasts: [] });
+    let answerWith: (error: unknown) => void = () => undefined;
+    mocks.getOpportunity.mockResolvedValue(detail());
+    mocks.updateOpportunity.mockReturnValueOnce(new Promise((_resolve, reject) => { answerWith = reject; }));
+    const desk = render(<PipelineDesk />);
+    const toasts = render(<ToastContainer />);
+    const panel = within(await openDeal());
+    fireEvent.click(panel.getByRole("button", { name: "Change" }));
+    fireEvent.change(panel.getByLabelText("What is owed next"), { target: { value: "Send the menus" } });
+    fireEvent.change(panel.getAllByLabelText("Due on")[0] as HTMLElement, { target: { value: "2026-10-09" } });
+    fireEvent.click(panel.getByRole("button", { name: "Save the next step" }));
+    // The person goes to another desk while it is out: this one leaves the page.
+    desk.unmount();
+    await act(async () => {
+      answerWith(changedSince(["nextAction"], { nextAction: "Call the client back" }));
+      await Promise.resolve();
+    });
+    const notice = await within(toasts.container).findByRole("alert");
+    expect(notice.textContent).toContain(
+      "Henderson wedding: the next step \"Send the menus\" due 9 Oct 2026 was not saved. It was changed elsewhere; open the deal to see what was saved.",
+    );
+    fireEvent.click(within(toasts.container).getByRole("button", { name: "Dismiss notification" }));
+    expect(within(toasts.container).queryByRole("alert")).toBeNull();
+  });
 
   it("keeps the spinner of a save on the deal now open when a save left behind answers", async () => {
     useToastStore.setState({ toasts: [] });

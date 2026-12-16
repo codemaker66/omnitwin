@@ -51,6 +51,20 @@ describe("toast-store", () => {
     expect(useToastStore.getState().toasts).toHaveLength(1);
   });
 
+  it("keeps a toast that stays until it is dismissed, through ten seconds and a reader's hold and release", () => {
+    useToastStore.getState().addToast("Henderson wedding: the value £15,000 was not saved.", "error", { stay: true });
+    useToastStore.getState().addToast("Saved", "success");
+    vi.advanceTimersByTime(10_000);
+    expect(useToastStore.getState().toasts.map((toast) => toast.message)).toEqual(["Henderson wedding: the value £15,000 was not saved."]);
+    useToastStore.getState().holdToasts();
+    useToastStore.getState().releaseToasts();
+    vi.advanceTimersByTime(10_000);
+    const [kept] = useToastStore.getState().toasts;
+    expect(kept?.stays).toBe(true);
+    useToastStore.getState().removeToast(kept?.id ?? "");
+    expect(useToastStore.getState().toasts).toHaveLength(0);
+  });
+
   it("auto-removes toast after 4 seconds", () => {
     useToastStore.getState().addToast("Disappears", "success");
     expect(useToastStore.getState().toasts).toHaveLength(1);

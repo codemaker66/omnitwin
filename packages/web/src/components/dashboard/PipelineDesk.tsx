@@ -10,12 +10,12 @@ import { ApiError } from "../../api/client.js";
 import { createProposal } from "../../api/proposals.js";
 import { useMediaQuery } from "../../hooks/use-media-query.js";
 import { useLatestRequest } from "../../hooks/use-latest-request.js";
-import { parsePoundsToMinor } from "../../lib/money-input.js";
+import { formatMinorAsCurrency, parsePoundsToMinor } from "../../lib/money-input.js";
 import { useAuthStore } from "../../stores/auth-store.js";
 import { useToastStore } from "../../stores/toast-store.js";
 import { useBoardClock } from "../../pages/hallkeeper/lib/use-board-clock.js";
 import { ActivityIndicator, ActivityStatus } from "../shared/Activity.js";
-import { deskGreeting, venueCalendarDate, venueYear, type SummaryPart } from "./enquiries/enquiry-desk-format.js";
+import { deskGreeting, venueCalendarDate, venueDate, venueYear, type SummaryPart } from "./enquiries/enquiry-desk-format.js";
 import {
   DealPanel, type DealDetail, type DealPanelProps, type DealSaving, type NextStepChange, type SeenSave,
 } from "./pipeline/DealPanel.js";
@@ -125,6 +125,9 @@ export function PipelineDesk({ opportunityId = null, onOpportunityShown, onOpenP
   // The deal open now, for an answer that lands after the person has moved
   // to another: what it says belongs to the deal it was for.
   const openIdRef = useRef<string | null>(null);
+  // The desk leaves the page when the person moves to another view: an answer
+  // that lands after that finds no deal open here, and is said in a notice.
+  useEffect(() => () => { openIdRef.current = null; }, []);
   // Which save the desk's spinner belongs to: a save left behind on another
   // deal never clears the spinner of one made since.
   const saveRef = useRef(0);
@@ -361,6 +364,8 @@ export function PipelineDesk({ opportunityId = null, onOpportunityShown, onOpenP
     seen: OpportunitySeen,
     typed: boolean,
     said: string,
+    /** What the person typed, for a notice if they have moved on by then. */
+    typedWords: string,
   ): Promise<SeenSave> => {
     if (current === null || saving !== null) return { kind: "failed" };
     const id = current.opportunity.id;
@@ -380,7 +385,9 @@ export function PipelineDesk({ opportunityId = null, onOpportunityShown, onOpenP
       // open now, and a notice naming this one says its save did not land.
       // It is read afresh when it is opened again.
       if (openIdRef.current !== id) {
-        addToast(changed === null ? failedAwayWords(title, FAILURE_WORDS[where]) : refusedAwayWords(title, where === "value" ? "value" : "next step"), "error");
+        // It stays until it is dismissed: their words went with the panel.
+        const away = { what: where === "value" ? "value" as const : "next step" as const, typed: typedWords };
+        addToast(changed === null ? failedAwayWords(title, away) : refusedAwayWords(title, away), "error", { stay: true });
         return { kind: "failed" };
       }
       if (changed === null) {
@@ -398,10 +405,15 @@ export function PipelineDesk({ opportunityId = null, onOpportunityShown, onOpenP
   };
 
   const onSaveValue = (minor: number, seen: number, typed: boolean): Promise<SeenSave> =>
-    saveAsSeen("value", { estimatedValueMinor: minor }, { estimatedValueMinor: seen }, typed, "The value is saved.");
+    saveAsSeen("value", { estimatedValueMinor: minor }, { estimatedValueMinor: seen }, typed, "The value is saved.",
+      formatMinorAsCurrency(minor, current?.opportunity.currency ?? "GBP").replace(/\.00$/u, ""));
 
   const onSaveNext = (change: NextStepChange, seen: NextStepChange): Promise<SeenSave> =>
-    saveAsSeen("next", change, seen, true, "The next step is saved.");
+    saveAsSeen("next", change, seen, true, "The next step is saved.", [
+      change.nextAction === undefined ? null : `"${change.nextAction}"`,
+      change.nextActionDueAt === undefined ? null
+        : change.nextActionDueAt === null ? "with no due date" : `due ${venueDate(change.nextActionDueAt) ?? change.nextActionDueAt}`,
+    ].filter((part): part is string => part !== null).join(" "));
 
   const onAddTask = (title: string, dueAt: string | null): Promise<boolean> => attempt("task", "task", async () => {
     if (current === null) return;

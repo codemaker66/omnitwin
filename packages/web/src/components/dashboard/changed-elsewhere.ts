@@ -42,16 +42,24 @@ export function savedElsewhereWords(value: string): string {
   return `Saved elsewhere: ${value}`;
 }
 
-/** A deal save refused for a colleague's change after the person had moved
- *  to another deal: said in a notice, naming the deal it was for. */
-export function refusedAwayWords(title: string, what: "value" | "next step"): string {
-  return `${title}: the ${what} was not saved. It was changed elsewhere; open the deal to see what was saved.`;
+/** What a deal save was, as the person typed it: "the value £15,000", or
+ *  "the next step \"Send the menus\" due 9 Oct 2026". The panel it was typed in
+ *  has gone, so the notice keeps it for them to do again. */
+export function typedChangeWords(change: { readonly what: "value" | "next step"; readonly typed: string }): string {
+  return `the ${change.what} ${change.typed}`;
 }
 
-/** A deal save that failed after the person had moved to another deal: the
- *  desk's own failure sentence, naming the deal. */
-export function failedAwayWords(title: string, failure: string): string {
-  return `${title}: ${failure}`;
+/** A deal save refused for a colleague's change after the person had moved
+ *  to another deal: said in a notice that stays, naming the deal and what
+ *  was typed. */
+export function refusedAwayWords(title: string, change: { readonly what: "value" | "next step"; readonly typed: string }): string {
+  return `${title}: ${typedChangeWords(change)} was not saved. It was changed elsewhere; open the deal to see what was saved.`;
+}
+
+/** A deal save that failed after the person had moved to another deal: said
+ *  in a notice that stays, naming the deal and what was typed. */
+export function failedAwayWords(title: string, change: { readonly what: "value" | "next step"; readonly typed: string }): string {
+  return `${title}: ${typedChangeWords(change)} did not save. It is as it was.`;
 }
 
 /** A saved value with nothing in it. */
