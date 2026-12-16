@@ -2291,9 +2291,12 @@ function estimateTargetForKind(scene: BlueprintScene, kind: BlueprintItem["kind"
 // ---------------------------------------------------------------------------
 
 function StatusBar({ metrics, enquireHref, onExportPng }: { metrics: ReturnType<typeof computeStatusMetrics>; enquireHref: string | null; onExportPng: (() => void) | null }): ReactElement {
-  // Escape routes are the venue's fire risk assessment's to state, and no door
-  // position is recorded: "Not recorded" with the person to ask, as the 3D
-  // view's Evidence lens says it (docs/engineering/planner-honest-numbers.md).
+  // Escape routes and the room's maximum are the venue's fire risk
+  // assessment's to state, and no plan records them. The Grand Hall's four
+  // doors are recorded, to keep floor clear in front of them
+  // (door-clear-spaces.ts), which says nothing of a route out. So "Not
+  // recorded" with the person to ask, as the 3D view's Evidence lens says it
+  // (docs/engineering/planner-honest-numbers.md).
   const escapeAsk = usePlannerTruth().ask("escape-routes");
   const askHintId = useId();
   return (

@@ -342,10 +342,11 @@ describe("BlueprintPage offers nothing that does nothing", () => {
 });
 
 // ---------------------------------------------------------------------------
-// No door position is recorded for any room, and escape routes are the
-// venue's fire risk assessment's to state: the status bar says so, with the
-// person to ask, as the 3D view's Evidence lens does, and never "Looks clear"
-// (docs/engineering/planner-honest-numbers.md).
+// Escape routes and the room's maximum are the venue's fire risk assessment's
+// to state, and no plan records them (the Grand Hall's four recorded doors
+// keep floor clear in front of them and say nothing of a route out): the
+// status bar says so, with the person to ask, as the 3D view's Evidence lens
+// does, and never "Looks clear" (docs/engineering/planner-honest-numbers.md).
 // ---------------------------------------------------------------------------
 describe("the 2D view gives no verdict on the exits", () => {
   it.each([["the planner's 2D view", "editor-store"], ["the demo", "demo"]] as const)(

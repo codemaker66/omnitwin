@@ -159,7 +159,29 @@ describe("taking a piece into the hand with a tape up", () => {
     expect(useMeasurementStore.getState().measurements).toHaveLength(0);
   });
 
-  it.each(ways)("by %s, the T tape is put away", (_way, fill) => {
+  /**
+   * A drawn wall across the middle of the view, between the camera and the floor, so the canvas's centre is a
+   * click on a wall: where a T tape that is up starts a guideline.
+   */
+  function standAWallInView(): void {
+    const { scene } = graphics.get();
+    const wall = new Mesh(new PlaneGeometry(10, 10), new MeshBasicMaterial({ side: DoubleSide }));
+    wall.name = "wall-back";
+    wall.position.set(0, 1, 1);
+    scene.add(wall);
+    scene.updateMatrixWorld(true);
+  }
+
+  it("with nothing taken, a click on a wall starts a guideline: the click the case below makes", () => {
+    standAWallInView();
+    render(<><PlacementGhost /><TapeMeasure /></>);
+    act(() => { useGuidelineStore.getState().toggle(); });
+    clickFloor();
+    expect(useGuidelineStore.getState().guidelines).toHaveLength(1);
+  });
+
+  it.each(ways)("by %s, the T tape is put away, and a click on a wall starts no guideline", (_way, fill) => {
+    standAWallInView();
     render(<><PlacementGhost /><TapeMeasure /></>);
     act(() => { useGuidelineStore.getState().toggle(); });
     act(() => { fill(); });
