@@ -1,226 +1,251 @@
 {
-  "issue-detail-held-to-public-wording": {
-    "what": "an issue's detail is read with the public-wording rule again, so one issue in staff's own words makes a page refuse the whole board",
+  "no-identity-sent": {
+    "what": "the planner sends its new pieces without their identities",
     "edits": [
       {
-        "file": "packages/types/src/event-day-ops.ts",
-        "from": "  detail: EventDayStaffTextSchema,\n  status: EventDayIssueStatusSchema,",
-        "to": "  detail: EventDaySafeTextSchema,\n  status: EventDayIssueStatusSchema,"
+        "file": "packages/web/src/stores/editor-store.ts",
+        "from": "    return { ...item, newId: identity };\n",
+        "to": "    return item;\n"
       }
     ]
   },
-  "escalation-notes-held-to-public-wording": {
-    "what": "the board's escalation notes are read with the public-wording rule again, so a note in a colleague's own words makes a page refuse the board",
+  "a-newer-copy-not-read-for-own-pieces": {
+    "what": "a newer copy is taken in without looking for the planner's own pieces in it",
     "edits": [
       {
-        "file": "packages/types/src/event-day-ops.ts",
-        "from": "  escalationNotes: z.array(EventDayStaffTextSchema),",
-        "to": "  escalationNotes: z.array(EventDaySafeTextSchema),"
+        "file": "packages/web/src/stores/editor-store.ts",
+        "from": "  if (s.configRevision === null || revision <= s.configRevision) return;\n  const saves = unheardSaves()",
+        "to": "  if (s.configRevision === null || revision <= s.configRevision || revision > 0) return;\n  const saves = unheardSaves()"
       }
     ]
   },
-  "staff-words-reworded-in-escalation-notes": {
-    "what": "an urgent issue's own words are passed through the public rewording for the escalation notes, so a warning can read as its opposite",
+  "no-unanswered-save-remembered": {
+    "what": "a save that goes is not remembered while its answer may still be one that landed",
     "edits": [
       {
-        "file": "packages/api/src/services/event-day-ops.ts",
-        "from": "import { staffNote, statusLine } from \"./event-day-staff-words.js\";",
-        "to": "import { staffNote, statusLine } from \"./event-day-staff-words.js\";\nimport { safePlanningLanguage } from \"@omnitwin/types\";"
+        "file": "packages/web/src/stores/editor-store.ts",
+        "from": "    thisSave = unheardSaves().sending({ session, configId, revision, ...asSent(objects, batch, sentBase) });\n",
+        "to": "    thisSave = null;\n"
+      }
+    ]
+  },
+  "a-save-sent-twice-forgotten": {
+    "what": "a refusal naming the revision a save would have made is taken as a plain refusal",
+    "edits": [
+      {
+        "file": "packages/web/src/lib/unheard-save.ts",
+        "from": "  if (save === null || conflict.currentRevision !== save.revision + 1) return false;\n",
+        "to": "  if (save === null || conflict.currentRevision > 0) return false;\n"
+      }
+    ]
+  },
+  "a-row-an-unanswered-save-removed-brought-back-as-itself": {
+    "what": "Undo brings back a row an unanswered save left out under its own id, as if no save had removed it",
+    "edits": [
+      {
+        "file": "packages/web/src/stores/editor-store.ts",
+        "from": "  const stored = new Set(state.baseObjects.map((object) => object.id).filter((id) => !mayBeGone.has(id)));\n",
+        "to": "  const stored = new Set(state.baseObjects.map((object) => object.id));\n"
+      }
+    ]
+  },
+  "a-row-brought-back-sent-under-a-new-identity": {
+    "what": "a row Undo or Redo brings back as new is sent under a fresh identity, not its own id",
+    "edits": [
+      {
+        "file": "packages/web/src/stores/editor-store.ts",
+        "from": "    identities().set(copy, original);\n",
+        "to": ""
+      }
+    ]
+  },
+  "a-move-put-back-forgotten": {
+    "what": "a known row a copy holds exactly as an unanswered save sent it is not taken as the person's own state",
+    "edits": [
+      {
+        "file": "packages/web/src/lib/unheard-save.ts",
+        "from": "      return (sentStates.get(piece.id) ?? []).some((sent) => sameSavedPiece(sent, row)) ? row : piece;\n",
+        "to": "      return piece;\n"
+      }
+    ]
+  },
+  "a-proven-save-not-read-as-its-answer": {
+    "what": "a copy that proves which save landed is read piece by piece, not as that save's answer",
+    "edits": [
+      {
+        "file": "packages/web/src/lib/unheard-save.ts",
+        "from": "  return carrying.length === 1 ? carrying[0] ?? null : null;\n",
+        "to": "  return carrying.length < 0 ? carrying[0] ?? null : null;\n"
+      }
+    ]
+  },
+  "an-untouched-piece-confirmed-as-the-row": {
+    "what": "a piece made here and untouched since every save that carried it is confirmed as the row, not as sent",
+    "edits": [
+      {
+        "file": "packages/web/src/lib/unheard-save.ts",
+        "from": "      return [untouchedSince ? asStored(states[0] ?? row) : row];\n",
+        "to": "      return [row];\n"
+      }
+    ]
+  },
+  "the-document-given-the-row": {
+    "what": "reading a copy writes the stored row into the person's document for each piece a save sent",
+    "edits": [
+      {
+        "file": "packages/web/src/lib/unheard-save.ts",
+        "from": "    const id = renames.get(piece.id);\n    return id === undefined ? piece : { ...piece, id };\n",
+        "to": "    const id = renames.get(piece.id);\n    const row = rows.get(id ?? piece.id);\n    if (row !== undefined && (sentStates.get(id ?? piece.id) ?? []).length > 0) return row;\n    return id === undefined ? piece : { ...piece, id };\n"
+      }
+    ]
+  },
+  "an-answered-piece-still-counts-as-made-here": {
+    "what": "a piece answered on this page keeps its identity among the unanswered ones and still counts as made here, and its row as proof",
+    "edits": [
+      {
+        "file": "packages/web/src/stores/editor-store.ts",
+        "from": "    if (identity !== undefined) pieceIdentities.minted.delete(identity);\n    ids.delete(localId);\n",
+        "to": "    void identity;\n"
       },
       {
-        "file": "packages/api/src/services/event-day-ops.ts",
-        "from": "      notes.push(staffNote(issue.escalationNote ?? `${issue.title}: ${issue.detail}`));",
-        "to": "      notes.push(staffNote(safePlanningLanguage(issue.escalationNote ?? `${issue.title}: ${issue.detail}`)));"
+        "file": "packages/web/src/lib/unheard-save.ts",
+        "from": "madeHere(identity) && rows.has(identity) && !confirmed.has(identity));\n",
+        "to": "madeHere(identity) && rows.has(identity));\n"
       }
     ]
   },
-  "older-pages-served-staff-words-as-written": {
-    "what": "the API serves staff's own words as written to every reader, so a page from before them, open on a tablet, refuses the whole board",
+  "a-confirmed-row-taken-for-proof": {
+    "what": "a row the confirmed document holds is taken for proof that a save landed",
     "edits": [
       {
-        "file": "packages/api/src/routes/event-day-ops.ts",
-        "from": "  return request.headers[STAFF_WORDS_HEADER] === STAFF_WORDS_AS_WRITTEN;",
-        "to": "  return true;"
+        "file": "packages/web/src/lib/unheard-save.ts",
+        "from": "madeHere(identity) && rows.has(identity) && !confirmed.has(identity));\n",
+        "to": "madeHere(identity) && rows.has(identity));\n"
       }
     ]
   },
-  "status-lines-stored-as-written": {
-    "what": "a status line quoting a title in staff's own words is stored as written, so the board's own read of its status lines refuses it and every page's board fails",
+  "a-hidden-note-taken-as-sent": {
+    "what": "a row whose note is kept from this browser is read as a piece a save sent",
     "edits": [
       {
-        "file": "packages/api/src/services/event-day-staff-words.ts",
-        "from": "  return heldTogether(cut(text));",
-        "to": "  return cut(text);"
+        "file": "packages/web/src/lib/unheard-save.ts",
+        "from": "    return row !== undefined && row.noteHeld !== true && sameSavedPiece(sent, row) ? row : sent;\n",
+        "to": "    return row !== undefined && sameSavedPiece(sent, row) ? row : sent;\n"
+      },
+      {
+        "file": "packages/web/src/lib/unheard-save.ts",
+        "from": "      if (row === undefined || row === piece || row.noteHeld === true || sameObjectState(piece, row)) return piece;\n",
+        "to": "      if (row === undefined || row === piece || sameObjectState(piece, row)) return piece;\n"
       }
     ]
   },
-  "phrase-inside-a-held-phrase-left-whole": {
-    "what": "phrases are held together in one pass only, so a phrase beginning inside one just held (fire approved for occupancy) is left for the rule to refuse",
+  "a-copy-hiding-a-note-taken-as-own-save": {
+    "what": "a newer copy hiding a note the person had on record is taken for their own save",
     "edits": [
       {
-        "file": "packages/api/src/services/event-day-staff-words.ts",
-        "from": "    if (next === held) return held;",
-        "to": "    return next;"
-      }
-    ]
-  },
-  "report-sent-again-logged-under-a-new-id": {
-    "what": "the API ignores the id the tablet made for an issue, so a report sent again after a lost answer is logged twice and the floor is told twice",
-    "edits": [
-      {
-        "file": "packages/api/src/services/event-day-ops.ts",
-        "from": "      ...(parsed.id === undefined ? {} : { id: parsed.id }),\n",
+        "file": "packages/web/src/stores/editor-store.ts",
+        "from": "  if (copy.some((row) => row.noteHeld === true && onRecord.has(row.id))) return false;\n",
         "to": ""
       }
     ]
   },
-  "another-events-issue-answered-for-its-id": {
-    "what": "a report sent under an id another venue's event holds is answered with that other venue's issue",
+  "kept-work-judged-without-its-identities": {
+    "what": "work kept on the device is judged held by the server without the identities it was sent under",
     "edits": [
       {
-        "file": "packages/api/src/services/event-day-ops.ts",
-        "from": "      if (held === undefined || held.eventId !== event.id) {",
-        "to": "      if (held === undefined) {"
+        "file": "packages/web/src/stores/editor-store.ts",
+        "from": "  const sentUnder = new Map(draft.identities ?? []);\n",
+        "to": "  const sentUnder = new Map<string, string>();\n"
       }
     ]
   },
-  "waiting-report-meets-the-key-unprepared": {
-    "what": "a report that arrives while its first send is still being written fails on the key instead of being answered with that issue",
+  "identities-not-kept-on-the-device": {
+    "what": "the device copy is written without the identities its pieces were sent under",
     "edits": [
       {
-        "file": "packages/api/src/services/event-day-ops.ts",
-        "from": "    }).onConflictDoNothing({ target: eventDayIssues.id }).returning();",
-        "to": "    }).returning();"
+        "file": "packages/web/src/stores/editor-store.ts",
+        "from": "    identities: identities(),\n  });\n}\n",
+        "to": "  });\n}\n"
       }
     ]
   },
-  "answers-vary-by-nothing": {
-    "what": "the board's answers do not say they depend on the staff-words header, so a cache could hand an older page the form meant for a newer one",
+  "an-own-save-not-taken-as-its-answer": {
+    "what": "a newer copy that is nothing but the planner's own save is taken as someone else's version",
     "edits": [
       {
-        "file": "packages/api/src/routes/event-day-ops.ts",
-        "from": "  reply.header(\"vary\", names.join(\", \"));",
+        "file": "packages/web/src/stores/editor-store.ts",
+        "from": "  if (ownSaveIn(copy, unheardSaves().heldAt(configurationSession, theirs.id, s.configRevision)) === null) return false;\n",
+        "to": "  if (ownSaveIn(copy, unheardSaves().heldAt(configurationSession, theirs.id, s.configRevision)) !== undefined) return false;\n"
+      }
+    ]
+  },
+  "a-selection-left-on-the-local-id": {
+    "what": "the selection is not told a piece's row id",
+    "edits": [
+      {
+        "file": "packages/web/src/stores/editor-store.ts",
+        "from": "  if ([...selection.selectedIds].some((id) => renames.has(id))) {\n    selection.selectMultiple([...selection.selectedIds].map((id) => renames.get(id) ?? id));\n",
+        "to": "  if ([...selection.selectedIds].some((id) => renames.has(id))) {\n    selection.selectMultiple([...selection.selectedIds]);\n"
+      }
+    ]
+  },
+  "a-held-drag-not-told": {
+    "what": "a drag held while the copy is read is not told the piece's row id",
+    "edits": [
+      {
+        "file": "packages/web/src/stores/editor-store.ts",
+        "from": "    for (const [from, to] of renames) objectIds.set(from, to);\n",
         "to": ""
       }
     ]
   },
-  "board-read-without-asking-for-staff-words": {
-    "what": "the page reads the board without asking for staff's own words, so it is given them held together rather than as written",
+  "the-room-not-told": {
+    "what": "the live room is not told a piece's row id when it comes from a copy",
     "edits": [
       {
-        "file": "packages/web/src/api/event-day-ops.ts",
-        "from": "  return api.get(`/events/${eventId}/ops-board`, EventDayOpsBoardSchema, undefined, AS_WRITTEN);",
-        "to": "  return api.get(`/events/${eventId}/ops-board`, EventDayOpsBoardSchema);"
-      }
-    ]
-  },
-  "forbidden-drops-a-queued-row": {
-    "what": "a change one person queued is deleted when the API refuses the next person on the tablet",
-    "edits": [
-      {
-        "file": "packages/web/src/pages/EventDayOpsPage.tsx",
-        "from": "  return err instanceof ApiError && (err.status === 401 || (err.status === 403 && !byItsAuthor));",
-        "to": "  return err instanceof ApiError && err.status === 401;"
-      }
-    ]
-  },
-  "issue-not-resent-without-its-id": {
-    "what": "an API from before an issue's own id refuses the field and the report is not sent again without it",
-    "edits": [
-      {
-        "file": "packages/web/src/pages/EventDayOpsPage.tsx",
-        "from": "    if (input.id === undefined || !refusedAsUnknownField(err, \"id\")) throw err;",
-        "to": "    throw err;"
-      }
-    ]
-  },
-  "queued-report-takes-a-new-id": {
-    "what": "a report whose answer never came is queued under a new id, so its replay is logged as a second issue",
-    "edits": [
-      {
-        "file": "packages/web/src/pages/EventDayOpsPage.tsx",
-        "from": "          return enqueueEventDayIssueCreate(eventId, input, author)",
-        "to": "          return enqueueEventDayIssueCreate(eventId, { ...input, id: newIssueId() }, author)"
-      }
-    ]
-  },
-  "issue-change-shows-the-answers-wording": {
-    "what": "after Take it, Resolve or Close the page shows the issue's detail as the answer gives it, held together, not as it read it",
-    "edits": [
-      {
-        "file": "packages/web/src/pages/EventDayOpsPage.tsx",
-        "from": "row.id === updated.id ? { ...updated, detail: row.detail } : row",
-        "to": "row.id === updated.id ? updated : row"
-      }
-    ]
-  },
-  "every-press-of-the-same-words-one-id": {
-    "what": "the id of a report is kept for its words after it is answered, so pressing Log issue again with the same words is answered with the first issue and the second report is lost",
-    "edits": [
-      {
-        "file": "packages/web/src/pages/EventDayOpsPage.tsx",
-        "from": "        if (sending.presses === 0) issuesOut.current.delete(words);",
+        "file": "packages/web/src/stores/editor-store.ts",
+        "from": "  liveHooks?.onSaved(revision, renames);\n",
         "to": ""
       }
     ]
   },
-  "double-tap-sent-under-a-new-id": {
-    "what": "a double tap of Log issue sends the second press under an id of its own, so the floor gets the same issue twice",
+  "words-being-typed-not-told": {
+    "what": "words being typed for a piece are not told its row id when it comes from a copy",
     "edits": [
       {
-        "file": "packages/web/src/pages/EventDayOpsPage.tsx",
-        "from": "    const id = out?.id ?? newIssueId();",
-        "to": "    const id = newIssueId();"
+        "file": "packages/web/src/stores/editor-store.ts",
+        "from": "  recordRenames(renames);\n  piecesAnswered(renames.keys());\n",
+        "to": "  piecesAnswered(renames.keys());\n"
       }
     ]
   },
-  "double-tap-listed-twice": {
-    "what": "a double tap answered twice with the same issue lists it twice on the board",
+  "over-a-colleague-rule-taken-out": {
+    "what": "the merge counts an edit made over a colleague's live change only where it differs from the confirmed copy",
     "edits": [
       {
-        "file": "packages/web/src/pages/EventDayOpsPage.tsx",
-        "from": "issues: [issue, ...prev.board.issues.filter((row) => row.id !== issue.id)]",
-        "to": "issues: [issue, ...prev.board.issues]"
+        "file": "packages/web/src/lib/layout-live/live-document.ts",
+        "from": " || changedOverColleague?.has(object.id) === true);\n",
+        "to": " || false);\n"
       }
     ]
   },
-  "tick-refused-for-this-person-deleted": {
-    "what": "a sheet tick one hallkeeper queued is deleted when the next person on the tablet may read the sheet but not tick it",
+  "every-edit-put-back-counts": {
+    "what": "every piece a person edits counts as changed in the merge, seen colleague's change or not",
     "edits": [
       {
-        "file": "packages/web/src/lib/progress-sync-queue.ts",
-        "from": "  if (result.status === null || result.status === 403) return \"keep\";",
-        "to": "  if (result.status === null) return \"keep\";"
+        "file": "packages/web/src/stores/editor-store.ts",
+        "from": "  liveHooks?.onLocalChange(before, after);\n}\n\n/**\n * Pieces this person changed after",
+        "to": "  for (const object of after) changedOverColleague.add(object.id);\n  liveHooks?.onLocalChange(before, after);\n}\n\n/**\n * Pieces this person changed after"
       }
     ]
   },
-  "same-words-on-another-event-one-id": {
-    "what": "the same words pressed on another event while the first event's report is still out carry that report's id, so one of the two is refused",
+  "an-answer-that-fails-by-itself": {
+    "what": "the save takes its answer in under a name its own constant hides, so every answered save fails on the page",
     "edits": [
       {
-        "file": "packages/web/src/pages/EventDayOpsPage.tsx",
-        "from": "JSON.stringify([eventId, issueDraft.title, issueDraft.detail, issueDraft.severity])",
-        "to": "JSON.stringify([issueDraft.title, issueDraft.detail, issueDraft.severity])"
-      }
-    ]
-  },
-  "every-tick-asked-after-a-refusal": {
-    "what": "after the server has refused one tick of a sheet for the person signed in, every other queued tick of it is sent as well, and each refused",
-    "edits": [
-      {
-        "file": "packages/web/src/pages/HallkeeperPage.tsx",
-        "from": "            if (result.status === 403) person.refused = true;\n",
-        "to": ""
-      }
-    ]
-  },
-  "own-refusal-keeps-the-row": {
-    "what": "a change the server refuses for the very person who made it stays queued and goes again under the next person",
-    "edits": [
-      {
-        "file": "packages/web/src/pages/EventDayOpsPage.tsx",
-        "from": "  return (authorUserId ?? null) === (useAuthStore.getState().user?.id ?? null);",
-        "to": "  return false;"
+        "file": "packages/web/src/stores/editor-store.ts",
+        "from": "\n    piecesAnswered(idMap.keys());",
+        "to": "\n    (answered as unknown as (ids: Iterable<string>) => void)(idMap.keys());"
       }
     ]
   }
