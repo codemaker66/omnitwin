@@ -3,9 +3,9 @@
 //
 // Pure move history. Undo means PATCHing a booking back to its previous
 // slot — there is no server-side undo, so this is honest client bookkeeping.
-// Caveat (documented in the slice report): undoing after someone else moved
-// the same booking re-applies this client's previous values; the Board
-// refetches after every mutation so the surface stays truthful.
+// Undo says where this board's move left the booking (`after`), and the API
+// refuses it when someone else has moved the booking since (the owner's
+// decision of 5 December 2026): Undo never moves a booking moved elsewhere.
 // ---------------------------------------------------------------------------
 
 export interface MoveSnapshot {
@@ -41,6 +41,25 @@ export function rollbackOverride<T>(
   return next;
 }
 
+/**
+ * What the board holds of its own writes (a move's place, a booking saved
+ * from the drawer), less each one whose own read has since landed: that read
+ * set out after the write, so the board's data holds it now, or something
+ * newer. The same map when nothing goes, so the board does not draw again.
+ */
+export function withoutHeld<T extends object>(
+  held: ReadonlyMap<string, T>,
+  read: ReadonlySet<object>,
+): ReadonlyMap<string, T> {
+  let next: Map<string, T> | null = null;
+  for (const [bookingId, value] of held) {
+    if (!read.has(value)) continue;
+    next ??= new Map(held);
+    next.delete(bookingId);
+  }
+  return next ?? held;
+}
+
 export function pushMove(
   stack: readonly UndoEntry[],
   entry: UndoEntry,
@@ -56,4 +75,25 @@ export function popMove(stack: readonly UndoEntry[]): {
 } {
   if (stack.length === 0) return { entry: null, stack };
   return { entry: stack[stack.length - 1] ?? null, stack: stack.slice(0, -1) };
+}
+
+function samePlace(left: MoveSnapshot, right: MoveSnapshot): boolean {
+  return left.spaceId === right.spaceId
+    && Date.parse(left.startsAt) === Date.parse(right.startsAt)
+    && Date.parse(left.endsAt) === Date.parse(right.endsAt);
+}
+
+/**
+ * The stack once a booking has been saved from the drawer on this page. If it
+ * no longer stands where this board's last move of it left it, every Undo of
+ * its moves is outdated by the person's own change and goes, so Undo never
+ * meets that change as one made elsewhere; otherwise they all stay.
+ */
+export function afterSavedInDrawer(
+  stack: readonly UndoEntry[],
+  saved: MoveSnapshot & { readonly id: string },
+): readonly UndoEntry[] {
+  const last = [...stack].reverse().find((entry) => entry.bookingId === saved.id);
+  if (last === undefined || samePlace(last.after, saved)) return stack;
+  return stack.filter((entry) => entry.bookingId !== saved.id);
 }

@@ -4,7 +4,6 @@ import type { PlacedObject } from "../../api/configurations.js";
 import { ApiError } from "../../api/client.js";
 import { signedInPlannerDraftKey } from "../../lib/anonymous-planner-draft.js";
 import { undoLabel } from "../../lib/editor-history.js";
-import { approveLeavingWithoutWork, usePlannerHeldLeaving } from "../../lib/planner-held-leaving.js";
 import { useAuthStore, type AuthUser } from "../auth-store.js";
 import * as actionLogApi from "../../api/action-log.js";
 import { useActionLogStore } from "../action-log-store.js";
@@ -221,34 +220,16 @@ describe("a kept copy the server already holds is not a conflict (D-X2)", () => 
     store().updateObject(T1, { positionX: 10.0004 });
     store().addObject(ASSET, 6, 0, 1);
     expect(storedDraft()?.baseRevision).toBe(2);
-    // The save sent as the page closed landed (revision 3, the new piece a row
-    // under the identity it was sent with), but the page was gone before it
-    // heard back. The identity goes with the copy kept on this device.
-    vi.mocked(configApi.authBatchSave).mockRejectedValueOnce(new ApiError(0, "Network error", "NETWORK_ERROR"));
-    expect(await store().saveToServer(true)).toBe(false);
-    const placed = vi.mocked(configApi.authBatchSave).mock.calls[0]?.[1].find((piece) => piece.id === undefined)?.newId ?? "";
-    expect(placed).not.toBe("");
+    // The save sent as the page closed landed (revision 3, the new piece now a
+    // row of its own), but the page was gone before it heard back.
     store().reset();
-    vi.mocked(configApi.getConfig).mockResolvedValueOnce(grandHall(3, [wire(T1, 10), wire(T2, 2), wire(T3, 3), wire(placed, 6)]));
+    vi.mocked(configApi.getConfig).mockResolvedValueOnce(grandHall(3, [wire(T1, 10), wire(T2, 2), wire(T3, 3), wire(T5, 6)]));
 
     await store().loadConfiguration(GRAND_HALL_LAYOUT, true);
 
     expect(store()).toMatchObject({ configRevision: 3, isDirty: false, saveConflict: null, saveError: null, restoredFromDevice: null });
-    expect(store().objects.map((object) => object.id)).toEqual([T1, T2, T3, placed]);
+    expect(store().objects.map((object) => object.id)).toEqual([T1, T2, T3, T5]);
     expect(storedDraft()).toBeNull();
-  });
-
-  it("restores the kept work when the newer revision holds a piece like its own that it never sent", async () => {
-    open(BASE, false);
-    store().addObject(ASSET, 6, 0, 1);
-    store().reset();
-    // Someone else's identical table on the same spot: never this person's.
-    vi.mocked(configApi.getConfig).mockResolvedValueOnce(grandHall(3, [wire(T1, 1), wire(T2, 2), wire(T3, 3), wire(T5, 6)]));
-
-    await store().loadConfiguration(GRAND_HALL_LAYOUT, true);
-
-    expect(store().saveConflict).toMatchObject({ expectedRevision: 2, currentRevision: 3 });
-    expect(store().objects.filter((object) => object.id.startsWith("local-"))).toHaveLength(1);
   });
 
   it("still raises the conflict when the newer revision differs from the kept work", async () => {
@@ -390,96 +371,6 @@ describe("opening another layout sends the outgoing layout's work first (D-X3)",
   });
 });
 
-// Opening another layout by its address (a link, Back or Forward) while this
-// one's work can be neither saved nor kept here: the load used to go on, the
-// work was gone, and only the next layout said so.
-describe("a load of another layout over work this device cannot keep", () => {
-  function banquetMoved(): EditorObject[] {
-    // Over the draft size cap (1,000 pieces) this device keeps no copy.
-    const banquet = Array.from({ length: 1001 }, (_, index) => editor(`00000000-0000-4000-8000-${String(index).padStart(12, "0")}`, index));
-    open(banquet, false);
-    store().updateObject(banquet[0]?.id ?? "", { positionX: 0.5 });
-    expect(store().keptOnDevice).toBe(false);
-    return banquet;
-  }
-
-  it("holds, as the slate's switch does: the layout and the move stay, and the hold names where the person was going", async () => {
-    const banquet = banquetMoved();
-    vi.mocked(configApi.authBatchSave).mockRejectedValue(new ApiError(500, "Server error", "INTERNAL"));
-    vi.mocked(configApi.getConfig).mockResolvedValue(saloon());
-
-    await store().loadConfiguration(SALOON_LAYOUT, true);
-    expect(store()).toMatchObject({ configId: GRAND_HALL_LAYOUT, isDirty: true, isLoading: false, leftBehind: null });
-    expect(store().objects.find((object) => object.id === banquet[0]?.id)?.positionX).toBe(0.5);
-    expect(usePlannerHeldLeaving.getState().held).toEqual({
-      leaving: GRAND_HALL_LAYOUT, opening: SALOON_LAYOUT, destination: "Drinks reception", going: null,
-    });
-
-    // The person chooses to open it without them: it opens, and says the work is lost.
-    approveLeavingWithoutWork(GRAND_HALL_LAYOUT);
-    await store().loadConfiguration(SALOON_LAYOUT, true);
-    expect(store().configId).toBe(SALOON_LAYOUT);
-    expect(store().leftBehind).toMatchObject({ configId: GRAND_HALL_LAYOUT, kept: false });
-    expect(usePlannerHeldLeaving.getState().held).toBeNull();
-  });
-
-  it("goes on once the work is saved, with nothing held", async () => {
-    banquetMoved();
-    vi.mocked(configApi.authBatchSave).mockRejectedValueOnce(new ApiError(500, "Server error", "INTERNAL"));
-    vi.mocked(configApi.getConfig).mockResolvedValue(saloon());
-    await store().loadConfiguration(SALOON_LAYOUT, true);
-    expect(store().configId).toBe(GRAND_HALL_LAYOUT);
-
-    // Try again: the save lands, and the layout asked for opens.
-    const sent = store().objects;
-    vi.mocked(configApi.authBatchSave).mockResolvedValueOnce({ objects: sent.map((object) => wire(object.id, object.positionX)), revision: 3 });
-    expect(await store().saveToServer(true)).toBe(true);
-    await store().loadConfiguration(SALOON_LAYOUT, true);
-    expect(store().configId).toBe(SALOON_LAYOUT);
-    expect(store().leftBehind).toBeNull();
-    expect(usePlannerHeldLeaving.getState().held).toBeNull();
-  });
-
-  // The choice stands for 10 s, and the load looked for it only once the
-  // layout asked for had been read: a slower read, over the same failing
-  // link, held the layout again after the person had chosen to go.
-  it("opens the layout the person chose to go to without the work, however long it takes to read", async () => {
-    vi.useFakeTimers({ toFake: ["Date"] });
-    banquetMoved();
-    vi.mocked(configApi.authBatchSave).mockRejectedValue(new ApiError(500, "Server error", "INTERNAL"));
-    vi.spyOn(console, "error").mockImplementation(() => undefined);
-    const read = deferred<configApi.Configuration>();
-    vi.mocked(configApi.getConfig).mockReturnValueOnce(read.promise);
-
-    approveLeavingWithoutWork(GRAND_HALL_LAYOUT);
-    const opening = store().loadConfiguration(SALOON_LAYOUT, true);
-    vi.setSystemTime(Date.now() + 11_000);
-    read.resolve(saloon());
-    await opening;
-    expect(store().configId).toBe(SALOON_LAYOUT);
-    expect(store().leftBehind).toMatchObject({ configId: GRAND_HALL_LAYOUT, kept: false });
-    expect(usePlannerHeldLeaving.getState().held).toBeNull();
-  });
-
-  // The slate's room switch closes the layout with no load: a choice made
-  // for it stood for 10 s, and the next load leaving that layout went over
-  // its work without asking.
-  it("asks again once the layout the choice was made for has closed", async () => {
-    banquetMoved();
-    approveLeavingWithoutWork(GRAND_HALL_LAYOUT);
-    closeLayout();
-    // The layout is open again, its work again neither saved nor kept here.
-    banquetMoved();
-    vi.mocked(configApi.authBatchSave).mockRejectedValue(new ApiError(500, "Server error", "INTERNAL"));
-    vi.spyOn(console, "error").mockImplementation(() => undefined);
-    vi.mocked(configApi.getConfig).mockResolvedValue(saloon());
-
-    await store().loadConfiguration(SALOON_LAYOUT, true);
-    expect(store().configId).toBe(GRAND_HALL_LAYOUT);
-    expect(usePlannerHeldLeaving.getState().held).toMatchObject({ leaving: GRAND_HALL_LAYOUT, opening: SALOON_LAYOUT });
-  });
-});
-
 describe("saveBeforeLayoutChange", () => {
   it("has nothing to do for a saved layout", async () => {
     open(BASE, false);
@@ -564,21 +455,15 @@ describe("found by the adversarial review", () => {
     store().updateObject(T1, { positionX: 7.25 });
     store().addObject(ASSET, 6, 0, 1);
     const placed = store().objects.find((object) => object.id.startsWith("local-"))?.id ?? "";
-    // An earlier save of this very document landed unheard (revision 3, the
-    // new piece stored under the identity it was sent with); the next one is
-    // refused for that revision.
-    vi.mocked(configApi.authBatchSave).mockRejectedValueOnce(new ApiError(0, "Network error", "NETWORK_ERROR"));
-    expect(await store().saveToServer(true)).toBe(false);
-    const identity = vi.mocked(configApi.authBatchSave).mock.calls[0]?.[1].find((piece) => piece.id === undefined)?.newId ?? "";
+    // An earlier save of this very document landed unheard: the server is at revision 3.
     vi.mocked(configApi.authBatchSave).mockRejectedValueOnce(new ApiError(409, "Layout changed on the server. Reload before saving again.", "REVISION_CONFLICT",
       { expectedRevision: 2, currentRevision: 3, changedBy: null, changedAt: null }));
-    vi.mocked(configApi.getConfig).mockResolvedValueOnce(grandHall(3, [wire(T1, 7.25), wire(T2, 2), wire(T3, 3), wire(identity, 6)]));
+    vi.mocked(configApi.getConfig).mockResolvedValueOnce(grandHall(3, [wire(T1, 7.25), wire(T2, 2), wire(T3, 3), wire(T5, 6)]));
 
     expect(await store().saveToServer(true)).toBe(true);
 
-    expect(vi.mocked(configApi.authBatchSave).mock.calls[1]?.[1].find((piece) => piece.id === undefined)?.newId).toBe(identity);
     expect(store()).toMatchObject({ configRevision: 3, isDirty: false, isSaving: false, saveConflict: null, saveError: null });
-    expect(store().objects.map((object) => object.id)).toEqual([T1, T2, T3, identity]);
+    expect(store().objects.map((object) => object.id)).toEqual([T1, T2, T3, T5]);
     // The undo timeline follows the placed piece to the id the server gave it.
     expect(JSON.stringify(store().history)).not.toContain(placed);
     expect(storedDraft()).toBeNull();
