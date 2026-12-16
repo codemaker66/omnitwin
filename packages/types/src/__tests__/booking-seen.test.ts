@@ -149,9 +149,9 @@ describe("UpdateBookingSchema with what was seen", () => {
 });
 
 describe("TransitionBookingSchema with what was seen", () => {
-  const standing = { state: "hold", spaceId: BOOKING.spaceId, startsAt: BOOKING.startsAt, endsAt: BOOKING.endsAt } as const;
+  const standing = { state: "hold", spaceId: BOOKING.spaceId, eventId: null, startsAt: BOOKING.startsAt, endsAt: BOOKING.endsAt } as const;
 
-  it("takes the standing, room and hours a step was pressed on", () => {
+  it("takes the standing, room, event and hours a step was pressed on", () => {
     expect(TransitionBookingSchema.safeParse({ toState: "released", seen: standing }).success).toBe(true);
     expect(TransitionBookingSchema.safeParse({ toState: "released" }).success).toBe(true);
   });
@@ -170,14 +170,14 @@ describe("TransitionBookingSchema with what was seen", () => {
     expect(TransitionBookingSchema.safeParse({ toState: "released", seen: withoutState }).success).toBe(false);
   });
 
-  it("takes a step's event with its standing, and still a standing named without it, as the first pages to say it named it", () => {
+  it("takes a step's event with its standing, and refuses a standing named without it", () => {
     const withEvent = { ...standing, eventId: "00000000-0000-4000-8000-0000000000e1" };
     expect(TransitionBookingSchema.safeParse({ toState: "released", seen: withEvent }).success).toBe(true);
-    expect(TransitionBookingSchema.safeParse({ toState: "released", seen: { ...standing, eventId: null } }).success).toBe(true);
     expect(TransitionBookingSchema.safeParse({
       toState: "hold", hold: { nextAction: "Call on Tuesday" }, seen: { ...withEvent, state: "prospect", nextAction: "Call on Monday" },
     }).success).toBe(true);
-    expect(TransitionBookingSchema.safeParse({ toState: "released", seen: standing }).success).toBe(true);
+    const { eventId: _event, ...withoutEvent } = standing;
+    expect(TransitionBookingSchema.safeParse({ toState: "released", seen: withoutEvent }).success).toBe(false);
     // A booking moved to another event since is refused by it.
     expect(bookingFieldsChangedSinceSeen({ ...BOOKING, eventId: "00000000-0000-4000-8000-0000000000e2" }, withEvent, {})).toEqual(["eventId"]);
   });

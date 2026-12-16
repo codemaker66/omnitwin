@@ -388,7 +388,7 @@ describe.skipIf(target === undefined)("booking mutation concurrency on migrated 
     expect(await history(row.id)).toEqual([]);
   });
 
-  it("judges a step again under its locks: a move, or a detail written, while it waits refuses it with the booking as it stands", async () => {
+  it("tells a release whose hours were changed while it waited for its locks, with the booking as it stands", async () => {
     const f = await fixture("hold", 2), row = first(f);
     const seen = standing(row);
     await withLockedBooking(row.id, async (client) => {
@@ -402,10 +402,12 @@ describe.skipIf(target === undefined)("booking mutation concurrency on migrated 
     });
     expect((await stored(row.id)).status).toBe("active");
     expect(await history(row.id)).toEqual([]);
+  });
 
-    // A step to provisional waits for its lock while someone gives a date to
-    // the next action it sets. The booking's standing, room and hours are as
-    // they were, so only the judgement under the lock can see it.
+  it("judges a step again under its locks: a date given to its next action while it waits refuses it, though its standing, room and hours are as they were", async () => {
+    // Only the judgement under the lock can see it: the step's own check of
+    // what it was based on looks at the standing, room and hours alone.
+    const f = await fixture();
     const [prospect] = await insertBoundBookings(db, [{ venueId: f.venueId, spaceId: f.spaceId, kind: "prospect", title: "Interest only",
       createdBy: f.actor.id, startsAt: new Date("2030-04-10T10:00:00.000Z"), endsAt: new Date("2030-04-10T12:00:00.000Z"),
       nextAction: "Call on Tuesday" }]);
@@ -576,7 +578,7 @@ describe.skipIf(target === undefined)("booking mutation concurrency on migrated 
     expect(await history(row.id)).toEqual([]);
   });
 
-  it("refuses a step on a booking moved to another event since, through the request, and takes a standing named without its event as before", async () => {
+  it("refuses a step on a booking moved to another event since, and a standing named without its event, through the request", async () => {
     const f = await fixture("hold", 2);
     const [row, other] = f.rows;
     if (row === undefined || other === undefined || other.eventId === null) throw new Error("Missing fixture bookings");
@@ -592,17 +594,16 @@ describe.skipIf(target === undefined)("booking mutation concurrency on migrated 
       expect(refused.statusCode).toBe(409);
       expect(BookingChangedSinceSeenSchema.parse(refused.json<{ details: unknown }>().details))
         .toMatchObject({ fields: ["eventId"], booking: { eventId: other.eventId } });
-      expect((await stored(row.id)).status).toBe("active");
-      // Named without its event, as the first pages to say it did, the
-      // standing is taken and judged without it.
+      // A standing that leaves out its event is refused as malformed.
       const { eventId: _event, ...withoutEvent } = seen;
-      const released = await server.inject({ method: "POST", url: `/bookings/${row.id}/transition`, headers: { authorization },
+      const malformed = await server.inject({ method: "POST", url: `/bookings/${row.id}/transition`, headers: { authorization },
         payload: { toState: "released", seen: withoutEvent } });
-      expect(released.statusCode).toBe(200);
+      expect(malformed.statusCode).toBe(400);
+      expect(malformed.json<unknown>()).toMatchObject({ code: "VALIDATION_ERROR", details: [expect.objectContaining({ path: ["seen"] })] });
     } finally {
       await server.close();
     }
-    expect((await stored(row.id)).status).toBe("released");
+    expect((await stored(row.id)).status).toBe("active");
   });
 
   it("refuses a decision date on a booking that is no longer a hold, sent with no word of what was seen, and leaves the date as it was", async () => {

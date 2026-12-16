@@ -387,10 +387,6 @@ export type BookingSeen = z.infer<typeof BookingSeenSchema>;
  *  hold that stood where it was shown). */
 export const BOOKING_STANDING_SEEN_FIELDS = ["state", "spaceId", "eventId", "startsAt", "endsAt"] as const satisfies readonly BookingSeenField[];
 
-/** A step's standing named without its event, as the first pages to say what
- *  they saw named it: still taken, and judged without the event. */
-const STANDING_SEEN_WITHOUT_EVENT: readonly BookingSeenField[] = BOOKING_STANDING_SEEN_FIELDS.filter((field) => field !== "eventId");
-
 const INSTANT_SEEN_FIELDS: ReadonlySet<BookingSeenField> = new Set<BookingSeenField>([
   "startsAt",
   "endsAt",
@@ -622,7 +618,6 @@ export const TransitionBookingSchema = z.object({
   message: "Only a booking marked lost takes a lost reason.",
   path: ["lostReason"],
 }).refine((input) => input.seen === undefined
-  || sameFieldNames(namedFields(input.seen), [...STANDING_SEEN_WITHOUT_EVENT, ...namedFields(input.hold ?? {})].sort())
   || sameFieldNames(namedFields(input.seen), [...BOOKING_STANDING_SEEN_FIELDS, ...namedFields(input.hold ?? {})].sort()), {
   message: "Say the standing, room, event and hours seen, and what was seen of each hold detail given.",
   path: ["seen"],
