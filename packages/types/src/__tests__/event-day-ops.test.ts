@@ -155,10 +155,10 @@ describe("event-day ops contracts", () => {
 
   // Staff's own words to each other are not held to the rule that stops the
   // venue making claims in public (the owner's decision of 5 December 2026).
-  // In two steps: this one READS them (an issue's detail, a completion note,
+  // In two steps: the first READS them (an issue's detail, a completion note,
   // the board's escalation notes) as plain text, trimmed, 1 to 4,000
-  // characters, while every input still refuses the rule's phrases; the next
-  // step lets the inputs take them. The rule stays on the rest.
+  // characters; this second one lets the inputs take them too. The rule stays
+  // on the rest.
   describe("staff's own words", () => {
     const words = "Supplier says the drapes are fire approved but has no certificate on site.";
     const issue = boardFixture().issues[0];
@@ -182,10 +182,14 @@ describe("event-day ops contracts", () => {
       expect(TaskCompletionEventSchema.safeParse({ ...completion, note: null }).success).toBe(true);
     });
 
-    it("are still refused on the way in until the next step: a new issue, a changed issue and a task's note", () => {
-      expect(CreateEventDayIssueInputSchema.safeParse({ title: "Stage drapes", detail: words, severity: "attention" }).success).toBe(false);
-      expect(UpdateEventDayIssueInputSchema.safeParse({ detail: words }).success).toBe(false);
-      expect(UpdateOpsTaskStatusInputSchema.safeParse({ status: "blocked", note: words }).success).toBe(false);
+    it("are taken on the way in: a new issue, a changed issue and a task's note, trimmed, 1 to 4,000 characters", () => {
+      expect(CreateEventDayIssueInputSchema.safeParse({ title: "Stage drapes", detail: words, severity: "attention" }).success).toBe(true);
+      expect(UpdateEventDayIssueInputSchema.safeParse({ detail: words }).success).toBe(true);
+      expect(UpdateOpsTaskStatusInputSchema.safeParse({ status: "blocked", note: words }).success).toBe(true);
+      expect(CreateEventDayIssueInputSchema.parse({ title: "Stage drapes", detail: `  ${words}  ` }).detail).toBe(words);
+      expect(CreateEventDayIssueInputSchema.safeParse({ title: "Long", detail: "x".repeat(4000) }).success).toBe(true);
+      expect(CreateEventDayIssueInputSchema.safeParse({ title: "Long", detail: "x".repeat(4001) }).success).toBe(false);
+      expect(UpdateOpsTaskStatusInputSchema.safeParse({ status: "blocked", note: " " }).success).toBe(false);
     });
 
     it("are read as trimmed text of 1 to 4,000 characters", () => {
