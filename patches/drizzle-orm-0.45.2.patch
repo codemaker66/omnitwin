@@ -1,8 +1,8 @@
 diff --git a/neon-serverless/session.cjs b/neon-serverless/session.cjs
-index f6414fa06608a63e5fec5a89ffbe9c8e447bc4c4..120a4a6d1383c2a81c76507680e636f6b5d44525 100644
+index f6414fa06608a63e5fec5a89ffbe9c8e447bc4c4..c3cff4717a7f980aad33b8c19886828af0f77282 100644
 --- a/neon-serverless/session.cjs
 +++ b/neon-serverless/session.cjs
-@@ -200,7 +200,15 @@ class NeonSession extends import_session.PgSession {
+@@ -200,17 +200,34 @@ class NeonSession extends import_session.PgSession {
    async transaction(transaction, config = {}) {
      const session = this.client instanceof import_serverless.Pool ? new NeonSession(await this.client.connect(), this.dialect, this.schema, this.options) : this;
      const tx = new NeonTransaction(this.dialect, session, this.schema);
@@ -16,14 +16,35 @@ index f6414fa06608a63e5fec5a89ffbe9c8e447bc4c4..120a4a6d1383c2a81c76507680e636f6
 +      if (this.client instanceof import_serverless.Pool) session.client.release(error || true);
 +      throw error;
 +    }
++    let rollbackError;
      try {
        const result = await transaction(tx);
        await tx.execute(import_sql.sql`commit`);
+       return result;
+     } catch (error) {
+-      await tx.execute(import_sql.sql`rollback`);
++      try {
++        await tx.execute(import_sql.sql`rollback`);
++      } catch (failure) {
++        // Patched in this repository (see its patches/README.md): a ROLLBACK that failed can
++        // leave the session inside its transaction, so the pool closes the client (a truthy
++        // argument) instead of lending it again; the caller gets the same error as before.
++        rollbackError = failure || true;
++        throw failure;
++      }
+       throw error;
+     } finally {
+       if (this.client instanceof import_serverless.Pool) {
+-        session.client.release();
++        session.client.release(rollbackError);
+       }
+     }
+   }
 diff --git a/neon-serverless/session.js b/neon-serverless/session.js
-index 9a2d220e4bdc126c91a764b4afb8108ec2235cbe..f33e6df4443d3a800cb37625a5dcf04f7e5b89e1 100644
+index 9a2d220e4bdc126c91a764b4afb8108ec2235cbe..d4c0565b9d9d02295853b9286d46c4dd8fe5eccb 100644
 --- a/neon-serverless/session.js
 +++ b/neon-serverless/session.js
-@@ -178,7 +178,15 @@ class NeonSession extends PgSession {
+@@ -178,17 +178,34 @@ class NeonSession extends PgSession {
    async transaction(transaction, config = {}) {
      const session = this.client instanceof Pool ? new NeonSession(await this.client.connect(), this.dialect, this.schema, this.options) : this;
      const tx = new NeonTransaction(this.dialect, session, this.schema);
@@ -37,14 +58,35 @@ index 9a2d220e4bdc126c91a764b4afb8108ec2235cbe..f33e6df4443d3a800cb37625a5dcf04f
 +      if (this.client instanceof Pool) session.client.release(error || true);
 +      throw error;
 +    }
++    let rollbackError;
      try {
        const result = await transaction(tx);
        await tx.execute(sql`commit`);
+       return result;
+     } catch (error) {
+-      await tx.execute(sql`rollback`);
++      try {
++        await tx.execute(sql`rollback`);
++      } catch (failure) {
++        // Patched in this repository (see its patches/README.md): a ROLLBACK that failed can
++        // leave the session inside its transaction, so the pool closes the client (a truthy
++        // argument) instead of lending it again; the caller gets the same error as before.
++        rollbackError = failure || true;
++        throw failure;
++      }
+       throw error;
+     } finally {
+       if (this.client instanceof Pool) {
+-        session.client.release();
++        session.client.release(rollbackError);
+       }
+     }
+   }
 diff --git a/node-postgres/session.cjs b/node-postgres/session.cjs
-index 8ef1fbdb684c7b9a8fb0e832f9470659707905f9..16afa2c002fabb49db7e7fd44d3c2e0c53a74327 100644
+index 8ef1fbdb684c7b9a8fb0e832f9470659707905f9..072f0502a992470d0d8678abffe5b4710a5c68b2 100644
 --- a/node-postgres/session.cjs
 +++ b/node-postgres/session.cjs
-@@ -216,7 +216,15 @@ class NodePgSession extends import_session.PgSession {
+@@ -216,16 +216,33 @@ class NodePgSession extends import_session.PgSession {
      const isPool = this.client instanceof Pool || Object.getPrototypeOf(this.client).constructor.name.includes("Pool");
      const session = isPool ? new NodePgSession(await this.client.connect(), this.dialect, this.schema, this.options) : this;
      const tx = new NodePgTransaction(this.dialect, session, this.schema);
@@ -58,14 +100,34 @@ index 8ef1fbdb684c7b9a8fb0e832f9470659707905f9..16afa2c002fabb49db7e7fd44d3c2e0c
 +      if (isPool) session.client.release(error || true);
 +      throw error;
 +    }
++    let rollbackError;
      try {
        const result = await transaction(tx);
        await tx.execute(import_sql.sql`commit`);
+       return result;
+     } catch (error) {
+-      await tx.execute(import_sql.sql`rollback`);
++      try {
++        await tx.execute(import_sql.sql`rollback`);
++      } catch (failure) {
++        // Patched in this repository (see its patches/README.md): a ROLLBACK that failed can
++        // leave the session inside its transaction, so the pool closes the client (a truthy
++        // argument) instead of lending it again; the caller gets the same error as before.
++        rollbackError = failure || true;
++        throw failure;
++      }
+       throw error;
+     } finally {
+-      if (isPool) session.client.release();
++      if (isPool) session.client.release(rollbackError);
+     }
+   }
+   async count(sql2) {
 diff --git a/node-postgres/session.js b/node-postgres/session.js
-index f60d9ed16ff6e29a6b34b3600f93e2d6e2e09585..6ffc65322eb33a22e73609e709d7db1a81a3d513 100644
+index f60d9ed16ff6e29a6b34b3600f93e2d6e2e09585..db6a66df24cd9440a557999df7114958cda0a619 100644
 --- a/node-postgres/session.js
 +++ b/node-postgres/session.js
-@@ -181,7 +181,15 @@ class NodePgSession extends PgSession {
+@@ -181,16 +181,33 @@ class NodePgSession extends PgSession {
      const isPool = this.client instanceof Pool || Object.getPrototypeOf(this.client).constructor.name.includes("Pool");
      const session = isPool ? new NodePgSession(await this.client.connect(), this.dialect, this.schema, this.options) : this;
      const tx = new NodePgTransaction(this.dialect, session, this.schema);
@@ -79,6 +141,26 @@ index f60d9ed16ff6e29a6b34b3600f93e2d6e2e09585..6ffc65322eb33a22e73609e709d7db1a
 +      if (isPool) session.client.release(error || true);
 +      throw error;
 +    }
++    let rollbackError;
      try {
        const result = await transaction(tx);
        await tx.execute(sql`commit`);
+       return result;
+     } catch (error) {
+-      await tx.execute(sql`rollback`);
++      try {
++        await tx.execute(sql`rollback`);
++      } catch (failure) {
++        // Patched in this repository (see its patches/README.md): a ROLLBACK that failed can
++        // leave the session inside its transaction, so the pool closes the client (a truthy
++        // argument) instead of lending it again; the caller gets the same error as before.
++        rollbackError = failure || true;
++        throw failure;
++      }
+       throw error;
+     } finally {
+-      if (isPool) session.client.release();
++      if (isPool) session.client.release(rollbackError);
+     }
+   }
+   async count(sql2) {

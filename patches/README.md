@@ -40,7 +40,7 @@ updating instanced furniture. This was reproduced in the furnished Grand Hall
 and in the native instance-upload regression test. The patch changes no geometry,
 instance count or update count; remove it when upgrading to a compatible helper.
 
-## drizzle-orm: a refused BEGIN gives its connection back
+## drizzle-orm: a refused BEGIN or ROLLBACK gives its connection back
 
 `drizzle-orm-0.45.2.patch` changes `transaction()` in the two pooled sessions the API
 uses, `node-postgres` (pg's pool, local databases) and `neon-serverless` (production),
@@ -57,7 +57,13 @@ The patch puts BEGIN in a `try` of its own. When it fails, the client goes back 
 pool with a truthy argument, which tells the pool to close it instead of lending it
 again, and the caller gets the very same error: drizzle's own, naming the statement, with
 the driver's error (message, SQLSTATE, severity) as its cause, so a route answers as it
-did. Nothing else changes; a transaction whose BEGIN succeeds runs as upstream wrote it.
+did. The same function gave a client back plainly after a ROLLBACK that failed; when the
+connection survives that (a pooler that refuses the statement and keeps its client), the
+session is still inside the transaction, and the next request lent that client would
+commit the earlier request's writes with its own. The patch closes that client too; the
+caller still gets the ROLLBACK's error, as before. A transaction that ends normally runs
+as upstream wrote it. A client the caller holds itself (`drizzle(await pool.connect())`)
+is left to its holder, as upstream leaves it.
 
 A client whose BEGIN failed is closed even when its connection survived. Its rejection
 arrives with the server's error message, before the ReadyForQuery that carries the
@@ -67,7 +73,7 @@ close it (its FATAL message arrives while the client still looks usable), or fro
 whose BEGIN ran although the client was told otherwise. Another statement would go to
 the very server or pooler that just refused, and behind a transaction-mode pooler could
 wait its whole queue limit while holding the client. The cost is one new connection per
-refused BEGIN, only while something is failing. pg's pool closes a client after any
+refused statement, only while something is failing. pg's pool closes a client after any
 failed one-shot query for the same reason, and drizzle's own fix (its 1.0 release
 candidates) also closes the client when BEGIN fails.
 
@@ -78,14 +84,33 @@ drizzle gives the client back itself it would release it twice: pg's pool hands 
 released client to the next waiting caller at once, so the second release returns a
 connection another request is using, without an error.
 
-When upgrading drizzle-orm, pnpm refuses to install while this patch names a version that
-is no longer installed, so the cure cannot be dropped in silence. Read the new version's
-`transaction()` in both sessions and both builds: if it gives the client back with a
-truthy argument when BEGIN fails, delete the patch and its entries in `package.json` and
-the lockfile; otherwise make the same change for the new version. The suites
-`db-client-refused-begin-postgres`, `db-client-refused-begin-neon-postgres` (a real
-PostgreSQL behind a listener that refuses BEGIN, for each driver) and
-`db-client-refused-begin-model` (every order of refusal, end of connection, answer and
-release, on the pools and drivers as installed, in both builds) fail without the change.
-The source maps beside the patched files still describe upstream's lines, so a stack
-trace inside these functions can point a few lines off.
+What holds the patch in place, and what does not:
+
+- Keep the exact version key, `drizzle-orm@0.45.2`. pnpm 9 treats a key without a version
+  as optional: a hunk that no longer applies to a new version only warns, and the install
+  goes on unpatched.
+- An install that resolves the dependencies again (a root `pnpm install` after a manifest
+  changes the version) refuses while the patch names a version that is no longer
+  installed: `ERR_PNPM_PATCH_NOT_APPLIED`. A frozen install, which CI and the Dockerfile
+  run, never makes that check, and a filtered command may not; neither notices an unused
+  patch.
+- The image check (`.github/scripts/verify-api-native-image.mjs`, run inside the real API
+  image on every pull request that touches the API) fails when the image's drizzle-orm is
+  another version, or when any of the four files lacks the patch. The image comes from an
+  install of its own (`pnpm deploy`), so the suites below, which run on the workspace's
+  install, say nothing about it.
+- The suites `db-client-refused-begin-postgres`, `db-client-refused-begin-neon-postgres` (a
+  real PostgreSQL behind a listener that refuses BEGIN and ROLLBACK, for each driver) and
+  `db-client-refused-begin-model` (every order of refusal, end of connection, answer and
+  release, on the pools and drivers as installed, in both builds) fail without the change
+  while the installed drizzle still has the fault.
+
+When upgrading drizzle-orm, read the new version's `transaction()` in both sessions and both
+builds. If it closes the client (a truthy argument to `release`) when BEGIN fails and when
+ROLLBACK fails, delete the patch, its entries in `package.json` and the lockfile, and the
+image check's drizzle case together. Otherwise make the same change for the new version
+with `pnpm patch`, and name the file without an at sign (as `drizzle-orm-<version>.patch`):
+`pnpm patch-commit` writes `drizzle-orm@<version>.patch`, which the repository's
+public-content check reads as an e-mail address. The source maps beside the patched files
+still describe upstream's lines, so a stack trace inside these functions can point a few
+lines off.

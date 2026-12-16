@@ -1,7 +1,7 @@
 import * as net from "node:net";
 import websocket from "@fastify/websocket";
 import Fastify from "fastify";
-import { errorResponse, ready, REFUSED, SHUT_DOWN, type BeginFate } from "./refused-begin-model.js";
+import { errorResponse, ready, REFUSED, ROLLBACK_REFUSED, SHUT_DOWN, type BeginFate } from "./refused-begin-model.js";
 
 // ---------------------------------------------------------------------------
 // A listener in front of a test's own PostgreSQL that can refuse BEGIN, for
@@ -19,18 +19,20 @@ import { errorResponse, ready, REFUSED, SHUT_DOWN, type BeginFate } from "./refu
 //   cut                 the connection is closed, with no answer
 //   begun-but-refused   the server begins, and the client is answered with
 //                       an error: the session is left inside a transaction
-// Everything else passes through, so other requests run beside.
+// Told to refuse ROLLBACKs, it answers each with an error the connection
+// survives and never passes it on: the server's session stays inside its
+// transaction. Everything else passes through, so other requests run beside.
 // ---------------------------------------------------------------------------
 
-export type Refusal = Exclude<BeginFate, "answered" | "refused-and-ended">;
+export type Refusal = Exclude<BeginFate, "answered" | "refused-and-ended" | "rollback-refused">;
 
 export const REFUSALS: readonly Refusal[] = ["refused", "refused-then-ended", "cut", "begun-but-refused"];
 
 /** What one connection through the listener went through. */
 export interface LinkRecord {
   readonly id: number;
-  /** The refusals its BEGINs met, in order. */
-  readonly refusals: Refusal[];
+  /** The refusals its BEGINs and ROLLBACKs met, in order. */
+  readonly refusals: (Refusal | "rollback-refused")[];
   /** BEGINs it carried to the server. */
   begins: number;
   /** Statements the client sent on it after its first refusal: a client lent again would send some. */
@@ -52,6 +54,8 @@ export interface RefusingListener {
   readonly links: readonly LinkRecord[];
   /** From now on BEGINs meet these refusals in turn; null when the database is back. */
   refuse(refusals: readonly Refusal[] | null): void;
+  /** From now on every ROLLBACK is refused (true), or passed through again (false). */
+  refuseRollbacks(on: boolean): void;
   /**
    * Holds every simple query whose text is `text` until such a query is waiting on `count` connections at
    * once, then lets them all through. Resolves when it lets them through.
@@ -81,6 +85,7 @@ export async function openRefusingListener(target: string): Promise<RefusingList
   const links: LinkRecord[] = [];
   const sockets = new Set<net.Socket>();
   let refusals: readonly Refusal[] | null = null;
+  let refusingRollbacks = false;
   let turn = 0;
   let hold: Hold | null = null;
 
@@ -178,6 +183,11 @@ export async function openRefusingListener(target: string): Promise<RefusingList
         if ((type === "Q" || type === "P") && record.refusals.length > 0) record.statementsAfterRefusal += 1;
         if (type === "Q") {
           const text = message.subarray(5, message.length - 1).toString("utf8").trim().toLowerCase();
+          if (refusingRollbacks && text === "rollback") {
+            record.refusals.push("rollback-refused");
+            client.send(Buffer.concat([errorResponse(ROLLBACK_REFUSED), ready("T")]));
+            continue;
+          }
           if (/^begin\b/u.test(text)) {
             const refusal = nextRefusal();
             if (refusal !== null) {
@@ -262,6 +272,7 @@ export async function openRefusingListener(target: string): Promise<RefusingList
       refusals = next;
       turn = 0;
     },
+    refuseRollbacks: (on) => { refusingRollbacks = on; },
     holdUntil: (count, text) => new Promise<void>((resolve) => {
       const held = new Map<number, { readonly server: net.Socket; readonly bytes: Buffer[] }>();
       hold = {

@@ -14,15 +14,19 @@ import { Duplex } from "node:stream";
 // FATAL error of a server shutting down, the connection ending later or in the
 // same turn of the event loop; cut with no answer; or begun by the server
 // while the client is told it was refused, so the session is left inside a
-// transaction. Every answer and every end of a connection is a step of its
-// own, and the model tries every order of the steps that can be taken
-// together, one run per order. Then the database is back: as many
-// transactions as the pool holds, and a query, must all be answered.
+// transaction; or answered, after which the transaction's own statement fails
+// and its ROLLBACK is refused with an error the connection survives, leaving
+// the session inside the transaction. Every answer, every ReadyForQuery after
+// an error and every end of a connection is a step of its own, and the model
+// tries every order of the steps that can be taken together, one run per
+// order. Then the database is back: as many transactions as the pool holds,
+// and a query, must all be answered.
 //
 // What must hold in every run: every caller is answered, with the error the
-// driver gave for its BEGIN; a client whose connection is gone, or whose
-// session is inside a transaction, is never lent; a client whose BEGIN failed
-// is closed, never lent again; no connection carries a statement while the
+// driver gave for its BEGIN (or, for a refused ROLLBACK, the ROLLBACK's, as
+// drizzle has always thrown it); a client whose connection is gone, or whose
+// session is inside a transaction, is never lent; a client whose BEGIN or
+// ROLLBACK failed is closed, never lent again; no connection carries a statement while the
 // pool holds its client idle, and none is sent BEGIN inside a transaction
 // (either would follow a client released twice); and once the database is
 // back the pool lends every client it may hold.
@@ -38,7 +42,8 @@ export type BeginFate =
   | "refused-then-ended"
   | "refused-and-ended"
   | "cut"
-  | "begun-but-refused";
+  | "begun-but-refused"
+  | "rollback-refused";
 
 export const BEGIN_FATES: readonly BeginFate[] = [
   "answered",
@@ -47,12 +52,17 @@ export const BEGIN_FATES: readonly BeginFate[] = [
   "refused-and-ended",
   "cut",
   "begun-but-refused",
+  "rollback-refused",
 ];
 
 /** The error a refused BEGIN gets when the connection survives, as a pooler that keeps the client sends it. */
 export const REFUSED = { severity: "ERROR", code: "08P01", message: "this BEGIN was refused" } as const;
 /** The error a PostgreSQL server that is shutting down sends before it ends the session. */
 export const SHUT_DOWN = { severity: "FATAL", code: "57P01", message: "terminating connection due to administrator command" } as const;
+/** The error a refused ROLLBACK gets when the connection survives, the session still inside its transaction. */
+export const ROLLBACK_REFUSED = { severity: "ERROR", code: "08P01", message: "this ROLLBACK was refused" } as const;
+/** The error the transaction's own statement meets before its ROLLBACK is refused. */
+export const STATEMENT_FAILED = { severity: "ERROR", code: "22012", message: "division by zero" } as const;
 /** What pg's client rejects a query with when the connection ends with no answer. */
 export const ENDED_MESSAGE = "Connection terminated unexpectedly";
 
@@ -99,6 +109,8 @@ export function expectedShape(fate: BeginFate): ErrorShape | null {
       return { query: "begin", ...SHUT_DOWN };
     case "cut":
       return { query: "begin", message: ENDED_MESSAGE, code: null, severity: null };
+    case "rollback-refused":
+      return { query: "rollback", ...ROLLBACK_REFUSED };
   }
 }
 
@@ -125,8 +137,8 @@ function frame(type: string, ...parts: readonly Buffer[]): Buffer {
   return Buffer.concat([Buffer.from(type, "ascii"), int32(body.length + 4), body]);
 }
 
-/** A ReadyForQuery message: the session idle (I) or inside a transaction (T). */
-export function ready(status: "I" | "T"): Buffer {
+/** A ReadyForQuery message: the session idle (I), inside a transaction (T) or inside a failed one (E). */
+export function ready(status: "I" | "T" | "E"): Buffer {
   return frame("Z", Buffer.from(status, "ascii"));
 }
 
@@ -175,6 +187,9 @@ class Backend {
   ended = false;
   /** The fate of the BEGIN this connection was sent last; null before its first. */
   lastFate: BeginFate | null = null;
+  /** The transaction's own statement fails, and then its ROLLBACK is refused. */
+  failNextStatement = false;
+  refuseRollback = false;
   private readonly world: World;
   private readonly deliver: Deliver;
   private pending: Buffer = Buffer.alloc(0);
@@ -293,7 +308,7 @@ class World {
     if (backend.ended) this.violate(`the pool lent connection ${String(pid)} after it had ended`);
     if (backend.inTransaction) this.violate(`the pool lent connection ${String(pid)} inside a transaction`);
     if (backend.lastFate !== null && backend.lastFate !== "answered") {
-      this.violate(`the pool lent connection ${String(pid)} again after its BEGIN met "${backend.lastFate}"`);
+      this.violate(`the pool lent connection ${String(pid)} again after its transaction met "${backend.lastFate}"`);
     }
     if (this.lent.has(pid)) this.violate(`the pool lent connection ${String(pid)} while it was already lent`);
     this.lent.add(pid);
@@ -316,23 +331,42 @@ class World {
       this.meet(backend, fate);
       return;
     }
+    if (statement === "rollback" && backend.refuseRollback) {
+      backend.refuseRollback = false;
+      this.step(backend, "ROLLBACK refused", () => {
+        backend.reply(errorResponse(ROLLBACK_REFUSED));
+        this.step(backend, "ReadyForQuery after the refused ROLLBACK", () => { backend.reply(ready("E")); });
+      });
+      return;
+    }
     if (statement === "commit" || statement === "rollback") {
       backend.inTransaction = false;
       backend.reply(Buffer.concat([done(statement.toUpperCase()), ready("I")]));
       return;
     }
     if (statement === "select 1") {
+      if (backend.failNextStatement) {
+        backend.failNextStatement = false;
+        backend.reply(Buffer.concat([errorResponse(STATEMENT_FAILED), ready("E")]));
+        return;
+      }
       backend.reply(Buffer.concat([ONE_ROW, ready(backend.inTransaction ? "T" : "I")]));
       return;
     }
     this.violate(`connection ${pid} was sent a statement the model does not know: "${text}"`);
   }
 
+  /** A step the model takes in its own turn, or at once when the database is back. */
+  private step(backend: Backend, label: string, take: () => void): void {
+    if (this.answerAtOnce) take();
+    else this.steps.push({ label: `${label} on connection ${String(backend.pid)}`, take });
+  }
+
   private meet(backend: Backend, fate: BeginFate): void {
-    const pid = String(backend.pid);
-    const step = (label: string, take: () => void): void => {
-      if (this.answerAtOnce) take();
-      else this.steps.push({ label: `${label} on connection ${pid}`, take });
+    const step = (label: string, take: () => void): void => { this.step(backend, label, take); };
+    // An error and the ReadyForQuery after it reach the client in turns of their own.
+    const thenReady = (status: "I" | "T" | "E"): void => {
+      step("ReadyForQuery after the refusal", () => { backend.reply(ready(status)); });
     };
     switch (fate) {
       case "answered":
@@ -342,12 +376,24 @@ class World {
         });
         return;
       case "refused":
-        step("BEGIN refused", () => { backend.reply(Buffer.concat([errorResponse(REFUSED), ready("I")])); });
+        step("BEGIN refused", () => {
+          backend.reply(errorResponse(REFUSED));
+          thenReady("I");
+        });
         return;
       case "begun-but-refused":
         step("BEGIN begun but refused", () => {
           backend.inTransaction = true;
-          backend.reply(Buffer.concat([errorResponse(REFUSED), ready("T")]));
+          backend.reply(errorResponse(REFUSED));
+          thenReady("T");
+        });
+        return;
+      case "rollback-refused":
+        step("BEGIN answered, its statement to fail and its ROLLBACK to be refused", () => {
+          backend.inTransaction = true;
+          backend.failNextStatement = true;
+          backend.refuseRollback = true;
+          backend.reply(Buffer.concat([done("BEGIN"), ready("T")]));
         });
         return;
       case "refused-then-ended":
@@ -507,6 +553,11 @@ export interface ModelRun {
   readonly query: () => Promise<unknown>;
   readonly counts: () => { readonly total: number; readonly idle: number; readonly waiting: number };
   readonly end: () => Promise<void>;
+  /**
+   * A client the caller takes from the pool by hand: a drizzle transaction on it (one `select 1`), then the
+   * caller's own release. Says what the transaction threw (null when it ran) and what the release threw.
+   */
+  readonly held?: () => Promise<{ readonly error: unknown; readonly releaseError: unknown }>;
 }
 
 export interface ModelDriver {
@@ -609,15 +660,15 @@ async function runOnce(driver: ModelDriver, scenario: Scenario, choices: readonl
   const seen = callers.filter((caller) => caller.kind === "transaction" && caller.tracked.failed).map((caller) => shapeOf(caller.tracked.error));
   for (const shape of seen) {
     const at = expected.findIndex((candidate) => sameShape(shape, candidate));
-    if (at < 0) world.violate(`a transaction failed with an error no BEGIN was given: ${JSON.stringify(shape)}`);
+    if (at < 0) world.violate(`a transaction failed with an error no refusal gave: ${JSON.stringify(shape)}`);
     else expected.splice(at, 1);
   }
-  if (unanswered === 0 && expected.length > 0) world.violate(`${String(expected.length)} refused BEGINs reached no caller as their error`);
+  if (unanswered === 0 && expected.length > 0) world.violate(`${String(expected.length)} refusals reached no caller as their error`);
 
-  // A client whose BEGIN failed is closed, never kept.
+  // A client whose BEGIN or ROLLBACK failed is closed, never kept.
   for (const backend of world.backends) {
     if (!backend.ended && backend.lastFate !== null && backend.lastFate !== "answered") {
-      world.violate(`connection ${String(backend.pid)}, whose BEGIN met "${backend.lastFate}", is still open`);
+      world.violate(`connection ${String(backend.pid)}, whose transaction met "${backend.lastFate}", is still open`);
     }
   }
 
@@ -643,6 +694,51 @@ async function runOnce(driver: ModelDriver, scenario: Scenario, choices: readonl
   for (const backend of world.backends) backend.end();
   await Promise.race([ended, settle(world)]);
   return { decisions, violations: world.violations };
+}
+
+export interface HeldResult {
+  /** What the caller's transaction threw; null when it ran. */
+  readonly error: ErrorShape | null;
+  /** What the caller's own release threw; null when it gave the client back. */
+  readonly releaseError: string | null;
+  readonly violations: readonly string[];
+}
+
+/**
+ * A client the caller holds, whose BEGIN meets `fate`: drizzle must leave the client to its holder, so the
+ * caller gets its BEGIN's error and its own release works. Every step is taken in the one order there is.
+ */
+export async function heldClient(driver: ModelDriver, fate: BeginFate): Promise<HeldResult> {
+  const world = new World([fate]);
+  const transport: ModelTransport = { socket: () => new ModelSocket(world), WebSocket: webSocketClass(world) };
+  const run = driver.open(1, transport, {
+    acquired: (pid) => { world.acquired(pid); },
+    released: (pid) => { world.released(pid); },
+  });
+  if (run.held === undefined) throw new Error(`${driver.name} gives the model no client to hold`);
+  const box: { outcome: { readonly error: unknown; readonly releaseError: unknown } | null } = { outcome: null };
+  run.held().then(
+    (outcome) => { box.outcome = outcome; world.touch(); },
+    (error: unknown) => { box.outcome = { error, releaseError: "the held run itself failed" }; world.touch(); },
+  );
+  let rested = await settle(world);
+  for (let turn = 0; rested && turn < 100; turn += 1) {
+    const [next] = world.enabled();
+    if (next === undefined) break;
+    await new Promise<void>((resolve) => { setImmediate(() => { world.take(next); resolve(); }); });
+    rested = await settle(world);
+  }
+  if (!rested) world.violate("the model never came to rest");
+  const outcome = box.outcome;
+  if (outcome === null) world.violate("the caller holding the client was never answered");
+  const ended = run.end().catch(() => undefined);
+  for (const backend of world.backends) backend.end();
+  await Promise.race([ended, settle(world)]);
+  return {
+    error: outcome === null || outcome.error === null ? null : shapeOf(outcome.error),
+    releaseError: outcome === null || outcome.releaseError === null ? null : shapeOf(outcome.releaseError).message,
+    violations: world.violations,
+  };
 }
 
 export interface ExploreResult {

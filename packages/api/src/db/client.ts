@@ -95,10 +95,11 @@ export function createDbConnection(databaseUrl: string): DatabaseConnection {
   // the client is lent out: an idle client's error is the listener above's.
   // The query that was waiting still rejects to its caller, and the pool
   // discards the client when it is released, as it no longer takes queries.
-  // A transaction releases its client even when its BEGIN fails (closed, never
-  // lent again) only because drizzle is patched in this repository
+  // A transaction releases its client even when its BEGIN fails, and closes it
+  // when its ROLLBACK fails, only because drizzle is patched in this repository
   // (patches/README.md): unpatched, each refused or cut BEGIN kept its client
-  // lent out for good, and ten of them left every later query waiting.
+  // lent out for good, and ten of them left every later query waiting; and a
+  // client whose ROLLBACK was refused was lent again inside its transaction.
   // The listener never throws: a throw from an 'error' listener is itself
   // uncaught. One side effect on the Neon pool: while listeners are attached
   // to acquire, release and connect, its one-shot `query` always uses the

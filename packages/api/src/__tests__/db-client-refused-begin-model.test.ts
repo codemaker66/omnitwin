@@ -9,17 +9,22 @@ import type * as PgDrizzleModule from "drizzle-orm/node-postgres";
 import * as pgImported from "pg";
 import { describe, expect, it } from "vitest";
 import {
+  expectedShape,
   explore,
   fateCombinations,
+  heldClient,
   processIdOf,
+  type BeginFate,
   type ModelDriver,
   type ModelPoolEvents,
   type ModelRun,
+  type Scenario,
 } from "./helpers/refused-begin-model.js";
 
 // ---------------------------------------------------------------------------
-// A BEGIN the database refuses, in a model that tries every order of refusal,
-// end of connection, answer and release (helpers/refused-begin-model.ts), on
+// A BEGIN or a ROLLBACK the database refuses, in a model that tries every
+// order of refusal, end of connection, answer and release
+// (helpers/refused-begin-model.ts), on
 // the pools and drivers as installed: pg's pool with drizzle's node-postgres
 // session, and the Neon driver's own copy of that pool with drizzle's
 // neon-serverless session, each in both of drizzle's builds (the module build
@@ -27,8 +32,10 @@ import {
 // which scripts and tools may). This repository patches all four
 // (patches/drizzle-orm-0.45.2.patch); a build without the patch fails here.
 //
-// Pools of one and two clients, three transactions and a query at once, and
-// every combination of what their BEGINs meet. The Neon driver's write
+// A pool of one client with three transactions and a query at once, and a pool
+// of two with two transactions and a query that waits, for every combination
+// of what their BEGINs meet. A client the caller holds is left to its holder.
+// The Neon driver's write
 // batching is off in the model: it only joins writes into one WebSocket frame,
 // on a timer the model's turns do not wait for. No database, no network.
 // ---------------------------------------------------------------------------
@@ -64,6 +71,22 @@ function pgDriver(name: string, pg: typeof pgImported, drizzle: typeof PgDrizzle
         query: () => db.execute(sql`select 1`),
         counts: () => countsOf(pool),
         end: () => pool.end(),
+        held: async () => {
+          const client = await pool.connect();
+          let error: unknown = null;
+          try {
+            await drizzle(client).transaction((tx) => tx.execute(sql`select 1`));
+          } catch (caught) {
+            error = caught;
+          }
+          let releaseError: unknown = null;
+          try {
+            client.release();
+          } catch (caught) {
+            releaseError = caught;
+          }
+          return { error, releaseError };
+        },
       };
     },
   };
@@ -86,6 +109,22 @@ function neonDriver(name: string, neon: typeof neonImported, drizzle: typeof Neo
         query: () => db.execute(sql`select 1`),
         counts: () => countsOf(pool),
         end: () => pool.end(),
+        held: async () => {
+          const client = await pool.connect();
+          let error: unknown = null;
+          try {
+            await drizzle(client).transaction((tx) => tx.execute(sql`select 1`));
+          } catch (caught) {
+            error = caught;
+          }
+          let releaseError: unknown = null;
+          try {
+            client.release();
+          } catch (caught) {
+            releaseError = caught;
+          }
+          return { error, releaseError };
+        },
       };
     },
   };
@@ -100,21 +139,34 @@ const DRIVERS: readonly ModelDriver[] = [
 
 const CALLERS = ["transaction", "query", "transaction", "transaction"] as const;
 
-describe("a BEGIN the database refuses, in every order of refusal, end, answer and release", () => {
-  it.each(DRIVERS.map((driver) => [driver.name, driver] as const))("%s: every caller is answered with its BEGIN's error, no refused client is lent again, and the pool lends every client once the database is back", async (_name, driver) => {
+/** Every combination of fates, on a pool of one with three transactions and on a pool of two with two. */
+const SCENARIOS: readonly Scenario[] = [
+  ...fateCombinations(3).map((fates) => ({ max: 1, fates, callers: CALLERS })),
+  ...fateCombinations(2).map((fates) => ({ max: 2, fates, callers: ["transaction", "transaction", "query"] as const })),
+];
+
+/** The fates of a BEGIN that fails, for a client the caller holds. */
+const HELD_FATES: readonly BeginFate[] = ["refused", "refused-then-ended", "cut", "begun-but-refused"];
+
+describe("a BEGIN or a ROLLBACK the database refuses, in every order of refusal, end, answer and release", () => {
+  it.each(DRIVERS.map((driver) => [driver.name, driver] as const))("%s: every caller is answered with the error it is given today, no refused client is lent again, none is lent inside a transaction, and the pool lends every client once the database is back", async (_name, driver) => {
     let runs = 0;
     const violations: string[] = [];
-    for (const max of [1, 2]) {
-      for (const fates of fateCombinations(3)) {
-        const result = await explore(driver, { max, fates, callers: CALLERS });
-        runs += result.runs;
-        violations.push(...result.violations);
-      }
+    for (const scenario of SCENARIOS) {
+      const result = await explore(driver, scenario);
+      runs += result.runs;
+      violations.push(...result.violations);
     }
     expect(violations.slice(0, 12)).toEqual([]);
-    // 432 combinations, most of them in several orders.
-    expect(runs).toBeGreaterThan(1_000);
+    // 392 combinations, many of them in several orders.
+    expect(runs).toBeGreaterThan(1_500);
   }, 180_000);
+
+  it.each(DRIVERS.map((driver) => [driver.name, driver] as const))("%s: a client the caller holds is left to it: the caller gets its BEGIN's error and its own release works", async (_name, driver) => {
+    const seen: unknown[] = [];
+    for (const fate of HELD_FATES) seen.push({ fate, ...await heldClient(driver, fate) });
+    expect(seen).toEqual(HELD_FATES.map((fate) => ({ fate, error: expectedShape(fate), releaseError: null, violations: [] })));
+  }, 60_000);
 
   it("notices a transaction that keeps its client when BEGIN fails, as drizzle's own did", async () => {
     const leaky: ModelDriver = {

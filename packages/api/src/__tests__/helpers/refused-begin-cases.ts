@@ -19,7 +19,10 @@ import { openRefusingListener, REFUSALS, type Refusal, type RefusingListener } f
 // Before drizzle gave the connection back on a refused BEGIN, each refusal
 // kept one of the pool's ten clients for good: after ten, every later query in
 // the process waited for a connection that never came, the database back or
-// not. These cases refuse forty and then ask for ten connections at once.
+// not. These cases refuse forty and then ask for ten connections at once. A
+// ROLLBACK the server refused while the connection survived left the client to
+// be lent again inside the transaction it had not ended; a case refuses forty of
+// those too.
 // ---------------------------------------------------------------------------
 
 export interface RefusedBeginTarget {
@@ -58,6 +61,14 @@ type Outcome = { readonly ok: true } | { readonly ok: false; readonly error: unk
 
 function settled(promise: Promise<unknown>): Promise<Outcome> {
   return promise.then(() => ({ ok: true }), (error: unknown) => ({ ok: false, error }));
+}
+
+/**
+ * Sends a drizzle query now. drizzle's query is lazy: it is sent when something first calls its `then`, so a
+ * query only made, then waited for later, has not reached the server meanwhile.
+ */
+function sentNow<T>(query: PromiseLike<T>): Promise<T> {
+  return new Promise<T>((resolve, reject) => { query.then(resolve, reject); });
 }
 
 /** The promise's value, or a failure naming what was not answered in time. */
@@ -130,14 +141,35 @@ export function refusedBeginCases(target: RefusedBeginTarget): void {
     }
   }
 
-  /** Every connection whose BEGIN was refused was closed and carried nothing more. */
+  /** What the driver itself gives a ROLLBACK the listener refuses, on a client held by hand inside a transaction. */
+  async function driversOwnRollback(pool: LendingPool): Promise<ErrorShape> {
+    const client = await within(pool.connect(), 30, "a client held by hand");
+    await within(client.query("begin"), 30, "a BEGIN on a client held by hand");
+    listener.refuseRollbacks(true);
+    const outcome = await within(settled(client.query("rollback")), 30, "a ROLLBACK on a client held by hand");
+    listener.refuseRollbacks(false);
+    client.release(true);
+    if (outcome.ok) throw new Error("The listener did not refuse the ROLLBACK");
+    return shapeOf(outcome.error);
+  }
+
+  /** Ten statements on ten connections at once, the database back: each must run outside any transaction. */
+  async function expectTenFreshAtOnce(db: DatabaseConnection["db"]): Promise<void> {
+    const letThrough = listener.holdUntil(10, FRESH);
+    const ten = Array.from({ length: 10 }, () => sentNow(db.execute(sql.raw(FRESH))));
+    await within(letThrough, 60, "ten connections lent at once, the database back");
+    const rows = (await within(Promise.all(ten), 30, "ten statements, the database back")).map((result) => freshRow.parse(result.rows[0]));
+    expect(rows).toEqual(Array.from({ length: 10 }, () => ({ fresh: true })));
+  }
+
+  /** Every connection whose BEGIN or ROLLBACK was refused was closed and carried nothing more. */
   function expectRefusedLinksClosed(refusals: number): void {
     const refused = listener.links.filter((link) => link.refusals.length > 0);
     expect(refused.flatMap((link) => link.refusals)).toHaveLength(refusals);
     expect(refused.map((link) => ({ id: link.id, open: link.open, after: link.statementsAfterRefusal })))
       .toEqual(refused.map((link) => ({ id: link.id, open: false, after: 0 })));
     // A refusal the connection survived: the client closed it itself, rather than keep it for another caller.
-    const survived = refused.filter((link) => link.refusals.includes("refused") || link.refusals.includes("begun-but-refused"));
+    const survived = refused.filter((link) => link.refusals.some((refusal) => refusal === "refused" || refusal === "begun-but-refused" || refusal === "rollback-refused"));
     expect(survived.map((link) => ({ id: link.id, closedBy: link.closedBy }))).toEqual(survived.map((link) => ({ id: link.id, closedBy: "client" })));
   }
 
@@ -169,11 +201,7 @@ export function refusedBeginCases(target: RefusedBeginTarget): void {
 
       // The database is back: ten connections at once, each outside any transaction a refusal left open.
       listener.refuse(null);
-      const letThrough = listener.holdUntil(10, FRESH);
-      const ten = Array.from({ length: 10 }, () => db.execute(sql.raw(FRESH)));
-      await within(letThrough, 60, "ten connections lent at once, the database back");
-      const rows = (await within(Promise.all(ten), 30, "ten statements, the database back")).map((result) => freshRow.parse(result.rows[0]));
-      expect(rows).toEqual(Array.from({ length: 10 }, () => ({ fresh: true })));
+      await expectTenFreshAtOnce(db);
       await within(db.transaction((tx) => tx.execute(sql`select 1`)), 30, "a transaction, the database back");
 
       expect(pool.totalCount).toBeLessThanOrEqual(10);
@@ -182,6 +210,49 @@ export function refusedBeginCases(target: RefusedBeginTarget): void {
       expectQuietProcess();
     } finally {
       // Bounded: a pool that lost clients never finishes closing.
+      await within(connection.close(), 15, "closing the pool").catch(() => undefined);
+    }
+  }, 300_000);
+
+  it("a ROLLBACK refused by an error the connection survives: twenty transactions that fail in their own code, one after another and twenty at once with queries beside; each caller gets the ROLLBACK's error as before, and none of their clients is lent again inside the transaction it left open", async () => {
+    const connection = createDbConnection(target.databaseUrl(listener));
+    try {
+      const { db } = connection;
+      const pool = poolOf(connection);
+      await within(db.execute(sql`select 1`), 30, "the first query");
+      const own = await driversOwnRollback(pool);
+      // The listener refuses as the model says a pooler that keeps its client does; drizzle names the statement.
+      expect({ ...own, query: "rollback" }).toEqual(expectedShape("rollback-refused"));
+      const expected: ErrorShape = { ...own, query: "rollback" };
+      // A transaction whose own code fails after a statement, so drizzle sends ROLLBACK.
+      const failing = (): Promise<unknown> => db.transaction(async (tx) => {
+        await tx.execute(sql`select 1`);
+        throw new Error("the caller's own failure");
+      });
+
+      listener.refuseRollbacks(true);
+      const oneAfterAnother: (ErrorShape | "answered")[] = [];
+      for (let n = 1; n <= 20; n += 1) {
+        oneAfterAnother.push(failureOf(await within(settled(failing()), 30, `transaction ${String(n)} of 20 whose ROLLBACK is refused`)));
+      }
+      expect(oneAfterAnother).toEqual(Array.from({ length: 20 }, () => expected));
+
+      const atOnce = Array.from({ length: 20 }, () => settled(failing()));
+      const beside = Array.from({ length: 10 }, () => settled(db.execute(sql`select 1`)));
+      const refused = await within(Promise.all(atOnce), 60, "twenty transactions at once whose ROLLBACK is refused");
+      const answeredBeside = await within(Promise.all(beside), 60, "ten queries beside them");
+      expect(refused.map(failureOf)).toEqual(Array.from({ length: 20 }, () => expected));
+      expect(answeredBeside.map(failureOf)).toEqual(Array.from({ length: 10 }, () => "answered"));
+
+      listener.refuseRollbacks(false);
+      await expectTenFreshAtOnce(db);
+      await within(db.transaction((tx) => tx.execute(sql`select 1`)), 30, "a transaction, the database back");
+
+      expect(pool.totalCount).toBeLessThanOrEqual(10);
+      expect(pool.waitingCount).toBe(0);
+      expectRefusedLinksClosed(41);
+      expectQuietProcess();
+    } finally {
       await within(connection.close(), 15, "closing the pool").catch(() => undefined);
     }
   }, 300_000);
