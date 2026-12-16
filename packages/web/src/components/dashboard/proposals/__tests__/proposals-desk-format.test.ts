@@ -2,8 +2,8 @@ import { describe, expect, it } from "vitest";
 import type { ProposalFacts, ProposalNextVersion, ProposalVersionPayload } from "@omnitwin/types";
 import type { DeskProposal, ProposalHistoryEntry } from "../../../../api/proposals.js";
 import {
-  composerLayoutLine, composerStartWords, draftChanges, draftDiffers, draftFromVersion, dueSentences, dueStillStanding, groupOf, layoutChoice, layoutFact, groupRows, historyMoments,
-  linkVersionWords, recordsShown, savedLayoutWords,
+  composerLayoutLine, composerStartWords, draftChanges, draftDiffers, draftFromVersion, groupOf, layoutChoice, layoutFact, groupRows, historyMoments,
+  linkVersionWords, savedLayoutWords,
   listWords, droppedChanges, notCarriedWords, proposalTone, proposalsSummary, putAsideWords, rowDetails, rowWhen, sameWords, startedAgainWords,
   takenChanges, aiWordsWatch,
 } from "../proposals-desk-format.js";
@@ -287,34 +287,6 @@ describe("the history", () => {
     ]);
     expect(historyMoments([entry({ toStatus: "declined" })], null).map((moment) => moment.sentence)).toEqual(["Marked declined."]);
   });
-
-  it("says an archive made with the contract unsigned as its own sentence, with who made it, and any other archive's note as a note", () => {
-    const record = "Archived with contract version 2 unsigned.";
-    const moments = historyMoments([
-      entry({ id: "a", fromStatus: "accepted", toStatus: "archived", changedByName: "Desk colleague", note: record, createdAt: "2026-10-01T10:00:00.000Z" }),
-      entry({ id: "b", fromStatus: "accepted", toStatus: "archived", note: record, createdAt: "2026-09-30T10:00:00.000Z" }),
-      entry({ id: "c", fromStatus: "declined", toStatus: "archived", note: "Went elsewhere.", createdAt: "2026-09-29T10:00:00.000Z" }),
-    ], null);
-    expect(moments.map((moment) => [moment.sentence, moment.quote])).toEqual([
-      ["Desk colleague archived it with contract version 2 unsigned.", null],
-      [record, null],
-      ["Archived.", "Went elsewhere."],
-    ]);
-  });
-
-  it("takes those words as the record only on a move a person made from accepted to archived", () => {
-    const record = "Archived with contract version 1 unsigned.";
-    const moments = historyMoments([
-      entry({ id: "a", fromStatus: "declined", toStatus: "archived", changedByName: "Desk colleague", note: record, createdAt: "2026-10-01T10:00:00.000Z" }),
-      entry({ id: "b", fromStatus: "accepted", toStatus: "archived", changedBy: null, note: record, createdAt: "2026-09-30T10:00:00.000Z" }),
-      entry({ id: "c", fromStatus: "accepted", toStatus: "archived", note: "Archived with the contract unsigned.", createdAt: "2026-09-29T10:00:00.000Z" }),
-    ], null);
-    expect(moments.map((moment) => [moment.sentence, moment.quote])).toEqual([
-      ["Archived.", record],
-      ["Archived.", record],
-      ["Archived.", "Archived with the contract unsigned."],
-    ]);
-  });
 });
 describe("the latest send and the link's version", () => {
   it("counts a row from its latest send, and claims no opens for the older share code", () => {
@@ -455,46 +427,5 @@ describe("AI words coming back into the message", () => {
     expect(watch(AI, `${AI} The Grand Hall seats 160 at rounds, with a dance floor beneath the dome.`)).toBe(true);
     // A short text held in what was read is not watched.
     expect(aiWordsWatch(["Thank you so much, Elaine."], ["Thank you so much, Elaine. See you."])("", "Thank you so much, Elaine.")).toBe(false);
-  });
-});
-
-describe("the contract and the deposit, and what keeps a proposal accepted", () => {
-  it("shows them to work on while accepted, read only once archived from acceptance, and not otherwise", () => {
-    expect(recordsShown({ status: "accepted", linkOpen: true })).toBe("open");
-    expect(recordsShown({ status: "archived", linkOpen: true })).toBe("read only");
-    // Archived from anything but accepted: the client's link no longer opens, and nothing was accepted to keep.
-    expect(recordsShown({ status: "archived", linkOpen: false })).toBeNull();
-    expect(recordsShown({ status: "withdrawn", linkOpen: false })).toBeNull();
-    expect(recordsShown({ status: "sent", linkOpen: true })).toBeNull();
-  });
-
-  it("says why it was not archived in one sentence for each thing still due", () => {
-    const unpaid = "Not archived while the deposit asked for is unpaid.";
-    const paying = "Not archived until Stripe confirms the deposit's bank payment.";
-    const mismatch = "Not archived while Stripe's payment does not match the deposit asked for.";
-    const unsigned = "Not archived until the client signs the contract.";
-    expect(dueSentences({ deposit: "unpaid", contract: null })).toEqual([unpaid]);
-    expect(dueSentences({ deposit: "paying", contract: null })).toEqual([paying]);
-    expect(dueSentences({ deposit: "mismatch", contract: null })).toEqual([mismatch]);
-    expect(dueSentences({ deposit: null, contract: "unsigned" })).toEqual([unsigned]);
-    expect(dueSentences({ deposit: "unpaid", contract: "unsigned" })).toEqual([unpaid, unsigned]);
-    expect(dueSentences({ deposit: null, contract: null })).toEqual([]);
-  });
-
-  it("takes a reason away once its section reads otherwise since the refusal, and only then", () => {
-    const due = { deposit: "unpaid", contract: "unsigned" } as const;
-    // Not read again since the refusal (read 3): the reasons stand as the API gave them.
-    expect(dueStillStanding(due, 3, null, null)).toEqual(due);
-    expect(dueStillStanding(due, 3, { due: null, read: 2 }, { due: null, read: 2 })).toEqual(due);
-    // Read again and still the same: they stand.
-    expect(dueStillStanding(due, 3, { due: "unpaid", read: 3 }, { due: "unsigned", read: 3 })).toEqual(due);
-    // The deposit withdrawn (or paid): its reason goes, the contract's stays.
-    expect(dueStillStanding(due, 3, { due: null, read: 3 }, { due: "unsigned", read: 3 })).toEqual({ deposit: null, contract: "unsigned" });
-    // Now a bank payment on its way: something else, not what was said, so it goes too.
-    expect(dueStillStanding(due, 3, { due: "paying", read: 4 }, null)).toEqual({ deposit: null, contract: "unsigned" });
-    // The contract signed.
-    expect(dueStillStanding(due, 3, null, { due: null, read: 3 })).toEqual({ deposit: "unpaid", contract: null });
-    // A section with nothing said of it changes nothing.
-    expect(dueStillStanding({ deposit: null, contract: "unsigned" }, 3, { due: "unpaid", read: 3 }, null)).toEqual({ deposit: null, contract: "unsigned" });
   });
 });

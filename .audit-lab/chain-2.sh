@@ -1,28 +1,18 @@
 #!/usr/bin/env bash
-# The API suites beside the change: deposits, signatures, the pain points and the webhook on their own database, the
-# proposal permissions on the platform database, the route and suite-list tests, the API typecheck, the API package's
-# own lint whole, the API tests that walk the source tree, and seven more planted faults on the server.
+# The round-piece cases, the new case that holds the tape's copy of a round piece to the instanced layer's slot,
+# and the suites beside the files this round touches (the tape, the furniture, the selection). On the candidate
+# every step exits 0; with each fault planted the step must fail on the case named.
 set -u
 . .audit-lab/lib.sh
-DUE=src/__tests__/proposal-archive-due-postgres.test.ts
-export VENVIEWER_PAYMENTS_TEST_DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:55477/venviewer_payments_test
-WALK='readdirSync|readdir\(|globSync|fast-glob|walkSync|listFiles'
-API_WALKERS=$(git grep -l -E "$WALK" -- 'packages/api/src' | grep -E '\.test\.ts$' | grep -v -- '-postgres\.test\.ts$' | sed 's|^packages/api/||' | tr '\n' ' ')
-lab_step payments-database - . bash .audit-lab/payments-db.sh
-lab_note "the change: every step exits 0 (API tests that walk the source: $(echo $API_WALKERS | wc -w) files)"
-lab_step deposits-suite - packages/api npx vitest run --reporter=verbose src/__tests__/deposits-postgres.test.ts
-lab_step contract-signatures-suite - packages/api npx vitest run --reporter=verbose src/__tests__/contract-signatures-postgres.test.ts
-lab_step pain-points-and-webhook - packages/api npx vitest run --reporter=verbose src/__tests__/one-event-pain-points-postgres.test.ts src/__tests__/stripe-webhook-postgres.test.ts src/__tests__/stripe-test-mode-lock.test.ts src/__tests__/deposit-events.test.ts
-lab_step proposal-permissions - packages/api npx vitest run --reporter=verbose src/__tests__/proposal-permissions-postgres.test.ts
-lab_step proposal-routes-and-suite-list - packages/api npx vitest run --reporter=verbose src/__tests__/proposals-routes.test.ts src/__tests__/required-postgres-suites-check.test.ts
-lab_step api-typecheck - . pnpm --filter @omnitwin/api typecheck
-lab_step api-lint-whole - . pnpm --filter @omnitwin/api lint
-if [ -n "$API_WALKERS" ]; then lab_step api-source-walkers - packages/api npx vitest run $API_WALKERS; else lab_note "no API test walks the source"; fi
-lab_note "each fault must fail the case named for it"
-lab_step fault-step-skips-permissions the-second-step-skips-who-may-archive packages/api npx vitest run --reporter=verbose "$DUE" -t "is refused to anyone not allowed"
-lab_step fault-step-on-any-move the-step-taken-on-any-move packages/api npx vitest run --reporter=verbose "$DUE" -t "is refused to anyone not allowed"
-lab_step fault-typed-note-passes a-typed-note-passes-for-the-record packages/api npx vitest run --reporter=verbose "$DUE" -t "refuses a typed note that reads as the record"
-lab_step fault-record-without-version the-record-without-its-version packages/api npx vitest run --reporter=verbose "$DUE" -t "names the version left unsigned when an earlier one was signed"
-lab_step fault-name-not-looked-up the-name-not-looked-up packages/api npx vitest run --reporter=verbose "$DUE" -t "names the person who did it"
-lab_step fault-signature-without-hold a-signature-kept-without-the-hold packages/api npx vitest run --reporter=verbose "$DUE" -t "a signature given as the second step is taken"
-lab_step fault-signature-not-checked a-signature-not-checked-under-the-hold packages/api npx vitest run --reporter=verbose "$DUE" -t "a signature given as the second step is taken"
+NEW="src/lib/__tests__/measure-pick-round-pieces.test.tsx src/lib/__tests__/measure-pick.test.tsx"
+
+lab_note "the candidate: every step exits 0"
+lab_step round-piece-cases - packages/web npx vitest run $NEW
+lab_step round-piece-cases-three-times - packages/web bash -c "for run in 1 2 3; do npx vitest run $NEW || exit 1; done"
+lab_step cases-beside-the-selection - packages/web npx vitest run src/components/__tests__/SelectionSystem src/components/__tests__/PlacementGhost src/lib/__tests__/raycast-gate.test.ts src/lib/__tests__/furniture-selection-outline.test.ts src/components/__tests__/CameraRig.test.ts
+lab_step cases-beside-the-furniture - packages/web npx vitest run src/components/__tests__/PlacedFurniture src/__tests__/PlacedFurniture.test.ts src/components/editor/__tests__/InstancedFurnitureLayer src/components/editor/__tests__/FurnitureMotion src/components/__tests__/MeasurementTool src/components/__tests__/TapeMeasure.test.ts src/components/meshes/crafted
+
+lab_note "one fault planted for each part of where the copy stands: every step must fail"
+lab_step misplaced-fault tape-surface-misplaced packages/web npx vitest run src/lib/__tests__/measure-pick-round-pieces.test.tsx -t "instanced layer draws it"
+lab_step unturned-fault tape-surface-unturned packages/web npx vitest run src/lib/__tests__/measure-pick-round-pieces.test.tsx -t "instanced layer draws it"
+lab_step unscaled-fault tape-surface-unscaled packages/web npx vitest run src/lib/__tests__/measure-pick-round-pieces.test.tsx -t "instanced layer draws it"
