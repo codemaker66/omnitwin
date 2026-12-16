@@ -151,6 +151,18 @@ export async function competitorWatchRoutes(
     const body = CompetitorUpdateSchema.safeParse(request.body);
     if (!body.success) return badRequest(reply, body.error.issues);
     const result = await updateCompetitor(db, params.data.venueId, params.data.competitorId, request.user.id, body.data, clock());
+    if (!result.ok && result.changedSinceSeen !== undefined) {
+      // Refused for a colleague's change: the fields, when it was made, and
+      // the watch as it stands, so the form shows what was saved beside the
+      // person's own words.
+      const watch = await loadCompetitorWatch(db, params.data.venueId, clock());
+      reply.header("Cache-Control", "private, no-store");
+      return reply.status(result.status).send({
+        error: result.error,
+        code: result.code,
+        details: { fields: result.changedSinceSeen.fields, changedAt: result.changedSinceSeen.changedAt.toISOString(), watch },
+      });
+    }
     if (!result.ok) return sendRefusal(reply, result);
     return watchAfter(reply, params.data.venueId, 200, { checkReset: result.checkReset });
   });

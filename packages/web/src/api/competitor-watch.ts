@@ -1,5 +1,7 @@
 import { z } from "zod";
 import {
+  COMPETITOR_CHANGED_SINCE_SEEN,
+  COMPETITOR_SEEN_FIELDS,
   CompetitorNamesSchema,
   CompetitorWatchSchema,
   MarketContextSchema,
@@ -7,12 +9,13 @@ import {
   type CaptureCreateInput,
   type CompetitorCreate,
   type CompetitorNames,
+  type CompetitorSeenField,
   type CompetitorUpdate,
   type CompetitorWatch,
   type MarketContext,
   type PageCheckRun,
 } from "@omnitwin/types";
-import { api } from "./client.js";
+import { ApiError, api } from "./client.js";
 
 // ---------------------------------------------------------------------------
 // The competitor watch (routes/competitor-watch.ts): the venue's comp set,
@@ -67,6 +70,57 @@ export async function addCompetitor(venueId: string, body: CompetitorCreate): Pr
 
 export async function changeCompetitor(venueId: string, competitorId: string, body: CompetitorUpdate): Promise<{ readonly checkReset: boolean; readonly watch: CompetitorWatch }> {
   return api.patch(`${base(venueId)}/${encodeURIComponent(competitorId)}`, body, AfterChange);
+}
+
+/** An API from before `seen` answers it with a 400 naming it as a key it does
+ *  not know (its update schema is strict). Only that answer: any other 400 is
+ *  a refusal like any other. */
+function refusedSeenAsUnknownField(caught: unknown): boolean {
+  if (!(caught instanceof ApiError) || caught.status !== 400 || caught.code !== "VALIDATION_ERROR") return false;
+  const issues: unknown = caught.details;
+  return Array.isArray(issues) && issues.some((issue: unknown) => typeof issue === "object" && issue !== null
+    && "code" in issue && issue.code === "unrecognized_keys"
+    && "keys" in issue && Array.isArray(issue.keys) && issue.keys.includes("seen"));
+}
+
+/**
+ * Saves a change that says what the person saw (`body.seen`). The web and the
+ * API go live minutes apart, in either order: an API from before refuses the
+ * word it does not know, and the change is sent once more without it, as it
+ * used to be judged. It still sends only the fields the person changed.
+ */
+export async function changeCompetitorAsSeen(venueId: string, competitorId: string, body: CompetitorUpdate): Promise<{ readonly checkReset: boolean; readonly watch: CompetitorWatch }> {
+  try {
+    return await changeCompetitor(venueId, competitorId, body);
+  } catch (caught) {
+    if (body.seen === undefined || !refusedSeenAsUnknownField(caught)) throw caught;
+    const { seen: _unknownToTheOlderApi, ...asBefore } = body;
+    return changeCompetitor(venueId, competitorId, asBefore);
+  }
+}
+
+/** A change refused because someone else changed one of its fields after the
+ *  form read it: which fields, when, and the watch as it stands. */
+export interface CompetitorChangedSinceSeen {
+  readonly fields: readonly CompetitorSeenField[];
+  readonly changedAt: string;
+  readonly watch: CompetitorWatch;
+}
+
+const CompetitorChangedSinceSeenSchema = z.object({
+  fields: z.array(z.enum(COMPETITOR_SEEN_FIELDS)),
+  changedAt: z.string(),
+  watch: CompetitorWatchSchema,
+});
+
+/** What such a refusal says, or null for any other failure. One whose
+ *  details cannot be read is said without the fields, with the watch read
+ *  again. */
+export async function competitorChangedSinceSeen(caught: unknown, venueId: string): Promise<CompetitorChangedSinceSeen | null> {
+  if (!(caught instanceof ApiError) || caught.code !== COMPETITOR_CHANGED_SINCE_SEEN) return null;
+  const told = CompetitorChangedSinceSeenSchema.safeParse(caught.details);
+  if (told.success) return told.data;
+  return { fields: [], changedAt: "", watch: await getCompetitorWatch(venueId) };
 }
 
 export async function removeCompetitor(venueId: string, competitorId: string): Promise<CompetitorWatch> {

@@ -246,8 +246,64 @@ export const CompetitorCreateSchema = z.object({
 }).strict();
 export type CompetitorCreate = z.infer<typeof CompetitorCreateSchema>;
 
-export const CompetitorUpdateSchema = CompetitorCreateSchema.partial().strict()
-  .refine((body) => Object.keys(body).length > 0, "Nothing to change");
+// What a person saw of a venue in the set (the Diary's rule, applied here). A
+// change sends only the fields the person changed, and may say what they saw
+// of each; the API judges it under the venue's row lock and refuses the whole
+// change, with the set as it stands, when someone else has changed one of
+// them since. Two people changing two different fields both still save.
+export const COMPETITOR_SEEN_FIELDS = ["name", "website", "pricePageUrl", "tier", "reason"] as const;
+export const CompetitorSeenFieldSchema = z.enum(COMPETITOR_SEEN_FIELDS);
+export type CompetitorSeenField = z.infer<typeof CompetitorSeenFieldSchema>;
+
+/** Each field as the watch reads it (CompetitorSchema), compared exactly. */
+export const CompetitorSeenSchema = z.object({
+  name: z.string().max(160).optional(),
+  website: z.string().max(2000).nullable().optional(),
+  pricePageUrl: z.string().max(2000).nullable().optional(),
+  tier: CompetitorTierSchema.optional(),
+  reason: z.string().max(400).optional(),
+}).strict();
+export type CompetitorSeen = z.infer<typeof CompetitorSeenSchema>;
+
+/** The fields named in `seen` whose value in `stored` is neither what the
+ *  person saw nor what `setting` gives them (as it is stored: a blank address
+ *  as null): someone else has changed them since. */
+export function competitorFieldsChangedSinceSeen(
+  stored: Readonly<Record<CompetitorSeenField, string | null>>,
+  seen: CompetitorSeen,
+  setting: Readonly<Partial<Record<CompetitorSeenField, string | null>>>,
+): CompetitorSeenField[] {
+  return COMPETITOR_SEEN_FIELDS.filter((field) => {
+    const saw = seen[field];
+    if (saw === undefined) return false;
+    const now = stored[field];
+    if (now === saw) return false;
+    const set = setting[field];
+    return set === undefined || now !== set;
+  });
+}
+
+/** The refusal's code. Its details are the fields, when the venue was last
+ *  changed, and the watch as it stands. */
+export const COMPETITOR_CHANGED_SINCE_SEEN = "COMPETITOR_CHANGED_SINCE_SEEN";
+
+function namedCompetitorFields(value: Readonly<Record<string, unknown>>): string[] {
+  const fields: readonly string[] = COMPETITOR_SEEN_FIELDS;
+  return Object.entries(value).filter(([key, field]) => field !== undefined && fields.includes(key)).map(([key]) => key).sort();
+}
+
+/** A change says what it changes, and may say what was seen of exactly those
+ *  fields. An API from before `seen` refuses the key (this schema is strict),
+ *  and the page sends the change again without it. */
+export const CompetitorUpdateSchema = CompetitorCreateSchema.partial().extend({ seen: CompetitorSeenSchema.optional() }).strict()
+  .refine((body) => namedCompetitorFields(body).length > 0, "Nothing to change")
+  .refine((body) => {
+    if (body.seen === undefined) return true;
+    const said = namedCompetitorFields(body.seen);
+    const { seen: _seen, ...changes } = body;
+    const changed = namedCompetitorFields(changes);
+    return said.length === changed.length && said.every((field, index) => field === changed[index]);
+  }, { message: "Say what was seen of exactly the fields this changes.", path: ["seen"] });
 export type CompetitorUpdate = z.infer<typeof CompetitorUpdateSchema>;
 
 /** The guests a figure is for: the minimum for a price a head, the number
