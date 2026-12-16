@@ -122,3 +122,21 @@ describe("AppErrorBoundary", () => {
     expect(getByText("safe content")).toBeDefined();
   });
 });
+
+describe("the recovery screen as a page", () => {
+  beforeEach(() => { vi.spyOn(console, "error").mockImplementation(() => { /* silence */ }); });
+  afterEach(() => { vi.restoreAllMocks(); cleanup(); });
+
+  // It stands in for the whole page, so it carries the page's one main
+  // landmark: a screen reader's "go to main" lands on what went wrong.
+  it("is the page's main landmark, holding the alert and its heading", () => {
+    const { getByRole } = render(
+      <AppErrorBoundary>
+        <Thrower error={new Error("scene graph corrupted")} />
+      </AppErrorBoundary>,
+    );
+    const main = getByRole("main");
+    expect(main.contains(getByRole("alert"))).toBe(true);
+    expect(main.contains(getByRole("heading", { level: 1, name: "Something went wrong" }))).toBe(true);
+  });
+});

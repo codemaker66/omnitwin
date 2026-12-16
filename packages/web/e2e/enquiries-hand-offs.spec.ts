@@ -159,7 +159,7 @@ async function openDesk(page: Page): Promise<Presses> {
 }
 
 async function pressCreateOpportunity(page: Page): Promise<void> {
-  await page.getByRole("button", { name: /^Elaine Fraser,/u }).click();
+  await page.locator("button[data-enquiry-id]").filter({ has: page.locator(".enq-row__title").getByText("Elaine Fraser", { exact: true }) }).click();
   await page.getByRole("region", { name: "Elaine Fraser" }).getByRole("button", { name: "Create opportunity" }).click();
 }
 
@@ -193,7 +193,7 @@ test.describe("Enquiries desk, handing a lead on", () => {
     await page.clock.setFixedTime(new Date(NOW));
     const presses = await openDesk(page);
 
-    await page.getByRole("button", { name: /^Elaine Fraser,/u }).click();
+    await page.locator("button[data-enquiry-id]").filter({ has: page.locator(".enq-row__title").getByText("Elaine Fraser", { exact: true }) }).click();
     await page.getByRole("region", { name: "Elaine Fraser" }).getByRole("link", { name: "Hold a date in the Diary" }).click();
 
     // The Diary opens on the week asked for with the hold ready, and the
@@ -215,13 +215,13 @@ test.describe("Enquiries desk, handing a lead on", () => {
     await expect(drawer).toHaveCount(0);
     expect(presses.holdRequests).toHaveLength(1);
     expect(presses.holdRequests[0]).toMatchObject({ enquiryId: ENQUIRY_ID, spaceId: SALOON_ID });
-    await expect(page.getByRole("button", { name: /^Elaine Fraser — Wedding — /u })).toBeVisible();
+    await expect(page.locator("button[id^=\"diary-block-\"]", { hasText: "Elaine Fraser — Wedding" })).toBeVisible();
 
     // Back on the desk and forward again: the Diary holds nothing twice.
     await page.goBack();
     await expect(page).toHaveURL(/view=enquiries/u);
     await page.goForward();
-    await expect(page.getByRole("button", { name: /^Elaine Fraser — Wedding — /u })).toBeVisible();
+    await expect(page.locator("button[id^=\"diary-block-\"]", { hasText: "Elaine Fraser — Wedding" })).toBeVisible();
     await expect(page.getByRole("dialog", { name: "Hold a date for this enquiry" })).toHaveCount(0);
     expect(presses.holdRequests).toHaveLength(1);
   });

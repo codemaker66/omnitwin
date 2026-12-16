@@ -205,7 +205,24 @@ const BoardBlock = memo(function BoardBlock({
     guestCount === null ? null : BOARD_COPY.card.guests(guestCount),
   ].filter((part): part is string => part !== null);
   const stateClass = `is-${block.entry.status === "active" ? block.entry.kind : "exited"}`;
-  const ariaLabel = `${block.entry.title} — ${BOARD_COPY.legend[block.entry.kind]}, ${timeLabel}, ${roomName}${faceParts.length === 0 ? "" : `, ${faceParts.join(", ")}`}${countdown === null ? "" : `, ${countdown}`}${option === null ? "" : `, ${option}`}${decision === null ? "" : `, ${decision}`}${severity === undefined ? "" : ", has a conflict"}${writable && isActive ? `. ${BOARD_COPY.drag.grabHint}` : ""}`;
+  // The block is named by the words on its face, in their order, and then by
+  // what the face leaves out at this width, never drawn: so a person can say
+  // what they see, and a screen reader still hears the whole booking.
+  const showsTitle = width >= TITLE_MIN_WIDTH;
+  const showsTime = width >= TIME_MIN_WIDTH;
+  const showsDecision = showsTime && width >= FACE_MIN_WIDTH && decision !== null;
+  const showsClient = showsTime && width >= FACE_MIN_WIDTH && decision === null && faceParts.length > 0;
+  const unseen = [
+    viewingWord === null ? BOARD_COPY.legend[block.entry.kind] : null,
+    showsTime ? null : timeLabel,
+    roomName,
+    showsClient ? null : faceParts.length === 0 ? null : faceParts.join(", "),
+    countdown === null || showsTime ? null : countdown,
+    // The face's chip may be the option's numeral alone ("2nd"): then the words follow.
+    option === null || (chip === option && showsTime) ? null : option,
+    decision === null || showsDecision ? null : decision,
+    writable && isActive ? BOARD_COPY.drag.grabHint : null,
+  ].filter((part): part is string => part !== null);
 
   return (
     <button
@@ -228,39 +245,37 @@ const BoardBlock = memo(function BoardBlock({
         top: LANE_PADDING + block.subRow * SUB_ROW_HEIGHT,
         height: BLOCK_HEIGHT,
       }}
-      aria-label={ariaLabel}
       {...handlers}
     >
       <span
         className="diary-block-card"
       >
       <span className="diary-block-main">
-        {width >= TITLE_MIN_WIDTH ? (
-          <span className="diary-block-title">{block.entry.title}</span>
-        ) : null}
-        {countdown !== null && width >= TIME_MIN_WIDTH ? (
+        {/* Too narrow to show, the title is still the first word of its name. */}
+        <span className={showsTitle ? "diary-block-title" : "vv-sr-only"}>{block.entry.title}</span>{" "}
+        {countdown !== null && showsTime ? (
           <span className="diary-block-countdown">{countdown}</span>
-        ) : null}
-        {chip !== null && width >= TIME_MIN_WIDTH ? (
+        ) : null}{" "}
+        {chip !== null && showsTime ? (
           <span className="diary-block-chip">{chip}</span>
         ) : null}
-      </span>
-      {width >= TIME_MIN_WIDTH ? (
+      </span>{" "}
+      {showsTime ? (
         <span className="diary-block-face">
-          <span className="diary-block-time">{timeLabel}</span>
+          <span className="diary-block-time">{timeLabel}</span>{" "}
           {/* The face's second line: a near decision before the client, and
               the conflict's word beside it, in the flow so it covers nothing. */}
           {viewingWord !== null || ((decision !== null || faceParts.length > 0) && width >= FACE_MIN_WIDTH) || severity !== undefined ? (
             <span className="diary-block-note">
-              {viewingWord === null ? null : <span className="diary-block-chip">{viewingWord}</span>}
+              {viewingWord === null ? null : <span className="diary-block-chip">{viewingWord}</span>}{" "}
               {width < FACE_MIN_WIDTH ? null : decision !== null ? (
                 <span className="diary-block-decision">{decision}</span>
               ) : faceParts.length > 0 ? (
                 <span className="diary-block-client">{faceParts.join(" · ")}</span>
-              ) : null}
+              ) : null}{" "}
               {severity === undefined ? null : (
                 // Every conflict edge comes with its word (roadmap N3).
-                <span className={`diary-block-stamp is-${severity}`} aria-hidden="true">
+                <span className={`diary-block-stamp is-${severity}`}>
                   {severity === "blocking" ? "Conflict" : "Review"}
                 </span>
               )}
@@ -323,6 +338,8 @@ const BoardBlock = memo(function BoardBlock({
         </span>
       ) : null}
       </span>
+      {unseen.length === 0 ? null : <span className="vv-sr-only">, {unseen.join(", ")}</span>}
+      {severity === undefined || showsTime ? null : <span className="vv-sr-only">, {severity === "blocking" ? "Conflict" : "Review"}</span>}
     </button>
   );
 });
