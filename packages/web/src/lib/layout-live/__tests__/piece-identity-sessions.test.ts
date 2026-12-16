@@ -236,7 +236,7 @@ async function session(seed: number, ground: Ground): Promise<{ readonly outcome
       } else if (roll < 0.97) {
         say(`${name} redoes`);
         act(person, () => { desk.state.redo(); }, "redo");
-      } else if (!reloaded) {
+      } else if (!reloaded && !down.has(desk.person.userId)) {
         reloaded = true;
         say(`${name}'s page reloads`);
         learn(person);
