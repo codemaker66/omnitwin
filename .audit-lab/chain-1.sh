@@ -1,22 +1,27 @@
 #!/usr/bin/env bash
-# Two tabs of one layout while saves fail. The named cases of the device copies and of bringing several back; the
-# generated sessions of one person's two and three tabs, on this head, with today's three rules put back together,
-# and with today's one-key rule alone; three faults the named cases must see; then the first half of the web suite.
+# Waiting for a connection, with pg's pool against the job's PostgreSQL: the client suite (ten connections held, a
+# connection that never comes, the pool closing, the API's own app at its own limit, and the health checks), the route
+# case, the unit cases, and the refused-BEGIN and ended-session suites beside them unchanged. Then each rule taken out
+# alone. Clean: every step without a fault exits 0; every step with one exits 1, on the line named in the message.
 set -u
 . .audit-lab/lib.sh
-S=src
-KEPT=$S/stores/__tests__/editor-store-kept-copies.test.ts
-DRAFTS=$S/lib/__tests__/anonymous-planner-draft.test.ts
-NAMED="$DRAFTS $S/lib/__tests__/kept-copies.test.ts $S/lib/__tests__/planner-draft-storage.test.ts $KEPT $S/stores/__tests__/editor-store-conflict-choice.test.ts"
-TABS=$S/lib/layout-live/__tests__/kept-copies-sessions.test.ts
-lab_step device-copies-named - packages/web npx vitest run $NAMED
-lab_step tabs-sessions-this-head - packages/web env LAB_VARIANT=this-head LAB_SESSIONS=60 timeout 1500 npx vitest run "$TABS"
-lab_note "today's rules put back: the sessions must fail, their failures gone tables of a tab"
-lab_step tabs-sessions-todays-rules todays-rules-put-back packages/web env LAB_VARIANT=todays-rules LAB_SESSIONS=60 timeout 1500 npx vitest run "$TABS"
-lab_step tabs-sessions-one-key every-page-writes-the-layout-key packages/web env LAB_VARIANT=one-key LAB_SESSIONS=60 timeout 1500 npx vitest run "$TABS"
-lab_note "faults planted: each named step must fail"
-lab_step one-key-named every-page-writes-the-layout-key packages/web npx vitest run $KEPT $DRAFTS $S/stores/__tests__/editor-store-conflict-choice.test.ts
-lab_step only-the-oldest-named only-the-oldest-copy-comes-back packages/web npx vitest run $KEPT
-lab_step carried-go-first-named carried-copies-go-before-this-page-keeps-its-own packages/web npx vitest run $KEPT $DRAFTS
-lab_note "the whole web suite, first half"
-lab_step web-suite-first-half - packages/web npx vitest run --shard=1/2
+. .audit-lab/shared.sh
+lab_step client-database - . bash .audit-lab/client-db.sh
+lab_note "the change: every step exits 0"
+lab_step pg-suite - packages/api npx vitest run --reporter=verbose "$PG_SUITE"
+lab_step route - packages/api npx vitest run --reporter=verbose "$ROUTE"
+lab_step unit - packages/api npx vitest run --reporter=verbose "$UNIT"
+lab_step refused-begin-pg-suite - packages/api npx vitest run --reporter=verbose "$BEGIN_PG"
+lab_step ended-session-suite - packages/api npx vitest run --reporter=verbose "$ENDED"
+lab_note "each rule taken out alone: every step exits 1"
+lab_step pg-suite-limit-never-passes limit-never-passes packages/api npx vitest run --reporter=verbose "$PG_SUITE" -t "ten connections held: one request"
+lab_step pg-suite-late-connection-kept late-connection-kept packages/api npx vitest run --reporter=verbose "$PG_SUITE" -t "ten connections held: one request"
+lab_step pg-suite-episode-never-ends episode-never-ends packages/api npx vitest run --reporter=verbose "$PG_SUITE" -t "ten connections held: one request"
+lab_step pg-suite-refusal-answered-as-a-server-error refusal-answered-as-a-server-error packages/api npx vitest run --reporter=verbose "$PG_SUITE" -t "own app at the limit it runs with"
+lab_step route-lock-check-fails-open lock-check-fails-open packages/api npx vitest run --reporter=verbose "$ROUTE"
+lab_step pg-suite-health-checks-queue-each health-checks-queue-each packages/api npx vitest run --reporter=verbose "$PG_SUITE" -t "a health check while ten"
+lab_step pg-suite-health-refusals-counted-as-people health-refusals-counted-as-people packages/api npx vitest run --reporter=verbose "$PG_SUITE" -t "a health check while ten"
+lab_step pg-suite-health-waits-past-its-limit health-waits-past-its-limit packages/api npx vitest run --reporter=verbose "$PG_SUITE" -t "health checks through the API's own app, ten requests"
+lab_step pg-suite-health-select-kept-open health-select-kept-open packages/api npx vitest run --reporter=verbose "$PG_SUITE" -t "a health check whose SELECT 1"
+lab_note "the checkout is back: exits 0"
+lab_step pg-suite-after-the-faults - packages/api npx vitest run "$PG_SUITE"
