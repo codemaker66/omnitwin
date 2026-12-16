@@ -8,14 +8,14 @@ import { router } from "../../../router.js";
 import { useAuthStore } from "../../../stores/auth-store.js";
 
 // ---------------------------------------------------------------------------
-// Who the setup sheet's address (/hallkeeper/:configId) admits. The API
-// serves a sheet to the venue's floor and to the layout's owner, and the page
-// shows a client's side the checks without letting them tick. The planner
-// offers "Events Sheet" to everyone, so a client pressing it on their own
-// layout met "Access needed" from this route alone. The route now admits the
-// client as well; every other role is admitted, or refused, exactly as before.
+// Who the setup sheet's address (/hallkeeper/:configId) admits, role by
+// role. The planner offers its Sheet buttons by the same list
+// (VerticalToolbox.sheet-event.test.tsx holds that side), so the table here
+// and the one there are the same. Whether a client may read their own
+// layout's sheet, which the API would serve them, is the owner's decision;
+// until then the route refuses them and the planner offers them nothing.
 // The application's own route element is used, so a guard changed anywhere
-// else fails here.
+// else fails here; run on the default branch's router, it passes too.
 // ---------------------------------------------------------------------------
 
 const { mountSheet } = vi.hoisted(() => ({ mountSheet: vi.fn() }));
@@ -74,29 +74,24 @@ function show(path: string): ReturnType<typeof createMemoryRouter> {
   return memoryRouter;
 }
 
-/** Every role, as the route answered it before and as it answers now. Only
- *  the client changes; the API still decides each sheet. */
-const ADMISSION: Record<(typeof USER_ROLES)[number], { readonly before: boolean; readonly now: boolean }> = {
-  admin: { before: true, now: true },
-  manager: { before: true, now: true },
-  staff: { before: true, now: true },
-  hallkeeper: { before: true, now: true },
-  planner: { before: true, now: true },
-  client: { before: false, now: true },
-  sales: { before: false, now: false },
-  caterer: { before: false, now: false },
+/** Every role, and whether the route admits it. */
+const ADMITTED: Record<(typeof USER_ROLES)[number], boolean> = {
+  admin: true,
+  manager: true,
+  staff: true,
+  hallkeeper: true,
+  planner: true,
+  client: false,
+  sales: false,
+  caterer: false,
 };
 
 describe("the setup sheet's address", () => {
   it("names every role there is", () => {
-    expect(Object.keys(ADMISSION).sort()).toEqual([...USER_ROLES].sort());
-    const gained = Object.entries(ADMISSION).filter(([, row]) => row.now && !row.before).map(([role]) => role);
-    const lost = Object.entries(ADMISSION).filter(([, row]) => row.before && !row.now).map(([role]) => role);
-    expect(gained).toEqual(["client"]);
-    expect(lost).toEqual([]);
+    expect(Object.keys(ADMITTED).sort()).toEqual([...USER_ROLES].sort());
   });
 
-  it.each([...USER_ROLES].filter((role) => ADMISSION[role].now))("opens the sheet for %s", async (role) => {
+  it.each([...USER_ROLES].filter((role) => ADMITTED[role]))("opens the sheet for %s", async (role) => {
     seed(role);
     const memoryRouter = show(SHEET);
     expect(await screen.findByText("Setup sheet page")).toBeTruthy();
@@ -105,7 +100,7 @@ describe("the setup sheet's address", () => {
     expect(`${memoryRouter.state.location.pathname}${memoryRouter.state.location.search}`).toBe(SHEET);
   });
 
-  it.each([...USER_ROLES].filter((role) => !ADMISSION[role].now))("refuses %s before the sheet mounts", async (role) => {
+  it.each([...USER_ROLES].filter((role) => !ADMITTED[role]))("refuses %s before the sheet mounts", async (role) => {
     seed(role);
     show(SHEET);
     expect((await screen.findByRole("alert")).textContent).toContain("Access needed");

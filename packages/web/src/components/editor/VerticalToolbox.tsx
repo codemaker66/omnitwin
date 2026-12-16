@@ -19,6 +19,7 @@ import { useCatalogueStore } from "../../stores/catalogue-store.js";
 import { useEditorStore } from "../../stores/editor-store.js";
 import { useAuthStore } from "../../stores/auth-store.js";
 import { accountRoute } from "../../lib/role-routing.js";
+import { hasRole, VENUE_ROOM_ROLES } from "../../lib/role-capabilities.js";
 import { useBookmarkStore } from "../../stores/bookmark-store.js";
 import { setWallsFull, useVisibilityStore } from "../../stores/visibility-store.js";
 import { useMarkupStore, MARKUP_COLOR_VALUES, type MarkupColor } from "../../stores/markup-store.js";
@@ -1496,6 +1497,7 @@ function MobilePlannerDock({
   onDeleteSelected,
 }: MobilePlannerDockProps): React.ReactElement {
   const lensRail = useLensRail();
+  const offersSheet = useOffersSetupSheet();
   const shownLens = useShownLens();
   const moreButtonRef = useRef<HTMLButtonElement>(null);
   const moreSheetId = useId();
@@ -1576,7 +1578,7 @@ function MobilePlannerDock({
             <MobileDockButton label="Walls" active={allWallsUp} pressed={allWallsUp} onClick={onWalls} icon={<Eye size={20} />} />
             <MobileDockButton label="Undo" disabled={!canUndo} onClick={onUndo} icon={<Undo2 size={20} />} />
             <MobileDockButton label="Redo" disabled={!canRedo} onClick={onRedo} icon={<Redo2 size={20} />} />
-            <MobileDockButton label="Sheet" onClick={onGenerateSheet} icon={<FileText size={20} />} />
+            {offersSheet && <MobileDockButton label="Sheet" onClick={onGenerateSheet} icon={<FileText size={20} />} />}
             <MobileDockButton label={isAuthenticated ? "Account" : "Sign In"} onClick={onAuth} icon={<User size={20} />} />
           </div>
         </div>
@@ -1597,6 +1599,17 @@ function MobilePlannerDock({
 
 function shouldRenderDesktopToolbar(mobileChrome: boolean): boolean {
   return !mobileChrome;
+}
+
+/**
+ * Whether the planner offers the setup sheet (Events Sheet, and Sheet in the
+ * phone's More): to a guest, who may be the venue's staff not yet signed in
+ * and is asked to sign in on the way, and to a signed-in person the sheet's
+ * route admits, by the route's own list (router.tsx, /hallkeeper/:configId).
+ * Anyone else would only meet "Access needed".
+ */
+function useOffersSetupSheet(): boolean {
+  return useAuthStore((state) => !state.isAuthenticated || state.user === null || hasRole(VENUE_ROOM_ROLES, state.user.role));
 }
 
 export function VerticalToolbox({ compactDesktop = false }: { readonly compactDesktop?: boolean }): React.ReactElement {
@@ -1813,6 +1826,7 @@ export function VerticalToolbox({ compactDesktop = false }: { readonly compactDe
   // earlier one's hours and its ticks counted for neither. The sheet and its
   // API ignore an event the layout does not serve, and say so.
   const [plannerSearch] = useSearchParams();
+  const offersSheet = useOffersSetupSheet();
   const sheetEventId = plannerSearch.get("eventId")?.trim() ?? "";
   const handleGenerateSheet = useCallback(() => {
     const configId = useEditorStore.getState().configId;
@@ -2196,9 +2210,11 @@ export function VerticalToolbox({ compactDesktop = false }: { readonly compactDe
           <Eye size={ICON_SIZE} />
         </ToolBtn>
 
-        <ToolBtn active={false} compact={isNarrow} subLabel="Sheet" label="Events Sheet" description="Print the crew setup sheet." tooltipEnabled={showDesktopHints} onClick={handleGenerateSheet}>
-          <FileText size={ICON_SIZE} />
-        </ToolBtn>
+        {offersSheet && (
+          <ToolBtn active={false} compact={isNarrow} subLabel="Sheet" label="Events Sheet" description="Print the crew setup sheet." tooltipEnabled={showDesktopHints} onClick={handleGenerateSheet}>
+            <FileText size={ICON_SIZE} />
+          </ToolBtn>
+        )}
 
         <div style={{ flex: 1 }} />
 

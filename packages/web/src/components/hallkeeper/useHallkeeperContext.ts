@@ -150,8 +150,9 @@ export function useHallkeeperContext(configId: string | null | undefined, eventI
   const user = useAuthStore((state) => state.user);
   const authKey = user === null ? "anonymous" : JSON.stringify([user.id, user.venueId, user.role, user.platformRole]);
   // The event's schedule, board and links are the venue's internal record. A
-  // layout's owner who is not on its floor (a client reading their own sheet)
-  // is refused them, so the sheet does not ask: it shows the layout alone,
+  // reader the sheet admits who is not on the venue's floor (a planner, on
+  // the client's side, whose planner carries ?eventId= into the sheet) is
+  // refused them, so the sheet does not ask: it shows the layout alone,
   // rather than a failed read of an event they were never shown.
   const readsEvents = useAuthStore((state) => canReadInternalEventData(state));
   const requestedEventId = readsEvents ? eventId?.trim() ?? "" : "";

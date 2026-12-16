@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { USER_ROLES } from "@omnitwin/types";
 import { VerticalToolbox } from "../VerticalToolbox.js";
 import { useEditorStore } from "../../../stores/editor-store.js";
 import { useAuthStore } from "../../../stores/auth-store.js";
@@ -11,6 +12,11 @@ import { useAuthStore } from "../../../stores/auth-store.js";
 // (Events Sheet on a desk, Sheet in a phone's More) opened it with the layout
 // alone, so it printed the earlier event's hours and its ticks counted for
 // neither. They now carry the event the planner was opened for.
+//
+// They are offered only where the sheet opens: to a guest, who may be the
+// venue's staff not yet signed in, and to a signed-in person the sheet's
+// route admits (SetupSheetRoute.test.tsx holds the same table there). Anyone
+// else was offered a button that led to "Access needed".
 
 const media = vi.hoisted(() => ({ narrow: false, coarse: false }));
 vi.mock("../../../hooks/use-media-query.js", () => ({
@@ -90,5 +96,68 @@ describe("the planner's Sheet buttons", () => {
     renderPlannerToolbox(`/plan/${LAYOUT}?eventId=${encodeURIComponent("a&b=c d")}`);
     pressDesktopSheet();
     expect(opened).toHaveBeenCalledWith(`/hallkeeper/${LAYOUT}?eventId=${encodeURIComponent("a&b=c d")}`, "_blank");
+  });
+});
+
+/** Every role, and whether the sheet's route admits it: the same table as SetupSheetRoute.test.tsx. */
+const ADMITTED: Record<(typeof USER_ROLES)[number], boolean> = {
+  admin: true,
+  manager: true,
+  staff: true,
+  hallkeeper: true,
+  planner: true,
+  client: false,
+  sales: false,
+  caterer: false,
+};
+
+function signInAs(role: string, platformRole: "none" | "admin" = "none"): void {
+  useAuthStore.getState().setUser({ id: "u1", email: "", role, platformRole, venueId: "venue", name: "Person" });
+}
+
+function deskSheet(): HTMLElement | null {
+  fireEvent.click(screen.getByRole("button", { name: "More planner tools" }));
+  return within(screen.getByTestId("planner-toolbar")).queryByRole("button", { name: "Events Sheet" });
+}
+
+function phoneSheet(): HTMLElement | null {
+  fireEvent.click(screen.getByRole("button", { name: "More" }));
+  return within(screen.getByTestId("mobile-more-sheet")).queryByRole("button", { name: "Sheet" });
+}
+
+describe("who the planner offers the sheet to", () => {
+  it("names every role there is", () => {
+    expect(Object.keys(ADMITTED).sort()).toEqual([...USER_ROLES].sort());
+  });
+
+  it.each([...USER_ROLES])("offers it on a desk to %s exactly when the sheet's route admits them", (role) => {
+    signInAs(role);
+    renderPlannerToolbox(`/plan/${LAYOUT}?eventId=${LATER_EVENT}`);
+    expect(deskSheet() !== null).toBe(ADMITTED[role]);
+  });
+
+  it.each([...USER_ROLES])("offers it on a phone to %s exactly when the sheet's route admits them", (role) => {
+    media.narrow = true;
+    media.coarse = true;
+    signInAs(role);
+    renderPlannerToolbox(`/plan/${LAYOUT}`);
+    expect(phoneSheet() !== null).toBe(ADMITTED[role]);
+  });
+
+  it("offers it to a guest, on a desk and on a phone, who is asked to sign in on the way", () => {
+    useAuthStore.getState().logout();
+    renderPlannerToolbox(`/plan/${LAYOUT}`);
+    expect(deskSheet()).not.toBeNull();
+    cleanup();
+    media.narrow = true;
+    media.coarse = true;
+    renderPlannerToolbox(`/plan/${LAYOUT}`);
+    expect(phoneSheet()).not.toBeNull();
+  });
+
+  it("offers nothing to a platform administrator whose venue role the route refuses, as the route does", () => {
+    signInAs("client", "admin");
+    renderPlannerToolbox(`/plan/${LAYOUT}`);
+    expect(deskSheet()).toBeNull();
   });
 });

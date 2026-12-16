@@ -121,10 +121,11 @@ describe("useHallkeeperContext", () => {
     expect(resolveEventLinkedLayouts).toHaveBeenCalledWith(expect.objectContaining({ eventId: EVENT_ID, venueSlug: "test-venue", spaceSlug: null }));
   });
 
-  it("gives a client reading their own layout's sheet the layout alone, asking nothing of an event they are not shown", async () => {
+  it("gives a planner on the client's side the layout alone, asking nothing of an event they are not shown", async () => {
     // The planner carries ?eventId= into the sheet; the event's schedule,
-    // board and links are the venue's internal record, refused to a client.
-    useAuthStore.getState().setUser({ id: "client", email: "", name: "Client", role: "client", platformRole: "none", venueId: null });
+    // board and links are the venue's internal record, refused to the
+    // client's side, which the sheet's route admits as "planner".
+    useAuthStore.getState().setUser({ id: "planner", email: "", name: "Planner", role: "planner", platformRole: "none", venueId: null });
     const { result } = renderHook(() => useHallkeeperContext(CONFIG_A, EVENT_ID));
     await waitFor(() => { expect(result.current.status).toBe("ready"); });
     expect(result.current.error).toBeNull();

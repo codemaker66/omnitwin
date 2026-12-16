@@ -302,9 +302,9 @@ describe.skipIf(target === undefined)("a setup sheet's ticks belong to the event
     expect(await storedEvents(f)).toEqual([only]);
   });
 
-  // The rule the planner's "Events Sheet" address now follows for a client:
-  // the venue's floor reads every sheet of its venue; anyone else reads a
-  // sheet only of a layout they own, whatever their role.
+  // The API's rule for reading a sheet: the venue's floor reads every sheet
+  // of its venue; anyone else reads a sheet only of a layout they own,
+  // whatever their role, and only the floor ticks.
   it.each([...USER_ROLES])("a %s reads a sheet of the venue only from its floor or as the layout's owner", async (role) => {
     const f = await layout(1);
     const [only] = f.eventIds as [string];
