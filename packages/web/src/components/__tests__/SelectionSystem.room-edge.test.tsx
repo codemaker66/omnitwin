@@ -355,6 +355,37 @@ describe("a piece grabbed near or above the camera's height", () => {
     });
   }
 
+  it("is held exactly where it was grabbed when the camera looks up at it close by, where the point below would stand behind the eye", () => {
+    useRoomDimensionsStore.getState().setDimensions({ width: 60, length: 60, height: 7 });
+    const item = catalogue("projector-screen");
+    const piece = createPlacedItem(item.id, 0, 0);
+    usePlacementStore.setState({ placedItems: [piece], snapEnabled: false, ghostPosition: null });
+    // A 1.6 m eye half a metre before a 2.2 m screen, looking up at 45 degrees: as a walk lets a person look.
+    camera.position.set(0, 1.6, 0.8);
+    camera.lookAt(0, 2.6, -0.2);
+    camera.updateMatrixWorld();
+    camera.updateProjectionMatrix();
+    standPickBox(piece, item, 2.2);
+    const press = screenOf(0, 2, item.depth / 2);
+    const grab = grabbedAt(press);
+    // The fixture is the one the guard is for: the point on the screen's vertical at half the eye's height (0.8 m)
+    // stands behind the eye's plane.
+    const look = camera.getWorldDirection(new Vector3());
+    const grabDepth = grab.clone().sub(camera.position).dot(look);
+    expect(grabDepth - (grab.y - 0.8) * look.y, "the point below stands behind the eye").toBeLessThan(0);
+    render(<SelectionSystem />);
+    pointer("pointerDown", "mouse", press, 2_000);
+    const held = rayAt(press, grab.y);
+    const at = { x: press.x + 30, y: press.y };
+    pointer("pointerMove", "mouse", at, 2_016);
+    const under = rayAt(at, grab.y);
+    const carried = placedNow(piece.id);
+    // Held at the height it was grabbed: the grabbed point is under the pointer, and the piece moved.
+    expect({ x: carried.x + held.x - piece.x, z: carried.z + held.z - piece.z }).toEqual({ x: expect.closeTo(under.x, 6), z: expect.closeTo(under.z, 6) });
+    expect(Math.hypot(carried.x - piece.x, carried.z - piece.z)).toBeGreaterThan(0.01);
+    pointer("pointerUp", "mouse", at, 2_100);
+  });
+
   it("is carried the same way by a finger, the lift's raise above it", () => {
     const { piece, press, hold } = setUp(1.7, "projector-screen", 2.2);
     const raise = ghostRaisePx(852);

@@ -124,6 +124,14 @@ interface Hold {
 const FLOOR_HOLD: Hold = { height: 0, shiftX: 0, shiftY: 0 };
 
 const _eye = new Vector3();
+const _look = new Vector3();
+
+/**
+ * How far in front of the eye the held point must stand, as a share of how far
+ * the point grabbed stands, for the hold to use it (holdAt): a point near the
+ * eye's own plane shows far off the screen, and one behind it nowhere.
+ */
+const HELD_POINT_MIN_DEPTH_SHARE = 0.5;
 
 /** No settle onto the grid: where every way onto it would leave the room. */
 const OFF_THE_GRID: readonly [number, number] = [0, 0];
@@ -443,7 +451,16 @@ export function SelectionSystem(): null {
       if (point === null) return FLOOR_HOLD;
       camera.getWorldPosition(_eye);
       const height = holdHeight(point.y, _eye.y);
-      if (height === point.y) return { height, shiftX: 0, shiftY: 0 };
+      const exact: Hold = { height: point.y, shiftX: 0, shiftY: 0 };
+      // A camera at or below the floor (a pan can take it there) has no plane below it to hold a piece on.
+      if (height === point.y || height >= _eye.y) return exact;
+      // Looking up at a tall piece close by, the point below the one grabbed can stand beside the eye or behind it,
+      // where the screen has no place for it: then the piece is held at the height it was grabbed, exactly, as it
+      // was before this bound. Looking level or down, the point below stands further in front than the one grabbed.
+      camera.getWorldDirection(_look);
+      const grabDepth = (point.x - _eye.x) * _look.x + (point.y - _eye.y) * _look.y + (point.z - _eye.z) * _look.z;
+      const heldDepth = grabDepth - (point.y - height) * _look.y;
+      if (!(heldDepth >= HELD_POINT_MIN_DEPTH_SHARE * grabDepth) || !(grabDepth > 0)) return exact;
       _worldPos.set(point.x, height, point.z).project(camera);
       const heldX = cachedRect.left + (_worldPos.x * 0.5 + 0.5) * cachedRect.width;
       const heldY = cachedRect.top + (-_worldPos.y * 0.5 + 0.5) * cachedRect.height;

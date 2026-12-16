@@ -75,6 +75,24 @@ already through a wall when a move begins may move along it or out of it, never 
   plane under the pointer itself, without holding the piece by its own vertical, made it far worse: the press ray
   meets the lower plane far behind the piece, and the same 1.65 m grab ran 62 m, the wrong way, past the camera.
 
+- Behind the eye. Looking level or down (every orbit view: its polar limit keeps the camera above its target), the
+  point below the one grabbed stands further in front of the eye than the point grabbed. Looking up, it can stand
+  beside the eye or behind it: the planner's walk looks up as far as 73 degrees in the Grand Hall (InteriorCamera,
+  `maxPitchUpFor`), and its left button carries pieces. Where the point below would stand less than half as far in
+  front of the eye as the point grabbed, or where the camera is at or below the floor, the piece is held at the
+  height it was grabbed, exactly, as before this bound.
+- The camera moving during a drag (the wheel's zoom, a pan by the keys, a walk's keys, a glide still running, a
+  resize or a turned phone). Every version places the piece from the camera and the pointer at each move of the
+  pointer, so the piece takes the new view at the next move. A piece held at its own height then has its grabbed
+  point under the pointer again; one held by the point below keeps that point's offset from the pointer in screen
+  pixels, as a finger's lift keeps its raise, so after a zoom the grabbed point is off the pointer by what the zoom
+  did to that offset. A camera brought down below the held plane leaves the piece where it is until it is above it
+  again: with the plane at most half the camera's height when the piece was taken up, that takes a fall of half the
+  camera's height, where before this bound a fall to the grab's own height did it. The canvas's place on the page is
+  read at the press, as before, so a resize during a drag reads the pointer against the old place until the next
+  press, and the offset, in pixels, is then off by the resize too. No glide at the edge of the view was found in this
+  tree.
+
 ## What it does not do
 
 - The API is unchanged: what it stores and what it refuses are as they were. No migration.
