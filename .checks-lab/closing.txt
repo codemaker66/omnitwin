@@ -1,0 +1,2 @@
+src/components/editor/__tests__/EventDetailsPanel.closing.test.tsx
+src/components/editor/__tests__/EventDetailsPanel.action-log.test.tsx

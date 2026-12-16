@@ -1,0 +1,102 @@
+{
+ "close-button-closes-at-once": {
+  "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
+  "from": "<button type=\"button\" onClick={requestClose} style={secondaryBtnStyle}>Close</button>",
+  "to": "<button type=\"button\" onClick={onClose} style={secondaryBtnStyle}>Close</button>"
+ },
+ "cross-closes-at-once": {
+  "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
+  "from": "            onClick={requestClose}\n            aria-label=\"Close\"",
+  "to": "            onClick={onClose}\n            aria-label=\"Close\""
+ },
+ "escape-closes-at-once": {
+  "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
+  "from": "useEscapeToClose(requestClose, open && !timelinePreviewActive);",
+  "to": "useEscapeToClose(onClose, open && !timelinePreviewActive);"
+ },
+ "asks-with-nothing-unsaved": {
+  "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
+  "from": "    } else if (!saving && unsaved) {",
+  "to": "    } else if (!saving && state !== null) {"
+ },
+ "contact-without-a-name-not-counted": {
+  "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
+  "from": "\n      || contactWaitsForName(state.dayOfContact));",
+  "to": ");"
+ },
+ "empty-contact-counted-as-work": {
+  "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
+  "from": "[contact.role, contact.phone, contact.email].some((field) => field.trim() !== \"\");",
+  "to": "[contact.role, contact.phone, contact.email].length > 0;"
+ },
+ "close-does-not-wait-for-the-save": {
+  "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
+  "from": "    if (saving && !closeAfterSave) {\n      setCloseAfterSave(true);",
+  "to": "    if (saving && !closeAfterSave) {\n      onClose();"
+ },
+ "second-close-goes-on-waiting": {
+  "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
+  "from": "    if (saving && !closeAfterSave) {",
+  "to": "    if (saving) {"
+ },
+ "refused-save-closes-anyway": {
+  "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
+  "from": "    if (error !== null) return;\n    if (unsaved) setAskingToClose(true);",
+  "to": "    if (unsaved && error === null) setAskingToClose(true);"
+ },
+ "words-typed-meanwhile-closed-over": {
+  "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
+  "from": "    if (unsaved) setAskingToClose(true);\n    else onClose();\n  }, [closeAfterSave",
+  "to": "    onClose();\n  }, [closeAfterSave"
+ },
+ "waiting-is-not-said": {
+  "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
+  "from": "{closeAfterSave ? CLOSES_WHEN_SAVED : \"\"}",
+  "to": "{\"\"}"
+ },
+ "save-and-close-only-saves": {
+  "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
+  "from": "setAskingToClose(false); setCloseAfterSave(true); void handleSave();",
+  "to": "setAskingToClose(false); void handleSave();"
+ },
+ "save-and-close-does-not-save": {
+  "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
+  "from": "setAskingToClose(false); setCloseAfterSave(true); void handleSave();",
+  "to": "setAskingToClose(false); onClose();"
+ },
+ "discard-does-not-close": {
+  "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
+  "from": "onDiscard={() => { setAskingToClose(false); onClose(); }}",
+  "to": "onDiscard={() => { setAskingToClose(false); }}"
+ },
+ "keep-editing-closes": {
+  "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
+  "from": "onKeep={() => { setAskingToClose(false); }}",
+  "to": "onKeep={() => { setAskingToClose(false); onClose(); }}"
+ },
+ "save-offered-when-it-cannot-be": {
+  "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
+  "from": "blockedBy={state !== null && contactHasNoName(state.dayOfContact) ? CONTACT_NEEDS_A_NAME : null}",
+  "to": "blockedBy={null}"
+ },
+ "page-goes-without-a-question": {
+  "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
+  "from": "=> { event.preventDefault(); };\n    window.addEventListener(\"beforeunload\", ask);",
+  "to": "=> { void event; };\n    window.addEventListener(\"beforeunload\", ask);"
+ },
+ "page-asks-with-nothing-unsaved": {
+  "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
+  "from": "    if (!open || !unsaved) return;\n    const ask",
+  "to": "    if (!open) return;\n    const ask"
+ },
+ "escape-on-the-question-discards": {
+  "file": "packages/web/src/components/editor/EventDetailsCloseQuestion.tsx",
+  "from": "useEscapeToClose(onKeep);",
+  "to": "useEscapeToClose(onDiscard);"
+ },
+ "keyboard-not-on-saving": {
+  "file": "packages/web/src/components/editor/EventDetailsCloseQuestion.tsx",
+  "from": "          {blockedBy === null && <button type=\"button\" style={firstStyle} onClick={onSave}>Save and close</button>}\n          <button type=\"button\" style={blockedBy === null ? otherStyle : firstStyle} onClick={onKeep}>Keep editing</button>",
+  "to": "          <button type=\"button\" style={blockedBy === null ? otherStyle : firstStyle} onClick={onKeep}>Keep editing</button>\n          {blockedBy === null && <button type=\"button\" style={firstStyle} onClick={onSave}>Save and close</button>}"
+ }
+}

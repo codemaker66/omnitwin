@@ -59,6 +59,7 @@ import {
   type MemoryStep,
 } from "../../lib/dietary-memory.js";
 import { RememberDietaryNote } from "./RememberDietaryNote.js";
+import { EventDetailsCloseQuestion } from "./EventDetailsCloseQuestion.js";
 import { GOLD, BORDER, CARD_BG, INPUT_BG, TEXT_MUT, TEXT_SEC } from "../../constants/ui-palette.js";
 
 // ---------------------------------------------------------------------------
@@ -91,10 +92,8 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
   // out for a keyboard user was to Tab all the way round to the close button.
   // The trap is gated on `open` so the hook is inert while the sheet is not
   // mounted-and-visible, and its cleanup returns focus to the control that
-  // opened it. Escape is unconditional: this sheet saves explicitly, so
-  // dismissing it never discards a write already in flight.
+  // opened it. Escape closes as Close does (requestClose, below).
   const dialogRef = useFocusTrap<HTMLDivElement>(open);
-  useEscapeToClose(onClose, open);
   const configId = useEditorStore((s) => s.configId);
   const isPublicPreview = useEditorStore((s) => s.isPublicPreview);
   const timelinePreviewActive = useLayoutTimelinePreviewStore((state) => state.mode !== "inactive");
@@ -113,6 +112,10 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
   // its Try again button stay where the focus is while a retry runs.
   const [loadError, setLoadError] = useState<{ readonly configId: string; readonly reason: string } | null>(null);
   const [loadAttempt, setLoadAttempt] = useState(0);
+  // Closing over changes that are not saved asks first (T-881), and a close
+  // asked for while a save is on its way waits for that save's answer.
+  const [askingToClose, setAskingToClose] = useState(false);
+  const [closeAfterSave, setCloseAfterSave] = useState(false);
   const [savedAt, setSavedAt] = useState<Date | null>(null);
   // The blob the server held before the pending edits — set at hydration,
   // advanced after each successful save. It is the action log's inverse
@@ -130,6 +133,9 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
   // metadata is a separate concern, independently versioned.
   useEffect(() => {
     if (!open || configId === null) return;
+    // The sheet starts afresh: no question or waiting close from before.
+    setAskingToClose(false);
+    setCloseAfterSave(false);
     setMemory(MEMORY_OFF);
     if (isPublicPreview) {
       // Public-preview configs aren't reachable via the auth endpoints.
@@ -213,18 +219,55 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
     return () => { guard.cancelled = true; };
   }, [open, configId, isPublicPreview, userId, userRole, loadAttempt]);
 
-  if (!open || timelinePreviewActive) return null;
-
   const allergyNote = state?.dietary?.otherAllergies ?? "";
 
   // Edits not yet saved: the draft, as it would be sent, differs from what
   // the server holds (both keep emptyEventInstructions()'s key order), or the
-  // client changed the "remember" box. A click beside the sheet then leaves
-  // it open; Close, × and Escape still close it on purpose. It used to
-  // discard the edits silently.
+  // client changed the "remember" box, or a day-of contact has something in it
+  // but no name yet, which the draft as sent leaves out. A click beside the
+  // sheet then leaves it open; Close, × and Escape ask first (T-881). Every
+  // one of them used to discard the edits silently.
   const unsaved = state !== null && serverStateRef.current !== null
     && (JSON.stringify(normalizeForSave(state)) !== JSON.stringify(serverStateRef.current)
-      || memoryChoiceChanged(memory, allergyNote));
+      || memoryChoiceChanged(memory, allergyNote)
+      || contactWaitsForName(state.dayOfContact));
+
+  // Close, × and Escape. A save on its way is waited for, so its refusal is
+  // seen; but no request has a time limit, so a second press closes at once
+  // and the save goes on behind it, as any press did before T-881.
+  const requestClose = (): void => {
+    if (saving && !closeAfterSave) {
+      setCloseAfterSave(true);
+    } else if (!saving && unsaved) {
+      setAskingToClose(true);
+    } else {
+      setCloseAfterSave(false);
+      onClose();
+    }
+  };
+  useEscapeToClose(requestClose, open && !timelinePreviewActive);
+
+  // The save that a close was waiting for has its answer. Refused: the sheet
+  // stays, and says why. Landed: it closes, unless more was typed meanwhile,
+  // which is asked about like any other change.
+  useEffect(() => {
+    if (!closeAfterSave || saving) return;
+    setCloseAfterSave(false);
+    if (error !== null) return;
+    if (unsaved) setAskingToClose(true);
+    else onClose();
+  }, [closeAfterSave, saving, error, unsaved, onClose]);
+
+  // A reload or a closed tab would take the typing with it, and nothing keeps
+  // it on this device: the browser asks first.
+  useEffect(() => {
+    if (!open || !unsaved) return;
+    const ask = (event: BeforeUnloadEvent): void => { event.preventDefault(); };
+    window.addEventListener("beforeunload", ask);
+    return () => { window.removeEventListener("beforeunload", ask); };
+  }, [open, unsaved]);
+
+  if (!open || timelinePreviewActive) return null;
 
   // After the layout is saved: remember its allergy note, or remove the
   // remembered one, as the box says. A failure here says what was not done,
@@ -619,7 +662,7 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
           </div>
           <button
             type="button"
-            onClick={onClose}
+            onClick={requestClose}
             aria-label="Close"
             style={{ padding: 6, fontSize: 18, background: "transparent", color: TEXT_SEC, border: "none", cursor: "pointer" }}
           >
@@ -846,12 +889,13 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
 
         <footer style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: 18, borderTop: `1px solid ${BORDER}`, background: "#17171a" }}>
           <div style={{ fontSize: 11, color: TEXT_SEC }}>
-            {unsaved
+            <span role="status">{closeAfterSave ? CLOSES_WHEN_SAVED : ""}</span>
+            {closeAfterSave ? null : unsaved
               ? "Unsaved changes"
               : savedAt !== null ? `Saved at ${savedAt.toLocaleTimeString()}` : "No unsaved changes"}
           </div>
           <div style={{ display: "flex", gap: 8 }}>
-            <button type="button" onClick={onClose} style={secondaryBtnStyle}>Close</button>
+            <button type="button" onClick={requestClose} style={secondaryBtnStyle}>Close</button>
             {!signInRequired && (
               <button
                 type="button"
@@ -869,10 +913,22 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
             )}
           </div>
         </footer>
+
+        {askingToClose && (
+          <EventDetailsCloseQuestion
+            blockedBy={state !== null && contactHasNoName(state.dayOfContact) ? CONTACT_NEEDS_A_NAME : null}
+            onSave={() => { setAskingToClose(false); setCloseAfterSave(true); void handleSave(); }}
+            onDiscard={() => { setAskingToClose(false); onClose(); }}
+            onKeep={() => { setAskingToClose(false); }}
+          />
+        )}
       </div>
     </div>
   );
 }
+
+const CONTACT_NEEDS_A_NAME = "The day-of contact needs a name before this can be saved.";
+const CLOSES_WHEN_SAVED = "Closing once this is saved. Press Close again to close now.";
 
 /** The remembered-note step found the layout's note changed since the sheet opened. */
 const NOTE_CHANGED_SINCE_OPENED = "This layout's allergy note has changed since you opened it. Reopen the details to see it.";
@@ -910,8 +966,21 @@ export function computeSaveBlocked(input: SaveBlockedInput): boolean {
   if (input.loading) return true;
   if (input.configId === null) return true;
   if (input.state === null) return true;
-  if (input.state.dayOfContact !== null && input.state.dayOfContact.name.trim().length === 0) return true;
+  if (contactHasNoName(input.state.dayOfContact)) return true;
   return false;
+}
+
+/** A day-of contact was added and has no name: nothing can be saved until it has one (the API needs it). */
+function contactHasNoName(contact: EventInstructions["dayOfContact"]): boolean {
+  return contact !== null && contact.name.trim().length === 0;
+}
+
+/**
+ * That contact has something else typed in it. normalizeForSave leaves such a
+ * contact out, so nothing but this says there is work here that is not saved.
+ */
+export function contactWaitsForName(contact: EventInstructions["dayOfContact"]): boolean {
+  return contact !== null && contactHasNoName(contact) && [contact.role, contact.phone, contact.email].some((field) => field.trim() !== "");
 }
 
 /**

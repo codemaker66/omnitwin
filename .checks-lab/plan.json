@@ -1,0 +1,94 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "red",
+     "tests": "closing.txt",
+     "workers": 4,
+     "old": {
+      "commit": "0ce5c2c921c8d9b8c66f0bfffdbd529efa0a6168",
+      "paths": [
+       "packages/web/src/components/editor/EventDetailsPanel.tsx"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "near",
+     "tests": "near.txt",
+     "workers": 4
+    },
+    {
+     "name": "eslint",
+     "dir": "packages/web",
+     "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/components/editor/EventDetailsPanel.tsx src/components/editor/EventDetailsCloseQuestion.tsx src/components/editor/__tests__/EventDetailsPanel.closing.test.tsx src/components/editor/__tests__/EventDetailsPanel.action-log.test.tsx"
+    },
+    {
+     "name": "web-typecheck",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/web typecheck"
+    }
+   ]
+  },
+  "2": {
+   "steps": [
+    {
+     "name": "wide",
+     "tests": "wide.txt",
+     "workers": 4
+    }
+   ]
+  },
+  "3": {
+   "faults": {
+    "against": "closing.txt",
+    "workers": 4,
+    "names": [
+     "close-button-closes-at-once",
+     "cross-closes-at-once",
+     "escape-closes-at-once",
+     "asks-with-nothing-unsaved",
+     "contact-without-a-name-not-counted",
+     "empty-contact-counted-as-work",
+     "close-does-not-wait-for-the-save",
+     "second-close-goes-on-waiting",
+     "refused-save-closes-anyway",
+     "words-typed-meanwhile-closed-over",
+     "waiting-is-not-said",
+     "save-and-close-only-saves",
+     "save-and-close-does-not-save",
+     "discard-does-not-close",
+     "keep-editing-closes",
+     "save-offered-when-it-cannot-be",
+     "page-goes-without-a-question",
+     "page-asks-with-nothing-unsaved",
+     "escape-on-the-question-discards",
+     "keyboard-not-on-saving"
+    ]
+   }
+  },
+  "4": {
+   "steps": [
+    {
+     "name": "browser",
+     "run": "bash .checks-lab/install-browser.sh"
+    },
+    {
+     "name": "journeys-after",
+     "run": "bash .checks-lab/with-dev-server.sh after 'QOL_SOFTWARE=1 node .checks-lab/event-details.mjs --base http://127.0.0.1:5199 --device lap-1366 --label after-lap-1366 --out \"$LAB_OUT/event-details\" && QOL_SOFTWARE=1 node .checks-lab/event-details.mjs --base http://127.0.0.1:5199 --device phone --label after-phone --out \"$LAB_OUT/event-details\" && QOL_SOFTWARE=1 node .checks-lab/event-details.mjs --base http://127.0.0.1:5199 --device phone-320 --label after-phone-320 --out \"$LAB_OUT/event-details\"'"
+    },
+    {
+     "name": "journey-before",
+     "old": {
+      "commit": "0ce5c2c921c8d9b8c66f0bfffdbd529efa0a6168",
+      "paths": [
+       "packages/web/src/components/editor/EventDetailsPanel.tsx"
+      ]
+     },
+     "run": "bash .checks-lab/with-dev-server.sh before 'QOL_SOFTWARE=1 node .checks-lab/event-details.mjs --base http://127.0.0.1:5199 --device lap-1366 --label before-lap-1366 --out \"$LAB_OUT/event-details\"'"
+    }
+   ]
+  }
+ }
+}

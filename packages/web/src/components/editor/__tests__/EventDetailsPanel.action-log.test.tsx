@@ -190,12 +190,15 @@ describe("event details keep unsaved edits", () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
-  it("still closes on the Close button with unsaved edits", async () => {
+  // It closed at once, and the edits with it, until T-881. What it asks, and every answer, is in
+  // EventDetailsPanel.closing.test.tsx.
+  it("asks before the Close button closes it over unsaved edits", async () => {
     const onClose = vi.fn();
     render(<EventDetailsPanel open onClose={onClose} />);
     fireEvent.change(await screen.findByDisplayValue("Old text"), { target: { value: "New text" } });
     fireEvent.click(screen.getAllByRole("button", { name: "Close" })[0] ?? document.body);
-    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.getByRole("alertdialog", { name: "Save your changes before closing?" })).toBeTruthy();
   });
 });
 
