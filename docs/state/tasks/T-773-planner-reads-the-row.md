@@ -1,6 +1,6 @@
 # T-773, release 3: the planner reads each room's stored row
 
-- Status: in-progress. The code, its tests and these records are in #544, in review.
+- Status: done. Release 3 merged on 16 December 2026 as 81d8eaaa0 (#544) and is live.
 - Impact: 3. Effort: 2 days for the three releases. Dependencies: T-760; releases 1 and 2 are live.
 - Source: the release lead's ruling on #506, 28 November 2026. The design, its three releases and the record of the
   first two are in T-773's row in [the older task list](../tasks.md). This file is release 3's record, and holds the
@@ -24,6 +24,11 @@ exception and the known limits are in [Room floors](../../engineering/room-floor
   row stood outside the model's west wall and was shown refused. The consequence, accepted with the ruling: editing the
   Grand Hall's outline away from the recorded row makes the planner draw that row as a plain room, with no model,
   because the model is the recorded hall. Production's one Grand Hall holds the recorded row, so nothing changes live.
+- 15 December 2026, the release lead: the arrival curtain's picture stays chosen by the room's slug and venue. It is a
+  picture of the room, not of its floor, and it shows before the row is read; choosing it by the row would mean waiting
+  for the row or swapping the picture as the planner loads, for an edit production does not have. So an edited Grand
+  Hall opens from the hall's picture onto the plain drawn room. If the hall's outline is ever really changed, this is
+  looked at again with T-815.
 
 ## What happened
 
@@ -43,12 +48,18 @@ exception and the known limits are in [Room floors](../../engineering/room-floor
   A's predicate moved there with it. The hall's photographs and relief are now fetched early only for the row that is
   drawn with them; a sixth planted fault, that test by name again, fails the tests. The arrival curtain (#592, #613)
   waits for the hall's surfaces only where the hall is drawn, so a room drawn as stored opens on its own frames.
+- 15 December: the browser run at 1366 by 641 on the final head passed. With the recorded row the planner drew the
+  modelled hall, its views, Walk and its surveyed doors, its click floor was the surveyed one, and a round whose edge
+  stood between the two walls was accepted. With the row's east wall moved in by 1 cm it drew none of those, its click
+  floor was the row, and the same round was refused and marked. The release lead passed the head, and the whole CI run
+  passed, the graphics gate included.
+- 16 December: merged as 81d8eaaa0 (#544) and deployed. A read-only check of the live planner passed: at the Grand
+  Hall it drew the modelled hall with its views and Walk, the hall's survey photographs loaded, and the live row was
+  the recorded outline. The only write was the planner's own draft, answered in the browser. The evidence is in the
+  lane's private notes.
 
 ## Open
 
-- The release lead's check of ruling A, then one browser run at 1366 by 641 on the final head: the recorded hall with
-  its model and controls, and a row edited by 1 cm with none of them, judged on the floor it shows.
-- The GPU gate, the merge, and a read-only check of the live planner.
 - **T-814, not started. Refuse a degenerate floor outline, or plan it as no floor.** Impact 2, effort 1 day. Found in
   the first review (WG6); it was there before, and release 3 lets it reach Trades Hall's named rooms. The API accepts
   any outline of three or more points. The planner finds no floor in an area of 0 and takes a centred bow-tie for a
@@ -62,4 +73,4 @@ exception and the known limits are in [Room floors](../../engineering/room-floor
 - The other rooms' captures and surveyed models follow the slug, not the row, so an edited shaped room would show them
   where its record lies. It needs a number of its own.
 - T-826, the action log refusing one very large Lay out while the layout itself saves, was found in this release's
-  browser evidence and is not caused by it. The December audit (T-798) has it.
+  browser evidence and is not caused by it. The December audit (T-798) has it, and closes it with #620.
