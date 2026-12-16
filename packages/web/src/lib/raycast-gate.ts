@@ -22,6 +22,14 @@ export function raycastDescendants(): void {
  */
 export const SELECTION_PICK_IGNORED = "selectionPickIgnored";
 
+/**
+ * `userData` flag for a group hidden only because a stand-in draws the same
+ * surfaces in its place (SurfaceVisibilityGroup's opaque stand-in). Its meshes
+ * are still what a click meets, so the measuring tools count them as drawn
+ * (lib/measure-pick.ts).
+ */
+export const DRAWN_BY_STAND_IN = "drawnByStandIn";
+
 /** `raycast` as three calls it: a gate may answer false, which three reads. */
 interface GatedRaycastTarget {
   raycast(caster: Raycaster, intersects: Intersection[]): unknown;
