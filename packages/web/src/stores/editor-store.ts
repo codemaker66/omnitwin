@@ -603,14 +603,22 @@ export function currentPieceId(id: string): string {
  * identities made on this page in this session for pieces not yet answered,
  * the only ones whose row in a copy proves a save of this page's landed: an
  * answer or a copy that gives a piece its row's id takes its identity out
- * (piecesAnswered). Scoped to the configuration session.
+ * (piecesAnswered). Scoped to the configuration session. `broughtBack` holds
+ * the identities given in this session to rows brought back under their own
+ * ids (comeBackAsNew): a copy holding one proves nothing, since such a row was
+ * in everyone's copies once, but a piece the person has not changed since a
+ * save sent it is theirs as sent, so a colleague's later change to it stays
+ * (lib/unheard-save ownPiecesIn). Identities restored from this device's copy
+ * are in neither.
  */
-let pieceIdentities: { readonly session: number; readonly ids: Map<string, string>; readonly minted: Set<string> } = {
-  session: -1, ids: new Map(), minted: new Set(),
-};
+let pieceIdentities: {
+  readonly session: number; readonly ids: Map<string, string>; readonly minted: Set<string>; readonly broughtBack: Set<string>;
+} = { session: -1, ids: new Map(), minted: new Set(), broughtBack: new Set() };
 
 function identities(): Map<string, string> {
-  if (pieceIdentities.session !== configurationSession) pieceIdentities = { session: configurationSession, ids: new Map(), minted: new Set() };
+  if (pieceIdentities.session !== configurationSession) {
+    pieceIdentities = { session: configurationSession, ids: new Map(), minted: new Set(), broughtBack: new Set() };
+  }
   return pieceIdentities.ids;
 }
 
@@ -623,7 +631,10 @@ function piecesAnswered(localIds: Iterable<string>): void {
   const ids = identities();
   for (const localId of localIds) {
     const identity = ids.get(localId);
-    if (identity !== undefined) pieceIdentities.minted.delete(identity);
+    if (identity !== undefined) {
+      pieceIdentities.minted.delete(identity);
+      pieceIdentities.broughtBack.delete(identity);
+    }
     ids.delete(localId);
   }
 }
@@ -638,6 +649,7 @@ function identitiesGivenUp(taken: readonly string[]): boolean {
   const going = [...ids].filter(([, identity]) => taken.includes(identity));
   for (const [localId, identity] of going) {
     pieceIdentities.minted.delete(identity);
+    pieceIdentities.broughtBack.delete(identity);
     ids.delete(localId);
   }
   return going.length > 0;
@@ -789,6 +801,7 @@ function comeBackAsNew(healed: ReadonlyMap<string, string>): void {
   for (const [original, copy] of healed) {
     healedCopies.set(original, copy);
     identities().set(copy, original);
+    pieceIdentities.broughtBack.add(original);
   }
 }
 
@@ -2902,7 +2915,8 @@ function takeOwnPieces(revision: number, copy: readonly EditorObject[]): void {
   const s = useEditorStore.getState();
   if (s.configRevision === null || revision <= s.configRevision) return;
   const saves = unheardSaves().heldAt(configurationSession, s.configId, s.configRevision);
-  const own = ownPiecesIn(copy, s, identities(), saves, (identity) => pieceIdentities.minted.has(identity));
+  const own = ownPiecesIn(copy, s, identities(), saves, (identity) => pieceIdentities.minted.has(identity),
+    (identity) => pieceIdentities.broughtBack.has(identity));
   if (!own.changed) return;
   followRenames(own.renames, revision);
   useEditorStore.setState({

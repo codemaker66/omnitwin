@@ -478,6 +478,26 @@ describe("what a person put back after a save stored unheard", () => {
     expectSettled(here, server);
   });
 
+  it("leaves a table put back with Undo where a colleague moved it after the save that stored it again went unanswered", async () => {
+    const server = new StandInServer();
+    const here = await open(server, ["answered", "dropped-after-commit"]);
+    here.takeAway(SECOND);
+    // The taking away is stored and answered at 3 s; at 5 s the person's link drops and they put the table back.
+    await until(startMs, 5_000);
+    expect(server.storedAt(2)).toEqual([]);
+    server.dropRoom(ME.userId);
+    here.state.undo();
+    // That save (8 s) stores the table again under its own id, and its answer is lost; then a colleague moves the table.
+    await until(startMs, 9_000);
+    expect(server.rows.filter((row) => row.id === SECOND).map((row) => Number(row.positionZ))).toEqual([1]);
+    server.colleagueMoves(COLLEAGUE, SECOND, 9);
+    await until(startMs, 12_000);
+    server.restoreRoom(ME.userId);
+    await until(startMs, 45_000);
+    expect(depthsAt(server, 2)).toEqual([9]);
+    expectSettled(here, server);
+  });
+
   for (const colleague of [false, true]) {
     it(`keeps a table moved back to where it stood${colleague ? ", a colleague having saved something else meanwhile" : ""}`, async () => {
       const server = new StandInServer();
@@ -599,6 +619,33 @@ describe("a page put away or reloaded", () => {
       setVisibility("visible");
     }
     expect(server.storedAt(6)).toHaveLength(1);
+    expectSettled(here, server);
+  });
+
+  it("keeps a move made after a save that reaches the store only once the page has reloaded: the identities kept on the device prove nothing", async () => {
+    const server = new StandInServer();
+    // The first save takes two seconds longer to reach the store; the rest go as usual.
+    let first = true;
+    server.slowerBy = () => {
+      const longer = first ? 2_000 : 0;
+      first = false;
+      return longer;
+    };
+    const here = await open(server);
+    const table = here.place(ROUND_TABLE, 6, 5);
+    // That save goes at 3 s and is stored at about 5 s; meanwhile the table is moved and the page reloads, its link down.
+    await until(startMs, 3_500);
+    here.move(table, 1);
+    await until(startMs, 4_000);
+    server.dropRoom(ME.userId);
+    const reopening = here.reopen();
+    await until(startMs, 4_500);
+    await reopening;
+    // The reloaded page sends the moved table at about 7 s, and is refused for the placing stored meanwhile.
+    await until(startMs, 12_000);
+    server.restoreRoom(ME.userId);
+    await until(startMs, 45_000);
+    expect(depthsAt(server, 6)).toEqual([1]);
     expectSettled(here, server);
   });
 

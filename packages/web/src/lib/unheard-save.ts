@@ -220,7 +220,9 @@ function provenSave(proof: readonly string[], saves: readonly UnheardSave[]): Un
  * holds every piece sent and not yet answered (local id to identity), on the
  * document or taken away since; `madeHere` says which identities this page
  * minted for pieces not yet answered, so that the copy holding one proves a
- * save of this page's landed.
+ * save of this page's landed. `broughtBackHere` says which are rows this page
+ * brought back under their own ids: never proof, as such a row was in
+ * everyone's copies once, but read as a piece made here is read alone.
  *
  * Only the confirmed document is read anew: the person's document keeps
  * every piece as they have it, under the id it goes by from now on, so
@@ -233,9 +235,10 @@ function provenSave(proof: readonly string[], saves: readonly UnheardSave[]): Un
  *   document is as that save's answer would have left it: what it sent is
  *   confirmed, what it left out is gone, and a piece it placed that the copy
  *   no longer holds was removed by someone else.
- * - Otherwise each own row is read alone. A piece made here that every one of
- *   the saves sent as the person has it now was last confirmed as sent; any
- *   other row new to the confirmed document joins it as the copy holds it.
+ * - Otherwise each own row is read alone. A piece made here, or brought back
+ *   here, that every one of the saves sent as the person has it now was last
+ *   confirmed as sent, so a colleague's later change to it stays; any other
+ *   row new to the confirmed document joins it as the copy holds it.
  *   A known row the copy holds exactly as one of the saves sent it becomes its
  *   confirmed state, so a change made since stays theirs, a move put back
  *   included.
@@ -252,6 +255,7 @@ export function ownPiecesIn(
   identities: ReadonlyMap<string, string>,
   saves: readonly UnheardSave[],
   madeHere: (identity: string) => boolean,
+  broughtBackHere: (identity: string) => boolean = () => false,
 ): OwnPieces {
   const rows = new Map(copy.map((row) => [row.id, row]));
   const confirmed = new Set(held.baseObjects.map((piece) => piece.id));
@@ -291,7 +295,7 @@ export function ownPiecesIn(
       if (row === undefined || confirmed.has(identity)) return [];
       const mine = now.get(identity);
       const states = sentStates.get(identity) ?? [];
-      const untouchedSince = mine !== undefined && madeHere(identity) && states.length > 0
+      const untouchedSince = mine !== undefined && (madeHere(identity) || broughtBackHere(identity)) && states.length > 0
         && states.every((sent) => sameObjectState(sent, mine));
       return [untouchedSince ? asStored(states[0] ?? row) : row];
     });
