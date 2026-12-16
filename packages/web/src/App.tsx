@@ -7,7 +7,6 @@ import { MarkupPersistence } from "./components/MarkupPersistence.js";
 import { ChairCountDialog } from "./components/ChairCountDialog.js";
 import { CameraReferenceComposer, CameraReferenceHeightSwitch } from "./components/CameraReferenceComposer.js";
 import { PlannerCommandDeck } from "./components/editor/PlannerCommandDeck.js";
-import { PlannerSpatialHud } from "./components/editor/PlannerSpatialHud.js";
 import { VerticalToolbox } from "./components/editor/VerticalToolbox.js";
 import { PlannerScene } from "./components/editor/PlannerScene.js";
 import { GeneratedFurnitureProxyBadge } from "./components/editor/cockpit/FurnitureInspectionDock.js";
@@ -56,12 +55,7 @@ export function App({ compactDesktop = false }: { readonly compactDesktop?: bool
       {/* Vertical icon toolbox — left edge (≥641px) or bottom rail (≤640px) */}
       <MarkupPersistence />
       {!timelinePreviewActive && <VerticalToolbox compactDesktop={compactDesktop} />}
-      {!timelinePreviewActive && !mobileChrome && (
-        <>
-          {!compactDesktop && <PlannerSpatialHud />}
-          <PlannerCommandDeck compact={compactDesktop} />
-        </>
-      )}
+      {!timelinePreviewActive && !mobileChrome && <PlannerCommandDeck compact={compactDesktop} />}
 
       {!timelinePreviewActive && !mobileChrome && !compactDesktop && (
         <div className="planner-section-slider-dock">

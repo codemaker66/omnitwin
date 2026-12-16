@@ -234,7 +234,7 @@ then confirmed "App follows floor, no size".
 
 The proposal composer's staff estimate takes a room's area from its outline
 (`roomFloorAreaM2`), not width times length, which over-states an L. The
-planner's own estimate (the spatial HUD and the Guests lens) still uses its
+planner's own estimate (the Guests lens) still uses its
 floor's bounds, so the two can differ for a shaped room.
 
 ## Known limits
