@@ -874,13 +874,29 @@ function comeBackAsNew(healed: ReadonlyMap<string, string>): void {
  * identity every page takes (lib/unheard-save replacementsOf). The step puts
  * that row where it puts the piece, never a second one beside it.
  */
-function landedOnStandingReplacements(step: HistoryStep<EditorObject>, configId: string | null): HistoryStep<EditorObject> {
-  if (step.healed.size === 0 || configId === null) return step;
+function landedOnStandingReplacements(
+  step: HistoryStep<EditorObject>,
+  before: readonly EditorObject[],
+  configId: string | null,
+): HistoryStep<EditorObject> {
+  if (configId === null) return step;
   const standing = new Set(step.objects.map((object) => object.id));
   const onto = new Map<string, string>();
   for (const [original, copy] of step.healed) {
     const row = replacementsOf(original, configId).find((id) => standing.has(id));
     if (row !== undefined) onto.set(copy, row);
+  }
+  // So too a piece the step returns under its own local id whose identity, or
+  // a replacement of it, stands as a row again: a colleague brought that row
+  // back meanwhile (lib/unheard-save ownPiecesIn reads such an identity for
+  // nothing). Never a second table beside it, nor a save naming it twice.
+  const was = new Set(before.map((object) => object.id));
+  const ids = identities();
+  for (const object of step.objects) {
+    if (was.has(object.id) || !EDITOR_HISTORY_IDS.isLocalId(object.id)) continue;
+    const identity = ids.get(object.id);
+    const row = identity === undefined ? undefined : [identity, ...replacementsOf(identity, configId)].find((id) => standing.has(id));
+    if (row !== undefined) onto.set(object.id, row);
   }
   if (onto.size === 0) return step;
   const rows = new Set(onto.values());
@@ -2253,7 +2269,7 @@ export const useEditorStore = create<EditorStore>()(withSaveFacts((set, get) => 
     const s = get();
     const performed = performUndo(s.history, s.objects, historyIdsFor(s));
     if (performed === null) return;
-    const step = landedOnStandingReplacements(performed, s.configId);
+    const step = landedOnStandingReplacements(performed, s.objects, s.configId);
     if (stepRefusedForHeldNote(s, step.objects, nothingUndoneLine)) return;
     actionEmitter.afterUndo(s.history); // G4: seals the popped gesture + logs history.undo
     interactionEpoch++;
@@ -2270,7 +2286,7 @@ export const useEditorStore = create<EditorStore>()(withSaveFacts((set, get) => 
     const s = get();
     const performed = performRedo(s.history, s.objects, historyIdsFor(s));
     if (performed === null) return;
-    const step = landedOnStandingReplacements(performed, s.configId);
+    const step = landedOnStandingReplacements(performed, s.objects, s.configId);
     if (stepRefusedForHeldNote(s, step.objects, nothingRedoneLine)) return;
     actionEmitter.afterRedo(step.history); // G4: logs history.redo
     interactionEpoch++;

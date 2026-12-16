@@ -451,6 +451,23 @@ describe("a table a colleague keeps, which the person had put back with Undo and
     });
     await expectKept(here, there, server, SECOND);
   });
+
+  it("lands on the colleague's row when the person then puts it back with Undo: one table, named once", async () => {
+    const server = new StandInServer();
+    const { here, there } = await colleagueAway(server);
+    await keptByTheColleague(here, there);
+    await until(startMs, 12_000);
+    expect(here.piecesAt(2).map((piece) => piece.id)).toEqual([SECOND]);
+    here.state.undo();
+    expect(here.piecesAt(2).map((piece) => piece.id)).toEqual([SECOND]);
+    server.restoreRoom(COLLEAGUE);
+    await until(startMs, 45_000);
+    expect(server.storedAt(2).map((stored) => stored.id)).toEqual([SECOND]);
+    expect(server.namedTwice).toEqual([]);
+    expect(mostOnTheSpot).toBe(1);
+    expectSettled(here, server);
+    expectSettled(there, server);
+  });
 });
 
 describe("a table taken away and put back with Undo while a colleague is moving it", () => {

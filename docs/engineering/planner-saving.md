@@ -114,7 +114,8 @@ frozen as it hides). Nothing then guesses which stored piece is whose:
   or the page made it, or an unanswered save sent it. A row brought back and
   taken away again before any save keeps its identity, but a copy holding that
   row holds a colleague's (they kept their version with it): it arrives as
-  theirs, and no save of the person's takes it away.
+  theirs, and no save of the person's takes it away. A later step back that
+  returns the piece lands on that row, never a second one beside it.
 - A copy is always read before anything is sent on its revision, so no piece
   goes by its row's id and by its identity both, and a colleague's change to a
   piece the person has not touched since it was sent stays.
