@@ -28,14 +28,18 @@ structural, electrical, egress or occupancy question with "within", "fits",
 | Count labels | `lib/count-label.ts` (`countLabel`) | One helper for a number before a noun: "1 issue", "1 seat", "1,200 guests". |
 | Lighting rig | `stores/lighting-rig-store.ts` | Starts empty, so no fixture nobody added feeds Costs, Power or Rigging. |
 | Costs | `CostsLensPanel.tsx`, `stores/cost-store.ts` | Clients and visitors see "Ask us for a quote" with the plan's numbers in the drafted question, and no price. Staff keep the example scenario, marked as example rates. |
+| Tape measure (M) | `components/MeasurementTool.tsx`, `lib/measurement.ts` | Shows and speaks the length ("0.90m") and nothing else: no threshold, and the line, its ends and its label look the same at any length (the line in the T tape's dimension colour). It used to turn red under 1.05 m and say "narrower than the 1.05 m an exit route needs", England's figure; escape widths here are the venue's fire risk assessment's. |
 | Egress codes | `lib/egress.ts` (reference only), `types/src/solver/compliance.ts` | England's Approved Document B, the US NFPA 101 and an unverified BS 9999 table are not quoted on any planner surface; the solver's violation text names its own planning setting. No planner surface imports `lib/egress.ts`. |
 
 ## Guards
 
 - `src/__tests__/public-claim-guard.test.ts`, "banned safety verdicts on planner
   surfaces": scans the planner's components and the libraries that write their
-  words for a verdict word near a safety subject, a Pass/Within/Fits chip, or a
-  foreign code citation, and fails if any planner surface imports `lib/egress.ts`.
+  words for a verdict word near a safety subject, a Pass/Within/Fits chip, a
+  foreign code citation, or a width said to meet or fall short of what an exit or
+  escape route needs ("meets fire exit clearance", "an exit route needs"), and
+  fails if any planner surface imports `lib/egress.ts`. The tape and its library
+  are among the files it reads, and a case fails if either leaves its roots.
 - `components/editor/cockpit/__tests__/banned-verdicts.test.tsx`: renders the
   Rigging, Power, Lighting, Evidence, Guests, Costs, Flow and AV lenses and the
   layout summary for a visitor, a client and staff, on an empty floor, under and
@@ -55,3 +59,7 @@ structural, electrical, egress or occupancy question with "within", "fits",
 - Outside the planner: the Event Architect page shows "Pass" statuses and a
   bottleneck percentage, and the Trades Hall visual page shows a bottleneck
   score.
+- The shared layout solver (`types/src/solver/`, called by neither the web nor
+  the API) still keeps furniture 1.05 m from a fire exit by default and words a
+  breach "below minimum clearance 1.05m", unlike its other two checks, which
+  name their planning setting.
