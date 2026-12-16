@@ -76,6 +76,15 @@ describe("event details save actions", () => {
     expect(secondInverse.instructions.specialInstructions).toBe("New text");
   });
 
+  it("cuts the instructions at their length on a whole character, so the saved and logged text holds no half emoji", async () => {
+    const textarea = await openPanelAndAwaitHydration();
+    fireEvent.change(textarea, { target: { value: `${"a".repeat(3999)}\u{1F95C} at table 5` } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => { expect(loggedIntents()).toEqual(["event.details.update"]); });
+    const payload = useActionLogStore.getState().entries[0]?.payload as { instructions: { specialInstructions: string } };
+    expect(payload.instructions.specialInstructions).toBe("a".repeat(3999));
+  });
+
   it("a save that changes nothing writes nothing and stays out of the log", async () => {
     // The PATCH replaces the whole instructions blob, and the sheet read it
     // only when it opened. An untouched sheet saved after a colleague's save
