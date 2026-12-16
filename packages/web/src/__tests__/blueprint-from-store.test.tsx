@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { CANONICAL_ASSETS } from "@omnitwin/types";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { BlueprintPage } from "../pages/BlueprintPage.js";
@@ -8,6 +8,8 @@ import { useCockpitStore } from "../stores/cockpit-store.js";
 import { usePlacementNoticeStore } from "../stores/placement-notice-store.js";
 import { GuestsLensPanel } from "../components/editor/cockpit/GuestsLensPanel.js";
 import { MAX_GUEST_FLOW_AGENTS } from "../lib/guest-flow-layout-input.js";
+import { useSelectionStore } from "../stores/selection-store.js";
+import { ObjectNotePanel } from "../components/editor/ObjectNotePanel.js";
 
 // ---------------------------------------------------------------------------
 // BlueprintFromStore — the 2D paper view of the live editor store.
@@ -359,4 +361,39 @@ describe("the 2D view gives no verdict on the exits", () => {
       expect(bar).toContain("Ask the venue's events team when you send your enquiry.");
     },
   );
+});
+
+// ---------------------------------------------------------------------------
+// The note and dressing panel follows the shared selection first. A table
+// picked in 2D is that selection too, so a note typed for it lands on it,
+// even when another table was still selected from the 3D view.
+// ---------------------------------------------------------------------------
+describe("a note typed in 2D goes to the table picked in 2D", () => {
+  afterEach(() => { useSelectionStore.getState().clearSelection(); });
+
+  it("after the 3D view left a table selected, picking another table writes the note to the one picked", () => {
+    const first: EditorObject = { ...object("table-a", "round-table-6ft", null), notes: "A: VIP" };
+    const second: EditorObject = { ...object("table-b", "poseur-table", null), positionX: 3 };
+    useEditorStore.getState().replaceObjectsFromScene([first, second]);
+    // Selected in 3D: the shared selection, which the bridge copies to the editor.
+    act(() => {
+      useSelectionStore.getState().select("table-a");
+      useEditorStore.getState().selectObject("table-a");
+    });
+    render(<><BlueprintPage source="editor-store" /><ObjectNotePanel viewMode="2d" /></>);
+
+    const row = screen.getAllByRole("listitem").find((item) => item.textContent?.startsWith("Poseur table") === true);
+    if (row === undefined) throw new Error("expected the second table's layer row");
+    fireEvent.click(row);
+
+    const panel = screen.getByRole("region", { name: "Dressing and note for the hallkeeper" });
+    const note = within(panel).getByRole("textbox", { name: "Note for the hallkeeper" });
+    expect((note as HTMLTextAreaElement).value).toBe("");
+    fireEvent.change(note, { target: { value: "B: cake" } });
+    fireEvent.blur(note);
+
+    const notesOf = (id: string): string | undefined => useEditorStore.getState().objects.find((o) => o.id === id)?.notes;
+    expect(notesOf("table-a")).toBe("A: VIP");
+    expect(notesOf("table-b")).toBe("B: cake");
+  });
 });

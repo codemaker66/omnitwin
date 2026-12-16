@@ -46,6 +46,7 @@ import {
 } from "../lib/blueprint/adapt.js";
 import { canRedo, canUndo } from "../lib/editor-history.js";
 import { useEditorStore } from "../stores/editor-store.js";
+import { useSelectionStore } from "../stores/selection-store.js";
 import { copyForEditorSaveStatus, deriveEditorSaveStatus } from "../lib/editor-save-status.js";
 import { refusedOverHeldNote } from "../lib/guest-plan-notes.js";
 import { ActivityIndicator } from "../components/shared/Activity.js";
@@ -769,9 +770,12 @@ function BlueprintFromStore(): ReactElement {
 
   const metrics = useMemo(() => computeStatusMetrics(scene), [scene]);
 
+  // The shared selection too: the note and dressing panel follows it before
+  // the editor's, so a 3D selection left in it would take a note typed here.
   const handleSelect = (id: string | null): void => {
     const s = useEditorStore.getState();
-    if (id === null) s.deselectObject(); else s.selectObject(id);
+    const selection = useSelectionStore.getState();
+    if (id === null) { selection.clearSelection(); s.deselectObject(); } else { selection.select(id); s.selectObject(id); }
   };
 
   // Dispatch drag-to-move to the editor store so the 3D view reflects
