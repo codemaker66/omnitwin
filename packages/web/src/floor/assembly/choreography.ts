@@ -29,6 +29,9 @@ export interface PieceDescription {
   readonly height: number;
   /** Half its larger plan dimension, metres. */
   readonly radius: number;
+  /** Half its width and half its depth as drawn, metres: its plan before it is turned. */
+  readonly halfWidth: number;
+  readonly halfDepth: number;
 }
 
 /** Describes a placed item, or returns null for rows that are not drawn furniture. */
@@ -46,6 +49,9 @@ export interface AssemblyPiece {
   readonly scale: number;
   readonly height: number;
   readonly radius: number;
+  /** Half its width and half its depth as drawn, metres: its plan before it is turned. */
+  readonly halfWidth: number;
+  readonly halfDepth: number;
   /** A chair's table (same group), or null. */
   readonly tableId: string | null;
   /** A chair's place round its table, 0-based by angle; -1 for other pieces. */
@@ -127,6 +133,8 @@ export function diffLayouts(from: readonly PlacedItem[], to: readonly PlacedItem
       scale: normalizeFurnitureScale(item.scale),
       height: description.height,
       radius: description.radius,
+      halfWidth: description.halfWidth,
+      halfDepth: description.halfDepth,
       tableId: seat?.tableId ?? null,
       seat: seat?.seat ?? -1,
       seats: seat?.seats ?? (description.role === "table" ? (chairsByTable.get(item.id)?.length ?? 0) : 0),

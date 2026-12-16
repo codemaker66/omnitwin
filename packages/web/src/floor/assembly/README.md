@@ -105,12 +105,17 @@ plays it also if we want to see it again." (`flag.ts`, remembered per device in
 - A round tips toward the camera from wherever it is, so its top shows even
   when it comes through a window far from its place.
 - A piece is held no wider than its window's opening while it is in it. One
-  that this limit would keep short of its own size where it stands (set beside
-  the window wall, along from the opening, or too large for the opening it
-  stands before) is out of its opening once its middle has come out from the
-  wall by its own reach, or it has been let go above its place, and grows to
-  its size from there, so every show comes to rest. Every other piece keeps to
-  the limit wherever it flies, as it always has.
+  that this limit would keep from ever coming to rest where it stands (short
+  of its own size there by `REST.scale` or more: set beside the window wall,
+  along from the opening, or too large for the opening it stands before) is
+  out of its opening once its middle has come out from the wall by its own
+  reach, or it has been let go above its place, and grows to its size from
+  there, so every show comes to rest. As it comes down onto its place it is
+  drawn clear of the wall's face, never into the plaster. Every other piece,
+  a piece the limit leaves within `REST.scale` of its size included, keeps to
+  the limit wherever it flies, as it always has; and the plan's own trial
+  flights keep to it throughout, so every choice of window and start is the
+  one it always made.
 
 ## Skip, cancel, reduced motion
 
@@ -200,8 +205,12 @@ on a device that asks for reduced motion), gone at rest.
   - no piece through the glass or wider than its reveal;
   - every piece of the catalogue, set against every wall of the hall at four
     turns, comes to rest within its clip (`accio-every-piece.test.ts`, with a
-    6 ft trestle against the window wall between two windows); a piece that
-    stands clear of the limit keeps to it all the way, as before;
+    6 ft trestle against the window wall between two windows, and a room
+    divider that only being let go lets out of the limit), and one let out of
+    it comes down without going into the window wall (how far every piece goes
+    into any wall is reported); a piece that stands clear of the limit, or
+    that the limit leaves within `REST.scale` of its size, keeps to it all the
+    way, as before;
   - no piece through another, in the air or into one already down (240 Hz,
     real poses, two seeds);
   - rounds show the camera their tops;

@@ -37,7 +37,13 @@ export const describePiece: DescribePiece = (item) => {
   let role: AssemblyPiece["role"] = "piece";
   if (catalogue.category === "table") role = "table";
   else if (catalogue.category === "chair") role = "chair";
-  return { role, height: catalogue.height * scale, radius: (Math.max(catalogue.width, catalogue.depth) * scale) / 2 };
+  return {
+    role,
+    height: catalogue.height * scale,
+    radius: (Math.max(catalogue.width, catalogue.depth) * scale) / 2,
+    halfWidth: (catalogue.width * scale) / 2,
+    halfDepth: (catalogue.depth * scale) / 2,
+  };
 };
 
 /** Every drawn piece of a layout, arriving into the empty room. */

@@ -18,6 +18,7 @@
 // beat below; the damping ratio is ζ = damping / (2·sqrt(stiffness)).
 // ---------------------------------------------------------------------------
 
+import { Matrix4, Vector3 } from "three";
 import type { SpringConfig } from "../../lib/springs.js";
 import { SPRING_PRESETS } from "../../lib/springs.js";
 import {
@@ -38,10 +39,11 @@ import {
   type DirectionModel,
   type DirectionPlan,
   type PieceMotion,
+  type PiecePose,
   type RevealLight,
   type Vec3,
 } from "./engine.js";
-import { tiltToward } from "./pose-matrix.js";
+import { composePieceMatrix, tiltToward } from "./pose-matrix.js";
 
 /** A spring of natural frequency ω (rad/s) and damping ratio ζ, unit mass. */
 export function springOf(omega: number, zeta: number): SpringConfig {
@@ -224,9 +226,10 @@ export interface AccioFlight {
   /** Half its larger plan dimension, metres, for the reveal's growth limit. */
   readonly reach: number;
   /**
-   * Whether the reveal's growth limit would keep it short of its own size where it stands: set beside the window
-   * wall, along from the opening, or too large for the opening it stands before. Such a piece is held to the limit
-   * only while it is in its window's opening.
+   * Whether the reveal's growth limit would keep it from ever coming to rest where it stands: short of its own size
+   * there by REST.scale or more (set beside the window wall, along from the opening, or too large for the opening it
+   * stands before). Such a piece is held to the limit only while it is in its window's opening. One the limit leaves
+   * within REST.scale of its size at its place came to rest before, and flies exactly as it did.
    */
   readonly limitedAtItsPlace: boolean;
   /** The route's turn in front of the window: it leaves the reveal square to the wall. */
@@ -263,6 +266,29 @@ function revealLimit(window: AccioWindow, reach: number, x: number, z: number): 
   return clamp(room / Math.max(0.01, reach), ACCIO_BIRTH_SIZE, 1);
 }
 
+const drawnPiece = new Matrix4();
+const cornerOf = new Vector3();
+
+/**
+ * How far behind the window wall's face (z = faceZ, the room in front) the piece as drawn in this pose reaches: the
+ * deepest of its plan's corners at its foot and its top, turned, tipped, grown and squashed as drawn. 0 when it is
+ * clear of the wall.
+ */
+function behindTheFace(piece: AssemblyPiece, pose: PiecePose, faceZ: number): number {
+  // Its half width and depth are as drawn (its scale in them), so the pose is composed at a scale of 1.
+  composePieceMatrix(pose, 1, drawnPiece);
+  let deepest = 0;
+  for (const across of [-piece.halfWidth, piece.halfWidth]) {
+    for (const along of [-piece.halfDepth, piece.halfDepth]) {
+      for (const up of [0, piece.height]) {
+        cornerOf.set(across, up, along).applyMatrix4(drawnPiece);
+        deepest = Math.max(deepest, faceZ - cornerOf.z);
+      }
+    }
+  }
+  return deepest;
+}
+
 /** The largest growth the reveal allows at (x, z): a round squeezes through a narrow sash. */
 export function accioGrowthLimit(flight: AccioFlight, x: number, z: number): number {
   return revealLimit(flight.window, flight.reach, x, z);
@@ -287,6 +313,12 @@ export function accioModel(options: AccioOptions = {}): AccioModel {
   /** Each table's place, for its chairs' approach. */
   const tablePlaces = new Map<string, { readonly x: number; readonly z: number }>();
   const flights = new Map<string, AccioFlight>();
+  /**
+   * While the plan flies each piece alone through each window it might take, every piece keeps to the reveal's limit
+   * as it always has: the plan then makes every choice of window and start it always made, and only the show itself
+   * lets a piece out of the limit (step, below).
+   */
+  let planning = false;
 
   const flightFor = (piece: AssemblyPiece, seed: number): AccioFlight => {
     const window = sources.get(piece.id) ?? nearestWindows(windows, piece.x, isRound(piece), piece.radius)[0];
@@ -329,7 +361,8 @@ export function accioModel(options: AccioOptions = {}): AccioModel {
       approachZ: seated ? piece.z + (outZ / out) * SEAT_APPROACH : piece.z,
       cruise,
       reach,
-      limitedAtItsPlace: revealLimit(window, reach, piece.x, piece.z) < 1,
+      // As engine.rests reads a growth at rest: within REST.scale of full size, or never.
+      limitedAtItsPlace: 1 - revealLimit(window, reach, piece.x, piece.z) >= REST.scale,
       acrossX: -viewZ / view,
       acrossZ: viewX / view,
       swing: pieceRandom(seed, piece.id, 7) < 0.5 ? -1 : 1,
@@ -355,7 +388,12 @@ export function accioModel(options: AccioOptions = {}): AccioModel {
     flight: (id) => flights.get(id) ?? null,
     plan(base, pieces) {
       for (const piece of pieces) if (piece.role === "table") tablePlaces.set(piece.id, { x: piece.x, z: piece.z });
-      return planAccio(base, pieces, windows, sources, model);
+      planning = true;
+      try {
+        return planAccio(base, pieces, windows, sources, model);
+      } finally {
+        planning = false;
+      }
     },
     init(motion, graph) {
       const { piece } = motion;
@@ -417,8 +455,10 @@ export function accioModel(options: AccioOptions = {}): AccioModel {
       // The reveal's limit is for a piece in its window's opening. A piece that stands clear of it keeps to it
       // wherever it flies, as it always has. One that the limit would keep short of its own size where it stands is
       // out of its opening once its middle has come out from the wall by its own reach, or it has been let go above
-      // its place: from there it grows to its size, so it comes to rest and the show ends.
-      if (flight.limitedAtItsPlace && !motion.cleared && (motion.phase === 1 || z >= flight.window.faceZ + flight.reach)) {
+      // its place: from there it grows to its size, so it comes to rest and the show ends. (The plan's own flights
+      // keep to the limit throughout: see `planning`.)
+      if (!planning && flight.limitedAtItsPlace && !motion.cleared
+        && (motion.phase === 1 || z >= flight.window.faceZ + flight.reach)) {
         motion.cleared = true;
       }
       const limit = motion.cleared ? 1 : accioGrowthLimit(flight, x, z);
@@ -476,6 +516,10 @@ export function accioModel(options: AccioOptions = {}): AccioModel {
       const above = Math.max(0, motion.py - piece.y);
       out.shadow = clamp(1 - above / 1.1, 0, 1) ** 2 * clamp(motion.grow.value, 0, 1);
       out.shadowSpread = 1 + above * 0.5;
+      // Out of its opening at its own size, a piece that stands by the window wall comes down onto its place in
+      // front of the wall: as it swings, tips and turns it is drawn clear of the wall's face, never into the plaster.
+      // At its place it stands clear already, so this is nothing there.
+      if (motion.cleared && flight !== undefined) out.z += behindTheFace(piece, out, flight.window.faceZ);
     },
     settled(motion) {
       const { piece } = motion;

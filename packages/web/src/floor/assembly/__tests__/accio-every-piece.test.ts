@@ -1,13 +1,15 @@
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { Matrix4 } from "three";
+import { Matrix4, Vector3 } from "three";
 import type { PlacedItem } from "../../../lib/placement.js";
 import { computeRotatedFootprint, snapToWallEdge } from "../../../lib/placement.js";
 import { CATALOGUE_ITEMS, getCatalogueItemBySlug, type CatalogueItem } from "../../../lib/catalogue.js";
 import { computeChairPositions } from "../../../lib/table-group.js";
 import { DEFAULT_PLANNER_ROUND_TABLE_SLUG, UNASKED_PLANNER_CHAIR_SLUG } from "../../../lib/furniture-defaults.js";
 import { HALL_OPENINGS, HALL_WALLS, wallPoint, type HallWall } from "../../../components/grand-hall/hall-spec.js";
-import { ASSEMBLY_TICK_RATE, createAssemblyPlayback, emptyPose } from "../engine.js";
-import { accioGrowthLimit, accioModel, type AccioModel } from "../accio.js";
+import { ASSEMBLY_TICK_RATE, REST, createAssemblyPlayback, emptyPose, type PiecePose } from "../engine.js";
+import { ACCIO_REVEAL_MARGIN, accioGrowthLimit, accioModel, accioWindows, type AccioModel } from "../accio.js";
 import type { AssemblyPiece } from "../choreography.js";
 import { assemblyPieces, assemblySeed, createAssemblyShow, describePiece } from "../show.js";
 import { composePieceMatrix, savedPieceMatrix } from "../pose-matrix.js";
@@ -22,7 +24,11 @@ import { grandHallDinner180 } from "../fixture.js";
 // Skip twice or Escape. Every piece of the catalogue is tried here, set against
 // every wall of the hall (at each end, before each opening and between them)
 // at four turns, as wall snapping sets it; each show must come to rest within
-// its clip, every piece exactly where it was placed.
+// its clip, every piece exactly where it was placed. A piece the limit held
+// short where it stands is let out of it, and comes down onto its place in
+// front of the wall, never into the plaster; how far any piece goes into a
+// wall is measured and reported for each piece. A piece the limit left within
+// REST.scale of its size at its place came to rest before, and flies as it did.
 // ---------------------------------------------------------------------------
 
 const SEED = assemblySeed(null);
@@ -53,6 +59,41 @@ function heldWhereTheyStand(pieces: readonly AssemblyPiece[], model: AccioModel)
   }).map((piece) => piece.id);
 }
 
+const cornerOf = new Vector3();
+const drawnPiece = new Matrix4();
+
+/**
+ * How far the piece as drawn in this pose goes into the hall's walls beside their openings, metres: into the window
+ * wall, and the deepest into any other. Its plan's corners at its foot and its top are read, turned, tipped, grown and
+ * squashed as drawn; a corner within an opening (between its sill and its head) is in the opening, not the wall.
+ */
+function intoTheWalls(piece: AssemblyPiece, pose: PiecePose): { readonly window: number; readonly others: number } {
+  // Its half width and depth are as drawn (its scale in them), so the pose is composed at a scale of 1.
+  composePieceMatrix(pose, 1, drawnPiece);
+  let window = 0;
+  let others = 0;
+  for (const across of [-piece.halfWidth, piece.halfWidth]) {
+    for (const along of [-piece.halfDepth, piece.halfDepth]) {
+      for (const up of [0, piece.height]) {
+        cornerOf.set(across, up, along).applyMatrix4(drawnPiece);
+        for (const wall of HALL_WALLS) {
+          const fromX = cornerOf.x - wall.origin[0];
+          const fromZ = cornerOf.z - wall.origin[2];
+          const depth = -(fromX * wall.normal[0] + fromZ * wall.normal[2]);
+          if (depth <= 0) continue;
+          const u = fromX * wall.tangent[0] + fromZ * wall.tangent[2];
+          const inOpening = HALL_OPENINGS.some((opening) => opening.wall === wall.id && Math.abs(u - opening.centre) < opening.width / 2
+            && cornerOf.y >= opening.sill - 1e-6 && cornerOf.y <= opening.head + (opening.kind === "arched-window" ? opening.width / 2 : 0));
+          if (inOpening) continue;
+          if (wall.id === "window") window = Math.max(window, depth);
+          else others = Math.max(others, depth);
+        }
+      }
+    }
+  }
+  return { window, others };
+}
+
 /** The catalogue's drawn pieces, one of each size and kind: two of one size and kind fly the same way. */
 const SHAPES: readonly { readonly names: string; readonly item: CatalogueItem }[] = (() => {
   const byShape = new Map<string, { names: string[]; item: CatalogueItem }>();
@@ -79,6 +120,75 @@ describe("the Grand Assembly with any piece set against any wall", () => {
     expect(show.done()).toBe(true);
     expect(show.playback.settledAt() ?? Number.POSITIVE_INFINITY).toBeLessThanOrEqual(show.playback.clipSeconds - 0.15);
     expect(show.frame()).toBeNull();
+  });
+
+  it("lets a piece out of the limit once it is let go, though it never comes out from the wall by its own reach", () => {
+    // A 4.2 m room divider along the window wall between two windows: its route turns back to its place before its
+    // middle is ever its reach (2.1 m) from the wall, so only being let go above its place lets it grow.
+    const divider = getCatalogueItemBySlug("room-divider");
+    if (divider === undefined) throw new Error("room-divider is missing from the catalogue");
+    const at = snapToWallEdge(2.5, -4.6, divider, 0);
+    const model = accioModel();
+    const run = createAssemblyPlayback(assemblyPieces([placed(divider, at.x, at.z, 0)]), model, SEED);
+    const flight = model.flight("piece");
+    if (flight === null) throw new Error("the divider has no flight");
+    expect(flight.limitedAtItsPlace).toBe(true);
+    const pose = emptyPose();
+    let furthest = Number.NEGATIVE_INFINITY;
+    for (let tick = 1; tick <= run.clipSeconds * ASSEMBLY_TICK_RATE && !run.done(); tick += 1) {
+      run.advanceTo(tick / ASSEMBLY_TICK_RATE);
+      if (run.pose("piece", pose) && pose.visible && !run.isDone("piece")) furthest = Math.max(furthest, pose.z - flight.window.faceZ);
+    }
+    expect(furthest).toBeGreaterThan(0);
+    expect(furthest).toBeLessThan(flight.reach);
+    expect(run.done()).toBe(true);
+  });
+
+  it("flies a piece the limit left within REST.scale of its size at its place exactly as before: it came to rest then", () => {
+    // A 6 ft trestle flush against the window wall before an arched window, its middle as far along from the
+    // window's middle as leaves the limit at its place 1 - REST.scale / 2 of its size: the show ended before, the
+    // trestle dipping a little as its swing carried it along the wall. It must fly as it did.
+    const trestle = getCatalogueItemBySlug("trestle-6ft-white");
+    if (trestle === undefined) throw new Error("trestle-6ft-white is missing from the catalogue");
+    const reach = Math.max(trestle.width, trestle.depth) / 2;
+    const over: string[] = [];
+    let dips = 0;
+    let shows = 0;
+    for (const window of accioWindows().filter((candidate) => candidate.arched)) {
+      const along = window.width / 2 - ACCIO_REVEAL_MARGIN - reach * (1 - REST.scale / 2);
+      for (const side of [-1, 1]) {
+        for (const seed of [SEED, 7]) {
+          // Flush against the wall, as wall snapping sets it (its long side along the wall).
+          const at = { x: window.x + side * along, z: window.faceZ + trestle.depth / 2 };
+          const model = accioModel();
+          const run = createAssemblyPlayback(assemblyPieces([placed(trestle, at.x, at.z, 0)]), model, seed);
+          const flight = model.flight("piece");
+          if (flight === null) throw new Error("the trestle has no flight");
+          shows += 1;
+          const atItsPlace = accioGrowthLimit(flight, at.x, at.z);
+          expect(flight.window.id).toBe(window.id);
+          expect(atItsPlace).toBeGreaterThan(1 - REST.scale);
+          expect(atItsPlace).toBeLessThan(1);
+          expect(flight.limitedAtItsPlace).toBe(false);
+          const pose = emptyPose();
+          let highest = Number.NEGATIVE_INFINITY;
+          for (let tick = 1; tick <= run.clipSeconds * ASSEMBLY_TICK_RATE && !run.done(); tick += 1) {
+            run.advanceTo(tick / ASSEMBLY_TICK_RATE);
+            if (run.isDone("piece") || !run.pose("piece", pose) || !pose.visible) continue;
+            highest = Math.max(highest, pose.y);
+            const limit = accioGrowthLimit(flight, pose.x, pose.z);
+            // Coming down onto its place, beside the opening.
+            if (pose.y < highest - 0.05 && limit < 0.99) dips += 1;
+            if (pose.grow > limit + 1e-12) over.push(`${window.id} ${String(side)} seed ${String(seed)} at ${(tick / ASSEMBLY_TICK_RATE).toFixed(3)} s`);
+          }
+          expect(run.done(), `${window.id} ${String(side)} seed ${String(seed)}`).toBe(true);
+        }
+      }
+    }
+    expect(shows).toBe(12);
+    // Coming down, it does pass along the wall where the limit holds it a little short, as it always did.
+    expect(dips).toBeGreaterThan(0);
+    expect(over).toEqual([]);
   });
 
   it("keeps a piece that stands clear of the reveal's limit to it wherever it flies, as the show always has", () => {
@@ -124,12 +234,14 @@ describe("the Grand Assembly with any piece set against any wall", () => {
     expect(heldWhereTheyStand(run.pieces, model)).toEqual([]);
   });
 
-  it.each(SHAPES)("comes to rest within its clip with $names set against every wall at four turns", ({ item }) => {
+  it.each(SHAPES)("comes to rest within its clip with $names set against every wall at four turns", ({ names, item }) => {
     const unfinished: string[] = [];
     const drawn = new Matrix4();
     const saved = new Matrix4();
     const pose = emptyPose();
+    const depths = { landingLimited: 0, flightLimited: 0, flightOthers: 0, otherWalls: 0, worst: "" };
     let shows = 0;
+    let limitedPlaces = 0;
     for (const wall of HALL_WALLS) {
       const acrossZ = Math.abs(wall.normal[2]) > 0.5;
       for (const turn of TURNS) {
@@ -137,19 +249,41 @@ describe("the Grand Assembly with any piece set against any wall", () => {
         for (const u of spotsAlong(wall, acrossZ ? halfW : halfD)) {
           // Flush against the wall, as wall snapping sets it.
           const [x, , z] = wallPoint(wall, u, 0, acrossZ ? halfD : halfW);
-          const show = createAssemblyShow([placed(item, x, z, turn)], { seed: SEED });
-          show.advanceTo(show.playback.clipSeconds);
+          const model = accioModel();
+          const run = createAssemblyPlayback(assemblyPieces([placed(item, x, z, turn)]), model, SEED);
+          const piece = run.pieces[0];
+          const flight = piece === undefined ? null : model.flight(piece.id);
           shows += 1;
           const where = `${item.slug} against the ${wall.id} wall ${u.toFixed(2)} m along, turned ${String(Math.round((turn * 180) / Math.PI))} degrees`;
-          if (!show.done()) {
-            unfinished.push(`${where}: still under way at ${String(show.playback.clipSeconds)} s (${show.playback.live().join(", ") || "camera or lights"})`);
-            continue;
-          }
-          const piece = show.pieces[0];
-          if (piece === undefined || !show.playback.pose(piece.id, pose)) {
+          if (piece === undefined || flight === null) {
             unfinished.push(`${where}: no piece`);
             continue;
           }
+          if (flight.limitedAtItsPlace) limitedPlaces += 1;
+          // How far into a wall, beside its openings, the piece as drawn goes: through the whole show, and for a piece
+          // let out of the limit, once it is coming down onto its place.
+          let highest = Number.NEGATIVE_INFINITY;
+          for (let tick = 2; tick <= run.clipSeconds * ASSEMBLY_TICK_RATE && !run.done(); tick += 2) {
+            run.advanceTo(tick / ASSEMBLY_TICK_RATE);
+            if (run.isDone(piece.id) || !run.pose(piece.id, pose) || !pose.visible) continue;
+            highest = Math.max(highest, pose.y);
+            const depth = intoTheWalls(piece, pose);
+            if (flight.limitedAtItsPlace) {
+              depths.flightLimited = Math.max(depths.flightLimited, depth.window);
+              if (pose.y < highest - 0.05 && depth.window > depths.landingLimited) {
+                depths.landingLimited = depth.window;
+                depths.worst = `${where}, at ${(tick / ASSEMBLY_TICK_RATE).toFixed(3)} s`;
+              }
+            } else {
+              depths.flightOthers = Math.max(depths.flightOthers, depth.window);
+            }
+            depths.otherWalls = Math.max(depths.otherWalls, depth.others);
+          }
+          if (!run.done()) {
+            unfinished.push(`${where}: still under way at ${String(run.clipSeconds)} s (${run.live().join(", ") || "camera or lights"})`);
+            continue;
+          }
+          run.pose(piece.id, pose);
           composePieceMatrix(pose, piece.scale, drawn);
           savedPieceMatrix(piece.x, piece.y, piece.z, piece.rotationY, piece.scale, saved);
           if (drawn.elements.some((value, index) => Math.abs(value - (saved.elements[index] ?? Number.NaN)) > 1e-6)) {
@@ -158,7 +292,18 @@ describe("the Grand Assembly with any piece set against any wall", () => {
         }
       }
     }
+    const metres = (value: number): string => `${(value * 1000).toFixed(1)} mm`;
+    console.log(`wall depths for ${names}: ${String(shows)} shows, ${String(limitedPlaces)} where the limit held it before;`
+      + ` into the window wall coming down ${metres(depths.landingLimited)} (${depths.worst || "none"}), through the show`
+      + ` ${metres(depths.flightLimited)}; every other piece ${metres(depths.flightOthers)}; the other walls ${metres(depths.otherWalls)}`);
+    const record = process.env["ASSEMBLY_WALL_DEPTHS"];
+    if (record !== undefined) {
+      mkdirSync(record, { recursive: true });
+      writeFileSync(join(record, `${item.slug}.json`), `${JSON.stringify({ names, shows, limitedPlaces, ...depths }, null, 2)}\n`);
+    }
     expect(shows).toBeGreaterThan(40);
     expect(unfinished).toEqual([]);
+    // A piece let out of the limit comes down onto its place in front of the window wall, never into its plaster.
+    expect(depths.landingLimited, depths.worst).toBeLessThanOrEqual(0.001);
   });
 });
