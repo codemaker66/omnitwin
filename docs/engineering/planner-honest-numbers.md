@@ -20,7 +20,7 @@ structural, electrical, egress or occupancy question with "within", "fits",
 | Published figures | `lib/planner-truth.ts` over `@omnitwin/types` `trades-hall-venue-truth.ts` | Only Trades Hall's own rooms carry its figures (the venue is read by id, not by room name); a room the venue publishes nothing for gets nothing invented. The label is written from `VENUE_TRUTH_STATEMENTS`: "Published guide · Trades Hall · 9 Jul 2026". |
 | Layout to published format | `plannerLayoutStyle`, `publishedFormatForStyle` | Round and long tables read as dinner, rows of chairs as theatre, standing poseur tables as the planner's "cocktail" and so the venue's reception figure. Ceremony, cabaret, boardroom and custom layouts have no published figure. |
 | Who is staff | `plannerViewerIsVenueStaff` in `lib/planner-truth.ts`, used by `hooks/use-planner-truth.ts` | The planner's existing gate, `canReadInternalEventData` (the venue floor at its own venue, or a platform administrator), narrowed to the venue whose room is open. A client, a planner, a visitor or another venue's team is not staff. |
-| Computed counts | `lib/room-capacity.ts`, `lib/layout-capacity.ts` | Floor area ÷ generic spacing is shown to staff only, labelled "Estimate at generic spacing", in the Guests lens and the layout summary. Clients and visitors are counted against the published figure in the Guests lens, the layout summary, the enquiry form and the Share lens's capacity line. |
+| Computed counts | `lib/room-capacity.ts`, `lib/layout-capacity.ts` | Floor area ÷ generic spacing is shown to staff only, labelled "Estimate at generic spacing", in the Guests lens. Clients and visitors are counted against the published figure in the Guests lens, the enquiry form and the Share lens's capacity line. |
 | Not recorded | `lib/unrecorded-ask.ts`, `components/editor/cockpit/NotRecorded.tsx` | Staff ask the hallkeeper (the mail opens with no recipient: the planner holds no address for him); clients and visitors ask the events team at the venue's published address, or are told who to ask when none is published. The question is drafted; the viewer sends it. |
 | Rigging, power, doors, escape routes | `RiggingLensPanel`, `PowerLensPanel`, `FlowLensPanel`, `cockpit-evidence-model.ts` | The point WLL and rating, the supply's breaker, the door positions and the room's maximum start as not recorded. A figure typed in says "Entered here in this plan; not a check"; the only verdict left is "over" the figure entered. While any door was placed mid-wall, the Flow lens shows "Not recorded" with the Ask and no figure at all (travel times, peak density, bottleneck score, conflict counts, queue waits), and the scene and plan inset draw no conflict marker or density patch (`flowFiguresAllowed` in `cockpit-flow-panel-model.ts`); the routes still draw. |
 | AV | `AVLensPanel.tsx` over `lib/av-spl.ts` | Speaker rating, coverage angle, listener distance, ambient noise and target start empty and read "Not recorded" with where each comes from. Only figures the person entered are worked through, with no verdict word ("Clear speech" is gone); the panel speaks only when a result is below the ambient or the target entered. |
@@ -28,17 +28,17 @@ structural, electrical, egress or occupancy question with "within", "fits",
 | Count labels | `lib/count-label.ts` (`countLabel`) | One helper for a number before a noun: "1 issue", "1 seat", "1,200 guests". |
 | Lighting rig | `stores/lighting-rig-store.ts` | Starts empty, so no fixture nobody added feeds Costs, Power or Rigging. |
 | Costs | `CostsLensPanel.tsx`, `stores/cost-store.ts` | Clients and visitors see "Ask us for a quote" with the plan's numbers in the drafted question, and no price. Staff keep the example scenario, marked as example rates. |
-| Egress codes | `lib/egress.ts` (reference only), `types/src/solver/compliance.ts` | England's Approved Document B, the US NFPA 101 and an unverified BS 9999 table are not quoted on any planner surface; the solver's violation text names its own planning setting. No planner surface imports `lib/egress.ts`. |
+| Egress codes | `types/src/solver/compliance.ts` | England's Approved Document B, the US NFPA 101 and an unverified BS 9999 table are not quoted on any planner surface; the solver's violation text names its own planning setting. The web app holds no England or US escape arithmetic: `lib/egress.ts`, which nothing had imported since October, was taken out in December 2026; it can still be read at commit 27c17a0b2 if a fire engineer's Scottish basis calls for the same arithmetic. |
 
 ## Guards
 
 - `src/__tests__/public-claim-guard.test.ts`, "banned safety verdicts on planner
   surfaces": scans the planner's components and the libraries that write their
   words for a verdict word near a safety subject, a Pass/Within/Fits chip, or a
-  foreign code citation, and fails if any planner surface imports `lib/egress.ts`.
+  foreign code citation.
 - `components/editor/cockpit/__tests__/banned-verdicts.test.tsx`: renders the
-  Rigging, Power, Lighting, Evidence, Guests, Costs, Flow and AV lenses and the
-  layout summary for a visitor, a client and staff, on an empty floor, under and
+  Rigging, Power, Lighting, Evidence, Guests, Costs, Flow and AV lenses
+  for a visitor, a client and staff, on an empty floor, under and
   over the published figure, and with figures typed in; none may show a verdict
   word. The Flow lens (the real engine's output for doors placed mid-wall) and
   the AV lens with nothing entered may show no figure that only an assumed input
