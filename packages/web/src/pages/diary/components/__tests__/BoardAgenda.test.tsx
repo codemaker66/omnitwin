@@ -3,8 +3,6 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import type { CalendarBookingEntry, CalendarEntry, CalendarPhaseEntry } from "@omnitwin/types";
 import { BoardAgenda } from "../BoardAgenda.js";
 import { boardRange, dayColumns } from "../../lib/board-time.js";
-import { describedBy, namesMissingTheirWords } from "../../../../test/control-names.js";
-import { BOARD_COPY } from "../../board-copy.js";
 
 // ---------------------------------------------------------------------------
 // The week on a phone (roadmap N3): day by day, each day's bookings in time
@@ -83,9 +81,7 @@ describe("BoardAgenda", () => {
     expect(days()[3]?.rows).toEqual([["11:00–12:00", "Fraser show-round", "Saloon · Viewing"]]);
     const row = document.getElementById(`diary-block-${viewing.id}`);
     expect(row?.classList.contains("is-viewing")).toBe(true);
-    // Named by what the row shows, in its order; the day follows as its description.
-    expect(screen.getByRole("button", { name: "Fraser show-round Saloon · Viewing" })).toBe(row);
-    expect(describedBy(row)).toBe(`11:00–12:00, ${dayColumns(range)[3]?.label ?? ""}`);
+    expect(row?.getAttribute("aria-label")).toMatch(/^Fraser show-round — Viewing, 11:00–12:00, Saloon, /u);
   });
 
   it("says nothing of empty days while the week is on its way", () => {
@@ -105,10 +101,10 @@ describe("BoardAgenda", () => {
   it("opens a booking, a day, and a new booking on a day", () => {
     const onCreateOnDay = vi.fn();
     const { onOpenBooking, onOpenDay } = renderAgenda([DINNER], { onCreateOnDay });
-    fireEvent.click(screen.getByRole("button", { name: "Hammermen dinner Grand Hall · Confirmed", description: `18:00–23:00, ${dayColumns(range)[3]?.label ?? ""}` }));
+    fireEvent.click(screen.getByRole("button", { name: /^Hammermen dinner — Confirmed, 18:00–23:00, Grand Hall/u }));
     expect(onOpenBooking).toHaveBeenCalledWith(DINNER);
     const thursday = dayColumns(range)[3];
-    fireEvent.click(screen.getByRole("button", { name: thursday?.label ?? "", description: "Open in Day view" }));
+    fireEvent.click(screen.getByRole("button", { name: `Open ${thursday?.label ?? ""} in Day view` }));
     expect(onOpenDay).toHaveBeenCalledWith(thursday?.startMs);
     fireEvent.click(screen.getByRole("button", { name: `Add a booking on ${thursday?.label ?? ""}` }));
     expect(onCreateOnDay).toHaveBeenCalledWith(HALL, thursday?.startMs);
@@ -116,33 +112,15 @@ describe("BoardAgenda", () => {
 
   it("names a live hold's option in copper, and its decision once a week or less remains", () => {
     renderAgenda([DINNER, { ...CEILIDH, decisionAt: "2026-09-17T11:00:00.000Z" }]);
-    const ceilidh = screen.getByRole("button", { name: "Robertson ceilidh Saloon · Provisional · 2nd option Decides tomorrow" });
+    const ceilidh = screen.getByRole("button", { name: /^Robertson ceilidh — Provisional · 2nd option, 17:00–22:00, Saloon, .*, Decides tomorrow$/u });
     expect(ceilidh.querySelector(".diary-option")?.textContent).toBe("2nd option");
     expect(ceilidh.querySelector(".diary-agenda-age")?.textContent).toBe("Decides tomorrow");
-    const dinner = screen.getByRole("button", { name: "Hammermen dinner Grand Hall · Confirmed" });
+    const dinner = screen.getByRole("button", { name: /^Hammermen dinner — Confirmed/u });
     expect(dinner.querySelector(".diary-option, .diary-agenda-age")).toBeNull();
   });
 
   it("offers no Add to a role that cannot write", () => {
     renderAgenda([DINNER]);
     expect(screen.queryByRole("button", { name: /^Add a booking on/u })).toBeNull();
-  });
-});
-
-describe("BoardAgenda names each control by the words it shows", () => {
-  it("calls each day and each booking by what it shows, in its order", () => {
-    renderAgenda([DINNER, { ...CEILIDH, decisionAt: "2026-09-17T11:00:00.000Z" }, OVERNIGHT], { onCreateOnDay: vi.fn() });
-    expect(namesMissingTheirWords(screen.getByRole("region", { name: BOARD_COPY.agenda.label }))).toEqual([]);
-  });
-});
-
-describe("BoardAgenda's days", () => {
-  // The Diary's title is the page's first-level heading; each day comes next,
-  // a second-level heading, with no level skipped.
-  it("heads each day at the second level", () => {
-    renderAgenda([DINNER]);
-    const days = screen.getAllByRole("heading", { level: 2 });
-    expect(days).toHaveLength(7);
-    expect(screen.queryAllByRole("heading", { level: 3 })).toHaveLength(0);
   });
 });

@@ -182,7 +182,7 @@ test("a prepared remedy cannot be approved after a concurrent stock revision", a
 test("an honest stock correction refreshes shortages without changing approved event instructions", async ({ page, request }) => {
   const before = await recordedHistory(request, 0);
   await open(page);
-  await page.getByRole("button", { name: "Correct stock for Chiavari chair", exact: true }).click();
+  await page.getByRole("button", { name: "Adjust Chiavari chair", exact: true }).click();
   const dialog = page.getByRole("region", { name: "Correct stock", exact: true });
   await dialog.getByLabel("Owned", { exact: true }).fill("190");
   await dialog.getByLabel("Reason", { exact: true }).fill("Ten chairs removed following physical inspection");

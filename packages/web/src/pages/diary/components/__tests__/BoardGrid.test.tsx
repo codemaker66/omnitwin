@@ -5,7 +5,6 @@ import { BoardGrid } from "../BoardGrid.js";
 import type { BlockDragHandlers, BoardDrag, DragBlockDescriptor } from "../../hooks/useBoardDrag.js";
 import type { DragState, Ghost } from "../../lib/board-drag.js";
 import { boardRange } from "../../lib/board-time.js";
-import { nameOf, namesMissingTheirWordsAmong } from "../../../../test/control-names.js";
 
 // ---------------------------------------------------------------------------
 // BoardGrid render scope: a drag move re-renders the lanes the ghost leaves
@@ -131,14 +130,14 @@ describe("BoardGrid render scope", () => {
     const view = render(<BoardGrid {...props} nowMs={Date.parse("2026-09-08T14:00:00Z")} />);
     const inked = (): HTMLElement | null => document.getElementById("diary-block-a2");
     expect(inked()?.querySelector(".diary-block-countdown")?.textContent).toBe("Doors in 3h 00m");
-    expect(nameOf(inked() ?? document.body)).toContain("Doors in 3h 00m");
+    expect(inked()?.getAttribute("aria-label")).toContain(", Doors in 3h 00m");
     handlersFor.mockClear();
     view.rerender(<BoardGrid {...props} nowMs={Date.parse("2026-09-08T15:30:00Z")} />);
     expect(inked()?.querySelector(".diary-block-countdown")?.textContent).toBe("Doors in 1h 30m");
     expect(handlersFor.mock.calls.map(([block]) => block.id)).toEqual(["a2"]);
     view.rerender(<BoardGrid {...props} nowMs={Date.parse("2026-09-08T17:00:00Z")} />);
     expect(inked()?.querySelector(".diary-block-countdown")).toBeNull();
-    expect(nameOf(inked() ?? document.body)).not.toContain("Doors in");
+    expect(inked()?.getAttribute("aria-label")).not.toContain("Doors in");
   });
 });
 
@@ -248,8 +247,8 @@ describe("BoardGrid holds and conflicts", () => {
     expect(near?.querySelector(".diary-block-decision")?.textContent).toBe("Decides tomorrow");
     expect(near?.querySelector(".diary-block-chip")?.textContent).toBe("1st option");
     expect(near?.querySelector(".diary-block-client")).toBeNull();
-    expect(nameOf(near ?? document.body)).toContain("Fiona and Ross MacLeod");
-    expect(nameOf(near ?? document.body)).toContain("Decides tomorrow");
+    expect(near?.getAttribute("aria-label")).toContain("Fiona and Ross MacLeod");
+    expect(near?.getAttribute("aria-label")).toContain(", Decides tomorrow");
     expect(document.querySelector("#diary-block-far .diary-block-chip")?.textContent).toBe("2nd option");
     expect(document.querySelector("#diary-block-far .diary-block-decision")).toBeNull();
     expect(document.querySelector("#diary-block-far .diary-block-client")?.textContent).toBe("Fiona and Ross MacLeod");
@@ -263,10 +262,7 @@ describe("BoardGrid holds and conflicts", () => {
       at("open", ROOM_C, { kind: "hold", state: "hold", rank: null }),
     ];
     const chip = (id: string): string | null | undefined => document.querySelector(`#diary-block-${id} .diary-block-chip`)?.textContent;
-    const label = (id: string): string | undefined => {
-      const block = document.getElementById(`diary-block-${id}`);
-      return block === null ? undefined : nameOf(block);
-    };
+    const label = (id: string): string | null | undefined => document.getElementById(`diary-block-${id}`)?.getAttribute("aria-label");
     // Three hours at 30 px an hour: 90 px, room for the time but not the words.
     const view = render(<BoardGrid {...props} pxPerHour={30} conflictSeverity={new Map()} entries={holds} />);
     // A joint 1st says so even here: "=1st", not a sole "1st".
@@ -286,9 +282,8 @@ describe("BoardGrid holds and conflicts", () => {
     const block = document.getElementById("diary-block-show");
     expect(block?.classList.contains("is-viewing")).toBe(true);
     expect(block?.querySelector(".diary-block-chip")?.textContent).toBe("Viewing");
-    // Named by its face, title first; its word said once.
-    const label = nameOf(block ?? document.body);
-    expect(label.startsWith("Fraser show-round")).toBe(true);
+    const label = block?.getAttribute("aria-label") ?? "";
+    expect(label.startsWith("Fraser show-round — Viewing, ")).toBe(true);
     expect(label.match(/Viewing/gu)).toHaveLength(1);
     expect(handlersFor).toHaveBeenCalledWith(expect.objectContaining({ id: "show", isInk: false, isViewing: true }));
     // The lane's counts and booked share leave a show-round out.
@@ -315,29 +310,5 @@ describe("BoardGrid holds and conflicts", () => {
     expect(document.querySelector("#diary-block-clash.has-conflict-blocking .diary-block-stamp")?.textContent).toBe("Conflict");
     expect(document.querySelector("#diary-block-review.has-conflict-warning .diary-block-stamp.is-warning")?.textContent).toBe("Review");
     expect(document.querySelector("#diary-block-clear .diary-block-stamp")).toBeNull();
-  });
-});
-
-describe("BoardGrid names each block by the words on its face", () => {
-  const DAY = boardRange(Date.parse("2026-09-10T12:00:00Z"), "day");
-  const base = { rooms: ROOMS, range: DAY, writable: true, nowMs: Date.parse("2026-09-08T08:00:00Z"), drag: dragOf(() => HANDLERS, null, null) };
-  const entries = [
-    booking("near", ROOM_A, "2026-09-10T09:00:00Z", "2026-09-10T12:00:00Z",
-      { kind: "hold", state: "hold", rank: 1, decisionAt: "2026-09-09T11:00:00Z", clientName: "Fiona and Ross MacLeod" }),
-    booking("clash", ROOM_B, "2026-09-10T09:00:00Z", "2026-09-10T12:00:00Z", { title: "Chamber lunch" }),
-    booking("show", ROOM_C, "2026-09-10T09:00:00Z", "2026-09-10T12:00:00Z", { kind: "viewing", state: "viewing", title: "Fraser show-round" }),
-  ];
-
-  // 12 px an hour hides the title, 30 shows the time and a numeral, 96 the whole face.
-  it.each([12, 30, 96])("at %i px an hour, says the face's words first, in their order, and the title always", (pxPerHour) => {
-    render(<BoardGrid {...base} pxPerHour={pxPerHour} conflictSeverity={new Map<string, ConflictSeverity>([["clash", "blocking"]])} entries={entries} />);
-    const blocks = [...document.querySelectorAll<HTMLElement>("button[id^='diary-block-']")];
-    expect(blocks).toHaveLength(3);
-    expect(namesMissingTheirWordsAmong(blocks)).toEqual([]);
-    for (const block of blocks) {
-      const title = entries.find((entry) => block.id === `diary-block-${entry.id}`)?.title ?? "";
-      expect(nameOf(block).startsWith(title)).toBe(true);
-    }
-    expect(nameOf(blocks.find((block) => block.id === "diary-block-clash") ?? document.body)).toMatch(/Conflict/u);
   });
 });

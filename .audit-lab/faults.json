@@ -1,1 +1,227 @@
-{}
+{
+  "issue-detail-held-to-public-wording": {
+    "what": "an issue's detail is read with the public-wording rule again, so one issue in staff's own words makes a page refuse the whole board",
+    "edits": [
+      {
+        "file": "packages/types/src/event-day-ops.ts",
+        "from": "  detail: EventDayStaffTextSchema,\n  status: EventDayIssueStatusSchema,",
+        "to": "  detail: EventDaySafeTextSchema,\n  status: EventDayIssueStatusSchema,"
+      }
+    ]
+  },
+  "escalation-notes-held-to-public-wording": {
+    "what": "the board's escalation notes are read with the public-wording rule again, so a note in a colleague's own words makes a page refuse the board",
+    "edits": [
+      {
+        "file": "packages/types/src/event-day-ops.ts",
+        "from": "  escalationNotes: z.array(EventDayStaffTextSchema),",
+        "to": "  escalationNotes: z.array(EventDaySafeTextSchema),"
+      }
+    ]
+  },
+  "staff-words-reworded-in-escalation-notes": {
+    "what": "an urgent issue's own words are passed through the public rewording for the escalation notes, so a warning can read as its opposite",
+    "edits": [
+      {
+        "file": "packages/api/src/services/event-day-ops.ts",
+        "from": "import { staffNote, statusLine } from \"./event-day-staff-words.js\";",
+        "to": "import { staffNote, statusLine } from \"./event-day-staff-words.js\";\nimport { safePlanningLanguage } from \"@omnitwin/types\";"
+      },
+      {
+        "file": "packages/api/src/services/event-day-ops.ts",
+        "from": "      notes.push(staffNote(issue.escalationNote ?? `${issue.title}: ${issue.detail}`));",
+        "to": "      notes.push(staffNote(safePlanningLanguage(issue.escalationNote ?? `${issue.title}: ${issue.detail}`)));"
+      }
+    ]
+  },
+  "older-pages-served-staff-words-as-written": {
+    "what": "the API serves staff's own words as written to every reader, so a page from before them, open on a tablet, refuses the whole board",
+    "edits": [
+      {
+        "file": "packages/api/src/routes/event-day-ops.ts",
+        "from": "  return request.headers[STAFF_WORDS_HEADER] === STAFF_WORDS_AS_WRITTEN;",
+        "to": "  return true;"
+      }
+    ]
+  },
+  "status-lines-stored-as-written": {
+    "what": "a status line quoting a title in staff's own words is stored as written, so the board's own read of its status lines refuses it and every page's board fails",
+    "edits": [
+      {
+        "file": "packages/api/src/services/event-day-staff-words.ts",
+        "from": "  return heldTogether(cut(text));",
+        "to": "  return cut(text);"
+      }
+    ]
+  },
+  "phrase-inside-a-held-phrase-left-whole": {
+    "what": "phrases are held together in one pass only, so a phrase beginning inside one just held (fire approved for occupancy) is left for the rule to refuse",
+    "edits": [
+      {
+        "file": "packages/api/src/services/event-day-staff-words.ts",
+        "from": "    if (next === held) return held;",
+        "to": "    return next;"
+      }
+    ]
+  },
+  "report-sent-again-logged-under-a-new-id": {
+    "what": "the API ignores the id the tablet made for an issue, so a report sent again after a lost answer is logged twice and the floor is told twice",
+    "edits": [
+      {
+        "file": "packages/api/src/services/event-day-ops.ts",
+        "from": "      ...(parsed.id === undefined ? {} : { id: parsed.id }),\n",
+        "to": ""
+      }
+    ]
+  },
+  "another-events-issue-answered-for-its-id": {
+    "what": "a report sent under an id another venue's event holds is answered with that other venue's issue",
+    "edits": [
+      {
+        "file": "packages/api/src/services/event-day-ops.ts",
+        "from": "      if (held === undefined || held.eventId !== event.id) {",
+        "to": "      if (held === undefined) {"
+      }
+    ]
+  },
+  "waiting-report-meets-the-key-unprepared": {
+    "what": "a report that arrives while its first send is still being written fails on the key instead of being answered with that issue",
+    "edits": [
+      {
+        "file": "packages/api/src/services/event-day-ops.ts",
+        "from": "    }).onConflictDoNothing({ target: eventDayIssues.id }).returning();",
+        "to": "    }).returning();"
+      }
+    ]
+  },
+  "answers-vary-by-nothing": {
+    "what": "the board's answers do not say they depend on the staff-words header, so a cache could hand an older page the form meant for a newer one",
+    "edits": [
+      {
+        "file": "packages/api/src/routes/event-day-ops.ts",
+        "from": "  reply.header(\"vary\", names.join(\", \"));",
+        "to": ""
+      }
+    ]
+  },
+  "board-read-without-asking-for-staff-words": {
+    "what": "the page reads the board without asking for staff's own words, so it is given them held together rather than as written",
+    "edits": [
+      {
+        "file": "packages/web/src/api/event-day-ops.ts",
+        "from": "  return api.get(`/events/${eventId}/ops-board`, EventDayOpsBoardSchema, undefined, AS_WRITTEN);",
+        "to": "  return api.get(`/events/${eventId}/ops-board`, EventDayOpsBoardSchema);"
+      }
+    ]
+  },
+  "forbidden-drops-a-queued-row": {
+    "what": "a change one person queued is deleted when the API refuses the next person on the tablet",
+    "edits": [
+      {
+        "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+        "from": "  return err instanceof ApiError && (err.status === 401 || (err.status === 403 && !byItsAuthor));",
+        "to": "  return err instanceof ApiError && err.status === 401;"
+      }
+    ]
+  },
+  "issue-not-resent-without-its-id": {
+    "what": "an API from before an issue's own id refuses the field and the report is not sent again without it",
+    "edits": [
+      {
+        "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+        "from": "    if (input.id === undefined || !refusedAsUnknownField(err, \"id\")) throw err;",
+        "to": "    throw err;"
+      }
+    ]
+  },
+  "queued-report-takes-a-new-id": {
+    "what": "a report whose answer never came is queued under a new id, so its replay is logged as a second issue",
+    "edits": [
+      {
+        "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+        "from": "          return enqueueEventDayIssueCreate(eventId, input, author)",
+        "to": "          return enqueueEventDayIssueCreate(eventId, { ...input, id: newIssueId() }, author)"
+      }
+    ]
+  },
+  "issue-change-shows-the-answers-wording": {
+    "what": "after Take it, Resolve or Close the page shows the issue's detail as the answer gives it, held together, not as it read it",
+    "edits": [
+      {
+        "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+        "from": "row.id === updated.id ? { ...updated, detail: row.detail } : row",
+        "to": "row.id === updated.id ? updated : row"
+      }
+    ]
+  },
+  "every-press-of-the-same-words-one-id": {
+    "what": "the id of a report is kept for its words after it is answered, so pressing Log issue again with the same words is answered with the first issue and the second report is lost",
+    "edits": [
+      {
+        "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+        "from": "        if (sending.presses === 0) issuesOut.current.delete(words);",
+        "to": ""
+      }
+    ]
+  },
+  "double-tap-sent-under-a-new-id": {
+    "what": "a double tap of Log issue sends the second press under an id of its own, so the floor gets the same issue twice",
+    "edits": [
+      {
+        "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+        "from": "    const id = out?.id ?? newIssueId();",
+        "to": "    const id = newIssueId();"
+      }
+    ]
+  },
+  "double-tap-listed-twice": {
+    "what": "a double tap answered twice with the same issue lists it twice on the board",
+    "edits": [
+      {
+        "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+        "from": "issues: [issue, ...prev.board.issues.filter((row) => row.id !== issue.id)]",
+        "to": "issues: [issue, ...prev.board.issues]"
+      }
+    ]
+  },
+  "tick-refused-for-this-person-deleted": {
+    "what": "a sheet tick one hallkeeper queued is deleted when the next person on the tablet may read the sheet but not tick it",
+    "edits": [
+      {
+        "file": "packages/web/src/lib/progress-sync-queue.ts",
+        "from": "  if (result.status === null || result.status === 403) return \"keep\";",
+        "to": "  if (result.status === null) return \"keep\";"
+      }
+    ]
+  },
+  "same-words-on-another-event-one-id": {
+    "what": "the same words pressed on another event while the first event's report is still out carry that report's id, so one of the two is refused",
+    "edits": [
+      {
+        "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+        "from": "JSON.stringify([eventId, issueDraft.title, issueDraft.detail, issueDraft.severity])",
+        "to": "JSON.stringify([issueDraft.title, issueDraft.detail, issueDraft.severity])"
+      }
+    ]
+  },
+  "every-tick-asked-after-a-refusal": {
+    "what": "after the server has refused one tick of a sheet for the person signed in, every other queued tick of it is sent as well, and each refused",
+    "edits": [
+      {
+        "file": "packages/web/src/pages/HallkeeperPage.tsx",
+        "from": "            if (result.status === 403) person.refused = true;\n",
+        "to": ""
+      }
+    ]
+  },
+  "own-refusal-keeps-the-row": {
+    "what": "a change the server refuses for the very person who made it stays queued and goes again under the next person",
+    "edits": [
+      {
+        "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+        "from": "  return (authorUserId ?? null) === (useAuthStore.getState().user?.id ?? null);",
+        "to": "  return false;"
+      }
+    ]
+  }
+}

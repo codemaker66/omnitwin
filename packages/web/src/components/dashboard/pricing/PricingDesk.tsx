@@ -549,10 +549,10 @@ export function PricingDesk(): ReactElement {
                 const shown = stage.count === null ? "" : stage.count.toLocaleString("en-GB");
                 return (
                   <button key={stage.filter} type="button" className="enq-stage" aria-pressed={filter === stage.filter}
+                    aria-label={stage.count === null ? stage.label : `${stage.label}, ${shown}`}
                     onClick={() => { setFilter(stage.filter); }}>
-                    {/* Named by what it shows: "24 In use". */}
-                    <span className="enq-stage__count">{shown}</span>{" "}
-                    <span className="enq-stage__label">{stage.label}</span>
+                    <span className="enq-stage__count" aria-hidden="true">{shown}</span>
+                    <span className="enq-stage__label" aria-hidden="true">{stage.label}</span>
                   </button>
                 );
               })}
@@ -827,25 +827,22 @@ function RateList({ rules, filter, rooms, timeZone, titleId, openId, onOpen }: {
                 <li key={rule.id}>
                   <button type="button" className="enq-row pdk-row" data-row-key={`rate:${rule.id}`}
                     aria-current={openId === rule.id ? "true" : undefined}
+                    aria-label={`${rule.name}, ${priceWords(rule)}, ${timeWords(rule)}, ${datesWords(rule)}. ${change}.`}
                     onClick={() => { onOpen(rule); }}>
-                    {/* Named by what a person would say to pick it out: the rate,
-                        where and when, its price, then its hours in full. The
-                        hours' tile and the last change's line are for the eye. */}
-                    <span className={`pdk-time${tile.until === null ? " pdk-time--any" : ""}`} aria-hidden="true" data-unspoken>
+                    <span className={`pdk-time${tile.until === null ? " pdk-time--any" : ""}`} aria-hidden="true">
                       <span className="pdk-time__from">{tile.from}</span>
                       <span className="pdk-time__until">{tile.until === null ? "time" : `to ${tile.until}`}</span>
                     </span>
-                    <span className="enq-row__main">
+                    <span className="enq-row__main" aria-hidden="true">
                       <span className="enq-row__title">{rule.name}</span>
-                      {" "}<span className="enq-row__meta">{roomName(rule.spaceId, rooms)} · {datesWords(rule)}</span>
-                      <span className="pdk-row__change" aria-hidden="true" data-unspoken>{change}</span>
+                      <span className="enq-row__meta">{roomName(rule.spaceId, rooms)} · {datesWords(rule)}</span>
+                      <span className="pdk-row__change">{change}</span>
                     </span>
-                    <span className="enq-row__side">
-                      {" "}<span className="pdk-price">{priceWords(rule)}</span>
-                      {filter === "paused" && <>{" "}<span className="enq-chip pdk-chip" data-state="paused">Not in use</span></>}
-                      {filter === "retired" && <>{" "}<span className="enq-chip pdk-chip" data-state="retired">Retired</span></>}
+                    <span className="enq-row__side" aria-hidden="true">
+                      <span className="pdk-price">{priceWords(rule)}</span>
+                      {filter === "paused" && <span className="enq-chip pdk-chip" data-state="paused">Not in use</span>}
+                      {filter === "retired" && <span className="enq-chip pdk-chip" data-state="retired">Retired</span>}
                     </span>
-                    <span className="vv-sr-only">, {timeWords(rule)}</span>
                   </button>
                 </li>
               );
@@ -909,24 +906,22 @@ function AdviceList({ read, openKey, onRetry, onOpen }: {
                 <li key={item.key}>
                   <button type="button" className="enq-row pdk-row" data-row-key={`advice:${item.key}`}
                     aria-current={openKey === item.key ? "true" : undefined}
+                    aria-label={`${dayWords(item.date)}, ${item.ruleName}. ${adviceKindWords(item)}${range === null ? "" : `, ${range}`}. ${now}.`}
                     onClick={() => { onOpen(item); }}>
-                    {/* Named by the rate, the suggestion and its kind, then the whole
-                        day, which the short tile is for the eye. */}
                     {tile === null ? <span className="enq-date" aria-hidden="true" /> : (
-                      <span className="enq-date" aria-hidden="true" data-unspoken>
+                      <span className="enq-date" aria-hidden="true">
                         <span className="enq-date__weekday">{tile.weekday}</span>
                         <span className="enq-date__day">{tile.day}</span>
                         <span className="enq-date__month">{tile.month}</span>
                       </span>
                     )}
-                    <span className="enq-row__main">
+                    <span className="enq-row__main" aria-hidden="true">
                       <span className="enq-row__title">{item.ruleName}</span>
-                      {" "}<span className="enq-row__meta">{now}{range === null ? "" : ` · suggested ${range}`}</span>
+                      <span className="enq-row__meta">{now}{range === null ? "" : ` · suggested ${range}`}</span>
                     </span>
-                    <span className="enq-row__side">
-                      {" "}<span className="enq-chip pdk-chip" data-kind={item.kind}>{adviceKindWords(item)}</span>
+                    <span className="enq-row__side" aria-hidden="true">
+                      <span className="enq-chip pdk-chip" data-kind={item.kind}>{adviceKindWords(item)}</span>
                     </span>
-                    <span className="vv-sr-only">, {dayWords(item.date)}</span>
                   </button>
                 </li>
               );
