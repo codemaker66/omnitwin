@@ -141,13 +141,6 @@ export interface SlateSaveInput {
    */
   readonly refusedClear?: boolean;
   readonly conflict: SlateConflict | null;
-  /**
-   * `saveError` is the planner's own sentence for a failure the person's
-   * answer to `conflict` met ("Keep mine" or "Show the other version" could
-   * not read the newer version), not the question's own: it is said first
-   * under the question's heading, and the question stands.
-   */
-  readonly answerFailed?: boolean;
   readonly lockReason: "phase-preview" | "in-review" | null;
   readonly lastSavedAt: Date | null;
   /** The venue's IANA zone for the times the slate names. */
@@ -277,15 +270,12 @@ export function slateSaveState(input: SlateSaveInput): SlateSaveState {
   }
   if (input.conflict !== null) {
     const choice = conflictNotice(input.conflict, timeZone);
-    const answerFailed = refusal === null && input.answerFailed === true ? input.saveError : null;
     return state({
       kind: "changed-elsewhere",
       status: "Not saved",
       detail: "changed elsewhere",
       mark: "problem",
-      // What the answer met is said first under the question's own heading,
-      // which stays: the line that the layout was changed elsewhere never goes.
-      notice: refusal !== null ? { ...choice, heading: refusal.heading } : answerFailed !== null ? { ...choice, body: `${answerFailed} ${choice.body}` } : choice,
+      notice: refusal === null ? choice : { ...choice, heading: refusal.heading },
       sendWaits: true,
     });
   }

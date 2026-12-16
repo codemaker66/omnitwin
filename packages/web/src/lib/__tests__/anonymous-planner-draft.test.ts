@@ -2,14 +2,12 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { EditorObject } from "../../stores/editor-store.js";
 import {
   anonymousPlannerDraftKey,
-  carriedCopyOf,
   discardPlannerDraft,
   persistAnonymousPlannerDraft,
   plannerDraftBaseObjects,
   plannerDraftNotesRead,
   plannerDraftWithUnreadNotes,
   readAnonymousPlannerDraft,
-  readPlannerDraftCopies,
   signedInPlannerDraftKey,
 } from "../anonymous-planner-draft.js";
 
@@ -267,89 +265,12 @@ describe("tabs share the key: each draft names the page that wrote it", () => {
     expect(localStorage.getItem(key)).toBeNull();
   });
 
-  // This used to let the last page with unsaved work write over the first
-  // page's copy under the one key: the first page's work, which it had been
-  // told was kept, was gone without a word.
-  it("keeps a second page's work under a key of its own, never over the first page's", () => {
-    expect(persistAnonymousPlannerDraft({ ...signedIn, objects: [objectFixture], isDirty: true, writerPageId: "page-a" })).toBe(true);
-    expect(persistAnonymousPlannerDraft({ ...signedIn, objects: [{ ...objectFixture, positionX: 9 }], isDirty: true, writerPageId: "page-b" })).toBe(true);
-    // Under the layout's key, where pages from before this look, the first page's copy stands.
-    const first = readAnonymousPlannerDraft("cfg-1", { spaceId: "space-1", venueId: "venue-1", baseRevision: 1, ownerUserId: "user-a" });
-    expect(first?.writerPageId).toBe("page-a");
-    expect(first?.objects[0]?.positionX).toBe(1);
-    const copies = readPlannerDraftCopies("cfg-1", { spaceId: "space-1", venueId: "venue-1", baseRevision: 1, ownerUserId: "user-a" });
-    expect(copies.map((copy) => [copy.key, copy.draft.writerPageId, copy.draft.objects[0]?.positionX])).toEqual([
-      [key, "page-a", 1],
-      [`${key}:page-b`, "page-b", 9],
-    ]);
-    // Each page goes on writing its own, and removes only its own once saved.
-    persistAnonymousPlannerDraft({ ...signedIn, objects: [{ ...objectFixture, positionX: 10 }], isDirty: true, writerPageId: "page-b" });
-    persistAnonymousPlannerDraft({ ...signedIn, objects: [], isDirty: false, writerPageId: "page-a" });
-    expect(localStorage.getItem(key)).toBeNull();
-    expect(readPlannerDraftCopies("cfg-1", { spaceId: "space-1", venueId: "venue-1", baseRevision: 1, ownerUserId: "user-a" })
-      .map((copy) => copy.draft.objects[0]?.positionX)).toEqual([10]);
-  });
-
-  it("with room for one copy and not two, refuses the second and leaves the first as it was", () => {
+  it("lets the last page with unsaved work hold the device copy", () => {
     persistAnonymousPlannerDraft({ ...signedIn, objects: [objectFixture], isDirty: true, writerPageId: "page-a" });
-    const firstCopy = localStorage.getItem(key);
-    // The second page's one write meets a full storage.
-    const full = vi.spyOn(window.localStorage, "setItem").mockImplementationOnce(() => {
-      throw new DOMException("full", "QuotaExceededError");
-    });
-    try {
-      expect(persistAnonymousPlannerDraft({ ...signedIn, objects: [{ ...objectFixture, positionX: 9 }], isDirty: true, writerPageId: "page-b" })).toBe(false);
-    } finally {
-      full.mockRestore();
-    }
-    expect(localStorage.getItem(key)).toBe(firstCopy);
-    expect(localStorage.getItem(`${key}:page-b`)).toBeNull();
-  });
-
-  it("takes the place of a copy it brought back and carries, and removes those it carries only once its own is kept", () => {
-    // A page that has gone left one copy under the layout's key and another under its own.
-    persistAnonymousPlannerDraft({ ...signedIn, objects: [objectFixture], isDirty: true, writerPageId: "page-gone" });
-    persistAnonymousPlannerDraft({ ...signedIn, objects: [{ ...objectFixture, positionX: 4 }], isDirty: true, writerPageId: "page-other" });
-    const expected = { spaceId: "space-1", venueId: "venue-1", baseRevision: 1, ownerUserId: "user-a" };
-    const carried = readPlannerDraftCopies("cfg-1", expected).map(carriedCopyOf);
-    expect(carried.map((copy) => copy.key)).toEqual([key, `${key}:page-other`]);
-
-    // The page that brought them back cannot keep its own yet: they stay.
-    const refused = vi.spyOn(window.localStorage, "setItem").mockImplementation(() => {
-      throw new DOMException("full", "QuotaExceededError");
-    });
-    try {
-      expect(persistAnonymousPlannerDraft({ ...signedIn, objects: [{ ...objectFixture, positionX: 5 }], isDirty: true, writerPageId: "page-here", carries: carried })).toBe(false);
-    } finally {
-      refused.mockRestore();
-    }
-    expect(readPlannerDraftCopies("cfg-1", expected).map((copy) => copy.draft.writerPageId)).toEqual(["page-gone", "page-other"]);
-
-    // Kept, its copy stands in the place of the one it carries, says what it carries, and the other goes.
-    expect(persistAnonymousPlannerDraft({ ...signedIn, objects: [{ ...objectFixture, positionX: 5 }], isDirty: true, writerPageId: "page-here", carries: carried })).toBe(true);
-    const left = readPlannerDraftCopies("cfg-1", expected);
-    expect(left.map((copy) => [copy.key, copy.draft.writerPageId])).toEqual([[key, "page-here"]]);
-    expect(left[0]?.draft.carries?.map((copy) => copy.page)).toEqual(["page-gone", "page-other"]);
-  });
-
-  it("removes the copies it carries once its work is saved, and never a copy written again since", () => {
-    vi.useFakeTimers({ toFake: ["Date"] });
-    vi.setSystemTime(new Date("2026-12-16T10:00:00.000Z"));
-    persistAnonymousPlannerDraft({ ...signedIn, objects: [objectFixture], isDirty: true, writerPageId: "page-gone" });
-    const expected = { spaceId: "space-1", venueId: "venue-1", baseRevision: 1, ownerUserId: "user-a" };
-    const carried = readPlannerDraftCopies("cfg-1", expected).map(carriedCopyOf);
-    // Over the cap this page keeps nothing, and the copy it brought back stays.
-    const huge = Array.from({ length: 1_001 }, (_, index) => ({ ...objectFixture, id: `local-${String(index)}` }));
-    expect(persistAnonymousPlannerDraft({ ...signedIn, objects: huge, isDirty: true, writerPageId: "page-here", carries: carried })).toBe(false);
-    expect(localStorage.getItem(key)).not.toBeNull();
-    // Saved, it goes.
-    persistAnonymousPlannerDraft({ ...signedIn, objects: [objectFixture], isDirty: false, writerPageId: "page-here", carries: carried });
-    expect(localStorage.getItem(key)).toBeNull();
-    // A copy written under that key since is other work, and stays.
-    vi.setSystemTime(new Date("2026-12-16T10:05:00.000Z"));
-    persistAnonymousPlannerDraft({ ...signedIn, objects: [objectFixture], isDirty: true, writerPageId: "page-gone" });
-    persistAnonymousPlannerDraft({ ...signedIn, objects: [objectFixture], isDirty: false, writerPageId: "page-here", carries: carried });
-    expect(localStorage.getItem(key)).not.toBeNull();
+    persistAnonymousPlannerDraft({ ...signedIn, objects: [{ ...objectFixture, positionX: 9 }], isDirty: true, writerPageId: "page-b" });
+    const draft = readAnonymousPlannerDraft("cfg-1", { spaceId: "space-1", venueId: "venue-1", baseRevision: 1, ownerUserId: "user-a" });
+    expect(draft?.writerPageId).toBe("page-b");
+    expect(draft?.objects[0]?.positionX).toBe(9);
   });
 });
 
