@@ -32,6 +32,12 @@ import {
 // And every session ends settled: on both pages nothing waits to be saved,
 // nobody is being asked, and the revision held is the one stored.
 //
+// A share of the moves go as a drag on the page goes: every piece the scene
+// shows rebuilt through the bridge and handed to the store whole. They take
+// dice of their own, and only while no live drawing is shown (the scene then
+// holds the document's pieces in the document's order), so the sessions' choices
+// stay as they were; at least one session in five makes one.
+//
 // Every save the stand-in refuses fails with one of three messages. Any other
 // failure the planner reports, and any error thrown while a copy of the layout
 // is taken in (the live room's reader catches those without a word), is a fault
@@ -124,6 +130,8 @@ interface Outcome {
   /** Rows no table of anyone's accounts for. */
   readonly strays: number;
   readonly unsettled: boolean;
+  /** Moves made as a drag on the page makes them: every piece rebuilt through the scene bridge. */
+  readonly sceneMoves: number;
 }
 
 function sameAsLeft(row: EditorObject, left: EditorObject): boolean {
@@ -139,6 +147,9 @@ function alike(one: EditorObject | null, other: EditorObject | null): boolean {
 async function session(seed: number, ground: Ground): Promise<{ readonly outcome: Outcome; readonly story: readonly string[] }> {
   const random = seeded(seed * 7 + (ground === "one grid" ? 1 : 0));
   const between = (low: number, high: number): number => Math.round(low + random() * (high - low));
+  // Whether a move goes as the page's drags go, through the scene: dice of its own, so the session's choices stay as they were.
+  const sceneDice = seeded(seed * 17 + (ground === "one grid" ? 9 : 4));
+  let sceneMoves = 0;
   const server = new StandInServer({
     knowsIdentities: !OLD_API,
     timing: { commitMs: between(20, 120), answerMs: between(1, 60), announceMs: 0, readMs: between(40, 250) },
@@ -377,7 +388,14 @@ async function session(seed: number, ground: Ground): Promise<{ readonly outcome
         act(person, () => { desk.place(ROUND_TABLE, spot.x, spot.z); });
       } else if (roll < 0.5 && chosen !== undefined && spot !== undefined) {
         say(`${name} moves ${chosen.id} to ${String(spot.x)},${String(spot.z)}`);
+        // Through the scene when no live drawing is shown: then the scene holds the document's pieces in its order.
+        const viaScene = sceneDice() < 0.4 && desk.page.liveStore.useLayoutLiveStore.getState().overlay.size === 0;
         act(person, () => {
+          if (viaScene) {
+            sceneMoves += 1;
+            desk.moveThroughScene(chosen.id, { positionX: spot.x, positionZ: spot.z });
+            return;
+          }
           desk.state.bumpHistoryEpoch();
           desk.state.updateObject(chosen.id, { positionX: spot.x, positionZ: spot.z });
           desk.page.bridge.scheduleAutoSave(true);
@@ -489,6 +507,7 @@ async function session(seed: number, ground: Ground): Promise<{ readonly outcome
     refusedIdentities: server.refusedIdentities.length, namedTwice: server.namedTwice.length,
     own, shared, nobodys, neverSaved, changedWhileAsked, strays,
     unsettled: desks.some((desk) => desk.state.isDirty || desk.state.saveConflict !== null || desk.state.configRevision !== server.revision),
+    sceneMoves,
   };
   say(`verdict ${JSON.stringify({ own, shared, nobodys, neverSaved, changedWhileAsked })}`);
   for (const stop of watching) stop();
@@ -573,6 +592,7 @@ describe(`two people on one layout while answers are lost, on ${VARIANT}`, () =>
       ownByKind: kinds((one) => one.own), sharedByKind: kinds((one) => one.shared), nobodysByKind: kinds((one) => one.nobodys),
       sessionsWithAnActNeverSaved: count((one) => one.neverSaved.length > 0), neverSavedByKind: kinds((one) => one.neverSaved),
       sessionsChangedWhileAsked: count((one) => one.changedWhileAsked.length > 0),
+      sessionsWithASceneMove: count((one) => one.sceneMoves > 0).count,
       unsettled: count((one) => one.unsettled).count,
       unplannedFailures: Object.fromEntries([...unplanned].slice(0, 10)),
     };
@@ -587,7 +607,9 @@ describe(`two people on one layout while answers are lost, on ${VARIANT}`, () =>
       own: summary.sessionsFailingOwnTables.count, strays: summary.sessionsWithAStray.count,
       nobodys: summary.sessionsEndingAsNobodyLeftIt.count, namedTwice: summary.sessionsNamingARowTwice.count,
       unsettled: summary.unsettled, unplanned: [...unplanned.keys()],
-    }).toEqual({ own: 0, strays: 0, nobodys: 0, namedTwice: 0, unsettled: 0, unplanned: [] });
+      // At least one session in five moves a table through the scene.
+      sceneMovesEnough: summary.sessionsWithASceneMove >= Math.floor(outcomes.length / 5),
+    }).toEqual({ own: 0, strays: 0, nobodys: 0, namedTwice: 0, unsettled: 0, unplanned: [], sceneMovesEnough: true });
   }, 2_400_000);
 });
 
@@ -599,7 +621,9 @@ describe(`two people on one layout while answers are lost, on ${VARIANT}`, () =>
 // saved, its answer coming or lost. A held table's page takes in nothing
 // while it is held, so its person goes on moving a table that may be gone.
 // Now and then the taker moves the table they put back, before or after the
-// holder lets go. The table must stand once, where one of them left it last
+// holder lets go, and drags another table meanwhile; the taker's drags go
+// through the scene, every piece rebuilt, as the page's do, in at least one
+// session in four. The table must stand once, where one of them left it last
 // (a move of the taker's made after the holder's save was stored is the
 // last; where the taker put it back, only if the holder was told it was
 // removed), held once by each page's document throughout, the others as they
@@ -619,6 +643,7 @@ describe("one person holding a table while the other takes it away and puts it b
     const failures: string[] = [];
     let met = 0;
     let metHere = false;
+    let throughScene = 0;
     const giveUp = takerPage.store.useEditorStore.getState().yieldObjectsToRemote;
     takerPage.store.useEditorStore.setState({
       yieldObjectsToRemote: (ids) => {
@@ -651,6 +676,8 @@ describe("one person holding a table while the other takes it away and puts it b
         const startMs = Date.now();
         const held = server.rows[Math.floor(random() * server.rows.length)];
         const table = held?.id ?? "";
+        const another = server.rows.find((row) => row.id !== table)?.id ?? "";
+        let sceneMoves = 0;
         const across = Number(held?.positionX);
         // How many pieces either page's document held at once on the table's spot, and whether the holder was told it was removed.
         let mostOnOnePage = 0;
@@ -677,25 +704,49 @@ describe("one person holding a table while the other takes it away and puts it b
         at += between(20, 300);
         await until(startMs, at);
         holder.state.updateObject(table, { positionZ: 5 });
-        // The holder lets go a while later; now and then the taker moves the table they put back, before or after that.
+        // The holder lets go a while later; now and then the taker moves the table they put back, before or after that,
+        // and now and then drags another table meanwhile. The taker's drags go through the scene, as the page's do,
+        // on dice of their own.
         const releaseAt = at + between(1_500, 3_000);
         const takerMoveAt = random() < 0.5 ? at + between(100, 4_500) : null;
+        const sceneDice = seeded(seed * 37 + 11);
+        const anotherAt = sceneDice() < 0.5 ? at + Math.round(50 + sceneDice() * 600) : null;
+        const copyThroughScene = sceneDice() < 0.5;
         let takerMovedAt: number | null = null;
-        for (const step of [{ at: releaseAt, move: false }, ...(takerMoveAt === null ? [] : [{ at: takerMoveAt, move: true }])].sort((a, b) => a.at - b.at)) {
+        let anotherMoved = false;
+        const steps = [
+          { at: releaseAt, kind: "release" as const },
+          ...(takerMoveAt === null ? [] : [{ at: takerMoveAt, kind: "move the copy" as const }]),
+          ...(anotherAt === null ? [] : [{ at: anotherAt, kind: "drag another" as const }]),
+        ].sort((a, b) => a.at - b.at);
+        for (const step of steps) {
           await until(startMs, step.at);
-          if (!step.move) {
+          if (step.kind === "release") {
             if (token !== null) holder.state.endHistoryGesture(token);
-            continue;
+          } else if (step.kind === "drag another") {
+            sceneMoves += 1;
+            anotherMoved = true;
+            taker.moveThroughScene(another, { positionZ: 7 });
+          } else {
+            const copy = taker.state.objects.find((object) => Math.abs(object.positionX - across) < 1e-6);
+            if (copy === undefined) continue;
+            takerMovedAt = Date.now();
+            if (copyThroughScene) {
+              sceneMoves += 1;
+              taker.moveThroughScene(copy.id, { positionZ: 6 });
+            } else {
+              taker.move(copy.id, 6);
+            }
           }
-          const copy = taker.state.objects.find((object) => Math.abs(object.positionX - across) < 1e-6);
-          if (copy === undefined) continue;
-          takerMovedAt = Date.now();
-          taker.move(copy.id, 6);
         }
-        await until(startMs, Math.max(releaseAt, takerMoveAt ?? 0) + 40_000);
+        await until(startMs, Math.max(releaseAt, takerMoveAt ?? 0, anotherAt ?? 0) + 40_000);
+        if (sceneMoves > 0) throughScene += 1;
         if (metHere) met += 1;
         const where = server.rows.filter((row) => row.id === table).map((row) => Number(row.positionZ));
         const others = server.rows.filter((row) => row.id !== table).map((row) => Number(row.positionZ));
+        // The other tables as they were, but the one the taker dragged, where they left it.
+        const othersRight = server.rows.filter((row) => row.id !== table)
+          .every((row) => Number(row.positionZ) === (row.id === another && anotherMoved ? 7 : 1));
         const settled = [taker, holder].every((desk) => !desk.state.isDirty && desk.state.saveConflict === null && desk.state.configRevision === server.revision);
         const onEachPage = [taker, holder].map((desk) => desk.state.objects.filter((object) => object.id === table).length);
         // Where one of them left it last: the taker's move, made after the holder's save was stored, is the last; made
@@ -704,7 +755,7 @@ describe("one person holding a table while the other takes it away and puts it b
         const allowed = takerMovedAt !== null
           ? (holderSavedAt !== null && takerMovedAt > holderSavedAt ? [6] : [5, 6])
           : (holderTold ? [1, 5] : [5]);
-        if (where.length !== 1 || !allowed.includes(where[0] ?? -1) || others.length !== 2 || others.some((depth) => depth !== 1) || !settled
+        if (where.length !== 1 || !allowed.includes(where[0] ?? -1) || others.length !== 2 || !othersRight || !settled
           || onEachPage.some((count) => count !== 1) || mostOnOnePage > 1) {
           failures.push(`seed ${String(seed)}: ${JSON.stringify({ table, where, allowed, others, settled, onEachPage, mostOnOnePage, holderTold, takerMovedAt, holderSavedAt, met: metHere })}`);
         }
@@ -717,7 +768,8 @@ describe("one person holding a table while the other takes it away and puts it b
     } finally {
       takerPage.store.useEditorStore.setState({ yieldObjectsToRemote: giveUp });
     }
-    process.stdout.write(`${JSON.stringify({ variant: VARIANT, heldSessions: HELD_SESSIONS, met, failures: failures.length })}\n`);
-    expect({ failures, metEnough: met >= Math.ceil(HELD_SESSIONS / 10) }).toEqual({ failures: [], metEnough: true });
+    process.stdout.write(`${JSON.stringify({ variant: VARIANT, heldSessions: HELD_SESSIONS, met, throughScene, failures: failures.length })}\n`);
+    expect({ failures, metEnough: met >= Math.ceil(HELD_SESSIONS / 10), sceneEnough: throughScene >= Math.ceil(HELD_SESSIONS / 4) })
+      .toEqual({ failures: [], metEnough: true, sceneEnough: true });
   }, 600_000);
 });
