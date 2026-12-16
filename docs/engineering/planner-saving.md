@@ -57,15 +57,33 @@ chrome docks them where its save-error toast docks.
 
 Both batch routes (`packages/api/src/routes/placed-objects.ts`,
 `public-configs.ts`) accept, for a piece sent without `id`, a `newId`: a uuid
-its planner made for it, taken in small letters. Inside the save's transaction
-a `newId` that is already a row of this layout is that row
-(`lib/placed-object-batch.ts` `ownIdentities`), so a save sent again after its
-answer was lost rewrites what the first one stored; any other is inserted under
-it, except one that is a row of another layout, which is never touched (that
-piece takes an id of the database's, as before). The same identity twice in one
-batch is one piece, its last entry, and the floor rule looks a piece up by id
-or identity. A page that sends no `newId` is answered as before, and an API
-that does not know it drops it. The cases are on PostgreSQL in
+its planner made for it. Both are taken in small letters, and a piece that
+carries both is refused (400). Inside the save's transaction
+(`lib/placed-object-batch.ts`):
+
+- a `newId` that is already a row of this layout is that row, rewritten with
+  what is sent (`ownIdentities`). A row the batch names more than once, by its
+  identity among them, is one piece, its last entry, answered and logged once;
+- any other is inserted under it, so a stored piece's id is its identity;
+- one that is a row of another layout refuses the save whole, with 409
+  `PIECE_IDENTITY_TAKEN` and the identities in `details`. Under any other id the
+  piece could not be known again if the answer were lost. The planner makes
+  those pieces new identities and sends the save again on the same revision.
+
+What a planner whose save's answer was lost can count on:
+
+- Sent again on the revision it was first sent against, the save is refused 409
+  `REVISION_CONFLICT` like any stale save, before any identity is read.
+- Once the planner has taken the newer revision, a `newId` that is a row here is
+  rewritten with what is sent, over any change made since, and one whose row
+  was removed since is stored again, as "Keep mine" does. So the planner treats
+  a row whose id is one of its unanswered identities as stored, and keeps the
+  server's values unless the person changed the piece after sending it.
+
+The floor rule looks a piece up by id or identity. A page that sends no `newId`
+is answered as before. An API that does not know it drops it: once pages send
+identities, the API is never rolled back past this step
+(`docs/operations/deploy-flow-current.md`). The cases are on PostgreSQL in
 `packages/api/src/__tests__/placed-object-batch-postgres.test.ts`.
 
 ## A save whose answer is lost
@@ -89,8 +107,19 @@ frozen as it hides). Nothing then guesses which stored piece is whose:
   When the copy proves which unanswered save landed (it holds a piece minted on
   this page that only that save carried), it is read as that save's answer.
 - A row an unanswered save left out may be gone by it: brought back with Undo,
-  it goes as new under its own id. A row the copy holds exactly as an
-  unanswered save sent it is the person's own state, so a move put back stays.
+  it goes as new under its own id. So does a piece their version deleted that
+  "Keep mine" brings back: two people who each bring the same piece back store
+  it once. While it stands under its local id, a colleague's live change to the
+  row gives it its id back (`yieldObjectsToRemote`), never a second one beside
+  it. A row the copy holds exactly as an unanswered save sent it is the
+  person's own state, so a move put back stays.
+- A copy is always read before anything is sent on its revision, so no piece
+  goes by its row's id and by its identity both, and a colleague's change to a
+  piece the person has not touched since it was sent stays.
+- A save refused because an identity is another layout's row
+  (`PIECE_IDENTITY_TAKEN`: a piece put back by Undo whose id has been taken
+  since) stored nothing. Those pieces take new identities and the save goes
+  again at once, once, and nobody is told.
 
 The rules and what cannot be told apart are in `lib/unheard-save.ts`; the
 cases in `lib/layout-live/__tests__/piece-identity.test.ts` and

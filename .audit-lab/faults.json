@@ -223,5 +223,65 @@
         "to": "    setReloading(false);"
       }
     ]
+  },
+  "a-flush-takes-a-save-sent-again-for-its-own-failure": {
+    "what": "today's rule put back: a flush whose own save met a save sent again in flight answers false at once",
+    "edits": [
+      {
+        "file": "packages/web/src/components/editor/EditorBridge.tsx",
+        "from": "    if (!after.isSaving || look >= FLUSH_LOOKS) return false;",
+        "to": "    return false;"
+      }
+    ]
+  },
+  "a-flush-looks-again-without-end": {
+    "what": "a flush looks again for as long as a save is in flight after its own, with no bound",
+    "edits": [
+      {
+        "file": "packages/web/src/components/editor/EditorBridge.tsx",
+        "from": "    if (!after.isSaving || look >= FLUSH_LOOKS) return false;",
+        "to": "    if (!after.isSaving) return false;"
+      }
+    ]
+  },
+  "an-answer-gives-up-identities-the-save-did-not-send": {
+    "what": "today's rule put back: a refusal for a taken identity gives up any identity of this page's it names",
+    "edits": [
+      {
+        "file": "packages/web/src/stores/editor-store.ts",
+        "from": "  const going = [...ids].filter(([, identity]) => taken.includes(identity) && sentNew.has(identity));",
+        "to": "  const going = [...ids].filter(([, identity]) => taken.includes(identity));"
+      }
+    ]
+  },
+  "keep-mine-brings-a-piece-back-under-a-fresh-identity": {
+    "what": "a piece their version deleted goes under an identity of its own when the person keeps theirs, so a colleague who brings it back too stores a second one",
+    "edits": [
+      {
+        "file": "packages/web/src/stores/editor-store.ts",
+        "from": "      comeBackAsNew(rekeyed);",
+        "to": "      // left out"
+      }
+    ]
+  },
+  "a-piece-back-under-its-old-id-is-known-by-the-one-between": {
+    "what": "a piece that goes by an id it had before is still looked for under the local id it had in between",
+    "edits": [
+      {
+        "file": "packages/web/src/stores/editor-store.ts",
+        "from": "    renamedPieces.ids.delete(to);",
+        "to": "    // left out"
+      }
+    ]
+  },
+  "a-yielded-row-stands-beside-its-own-copy": {
+    "what": "a table taken away and brought back stands twice once a colleague changes it live: the copy and the row",
+    "edits": [
+      {
+        "file": "packages/web/src/stores/editor-store.ts",
+        "from": "      return row !== undefined && yielding.has(row) ? [[object.id, row]] : [];",
+        "to": "      return row === undefined ? [] : [];"
+      }
+    ]
   }
 }

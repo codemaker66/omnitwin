@@ -9,11 +9,12 @@ import type { LayoutLiveClient, LiveSocket } from "../live-client.js";
 // client in a stand-in of its room. The stand-in stores a save whole or not at
 // all, against the revision it names, stores a new piece under the identity
 // its planner sent (as the API does: a row of this layout already under it is
-// that row, one taken by another layout is never used) or, as an older API
-// does, under an id of its own; rounds as the database's columns do, names who
-// made the revision a refused save met, announces every commit to the room,
-// relays the room's live drawing, and can lose any answer: before the commit,
-// or after it.
+// that row, one that is another layout's refuses the save whole, and a piece
+// named by an id and an identity both is refused as malformed) or, as an older
+// API does, under an id of its own; rounds as the database's columns do, names
+// who made the revision a refused save met, announces every commit to the
+// room, relays the room's live drawing, and can lose any answer: before the
+// commit, or after it.
 // ---------------------------------------------------------------------------
 
 export const CONFIG = "00000000-0000-4000-8000-00000000c0f1";
@@ -170,8 +171,12 @@ export class StandInServer {
   readonly guest: boolean;
   /** Whether it stores a new piece under the identity sent with it; an API from before identities ignores them. */
   knowsIdentities: boolean;
-  /** Ids that are rows of other layouts: never used for a piece of this one. */
+  /** Ids that are rows of other layouts: a save that sends a new piece under one is refused whole. */
   readonly takenElsewhere = new Set<string>();
+  /** The identities each save so refused was told of, in order. */
+  readonly refusedIdentities: (readonly string[])[] = [];
+  /** The rows a save sent here named more than once, by an id or an identity: the API takes the last entry, and no planner sends one. */
+  readonly namedTwice: string[] = [];
   readonly #down = new Set<string>();
   readonly #joined = new Set<StandInSocket>();
   #nextRow = 900;
@@ -266,6 +271,8 @@ export class StandInServer {
 
   async #save(person: string, body: { readonly expectedRevision: number; readonly objects: readonly BatchObjectInput[] }): Promise<Response> {
     this.counts.saves += 1;
+    const named = body.objects.flatMap((input) => input.id ?? input.newId ?? []);
+    this.namedTwice.push(...named.filter((id, index) => named.indexOf(id) !== index));
     const fate = this.fate(person);
     await wait(this.timing.commitMs + this.slowerBy(person));
     if (fate === "dropped-before-commit") throw lostOnTheWay();
@@ -275,6 +282,12 @@ export class StandInServer {
       await wait(this.timing.answerMs);
       if (ANSWER_LOST.has(fate)) throw lostOnTheWay();
       return refusal;
+    }
+    const refused = this.knowsIdentities ? this.#refusedFor(body.objects) : null;
+    if (refused !== null) {
+      await wait(this.timing.answerMs);
+      if (ANSWER_LOST.has(fate)) throw lostOnTheWay();
+      return refused;
     }
     const revision = this.#commit(person, this.#store(body.objects), fate === "answered");
     this.#announce(revision, person);
@@ -302,10 +315,25 @@ export class StandInServer {
     });
   }
 
+  /** The API's refusals of a batch for the names its pieces go by: both at once, or an identity another layout has. */
+  #refusedFor(inputs: readonly BatchObjectInput[]): Response | null {
+    if (inputs.some((input) => input.id !== undefined && input.newId !== undefined)) {
+      return json(400, { error: "Validation failed", code: "VALIDATION_ERROR" });
+    }
+    const here = new Set(this.rows.map((row) => row.id));
+    const taken = [...new Set(inputs.flatMap((input) => (input.newId !== undefined && !here.has(input.newId)
+      && this.takenElsewhere.has(input.newId) ? [input.newId] : [])))].sort();
+    if (taken.length === 0) return null;
+    this.refusedIdentities.push(taken);
+    return json(409, {
+      error: "Nothing was saved: a piece could not be added. Try again.", code: "PIECE_IDENTITY_TAKEN", details: { identities: taken },
+    });
+  }
+
   /**
    * As the save route stores a batch: rows it still has are rewritten (a piece sent under an identity that is one of
-   * them is that row), other pieces without an id are new rows, under their identity unless another layout has it, and
-   * the rest go. The same identity twice is one piece, its last entry.
+   * them is that row), other pieces without an id are new rows, each under its identity, and the rest go. The same
+   * identity twice is one piece, its last entry.
    */
   #store(inputs: readonly BatchObjectInput[]): PlacedObject[] {
     const existing = new Set(this.rows.map((row) => row.id));
@@ -323,7 +351,7 @@ export class StandInServer {
       const id = input.id ?? (identity !== undefined && existing.has(identity) ? identity : undefined);
       if (id !== undefined) {
         if (existing.has(id)) kept.set(id, row(input, id));
-      } else if (identity !== undefined && !this.takenElsewhere.has(identity)) {
+      } else if (identity !== undefined) {
         added.delete(identity);
         added.set(identity, row(input, identity));
       } else {

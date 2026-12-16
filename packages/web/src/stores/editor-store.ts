@@ -102,6 +102,7 @@ import { holdsDocument } from "../lib/saved-layout-content.js";
 import {
   UnheardSaves,
   asSent,
+  identitiesTaken,
   ownPiecesIn,
   ownSaveIn,
   removedBy,
@@ -583,7 +584,11 @@ let renamedPieces: { readonly session: number; readonly ids: Map<string, string>
 function recordRenames(renames: ReadonlyMap<string, string>): void {
   if (renames.size === 0) return;
   if (renamedPieces.session !== configurationSession) renamedPieces = { session: configurationSession, ids: new Map() };
-  for (const [from, to] of renames) renamedPieces.ids.set(from, to);
+  for (const [from, to] of renames) {
+    renamedPieces.ids.set(from, to);
+    // A piece back under an id it had before goes by that id again.
+    renamedPieces.ids.delete(to);
+  }
 }
 
 /** The id a piece once known as `id` goes by now in the open configuration; `id` itself when it was never renamed. */
@@ -604,8 +609,9 @@ export function currentPieceId(id: string): string {
  * id (lib/unheard-save): made the first time it is sent and the same every
  * time after, through a failed save, "Keep mine", a held note's second try, an
  * undo, a redo and a reload (the device copy keeps it), until an answer or a
- * newer copy gives the piece its row's id. A row a step back or forward returns
- * under a fresh local id has its own id as its identity. A piece taken away
+ * newer copy gives the piece its row's id. A row brought back under a fresh
+ * local id, by a step back or forward or by "Keep mine", has its own id as its
+ * identity (comeBackAsNew). A piece taken away
  * keeps its entry: a newer copy may still hold its row. `minted` holds the
  * identities made on this page in this session for pieces not yet answered,
  * the only ones whose row in a copy proves a save of this page's landed: an
@@ -633,6 +639,26 @@ function piecesAnswered(localIds: Iterable<string>): void {
     if (identity !== undefined) pieceIdentities.minted.delete(identity);
     ids.delete(localId);
   }
+}
+
+/**
+ * These identities are other layouts' rows (lib/unheard-save identitiesTaken):
+ * a piece that goes by one takes a new one with the next save (withIdentities).
+ * Only one the refused request sent as a new piece's (`refused`): an answer
+ * naming any other, such as the identity of a piece taken away whose row may
+ * be stored here unheard, gives nothing up, or Undo would later send that
+ * piece under a new identity and it would stand twice. Whether any piece of
+ * this page's does.
+ */
+function identitiesGivenUp(taken: readonly string[], refused: readonly BatchObjectInput[]): boolean {
+  const sentNew = new Set(refused.flatMap((input) => (input.newId === undefined ? [] : [input.newId])));
+  const ids = identities();
+  const going = [...ids].filter(([, identity]) => taken.includes(identity) && sentNew.has(identity));
+  for (const [localId, identity] of going) {
+    pieceIdentities.minted.delete(identity);
+    ids.delete(localId);
+  }
+  return going.length > 0;
 }
 
 /** Saves of this page's whose answer has not come and that may have landed (lib/unheard-save). */
@@ -776,7 +802,11 @@ function historyIdsFor(state: Pick<EditorState, "baseObjects" | "isSaving" | "co
   return { ...EDITOR_HISTORY_IDS, isStored: (id) => stored.has(id) };
 }
 
-/** Rows a step back or forward returned under a fresh local id: each goes as new under its own id. */
+/**
+ * Rows brought back under a fresh local id, by a step back or forward or by
+ * "Keep mine": each goes as new under its own id. So two people who each bring
+ * the same removed piece back store that one row, and it stands once.
+ */
 function comeBackAsNew(healed: ReadonlyMap<string, string>): void {
   for (const [original, copy] of healed) {
     healedCopies.set(original, copy);
@@ -2037,8 +2067,8 @@ export const useEditorStore = create<EditorStore>()(withSaveFacts((set, get) => 
       if (conflict === null) return false;
       // An object of mine their version deleted would be dropped by the
       // full-sync save (it rewrites only ids the server still has): it goes
-      // as a new placement instead. An object yielded to their later write
-      // is theirs, as it was on screen.
+      // as a new placement instead, under its own id (comeBackAsNew). An
+      // object yielded to their later write is theirs, as it was on screen.
       const theirsById = new Map(theirs.map((object) => [object.id, object]));
       const rekeyed = new Map<string, string>();
       const kept = current.objects.map((object) => {
@@ -2051,6 +2081,7 @@ export const useEditorStore = create<EditorStore>()(withSaveFacts((set, get) => 
       });
       yieldedIds.clear();
       recordRenames(rekeyed);
+      comeBackAsNew(rekeyed);
       const selection = useSelectionStore.getState();
       if ([...selection.selectedIds].some((id) => rekeyed.has(id))) {
         selection.selectMultiple([...selection.selectedIds].map((id) => rekeyed.get(id) ?? id));
@@ -2239,17 +2270,26 @@ export const useEditorStore = create<EditorStore>()(withSaveFacts((set, get) => 
     const yielding = new Set(ids.filter((id) => baseById.has(id)));
     if (yielding.size === 0) return;
     for (const id of yielding) yieldedIds.add(id);
+    // A row this person took away and brought back while a save may have
+    // removed it stands under a fresh local id (comeBackAsNew): it is that
+    // row, so it takes its id back instead of the row standing beside it.
+    const returning = new Map(s.objects.flatMap((object): [string, string][] => {
+      const row = identities().get(object.id);
+      return row !== undefined && yielding.has(row) ? [[object.id, row]] : [];
+    }));
     let changed = false;
     const objects = s.objects.map((object) => {
-      if (!yielding.has(object.id)) return object;
-      const confirmed = baseById.get(object.id);
+      const id = returning.get(object.id) ?? object.id;
+      if (!yielding.has(id)) return object;
+      const confirmed = baseById.get(id);
       if (confirmed === undefined || confirmed === object) return object;
       changed = true;
       return confirmed;
     });
     // A yielded object this person had deleted comes back as the server's.
+    const standing = new Set(objects.map((object) => object.id));
     for (const id of yielding) {
-      if (s.objects.some((object) => object.id === id)) continue;
+      if (standing.has(id)) continue;
       const confirmed = baseById.get(id);
       if (confirmed !== undefined) {
         objects.push(confirmed);
@@ -2257,8 +2297,14 @@ export const useEditorStore = create<EditorStore>()(withSaveFacts((set, get) => 
       }
     }
     actionEmitter.flush(s.history);
-    const history = forgetHistoryIds(s.history, yielding);
-    if (changed || history !== s.history) set({ objects, history });
+    if (s.configRevision !== null) followRenames(returning, s.configRevision);
+    const history = forgetHistoryIds(remapHistoryIds(s.history, returning), yielding);
+    if (!changed && history === s.history) return;
+    set({
+      objects,
+      history,
+      ...(s.selectedObjectId !== null && returning.has(s.selectedObjectId) ? { selectedObjectId: returning.get(s.selectedObjectId) } : {}),
+    });
   },
 
   reset: () => {
@@ -2531,8 +2577,9 @@ async function saveLeavingOutOfDateNotes(
       const object = objects[index];
       if (object === undefined) return piece;
       const going = left.has(object.id) ? { ...editorToBatch({ ...object, notes: "" }), newId: piece.newId } : piece;
+      // Placed by the first of these saves: a row now, named by its id alone.
       const id = placedAs.get(object.id);
-      return id === undefined ? going : { ...going, id };
+      return id === undefined ? going : { ...going, id, newId: undefined };
     });
     try {
       const answer = await send(pieces, current);
@@ -2626,12 +2673,14 @@ function saidTogether(...words: readonly (string | null)[]): string | null {
  * The save itself. `keeping` is "Keep mine": it may run while the conflict it
  * settles is pending (every other save waits for the person's choice), and a
  * 409 during it is always reported as a fresh conflict, never rebased, even
- * in the live room: a third version is the person's to see first.
+ * in the live room: a third version is the person's to see first. `again` is
+ * this same save sent once more, its pieces under new identities.
  */
 async function saveDocument(
   isAuthenticated: boolean | undefined,
   keeping: boolean,
   transport?: configApi.BatchSaveTransport,
+  again = false,
 ): Promise<boolean> {
   const get = useEditorStore.getState;
   const set = useEditorStore.setState;
@@ -2666,7 +2715,7 @@ async function saveDocument(
   // not shown, whatever wrote the working one: this is the one place every
   // path to a save must pass. Such a piece is put back first and the person
   // is told it stayed; only then is the document, which now has it, sent.
-  if (putBackHeldNotePieces()) return saveDocument(isAuthenticated, keeping, transport);
+  if (putBackHeldNotePieces()) return saveDocument(isAuthenticated, keeping, transport, again);
 
   // The save path: the signed-in route for a layout someone owns, and for a
   // public preview only when that route answers this person (usesSignedInRoutes).
@@ -2702,6 +2751,8 @@ async function saveDocument(
   set({ isSaving: true, ...standingRefusal(get()) });
   // The save of the document, kept until its answer settles it (lib/unheard-save).
   let thisSave: UnheardSave | null = null;
+  // The pieces the last request of this save sent: a refusal names what it refused among them (identitiesGivenUp).
+  let lastSent: readonly BatchObjectInput[] = [];
   try {
     const save = viaSignedIn ? configApi.authBatchSave : configApi.publicBatchSave;
     // The word that this document holds every note. Off the signed-in route,
@@ -2718,6 +2769,7 @@ async function saveDocument(
     if (clearing !== null) {
       let cleared: configApi.BatchSaveResponse | null = null;
       try {
+        lastSent = clearing;
         cleared = sending === undefined
           ? await save(configId, clearing, revision)
           : await save(configId, clearing, revision, sending);
@@ -2751,9 +2803,10 @@ async function saveDocument(
     const batch = withIdentities(objects, viaSignedIn
       ? objects.map(editorToBatch)
       : namingReplacedNotes(objects.map(editorToBatch), objects, get().baseObjects));
-    const send = (pieces: readonly BatchObjectInput[], at: number): ReturnType<typeof save> => sending === undefined
-      ? save(configId, pieces, at)
-      : save(configId, pieces, at, sending);
+    const send = (pieces: readonly BatchObjectInput[], at: number): ReturnType<typeof save> => {
+      lastSent = pieces;
+      return sending === undefined ? save(configId, pieces, at) : save(configId, pieces, at, sending);
+    };
     // A save refused for a held note, though no words of the person's stand
     // over one, was refused for a note this browser has on record that is out
     // of date: "Keep mine" carries the notes confirmed at one revision onto a
@@ -2928,6 +2981,13 @@ async function saveDocument(
     unheardSaves().failed(thisSave, conflict === null
       ? saveMayHaveLanded(err)
       : sentTwice(conflict, thisSave, useAuthStore.getState().user?.id ?? null));
+    // A new piece's identity is another layout's row: nothing was stored, and
+    // the person has nothing to do with it. Those pieces take new identities
+    // and the same save goes again, once: a new one cannot be taken too.
+    if (!again && identitiesGivenUp(identitiesTaken(err) ?? [], lastSent)) {
+      set({ isSaving: false });
+      return await saveDocument(isAuthenticated, keeping, transport, true);
+    }
     if (conflict !== null) {
       // Someone committed first. Read their version: in the live room this
       // client rebases onto it and saves again (once); otherwise, and always

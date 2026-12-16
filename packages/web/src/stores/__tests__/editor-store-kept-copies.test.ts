@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import * as configApi from "../../api/configurations.js";
 import type { PlacedObject } from "../../api/configurations.js";
 import { persistAnonymousPlannerDraft, signedInPlannerDraftKey } from "../../lib/anonymous-planner-draft.js";
@@ -102,6 +102,24 @@ function copiesOnDevice(): { key: string; writer: unknown }[] {
   });
 }
 
+/**
+ * Every write to this device's storage refused, as a full storage refuses it,
+ * until the case ends. A spy on `setItem` is not undone by vi.restoreAllMocks
+ * here: it restores by deleting the stand-in from the storage, and the test
+ * window's storage (happy-dom's, a proxy) deletes only stored items, so the
+ * spy stayed and refused every later write in this file. The stand-in is put
+ * in and taken out by defining the property, which that storage does honour.
+ */
+function storageFullForThisCase(): void {
+  const storage = window.localStorage;
+  const original: unknown = Reflect.get(storage, "setItem");
+  const refuse = (): never => { throw new DOMException("full", "QuotaExceededError"); };
+  Object.defineProperty(storage, "setItem", { configurable: true, writable: true, value: refuse });
+  onTestFinished(() => {
+    Object.defineProperty(storage, "setItem", { configurable: true, writable: true, value: original });
+  });
+}
+
 const requestedSaves = vi.fn();
 
 beforeEach(() => {
@@ -186,9 +204,7 @@ describe("two tabs of one layout, while saves fail", () => {
     keptBy("page-second", [moved(STAGE, 1), moved(TABLE, 5), chair("local-1", 3)]);
     openPages([]);
     vi.mocked(configApi.getConfig).mockResolvedValueOnce(serverConfig(2, BASE_WIRE));
-    vi.spyOn(window.localStorage, "setItem").mockImplementation(() => {
-      throw new DOMException("full", "QuotaExceededError");
-    });
+    storageFullForThisCase();
 
     await store().loadConfiguration(CONFIG, true);
     expect(at(STAGE)).toBe(9);
@@ -256,5 +272,41 @@ describe("tabs that worked on two versions of one layout", () => {
     expect(at(STAGE)).toBe(9);
     expect(store().objects.find((object) => object.id === TABLE)?.notes).toBe("");
     expect(store().saveConflict).toBeNull();
+  });
+});
+
+// Two tabs that changed one piece in two ways: one moved the table, or wrote a
+// note on it, and the other took it away. The person left two wishes for it.
+// As where both moved it, the later tab's stands, and Undo gives back the
+// other's: neither is let go without a press.
+describe("two tabs that changed one piece in two ways", () => {
+  async function bringBack(first: readonly EditorObject[], second: readonly EditorObject[]): Promise<void> {
+    expect(keptBy("page-first", first)).toBe(true);
+    vi.setSystemTime(new Date("2026-12-16T18:05:00.000Z"));
+    expect(keptBy("page-second", second)).toBe(true);
+    openPages([]);
+    vi.mocked(configApi.getConfig).mockResolvedValueOnce(serverConfig(2, BASE_WIRE));
+    await store().loadConfiguration(CONFIG, true);
+  }
+
+  it("lets the later tab's removal stand over the other's move, and Undo puts the moved table back", async () => {
+    await bringBack([moved(STAGE, 1), moved(TABLE, 8)], [moved(STAGE, 1)]);
+    expect(at(TABLE)).toBeUndefined();
+    store().undo();
+    expect(at(TABLE)).toBe(8);
+  });
+
+  it("lets the later tab's move stand over the other's removal, and Undo takes the table away again", async () => {
+    await bringBack([moved(STAGE, 1)], [moved(STAGE, 1), moved(TABLE, 8)]);
+    expect(at(TABLE)).toBe(8);
+    store().undo();
+    expect(at(TABLE)).toBeUndefined();
+  });
+
+  it("lets the later tab's removal stand over a note the other wrote, and Undo puts the table back with its note", async () => {
+    await bringBack([moved(STAGE, 1), { ...moved(TABLE, 5), notes: "Cake table" }], [moved(STAGE, 1)]);
+    expect(at(TABLE)).toBeUndefined();
+    store().undo();
+    expect(store().objects.find((object) => object.id === TABLE)?.notes).toBe("Cake table");
   });
 });

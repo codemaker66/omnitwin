@@ -271,6 +271,50 @@ describe("Keep mine keeps every object of mine (finding 2)", () => {
     expect(currentPieceId(T3)).toBe(T3);
   });
 
+  // Table 3 goes as a new piece. Refused because its identity is another
+  // layout's row, that save goes again at once under a new one, still as
+  // Keep mine: the question stays open until it lands, and is settled then.
+  it("sends a save refused for an identity another layout holds again as Keep mine, and settles the question when it lands", async () => {
+    await meetElaine();
+    vi.mocked(configApi.authBatchSave).mockImplementationOnce((_configId, pieces) => Promise.reject(new ApiError(409,
+      "Nothing was saved: a piece could not be added. Try again.", "PIECE_IDENTITY_TAKEN",
+      { identities: pieces.flatMap((piece) => (piece.newId === undefined ? [] : [piece.newId])) })));
+    const pending = deferred<configApi.BatchSaveResponse>();
+    vi.mocked(configApi.authBatchSave).mockReturnValueOnce(pending.promise);
+
+    const keeping = store().keepMine(true);
+    await vi.waitFor(() => { expect(configApi.authBatchSave).toHaveBeenCalledTimes(3); });
+    const taken = vi.mocked(configApi.authBatchSave).mock.calls[1]?.[1].find((piece) => piece.id === undefined)?.newId;
+    const again = vi.mocked(configApi.authBatchSave).mock.calls[2];
+    expect(taken).toBeDefined();
+    expect(again?.[2]).toBe(3);
+    expect(sentBatch(2)).toEqual([
+      { id: T1, label: "Table 1" }, { id: T2, label: "Table 2" }, { id: undefined, label: "Table 3" },
+    ]);
+    expect(again?.[1].find((piece) => piece.id === undefined)?.newId).not.toBe(taken);
+    expect(store().saveConflict).not.toBeNull();
+
+    pending.resolve({ objects: [wire(T1, 10, "Table 1"), wire(T2, 2, "Table 2"), wire(T5, 3, "Table 3")], revision: 4 });
+    expect(await keeping).toBe(true);
+    expect(store()).toMatchObject({ saveConflict: null, saveError: null, isDirty: false, configRevision: 4 });
+  });
+
+  it("places again under its own id what their version deleted: brought back by someone else too, it is the same piece", async () => {
+    await meetElaine();
+    vi.mocked(configApi.authBatchSave).mockResolvedValueOnce({
+      objects: [wire(T1, 10, "Table 1"), wire(T2, 2, "Table 2"), wire(T3, 3, "Table 3")], revision: 4,
+    });
+
+    expect(await store().keepMine(true)).toBe(true);
+    const sent = vi.mocked(configApi.authBatchSave).mock.calls[1]?.[1] ?? [];
+    expect(sent.map(({ id, newId }) => ({ id, newId }))).toEqual([
+      { id: T1, newId: undefined }, { id: T2, newId: undefined }, { id: undefined, newId: T3 },
+    ]);
+    expect(store().objects.map((object) => object.id)).toEqual([T1, T2, T3]);
+    // It goes by its own id again: words still being typed for it stay with it.
+    expect(currentPieceId(T3)).toBe(T3);
+  });
+
   it("re-reads their version when it does not hold it, and saves nothing it cannot account for", async () => {
     open(MINE, true);
     vi.mocked(configApi.authBatchSave).mockRejectedValueOnce(conflictError(2, 3, ELAINE));

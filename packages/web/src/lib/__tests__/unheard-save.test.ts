@@ -6,6 +6,7 @@ import { holdsDocument } from "../saved-layout-content.js";
 import {
   UnheardSaves,
   asSent,
+  identitiesTaken,
   ownPiecesIn,
   ownSaveIn,
   saveMayHaveLanded,
@@ -55,6 +56,23 @@ describe("a failure that may follow a stored save", () => {
   it("is never a refusal, which is answered before anything is stored", () => {
     expect(saveMayHaveLanded(new ApiError(409, "Changed", "REVISION_CONFLICT"))).toBe(false);
     expect(saveMayHaveLanded(new ApiError(422, "Off the floor", "PLACEMENT_OUT_OF_BOUNDS"))).toBe(false);
+  });
+});
+
+describe("a refusal for identities that are other layouts' rows", () => {
+  const refusal = (details: unknown) => new ApiError(409, "Nothing was saved: a piece could not be added. Try again.", "PIECE_IDENTITY_TAKEN", details);
+
+  it("names them, and the save it refused was not stored", () => {
+    expect(identitiesTaken(refusal({ identities: [MINE, ALSO_MINE] }))).toEqual([MINE, ALSO_MINE]);
+    expect(saveMayHaveLanded(refusal({ identities: [MINE] }))).toBe(false);
+  });
+
+  it("is no other failure, nor one that names none", () => {
+    expect(identitiesTaken(new ApiError(409, "Changed", "REVISION_CONFLICT", { identities: [MINE] }))).toBeNull();
+    expect(identitiesTaken(new TypeError("Failed to fetch"))).toBeNull();
+    expect(identitiesTaken(refusal(undefined))).toBeNull();
+    expect(identitiesTaken(refusal({ identities: MINE }))).toBeNull();
+    expect(identitiesTaken(refusal({ identities: [7, MINE] }))).toEqual([MINE]);
   });
 });
 

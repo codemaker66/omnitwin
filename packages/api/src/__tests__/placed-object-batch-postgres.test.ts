@@ -187,7 +187,8 @@ describe.skipIf(target === undefined)("placed-object batch saves on migrated Pos
     const legacyIds = legacySeed.objects.map((row) => row.id);
     const batchIds = batchSeed.objects.map((row) => row.id);
     const legacyResult = await db.transaction((tx) => legacySync(tx, legacyConfig, plan(legacyIds)));
-    const batchResult = await db.transaction((tx) => syncPlacedObjectBatch(tx, batchConfig, plan(batchIds)));
+    const batchResult = await db.transaction((tx) => syncPlacedObjectBatch(tx, batchConfig, plan(batchIds),
+      (identities) => { throw new Error(`No piece here has an identity: ${identities.join(", ")}`); }));
 
     // Repeated ids: the old loop returned the intermediate write first; the
     // final stored state and every other returned row are identical.
@@ -708,6 +709,21 @@ describe.skipIf(target === undefined)("placed-object batch saves on migrated Pos
         headers: guest ? {} : authHeaders(), payload: { expectedRevision: revision, objects } });
     }
 
+    /** What a save was answered, and with which code. */
+    const codeOf = (answer: LightMyRequestResponse) => [answer.statusCode, answer.json<{ code?: string }>().code ?? null];
+    const refusedFor = (identities: readonly string[]) => ({ code: "PIECE_IDENTITY_TAKEN",
+      error: "Nothing was saved: a piece could not be added. Try again.", details: { identities } });
+
+    /** The pieces the revision log holds for a save, and how many it says there are. */
+    async function logged(configId: string, revision: number): Promise<{ readonly count: number | undefined; readonly ids: readonly string[] | undefined }> {
+      const [entry] = await db.select({ payload: schema.configurationLayoutRevisions.payload })
+        .from(schema.configurationLayoutRevisions)
+        .where(and(eq(schema.configurationLayoutRevisions.configurationId, configId),
+          eq(schema.configurationLayoutRevisions.revision, revision)));
+      const payload = entry?.payload as { objectCount?: number; objects?: { id: string }[] } | undefined;
+      return { count: payload?.objectCount, ids: payload?.objects?.map((row) => row.id) };
+    }
+
     for (const [who, guest] of [["signed in", false], ["by a guest", true]] as const) {
       describe(`saved ${who}`, () => {
         it("is stored under it, and the revision log names it", async () => {
@@ -716,11 +732,7 @@ describe.skipIf(target === undefined)("placed-object batch saves on migrated Pos
           const saved = await save(configId, 1, [item(0, { newId: identity })], guest);
           expect(ids(saved.objects)).toEqual([identity]);
           expect(ids(await stored(configId))).toEqual([identity]);
-          const [logged] = await db.select({ payload: schema.configurationLayoutRevisions.payload })
-            .from(schema.configurationLayoutRevisions)
-            .where(and(eq(schema.configurationLayoutRevisions.configurationId, configId),
-              eq(schema.configurationLayoutRevisions.revision, saved.revision)));
-          expect((logged?.payload as { objects?: { id: string }[] } | undefined)?.objects?.map((row) => row.id)).toEqual([identity]);
+          expect(await logged(configId, saved.revision)).toEqual({ count: 1, ids: [identity] });
         });
 
         it("is one row under it in small letters, whatever letters it came in", async () => {
@@ -740,6 +752,31 @@ describe.skipIf(target === undefined)("placed-object batch saves on migrated Pos
           const again = await save(configId, first.revision, batch, guest);
           expect(ids(again.objects)).toEqual(ids(first.objects));
           expect(await stored(configId)).toHaveLength(2);
+          // Its rows are found and rewritten, not removed and stored afresh: they are answered before a piece placed since.
+          const more = await save(configId, again.revision, [item(7, { newId: randomUUID() }), ...batch], guest);
+          expect(ids(more.objects).slice(0, 2)).toEqual(ids(first.objects));
+          expect(await stored(configId)).toHaveLength(3);
+        });
+
+        it("is refused like any stale save when sent again on the revision it was first sent against, and changes nothing", async () => {
+          const configId = await configuration({ guest });
+          const identity = randomUUID();
+          await save(configId, 1, [item(0, { newId: identity })], guest);
+          const before = await stored(configId);
+          const again = await post(configId, 1, [item(0, { newId: identity, positionX: 9 })], guest);
+          expect(codeOf(again)).toEqual([409, "REVISION_CONFLICT"]);
+          expect(await stored(configId)).toEqual(before);
+        });
+
+        it("puts a row a save has removed back under the id it had", async () => {
+          const configId = await configuration({ guest });
+          const first = await save(configId, 1, [item(0), item(1)], guest);
+          const [kept, gone] = ids(first.objects);
+          const without = await save(configId, first.revision, [item(0, { id: kept })], guest);
+          expect(ids(await stored(configId))).toEqual([kept]);
+          const back = await save(configId, without.revision, [item(0, { id: kept }), item(1, { newId: gone, positionX: 6 })], guest);
+          expect(ids(back.objects)).toEqual([kept, gone]);
+          expect((await stored(configId)).map((row) => [row.id, row.positionX])).toEqual([[kept, "1.000"], [gone, "6.000"]]);
         });
 
         it("is the row it names when that row already stands in this layout, rewritten as if sent by id", async () => {
@@ -759,6 +796,33 @@ describe.skipIf(target === undefined)("placed-object batch saves on migrated Pos
           const saved = await save(configId, 1, [item(0, { newId: identity, positionX: 2 }), item(0, { newId: identity, positionX: 7 })], guest);
           expect(ids(saved.objects)).toEqual([identity]);
           expect((await stored(configId)).map((row) => [row.id, row.positionX])).toEqual([[identity, "7.000"]]);
+          // And the same once it stands here.
+          const again = await save(configId, saved.revision, [item(0, { newId: identity, positionX: 3 }), item(0, { newId: identity, positionX: 8 })], guest);
+          expect(ids(again.objects)).toEqual([identity]);
+          expect(await logged(configId, again.revision)).toEqual({ count: 1, ids: [identity] });
+          expect((await stored(configId)).map((row) => [row.id, row.positionX])).toEqual([[identity, "8.000"]]);
+        });
+
+        it.each(["its id last", "its identity last"] as const)("is one piece, its last entry, answered and logged once, when it comes by its row's id and by its identity (%s)", async (order) => {
+          // What a planner sends that has read its own piece back from the server and still holds it as new.
+          const configId = await configuration({ guest });
+          const identity = randomUUID();
+          const first = await save(configId, 1, [item(0, { newId: identity })], guest);
+          const byId = item(0, { id: identity, positionX: 2 });
+          const byIdentity = item(0, { newId: identity, positionX: 7 });
+          const second = await save(configId, first.revision, order === "its id last" ? [byIdentity, byId] : [byId, byIdentity], guest);
+          expect(ids(second.objects)).toEqual([identity]);
+          expect(await logged(configId, second.revision)).toEqual({ count: 1, ids: [identity] });
+          expect((await stored(configId)).map((row) => [row.id, row.positionX]))
+            .toEqual([[identity, order === "its id last" ? "2.000" : "7.000"]]);
+        });
+
+        it("is refused when it comes with an id and an identity both", async () => {
+          const configId = await configuration({ guest });
+          const first = await save(configId, 1, [item(0)], guest);
+          const both = await post(configId, first.revision, [item(0, { id: first.objects[0]?.id, newId: randomUUID() })], guest);
+          expect(codeOf(both)).toEqual([400, "VALIDATION_ERROR"]);
+          expect(await stored(configId)).toHaveLength(1);
         });
 
         it("goes beside pieces sent by id and pieces sent with neither, the new ones answered in the order sent", async () => {
@@ -776,25 +840,32 @@ describe.skipIf(target === undefined)("placed-object batch saves on migrated Pos
           expect((await stored(configId)).find((row) => row.id === b)?.positionX).toBe("11.000");
         });
 
-        it("never touches another layout's row of that id, whichever was stored first", async () => {
+        it("refuses the save whole, naming it, when another layout's row has that id, whichever was stored first", async () => {
           const identity = randomUUID();
           const theirs = await configuration();
           await save(theirs, 1, [item(5, { newId: identity })]);
-          const before = await stored(theirs);
+          const theirsBefore = await stored(theirs);
           const mine = await configuration({ guest });
-          const saved = await save(mine, 1, [item(0, { newId: identity })], guest);
-          expect(saved.objects).toHaveLength(1);
-          expect(saved.objects[0]?.id).not.toBe(identity);
-          expect(await stored(theirs)).toEqual(before);
-
-          const later = randomUUID();
-          const mineAgain = await save(mine, saved.revision, [item(0, { id: saved.objects[0]?.id }), item(1, { newId: later })], guest);
+          const first = await save(mine, 1, [item(1), item(2)], guest);
           const mineBefore = await stored(mine);
-          const other = await configuration();
-          const otherSaved = await save(other, 1, [item(6, { newId: later })]);
-          expect(otherSaved.objects[0]?.id).not.toBe(later);
-          expect(ids(mineAgain.objects)).toContain(later);
+          // It would have removed one piece, moved the other and placed two.
+          const refused = await post(mine, first.revision, [
+            item(1, { id: first.objects[0]?.id, positionX: 9 }), item(3, { newId: randomUUID() }), item(0, { newId: identity }),
+          ], guest);
+          expect([refused.statusCode, refused.json<unknown>()]).toEqual([409, refusedFor([identity])]);
           expect(await stored(mine)).toEqual(mineBefore);
+          expect(await stored(theirs)).toEqual(theirsBefore);
+          // Nothing of it was kept, its revision included: the same save goes again with a new identity for that piece.
+          const fresh = randomUUID();
+          const again = await save(mine, first.revision, [item(1, { id: first.objects[0]?.id }), item(0, { newId: fresh })], guest);
+          expect(ids(again.objects)).toEqual([first.objects[0]?.id, fresh]);
+
+          const mineNow = await stored(mine);
+          const other = await configuration();
+          const asked = await post(other, 1, [item(6, { newId: fresh })], false);
+          expect([asked.statusCode, asked.json<unknown>()]).toEqual([409, refusedFor([fresh])]);
+          expect(await stored(other)).toEqual([]);
+          expect(await stored(mine)).toEqual(mineNow);
         });
 
         it.each(["committed", "undone"] as const)("waits for another layout's piece of that id being stored at the same moment (%s)", async (outcome) => {
@@ -811,16 +882,42 @@ describe.skipIf(target === undefined)("placed-object batch saves on migrated Pos
             await waitForLockWaiters(1, "the save never waited for the other layout's piece");
             await holder.query(outcome === "committed" ? "COMMIT" : "ROLLBACK");
             const answer = await saving;
-            expect(answer.statusCode, answer.body).toBe(200);
-            const [placed] = answer.json<{ data: { objects: PlacedObjectRow[] } }>().data.objects;
             if (outcome === "committed") {
-              expect(placed?.id).not.toBe(identity);
+              expect([answer.statusCode, answer.json<unknown>()]).toEqual([409, refusedFor([identity])]);
               expect((await stored(theirs)).map((row) => [row.id, row.positionX])).toEqual([[identity, "3.000"]]);
+              expect(await stored(mine)).toEqual([]);
             } else {
-              expect(placed?.id).toBe(identity);
+              expect(answer.statusCode, answer.body).toBe(200);
+              expect(ids(answer.json<{ data: { objects: PlacedObjectRow[] } }>().data.objects)).toEqual([identity]);
               expect(await stored(theirs)).toEqual([]);
+              expect(ids(await stored(mine))).toEqual([identity]);
             }
-            expect(ids(await stored(mine))).toEqual([placed?.id]);
+          } finally {
+            await holder.query("ROLLBACK").catch(() => undefined);
+            holder.release();
+          }
+        });
+
+        it("takes its identities in one order, so it and another layout's save that holds the same ones never wait for each other", async () => {
+          const [low, high] = [randomUUID(), randomUUID()].sort();
+          if (low === undefined || high === undefined) throw new Error("two identities were made");
+          const theirs = await configuration();
+          const mine = await configuration({ guest });
+          const holder = await pool.connect();
+          const place = (id: string) => holder.query(
+            "INSERT INTO placed_objects (id, configuration_id, asset_definition_id, position_x, position_y, position_z, coordinate_write_token) VALUES ($1, $2, $3, 3, 0, 3, $4)",
+            [id, theirs, chairId, randomUUID()]);
+          try {
+            await holder.query("BEGIN");
+            await place(low);
+            const saving = post(mine, 1, [item(0, { newId: high }), item(1, { newId: low })], guest);
+            await waitForLockWaiters(1, "the save never waited for the other layout's piece");
+            // Had the save stored the other one first, this would wait for the save, which waits for this: PostgreSQL ends one of the two.
+            await place(high);
+            await holder.query("ROLLBACK");
+            const answer = await saving;
+            expect(answer.statusCode, answer.body).toBe(200);
+            expect(ids(answer.json<{ data: { objects: PlacedObjectRow[] } }>().data.objects)).toEqual([high, low]);
           } finally {
             await holder.query("ROLLBACK").catch(() => undefined);
             holder.release();
@@ -843,6 +940,33 @@ describe.skipIf(target === undefined)("placed-object batch saves on migrated Pos
         });
       });
     }
+
+    it.each([
+      ["by a guest, capitals last", true, false], ["by a guest, capitals first", true, true],
+      ["by staff who did not read the notes, capitals last", false, false], ["by staff who did not read the notes, capitals first", false, true],
+    ] as const)("settles a guest plan's note by the same rule whatever letters a piece's id came in (%s)", async (_who, guest, capitalsFirst) => {
+      const configId = await configuration({ guest: true });
+      const first = await save(configId, 1, [item(0, { metadata: { notes: "Nut allergy" } })], true);
+      const id = first.objects[0]?.id;
+      if (id === undefined) throw new Error("the first save stored its piece");
+      const noteNow = async () => (await stored(configId)).map((row) => [row.id, (row.metadata as { notes?: string } | null)?.notes]);
+      const twice = (metadata: Record<string, unknown>) => {
+        const asRead = item(0, { id, metadata: {} });
+        const inCapitals = item(0, { id: id.toUpperCase(), metadata });
+        return capitalsFirst ? [inCapitals, asRead] : [asRead, inCapitals];
+      };
+      const staff = await signedIn({ role: "staff", platformRole: "none", venueId });
+      const send = (objects: readonly PlacedObjectBatchItem[]) => (guest
+        ? post(configId, first.revision, objects, true)
+        : server.inject({ method: "POST", url: `/configurations/${configId}/objects/batch`, headers: staff,
+          payload: { expectedRevision: first.revision, objects } }));
+      const words = await send(twice({ notes: "No allergies" }));
+      expect(codeOf(words)).toEqual([409, "NOTE_HELD"]);
+      expect(await noteNow()).toEqual([[id, "Nut allergy"]]);
+      const silent = await send(twice({}));
+      expect(silent.statusCode, silent.body).toBe(200);
+      expect(await noteNow()).toEqual([[id, "Nut allergy"]]);
+    });
 
     it("keeps a guest plan's note on a row sent under its id without the note, and shows a browser only the notes it sent", async () => {
       const configId = await configuration({ guest: true });

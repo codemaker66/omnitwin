@@ -13,10 +13,12 @@ import {
 // without a word, and open again, in any order. At the end every tab has gone,
 // and one more opens the layout and saves what it can.
 //
-// The rule, for every session: whatever the person left on any tab's screen is
-// stored, or comes back on that last tab's screen; nobody pressed a discard.
-// Each tab, each time it opens, works on ground of its own, so what it left
-// there is read from its own screen as it went. A table of the layout that
+// The rule, for every session: whatever the person left on any tab's screen
+// comes back on that last tab's screen, and is stored once nothing waits
+// there; or, with a question standing there, it is on one of the two versions
+// the question offers. Nobody pressed a discard. Each tab, each time it opens,
+// works on ground of its own, so what it left there is read from its own
+// screen as it went. A table of the layout that
 // several tabs moved may end as any of them left it (the later copy stands);
 // one that only one tab moved ends as that tab left it. No table stands twice.
 //
@@ -126,6 +128,8 @@ interface Outcome {
   readonly seed: number;
   readonly tabs: number;
   readonly lives: number;
+  /** The last tab opened on a question between two versions. */
+  readonly asked: boolean;
   readonly failures: readonly string[];
 }
 
@@ -283,19 +287,25 @@ async function session(seed: number, tabs: number): Promise<{ readonly outcome: 
   if (!last.working) failures.push(`the last tab could not open the layout: ${last.state.error ?? "no error said"}`);
   const shown = last.state.objects;
   const stored = server.rows.map((row) => last.modules.store.placedObjectToEditor(row));
-  // Work still waits on the last tab's screen to be saved: a change, or a question standing.
-  const waiting = last.state.isDirty || last.state.saveConflict !== null;
+  // A question standing on the last tab offers two versions: the one on its
+  // screen, the work brought back, and the newer one the server holds.
+  const asked = last.state.saveConflict !== null;
   for (const life of lives) {
     if (life === lastLife || life.left === null) continue;
     for (const spot of life.ground) {
       const left = life.left.get(spotKey(spot)) ?? false;
-      // A table the person took away (or never placed) is not on the last
-      // tab's screen, where they pick up; and once nothing waits there to be
-      // saved, the server has none either. One back on screen is not kept
-      // away, whatever the server holds.
-      const kept = left
-        ? tableAt(shown, spot) || tableAt(stored, spot)
-        : !tableAt(shown, spot) && (waiting || !tableAt(stored, spot));
+      // What a tab left at a spot of its own ground (a table, or none: taken
+      // away, or never placed) stands there as it left it. With no question,
+      // on the last tab's screen, where the person picks up, and on the server
+      // too once nothing waits there to be saved. With a question standing, on
+      // either version it offers: the person chooses, and the other stays in
+      // History. (A tab that read the layout before another tab's removal of a
+      // table reached the server, and whose own save then met the newer
+      // version, made its work on a version that still had that table: brought
+      // back, the question's side of that work shows it, and the newer version
+      // offered beside it does not.)
+      const asLeft = (objects: readonly EditorObject[]): boolean => tableAt(objects, spot) === left;
+      const kept = asked ? asLeft(shown) || asLeft(stored) : asLeft(shown) && (last.state.isDirty || asLeft(stored));
       if (!kept) failures.push(`${left ? "gone" : "back"} ${spotKey(spot)} (life ${String(life.index)})`);
     }
   }
@@ -311,11 +321,11 @@ async function session(seed: number, tabs: number): Promise<{ readonly outcome: 
   for (const spot of oneSpotTwice(shown)) failures.push(`twice on screen ${spot.join(" ")}`);
   for (const spot of oneSpotTwice(stored)) failures.push(`twice stored ${spot.join(" ")}`);
 
-  say(`verdict ${JSON.stringify(failures)}`);
+  say(`verdict ${JSON.stringify(failures)}${asked ? ", with a question standing" : ""}`);
   await last.gone(false);
   await vi.advanceTimersByTimeAsync(1_000);
   vi.clearAllTimers();
-  return { outcome: { seed, tabs, lives: lives.length, failures }, story };
+  return { outcome: { seed, tabs, lives: lives.length, asked, failures }, story };
 }
 
 beforeAll(async () => {
@@ -361,6 +371,7 @@ describe(`one person's tabs of one layout while saves fail and come back, on ${V
     }
     const summary = {
       variant: VARIANT, sessions: outcomes.length, failing: failing.length,
+      endingOnAQuestion: outcomes.filter((outcome) => outcome.asked).length,
       firstFailing: failing.slice(0, 10).map((outcome) => `${String(outcome.seed)} with ${String(outcome.tabs)} tabs`), kinds,
     };
     process.stdout.write(`${JSON.stringify(summary)}\n`);
