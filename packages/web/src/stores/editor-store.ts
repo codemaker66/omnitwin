@@ -602,7 +602,7 @@ export function currentPieceId(id: string): string {
  * identities made on this page in this session for pieces not yet answered,
  * the only ones whose row in a copy proves a save of this page's landed: an
  * answer or a copy that gives a piece its row's id takes its identity out
- * (answered). Scoped to the configuration session.
+ * (piecesAnswered). Scoped to the configuration session.
  */
 let pieceIdentities: { readonly session: number; readonly ids: Map<string, string>; readonly minted: Set<string> } = {
   session: -1, ids: new Map(), minted: new Set(),
@@ -618,7 +618,7 @@ function identities(): Map<string, string> {
  * their identities leave `minted`, for a row everyone's copies hold proves
  * nothing about this page's saves.
  */
-function answered(localIds: Iterable<string>): void {
+function piecesAnswered(localIds: Iterable<string>): void {
   const ids = identities();
   for (const localId of localIds) {
     const identity = ids.get(localId);
@@ -2591,7 +2591,7 @@ async function saveDocument(
     const aligned = placedIds !== null;
     const idMap = placedIds ?? new Map<string, string>();
     recordRenames(idMap);
-    answered(idMap.keys());
+    piecesAnswered(idMap.keys());
     // The user may have kept editing while the request was in flight —
     // remap the latest state, not the snapshot captured before the await.
     const latest = get();
@@ -2851,7 +2851,7 @@ function withIdentities(objects: readonly EditorObject[], batch: readonly BatchO
 function followRenames(renames: ReadonlyMap<string, string>, revision: number): void {
   if (renames.size === 0) return;
   recordRenames(renames);
-  answered(renames.keys());
+  piecesAnswered(renames.keys());
   const selection = useSelectionStore.getState();
   if ([...selection.selectedIds].some((id) => renames.has(id))) {
     selection.selectMultiple([...selection.selectedIds].map((id) => renames.get(id) ?? id));
