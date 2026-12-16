@@ -410,6 +410,7 @@ export async function proposalShareDepositRoutes(
 
     // Written under the request's lock, and only if nothing changed while
     // Stripe was asked: no lock is held across the call to Stripe.
+    const opened = session;
     const written = await db.transaction(async (tx) => {
       const held = await holdRequest(tx, row.id);
       if (held === undefined || held.cancelledAt !== null) return { kind: "withdrawn" as const };
@@ -430,6 +431,13 @@ export async function proposalShareDepositRoutes(
         currency: row.currency,
       });
       return { kind: "written" as const, url: session.url };
+    }).catch(async (err: unknown) => {
+      // Nothing was recorded (no connection came, or the write failed): ours
+      // is closed so it can never be paid, and the error is answered as it is.
+      await gateway.closeCheckoutSession(opened.id).catch((closeErr: unknown) => {
+        request.log.warn({ event: "deposit.close_failed", sessionId: opened.id, err: closeErr }, "an unrecorded checkout page could not be closed");
+      });
+      throw err;
     });
     if (written.kind !== "written") {
       // Ours is not needed: close it so it can never be paid.

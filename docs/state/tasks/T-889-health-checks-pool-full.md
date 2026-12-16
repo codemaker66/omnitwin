@@ -25,7 +25,7 @@
 ## Who asks, and what would notice a full pool
 
 - The host asks `/health/ready` while it switches to a new deployment; its answer holds the switch, as before.
-- Recommended: an outside check on `/health/db`, asked every one to five minutes, alerting after two failures in a row. It tells a full pool from an unreachable database by the code. Wrong only as a needless alert, when a burst keeps the pool full past 5 s on two checks running; it heals nothing, so a person acts. It is a setting for its owner to switch on, not code.
+- Recommended: an outside check on `/health/db`, alerting after two failures in a row. It tells a full pool from an unreachable database by the code. How often it asks is the owner's to set: a database check asked often keeps the database from sleeping, which costs money (disaster-recovery.md). Wrong only as a needless alert, when a burst keeps the pool full past 5 s on two checks running; it heals nothing, so a person acts. It is a setting for its owner to switch on, not code.
 - Not chosen: the process ending itself after the pool has refused people for a set time, for the host to restart it. Where the cause is the database (unreachable, locked, migrating) a restart cures nothing, cuts every request and live socket in flight, and ends an honest long holder; and a host that stops restarting after a number of tries would leave the API down instead of refusing politely.
 
 ## Checked

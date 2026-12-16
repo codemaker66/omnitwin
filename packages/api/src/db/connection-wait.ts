@@ -54,9 +54,9 @@ export const PERSON_CONNECTION_WAIT_MS = 10_000;
 export const UNATTENDED_CONNECTION_WAIT_MS = 60_000;
 
 /**
- * What a person's whole request may spend waiting in a full pool, counted from its body's last byte, as the socket's
- * idle timer counts: the socket's idle timeout less one whole wait, which is left for the work after its last
- * connection and for writing the answer. With the API's 30 s socket timeout that is 20 s: two whole waits, and
+ * How long after its body's last byte a person's request may still wait in a full pool (a deadline, which working
+ * time spends too), counted as the socket's idle timer counts: the socket's idle timeout less one whole wait, which
+ * is left for the work after its last connection and for writing the answer. With the API's 30 s socket timeout that is 20 s: two whole waits, and
  * 10 s for work the slowest whole request sampled does in about half a second.
  */
 export function connectionBudgetMs(socketTimeoutMs: number, waitMs: number = PERSON_CONNECTION_WAIT_MS): number {
