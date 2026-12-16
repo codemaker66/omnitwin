@@ -250,7 +250,11 @@ test.describe("Diary timetable", () => {
     await details.getByLabel("Notes").fill("Ceremony in the Saloon at 14:00, dinner in the Grand Hall.");
     await details.getByRole("button", { name: "Save changes" }).click();
     await expect(page.getByText("Saved MacLeod wedding.")).toBeVisible();
-    expect(emulated.updates).toEqual([{ bookingId: MACLEOD, payload: { notes: "Ceremony in the Saloon at 14:00, dinner in the Grand Hall." } }]);
+    // Only the changed field goes, with the value this person saw in it.
+    expect(emulated.updates).toEqual([{ bookingId: MACLEOD, payload: {
+      notes: "Ceremony in the Saloon at 14:00, dinner in the Grand Hall.",
+      seen: { notes: "Ceremony in the Saloon, dinner in the Grand Hall." },
+    } }]);
     // The save reads the tray again once its render has settled, so the
     // second read can reach the emulator after the saved line shows.
     await expect.poll(() => emulated.enquiryRequests.length).toBe(2);
@@ -356,9 +360,13 @@ test.describe("Diary timetable on a phone", () => {
     expect(ghost.besideRail).toBeLessThan(20);
     await touch(cdp, "touchEnd", null);
     await expect.poll(() => emulated.updates.length).toBe(1);
+    // The move goes with the room and times the board showed when it was lifted.
     expect(emulated.updates[0]).toEqual({
       bookingId: MACLEOD,
-      payload: { spaceId: GRAND_HALL, startsAt: "2026-09-19T14:00:00.000Z", endsAt: "2026-09-19T23:30:00.000Z" },
+      payload: {
+        spaceId: GRAND_HALL, startsAt: "2026-09-19T14:00:00.000Z", endsAt: "2026-09-19T23:30:00.000Z",
+        seen: { spaceId: GRAND_HALL, startsAt: "2026-09-19T13:00:00.000Z", endsAt: "2026-09-19T22:30:00.000Z" },
+      },
     });
     // The lifted block kept the finger: the browser never took it back.
     expect(await cancels(page)).toBe(0);
