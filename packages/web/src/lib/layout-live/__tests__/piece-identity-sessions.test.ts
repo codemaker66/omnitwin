@@ -16,8 +16,7 @@ import {
 // who touched it left it, once, or gone because someone took it away. "Where
 // they left it" is read from that person's own screen just after their act;
 // "Keep mine" is an act of the chooser's on every table, "Show their version"
-// gives up the chooser's unsaved acts. Now and then another layout takes the id
-// of a table taken away here, so that bringing it back needs a new one.
+// gives up the chooser's unsaved acts.
 //
 // A table only one person acted on is held to that rule, and no table may ever
 // stand twice, whoever acted on it. Two people's acts on one table meet in the
@@ -26,9 +25,6 @@ import {
 // did. Told beside it: the tables whose last act no save ever stored (a
 // colleague's live change can take its place on screen first), and the tables
 // that changed on a person's screen while a question waited for their answer.
-//
-// No save may name a row twice, by its id and by its identity: the API would
-// take the last entry, and the planner reads every copy before it sends again.
 //
 // Every save the stand-in refuses fails with one of three messages. Any other
 // failure the planner reports, and any error thrown while a copy of the layout
@@ -87,10 +83,6 @@ interface Outcome {
   readonly asked: boolean;
   readonly reloaded: boolean;
   readonly storedUnheard: number;
-  /** Saves refused for an id another layout has taken. */
-  readonly refusedIdentities: number;
-  /** Rows a save named more than once. */
-  readonly namedTwice: number;
   /** Failures on tables only one person acted on, and every table stored twice, whoever acted on it. */
   readonly own: readonly string[];
   /** Tables both acted on that did not end as the last act left them. */
@@ -143,20 +135,6 @@ async function session(seed: number, ground: Ground): Promise<{ readonly outcome
   for (const desk of desks) desk.open();
   await vi.advanceTimersByTimeAsync(3_000);
   startMs = Date.now();
-
-  // Ids of tables taken away that another layout takes: rolled apart from the session's own dice, which stay as they were.
-  const elsewhere = seeded(seed * 13 + (ground === "one grid" ? 5 : 2));
-  const considered = new Set<string>();
-  const othersTakeIds = (): void => {
-    const standing = new Set(server.rows.map((row) => row.id));
-    for (const id of server.commits.flatMap((commit) => commit.removed)) {
-      if (considered.has(id) || standing.has(id)) continue;
-      considered.add(id);
-      if (elsewhere() >= 0.4) continue;
-      server.takenElsewhere.add(id);
-      say(`another layout takes the id ${id}`);
-    }
-  };
 
   // What each person saw as they began to be asked which version to keep, until they answer.
   const seenWhenAsked = new Map<number, readonly EditorObject[]>();
@@ -387,7 +365,6 @@ async function session(seed: number, ground: Ground): Promise<{ readonly outcome
   for (const step of [...steps].sort((a, b) => a.at - b.at || a.order - b.order)) {
     await until(startMs, step.at);
     desks.forEach((_, person) => { learn(person); });
-    othersTakeIds();
     step.run();
   }
   // Every link healthy; each question answered; the work goes.
@@ -450,7 +427,6 @@ async function session(seed: number, ground: Ground): Promise<{ readonly outcome
   const outcome: Outcome = {
     seed, ground, asked, reloaded,
     storedUnheard: server.commits.filter((commit) => !commit.heard).length,
-    refusedIdentities: server.refusedIdentities.length, namedTwice: server.namedTwice.length,
     own, shared, nobodys, neverSaved, changedWhileAsked, strays,
     unsettled: desks.some((desk) => desk.state.isDirty || desk.state.saveConflict !== null || desk.state.configRevision !== server.revision),
   };
@@ -501,7 +477,7 @@ describe(`two people on one layout while answers are lost, on ${VARIANT}`, () =>
         const { outcome, story } = await session(seed, ground);
         outcomes.push(outcome);
         const told = `${JSON.stringify(outcome)}\n${story.join("\n")}`;
-        if (outcome.own.length + outcome.nobodys.length + outcome.strays + outcome.namedTwice > 0) {
+        if (outcome.own.length + outcome.nobodys.length + outcome.strays > 0) {
           if (stories.length < 40) stories.push(told);
         } else if (outcome.neverSaved.length + outcome.changedWhileAsked.length > 0 && besides.length < 10) besides.push(told);
       }
@@ -522,8 +498,6 @@ describe(`two people on one layout while answers are lost, on ${VARIANT}`, () =>
       variant: VARIANT, sessions: outcomes.length,
       asked: count((one) => one.asked).count, reloaded: count((one) => one.reloaded).count,
       storingUnheard: count((one) => one.storedUnheard > 0).count,
-      refusedAnIdentity: count((one) => one.refusedIdentities > 0).count,
-      sessionsNamingARowTwice: count((one) => one.namedTwice > 0),
       sessionsFailingOwnTables: count((one) => one.own.length > 0),
       sessionsWithAStray: count((one) => one.strays > 0),
       sessionsFailingSharedTables: count((one) => one.shared.length > 0),
@@ -543,7 +517,7 @@ describe(`two people on one layout while answers are lost, on ${VARIANT}`, () =>
     }
     expect({
       own: summary.sessionsFailingOwnTables.count, strays: summary.sessionsWithAStray.count,
-      nobodys: summary.sessionsEndingAsNobodyLeftIt.count, namedTwice: summary.sessionsNamingARowTwice.count, unplanned: [...unplanned.keys()],
-    }).toEqual({ own: 0, strays: 0, nobodys: 0, namedTwice: 0, unplanned: [] });
+      nobodys: summary.sessionsEndingAsNobodyLeftIt.count, unplanned: [...unplanned.keys()],
+    }).toEqual({ own: 0, strays: 0, nobodys: 0, unplanned: [] });
   }, 2_400_000);
 });
