@@ -1,0 +1,157 @@
+{
+  "a-new-piece-stored-under-an-id-of-the-databases": {
+    "what": "a piece's identity is ignored when it is inserted",
+    "edits": [
+      {
+        "file": "packages/api/src/lib/placed-object-batch.ts",
+        "from": "    ...(id === undefined ? {} : { id }),\n",
+        "to": "    ...(id === undefined ? {} : {}),\n"
+      }
+    ]
+  },
+  "an-identity-standing-here-not-taken-for-that-row": {
+    "what": "a piece sent under the id of a row of this layout is not made that row before the write",
+    "edits": [
+      {
+        "file": "packages/api/src/lib/placed-object-batch.ts",
+        "from": "  if (identities.length === 0) return items;\n",
+        "to": "  if (identities.length >= 0) return items;\n"
+      }
+    ]
+  },
+  "an-identity-of-another-layout-taken-for-this-ones": {
+    "what": "a piece sent under the id of another layout's row is taken for a row of this one",
+    "edits": [
+      {
+        "file": "packages/api/src/lib/placed-object-batch.ts",
+        "from": "    .where(and(eq(placedObjects.configurationId, configurationId), inArray(placedObjects.id, identities)));\n",
+        "to": "    .where(inArray(placedObjects.id, identities));\n"
+      }
+    ]
+  },
+  "an-identity-already-a-row-inserted-again": {
+    "what": "the insert under an identity does not give way to a row that already has it",
+    "edits": [
+      {
+        "file": "packages/api/src/lib/placed-object-batch.ts",
+        "from": "  return underIdentities ? insert.onConflictDoNothing({ target: placedObjects.id }).returning() : insert.returning();\n",
+        "to": "  return underIdentities ? insert.returning() : insert.returning();\n"
+      }
+    ]
+  },
+  "one-identity-twice-stored-twice": {
+    "what": "the same identity twice in one batch is not one piece, its last entry",
+    "edits": [
+      {
+        "file": "packages/api/src/lib/placed-object-batch.ts",
+        "from": "  const pieces = items.filter((item, index) => item.newId === undefined || lastEntry.get(item.newId) === index);\n",
+        "to": "  const pieces = items.filter(() => true);\n"
+      }
+    ]
+  },
+  "new-pieces-answered-out-of-order": {
+    "what": "the inserted rows are answered identities first, not in the order sent",
+    "edits": [
+      {
+        "file": "packages/api/src/lib/placed-object-batch.ts",
+        "from": "  let next = 0;\n  return pieces.flatMap((item) => {\n",
+        "to": "  if (pieces.length > 0) return [...storedUnder, ...storedElse];\n  let next = 0;\n  return pieces.flatMap((item) => {\n"
+      }
+    ]
+  },
+  "the-floor-rule-blind-to-identities": {
+    "what": "the floor rule looks a piece up by its id only, on both routes",
+    "edits": [
+      {
+        "file": "packages/api/src/routes/placed-objects.ts",
+        "from": "params.data.configId, parsed.data.objects.map(underIdentity));",
+        "to": "params.data.configId, parsed.data.objects);"
+      },
+      {
+        "file": "packages/api/src/routes/public-configs.ts",
+        "from": "params.data.configId, parsed.data.objects.map(underIdentity));",
+        "to": "params.data.configId, parsed.data.objects);"
+      }
+    ]
+  },
+  "a-guest-answer-showing-a-held-note": {
+    "what": "a guest's answer treats a row sent under its identity as one the save placed, note and all",
+    "edits": [
+      {
+        "file": "packages/api/src/routes/public-configs.ts",
+        "from": "    const id = piece.id ?? piece.newId;\n",
+        "to": "    const id = piece.id;\n"
+      }
+    ]
+  },
+  "an-identity-in-capitals-taken-as-sent": {
+    "what": "an identity in capital letters is taken as sent on both routes, not in small letters",
+    "edits": [
+      {
+        "file": "packages/api/src/routes/placed-objects.ts",
+        "from": "  newId: z.uuid().toLowerCase().optional(),\n",
+        "to": "  newId: z.uuid().optional(),\n"
+      },
+      {
+        "file": "packages/api/src/routes/public-configs.ts",
+        "from": "  newId: z.uuid().toLowerCase().optional(),\n",
+        "to": "  newId: z.uuid().optional(),\n"
+      }
+    ]
+  },
+  "an-id-in-capitals-taken-as-sent": {
+    "what": "a piece's id in capital letters is taken as sent on both routes, not in small letters",
+    "edits": [
+      {
+        "file": "packages/api/src/routes/placed-objects.ts",
+        "from": "  id: z.uuid().toLowerCase().optional(),\n",
+        "to": "  id: z.uuid().optional(),\n"
+      },
+      {
+        "file": "packages/api/src/routes/public-configs.ts",
+        "from": "  id: z.uuid().toLowerCase().optional(),\n",
+        "to": "  id: z.uuid().optional(),\n"
+      }
+    ]
+  },
+  "a-row-named-twice-answered-twice": {
+    "what": "a row the batch names by its id and by its identity is answered and logged twice",
+    "edits": [
+      {
+        "file": "packages/api/src/lib/placed-object-batch.ts",
+        "from": "  return named.filter((item, index) => item.id === undefined || !here.has(item.id) || lastEntry.get(item.id) === index);\n",
+        "to": "  return named.filter((item, index) => item.id === undefined || lastEntry.get(item.id) !== -1 - index);\n"
+      }
+    ]
+  },
+  "a-taken-identity-answered-as-saved": {
+    "what": "a save with a piece whose identity is another layout's row is answered as saved, without that piece",
+    "edits": [
+      {
+        "file": "packages/api/src/lib/placed-object-batch.ts",
+        "from": "  if (taken.length > 0) return refuseTaken(taken);\n",
+        "to": "  if (taken.length > pieces.length) return refuseTaken(taken);\n"
+      }
+    ]
+  },
+  "identities-stored-in-the-order-sent": {
+    "what": "identities are stored in the batch's order, not in one order for every save",
+    "edits": [
+      {
+        "file": "packages/api/src/lib/placed-object-batch.ts",
+        "from": "    .sort((one, other) => (one.identity < other.identity ? -1 : 1));\n",
+        "to": "    .filter((one) => one.identity.length > 0);\n"
+      }
+    ]
+  },
+  "an-id-and-an-identity-at-once-taken": {
+    "what": "a piece that carries an id and an identity both is taken",
+    "edits": [
+      {
+        "file": "packages/api/src/lib/placed-object-batch.ts",
+        "from": "  return item.id === undefined || item.newId === undefined;\n",
+        "to": "  return item.id === undefined || item.newId === undefined || item.id !== \"\";\n"
+      }
+    ]
+  }
+}
