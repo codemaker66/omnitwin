@@ -1,0 +1,112 @@
+{
+  "markup-read-unguarded": {
+    "what": "the drawn-notes saver reads the browser storage without a guard",
+    "edits": [
+      {
+        "file": "packages/web/src/components/MarkupPersistence.tsx",
+        "from": "  try {\n    return window.localStorage.getItem(key);\n  } catch {\n    return undefined;\n  }",
+        "to": "  return window.localStorage.getItem(key);"
+      }
+    ]
+  },
+  "markup-write-unguarded": {
+    "what": "the drawn-notes saver writes the browser storage without a guard",
+    "edits": [
+      {
+        "file": "packages/web/src/components/MarkupPersistence.tsx",
+        "from": "  try {\n    window.localStorage.setItem(key, value);\n  } catch {\n    // Refused or full: the drawing stays on this page only.\n  }",
+        "to": "  window.localStorage.setItem(key, value);"
+      }
+    ]
+  },
+  "unreadable-drawing-written-over": {
+    "what": "a drawing that could not be read is written over",
+    "edits": [
+      {
+        "file": "packages/web/src/components/MarkupPersistence.tsx",
+        "from": "loadedKeyRef.current = stored === undefined ? null : key;",
+        "to": "loadedKeyRef.current = key;"
+      }
+    ]
+  },
+  "exit-pov-not-followed": {
+    "what": "the camera rig does not follow a viewpoint ended in the store",
+    "edits": [
+      {
+        "file": "packages/web/src/components/CameraRig.tsx",
+        "from": "    followEndedViewpoint();\n  }), [followEndedViewpoint, leaveHumanPovMode]);",
+        "to": "  }), [followEndedViewpoint, leaveHumanPovMode]);"
+      }
+    ]
+  },
+  "leaving-keeps-the-flight-running": {
+    "what": "leaving a viewpoint leaves a flight into it running",
+    "edits": [
+      {
+        "file": "packages/web/src/components/CameraRig.tsx",
+        "from": "    useBookmarkStore.setState({ pendingNavigationId: null, transition: null });\n    leaveHumanPovMode(true);\n  }, [leaveHumanPovMode]);",
+        "to": "    leaveHumanPovMode(true);\n  }, [leaveHumanPovMode]);"
+      }
+    ]
+  },
+  "suspended-rig-never-follows": {
+    "what": "a viewpoint ended while a preview held the camera is never followed",
+    "edits": [
+      {
+        "file": "packages/web/src/components/CameraRig.tsx",
+        "from": "    if (!suspended) followEndedViewpoint();",
+        "to": "    if (!suspended) return;"
+      }
+    ]
+  },
+  "present-from-a-viewpoint-hands-over-the-orbit": {
+    "what": "Present started from a viewpoint turns the orbit on while it plays",
+    "edits": [
+      {
+        "file": "packages/web/src/components/CameraRig.tsx",
+        "from": "      leaveHumanPovMode(false);\n      if (controlsRef.current !== null) controlsRef.current.enabled = false;\n      return;",
+        "to": "      leaveHumanPovMode(false);\n      return;"
+      }
+    ]
+  },
+  "name-written-to-the-old-id": {
+    "what": "the name form looks the piece up only by the id it was opened with",
+    "edits": [
+      {
+        "file": "packages/web/src/components/CameraReferenceComposer.tsx",
+        "from": "? heldId : currentPieceId(heldId);",
+        "to": "? heldId : heldId;"
+      }
+    ]
+  },
+  "gone-piece-closes-the-form": {
+    "what": "the name form closes when its piece has gone",
+    "edits": [
+      {
+        "file": "packages/web/src/components/CameraReferenceComposer.tsx",
+        "from": "      if (pieceId === null) return;",
+        "to": "      if (pieceId === null) { closeDraft(); return; }"
+      }
+    ]
+  },
+  "new-glide-from-a-viewpoint-cancelled": {
+    "what": "a plain view chosen while looking through a viewpoint is cancelled and the camera put back",
+    "edits": [
+      {
+        "file": "packages/web/src/components/CameraRig.tsx",
+        "from": "if (state.transition !== null && state.transition !== previous.transition) {",
+        "to": "if (state.transition !== null && state.transition !== previous.transition && suspendedRef.current) {"
+      }
+    ]
+  },
+  "markup-writes-the-rendered-strokes": {
+    "what": "the drawn-notes saver writes the drawing of the render, not the one the store holds",
+    "edits": [
+      {
+        "file": "packages/web/src/components/MarkupPersistence.tsx",
+        "from": "keepMarkup(key, serializePlannerMarkup(useMarkupStore.getState().strokes));",
+        "to": "keepMarkup(key, serializePlannerMarkup(strokes));"
+      }
+    ]
+  }
+}
