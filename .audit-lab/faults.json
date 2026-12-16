@@ -1,0 +1,122 @@
+{
+  "tape-takes-lines-as-surfaces": {
+    "what": "the tape takes lines (the floor grid, an earlier tape, a guideline) as surfaces again",
+    "edits": [
+      {
+        "file": "packages/web/src/lib/measure-pick.ts",
+        "from": "  if (!(object instanceof Mesh)) return false;",
+        "to": "  if (!(object instanceof Mesh) && object.name === \"no such object\") return false;"
+      }
+    ]
+  },
+  "tape-takes-hidden-meshes": {
+    "what": "the tape takes meshes the scene hides (click planes, pick boxes, faded walls, a ceiling taken off)",
+    "edits": [
+      {
+        "file": "packages/web/src/lib/measure-pick.ts",
+        "from": "    if (!node.visible && node.userData[DRAWN_BY_STAND_IN] !== true) return false;",
+        "to": "    if (!node.visible && node.userData[DRAWN_BY_STAND_IN] === \"never\") return false;"
+      }
+    ]
+  },
+  "interaction-floor-refused": {
+    "what": "the hidden interaction floor, the floor of a captured room, is refused like any hidden mesh",
+    "edits": [
+      {
+        "file": "packages/web/src/lib/measure-pick.ts",
+        "from": "  if (object.name === PLANNER_INTERACTION_FLOOR_NAME) return true;\n",
+        "to": ""
+      }
+    ]
+  },
+  "stand-in-meshes-unflagged": {
+    "what": "the meshes behind an opaque stand-in lose the flag that says the stand-in draws them",
+    "edits": [
+      {
+        "file": "packages/web/src/components/SurfaceVisibilityGroup.tsx",
+        "from": "          <group ref={perMeshRef} name={`${name}-per-mesh`} userData={PER_MESH_USER_DATA}>",
+        "to": "          <group ref={perMeshRef} name={`${name}-per-mesh`}>"
+      }
+    ]
+  },
+  "t-tape-takes-hidden-walls": {
+    "what": "the T tape takes a wall the scene hides, as before",
+    "edits": [
+      {
+        "file": "packages/web/src/lib/measure-pick.ts",
+        "from": "    if (!isMeasuredSurface(hit.object)) continue;\n    const wallHit",
+        "to": "    const wallHit"
+      }
+    ]
+  },
+  "measure-keeps-the-hand": {
+    "what": "taking up Measure leaves the piece in hand",
+    "edits": [
+      {
+        "file": "packages/web/src/stores/tool-store.ts",
+        "from": "    if (tool === \"measure\") putDownThePieceInHand();\n",
+        "to": ""
+      }
+    ]
+  },
+  "t-tape-keeps-the-hand": {
+    "what": "taking up the T tape leaves the piece in hand",
+    "edits": [
+      {
+        "file": "packages/web/src/stores/tool-store.ts",
+        "from": "  if (state.active && !previous.active) putDownThePieceInHand();",
+        "to": "  if (state.active && previous.active) putDownThePieceInHand();"
+      }
+    ]
+  },
+  "guideline-spans-the-bounds": {
+    "what": "the T tape's guideline spans the room's bounds centred on the origin again, through the walls",
+    "edits": [
+      {
+        "file": "packages/web/src/lib/guideline.ts",
+        "from": "  if (span !== null) {",
+        "to": "  if (span !== null && roomDims.width < 0) {"
+      }
+    ]
+  },
+  "exits-read-looks-clear": {
+    "what": "the 2D status bar says the exits look clear again",
+    "edits": [
+      {
+        "file": "packages/web/src/pages/BlueprintPage.tsx",
+        "from": "      <StatusChip label=\"Escape routes and maximum\" value=\"Not recorded\" />",
+        "to": "      <StatusChip label=\"Egress draft\" value=\"Looks clear\" />"
+      }
+    ]
+  },
+  "flat-view-pick-leaves-the-shared-selection": {
+    "what": "a pick in the 2D view sets only the editor's selection, so the note panel stays on a 3D selection",
+    "edits": [
+      {
+        "file": "packages/web/src/pages/BlueprintPage.tsx",
+        "from": "    if (id === null) { selection.clearSelection(); s.deselectObject(); } else { selection.select(id); s.selectObject(id); }",
+        "to": "    if (id === null) s.deselectObject(); else s.selectObject(id);"
+      }
+    ]
+  },
+  "instanced-pick-box-unflagged": {
+    "what": "a placed piece's pick box is not flagged while the instanced layer draws the piece, so the tape goes through it to the floor",
+    "edits": [
+      {
+        "file": "packages/web/src/components/PlacedFurniture.tsx",
+        "from": "          userData={renderModel ? PICK_PROXY_BESIDE_ITS_MODEL : PICK_PROXY_FOR_AN_INSTANCED_PIECE}",
+        "to": "          userData={PICK_PROXY_BESIDE_ITS_MODEL}"
+      }
+    ]
+  },
+  "taken-piece-leaves-the-tape-up": {
+    "what": "a piece taken into the hand leaves a tape up",
+    "edits": [
+      {
+        "file": "packages/web/src/stores/tool-store.ts",
+        "from": "  if (state.selectedItemId === null || previous.selectedItemId !== null) return;",
+        "to": "  if (state.selectedItemId !== \"no such piece\") return;"
+      }
+    ]
+  }
+}
