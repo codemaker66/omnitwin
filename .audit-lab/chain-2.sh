@@ -1,80 +1,17 @@
 #!/usr/bin/env bash
-# The When ribbon, the booking a marker move names: chain 2, clean runs of the web half.
+# Two people working in one layout for real minutes, on the live stack: two browsers, each person placing, dragging
+# with the mouse, dressing and taking away tables at a steady hand for three minutes from a fixed seed, over an
+# ordinary link and then over a slow one. Judged only on the end: once both have rested, do both screens and the
+# database hold the same layout. The rest (version questions, refused saves, the busiest minute's requests, how
+# long the other's change took to show) is one summary line per run. Uses only what every version has.
 set -u
 . .audit-lab/lib.sh
+. .audit-lab/stack-steps.sh
 
-lab_step ribbon-component - packages/web timeout -k 15 900 npx vitest run src/components/editor/cockpit/__tests__/WhenRibbon.test.tsx
-lab_step ribbon-client - packages/web npx vitest run src/components/editor/cockpit/__tests__/WhenRibbon.client.test.tsx
-lab_step ribbon-model - packages/web npx vitest run src/components/editor/cockpit/__tests__/when-ribbon-model.test.ts
-lab_step ribbon-phases - packages/web npx vitest run src/components/editor/cockpit/__tests__/when-ribbon-phases.test.ts
-lab_step ribbon-plan - packages/web timeout -k 15 900 npx vitest run src/components/editor/cockpit/__tests__/when-ribbon-plan.test.ts
-lab_step ribbon-requests - packages/web npx vitest run src/components/editor/cockpit/__tests__/when-ribbon-requests.test.ts
-lab_step calendar-hook - packages/web npx vitest run src/pages/diary/hooks/__tests__/useCalendar.test.ts
-lab_step cockpit-folder - packages/web timeout -k 15 1500 npx vitest run src/components/editor/cockpit
-lab_step diary-folder - packages/web npx vitest run src/pages/diary
-lab_step day-board - packages/web npx vitest run src/pages/hallkeeper/__tests__/DayBoard src/pages/hallkeeper/__tests__/day-board
-FILES=$(git grep -l -E "readdirSync|readdir\(|import\.meta\.glob|globSync|fast-glob|walkSync|listFiles" HEAD -- packages/web/src \
-  | grep -E "\.test\.tsx?$" | sed 's|^HEAD:packages/web/||' | tr '\n' ' ')
-lab_note "web tests that walk the source tree: $(printf '%s' "$FILES" | wc -w) files"
-lab_step web-source-walkers - packages/web npx vitest run $FILES
-lab_step web-typecheck - . pnpm --filter @omnitwin/web typecheck
-lab_step web-eslint-changed - packages/web node --max-old-space-size=4096 ./node_modules/eslint/bin/eslint.js src/components/editor/cockpit/WhenRibbon.tsx src/components/editor/cockpit/when-ribbon-model.ts src/components/editor/cockpit/when-ribbon-phases.ts src/components/editor/cockpit/when-ribbon-copy.ts src/components/editor/cockpit/__tests__/when-ribbon-copy.test.ts src/components/editor/cockpit/__tests__/WhenRibbon.test.tsx src/components/editor/cockpit/__tests__/when-ribbon-model.test.ts src/components/editor/cockpit/__tests__/when-ribbon-phases.test.ts src/components/editor/cockpit/__tests__/when-ribbon-plan.test.ts src/components/editor/cockpit/__tests__/when-ribbon-requests.test.ts src/pages/diary/hooks/__tests__/useCalendar.test.ts
+stack_up_or_stop
 
-# The tooling tests: exit 0.
-lab_step tooling-tests - . node --test .github/scripts/*.test.mjs
-
-# ---------------------------------------------------------------------------
-# New cases on the code before (a public commit holding the branch's sources as they were): each step exits 1 on the
-# line named.
-# ---------------------------------------------------------------------------
-# Fails: the keyed phase in a room with no live booking is kept: nothing planned
-lab_old 10ba64dcea65e8e6b3c179aa09defccd3c3e24ce packages/web/src/components/editor/cockpit/WhenRibbon.tsx packages/web/src/components/editor/cockpit/when-ribbon-model.ts packages/web/src/components/editor/cockpit/when-ribbon-phases.ts packages/web/src/components/editor/cockpit/when-ribbon-copy.ts
-lab_step old-option-given-up-plan - packages/web npx vitest run src/components/editor/cockpit/__tests__/when-ribbon-plan.test.ts -t "room the event no longer holds|no live booking left"
-# Fails: moveMock not called
-lab_old 10ba64dcea65e8e6b3c179aa09defccd3c3e24ce packages/web/src/components/editor/cockpit/WhenRibbon.tsx packages/web/src/components/editor/cockpit/when-ribbon-model.ts packages/web/src/components/editor/cockpit/when-ribbon-phases.ts packages/web/src/components/editor/cockpit/when-ribbon-copy.ts
-lab_step old-option-given-up-component - packages/web npx vitest run src/components/editor/cockpit/__tests__/WhenRibbon.test.tsx -t "an arrival left in a room where the event no longer has a live booking"
-# Fails: Up, Down, Home, End and the page keys reach the window unclaimed
-lab_old 10ba64dcea65e8e6b3c179aa09defccd3c3e24ce packages/web/src/components/editor/cockpit/WhenRibbon.tsx packages/web/src/components/editor/cockpit/when-ribbon-model.ts packages/web/src/components/editor/cockpit/when-ribbon-phases.ts packages/web/src/components/editor/cockpit/when-ribbon-copy.ts
-lab_step old-keys-and-focus - packages/web npx vitest run src/components/editor/cockpit/__tests__/WhenRibbon.test.tsx -t "a ribbon control that goes away holding the focus"
-# Fails: the kept Enter is never sent: moveBookingMock called once, expected twice
-lab_old 10ba64dcea65e8e6b3c179aa09defccd3c3e24ce packages/web/src/components/editor/cockpit/WhenRibbon.tsx packages/web/src/components/editor/cockpit/when-ribbon-model.ts packages/web/src/components/editor/cockpit/when-ribbon-phases.ts packages/web/src/components/editor/cockpit/when-ribbon-copy.ts
-lab_step old-enter-kept - packages/web npx vitest run src/components/editor/cockpit/__tests__/WhenRibbon.test.tsx -t "an Enter in the time field while a write is out is kept"
-# Fails: the question still names the bar's own move
-lab_old 10ba64dcea65e8e6b3c179aa09defccd3c3e24ce packages/web/src/components/editor/cockpit/WhenRibbon.tsx packages/web/src/components/editor/cockpit/when-ribbon-model.ts packages/web/src/components/editor/cockpit/when-ribbon-phases.ts packages/web/src/components/editor/cockpit/when-ribbon-copy.ts
-lab_step old-enter-under-question - packages/web npx vitest run src/components/editor/cockpit/__tests__/WhenRibbon.test.tsx -t "puts the typed time in its place"
-# Fails: the field is read-only while the move is out
-lab_old 10ba64dcea65e8e6b3c179aa09defccd3c3e24ce packages/web/src/components/editor/cockpit/WhenRibbon.tsx packages/web/src/components/editor/cockpit/when-ribbon-model.ts packages/web/src/components/editor/cockpit/when-ribbon-phases.ts packages/web/src/components/editor/cockpit/when-ribbon-copy.ts
-lab_step old-field-takes-keys - packages/web npx vitest run src/components/editor/cockpit/__tests__/WhenRibbon.test.tsx -t "the time field keeps the focus, never disabled or read-only"
-# Fails: the question stays open
-lab_old 10ba64dcea65e8e6b3c179aa09defccd3c3e24ce packages/web/src/components/editor/cockpit/WhenRibbon.tsx packages/web/src/components/editor/cockpit/when-ribbon-model.ts packages/web/src/components/editor/cockpit/when-ribbon-phases.ts packages/web/src/components/editor/cockpit/when-ribbon-copy.ts
-lab_step old-confirm-closes - packages/web npx vitest run src/components/editor/cockpit/__tests__/WhenRibbon.test.tsx -t "question closes when a colleague moves its booking"
-# Fails: no calendar read follows the failed confirmation
-lab_old 10ba64dcea65e8e6b3c179aa09defccd3c3e24ce packages/web/src/components/editor/cockpit/WhenRibbon.tsx packages/web/src/components/editor/cockpit/when-ribbon-model.ts packages/web/src/components/editor/cockpit/when-ribbon-phases.ts packages/web/src/components/editor/cockpit/when-ribbon-copy.ts
-lab_step old-confirm-told - packages/web npx vitest run src/components/editor/cockpit/__tests__/WhenRibbon.test.tsx -t "a confirmation that gets no answer is told"
-# Fails: no activity line, and the bar's move goes out
-lab_old 10ba64dcea65e8e6b3c179aa09defccd3c3e24ce packages/web/src/components/editor/cockpit/WhenRibbon.tsx packages/web/src/components/editor/cockpit/when-ribbon-model.ts packages/web/src/components/editor/cockpit/when-ribbon-phases.ts packages/web/src/components/editor/cockpit/when-ribbon-copy.ts
-lab_step old-confirm-lock - packages/web npx vitest run src/components/editor/cockpit/__tests__/WhenRibbon.test.tsx -t "a confirmation holds the one lock"
-# Fails: the bar takes a move while the booking is unknown, and no read follows the failed one
-lab_old 10ba64dcea65e8e6b3c179aa09defccd3c3e24ce packages/web/src/components/editor/cockpit/WhenRibbon.tsx packages/web/src/components/editor/cockpit/when-ribbon-model.ts packages/web/src/components/editor/cockpit/when-ribbon-phases.ts packages/web/src/components/editor/cockpit/when-ribbon-copy.ts
-lab_step old-booking-moved-reads-again - packages/web npx vitest run src/components/editor/cockpit/__tests__/WhenRibbon.test.tsx -t "after a refusal because the booking moved"
-# Fails: Enter commits the held hour
-lab_old 10ba64dcea65e8e6b3c179aa09defccd3c3e24ce packages/web/src/components/editor/cockpit/WhenRibbon.tsx packages/web/src/components/editor/cockpit/when-ribbon-model.ts packages/web/src/components/editor/cockpit/when-ribbon-phases.ts packages/web/src/components/editor/cockpit/when-ribbon-copy.ts
-lab_step old-hand-ends-hold - packages/web npx vitest run src/components/editor/cockpit/__tests__/WhenRibbon.test.tsx -t "taking the bar by hand ends an hour held"
-# Fails: the old drag lands on the next press
-lab_old 10ba64dcea65e8e6b3c179aa09defccd3c3e24ce packages/web/src/components/editor/cockpit/WhenRibbon.tsx packages/web/src/components/editor/cockpit/when-ribbon-model.ts packages/web/src/components/editor/cockpit/when-ribbon-phases.ts packages/web/src/components/editor/cockpit/when-ribbon-copy.ts
-lab_step old-lost-pointer - packages/web npx vitest run src/components/editor/cockpit/__tests__/WhenRibbon.test.tsx -t "a pointer lost without a release"
-# Fails: the phases are read under the hold
-lab_old 10ba64dcea65e8e6b3c179aa09defccd3c3e24ce packages/web/src/components/editor/cockpit/WhenRibbon.tsx packages/web/src/components/editor/cockpit/when-ribbon-model.ts packages/web/src/components/editor/cockpit/when-ribbon-phases.ts packages/web/src/components/editor/cockpit/when-ribbon-copy.ts
-lab_step old-timed-read-waits - packages/web npx vitest run src/components/editor/cockpit/__tests__/WhenRibbon.test.tsx -t "the timed read of phases not known waits"
-# Fails: Undo stays under a move that no longer stands
-lab_old 10ba64dcea65e8e6b3c179aa09defccd3c3e24ce packages/web/src/components/editor/cockpit/WhenRibbon.tsx packages/web/src/components/editor/cockpit/when-ribbon-model.ts packages/web/src/components/editor/cockpit/when-ribbon-phases.ts packages/web/src/components/editor/cockpit/when-ribbon-copy.ts
-lab_step old-early-colleague-read - packages/web npx vitest run src/components/editor/cockpit/__tests__/WhenRibbon.test.tsx -t "read before this planner.s own answer"
-# Fails: no read follows the failed one: the phases are not read again
-lab_old 10ba64dcea65e8e6b3c179aa09defccd3c3e24ce packages/web/src/components/editor/cockpit/WhenRibbon.tsx packages/web/src/components/editor/cockpit/when-ribbon-model.ts packages/web/src/components/editor/cockpit/when-ribbon-phases.ts packages/web/src/components/editor/cockpit/when-ribbon-copy.ts
-lab_step old-put-back - packages/web npx vitest run src/components/editor/cockpit/__tests__/WhenRibbon.test.tsx -t "a colleague puts the booking back"
-# Fails: the bar goes to the event's other booking
-lab_old 10ba64dcea65e8e6b3c179aa09defccd3c3e24ce packages/web/src/components/editor/cockpit/WhenRibbon.tsx packages/web/src/components/editor/cockpit/when-ribbon-model.ts packages/web/src/components/editor/cockpit/when-ribbon-phases.ts packages/web/src/components/editor/cockpit/when-ribbon-copy.ts
-lab_step old-beyond-a-week - packages/web npx vitest run src/components/editor/cockpit/__tests__/WhenRibbon.test.tsx -t "more than a week off"
-# Fails: "Confirm this time" is offered again
-lab_old 10ba64dcea65e8e6b3c179aa09defccd3c3e24ce packages/web/src/components/editor/cockpit/WhenRibbon.tsx packages/web/src/components/editor/cockpit/when-ribbon-model.ts packages/web/src/components/editor/cockpit/when-ribbon-phases.ts packages/web/src/components/editor/cockpit/when-ribbon-copy.ts
-lab_step old-confirmed-until-told - packages/web npx vitest run src/components/editor/cockpit/__tests__/WhenRibbon.test.tsx -t "after an answered confirmation the booking counts as confirmed"
+lab_note "two people, three minutes each run, seed ${LAB_SEED:-20261215}: an ordinary link, then a slow one (${LAB_SLOW_MS:-500} ms a request)"
+lab_probe zz-lab-live-stack.ts packages/web/e2e/zz-lab-live-stack.ts
+lab_probe zz-lab-two-people.spec.ts packages/web/e2e/zz-lab-two-people.spec.ts
+lab_step two-people-sessions - . bash .audit-lab/run-browsers.sh two-people-sessions e2e/zz-lab-two-people.spec.ts
+notes_to_table two-people.txt "the sessions wrote nothing to notes/two-people.txt: read logs/$LAB_CHAIN-two-people-sessions.log"
