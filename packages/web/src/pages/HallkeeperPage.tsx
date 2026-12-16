@@ -691,13 +691,6 @@ export function HallkeeperPage(): React.ReactElement {
     // Whether the server answered for any replayed tick, taking it or
     // refusing it for good: either way the sheet's checks have moved.
     const replays = { answered: false };
-    // The server does not take this sheet's ticks from the person signed in
-    // (403): every other tick of it would be refused the same, and a long
-    // checklist would spend their whole allowance of requests, so the rest wait
-    // for the next try unsent.
-    const person = { refused: false };
-    /** Asked afresh before each read and each tick: an answer in between may have refused them. */
-    const personRefused = (): boolean => person.refused;
     try {
       if (mountedRef.current) setSyncingConfigs((previous) => new Set(previous).add(sheetId));
 
@@ -713,7 +706,6 @@ export function HallkeeperPage(): React.ReactElement {
       }
 
       for (const { eventId: scopeEventId, ops } of byEvent.values()) {
-        if (personRefused()) break;
         // Authoritative server truth. If we can't read it, leave this
         // event's ops queued rather than guessing and dropping edits.
         let serverChecked: Set<string>;
@@ -743,7 +735,6 @@ export function HallkeeperPage(): React.ReactElement {
 
         // Server still differs — replay each desired checked state.
         for (const op of replay) {
-          if (personRefused()) break;
           await inRowOrder(op.configId, op.rowKey, scopeEventId, async () => {
             if (!(await stillQueued(op))) return;
             let result: ReplayResult;
@@ -757,7 +748,6 @@ export function HallkeeperPage(): React.ReactElement {
               result = { ok: false, status: null };
             }
             noteAnswer(result.status);
-            if (result.status === 403) person.refused = true;
             if (resolveReplayDisposition(result) === "ack") {
               await ackProgress(op.configId, op.rowKey, op.eventId ?? null);
               replays.answered = true;
