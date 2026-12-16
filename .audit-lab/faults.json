@@ -88,5 +88,15 @@
         "to": "`under the planning exit setting ${"
       }
     ]
+  },
+  "second-solver-message-below-minimum-clearance": {
+    "what": "the solver gains a second message worded below minimum clearance, which the owner's list does not cover",
+    "edits": [
+      {
+        "file": "packages/types/src/solver/compliance.ts",
+        "from": "          `below minimum clearance ${config.fireExitClearanceM.toFixed(1)}m`,\n        );\n",
+        "to": "          `below minimum clearance ${config.fireExitClearanceM.toFixed(1)}m`,\n        );\n        violations.push(`Seat below minimum clearance 1.2m from a fire exit`);\n"
+      }
+    ]
   }
 }

@@ -38,12 +38,17 @@ structural, electrical, egress or occupancy question with "within", "fits",
   words for a verdict word near a safety subject, a Pass/Within/Fits chip, a
   foreign code citation, or a width, gap, aisle, gangway or way out said to meet,
   pass, suffice for, be clear for or fall short of a need or a minimum ("meets fire
-  exit clearance", "Gangway too narrow", "Aisle below the 1.05 m minimum"), while
-  an instruction or a pointer to the fire risk assessment passes; and it fails if
-  any planner surface imports `lib/egress.ts`. The tape and its library are among
-  the files it reads, and a case fails if either leaves its roots. A verdict it
-  finds and leaves for the owner is listed by file and words (`OWNERS_TO_RULE`),
-  and a case fails once those words are gone.
+  exit clearance", "Gangway too narrow", "Fire exit: clear"), while the tested
+  instructions and pointers to the fire risk assessment pass; and it fails if
+  any planner surface imports `lib/egress.ts`. The word patterns are a net with
+  known misses, not a proof: "Escape route: 0.85 m (min 1.05 m)", "Exit route
+  width is fine" or "Aisle too tight — fails fire code" pass it, and an
+  instruction such as "Leave adequate clearance around the stage" would be
+  refused. What the tape shows is held by its rendered case. The tape and its
+  library are among the files the guard reads, and a case fails if either
+  leaves its roots. A verdict it finds and leaves for the owner is listed by
+  file, words and how many times they appear (`OWNERS_TO_RULE`): one more is
+  refused as a new verdict, and a case fails if the count changes.
 - `components/editor/cockpit/__tests__/banned-verdicts.test.tsx`: renders the
   Rigging, Power, Lighting, Evidence, Guests, Costs, Flow and AV lenses and the
   layout summary for a visitor, a client and staff, on an empty floor, under and
