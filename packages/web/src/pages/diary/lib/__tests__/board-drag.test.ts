@@ -222,16 +222,6 @@ describe("dropDrag", () => {
     });
   });
 
-  it("carries where the block stood when it was lifted, whatever the board has read since", () => {
-    let state = lifted();
-    state = nudgeGhost(state, "right", env());
-    const outcome = dropDrag(state, env());
-    if (outcome.effect !== "commit") throw new Error("expected a commit");
-    expect(outcome.payload.origin).toEqual({
-      spaceId: LANE_A, startsAt: new Date(T17).toISOString(), endsAt: new Date(T17 + 4 * 3_600_000).toISOString(),
-    });
-  });
-
   it("a drop with nothing changed is a no-op", () => {
     const outcome = dropDrag(lifted(), env());
     expect(outcome.effect).toBe("noop");

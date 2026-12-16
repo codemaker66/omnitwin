@@ -67,6 +67,15 @@ describe("signing out", () => {
     expect(localStorage.getItem(anonymousPlannerDraftKey("cfg-4"))).not.toBeNull();
   });
 
+  it("counts two tabs' copies of one layout as one layout, and forgets both", () => {
+    keep(signedInPlannerDraftKey("user-a", "cfg-1"), Date.now());
+    keep(`${signedInPlannerDraftKey("user-a", "cfg-1")}:page-second`, Date.now());
+    keep(signedInPlannerDraftKey("user-a", "cfg-2"), Date.now());
+    expect(countPlannerDraftsOf("user-a")).toBe(2);
+    expect(purgePlannerDraftsOf("user-a")).toBe(3);
+    expect(countPlannerDraftsOf("user-a")).toBe(0);
+  });
+
   it("tells other tabs who is signing out before the drafts go, and leaves no notice behind", () => {
     // Every write in order, as other tabs would hear them as storage events.
     const entries = new Map<string, string>();
