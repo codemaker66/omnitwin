@@ -4,8 +4,6 @@ import {
   EventDayIssueSchema,
   EventDayOpsBoardSchema,
   OpsTaskSchema,
-  STAFF_WORDS_AS_WRITTEN,
-  STAFF_WORDS_HEADER,
   UpdateEventDayIssueInputSchema,
   UpdateOpsTaskStatusInputSchema,
   type CreateEventDayIssueInput,
@@ -18,17 +16,8 @@ import {
 } from "@omnitwin/types";
 import { api } from "./client.js";
 
-/** Staff's own words (an issue's detail, the escalation notes) are served as
- *  written only to a page that asks for them so; any other reader gets them
- *  with each phrase the public-wording rule refuses held together, which a
- *  page from before them can read (EventDayStaffTextSchema). This page reads
- *  them, so it asks wherever it is answered with the board or a new issue. An
- *  issue change (updateEventDayIssue) does not ask: the page keeps the words
- *  it holds for the issue (EventDayOpsPage, changeIssue). */
-const AS_WRITTEN = { headers: { [STAFF_WORDS_HEADER]: STAFF_WORDS_AS_WRITTEN } };
-
 export async function getEventDayOpsBoard(eventId: string): Promise<EventDayOpsBoard> {
-  return api.get(`/events/${eventId}/ops-board`, EventDayOpsBoardSchema, undefined, AS_WRITTEN);
+  return api.get(`/events/${eventId}/ops-board`, EventDayOpsBoardSchema);
 }
 
 export async function getChangesSinceLastHandoff(eventId: string): Promise<EventDayChangesSinceLastHandoff> {
@@ -48,7 +37,7 @@ export async function createEventDayIssue(
   input: CreateEventDayIssueInput,
 ): Promise<EventDayIssue> {
   const payload = CreateEventDayIssueInputSchema.parse(input);
-  return api.post(`/events/${eventId}/issues`, payload, false, EventDayIssueSchema, AS_WRITTEN);
+  return api.post(`/events/${eventId}/issues`, payload, false, EventDayIssueSchema);
 }
 
 export async function updateEventDayIssue(

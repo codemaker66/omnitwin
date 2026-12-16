@@ -4,6 +4,7 @@ import type { CalendarBookingEntry, CalendarEntry, ConflictSeverity } from "@omn
 import { BoardOverview } from "../BoardOverview.js";
 import { boardRange, dayColumns } from "../../lib/board-time.js";
 import { bookingStateLabel, bookingTimeLabel, entriesForDay } from "../../lib/board-overview.js";
+import { describedBy, nameOf, namesMissingTheirWords } from "../../../../test/control-names.js";
 
 const entry: CalendarBookingEntry = {
   entryType: "booking", id: "short-booking", spaceId: "room", kind: "ink", status: "active", state: "ink",
@@ -20,10 +21,11 @@ describe("BoardOverview", () => {
     const onOpenBooking = vi.fn();
     render(<BoardOverview rooms={rooms} entries={[entry]} range={range} nowMs={range.fromMs}
       conflictSeverity={new Map()} onOpenBooking={onOpenBooking} onOpenDay={vi.fn()} />);
-    const card = screen.getByRole("button", { name: /Arrival and audiovisual accessibility briefing — Confirmed, 09:00–09:15/ });
+    // Named by what the card shows, in its order; where and for whom follow as its description.
+    const card = screen.getByRole("button", { name: "Arrival and audiovisual accessibility briefing 09:00–09:15 Confirmed" });
     expect(screen.getByText(entry.title)).toBeDefined();
     expect(screen.getByText("09:00–09:15")).toBeDefined();
-    expect(card.getAttribute("aria-label")).not.toContain("guests");
+    expect(`${nameOf(card)} ${describedBy(card)}`).not.toContain("guests");
     expect(card.getAttribute("title")).toContain(entry.title);
     fireEvent.click(card); fireEvent.keyDown(card, { key: "Enter" }); fireEvent.keyDown(card, { key: " " });
     expect(onOpenBooking.mock.calls).toEqual([[entry], [entry], [entry]]);
@@ -40,9 +42,9 @@ describe("BoardOverview", () => {
     const card = (id: string): Element | null => document.querySelector(`[data-booking-id='${id}']`);
     const dot = " · ";
     expect(card("unstated")?.getAttribute("title")).toBe([entry.title, "09:00–09:15", "Confirmed", "Fiona MacLeod"].join(dot));
-    expect(card("unstated")?.getAttribute("aria-label")).toMatch(/, Fiona MacLeod$/u);
+    expect(describedBy(card("unstated"))).toBe("Fiona MacLeod");
     expect(card("stated")?.getAttribute("title")).toBe([entry.title, "09:00–09:15", "Confirmed", "Fiona MacLeod", "120 guests"].join(dot));
-    expect(card("stated")?.getAttribute("aria-label")).toMatch(/, Fiona MacLeod, 120 guests$/u);
+    expect(describedBy(card("stated"))).toBe("Fiona MacLeod, 120 guests");
   });
 
   it("says a viewing as a viewing on its own quiet card, with no option or decision (migration 0100)", () => {
@@ -86,7 +88,7 @@ describe("BoardOverview", () => {
     expect(card("wedding")?.querySelector(".diary-overview-status")?.textContent).toBe("Provisional · 1st option");
     expect(card("wedding")?.querySelector(".diary-option")?.textContent).toBe("1st option");
     expect(card("wedding")?.querySelector(".diary-overview-age")?.textContent).toBe("Decides in 2 days");
-    expect(card("wedding")?.getAttribute("aria-label")).toContain(", Decides in 2 days");
+    expect(nameOf(card("wedding") as HTMLElement)).toMatch(/Decides in 2 days$/u);
     // Further off than a week, the option alone.
     expect(card("ceilidh")?.querySelector(".diary-option")?.textContent).toBe("2nd option");
     expect(card("ceilidh")?.querySelector(".diary-overview-age")).toBeNull();
@@ -103,16 +105,17 @@ describe("BoardOverview", () => {
     const view = render(<BoardOverview rooms={rooms} entries={[entry]} range={range} nowMs={nowMs}
       conflictSeverity={new Map()} onOpenBooking={vi.fn()} onOpenDay={vi.fn()} onCreateOnDay={vi.fn()} />);
     const stops = (): Element[] => Array.from(document.querySelectorAll("[tabindex='0']"));
-    expect(stops().map((stop) => stop.getAttribute("aria-label"))).toEqual([expect.stringMatching(/^Open Wed,? 9 Sept? in Day view$/u)]);
+    const said = (stop: Element): string => `${nameOf(stop as HTMLElement)}: ${describedBy(stop)}`;
+    expect(stops().map(said)).toEqual([expect.stringMatching(/^Wed,? 9 Sept?\s*Today: Open in Day view$/u)]);
     // The summaries region is no second stop: its places are reachable.
     expect(screen.getByRole("region", { name: "Room and day booking summaries" }).hasAttribute("tabindex")).toBe(false);
-    const card = screen.getByRole("button", { name: /^Arrival and audiovisual accessibility briefing — /u });
+    const card = screen.getByRole("button", { name: /^Arrival and audiovisual accessibility briefing\s/u });
     act(() => { card.focus(); });
     expect(stops()).toEqual([card]);
     // A booking the board no longer shows gives the stop back to today's heading.
     view.rerender(<BoardOverview rooms={rooms} entries={[]} range={range} nowMs={nowMs}
       conflictSeverity={new Map()} onOpenBooking={vi.fn()} onOpenDay={vi.fn()} onCreateOnDay={vi.fn()} />);
-    expect(stops().map((stop) => stop.getAttribute("aria-label"))).toEqual([expect.stringMatching(/^Open Wed,? 9 Sept? in Day view$/u)]);
+    expect(stops().map(said)).toEqual([expect.stringMatching(/^Wed,? 9 Sept?\s*Today: Open in Day view$/u)]);
   });
 
   it("moves across the days, down a square's stack and across rooms, and to a row's ends", () => {
@@ -127,21 +130,22 @@ describe("BoardOverview", () => {
       ]} />);
     const press = (key: string, ctrlKey = false): string | null => {
       fireEvent.keyDown(document.activeElement ?? document.body, { key, ctrlKey });
-      return document.activeElement?.getAttribute("aria-label") ?? null;
+      const focused = document.activeElement;
+      return focused instanceof HTMLElement ? nameOf(focused) : null;
     };
-    act(() => { screen.getByRole("button", { name: /^Open Mon/u }).focus(); });
-    expect(press("ArrowDown")).toMatch(/^breakfast — /u);
-    expect(press("ArrowDown")).toMatch(/^lunch — /u);
+    act(() => { screen.getByRole("button", { name: /^Mon/u }).focus(); });
+    expect(press("ArrowDown")).toMatch(/^breakfast\s/u);
+    expect(press("ArrowDown")).toMatch(/^lunch\s/u);
     expect(press("ArrowDown")).toMatch(/^New booking — Unmapped room, Mon/u);
     expect(press("ArrowDown")).toMatch(/^New booking — Second room, Mon/u);
-    expect(press("ArrowRight")).toMatch(/^ceilidh — /u);
+    expect(press("ArrowRight")).toMatch(/^ceilidh\s/u);
     expect(press("ArrowUp")).toMatch(/^New booking — Unmapped room, Tue/u);
     expect(press("End")).toMatch(/^New booking — Unmapped room, Sun/u);
-    expect(press("Home")).toMatch(/^breakfast — /u);
+    expect(press("Home")).toMatch(/^breakfast\s/u);
     expect(press("End", true)).toMatch(/^New booking — Second room, Sun/u);
-    expect(press("Home", true)).toMatch(/^Open Mon/u);
+    expect(press("Home", true)).toMatch(/^Mon/u);
     // At an edge a key goes nowhere, and the arrows are the grid's own.
-    expect(press("ArrowLeft")).toMatch(/^Open Mon/u);
+    expect(press("ArrowLeft")).toMatch(/^Mon/u);
     expect(fireEvent.keyDown(document.activeElement ?? document.body, { key: "ArrowUp" })).toBe(false);
     expect(Array.from(document.querySelectorAll("[tabindex='0']"))).toEqual([document.activeElement]);
   });
@@ -150,7 +154,7 @@ describe("BoardOverview", () => {
     const onOpenDay = vi.fn();
     render(<BoardOverview rooms={rooms} entries={[entry]} range={range} nowMs={range.fromMs}
       conflictSeverity={new Map()} onOpenBooking={vi.fn()} onOpenDay={onOpenDay} />);
-    fireEvent.click(screen.getByRole("button", { name: /^Open Mon / }));
+    fireEvent.click(screen.getByRole("button", { name: /^Mon /u }));
     expect(onOpenDay).toHaveBeenCalledWith(dayColumns(range)[0]?.startMs);
   });
 
@@ -171,7 +175,7 @@ describe("BoardOverview", () => {
     expect(conflictSeverity.reads).toBe(1);
     view.rerender(<BoardOverview {...props} entries={[{ ...entry, title: "Moved briefing" }]} />);
     expect(conflictSeverity.reads).toBe(2);
-    expect(screen.getByRole("button", { name: /^Moved briefing — Confirmed, 09:00–09:15/ })).toBeDefined();
+    expect(screen.getByRole("button", { name: /^Moved briefing\s*09:00–09:15\s*Confirmed/u })).toBeDefined();
   });
 
   it("lays out every room × day cell exactly as the per-cell computation, with its labels", () => {
@@ -201,7 +205,14 @@ describe("BoardOverview", () => {
           if (item.entryType !== "booking") continue;
           const card = cell?.querySelector(`[data-booking-id="${item.id}"]`);
           expect(card?.querySelector("time")?.textContent).toBe(bookingTimeLabel(item));
-          expect(card?.getAttribute("aria-label")).toContain(`${bookingStateLabel(item)}, ${bookingTimeLabel(item)}, ${room.name}, ${day.label}`);
+          // Named by the booking, its time and state; its square, a group, is
+          // named for the room and the day, which the booking does not repeat.
+          const named = nameOf(card as HTMLElement);
+          expect(named.startsWith(item.title)).toBe(true);
+          expect(named).toContain(bookingTimeLabel(item));
+          expect(named).toContain(bookingStateLabel(item));
+          expect(cell?.getAttribute("aria-label")).toBe(`${room.name}, ${day.label}`);
+          expect(describedBy(card)).not.toContain(room.name);
         }
       });
     }
@@ -210,5 +221,27 @@ describe("BoardOverview", () => {
       document.querySelectorAll(`[data-diary-room="other-room"] .diary-overview-cell`)[2],
     );
     expect(document.querySelectorAll("[data-booking-id='a-tie']")).toHaveLength(4);
+  });
+});
+
+describe("BoardOverview names each control by the words it shows", () => {
+  it("calls each day and each booking by what it shows, in its order, with today and a conflict on the face", () => {
+    const hold = { ...entry, id: "wedding", kind: "hold" as const, state: "hold" as const, rank: 1, title: "MacLeod wedding",
+      decisionAt: "2026-09-11T11:00:00Z", startsAt: "2026-09-10T11:00:00Z", endsAt: "2026-09-10T15:00:00Z" };
+    render(<BoardOverview rooms={rooms} entries={[entry, hold]} range={range} nowMs={Date.parse("2026-09-09T10:00:00Z")}
+      conflictSeverity={new Map<string, ConflictSeverity>([["wedding", "blocking"]])} onOpenBooking={vi.fn()} onOpenDay={vi.fn()} onCreateOnDay={vi.fn()} />);
+    expect(namesMissingTheirWords(screen.getByRole("region", { name: "Room and day booking summaries" }))).toEqual([]);
+  });
+});
+
+describe("BoardOverview's room-and-day squares", () => {
+  // Each square is a group named for its room and day; a plain block may not
+  // carry a name, so a screen reader was given none.
+  it("is a group named for its room and day", () => {
+    render(<BoardOverview rooms={rooms} entries={[entry]} range={range} nowMs={range.fromMs}
+      conflictSeverity={new Map()} onOpenBooking={vi.fn()} onOpenDay={vi.fn()} />);
+    const monday = dayColumns(range)[0]?.label ?? "";
+    expect(screen.getByRole("group", { name: `Unmapped room, ${monday}` }).classList.contains("diary-overview-cell")).toBe(true);
+    for (const cell of document.querySelectorAll(".diary-overview-cell")) expect(cell.getAttribute("role")).toBe("group");
   });
 });

@@ -8,6 +8,7 @@ import { useAuthStore } from "../../../../stores/auth-store.js";
 import { InventoryPanel } from "../InventoryPanel.js";
 import type { InventoryDemandContext } from "../InventoryDemand.js";
 import { inventoryPendingKey, writeInventoryPending } from "../inventory-pending.js";
+import { namesMissingTheirWordsAmong } from "../../../../test/control-names.js";
 
 const venueId = "00000000-0000-4000-8000-000000000001";
 const assetId = "00000000-0000-4000-8000-000000000002";
@@ -57,7 +58,7 @@ afterEach(() => { cleanup(); useAuthStore.getState().logout(); });
 describe("InventoryPanel", () => {
   it("shows physical stock separately from the dated demand assessment", async () => {
     render(<InventoryPanel />);
-    expect(await screen.findByRole("button", { name: "Adjust Chiavari chair" })).toBeTruthy();
+    expect(await screen.findByRole("button", { name: "Correct stock for Chiavari chair" })).toBeTruthy();
     expect(screen.getByTestId("demand-assessment")).toBeTruthy();
     expect(screen.queryByText(/200 available/u)).toBeNull();
   });
@@ -128,7 +129,7 @@ describe("InventoryPanel", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Close and check later" }));
     expect(screen.queryByRole("region", { name: "Correct stock" })).toBeNull();
     await waitFor(() => { expect(mocks.list).toHaveBeenCalledTimes(2); });
-    fireEvent.click(screen.getByRole("button", { name: "Adjust Chiavari chair" }));
+    fireEvent.click(screen.getByRole("button", { name: "Correct stock for Chiavari chair" }));
     expect(await screen.findByText(/An earlier save is not confirmed/u)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Retry this save" }));
     await screen.findByText("Stock saved");
@@ -140,7 +141,7 @@ describe("InventoryPanel", () => {
     render(<InventoryPanel />);
     expect(await screen.findByText("Inventory could not be loaded")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
-    expect(await screen.findByRole("button", { name: "Adjust Chiavari chair" })).toBeTruthy();
+    expect(await screen.findByRole("button", { name: "Correct stock for Chiavari chair" })).toBeTruthy();
   });
 
   it("retains an unsaved correction until the administrator approves switching to another item", async () => {
@@ -151,13 +152,13 @@ describe("InventoryPanel", () => {
     await edit();
     fireEvent.change(screen.getByLabelText("Owned"), { target: { value: "210" } });
     fireEvent.change(screen.getByLabelText("Reason"), { target: { value: "Chair stocktake" } });
-    fireEvent.click(screen.getByRole("button", { name: "Adjust Round table" }));
+    fireEvent.click(screen.getByRole("button", { name: /Round table\s*24 owned$/u }));
     expect(screen.getByText("Keep these changes?")).toBeTruthy();
     expect(screen.getByText("Chiavari chair · Unsaved correction")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Keep editing" }));
     expect(screen.getByLabelText<HTMLInputElement>("Owned").value).toBe("210");
     expect(document.activeElement).toBe(screen.getByLabelText("Owned"));
-    fireEvent.click(screen.getByRole("button", { name: "Adjust Round table" }));
+    fireEvent.click(screen.getByRole("button", { name: /Round table\s*24 owned$/u }));
     fireEvent.click(screen.getByRole("button", { name: "Discard changes" }));
     expect(screen.getByText("Round table · Current stock")).toBeTruthy();
     expect(screen.getByLabelText<HTMLInputElement>("Owned").value).toBe("24");
@@ -212,5 +213,38 @@ describe("InventoryPanel", () => {
     render(<InventoryPanel />);
     expect(screen.getByText("Inventory is kept by the venue's administrators and managers")).toBeTruthy();
     expect(mocks.list).not.toHaveBeenCalled();
+  });
+});
+
+describe("InventoryPanel names each control by the words it shows", () => {
+  it("calls the correction by its words and the item, and each other item by what its card shows", async () => {
+    const tableId = "00000000-0000-4000-8000-000000000004";
+    const lampId = "00000000-0000-4000-8000-000000000005";
+    mocks.list.mockResolvedValue({ ...data, items: [...data.items,
+      { catalogue: { id: tableId, name: "Round table", category: "table" }, stock: { ...stock,
+        assetDefinitionId: tableId, ownedQuantity: 24, damagedQuantity: 0, storageLocation: "West store" } },
+      { catalogue: { id: lampId, name: "Trestle table", category: "table" }, stock: { ...stock,
+        assetDefinitionId: lampId, ownedQuantity: 6, damagedQuantity: 0, storageLocation: "West store" } }] });
+    render(<InventoryPanel />);
+    const correct = await screen.findByRole("button", { name: "Correct stock for Chiavari chair" });
+    const choices = [...document.querySelectorAll<HTMLElement>(".inventory-equipment-choice")];
+    expect(choices).toHaveLength(2);
+    expect(namesMissingTheirWordsAmong([correct, ...choices])).toEqual([]);
+    expect(choices).toContain(screen.getByRole("button", { name: /Trestle table\s*6 owned$/u }));
+  });
+});
+
+describe("the inventory filter's summary on a phone", () => {
+  // A phone shows the filter as its icon alone; the word is kept off the
+  // screen, not out of the summary, so the control still has a name.
+  it("keeps the word for a screen reader where the icon stands alone", async () => {
+    const { readFile } = await import("node:fs/promises");
+    const css = (await readFile("src/components/dashboard/inventory/InventoryStyle.css", "utf8")).replace(/\/\*[\s\S]*?\*\//gu, "");
+    const rules = [...css.matchAll(/\.inventory-filters > summary span \{([^}]*)\}/gu)].map((match) => match[1] ?? "");
+    expect(rules.length).toBeGreaterThan(0);
+    for (const rule of rules) {
+      expect(rule).not.toMatch(/display:\s*none/u);
+      expect(rule).toMatch(/clip: rect\(0, 0, 0, 0\)/u);
+    }
   });
 });

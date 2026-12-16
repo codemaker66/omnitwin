@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Enquiry, EnquiryListQuery, EnquiryPage, StatusHistoryEntry } from "../../../api/enquiries.js";
 import { useAuthStore } from "../../../stores/auth-store.js";
 import { EnquiriesView } from "../EnquiriesView.js";
+import { rowTitled } from "../../../test/control-names.js";
 
 const { mocks } = vi.hoisted(() => ({
   mocks: {
@@ -157,7 +158,7 @@ describe("EnquiriesView async ownership", () => {
     mocks.listEnquiryPage.mockResolvedValue(enquiryPage([enquiryFixture("alice", "Alice")]));
     mocks.transitionEnquiry.mockReturnValue(transition.promise);
     render(<EnquiriesView />);
-    fireEvent.click(await screen.findByRole("button", { name: /^Alice,/u }));
+    fireEvent.click(await screen.findByRole("button", { name: rowTitled("Alice") }));
     fireEvent.click(screen.getByRole("button", { name: "Start review" }));
 
     const working = screen.getByRole("button", { name: "Starting review…" });
@@ -190,17 +191,17 @@ describe("EnquiriesView async ownership", () => {
     render(<EnquiriesView />);
 
     await waitFor(() => { expect(mocks.listEnquiryPage).toHaveBeenCalledTimes(1); });
-    fireEvent.click(screen.getByRole("button", { name: /^New(, \d+)?$/u }));
+    fireEvent.click(screen.getByRole("button", { name: /^(\d+ )?New$/u }));
     await waitFor(() => { expect(mocks.listEnquiryPage).toHaveBeenCalledTimes(2); });
     expect(signals[0]?.aborted).toBe(true);
 
     submitted.resolve(enquiryPage([enquiryFixture("new", "New result")]));
-    expect(await screen.findByRole("button", { name: /^New result,/u })).toBeDefined();
+    expect(await screen.findByRole("button", { name: rowTitled("New result") })).toBeDefined();
     all.resolve(enquiryPage([enquiryFixture("old", "Stale result")]));
     await act(async () => { await Promise.resolve(); });
 
     expect(screen.queryByText("Stale result")).toBeNull();
-    expect(screen.getByRole("button", { name: /^New result,/u })).toBeDefined();
+    expect(screen.getByRole("button", { name: rowTitled("New result") })).toBeDefined();
   });
 
   it("clears history on back and ignores history from the previous enquiry", async () => {
@@ -215,9 +216,9 @@ describe("EnquiriesView async ownership", () => {
     );
     render(<EnquiriesView />);
 
-    fireEvent.click(await screen.findByRole("button", { name: /^Alice,/u }));
+    fireEvent.click(await screen.findByRole("button", { name: rowTitled("Alice") }));
     fireEvent.click(screen.getByRole("button", { name: "Back to enquiries" }));
-    fireEvent.click(await screen.findByRole("button", { name: /^Bob,/u }));
+    fireEvent.click(await screen.findByRole("button", { name: rowTitled("Bob") }));
 
     bobHistory.resolve([historyFixture("h-bob", "bob", "Bob timeline")]);
     expect(await screen.findByText("Bob timeline")).toBeDefined();

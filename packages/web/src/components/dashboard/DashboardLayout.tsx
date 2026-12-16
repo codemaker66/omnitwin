@@ -532,6 +532,42 @@ function DashboardLayoutShell({ activeView, onViewChange, mainLabel, surface, fi
   const initials = (nameInitials.length > 0 ? nameInitials : "V").toLocaleUpperCase("en-GB");
   const roleLabel = platformRole === "admin" ? "Platform admin" : ROLE_LABELS[user?.role ?? ""] ?? "Workspace member";
 
+  // The header stays at the top of the window while the page scrolls under
+  // it, so a control the keyboard moves to could stop beneath it. The page's
+  // scroll padding is the header's own height, kept as it wraps on a phone:
+  // whatever the browser scrolls into view stops below the header.
+  const headerRef = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    const header = headerRef.current;
+    if (header === null) return;
+    const page = document.documentElement;
+    const keepClear = (): void => {
+      page.style.scrollPaddingTop = `${String(Math.ceil(header.getBoundingClientRect().height))}px`;
+    };
+    keepClear();
+    const watch = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(keepClear);
+    watch?.observe(header);
+    return () => {
+      watch?.disconnect();
+      page.style.removeProperty("scroll-padding-top");
+    };
+  }, [chrome]);
+
+  // A page is named by its first-level heading. Where the view in the
+  // workspace draws none of its own, the workspace's name is that heading,
+  // for a screen reader alone: nothing is drawn. It gives way as soon as the
+  // view's own arrives.
+  const [viewHasHeading, setViewHasHeading] = useState(true);
+  useLayoutEffect(() => {
+    const main = mainRef.current;
+    if (main === null) return;
+    const look = (): void => { setViewHasHeading(main.querySelector("h1:not([data-workspace-heading])") !== null); };
+    look();
+    const watch = new MutationObserver(look);
+    watch.observe(main, { childList: true, subtree: true });
+    return () => { watch.disconnect(); };
+  }, [chrome]);
+
   if (chrome === "none") {
     return (
       <main className="dashboard-layout-content dashboard-layout-content--bare" id="dashboard-main" tabIndex={-1} aria-label={workspaceName}>
@@ -543,7 +579,7 @@ function DashboardLayoutShell({ activeView, onViewChange, mainLabel, surface, fi
   return (
     <>
       <a className="dashboard-layout-skip" href="#dashboard-main">Skip to workspace</a>
-      <header className="dashboard-layout-header" data-register="ivory">
+      <header className="dashboard-layout-header" data-register="ivory" ref={headerRef}>
         <div className="dashboard-layout-identity">
           {/* Home is the role's own first page: a hallkeeper's day, a platform
               admin's clients, everyone else's dashboard. */}
@@ -613,19 +649,25 @@ function DashboardLayoutShell({ activeView, onViewChange, mainLabel, surface, fi
           </div>
         </nav>
         <div className="dashboard-layout-tools">
+          {/* Named by its own word, which a narrow window keeps for the screen
+              reader alone, so "click Find" works at every width. */}
           <button type="button" className="dashboard-layout-find"
-            aria-label="Find" aria-keyshortcuts="Control+K Meta+K" aria-haspopup="dialog" aria-expanded={findOpen}
+            aria-keyshortcuts="Control+K Meta+K" aria-haspopup="dialog" aria-expanded={findOpen}
             onClick={() => { setOpenMenu(null); setFindOpen(true); }}>
             <Search aria-hidden="true" size={18} />
-            <span className="dashboard-layout-find-label" aria-hidden="true">Find</span>
+            <span className="dashboard-layout-find-label">Find</span>
             <kbd className="dashboard-layout-find-key" aria-hidden="true">{shortcut}</kbd>
           </button>
           <div className="dashboard-layout-disclosure dashboard-layout-account" ref={accountRef}>
+            {/* Named by what it shows, in its order (initials, name, role), so a
+                person who says what they see is understood; a narrow window keeps
+                the name and role for the screen reader alone. */}
             <button className="dashboard-layout-account-button" type="button" ref={accountButtonRef}
-              aria-label={`Account: ${user?.name ?? "Signed in"}`} aria-expanded={openMenu === "account"} aria-controls={`${menuId}-account`}
+              aria-expanded={openMenu === "account"} aria-controls={`${menuId}-account`}
               onClick={() => { setOpenMenu((current) => current === "account" ? null : "account"); }}>
-              <span className="dashboard-layout-avatar" aria-hidden="true">{initials}</span>
-              <span className="dashboard-layout-account-name"><strong>{user?.name ?? "Signed in"}</strong><span>{roleLabel}</span></span>
+              <span className="dashboard-layout-avatar">{initials}</span>{" "}
+              <span className="dashboard-layout-account-name"><strong>{user?.name ?? "Signed in"}</strong>{" "}<span>{roleLabel}</span></span>
+              <span className="vv-sr-only">, account</span>
               <ChevronDown aria-hidden="true" size={18} />
             </button>
             <div className="dashboard-layout-popover dashboard-layout-account-panel" id={`${menuId}-account`} hidden={openMenu !== "account"}>
@@ -642,6 +684,7 @@ function DashboardLayoutShell({ activeView, onViewChange, mainLabel, surface, fi
         source={findSource ?? null} onOpen={openFound} onClose={closeFind} />}
       <div className={`dashboard-layout-main${activeView === "inventory" ? " dashboard-layout-main--inventory" : ""}${isRouteActive("/diary") ? " dashboard-layout-main--diary" : ""}${surface === "desk" ? " dashboard-layout-main--desk" : ""}${surface === "rota" ? " dashboard-layout-main--rota" : ""}`}>
         <main ref={mainRef} className="dashboard-layout-content" id="dashboard-main" tabIndex={-1} aria-label={workspaceName}>
+          {viewHasHeading ? null : <h1 className="vv-sr-only" data-workspace-heading>{workspaceName}</h1>}
           <SignOutAskContext.Provider value={askBeforeSignOut}>{children}</SignOutAskContext.Provider>
         </main>
       </div>

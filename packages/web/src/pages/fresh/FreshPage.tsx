@@ -519,11 +519,13 @@ export function FreshPage(): ReactElement {
           <p className="fr-section-lede">{FRESH_RATES_NOTE}</p>
           <div className="fr-rate-columns">
             {TRADES_HALL_WEDDING_PRICING.seasons.map((season) => (
+              // Each rate a term and its price, each in its own group; the
+              // season's year heads the list as a group of its own.
               <dl key={season.years} ref={reveal}>
-                <dt>{season.years}</dt>
+                <div className="fr-rate-season"><dt>{season.years}</dt></div>
                 {season.rates.map((rate) => (
                   <div className="fr-rate" key={rate.packageName} data-rate-row>
-                    <dd>{rate.packageName}</dd>
+                    <dt>{rate.packageName}</dt>
                     <dd className="fr-price">{formatPriceGBP(rate.priceGBP)}</dd>
                   </div>
                 ))}

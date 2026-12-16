@@ -1,4 +1,4 @@
-import { memo, useMemo, type ReactElement } from "react";
+import { memo, useId, useMemo, type ReactElement } from "react";
 import { AlertTriangle, ArrowRight, Plus } from "lucide-react";
 import type { CalendarBookingEntry, CalendarEntry, CalendarRoom, ConflictSeverity } from "@omnitwin/types";
 import { dayColumns, type BoardRange } from "../lib/board-time.js";
@@ -38,6 +38,9 @@ export const BoardAgenda = memo(function BoardAgenda({ rooms, entries, range, no
   const roomOrder = useMemo(() => new Map(rooms.map((room, position) => [room.id, position])), [rooms]);
   const firstRoom = rooms[0];
   const copy = BOARD_COPY.agenda;
+  // What a control's name adds after the words on it is said as its
+  // description, from text that is never drawn.
+  const moreId = useId();
 
   return <section className="diary-agenda" aria-label={copy.label} aria-busy={pending}>
     <ol className="diary-agenda-days">
@@ -49,10 +52,13 @@ export const BoardAgenda = memo(function BoardAgenda({ rooms, entries, range, no
             || (roomOrder.get(a.room.id) ?? 0) - (roomOrder.get(b.room.id) ?? 0)
             || a.item.entry.id.localeCompare(b.item.entry.id));
         return <li key={day.startMs} className={`diary-agenda-day${today ? " is-today" : ""}${day.startMs === soughtDayMs ? " is-sought" : ""}`}>
-          <h3 className="diary-agenda-heading">
-            <button type="button" className="diary-agenda-dayname" aria-label={copy.openDay(day.label)}
+          {/* Each day a second-level heading, under the Diary's own. */}
+          <h2 className="diary-agenda-heading">
+            {/* Named by what it shows ("Wed 9 Dec Today"), then told what it does. */}
+            <button type="button" className="diary-agenda-dayname" aria-describedby={`${moreId}-day-${String(day.startMs)}`}
               onClick={() => { onOpenDay(day.startMs); }}>
-              <span>{day.label}</span>{today ? <small>{BOARD_COPY.today}</small> : <ArrowRight size={13} aria-hidden="true" />}
+              <span>{day.label}</span>{" "}{today ? <small>{BOARD_COPY.today}</small> : <ArrowRight size={13} aria-hidden="true" />}
+              <span id={`${moreId}-day-${String(day.startMs)}`} hidden>{copy.openInDayView}</span>
             </button>
             {onCreateOnDay === undefined || firstRoom === undefined ? null : (
               <button type="button" className="diary-agenda-add" aria-label={copy.addLabel(day.label)}
@@ -60,7 +66,7 @@ export const BoardAgenda = memo(function BoardAgenda({ rooms, entries, range, no
                 <Plus size={13} aria-hidden="true" />{copy.add}
               </button>
             )}
-          </h3>
+          </h2>
           {items.length === 0 ? (pending ? null : <p className="diary-agenda-free">{copy.free}</p>) : (
             <ul className="diary-agenda-list">
               {items.map(({ room, item }) => {
@@ -71,7 +77,7 @@ export const BoardAgenda = memo(function BoardAgenda({ rooms, entries, range, no
                     <span className="diary-agenda-meta">{`${room.name} · ${BOARD_COPY.legend.phase} · ${item.entry.eventName}`}</span>
                   </li>;
                 }
-                const { entry, timeLabel, stateLabel } = item;
+                const { entry, timeLabel } = item;
                 const severity = conflictSeverity.get(entry.id);
                 const continuation = item.startMs < day.startMs;
                 const age = entry.status === "active" && entry.kind === "hold" ? decisionAge(entry.decisionAt, nowMs) : null;
@@ -81,16 +87,23 @@ export const BoardAgenda = memo(function BoardAgenda({ rooms, entries, range, no
                     data-booking-id={entry.id}
                     className={`diary-agenda-booking is-${entry.status === "active" ? entry.kind : "exited"}`}
                     onClick={() => { onOpenBooking(entry); }}
-                    aria-label={`${entry.title} — ${stateLabel}, ${timeLabel}, ${room.name}, ${day.label}${age === null ? "" : `, ${age}`}${continuation ? ", continues from an earlier day" : ""}${severity === undefined ? "" : `, ${severity} conflict`}`}>
-                    <time className="diary-agenda-time">{timeLabel}</time>
-                    <span className="diary-agenda-title">{entry.title}</span>
+                    aria-describedby={`${moreId}-${entry.id}-${String(day.startMs)}`}>
+                    {/* Named by the booking first, then its room and state and what
+                        wants doing; its hours, its day and any conflict follow as its
+                        description, so the time drawn first is for the eye. */}
+                    <time className="diary-agenda-time" aria-hidden="true" data-unspoken>{timeLabel}</time>
+                    <span className="diary-agenda-title">{entry.title}</span>{" "}
                     <span className="diary-agenda-meta">
                       <span>{`${room.name} · `}<BookingState entry={entry} />{continuation ? ` · ${copy.continues}` : ""}</span>
-                      {age === null ? null : <span className="diary-agenda-age">{age}</span>}
-                      {severity === undefined ? null : <span className={`diary-overview-warning is-${severity}`}>
-                        <AlertTriangle size={12} aria-hidden="true" />{severity === "blocking" ? "Conflict" : "Review"}</span>}
+                      {age === null ? null : <>{" "}<span className="diary-agenda-age">{age}</span></>}
+                      {severity === undefined ? null : <>{" "}<span className={`diary-overview-warning is-${severity}`}>
+                        <AlertTriangle size={12} aria-hidden="true" />{severity === "blocking" ? "Conflict" : "Review"}</span></>}
                     </span>
                   </button>
+                  {/* Beside the button, not in it: the row's own lines stay its children. */}
+                  <span id={`${moreId}-${entry.id}-${String(day.startMs)}`} hidden>
+                    {[timeLabel, day.label, severity === undefined ? "" : `${severity} conflict`].filter(Boolean).join(", ")}
+                  </span>
                 </li>;
               })}
             </ul>
