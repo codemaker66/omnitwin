@@ -1,126 +1,231 @@
 {
-  "queued-report-keeps-its-id-inside": {
-    "what": "a report queued on the tablet keeps its id inside what is sent, so a board from before issues carried an id refuses it on every sync and it never goes",
+  "round-side-never-met": {
+    "what": "the tape meets a round piece only on its top, never on the side its model draws (a cloth's skirt)",
     "edits": [
       {
-        "file": "packages/web/src/lib/event-day-offline-queue.ts",
-        "from": "      const { id: issueId, ...input } = report;\n",
-        "to": "      const { id: issueId } = report;\n      const input = report;\n"
+        "file": "packages/web/src/lib/measure-pick.ts",
+        "from": "      if (t >= 0 && y >= from && y <= top && (best === null || t < best)) best = t;",
+        "to": "      if (t >= 0 && y >= top + 1 && y <= top && (best === null || t < best)) best = t;"
       }
     ]
   },
-  "queued-report-sent-without-its-id": {
-    "what": "a queued report is sent without the id it was logged under, so a report whose first answer was lost is logged twice",
+  "round-box-met-whole": {
+    "what": "the tape meets a round piece's pick box wherever it is hit, its corners included",
     "edits": [
       {
-        "file": "packages/web/src/pages/EventDayOpsPage.tsx",
-        "from": "          await sendIssue(op.eventId, op.input, op.issueId);",
-        "to": "          await sendIssue(op.eventId, op.input);"
+        "file": "packages/web/src/lib/measure-pick.ts",
+        "from": "  if (typeof drawnFrom !== \"number\" || !isMesh(object)) return here;",
+        "to": "  if (typeof drawnFrom !== \"string\" || !isMesh(object)) return here;"
       }
     ]
   },
-  "issue-sender-read-only-when-its-answer-is-in": {
-    "what": "who was signed in as a queued report went is not asked, so when its author signs in on its way the refusal of the person it went under lets it go",
+  "measure-passes-no-ray": {
+    "what": "Measure gives the tape only its hits, not its ray, so a round piece's box side counts as drawn",
     "edits": [
       {
-        "file": "packages/web/src/pages/EventDayOpsPage.tsx",
-        "from": "        const byItsAuthor = sentByItsAuthor(op.authorUserId);\n        try {",
-        "to": "        const byItsAuthor = true;\n        try {"
+        "file": "packages/web/src/components/MeasurementTool.tsx",
+        "from": "    const point = measuredPoint(raycaster.intersectObjects(scene.children, true), raycaster.ray);",
+        "to": "    const point = measuredPoint(raycaster.intersectObjects(scene.children, true));"
       }
     ]
   },
-  "task-sender-read-only-when-its-answer-is-in": {
-    "what": "who was signed in as a queued task status went is not asked, so when its author signs in on its way the refusal of the person it went under lets it go",
+  "bare-round-drawn-to-the-floor": {
+    "what": "the bare 6 ft round is taken as drawn down its side to the floor, its legs as a solid side",
     "edits": [
       {
-        "file": "packages/web/src/pages/EventDayOpsPage.tsx",
-        "from": "  const byItsAuthor = sentByItsAuthor(op.authorUserId);\n  let answer: OpsTask;",
-        "to": "  const byItsAuthor = true;\n  let answer: OpsTask;"
+        "file": "packages/web/src/components/meshes/crafted/crafted-slugs.ts",
+        "from": "  \"round-table-6ft\": 0.97,",
+        "to": "  \"round-table-6ft\": 0,"
       }
     ]
   },
-  "issue-not-resent-without-its-id": {
-    "what": "an API from before an issue's own id refuses the field and the report is not sent again without it",
+  "ask-hint-in-faint-ink": {
+    "what": "the 2D Ask sentence is set in the page's faint ink, 3.1:1 on its paper",
     "edits": [
       {
-        "file": "packages/web/src/pages/EventDayOpsPage.tsx",
-        "from": "    if (!refusedAsUnknownField(err, \"id\")) throw err;",
-        "to": "    throw err;"
+        "file": "packages/web/src/pages/BlueprintPage.tsx",
+        "from": "          <span id={askHintId} style={{ color: INK, fontSize: 12 }}>{NOT_RECORDED_ASK_HINT}</span>",
+        "to": "          <span id={askHintId} style={{ color: INK_FAINT, fontSize: 12 }}>{NOT_RECORDED_ASK_HINT}</span>"
       }
     ]
   },
-  "queued-report-takes-a-new-id": {
-    "what": "a report whose answer never came is queued under a new id, so its replay is logged as a second issue",
+  "hall-bay-raycasts-swapped": {
+    "what": "the hall's meshes take the bay-clearing raycast for the wrong materials",
     "edits": [
       {
-        "file": "packages/web/src/pages/EventDayOpsPage.tsx",
-        "from": "          return enqueueEventDayIssueCreate(eventId, input, author)",
-        "to": "          return enqueueEventDayIssueCreate(eventId, { ...input, id: newIssueId() }, author)"
+        "file": "packages/web/src/components/grand-hall/hall-cut-raycast.ts",
+        "from": "  return (key) => (sectionMaskClearsBays(key) ? clearing : keeping);",
+        "to": "  return (key) => (sectionMaskClearsBays(key) ? keeping : clearing);"
       }
     ]
   },
-  "forbidden-drops-a-queued-row": {
-    "what": "a change one person queued is deleted when the API refuses the next person on the tablet",
+  "hall-raycast-reads-the-cuts-once": {
+    "what": "the hall's raycast keeps the cuts it was made with, not the frame's",
     "edits": [
       {
-        "file": "packages/web/src/pages/EventDayOpsPage.tsx",
-        "from": "  return err.status === 401 || (err.status === 403 && !(byItsAuthor && err.code === \"FORBIDDEN\"));",
-        "to": "  return err.status === 401;"
-      }
-    ]
-  },
-  "own-refusal-keeps-the-row": {
-    "what": "a change the server refuses for the very person who made it stays queued and goes again under the next person",
-    "edits": [
-      {
-        "file": "packages/web/src/pages/EventDayOpsPage.tsx",
-        "from": "  return authorUserId !== undefined && authorUserId === useAuthStore.getState().user?.id;",
-        "to": "  return false;"
-      }
-    ]
-  },
-  "a-row-of-nobodys-taken-for-ones-own": {
-    "what": "a queued row that names nobody is taken for the sender's own while the page knows nobody yet",
-    "edits": [
-      {
-        "file": "packages/web/src/pages/EventDayOpsPage.tsx",
-        "from": "  return authorUserId !== undefined && authorUserId === useAuthStore.getState().user?.id;",
-        "to": "  return (authorUserId ?? null) === (useAuthStore.getState().user?.id ?? null);"
-      }
-    ]
-  },
-  "any-403-taken-for-the-servers-answer": {
-    "what": "a 403 from anything on the way to the server lets go of the change of the person who made it",
-    "edits": [
-      {
-        "file": "packages/web/src/pages/EventDayOpsPage.tsx",
-        "from": "  return err.status === 401 || (err.status === 403 && !(byItsAuthor && err.code === \"FORBIDDEN\"));",
-        "to": "  return err.status === 401 || (err.status === 403 && !byItsAuthor);"
-      }
-    ]
-  },
-  "the-sender-read-only-as-the-row-goes": {
-    "what": "whoever signs in while a row is on its way is not noticed, and the row is let go",
-    "edits": [
-      {
-        "file": "packages/web/src/pages/EventDayOpsPage.tsx",
-        "from": "    if (keepsQueuedRow(err, byItsAuthor && sentByItsAuthor(op.authorUserId))) {",
-        "to": "    if (keepsQueuedRow(err, byItsAuthor)) {"
+        "file": "packages/web/src/components/grand-hall/hall-cut-raycast.ts",
+        "from": "  const clearing = underTheCuts(true);",
+        "to": "  const first = cuts();\n  const clearing = underTheCuts(true);"
       },
       {
-        "file": "packages/web/src/pages/EventDayOpsPage.tsx",
-        "from": "          if (!keepsQueuedRow(err, byItsAuthor && sentByItsAuthor(op.authorUserId))) {",
-        "to": "          if (!keepsQueuedRow(err, byItsAuthor)) {"
+        "file": "packages/web/src/components/grand-hall/hall-cut-raycast.ts",
+        "from": "    raycastUnderTheCuts(this, raycaster, intersects, cuts(), clearsBays);",
+        "to": "    raycastUnderTheCuts(this, raycaster, intersects, first, clearsBays);"
       }
     ]
   },
-  "held-hyphen-not-the-no-break-one": {
-    "what": "a phrase is held together with a hyphen that is not the no-break one, so the held words differ from what the tests expect",
+  "hall-wall-meshes-keep-three-raycast": {
+    "what": "the modelled hall's wall meshes keep three's own raycast, which meets faces above the cut",
     "edits": [
       {
-        "file": "packages/api/src/services/event-day-staff-words.ts",
-        "from": "const NO_BREAK_HYPHEN = \"\\u2011\";",
-        "to": "const NO_BREAK_HYPHEN = \"\\u2010\";"
+        "file": "packages/web/src/components/grand-hall/GrandHallModel.tsx",
+        "from": "name={`grand-hall-walls-${key}`} geometry={part} material={material} frustumCulled={false} receiveShadow={sun !== null} raycast={hallRaycast(key)} />",
+        "to": "name={`grand-hall-walls-${key}`} geometry={part} material={material} frustumCulled={false} receiveShadow={sun !== null} />"
+      }
+    ]
+  },
+  "nameplate-unflagged": {
+    "what": "a piece's nameplate loses the flag that says it is no surface in the room",
+    "edits": [
+      {
+        "file": "packages/web/src/components/PlacedFurniture.tsx",
+        "from": "      userData={NAMEPLATE_USER_DATA}\n",
+        "to": ""
+      }
+    ]
+  },
+  "tape-ignores-not-measured": {
+    "what": "the tape takes a subtree flagged as no surface in the room, a nameplate",
+    "edits": [
+      {
+        "file": "packages/web/src/lib/measure-pick.ts",
+        "from": "    if (node.userData[NOT_MEASURED] === true) return false;",
+        "to": "    if (node.userData[NOT_MEASURED] === \"never\") return false;"
+      }
+    ]
+  },
+  "t-tape-measures-while-put-away": {
+    "what": "the T tape still starts a guideline on a wall click after it has been put away",
+    "edits": [
+      {
+        "file": "packages/web/src/components/TapeMeasure.tsx",
+        "from": "    if (!useGuidelineStore.getState().active) return;\n",
+        "to": ""
+      },
+      {
+        "file": "packages/web/src/components/TapeMeasure.tsx",
+        "from": "    if (!active) return;\n",
+        "to": ""
+      },
+      {
+        "file": "packages/web/src/stores/guideline-store.ts",
+        "from": "    if (!state.active) return;\n",
+        "to": ""
+      }
+    ]
+  },
+  "hall-raycast-keeps-every-hit": {
+    "what": "the hall's raycast keeps every hit, faces above a wall's cut included",
+    "edits": [
+      {
+        "file": "packages/web/src/components/grand-hall/hall-cut-raycast.ts",
+        "from": "    if (drawn) {",
+        "to": "    if (drawn || !drawn) {"
+      }
+    ]
+  },
+  "hall-corner-takes-its-own-cut": {
+    "what": "relief in a corner is cut at its own wall's cut, not the lower of the two",
+    "edits": [
+      {
+        "file": "packages/web/src/components/grand-hall/hall-cut-raycast.ts",
+        "from": "  if (!(y < Math.min(own, cutOf(neighbour, cuts)))) return false;",
+        "to": "  if (!(y < own)) return false;"
+      }
+    ]
+  },
+  "hall-ceiling-never-cut": {
+    "what": "the ceiling's faces take no cut in the raycast, so the overview's ceiling takes a click",
+    "edits": [
+      {
+        "file": "packages/web/src/components/grand-hall/hall-cut-raycast.ts",
+        "from": "wall < 3.5 ? 3 : 4;",
+        "to": "wall < 3.5 ? 3 : 5;"
+      }
+    ]
+  },
+  "hall-lintel-rule-dropped": {
+    "what": "relief over a doorway whose lintel the cut has taken still takes a click",
+    "edits": [
+      {
+        "file": "packages/web/src/components/grand-hall/hall-cut-raycast.ts",
+        "from": "  if (own < LINTEL_RELEASE) {",
+        "to": "  if (own < -1000) {"
+      }
+    ]
+  },
+  "hall-bay-rule-dropped": {
+    "what": "photographed relief in a window bay the cut has cleared still takes a click",
+    "edits": [
+      {
+        "file": "packages/web/src/components/grand-hall/hall-cut-raycast.ts",
+        "from": "  if (clearsBays && frame !== undefined) {",
+        "to": "  if (clearsBays && frame === undefined) {"
+      }
+    ]
+  },
+  "ask-hint-only-a-tooltip": {
+    "what": "the 2D status bar's Ask link says what it does only in a hover tooltip again",
+    "edits": [
+      {
+        "file": "packages/web/src/pages/BlueprintPage.tsx",
+        "from": "          <a style={ghostCtaStyle} href={escapeAsk.href} aria-describedby={askHintId}>{escapeAsk.label}</a>",
+        "to": "          <a style={ghostCtaStyle} href={escapeAsk.href} title={NOT_RECORDED_ASK_HINT}>{escapeAsk.label}</a>"
+      },
+      {
+        "file": "packages/web/src/pages/BlueprintPage.tsx",
+        "from": "          <span id={askHintId} style={{ color: INK, fontSize: 12 }}>{NOT_RECORDED_ASK_HINT}</span>\n",
+        "to": ""
+      }
+    ]
+  },
+  "ask-fallback-in-faint-ink": {
+    "what": "with no address to ask, the 2D bar's sentence is set in the page's faint ink, 3.1:1 on its paper",
+    "edits": [
+      {
+        "file": "packages/web/src/pages/BlueprintPage.tsx",
+        "from": "        <span style={{ color: INK, fontSize: 12 }}>{escapeAsk.fallback}</span>",
+        "to": "        <span style={{ color: INK_FAINT, fontSize: 12 }}>{escapeAsk.fallback}</span>"
+      }
+    ]
+  },
+  "round-piece-proxy-unflagged": {
+    "what": "a round piece's pick box loses the mark that says it stands about a circle",
+    "edits": [
+      {
+        "file": "packages/web/src/components/PlacedFurniture.tsx",
+        "from": "  if (item.tableShape !== \"round\") return PICK_PROXY_FOR_AN_INSTANCED_PIECE;",
+        "to": "  if (item.tableShape !== \"never\") return PICK_PROXY_FOR_AN_INSTANCED_PIECE;"
+      }
+    ]
+  },
+  "every-pick-box-taken-round": {
+    "what": "every pick box is met as a cylinder, a trestle's and a chair's too",
+    "edits": [
+      {
+        "file": "packages/web/src/components/PlacedFurniture.tsx",
+        "from": "  if (item.tableShape !== \"round\") return PICK_PROXY_FOR_AN_INSTANCED_PIECE;",
+        "to": "  if (item.tableShape === \"never\") return PICK_PROXY_FOR_AN_INSTANCED_PIECE;"
+      }
+    ]
+  },
+  "hall-new-mesh-set-keeps-three-raycast": {
+    "what": "a further set of meshes drawn in the hall's own materials keeps three's own raycast",
+    "edits": [
+      {
+        "file": "packages/web/src/components/grand-hall/GrandHallModel.tsx",
+        "from": "        return <mesh key={`thresholds-${key}`} name=\"grand-hall-thresholds\" geometry={part} material={material} frustumCulled={false} receiveShadow={sun !== null} raycast={hallRaycast(key)} />;\n      })}\n",
+        "to": "        return <mesh key={`thresholds-${key}`} name=\"grand-hall-thresholds\" geometry={part} material={material} frustumCulled={false} receiveShadow={sun !== null} raycast={hallRaycast(key)} />;\n      })}\n      {[...thresholds.geometries].map(([key, part]) => {\n        const material = resources.materials.get(key);\n        if (material === undefined) return null;\n        return <mesh key={`thresholds-again-${key}`} name=\"grand-hall-thresholds-again\" geometry={part} material={material} />;\n      })}\n"
       }
     ]
   }
