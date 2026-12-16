@@ -424,6 +424,24 @@ describe("Show their version puts theirs on the floor in place, one step back fr
     expect(byLabel(store().objects)).toEqual(byLabel(MINE));
   });
 
+  it("keeps it one even for the very piece the versions differ on, moved again within a moment of the person's own move", async () => {
+    // Both have moved Table 1 and nothing else, so the swap and the next move change the same field of the same piece.
+    open(BASE, false);
+    store().updateObject(T1, { positionX: 10 });
+    const theirs = [wire(T1, 5, "Table 1"), wire(T2, 2, "Table 2"), wire(T3, 3, "Table 3")];
+    vi.mocked(configApi.authBatchSave).mockRejectedValueOnce(conflictError(2, 3, ELAINE));
+    vi.mocked(configApi.getConfig).mockResolvedValue(serverConfig(3, theirs));
+    await store().saveToServer(true);
+    expect(await store().showTheirVersion(true)).toBe(true);
+    const theirTable = store().objects.find((object) => object.id === T1)?.positionX;
+
+    store().updateObject(T1, { positionX: 70 });
+    store().undo();
+    expect(store().objects.find((object) => object.id === T1)?.positionX).toBe(theirTable);
+    store().undo();
+    expect(store().objects.find((object) => object.id === T1)?.positionX).toBe(10);
+  });
+
   it("shows the version the server has moved on to, when someone has saved again meanwhile", async () => {
     await meetElaine();
     const fourth = [wire(T1, 1, "Table 1"), wire(T4, 44, "Table 4")];
@@ -477,10 +495,15 @@ describe("Show their version puts theirs on the floor in place, one step back fr
     await meetElaine();
     const theirs = deferred<configApi.Configuration>();
     vi.mocked(configApi.getConfig).mockReturnValueOnce(theirs.promise);
+    const reads = vi.mocked(configApi.getConfig).mock.calls.length;
     const showing = store().showTheirVersion(true);
+    expect(vi.mocked(configApi.getConfig).mock.calls.length).toBe(reads + 1);
 
     expect(await store().keepMine(true)).toBe(false);
     expect(await store().showTheirVersion(true)).toBe(false);
+    // Neither read anything, and neither says that anything went wrong.
+    expect(vi.mocked(configApi.getConfig).mock.calls.length).toBe(reads + 1);
+    expect(store().saveErrorCode).toBe("REVISION_CONFLICT");
 
     theirs.resolve(serverConfig(3, THEIRS_WIRE));
     expect(await showing).toBe(true);
@@ -546,13 +569,13 @@ describe("Show their version puts theirs on the floor in place, one step back fr
     await store().showTheirVersion(true);
 
     // The gesture still open when the choice was made is sealed into the log.
-    const atTheSwap = useActionLogStore.getState().entries.length;
-    expect(atTheSwap).toBe(1);
+    expect(useActionLogStore.getState().entries.length).toBe(1);
     store().bumpHistoryEpoch();
     store().updateObject(T4, { positionX: 5 });
     store().bumpHistoryEpoch();
     store().updateObject(T4, { positionZ: 6 });
-    expect(useActionLogStore.getState().entries.length).toBeGreaterThan(atTheSwap);
+    // On the new timeline the swap is the first step and that move the second: both are closed by the one after them.
+    expect(useActionLogStore.getState().entries.length).toBe(3);
   });
 
   it("leaves another open tab's unsaved work on this device to that tab", async () => {

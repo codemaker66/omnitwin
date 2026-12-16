@@ -1,9 +1,11 @@
 // The save clash, in the real app: someone else's change reaches the server first. What does the planner offer, what
 // does each answer do to both people's work, and can the person always get back to the choice?
 //   node journey-save-clash.mjs --build <dist> [--device lap-1366|phone|phone-320] [--out <dir>] [--label NAME]
-// The production build against the stand-in API held in memory. The plan holds three tables. "Someone else" moves one,
-// takes one away and adds a lectern straight in the stand-in; then the person sets a fourth table down, and its save
-// meets the newer version. Each answer is taken in turn. The stand-in says who kept what. Nothing reaches a real server.
+// The production build against the stand-in API held in memory. "Someone else" changes the plan straight in the
+// stand-in; then the person changes it on screen, and the save of that meets the newer version. With a mouse the plan
+// holds three tables: the other person moves one, takes one away and adds one, and this one moves the first with the
+// arrow keys. By touch the plan is empty: the other person adds two tables, and this one sets one down. Each answer is
+// taken in turn. The stand-in says whose version stands. Nothing reaches a real server.
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Run, FakeApi, roundsOfTen } from "./planner-lib.mjs";
@@ -60,7 +62,7 @@ for (const name of CASES) {
   try {
     // Three round tables without their chairs, along the far side of the room.
     const [round] = roundsOfTen(1, ID);
-    api.seed({ id: ID, name: "Clash", objects: [1, 2, 3].map((n) => ({
+    api.seed({ id: ID, name: "Clash", objects: (run.touch ? [] : [1, 2, 3]).map((n) => ({
       ...round, id: `a0a0a0a0-0000-4000-8000-00000000000${String(n)}`, positionX: (-9 + n * 3).toFixed(3), positionZ: "-3.500", sortOrder: n,
       metadata: { displayLabel: `Table ${String(n)}` },
     })) });
@@ -71,40 +73,42 @@ for (const name of CASES) {
     await page.waitForTimeout(1000);
     step("opened");
 
-    // Someone else: Table 2 moved, Table 3 gone, a lectern in.
+    // Someone else.
     const theirs = layout();
-    theirs.objects = [
+    const added = (n, x, z) => ({ ...round, id: `a0a0a0a0-0000-4000-8000-0000000000a${String(n)}`, configurationId: ID, positionX: x, positionZ: z, sortOrder: n, metadata: { displayLabel: `Table ${String(n)}` } });
+    theirs.objects = run.touch ? [added(8, "-4.000", "0.000"), added(9, "4.000", "0.000")] : [
       ...theirs.objects.filter((object) => object.metadata.displayLabel !== "Table 3").map((object) => (object.metadata.displayLabel === "Table 2" ? { ...object, positionX: "6.500", positionZ: "2.500" } : object)),
-      { ...theirs.objects[0], id: "a0a0a0a0-0000-4000-8000-0000000000aa", positionX: "-8.000", positionZ: "3.500", sortOrder: 9, metadata: { displayLabel: "Table 9" } },
+      added(9, "-8.000", "3.500"),
     ];
     theirs.revision += 1;
     const theirVersion = held();
     step("someone else saved");
 
-    // The person: one 6 ft round, set down as a table only.
     const question = page.locator("[data-testid=chair-count-dialog]");
-    if (run.touch) await press(page.getByTestId("planner-toolbar").getByRole("button", { name: "Add", exact: true }));
-    else await press(page.getByRole("button", { name: /^add furniture$/iu }).first());
-    const card = run.touch
-      ? page.getByRole("region", { name: "Furniture catalogue" }).getByText("6ft Round Table", { exact: true })
-      : page.getByText("6ft Round Table", { exact: true }).first();
-    await card.waitFor({ state: "visible", timeout: 15000 });
-    await card.scrollIntoViewIfNeeded();
-    await press(card);
-    await page.waitForTimeout(500);
-    // Clear floor, as shares of the window, until one takes the table: where the room lies depends on the size of the window.
-    const size = page.viewportSize();
-    const spots = run.touch ? [[0.5, 0.62], [0.4, 0.55], [0.6, 0.55], [0.5, 0.48], [0.35, 0.65], [0.65, 0.45]] : [[0.49, 0.68], [0.54, 0.6], [0.6, 0.32], [0.46, 0.74]];
-    for (const [x, y] of spots) {
-      const at = [Math.round(size.width * x), Math.round(size.height * y)];
-      if (run.touch) await page.touchscreen.tap(...at); else await page.mouse.click(...at);
-      if (await question.waitFor({ state: "visible", timeout: 2500 }).then(() => true, () => false)) { row.setDownAt = [x, y]; break; }
+    if (run.touch) {
+      // The person: one 6 ft round, set down as a table only.
+      await press(page.getByTestId("planner-toolbar").getByRole("button", { name: "Add", exact: true }));
+      const card = page.getByRole("region", { name: "Furniture catalogue" }).getByText("6ft Round Table", { exact: true });
+      await card.waitFor({ state: "visible", timeout: 15000 });
+      await card.scrollIntoViewIfNeeded();
+      await press(card);
+      await page.getByText("Tap to place 6ft Round Table").waitFor({ state: "visible", timeout: 10000 });
+      await page.waitForTimeout(500);
+      const size = page.viewportSize();
+      for (const [x, y] of [[0.5, 0.65], [0.5, 0.58], [0.4, 0.62], [0.6, 0.62]]) {
+        await page.touchscreen.tap(Math.round(size.width * x), Math.round(size.height * y));
+        if (await question.waitFor({ state: "visible", timeout: 4000 }).then(() => true, () => false)) { row.setDownAt = [x, y]; break; }
+      }
+      if (row.setDownAt === undefined) throw new Error("no floor point took the table");
+      await page.waitForTimeout(900);
+      await press(question.getByRole("button", { name: "Table only" }));
+      await question.waitFor({ state: "hidden", timeout: 8000 });
+    } else {
+      // The person: Table 1, chosen from the list and moved with the arrow keys.
+      await page.getByText("Table 1", { exact: true }).first().click();
+      await page.waitForTimeout(800);
+      for (let n = 0; n < 4; n += 1) { await page.keyboard.press("ArrowRight"); await page.waitForTimeout(120); }
     }
-    if (row.setDownAt === undefined) throw new Error("no floor point took the table");
-    await page.waitForTimeout(800);
-    await press(question.getByRole("button", { name: "Table only" }));
-    await question.waitFor({ state: "hidden", timeout: 8000 });
-    if (!run.touch) await page.keyboard.press("Escape");
 
     const met = await until("the save meets the newer version", async () => api.log.some((one) => one.path.endsWith("/objects/batch") && one.status === 409), 20000);
     await page.waitForTimeout(1200);
@@ -132,8 +136,10 @@ for (const name of CASES) {
     });
     const choose = (label) => press(notice.getByRole("button", { name: label, exact: true }));
     const gone = () => until("the notice goes", async () => (await notice.count()) === 0, 10000);
-    // This person's version on the server: their Table 1, 2 and 3 and the one they set down, and nothing of the other's.
-    const mineStands = () => layout().objects.length === 4 && [1, 2, 3].every((n) => held().some((one) => one.startsWith(`Table ${String(n)}@`))) && !held().some((one) => one.startsWith("Table 9@"));
+    // This person's version on the server: what they had and changed, and nothing of the other's.
+    const mineStands = () => (run.touch
+      ? layout().objects.length === 1 && !held().some((one) => /^Table [89]@/u.test(one))
+      : layout().objects.length === 3 && [1, 2, 3].every((n) => held().some((one) => one.startsWith(`Table ${String(n)}@`))) && !held().includes("Table 1@-6.0"));
 
     if (name === "show-undo") {
       const shell = await page.evaluate(() => { window.__sameCanvas = document.querySelector("canvas"); return window.__sameCanvas !== null; });

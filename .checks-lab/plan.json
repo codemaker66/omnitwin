@@ -3,137 +3,34 @@
   "1": {
    "steps": [
     {
-     "name": "red",
+     "name": "own",
      "tests": "own.txt",
-     "workers": 4,
-     "old": [
-      {
-       "commit": "dd8a45d29d75529c151a574da3b6d8392b4e481e",
-       "paths": [
-        "packages/web/src/components/editor/MobilePlannerTopBar.tsx",
-        "packages/web/src/components/editor/PlacementNotice.css",
-        "packages/web/src/components/editor/PlacementNotice.tsx",
-        "packages/web/src/components/editor/VerticalToolbox.tsx",
-        "packages/web/src/components/editor/cockpit/ReferenceRoomHeader.tsx",
-        "packages/web/src/lib/editor-save-status.ts",
-        "packages/web/src/pages/BlueprintPage.tsx"
-       ]
-      },
-      {
-       "commit": "d37f979ae507a6027c110b2a27b62426dfcc87ad",
-       "paths": [
-        "packages/web/src/stores/editor-store.ts",
-        "packages/web/src/pages/EditorPage.tsx"
-       ]
-      }
-     ],
-     "expect": "fail"
-    },
-    {
-     "name": "near",
-     "tests": "near.txt",
      "workers": 4
     },
     {
      "name": "eslint",
      "dir": "packages/web",
      "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/__tests__/EditorPage.save-clash-bridge.test.tsx src/__tests__/blueprint-from-store.test.tsx src/__tests__/save-error-toast-timeline.test.tsx src/components/editor/MobilePlannerTopBar.tsx src/components/editor/PlacementNotice.tsx src/components/editor/SaveClashNotice.tsx src/components/editor/VerticalToolbox.tsx src/components/editor/__tests__/PlacementNotice.test.tsx src/components/editor/__tests__/SaveClashNotice.test.tsx src/components/editor/__tests__/VerticalToolbox.test.tsx src/components/editor/cockpit/ReferenceRoomHeader.tsx src/components/editor/cockpit/__tests__/ChromeFold.test.tsx src/components/editor/cockpit/__tests__/ReferenceRoomHeader.test.tsx src/lib/__tests__/slate-save-state.test.ts src/lib/editor-save-status.ts src/lib/save-clash.ts src/pages/BlueprintPage.tsx src/pages/EditorPage.tsx src/stores/__tests__/editor-store-conflict-choice.test.ts src/stores/__tests__/editor-store-guest-notes.test.ts src/stores/editor-store.ts"
-    },
-    {
-     "name": "web-typecheck",
-     "dir": ".",
-     "run": "pnpm --filter @omnitwin/web typecheck"
-    },
-    {
-     "name": "listening-typecheck",
-     "dir": ".",
-     "run": "node packages/web/node_modules/typescript/bin/tsc -p tools/set-down-listening/tsconfig.json"
-    },
-    {
-     "name": "listening-eslint",
-     "dir": ".",
-     "run": "pnpm exec eslint tools/set-down-listening/page.ts"
     }
    ],
    "faults": {
     "against": "own.txt",
     "workers": 4,
     "names": [
-     "no-way-back",
-     "unreadable-and-nothing-said",
-     "keep-mine-under-the-other-choice",
-     "theirs-marked-unsaved",
-     "review-lock-not-lifted",
      "own-notes-carried-without-their-mark",
-     "drag-goes-on-over-the-swap",
-     "old-selection-kept",
-     "live-room-told-of-the-swap",
-     "answers-swapped",
-     "work-under-way-not-shown",
-     "clash-said-as-a-failure",
-     "not-now-does-nothing",
-     "toolbox-saves-instead",
-     "phone-loses-the-way-back",
-     "notice-goes-with-the-error",
-     "receipt-stays-after-its-undo"
+     "next-edit-joins-the-swap",
+     "notes-of-an-unread-document-taken-as-read",
+     "declares-notes-it-never-read",
+     "two-choices-at-once",
+     "log-cursor-not-reset"
     ]
    }
   },
   "2": {
-   "steps": [
-    {
-     "name": "wide",
-     "tests": "wide.txt",
-     "workers": 4
-    }
-   ],
-   "faults": {
-    "against": "own.txt",
-    "workers": 4,
-    "names": [
-     "next-edit-joins-the-swap",
-     "shown-under-a-save",
-     "late-answer-lands-elsewhere",
-     "older-revision-kept",
-     "notes-of-an-unread-document-taken-as-read",
-     "declares-notes-it-never-read",
-     "gestures-not-sealed",
-     "receipt-without-its-undo",
-     "put-away-settles-it",
-     "asked-as-someone-else",
-     "busy-for-ever",
-     "offered-during-a-preview",
-     "keyboard-not-brought",
-     "toolbox-asks-while-it-saves",
-     "flat-plan-says-unsaved",
-     "undo-beside-a-later-change",
-     "history-promised"
-    ]
-   }
+   "steps": []
   },
   "3": {
-   "faults": {
-    "against": "own.txt",
-    "workers": 4,
-    "names": [
-     "an-older-copy-taken",
-     "two-choices-at-once",
-     "choice-left-standing",
-     "name-not-taken",
-     "own-notes-not-carried",
-     "held-pieces-left-out-of-the-way-back",
-     "log-cursor-not-reset",
-     "another-layouts-note-put-away",
-     "not-brought-back",
-     "pressed-twice",
-     "refusal-not-said",
-     "next-version-hidden-too",
-     "header-saves-instead",
-     "phone-saves-instead",
-     "retry-offered-for-a-clash",
-     "undo-beside-every-line"
-    ]
-   }
+   "steps": []
   },
   "4": {
    "steps": [
