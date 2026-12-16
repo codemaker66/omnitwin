@@ -7,7 +7,6 @@ import {
   DoubleSide,
   Group,
   LinearFilter,
-  MeshBasicMaterial,
   SRGBColorSpace,
 } from "three";
 import type { PlannerRoomDimensions } from "../lib/room-floor.js";
@@ -31,12 +30,9 @@ import {
   isDiningTableItem,
 } from "../lib/furniture-semantics.js";
 import { toRenderSpace } from "../constants/scale.js";
-import { DRAWN_BY_STAND_IN, NOT_MEASURED, SELECTION_PICK_IGNORED } from "../lib/raycast-gate.js";
 import { FurnitureProxy } from "./FurnitureProxy.js";
 import { InstancedFurnitureLayer } from "./editor/InstancedFurnitureLayer.js";
 import { drawnRotationY } from "./meshes/crafted/crafted-turn.js";
-import { craftedSeenGeometries } from "./meshes/crafted/crafted-registry.js";
-import { isCraftedFurnitureSlug } from "../lib/crafted-furniture.js";
 import { FurnitureSelectionOutlines } from "./editor/FurnitureSelectionOutlines.js";
 import { TableClothMesh } from "./meshes/TableClothMesh.js";
 import { AnimatedTableCloth } from "./meshes/AnimatedTableCloth.js";
@@ -241,52 +237,14 @@ export function placementViolationIds(
   return ids;
 }
 
-/**
- * The pick proxy of a piece InstancedFurnitureLayer draws: the layer's meshes
- * take no raycast, so this hidden box is what a click on the piece meets, and a
- * tape lands on it as a pick does (lib/measure-pick). The box is a little
- * larger than the piece (selectionBoxArgs: 2.5 cm each side and above), so a
- * tape on a top lands 2.5 cm above it.
- */
-const PICK_PROXY_FOR_AN_INSTANCED_PIECE = { [DRAWN_BY_STAND_IN]: true };
-/**
- * Beside its own drawn model, or beside its tape surface, the proxy stands in
- * for nothing: the model, or the surface, takes the tape.
- */
-const PICK_PROXY_BESIDE_ITS_MODEL = {};
-
-/**
- * A round piece's box stands about its circle, 0.41 m clear of a 6 ft round's
- * rim at its corners, and a cloth, a poseur's cover with its flares down the
- * legs, a bare round's legs are nothing like it. So a round crafted piece the
- * instanced layer draws is met by the tape on the very geometry it is drawn
- * with (craftedSeenGeometries), hidden and turned and scaled as it is drawn,
- * and the box takes no tape: a click lands on what is drawn there, or goes
- * past to what lies beyond. The selection pick passes it by.
- */
-const TAPE_SURFACE_USER_DATA = { [DRAWN_BY_STAND_IN]: true, [SELECTION_PICK_IGNORED]: true };
-/** Front faces only, as every crafted material is drawn: a click meets what a person sees. */
-const TAPE_SURFACE_MATERIAL = new MeshBasicMaterial();
-
-function metOnItsDrawing(item: Pick<CatalogueItem, "tableShape" | "slug">): boolean {
-  return item.tableShape === "round" && isCraftedFurnitureSlug(item.slug);
-}
-
-function pickProxyUserData(renderModel: boolean, item: Pick<CatalogueItem, "tableShape" | "slug">): Readonly<Record<string, boolean>> {
-  return renderModel || metOnItsDrawing(item) ? PICK_PROXY_BESIDE_ITS_MODEL : PICK_PROXY_FOR_AN_INSTANCED_PIECE;
-}
-
-/** How far a pick proxy stands round its piece and above it, in metres. */
-const PICK_PROXY_MARGIN = 0.025;
-
 function selectionBoxArgs(
   item: { width: number; height: number; depth: number },
   scale: number,
 ): [number, number, number] {
   return [
-    toRenderSpace(item.width) * scale + 2 * PICK_PROXY_MARGIN,
-    item.height * scale + 2 * PICK_PROXY_MARGIN,
-    toRenderSpace(item.depth) * scale + 2 * PICK_PROXY_MARGIN,
+    toRenderSpace(item.width) * scale + 0.05,
+    item.height * scale + 0.05,
+    toRenderSpace(item.depth) * scale + 0.05,
   ];
 }
 
@@ -313,9 +271,6 @@ interface NameplateTextureOptions {
   /** Chairs grouped with the plate's table; a plate without one names only its label. */
   readonly groupedSeatCount?: number;
 }
-
-/** A plate is no surface in the room: the measuring tools pass through it (lib/measure-pick). */
-const NAMEPLATE_USER_DATA = { [NOT_MEASURED]: true };
 
 /** No plate is wider than this, in metres, so it never covers the layout it names. */
 export const NAMEPLATE_MAX_WIDTH_M = 2.4;
@@ -568,13 +523,11 @@ function FurnitureNamePlate({
   const [width, height] = nameplatePlaneSize(texture.image.width, texture.image.height);
 
   // The group turns to the camera about the plate's lower edge, which stays
-  // NAMEPLATE_CLEARANCE_M above the piece however far the plate tilts. It is
-  // drawn over everything and is no surface in the room: a tape passes it.
+  // NAMEPLATE_CLEARANCE_M above the piece however far the plate tilts.
   return (
     <group
       ref={groupRef}
       name="item-nameplate"
-      userData={NAMEPLATE_USER_DATA}
       position={[position[0], position[1] + furnitureNamePlateYOffset(item, scale), position[2]]}
       rotation={[0, rotationY, 0]}
     >
@@ -712,12 +665,6 @@ const PlacedFurnitureItem = memo(function PlacedFurnitureItem({
     ),
     [catalogueItem, presentationScale],
   );
-  const tapeSurface = useMemo(
-    () => (catalogueItem !== undefined && !renderModel && metOnItsDrawing(catalogueItem)
-      ? craftedSeenGeometries({ slug: catalogueItem.slug, width: catalogueItem.width, depth: catalogueItem.depth, height: catalogueItem.height })
-      : null),
-    [catalogueItem, renderModel],
-  );
 
   if (
     catalogueItem === undefined
@@ -759,23 +706,10 @@ const PlacedFurnitureItem = memo(function PlacedFurnitureItem({
           ]}
           rotation={[0, placed.rotationY, 0]}
           visible={false}
-          userData={pickProxyUserData(renderModel, catalogueItem)}
         >
           <boxGeometry args={memoizedSelectionArgs} />
           <meshBasicMaterial />
         </mesh>
-      )}
-      {tapeSurface !== null && (
-        <group
-          name="item-tape-surface"
-          position={[placed.x, placed.y, placed.z]}
-          rotation={[0, drawnRotationY(placed), 0]}
-          scale={presentationScale}
-          visible={false}
-          userData={TAPE_SURFACE_USER_DATA}
-        >
-          {tapeSurface.map((geometry) => <mesh key={geometry.uuid} geometry={geometry} material={TAPE_SURFACE_MATERIAL} />)}
-        </group>
       )}
 
       {hasCameraReference && (
