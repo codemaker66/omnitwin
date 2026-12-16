@@ -9,12 +9,9 @@ import {
   EventDayIssueSchema,
   EventDayOpsBoardSchema,
   OpsTaskSchema,
-  STAFF_WORDS_AS_WRITTEN,
-  STAFF_WORDS_HEADER,
   UpdateEventDayIssueInputSchema,
   UpdateOpsTaskStatusConflictSchema,
   UpdateOpsTaskStatusInputSchema,
-  type EventDayIssue,
 } from "@omnitwin/types";
 import type { Database } from "../db/client.js";
 import { eventPhases, eventPlanChangeAcknowledgements, eventPlanChanges, events, handoffPacks, opsTasks } from "../db/schema.js";
@@ -23,18 +20,15 @@ import { outerColumn } from "../utils/outer-column.js";
 import { lockConflictOf, RETRY_ANSWER } from "../utils/sql-state.js";
 import { canAccessInternalEvent } from "../utils/query.js";
 import {
-  EventDayIssueIdTakenError,
   EventDayIssueNotFoundError,
   EventDayTaskNotFoundError,
   EventDayTaskStatusConflictError,
+  createEventDayIssue,
   getEventDayOpsBoard,
   loadEventForOpsBoard,
-  logEventDayIssue,
   updateEventDayIssue,
   updateOpsTaskStatus,
-  type LoggedEventDayIssue,
 } from "../services/event-day-ops.js";
-import { boardForOlderPages, issueForOlderPages } from "../services/event-day-staff-words.js";
 import { serializeEventPlanChange } from "../services/event-plan-lifecycle.js";
 
 /** More than a floor ever has waiting. A list cut here is still not empty, so
@@ -50,30 +44,6 @@ type EventRow = typeof events.$inferSelect;
 
 function validationError(reply: FastifyReply, details: unknown): FastifyReply {
   return reply.status(400).send({ error: "Validation failed", code: "VALIDATION_ERROR", details });
-}
-
-/** Whether the page asked to be served staff's own words as written
- *  (STAFF_WORDS_HEADER). A page from before them does not ask, and gets the
- *  same words with each phrase its rule refuses held together
- *  (services/event-day-staff-words.ts). */
-function readsStaffWords(request: FastifyRequest): boolean {
-  return request.headers[STAFF_WORDS_HEADER] === STAFF_WORDS_AS_WRITTEN;
-}
-
-/** An answer whose form depends on that header says so (Vary), so that no
- *  cache, now or later, hands one page the form meant for the other. Added to
- *  what the reply already varies by (the CORS layer's Origin), never over it. */
-function varyByStaffWords(reply: FastifyReply): void {
-  const current = reply.getHeader("vary");
-  const listed = typeof current === "string" ? current : Array.isArray(current) ? current.join(",") : "";
-  const names = listed.split(",").map((name) => name.trim()).filter((name) => name.length > 0);
-  if (!names.some((name) => name === "*" || name.toLowerCase() === STAFF_WORDS_HEADER)) names.push(STAFF_WORDS_HEADER);
-  reply.header("vary", names.join(", "));
-}
-
-/** An issue as this request's page can read it. */
-function issueFor(request: FastifyRequest, issue: EventDayIssue): EventDayIssue {
-  return readsStaffWords(request) ? issue : issueForOlderPages(issue);
 }
 
 async function requireEventAccess(
@@ -144,9 +114,6 @@ export async function eventDayEventRoutes(server: FastifyInstance, opts: { db: D
   const { db } = opts;
 
   server.get("/:id/ops-board", { preHandler: [authenticate] }, async (request, reply) => {
-    // Never kept by a browser or a cache, as the board's sibling reads are not.
-    reply.header("Cache-Control", "private, no-store");
-    varyByStaffWords(reply);
     const params = EventIdParam.safeParse(request.params);
     if (!params.success) return validationError(reply, params.error.issues);
 
@@ -154,7 +121,7 @@ export async function eventDayEventRoutes(server: FastifyInstance, opts: { db: D
     if (eventRow === null) return;
 
     const board = await getEventDayOpsBoard(db, eventRow);
-    return { data: EventDayOpsBoardSchema.parse(readsStaffWords(request) ? board : boardForOlderPages(board)) };
+    return { data: EventDayOpsBoardSchema.parse(board) };
   });
 
   server.get("/:id/changes-since-last-handoff", { preHandler: [authenticate] }, async (request, reply) => {
@@ -207,7 +174,6 @@ export async function eventDayEventRoutes(server: FastifyInstance, opts: { db: D
   });
 
   server.post("/:id/issues", { preHandler: [authenticate] }, async (request, reply) => {
-    varyByStaffWords(reply);
     const params = EventIdParam.safeParse(request.params);
     if (!params.success) return validationError(reply, params.error.issues);
 
@@ -228,34 +194,26 @@ export async function eventDayEventRoutes(server: FastifyInstance, opts: { db: D
     // The issue and its change-feed copy commit together (the service records
     // the copy in its transaction), so an erasure of the event's person never
     // falls between them.
-    let logged: LoggedEventDayIssue;
-    try {
-      logged = await logEventDayIssue(db, {
-        ...parsed.data,
-        eventId: eventRow.id,
-        actorUserId: request.user.id,
-        changeActor: { actorRole: toEventPlanAudienceRole(request.user.role), actorLabel: request.user.email },
-      });
-    } catch (err) {
-      // An erasure of the event's person does not fail it: the issue takes
-      // the event first, waits for the erasure and then is logged. This only
-      // guards a lock conflict PostgreSQL ends by rolling the issue back (none
-      // reaches it today); the board then keeps it to send again ("will sync
-      // when the connection returns"), as for a tick (#418).
-      if (lockConflictOf(err) !== null) return reply.status(409).send(RETRY_ANSWER);
-      if (err instanceof EventDayIssueIdTakenError) {
-        return reply.status(409).send({ error: "This issue's id is already in use.", code: "ISSUE_ID_TAKEN" });
-      }
+    const issue = await createEventDayIssue(db, {
+      ...parsed.data,
+      eventId: eventRow.id,
+      actorUserId: request.user.id,
+      changeActor: { actorRole: toEventPlanAudienceRole(request.user.role), actorLabel: request.user.email },
+    }).catch((err: unknown) => {
+      if (lockConflictOf(err) !== null) return null;
       throw err;
-    }
+    });
+    // An erasure of the event's person does not fail it: the issue takes the
+    // event first, waits for the erasure and then is logged. This only guards a
+    // lock conflict PostgreSQL ends by rolling the issue back (none reaches it
+    // today); the board then keeps it to send again ("will sync when the
+    // connection returns"), as for a tick (#418).
+    if (issue === null) return reply.status(409).send(RETRY_ANSWER);
 
-    // A report this event already holds under the id the device made for it
-    // is answered with the issue as it stands (200), nothing written again.
-    return reply.status(logged.replayed ? 200 : 201).send({ data: EventDayIssueSchema.parse(issueFor(request, logged.issue)) });
+    return reply.status(201).send({ data: EventDayIssueSchema.parse(issue) });
   });
 
   server.patch("/:id/issues/:issueId", { preHandler: [authenticate] }, async (request, reply) => {
-    varyByStaffWords(reply);
     const params = IssueParam.safeParse(request.params);
     if (!params.success) return validationError(reply, params.error.issues);
 
@@ -272,7 +230,7 @@ export async function eventDayEventRoutes(server: FastifyInstance, opts: { db: D
         issueId: params.data.issueId,
         actorUserId: request.user.id,
       });
-      return { data: EventDayIssueSchema.parse(issueFor(request, issue)) };
+      return { data: EventDayIssueSchema.parse(issue) };
     } catch (err) {
       if (err instanceof EventDayIssueNotFoundError) {
         return reply.status(404).send({ error: "Issue not found", code: "NOT_FOUND" });
