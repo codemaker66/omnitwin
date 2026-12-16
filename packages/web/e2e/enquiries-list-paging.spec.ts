@@ -215,7 +215,7 @@ test.describe("Staff enquiries list paging", () => {
     const { transitions } = await mockApi(page, false);
     await page.goto("/dashboard?view=enquiries");
 
-    await expect(page.getByRole("button", { name: "38 New" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "New, 38" })).toBeVisible();
     await expect(page.getByRole("complementary", { name: "Desk overview" })).toBeVisible();
     await stage(page, "New").click();
     await expect(countNote(page)).toHaveText("Showing 20 of 38 new enquiries, newest first");
@@ -233,8 +233,8 @@ test.describe("Staff enquiries list paging", () => {
 
     await page.getByRole("button", { name: "Start review", exact: true }).click();
     await expect(page.getByRole("button", { name: "Approve…" })).toBeVisible();
-    await expect(page.getByRole("button", { name: "37 New" })).toBeVisible();
-    await expect(page.getByRole("button", { name: "1 In review" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "New, 37" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "In review, 1" })).toBeVisible();
     await expect(cards(page).first()).toContainText("Enquiry 55");
 
     await page.getByRole("button", { name: "Approve…" }).click();
@@ -245,7 +245,7 @@ test.describe("Staff enquiries list paging", () => {
     await confirm.getByRole("textbox").fill("Deposit invoice sent.");
     await confirm.getByRole("button", { name: "Approve and email" }).click();
     await expect(page.locator(".enq-panel .enq-chip")).toHaveText("Approved");
-    await expect(page.getByRole("button", { name: "0 In review" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "In review, 0" })).toBeVisible();
     // Each move says the status its screen showed.
     expect(transitions).toEqual([
       { status: "under_review", from: "submitted" },

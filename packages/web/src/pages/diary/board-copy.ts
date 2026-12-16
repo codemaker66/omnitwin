@@ -191,8 +191,6 @@ export const BOARD_COPY = {
     label: "Bookings by day",
     free: "Nothing booked.",
     openDay: (day: string): string => `Open ${day} in Day view`,
-    /** Said after a day's own words, which name its button. */
-    openInDayView: "Open in Day view",
     add: "Add",
     addLabel: (day: string): string => `Add a booking on ${day}`,
     continues: "continues from the day before",

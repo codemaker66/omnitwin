@@ -5,7 +5,6 @@ import type { Enquiry, EnquiryPage, EnquiryStageCounts } from "../../../api/enqu
 import type { VenueDetail } from "../../../api/spaces.js";
 import { EnquiriesView } from "../EnquiriesView.js";
 import { canOpenDashboardView } from "../../../pages/DashboardPage.js";
-import { rowTitled } from "../../../test/control-names.js";
 
 // ---------------------------------------------------------------------------
 // Who is offered "Create opportunity" on the Enquiries desk.
@@ -107,7 +106,7 @@ async function openAlice(
 ): Promise<void> {
   mocks.listEnquiryPage.mockResolvedValue(page([enquiry(state)]));
   render(<EnquiriesView {...props} />);
-  fireEvent.click(await screen.findByRole("button", { name: rowTitled("Alice") }));
+  fireEvent.click(await screen.findByRole("button", { name: /^Alice,/u }));
   // The record itself is always readable: the gate removes an invitation to a
   // 403, never the enquiry.
   expect(await screen.findByRole("heading", { level: 2, name: "Alice" })).toBeTruthy();

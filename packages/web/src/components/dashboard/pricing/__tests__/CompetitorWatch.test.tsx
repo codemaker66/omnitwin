@@ -4,7 +4,6 @@ import type { MarketContext, PricingAdvice } from "@omnitwin/types";
 import type { PricingDesk as Desk } from "../../../../api/pricing-desk.js";
 import { PricingDesk } from "../PricingDesk.js";
 import { ART_CLUB, VOCO, capture, competitor, watch } from "./competitor-watch-fixtures.js";
-import { nameOf, rowTitled } from "../../../../test/control-names.js";
 
 // ---------------------------------------------------------------------------
 // The competitor watch on the Pricing desk (Blake approved the proposal on
@@ -145,7 +144,7 @@ afterEach(() => {
 
 async function openWatch(count: number): Promise<void> {
   render(<PricingDesk />);
-  fireEvent.click(await screen.findByRole("button", { name: `${String(count)} Competitors` }));
+  fireEvent.click(await screen.findByRole("button", { name: `Competitors, ${String(count)}` }));
 }
 
 describe("the competitor set", () => {
@@ -153,8 +152,8 @@ describe("the competitor set", () => {
     authState.user = { ...authState.user, role: "staff" };
     mocks.getPricingDesk.mockResolvedValue(desk(false));
     render(<PricingDesk />);
-    await screen.findByRole("button", { name: rowTitled("Grand Hall — Evening") });
-    expect(screen.queryByRole("button", { name: /Competitors$/u })).toBeNull();
+    await screen.findByRole("button", { name: /^Grand Hall — Evening, £2,800/u });
+    expect(screen.queryByRole("button", { name: /^Competitors/u })).toBeNull();
     expect(mocks.getCompetitorWatch).not.toHaveBeenCalled();
   });
 
@@ -164,7 +163,7 @@ describe("the competitor set", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Competitors" }));
     expect(await screen.findByText("The competitor watch could not be read. The price list is unaffected.")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
-    expect(nameOf(await screen.findByRole("button", { name: rowTitled("voco Grand Central") }))).toMatch(/£130 a head/u);
+    expect(await screen.findByRole("button", { name: /^voco Grand Central\. £130 a head/u })).toBeTruthy();
   });
 
   it("starts from the suggested set in one step, saying first what it adds", async () => {
@@ -178,7 +177,7 @@ describe("the competitor set", () => {
     fireEvent.click(overview.getByRole("button", { name: "Start from the suggested set" }));
     await waitFor(() => { expect(mocks.startSuggestedSet).toHaveBeenCalledWith(VENUE); });
     expect(await screen.findByText("Added the suggested set: 2 venues, each with its reason.")).toBeTruthy();
-    expect(screen.getByRole("button", { name: "2 Competitors" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Competitors, 2" })).toBeTruthy();
   });
 
   it("says under the counts, in the server's words, when the suggested set could not be added", async () => {
@@ -195,19 +194,18 @@ describe("the competitor set", () => {
       ART,
     ] }));
     await openWatch(2);
-    // Named by the venue, its figure and what wants doing, then the package and
-    // when the figure was seen; not the reason it is watched, nor the short tile.
-    const row = await screen.findByRole("button", { name: rowTitled("voco Grand Central") });
-    expect(nameOf(row)).toBe("voco Grand Central £130 a head, at least 150 guests Page changed: re-capture Review due, Grand Central Package, Seen 17 Oct 2026 by Callum Reid · Current");
+    const row = await screen.findByRole("button", { name: /^voco Grand Central\. £130 a head, at least 150 guests, Grand Central Package\. Seen 17 Oct 2026 by Callum Reid · Current\./u });
+    expect(row.getAttribute("aria-label")).toContain("Page changed: re-capture");
+    expect(row.getAttribute("aria-label")).toContain("Review due");
     expect(screen.getByRole("heading", { name: /^Primary set/u })).toBeTruthy();
     expect(screen.getByRole("heading", { name: /^Secondary set/u })).toBeTruthy();
-    expect(nameOf(screen.getByRole("button", { name: rowTitled("Glasgow Art Club") }))).toBe("Glasgow Art Club, No figure recorded yet, Next review 17 Apr 2027");
+    expect(screen.getByRole("button", { name: /^Glasgow Art Club\. No figure recorded yet/u })).toBeTruthy();
   });
 
   it("says what removing a venue keeps before it removes it", async () => {
     mocks.removeCompetitor.mockResolvedValue(watch({ competitors: [ART] }));
     await openWatch(2);
-    fireEvent.click(await screen.findByRole("button", { name: rowTitled("voco Grand Central") }));
+    fireEvent.click(await screen.findByRole("button", { name: /^voco Grand Central\./u }));
     fireEvent.click(screen.getByRole("button", { name: "Remove…" }));
     expect(screen.getByText("It leaves the set and the market context. Its figures and the deals lost to it are kept, under its name.")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Remove" }));
@@ -220,7 +218,7 @@ describe("recording a figure", () => {
   it("refuses a listing site with the reason, and saves only what was seen, with what saving does said first", async () => {
     mocks.recordCapture.mockResolvedValue({ id: "cccccccc-3333-4333-8333-000000000001", watch: watch({ competitors: [competitor({ captures: [capture()] }), ART] }) });
     await openWatch(2);
-    fireEvent.click(await screen.findByRole("button", { name: rowTitled("Glasgow Art Club") }));
+    fireEvent.click(await screen.findByRole("button", { name: /^Glasgow Art Club\./u }));
     fireEvent.click(screen.getByRole("button", { name: "Record a figure" }));
     const form = within(screen.getByRole("complementary", { name: "Record a figure" }));
     expect(form.getByText(/It is never edited afterwards; a newer figure replaces it\./u)).toBeTruthy();
@@ -251,7 +249,7 @@ describe("recording a figure", () => {
   it("asks for the year, or that the page gives none, and names the figure it replaces", async () => {
     mocks.recordCapture.mockResolvedValue({ id: "cccccccc-3333-4333-8333-000000000002", watch: watch({ competitors: [competitor({ captures: [capture()] }), ART] }) });
     await openWatch(2);
-    fireEvent.click(await screen.findByRole("button", { name: rowTitled("voco Grand Central") }));
+    fireEvent.click(await screen.findByRole("button", { name: /^voco Grand Central\./u }));
     fireEvent.click(screen.getAllByRole("button", { name: "Record a newer figure" })[0] as HTMLElement);
     const form = within(screen.getByRole("complementary", { name: "Record a newer figure" }));
     expect(form.getByText(/It replaces the figure seen 17 Oct 2026\./u)).toBeTruthy();
@@ -267,12 +265,12 @@ describe("recording a figure", () => {
     mocks.getCompetitorWatch.mockResolvedValue(watch({ competitors: [competitor({ captures: [capture({ evidenceFileId: kept })] }), ART] }));
     mocks.getEvidenceLinks.mockResolvedValueOnce(new Map([[kept, "https://files.example.test/signed/voco.png"]])).mockRejectedValueOnce(new Error("Unavailable"));
     await openWatch(2);
-    fireEvent.click(await screen.findByRole("button", { name: rowTitled("voco Grand Central") }));
+    fireEvent.click(await screen.findByRole("button", { name: /^voco Grand Central\./u }));
     const link = await screen.findByRole("link", { name: /^Open the screenshot/u });
     expect(link.getAttribute("href")).toBe("https://files.example.test/signed/voco.png");
     expect(mocks.getEvidenceLinks).toHaveBeenCalledWith(VOCO, expect.any(AbortSignal));
     fireEvent.click(screen.getByRole("button", { name: "Close" }));
-    fireEvent.click(await screen.findByRole("button", { name: rowTitled("voco Grand Central") }));
+    fireEvent.click(await screen.findByRole("button", { name: /^voco Grand Central\./u }));
     expect(await screen.findByText("A screenshot is kept with it; it cannot be opened from here.")).toBeTruthy();
   });
 
@@ -292,7 +290,7 @@ describe("recording a figure", () => {
         .mockResolvedValueOnce(new Map([[kept, signed("second")]]))
         .mockImplementationOnce(() => new Promise((resolve) => { answerLate = resolve; }));
       await openWatch(2);
-      fireEvent.click(await screen.findByRole("button", { name: rowTitled("voco Grand Central") }));
+      fireEvent.click(await screen.findByRole("button", { name: /^voco Grand Central\./u }));
       const link = (): string | null => screen.queryByRole("link", { name: /^Open the screenshot/u })?.getAttribute("href") ?? null;
       await waitFor(() => { expect(link()).toBe(signed("first")); });
 
@@ -319,7 +317,7 @@ describe("the weekly page check", () => {
   it("turns on only once the terms and robots.txt are both recorded as read", async () => {
     mocks.allowPageCheck.mockResolvedValue(watch({ competitors: [competitor({ pageCheck: { ...competitor().pageCheck, allowedAt: "2026-10-17T11:00:00.000Z", allowedByName: "Callum Reid" } }), ART] }));
     await openWatch(2);
-    fireEvent.click(await screen.findByRole("button", { name: rowTitled("voco Grand Central") }));
+    fireEvent.click(await screen.findByRole("button", { name: /^voco Grand Central\./u }));
     const allow = screen.getByRole("button", { name: "Allow the weekly check" });
     expect((allow as HTMLButtonElement).disabled).toBe(true);
     expect(screen.getByText(/It never reads a price\. Your name and the date are recorded\./u)).toBeTruthy();
@@ -366,7 +364,7 @@ describe("beside a suggestion", () => {
   it("keeps the market context closed until asked, then shows dated, sourced figures as context only", async () => {
     mocks.getMarketContext.mockResolvedValue(context());
     render(<PricingDesk />);
-    fireEvent.click(await screen.findByRole("button", { name: "1 Suggestions" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Suggestions, 1" }));
     fireEvent.click(await screen.findByRole("button", { name: /^Sat 12 Jun 2027, Grand Hall — Evening/u }));
     expect(screen.getByText("Context only. Not used to set the suggestion.")).toBeTruthy();
     expect(mocks.getMarketContext).not.toHaveBeenCalled();
@@ -388,7 +386,7 @@ describe("beside a suggestion", () => {
   it("says when the figures cannot be read, and that the suggestion is unaffected", async () => {
     mocks.getMarketContext.mockRejectedValueOnce(new Error("Unavailable")).mockResolvedValueOnce(context());
     render(<PricingDesk />);
-    fireEvent.click(await screen.findByRole("button", { name: "1 Suggestions" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Suggestions, 1" }));
     fireEvent.click(await screen.findByRole("button", { name: /^Sat 12 Jun 2027, Grand Hall — Evening/u }));
     fireEvent.click(screen.getByRole("button", { name: /^Market context/u }));
     expect(await screen.findByText("The figures could not be read. The suggestion is unaffected.")).toBeTruthy();

@@ -63,7 +63,7 @@ async function open(page: Page): Promise<void> {
   await identity(page);
   await page.goto("/dashboard?view=inventory");
   await expect(page.getByRole("heading", { name: "Inventory", exact: true })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Correct stock for Chiavari chair", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Adjust Chiavari chair", exact: true })).toBeVisible();
 }
 
 test.beforeAll(async ({ request }) => {
@@ -72,7 +72,7 @@ test.beforeAll(async ({ request }) => {
 
 test("unrecorded stock can become an explicit zero and survives a new page load", async ({ page, request }) => {
   await open(page);
-  const unrecordedItem = page.getByRole("button", { name: /Round table\s*Not recorded$/u });
+  const unrecordedItem = page.getByRole("button", { name: "Record Round table", exact: true });
   await expect(unrecordedItem).toContainText("Not recorded");
   await unrecordedItem.click();
   const editor = page.getByRole("region", { name: /^(?:Correct|Record) stock$/u });
@@ -84,9 +84,9 @@ test("unrecorded stock can become an explicit zero and survives a new page load"
   await expect(editor.getByRole("heading", { name: "Stock saved" })).toBeVisible();
   await editor.getByRole("button", { name: "Done", exact: true }).click();
   await page.reload();
-  await expect(page.getByRole("button", { name: /Round table\s*0 owned$/u })).toBeVisible();
-  await expect(page.getByRole("button", { name: /Round table\s*0 owned$/u })).toContainText("0 owned");
-  await expect(page.getByRole("button", { name: /Round table\s*Not recorded$/u })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Adjust Round table", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Adjust Round table", exact: true })).toContainText("0 owned");
+  await expect(page.getByRole("button", { name: "Record Round table", exact: true })).toHaveCount(0);
   const persisted = (await inventory(request)).items.find((item) => item.catalogue.id === tableId)?.stock;
   expect(persisted?.ownedQuantity).toBe(0);
   await write(request, tableId, 24, "Local browser table count");
@@ -94,7 +94,7 @@ test("unrecorded stock can become an explicit zero and survives a new page load"
 
 test("count corrections persist with a readable audit receipt", async ({ page, request }) => {
   await open(page);
-  await page.getByRole("button", { name: "Correct stock for Chiavari chair", exact: true }).click();
+  await page.getByRole("button", { name: "Adjust Chiavari chair", exact: true }).click();
   const editor = page.getByRole("region", { name: /^(?:Correct|Record) stock$/u });
   await editor.getByLabel("Owned", { exact: true }).fill("190");
   await editor.getByLabel("Reason", { exact: true }).fill("Ten chairs removed after the stock count");
@@ -112,7 +112,7 @@ test("count corrections persist with a readable audit receipt", async ({ page, r
   await expect(editor.locator(".inventory-history > summary")).toBeFocused();
   await editor.getByRole("button", { name: "Done", exact: true }).click();
   await page.reload();
-  await page.getByRole("button", { name: "Correct stock for Chiavari chair", exact: true }).click();
+  await page.getByRole("button", { name: "Adjust Chiavari chair", exact: true }).click();
   await expect(page.getByRole("region", { name: /^(?:Correct|Record) stock$/u }).getByLabel("Owned", { exact: true })).toHaveValue("190");
   expect((await inventory(request)).items.find((item) => item.catalogue.id === chairId)?.stock?.ownedQuantity).toBe(190);
 });
@@ -120,7 +120,7 @@ test("count corrections persist with a readable audit receipt", async ({ page, r
 test("a concurrent update is shown and explicit review preserves the editor's intent", async ({ page, request }) => {
   await write(request, chairId, 200, "Concurrent test baseline");
   await open(page);
-  await page.getByRole("button", { name: "Correct stock for Chiavari chair", exact: true }).click();
+  await page.getByRole("button", { name: "Adjust Chiavari chair", exact: true }).click();
   const editor = page.getByRole("region", { name: /^(?:Correct|Record) stock$/u });
   await editor.getByLabel("Owned", { exact: true }).fill("220");
   await editor.getByLabel("Reason", { exact: true }).fill("Reviewed count after concurrent correction");
@@ -138,7 +138,7 @@ test("a concurrent update is shown and explicit review preserves the editor's in
 test("a lost response can be closed and retried after reopening without another revision", async ({ page, request }) => {
   await write(request, chairId, 200, "Lost-response baseline");
   await open(page);
-  await page.getByRole("button", { name: "Correct stock for Chiavari chair", exact: true }).click();
+  await page.getByRole("button", { name: "Adjust Chiavari chair", exact: true }).click();
   const editor = page.getByRole("region", { name: /^(?:Correct|Record) stock$/u });
   const adjustmentUrl = `${API}/venues/${venueId}/inventory/${chairId}/adjustments`;
   // Fault injection only: the real server commits, then its response is lost.
@@ -155,7 +155,7 @@ test("a lost response can be closed and retried after reopening without another 
   expect(committed?.ownedQuantity).toBe(215);
   await editor.getByRole("button", { name: "Close and check later", exact: true }).click();
   await expect(editor).toHaveCount(0);
-  await page.getByRole("button", { name: "Correct stock for Chiavari chair", exact: true }).click();
+  await page.getByRole("button", { name: "Adjust Chiavari chair", exact: true }).click();
   await expect(editor.getByRole("button", { name: "Retry this save", exact: true })).toBeVisible();
   await editor.getByRole("button", { name: "Retry this save", exact: true }).click();
   await expect(editor.getByRole("heading", { name: "Stock saved" })).toBeVisible();
@@ -175,7 +175,7 @@ test("venue isolation and platform-only authority are enforced by real HTTP", as
   await identity(page, "staff", "admin");
   await page.goto("/dashboard?view=inventory");
   await expect(page.getByRole("alert").filter({ hasText: "Role restricted" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Correct stock for Chiavari chair", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Adjust Chiavari chair", exact: true })).toHaveCount(0);
   await expect(page.getByRole("heading", { name: "Inventory", exact: true })).toHaveCount(0);
 });
 
@@ -190,7 +190,7 @@ for (const viewport of [{ name: "desktop", width: 1600, height: 1000 },
     await expect(page.getByRole("heading", { name: "Demand & decisions", exact: true })).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
     await page.screenshot({ path: test.info().outputPath(`${viewport.name}-inventory.png`), fullPage: true });
-    const opener = page.getByRole("button", { name: "Correct stock for Chiavari chair", exact: true });
+    const opener = page.getByRole("button", { name: "Adjust Chiavari chair", exact: true });
     await opener.click();
     const editor = page.getByRole("region", { name: /^(?:Correct|Record) stock$/u });
     const owned = editor.getByLabel("Owned", { exact: true });
