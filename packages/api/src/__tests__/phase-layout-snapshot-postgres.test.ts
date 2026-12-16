@@ -11,6 +11,8 @@ import { z } from "zod";
 import {
   CANONICAL_LAYOUT_SNAPSHOT_V0_FIXTURE,
   CANONICAL_ASSETS,
+  CanonicalJsonValueSchema,
+  CanonicalLayoutSnapshotV0Schema,
   EventArchitectCandidateSelectionSchema,
   EventPhaseGraphSchema,
   EventPhaseSchema,
@@ -18,9 +20,15 @@ import {
   PersistedEventArchitectRunSchema,
   PlacedObjectSchema,
   RoomLayoutTimelineResponseSchema,
+  LAYOUT_VALIDATOR_DIGEST,
   canonicalLayoutSnapshotDigest,
+  layoutValidatorContextDigest,
   runLayoutValidator,
+  sha256Hex,
+  stableCanonicalJson,
   type CanonicalLayoutSnapshotV0,
+  type FloorPlanPoint,
+  type LayoutValidatorContext,
 } from "@omnitwin/types";
 import { createDb, type Database } from "../db/client.js";
 import { seedCanonicalAssets } from "../db/seed-canonical-assets.js";
@@ -38,6 +46,7 @@ import {
   users,
   venues,
 } from "../db/schema.js";
+import { planningPolicyBundle, planningValidatorContext } from "../services/layout-planning-policy.js";
 
 // Opt-in, and only against a disposable local database named for this suite.
 // It never reads DATABASE_URL, which may name a shared or production database:
@@ -69,16 +78,26 @@ if (RUN_ENABLED && !isSafeDisposableDatabaseUrl(TEST_DATABASE_URL)) {
   );
 }
 
-const SNAPSHOT = CANONICAL_LAYOUT_SNAPSHOT_V0_FIXTURE;
+function outlineDigest(outline: readonly FloorPlanPoint[]): string {
+  return sha256Hex(stableCanonicalJson(CanonicalJsonValueSchema.parse(outline)));
+}
+
+// The seeded evidence states the seeded room, today's planning policy and a
+// run under today's validator context, as evidence made just now would: an
+// unedited layout reuses its evidence only while all of that still holds.
+const SNAPSHOT: CanonicalLayoutSnapshotV0 = {
+  ...CANONICAL_LAYOUT_SNAPSHOT_V0_FIXTURE,
+  venueRuntime: {
+    ...CANONICAL_LAYOUT_SNAPSHOT_V0_FIXTURE.venueRuntime,
+    floorPlanOutlineDigest: outlineDigest(CANONICAL_LAYOUT_SNAPSHOT_V0_FIXTURE.venueRuntime.floorPlanOutline),
+  },
+  policyBundle: planningPolicyBundle(),
+};
 const SNAPSHOT_DIGEST = canonicalLayoutSnapshotDigest(SNAPSHOT);
-const PROOF = runLayoutValidator(SNAPSHOT, {
-  policyBundleId: SNAPSHOT.policyBundle.policyBundleId,
-  policyBundleDigest: SNAPSHOT.policyBundle.policyBundleDigest,
-  policyBundleVersion: SNAPSHOT.policyBundle.policyBundleVersion,
-  minPrimaryFurnitureClearanceM: 1,
-  clearanceWarningMarginM: 0.2,
-  pricing: null,
-});
+const PROOF = runLayoutValidator(SNAPSHOT, planningValidatorContext());
+const ROOM_OUTLINE = SNAPSHOT.venueRuntime.floorPlanOutline;
+// The same room with its far end drawn where it truly is.
+const CORRECTED_OUTLINE: readonly FloorPlanPoint[] = [{ x: 0, y: 0 }, { x: 24, y: 0 }, { x: 24, y: 10.5 }, { x: 0, y: 10.5 }];
 
 const EVENT_ID = "99999999-9999-4999-8999-999999999999";
 const PHASE_ID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
@@ -472,13 +491,13 @@ async function seedFixture(db: Database): Promise<void> {
 
 const ManualConfigurationEnvelope = z.object({ data: z.object({ id: z.string().uuid(), revision: z.number().int() }) });
 
-async function createManualPlan() {
+async function createManualPlan(spaceId: string = SNAPSHOT.spaceId) {
   // Each scenario is a separate application rehearsal, not one >100 request burst.
   await requiredServer().close();
   server = await requiredServerBuilder()();
   const app = requiredServer();
   const created = await app.inject({ method: "POST", url: "/configurations", headers: authHeaders(), payload: {
-    venueId: SNAPSHOT.venueId, spaceId: SNAPSHOT.spaceId,
+    venueId: SNAPSHOT.venueId, spaceId,
     name: `DEMO ONLY manual evidence ${randomUUID()}`, layoutStyle: "custom", guestCount: 12,
   } });
   expect(created.statusCode, created.body).toBe(201);
@@ -500,7 +519,7 @@ async function createManualPlan() {
   const objects = saved.objects.map((object) => ({ ...object, positionX: Number(object.positionX), positionY: Number(object.positionY), positionZ: Number(object.positionZ), rotationX: Number(object.rotationX), rotationY: Number(object.rotationY), rotationZ: Number(object.rotationZ), scale: Number(object.scale) }));
   const phases: string[] = [];
   for (const name of ["Manual dinner", "Manual dancing"]) {
-    const createdPhase = await app.inject({ method: "POST", url: `/events/${EVENT_ID}/phases`, headers: authHeaders(), payload: { name, spaceId: SNAPSHOT.spaceId, startsAt: "2026-09-07T15:00:00.000Z", durationMinutes: 45 } });
+    const createdPhase = await app.inject({ method: "POST", url: `/events/${EVENT_ID}/phases`, headers: authHeaders(), payload: { name, spaceId, startsAt: "2026-09-07T15:00:00.000Z", durationMinutes: 45 } });
     expect(createdPhase.statusCode, createdPhase.body).toBe(201);
     phases.push(EventPhaseEnvelopeSchema.parse(createdPhase.json()).data.id);
   }
@@ -516,6 +535,76 @@ function freezeManual(plan: { readonly configurationId: string; readonly phaseId
 async function evidenceRows(configurationId: string) {
   return requiredDatabase().select().from(canonicalLayoutSnapshots)
     .where(eq(canonicalLayoutSnapshots.configurationId, configurationId));
+}
+
+/** A room of this venue of its own, drawn as the seeded room is, so a case can change it alone. */
+async function createRoom(): Promise<string> {
+  const id = randomUUID();
+  await requiredDatabase().insert(spaces).values({
+    id, venueId: SNAPSHOT.venueId, name: "Evidence room", slug: `evidence-${id}`,
+    widthM: "21.00", lengthM: "10.50", heightM: "7.00", floorPlanOutline: ROOM_OUTLINE,
+  });
+  return id;
+}
+
+async function frozenPhaseRow(snapshotId: string) {
+  const [row] = await requiredDatabase().select().from(phaseLayoutSnapshots).where(eq(phaseLayoutSnapshots.id, snapshotId));
+  if (row === undefined) throw new Error("Missing frozen phase row");
+  return { ...row, payload: CanonicalLayoutSnapshotV0Schema.parse(row.payload) };
+}
+
+async function validationRun(snapshotId: string) {
+  const [row] = await requiredDatabase().select().from(layoutValidationRuns).where(eq(layoutValidationRuns.snapshotId, snapshotId));
+  if (row === undefined) throw new Error("Missing validation run");
+  return row;
+}
+
+const LAYOUT_PROOF_DOMAIN_PREFIX = "venviewer.layout-proof.v0\n";
+
+/**
+ * Leaves evidence for a saved layout as an earlier release of Venviewer would
+ * have left it, for the same saved revision: its newest evidence with `change`
+ * applied, a run under `context`, and that run named for `validatorDigest`
+ * when given. A freeze then meets it as the layout's newest evidence.
+ */
+async function recordEarlierEvidence(configurationId: string, input: {
+  readonly change?: (payload: CanonicalLayoutSnapshotV0) => CanonicalLayoutSnapshotV0;
+  readonly context?: LayoutValidatorContext;
+  readonly validatorDigest?: string;
+}): Promise<string> {
+  const newest = [...await evidenceRows(configurationId)]
+    .sort((left, right) => right.createdAt.getTime() - left.createdAt.getTime())[0];
+  if (newest === undefined) throw new Error("No evidence to stand before");
+  const createdAt = new Date(newest.createdAt.getTime() + 1);
+  const changed = input.change === undefined ? newest.payload : input.change(newest.payload);
+  const payload: CanonicalLayoutSnapshotV0 = { ...changed, snapshotCreatedAt: createdAt.toISOString() };
+  const snapshotDigest = canonicalLayoutSnapshotDigest(payload);
+  const run = runLayoutValidator(payload, input.context ?? planningValidatorContext());
+  const body = {
+    schemaVersion: run.schemaVersion, validatorVersion: run.validatorVersion,
+    validatorDigest: input.validatorDigest ?? run.validatorDigest, snapshotDigest: run.snapshotDigest,
+    contextDigest: run.contextDigest, witnesses: run.witnesses, summary: run.summary,
+  };
+  const proofDigest = sha256Hex(`${LAYOUT_PROOF_DOMAIN_PREFIX}${stableCanonicalJson(CanonicalJsonValueSchema.parse(body))}`);
+  const id = randomUUID();
+  const db = requiredDatabase();
+  await db.insert(canonicalLayoutSnapshots).values({
+    id, configurationId, venueId: newest.venueId, spaceId: newest.spaceId, schemaVersion: payload.schemaVersion,
+    snapshotDigest, sourceKind: "saved_configuration", payload, createdBy: ACTOR_ID, createdAt,
+  });
+  await db.insert(layoutValidationRuns).values({
+    id: randomUUID(), snapshotId: id, snapshotDigest, validatorVersion: body.validatorVersion,
+    validatorDigest: body.validatorDigest, contextDigest: body.contextDigest, proofDigest,
+    payload: { ...body, proofDigest }, createdAt,
+  });
+  return id;
+}
+
+/** The second phase's freeze of a layout already frozen for its first phase. */
+async function freezeSecondPhase(plan: { readonly configurationId: string; readonly secondPhaseId: string }) {
+  const response = await freezeManual({ configurationId: plan.configurationId, phaseId: plan.secondPhaseId });
+  expect(response.statusCode, response.body).toBe(201);
+  return FreezeEnvelopeSchema.parse(response.json()).data;
 }
 
 describe.runIf(RUN_ENABLED)("phase layout PostgreSQL rehearsal", () => {
@@ -2281,6 +2370,143 @@ describe.runIf(RUN_ENABLED)("phase layout PostgreSQL rehearsal", () => {
       await Promise.allSettled(pending);
       await Promise.all([locker.end(), observer.end(), freezeApp.close()]);
     }
+  });
+
+  it("freezes an unedited layout for a later phase against the room's outline as it stands, and keeps the earlier phase's walls", async () => {
+    const roomId = await createRoom();
+    const plan = await createManualPlan(roomId);
+    const first = await freezeManual(plan);
+    expect(first.statusCode, first.body).toBe(201);
+    const earlier = FreezeEnvelopeSchema.parse(first.json()).data;
+    const before = await evidenceRows(plan.configurationId);
+    expect(before).toHaveLength(1);
+    const corrected = await requiredServer().inject({ method: "PATCH", url: `/venues/${SNAPSHOT.venueId}/spaces/${roomId}`, headers: authHeaders(), payload: { floorPlanOutline: CORRECTED_OUTLINE } });
+    expect(corrected.statusCode, corrected.body).toBe(200);
+
+    const later = await freezeSecondPhase(plan);
+    const laterRow = await frozenPhaseRow(later.snapshotId);
+    expect(laterRow.payload.venueRuntime.floorPlanOutline).toEqual(CORRECTED_OUTLINE);
+    expect(laterRow.payload.venueRuntime.floorPlanOutlineDigest).toBe(outlineDigest(CORRECTED_OUTLINE));
+    expect(laterRow.payload.venueRuntime.spaceDimensions).toEqual({ width: 24, length: 10.5, height: 7 });
+    expect(later.canonicalSnapshotId).not.toBe(earlier.canonicalSnapshotId);
+    expect(later.proofDigest).not.toBe(earlier.proofDigest);
+    const run = await validationRun(later.canonicalSnapshotId);
+    expect(run.proofDigest).toBe(later.proofDigest);
+    expect(run.payload.snapshotDigest).toBe(later.snapshotHash);
+    const after = await evidenceRows(plan.configurationId);
+    expect(after).toHaveLength(2);
+    expect(after.find((row) => row.id === earlier.canonicalSnapshotId)).toEqual(before[0]);
+
+    // The phase frozen before the correction still reads, today, as the room stood then.
+    const earlierRow = await frozenPhaseRow(earlier.snapshotId);
+    expect(earlierRow.canonicalSnapshotId).toBe(earlier.canonicalSnapshotId);
+    expect(earlierRow.payload.venueRuntime.floorPlanOutline).toEqual(ROOM_OUTLINE);
+    const timeline = await requiredServer().inject({ method: "GET", url: `/calendar/layout-timeline?venueId=${SNAPSHOT.venueId}&spaceId=${roomId}&scope=day&anchorDate=2026-09-07`, headers: authHeaders() });
+    expect(timeline.statusCode, timeline.body).toBe(200);
+    const frames = TimelineEnvelopeSchema.parse(timeline.json()).data.frames;
+    expect(frames.find((frame) => frame.phaseId === plan.phaseId)?.keyframe).toMatchObject({ state: "available", canonicalSnapshotId: earlier.canonicalSnapshotId, payload: { venueRuntime: { floorPlanOutline: ROOM_OUTLINE } } });
+    expect(frames.find((frame) => frame.phaseId === plan.secondPhaseId)?.keyframe).toMatchObject({ state: "available", canonicalSnapshotId: later.canonicalSnapshotId, payload: { venueRuntime: { floorPlanOutline: CORRECTED_OUTLINE } } });
+
+    // Freezing the earlier phase again now records today's room, after its old row.
+    const again = await freezeManual(plan);
+    expect(again.statusCode, again.body).toBe(201);
+    expect(FreezeEnvelopeSchema.parse(again.json()).data).toMatchObject({ canonicalSnapshotId: later.canonicalSnapshotId, supersedesSnapshotId: earlier.snapshotId });
+    expect(await evidenceRows(plan.configurationId)).toHaveLength(2);
+  });
+
+  it("does not reuse evidence that names a runtime package the room no longer has", async () => {
+    const plan = await createManualPlan(await createRoom());
+    expect((await freezeManual(plan)).statusCode).toBe(201);
+    const withdrawn = await recordEarlierEvidence(plan.configurationId, {
+      change: (payload) => ({ ...payload, venueRuntime: { ...payload.venueRuntime, runtimePackageId: randomUUID(), runtimeVenueManifestDigest: sha256Hex("a runtime package since withdrawn") } }),
+    });
+    const later = await freezeSecondPhase(plan);
+    expect(later.canonicalSnapshotId).not.toBe(withdrawn);
+    const laterRow = await frozenPhaseRow(later.snapshotId);
+    expect(laterRow.payload.venueRuntime.runtimePackageId).toBeNull();
+    expect(laterRow.payload.venueRuntime.runtimeVenueManifestDigest).toBeNull();
+    expect(await evidenceRows(plan.configurationId)).toHaveLength(3);
+  });
+
+  it("does not reuse evidence made under another planning policy", async () => {
+    const plan = await createManualPlan(await createRoom());
+    expect((await freezeManual(plan)).statusCode).toBe(201);
+    // Neither change is part of the validator's context, so only the policy itself tells them apart.
+    const earlierPolicy = await recordEarlierEvidence(plan.configurationId, {
+      change: (payload) => ({
+        ...payload,
+        policyBundle: { ...payload.policyBundle, humanReviewRequiredFor: ["egress route"] },
+        tolerancePolicy: { ...payload.tolerancePolicy, floorContainmentToleranceM: 0.05 },
+      }),
+    });
+    const later = await freezeSecondPhase(plan);
+    expect(later.canonicalSnapshotId).not.toBe(earlierPolicy);
+    const laterRow = await frozenPhaseRow(later.snapshotId);
+    expect(laterRow.payload.policyBundle).toEqual(planningPolicyBundle());
+    expect(laterRow.payload.tolerancePolicy.floorContainmentToleranceM).toBe(SNAPSHOT.tolerancePolicy.floorContainmentToleranceM);
+  });
+
+  it("does not reuse evidence whose run another validator made", async () => {
+    const plan = await createManualPlan(await createRoom());
+    expect((await freezeManual(plan)).statusCode).toBe(201);
+    const earlierValidator = await recordEarlierEvidence(plan.configurationId, { validatorDigest: sha256Hex("an earlier validator") });
+    const later = await freezeSecondPhase(plan);
+    expect(later.canonicalSnapshotId).not.toBe(earlierValidator);
+    expect((await validationRun(later.canonicalSnapshotId)).validatorDigest).toBe(LAYOUT_VALIDATOR_DIGEST);
+  });
+
+  it("does not reuse evidence whose run had another validator context", async () => {
+    const plan = await createManualPlan(await createRoom());
+    expect((await freezeManual(plan)).statusCode).toBe(201);
+    const earlierContext = await recordEarlierEvidence(plan.configurationId, {
+      context: { ...planningValidatorContext(), minPrimaryFurnitureClearanceM: 1 },
+    });
+    const later = await freezeSecondPhase(plan);
+    expect(later.canonicalSnapshotId).not.toBe(earlierContext);
+    expect((await validationRun(later.canonicalSnapshotId)).contextDigest).toBe(layoutValidatorContextDigest(planningValidatorContext()));
+  });
+
+  it("gives two people freezing one unedited layout at once after its room changed one new piece of evidence", async () => {
+    const roomId = await createRoom();
+    const plan = await createManualPlan(roomId);
+    const first = await freezeManual(plan);
+    expect(first.statusCode, first.body).toBe(201);
+    const earlier = FreezeEnvelopeSchema.parse(first.json()).data;
+    const corrected = await requiredServer().inject({ method: "PATCH", url: `/venues/${SNAPSHOT.venueId}/spaces/${roomId}`, headers: authHeaders(), payload: { floorPlanOutline: CORRECTED_OUTLINE } });
+    expect(corrected.statusCode, corrected.body).toBe(200);
+    const otherApp = await requiredServerBuilder()();
+    try {
+      const responses = await Promise.all([freezeManual(plan), freezeManual({ ...plan, phaseId: plan.secondPhaseId }, otherApp)]);
+      for (const response of responses) expect(response.statusCode, response.body).toBe(201);
+      const [again, later] = responses.map((response) => FreezeEnvelopeSchema.parse(response.json()).data);
+      expect(again?.canonicalSnapshotId).toBe(later?.canonicalSnapshotId);
+      expect(again?.canonicalSnapshotId).not.toBe(earlier.canonicalSnapshotId);
+      expect(again?.supersedesSnapshotId).toBe(earlier.snapshotId);
+      const rows = await evidenceRows(plan.configurationId);
+      expect(rows).toHaveLength(2);
+      expect(rows.find((row) => row.id === later?.canonicalSnapshotId)?.payload.venueRuntime.floorPlanOutline).toEqual(CORRECTED_OUTLINE);
+    } finally { await otherApp.close(); }
+  });
+
+  it("refuses to freeze an unedited layout whose room's outline is gone, or whose room is deleted, and adds no evidence", async () => {
+    const roomId = await createRoom();
+    const plan = await createManualPlan(roomId);
+    const first = await freezeManual(plan);
+    expect(first.statusCode, first.body).toBe(201);
+    const earlier = FreezeEnvelopeSchema.parse(first.json()).data;
+    const before = await evidenceRows(plan.configurationId);
+    const db = requiredDatabase();
+    await db.update(spaces).set({ floorPlanOutline: [] }).where(eq(spaces.id, roomId));
+    const outlineGone = await freezeManual({ ...plan, phaseId: plan.secondPhaseId });
+    expect(outlineGone.statusCode, outlineGone.body).toBe(409);
+    expect(outlineGone.json()).toMatchObject({ code: "CONFIGURATION_PLANNING_SOURCE_INVALID" });
+    await db.update(spaces).set({ floorPlanOutline: ROOM_OUTLINE, deletedAt: new Date() }).where(eq(spaces.id, roomId));
+    const roomGone = await freezeManual({ ...plan, phaseId: plan.secondPhaseId });
+    expect(roomGone.statusCode, roomGone.body).toBe(409);
+    expect(roomGone.json()).toMatchObject({ code: "CONFIGURATION_PLANNING_SOURCE_INVALID" });
+    expect(await evidenceRows(plan.configurationId)).toEqual(before);
+    expect(await db.select().from(phaseLayoutSnapshots).where(eq(phaseLayoutSnapshots.eventPhaseId, plan.secondPhaseId))).toHaveLength(0);
+    expect((await frozenPhaseRow(earlier.snapshotId)).canonicalSnapshotId).toBe(earlier.canonicalSnapshotId);
   });
 
 });

@@ -5,8 +5,11 @@ import {
   CanonicalLayoutSnapshotV0Schema,
   ConfigurationMetadataSchema,
   FloorPlanOutlineSchema,
+  LAYOUT_VALIDATOR_DIGEST,
+  LayoutValidatorRunSchema,
   canonicalLayoutSnapshotDigest,
   deterministicEventArchitectUuid,
+  layoutValidatorContextDigest,
   normalizeCanonicalLayoutSnapshot,
   runLayoutValidator,
   sha256Hex,
@@ -22,6 +25,7 @@ import {
   verifyCanonicalPhaseLayoutSource,
   verifyFreezablePhaseLayoutSnapshot,
   verifyProof,
+  type LayoutProofSource,
   type VerifyFreezablePhaseLayoutSnapshotInput,
   type VerifiedPhaseLayoutSnapshotSource,
 } from "./phase-layout-snapshot.js";
@@ -149,9 +153,46 @@ async function loadRoomSource(tx: Transaction, configuration: SavedConfiguration
   };
 }
 
+/** The room as it stands now, held against change until the freeze commits. */
+async function currentRoom(tx: Transaction, configuration: SavedConfiguration): Promise<LayoutSnapshotVenueRuntimeReference> {
+  try {
+    return await loadRoomSource(tx, configuration);
+  } catch (error) {
+    if (error instanceof ZodError) throw new PhaseLayoutSnapshotConflictError("CONFIGURATION_PLANNING_SOURCE_INVALID");
+    throw error;
+  }
+}
+
+function sameCanonicalJson(left: unknown, right: unknown): boolean {
+  return stableCanonicalJson(CanonicalJsonValueSchema.parse(left)) === stableCanonicalJson(CanonicalJsonValueSchema.parse(right));
+}
+
+/**
+ * Earlier evidence speaks for today only while nothing it states beyond the
+ * layout has changed: the room as it stands (outline, size, name, runtime
+ * package), the planning policy, and the validator and context of its run.
+ * The layout itself is held by its revision and object checks.
+ */
+function evidenceStatesToday(
+  evidence: CanonicalLayoutSnapshotV0,
+  proof: LayoutProofSource | null,
+  room: LayoutSnapshotVenueRuntimeReference,
+): boolean {
+  const run = LayoutValidatorRunSchema.safeParse(proof?.payload);
+  if (!run.success) return false;
+  const roomUnchanged = sameCanonicalJson(evidence.venueRuntime, room);
+  const policyUnchanged = sameCanonicalJson({ bundle: evidence.policyBundle, tolerances: evidence.tolerancePolicy },
+    { bundle: planningPolicyBundle(), tolerances: planningTolerancePolicy() });
+  // A run of another validator version does not parse at all (its schema pins the version).
+  const validatorUnchanged = run.data.validatorDigest === LAYOUT_VALIDATOR_DIGEST;
+  const contextUnchanged = run.data.contextDigest === layoutValidatorContextDigest(planningValidatorContext());
+  return roomUnchanged && policyUnchanged && validatorUnchanged && contextUnchanged;
+}
+
 /** Caller holds phase/configuration advisory locks and the saved configuration row lock. */
 export async function ensureSavedLayoutEvidence(tx: Transaction, input: SavedLayoutEvidenceInput): Promise<VerifiedPhaseLayoutSnapshotSource> {
   let previous: CanonicalLayoutSnapshotV0 | null = null;
+  let sameRevision: VerifiedPhaseLayoutSnapshotSource | null = null;
   if (input.canonicalSnapshot !== null) {
     // Corrupt or unbound prior evidence is never silently repaired, even when stale.
     previous = verifyCanonicalPhaseLayoutSource(input);
@@ -160,7 +201,7 @@ export async function ensureSavedLayoutEvidence(tx: Transaction, input: SavedLay
       const verified = verifyFreezablePhaseLayoutSnapshot(input);
       // approveSnapshot changes reviewStatus without advancing updatedAt.
       // Validate current geometry before refreshing that honest source state.
-      if (previous.sourceState === sourceState(input.configuration.reviewStatus)) return verified;
+      if (previous.sourceState === sourceState(input.configuration.reviewStatus)) sameRevision = verified;
     }
   } else {
     // Reuse the authoritative scope/room-flip checks before producing anything.
@@ -168,10 +209,13 @@ export async function ensureSavedLayoutEvidence(tx: Transaction, input: SavedLay
       if (!(error instanceof PhaseLayoutSnapshotConflictError) || error.code !== "CONFIGURATION_CANONICAL_SNAPSHOT_MISSING") throw error;
     }
   }
+  // The room is read before any reuse: evidence for walls that have since
+  // moved, or for a room that is gone, is never frozen as current.
+  const room = await currentRoom(tx, input.configuration);
+  if (sameRevision !== null && evidenceStatesToday(sameRevision.payload, input.proof, room)) return sameRevision;
   const createdAt = new Date(Math.max(Date.now(), previous === null ? 0 : Date.parse(previous.snapshotCreatedAt) + 1));
   let payload: CanonicalLayoutSnapshotV0;
   try {
-    const room = await loadRoomSource(tx, input.configuration);
     payload = buildSavedLayoutSnapshot({ ...input, room, previous, snapshotCreatedAt: createdAt.toISOString() });
   } catch (error) {
     if (error instanceof ZodError) throw new PhaseLayoutSnapshotConflictError("CONFIGURATION_PLANNING_SOURCE_INVALID");
