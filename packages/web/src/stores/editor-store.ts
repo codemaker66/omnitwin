@@ -745,10 +745,14 @@ function notifyLocalChange(before: readonly EditorObject[], after: readonly Edit
   if (yieldedIds.size > 0) {
     const prior = new Map(before.map((object) => [object.id, object]));
     for (const object of after) {
-      // Re-edited by this person: it is theirs again (their write is later).
-      if (yieldedIds.has(object.id) && prior.get(object.id) !== object) {
-        yieldedIds.delete(object.id);
-        changedOverColleague.add(object.id);
+      if (prior.get(object.id) === object) continue;
+      // Re-edited by this person: it is theirs again (their write is later). So
+      // is a row a piece of theirs stands for until it takes the row's id
+      // (yieldObjectsToRemote).
+      const row = yieldedIds.has(object.id) ? object.id : identities().get(object.id);
+      if (row !== undefined && yieldedIds.has(row)) {
+        yieldedIds.delete(row);
+        changedOverColleague.add(row);
       }
     }
   }
