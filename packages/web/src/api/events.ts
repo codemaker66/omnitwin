@@ -2,13 +2,14 @@ import {
   CreateEventConfigurationLinkSchema,
   EventConfigurationLinkSchema,
   EventPhaseGraphSchema,
-  EventPhaseMoveResultSchema,
+  EventPhaseSchema,
   type CreateEvent,
   type CreateEventConfigurationLink,
+  type CreateEventPhase,
   type EventConfigurationLink,
+  type EventPhase,
   type EventPhaseGraph,
-  type EventPhaseMove,
-  type EventPhaseMoveResult,
+  type UpdateEventPhase,
 } from "@omnitwin/types";
 import { api } from "./client.js";
 
@@ -21,8 +22,8 @@ import { api } from "./client.js";
 
 /** Phase-layout snapshots arrive with `payload: null`: callers read which
  *  layout each phase froze and when, never the frozen objects themselves. */
-export async function getEventPhaseGraph(eventId: string, signal?: AbortSignal): Promise<EventPhaseGraph> {
-  return api.get(`/events/${eventId}/phase-graph?snapshotPayloads=omit`, EventPhaseGraphSchema, signal);
+export async function getEventPhaseGraph(eventId: string): Promise<EventPhaseGraph> {
+  return api.get(`/events/${eventId}/phase-graph?snapshotPayloads=omit`, EventPhaseGraphSchema);
 }
 
 /**
@@ -54,11 +55,14 @@ export async function linkEventConfiguration(
 }
 
 /**
- * The When ribbon's phase handles (goal 19 S6) save a marker move whole or not
- * at all: the phases it changes, each with what the planner's copy held, and
- * at most one phase it makes. The answer is every phase of the event as
- * saved; a refusal (409) carries them as they stand.
+ * The When ribbon's phase handles (goal 19 S6) write the inner boundaries of
+ * a booking as event phases: create one the office has not placed yet, or
+ * move one that exists. Both answers are validated as a phase row.
  */
-export async function moveEventPhases(eventId: string, move: EventPhaseMove, signal?: AbortSignal): Promise<EventPhaseMoveResult> {
-  return api.post(`/events/${encodeURIComponent(eventId)}/phase-moves`, move, false, EventPhaseMoveResultSchema, { signal });
+export async function createEventPhase(eventId: string, input: CreateEventPhase): Promise<EventPhase> {
+  return api.post(`/events/${encodeURIComponent(eventId)}/phases`, input, false, EventPhaseSchema);
+}
+
+export async function updateEventPhase(phaseId: string, patch: UpdateEventPhase): Promise<EventPhase> {
+  return api.patch(`/event-phases/${encodeURIComponent(phaseId)}`, patch, EventPhaseSchema);
 }
