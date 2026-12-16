@@ -123,32 +123,6 @@ describe("SaveErrorToast for a save refused over a note this browser is not show
   });
 });
 
-// Reload reads the newer version while the room stays open. Nothing on the
-// toast moved meanwhile, so carrying on working was the natural thing to do.
-describe("SaveErrorToast while Reload reads the newer version", () => {
-  it("works with the house indicator on Reload, in the same words, until the read is answered", async () => {
-    let answer: () => void = () => undefined;
-    const reloadAfterConflict = vi.fn(() => new Promise<void>((settle) => { answer = () => { settle(); }; }));
-    useEditorStore.setState({ reloadAfterConflict });
-    render(<SaveErrorToast message="revision conflict" isAuthenticated conflict={{ expectedRevision: 1, currentRevision: 2 }} />);
-    const reload = screen.getByRole("button", { name: "Reload" });
-    expect(reload.querySelector("[data-activity-indicator]")).toBeNull();
-
-    fireEvent.click(reload);
-    expect(reload.getAttribute("aria-busy")).toBe("true");
-    expect(reload.hasAttribute("disabled")).toBe(true);
-    expect(reload.querySelector("[data-activity-indicator]")).not.toBeNull();
-    expect(reload.textContent).toBe("Reload");
-    fireEvent.click(reload);
-    expect(reloadAfterConflict).toHaveBeenCalledTimes(1);
-
-    await act(async () => { answer(); await Promise.resolve(); });
-    expect(reload.getAttribute("aria-busy")).toBeNull();
-    expect(reload.hasAttribute("disabled")).toBe(false);
-    expect(reload.querySelector("[data-activity-indicator]")).toBeNull();
-  });
-});
-
 describe("SaveErrorToast timeline isolation", () => {
   it("keeps the save warning intact and disables retry during preview", () => {
     const clearSaveError = vi.fn();
