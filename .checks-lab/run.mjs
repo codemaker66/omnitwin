@@ -65,7 +65,8 @@ say(`commit ${git("rev-parse", "HEAD").stdout.trim()} on ${process.env.RUNNER_OS
 let worst = 0;
 for (const step of mine.steps ?? []) {
   if (step.old !== undefined) {
-    const got = git("fetch", "--quiet", "--depth=1", "origin", step.old.commit).status === 0 && git("checkout", "--quiet", "FETCH_HEAD", "--", ...step.old.paths).status === 0;
+    // One public commit, or several, each with the files taken from it.
+    const got = [step.old].flat().every(({ commit, paths }) => git("fetch", "--quiet", "--depth=1", "origin", commit).status === 0 && git("checkout", "--quiet", "FETCH_HEAD", "--", ...paths).status === 0);
     if (!got) { say(`${step.name} unclear the old files could not be taken`); worst = 1; putBack(); continue; }
   }
   const right = (status) => (step.expect === "fail" ? status !== 0 : status === 0);

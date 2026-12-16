@@ -187,16 +187,18 @@ describe("closing Event details with changes not saved (T-881)", () => {
     expect(document.activeElement).toBe(within(footer()).getByRole("button", { name: "Close" }));
   });
 
-  it("takes going on with the words as the answer, and leaves the keyboard there", async () => {
-    const { text } = await openAndType();
+  it("takes going on with the sheet as the answer, and leaves the keyboard where the person has gone on", async () => {
+    await openAndType();
     pressClose();
     expect(question()).toBeTruthy();
 
-    text.focus();
-    fireEvent.change(text, { target: { value: "Piper arrives at 18:40 by the side door" } });
+    // Another field than the one the question took the keyboard from.
+    const access = screen.getByPlaceholderText(/Service entrance at south door/u);
+    access.focus();
+    fireEvent.change(access, { target: { value: "Side door only" } });
 
     expect(screen.queryByRole("alertdialog")).toBeNull();
-    expect(document.activeElement).toBe(text);
+    expect(document.activeElement).toBe(access);
     expect(screen.getByText("Unsaved changes")).toBeTruthy();
   });
 
@@ -349,6 +351,22 @@ describe("closing Event details with changes not saved (T-881)", () => {
     pressClose();
     expect(onClose).toHaveBeenCalledTimes(1);
     expect(patchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("closes nothing over another layout when a save it was waiting for lands", async () => {
+    const save = holdTheSave();
+    const { onClose } = await openAndType();
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => { expect(patchMock).toHaveBeenCalledTimes(1); });
+    pressClose();
+    getConfigMock.mockResolvedValue(holding("The other layout's words"));
+    act(() => { useEditorStore.setState({ configId: "cfg-other" }); });
+    await screen.findByDisplayValue("The other layout's words");
+
+    await save.land();
+
+    expect(onClose).not.toHaveBeenCalled();
+    expect(within(footer()).getByRole("status").textContent).toBe("");
   });
 
   it("asks nothing about another layout than the one it was asked on", async () => {

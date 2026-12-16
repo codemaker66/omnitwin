@@ -320,7 +320,10 @@ export async function patchConfigMetadata(
   metadata: ConfigMetadataInput | null,
   signal?: AbortSignal,
 ): Promise<unknown> {
-  return api.patch(`/configurations/${configId}`, { metadata }, PatchConfigResponseSchema, { signal });
+  const path = `/configurations/${configId}`;
+  return signal === undefined
+    ? api.patch(path, { metadata }, PatchConfigResponseSchema)
+    : api.patch(path, { metadata }, PatchConfigResponseSchema, { signal });
 }
 
 // ---------------------------------------------------------------------------

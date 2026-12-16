@@ -677,8 +677,9 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
         background: "rgba(0,0,0,0.6)",
         display: "flex", alignItems: "flex-start", justifyContent: "center",
         overflowY: "auto",
-        // A field reached with Tab stops clear of the footer, which stays in view.
-        scrollPaddingBottom: 96,
+        // A field reached with Tab stops clear of the footer, which stays in view. The question is in that footer:
+        // taking the keyboard there scrolls nothing, so the words it is about stay where they were.
+        scrollPaddingBottom: closing === "asking" ? 0 : 96,
       }}
       onClick={() => { if (!unsaved) onClose(); }}
     >
