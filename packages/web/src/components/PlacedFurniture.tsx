@@ -30,7 +30,7 @@ import {
   isDiningTableItem,
 } from "../lib/furniture-semantics.js";
 import { toRenderSpace } from "../constants/scale.js";
-import { DRAWN_BY_STAND_IN } from "../lib/raycast-gate.js";
+import { DRAWN_BY_STAND_IN, ROUND_FOOTPRINT } from "../lib/raycast-gate.js";
 import { FurnitureProxy } from "./FurnitureProxy.js";
 import { InstancedFurnitureLayer } from "./editor/InstancedFurnitureLayer.js";
 import { drawnRotationY } from "./meshes/crafted/crafted-turn.js";
@@ -242,12 +242,20 @@ export function placementViolationIds(
  * The pick proxy of a piece InstancedFurnitureLayer draws: the layer's meshes
  * take no raycast, so this hidden box is what a click on the piece meets, and a
  * tape lands on it as a pick does (lib/measure-pick). The box is a little
- * larger than the piece (selectionBoxArgs: 2.5 cm each side and above), so on a
- * round top a tape lands 2.5 cm above it, and just outside its rim on the box.
+ * larger than the piece (selectionBoxArgs: 2.5 cm each side and above), so a
+ * tape on a top lands 2.5 cm above it. A round piece's box stands about its
+ * circle, and a tape counts it only over the circle (ROUND_FOOTPRINT): a floor
+ * click by a round table's rim, inside the box's corner, measures the floor.
  */
 const PICK_PROXY_FOR_AN_INSTANCED_PIECE = { [DRAWN_BY_STAND_IN]: true };
+const PICK_PROXY_FOR_AN_INSTANCED_ROUND_PIECE = { [DRAWN_BY_STAND_IN]: true, [ROUND_FOOTPRINT]: true };
 /** Beside its own drawn model the proxy stands in for nothing: the model takes the tape. */
 const PICK_PROXY_BESIDE_ITS_MODEL = {};
+
+function pickProxyUserData(renderModel: boolean, item: Pick<CatalogueItem, "tableShape">): Readonly<Record<string, boolean>> {
+  if (renderModel) return PICK_PROXY_BESIDE_ITS_MODEL;
+  return item.tableShape === "round" ? PICK_PROXY_FOR_AN_INSTANCED_ROUND_PIECE : PICK_PROXY_FOR_AN_INSTANCED_PIECE;
+}
 
 function selectionBoxArgs(
   item: { width: number; height: number; depth: number },
@@ -718,7 +726,7 @@ const PlacedFurnitureItem = memo(function PlacedFurnitureItem({
           ]}
           rotation={[0, placed.rotationY, 0]}
           visible={false}
-          userData={renderModel ? PICK_PROXY_BESIDE_ITS_MODEL : PICK_PROXY_FOR_AN_INSTANCED_PIECE}
+          userData={pickProxyUserData(renderModel, catalogueItem)}
         >
           <boxGeometry args={memoizedSelectionArgs} />
           <meshBasicMaterial />

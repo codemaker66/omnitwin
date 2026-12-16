@@ -32,6 +32,15 @@ export const SELECTION_PICK_IGNORED = "selectionPickIgnored";
  */
 export const DRAWN_BY_STAND_IN = "drawnByStandIn";
 
+/**
+ * `userData` flag for a round piece's pick proxy (a round table, a poseur).
+ * The proxy is a box about the piece's circle, so its corners stand well
+ * clear of the piece: the measuring tools take a hit on it only over the
+ * circle, as far round it as the box stands round its sides, and pass on to
+ * what lies beyond (lib/measure-pick.ts).
+ */
+export const ROUND_FOOTPRINT = "roundFootprint";
+
 /** `raycast` as three calls it: a gate may answer false, which three reads. */
 interface GatedRaycastTarget {
   raycast(caster: Raycaster, intersects: Intersection[]): unknown;

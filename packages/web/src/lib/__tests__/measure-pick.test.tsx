@@ -30,7 +30,7 @@ import { useMeasurementStore } from "../../stores/measurement-store.js";
 import { PlacedFurniture } from "../../components/PlacedFurniture.js";
 import { MeasurementTool } from "../../components/MeasurementTool.js";
 import { getCatalogueItemBySlug } from "../catalogue.js";
-import { createPlacedItem } from "../placement.js";
+import { createPlacedItem, type PlacedItem } from "../placement.js";
 
 // ---------------------------------------------------------------------------
 // A tape ends on a surface the scene draws (lib/measure-pick): never on a
@@ -230,12 +230,16 @@ describe("a surface drawn by an opaque stand-in (SurfaceVisibilityGroup)", () =>
 // real MeasurementTool listening to the root's canvas. The layer draws every
 // catalogue piece and its meshes take no raycast, so a click on a table meets
 // only the table's hidden pick box: the tape lands on its top, a little above
-// the table's own (the box is 2.5 cm larger each side and above).
+// the table's own (the box is 2.5 cm larger each side and above). A round
+// table's box stands about its circle; past the circle the click goes on.
 // ---------------------------------------------------------------------------
 describe("Measure on a table in the real planner scene", () => {
   const table = getCatalogueItemBySlug("round-table-6ft");
   if (table === undefined) throw new Error("Missing the 6ft round table");
   const tableId = table.id;
+  const trestle = getCatalogueItemBySlug("trestle-6ft");
+  if (trestle === undefined) throw new Error("Missing the 6ft trestle");
+  const trestleId = trestle.id;
   let root: FrameRoot | null = null;
   let canvas: HTMLCanvasElement | null = null;
 
@@ -251,9 +255,16 @@ describe("Measure on a table in the real planner scene", () => {
     vi.restoreAllMocks();
   });
 
-  /** Mounts the planner's furniture, the tape and a floor; aims the root's camera at `target` and clicks there. */
-  function clickThroughTheScene(target: Vector3, hide?: (scene: Object3D) => void): Point3 | null {
-    const placed = createPlacedItem(tableId, 1, -0.5);
+  /**
+   * Mounts the planner's furniture (`placed`, by default the round table at (1, -0.5)), the tape and a floor; aims
+   * the root's camera at `target` from (-2.2, 2.8, 2.6) away and clicks there.
+   */
+  function clickThroughTheScene(
+    target: Vector3,
+    options: { readonly placed?: PlacedItem; readonly hide?: (scene: Object3D) => void } = {},
+  ): Point3 | null {
+    const placed = options.placed ?? createPlacedItem(tableId, 1, -0.5);
+    const hide = options.hide;
     act(() => {
       usePlacementStore.setState({ placedItems: [placed] });
       useMeasurementStore.setState({ active: true, measurements: [], pendingPoint: null });
@@ -296,11 +307,39 @@ describe("Measure on a table in the real planner scene", () => {
 
   it("a table hidden by a group above it is passed through, to the floor beyond", () => {
     const top = new Vector3(1.3, 0.785, -0.3);
-    const point = clickThroughTheScene(top, (scene) => {
-      const furniture = scene.getObjectByName("saved-layout-furniture");
-      if (furniture === undefined) throw new Error("expected the saved layout's furniture group");
-      furniture.visible = false;
+    const point = clickThroughTheScene(top, {
+      hide: (scene) => {
+        const furniture = scene.getObjectByName("saved-layout-furniture");
+        if (furniture === undefined) throw new Error("expected the saved layout's furniture group");
+        furniture.visible = false;
+      },
     });
     expect(point?.[1] ?? Infinity).toBeCloseTo(0, 6);
+  });
+
+  it("a floor click beside a round table's rim, under its box's corner, measures the floor", () => {
+    // The ray meets the box's top at (1.80, 0.785, -1.30), 0.80 m along each axis from the table's centre: inside
+    // the box (0.94 m each side) and 1.13 m out, past the 0.94 m the box stands round the 0.915 m rim.
+    const floor = new Vector3(2.42, 0, -2.03);
+    expect(off(clickThroughTheScene(floor), floor)).toBeLessThan(0.005);
+  });
+
+  it("a click near a round table's rim, inside its circle, still measures the top", () => {
+    // 0.85 m from the centre, under the 0.94 m the box stands round the rim.
+    const top = new Vector3(1.6, 0.785, -1.1);
+    expect(off(clickThroughTheScene(top), top)).toBeLessThan(0.005);
+  });
+
+  it("a click on a turned trestle's top by its corner measures the top: its box is its own footprint", () => {
+    // The 6 ft trestle (1.83 by 0.76 m, 0.74 m high) at (1, -0.5) turned 0.4 rad; the point is (0.85, 0.33) along
+    // and across it, 2.5 cm above its top, within 0.10 m of its corner and 0.91 m from its centre.
+    const along = 0.85;
+    const across = 0.33;
+    const top = new Vector3(
+      1 + along * Math.cos(0.4) + across * Math.sin(0.4),
+      0.765,
+      -0.5 - along * Math.sin(0.4) + across * Math.cos(0.4),
+    );
+    expect(off(clickThroughTheScene(top, { placed: createPlacedItem(trestleId, 1, -0.5, 0.4) }), top)).toBeLessThan(0.005);
   });
 });
