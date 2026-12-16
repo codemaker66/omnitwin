@@ -779,7 +779,20 @@ describe("a plan that will not open (T-837)", () => {
     });
   });
 
-  describe("the screen taken away from elsewhere while the keyboard is on it", () => {
+  describe("where the keyboard goes when the screen comes back", () => {
+    // Safari gives a button pressed with the mouse no focus, so the keyboard is not on the screen as it goes.
+    it("goes to its heading after Try again in a browser that gives a pressed button no focus", async () => {
+      await openThenFailTheReload();
+      expect(document.activeElement).toBe(document.body);
+      const reads = configApi.getPublicConfig.mock.calls.length;
+
+      press("Try again");
+
+      await waitFor(() => { expect(configApi.getPublicConfig.mock.calls.length).toBe(reads + 1); });
+      await wouldNotLoadAgain();
+      expect(document.activeElement).toBe(screen.getByRole("heading", { name: "This plan would not load again" }));
+    });
+
     it("gives its heading the keyboard when a sign-in has the plan read again and that read fails too", async () => {
       await openThenFailTheReload();
       const tryAgain = screen.getByRole("button", { name: "Try again" });
