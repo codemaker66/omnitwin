@@ -81,6 +81,9 @@ describe("VerticalToolbox undo buttons", () => {
     fireEvent.click(screen.getByRole("button", { name: "Choose a version" }));
     expect(useEditorStore.getState().putAwayConflict).toBeNull();
     expect(configurationApi.publicBatchSave).toHaveBeenCalledTimes(1);
+    // While Keep mine saves, the button says that a save is under way.
+    act(() => { useEditorStore.setState({ isSaving: true }); });
+    expect(screen.getByRole("button", { name: "Saving…" })).toBeTruthy();
   });
 
   // A save the API refused because it would change a note this browser is not

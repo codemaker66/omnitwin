@@ -1740,7 +1740,7 @@ export function VerticalToolbox({ compactDesktop = false, phoneNotices }: Vertic
   const saveStatus = deriveEditorSaveStatus({ configId: savedConfigId, isDirty, isSaving, saveError, lastSavedAt, refusedForHeldNote });
   const refusalStands = refusedForHeldNote && saveError !== null && !isSaving;
   const baseSaveCopy = refusalStands ? copyForRefusedSave(saveError) : copyForEditorSaveStatus(saveStatus);
-  const saveCopy = saveConflict === null
+  const saveCopy = saveConflict === null || isSaving
     ? baseSaveCopy
     : {
       label: CHOOSE_A_VERSION,
