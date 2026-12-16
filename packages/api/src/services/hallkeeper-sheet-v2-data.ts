@@ -1,13 +1,12 @@
-import { eq, ne, and, gte, lt, isNull, isNotNull, inArray, desc, asc, sql } from "drizzle-orm";
+import { eq, ne, and, gte, lte, isNull, isNotNull, inArray, desc, asc, sql } from "drizzle-orm";
 import type {
   EventInstructions,
   HallkeeperSheetV2,
-  HireDoors,
   SheetApproval,
   Timing,
   SetupPhase,
 } from "@omnitwin/types";
-import { GangwayReviewSchema, hasInstructionContent, hireDoors, type GangwayReview } from "@omnitwin/types";
+import { GangwayReviewSchema, hasInstructionContent, type GangwayReview } from "@omnitwin/types";
 import {
   configurations, placedObjects, assetDefinitions, assetAccessories,
   spaces, venues, configurationSheetSnapshots, users,
@@ -32,13 +31,8 @@ import type { SheetIssue } from "./sheet-paper-check.js";
 //
 // Timing policy (Ship Friday, gate line 20): times come from the Diary and
 // nowhere else. We resolve which event(s) this configuration belongs to,
-// find the live booking that holds THIS room, and read the times from that
-// booking and its event's phases in the room. A booking's start is the hire
-// window, set-up included (the owner, 5 December 2026): when the planner
-// saved the event's doors inside it, `eventStart` is the doors and `setupBy`
-// opens at the hire's start or an earlier room phase (hireDoors in
-// @omnitwin/types). Without saved doors, `eventStart` is the booking's start
-// and `setupBy` (a historical name: it is when the
+// find the live booking that holds THIS room, and read `eventStart` from
+// that booking's own window. `setupBy` (a historical name: it is when the
 // setup window OPENS, never when the room must be ready; read the sheet's
 // times through sheetTimes() in @omnitwin/types) is the earliest scheduled
 // phase in the same room on the same day when one exists, otherwise the venue's own
@@ -415,14 +409,11 @@ export function buildSheetApproval(
 }
 
 /**
- * Pure "booked window + room phase + venue turnaround → Timing" step for a
- * booking WITHOUT saved doors (doorsTiming below is the step with them),
+ * Pure "booked window + room phase + venue turnaround → Timing" step,
  * extracted so the arithmetic is unit-testable without a database.
  *
- * `eventStart` is the Diary booking's own start — never a default hour. With
- * no doors saved it is read as when guests come in, as the sheet read every
- * booking before the owner's ruling of 5 December 2026: a booking typed
- * before it may have been typed as the doors.
+ * `eventStart` is the Diary booking's own start — never a default hour. It is
+ * when guests come in, as the Day Board (doors) and the Diary read a booking.
  *
  * `setupBy` is when the setup window OPENS; the name is historical and stays
  * because approved snapshots are frozen. It was printed as "Ready by" until
@@ -476,72 +467,6 @@ export function deriveSheetTiming(
     setupBy: new Date(setupMs).toISOString(),
     bufferMinutes: Math.max(0, Math.round((startMs - setupMs) / 60_000)),
   };
-}
-
-/**
- * The Timing of a booking whose doors the planner saved (hireDoors in
- * @omnitwin/types): guests come in at the doors, and the setup window opens
- * at the hire's start or at an earlier phase of the event in the room. No
- * changeover rule moves it before the hire: the booking already holds the
- * set-up. `bufferMinutes` is the real gap from the one to the other.
- */
-export function doorsTiming(doors: HireDoors): Timing {
-  const guestsMs = Date.parse(doors.guestsIn);
-  const setupMs = Date.parse(doors.setupFrom);
-  return {
-    eventStart: new Date(guestsMs).toISOString(),
-    setupBy: new Date(setupMs).toISOString(),
-    bufferMinutes: Math.max(0, Math.round((guestsMs - setupMs) / 60_000)),
-  };
-}
-
-/** A timed phase of a linked event in the sheet's room, as resolveTiming reads it. */
-export interface SheetRoomPhaseRow {
-  readonly eventId: string;
-  readonly templateKey: string | null;
-  readonly name: string;
-  readonly startsAt: Date;
-  readonly durationMinutes: number;
-}
-
-/**
- * The sheet's Timing from its booking, the linked events' timed phases in the
- * room from a day before the booking until it ends, and the room's changeover
- * time. Pure, so the rule is tested without a database; resolveTiming feeds
- * it the rows.
- *
- * The doors are the booking's own event's: a phase of another event linked to
- * the same layout never gives this booking its doors. Without doors the sheet
- * reads as it always has (deriveSheetTiming): the earliest phase of any
- * linked event in the room from a day before the booking up to its start,
- * else the changeover time.
- */
-export function bookingTiming(
-  booking: { readonly eventId: string | null; readonly startsAt: Date; readonly endsAt: Date },
-  roomPhases: readonly SheetRoomPhaseRow[],
-  turnaroundMinutes: number | null,
-): Timing | null {
-  const startMs = booking.startsAt.getTime();
-  const endMs = booking.endsAt.getTime();
-  if (Number.isFinite(startMs) && Number.isFinite(endMs)) {
-    const own = roomPhases
-      .filter((phase) => phase.eventId === booking.eventId && Number.isFinite(phase.startsAt.getTime()))
-      .map((phase) => ({
-        templateKey: phase.templateKey,
-        name: phase.name,
-        startsAt: phase.startsAt.toISOString(),
-        endsAt: new Date(phase.startsAt.getTime() + phase.durationMinutes * 60_000).toISOString(),
-      }));
-    const doors = hireDoors({ startsAt: booking.startsAt.toISOString(), endsAt: booking.endsAt.toISOString() }, own);
-    if (doors !== null) return doorsTiming(doors);
-  }
-  const dayStartMs = startMs - 24 * 60 * 60_000;
-  let earliest: Date | null = null;
-  for (const phase of roomPhases) {
-    const at = phase.startsAt.getTime();
-    if (at >= dayStartMs && at <= startMs && (earliest === null || at < earliest.getTime())) earliest = phase.startsAt;
-  }
-  return deriveSheetTiming(booking.startsAt, earliest, turnaroundMinutes);
 }
 
 /**
@@ -641,12 +566,7 @@ export async function resolveTiming(
     : linkedIds;
   if (eventIds.length === 0) return null;
 
-  const [booking] = await db.select({
-    eventId: bookings.eventId,
-    startsAt: bookings.startsAt,
-    endsAt: bookings.endsAt,
-    eventType: bookings.eventType,
-  })
+  const [booking] = await db.select({ startsAt: bookings.startsAt, eventType: bookings.eventType })
     .from(bookings)
     .where(and(
       inArray(bookings.eventId, eventIds),
@@ -661,30 +581,23 @@ export async function resolveTiming(
 
   if (booking === undefined) return null;
 
-  // Bound the phase search to the booking's own day, from a day before it
-  // until it ends. Without the bound the earliest phase of a multi-day event
-  // — or of another event sharing the layout — became this sheet's setup
-  // start (timing.setupBy, when the setup window opens), and `bufferMinutes`
-  // reported thousands of minutes as though that were a real buffer. The
-  // booking's own span holds its doors (bookingTiming).
+  // Bound the phase search to the booking's own day. Without it the earliest
+  // phase of a multi-day event — or of another event sharing the layout —
+  // became this sheet's setup start (timing.setupBy, when the setup window
+  // opens), and `bufferMinutes` reported thousands of minutes as though that
+  // were a real buffer.
   const dayStart = new Date(booking.startsAt.getTime() - 24 * 60 * 60_000);
-  const phaseRows = await db.select({
-    eventId: eventPhases.eventId,
-    templateKey: eventPhases.templateKey,
-    name: eventPhases.name,
-    startsAt: eventPhases.startsAt,
-    durationMinutes: eventPhases.durationMinutes,
-  })
+  const [phase] = await db.select({ startsAt: eventPhases.startsAt })
     .from(eventPhases)
     .where(and(
       inArray(eventPhases.eventId, eventIds),
       eq(eventPhases.spaceId, config.spaceId),
       isNotNull(eventPhases.startsAt),
       gte(eventPhases.startsAt, dayStart),
-      lt(eventPhases.startsAt, booking.endsAt),
+      lte(eventPhases.startsAt, booking.startsAt),
     ))
-    .orderBy(asc(eventPhases.startsAt), asc(eventPhases.id));
-  const roomPhases = phaseRows.flatMap((row) => (row.startsAt === null ? [] : [{ ...row, startsAt: row.startsAt }]));
+    .orderBy(asc(eventPhases.startsAt))
+    .limit(1);
 
   const rules = await db.select({
     name: turnaroundRules.name,
@@ -701,5 +614,5 @@ export async function resolveTiming(
 
   const rule = resolveTurnaroundRule(rules, config.spaceId, booking.eventType);
 
-  return bookingTiming(booking, roomPhases, rule?.minutes ?? null);
+  return deriveSheetTiming(booking.startsAt, phase?.startsAt ?? null, rule?.minutes ?? null);
 }
