@@ -30,9 +30,11 @@ import {
   isDiningTableItem,
 } from "../lib/furniture-semantics.js";
 import { toRenderSpace } from "../constants/scale.js";
+import { DRAWN_BY_STAND_IN, NOT_MEASURED, ROUND_FOOTPRINT } from "../lib/raycast-gate.js";
 import { FurnitureProxy } from "./FurnitureProxy.js";
 import { InstancedFurnitureLayer } from "./editor/InstancedFurnitureLayer.js";
 import { drawnRotationY } from "./meshes/crafted/crafted-turn.js";
+import { roundDrawnSideFrom } from "./meshes/crafted/crafted-slugs.js";
 import { FurnitureSelectionOutlines } from "./editor/FurnitureSelectionOutlines.js";
 import { TableClothMesh } from "./meshes/TableClothMesh.js";
 import { AnimatedTableCloth } from "./meshes/AnimatedTableCloth.js";
@@ -237,6 +239,33 @@ export function placementViolationIds(
   return ids;
 }
 
+/**
+ * The pick proxy of a piece InstancedFurnitureLayer draws: the layer's meshes
+ * take no raycast, so this hidden box is what a click on the piece meets, and a
+ * tape lands on it as a pick does (lib/measure-pick). The box is a little
+ * larger than the piece (selectionBoxArgs: 2.5 cm each side and above), so a
+ * tape on a top lands 2.5 cm above it. A round piece's box stands about its
+ * circle, and a tape meets it as the cylinder inside it, from the height its
+ * model draws a side (ROUND_FOOTPRINT, roundDrawnSideFrom): a floor click by a
+ * round's rim, inside the box's corner, measures the floor, and a click on a
+ * cloth's skirt measures the skirt.
+ */
+const PICK_PROXY_FOR_AN_INSTANCED_PIECE = { [DRAWN_BY_STAND_IN]: true };
+/** Beside its own drawn model the proxy stands in for nothing: the model takes the tape. */
+const PICK_PROXY_BESIDE_ITS_MODEL = {};
+
+function pickProxyUserData(
+  renderModel: boolean,
+  item: Pick<CatalogueItem, "tableShape" | "slug" | "height">,
+  scale: number,
+): Readonly<Record<string, boolean | number>> {
+  if (renderModel) return PICK_PROXY_BESIDE_ITS_MODEL;
+  if (item.tableShape !== "round") return PICK_PROXY_FOR_AN_INSTANCED_PIECE;
+  // The proxy's frame is centred half the piece's height above its base.
+  const height = item.height * scale;
+  return { [DRAWN_BY_STAND_IN]: true, [ROUND_FOOTPRINT]: height * (roundDrawnSideFrom(item.slug) - 0.5) };
+}
+
 function selectionBoxArgs(
   item: { width: number; height: number; depth: number },
   scale: number,
@@ -271,6 +300,9 @@ interface NameplateTextureOptions {
   /** Chairs grouped with the plate's table; a plate without one names only its label. */
   readonly groupedSeatCount?: number;
 }
+
+/** A plate is no surface in the room: the measuring tools pass through it (lib/measure-pick). */
+const NAMEPLATE_USER_DATA = { [NOT_MEASURED]: true };
 
 /** No plate is wider than this, in metres, so it never covers the layout it names. */
 export const NAMEPLATE_MAX_WIDTH_M = 2.4;
@@ -523,11 +555,13 @@ function FurnitureNamePlate({
   const [width, height] = nameplatePlaneSize(texture.image.width, texture.image.height);
 
   // The group turns to the camera about the plate's lower edge, which stays
-  // NAMEPLATE_CLEARANCE_M above the piece however far the plate tilts.
+  // NAMEPLATE_CLEARANCE_M above the piece however far the plate tilts. It is
+  // drawn over everything and is no surface in the room: a tape passes it.
   return (
     <group
       ref={groupRef}
       name="item-nameplate"
+      userData={NAMEPLATE_USER_DATA}
       position={[position[0], position[1] + furnitureNamePlateYOffset(item, scale), position[2]]}
       rotation={[0, rotationY, 0]}
     >
@@ -665,6 +699,10 @@ const PlacedFurnitureItem = memo(function PlacedFurnitureItem({
     ),
     [catalogueItem, presentationScale],
   );
+  const pickProxyData = useMemo(
+    () => (catalogueItem === undefined ? PICK_PROXY_BESIDE_ITS_MODEL : pickProxyUserData(renderModel, catalogueItem, presentationScale)),
+    [catalogueItem, presentationScale, renderModel],
+  );
 
   if (
     catalogueItem === undefined
@@ -706,6 +744,7 @@ const PlacedFurnitureItem = memo(function PlacedFurnitureItem({
           ]}
           rotation={[0, placed.rotationY, 0]}
           visible={false}
+          userData={pickProxyData}
         >
           <boxGeometry args={memoizedSelectionArgs} />
           <meshBasicMaterial />
