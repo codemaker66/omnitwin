@@ -1,10 +1,11 @@
 # A measurement on a throwaway branch, never to be merged. It gates nothing.
 # The reduced-motion room-resolve case took 21.9 s to its first frame once in
-# CI, against 3 to 6 s as a rule. A first round showed that a freshly started
-# browser's first WebGL context is not what it waits for, and that the page
-# alone on a fresh server is quicker and steadier than in a shard. This round
-# runs it as shard 8 does: after the one case that goes before it there, on a
-# freshly started server each time, with the page's own account of its wait.
+# CI, against 3 to 6 s as a rule. Two rounds of repeats did not reproduce it,
+# but on a machine's first round alone the page was held for up to 6 s in one
+# step that takes 3 ms ever after. CI gives every shard a new machine. This
+# round empties the machine's page cache between runs, in whole and in part,
+# to see whether that step waits for files read from disk for the first time,
+# and for which, and whether one launch beforehand takes the wait away.
 name: Reduced-motion first-frame probe
 
 on:
@@ -65,40 +66,43 @@ jobs:
           lscpu | grep -E 'Model name|^CPU\(s\)' || true
           free -m | head -2
 
-      - name: As shard 8 runs it, on a freshly started server each time
+      - name: A machine's first time, then again with its page cache emptied in whole and in part
         working-directory: packages/web
         env:
           E2E_WARM_UP: "1"
-          DEBUG: "pw:browser*"
-          DEBUG_COLORS: "0"
         run: |
-          mkdir -p slow-runs
-          end=$(( $(date +%s) + 2400 ))
-          i=0
-          while [ $(date +%s) -lt $end ]; do
-            i=$((i+1))
+          : > gpu-files.txt
+          evict_gpu() { xargs -a gpu-files.txt python3 e2e/rm-probe/evict.py; }
+          drop_all() { sync; echo 3 | sudo tee /proc/sys/vm/drop_caches > /dev/null; }
+          one() { # the arm's name
             rm -rf node_modules/.vite test-results
             rc=0
             xvfb-run --auto-servernum pnpm exec playwright test e2e/amissing-book-integration.spec.ts e2e/rm-first-frame-probe.spec.ts -g "blocked storage does not prevent starting|what the page does until" --workers=1 --retries=0 --reporter=list > it.txt 2>&1 || rc=$?
             sed -i 's/\x1b\[[0-9;]*[A-Za-z]//g' it.txt
-            echo "IT $i $(date -u +%H:%M:%S) rc=$rc $(grep -a -o 'Warmed the development server[^;]*' it.txt | sed 's/Warmed the development server at http:..localhost:5173 before the first case/warmed/') | $(grep -a -c ' passed\| ok ' it.txt) | $(grep -a -m1 'RMPROBE ' it.txt)"
-            if grep -a -q 'RMPROBE SLO[W]' it.txt || [ $rc -ne 0 ]; then
-              grep -a -E 'RMPROBE-|CARD-A2|Error|Timeout' it.txt | cut -c1-9000 | head -12
-              echo "--- the browser's own output"
-              grep -a 'pw:browser' it.txt | grep -a -E '\[err\]|\[out\]' | sed 's/^.*pw:browser //' | grep -a -v -E 'Vulkan|vkCreate|^\[pid=[0-9]+\]\[err\] *$' | cut -c1-300 | head -60
-              echo "--- end of try $i"
-              mkdir -p slow-runs/try-$i && cp it.txt slow-runs/try-$i/ && cp -r test-results slow-runs/try-$i/ 2>/dev/null || true
-            elif [ $i -le 2 ]; then
-              grep -a 'RMPROBE-CONTEXTS' it.txt | cut -c1-900
-            fi
+            echo "ARM $1 $(date -u +%H:%M:%S) rc=$rc $(grep -a -o 'Warmed the development server[^;]*' it.txt | sed 's/Warmed the development server at http:..localhost:5173 before the first case/warmed/') | $(grep -a -m1 'RMPROBE ' it.txt)"
+            if [ $rc -ne 0 ]; then grep -a -E 'Error|Timeout' it.txt | cut -c1-400 | head -6; fi
+            if [ "$2" = say ] || grep -a -q 'RMPROBE SLO[W]' it.txt; then grep -a -E 'RMPROBE-' it.txt | cut -c1-3500; fi
+          }
+          one first-time say
+          one warm say
+          xvfb-run --auto-servernum node --no-warnings e2e/rm-probe/gpu-files.mjs gpu-files.txt
+          drop_all; echo "reading the graphics files from disk:"; time xargs -a gpu-files.txt cat > /dev/null
+          end=$(( $(date +%s) + 1500 ))
+          i=0
+          while [ $(date +%s) -lt $end ]; do
+            i=$((i+1))
+            say=$([ $i -eq 1 ] && echo say || echo quiet)
+            drop_all; one all-evicted $say
+            evict_gpu > /dev/null; one graphics-files-evicted $say
+            drop_all; xvfb-run --auto-servernum node --no-warnings e2e/rm-probe/gl-launch.mjs 1 | grep -a 'GL SUMMARY' | cut -c1-120; one all-evicted-then-one-launch $say
+            drop_all; xargs -a gpu-files.txt cat > /dev/null; one all-evicted-then-files-read $say
+            one warm $say
           done
           echo "ROUNDS $i"
 
-      - name: Keep the slow runs
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: rm-probe-${{ github.run_id }}-sample-${{ matrix.sample }}
-          path: packages/web/slow-runs/
-          if-no-files-found: ignore
-          retention-days: 7
+      - name: Where the page-load case's time goes, eight times
+        working-directory: packages/web
+        env:
+          E2E_WARM_UP: "1"
+        run: |
+          xvfb-run --auto-servernum pnpm exec playwright test e2e/rm-perf-probe.spec.ts --repeat-each=8 --workers=1 --retries=0 --reporter=list 2>&1 | sed 's/\x1b\[[0-9;]*[A-Za-z]//g' | grep -a -E 'PERFPROBE|Warmed|passed|failed' | cut -c1-260

@@ -45,6 +45,32 @@ test.describe("first frame probe", () => {
           return context;
         };
       };
+      const where2d = (): string => (new Error().stack ?? "").split("\n").slice(3, 7).map((line) => line.trim().replace(location.origin, "").replace(/^at /u, "").slice(0, 110)).join(" < ");
+      const slowCalls = (proto: object, label: string): void => {
+        for (const name of Object.getOwnPropertyNames(proto)) {
+          const property = Object.getOwnPropertyDescriptor(proto, name);
+          if (property === undefined || typeof property.value !== "function" || name === "constructor") continue;
+          const real = property.value as (...args: unknown[]) => unknown;
+          Object.defineProperty(proto, name, { ...property, value: function (this: unknown, ...args: unknown[]): unknown {
+            const began = performance.now();
+            const result = real.apply(this, args);
+            const took = performance.now() - began;
+            if (took >= 100) marks.push(`${String(at())} ${label}.${name}(${args.map(String).join(", ").slice(0, 60)}) HELD THE THREAD for ${String(Math.round(took))} ms, from ${where2d()}`);
+            return result;
+          } });
+        }
+      };
+      slowCalls(CanvasRenderingContext2D.prototype, "2d");
+      slowCalls(WebGL2RenderingContext.prototype, "webgl2");
+      if (typeof OffscreenCanvasRenderingContext2D !== "undefined") slowCalls(OffscreenCanvasRenderingContext2D.prototype, "offscreen2d");
+      for (const name of ["toDataURL", "toBlob"] as const) {
+        const real = HTMLCanvasElement.prototype[name] as (...args: unknown[]) => unknown;
+        (HTMLCanvasElement.prototype as unknown as Record<string, unknown>)[name] = function (this: unknown, ...args: unknown[]): unknown {
+          const began = performance.now(); const result = real.apply(this, args); const took = performance.now() - began;
+          if (took >= 100) marks.push(`${String(at())} canvas.${name} HELD THE THREAD for ${String(Math.round(took))} ms, from ${where2d()}`);
+          return result;
+        };
+      }
       wrap(HTMLCanvasElement.prototype as never, "canvas");
       if (typeof OffscreenCanvas !== "undefined") wrap(OffscreenCanvas.prototype as never, "offscreen");
       try {
@@ -115,8 +141,30 @@ test.describe("first frame probe", () => {
     });
     await stubPlannerBootstrap(page);
 
+    const profiler = await page.context().newCDPSession(page);
+    await profiler.send("Profiler.enable");
+    await profiler.send("Profiler.setSamplingInterval", { interval: 2_000 });
+    await profiler.send("Profiler.start");
     await page.goto("/plan?capture=1&space=reception-room", { waitUntil: "commit" });
     const developing = await stageMilestone(page, "developing", 90_000, answerBy);
+    const { profile } = await profiler.send("Profiler.stop");
+    const self = new Map<number, number>();
+    (profile.samples ?? []).forEach((id, index) => { self.set(id, (self.get(id) ?? 0) + (profile.timeDeltas?.[index] ?? 0) / 1_000); });
+    const parent = new Map<number, number>();
+    for (const node of profile.nodes) for (const child of node.children ?? []) parent.set(child, node.id);
+    const byId = new Map(profile.nodes.map((node) => [node.id, node]));
+    const named = (id: number): string => {
+      const call = byId.get(id)?.callFrame;
+      return call === undefined ? "?" : `${call.functionName || "(anonymous)"}@${call.url.replace(/^https?:\/\/[^/]+/u, "").replace(/\?.*$/u, "").slice(-60)}:${String(call.lineNumber + 1)}`;
+    };
+    const held = [...self].filter(([id, ms]) => ms >= 250 && !/^\((?:idle|root)\)/u.test(byId.get(id)?.callFrame.functionName ?? ""))
+      .sort((a, b) => b[1] - a[1]).slice(0, 5).map(([id, ms]) => {
+        const chain: string[] = [];
+        for (let at: number | undefined = id; at !== undefined && chain.length < 7; at = parent.get(at)) chain.push(named(at));
+        return `${String(Math.round(ms))} ms in ${chain.join(" < ")}`;
+      });
+    // eslint-disable-next-line no-console -- the measurement's output
+    console.log(`RMPROBE-PROFILE ${held.join(" || ") || "nothing over 250 ms"}`);
     const timeline = await readStageTimeline(page);
     const marks = await page.evaluate(() => window.__rmMarks ?? []).catch(() => ["the page did not answer"]);
     const slow = developing === null || developing > 9_000;
@@ -129,7 +177,7 @@ test.describe("first frame probe", () => {
       console.log(`RMPROBE-SAID ${said.slice(0, 20).join(" || ")}`);
     } else {
       // eslint-disable-next-line no-console -- the measurement's output
-      console.log(`RMPROBE-CONTEXTS ${marks.filter((mark) => /getContext|LOST|long task|worker|held|no frame|fetch/u.test(mark)).join(" || ")}`);
+      console.log(`RMPROBE-CONTEXTS ${marks.filter((mark) => /getContext|LOST|long task|worker|held|no frame|fetch|HELD/u.test(mark)).join(" || ")}`);
     }
   });
 });
