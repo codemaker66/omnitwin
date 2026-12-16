@@ -1407,6 +1407,24 @@ describe("BookingDrawer — after a refusal, both forms by one rule", () => {
     expect(notes.value).toBe("Doors at 18:30\nCake by the south door\nFlorist at 17:00");
   });
 
+  it("keeps a line written after Keep theirs that the note began with and the colleague has since taken out", async () => {
+    const opened = booking({ notes: "Doors at 18:00" });
+    updateBookingMock.mockRejectedValueOnce(changedElsewhere(saved(opened, { notes: "Doors at 19:00" }), ["notes"]));
+    render(drawerFor(opened));
+    const notes = screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Notes" });
+    fireEvent.change(notes, { target: { value: "Doors at 18:30" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    const choice = await screen.findByRole("group", { name: NOTE_VERSIONS });
+    fireEvent.click(within(choice).getByRole("button", { name: "Keep theirs" }));
+    expect(notes.value).toBe("Doors at 19:00");
+    // Written back in the colleague's note: the line the note began with.
+    fireEvent.change(notes, { target: { value: "Doors at 18:00" } });
+    fireEvent.click(within(choice).getByRole("button", { name: "Keep theirs" }));
+    expect(within(choice).getByText("Mine").nextElementSibling?.textContent).toBe("Doors at 18:30\nDoors at 18:00");
+    fireEvent.click(within(choice).getByRole("button", { name: "Keep mine" }));
+    expect(notes.value).toBe("Doors at 18:30\nDoors at 18:00");
+  });
+
   it("refused twice running, with the board reading again behind it, waits for a choice each time and loses nothing either person wrote", async () => {
     const opened = booking({ notes: "Doors at 18:00" });
     const first = saved(opened, { notes: "Doors at 18:30" });

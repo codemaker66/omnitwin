@@ -680,10 +680,13 @@ export function noteTyped(state: NoteState, box: string): NoteState {
   return { ...state, box, versions: state.versions !== null && boxIsMine ? { ...state.versions, mine: box } : state.versions };
 }
 
-/** Mine, with every line written in the box since that is in none of Theirs,
- *  Mine or the note Mine began as: nothing written is lost. */
+/** Mine, with every line written in the box since that is in neither Theirs
+ *  nor Mine: nothing written is lost. Once one of the three is pressed, a
+ *  line of the note Mine began as is in the box only because Theirs has it
+ *  or the person wrote it there again, so it counts as written unless Theirs
+ *  or Mine has it. */
 function mineWithWhatWasWritten(versions: NoteVersions, box: string): string {
-  return combinedNote(versions.mine, box, `${versions.theirs}\n${versions.began}`);
+  return combinedNote(versions.mine, box, versions.theirs);
 }
 
 /** One of the three pressed. Both versions stay shown, whichever it is. */
