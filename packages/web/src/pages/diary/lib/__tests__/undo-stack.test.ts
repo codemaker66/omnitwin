@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { afterSavedInDrawer, popMove, pushMove, type UndoEntry } from "../undo-stack.js";
+import { afterSavedInDrawer, popMove, pushMove, withoutHeld, type MoveSnapshot, type UndoEntry } from "../undo-stack.js";
 
 function entry(id: string, atMs: number): UndoEntry {
   return {
@@ -63,5 +63,16 @@ describe("an Undo outdated by a save from the drawer", () => {
     expect(afterSavedInDrawer(stack, whereLeft)).toBe(stack);
     expect(afterSavedInDrawer(stack, { ...whereLeft, spaceId: "c" })).toEqual([entry("2", 2)]);
     expect(afterSavedInDrawer(stack, { ...whereLeft, id: "3", spaceId: "c" })).toBe(stack);
+  });
+});
+
+describe("what the board holds of its own writes", () => {
+  it("lets go only of what is held whose own read has landed, and keeps the same map when nothing goes", () => {
+    const moved: MoveSnapshot = { spaceId: "b", startsAt: "2026-09-18T18:00:00.000Z", endsAt: "2026-09-19T00:00:00.000Z" };
+    const movedAgain: MoveSnapshot = { ...moved, startsAt: "2026-09-18T18:15:00.000Z" };
+    const held = new Map([["1", moved], ["2", movedAgain]]);
+    expect(withoutHeld(held, new Set())).toBe(held);
+    expect(withoutHeld(held, new Set([{ ...moved }]))).toBe(held);
+    expect([...withoutHeld(held, new Set([moved])).keys()]).toEqual(["2"]);
   });
 });

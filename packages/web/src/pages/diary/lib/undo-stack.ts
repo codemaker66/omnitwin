@@ -41,6 +41,25 @@ export function rollbackOverride<T>(
   return next;
 }
 
+/**
+ * What the board holds of its own writes (a move's place, a booking saved
+ * from the drawer), less each one whose own read has since landed: that read
+ * set out after the write, so the board's data holds it now, or something
+ * newer. The same map when nothing goes, so the board does not draw again.
+ */
+export function withoutHeld<T extends object>(
+  held: ReadonlyMap<string, T>,
+  read: ReadonlySet<object>,
+): ReadonlyMap<string, T> {
+  let next: Map<string, T> | null = null;
+  for (const [bookingId, value] of held) {
+    if (!read.has(value)) continue;
+    next ??= new Map(held);
+    next.delete(bookingId);
+  }
+  return next ?? held;
+}
+
 export function pushMove(
   stack: readonly UndoEntry[],
   entry: UndoEntry,

@@ -35,10 +35,11 @@ import {
   popMove,
   pushMove,
   rollbackOverride,
+  withoutHeld,
   type MoveSnapshot,
   type UndoEntry,
 } from "./lib/undo-stack.js";
-import type { DrawerMode } from "./lib/drawer-form.js";
+import { entryAsItStands, type DrawerMode } from "./lib/drawer-form.js";
 import { markWelcomeSeen, shouldShowWelcome } from "./lib/welcome.js";
 import { holdScrollWhileLifted, keepTouchesHoldable, type ScrollHold } from "./lib/touch-scroll.js";
 import { useCalendar } from "./hooks/useCalendar.js";
@@ -192,7 +193,22 @@ export function DiaryBoardPage(): ReactElement {
   const narrow = useNarrowViewport();
 
   const [showExited, setShowExited] = useState(false);
+  // What this page wrote itself stands on the board over what it has read,
+  // until a read that set out after the write has landed: a move's place from
+  // the moment it is made, a booking saved from the drawer as the API gave it
+  // back. A read already on its way when the write landed would otherwise put
+  // the old place or words back, and the person's next change, said from it,
+  // would be refused as one made elsewhere (or said to be someone else's move).
   const [overrides, setOverrides] = useState<ReadonlyMap<string, MoveSnapshot>>(new Map());
+  const [savedCopies, setSavedCopies] = useState<ReadonlyMap<string, Booking>>(new Map());
+  // Those of them whose own read has since landed, or failed: each goes once
+  // the board shows a read that has landed.
+  const readSinceRef = useRef(new Set<object>());
+  const [readSinceCount, setReadSinceCount] = useState(0);
+  const readSince = useCallback((held: object) => {
+    readSinceRef.current.add(held);
+    setReadSinceCount((count) => count + 1);
+  }, []);
   const [pendingMoves, setPendingMoves] = useState(0);
   const [undoStack, setUndoStack] = useState<readonly UndoEntry[]>([]);
   // This board's moves still on their way, by booking. A move refused while
@@ -369,12 +385,20 @@ export function DiaryBoardPage(): ReactElement {
     };
   }, []);
 
-  // Server truth arrived — optimistic overrides have served their purpose.
-  // Keep the same empty Map when there is nothing to clear: a fresh one would
-  // rebuild `entries` (and re-render the board) a second time per refetch.
+  // The page's own writes whose own read has settled go once the board shows
+  // a read that has landed: not while one is on its way, nor after one failed,
+  // when what it shows may be from before them. A move still on its way, or
+  // one whose read has not settled, stays: a read that lands meanwhile may
+  // have set out before it was saved. The same Map when nothing goes: a fresh
+  // one would rebuild `entries` (and re-render the board) a second time.
   useEffect(() => {
-    setOverrides((previous) => (previous.size === 0 ? previous : new Map()));
-  }, [data]);
+    if (isRefreshing || refreshFailedAtMs !== null) return;
+    const read = readSinceRef.current;
+    if (read.size === 0) return;
+    readSinceRef.current = new Set();
+    setOverrides((previous) => withoutHeld(previous, read));
+    setSavedCopies((previous) => withoutHeld(previous, read));
+  }, [data, isRefreshing, readSinceCount, refreshFailedAtMs]);
 
   useEffect(() => {
     if (toast === null) return;
@@ -398,11 +422,13 @@ export function DiaryBoardPage(): ReactElement {
     const raw = data?.entries ?? [];
     const withOverrides = raw.map((entry) => {
       if (entry.entryType !== "booking") return entry;
+      const saved = savedCopies.get(entry.id);
+      const held = saved === undefined ? entry : entryAsItStands(entry, saved);
       const override = overrides.get(entry.id);
-      return override === undefined ? entry : { ...entry, ...override };
+      return override === undefined ? held : { ...held, ...override };
     });
     return filterBoardEntries(withOverrides, { showExited });
-  }, [data, overrides, showExited]);
+  }, [data, overrides, savedCopies, showExited]);
 
   const bookingById = useMemo(() => {
     const map = new Map<string, CalendarBookingEntry>();
@@ -576,7 +602,8 @@ export function DiaryBoardPage(): ReactElement {
           } else {
             setToast({ key: Date.now(), message: BOARD_COPY.undo.undone, showUndo: false });
           }
-          refetch();
+          // Read again; the move's place stands until this read is in.
+          void refetchAndWait().then(() => { readSince(patch); });
         })
         .catch((caught: unknown) => {
           // Compare-and-delete (review P1): only roll back the override THIS
@@ -601,18 +628,18 @@ export function DiaryBoardPage(): ReactElement {
           setPendingMoves((count) => count - 1);
         });
     },
-    [refetch],
+    [readSince, refetch, refetchAndWait],
   );
 
   const handleCommit = useCallback(
     (payload: CommitPayload) => {
       const entry = bookingById.get(payload.bookingId);
       if (entry === undefined) return;
-      const before: MoveSnapshot = {
-        spaceId: entry.spaceId,
-        startsAt: entry.startsAt,
-        endsAt: entry.endsAt,
-      };
+      // Judged on, and built from, where the board showed the booking when it
+      // was lifted: a colleague's move that reached the board during the drag
+      // is refused rather than written over, and the booking lands only where
+      // it was dropped.
+      const before: MoveSnapshot = payload.origin;
       const after: MoveSnapshot = {
         spaceId: payload.patch.spaceId ?? before.spaceId,
         startsAt: payload.patch.startsAt ?? before.startsAt,
@@ -927,15 +954,19 @@ export function DiaryBoardPage(): ReactElement {
       // A booking moved from the drawer outdates this board's Undo of its
       // earlier moves: Undo would meet the person's own change as one made
       // elsewhere.
-      if (saved !== undefined) setUndoStack((stack) => afterSavedInDrawer(stack, saved));
+      if (saved !== undefined) {
+        setUndoStack((stack) => afterSavedInDrawer(stack, saved));
+        setSavedCopies((previous) => new Map(previous).set(saved.id, saved));
+      }
       setDrawer(null);
       setToast({ key: Date.now(), message, showUndo: false });
-      refetch();
+      // Read again; the booking as saved stands until this read is in.
+      void refetchAndWait().then(() => { if (saved !== undefined) readSince(saved); });
       // A save is the moment an enquiry's standing can have moved (a
       // conversion, a lifecycle step), so the tray reloads here (T-619).
       setEnquiryRetry((value) => value + 1);
     },
-    [refetch],
+    [readSince, refetchAndWait],
   );
 
   const undo = useCallback(() => {

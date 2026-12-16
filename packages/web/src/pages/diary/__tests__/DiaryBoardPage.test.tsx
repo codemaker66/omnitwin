@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { MemoryRouter, useLocation } from "react-router-dom";
 import type { ReactElement } from "react";
 import { ApiError } from "../../../api/client.js";
-import type { CalendarBookingEntry, CalendarEntry, CalendarResponse } from "@omnitwin/types";
+import type { Booking, CalendarBookingEntry, CalendarEntry, CalendarResponse } from "@omnitwin/types";
 import { DiaryBoardPage } from "../DiaryBoardPage.js";
 import { useAuthStore } from "../../../stores/auth-store.js";
 import { welcomeStorageKey } from "../lib/welcome.js";
@@ -182,6 +182,19 @@ function titleOf(id: string): string {
   const found = fixture().entries.find((entry) => entry.id === id);
   if (found?.entryType !== "booking") throw new Error("fixture changed");
   return found.title;
+}
+
+/** The MacLeod hold as the API gives it back from a save from the drawer. */
+function macleodSavedAs(title: string): Booking {
+  const macleod = fixture().entries.find((entry) => entry.id === HOLD_ID);
+  if (macleod?.entryType !== "booking") throw new Error("fixture changed");
+  return {
+    id: HOLD_ID, venueId: VENUE, spaceId: macleod.spaceId, eventId: macleod.eventId, kind: macleod.kind, status: macleod.status,
+    state: macleod.state, title, eventType: macleod.eventType, startsAt: macleod.startsAt, endsAt: macleod.endsAt, rank: macleod.rank,
+    jointFlag: macleod.jointFlag, decisionAt: macleod.decisionAt, ownerUserId: macleod.ownerUserId, nextAction: macleod.nextAction,
+    nextActionDueAt: macleod.nextActionDueAt, seriesId: macleod.seriesId, notes: null, createdBy: null, enquiryId: null,
+    createdAt: "2026-09-01T09:00:00.000Z", updatedAt: "2026-09-16T08:00:00.000Z",
+  };
 }
 
 function setUser(role: string): void {
@@ -387,6 +400,104 @@ describe("DiaryBoardPage", () => {
     expect(await screen.findByText("That move could not be saved — the board has been restored.")).toBeTruthy();
     expect(screen.queryByText(/has been moved since you last saw it/u)).toBeNull();
     await act(async () => { resolveFirst?.(); await first; });
+  });
+
+  it("judges a move on where the board showed the booking when it was lifted, and lands it only where it was dropped", async () => {
+    updateBookingAsSeenMock.mockReset().mockResolvedValue({});
+    renderPage();
+    fireEvent.click(screen.getByRole("button", { name: "Timeline" }));
+    const block = await screen.findByRole("button", { name: new RegExp(`${titleOf(HOLD_ID)} — Provisional`, "u") });
+    fireEvent.keyDown(block, { key: " " }); // lifted in the Grand Hall at 18:00
+    fireEvent.keyDown(block, { key: "ArrowRight" }); // a quarter of an hour on
+    // A colleague's move reaches the board during the drag: the Saloon, an hour on.
+    const base = fixture();
+    getCalendarMock.mockResolvedValue({ ...base, entries: base.entries.map((entry) => (entry.entryType === "booking" && entry.id === HOLD_ID
+      ? { ...entry, spaceId: SALOON, startsAt: "2026-09-18T19:00:00.000Z", endsAt: "2026-09-19T00:00:00.000Z" } : entry)) });
+    await act(async () => { await liveState.onChange?.("changed"); });
+    const moved = await screen.findByRole("button", { name: new RegExp(`${titleOf(HOLD_ID)} — Provisional, .*Saloon`, "u") });
+    fireEvent.keyDown(moved, { key: " " }); // dropped where the ghost stands: the Grand Hall, 18:15
+    // Refused by the API as moved since, rather than written over the
+    // colleague's move into a room the person never dropped it in.
+    expect(updateBookingAsSeenMock).toHaveBeenCalledWith(HOLD_ID, {
+      spaceId: GRAND_HALL, startsAt: "2026-09-18T18:15:00.000Z", endsAt: "2026-09-18T23:15:00.000Z",
+      seen: { spaceId: GRAND_HALL, startsAt: "2026-09-18T18:00:00.000Z", endsAt: "2026-09-18T23:00:00.000Z" },
+    });
+  });
+
+  it("holds the board's own move over a read that set out before it was saved, so the next move says where this one left it", async () => {
+    let resolveMove: (() => void) | undefined;
+    const firstMove = new Promise<void>((resolve) => { resolveMove = resolve; });
+    updateBookingAsSeenMock.mockReset().mockReturnValueOnce(firstMove).mockResolvedValue({});
+    renderPage();
+    fireEvent.click(screen.getByRole("button", { name: "Timeline" }));
+    const block = await screen.findByRole("button", { name: new RegExp(`${titleOf(HOLD_ID)} — Provisional`, "u") });
+    fireEvent.keyDown(block, { key: " " });
+    fireEvent.keyDown(block, { key: "ArrowRight" });
+    fireEvent.keyDown(block, { key: " " }); // to 18:15, on its way
+    // A read lands while the move is on its way, from before it was saved.
+    await act(async () => { await liveState.onChange?.("changed"); });
+    // The move is saved; the board reads again, and that read is slow.
+    getCalendarMock.mockImplementation(() => new Promise<CalendarResponse>(() => undefined));
+    await act(async () => { resolveMove?.(); await firstMove; });
+
+    const again = await screen.findByRole("button", { name: new RegExp(`${titleOf(HOLD_ID)} — Provisional`, "u") });
+    fireEvent.keyDown(again, { key: " " });
+    fireEvent.keyDown(again, { key: "ArrowRight" });
+    fireEvent.keyDown(again, { key: " " });
+    // Said from where the person's own move left it, so it is never refused
+    // as someone else's move.
+    expect(updateBookingAsSeenMock).toHaveBeenCalledTimes(2);
+    expect(updateBookingAsSeenMock.mock.calls[1]).toEqual([HOLD_ID, {
+      spaceId: GRAND_HALL, startsAt: "2026-09-18T18:30:00.000Z", endsAt: "2026-09-18T23:30:00.000Z",
+      seen: { spaceId: GRAND_HALL, startsAt: "2026-09-18T18:15:00.000Z", endsAt: "2026-09-18T23:15:00.000Z" },
+    }]);
+  });
+
+  it("holds a booking saved from the drawer until the board has read it again, so reopened at once it says what was saved", async () => {
+    updateBookingAsSeenMock.mockReset()
+      .mockResolvedValueOnce(macleodSavedAs("MacLeod ceilidh"))
+      .mockResolvedValueOnce(macleodSavedAs("MacLeod ceilidh and supper"));
+    renderPage();
+    fireEvent.keyDown(await screen.findByRole("button", { name: /^MacLeod wedding — Provisional/u }), { key: "Enter" });
+    // The board's reads after each save are slow to land.
+    const reads: ((response: CalendarResponse) => void)[] = [];
+    getCalendarMock.mockImplementation(() => new Promise<CalendarResponse>((resolve) => { reads.push(resolve); }));
+    fireEvent.change(await screen.findByDisplayValue("MacLeod wedding"), { target: { value: "MacLeod ceilidh" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    expect(await screen.findByText("Saved MacLeod ceilidh.")).toBeDefined();
+
+    // Reopened before that read is in: the booking as saved, and a change to
+    // it says so.
+    fireEvent.keyDown(await screen.findByRole("button", { name: /^MacLeod ceilidh — Provisional/u }), { key: "Enter" });
+    fireEvent.change(await screen.findByDisplayValue("MacLeod ceilidh"), { target: { value: "MacLeod ceilidh and supper" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    expect(await screen.findByText("Saved MacLeod ceilidh and supper.")).toBeDefined();
+    expect(updateBookingAsSeenMock.mock.calls[1]).toEqual([HOLD_ID, { title: "MacLeod ceilidh and supper", seen: { title: "MacLeod ceilidh" } }]);
+
+    // Once a read set out after the saves is in, the board shows what it read:
+    // here a colleague's newer title.
+    const read = fixture();
+    await act(async () => {
+      for (const answer of reads) {
+        answer({ ...read, entries: read.entries.map((entry) => (entry.entryType === "booking" && entry.id === HOLD_ID
+          ? { ...entry, title: "MacLeod reception" } : entry)) });
+      }
+      await Promise.resolve();
+    });
+    expect(await screen.findByRole("button", { name: /^MacLeod reception — Provisional/u })).toBeDefined();
+  });
+
+  it("keeps a booking saved from the drawer on the board when the read after the save fails", async () => {
+    updateBookingAsSeenMock.mockReset().mockResolvedValueOnce(macleodSavedAs("MacLeod ceilidh"));
+    renderPage();
+    fireEvent.keyDown(await screen.findByRole("button", { name: /^MacLeod wedding — Provisional/u }), { key: "Enter" });
+    getCalendarMock.mockRejectedValue(new ApiError(500, "Internal error", "INTERNAL_ERROR"));
+    fireEvent.change(await screen.findByDisplayValue("MacLeod wedding"), { target: { value: "MacLeod ceilidh" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    // The board keeps what it last read, and over it the booking as saved.
+    expect(await screen.findByText(/^Couldn't refresh at/u)).toBeDefined();
+    expect(screen.getByRole("button", { name: /^MacLeod ceilidh — Provisional/u })).toBeDefined();
+    expect(screen.queryByRole("button", { name: /^MacLeod wedding — Provisional/u })).toBeNull();
   });
 
   it("distinguishes pending and failed enquiry loads from an empty result and retries", async () => {
