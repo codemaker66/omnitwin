@@ -121,6 +121,20 @@ describe("useHallkeeperContext", () => {
     expect(resolveEventLinkedLayouts).toHaveBeenCalledWith(expect.objectContaining({ eventId: EVENT_ID, venueSlug: "test-venue", spaceSlug: null }));
   });
 
+  it("gives a client reading their own layout's sheet the layout alone, asking nothing of an event they are not shown", async () => {
+    // The planner carries ?eventId= into the sheet; the event's schedule,
+    // board and links are the venue's internal record, refused to a client.
+    useAuthStore.getState().setUser({ id: "client", email: "", name: "Client", role: "client", platformRole: "none", venueId: null });
+    const { result } = renderHook(() => useHallkeeperContext(CONFIG_A, EVENT_ID));
+    await waitFor(() => { expect(result.current.status).toBe("ready"); });
+    expect(result.current.error).toBeNull();
+    expect(result.current.context?.room).toEqual({ id: NORTH_ID, name: "North Gallery", slug: "north-gallery" });
+    expect(result.current.context?.graph).toBeNull();
+    expect(getEventPhaseGraph).not.toHaveBeenCalled();
+    expect(getEventDayOpsBoard).not.toHaveBeenCalled();
+    expect(resolveEventLinkedLayouts).not.toHaveBeenCalled();
+  });
+
   it("rejects an arbitrary same-venue event when neither graph references nor handoff link the configuration", async () => {
     vi.mocked(resolveEventLinkedLayouts).mockResolvedValue({ eventName: "Gallery event", roomName: null, unavailableCount: 0, layouts: [] });
     const { result } = renderHook(() => useHallkeeperContext(CONFIG_A, EVENT_ID));

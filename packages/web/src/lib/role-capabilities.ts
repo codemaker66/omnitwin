@@ -136,6 +136,16 @@ export const VENUE_DAY_ROLES = ["admin", "manager", "staff", "hallkeeper"] as co
 /** Room plans, walkthrough, hallkeeper sheets, ops handoff. */
 export const VENUE_ROOM_ROLES = ["admin", "manager", "staff", "hallkeeper", "planner"] as const;
 
+/**
+ * Who may open a layout's setup sheet (`/hallkeeper/:configId`). The API
+ * serves it to the venue's floor and to the layout's owner (routes/
+ * hallkeeper-sheet.ts, canAccessResource), and the page reads the checks
+ * without ticking for the client's side (release audit tenancy-f-2). So the
+ * route admits the room roles and the client, whose own layout it may be; the
+ * API still decides each sheet.
+ */
+export const SETUP_SHEET_ROLES = [...VENUE_ROOM_ROLES, "client"] as const;
+
 /** Who may open the planner corridor. */
 export const PLANNER_ROLES = ["admin", "manager", "staff", "planner"] as const;
 
