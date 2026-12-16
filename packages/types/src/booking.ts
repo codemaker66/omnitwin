@@ -325,138 +325,6 @@ export const BookingSchema = z.object({
 export type Booking = z.infer<typeof BookingSchema>;
 
 // ---------------------------------------------------------------------------
-// What a person saw (the owner's decision of 5 December 2026: "Show both
-// notes, let them choose").
-//
-// A Diary write that rests on something on the person's screen says what it
-// was, field by field, for exactly the fields it changes, and may also say
-// the standing, room, event and hours it assumed; a step that ends or
-// changes a booking's standing says those it was pressed on. The API judges
-// it under the booking's row lock: a field stored as neither what the person
-// saw nor what they are setting has been changed by someone else since, and
-// the whole write is refused with the booking as it stands. Two people
-// changing two different fields both still save.
-// Optional throughout: a page from before this says nothing of what it saw
-// and is judged as before.
-// ---------------------------------------------------------------------------
-
-export const BOOKING_SEEN_FIELDS = [
-  "state",
-  "spaceId",
-  "eventId",
-  "title",
-  "eventType",
-  "startsAt",
-  "endsAt",
-  "rank",
-  "jointFlag",
-  "decisionAt",
-  "ownerUserId",
-  "nextAction",
-  "nextActionDueAt",
-  "seriesId",
-  "notes",
-] as const;
-export const BookingSeenFieldSchema = z.enum(BOOKING_SEEN_FIELDS);
-export type BookingSeenField = z.infer<typeof BookingSeenFieldSchema>;
-
-/** Each field as the booking reads (BookingSchema), so a value the person was
- *  shown is never refused for its form: a stored title may be "". */
-export const BookingSeenSchema = z.object({
-  state: BookingStateSchema.optional(),
-  spaceId: z.uuid().optional(),
-  eventId: z.uuid().nullable().optional(),
-  title: z.string().max(200).optional(),
-  eventType: z.string().max(80).nullable().optional(),
-  startsAt: IsoInstantSchema.optional(),
-  endsAt: IsoInstantSchema.optional(),
-  rank: z.number().int().min(1).nullable().optional(),
-  jointFlag: z.boolean().optional(),
-  decisionAt: IsoInstantSchema.nullable().optional(),
-  ownerUserId: z.uuid().nullable().optional(),
-  nextAction: z.string().max(500).nullable().optional(),
-  nextActionDueAt: IsoInstantSchema.nullable().optional(),
-  seriesId: z.uuid().nullable().optional(),
-  notes: z.string().max(2000).nullable().optional(),
-}).strict();
-export type BookingSeen = z.infer<typeof BookingSeenSchema>;
-
-/** What a step that ends or changes a booking's standing was pressed on: its
- *  standing, its room and event, and its hours. A change may name any of them
- *  beside the fields it changes, as what it assumed (a decision date set on a
- *  hold that stood where it was shown). */
-export const BOOKING_STANDING_SEEN_FIELDS = ["state", "spaceId", "eventId", "startsAt", "endsAt"] as const satisfies readonly BookingSeenField[];
-
-const INSTANT_SEEN_FIELDS: ReadonlySet<BookingSeenField> = new Set<BookingSeenField>([
-  "startsAt",
-  "endsAt",
-  "decisionAt",
-  "nextActionDueAt",
-]);
-
-/** One field's value, as the booking reads it or a write sets it. */
-export type BookingSeenValue = string | number | boolean | null | undefined;
-
-/** One field's two values, the same when they say the same: instants by the
- *  moment they name, everything else exactly. */
-function sameSeenValue(field: BookingSeenField, left: BookingSeenValue, right: BookingSeenValue): boolean {
-  if (left === null || right === null || left === undefined || right === undefined) return left === right;
-  if (INSTANT_SEEN_FIELDS.has(field) && typeof left === "string" && typeof right === "string") {
-    return Date.parse(left) === Date.parse(right);
-  }
-  return left === right;
-}
-
-/** The fields named in `seen` whose value in `stored` is neither what the
- *  person saw nor what `setting` gives them: someone else has changed them
- *  since. Empty when the write may go ahead. The API applies it under the
- *  booking's row lock; a page applies it to a booking it reads afterwards. */
-export function bookingFieldsChangedSinceSeen(
-  stored: Pick<Booking, BookingSeenField>,
-  seen: BookingSeen,
-  setting: Readonly<Partial<Record<BookingSeenField, BookingSeenValue>>>,
-): BookingSeenField[] {
-  return BOOKING_SEEN_FIELDS.filter((field) => {
-    const saw = seen[field];
-    if (saw === undefined) return false;
-    const now = stored[field];
-    if (sameSeenValue(field, now, saw)) return false;
-    const set = setting[field];
-    return set === undefined || !sameSeenValue(field, now, set);
-  });
-}
-
-/** The fields an object names with a value: what a write changes, or says it saw. */
-function namedFields(value: Readonly<Record<string, unknown>>): string[] {
-  return Object.entries(value).filter(([, field]) => field !== undefined).map(([key]) => key).sort();
-}
-
-function sameFieldNames(left: readonly string[], right: readonly string[]): boolean {
-  return left.length === right.length && left.every((field, index) => field === right[index]);
-}
-
-/** What a change says it saw, less the standing fields it names only as what
- *  it assumed (named, but not changed): what is left must be exactly the
- *  fields it changes. */
-function seenOfChangedFields(
-  seen: Readonly<Record<string, unknown>>,
-  changes: Readonly<Record<string, unknown>>,
-): Readonly<Record<string, unknown>> {
-  const changed = namedFields(changes);
-  const standing: readonly string[] = BOOKING_STANDING_SEEN_FIELDS;
-  return Object.fromEntries(Object.entries(seen).filter(([field]) => changed.includes(field) || !standing.includes(field)));
-}
-
-/** The refusal's code, and what it carries: which fields, and the booking as
- *  it stands, so the person is shown what was saved. */
-export const BOOKING_CHANGED_SINCE_SEEN = "BOOKING_CHANGED_SINCE_SEEN";
-export const BookingChangedSinceSeenSchema = z.object({
-  fields: z.array(BookingSeenFieldSchema),
-  booking: BookingSchema,
-});
-export type BookingChangedSinceSeen = z.infer<typeof BookingChangedSinceSeenSchema>;
-
-// ---------------------------------------------------------------------------
 // Create / update / transition inputs.
 //
 // Hold hygiene (Canon §3, the wedge; §17 universal law): a hold cannot exist
@@ -553,11 +421,6 @@ export const UpdateBookingSchema = z
     nextActionDueAt: IsoInstantSchema.optional(),
     seriesId: z.uuid().nullable().optional(),
     notes: z.string().max(2000).nullable().optional(),
-    /** What the person saw of exactly the fields this changes, and of any part
-     *  of the booking's standing, room, event and hours the change assumed
-     *  (BOOKING_STANDING_SEEN_FIELDS). An API from before it refuses the key
-     *  (this schema is strict), and the page sends the change again without it. */
-    seen: BookingSeenSchema.optional(),
   })
   .strict()
   .superRefine((value, ctx) => {
@@ -570,16 +433,6 @@ export const UpdateBookingSchema = z
         code: "custom",
         path: ["endsAt"],
         message: "endsAt must be after startsAt — a booking occupies a real interval.",
-      });
-    }
-    const { seen: said, ...changes } = value;
-    // The standing it only assumed is judged like the rest, and set aside here.
-    const seen = said === undefined ? undefined : seenOfChangedFields(said, changes);
-    if (seen !== undefined && !sameFieldNames(namedFields(seen), namedFields(changes))) {
-      ctx.addIssue({
-        code: "custom",
-        path: ["seen"],
-        message: "Say what was seen of exactly the fields this changes, and of no others but its standing.",
       });
     }
   });
@@ -607,20 +460,12 @@ export const TransitionBookingSchema = z.object({
   /** Why it was lost (migration 0100). Optional: a lost step that names no
    *  reason still records the loss. */
   lostReason: BookingLostReasonSchema.optional(),
-  /** The standing, room, event and hours the step was pressed on, and what the
-   *  person saw of each hold detail it gives. An API from before it drops the
-   *  key (this schema is not strict) and judges the step as before. */
-  seen: BookingSeenSchema.optional(),
 }).refine((input) => input.hold === undefined || input.toState === "hold", {
   message: "Only a booking made provisional takes a hold's details.",
   path: ["hold"],
 }).refine((input) => input.lostReason === undefined || input.toState === "lost", {
   message: "Only a booking marked lost takes a lost reason.",
   path: ["lostReason"],
-}).refine((input) => input.seen === undefined
-  || sameFieldNames(namedFields(input.seen), [...BOOKING_STANDING_SEEN_FIELDS, ...namedFields(input.hold ?? {})].sort()), {
-  message: "Say the standing, room, event and hours seen, and what was seen of each hold detail given.",
-  path: ["seen"],
 });
 export type TransitionBookingInput = z.infer<typeof TransitionBookingSchema>;
 
