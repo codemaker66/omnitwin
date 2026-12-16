@@ -3,14 +3,18 @@
 //   node .checks-lab/run.mjs <part>
 // plan.json: { "parts": { "<n>": { "steps": [ ... ], "faults": { "against": "<list file>", "names": [ ... ] } } } }
 //   a step is { "name", "dir", "run" } (a command line) or { "name", "tests": "<list file>", "workers": <n> }
-//   (a Vitest run of the files named there, relative to packages/web, with a JSON report).
+//   (a Vitest run of the files named there, relative to packages/web, with a JSON report). With "old": { "commit",
+//   "paths" } those files are first taken as that public commit has them, and put back afterwards; with "expect":
+//   "fail" the step is right only when it fails (a new test on the code before its change). With "times": <n> the files
+//   are run that many times over, with "busy": <n> processes spinning beside them, so that a case that is only usually
+//   right shows itself on a slow machine; one line says how many of the runs had a failure.
 // faults.json: { "<name>": { "file": "<path from the root>", "from": "<exact text, found once>", "to": "<text>" } }
 // Writes to $LAB_OUT: results-<part>.txt (one line per step and per fault), a log for each, and the JSON reports.
 // A fault's line reads "<name> killed <failed> of <ran>: <first cases>", "<name> killed by the time limit (<n> s)",
 // "<name> SURVIVED <ran>" or "<name> unclear <why>", after a control line for the same files with nothing planted.
 // A fault can make the page work without end, which no test's own time limit can interrupt: the run is then stopped
 // from outside after TIME_LIMIT_S, many times what the same files need with nothing planted.
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { appendFileSync, closeSync, existsSync, openSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 
@@ -57,23 +61,43 @@ function vitest(files, name, workers, limit = 0) {
 
 const git = (...args) => spawnSync("git", args, { cwd: ROOT, encoding: "utf8" });
 const changed = () => git("status", "--porcelain", "--", "packages").stdout.trim();
-const putBack = () => { git("checkout", "--quiet", "--", "packages"); };
+const putBack = () => { git("reset", "--quiet", "HEAD", "--", "packages"); git("checkout", "--quiet", "--", "packages"); };
 
 say(`commit ${git("rev-parse", "HEAD").stdout.trim()} on ${process.env.RUNNER_OS ?? "?"} ${process.env.RUNNER_ARCH ?? "?"}, Node ${process.version}`);
 let worst = 0;
 for (const step of mine.steps ?? []) {
+  if (step.old !== undefined) {
+    // One public commit, or several, each with the files taken from it.
+    const got = [step.old].flat().every(({ commit, paths }) => git("fetch", "--quiet", "--depth=1", "origin", commit).status === 0 && git("checkout", "--quiet", "FETCH_HEAD", "--", ...paths).status === 0);
+    if (!got) { say(`${step.name} unclear the old files could not be taken`); worst = 1; putBack(); continue; }
+  }
+  const right = (status) => (step.expect === "fail" ? status !== 0 : status === 0);
   const began = Date.now();
   const took = () => `${String(Math.round((Date.now() - began) / 1000))} s`;
-  if (step.tests !== undefined) {
+  if (step.times !== undefined) {
+    const files = listed(step.tests);
+    const hogs = Array.from({ length: step.busy ?? 0 }, () => spawn(process.execPath, ["-e", "for (;;);"], { stdio: "ignore" }));
+    const bad = [];
+    let cases = 0;
+    for (let n = 1; n <= step.times; n += 1) {
+      const r = vitest(files, `${step.name}-${String(n)}`, step.workers ?? 4);
+      cases = Math.max(cases, r.ran);
+      if (r.status !== 0 || r.files !== files.length) bad.push(`run ${String(n)}: ${String(r.failed)} failed ${r.first}`);
+    }
+    for (const hog of hogs) hog.kill("SIGKILL");
+    say(`${step.name} ${String(step.times)} runs of ${String(files.length)} files, ${String(cases)} cases, beside ${String(hogs.length)} busy processes: ${String(bad.length)} with a failure (${took()}) ${bad.slice(0, 6).join(" | ")}`);
+    if (bad.length > 0) worst = 1;
+  } else if (step.tests !== undefined) {
     const files = listed(step.tests);
     const r = vitest(files, step.name, step.workers ?? 4);
     say(`${step.name} exit=${String(r.status)}: ${String(r.files)} files of ${String(files.length)} asked, ${String(r.ran)} cases: ${String(r.ran - r.failed - r.other)} passed, ${String(r.failed)} failed, ${String(r.other)} other (${took()})${r.first === "" ? "" : ` ${r.first}`}`);
-    if (r.status !== 0 || r.files !== files.length) worst = 1;
+    if (!right(r.status) || r.files !== files.length) worst = 1;
   } else {
     const status = run("bash", ["-c", step.run], resolve(ROOT, step.dir ?? "."), `${step.name}.log`);
     say(`${step.name} exit=${String(status)} (${took()})`);
-    if (status !== 0) worst = 1;
+    if (!right(status)) worst = 1;
   }
+  if (step.old !== undefined) putBack();
 }
 
 if (mine.faults !== undefined) {

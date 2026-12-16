@@ -279,6 +279,14 @@ interface EditorState {
    */
   readonly failedRead: { readonly configId: string; readonly signedIn: boolean } | null;
   /**
+   * The open layout's own reload that failed, and whether it was made as
+   * someone signed in. Apart from `failedRead`, which names only the newest
+   * read to fail: another plan's read failing since must not make this layout
+   * pass for read. It stands until this layout is read again, or another
+   * takes its place.
+   */
+  readonly failedReload: { readonly configId: string; readonly signedIn: boolean } | null;
+  /**
    * Save-path error. Separated from `error` (which is load-path) because a
    * failed save must NOT swap the editor out to an error screen — that
    * unmounts the Canvas, loses the WebGL context, and drops whatever the
@@ -918,6 +926,7 @@ const INITIAL_STATE: EditorState = {
   isLoading: false,
   error: null,
   failedRead: null,
+  failedReload: null,
   saveError: null,
   saveErrorCode: null,
   noteClearsRefused: [],
@@ -1251,7 +1260,8 @@ export const useEditorStore = create<EditorStore>()(withSaveFacts((set, get) => 
     const request = ++configurationLoadRequest;
     // Taken by every load, so a handoff never outlives the load it was for.
     const handedOff = publicConfigurationHandoff.take(configId);
-    set({ isLoading: true, error: null, failedRead: null });
+    // The open layout's failed reload stands through another plan's read: only its own read begins it afresh.
+    set({ isLoading: true, error: null, failedRead: null, ...(get().configId === configId ? { failedReload: null } : {}) });
     // Another layout is opening in this page (QoL D-X3): the open one's
     // unsaved work goes first, beside the read, for up to 2 s. Its autosave
     // would otherwise wake to find this layout loaded and clean.
@@ -1389,6 +1399,7 @@ export const useEditorStore = create<EditorStore>()(withSaveFacts((set, get) => 
         reviewStatus: config.reviewStatus ?? null,
         reviewLockRefused: false,
         // QoL D-01: restored work is one undo step back to the server's copy.
+        failedReload: null,
         history: restoredDraft === null ? emptyHistory<EditorObject>() : restoreStep(restoreBase, restoredDraft.objects),
         restoredFromDevice: restoredDraft === null ? null : {
           changes: changedBetween(restoreBase, restoredDraft.objects).size,
@@ -1430,7 +1441,8 @@ export const useEditorStore = create<EditorStore>()(withSaveFacts((set, get) => 
     } catch (err) {
       if (request !== configurationLoadRequest) return;
       const message = err instanceof Error ? err.message : "Failed to load configuration";
-      set({ isLoading: false, error: message, failedRead: { configId, signedIn: isAuthenticated === true } });
+      const failed = { configId, signedIn: isAuthenticated === true };
+      set({ isLoading: false, error: message, failedRead: failed, ...(get().configId === configId ? { failedReload: failed } : {}) });
     }
   },
 
@@ -1478,6 +1490,8 @@ export const useEditorStore = create<EditorStore>()(withSaveFacts((set, get) => 
       healedCopies.clear();
       conflictServerCopy = null;
       set({
+        // A new plan takes the place of whatever was open, a layout whose reload failed included.
+        failedReload: null,
         configId: config.id,
         configName: config.name,
         isTemplate: config.isTemplate === true,

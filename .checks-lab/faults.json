@@ -121,8 +121,8 @@
  },
  "any-failure-shown": {
   "file": "packages/web/src/pages/EditorPage.tsx",
-  "from": "  const failedHere = failedRead !== null && failedRead.configId === urlConfigId ? failedRead : null;",
-  "to": "  const failedHere = failedRead;"
+  "from": "  const failedHere = failedRead !== null && failedRead.configId === urlConfigId ? failedRead",
+  "to": "  const failedHere = failedRead !== null ? failedRead"
  },
  "failure-shown-while-loading": {
   "file": "packages/web/src/pages/EditorPage.tsx",
@@ -206,8 +206,8 @@
  },
  "screen-without-the-curtain-lift": {
   "file": "packages/web/src/pages/EditorPage.tsx",
-  "from": "    <div className=\"vv-route-state\">\n      <ArrivalCurtainLift />\n      <section className=\"vv-state-panel\" role=\"alert\">",
-  "to": "    <div className=\"vv-route-state\">\n      <section className=\"vv-state-panel\" role=\"alert\">"
+  "from": "    <div className=\"vv-route-state\">\n      <ArrivalCurtainLift />\n      <section ref={panel} className=\"vv-state-panel\" role=\"alert\">",
+  "to": "    <div className=\"vv-route-state\">\n      <section ref={panel} className=\"vv-state-panel\" role=\"alert\">"
  },
  "failure-does-not-dismiss-the-curtain": {
   "file": "packages/web/src/pages/EditorPage.tsx",
@@ -266,23 +266,23 @@
  },
  "failure-not-recorded": {
   "file": "packages/web/src/stores/editor-store.ts",
-  "from": "      set({ isLoading: false, error: message, failedRead: { configId, signedIn: isAuthenticated === true } });",
+  "from": "      set({ isLoading: false, error: message, failedRead: failed, ...(get().configId === configId ? { failedReload: failed } : {}) });",
   "to": "      set({ isLoading: false, error: message, failedRead: null });"
  },
  "failure-recorded-as-signed-in": {
   "file": "packages/web/src/stores/editor-store.ts",
-  "from": "      set({ isLoading: false, error: message, failedRead: { configId, signedIn: isAuthenticated === true } });",
-  "to": "      set({ isLoading: false, error: message, failedRead: { configId, signedIn: true } });"
+  "from": "      const failed = { configId, signedIn: isAuthenticated === true };",
+  "to": "      const failed = { configId, signedIn: true };"
  },
  "failure-kept-into-the-next-read": {
   "file": "packages/web/src/stores/editor-store.ts",
-  "from": "    const handedOff = publicConfigurationHandoff.take(configId);\n    set({ isLoading: true, error: null, failedRead: null });\n    // Another layout is opening in this page (QoL D-X3): the open one's",
-  "to": "    const handedOff = publicConfigurationHandoff.take(configId);\n    set({ isLoading: true, error: null });\n    // Another layout is opening in this page (QoL D-X3): the open one's"
+  "from": "    set({ isLoading: true, error: null, failedRead: null, ...(get().configId === configId ? { failedReload: null } : {}) });",
+  "to": "    set({ isLoading: true, error: null, ...(get().configId === configId ? { failedReload: null } : {}) });"
  },
  "failure-kept-into-a-new-plan": {
   "file": "packages/web/src/stores/editor-store.ts",
-  "from": "    const request = ++configurationLoadRequest;\n    set({ isLoading: true, error: null, failedRead: null });\n    try {",
-  "to": "    const request = ++configurationLoadRequest;\n    set({ isLoading: true, error: null });\n    try {"
+  "from": "    set({ isLoading: true, error: null, failedRead: null });",
+  "to": "    set({ isLoading: true, error: null });"
  },
  "no-syncing-guard": {
   "file": "packages/web/src/components/editor/EditorBridge.tsx",
@@ -293,5 +293,40 @@
   "file": "packages/web/src/components/editor/EditorBridge.tsx",
   "from": "      if (syncing.current || configId === null) return;\n      syncing.current = true;\n\n      const editorState = useEditorStore.getState();\n      const liveOverlay = useLayoutLiveStore.getState().overlay;\n      const existingById = new Map(editorState.objects.map((o) => [o.id, o]));\n      const newEditorObjects = liveOverlay.size === 0\n        ? state.placedItems.map((item) => placedItemToEditor(item, existingById.get(item.id)))\n        : decomposeSceneItems(state.placedItems, editorState.objects, liveOverlay);\n      const shown = composeWithOverlay(editorState.objects, liveOverlay);\n\n      // Only update if actually different\n      if (!itemsMatch(state.placedItems, shown)) {",
   "to": "      if (configId === null) return;\n      syncing.current = true;\n\n      const editorState = useEditorStore.getState();\n      const liveOverlay = useLayoutLiveStore.getState().overlay;\n      const existingById = new Map(editorState.objects.map((o) => [o.id, o]));\n      const newEditorObjects = liveOverlay.size === 0\n        ? state.placedItems.map((item) => placedItemToEditor(item, existingById.get(item.id)))\n        : decomposeSceneItems(state.placedItems, editorState.objects, liveOverlay);\n      const shown = composeWithOverlay(editorState.objects, liveOverlay);\n\n      // Only update if actually different\n      if (state.placedItems.length >= 0) {"
+ },
+ "open-layouts-failed-reload-never-kept": {
+  "file": "packages/web/src/stores/editor-store.ts",
+  "from": "failedRead: failed, ...(get().configId === configId ? { failedReload: failed } : {}) });",
+  "to": "failedRead: failed });"
+ },
+ "another-plans-read-clears-the-failed-reload": {
+  "file": "packages/web/src/stores/editor-store.ts",
+  "from": "failedRead: null, ...(get().configId === configId ? { failedReload: null } : {}) });",
+  "to": "failedRead: null, failedReload: null });"
+ },
+ "page-does-not-look-at-the-failed-reload": {
+  "file": "packages/web/src/pages/EditorPage.tsx",
+  "from": "    : failedReload !== null && failedReload.configId === urlConfigId && urlConfigId === storeConfigId ? failedReload\n      : null;",
+  "to": "    : null;"
+ },
+ "failed-reload-shown-at-another-plans-address": {
+  "file": "packages/web/src/pages/EditorPage.tsx",
+  "from": "failedReload !== null && failedReload.configId === urlConfigId && urlConfigId === storeConfigId ? failedReload",
+  "to": "failedReload !== null && urlConfigId !== undefined ? failedReload"
+ },
+ "failed-reload-outlives-the-read-that-opened-it": {
+  "file": "packages/web/src/stores/editor-store.ts",
+  "from": "        failedReload: null,\n        history: restoredDraft === null",
+  "to": "        history: restoredDraft === null"
+ },
+ "keyboard-not-remembered-as-the-screen-goes": {
+  "file": "packages/web/src/pages/EditorPage.tsx",
+  "from": "    if (panel.current?.contains(document.activeElement) === true) triedAgain.current = planId;\n",
+  "to": ""
+ },
+ "keyboard-taken-whenever-the-screen-comes-back": {
+  "file": "packages/web/src/pages/EditorPage.tsx",
+  "from": "    if (panel.current?.contains(document.activeElement) === true) triedAgain.current = planId;\n",
+  "to": "    triedAgain.current = planId;\n"
  }
 }

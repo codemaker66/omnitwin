@@ -1,0 +1,2 @@
+src/__tests__/EditorPage.load-failure.test.tsx
+src/__tests__/EditorPage.sign-in-claim.test.tsx

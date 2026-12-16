@@ -3,6 +3,19 @@
   "1": {
    "steps": [
     {
+     "name": "red-review",
+     "tests": "red.txt",
+     "workers": 4,
+     "old": {
+      "commit": "d37f979ae507a6027c110b2a27b62426dfcc87ad",
+      "paths": [
+       "packages/web/src/pages/EditorPage.tsx",
+       "packages/web/src/stores/editor-store.ts"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
      "name": "near",
      "tests": "near.txt",
      "workers": 4
@@ -10,7 +23,7 @@
     {
      "name": "eslint",
      "dir": "packages/web",
-     "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/pages/EditorPage.tsx src/stores/editor-store.ts src/__tests__/EditorPage.load-failure.test.tsx src/__tests__/EditorPage.load-failure-bridge.test.tsx src/__tests__/EditorPage.arrival-curtain.test.tsx src/__tests__/EditorPage.startup-requests.test.tsx src/__tests__/EditorPage.sign-in-claim.test.tsx src/__tests__/editor-store.test.ts"
+     "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/pages/EditorPage.tsx src/stores/editor-store.ts src/__tests__/EditorPage.load-failure.test.tsx src/__tests__/EditorPage.load-failure-bridge.test.tsx src/__tests__/EditorPage.arrival-curtain.test.tsx src/__tests__/EditorPage.startup-requests.test.tsx src/__tests__/EditorPage.sign-in-claim.test.tsx src/__tests__/editor-store.test.ts src/__tests__/editor-bridge.test.ts"
     },
     {
      "name": "web-typecheck",
@@ -121,7 +134,14 @@
      "failure-kept-into-the-next-read",
      "failure-kept-into-a-new-plan",
      "no-syncing-guard",
-     "echoes-every-copy"
+     "echoes-every-copy",
+     "open-layouts-failed-reload-never-kept",
+     "another-plans-read-clears-the-failed-reload",
+     "page-does-not-look-at-the-failed-reload",
+     "failed-reload-shown-at-another-plans-address",
+     "failed-reload-outlives-the-read-that-opened-it",
+     "keyboard-not-remembered-as-the-screen-goes",
+     "keyboard-taken-whenever-the-screen-comes-back"
     ]
    }
   }
