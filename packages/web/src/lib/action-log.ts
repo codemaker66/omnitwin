@@ -1,6 +1,5 @@
 import type { Action, ActionActor, JsonValue } from "@omnitwin/types";
 import type { EditorHistory, HistoryEntry, HistoryObject } from "./editor-history.js";
-import type { HistoryActionIntent } from "./action-log-intents.js";
 
 // ---------------------------------------------------------------------------
 // action-log — G4 Slice 1 (03 §1).
@@ -27,7 +26,7 @@ export function asJson(value: unknown): JsonValue {
   return JSON.parse(JSON.stringify(value)) as JsonValue;
 }
 
-function intentForDelta<T extends HistoryObject>(entry: HistoryEntry<T>): HistoryActionIntent {
+function intentForDelta<T extends HistoryObject>(entry: HistoryEntry<T>): string {
   const adds = entry.added.length > 0;
   const removes = entry.removed.length > 0;
   const updates = entry.updated.length > 0;
@@ -72,7 +71,7 @@ export function actionFromHistoryEntry<T extends HistoryObject>(
 }
 
 function metaAction(
-  intent: Extract<HistoryActionIntent, "history.undo" | "history.redo">,
+  intent: "history.undo" | "history.redo",
   label: string | null,
   context: ActionContext,
 ): Action {

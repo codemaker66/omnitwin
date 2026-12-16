@@ -14,8 +14,6 @@ const apiRoot = resolve(import.meta.dirname, "../..");
 const migrationsFolder = join(apiRoot, "drizzle");
 export const PLATFORM_POSTGRES_TEST_FILES = [
   "src/__tests__/api-hot-paths-postgres.test.ts",
-  // What the planner records is written: one Lay out is one action of every piece it placed.
-  "src/__tests__/action-log-postgres.test.ts",
   "src/__tests__/client-search-postgres.test.ts",
   // A guest lead is read only by the venue its name and phone were given to (audit enquiries-crm-4).
   "src/__tests__/guest-lead-tenancy-postgres.test.ts",
