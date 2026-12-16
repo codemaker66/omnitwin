@@ -1,121 +1,216 @@
 {
-  "tape-takes-lines-as-surfaces": {
-    "what": "the tape takes lines (the floor grid, an earlier tape, a guideline) as surfaces again",
+  "issue-detail-held-to-public-wording": {
+    "what": "an issue's detail is read with the public-wording rule again, so one issue in staff's own words makes a page refuse the whole board",
     "edits": [
       {
-        "file": "packages/web/src/lib/measure-pick.ts",
-        "from": "  if (!(object instanceof Mesh)) return false;",
-        "to": "  if (!(object instanceof Mesh) && object.name === \"no such object\") return false;"
+        "file": "packages/types/src/event-day-ops.ts",
+        "from": "  detail: EventDayStaffTextSchema,\n  status: EventDayIssueStatusSchema,",
+        "to": "  detail: EventDaySafeTextSchema,\n  status: EventDayIssueStatusSchema,"
       }
     ]
   },
-  "tape-takes-hidden-meshes": {
-    "what": "the tape takes meshes the scene hides (click planes, pick boxes, faded walls, a ceiling taken off)",
+  "escalation-notes-held-to-public-wording": {
+    "what": "the board's escalation notes are read with the public-wording rule again, so a note in a colleague's own words makes a page refuse the board",
     "edits": [
       {
-        "file": "packages/web/src/lib/measure-pick.ts",
-        "from": "    if (!node.visible && node.userData[DRAWN_BY_STAND_IN] !== true) return false;",
-        "to": "    if (!node.visible && node.userData[DRAWN_BY_STAND_IN] === \"never\") return false;"
+        "file": "packages/types/src/event-day-ops.ts",
+        "from": "  escalationNotes: z.array(EventDayStaffTextSchema),",
+        "to": "  escalationNotes: z.array(EventDaySafeTextSchema),"
       }
     ]
   },
-  "interaction-floor-refused": {
-    "what": "the hidden interaction floor, the floor of a captured room, is refused like any hidden mesh",
+  "staff-words-reworded-in-escalation-notes": {
+    "what": "an urgent issue's own words are passed through the public rewording for the escalation notes, so a warning can read as its opposite",
     "edits": [
       {
-        "file": "packages/web/src/lib/measure-pick.ts",
-        "from": "  if (object.name === PLANNER_INTERACTION_FLOOR_NAME) return true;\n",
+        "file": "packages/api/src/services/event-day-ops.ts",
+        "from": "import { staffNote, statusLine } from \"./event-day-staff-words.js\";",
+        "to": "import { staffNote, statusLine } from \"./event-day-staff-words.js\";\nimport { safePlanningLanguage } from \"@omnitwin/types\";"
+      },
+      {
+        "file": "packages/api/src/services/event-day-ops.ts",
+        "from": "      notes.push(staffNote(issue.escalationNote ?? `${issue.title}: ${issue.detail}`));",
+        "to": "      notes.push(staffNote(safePlanningLanguage(issue.escalationNote ?? `${issue.title}: ${issue.detail}`)));"
+      }
+    ]
+  },
+  "older-pages-served-staff-words-as-written": {
+    "what": "the API serves staff's own words as written to every reader, so a page from before them, open on a tablet, refuses the whole board",
+    "edits": [
+      {
+        "file": "packages/api/src/routes/event-day-ops.ts",
+        "from": "  return request.headers[STAFF_WORDS_HEADER] === STAFF_WORDS_AS_WRITTEN;",
+        "to": "  return true;"
+      }
+    ]
+  },
+  "status-lines-stored-as-written": {
+    "what": "a status line quoting a title in staff's own words is stored as written, so the board's own read of its status lines refuses it and every page's board fails",
+    "edits": [
+      {
+        "file": "packages/api/src/services/event-day-staff-words.ts",
+        "from": "  return heldTogether(cut(text));",
+        "to": "  return cut(text);"
+      }
+    ]
+  },
+  "phrase-inside-a-held-phrase-left-whole": {
+    "what": "phrases are held together in one pass only, so a phrase beginning inside one just held (fire approved for occupancy) is left for the rule to refuse",
+    "edits": [
+      {
+        "file": "packages/api/src/services/event-day-staff-words.ts",
+        "from": "    if (next === held) return held;",
+        "to": "    return next;"
+      }
+    ]
+  },
+  "report-sent-again-logged-under-a-new-id": {
+    "what": "the API ignores the id the tablet made for an issue, so a report sent again after a lost answer is logged twice and the floor is told twice",
+    "edits": [
+      {
+        "file": "packages/api/src/services/event-day-ops.ts",
+        "from": "      ...(parsed.id === undefined ? {} : { id: parsed.id }),\n",
         "to": ""
       }
     ]
   },
-  "stand-in-meshes-unflagged": {
-    "what": "the meshes behind an opaque stand-in lose the flag that says the stand-in draws them",
+  "another-events-issue-answered-for-its-id": {
+    "what": "a report sent under an id another venue's event holds is answered with that other venue's issue",
     "edits": [
       {
-        "file": "packages/web/src/components/SurfaceVisibilityGroup.tsx",
-        "from": "          <group ref={perMeshRef} name={`${name}-per-mesh`} userData={PER_MESH_USER_DATA}>",
-        "to": "          <group ref={perMeshRef} name={`${name}-per-mesh`}>"
+        "file": "packages/api/src/services/event-day-ops.ts",
+        "from": "      if (held === undefined || held.eventId !== event.id) {",
+        "to": "      if (held === undefined) {"
       }
     ]
   },
-  "t-tape-takes-hidden-walls": {
-    "what": "the T tape takes a wall the scene hides, as before",
+  "waiting-report-meets-the-key-unprepared": {
+    "what": "a report that arrives while its first send is still being written fails on the key instead of being answered with that issue",
     "edits": [
       {
-        "file": "packages/web/src/lib/measure-pick.ts",
-        "from": "    if (!isMeasuredSurface(hit.object)) continue;\n    const wallHit",
-        "to": "    const wallHit"
+        "file": "packages/api/src/services/event-day-ops.ts",
+        "from": "    }).onConflictDoNothing({ target: eventDayIssues.id }).returning();",
+        "to": "    }).returning();"
       }
     ]
   },
-  "measure-keeps-the-hand": {
-    "what": "taking up Measure leaves the piece in hand",
+  "answers-vary-by-nothing": {
+    "what": "the board's answers do not say they depend on the staff-words header, so a cache could hand an older page the form meant for a newer one",
     "edits": [
       {
-        "file": "packages/web/src/stores/tool-store.ts",
-        "from": "    if (tool === \"measure\") putDownThePieceInHand();\n",
+        "file": "packages/api/src/routes/event-day-ops.ts",
+        "from": "  reply.header(\"vary\", names.join(\", \"));",
         "to": ""
       }
     ]
   },
-  "t-tape-keeps-the-hand": {
-    "what": "taking up the T tape leaves the piece in hand",
+  "board-read-without-asking-for-staff-words": {
+    "what": "the page reads the board without asking for staff's own words, so it is given them held together rather than as written",
     "edits": [
       {
-        "file": "packages/web/src/stores/tool-store.ts",
-        "from": "  if (state.active && !previous.active) putDownThePieceInHand();",
-        "to": "  if (state.active && previous.active) putDownThePieceInHand();"
+        "file": "packages/web/src/api/event-day-ops.ts",
+        "from": "  return api.get(`/events/${eventId}/ops-board`, EventDayOpsBoardSchema, undefined, AS_WRITTEN);",
+        "to": "  return api.get(`/events/${eventId}/ops-board`, EventDayOpsBoardSchema);"
       }
     ]
   },
-  "guideline-spans-the-bounds": {
-    "what": "the T tape's guideline spans the room's bounds centred on the origin again, through the walls",
+  "forbidden-drops-a-queued-row": {
+    "what": "a change one person queued is deleted when the API refuses the next person on the tablet",
     "edits": [
       {
-        "file": "packages/web/src/lib/guideline.ts",
-        "from": "  if (span !== null) {",
-        "to": "  if (span !== null && roomDims.width < 0) {"
+        "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+        "from": "  return isRetriableError(err) || (err instanceof ApiError && (err.status === 401 || err.status === 403));",
+        "to": "  return isRetriableError(err) || (err instanceof ApiError && err.status === 401);"
       }
     ]
   },
-  "exits-read-looks-clear": {
-    "what": "the 2D status bar says the exits look clear again",
+  "issue-not-resent-without-its-id": {
+    "what": "an API from before an issue's own id refuses the field and the report is not sent again without it",
     "edits": [
       {
-        "file": "packages/web/src/pages/BlueprintPage.tsx",
-        "from": "      <StatusChip label=\"Escape routes and maximum\" value=\"Not recorded\" />",
-        "to": "      <StatusChip label=\"Egress draft\" value=\"Looks clear\" />"
+        "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+        "from": "    if (input.id === undefined || !refusedAsUnknownField(err, \"id\")) throw err;",
+        "to": "    throw err;"
       }
     ]
   },
-  "flat-view-pick-leaves-the-shared-selection": {
-    "what": "a pick in the 2D view sets only the editor's selection, so the note panel stays on a 3D selection",
+  "queued-report-takes-a-new-id": {
+    "what": "a report whose answer never came is queued under a new id, so its replay is logged as a second issue",
     "edits": [
       {
-        "file": "packages/web/src/pages/BlueprintPage.tsx",
-        "from": "    if (id === null) { selection.clearSelection(); s.deselectObject(); } else { selection.select(id); s.selectObject(id); }",
-        "to": "    if (id === null) s.deselectObject(); else s.selectObject(id);"
+        "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+        "from": "          return enqueueEventDayIssueCreate(eventId, input, author)",
+        "to": "          return enqueueEventDayIssueCreate(eventId, { ...input, id: newIssueId() }, author)"
       }
     ]
   },
-  "instanced-pick-box-unflagged": {
-    "what": "a placed piece's pick box is not flagged while the instanced layer draws the piece, so the tape goes through it to the floor",
+  "issue-change-shows-the-answers-wording": {
+    "what": "after Take it, Resolve or Close the page shows the issue's detail as the answer gives it, held together, not as it read it",
     "edits": [
       {
-        "file": "packages/web/src/components/PlacedFurniture.tsx",
-        "from": "          userData={renderModel ? PICK_PROXY_BESIDE_ITS_MODEL : PICK_PROXY_FOR_AN_INSTANCED_PIECE}",
-        "to": "          userData={PICK_PROXY_BESIDE_ITS_MODEL}"
+        "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+        "from": "row.id === updated.id ? { ...updated, detail: row.detail } : row",
+        "to": "row.id === updated.id ? updated : row"
       }
     ]
   },
-  "taken-piece-leaves-the-tape-up": {
-    "what": "a piece taken into the hand leaves a tape up",
+  "every-press-of-the-same-words-one-id": {
+    "what": "the id of a report is kept for its words after it is answered, so pressing Log issue again with the same words is answered with the first issue and the second report is lost",
     "edits": [
       {
-        "file": "packages/web/src/stores/tool-store.ts",
-        "from": "  if (state.selectedItemId === null || previous.selectedItemId !== null) return;",
-        "to": "  if (state.selectedItemId !== \"no such piece\") return;"
+        "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+        "from": "        if (sending.presses === 0) issuesOut.current.delete(words);",
+        "to": ""
+      }
+    ]
+  },
+  "double-tap-sent-under-a-new-id": {
+    "what": "a double tap of Log issue sends the second press under an id of its own, so the floor gets the same issue twice",
+    "edits": [
+      {
+        "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+        "from": "    const id = out?.id ?? newIssueId();",
+        "to": "    const id = newIssueId();"
+      }
+    ]
+  },
+  "double-tap-listed-twice": {
+    "what": "a double tap answered twice with the same issue lists it twice on the board",
+    "edits": [
+      {
+        "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+        "from": "issues: [issue, ...prev.board.issues.filter((row) => row.id !== issue.id)]",
+        "to": "issues: [issue, ...prev.board.issues]"
+      }
+    ]
+  },
+  "tick-refused-for-this-person-deleted": {
+    "what": "a sheet tick one hallkeeper queued is deleted when the next person on the tablet may read the sheet but not tick it",
+    "edits": [
+      {
+        "file": "packages/web/src/lib/progress-sync-queue.ts",
+        "from": "  if (result.status === null || result.status === 403) return \"keep\";",
+        "to": "  if (result.status === null) return \"keep\";"
+      }
+    ]
+  },
+  "same-words-on-another-event-one-id": {
+    "what": "the same words pressed on another event while the first event's report is still out carry that report's id, so one of the two is refused",
+    "edits": [
+      {
+        "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+        "from": "JSON.stringify([eventId, issueDraft.title, issueDraft.detail, issueDraft.severity])",
+        "to": "JSON.stringify([issueDraft.title, issueDraft.detail, issueDraft.severity])"
+      }
+    ]
+  },
+  "every-tick-asked-after-a-refusal": {
+    "what": "after the server has refused one tick of a sheet for the person signed in, every other queued tick of it is sent as well, and each refused",
+    "edits": [
+      {
+        "file": "packages/web/src/pages/HallkeeperPage.tsx",
+        "from": "            if (result.status === 403) person.refused = true;\n",
+        "to": ""
       }
     ]
   }
