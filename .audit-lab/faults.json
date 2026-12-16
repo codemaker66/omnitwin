@@ -1,136 +1,721 @@
 {
-  "round-box-counted-whole": {
-    "what": "a hit anywhere on a round piece's pick box counts again, its corners included",
+  "drawer-saves-without-what-was-seen": {
+    "what": "the drawer's save says nothing of what the person saw",
     "edits": [
       {
-        "file": "packages/web/src/lib/measure-pick.ts",
-        "from": "  if (object.userData[ROUND_FOOTPRINT] !== true || !(object instanceof Mesh)) return true;",
-        "to": "  if (object.userData[ROUND_FOOTPRINT] !== \"never\" || !(object instanceof Mesh)) return true;"
+        "file": "packages/web/src/pages/diary/components/BookingDrawer.tsx",
+        "from": "    updateBookingAsSeen(mode.booking.id, { ...result.payload, seen })",
+        "to": "    updateBookingAsSeen(mode.booking.id, result.payload)"
       }
     ]
   },
-  "round-piece-proxy-unflagged": {
-    "what": "a round piece's pick box loses the flag that says it stands about a circle",
+  "note-saved-over-without-a-choice": {
+    "what": "after a refusal the save goes ahead without the person choosing between the two notes",
     "edits": [
       {
-        "file": "packages/web/src/components/PlacedFurniture.tsx",
-        "from": "  return item.tableShape === \"round\" ? PICK_PROXY_FOR_AN_INSTANCED_ROUND_PIECE : PICK_PROXY_FOR_AN_INSTANCED_PIECE;",
-        "to": "  return item.tableShape === \"never\" ? PICK_PROXY_FOR_AN_INSTANCED_ROUND_PIECE : PICK_PROXY_FOR_AN_INSTANCED_PIECE;"
+        "file": "packages/web/src/pages/diary/components/BookingDrawer.tsx",
+        "from": "    if (changedElsewhere !== null && noteSaveWaits({ versions: changedElsewhere.note, choice: noteChoice })) {\n      noteChoiceRef.current?.focus();",
+        "to": "    if (changedElsewhere === undefined) {\n      noteChoiceRef.current?.focus();"
       }
     ]
   },
-  "every-pick-box-taken-round": {
-    "what": "every pick box is counted only over a circle, a trestle's and a chair's too",
+  "choosing-a-note-hides-the-other": {
+    "what": "pressing one of the two notes takes both versions away, so the other is lost",
     "edits": [
       {
-        "file": "packages/web/src/lib/measure-pick.ts",
-        "from": "  if (object.userData[ROUND_FOOTPRINT] !== true || !(object instanceof Mesh)) return true;",
-        "to": "  if (!(object instanceof Mesh)) return true;"
+        "file": "packages/web/src/pages/diary/components/BookingDrawer.tsx",
+        "from": "    setNoteChoice(choice);\n  }",
+        "to": "    setNoteChoice(choice);\n    setChangedElsewhere(null);\n  }"
       }
     ]
   },
-  "nameplate-unflagged": {
-    "what": "a piece's nameplate loses the flag that says it is no surface in the room",
+  "keep-both-drops-what-was-added": {
+    "what": "keeping both notes keeps only theirs, dropping what the person added",
     "edits": [
       {
-        "file": "packages/web/src/components/PlacedFurniture.tsx",
-        "from": "      userData={NAMEPLATE_USER_DATA}\n",
+        "file": "packages/web/src/pages/diary/lib/drawer-form.ts",
+        "from": "  return [theirs.trimEnd(), ...added].filter((part) => part.trim() !== \"\").join(\"\\n\");",
+        "to": "  return [theirs.trimEnd()].filter((part) => part.trim() !== \"\").join(\"\\n\");"
+      }
+    ]
+  },
+  "untouched-field-keeps-the-old-copy": {
+    "what": "a field the person left alone keeps the old copy after a refusal, so the next save puts it back over the colleague's",
+    "edits": [
+      {
+        "file": "packages/web/src/pages/diary/lib/drawer-form.ts",
+        "from": "    const outcome = fieldOnNewerCopy(form[field], filled[field], newer[field]);\n    if (outcome === \"takes-newer\") taken[field] = newer[field];\n    else if (outcome === \"contested\" && fieldShown(field, newer.kind)) contested.push(field);",
+        "to": "    const outcome = fieldOnNewerCopy(form[field], filled[field], newer[field]);\n    if (outcome === \"takes-newer\") taken[field] = form[field];\n    else if (outcome === \"contested\" && fieldShown(field, newer.kind)) contested.push(field);"
+      }
+    ]
+  },
+  "step-sent-without-its-standing": {
+    "what": "ending a booking from the drawer says nothing of the standing, room and hours it was pressed on",
+    "edits": [
+      {
+        "file": "packages/web/src/pages/diary/components/BookingDrawer.tsx",
+        "from": "    transitionBooking(mode.booking.id, toState, note, undefined, reason ?? undefined, seen)",
+        "to": "    transitionBooking(mode.booking.id, toState, note, undefined, reason ?? undefined)"
+      }
+    ]
+  },
+  "refused-step-keeps-the-old-copy": {
+    "what": "after a refused step the drawer keeps showing the booking as it opened",
+    "edits": [
+      {
+        "file": "packages/web/src/pages/diary/components/BookingDrawer.tsx",
+        "from": "    setAsItStands(current);",
+        "to": "    setAsItStands(null);"
+      }
+    ]
+  },
+  "promotion-sends-details-left-as-shown": {
+    "what": "making interest only provisional sends every hold detail, including those left as the question was filled",
+    "edits": [
+      {
+        "file": "packages/web/src/pages/diary/components/BookingDrawer.tsx",
+        "from": "    const hold = changedHoldDetails(result.hold, promotion, filled.form, filled.from);",
+        "to": "    const hold = result.hold;"
+      }
+    ]
+  },
+  "undo-says-the-place-before-the-move": {
+    "what": "Undo says the booking stood where it was before the move, not where the move left it",
+    "edits": [
+      {
+        "file": "packages/web/src/pages/diary/DiaryBoardPage.tsx",
+        "from": "    applyMove(entry.bookingId, entry.title, entry.after, entry.before, null);",
+        "to": "    applyMove(entry.bookingId, entry.title, entry.before, entry.before, null);"
+      }
+    ]
+  },
+  "move-refusal-said-as-a-failure": {
+    "what": "a move refused because the booking moved since is said as a failure to save",
+    "edits": [
+      {
+        "file": "packages/web/src/pages/diary/DiaryBoardPage.tsx",
+        "from": "          const movedSince = caught instanceof ApiError && caught.code === BOOKING_CHANGED_SINCE_SEEN;",
+        "to": "          const movedSince = false;"
+      }
+    ]
+  },
+  "older-api-refusal-not-sent-again": {
+    "what": "an API from before refuses the word and the change is never sent again without it",
+    "edits": [
+      {
+        "file": "packages/web/src/api/diary.ts",
+        "from": "    if (patch.seen === undefined || !refusedSeenAsUnknownField(caught)) throw caught;",
+        "to": "    if (patch.seen === undefined || caught !== null) throw caught;"
+      }
+    ]
+  },
+  "resent-with-the-word-still-in-it": {
+    "what": "the change sent again to an API from before still carries the word it refused",
+    "edits": [
+      {
+        "file": "packages/web/src/api/diary.ts",
+        "from": "    return updateBooking(bookingId, asBefore);",
+        "to": "    return updateBooking(bookingId, patch);"
+      }
+    ]
+  },
+  "replayed-refusal-not-read-again": {
+    "what": "a replayed refusal with only its code is not answered with the booking as it stands",
+    "edits": [
+      {
+        "file": "packages/web/src/api/diary.ts",
+        "from": "  const booking = await getBooking(bookingId);",
+        "to": "  if (told.data === undefined) return null;\n  const booking = await getBooking(bookingId);"
+      }
+    ]
+  },
+  "what-is-being-set-not-accepted": {
+    "what": "a field that already holds what the write sets is refused as changed",
+    "edits": [
+      {
+        "file": "packages/types/src/booking.ts",
+        "from": "    return set === undefined || !sameSeenValue(field, now, set);",
+        "to": "    return true;"
+      }
+    ]
+  },
+  "instants-compared-as-text": {
+    "what": "instants are compared as text, so the same moment spelt another way reads as changed",
+    "edits": [
+      {
+        "file": "packages/types/src/booking.ts",
+        "from": "    return Date.parse(left) === Date.parse(right);",
+        "to": "    return left === right;"
+      }
+    ]
+  },
+  "seen-fields-not-matched-to-the-change": {
+    "what": "what was seen is taken for any set of fields, not exactly those the change makes",
+    "edits": [
+      {
+        "file": "packages/types/src/booking.ts",
+        "from": "    if (seen !== undefined && !sameFieldNames(namedFields(seen), namedFields(changes))) {",
+        "to": "    if (seen === null) {"
+      }
+    ]
+  },
+  "step-standing-not-required": {
+    "what": "a step may say what it saw without its standing, room and hours",
+    "edits": [
+      {
+        "file": "packages/types/src/booking.ts",
+        "from": "  || sameFieldNames(namedFields(input.seen), [...BOOKING_STANDING_SEEN_FIELDS, ...namedFields(input.hold ?? {})].sort()), {",
+        "to": "  || sameFieldNames(namedFields(input.seen), namedFields(input.seen)), {"
+      }
+    ]
+  },
+  "question-not-brought-up-to-date": {
+    "what": "after a refusal that leaves the booking interest only, the question keeps the values it was filled with",
+    "edits": [
+      {
+        "file": "packages/web/src/pages/diary/components/BookingDrawer.tsx",
+        "from": "        setPromotion(rebased.form);",
+        "to": "        setPromotion(asked);"
+      }
+    ]
+  },
+  "a-hidden-option-sent": {
+    "what": "the edit form sends an option number it no longer shows",
+    "edits": [
+      {
+        "file": "packages/web/src/pages/diary/lib/drawer-form.ts",
+        "from": "  if (shows(\"rank\") && rank !== undefined && Number(rank) !== original.rank) {",
+        "to": "  if (rank !== undefined && Number(rank) !== original.rank) {"
+      }
+    ]
+  },
+  "note-choice-kept-across-refusals": {
+    "what": "a refusal that brings a newer note keeps the choice made over the older one, so the save no longer waits",
+    "edits": [
+      {
+        "file": "packages/web/src/pages/diary/lib/drawer-form.ts",
+        "from": "  return { box: mine, versions: next, choice: null };",
+        "to": "  return { box: mine, versions: next, choice: state.choice };"
+      }
+    ]
+  },
+  "form-taken-from-when-save-was-pressed": {
+    "what": "a refusal is set against the form as it was when Save was pressed, not as it is now",
+    "edits": [
+      {
+        "file": "packages/web/src/pages/diary/components/BookingDrawer.tsx",
+        "from": "    const draft: DrawerForm = { ...formNowRef.current, ...carried };",
+        "to": "    const draft: DrawerForm = { ...form, ...carried };"
+      }
+    ]
+  },
+  "board-not-told-of-the-change": {
+    "what": "the drawer does not tell the board of a change made elsewhere",
+    "edits": [
+      {
+        "file": "packages/web/src/pages/diary/components/BookingDrawer.tsx",
+        "from": "    onChangedElsewhere?.(current);\n    return { current, shownBeside",
+        "to": "    return { current, shownBeside"
+      }
+    ]
+  },
+  "board-not-read-again": {
+    "what": "the board does not read again after the drawer meets a change made elsewhere",
+    "edits": [
+      {
+        "file": "packages/web/src/pages/diary/DiaryBoardPage.tsx",
+        "from": "            setDrawerAsItStands(asItStands);\n            refetch();",
+        "to": "            setDrawerAsItStands(asItStands);"
+      }
+    ]
+  },
+  "ladder-from-the-opened-copy": {
+    "what": "the holds around a booking open in the drawer are worked out from the copy it opened with",
+    "edits": [
+      {
+        "file": "packages/web/src/pages/diary/DiaryBoardPage.tsx",
+        "from": "    ? (drawerAsItStands?.id === drawer.mode.booking.id ? drawerAsItStands : drawer.mode.booking)",
+        "to": "    ? drawer.mode.booking"
+      }
+    ]
+  },
+  "carried-words-thrown-away": {
+    "what": "what the person wrote in a question that no longer applies is thrown away",
+    "edits": [
+      {
+        "file": "packages/web/src/pages/diary/components/BookingDrawer.tsx",
+        "from": "          showAsItStands(refusal.booking, promotionDraft(asked, filled.form));",
+        "to": "          showAsItStands(refusal.booking);"
+      }
+    ]
+  },
+  "writing-not-kept-as-mine": {
+    "what": "what the person writes with both notes shown is not what Keep mine keeps",
+    "edits": [
+      {
+        "file": "packages/web/src/pages/diary/lib/drawer-form.ts",
+        "from": "  return { ...state, box, versions: state.versions !== null && boxIsMine ? { ...state.versions, mine: box } : state.versions };",
+        "to": "  return { ...state, box };"
+      }
+    ]
+  },
+  "shown-beside-said-always": {
+    "what": "the drawer says the saved version is shown beside the draft when nothing is",
+    "edits": [
+      {
+        "file": "packages/web/src/pages/diary/components/BookingDrawer.tsx",
+        "from": "        setSubmitError(shown.shownBeside ? `${said} ${BOARD_COPY.seen.shownBeside}` : said);",
+        "to": "        setSubmitError(`${said} ${BOARD_COPY.seen.shownBeside}`);"
+      }
+    ]
+  },
+  "untitled-booking-named-blank": {
+    "what": "a move refused for an untitled booking begins with nothing where the booking is named",
+    "edits": [
+      {
+        "file": "packages/web/src/pages/diary/board-copy.ts",
+        "from": "      `${title.trim() === \"\" ? \"This booking\" : title.trim()} has been moved since",
+        "to": "      `${title} has been moved since"
+      }
+    ]
+  },
+  "time-with-seconds-sent": {
+    "what": "a time stored with seconds, or in the hour the clocks go back, is sent although nobody touched it",
+    "edits": [
+      {
+        "file": "packages/web/src/pages/diary/lib/drawer-form.ts",
+        "from": "    times.values[field] !== undefined && !sameFormValue(form[field], filled[field]);",
+        "to": "    times.values[field] !== undefined && times.values[field] !== original[field];"
+      }
+    ]
+  },
+  "outdated-undo-kept": {
+    "what": "an Undo of a move a drawer save has since moved on is kept, so Undo meets the person's own change as one made elsewhere",
+    "edits": [
+      {
+        "file": "packages/web/src/pages/diary/lib/undo-stack.ts",
+        "from": "  if (last === undefined || samePlace(last.after, saved)) return stack;",
+        "to": "  return stack;"
+      }
+    ]
+  },
+  "change-elsewhere-never-shown-beside": {
+    "what": "a field both people changed is never shown beside the draft, so a save replaces what its person never saw",
+    "edits": [
+      {
+        "file": "packages/web/src/pages/diary/lib/drawer-form.ts",
+        "from": "  return !sameFormValue(filled, newer) && !sameFormValue(draft, newer) ? \"contested\" : \"keeps-draft\";",
+        "to": "  return \"keeps-draft\";"
+      }
+    ]
+  },
+  "a-press-drops-the-written-line": {
+    "what": "pressing one of the three after writing in the note box drops the lines written there",
+    "edits": [
+      {
+        "file": "packages/web/src/pages/diary/lib/drawer-form.ts",
+        "from": "  const mine = mineWithWhatWasWritten(versions, state.box);\n  const box = choice",
+        "to": "  const mine = versions.mine;\n  const box = choice"
+      }
+    ]
+  },
+  "a-hidden-detail-not-said": {
+    "what": "a detail the person wrote that the booking no longer has is neither sent nor said",
+    "edits": [
+      {
+        "file": "packages/web/src/pages/diary/components/BookingDrawer.tsx",
+        "from": "    const unsent = draftsNoLongerShown(draft, was, current.kind).map((field) => ({ field, written: draft[field] }));",
+        "to": "    const unsent: { field: HideableField; written: string | boolean }[] = [];"
+      }
+    ]
+  },
+  "own-move-said-as-someone-elses": {
+    "what": "a quick second move refused while the board's own first was out is said as someone else's move",
+    "edits": [
+      {
+        "file": "packages/web/src/pages/diary/DiaryBoardPage.tsx",
+        "from": "            ? (mine.overlapped ? BOARD_COPY.undo.failed : BOARD_COPY.undo.movedSince(title))",
+        "to": "            ? BOARD_COPY.undo.movedSince(title)"
+      }
+    ]
+  },
+  "suggested-option-said-saved-elsewhere": {
+    "what": "an option the board only suggested is said to have been saved elsewhere",
+    "edits": [
+      {
+        "file": "packages/web/src/pages/diary/lib/drawer-form.ts",
+        "from": "    else if (outcome === \"contested\" && (field !== \"rank\" || now.rank !== null)) contested.push(field);",
+        "to": "    else if (outcome === \"contested\") contested.push(field);"
+      }
+    ]
+  },
+  "a-note-with-spaces-sent": {
+    "what": "a note stored with spaces around it is sent as changed although nobody touched it, so a save of another field meets a colleague's newer note",
+    "edits": [
+      {
+        "file": "packages/web/src/pages/diary/lib/drawer-form.ts",
+        "from": "  if (notes !== (emptyToUndefined(original.notes ?? \"\") ?? null)) patch[\"notes\"] = notes;",
+        "to": "  if (notes !== (original.notes ?? null)) patch[\"notes\"] = notes;"
+      }
+    ]
+  },
+  "a-change-may-not-say-its-standing": {
+    "what": "a change may not say what it assumed of the booking's standing beside the fields it changes, so an extension that says the hold it was pressed on is refused as malformed",
+    "edits": [
+      {
+        "file": "packages/types/src/booking.ts",
+        "from": "  return Object.fromEntries(Object.entries(seen).filter(([field]) => changed.includes(field) || !standing.includes(field)));",
+        "to": "  return seen;"
+      }
+    ]
+  },
+  "a-change-may-say-any-field-it-assumed": {
+    "what": "a change may name any field as one it assumed, not only the standing, room, event and hours",
+    "edits": [
+      {
+        "file": "packages/types/src/booking.ts",
+        "from": "  return Object.fromEntries(Object.entries(seen).filter(([field]) => changed.includes(field) || !standing.includes(field)));",
+        "to": "  return Object.fromEntries(Object.entries(seen).filter(([field]) => changed.includes(field)));"
+      }
+    ]
+  },
+  "a-step-standing-without-its-event": {
+    "what": "a step's standing leaves out its event, so a booking moved to another event since is not refused",
+    "edits": [
+      {
+        "file": "packages/types/src/booking.ts",
+        "from": "export const BOOKING_STANDING_SEEN_FIELDS = [\"state\", \"spaceId\", \"eventId\", \"startsAt\", \"endsAt\"]",
+        "to": "export const BOOKING_STANDING_SEEN_FIELDS = [\"state\", \"spaceId\", \"startsAt\", \"endsAt\"]"
+      }
+    ]
+  },
+  "a-change-field-left-out-of-what-is-seen": {
+    "what": "a field a change can set has no word for what was seen of it, so its saves that say what they saw would be refused as malformed",
+    "edits": [
+      {
+        "file": "packages/types/src/booking.ts",
+        "from": "  \"seriesId\",\n  \"notes\",\n] as const;",
+        "to": "  \"notes\",\n] as const;"
+      }
+    ]
+  },
+  "refusal-hidden-once-no-step-is-left": {
+    "what": "a step refused over a booking ended elsewhere shows nothing: no refusal, no line of what was not saved",
+    "edits": [
+      {
+        "file": "packages/web/src/pages/diary/components/BookingDrawer.tsx",
+        "from": "      {mode.kind === \"edit\" && transitions.length === 0 && stepError !== null ? (",
+        "to": "      {mode.kind === \"edit\" && transitions.length < 0 && stepError !== null ? ("
+      }
+    ]
+  },
+  "ending-reason-not-said": {
+    "what": "the reason typed for a step that no longer applies is not said once its question has gone",
+    "edits": [
+      {
+        "file": "packages/web/src/pages/diary/components/BookingDrawer.tsx",
+        "from": "            setNotSaved((previous) => [...previous.filter((line) => line.field !== \"reason\"), reason]);",
+        "to": "            setNotSaved((previous) => previous);"
+      }
+    ]
+  },
+  "step-refusal-not-focused": {
+    "what": "focus is not put on a step's refusal, so it drops to the page when the button pressed has gone",
+    "edits": [
+      {
+        "file": "packages/web/src/pages/diary/components/BookingDrawer.tsx",
+        "from": "    stepRefusalRef.current?.focus();",
+        "to": "    void stepRefusalRef.current;"
+      }
+    ]
+  },
+  "note-wait-said-nowhere": {
+    "what": "Save pressed with both notes shown and neither kept says nothing of what it waits for",
+    "edits": [
+      {
+        "file": "packages/web/src/pages/diary/components/BookingDrawer.tsx",
+        "from": "      setNoteWaitSaid(true);\n",
         "to": ""
       }
     ]
   },
-  "tape-ignores-not-measured": {
-    "what": "the tape takes a subtree flagged as no surface in the room, a nameplate",
+  "note-group-named-as-the-note-box": {
+    "what": "the group of the two notes has the note box's own name",
     "edits": [
       {
-        "file": "packages/web/src/lib/measure-pick.ts",
-        "from": "    if (node.userData[NOT_MEASURED] === true) return false;",
-        "to": "    if (node.userData[NOT_MEASURED] === \"never\") return false;"
+        "file": "packages/web/src/pages/diary/components/BookingDrawer.tsx",
+        "from": "aria-label={BOARD_COPY.seen.noteVersions}",
+        "to": "aria-label={BOARD_COPY.drawer.fields.notes}"
       }
     ]
   },
-  "ask-hint-only-a-tooltip": {
-    "what": "the 2D status bar's Ask link says what it does only in a hover tooltip again",
+  "extension-says-no-standing": {
+    "what": "an extension says only the decision date it saw, so a hold confirmed, moved or retimed elsewhere since takes it",
     "edits": [
       {
-        "file": "packages/web/src/pages/BlueprintPage.tsx",
-        "from": "          <a style={ghostCtaStyle} href={escapeAsk.href} aria-describedby={askHintId}>{escapeAsk.label}</a>",
-        "to": "          <a style={ghostCtaStyle} href={escapeAsk.href} title={NOT_RECORDED_ASK_HINT}>{escapeAsk.label}</a>"
-      },
+        "file": "packages/web/src/pages/diary/components/BookingDrawer.tsx",
+        "from": "    const seen = { ...seenForChange(change, mode.booking), ...standingSeen(mode.booking) };",
+        "to": "    const seen = seenForChange(change, mode.booking);"
+      }
+    ]
+  },
+  "hold-detail-save-says-no-standing": {
+    "what": "a save of a hold's details does not say it saw a hold, so one confirmed elsewhere since takes them where no form shows them",
+    "edits": [
       {
-        "file": "packages/web/src/pages/BlueprintPage.tsx",
-        "from": "          <span id={askHintId} style={{ color: INK_FAINT, fontSize: 12 }}>{NOT_RECORDED_ASK_HINT}</span>\n",
+        "file": "packages/web/src/pages/diary/lib/drawer-form.ts",
+        "from": "  return HOLD_DETAIL_FIELDS.some((field) => change[field] !== undefined) ? { ...seen, state: shown.state } : seen;",
+        "to": "  return seen;"
+      }
+    ]
+  },
+  "drawer-step-standing-without-its-event": {
+    "what": "a step from the drawer says its standing, room and hours but not its event",
+    "edits": [
+      {
+        "file": "packages/web/src/pages/diary/lib/drawer-form.ts",
+        "from": "  return { state: shown.state, spaceId: shown.spaceId, eventId: shown.eventId, startsAt: shown.startsAt, endsAt: shown.endsAt };",
+        "to": "  return { state: shown.state, spaceId: shown.spaceId, startsAt: shown.startsAt, endsAt: shown.endsAt };"
+      }
+    ]
+  },
+  "move-judged-where-it-was-dropped": {
+    "what": "a move says the place the board shows when it is dropped, so a colleague's move that reached the board during the drag is written over",
+    "edits": [
+      {
+        "file": "packages/web/src/pages/diary/DiaryBoardPage.tsx",
+        "from": "      const before: MoveSnapshot = payload.origin;",
+        "to": "      const before: MoveSnapshot = { spaceId: entry.spaceId, startsAt: entry.startsAt, endsAt: entry.endsAt };"
+      }
+    ]
+  },
+  "saved-booking-not-held": {
+    "what": "a booking saved from the drawer is not held on the board until it is read again, so reopened at once it shows what came before",
+    "edits": [
+      {
+        "file": "packages/web/src/pages/diary/DiaryBoardPage.tsx",
+        "from": "        setSavedCopies((previous) => new Map(previous).set(saved.id, saved));",
+        "to": "        setSavedCopies((previous) => previous);"
+      }
+    ]
+  },
+  "note-group-focus-shown-only-from-the-keyboard": {
+    "what": "the group of the two notes shows its focus only when the keyboard put it there, so after Save is clicked nothing shows where focus went",
+    "edits": [
+      {
+        "file": "packages/web/src/pages/diary/diary-board.css",
+        "from": ".diary-note-choice:focus, .diary-note-choice:focus-visible { outline: 2px solid #4d7a5a; outline-offset: 2px; }",
+        "to": ".diary-note-choice:focus-visible { outline: 2px solid #4d7a5a; outline-offset: 2px; }"
+      }
+    ]
+  },
+  "a-difference-shown-beside-withdrawn-by-a-refusal": {
+    "what": "a refusal that brings nothing new for a note or a value already shown beside the draft takes it away, and with it the wait for a choice, so the next save writes over the colleague's note",
+    "edits": [
+      {
+        "file": "packages/web/src/pages/diary/lib/drawer-form.ts",
+        "from": "  return beside.filter((field) => !sameFormValue(draft[field], filled[field]) && !sameFormValue(draft[field], newer[field]));",
+        "to": "  return beside.filter(() => false);"
+      }
+    ]
+  },
+  "held-write-let-go-on-another-range": {
+    "what": "the board lets go of its own write when a read of another week or view lands, so coming back shows the booking where it was before",
+    "edits": [
+      {
+        "file": "packages/web/src/pages/diary/DiaryBoardPage.tsx",
+        "from": "      if (since.rangeKey === rangeKey && shownAs > since.shownBefore) read.add(held);",
+        "to": "      if (shownAs > since.shownBefore) read.add(held);"
+      }
+    ]
+  },
+  "held-write-let-go-on-a-read-from-before": {
+    "what": "the board lets go of its own write on a read it showed before that write's own read, or still shows after that read failed",
+    "edits": [
+      {
+        "file": "packages/web/src/pages/diary/DiaryBoardPage.tsx",
+        "from": "      if (since.rangeKey === rangeKey && shownAs > since.shownBefore) read.add(held);",
+        "to": "      if (since.rangeKey === rangeKey) read.add(held);"
+      }
+    ]
+  },
+  "held-write-stands-on-every-range": {
+    "what": "a write the board holds for its own week stands over another week's newer read too",
+    "edits": [
+      {
+        "file": "packages/web/src/pages/diary/DiaryBoardPage.tsx",
+        "from": "      return since === undefined || since.rangeKey === rangeKey;",
+        "to": "      return true;"
+      }
+    ]
+  },
+  "board-moves-cleared-on-every-read": {
+    "what": "the board drops its own moves on every read, one from before a move still on its way included",
+    "edits": [
+      {
+        "file": "packages/web/src/pages/diary/DiaryBoardPage.tsx",
+        "from": "    if (data === null) return;\n    const shownReads = shownReadsRef.current;",
+        "to": "    setOverrides((previous) => (previous.size === 0 ? previous : new Map()));\n    if (data === null) return;\n    const shownReads = shownReadsRef.current;"
+      }
+    ]
+  },
+  "held-writes-never-let-go": {
+    "what": "the board never lets go of its own writes, so a colleague's later change never shows",
+    "edits": [
+      {
+        "file": "packages/web/src/pages/diary/DiaryBoardPage.tsx",
+        "from": "    for (const held of read) readSinceRef.current.delete(held);\n    setOverrides((previous) => withoutHeld(previous, read));\n    setSavedCopies((previous) => withoutHeld(previous, read));",
+        "to": "    for (const held of read) readSinceRef.current.delete(held);"
+      }
+    ]
+  },
+  "a-save-left-under-an-earlier-move": {
+    "what": "a booking saved from the drawer stays under the board's earlier move of it, so the board shows the move's times, not the saved ones",
+    "edits": [
+      {
+        "file": "packages/web/src/pages/diary/DiaryBoardPage.tsx",
+        "from": "        if (!movesOutRef.current.has(saved.id)) setOverrides((previous) => withoutBooking(previous, saved.id));",
         "to": ""
       }
     ]
   },
-  "t-tape-measures-while-put-away": {
-    "what": "the T tape still starts a guideline on a wall click after it has been put away",
+  "a-step-standing-taken-without-its-event": {
+    "what": "a step that names its standing without its event is taken, and judged without it",
     "edits": [
       {
-        "file": "packages/web/src/components/TapeMeasure.tsx",
-        "from": "    if (!useGuidelineStore.getState().active) return;\n",
-        "to": ""
-      },
-      {
-        "file": "packages/web/src/components/TapeMeasure.tsx",
-        "from": "    if (!active) return;\n",
-        "to": ""
-      },
-      {
-        "file": "packages/web/src/stores/guideline-store.ts",
-        "from": "    if (!state.active) return;\n",
-        "to": ""
+        "file": "packages/types/src/booking.ts",
+        "from": "  || sameFieldNames(namedFields(input.seen), [...BOOKING_STANDING_SEEN_FIELDS, ...namedFields(input.hold ?? {})].sort()), {",
+        "to": "  || sameFieldNames(namedFields(input.seen).filter((field) => field !== \"eventId\"), [...BOOKING_STANDING_SEEN_FIELDS, ...namedFields(input.hold ?? {})].filter((field) => field !== \"eventId\").sort()), {"
       }
     ]
   },
-  "hall-raycast-keeps-every-hit": {
-    "what": "the hall's raycast keeps every hit, faces above a wall's cut included",
+  "a-choice-over-the-same-two-asked-again": {
+    "what": "a choice made over the same two notes is withdrawn by a refusal that brings nothing new, so Save asks for it again",
     "edits": [
       {
-        "file": "packages/web/src/components/grand-hall/hall-cut-raycast.ts",
-        "from": "    if (drawn) {",
-        "to": "    if (drawn || !drawn) {"
+        "file": "packages/web/src/pages/diary/lib/drawer-form.ts",
+        "from": "  if (sameFormValue(now, versions.theirs)) return { box: state.box, versions: next, choice: state.choice };",
+        "to": "  if (sameFormValue(now, versions.theirs)) return { box: state.box, versions: next, choice: null };"
       }
     ]
   },
-  "hall-corner-takes-its-own-cut": {
-    "what": "relief in a corner is cut at its own wall's cut, not the lower of the two",
+  "two-notes-dropped-once-theirs-is-kept": {
+    "what": "after Keep theirs a refusal takes the box for the person's own version, so their words are lost from Mine and the two notes can be taken away with them",
     "edits": [
       {
-        "file": "packages/web/src/components/grand-hall/hall-cut-raycast.ts",
-        "from": "  if (!(y < Math.min(own, cutOf(neighbour, cuts)))) return false;",
-        "to": "  if (!(y < own)) return false;"
+        "file": "packages/web/src/pages/diary/lib/drawer-form.ts",
+        "from": "  const mine = mineWithWhatWasWritten(versions, state.box);\n  // The person's own and the booking's agree: nothing is left to choose.",
+        "to": "  const mine = state.choice === \"theirs\" ? state.box : mineWithWhatWasWritten(versions, state.box);\n  // The person's own and the booking's agree: nothing is left to choose."
       }
     ]
   },
-  "hall-ceiling-never-cut": {
-    "what": "the ceiling's faces take no cut in the raycast, so the overview's ceiling takes a click",
+  "a-note-changed-again-merged-from-the-first-theirs": {
+    "what": "a note changed again while the choice waits is merged from the colleague's first version, so Keep both adds back a line the colleague took out",
     "edits": [
       {
-        "file": "packages/web/src/components/grand-hall/hall-cut-raycast.ts",
-        "from": "wall < 3.5 ? 3 : 4;",
-        "to": "wall < 3.5 ? 3 : 5;"
+        "file": "packages/web/src/pages/diary/lib/drawer-form.ts",
+        "from": "  const next: NoteVersions = { theirs: now, mine, began: versions.began };",
+        "to": "  const next: NoteVersions = { theirs: now, mine, began: shown };"
       }
     ]
   },
-  "hall-lintel-rule-dropped": {
-    "what": "relief over a doorway whose lintel the cut has taken still takes a click",
+  "a-move-on-its-way-dropped-under-a-save": {
+    "what": "a save from the drawer drops the board's move of the booking that is still on its way, so the board shows the place before it",
     "edits": [
       {
-        "file": "packages/web/src/components/grand-hall/hall-cut-raycast.ts",
-        "from": "  if (own < LINTEL_RELEASE) {",
-        "to": "  if (own < -1000) {"
+        "file": "packages/web/src/pages/diary/DiaryBoardPage.tsx",
+        "from": "        if (!movesOutRef.current.has(saved.id)) setOverrides((previous) => withoutBooking(previous, saved.id));",
+        "to": "        setOverrides((previous) => withoutBooking(previous, saved.id));"
       }
     ]
   },
-  "hall-bay-rule-dropped": {
-    "what": "photographed relief in a window bay the cut has cleared still takes a click",
+  "mine-replaced-by-the-merged-text": {
+    "what": "after Keep both a refusal takes the two put together for the person's own version, so a colleague's lines enter Mine and Keep mine no longer gives back the person's own",
     "edits": [
       {
-        "file": "packages/web/src/components/grand-hall/hall-cut-raycast.ts",
-        "from": "  if (clearsBays && frame !== undefined) {",
-        "to": "  if (clearsBays && frame === undefined) {"
+        "file": "packages/web/src/pages/diary/lib/drawer-form.ts",
+        "from": "  const mine = mineWithWhatWasWritten(versions, state.box);\n  // The person's own and the booking's agree: nothing is left to choose.",
+        "to": "  const mine = state.choice === \"both\" ? state.box : mineWithWhatWasWritten(versions, state.box);\n  // The person's own and the booking's agree: nothing is left to choose."
+      }
+    ]
+  },
+  "no-choice-with-theirs-in-the-box": {
+    "what": "after Keep theirs a refusal that brings a newer note leaves the colleague's newer note in the box with nothing pressed, so what the person writes there becomes Mine",
+    "edits": [
+      {
+        "file": "packages/web/src/pages/diary/lib/drawer-form.ts",
+        "from": "  return { box: mine, versions: next, choice: null };",
+        "to": "  return { box: state.choice === \"theirs\" ? now : mine, versions: next, choice: null };"
+      }
+    ]
+  },
+  "note-save-never-waits": {
+    "what": "Save never waits for a choice between the two notes",
+    "edits": [
+      {
+        "file": "packages/web/src/pages/diary/lib/drawer-form.ts",
+        "from": "  return state.versions !== null && state.choice === null;",
+        "to": "  return false;"
+      }
+    ]
+  },
+  "began-counted-as-known": {
+    "what": "a line written after Keep theirs or Keep both that the note began with counts as already known, so the next press or newer note drops it from the box and from Mine",
+    "edits": [
+      {
+        "file": "packages/web/src/pages/diary/lib/drawer-form.ts",
+        "from": "  return combinedNote(versions.mine, box, versions.theirs);",
+        "to": "  return combinedNote(versions.mine, box, `${versions.theirs}\\n${versions.began}`);"
+      }
+    ]
+  },
+  "theirs-left-stale": {
+    "what": "a colleague's newer note leaves their older one shown as Theirs, so Keep theirs puts the older one back and a save goes over the newer one",
+    "edits": [
+      {
+        "file": "packages/web/src/pages/diary/lib/drawer-form.ts",
+        "from": "  const next: NoteVersions = { theirs: now, mine, began: versions.began };",
+        "to": "  const next: NoteVersions = { theirs: versions.theirs, mine, began: versions.began };"
+      }
+    ]
+  },
+  "contested-note-not-shown": {
+    "what": "a note changed here and by a colleague is not shown as two versions, so Save sends the person's note over the colleague's lines unseen",
+    "edits": [
+      {
+        "file": "packages/web/src/pages/diary/lib/drawer-form.ts",
+        "from": "    if (outcome === \"contested\") return { box: state.box, versions: { theirs: now, mine: state.box, began: shown }, choice: null };",
+        "to": "    if (outcome === \"contested\") return { box: state.box, versions: null, choice: null };"
+      }
+    ]
+  },
+  "newer-theirs-not-shown": {
+    "what": "a colleague's newer note after a choice takes the two versions away, so Save sends the box over the colleague's newer lines unseen",
+    "edits": [
+      {
+        "file": "packages/web/src/pages/diary/lib/drawer-form.ts",
+        "from": "  return { box: mine, versions: next, choice: null };",
+        "to": "  return { box: state.box, versions: null, choice: null };"
+      }
+    ]
+  },
+  "keep-theirs-pressed-as-mine": {
+    "what": "Keep theirs stands as Keep mine pressed, so what is written in the colleague's note is taken for the person's own",
+    "edits": [
+      {
+        "file": "packages/web/src/pages/diary/lib/drawer-form.ts",
+        "from": "  return { box, versions: { ...versions, mine }, choice };",
+        "to": "  return { box, versions: { ...versions, mine }, choice: choice === \"theirs\" ? \"mine\" : choice };"
+      }
+    ]
+  },
+  "box-replaced-by-mine-under-a-choice": {
+    "what": "a refusal that brings nothing new puts the person's own in the box under Keep theirs or Keep both, so Save writes over the colleague's note though theirs was kept",
+    "edits": [
+      {
+        "file": "packages/web/src/pages/diary/lib/drawer-form.ts",
+        "from": "  if (sameFormValue(now, versions.theirs)) return { box: state.box, versions: next, choice: state.choice };",
+        "to": "  if (sameFormValue(now, versions.theirs)) return { box: mine, versions: next, choice: state.choice };"
       }
     ]
   }
