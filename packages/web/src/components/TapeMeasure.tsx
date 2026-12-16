@@ -141,7 +141,7 @@ const TAPE_KEYS: readonly KeyBinding[] = [{
  *
  * When active (T key toggles):
  * - Left-click on a wall → places a dashed guideline across the floor
- * - Guideline runs perpendicular to the clicked wall, spanning the full room
+ * - Guideline runs perpendicular to the clicked wall, to the wall opposite
  * - Distance label at the midpoint shows real-world metres
  * - Each guideline has an × dismiss button
  * - Esc puts the tape away and keeps the guidelines (it used to delete them
