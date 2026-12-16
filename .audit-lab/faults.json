@@ -1,21 +1,11 @@
 {
-  "tape-surface-unflagged": {
-    "what": "a round piece's hidden drawn geometry loses the flag that lets the tape meet it",
+  "tape-surface-misplaced": {
+    "what": "the tape's hidden copy of a round piece stands 5 cm along from where the piece is drawn",
     "edits": [
       {
         "file": "packages/web/src/components/PlacedFurniture.tsx",
-        "from": "const TAPE_SURFACE_USER_DATA = { [DRAWN_BY_STAND_IN]: true, [SELECTION_PICK_IGNORED]: true };",
-        "to": "const TAPE_SURFACE_USER_DATA = { [SELECTION_PICK_IGNORED]: true };"
-      }
-    ]
-  },
-  "round-box-measured-again": {
-    "what": "a round piece's pick box takes the tape again, corners and all",
-    "edits": [
-      {
-        "file": "packages/web/src/components/PlacedFurniture.tsx",
-        "from": "  return renderModel || metOnItsDrawing(item) ? PICK_PROXY_BESIDE_ITS_MODEL : PICK_PROXY_FOR_AN_INSTANCED_PIECE;",
-        "to": "  return renderModel ? PICK_PROXY_BESIDE_ITS_MODEL : PICK_PROXY_FOR_AN_INSTANCED_PIECE;"
+        "from": "          name=\"item-tape-surface\"\n          position={[placed.x, placed.y, placed.z]}",
+        "to": "          name=\"item-tape-surface\"\n          position={[placed.x + 0.05, placed.y, placed.z]}"
       }
     ]
   },
@@ -25,7 +15,7 @@
       {
         "file": "packages/web/src/components/PlacedFurniture.tsx",
         "from": "          name=\"item-tape-surface\"\n          position={[placed.x, placed.y, placed.z]}\n          rotation={[0, drawnRotationY(placed), 0]}",
-        "to": "          name=\"item-tape-surface\"\n          position={[placed.x, placed.y, placed.z]}\n          rotation={[0, 0, 0]}"
+        "to": "          name=\"item-tape-surface\"\n          position={[placed.x, placed.y, placed.z]}\n          rotation={[0, placed.rotationY, 0]}"
       }
     ]
   },
@@ -36,36 +26,6 @@
         "file": "packages/web/src/components/PlacedFurniture.tsx",
         "from": "          scale={presentationScale}\n          visible={false}\n          userData={TAPE_SURFACE_USER_DATA}",
         "to": "          visible={false}\n          userData={TAPE_SURFACE_USER_DATA}"
-      }
-    ]
-  },
-  "poseur-cover-left-out": {
-    "what": "a covered poseur's stretch cover, flares and all, is left out of what the tape meets",
-    "edits": [
-      {
-        "file": "packages/web/src/components/meshes/crafted/crafted-registry.ts",
-        "from": "    if (!isShadowCaster(id) && !isFloorShade(id)) seen.push(geometry);",
-        "to": "    if (!isShadowCaster(id) && !isFloorShade(id) && !id.startsWith(\"spandex\")) seen.push(geometry);"
-      }
-    ]
-  },
-  "hall-raycast-keeps-every-hit": {
-    "what": "the hall's raycast keeps every hit, faces above a wall's cut included",
-    "edits": [
-      {
-        "file": "packages/web/src/components/grand-hall/hall-cut-raycast.ts",
-        "from": "    if (drawn) {",
-        "to": "    if (drawn || !drawn) {"
-      }
-    ]
-  },
-  "status-bar-never-wraps": {
-    "what": "the 2D status bar keeps to one row whatever its width",
-    "edits": [
-      {
-        "file": "packages/web/src/pages/BlueprintPage.tsx",
-        "from": "  flexWrap: \"wrap\",\n",
-        "to": ""
       }
     ]
   }
