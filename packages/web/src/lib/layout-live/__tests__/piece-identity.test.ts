@@ -394,6 +394,39 @@ describe("a table taken away and put back with Undo while a colleague is moving 
     });
   }
 
+  it("leaves the table to the colleague when the person drags another one on the page, which rebuilds every piece", async () => {
+    const server = new StandInServer();
+    // The person's removal takes long to reach the store: the colleague's save gets there first.
+    server.slowerBy = (person) => (person === ME.userId ? 1_500 : 0);
+    const here = await open(server);
+    const page = colleaguePage;
+    if (page === null) throw new Error("the colleague's page did not load");
+    const there = new Planner(page, THERE, server);
+    colleague = there;
+    there.open();
+    await until(startMs, 500);
+    const token = there.state.beginHistoryGesture();
+    if (token === null) throw new Error("the colleague took hold of the table");
+    there.state.updateObject(SECOND, { positionZ: 3 });
+    await until(startMs, 700);
+    here.takeAway(SECOND);
+    await until(startMs, 1_150);
+    here.state.undo();
+    // The colleague moves the table on, lets go, and their save is stored at once.
+    await until(startMs, 1_200);
+    there.state.updateObject(SECOND, { positionZ: 4 });
+    await until(startMs, 1_300);
+    there.state.endHistoryGesture(token);
+    await until(startMs, 2_000);
+    expect(depthsAt(server, 2)).toEqual([4]);
+    // The person drags the third table, as the page does it: every piece comes back rebuilt, the table put back unchanged.
+    here.moveThroughScene(THIRD, { positionZ: 2 });
+    await until(startMs, 45_000);
+    expect({ second: depthsAt(server, 2), third: depthsAt(server, 3) }).toEqual({ second: [4], third: [2] });
+    expectSettled(here, server);
+    expectSettled(there, server);
+  });
+
   it("keeps the person's move of the table they put back, made after the colleague's change to it was stored", async () => {
     const server = new StandInServer();
     // The person's removal takes long to reach the store: the colleague's save gets there first.

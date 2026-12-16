@@ -745,7 +745,9 @@ function notifyLocalChange(before: readonly EditorObject[], after: readonly Edit
   if (yieldedIds.size > 0) {
     const prior = new Map(before.map((object) => [object.id, object]));
     for (const object of after) {
-      if (prior.get(object.id) === object) continue;
+      // Changed, not merely made anew: the scene hands every piece back rebuilt on each frame of a drag.
+      const was = prior.get(object.id);
+      if (was === object || (was !== undefined && sameObjectState(was, object))) continue;
       // Re-edited by this person: it is theirs again (their write is later). So
       // is a row a piece of theirs stands for until it takes the row's id
       // (yieldObjectsToRemote).
