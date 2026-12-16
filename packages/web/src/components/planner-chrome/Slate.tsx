@@ -10,11 +10,13 @@ import { lastInputWasKeys, letter, usePlannerKeyBindings } from "../../lib/plann
 import { actsInRoom, planeFacts, slateEyebrow, venueDay, type PlaneFacts } from "../../lib/slate-facts.js";
 import { statedGuestCount } from "../../lib/stated-guest-count.js";
 import { useFreezePhaseLayoutSnapshot } from "../../hooks/use-freeze-phase-layout-snapshot.js";
+import { useHeldLeaving } from "../../hooks/use-held-leaving.js";
 import { usePlannerVenueIdentity } from "../../hooks/use-planner-venue-identity.js";
 import { useAuthStore } from "../../stores/auth-store.js";
 import { useCockpitStore } from "../../stores/cockpit-store.js";
-import { saveBeforeLayoutChange, useEditorStore } from "../../stores/editor-store.js";
+import { KEEP_MINE_UNREAD_ERROR, saveBeforeLayoutChange, useEditorStore } from "../../stores/editor-store.js";
 import { roomSwitchState } from "../../lib/planner-room-switch.js";
+import { approveLeavingWithoutWork } from "../../lib/planner-held-leaving.js";
 import { useLayoutTimelinePreviewStore } from "../../stores/layout-timeline-preview-store.js";
 import { usePlacementStore } from "../../stores/placement-store.js";
 import { usePlannerChromeStore } from "../../stores/planner-chrome-store.js";
@@ -306,7 +308,11 @@ export function Slate(): ReactElement {
   // A room or layout switch waiting on this layout's save (QoL D-X3), and one
   // held because its changes could be neither saved nor kept on this device.
   const [leaving, setLeaving] = useState(false);
-  const [held, setHeld] = useState<{ readonly destination: string; readonly go: () => void } | null>(null);
+  // `opensByLoad`: the switch opens a layout by loading it, over this one (a
+  // layout of the event); the room switch closes this one first instead.
+  const [held, setHeld] = useState<{ readonly destination: string; readonly go: () => void; readonly opensByLoad: boolean } | null>(null);
+  // Another layout asked for by its address, held the same way (lib/planner-held-leaving).
+  const heldAddress = useHeldLeaving();
   // A Dismiss takes its own key away with the notice (or with its line of the
   // notice), and focus on it would fall to the page: it goes to the save
   // status instead, which says where saving now stands (ruling (1) on #388,
@@ -341,12 +347,16 @@ export function Slate(): ReactElement {
       changedAt: conflict.changedAt,
       theirChange: conflict.theirChange,
     },
+    // What the person's answer met, in the planner's own sentence: the newer
+    // version could not be read. Any other failure beside the question (a
+    // server's own message) is never said in its place.
+    answerFailed: conflict !== null && facts.saveError === KEEP_MINE_UNREAD_ERROR,
     lockReason: facts.lockReason,
     lastSavedAt: facts.lastSavedAt,
     timeZone: event?.timeZone ?? undefined,
   });
   const aside = slateAside({
-    held: held?.destination ?? null,
+    held: held?.destination ?? heldAddress.held?.destination ?? null,
     leftBehind: facts.leftBehind,
     restored: facts.restoredFromDevice === null ? null : {
       restored: facts.restoredFromDevice,
@@ -395,7 +405,7 @@ export function Slate(): ReactElement {
    * device cannot keep holds the switch, with the choice to wait for it or to
    * go without it.
    */
-  const leaveFor = (destination: string, go: () => void): void => {
+  const leaveFor = (destination: string, go: () => void, opensByLoad: boolean): void => {
     if (leaving) return;
     setHeld(null);
     setLeaving(true);
@@ -408,7 +418,7 @@ export function Slate(): ReactElement {
           go();
           return;
         case "not-kept":
-          setHeld({ destination, go });
+          setHeld({ destination, go, opensByLoad });
           return;
         default: {
           const exhausted: never = outcome;
@@ -425,8 +435,17 @@ export function Slate(): ReactElement {
     }
     if (id === "leave-anyway") {
       const going = held;
+      if (going === null) {
+        heldAddress.openWithoutThem();
+        return;
+      }
       setHeld(null);
-      going?.go();
+      // The load that opens a layout goes on over this one's work only when
+      // the person chose so. The room switch closes this layout with no load
+      // (its navigation carries an approval of its own): a choice left
+      // standing for it would let the next load leaving this layout go unasked.
+      if (going.opensByLoad && facts.configId !== null) approveLeavingWithoutWork(facts.configId);
+      going.go();
       return;
     }
     if (id === "dismiss" || id === "dismiss-note") {
@@ -448,6 +467,8 @@ export function Slate(): ReactElement {
         if (waiting !== null && done === true && !useEditorStore.getState().isDirty) {
           setHeld(null);
           waiting.go();
+        } else if (id === "try-again" && waiting === null && done === true) {
+          heldAddress.goOnSaved();
         }
       })
       .finally(() => { setBusy(null); });
@@ -459,11 +480,11 @@ export function Slate(): ReactElement {
     const leavingLayout = facts.configId;
     leaveFor(`the ${name}`, () => {
       void navigate(plannerHref("/plan", searchParams, { space: slug }), leavingLayout === null ? undefined : { state: roomSwitchState(leavingLayout) });
-    });
+    }, false);
   };
 
   const onOpenLayout = (layout: { readonly name: string; readonly href: string }): void => {
-    leaveFor(layout.name, () => { void navigate(layout.href); });
+    leaveFor(layout.name, () => { void navigate(layout.href); }, true);
   };
 
   const onUseForAct = (phaseId: string): void => {
