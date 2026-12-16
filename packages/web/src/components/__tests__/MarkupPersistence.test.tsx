@@ -281,6 +281,15 @@ describe("what is drawn stays on the page through a remount", () => {
     expect(fake.kept.get(KEY)).toBe(serializePlannerMarkup(useMarkupStore.getState().strokes));
   });
 
+  it("says this tab holds the drawing as soon as the storage refuses it", () => {
+    const fake = fakeStorage({ kept: serializePlannerMarkup([KEPT_STROKE]) });
+    fake.writesLeft = 0;
+    installStorage(fake.storage);
+    openLayout();
+    draw();
+    expect(useMarkupStore.getState().keptOnDevice).toBe(false);
+  });
+
   it("never shows one layout's drawing on another", () => {
     blockSiteData();
     openLayout();
