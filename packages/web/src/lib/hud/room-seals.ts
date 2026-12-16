@@ -74,15 +74,15 @@ const LAID_CLEARANCE_EPSILON_M = 1e-9;
 let lastReview: {
   readonly items: readonly PlacedItem[];
   readonly room: SpaceDimensions;
-  readonly roomSlug: string | null;
+  readonly recordedRoom: string | null;
   readonly passes: boolean;
 } | null = null;
 
 /** Whether the planner's own review finds no gangway of this layout under its guidance. */
-function gangwaysPass(items: readonly PlacedItem[], room: SpaceDimensions, roomSlug: string | null): boolean {
-  if (lastReview !== null && lastReview.items === items && lastReview.room === room && lastReview.roomSlug === roomSlug) return lastReview.passes;
-  const passes = layoutGangwayReview(items, room, roomSlug, null).items.length === 0;
-  lastReview = { items, room, roomSlug, passes };
+function gangwaysPass(items: readonly PlacedItem[], room: SpaceDimensions, recordedRoom: string | null): boolean {
+  if (lastReview !== null && lastReview.items === items && lastReview.room === room && lastReview.recordedRoom === recordedRoom) return lastReview.passes;
+  const passes = layoutGangwayReview(items, room, recordedRoom, null).items.length === 0;
+  lastReview = { items, room, recordedRoom, passes };
   return passes;
 }
 
@@ -108,11 +108,11 @@ function laidAsThePlannerLays(
   circulation: Pick<CirculationReport, "tightestGapM" | "band">,
   items: readonly PlacedItem[],
   room: SpaceDimensions | null,
-  roomSlug: string | null,
+  recordedRoom: string | null,
 ): boolean {
   if (circulation.band !== "tight" || circulation.tightestGapM === null || room === null) return false;
   if (circulation.tightestGapM < LAID_CLEARANCE_M - LAID_CLEARANCE_EPSILON_M) return false;
-  return gangwaysPass(items, room, roomSlug);
+  return gangwaysPass(items, room, recordedRoom);
 }
 
 /** How long the page may stay busy before the design is worked out anyway. */
@@ -128,11 +128,12 @@ const NOTHING_PLACED: readonly PlacedItem[] = [];
  * read it, so working it out here takes it off the frame in which a planner
  * first lays the room out. It reviews an empty floor, where the design is
  * all there is to work out. It answers for no layout: the review of a real
- * one is still asked when that layout comes.
+ * one is still asked when that layout comes. `recordedRoom` is the door
+ * store's (the recorded room whose survey the open room is), as for the review.
  */
-export function warmGangwayDesignWhenIdle(room: SpaceDimensions, roomSlug: string | null): () => void {
+export function warmGangwayDesignWhenIdle(room: SpaceDimensions, recordedRoom: string | null): () => void {
   const warm = (): void => {
-    layoutGangwayReview(NOTHING_PLACED, room, roomSlug, null);
+    layoutGangwayReview(NOTHING_PLACED, room, recordedRoom, null);
   };
   if (typeof requestIdleCallback === "function" && typeof cancelIdleCallback === "function") {
     const asked = requestIdleCallback(warm, { timeout: WARM_WITHIN_MS });
@@ -174,8 +175,11 @@ function everyTableDressed(items: readonly PlacedItem[]): boolean {
 export function roomFacts(input: {
   readonly items: readonly PlacedItem[];
   readonly guests: number | null;
+  /** The space's slug, for the venue's published limit. */
   readonly roomSlug: string | null;
   readonly doorSpaces: readonly DoorClearSpace[] | null;
+  /** The recorded room whose survey the open room is, as the door store keeps it (its exits and walls for the gangway review); null for any other. */
+  readonly recordedRoom: string | null;
   readonly kind: PlannerEventKind | null;
   /** The room's size as the planner's room store holds it (render space); null where it is not known. */
   readonly room: SpaceDimensions | null;
@@ -190,7 +194,7 @@ export function roomFacts(input: {
       tightestGapM: circulation.tightestGapM,
       tightestPair: circulation.tightestPair,
       band: circulation.band,
-      asLaid: laidAsThePlannerLays(circulation, input.items, input.room, input.roomSlug),
+      asLaid: laidAsThePlannerLays(circulation, input.items, input.room, input.recordedRoom),
     },
     dressed: everyTableDressed(input.items),
     kind: input.kind,

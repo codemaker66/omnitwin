@@ -1,10 +1,11 @@
 // The layout's gangway review kept with the layout (lib/gangway-review-record; QoL E-03): the
 // items as derived, the venue's stored decisions kept by id while they hold, written only when
 // the review changes, never for a guest's preview, and before a submit.
-import type { GangwayReview } from "@omnitwin/types";
+import { TRADES_HALL_ROOMS, type GangwayReview } from "@omnitwin/types";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Space } from "../../api/spaces.js";
 import { GRAND_HALL_RENDER_DIMENSIONS } from "../../constants/scale.js";
+import { useDoorClearSpaceStore } from "../../stores/door-clear-space-store.js";
 import { useEditorStore } from "../../stores/editor-store.js";
 import { usePlacementStore } from "../../stores/placement-store.js";
 import { useRoomDimensionsStore } from "../../stores/room-dimensions-store.js";
@@ -22,10 +23,11 @@ import { cardParamsFor, stampSetup } from "../setup-cards.js";
 const HALL = GRAND_HALL_RENDER_DIMENSIONS;
 /** The outermost chair's reach from a 6 ft round's centre: its ring radius and half a chair's depth. */
 const CHAIR_REACH = 0.915 + 0.05 + 0.58;
+/** The Grand Hall as production stores its row (T-773 R3: any other row is a room with no recorded doors). */
 const GRAND_HALL_SPACE: Space = {
   id: "space-grand-hall", venueId: "venue-1", name: "Grand Hall", slug: "grand-hall",
-  widthM: "21", lengthM: "10.5", heightM: "7",
-  floorPlanOutline: [{ x: 0, y: 0 }, { x: 21, y: 0 }, { x: 21, y: 10.5 }, { x: 0, y: 10.5 }],
+  widthM: "21.14", lengthM: "10.59", heightM: "7",
+  floorPlanOutline: [...TRADES_HALL_ROOMS[0].floorPlanOutline],
 };
 
 let counter = 0;
@@ -79,12 +81,15 @@ beforeEach(() => {
   resetGangwayReviewRecordForTesting();
   useRoomDimensionsStore.setState({ dimensions: HALL });
   useEditorStore.setState({ configId: "cfg-1", isPublicPreview: false, space: GRAND_HALL_SPACE });
+  // As the planner's room hook sets it for the recorded Grand Hall: its doors, exits and walls' names.
+  useDoorClearSpaceStore.getState().setRecordedRoom("grand-hall");
   usePlacementStore.setState({ placedItems: [...offFireplaceWall(0.8)] });
 });
 
 afterEach(() => {
   vi.useRealTimers();
   resetGangwayReviewRecordForTesting();
+  useDoorClearSpaceStore.getState().setRoomSpaces(null);
 });
 
 describe("the review a layout holds", () => {
@@ -174,6 +179,25 @@ describe("recording it with the layout", () => {
     await vi.advanceTimersByTimeAsync(GANGWAY_RECORD_DELAY_MS);
     expect(flush).toHaveBeenCalledTimes(1);
     expect(api.reads()).toBe(1);
+  });
+
+  // T-773 R3, the release lead's ruling A: the hall's doors, exits and walls' names are the recorded hall's alone,
+  // read from the door store the room hook sets by isRecordedGrandHall, never from the space's slug.
+  it("records a row with the hall's slug that is not the recorded hall as a room with no recorded doors", async () => {
+    // A round 0.8 m off the window wall: the recorded hall lays no gangway there, so nothing is written.
+    usePlacementStore.setState({ placedItems: [...offWindowWall(0.8)] });
+    const api = fakeApi();
+    await recordGangwayReview(api);
+    expect(api.writes).toHaveLength(0);
+    // An admin's edit of the hall's row, one corner moved 1 cm: the room hook sets no recorded room for it.
+    resetGangwayReviewRecordForTesting();
+    useEditorStore.setState({ space: { ...GRAND_HALL_SPACE, floorPlanOutline: GRAND_HALL_SPACE.floorPlanOutline.map((point, i) => (i === 0 ? { x: point.x + 0.01, y: point.y } : point)) } });
+    useDoorClearSpaceStore.getState().setRecordedRoom(null);
+    await recordGangwayReview(api);
+    // Every wall carries a gangway where no doors are recorded, so the same round is a pinch, named by no hall wall.
+    expect(api.writes).toHaveLength(1);
+    expect(api.writes[0]?.review).toEqual(layoutGangwayReview(usePlacementStore.getState().placedItems, HALL, null, null));
+    expect(api.writes[0]?.review?.items).toHaveLength(1);
   });
 });
 

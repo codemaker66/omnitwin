@@ -51,6 +51,7 @@ import { refusedOverHeldNote } from "../lib/guest-plan-notes.js";
 import { ActivityIndicator } from "../components/shared/Activity.js";
 import { PlacementNotice } from "../components/editor/PlacementNotice.js";
 import { useIsCoarsePointer, useIsNarrowViewport } from "../hooks/use-media-query.js";
+import { useTradesHallVenue } from "../hooks/use-trades-hall-venue.js";
 import { useCockpitStore } from "../stores/cockpit-store.js";
 import { MAX_GUEST_FLOW_AGENTS } from "../lib/guest-flow-layout-input.js";
 import {
@@ -741,9 +742,10 @@ function BlueprintFromStore(): ReactElement {
     return () => { clearInterval(t); };
   }, []);
 
+  const tradesHallVenue = useTradesHallVenue(space?.venueId ?? null);
   const scene = useMemo<BlueprintScene>(() => adaptEditorStateToBlueprintScene({
-    space, objects, lastSavedAt, eventType, guestCount, status: "draft",
-  }), [space, objects, lastSavedAt, eventType, guestCount]);
+    space, objects, lastSavedAt, eventType, guestCount, status: "draft", tradesHallVenue,
+  }), [space, objects, lastSavedAt, eventType, guestCount, tradesHallVenue]);
   // A save refused over a note this browser is not shown (409 NOTE_HELD or HELD_PIECE_OMITTED) is unsaved work, not a save to retry (the save notice says why).
   const refusedForHeldNote = useEditorStore((s) => refusedOverHeldNote(s.saveErrorCode) && s.saveConflict === null);
   const saveStatus = deriveEditorSaveStatus({ configId, isDirty, isSaving, saveError, lastSavedAt, refusedForHeldNote });

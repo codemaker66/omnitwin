@@ -1,5 +1,6 @@
 import { act, cleanup, createEvent, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { TRADES_HALL_ROOMS } from "@omnitwin/types";
 import { resetAssemblyRecallForTests, useAssemblyRecallStore } from "../../../../floor/assembly/recall.js";
 import { grandHallDinner180 } from "../../../../floor/assembly/fixture.js";
 import { useBookmarkStore } from "../../../../stores/bookmark-store.js";
@@ -14,10 +15,11 @@ import { HallViewSheetControls } from "../CanvasLayerControls.js";
 // The Grand Hall's venue reads as Trades Hall without a network request.
 vi.mock("../../../../hooks/use-trades-hall-venue.js", () => ({ useTradesHallVenue: () => true }));
 
+// The Grand Hall as production stores its row: the recorded hall, which alone has the hall's views (T-773 R3).
 const GRAND_HALL = {
   id: "space-grand-hall", venueId: "venue-trades-hall", name: "Grand Hall", slug: "grand-hall",
-  widthM: "21", lengthM: "10.5", heightM: "7",
-  floorPlanOutline: [{ x: 0, y: 0 }, { x: 21, y: 0 }, { x: 21, y: 10.5 }, { x: 0, y: 10.5 }],
+  widthM: "21.14", lengthM: "10.59", heightM: "7",
+  floorPlanOutline: [...TRADES_HALL_ROOMS[0].floorPlanOutline],
 };
 
 /** The words written under Present, which its button points to. */
