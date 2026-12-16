@@ -2824,7 +2824,7 @@ async function saveDocument(
  */
 function withIdentities(objects: readonly EditorObject[], batch: readonly BatchObjectInput[]): readonly BatchObjectInput[] {
   const ids = identities();
-  let made = false;
+  const known = ids.size;
   const sent = batch.map((item, index) => {
     const localId = objects[index]?.id;
     if (item.id !== undefined || localId === undefined || !EDITOR_HISTORY_IDS.isLocalId(localId)) return item;
@@ -2833,11 +2833,11 @@ function withIdentities(objects: readonly EditorObject[], batch: readonly BatchO
       identity = crypto.randomUUID();
       ids.set(localId, identity);
       pieceIdentities.minted.add(identity);
-      made = true;
     }
     return { ...item, newId: identity };
   });
-  if (made) useEditorStore.setState({ keptOnDevice: keepWorkOnDevice(useEditorStore.getState()) });
+  // One was made just now: it goes into this device's copy at once.
+  if (ids.size !== known) useEditorStore.setState({ keptOnDevice: keepWorkOnDevice(useEditorStore.getState()) });
   return sent;
 }
 

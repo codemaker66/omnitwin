@@ -347,7 +347,7 @@ export class LayoutLiveClient {
     if (next !== null) {
       this.#setOverlay(next);
       // Their change is the later one wherever it ends, even where it began.
-      noteChangedOverColleague([...overlay.keys()].filter((id) => !next?.has(id)));
+      noteChangedOverColleague([...overlay.keys()].filter((id) => !next.has(id)));
     }
     if (this.#flushTimer !== null) return;
     // Leading edge: a placement, a delete or a drag's first frame goes now;
