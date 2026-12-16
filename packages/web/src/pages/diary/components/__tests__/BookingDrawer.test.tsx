@@ -1407,6 +1407,29 @@ describe("BookingDrawer — after a refusal, both forms by one rule", () => {
     expect(notes.value).toBe("Doors at 18:30\nCake by the south door\nFlorist at 17:00");
   });
 
+  it("shows both versions when a colleague only took a line out, and Keep both leaves that line out", async () => {
+    const opened = booking({ notes: "Doors at 18:00\nPiper at 18:45" });
+    updateBookingMock
+      .mockRejectedValueOnce(changedElsewhere(saved(opened, { notes: "Doors at 18:00" }), ["notes"]))
+      .mockResolvedValueOnce({ title: "Chamber dinner" });
+    render(drawerFor(opened));
+    const notes = screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Notes" });
+    fireEvent.change(notes, { target: { value: "Doors at 18:00\nPiper at 18:45\nCake by the south door" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => { expect(screen.queryByRole("group", { name: NOTE_VERSIONS })).not.toBeNull(); });
+    const choice = screen.getByRole("group", { name: NOTE_VERSIONS });
+    expect(Array.from(choice.querySelectorAll(".diary-note-version-text")).map((version) => version.textContent))
+      .toEqual(["Doors at 18:00", "Doors at 18:00\nPiper at 18:45\nCake by the south door"]);
+    // Nothing is put back unseen: the save waits for one of the three.
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    expect(updateBookingMock).toHaveBeenCalledTimes(1);
+    fireEvent.click(within(choice).getByRole("button", { name: "Keep both" }));
+    expect(notes.value).toBe("Doors at 18:00\nCake by the south door");
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => { expect(updateBookingMock).toHaveBeenCalledTimes(2); });
+    expect(updateBookingMock.mock.calls[1]?.[1]).toEqual({ notes: "Doors at 18:00\nCake by the south door", seen: { notes: "Doors at 18:00" } });
+  });
+
   it("keeps a line written after Keep theirs that the note began with and the colleague has since taken out", async () => {
     const opened = booking({ notes: "Doors at 18:00" });
     updateBookingMock.mockRejectedValueOnce(changedElsewhere(saved(opened, { notes: "Doors at 19:00" }), ["notes"]));

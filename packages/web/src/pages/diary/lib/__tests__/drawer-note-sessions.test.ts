@@ -7,7 +7,6 @@ import {
   noteRefused,
   noteSaveWaits,
   noteTyped,
-  sameFormValue,
   seenForSave,
   type NoteChoice,
   type NoteState,
@@ -46,13 +45,19 @@ import {
 //      Theirs now shown (none after a newer one), and while it is none or
 //      Keep mine the box is Mine;
 //  (f) the Theirs shown is the booking's stored note;
-//  (g) no save leaves out a line of the booking's note that the person was
-//      not shown, in the box or as Theirs, since it was stored;
-//  (h) the box and Mine hold what the person made of them: a refusal changes
-//      the box only to take the booking's newer note into a note left as
-//      shown, or to put the person's own back when asked again, and takes
-//      the two versions away only when the person's own reads as the
-//      booking's.
+//  (g) no save leaves out a line the booking's note gained, nor puts back a
+//      line it dropped, unless the person has been shown the note since, in
+//      the box or as Theirs;
+//  (h) the box and Mine hold what the person made of them: the two versions
+//      appear exactly when the person changed the note and the booking's
+//      newer note differs from both; a refusal changes the box only to take
+//      the booking's newer note into a note left as shown, or to put the
+//      person's own back when asked again; and the two versions go away only
+//      when the person's own reads as the booking's.
+//
+// Not checked: two versions that stay although the person's own has the
+// booking's lines in another order, or with other spaces around a line. That
+// asks for one press more and loses nothing.
 //
 // A failing sequence is printed whole: kept below with a name, it is replayed
 // on every run.
@@ -106,6 +111,11 @@ function writtenLines(text: string): string[] {
 
 function note(items: readonly string[]): string {
   return items.join("\n");
+}
+
+/** Two notes that read the same: the same words, without the spaces around them. */
+function sameText(left: string, right: string): boolean {
+  return left.trim() === right.trim();
 }
 
 /** The same lines, each as often, in any order. */
@@ -174,6 +184,7 @@ function play(opened: string, steps: readonly Step[]): Played {
   let chosenOver: string | null = null;
   let expected = lines(opened);
   let unseen = new Set<string>();
+  let dropped = new Set<string>();
   const written = new Set<string>();
   const adopted = new Set<string>();
   const colleagues = new Set<string>();
@@ -238,14 +249,14 @@ function play(opened: string, steps: readonly Step[]): Played {
       if (!sameLines(box, expected)) return `(h) the box reads ${JSON.stringify(note(box))}; the person made it ${JSON.stringify(note(expected))}`;
       return null;
     }
-    if (!sameFormValue(versions.theirs, stored)) return `(f) Theirs shows ${JSON.stringify(versions.theirs)}; the booking's note is ${JSON.stringify(stored)}`;
+    if (!sameText(versions.theirs, stored)) return `(f) Theirs shows ${JSON.stringify(versions.theirs)}; the booking's note is ${JSON.stringify(stored)}`;
     const mine = lines(versions.mine);
     for (const line of written) if (!box.includes(line) && !mine.includes(line)) return `(a) "${line}" is in neither the box nor Mine`;
     for (const line of mine) if (colleagues.has(line) && !adopted.has(line)) return `(b) a colleague's "${line}" is in Mine`;
     if (state.choice !== choice) {
       return `(e) ${state.choice === null ? "nothing" : CHOICE_WORDS[state.choice]} stands pressed; the person's last press over this Theirs was ${choice === null ? "none" : CHOICE_WORDS[choice]}`;
     }
-    if ((choice === null || choice === "mine") && !sameFormValue(state.box, versions.mine)) {
+    if ((choice === null || choice === "mine") && !sameText(state.box, versions.mine)) {
       return `(e) with ${choice === null ? "nothing" : "Keep mine"} pressed the box holds ${JSON.stringify(state.box)}, Mine is ${JSON.stringify(versions.mine)}`;
     }
     if (!sameLines(box, expected)) return `(h) the box reads ${JSON.stringify(note(box))}; the person made it ${JSON.stringify(note(expected))}`;
@@ -304,7 +315,7 @@ function play(opened: string, steps: readonly Step[]): Played {
         state = noteChosen(state, step.choice);
         choice = step.choice;
         chosenOver = stored;
-        if (step.choice === "theirs" ? !sameFormValue(state.box, stored) : !sameLines(lines(state.box), expected)) {
+        if (step.choice === "theirs" ? !sameText(state.box, stored) : !sameLines(lines(state.box), expected)) {
           problem = `(d) ${CHOICE_WORDS[step.choice]} put ${JSON.stringify(state.box)} in the box, not ${JSON.stringify(note(expected))}`;
         }
         break;
@@ -322,16 +333,24 @@ function play(opened: string, steps: readonly Step[]): Played {
           else if (step.edit === "replace") now = note(present.map((line, n) => (n === at ? colleagueLine() : line)));
           else if (step.edit === "respace") now = note(present.map((line, n) => (n === at ? respaced(line) : line)));
           else now = note(present.filter((_, n) => n !== at));
-          if (state.versions !== null && !sameFormValue(now, was)) newerWhileShown += 1;
+          if (state.versions !== null && !sameText(now, was)) newerWhileShown += 1;
         }
         const before = state;
         state = noteRefused(before, was, now);
         const nowLines = lines(now);
         unseen = new Set([...[...unseen].filter((line) => nowLines.includes(line)), ...nowLines.filter((line) => !present.includes(line))]);
+        dropped = new Set([...[...dropped].filter((line) => !nowLines.includes(line)), ...present.filter((line) => !nowLines.includes(line))]);
         if (before.versions === null) {
-          // Left as shown, the note takes the booking's newer one.
-          if (sameFormValue(before.box, was)) expected = [...nowLines];
-          if (state.versions !== null) {
+          // Left as shown, the note takes the booking's newer one; changed
+          // here, and by a colleague to something else, both are shown.
+          const leftAsShown = sameText(before.box, was);
+          const bothShown = !leftAsShown && !sameText(now, was) && !sameText(now, before.box);
+          if (leftAsShown) expected = [...nowLines];
+          if ((state.versions !== null) !== bothShown) {
+            problem = bothShown ? `(h) the note was changed here and by a colleague, and the two versions are not shown`
+              : `(h) the two versions are shown though ${leftAsShown ? "the note was left as shown" : "the booking's note is the person's or unchanged"}`;
+          }
+          if (bothShown) {
             own = [...expected];
             since = [];
             began = was;
@@ -346,7 +365,7 @@ function play(opened: string, steps: readonly Step[]): Played {
               problem = `(h) the two versions went away while the person's own ${JSON.stringify(note(own))} differs from the booking's ${JSON.stringify(now)}`;
             }
             expected = [...nowLines];
-          } else if (!sameFormValue(now, was)) {
+          } else if (!sameText(now, was)) {
             // A newer Theirs: asked again, with the person's own in the box.
             expected = [...own];
             choice = null;
@@ -386,14 +405,17 @@ function play(opened: string, steps: readonly Step[]): Played {
         const sentNote = change.notes ?? "";
         const seen = seenForSave(change, entry);
         const leftOut = [...unseen].filter((line) => !lines(sentNote).includes(line));
+        const putBack = [...dropped].filter((line) => lines(sentNote).includes(line));
         if (sentNote !== state.box.trim()) {
           problem = `(c) Save sent ${JSON.stringify(sentNote)} while the box shows ${JSON.stringify(state.box)}`;
         } else if ((seen.notes ?? "") !== stored) {
           problem = `(c) the save says it saw ${JSON.stringify(seen.notes)}; the booking's note is ${JSON.stringify(stored)}`;
-        } else if (shownNow && (chosenOver === null || !sameFormValue(chosenOver, stored))) {
+        } else if (shownNow && (chosenOver === null || !sameText(chosenOver, stored))) {
           problem = `(c) the save goes over ${JSON.stringify(stored)}, pressed over ${JSON.stringify(chosenOver)}`;
         } else if (leftOut.length > 0) {
           problem = `(g) the save leaves out ${JSON.stringify(leftOut)}, never shown since the booking took it`;
+        } else if (putBack.length > 0) {
+          problem = `(g) the save puts back ${JSON.stringify(putBack)}, which the booking's note dropped, never shown since`;
         }
         break;
       }
@@ -402,6 +424,7 @@ function play(opened: string, steps: readonly Step[]): Played {
     // What the person has now been shown of the booking's note.
     for (const line of lines(state.box)) unseen.delete(line);
     if (state.versions !== null) for (const line of lines(state.versions.theirs)) unseen.delete(line);
+    if (state.versions !== null || sameText(state.box, stored)) dropped = new Set();
     trace.push(`${String(index + 1)}. ${said(step)}: box ${JSON.stringify(state.box)}, ${state.versions === null ? "one note"
       : `Theirs ${JSON.stringify(state.versions.theirs)}, Mine ${JSON.stringify(state.versions.mine)}, ${state.choice ?? "nothing"} pressed`}`);
     problem ??= standing();
@@ -482,6 +505,12 @@ const KEPT: readonly { readonly name: string; readonly opened: string; readonly 
     opened: "as opened 1",
     steps: [{ kind: "write" }, { kind: "refused-newer", edit: "add", at: 0 }, { kind: "press", choice: "theirs" },
       { kind: "refused-newer", edit: "add", at: 0 }, { kind: "press", choice: "mine" }, { kind: "save" }],
+  },
+  {
+    name: "a colleague's deletion alone, against a line the person added, is shown as two versions and never put back unseen",
+    opened: "as opened 1\nas opened 2",
+    steps: [{ kind: "write" }, { kind: "refused-newer", edit: "remove", at: 1 }, { kind: "save" }, { kind: "press", choice: "both" },
+      { kind: "save" }],
   },
   {
     name: "a note changed here and by a colleague is shown as two versions before any save",
