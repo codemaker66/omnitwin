@@ -1,4 +1,4 @@
-import type { Intersection, Object3D, Raycaster } from "three";
+import type { Intersection, Mesh, Object3D, Raycaster } from "three";
 
 // three's Raycaster calls `object.raycast()` on every object it visits and
 // does not descend into an object whose `raycast` returns false (see
@@ -47,6 +47,15 @@ export const ROUND_FOOTPRINT = "roundFootprint";
  * such as a piece's nameplate: the measuring tools pass through it.
  */
 export const NOT_MEASURED = "notMeasured";
+
+/**
+ * Whether an object is a mesh, by three's own flag: as a type guard it keeps
+ * the mesh's geometry typed, where `instanceof Mesh` widens it to `any`
+ * (the same guard as InstancedFurnitureLayer's).
+ */
+export function isMesh(object: Object3D): object is Mesh {
+  return (object as { readonly isMesh?: boolean }).isMesh === true;
+}
 
 /** `raycast` as three calls it: a gate may answer false, which three reads. */
 interface GatedRaycastTarget {
