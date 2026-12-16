@@ -2145,12 +2145,18 @@ export const useEditorStore = create<EditorStore>()(withSaveFacts((set, get) => 
     if (yielding.size === 0) return;
     for (const id of yielding) yieldedIds.add(id);
     // A row this person took away and brought back while a save may have
-    // removed it stands under a fresh local id (comeBackAsNew): it is that
-    // row, so it takes its id back instead of the row standing beside it.
-    const returning = new Map(s.objects.flatMap((object): [string, string][] => {
+    // removed it stands under a fresh local id (comeBackAsNew), for that row.
+    // Once no save of theirs is out and none that may have landed removed the
+    // row, it is that row: it takes its id back instead of the row standing
+    // beside it. Until then the row may be gone: the piece keeps its identity,
+    // to be stored again if so and to be the row if not (takeOwnPieces), and
+    // the row is not put back beside it.
+    const standingFor = new Map(s.objects.flatMap((object): [string, string][] => {
       const row = identities().get(object.id);
       return row !== undefined && yielding.has(row) ? [[object.id, row]] : [];
     }));
+    const mayBeGone = s.isSaving ? null : removedBy(unheardSaves().heldAt(configurationSession, s.configId, s.configRevision));
+    const returning = new Map([...standingFor].filter(([, row]) => mayBeGone !== null && !mayBeGone.has(row)));
     let changed = false;
     const objects = s.objects.map((object) => {
       const id = returning.get(object.id) ?? object.id;
@@ -2161,7 +2167,7 @@ export const useEditorStore = create<EditorStore>()(withSaveFacts((set, get) => 
       return confirmed;
     });
     // A yielded object this person had deleted comes back as the server's.
-    const standing = new Set(objects.map((object) => object.id));
+    const standing = new Set([...objects.map((object) => object.id), ...standingFor.values()]);
     for (const id of yielding) {
       if (standing.has(id)) continue;
       const confirmed = baseById.get(id);

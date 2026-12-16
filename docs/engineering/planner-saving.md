@@ -100,8 +100,10 @@ frozen as it hides). Nothing then guesses which stored piece is whose:
   it goes as new under its own id. So does a piece their version deleted that
   "Keep mine" brings back: two people who each bring the same piece back store
   it once. While it stands under its local id, a colleague's live change to the
-  row gives it its id back (`yieldObjectsToRemote`), never a second one beside
-  it. A row the copy holds exactly as an unanswered save sent it is the
+  row never puts a second one beside it (`yieldObjectsToRemote`); the piece
+  takes the row's id at once only when no save of the person's is out and none
+  that may have landed removed the row, and otherwise keeps its identity, to be
+  stored again if the row is gone and to be the row if a copy holds it. A row the copy holds exactly as an unanswered save sent it is the
   person's own state, so a move put back stays.
 - A copy is always read before anything is sent on its revision, so no piece
   goes by its row's id and by its identity both, and a colleague's change to a
