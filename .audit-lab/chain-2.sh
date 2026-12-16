@@ -1,37 +1,42 @@
 #!/usr/bin/env bash
-# The When ribbon stores Doors only where a person set it, and a tap moves nothing: chain 2, the web package whole
-# (its typecheck, its own lint command, the tests that walk the source), the shared types (their typecheck and
-# tests, for the reader of doors whose note changed), the tooling tests, the planner's browser cases, and the ribbon
-# itself in Chromium at four widths. Every step exits 0 but the one that plants the foot as it was.
+# The tape's and the hall's cases and the suites beside every file this round changes, three ways: on the candidate
+# (every step exits 0); on the sources of d6550e07c, the pushed head, the files named taken as they were there
+# (steps marked must-fail fail on the case named); and on the candidate with one fault planted for each repair
+# (every step must fail). Then the hall as built under three's own raycast, written down.
 set -u
 . .audit-lab/lib.sh
-lab_step web-typecheck - . pnpm --filter @omnitwin/web typecheck
-lab_step web-lint-whole - . pnpm --filter @omnitwin/web lint
-WALK='readdirSync|readdir\(|import\.meta\.glob|globSync|fast-glob|walkSync|listFiles'
-WEB_WALKERS=$(git grep -l -E "$WALK" -- 'packages/web/src' | grep -E '\.test\.tsx?$' | sed 's|^packages/web/||' | tr '\n' ' ')
-lab_note "web tests that walk the source: $(echo $WEB_WALKERS | wc -w) files"
-if [ -n "$WEB_WALKERS" ]; then lab_step web-source-walkers - packages/web npx vitest run $WEB_WALKERS; else lab_note "no web test walks the source"; fi
-lab_step types-typecheck - . pnpm --filter @omnitwin/types typecheck
-lab_step types-tests - packages/types npx vitest run
-lab_step tooling-tests - . node --test .github/scripts/*.test.mjs
-lab_note "no browser case of the repository opens the ribbon: none opens the planner with a linked event, which the ribbon needs; the planner's own cases load the page and the module that holds it"
-export PWTEST_SHARD_WEIGHTS="117:20:37:67:31:49:97:27"
-lab_step browser-setup - . bash .audit-lab/browser-setup.sh
-lab_step browser-planner - . bash .audit-lab/browser-run.sh planner e2e/editor.spec.ts e2e/editor-interactions.spec.ts e2e/planner-chrome-v2-clear.spec.ts
-while IFS= read -r line; do lab_note "$line"; done < <(head -n 14 "$LAB_OUT/browser/planner/outcomes.txt" 2>/dev/null | cut -c1-330)
+BEFORE=d6550e07c7e4047d5efe3543c47038ccf961e981
+S=packages/web/src
+OLD_TAPE="$S/lib/measure-pick.ts $S/lib/raycast-gate.ts $S/components/PlacedFurniture.tsx $S/components/meshes/crafted/crafted-slugs.ts $S/components/MeasurementTool.tsx"
+NEW="src/lib/__tests__/measure-pick.test.tsx src/lib/__tests__/measure-pick-round-pieces.test.tsx src/components/__tests__/PlacedFurniture.nameplates.test.tsx src/components/grand-hall/__tests__/hall-cut-raycast.test.ts src/__tests__/blueprint-status-ask.test.tsx"
 
-# The ribbon itself in Chromium (a lab stage: the real ribbon in the planner's own box for it, the API answered in the
-# page, a price on its foot), at 1280, 1366, 1536 and 1920 px: the line that asks for Doors, "Move it" and an error
-# sentence lie inside the ribbon and take a press. Stills of each go to the run's stills/ folder. Exits 0, 4 passed.
-lab_probe zz-lab-ribbon-stage.html packages/web/zz-lab-ribbon-stage.html
-lab_probe zz-lab-ribbon-stage.tsx packages/web/src/zz-lab-ribbon-stage.tsx
-lab_probe zz-lab-ribbon-foot.spec.ts packages/web/e2e/zz-lab-ribbon-foot.spec.ts
-lab_step browser-ribbon-foot - . bash .audit-lab/browser-run.sh ribbon-foot e2e/zz-lab-ribbon-foot.spec.ts
-while IFS= read -r line; do lab_note "$line"; done < <(head -n 14 "$LAB_OUT/browser/ribbon-foot/outcomes.txt" 2>/dev/null | cut -c1-330)
-# The same with the foot as it was before this change (questions after the price, one row that never wraps): exits 1,
-# the 1280, 1366 and 1536 px cases failing with the line's buttons running past the ribbon's edge; 1920 passes.
-lab_probe zz-lab-ribbon-stage.html packages/web/zz-lab-ribbon-stage.html
-lab_probe zz-lab-ribbon-stage.tsx packages/web/src/zz-lab-ribbon-stage.tsx
-lab_probe zz-lab-ribbon-foot.spec.ts packages/web/e2e/zz-lab-ribbon-foot.spec.ts
-lab_step browser-ribbon-foot-as-it-was foot-questions-last-and-unwrapped . bash .audit-lab/browser-run.sh ribbon-foot-as-it-was e2e/zz-lab-ribbon-foot.spec.ts
-while IFS= read -r line; do lab_note "$line"; done < <(head -n 14 "$LAB_OUT/browser/ribbon-foot-as-it-was/outcomes.txt" 2>/dev/null | cut -c1-330)
+lab_note "the candidate: every step exits 0"
+lab_step changed-cases - packages/web npx vitest run $NEW
+lab_step changed-cases-three-times - packages/web bash -c "for run in 1 2 3; do npx vitest run $NEW || exit 1; done"
+lab_step cases-beside-the-tape - packages/web npx vitest run src/components/__tests__/MeasurementTool.surface.test.tsx src/components/__tests__/MeasurementTool.hand.test.tsx src/components/__tests__/TapeMeasure.test.ts src/lib/__tests__/raycast-gate.test.ts src/lib/__tests__/guideline.test.ts src/lib/__tests__/measurement.test.ts src/components/__tests__/PlacedFurniture src/__tests__/PlacedFurniture.test.ts src/components/editor/__tests__/InstancedFurnitureLayer src/components/editor/__tests__/FurnitureMotion src/components/__tests__/SelectionSystem src/components/__tests__/PlacementGhost src/lib/__tests__/furniture-selection-outline.test.ts
+lab_step cases-beside-the-crafted-pieces - packages/web npx vitest run src/components/meshes/crafted src/lib/set-down
+lab_step cases-beside-the-2d-view - packages/web npx vitest run src/__tests__/blueprint-from-store.test.tsx src/__tests__/blueprint-demo-keys.test.tsx src/components/truth/__tests__/TruthModeIndicator.test.tsx src/__tests__/public-claim-guard.test.ts src/__tests__/house-tokens.test.ts src/lib/blueprint/__tests__
+lab_step cases-beside-the-hall - packages/web npx vitest run src/components/grand-hall src/components/editor/__tests__/PlannerScene.recorded-hall.test.tsx src/components/__tests__/GrandHallRoom.test.tsx
+
+lab_note "the sources of ${BEFORE:0:9} under this round's cases"
+lab_old "$BEFORE" $OLD_TAPE
+lab_step flares-before-must-fail - packages/web npx vitest run src/lib/__tests__/measure-pick.test.tsx -t "flare"
+lab_old "$BEFORE" $OLD_TAPE
+lab_step covered-poseurs-before-must-fail - packages/web npx vitest run src/lib/__tests__/measure-pick-round-pieces.test.tsx -t "poseur-table-white|poseur-table-black"
+lab_old "$BEFORE" $OLD_TAPE
+lab_step every-round-piece-before - packages/web npx vitest run src/lib/__tests__/measure-pick-round-pieces.test.tsx
+lab_old "$BEFORE" $OLD_TAPE
+lab_step round-cases-before - packages/web npx vitest run src/lib/__tests__/measure-pick.test.tsx -t "real planner scene"
+
+lab_note "one fault planted for each repair: every step must fail"
+lab_step unflagged-fault tape-surface-unflagged packages/web npx vitest run src/lib/__tests__/measure-pick.test.tsx -t "real planner scene"
+lab_step box-again-fault round-box-measured-again packages/web npx vitest run src/lib/__tests__/measure-pick.test.tsx -t "under its box's corner"
+lab_step unturned-fault tape-surface-unturned packages/web npx vitest run src/lib/__tests__/measure-pick-round-pieces.test.tsx
+lab_step unscaled-fault tape-surface-unscaled packages/web npx vitest run src/lib/__tests__/measure-pick.test.tsx src/lib/__tests__/measure-pick-round-pieces.test.tsx -t "scaled clothed round|every ray lands"
+lab_step cover-left-out-fault poseur-cover-left-out packages/web npx vitest run src/lib/__tests__/measure-pick.test.tsx -t "flare"
+lab_step hall-every-hit-fault hall-raycast-keeps-every-hit packages/web npx vitest run src/components/grand-hall/__tests__/hall-cut-raycast.test.ts -t "Room pose"
+
+lab_note "the hall as built from its Room pose under three's own raycast and under the cuts, written down: it exits 0"
+lab_probe zz-lab-hall-three-raycast.test.ts $S/components/grand-hall/__tests__/zz-lab-hall-three-raycast.test.ts
+lab_step hall-three-raycast-numbers - packages/web npx vitest run src/components/grand-hall/__tests__/zz-lab-hall-three-raycast.test.ts
+[ -f "$LAB_OUT/notes/hall-three-raycast.jsonl" ] && lab_note "$(tail -n 1 "$LAB_OUT/notes/hall-three-raycast.jsonl")"
