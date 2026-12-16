@@ -2,6 +2,7 @@ import {
   Fragment,
   useCallback,
   useEffect,
+  useId,
   useMemo,
   useReducer,
   useRef,
@@ -2294,6 +2295,7 @@ function StatusBar({ metrics, enquireHref, onExportPng }: { metrics: ReturnType<
   // position is recorded: "Not recorded" with the person to ask, as the 3D
   // view's Evidence lens says it (docs/engineering/planner-honest-numbers.md).
   const escapeAsk = usePlannerTruth().ask("escape-routes");
+  const askHintId = useId();
   return (
     <div className="bp-status-bar" style={statusBar}>
       <StatusChip label={metrics.seatsArePlaced ? "Seats placed" : "Seats"} value={String(metrics.totalSeats)} />
@@ -2301,7 +2303,11 @@ function StatusBar({ metrics, enquireHref, onExportPng }: { metrics: ReturnType<
       <StatusChip label="Floor used" value={`${String(metrics.floorUsedPercent)}%`} />
       <StatusChip label="Escape routes and maximum" value="Not recorded" />
       {escapeAsk.href !== null ? (
-        <a style={ghostCtaStyle} href={escapeAsk.href} title={NOT_RECORDED_ASK_HINT}>{escapeAsk.label}</a>
+        <>
+          <a style={ghostCtaStyle} href={escapeAsk.href} aria-describedby={askHintId}>{escapeAsk.label}</a>
+          {/* Said in words beside the link, as NotRecorded says it, never only in a tooltip a finger cannot raise. */}
+          <span id={askHintId} style={{ color: INK_FAINT, fontSize: 12 }}>{NOT_RECORDED_ASK_HINT}</span>
+        </>
       ) : (
         <span style={{ color: INK_FAINT, fontSize: 12 }}>{escapeAsk.fallback}</span>
       )}
