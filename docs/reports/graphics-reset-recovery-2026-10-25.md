@@ -30,7 +30,7 @@ hide `navigator.gpu`, as a browser without WebGPU does. Each run records:
 - rAF intervals across the same orbit or look, before and after;
 - console errors and warnings, before and after the loss.
 
-Final runs (code at `19d94f00`), frames and JSON: `D:/claude/l3c-graphics-reset/final`;
+Final runs (code at `19d94f00`), frames and JSON: the local `final` evidence folder;
 earlier runs `run6`–`run19`. Times are the page's own clock (a MutationObserver
 and long-task observer installed before the loss), not the harness's polls,
 which a busy main thread delays.

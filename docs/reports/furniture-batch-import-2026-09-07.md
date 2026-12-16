@@ -8,8 +8,8 @@ release. Local verification, integration and live publication are separate state
 
 ## Delivered furniture
 
-The requested `E:/downloads/furniture/_glbs` path was absent. The actual supplied
-folder was `E:/downloads/furniture_glbs`, containing 18 named folders. Source GLBs
+The requested `furniture/_glbs` path in a local downloads folder was absent. The actual supplied
+folder was `furniture_glbs` in the same place, containing 18 named folders. Source GLBs
 were selected from their archives without executing archive contents; originals
 remain untouched. The pink chair source is byte-identical to the previously
 imported Burgess Turini and reuses its existing identity/model.
@@ -114,7 +114,7 @@ validation. A reload instrumentation race was corrected to wait for the actual
 R3F canvas root. Failed evidence is retained alongside the final run.
 
 Evidence, scripts, final render sheet and hashes are under
-`D:/claude/furniture-batch-20260907`. The complete model set's uncompressed RGBA
+the local evidence folder. The complete model set's uncompressed RGBA
 texture estimate including mipmaps is approximately 302 MB; this is calculated
 from loaded images, not measured GPU allocation. This work does not claim a
 furnished Grand Hall performance target, measured phone/iPad frame rate or founder

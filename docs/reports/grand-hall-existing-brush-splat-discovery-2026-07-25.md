@@ -6,7 +6,7 @@
 
 ## What was found
 
-`F:\colmap_v2\output\` (duplicated at `F:\E57\colmap_v2\output\`) holds a complete
+`colmap_v2\output\` on the capture drive (duplicated at `E57\colmap_v2\output\` there) holds a complete
 Gaussian-splat training checkpoint series: `export_005000.ply` through
 `export_100000.ply`, twenty files, each exactly 1,038,444,032 bytes.
 
@@ -55,7 +55,7 @@ Filesystem timestamps establish the lineage without ambiguity:
 
 | Artifact | Timestamp |
 |---|---|
-| `F:\E57\cloud_0.e57` (Matterport Pro3 capture) | 1 Mar, 16:43 |
+| `cloud_0.e57` on the capture drive (Matterport Pro3 capture) | 1 Mar, 16:43 |
 | `colmap_v2\database.db` (features from E57 cubefaces) | 4 Mar, 19:17 |
 | `colmap_v2\sparse\0\cameras.bin` (registered model) | 4 Mar, 19:25 |
 | `export_045000.ply` … `export_100000.ply` | 4 Mar, 21:29 → 22:19 |
