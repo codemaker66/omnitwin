@@ -30,7 +30,6 @@ import {
   isDiningTableItem,
 } from "../lib/furniture-semantics.js";
 import { toRenderSpace } from "../constants/scale.js";
-import { DRAWN_BY_STAND_IN } from "../lib/raycast-gate.js";
 import { FurnitureProxy } from "./FurnitureProxy.js";
 import { InstancedFurnitureLayer } from "./editor/InstancedFurnitureLayer.js";
 import { drawnRotationY } from "./meshes/crafted/crafted-turn.js";
@@ -237,17 +236,6 @@ export function placementViolationIds(
   }
   return ids;
 }
-
-/**
- * The pick proxy of a piece InstancedFurnitureLayer draws: the layer's meshes
- * take no raycast, so this hidden box is what a click on the piece meets, and a
- * tape lands on it as a pick does (lib/measure-pick). The box is a little
- * larger than the piece (selectionBoxArgs: 2.5 cm each side and above), so on a
- * round top a tape lands 2.5 cm above it, and just outside its rim on the box.
- */
-const PICK_PROXY_FOR_AN_INSTANCED_PIECE = { [DRAWN_BY_STAND_IN]: true };
-/** Beside its own drawn model the proxy stands in for nothing: the model takes the tape. */
-const PICK_PROXY_BESIDE_ITS_MODEL = {};
 
 function selectionBoxArgs(
   item: { width: number; height: number; depth: number },
@@ -718,7 +706,6 @@ const PlacedFurnitureItem = memo(function PlacedFurnitureItem({
           ]}
           rotation={[0, placed.rotationY, 0]}
           visible={false}
-          userData={renderModel ? PICK_PROXY_BESIDE_ITS_MODEL : PICK_PROXY_FOR_AN_INSTANCED_PIECE}
         >
           <boxGeometry args={memoizedSelectionArgs} />
           <meshBasicMaterial />

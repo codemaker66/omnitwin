@@ -42,6 +42,7 @@ vi.mock("../../../hooks/use-planner-venue-identity.js", () => ({
 
 const { Slate } = await import("../Slate.js");
 const { useEditorStore } = await import("../../../stores/editor-store.js");
+const { holdLeaving, takeLeavingApproval, usePlannerHeldLeaving } = await import("../../../lib/planner-held-leaving.js");
 
 const GRAND_HALL_LAYOUT = "cfg-grand-hall";
 
@@ -148,6 +149,47 @@ describe("switching room from the slate", () => {
     await settle("not-kept");
     fireEvent.click(await screen.findByRole("button", { name: "Open the Saloon without them" }));
     await waitFor(() => { expect(where()).toBe("/plan?space=saloon&chrome=v2"); });
+    // A layout opened this way loads over the work it leaves, as the person chose: the load is not held again.
+    expect(takeLeavingApproval(GRAND_HALL_LAYOUT)).toBe(true);
+  });
+});
+
+// Another layout asked for by its address while this one's work could be
+// neither saved nor kept: the store held the load and the page put this
+// layout's address back (EditorPage.address-hold.test.tsx). The slate gives
+// the same choice in the same words, and either way on goes where the person
+// was going, in the same history entry.
+describe("another layout held for this one's work", () => {
+  const going = { pathname: "/plan/cfg-drinks", search: "?chrome=v2", hash: "" };
+
+  it("says so in the slate's words, and opens it without the work only when the person says so", async () => {
+    holdLeaving({ leaving: GRAND_HALL_LAYOUT, opening: "cfg-drinks", destination: "Drinks reception", going });
+    openSlate();
+    const held = await screen.findByRole("alert");
+    expect(held.textContent).toContain("Your changes to this layout have not reached Venviewer yet.");
+    expect(held.textContent).toContain("This browser cannot keep them on this device, so Drinks reception waits until they are saved.");
+    expect(where()).toBe(`/plan/${GRAND_HALL_LAYOUT}?chrome=v2`);
+
+    fireEvent.click(screen.getByRole("button", { name: "Open Drinks reception without them" }));
+    await waitFor(() => { expect(where()).toBe("/plan/cfg-drinks?chrome=v2"); });
+    expect(usePlannerHeldLeaving.getState().held).toBeNull();
+    // The load that follows may go on over the work: the person chose so.
+    expect(takeLeavingApproval(GRAND_HALL_LAYOUT)).toBe(true);
+  });
+
+  it("goes where the person was going once Try again has saved the work", async () => {
+    const saveToServer = vi.fn(() => {
+      useEditorStore.setState({ isDirty: false });
+      return Promise.resolve(true);
+    });
+    useEditorStore.setState({ saveToServer });
+    takeLeavingApproval(GRAND_HALL_LAYOUT);
+    holdLeaving({ leaving: GRAND_HALL_LAYOUT, opening: "cfg-drinks", destination: "Drinks reception", going });
+    openSlate();
+    fireEvent.click(await screen.findByRole("button", { name: "Try again" }));
+    await waitFor(() => { expect(where()).toBe("/plan/cfg-drinks?chrome=v2"); });
+    expect(saveToServer).toHaveBeenCalledTimes(1);
+    expect(takeLeavingApproval(GRAND_HALL_LAYOUT)).toBe(false);
   });
 });
 

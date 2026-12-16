@@ -1,5 +1,8 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import type { ReactElement } from "react";
+import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { holdLeaving, takeLeavingApproval } from "../../../lib/planner-held-leaving.js";
 import { useEditorStore } from "../../../stores/editor-store.js";
 import { PlannerLeavingNotes } from "../PlannerLeavingNotes.js";
 
@@ -28,6 +31,31 @@ afterEach(() => {
   cleanup();
   useEditorStore.getState().reset();
   useEditorStore.setState({ leftBehind: null });
+});
+
+describe("another layout held for this one's work, in today's chrome", () => {
+  function Where(): ReactElement {
+    const location = useLocation();
+    return <output data-testid="where">{`${location.pathname}${location.search}`}</output>;
+  }
+
+  it("gives the slate's words first, and goes where the person was going only when they say so", async () => {
+    useEditorStore.setState({ configId: "cfg-1", restoredFromDevice: null, saveError: "Server error", saveErrorCode: "INTERNAL" });
+    holdLeaving({ leaving: "cfg-1", opening: "cfg-drinks", destination: "Drinks reception", going: { pathname: "/plan/cfg-drinks", search: "", hash: "" } });
+    render(
+      <MemoryRouter initialEntries={["/plan/cfg-1"]}>
+        <Routes><Route path="*" element={<><PlannerLeavingNotes /><Where /></>} /></Routes>
+      </MemoryRouter>,
+    );
+    const held = screen.getByRole("alert");
+    expect(held.textContent).toContain("Your changes to this layout have not reached Venviewer yet.");
+    expect(held.textContent).toContain("This browser cannot keep them on this device, so Drinks reception waits until they are saved.");
+    expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Open Drinks reception without them" }));
+    await waitFor(() => { expect(screen.getByTestId("where").textContent).toBe("/plan/cfg-drinks"); });
+    expect(takeLeavingApproval("cfg-1")).toBe(true);
+  });
 });
 
 describe("the v1 planner's notes about work that outlived its page", () => {
