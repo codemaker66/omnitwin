@@ -95,6 +95,13 @@ async function loadContext(configId: string, requestedEventId: string, isCurrent
       || (phase.spaceId !== null && !venue.spaces.some((space) => space.id === phase.spaceId && space.venueId === config.venueId)))) {
     throw new Error("The event does not belong to this layout's venue and rooms.");
   }
+  // An event no longer going ahead is not shown as planned: its own start
+  // would read as tonight's on a sheet somebody may print. The sheet's API
+  // reads it as an event the layout does not serve (servedRequestedEvent), so
+  // its hours and ticks are the layout's own, as with no event named.
+  if (graph.event.status === "cancelled" || graph.event.status === "lost") {
+    throw new Error("The requested event is no longer going ahead. The setup sheet remains available.");
+  }
 
   let board: EventDayOpsBoard | null = null;
   let opsError: string | null = null;

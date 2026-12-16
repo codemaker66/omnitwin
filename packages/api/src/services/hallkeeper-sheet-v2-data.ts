@@ -617,6 +617,30 @@ export async function linkedEventIds(db: Database, configId: string): Promise<st
  * then say the event is not scheduled rather than printing a fabricated
  * hour a hallkeeper could set a room to.
  */
+/** Events that are not going ahead: a sheet asked for one is read as though
+ *  no event were named (the layout's own events), never as planned. */
+const EVENT_STATUSES_NOT_GOING_AHEAD: ReadonlySet<string> = new Set(["cancelled", "lost"]);
+
+/**
+ * The event a sheet was asked for (?eventId=), when this layout serves it and
+ * it is still going ahead; otherwise null, and the sheet goes by the layout's
+ * own events as when none was named. A planner tab left open on an event
+ * since cancelled would otherwise print that event's hours as planned and keep
+ * the night's ticks on it.
+ */
+export async function servedRequestedEvent(
+  db: Database,
+  linkedIds: readonly string[],
+  requestedEventId: string | null,
+): Promise<string | null> {
+  if (requestedEventId === null || !linkedIds.includes(requestedEventId)) return null;
+  const [row] = await db.select({ status: events.status })
+    .from(events)
+    .where(and(eq(events.id, requestedEventId), isNull(events.deletedAt)))
+    .limit(1);
+  return row === undefined || EVENT_STATUSES_NOT_GOING_AHEAD.has(row.status) ? null : requestedEventId;
+}
+
 export async function resolveTiming(
   db: Database,
   config: { readonly id: string; readonly spaceId: string; readonly venueId: string },
@@ -634,9 +658,9 @@ export async function resolveTiming(
   // gives — and the union stays a guess the caller should avoid making by
   // carrying the event.
   const linkedIds = await linkedEventIds(db, config.id);
-  const eventIds = requestedEventId !== null && linkedIds.includes(requestedEventId)
-    ? [requestedEventId]
-    : linkedIds;
+  // A cancelled event is read as one the layout does not serve.
+  const served = await servedRequestedEvent(db, linkedIds, requestedEventId);
+  const eventIds = served !== null ? [served] : linkedIds;
   if (eventIds.length === 0) return null;
 
   const [booking] = await db.select({
