@@ -14,7 +14,7 @@ import { latestContractVersion } from "./contracts.js";
 // proposal), and nothing at the venue would have said so. One way past, for
 // a signature alone: an archive refused for it may be made again as a step
 // of its own (`archivesUnsigned`), and the history it writes in the same
-// transaction says it was archived with the contract unsigned, by whom and
+// transaction says which contract version was left unsigned, by whom and
 // when. Money due has no way past.
 //
 // Read inside the transaction that holds the proposal's row. A deposit is
@@ -34,7 +34,7 @@ import { latestContractVersion } from "./contracts.js";
 
 type Reader = Pick<Database, "select">;
 
-/** What is still due on the proposal, with the version left unsigned, or null when nothing is. */
+/** What is still due on the proposal, with the version left unsigned (its id and number), or null when nothing is. */
 export async function acceptedDue(db: Reader, proposalId: string): Promise<AcceptedDueDetails | null> {
   // At most one request is in force (proposal_deposit_requests_one_in_force).
   const [inForce] = await db.select().from(proposalDepositRequests)
@@ -48,6 +48,7 @@ export async function acceptedDue(db: Reader, proposalId: string): Promise<Accep
   // Only the latest version can be signed; an earlier signature does not sign it.
   let contract: AcceptedDue["contract"] = null;
   let contractVersionId: string | null = null;
+  let contractVersion: number | null = null;
   const latest = await latestContractVersion(db, proposalId);
   if (latest !== undefined) {
     const [signature] = await db.select({ id: proposalContractSignatures.id }).from(proposalContractSignatures)
@@ -56,9 +57,10 @@ export async function acceptedDue(db: Reader, proposalId: string): Promise<Accep
     if (signature === undefined) {
       contract = "unsigned";
       contractVersionId = latest.id;
+      contractVersion = latest.version;
     }
   }
-  return deposit === null && contract === null ? null : { deposit, contract, contractVersionId };
+  return deposit === null && contract === null ? null : { deposit, contract, contractVersionId, contractVersion };
 }
 
 /**

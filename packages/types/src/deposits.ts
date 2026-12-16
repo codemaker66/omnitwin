@@ -262,17 +262,32 @@ export type AcceptedDue = z.infer<typeof AcceptedDueSchema>;
 
 /**
  * The refusal's details: what is due, and the contract version that is
- * unsigned (null when none is). When the signature is all that is due, an
- * archive that names this version back goes through anyway, and its history
- * says so (`ARCHIVED_UNSIGNED_NOTE`).
+ * unsigned, by its id and its number (both null when none is). When the
+ * signature is all that is due, an archive that names this version back goes
+ * through anyway, and its history says so (`archivedUnsignedNote`).
  */
 export const AcceptedDueDetailsSchema = AcceptedDueSchema.extend({
   contractVersionId: z.uuid().nullable(),
+  contractVersion: z.number().int().positive().nullable(),
 });
 export type AcceptedDueDetails = z.infer<typeof AcceptedDueDetailsSchema>;
 
-/** What the proposal's history records, with who and when, for an archive made with the contract unsigned. */
-export const ARCHIVED_UNSIGNED_NOTE = "Archived with the contract unsigned.";
+/**
+ * What the proposal's history records, beside who and when, for an archive
+ * made with the contract unsigned. The one builder of these words: the API
+ * writes them, refuses them as anyone's typed note, and the desk knows them
+ * by `archivedUnsignedVersionIn`, never by a copy.
+ */
+export function archivedUnsignedNote(contractVersion: number): string {
+  return `Archived with contract version ${String(contractVersion)} unsigned.`;
+}
+
+/** The contract version words name when they read as that record once trimmed, or null when they do not. */
+export function archivedUnsignedVersionIn(text: string): number | null {
+  const said = text.trim();
+  const number = /\d+/u.exec(said)?.[0];
+  return number !== undefined && said === archivedUnsignedNote(Number(number)) ? Number(number) : null;
+}
 
 export const DepositRequestViewSchema = z.object({
   id: z.uuid(),

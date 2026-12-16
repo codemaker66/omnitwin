@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   AcceptedDueSchema,
+  archivedUnsignedNote,
+  archivedUnsignedVersionIn,
   DEPOSIT_REQUEST_STATES,
   RequestDepositSchema,
   depositAmount,
@@ -156,5 +158,16 @@ describe("money still due on the request in force, which keeps an accepted propo
     expect(AcceptedDueSchema.parse({ deposit: "unpaid", contract: "unsigned" })).toEqual({ deposit: "unpaid", contract: "unsigned" });
     expect(AcceptedDueSchema.parse({ deposit: null, contract: "unsigned" })).toEqual({ deposit: null, contract: "unsigned" });
     expect(AcceptedDueSchema.safeParse({ deposit: "owed", contract: null }).success).toBe(false);
+  });
+});
+
+describe("the record of an archive made with the contract unsigned", () => {
+  it("names the version, and is known again only in those words, trimmed", () => {
+    expect(archivedUnsignedNote(2)).toBe("Archived with contract version 2 unsigned.");
+    expect(archivedUnsignedVersionIn(archivedUnsignedNote(12))).toBe(12);
+    expect(archivedUnsignedVersionIn(`  ${archivedUnsignedNote(3)}\n`)).toBe(3);
+    expect(archivedUnsignedVersionIn(`Client asked: ${archivedUnsignedNote(1)}`)).toBeNull();
+    expect(archivedUnsignedVersionIn("Archived with contract version 02 unsigned.")).toBeNull();
+    expect(archivedUnsignedVersionIn("Archived with the contract unsigned.")).toBeNull();
   });
 });

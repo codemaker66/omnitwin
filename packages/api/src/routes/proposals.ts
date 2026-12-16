@@ -14,7 +14,8 @@ import {
   PROPOSAL_STATUSES_REQUIRING_SENT_AT,
   RecordProposalEngagementSchema,
   ACCEPTED_DUE_CODE,
-  ARCHIVED_UNSIGNED_NOTE,
+  archivedUnsignedNote,
+  archivedUnsignedVersionIn,
   type AcceptedDueDetails,
   type EventPlanAudienceRole,
   type EventPlanChangeSurface,
@@ -41,6 +42,7 @@ import {
   contacts,
   quotes,
   spaces,
+  users,
   venues,
 } from "../db/schema.js";
 import type { Database } from "../db/client.js";
@@ -121,6 +123,11 @@ const TransitionBody = z.object({
 }).refine((body) => body.unsignedContractVersionId === undefined || (body.status === "archived" && (body.note ?? null) === null), {
   message: "An unsigned contract version is named only to archive, and without a note.",
   path: ["unsignedContractVersionId"],
+}).refine((body) => body.note === undefined || body.note === null || archivedUnsignedVersionIn(body.note) === null, {
+  // Those words are the history's own record of an archive made with the
+  // contract unsigned; typed as a note on any move they would pass for it.
+  message: "That note reads as the record of an archive made with the contract unsigned.",
+  path: ["note"],
 });
 
 // The version a new one was written from (the desk's composer). With it, a
@@ -936,17 +943,21 @@ export async function proposalRoutes(
     // above: a client's answer that landed since then stands.
     const updated = await db.transaction(async (tx) => {
       const held = await holdProposal(tx, params.data.id);
-      if (held?.status !== fromStatus) return null;
+      // Only from where it was read, and never into where it already is: a
+      // second press that reads the first one's move (another tab, an answer
+      // that was lost) is told it changed, and moves nothing again.
+      if (held?.status !== fromStatus || held.status === parsed.data.status) return null;
       // An accepted proposal leaves accepted (archived, or moved anywhere by
       // the admin's override) only with nothing due on it, read under the
       // hold the deposit and contract routes take before adding either.
       const due = held.status === "accepted" && parsed.data.status !== "accepted" ? await acceptedDue(tx, held.id) : null;
       // The one way past, for a signature alone: the archive asked for again
       // naming the version left unsigned. Its history row, written below in
-      // this transaction, records it with who and when; if that row cannot
-      // be written, nothing is archived.
-      const unsigned = due !== null && archivesUnsigned(due, parsed.data.status, parsed.data.unsignedContractVersionId);
-      if (due !== null && !unsigned) return { due };
+      // this transaction, records which version, with who and when; if that
+      // row cannot be written, nothing is archived.
+      const unsignedNote = due !== null && due.contractVersion !== null && archivesUnsigned(due, parsed.data.status, parsed.data.unsignedContractVersionId)
+        ? archivedUnsignedNote(due.contractVersion) : null;
+      if (due !== null && unsignedNote === null) return { due };
       // A send shows the client the version held here. The team marking it
       // accepted gives no name, so no earlier acceptance's name stands.
       // An answer is on the version the link shows, recorded if it was not.
@@ -964,7 +975,7 @@ export async function proposalRoutes(
         fromStatus,
         toStatus: parsed.data.status,
         changedBy: request.user.id,
-        note: unsigned ? ARCHIVED_UNSIGNED_NOTE : parsed.data.note ?? null,
+        note: unsignedNote ?? parsed.data.note ?? null,
       });
       if (parsed.data.status === "sent") await stampSendAsFirstReply(tx, row, request.user);
       // Answered as its row on the desk now reads, read with the move: the
@@ -1009,8 +1020,16 @@ export async function proposalRoutes(
       return reply.status(403).send({ error: "Insufficient permissions", code: "FORBIDDEN" });
     }
 
-    const history = await db.select()
+    // Each move with the name of the person at the venue who made it (null
+    // for the client's own acts and the expiry sweep): only the venue's
+    // commercial team reaches this route, never the client's link. An
+    // account closed since keeps its name on the record.
+    const history = await db.select({
+      ...getTableColumns(proposalStatusHistory),
+      changedByName: sql<string | null>`COALESCE(NULLIF(btrim(${users.displayName}), ''), NULLIF(btrim(${users.name}), ''))`,
+    })
       .from(proposalStatusHistory)
+      .leftJoin(users, eq(users.id, proposalStatusHistory.changedBy))
       .where(eq(proposalStatusHistory.proposalId, params.data.id))
       .orderBy(proposalStatusHistory.createdAt);
 

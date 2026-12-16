@@ -5,7 +5,7 @@ import type { Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   ACCEPTED_DUE_CODE,
-  ARCHIVED_UNSIGNED_NOTE,
+  archivedUnsignedNote,
   CONTRACT_CONSENT_STATEMENT,
   type AcceptedDue,
   type ClientContractView,
@@ -44,8 +44,10 @@ import {
 //     something due, and never refuses for ever;
 //   - the admin's override and the platform admin's delete wait the same;
 //   - a signature alone has one way past: the archive asked for again naming
-//     the version left unsigned, recorded on the proposal's history with who
-//     and when in the same transaction. Money due has none.
+//     the version left unsigned, recorded on the proposal's history with the
+//     version, who and when in the same transaction. Money due has none. A
+//     client's signature and that archive at the same moment never both
+//     stand, and no move is made twice.
 // ---------------------------------------------------------------------------
 
 process.env["NODE_ENV"] = "test";
@@ -133,7 +135,10 @@ describe.skipIf(paymentsTestUrl === undefined)("an accepted proposal leaves acce
     return { status: row?.status ?? "", deleted: row?.deleted ?? false, moves: moves.map((move) => move.to_status) };
   }
 
-  interface Move { readonly fromStatus: string; readonly toStatus: string; readonly changedBy: string | null; readonly note: string | null; readonly createdAt: string }
+  interface Move {
+    readonly fromStatus: string; readonly toStatus: string; readonly changedBy: string | null; readonly changedByName: string | null;
+    readonly note: string | null; readonly createdAt: string;
+  }
 
   /** The proposal's history, as the desk reads it. */
   async function history(f: AcceptedProposalFixture): Promise<readonly Move[]> {
@@ -150,17 +155,32 @@ describe.skipIf(paymentsTestUrl === undefined)("an accepted proposal leaves acce
   async function refusedForTheSignature(): Promise<{ readonly f: AcceptedProposalFixture; readonly version: StaffContractVersion }> {
     const f = await accepted();
     const version = await prepared(f);
-    refused(await archive(f), { deposit: null, contract: "unsigned" }, version.id);
+    refused(await archive(f), { deposit: null, contract: "unsigned" }, version);
     return { f, version };
   }
 
-  /** Refused with what is due; an unsigned contract also names its version (`unsignedVersion`, when the case knows it). */
-  function refused(res: Reply<unknown> | undefined, due: AcceptedDue, unsignedVersion?: string): void {
+  /** Refused with what is due; an unsigned contract also names its version, by id and number (`unsigned`, when the case knows it). */
+  function refused(res: Reply<unknown> | undefined, due: AcceptedDue, unsigned?: StaffContractVersion): void {
     expect(res?.status, JSON.stringify(res?.body)).toBe(409);
     expect(res?.body.code).toBe(ACCEPTED_DUE_CODE);
     expect(res?.body.details).toEqual({
-      ...due, contractVersionId: due.contract === null ? null : unsignedVersion ?? expect.stringMatching(/^[0-9a-f-]{36}$/u) as string,
+      ...due,
+      contractVersionId: due.contract === null ? null : unsigned?.id ?? expect.stringMatching(/^[0-9a-f-]{36}$/u) as string,
+      contractVersion: due.contract === null ? null : unsigned?.version ?? expect.any(Number) as number,
     });
+  }
+
+  /** How many "Contract signed" notices the venue's team has had. */
+  async function signedNotices(f: AcceptedProposalFixture): Promise<number> {
+    const { rows } = await pool.query<{ n: number }>(
+      "SELECT count(*)::int AS n FROM event_plan_notifications WHERE venue_id = $1 AND title = 'Contract signed'", [f.venueId]);
+    return rows[0]?.n ?? 0;
+  }
+
+  /** Whether the proposal holds a signature on that version. */
+  async function signatureKept(version: StaffContractVersion): Promise<boolean> {
+    const { rows } = await pool.query("SELECT 1 FROM proposal_contract_signatures WHERE contract_version_id = $1", [version.id]);
+    return rows.length > 0;
   }
 
   async function archived(f: AcceptedProposalFixture): Promise<void> {
@@ -417,7 +437,7 @@ describe.skipIf(paymentsTestUrl === undefined)("an accepted proposal leaves acce
       // Read back where the desk reads every move: the history.
       const [moved, ...more] = await history(f);
       expect(more).toEqual([]);
-      expect(moved).toMatchObject({ fromStatus: "accepted", toStatus: "archived", changedBy: who(f.staff), note: ARCHIVED_UNSIGNED_NOTE });
+      expect(moved).toMatchObject({ fromStatus: "accepted", toStatus: "archived", changedBy: who(f.staff), note: archivedUnsignedNote(1) });
       expect(Date.parse(moved?.createdAt ?? "")).toBeGreaterThanOrEqual(before - 5_000);
 
       // The contract stays on record, unsigned, and the client's link no longer offers it.
@@ -428,8 +448,8 @@ describe.skipIf(paymentsTestUrl === undefined)("an accepted proposal leaves acce
 
     it("refuses an archive without the second step, whoever sends it", async () => {
       const { f, version } = await refusedForTheSignature();
-      refused(await archive(f), { deposit: null, contract: "unsigned" }, version.id);
-      refused(await move(f, "archived", f.platformAdmin), { deposit: null, contract: "unsigned" }, version.id);
+      refused(await archive(f), { deposit: null, contract: "unsigned" }, version);
+      refused(await move(f, "archived", f.platformAdmin), { deposit: null, contract: "unsigned" }, version);
       expect(await stored(f)).toEqual({ status: "accepted", deleted: false, moves: [] });
     });
 
@@ -437,14 +457,14 @@ describe.skipIf(paymentsTestUrl === undefined)("an accepted proposal leaves acce
       const f = await accepted();
       const requestId = await askedFor(f);
       const version = await prepared(f);
-      refused(await anyway(f, version.id), { deposit: "unpaid", contract: "unsigned" }, version.id);
-      refused(await anyway(f, version.id, f.platformAdmin), { deposit: "unpaid", contract: "unsigned" }, version.id);
+      refused(await anyway(f, version.id), { deposit: "unpaid", contract: "unsigned" }, version);
+      refused(await anyway(f, version.id, f.platformAdmin), { deposit: "unpaid", contract: "unsigned" }, version);
       expect(await stored(f)).toEqual({ status: "accepted", deleted: false, moves: [] });
 
       // Once the deposit is withdrawn, the signature alone is due, and the second step goes through.
       expect((await withdraw(f, requestId)).status).toBe(200);
       expect((await anyway(f, version.id)).status).toBe(200);
-      expect((await history(f))[0]?.note).toBe(ARCHIVED_UNSIGNED_NOTE);
+      expect((await history(f))[0]?.note).toBe(archivedUnsignedNote(1));
 
       // A deposit due with no contract at all: nothing for the step to name.
       const owing = await accepted();
@@ -457,12 +477,12 @@ describe.skipIf(paymentsTestUrl === undefined)("an accepted proposal leaves acce
       const { f: first, version: firstVersion } = await refusedForTheSignature();
       const { f: second, version: secondVersion } = await refusedForTheSignature();
       // The first proposal's step, sent for the second: refused, naming the second's own version.
-      refused(await anyway(second, firstVersion.id), { deposit: null, contract: "unsigned" }, secondVersion.id);
+      refused(await anyway(second, firstVersion.id), { deposit: null, contract: "unsigned" }, secondVersion);
       expect(await stored(second)).toEqual({ status: "accepted", deleted: false, moves: [] });
 
       // A new version prepared after the refusal: the step that named the old one no longer archives.
       const replaced = await prepared(first, `${TERMS}\n3. Music ends at midnight.`);
-      refused(await anyway(first, firstVersion.id), { deposit: null, contract: "unsigned" }, replaced.id);
+      refused(await anyway(first, firstVersion.id), { deposit: null, contract: "unsigned" }, replaced);
       expect(await stored(first)).toEqual({ status: "accepted", deleted: false, moves: [] });
       expect((await anyway(first, replaced.id)).status).toBe(200);
     });
@@ -484,6 +504,53 @@ describe.skipIf(paymentsTestUrl === undefined)("an accepted proposal leaves acce
       expect((await sign(f, version)).status).toBe(201);
       expect((await anyway(f, version.id)).status).toBe(200);
       expect((await history(f))[0]).toMatchObject({ toStatus: "archived", note: null });
+    });
+
+    it("names the version left unsigned when an earlier one was signed", async () => {
+      const f = await accepted();
+      expect((await sign(f, await prepared(f))).status).toBe(201);
+      const second = await prepared(f, `${TERMS}\n3. Music ends at midnight.`);
+      refused(await archive(f), { deposit: null, contract: "unsigned" }, second);
+      expect((await anyway(f, second.id)).status).toBe(200);
+      expect((await history(f))[0]?.note).toBe("Archived with contract version 2 unsigned.");
+    });
+
+    it("names the person who did it to the venue's team, and to nobody else", async () => {
+      const { f, version } = await refusedForTheSignature();
+      expect((await anyway(f, version.id)).status).toBe(200);
+      expect((await history(f))[0]).toMatchObject({ changedBy: who(f.staff), changedByName: "Fixture staff" });
+      expect((await call("GET", `/proposals/${f.proposalId}/history`, f.hallkeeper)).status).toBe(403);
+      expect((await call("GET", `/proposals/${f.proposalId}/history`, f.otherStaff)).status).toBe(403);
+      expect((await call("GET", `/proposals/${f.proposalId}/history`)).status).toBe(401);
+      // An account closed since keeps its name on the record.
+      await pool.query("UPDATE users SET clerk_id = NULL, display_name = NULL WHERE id = $1", [who(f.staff)]);
+      expect((await history(f))[0]?.changedByName).toBe("Fixture staff");
+    });
+
+    it("refuses a typed note that reads as the record, whoever sends it and whatever the move", async () => {
+      const f = await accepted();
+      const transition = `/proposals/${f.proposalId}/transition`;
+      for (const note of [archivedUnsignedNote(1), `  ${archivedUnsignedNote(3)} `]) {
+        expect((await call("POST", transition, f.staff, { status: "archived", note })).status).toBe(400);
+        expect((await call("POST", transition, f.platformAdmin, { status: "withdrawn", note })).status).toBe(400);
+      }
+      expect(await stored(f)).toEqual({ status: "accepted", deleted: false, moves: [] });
+      // Words that only mention it are a note like any other.
+      const said = await call("POST", transition, f.staff, { status: "archived", note: `Client asked: ${archivedUnsignedNote(1)}` });
+      expect(said.status, JSON.stringify(said.body)).toBe(200);
+    });
+
+    it("tells a later press of the same move that it changed, an admin's too, and moves nothing again", async () => {
+      const f = await accepted();
+      expect((await move(f, "archived", f.platformAdmin)).status).toBe(200);
+      // Read after the first press committed, as from another tab or after a lost answer.
+      const again = await move(f, "archived", f.platformAdmin);
+      expect(again.status, JSON.stringify(again.body)).toBe(409);
+      expect(again.body.code).toBe("PROPOSAL_STATUS_CHANGED");
+      expect((await move(f, "archived")).body.code).toBe("INVALID_TRANSITION");
+      expect(await stored(f)).toEqual({ status: "archived", deleted: false, moves: ["archived"] });
+      // Archived once, from accepted: the client's link still opens.
+      expect((await clientContract(f)).status).toBe(200);
     });
 
     it("archives nothing when its record cannot be written", async () => {
@@ -509,7 +576,7 @@ describe.skipIf(paymentsTestUrl === undefined)("an accepted proposal leaves acce
       expect([one?.status, two?.status], JSON.stringify([one?.body, two?.body])).toEqual([200, 409]);
       expect(two?.body.code).toBe("PROPOSAL_STATUS_CHANGED");
       expect(await stored(f)).toEqual({ status: "archived", deleted: false, moves: ["archived"] });
-      expect((await history(f)).map((moved) => [moved.changedBy, moved.note])).toEqual([[who(f.staff), ARCHIVED_UNSIGNED_NOTE]]);
+      expect((await history(f)).map((moved) => [moved.changedBy, moved.note])).toEqual([[who(f.staff), archivedUnsignedNote(1)]]);
     }, 30_000);
 
     it("a deposit asked for as the second step is taken: whichever holds the proposal first decides, never archived unpaid", async () => {
@@ -522,7 +589,7 @@ describe.skipIf(paymentsTestUrl === undefined)("an accepted proposal leaves acce
       const second = await refusedForTheSignature();
       const [askedFirst, archivedSecond] = await behindAHold(theProposal(second.f), [() => ask(second.f), () => anyway(second.f, second.version.id)]);
       expect(askedFirst?.status, JSON.stringify(askedFirst?.body)).toBe(201);
-      refused(archivedSecond, { deposit: "unpaid", contract: "unsigned" }, second.version.id);
+      refused(archivedSecond, { deposit: "unpaid", contract: "unsigned" }, second.version);
       expect(await stored(second.f)).toEqual({ status: "accepted", deleted: false, moves: [] });
     }, 30_000);
 
@@ -574,19 +641,44 @@ describe.skipIf(paymentsTestUrl === undefined)("an accepted proposal leaves acce
       await archived(second);
     }, 30_000);
 
-    it("a signature given: refused while it is on its way, archived once it is kept, never archived unsigned", async () => {
+    it("a signature given: whichever holds the proposal first decides, and it is never archived unsigned", async () => {
+      // Signed first: the archive after it goes through.
       const first = await accepted();
-      expect((await sign(first, await prepared(first))).status).toBe(201);
-      await archived(first);
+      const firstVersion = await prepared(first);
+      const [signedFirst, archivedSecond] = await behindAHold(theProposal(first), [() => sign(first, firstVersion), () => archive(first)]);
+      expect(signedFirst?.status, JSON.stringify(signedFirst?.body)).toBe(201);
+      expect(archivedSecond?.status, JSON.stringify(archivedSecond?.body)).toBe(200);
 
-      // The signature waits on its version's row as the archive is pressed.
+      // The archive first: refused, and the signature after it is kept; the next press archives.
       const second = await accepted();
       const version = await prepared(second);
-      const [signed] = await behindAHold({ sql: "SELECT id FROM proposal_contract_versions WHERE id = $1 FOR UPDATE", id: version.id },
-        [() => sign(second, version)],
-        async () => { refused(await archive(second), { deposit: null, contract: "unsigned" }); });
-      expect(signed?.status, JSON.stringify(signed?.body)).toBe(201);
+      const [archivedFirst, signedSecond] = await behindAHold(theProposal(second), [() => archive(second), () => sign(second, version)]);
+      refused(archivedFirst, { deposit: null, contract: "unsigned" }, version);
+      expect(signedSecond?.status, JSON.stringify(signedSecond?.body)).toBe(201);
       await archived(second);
+    }, 30_000);
+
+    it("a signature given as the second step is taken: whichever holds the proposal first stands whole", async () => {
+      // Signed first: the second step is an ordinary archive, with no record of a contract unsigned.
+      const first = await refusedForTheSignature();
+      const [signedFirst, anywaySecond] = await behindAHold(theProposal(first.f),
+        [() => sign(first.f, first.version), () => anyway(first.f, first.version.id)]);
+      expect(signedFirst?.status, JSON.stringify(signedFirst?.body)).toBe(201);
+      expect(anywaySecond?.status, JSON.stringify(anywaySecond?.body)).toBe(200);
+      expect((await history(first.f)).map((moved) => moved.note)).toEqual([null]);
+      expect(await signedNotices(first.f)).toBeGreaterThan(0);
+
+      // Archived first: the client is told the contract can no longer be signed here, nothing is
+      // kept, and the team is told of no signature.
+      const second = await refusedForTheSignature();
+      const [anywayFirst, signedSecond] = await behindAHold(theProposal(second.f),
+        [() => anyway(second.f, second.version.id), () => sign(second.f, second.version)]);
+      expect(anywayFirst?.status, JSON.stringify(anywayFirst?.body)).toBe(200);
+      expect(signedSecond?.status, JSON.stringify(signedSecond?.body)).toBe(409);
+      expect(signedSecond?.body.code).toBe("CONTRACT_NOT_SIGNABLE");
+      expect(await signatureKept(second.version)).toBe(false);
+      expect(await signedNotices(second.f)).toBe(0);
+      expect((await history(second.f))[0]?.note).toBe(archivedUnsignedNote(1));
     }, 30_000);
 
     it("a request withdrawn: refused while the withdrawal is on its way, archived once it is made", async () => {
