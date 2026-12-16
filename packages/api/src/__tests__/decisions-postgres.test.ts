@@ -308,6 +308,32 @@ describe.skipIf(target === undefined)("prepared decisions on migrated PostgreSQL
     expect(await commands(id)).toBe(1);
   });
 
+  it("keeps the step's own error when its history cannot be written either, and changes nothing", async () => {
+    const v = await venue();
+    const id = await ink(v, "Crawford wedding", at(14), at(18));
+    const decision = await prepared(v, id, at(15), at(19));
+    // From the failed step on, nothing more can be read or written, as when every connection is in use.
+    const unreachable = { now: false };
+    const flaky = new Proxy(db, {
+      get(target, prop, receiver) {
+        if (unreachable.now && (prop === "select" || prop === "insert")) {
+          return () => { throw new Error("no database connection came in time"); };
+        }
+        const value: unknown = Reflect.get(target, prop, receiver);
+        return typeof value === "function" ? (...args: unknown[]): unknown => Reflect.apply(value, target, args) : value;
+      },
+    });
+    await expect(decideDecision(flaky, v.admin, decision.id, choose(decision, "move"), NOW, {
+      afterMutation: () => {
+        unreachable.now = true;
+        return Promise.reject(new Error("the receipt write is lost"));
+      },
+    })).rejects.toThrow("the receipt write is lost");
+    expect((await booking(id)).startsAt.toISOString()).toBe(at(14).toISOString());
+    expect(await commands(id)).toBe(0);
+    expect(await history(v, decision.id)).toEqual(["prepared"]);
+  });
+
   it("records a decline, a withdrawal, and a booking that left the Diary, each changing nothing, and answers a retry as the first time", async () => {
     const v = await venue();
     const id = await ink(v, "Crawford wedding", at(14), at(18));

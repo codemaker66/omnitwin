@@ -973,9 +973,16 @@ export async function decideDecision(
     if (step.carryingOut) {
       // Everything in the step rolled back: the decision is still prepared, and
       // the error is kept in its history so the next person sees it happened.
-      const [row] = await db.select({ id: decisions.id, venueId: decisions.venueId }).from(decisions).where(eq(decisions.id, decisionId)).limit(1);
-      if (row !== undefined) {
-        await appendEvent(db, row, "execution_error", actor.id, { optionId: input.optionId, message: "The change could not be completed; nothing was changed." });
+      // That history needs a connection of its own; one that cannot be had (a
+      // full pool) never takes the place of the step's error, which is what
+      // the person is answered and what is logged.
+      try {
+        const [row] = await db.select({ id: decisions.id, venueId: decisions.venueId }).from(decisions).where(eq(decisions.id, decisionId)).limit(1);
+        if (row !== undefined) {
+          await appendEvent(db, row, "execution_error", actor.id, { optionId: input.optionId, message: "The change could not be completed; nothing was changed." });
+        }
+      } catch {
+        // The step's error below is the one that counts.
       }
     }
     throw error;
