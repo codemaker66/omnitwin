@@ -59,6 +59,10 @@ const ROOMS: readonly CalendarRoom[] = [
   { id: SALOON, name: "Saloon", slug: "saloon", sortOrder: 1 },
 ];
 
+/** The group that holds both notes after a refusal, named for what it holds:
+ *  "Notes" is the note box's own name. */
+const NOTE_VERSIONS = "The two versions of the note";
+
 function booking(overrides: Partial<CalendarBookingEntry> = {}): CalendarBookingEntry {
   return {
     entryType: "booking",
@@ -83,10 +87,10 @@ function booking(overrides: Partial<CalendarBookingEntry> = {}): CalendarBooking
   };
 }
 
-/** The standing, room and hours a step says it was pressed on (the owner's
- *  decision of 5 December 2026). */
-function standing(entry: CalendarBookingEntry): { state: string; spaceId: string; startsAt: string; endsAt: string } {
-  return { state: entry.state, spaceId: entry.spaceId, startsAt: entry.startsAt, endsAt: entry.endsAt };
+/** The standing, room, event and hours a step says it was pressed on (the
+ *  owner's decision of 5 December 2026). */
+function standing(entry: CalendarBookingEntry): { state: string; spaceId: string; eventId: string | null; startsAt: string; endsAt: string } {
+  return { state: entry.state, spaceId: entry.spaceId, eventId: entry.eventId, startsAt: entry.startsAt, endsAt: entry.endsAt };
 }
 
 /** The drawer's callbacks are typed, so the spies must be too — an untyped
@@ -364,7 +368,7 @@ describe("BookingDrawer — ending a booking asks first (roadmap N3)", () => {
     fireEvent.change(within(question).getByLabelText("Reason (optional, kept with this change)"), { target: { value: "  Chose another date  " } });
     fireEvent.click(within(question).getByRole("button", { name: "Release it" }));
 
-    await waitFor(() => { expect(onSaved).toHaveBeenCalledWith("Released MacLeod wedding. Robertson ceilidh is now 1st option."); });
+    await waitFor(() => { expect(onSaved.mock.calls[0]?.[0]).toBe("Released MacLeod wedding. Robertson ceilidh is now 1st option."); });
     expect(transitionBookingMock).toHaveBeenCalledWith(BOOKING_ID, "released", "Chose another date", undefined, undefined, standing(macleod));
   });
 
@@ -582,7 +586,7 @@ describe("BookingDrawer — making interest only provisional asks for the hold (
     fireEvent.change(within(panel).getByLabelText("Next action"), { target: { value: "Send the dinner menus." } });
     fireEvent.change(within(panel).getByLabelText("Next action due"), { target: { value: "2026-10-01T10:00" } });
     fireEvent.click(within(panel).getByRole("button", { name: "Make it provisional" }));
-    await waitFor(() => { expect(onSaved).toHaveBeenCalledWith("Law Society dinner is provisional, 2nd option."); });
+    await waitFor(() => { expect(onSaved.mock.calls[0]?.[0]).toBe("Law Society dinner is provisional, 2nd option."); });
     // Venue wall time (BST) to instants.
     expect(transitionBookingMock).toHaveBeenCalledWith(prospect.id, "hold", undefined, {
       decisionAt: "2026-10-12T11:00:00.000Z", nextAction: "Send the dinner menus.", nextActionDueAt: "2026-10-01T09:00:00.000Z", rank: 2,
@@ -686,16 +690,18 @@ describe("BookingDrawer — extending a hold's decision (roadmap N3)", () => {
     );
   }
 
-  it("offers a week more beside Confirm it, and saves the decision date alone", async () => {
+  it("offers a week more beside Confirm it, and saves the decision date alone, saying the hold it was pressed on", async () => {
     updateBookingMock.mockResolvedValue({ ...GUILD, title: "Guild dinner" });
     const onSaved = vi.fn<(message: string) => void>();
     renderHold(GUILD, onSaved);
     const actions = screen.getByRole("heading", { name: "Next step" }).parentElement?.querySelectorAll("button") ?? [];
     expect(Array.from(actions).map((button) => button.textContent).slice(0, 2)).toEqual(["Confirm it", "Extend to Mon 28 Sept"]);
     fireEvent.click(screen.getByRole("button", { name: "Extend to Mon 28 Sept" }));
-    await waitFor(() => { expect(onSaved).toHaveBeenCalledWith("Guild dinner now decides by Mon 28 Sept."); });
+    await waitFor(() => { expect(onSaved.mock.calls[0]?.[0]).toBe("Guild dinner now decides by Mon 28 Sept."); });
+    // The date it saw, and the standing, room, event and hours it was worked
+    // out from: a hold confirmed, moved or retimed elsewhere since takes none.
     expect(updateBookingMock).toHaveBeenCalledWith(BOOKING_ID, {
-      decisionAt: "2026-09-28T11:00:00.000Z", seen: { decisionAt: "2026-09-21T11:00:00.000Z" },
+      decisionAt: "2026-09-28T11:00:00.000Z", seen: { decisionAt: "2026-09-21T11:00:00.000Z", ...standing(GUILD) },
     });
   });
 
@@ -954,7 +960,7 @@ describe("BookingDrawer — viewings (migration 0100)", () => {
     expect(within(question).getByText("Grand Hall, Fri 18 Sept 18:00–23:00: the viewing ends. Nothing is sent to the client.")).toBeTruthy();
     expect(within(question).queryByLabelText("Why it was lost (optional)")).toBeNull();
     fireEvent.click(within(question).getByRole("button", { name: "Cancel the viewing" }));
-    await waitFor(() => { expect(onSaved).toHaveBeenCalledWith("Cancelled Fraser viewing."); });
+    await waitFor(() => { expect(onSaved.mock.calls[0]?.[0]).toBe("Cancelled Fraser viewing."); });
     expect(transitionBookingMock).toHaveBeenCalledWith(BOOKING_ID, "cancelled", undefined, undefined, undefined, standing(viewing));
   });
 });
@@ -1066,7 +1072,7 @@ describe("BookingDrawer — a change made elsewhere since it opened", () => {
       title: "Chamber dinner and dance", notes: "Doors at 18:00\nCake by the south door",
       seen: { title: "Chamber dinner", notes: "Doors at 18:00" },
     }]);
-    const choice = screen.getByRole("group", { name: "Notes" });
+    const choice = screen.getByRole("group", { name: NOTE_VERSIONS });
     expect(within(choice).getByText("Theirs").nextElementSibling?.textContent).toBe("Doors at 18:30");
     expect(within(choice).getByText("Mine").nextElementSibling?.textContent).toBe("Doors at 18:00\nCake by the south door");
     // The rest of the draft is as the person left it.
@@ -1104,15 +1110,22 @@ describe("BookingDrawer — a change made elsewhere since it opened", () => {
     const notes = screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Notes" });
     fireEvent.change(notes, { target: { value: "Doors at 18:00, cake by the south door" } });
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
-    const choice = await screen.findByRole("group", { name: "Notes" });
+    const choice = await screen.findByRole("group", { name: NOTE_VERSIONS });
+    expect(within(choice).queryByRole("alert")).toBeNull();
     // Writing is not choosing: the save still waits, and what was written is mine.
     fireEvent.change(notes, { target: { value: "Doors at 18:30, cake by the south door" } });
     expect(within(choice).getByText("Mine").nextElementSibling?.textContent).toBe("Doors at 18:30, cake by the south door");
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
     expect(updateBookingMock).toHaveBeenCalledTimes(1);
     expect(document.activeElement).toBe(choice);
+    // And it says what it waits for, in the group that has focus.
+    const waiting = within(choice).getByRole("alert");
+    expect(waiting.textContent).toBe("Choose which note to keep, then save.");
+    expect(choice.getAttribute("aria-describedby")).toBe(waiting.id);
 
     fireEvent.click(within(choice).getByRole("button", { name: "Keep theirs" }));
+    expect(within(choice).queryByRole("alert")).toBeNull();
+    expect(choice.getAttribute("aria-describedby")).toBeNull();
     expect(notes.value).toBe("Doors at 18:30");
     fireEvent.click(within(choice).getByRole("button", { name: "Keep mine" }));
     expect(notes.value).toBe("Doors at 18:30, cake by the south door");
@@ -1136,7 +1149,7 @@ describe("BookingDrawer — a change made elsewhere since it opened", () => {
     // Left alone here: what was saved elsewhere, so the next save cannot put the old back.
     expect(screen.getByDisplayValue("supper")).toBeTruthy();
     expect(screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Notes" }).value).toBe("Piper at 18:45");
-    expect(screen.queryByRole("group", { name: "Notes" })).toBeNull();
+    expect(screen.queryByRole("group", { name: NOTE_VERSIONS })).toBeNull();
 
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
     await waitFor(() => { expect(updateBookingMock).toHaveBeenCalledTimes(2); });
@@ -1164,7 +1177,7 @@ describe("BookingDrawer — a change made elsewhere since it opened", () => {
     fireEvent.click(within(question).getByRole("button", { name: "Release it" }));
     await waitFor(() => { expect(transitionBookingMock).toHaveBeenCalledTimes(2); });
     expect(transitionBookingMock.mock.calls[1]).toEqual([BOOKING_ID, "released", "Chose another date", undefined, undefined,
-      { state: "hold", spaceId: GRAND_HALL, startsAt: "2026-09-18T16:00:00.000Z", endsAt: "2026-09-18T21:00:00.000Z" }]);
+      { state: "hold", spaceId: GRAND_HALL, eventId: null, startsAt: "2026-09-18T16:00:00.000Z", endsAt: "2026-09-18T21:00:00.000Z" }]);
   });
 
   it("steps back from a question that no longer stands, and says why under the next step", async () => {
@@ -1200,7 +1213,7 @@ describe("BookingDrawer — a change made elsewhere since it opened", () => {
     // The decision date was left as shown, so it was not sent.
     expect(transitionBookingMock.mock.calls[0]).toEqual([interest.id, "hold", undefined,
       { nextAction: "Call on Monday", nextActionDueAt: "2026-10-01T09:00:00.000Z", rank: 2 }, undefined,
-      { state: "prospect", spaceId: GRAND_HALL, startsAt: interest.startsAt, endsAt: interest.endsAt,
+      { state: "prospect", spaceId: GRAND_HALL, eventId: null, startsAt: interest.startsAt, endsAt: interest.endsAt,
         nextAction: "Call on Tuesday", nextActionDueAt: null, rank: null }]);
     expect(within(panel).getByRole("alert").textContent)
       .toBe("This booking was changed elsewhere at 15:32, so nothing was changed. It now stands as shown above.");
@@ -1282,7 +1295,7 @@ describe("BookingDrawer — after a refusal, both forms by one rule", () => {
     fireEvent.click(within(question()).getByRole("button", { name: "Make it provisional" }));
     await waitFor(() => { expect(transitionBookingMock).toHaveBeenCalledTimes(2); });
     expect(transitionBookingMock.mock.calls[1]?.[3]).toEqual({ nextActionDueAt: "2026-10-01T09:00:00.000Z", rank: 2 });
-    expect(transitionBookingMock.mock.calls[1]?.[5]).toEqual({ state: "prospect", spaceId: GRAND_HALL,
+    expect(transitionBookingMock.mock.calls[1]?.[5]).toEqual({ state: "prospect", spaceId: GRAND_HALL, eventId: null,
       startsAt: "2026-09-19T17:00:00.000Z", endsAt: "2026-09-19T22:00:00.000Z", nextActionDueAt: null, rank: null });
   });
 
@@ -1375,7 +1388,7 @@ describe("BookingDrawer — after a refusal, both forms by one rule", () => {
     const notes = screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Notes" });
     fireEvent.change(notes, { target: { value: "Doors at 18:00\nCake by the south door" } });
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
-    const choice = await screen.findByRole("group", { name: "Notes" });
+    const choice = await screen.findByRole("group", { name: NOTE_VERSIONS });
     fireEvent.click(within(choice).getByRole("button", { name: "Keep both" }));
     expect(notes.value).toBe("Doors at 18:30\nCake by the south door");
     // Written into the combined note, then another of the three pressed.
@@ -1401,22 +1414,22 @@ describe("BookingDrawer — after a refusal, both forms by one rule", () => {
     const notes = screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Notes" });
     fireEvent.change(notes, { target: { value: "Doors at 18:00\nCake by the south door" } });
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
-    await screen.findByRole("group", { name: "Notes" });
+    await screen.findByRole("group", { name: NOTE_VERSIONS });
     // The board reads again: its newer copy names the booking and touches no draft.
     rerender(drawerFor(opened, { boardCopy: { ...opened, notes: "Doors at 18:30\nPiper at 18:45", ownerName: null } }));
     expect(notes.value).toBe("Doors at 18:00\nCake by the south door");
 
-    fireEvent.click(within(screen.getByRole("group", { name: "Notes" })).getByRole("button", { name: "Keep both" }));
+    fireEvent.click(within(screen.getByRole("group", { name: NOTE_VERSIONS })).getByRole("button", { name: "Keep both" }));
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
     await waitFor(() => { expect(updateBookingMock).toHaveBeenCalledTimes(2); });
     expect(updateBookingMock.mock.calls[1]?.[1]).toEqual({ notes: "Doors at 18:30\nCake by the south door", seen: { notes: "Doors at 18:30" } });
 
     // Refused again: the newer note beside the person's, and the save waits once more.
     await waitFor(() => {
-      expect(within(screen.getByRole("group", { name: "Notes" })).getByText("Theirs").nextElementSibling?.textContent)
+      expect(within(screen.getByRole("group", { name: NOTE_VERSIONS })).getByText("Theirs").nextElementSibling?.textContent)
         .toBe("Doors at 18:30\nPiper at 18:45");
     });
-    const choice = screen.getByRole("group", { name: "Notes" });
+    const choice = screen.getByRole("group", { name: NOTE_VERSIONS });
     expect(within(choice).getByText("Mine").nextElementSibling?.textContent).toBe("Doors at 18:30\nCake by the south door");
     expect(within(choice).getByRole("button", { name: "Keep both" }).getAttribute("aria-pressed")).toBe("false");
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
@@ -1443,10 +1456,127 @@ describe("BookingDrawer — after a refusal, both forms by one rule", () => {
     fireEvent.change(notes, { target: { value: "Doors at 18:00\nCake by the south door" } });
     refuse(changedElsewhere(saved(opened, { notes: "Doors at 18:30", startsAt: "2026-09-18T18:00:00.000Z" }), ["notes"]));
 
-    const choice = await screen.findByRole("group", { name: "Notes" });
+    const choice = await screen.findByRole("group", { name: NOTE_VERSIONS });
     expect(within(choice).getByText("Mine").nextElementSibling?.textContent).toBe("Doors at 18:00\nCake by the south door");
     expect(notes.value).toBe("Doors at 18:00\nCake by the south door");
     expect(told).toHaveBeenCalledTimes(1);
     expect(told.mock.calls[0]?.[0]).toMatchObject({ id: BOOKING_ID, notes: "Doors at 18:30", startsAt: "2026-09-18T18:00:00.000Z" });
+  });
+
+  it("saves a hold's next action saying it saw a hold, so one confirmed elsewhere takes none, and a title saying only the title", async () => {
+    const guild = booking({ kind: "hold", state: "hold", title: "Guild dinner", rank: 1, ownerUserId: OWNER,
+      decisionAt: "2026-09-30T11:00:00.000Z", nextAction: "Send the menus", nextActionDueAt: "2026-09-20T09:00:00.000Z" });
+    updateBookingMock.mockResolvedValue(saved(guild));
+    render(drawerFor(guild));
+    fireEvent.change(screen.getByLabelText("Next action"), { target: { value: "Send the menus by Friday" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => { expect(updateBookingMock).toHaveBeenCalledTimes(1); });
+    expect(updateBookingMock.mock.calls[0]?.[1]).toEqual({
+      nextAction: "Send the menus by Friday", seen: { nextAction: "Send the menus", state: "hold" },
+    });
+    cleanup();
+
+    // Two people changing two different fields both still save: a title says
+    // nothing of the booking's standing.
+    render(drawerFor(guild));
+    fireEvent.change(screen.getByDisplayValue("Guild dinner"), { target: { value: "Guild dinner and dance" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => { expect(updateBookingMock).toHaveBeenCalledTimes(2); });
+    expect(updateBookingMock.mock.calls[1]?.[1]).toEqual({ title: "Guild dinner and dance", seen: { title: "Guild dinner" } });
+  });
+});
+
+// ---------------------------------------------------------------------------
+// A step refused because a colleague ended the booking since: the booking has
+// no next step left, so the step area is gone, but the refusal, every "Not
+// saved" line and the reason typed are still said, with focus on them.
+// ---------------------------------------------------------------------------
+
+describe("BookingDrawer — a step refused over a booking ended elsewhere", () => {
+  const NOW = Date.parse("2026-09-16T15:00:00.000Z");
+  const REFUSED = "This booking was changed elsewhere at 15:32, so nothing was changed. It now stands as shown above.";
+
+  function saved(entry: CalendarBookingEntry, overrides: Partial<Booking> = {}): Booking {
+    return {
+      id: entry.id, venueId: VENUE, spaceId: entry.spaceId, eventId: entry.eventId, kind: entry.kind, status: entry.status,
+      state: entry.state, title: entry.title, eventType: entry.eventType, startsAt: entry.startsAt, endsAt: entry.endsAt,
+      rank: entry.rank, jointFlag: entry.jointFlag, decisionAt: entry.decisionAt, ownerUserId: entry.ownerUserId,
+      nextAction: entry.nextAction, nextActionDueAt: entry.nextActionDueAt, seriesId: entry.seriesId, notes: entry.notes ?? null,
+      createdBy: null, enquiryId: null, createdAt: "2026-09-01T09:00:00.000Z", updatedAt: "2026-09-16T14:32:00.000Z",
+      ...overrides,
+    };
+  }
+  function changedElsewhere(booking: Booking, fields: readonly string[]): ApiError {
+    return new ApiError(409, "This booking was changed elsewhere after it was opened here, so nothing was saved.",
+      "BOOKING_CHANGED_SINCE_SEEN", { fields, booking });
+  }
+  function renderAt(entry: CalendarBookingEntry): void {
+    render(
+      <BookingDrawer mode={{ kind: "edit", booking: entry }} rooms={ROOMS} venueId={VENUE} role="staff" nowMs={NOW}
+        onClose={vi.fn<() => void>()} onSaved={vi.fn<(message: string) => void>()}
+        ladderPlace={() => ({ kind: "read", rank: 2, holds: [], confirmed: [] })} />,
+    );
+  }
+  const guild = booking({ kind: "hold", state: "hold", title: "Guild dinner", rank: 1, decisionAt: "2026-09-30T11:00:00.000Z" });
+
+  it("says a step to provisional refused over a booking marked lost, and each detail written in it", async () => {
+    const interest = booking({ kind: "prospect", state: "prospect", title: "Guild dinner",
+      decisionAt: "2026-10-12T11:00:00.000Z", nextAction: "Call on Tuesday" });
+    transitionBookingMock.mockRejectedValueOnce(changedElsewhere(saved(interest, { status: "lost", state: "lost" }), ["state"]));
+    renderAt(interest);
+    fireEvent.click(screen.getByRole("button", { name: "Make it provisional…" }));
+    const question = screen.getByRole("group", { name: "Make Guild dinner provisional?" });
+    fireEvent.change(within(question).getByLabelText("Next action"), { target: { value: "Ring the client on Tuesday" } });
+    fireEvent.change(within(question).getByLabelText("Next action due"), { target: { value: "2026-10-01T10:00" } });
+    fireEvent.click(within(question).getByRole("button", { name: "Make it provisional" }));
+
+    const [refusal, unsent] = await screen.findAllByRole("alert");
+    expect(refusal?.textContent).toBe(REFUSED);
+    expect(Array.from(unsent?.querySelectorAll("p") ?? []).map((line) => line.textContent))
+      .toEqual(["Not saved: Next action, Ring the client on Tuesday", "Not saved: Next action due, Thu 1 Oct 10:00"]);
+    // No next step is left: the booking is lost, and the question has gone.
+    expect(screen.queryByRole("heading", { name: "Next step" })).toBeNull();
+    expect(screen.queryByRole("group", { name: "Make Guild dinner provisional?" })).toBeNull();
+    expect(within(screen.getByLabelText("Booking summary")).getByText("Lost")).toBeTruthy();
+    await waitFor(() => { expect(document.activeElement).toBe(refusal?.parentElement); });
+  });
+
+  it("says a release refused over a booking marked lost, and the reason typed for it", async () => {
+    transitionBookingMock.mockRejectedValueOnce(changedElsewhere(saved(guild, { status: "lost", state: "lost" }), ["state"]));
+    renderAt(guild);
+    fireEvent.click(screen.getByRole("button", { name: "Release…" }));
+    const question = screen.getByRole("group", { name: "Release Guild dinner?" });
+    fireEvent.change(within(question).getByLabelText("Reason (optional, kept with this change)"), { target: { value: "  They chose the Saloon  " } });
+    fireEvent.click(within(question).getByRole("button", { name: "Release it" }));
+
+    const [refusal, unsent] = await screen.findAllByRole("alert");
+    expect(refusal?.textContent).toBe(REFUSED);
+    expect(unsent?.textContent).toBe("Not saved: Reason, They chose the Saloon");
+    expect(screen.queryByRole("group", { name: "Release Guild dinner?" })).toBeNull();
+    expect(within(screen.getByLabelText("Booking summary")).getByText("Lost")).toBeTruthy();
+    await waitFor(() => { expect(document.activeElement).toBe(refusal?.parentElement); });
+  });
+
+  it("says Confirm refused over a booking released, and an extension whose refusal finds it released", async () => {
+    transitionBookingMock.mockRejectedValueOnce(changedElsewhere(saved(guild, { status: "released", state: "released" }), ["state"]));
+    renderAt(guild);
+    fireEvent.click(screen.getByRole("button", { name: "Confirm it" }));
+    const refusal = await screen.findByRole("alert");
+    expect(refusal.textContent).toBe(REFUSED);
+    expect(screen.queryByRole("button", { name: "Confirm it" })).toBeNull();
+    expect(within(screen.getByLabelText("Booking summary")).getByText("Released")).toBeTruthy();
+    await waitFor(() => { expect(document.activeElement).toBe(refusal.parentElement); });
+    cleanup();
+
+    // An extension refused, the booking as the refusal gives it released since
+    // (as a refusal replayed by its code is read again).
+    const november = { ...guild, startsAt: "2026-11-14T18:00:00.000Z", endsAt: "2026-11-14T23:00:00.000Z" };
+    updateBookingMock.mockRejectedValueOnce(changedElsewhere(saved(november, { status: "released", state: "released" }), ["state"]));
+    renderAt(november);
+    fireEvent.click(screen.getByRole("button", { name: /^Extend to/u }));
+    const extension = await screen.findByRole("alert");
+    expect(extension.textContent).toBe(REFUSED);
+    expect(screen.queryByRole("button", { name: /^Extend to/u })).toBeNull();
+    await waitFor(() => { expect(document.activeElement).toBe(extension.parentElement); });
   });
 });

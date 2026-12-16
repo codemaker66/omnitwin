@@ -605,6 +605,13 @@ export const BOARD_COPY = {
     /** A detail the person wrote that the booking, as it now stands, no longer
      *  has (confirmed or ended elsewhere): never sent, said so they can copy it. */
     notSavedDetail: (label: string, written: string): string => `Not saved: ${label}, ${written}`,
+    /** The label a "Not saved" line gives the reason typed for a step that no
+     *  longer applies. */
+    reason: "Reason",
+    /** The group of the two notes, named for what it holds. */
+    noteVersions: "The two versions of the note",
+    /** Said in that group when Save is pressed before one of the three. */
+    chooseNote: "Choose which note to keep, then save.",
     blank: "left blank",
     ticked: "ticked",
     notTicked: "not ticked",

@@ -434,7 +434,8 @@ button.diary-gap-chip:hover .diary-gap-label { background: #edf2e6; color: var(-
    under the person's draft; two notes side by side on the ivory card. */
 .diary-field-saved { font-size: 12px; line-height: 1.5; color: #8a5a2f; overflow-wrap: anywhere; }
 .diary-note-choice { display: grid; gap: 10px; padding: 14px; border: 1px solid #d7dcce; border-left: 3px solid #c98a5b; border-radius: 3px; background: #fffef8; }
-.diary-note-choice:focus-visible { outline: 2px solid #4d7a5a; outline-offset: 2px; }
+/* Focus shows however it came: Save pressed with a mouse puts it here too. */
+.diary-note-choice:focus, .diary-note-choice:focus-visible { outline: 2px solid #4d7a5a; outline-offset: 2px; }
 .diary-note-version { display: grid; gap: 4px; }
 .diary-note-version-label { margin: 0; color: var(--house-ink-3); font-size: 12px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; }
 .diary-note-version-text { margin: 0; color: #264530; font-size: 14px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }

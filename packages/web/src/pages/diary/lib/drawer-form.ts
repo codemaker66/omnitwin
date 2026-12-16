@@ -421,10 +421,23 @@ export function seenForChange(change: UpdateBookingInput, shown: CalendarBooking
   return seen;
 }
 
-/** The standing, room and hours a step that ends or changes a booking is
- *  pressed on. */
+/** The standing, room, event and hours a step that ends or changes a booking
+ *  is pressed on. */
 export function standingSeen(shown: CalendarBookingEntry): BookingSeen {
-  return { state: shown.state, spaceId: shown.spaceId, startsAt: shown.startsAt, endsAt: shown.endsAt };
+  return { state: shown.state, spaceId: shown.spaceId, eventId: shown.eventId, startsAt: shown.startsAt, endsAt: shown.endsAt };
+}
+
+/** The details only a hold's form shows. */
+const HOLD_DETAIL_FIELDS = ["rank", "jointFlag", "decisionAt", "nextAction", "nextActionDueAt"] as const satisfies readonly (keyof UpdateBookingInput)[];
+
+/** What a save from the edit form says it saw: each field it changes, and,
+ *  when it changes a hold's details, that the booking was a hold. Confirmed
+ *  elsewhere since, it is refused, and the details are said rather than
+ *  written where no form shows them. A hold moved elsewhere since still takes
+ *  them: two people changing two different fields both save. */
+export function seenForSave(change: UpdateBookingInput, shown: CalendarBookingEntry): BookingSeen {
+  const seen = seenForChange(change, shown);
+  return HOLD_DETAIL_FIELDS.some((field) => change[field] !== undefined) ? { ...seen, state: shown.state } : seen;
 }
 
 /** The hold details a step to provisional sends: each one the person changed

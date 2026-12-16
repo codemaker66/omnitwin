@@ -13,7 +13,7 @@ import {
   promotionSeen,
   rebaseDrawerForm,
   rebasePromotionForm,
-  seenForChange,
+  seenForSave,
   shownFields,
   standingSeen,
   type DrawerField,
@@ -34,7 +34,8 @@ import {
 // or was brought up to date, beside a draft as "Saved elsewhere", or as
 // Theirs). No value anyone saved may be replaced unless the person replacing
 // it had seen it; no save may send a field its person never changed, nor one
-// its form does not show.
+// its form does not show, nor write a hold's detail on a booking that is no
+// longer a hold.
 // ---------------------------------------------------------------------------
 
 const PLACE = 2;
@@ -275,13 +276,16 @@ function session(random: () => number, index: number): Outcome {
       if (!person.touched.has(field)) problems.push(`session ${String(index)}: ${person.who} sent ${field}, which they never changed`);
       if (!fieldShown(field, person.form.kind)) problems.push(`session ${String(index)}: ${person.who} sent ${field}, which the form does not show`);
     }
-    const seen: BookingSeen = seenForChange(result.payload, person.copy);
+    const seen: BookingSeen = seenForSave(result.payload, person.copy);
     if (bookingFieldsChangedSinceSeen(shownFields(stored), seen, change).length > 0) {
       refused(person);
       continue;
     }
-    if (change.rank !== undefined && stored.kind !== "hold") {
-      problems.push(`session ${String(index)}: ${person.who} sent an option for a booking that is not a hold, refused every time`);
+    // Confirmed elsewhere: an option or a decision date would be refused every
+    // time, and any other of a hold's details would sit where no form shows it.
+    const holdDetails = (["rank", "jointFlag", "decisionAt", "nextAction", "nextActionDueAt"] as const).filter((field) => change[field] !== undefined);
+    if (holdDetails.length > 0 && stored.kind !== "hold") {
+      problems.push(`session ${String(index)}: ${person.who} wrote ${holdDetails.join(", ")} on a booking that is not a hold`);
       continue;
     }
     const after: CalendarBookingEntry = { ...stored, ...change };

@@ -15,6 +15,7 @@ import {
   rebaseDrawerForm,
   rebasePromotionForm,
   seenForChange,
+  seenForSave,
   standingSeen,
 } from "../drawer-form.js";
 
@@ -82,12 +83,20 @@ describe("what a change says it saw", () => {
     expect(seenForChange({ notes: "New note." }, older)).toEqual({ notes: null });
   });
 
-  it("gives a step its standing, room and hours, and a step to provisional the hold details it gives", () => {
+  it("gives a step its standing, room, event and hours, and a step to provisional the hold details it gives", () => {
     const interest = entry({ kind: "prospect", state: "prospect", rank: null, nextAction: null });
-    expect(standingSeen(entry())).toEqual({ state: "hold", spaceId: SPACE, startsAt: "2026-09-19T17:00:00.000Z", endsAt: "2026-09-19T22:30:00.000Z" });
+    expect(standingSeen(entry())).toEqual({
+      state: "hold", spaceId: SPACE, eventId: EVENT, startsAt: "2026-09-19T17:00:00.000Z", endsAt: "2026-09-19T22:30:00.000Z",
+    });
     expect(promotionSeen({ nextAction: "Send the menus.", rank: 2 }, interest)).toEqual({
       ...standingSeen(interest), nextAction: null, rank: null,
     });
+  });
+
+  it("says a hold was seen beside a change of a hold's details, and nothing of the standing beside any other change", () => {
+    expect(seenForSave({ nextAction: "Send the menus by Friday." }, entry())).toEqual({ nextAction: "Send the menus.", state: "hold" });
+    expect(seenForSave({ jointFlag: true, notes: "Doors at 18:30" }, entry())).toEqual({ jointFlag: false, notes: "Doors at 18:00", state: "hold" });
+    expect(seenForSave({ notes: "Doors at 18:30", spaceId: OTHER_SPACE }, entry())).toEqual({ notes: "Doors at 18:00", spaceId: SPACE });
   });
 
   it("sends in a step to provisional only the details the person changed, and those the booking had none of", () => {
