@@ -1,6 +1,6 @@
 # T-775: the layout socket saves no layout
 
-- Status: done. Merged on 16 December 2026 as dd8a45d29 (#622), and live.
+- Status: in-progress, in review.
 - Impact: 2. Effort: 2 days estimated. Dependencies: T-759.
 - Source: the release lead's review of #507 (T-759), 28 November 2026, which asked for a decision: remove the socket's
   save, or make it work. The fault itself was found by the release audit's socket tests on 27 October 2026.
@@ -35,14 +35,6 @@ T-759 and T-773 each had to change it for one of those, for saves that could not
   save (`placed-object-batch-postgres.test.ts`), and a test on the real route holds that the 20-second beat runs the
   access re-check (`ws/layout-live.test.ts`).
 
-## After the merge
-
-- 16 December 2026: a read-only check of the live socket passed. The API reported the merge's commit. Without signing
-  in, a frame that is not JSON was answered `INVALID_JSON` and the socket stayed open, and a ping before sign-in was
-  answered `UNAUTHORIZED` and the socket was closed. Nothing was read or written. Both answers are the same before and
-  after this change, so the commit the API reports is what shows the new module is the one running. The evidence is in
-  the lane's private notes.
-
 ## If a socket save is ever wanted
 
 Send it through the batch's own code, not a second writer, and admit its source in the check first. Its updates must take
@@ -50,8 +42,9 @@ the same lock as the signed-in batch, or they can put back a note the retention 
 
 ## Open
 
+- The release lead's review, the merge, and a read-only check that live co-editing still connects.
 - Four comments in the web app still speak of its save: two in `lib/layout-live/live-client.ts`, one in
   `e2e/planner-submit.spec.ts` and one in `pages/diary/hooks/useDiaryLive.ts`. Left for the next change there, so that
   this one stays in the API.
-- T-773's row in the older task list still names the socket's `update_objects` among the paths its rule covers. The
-  correction is in T-773's close-out, #628.
+- T-773's row in the older task list still names the socket's `update_objects` among the paths its rule covers. #544
+  changes that same row, so the correction goes with T-773's close-out.

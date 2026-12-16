@@ -1,451 +1,251 @@
 {
-  "at-once-beside-anything": {
-    "what": "a small tail goes at once whatever of the layout's history is going up",
+  "no-identity-sent": {
+    "what": "the planner sends its new pieces without their identities",
     "edits": [
       {
-        "file": "packages/web/src/stores/action-log-sync.ts",
-        "from": "  return items.length === tail.length && bytes + beside <= ACTION_LOG_AT_ONCE_BYTES;",
-        "to": "  return items.length === tail.length && bytes <= ACTION_LOG_AT_ONCE_BYTES;"
+        "file": "packages/web/src/stores/editor-store.ts",
+        "from": "    return { ...item, newId: identity };\n",
+        "to": "    return item;\n"
       }
     ]
   },
-  "at-once-leaves-out-the-tail": {
-    "what": "the bound on what goes up at once counts what is going up but not the tail itself",
+  "a-newer-copy-not-read-for-own-pieces": {
+    "what": "a newer copy is taken in without looking for the planner's own pieces in it",
     "edits": [
       {
-        "file": "packages/web/src/stores/action-log-sync.ts",
-        "from": "  return items.length === tail.length && bytes + beside <= ACTION_LOG_AT_ONCE_BYTES;",
-        "to": "  return items.length === tail.length && beside <= ACTION_LOG_AT_ONCE_BYTES;"
+        "file": "packages/web/src/stores/editor-store.ts",
+        "from": "  if (s.configRevision === null || revision <= s.configRevision) return;\n  const saves = unheardSaves()",
+        "to": "  if (s.configRevision === null || revision <= s.configRevision || revision > 0) return;\n  const saves = unheardSaves()"
       }
     ]
   },
-  "at-once-under-not-up-to": {
-    "what": "a tail goes at once only under the bound, not up to it",
+  "no-unanswered-save-remembered": {
+    "what": "a save that goes is not remembered while its answer may still be one that landed",
     "edits": [
       {
-        "file": "packages/web/src/stores/action-log-sync.ts",
-        "from": "  return items.length === tail.length && bytes + beside <= ACTION_LOG_AT_ONCE_BYTES;",
-        "to": "  return items.length === tail.length && bytes + beside < ACTION_LOG_AT_ONCE_BYTES;"
+        "file": "packages/web/src/stores/editor-store.ts",
+        "from": "    thisSave = unheardSaves().sending({ session, configId, revision, ...asSent(objects, batch, sentBase) });\n",
+        "to": "    thisSave = null;\n"
       }
     ]
   },
-  "at-once-up-to-a-whole-request": {
-    "what": "any tail that fits one request goes at once, whatever is in the air, as before",
+  "a-save-sent-twice-forgotten": {
+    "what": "a refusal naming the revision a save would have made is taken as a plain refusal",
     "edits": [
       {
-        "file": "packages/web/src/stores/action-log-sync.ts",
-        "from": "  return items.length === tail.length && bytes + beside <= ACTION_LOG_AT_ONCE_BYTES;",
-        "to": "  return items.length === tail.length && bytes <= ACTION_LOG_PACK_BYTES;"
+        "file": "packages/web/src/lib/unheard-save.ts",
+        "from": "  if (save === null || conflict.currentRevision !== save.revision + 1) return false;\n",
+        "to": "  if (save === null || conflict.currentRevision > 0) return false;\n"
       }
     ]
   },
-  "going-up-until-the-answer": {
-    "what": "a request counts as going up until its answer, however long the server takes",
+  "a-row-an-unanswered-save-removed-brought-back-as-itself": {
+    "what": "Undo brings back a row an unanswered save left out under its own id, as if no save had removed it",
     "edits": [
       {
-        "file": "packages/web/src/stores/action-log-sync.ts",
-        "from": "  const sent = setTimeout(() => { goingUp.delete(up); }, (bytes * 1000) / ACTION_LOG_SLOWEST_UPLINK_BYTES_PER_SECOND);",
-        "to": "  const sent = undefined;"
+        "file": "packages/web/src/stores/editor-store.ts",
+        "from": "  const stored = new Set(state.baseObjects.map((object) => object.id).filter((id) => !mayBeGone.has(id)));\n",
+        "to": "  const stored = new Set(state.baseObjects.map((object) => object.id));\n"
       }
     ]
   },
-  "going-up-after-the-answer": {
-    "what": "a request answered still counts as going up until its bytes' time is over",
+  "a-row-brought-back-sent-under-a-new-identity": {
+    "what": "a row Undo or Redo brings back as new is sent under a fresh identity, not its own id",
     "edits": [
       {
-        "file": "packages/web/src/stores/action-log-sync.ts",
-        "from": "    clearTimeout(timer);\n    clearTimeout(sent);\n    goingUp.delete(up);\n",
-        "to": "    clearTimeout(timer);\n"
-      }
-    ]
-  },
-  "wait-of-yesterday": {
-    "what": "a request is given up after 8 seconds and one more for every 8,000 bytes, 30 at most",
-    "edits": [
-      {
-        "file": "packages/web/src/stores/action-log-sync.ts",
-        "from": "  return Math.min(ACTION_LOG_UPLOAD_TIMEOUT_MS, 25_000 + bytes / 2);",
-        "to": "  return Math.min(30_000, 8_000 + bytes / 8);"
-      }
-    ]
-  },
-  "wait-without-a-ceiling": {
-    "what": "the wait for an answer grows with the size and has no most",
-    "edits": [
-      {
-        "file": "packages/web/src/stores/action-log-sync.ts",
-        "from": "  return Math.min(ACTION_LOG_UPLOAD_TIMEOUT_MS, 25_000 + bytes / 2);",
-        "to": "  return 25_000 + bytes / 2;"
-      }
-    ]
-  },
-  "one-wait-for-every-size": {
-    "what": "every request is given the same longest wait, whatever its size",
-    "edits": [
-      {
-        "file": "packages/web/src/stores/action-log-sync.ts",
-        "from": "  return Math.min(ACTION_LOG_UPLOAD_TIMEOUT_MS, 25_000 + bytes / 2);",
-        "to": "  return Math.max(ACTION_LOG_UPLOAD_TIMEOUT_MS, bytes / 1e9);"
-      }
-    ]
-  },
-  "no-smaller-after-a-give-up": {
-    "what": "a request given up leaves the next ones as large as before",
-    "edits": [
-      {
-        "file": "packages/web/src/stores/action-log-sync.ts",
-        "from": "      packBytes = Math.max(ACTION_LOG_LEAST_PACK_BYTES, packBytes / 2);\n",
+        "file": "packages/web/src/stores/editor-store.ts",
+        "from": "    identities().set(copy, original);\n",
         "to": ""
       }
     ]
   },
-  "smaller-without-a-floor": {
-    "what": "requests keep halving after each give-up, with no floor",
+  "a-move-put-back-forgotten": {
+    "what": "a known row a copy holds exactly as an unanswered save sent it is not taken as the person's own state",
     "edits": [
       {
-        "file": "packages/web/src/stores/action-log-sync.ts",
-        "from": "      packBytes = Math.max(ACTION_LOG_LEAST_PACK_BYTES, packBytes / 2);\n",
-        "to": "      packBytes = packBytes / 2;\n"
+        "file": "packages/web/src/lib/unheard-save.ts",
+        "from": "      return (sentStates.get(piece.id) ?? []).some((sent) => sameSavedPiece(sent, row)) ? row : piece;\n",
+        "to": "      return piece;\n"
       }
     ]
   },
-  "pack-ignores-the-smaller-size": {
-    "what": "requests are packed to the full size whatever has been given up",
+  "a-proven-save-not-read-as-its-answer": {
+    "what": "a copy that proves which save landed is read piece by piece, not as that save's answer",
     "edits": [
       {
-        "file": "packages/web/src/stores/action-log-sync.ts",
-        "from": "  const together = Math.min(packBytes, alone);",
-        "to": "  const together = Math.min(ACTION_LOG_PACK_BYTES, alone);"
+        "file": "packages/web/src/lib/unheard-save.ts",
+        "from": "  return carrying.length === 1 ? carrying[0] ?? null : null;\n",
+        "to": "  return carrying.length < 0 ? carrying[0] ?? null : null;\n"
       }
     ]
   },
-  "identity-not-compared": {
-    "what": "a request goes while another person's sign-in is being checked",
+  "an-untouched-piece-confirmed-as-the-row": {
+    "what": "a piece made here and untouched since every save that carried it is confirmed as the row, not as sent",
     "edits": [
       {
-        "file": "packages/web/src/stores/action-log-sync.ts",
-        "from": " || (identity !== null && identity !== order.identity)) return \"save\";",
-        "to": ") return \"save\";"
+        "file": "packages/web/src/lib/unheard-save.ts",
+        "from": "      return [untouchedSince ? asStored(states[0] ?? row) : row];\n",
+        "to": "      return [row];\n"
       }
     ]
   },
-  "a-check-under-way-is-someone-else": {
-    "what": "nothing goes while any sign-in is being checked, the same person's included",
+  "the-document-given-the-row": {
+    "what": "reading a copy writes the stored row into the person's document for each piece a save sent",
     "edits": [
       {
-        "file": "packages/web/src/stores/action-log-sync.ts",
-        "from": "(identity !== null && identity !== order.identity)",
-        "to": "(identity !== null && (identity !== order.identity || person === null))"
+        "file": "packages/web/src/lib/unheard-save.ts",
+        "from": "    const id = renames.get(piece.id);\n    return id === undefined ? piece : { ...piece, id };\n",
+        "to": "    const id = renames.get(piece.id);\n    const row = rows.get(id ?? piece.id);\n    if (row !== undefined && (sentStates.get(id ?? piece.id) ?? []).length > 0) return row;\n    return id === undefined ? piece : { ...piece, id };\n"
       }
     ]
   },
-  "an-earlier-refusal-ends-the-tries": {
-    "what": "an earlier save's request refused ends the later save's tries",
+  "an-answered-piece-still-counts-as-made-here": {
+    "what": "a piece answered on this page still counts as made here, and its row as proof",
     "edits": [
       {
-        "file": "packages/web/src/stores/action-log-sync.ts",
-        "from": "  if (outcome === \"save\" && upload.order !== retry.order) return;\n",
+        "file": "packages/web/src/stores/editor-store.ts",
+        "from": "    if (identity !== undefined) pieceIdentities.minted.delete(identity);\n",
+        "to": ""
+      },
+      {
+        "file": "packages/web/src/lib/unheard-save.ts",
+        "from": "madeHere(identity) && rows.has(identity) && !confirmed.has(identity));\n",
+        "to": "madeHere(identity) && rows.has(identity));\n"
+      }
+    ]
+  },
+  "a-confirmed-row-taken-for-proof": {
+    "what": "a row the confirmed document holds is taken for proof that a save landed",
+    "edits": [
+      {
+        "file": "packages/web/src/lib/unheard-save.ts",
+        "from": "madeHere(identity) && rows.has(identity) && !confirmed.has(identity));\n",
+        "to": "madeHere(identity) && rows.has(identity));\n"
+      }
+    ]
+  },
+  "a-hidden-note-taken-as-sent": {
+    "what": "a row whose note is kept from this browser is read as a piece a save sent",
+    "edits": [
+      {
+        "file": "packages/web/src/lib/unheard-save.ts",
+        "from": "    return row !== undefined && row.noteHeld !== true && sameSavedPiece(sent, row) ? row : sent;\n",
+        "to": "    return row !== undefined && sameSavedPiece(sent, row) ? row : sent;\n"
+      },
+      {
+        "file": "packages/web/src/lib/unheard-save.ts",
+        "from": "      if (row === undefined || row === piece || row.noteHeld === true || sameObjectState(piece, row)) return piece;\n",
+        "to": "      if (row === undefined || row === piece || sameObjectState(piece, row)) return piece;\n"
+      }
+    ]
+  },
+  "a-copy-hiding-a-note-taken-as-own-save": {
+    "what": "a newer copy hiding a note the person had on record is taken for their own save",
+    "edits": [
+      {
+        "file": "packages/web/src/stores/editor-store.ts",
+        "from": "  if (copy.some((row) => row.noteHeld === true && onRecord.has(row.id))) return false;\n",
         "to": ""
       }
     ]
   },
-  "waits-for-the-first-earlier-only": {
-    "what": "what a layout opened again sends waits for the first earlier request to end, not every one",
+  "kept-work-judged-without-its-identities": {
+    "what": "work kept on the device is judged held by the server without the identities it was sent under",
     "edits": [
       {
-        "file": "packages/web/src/stores/action-log-sync.ts",
-        "from": "await Promise.allSettled(earlier.map((sending) => sending.done));",
-        "to": "await Promise.race(earlier.map((sending) => sending.done));"
+        "file": "packages/web/src/stores/editor-store.ts",
+        "from": "  const sentUnder = new Map(draft.identities ?? []);\n",
+        "to": "  const sentUnder = new Map<string, string>();\n"
       }
     ]
   },
-  "follow-up-of-two-logs-counts-as-one": {
-    "what": "an attempt carrying two logs' entries counts as the first log's",
+  "identities-not-kept-on-the-device": {
+    "what": "the device copy is written without the identities its pieces were sent under",
     "edits": [
       {
-        "file": "packages/web/src/stores/action-log-sync.ts",
-        "from": "flight.head = heads.size === 1 ? only : null;",
-        "to": "flight.head = only;"
+        "file": "packages/web/src/stores/editor-store.ts",
+        "from": "    identities: identities(),\n  });\n}\n",
+        "to": "  });\n}\n"
       }
     ]
   },
-  "follow-up-sends-what-the-cursor-passed": {
-    "what": "an absorbed save's attempt sends again what other requests have recorded since",
+  "an-own-save-not-taken-as-its-answer": {
+    "what": "a newer copy that is nothing but the planner's own save is taken as someone else's version",
     "edits": [
       {
-        "file": "packages/web/src/stores/action-log-sync.ts",
-        "from": "const taken = new Set([...flight.settled, ...passed.map((entry) => entry.id.toLowerCase())]);",
-        "to": "const taken = new Set([...flight.settled]); void passed;"
+        "file": "packages/web/src/stores/editor-store.ts",
+        "from": "  if (ownSaveIn(copy, unheardSaves().heldAt(configurationSession, theirs.id, s.configRevision)) === null) return false;\n",
+        "to": "  if (ownSaveIn(copy, unheardSaves().heldAt(configurationSession, theirs.id, s.configRevision)) !== undefined) return false;\n"
       }
     ]
   },
-  "absorbed-save-dropped-when-the-upload-fails": {
-    "what": "a save absorbed by an upload that then fails gets no attempt",
+  "a-selection-left-on-the-local-id": {
+    "what": "the selection is not told a piece's row id",
     "edits": [
       {
-        "file": "packages/web/src/stores/action-log-sync.ts",
-        "from": "      if (again === null) {",
-        "to": "      if (again === null || outcome !== \"settled\") {"
+        "file": "packages/web/src/stores/editor-store.ts",
+        "from": "  if ([...selection.selectedIds].some((id) => renames.has(id))) {\n    selection.selectMultiple([...selection.selectedIds].map((id) => renames.get(id) ?? id));\n",
+        "to": "  if ([...selection.selectedIds].some((id) => renames.has(id))) {\n    selection.selectMultiple([...selection.selectedIds]);\n"
       }
     ]
   },
-  "no-try-without-a-save": {
-    "what": "a failed upload is not tried again until the next save",
+  "a-held-drag-not-told": {
+    "what": "a drag held while the copy is read is not told the piece's row id",
     "edits": [
       {
-        "file": "packages/web/src/stores/action-log-sync.ts",
-        "from": "  const due = retry;\n",
-        "to": "  if (wait > 0) return;\n  const due = retry;\n"
-      }
-    ]
-  },
-  "tries-without-end": {
-    "what": "after the sixth try the next goes on waiting a minute, for ever",
-    "edits": [
-      {
-        "file": "packages/web/src/stores/action-log-sync.ts",
-        "from": "  const wait = ACTION_LOG_RETRY_WAITS_MS[retry.tries];",
-        "to": "  const wait = ACTION_LOG_RETRY_WAITS_MS[Math.min(retry.tries, 5)];"
-      }
-    ]
-  },
-  "save-leaves-the-waiting-try": {
-    "what": "a save does not take the place of the try still waiting",
-    "edits": [
-      {
-        "file": "packages/web/src/stores/action-log-sync.ts",
-        "from": "    endActionLogRetries();\n    retry = { generation, order, tries: 0, timer: undefined };",
-        "to": "    retry = { generation, order, tries: 0, timer: undefined };"
-      }
-    ]
-  },
-  "save-keeps-the-old-count": {
-    "what": "a save goes on with the count of tries made before it",
-    "edits": [
-      {
-        "file": "packages/web/src/stores/action-log-sync.ts",
-        "from": "    endActionLogRetries();\n    retry = { generation, order, tries: 0, timer: undefined };",
-        "to": "    const before = retry?.tries ?? 0;\n    endActionLogRetries();\n    retry = { generation, order, tries: before, timer: undefined };"
-      }
-    ]
-  },
-  "several-tries-waiting": {
-    "what": "each failed request of a layout sets a try of its own waiting",
-    "edits": [
-      {
-        "file": "packages/web/src/stores/action-log-sync.ts",
-        "from": "  if (retry.timer !== undefined || wait === undefined) return;",
-        "to": "  if (wait === undefined) return;"
-      }
-    ]
-  },
-  "rate-limit-tried-again": {
-    "what": "an upload refused by the rate limit is tried again without a save",
-    "edits": [
-      {
-        "file": "packages/web/src/stores/action-log-sync.ts",
-        "from": "  return status === null || status === 0 || status === 408 || status >= 500;",
-        "to": "  return status === null || status === 0 || status === 408 || status === 429 || status >= 500;"
-      }
-    ]
-  },
-  "every-other-failure-tried-again": {
-    "what": "an ended session, a lost access, a deleted layout and a refusal without limits are tried again without a save",
-    "edits": [
-      {
-        "file": "packages/web/src/stores/action-log-sync.ts",
-        "from": "  return status === null || status === 0 || status === 408 || status >= 500;",
-        "to": "  return status !== 429;"
-      }
-    ]
-  },
-  "server-failure-not-tried-again": {
-    "what": "a failure of the server's own is left to the next save",
-    "edits": [
-      {
-        "file": "packages/web/src/stores/action-log-sync.ts",
-        "from": "  return status === null || status === 0 || status === 408 || status >= 500;",
-        "to": "  return status === null || status === 0 || status === 408;"
-      }
-    ]
-  },
-  "waiting-try-kept-after-the-rate-limit": {
-    "what": "a try set waiting by an earlier failure still goes after a later request met the rate limit",
-    "edits": [
-      {
-        "file": "packages/web/src/stores/action-log-sync.ts",
-        "from": "  if (outcome === \"save\" || unsentOf(upload.configId, retry.order.through).length === 0) {\n    endActionLogRetries();\n    return;",
-        "to": "  if (outcome === \"save\" || unsentOf(upload.configId, retry.order.through).length === 0) {\n    return;"
-      }
-    ]
-  },
-  "try-takes-what-came-after-its-save": {
-    "what": "a try without a save sends whatever the log holds unsent when it goes, changes no save has carried included",
-    "edits": [
-      {
-        "file": "packages/web/src/stores/action-log-sync.ts",
-        "from": "  const tail = unsentOf(configId, order.through);",
-        "to": "  const tail = unsentOf(configId, entries.at(-1)?.id ?? null);"
-      }
-    ]
-  },
-  "try-outlives-its-log": {
-    "what": "a waiting try sends the unsent entries of the layout opened since",
-    "edits": [
-      {
-        "file": "packages/web/src/stores/action-log-sync.ts",
-        "from": "  const tail = unsentOf(configId, order.through);",
-        "to": "  const tail = unsentOf(configId, entries.at(-1)?.id ?? null);"
-      }
-    ]
-  },
-  "absorbed-attempt-takes-what-came-after-its-save": {
-    "what": "an absorbed save's attempt also takes what the log has gained since that save",
-    "edits": [
-      {
-        "file": "packages/web/src/stores/action-log-sync.ts",
-        "from": "  flight.kept.clear();\n  const [only = null] = heads;",
-        "to": "  flight.kept.clear();\n  if (state.configId === flight.configId) next.push(...state.entries.slice(state.sentCount).filter((entry) => !taken.has(entry.id.toLowerCase())));\n  const [only = null] = heads;"
-      }
-    ]
-  },
-  "try-after-a-fold-sends-the-whole-log": {
-    "what": "a try whose save ended at an entry a fold has taken in sends the whole folded log",
-    "edits": [
-      {
-        "file": "packages/web/src/stores/action-log-sync.ts",
-        "from": ".lastIndexOf(through) + 1;",
-        "to": ".lastIndexOf(through) + 1 || state.entries.length;"
-      }
-    ]
-  },
-  "absorbed-attempt-lost-to-a-fold": {
-    "what": "an absorbed save gets no attempt when a fold has changed the log since",
-    "edits": [
-      {
-        "file": "packages/web/src/stores/action-log-sync.ts",
-        "from": "      if (taken.has(id)) continue;",
-        "to": "      if (taken.has(id) || (state.configId === flight.configId && head !== state.entries[0])) continue;"
-      }
-    ]
-  },
-  "try-outlives-its-entries": {
-    "what": "a waiting try stays when another request has recorded everything its save found",
-    "edits": [
-      {
-        "file": "packages/web/src/stores/action-log-sync.ts",
-        "from": "  if (retry !== null && unsentOf(configId, retry.order.through).length === 0) endActionLogRetries();",
-        "to": "  if (retry !== null && unsentOf(configId, retry.order.through).length < 0) endActionLogRetries();"
-      }
-    ]
-  },
-  "folded-log-does-not-wait": {
-    "what": "a log just folded is sent beside a request from before the fold",
-    "edits": [
-      {
-        "file": "packages/web/src/stores/action-log-sync.ts",
-        "from": "      if (earlier.length > 0) await",
-        "to": "      if (earlier.length > 9) await"
-      }
-    ]
-  },
-  "entry-set-aside-is-said-twice": {
-    "what": "an entry refused in two requests is set aside and warned of twice",
-    "edits": [
-      {
-        "file": "packages/web/src/stores/action-log-sync.ts",
-        "from": "  if (asideOf(configId).has(item.action.id)) return;\n",
+        "file": "packages/web/src/stores/editor-store.ts",
+        "from": "    for (const [from, to] of renames) objectIds.set(from, to);\n",
         "to": ""
       }
     ]
   },
-  "entry-set-aside-is-sent-again": {
-    "what": "entries sent one by one include one another request's refusal has set aside meanwhile",
+  "the-room-not-told": {
+    "what": "the live room is not told a piece's row id when it comes from a copy",
     "edits": [
       {
-        "file": "packages/web/src/stores/action-log-sync.ts",
-        "from": "        if (asideOf(configId).has(item.action.id)) continue;\n",
+        "file": "packages/web/src/stores/editor-store.ts",
+        "from": "  liveHooks?.onSaved(revision, renames);\n",
         "to": ""
       }
     ]
   },
-  "kept-copy-crosses-people": {
-    "what": "what was kept for the person before is sent with the next person's save",
+  "words-being-typed-not-told": {
+    "what": "words being typed for a piece are not told its row id when it comes from a copy",
     "edits": [
       {
-        "file": "packages/web/src/stores/action-log-sync.ts",
-        "from": "    if (running.again !== null && running.again.person !== order.person) running.kept.clear();\n",
-        "to": ""
+        "file": "packages/web/src/stores/editor-store.ts",
+        "from": "  recordRenames(renames);\n  piecesAnswered(renames.keys());\n",
+        "to": "  piecesAnswered(renames.keys());\n"
       }
     ]
   },
-  "a-fault-reaches-the-save": {
-    "what": "a fault inside the sender reaches the save it rides beside",
+  "over-a-colleague-rule-taken-out": {
+    "what": "the merge counts an edit made over a colleague's live change only where it differs from the confirmed copy",
     "edits": [
       {
-        "file": "packages/web/src/stores/action-log-sync.ts",
-        "from": "    console.error(\"action log flush failed unexpectedly\", error);\n",
-        "to": "    console.error(\"action log flush failed unexpectedly\", error);\n    throw error;\n"
+        "file": "packages/web/src/lib/layout-live/live-document.ts",
+        "from": " || changedOverColleague?.has(object.id) === true);\n",
+        "to": " || false);\n"
       }
     ]
   },
-  "whole-tail-measured-at-every-save": {
-    "what": "a save measures every unsent entry, not one request's worth",
+  "every-edit-put-back-counts": {
+    "what": "every piece a person edits counts as changed in the merge, seen colleague's change or not",
     "edits": [
       {
-        "file": "packages/web/src/stores/action-log-sync.ts",
-        "from": "  let bytes = envelopeBytes(revision);\n",
-        "to": "  let bytes = envelopeBytes(revision);\n  for (const action of entries) bytesOf(action);\n"
+        "file": "packages/web/src/stores/editor-store.ts",
+        "from": "  liveHooks?.onLocalChange(before, after);\n}\n\n/**\n * Pieces this person changed after",
+        "to": "  for (const object of after) changedOverColleague.add(object.id);\n  liveHooks?.onLocalChange(before, after);\n}\n\n/**\n * Pieces this person changed after"
       }
     ]
   },
-  "small-tail-waits-for-the-larger-upload": {
-    "what": "a tail that fits one request waits while a larger upload of the same layout is in the air",
+  "an-answer-that-fails-by-itself": {
+    "what": "the save takes its answer in under a name its own constant hides, so every answered save fails on the page",
     "edits": [
       {
-        "file": "packages/web/src/stores/action-log-sync.ts",
-        "from": "  if (ofAnotherLog(configId, head).length === 0 && goesAtOnce(configId, tail, order.revision)) {",
-        "to": "  if (ofAnotherLog(configId, head).length === 0 && goesAtOnce(configId, tail, order.revision) && !flights.has(configId)) {"
-      }
-    ]
-  },
-  "tail-fits-by-its-first-request": {
-    "what": "a tail of several requests counts as fitting one",
-    "edits": [
-      {
-        "file": "packages/web/src/stores/action-log-sync.ts",
-        "from": "  return items.length === tail.length && bytes + beside <= ACTION_LOG_AT_ONCE_BYTES;",
-        "to": "  return items.length <= tail.length && bytes + beside <= ACTION_LOG_AT_ONCE_BYTES;"
-      }
-    ]
-  },
-  "layout-opened-again-goes-at-once": {
-    "what": "what a layout opened again records goes out beside a request from its earlier log",
-    "edits": [
-      {
-        "file": "packages/web/src/stores/action-log-sync.ts",
-        "from": "  if (ofAnotherLog(configId, head).length === 0 && goesAtOnce(configId, tail, order.revision)) {",
-        "to": "  if (goesAtOnce(configId, tail, order.revision)) {"
-      }
-    ]
-  },
-  "absorbed-save-crosses-people": {
-    "what": "an absorbed save gets its attempt in the session of someone who signed in since",
-    "edits": [
-      {
-        "file": "packages/web/src/stores/action-log-sync.ts",
-        "from": "  if ((person !== null && person !== order.person) || (identity !== null && identity !== order.identity)) return \"save\";\n",
-        "to": ""
-      }
-    ]
-  },
-  "nobody-signed-in-sends-nothing": {
-    "what": "nothing more of a save goes once nobody is signed in",
-    "edits": [
-      {
-        "file": "packages/web/src/stores/action-log-sync.ts",
-        "from": "  if ((person !== null && person !== order.person) || (identity !== null && identity !== order.identity)) return \"save\";",
-        "to": "  if ((person !== order.person) || (identity !== null && identity !== order.identity)) return \"save\";"
+        "file": "packages/web/src/stores/editor-store.ts",
+        "from": "\n    piecesAnswered(idMap.keys());",
+        "to": "\n    (answered as unknown as (ids: Iterable<string>) => void)(idMap.keys());"
       }
     ]
   }

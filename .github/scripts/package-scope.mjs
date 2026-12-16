@@ -50,7 +50,6 @@ export const LEFT_IN_FULL_SCOPE = Object.freeze({
   web: Object.freeze([
     'packages/web/package.json',
     'packages/web/public/splats/reception/',
-    'packages/web/src/__tests__/fixtures/planner-note-places.json',
     'packages/web/src/lib/__tests__/time-machine.test.ts',
   ]),
   api: Object.freeze([

@@ -6,7 +6,6 @@ import { usePlacementStore } from "../../stores/placement-store.js";
 import { useSelectionStore } from "../../stores/selection-store.js";
 import { useCatalogueStore } from "../../stores/catalogue-store.js";
 import { isLayoutTimelineMutationLocked } from "../../lib/layout-timeline-preview-lock.js";
-import { cutToLength } from "../../lib/whole-characters.js";
 import { useLayoutTimelinePreviewStore } from "../../stores/layout-timeline-preview-store.js";
 import { getCatalogueItem } from "../../lib/catalogue.js";
 import { canApplyTableLinenToItem, isDiningTableItem } from "../../lib/furniture-semantics.js";
@@ -447,7 +446,7 @@ export function ObjectNotePanel({ embedded = false, mobile = false, viewMode = "
             aria-labelledby="object-note-label"
             aria-describedby="object-note-status"
             value={draft}
-            onChange={(e) => { onType(cutToLength(e.target.value, MAX_NOTE)); }}
+            onChange={(e) => { onType(e.target.value.slice(0, MAX_NOTE)); }}
             onBlur={flush}
             placeholder="e.g. VIP table, needs HDMI run, keep exit clear…"
             rows={3}

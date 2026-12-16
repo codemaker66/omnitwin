@@ -2,7 +2,6 @@ import type { Action } from "@omnitwin/types";
 import type { AuditLogEntry } from "../api/action-log.js";
 import type { ActionContext } from "./action-log.js";
 import { asJson } from "./action-log.js";
-import { LAYOUT_RESTORE_INTENT } from "./action-log-intents.js";
 import { ReplayDeltaSchema, applyDelta, replayActions, type ReplayObject } from "./action-log-replay.js";
 import { changeHistoryRows } from "./change-history-model.js";
 
@@ -238,7 +237,7 @@ export function planRestore(
   return {
     id: context.makeId(),
     actor: context.actor,
-    intent: LAYOUT_RESTORE_INTENT,
+    intent: "layout.restore",
     payload: asJson(forward),
     inverse: asJson(backward),
     provenance: { surface: context.surface, tool: "time-machine" },
