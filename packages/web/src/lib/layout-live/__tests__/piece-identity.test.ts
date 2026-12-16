@@ -365,6 +365,24 @@ describe("what a person put back after a save stored unheard", () => {
     expectSettled(here, server);
   });
 
+  it("leaves removed a table taken away and put back while a save was out, which a colleague then removed", async () => {
+    const server = new StandInServer();
+    server.slowerBy = (person) => (person === ME.userId ? 2_000 : 0);
+    const here = await open(server);
+    here.move(THIRD, 2);
+    // The save goes at 3 s and lands at about 5 s; meanwhile the table is taken away and put back.
+    await until(startMs, 3_500);
+    here.takeAway(SECOND);
+    await until(startMs, 3_600);
+    here.state.undo();
+    await until(startMs, 5_500);
+    server.colleagueRemoves(COLLEAGUE, SECOND);
+    await until(startMs, 30_000);
+    expect(server.storedAt(2)).toHaveLength(0);
+    expect(depthsAt(server, 3)).toEqual([2]);
+    expectSettled(here, server);
+  });
+
   for (const colleague of [false, true]) {
     it(`keeps a table moved back to where it stood${colleague ? ", a colleague having saved something else meanwhile" : ""}`, async () => {
       const server = new StandInServer();
