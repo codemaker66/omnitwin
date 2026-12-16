@@ -30,6 +30,7 @@ import {
 import { pieceRandom, seatsFromAnchor, type AssemblyPiece, type ChoreographyGraph, type ChoreoNode } from "./choreography.js";
 import {
   ASSEMBLY_TICK,
+  ASSEMBLY_TICK_RATE,
   REST,
   createMotion,
   emptyPose,
@@ -272,8 +273,8 @@ function revealLimit(window: AccioWindow, reach: number, x: number, z: number): 
 const drawnPiece = new Matrix4();
 const pointOf = new Vector3();
 const atRest = emptyPose();
-/** Points round a circular plan: enough that none of its rim between them reaches 3 mm further than they do. */
-const RIM_POINTS = 32;
+/** Points round a circular plan: enough that its rim between two of them bulges past them by about a millimetre on a 6 ft round. */
+const RIM_POINTS = 64;
 
 /**
  * The outline of a piece's plan, before it is turned: the corners of its rectangle, or points round its circle (a
@@ -461,7 +462,9 @@ export function accioModel(options: AccioOptions = {}): AccioModel {
         // Let go above its place.
         motion.phase = 1;
         motion.altTarget = piece.y;
-        if (round) motion.sway.velocity += SWING_KICK * flight.swing;
+        // A piece let out of the window's limit comes straight down onto its place by the wall: no leaf's swing, which
+        // would carry it into the wall or along it into a neighbour set end to end. (The plan's trials swing as before.)
+        if (round && !(flight.limitedAtItsPlace && !planning)) motion.sway.velocity += SWING_KICK * flight.swing;
       }
       let altSpring: SpringConfig;
       if (motion.phase === 0) altSpring = round ? ACCIO_SPRINGS.tableRise : ACCIO_SPRINGS.chairRise;
@@ -652,12 +655,14 @@ interface Scheduled {
 }
 
 /** Whether a flight started at `start` meets any piece already flying (as upright cylinders, tipped). */
-function clashes(path: FlightPath, start: number, flying: readonly Scheduled[]): boolean {
+function clashes(path: FlightPath, start: number, flying: readonly Scheduled[], settling = 0): boolean {
   const end = start + path.count * SAMPLE_SECONDS;
   const own = path.bounds;
+  // Each piece already flying, held where it landed for `settling` seconds more while it settles there.
+  const held = Math.round(settling / SAMPLE_SECONDS);
   for (const other of flying) {
     const theirs = other.path.bounds;
-    if (other.start >= end || other.start + other.path.count * SAMPLE_SECONDS <= start) continue;
+    if (other.start >= end || other.start + (other.path.count + held) * SAMPLE_SECONDS <= start) continue;
     if (own[0] > theirs[3] + AIR_GAP || theirs[0] > own[3] + AIR_GAP) continue;
     if (own[1] > theirs[4] + AIR_GAP || theirs[1] > own[4] + AIR_GAP) continue;
     if (own[2] > theirs[5] + AIR_GAP || theirs[2] > own[5] + AIR_GAP) continue;
@@ -667,9 +672,9 @@ function clashes(path: FlightPath, start: number, flying: readonly Scheduled[]):
       // Sample i is taken (i + 1) samples after its start.
       const j = Math.round((start + (i + 1) * SAMPLE_SECONDS - other.start) / SAMPLE_SECONDS) - 1;
       if (j < 0) continue;
-      if (j >= other.path.count) break;
+      if (j >= other.path.count + held) break;
       const a = i * 5;
-      const b = j * 5;
+      const b = Math.min(j, other.path.count - 1) * 5;
       const apart = Math.hypot((mine[a] ?? 0) - (them[b] ?? 0), (mine[a + 2] ?? 0) - (them[b + 2] ?? 0));
       if (apart >= (mine[a + 3] ?? 0) + (them[b + 3] ?? 0) + AIR_GAP) continue;
       if (Math.abs((mine[a + 1] ?? 0) - (them[b + 1] ?? 0)) < (mine[a + 4] ?? 0) + (them[b + 4] ?? 0) + AIR_GAP) return true;
@@ -679,12 +684,27 @@ function clashes(path: FlightPath, start: number, flying: readonly Scheduled[]):
 }
 
 /** The first start from `earliest` at which the flight is clear of every piece already flying. */
-function clearStart(path: FlightPath, earliest: number, flying: readonly Scheduled[]): number {
+function clearStart(path: FlightPath, earliest: number, flying: readonly Scheduled[], settling = 0): number {
   for (let delay = 0; delay <= CLEAR_LIMIT + 1e-9; delay += CLEAR_STEP) {
-    if (!clashes(path, earliest + delay, flying)) return earliest + delay;
+    if (!clashes(path, earliest + delay, flying, settling)) return earliest + delay;
   }
   return earliest;
 }
+
+/**
+ * How long a piece that has just landed may still move at its place, seconds: a round's leaf swing, stopped by
+ * ACCIO_SPRINGS.leafRest, coming to rest from the furthest it swings (a little over 0.1 m) to REST.metres. A piece let
+ * out of the window's limit keeps clear of a neighbour for this long after the neighbour lands.
+ */
+const SETTLING_SECONDS = (() => {
+  const swing = { value: 0.12, velocity: 0 };
+  let ticks = 0;
+  while (!rests(swing, 0, REST.metres) && ticks < ASSEMBLY_TICK_RATE * 5) {
+    tick(swing, 0, ACCIO_SPRINGS.leafRest, ASSEMBLY_TICK);
+    ticks += 1;
+  }
+  return ticks * ASSEMBLY_TICK;
+})();
 
 /** A piece's window and start as the plan chose them, from the earliest moment that window allowed. */
 interface Chosen {
@@ -754,7 +774,8 @@ function planAccio(
     // pieces already flying are kept clear of it as it really flies. Its landing time does not change with its size.
     sources.set(piece.id, best.window);
     const path = asTheShowFliesIt(piece);
-    return { window: best.window, earliest: best.earliest, start: clearStart(path, best.earliest, flying), path };
+    // It is kept clear, too, of a neighbour still settling where it has just landed.
+    return { window: best.window, earliest: best.earliest, start: clearStart(path, best.earliest, flying, SETTLING_SECONDS), path };
   };
   const fly = (piece: AssemblyPiece, window: AccioWindow, start: number, path: FlightPath): void => {
     sources.set(piece.id, window);

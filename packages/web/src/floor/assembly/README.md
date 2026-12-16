@@ -110,15 +110,19 @@ plays it also if we want to see it again." (`flag.ts`, remembered per device in
   along from the opening, or too large for the opening it stands before) is
   out of its opening once its middle has come out from the wall by its own
   reach, or it has been let go above its place, and grows to its size from
-  there, so every show comes to rest. As it comes down onto its place it is
-  drawn clear of the wall's face (a round by its rim, not its box), never
-  into the plaster, nor further in than it stands where it was stored. Every
+  there, so every show comes to rest. It comes straight down onto its place,
+  without the leaf's swing (which would carry it into the wall, or along it
+  into a neighbour set end to end), and is drawn clear of the wall's face as
+  it tips and turns (a round by its rim, not its box), never into the
+  plaster, nor further in than it stands where it was stored. Every
   other piece, a piece the limit leaves within `REST.scale` of its size
   included, keeps to the limit wherever it flies, as it always has. The
   plan's trial flights keep to it throughout, so every choice of window is
   the one it always made; a piece the chosen window leaves limited is then
   flown once more as the show flies it, and its start found for that flight
-  from the same earliest moment, so the pieces in the air keep clear of it.
+  from the same earliest moment, clear of the pieces in the air and of any
+  neighbour still settling where it has just landed (as long as a round's
+  swing takes to stop there), so they keep clear of one another.
 
 ## Skip, cancel, reduced motion
 

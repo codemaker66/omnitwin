@@ -290,8 +290,8 @@ describe("the Grand Assembly with any piece set against any wall", () => {
             run.advanceTo(tick / ASSEMBLY_TICK_RATE);
             if (run.isDone(piece.id) || !run.pose(piece.id, pose) || !pose.visible) { last = null; continue; }
             highest = Math.max(highest, pose.y);
-            const vx = last === null ? Number.NaN : (pose.x - last.x) / step;
-            const vz = last === null ? Number.NaN : (pose.z - last.z) / step;
+            const vx: number = last === null ? Number.NaN : (pose.x - last.x) / step;
+            const vz: number = last === null ? Number.NaN : (pose.z - last.z) / step;
             if (last !== null && !Number.isNaN(last.vx) && pose.y < highest - 0.05) {
               const jump = Math.hypot(vx - last.vx, vz - last.vz);
               if (flight.limitedAtItsPlace) depths.speedJumpLimited = Math.max(depths.speedJumpLimited, jump);
