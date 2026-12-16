@@ -43,7 +43,7 @@ Draft 1, 26 September 2026. This is a proposal for Blake's review. Blake is the 
 
 Blake's words are kept in `.claude/conventions/product-experience.md`. In short:
 
-People should feel good about themselves and their work because the tools they use are beautiful, intuitive and streamline their workflow. No user or client should ever be daunted by things that look like hard work. The core philosophy is to make everyone's life easier.
+People should feel good about themselves and their work because the tools they use are so beautiful and intuitive and streamline their workflow. No user or client should ever be daunted by things that look like hard work. The core philosophy is to **make everyone's life easier**.
 
 The same file turns this into six commitments. Every rule below serves one of them.
 

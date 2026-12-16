@@ -12,7 +12,7 @@ event it is for, with big panels like Teamfight Tactics or Netflix: wedding, cor
 else. He wanted the ease of use and the fun to be real without the user spending any more time than
 they need, and this could speed it up for them. For users who like to take their time, everything
 should be as fun and as full of quality-of-life touches as possible, so that every design choice is
-highly appreciated for being polished to a very high level.
+highly appreciated for being polished to the very highest level.
 
 One tap tells the planner what the room is for, so that its first answers are already right: the chair a new seat
 gets, the shape Lay out starts with, and the words on the empty floor. The moment should feel like a game asking what

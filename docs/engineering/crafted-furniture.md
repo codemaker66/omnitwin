@@ -6,9 +6,9 @@ triangles and up to 12 MB each; T-675 rebuilt those and drew the other 24). The
 other three are dressings, the two table cloths and the place setting: they
 dress a table they are dropped on (`lib/table-dressing.ts`) and draw nothing of
 their own. Blake, during T-652, said the furniture he uploaded need not be
-used and that similar designs made from scratch would do; on 26 Oct 2026 (T-675)
+used: pieces of similar design would be good, but they could be made from scratch; on 26 Oct 2026 (T-675)
 his brief was to rebuild all furniture to look recognisable but to be of the best
-quality visually and in performance, able to hold shadows well when the lighting
+quality visually and in performance, able to hold shadows very well when the lighting
 in the rooms changes.
 
 ## What it is modelled from

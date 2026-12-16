@@ -23,10 +23,10 @@ Why it matters. The planner shows Trades Hall as it is: measured rooms, the real
 |---|---|
 | How sounds are made | **Modelled per piece**: synthesised in code from each piece's size, materials and feet, the surface under it and the room around it. No recordings and no downloads. Blake judges it by ear on a listening page before it goes into the planner. |
 | What makes the echo shorter | **What has been placed**: chairs, tables, cloths, stages and drapes add absorption as they go down. Guests are not counted. |
-| The real echo | Model it now, working it out and doing it himself rather than asking Blake: compute each room's acoustics from our own survey data. Nobody records at the venue. |
+| The real echo | Blake's answer: model it now, with the agent working it out and doing it itself: compute each room's acoustics from our own survey data. Nobody records at the venue. |
 | Moves | A piece moved and dropped again also sounds (his answer to the playback that said so was to carry on). |
 | Default (decision D1 of the 20 Oct chrome design) | **On, at Quiet**, armed by the first click or key. This reverses goal 01's opt-in rule for the planner. |
-| The control | A mute button always on screen is not aesthetically pleasing, so there is no speaker button on screen. The setting (Off · Quiet · Full and a level) lives in a menu, and Shift M mutes. |
+| The control | Blake judged that a mute button always on screen is not aesthetically pleasing, so there is no speaker button on screen. The setting (Off · Quiet · Full and a level) lives in a menu, and Shift M mutes. |
 | When it ships | Blake's standing rule of 25 Oct (he wants everything completed now): each piece ships live once it passes its gates, before or after the release-candidate cut on Thu 29 Oct at 18:00. Anything after the cut gets a delta review before Saturday's tag. Flags are used only for pieces not yet safe, never to drop scope. If his ear test has not approved the set-downs by the time the wiring is ready, the wiring ships with set-downs held behind a flag, and they switch on once he approves. |
 
 ## Goals

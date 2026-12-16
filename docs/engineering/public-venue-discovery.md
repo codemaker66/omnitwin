@@ -11,7 +11,7 @@ should be able to find and query Trades Hall, and chose **read-only**:
 
 The same day he was asked how a date with only a provisional hold (a 1st or
 2nd option, not confirmed) should answer when an AI assistant asks whether a
-date is free, with no names shown either way, and chose **held, enquire**:
+date is free, with no names shown either way, and chose that it answers held, with an invitation to enquire:
 
 > A third answer, matching how your staff reply: someone has an option, and a second option may be possible. It reveals that a hold exists, not who holds it.
 

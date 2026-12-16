@@ -280,8 +280,8 @@ page links to, not in every footer.
 2. merge #355, the privacy page's paragraph ("How fast our pages are", below) and the
    "Don't measure my visits" switch, a way to object that works on an iPhone
    (above), re-dating the policy to the day it goes live;
-3. have the outside reply, which Blake chose to wait for (13 November 2026, as
-   recommended). What was put to them is kept in a note
+3. have the outside reviewer's reply, which Blake chose to wait for (13 November 2026, as
+   recommended). What was put to the reviewer is kept in a note
    outside this repository (#355's review, 18 November 2026), and that note promises
    the measurement stays off until then;
 4. set `WEB_VITALS_COLLECTION=on` on the API;
@@ -331,7 +331,7 @@ Verification workflows that night (each finding put to three skeptics) found mor
   and booking ids in the request's path, provider ids in outgoing calls), against the
   approved "with no address, identifier or browser details"; a press held only in
   memory, lost at the next page load, which the page's own links are, though the line
-  said it held until a reload or leaving the site (Blake chose, as recommended, to keep it for the tab
+  said it held until a reload or leaving the site (Blake chose, as recommended, to keep it for the tab,
   with the lines "…holds only in this tab, until you close it." and,
   where the tab will not keep it either, "…holds only until you leave this page.");
   and "clear information" where paragraph 5(1)(d) says "clear and comprehensive

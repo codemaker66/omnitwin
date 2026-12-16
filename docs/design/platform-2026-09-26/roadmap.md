@@ -687,7 +687,7 @@ The scope keeps the flat ivory workspace Blake selected on 7 September (`product
   is said beside the button. The route makes one deal per enquiry under an advisory lock, so presses that
   arrive together land on the same deal ([session log](../../sessions/2026-09-27.md)).
 - A secondary "Pencil in the Diary" action, using the existing conversion (`bookings.ts:250`).
-  Done on 27 September as "Hold a date in the Diary" (Blake said nothing on screen says pencil). The
+  Done on 27 September as "Hold a date in the Diary" (Blake's rule: nothing on screen says pencil). The
   Diary opens on the date asked for with the hold's drawer open, and the conversion no longer takes the
   room a roomless enquiry is only filed under ([session log](../../sessions/2026-09-27.md)).
 - On phones, the facts line wraps rather than truncating.

@@ -25,7 +25,7 @@ administration.
 
 For Trades Hall, select its existing **Trades Hall Glasgow** venue record. The
 requested first administrator is the Trades Hall venue admin. The implementation and
-test work did not create that account, record a production invitation or send a message.
+test work did not create that account, record a production invitation or send that person a message.
 
 ## Add or maintain access
 
