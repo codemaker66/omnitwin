@@ -183,15 +183,20 @@ describe("the raycast each of the hall's meshes takes (GrandHallModel)", () => {
     expect(cast()).toEqual([]);
   });
 
-  it("is what GrandHallModel gives its room, wall and threshold meshes, from the frame's cuts", () => {
+  it("is what GrandHallModel gives every mesh drawn in the hall's own materials, from the frame's cuts", () => {
     const code = readFileSync(path.resolve("src/components/grand-hall/GrandHallModel.tsx"), "utf8")
       .replace(/\/\*[\s\S]*?\*\//gu, "")
       .replace(/\/\/[^\n]*/gu, "");
     expect(code).toMatch(/const hallRaycast = useMemo\(\(\) => hallMeshRaycasts\(\(\) => cutState\.current\), \[\]\)/u);
-    for (const name of ["name={`grand-hall-${key}`}", "name={`grand-hall-walls-${key}`}", "name=\"grand-hall-thresholds\""]) {
-      const line = code.split("\n").find((text) => text.includes(name));
-      expect(line, `the mesh ${name}`).toBeDefined();
-      expect(line ?? "", `the mesh ${name}`).toContain("raycast={hallRaycast(key)}");
+    // Every mesh whose material comes from the hall's masked materials: the room, its walls, its thresholds, and
+    // any set added later. Each takes the masked raycast; none may keep three's own.
+    const uses = code.split("resources.materials.get(").length - 1;
+    const meshes = [...code.matchAll(/resources\.materials\.get\(key\);[^<]*<mesh\b[^>]*\/>/gu)].map((match) => match[0]);
+    expect(meshes.length, "each use of the hall's materials draws one mesh").toBe(uses);
+    expect(meshes.length).toBeGreaterThanOrEqual(3);
+    for (const mesh of meshes) expect(mesh).toContain("raycast={hallRaycast(key)}");
+    for (const name of ["name={`grand-hall-${key}`}", "name={`grand-hall-walls-${key}`}", 'name="grand-hall-thresholds"']) {
+      expect(meshes.some((mesh) => mesh.includes(name)), `the mesh ${name}`).toBe(true);
     }
   });
 });
