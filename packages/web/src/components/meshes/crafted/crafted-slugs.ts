@@ -55,38 +55,64 @@ export const CRAFTED_FURNITURE_SLUGS = [
 export type CraftedFurnitureSlug = (typeof CRAFTED_FURNITURE_SLUGS)[number];
 
 /**
- * How high a round piece's model draws its side all the way round, as a
- * fraction of the piece's height from the floor (crafted-tables.ts). A cloth
- * or cover that falls to the floor draws it from 0; the café round's cloth
- * from its hem, 0.3 of the height; a bare round or poseur only its top's
- * edge, the top 3% (below it stand legs or a column, which a click sees past).
- * The tape meets a round piece's pick box only where the model is drawn
+ * A round piece as the tape meets it: the surface its model draws all the way
+ * round, as bands up its height. Each band is a line of points, [share of the
+ * piece's height from the floor, share of its top's radius], from the bottom
+ * up; between bands nothing is drawn all round (legs, a café table's spider
+ * base), and a click there goes on past. Each band's upper end is a level
+ * face, as a top or a foot is. Read from the models in crafted-tables.ts and
+ * crafted-poseur.ts, and held to them by a case that slices their parts.
+ * The tape adds the pick box's 2.5 cm round each radius and above the top
  * (lib/measure-pick.ts).
  */
-const ROUND_DRAWN_SIDE_FROM = {
-  "round-table-6ft-white": 0,
-  "round-table-6ft-black": 0,
-  "cake-cutting-table": 0,
-  "poseur-table-white": 0,
-  "poseur-table-black": 0,
-  "round-cafe-table-white": 0.3,
-  "round-table-6ft": 0.97,
-  "poseur-table": 0.97,
-} as const satisfies Partial<Record<CraftedFurnitureSlug, number>>;
+export type RoundDrawnProfile = readonly (readonly (readonly [number, number])[])[];
 
-const roundDrawnSides: Readonly<Record<string, number>> = ROUND_DRAWN_SIDE_FROM;
+/** A cloth or cover that falls to the floor, straight, at the top's radius. */
+const CLOTH_TO_THE_FLOOR: RoundDrawnProfile = [[[0, 1], [1, 1]]];
 
-/** Whether this slug's round model says how high it draws its side. */
-export function hasRoundDrawnSide(slug: string): boolean {
-  return Object.hasOwn(roundDrawnSides, slug);
+/**
+ * A poseur's stretch cover between its legs (crafted-poseur.ts), where it is
+ * drawn in closest: from its arched hem in to the waist, 0.42 of the radius at
+ * 0.59 of the height, then out under the top to its rolled edge. Along each
+ * leg it flares further, to the foot; that much more a click there sees past.
+ */
+const STRETCH_COVER: RoundDrawnProfile = [[
+  [0.037, 0.608], [0.314, 0.484], [0.59, 0.42], [0.685, 0.446], [0.768, 0.505], [0.841, 0.587],
+  [0.899, 0.689], [0.943, 0.81], [0.964, 0.96], [0.975, 1], [1, 1],
+]];
+
+const ROUND_DRAWN_PROFILES = {
+  "round-table-6ft-white": CLOTH_TO_THE_FLOOR,
+  "round-table-6ft-black": CLOTH_TO_THE_FLOOR,
+  "cake-cutting-table": CLOTH_TO_THE_FLOOR,
+  // The café cloth falls to its hem, 0.3 of the height. Below it stands the
+  // spider base's column, 32 mm round on a 55 mm hub; its arms are not all round.
+  "round-cafe-table-white": [[[0.101, 0.122], [0.135, 0.122], [0.155, 0.093], [0.176, 0.071], [0.3, 0.071]], [[0.3, 1], [1, 1]]],
+  "poseur-table-white": STRETCH_COVER,
+  "poseur-table-black": STRETCH_COVER,
+  // A bare round's top, 18 mm of ply and its edge band, over folding legs.
+  "round-table-6ft": [[[0.976, 1], [1, 1]]],
+  // A bare poseur: its weighted foot, its chrome column and the cap under the
+  // top, then its 25 mm top.
+  "poseur-table": [
+    [[0, 0.72], [0.017, 0.72], [0.029, 0.14], [0.038, 0.1], [0.957, 0.1], [0.965, 0.167], [0.976, 0.167]],
+    [[0.976, 1], [1, 1]],
+  ],
+} as const satisfies Partial<Record<CraftedFurnitureSlug, RoundDrawnProfile>>;
+
+const roundDrawnProfiles: Readonly<Record<string, RoundDrawnProfile>> = ROUND_DRAWN_PROFILES;
+
+/** Whether this slug's round model says what it draws all the way round. */
+export function hasRoundDrawnProfile(slug: string): boolean {
+  return Object.hasOwn(roundDrawnProfiles, slug);
 }
 
 /**
- * The fraction of its height from which a round piece draws its side; a
- * round piece not listed is taken as drawn to the floor, as its pick box is.
+ * What a round piece draws all the way round; a round piece not listed is
+ * taken as drawn to the floor at its top's radius, as its pick box is.
  */
-export function roundDrawnSideFrom(slug: string): number {
-  return roundDrawnSides[slug] ?? 0;
+export function roundDrawnProfile(slug: string): RoundDrawnProfile {
+  return roundDrawnProfiles[slug] ?? CLOTH_TO_THE_FLOOR;
 }
 
 /**

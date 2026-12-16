@@ -10,11 +10,13 @@ import {
   LineSegments,
   Mesh,
   MeshBasicMaterial,
+  MeshStandardMaterial,
   PlaneGeometry,
   Points,
   Raycaster,
   Scene,
   Sprite,
+  Vector2,
   Vector3,
   type Object3D,
 } from "three";
@@ -30,7 +32,7 @@ import { useMeasurementStore } from "../../stores/measurement-store.js";
 import { PlacedFurniture } from "../../components/PlacedFurniture.js";
 import { MeasurementTool } from "../../components/MeasurementTool.js";
 import { CATALOGUE_ITEMS, getCatalogueItemBySlug } from "../catalogue.js";
-import { hasRoundDrawnSide } from "../../components/meshes/crafted/crafted-slugs.js";
+import { hasRoundDrawnProfile } from "../../components/meshes/crafted/crafted-slugs.js";
 import { createPlacedItem, type PlacedItem } from "../placement.js";
 
 // ---------------------------------------------------------------------------
@@ -360,10 +362,57 @@ describe("Measure on a table in the real planner scene", () => {
     expect(underTheTop?.[1] ?? Number.POSITIVE_INFINITY).toBeCloseTo(0, 6);
   });
 
-  it("every round piece in the catalogue says how high its model draws its side", () => {
+  it("every round piece in the catalogue says what its model draws all the way round", () => {
     const rounds = CATALOGUE_ITEMS.filter((item) => item.tableShape === "round");
     expect(rounds.length).toBeGreaterThan(0);
-    expect(rounds.filter((item) => !hasRoundDrawnSide(item.slug)).map((item) => item.slug)).toEqual([]);
+    expect(rounds.filter((item) => !hasRoundDrawnProfile(item.slug)).map((item) => item.slug)).toEqual([]);
+  });
+
+  // A covered poseur (0.6 m across, 1.05 m high) at (1, -0.5): its stretch cover draws in to a waist 0.126 m round
+  // at 0.62 m, between flares to its top and its feet.
+  const poseur = getCatalogueItemBySlug("poseur-table-white");
+  if (poseur === undefined) throw new Error("Missing the white covered poseur");
+  const poseurId = poseur.id;
+
+  it("a floor click seen past a covered poseur's waist measures the floor", () => {
+    // The ray passes 0.24 m from the poseur's axis at its waist: inside its box (0.325 m), outside its cover, which
+    // it meets nowhere, higher or lower, before the floor.
+    const floor = new Vector3(1.67, 0, -0.92);
+    expect(off(clickThroughTheScene(floor, { placed: createPlacedItem(poseurId, 1, -0.5) }), floor)).toBeLessThan(0.005);
+  });
+
+  it("a click on a covered poseur's cover at its waist measures the cover there", () => {
+    // 0.151 m from the axis on the side facing the camera: the cover's 0.126 m and the 2.5 cm a pick stands out.
+    const cover = new Vector3(0.9025, 0.62, -0.3848);
+    expect(off(clickThroughTheScene(cover, { placed: createPlacedItem(poseurId, 1, -0.5) }), cover)).toBeLessThan(0.005);
+  });
+
+  it("a click on a scaled clothed round's skirt measures the skirt where the larger cloth hangs", () => {
+    // Drawn at 1.2 times its size: its cloth hangs 1.098 m from the centre, met 2.5 cm out, 0.5 m up.
+    const clothed = getCatalogueItemBySlug("round-table-6ft-white");
+    if (clothed === undefined) throw new Error("Missing the white-clothed 6ft round");
+    const skirt = new Vector3(1, 0.5, 0.623);
+    expect(off(clickThroughTheScene(skirt, { placed: { ...createPlacedItem(clothed.id, 1, -0.5), scale: 1.2 } }), skirt)).toBeLessThan(0.005);
+  });
+
+  it("a click on a cloth laid on a bare round measures that cloth, which draws itself", () => {
+    const placed: PlacedItem = { ...createPlacedItem(tableId, 1, -0.5), clothed: true, clothStyle: "white" };
+    const point = clickThroughTheScene(new Vector3(1, 0.4, 0.455), { placed });
+    const mounted = root;
+    if (mounted === null) throw new Error("expected the scene mounted");
+    // The cloth: the one mesh of the piece drawn in a lit material, beside its hidden pick box.
+    const piece = mounted.scene.getObjectByName(`furniture-${placed.id}`);
+    const cloths: Mesh[] = [];
+    piece?.traverse((object) => { if (object instanceof Mesh && object.material instanceof MeshStandardMaterial) cloths.push(object); });
+    expect(cloths).toHaveLength(1);
+    const cloth = cloths[0];
+    if (cloth === undefined) throw new Error("expected the laid cloth");
+    const raycaster = new Raycaster();
+    raycaster.setFromCamera(new Vector2(0, 0), mounted.store.getState().camera);
+    const onTheCloth = raycaster.intersectObject(cloth, false)[0]?.point;
+    if (onTheCloth === undefined) throw new Error("expected the ray to meet the cloth");
+    expect(off(point, onTheCloth)).toBeLessThan(1e-6);
+    expect(point?.[1] ?? 0).toBeGreaterThan(0.2);
   });
 
   it("a click on a turned trestle's top by its corner measures the top: its box is its own footprint", () => {

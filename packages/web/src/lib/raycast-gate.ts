@@ -1,4 +1,4 @@
-import type { Intersection, Mesh, Object3D, Raycaster } from "three";
+import type { Intersection, Object3D, Raycaster } from "three";
 
 // three's Raycaster calls `object.raycast()` on every object it visits and
 // does not descend into an object whose `raycast` returns false (see
@@ -35,10 +35,9 @@ export const DRAWN_BY_STAND_IN = "drawnByStandIn";
 /**
  * `userData` key on a round piece's pick proxy (a round table, a poseur). The
  * proxy is a box about the piece's circle, so its corners stand well clear of
- * the piece: the measuring tools meet it as the cylinder inside it, as far
- * round the circle as the box stands round its sides, from this height (in
- * the proxy's own frame) up to the box's top, where the model draws its side,
- * and pass on to what lies beyond (lib/measure-pick.ts).
+ * the piece: the measuring tools meet it as the surface the piece's model
+ * draws all the way round, its value (PlacedFurniture roundTapeProfile), and
+ * pass on to what lies beyond (lib/measure-pick.ts).
  */
 export const ROUND_FOOTPRINT = "roundFootprint";
 
@@ -47,15 +46,6 @@ export const ROUND_FOOTPRINT = "roundFootprint";
  * such as a piece's nameplate: the measuring tools pass through it.
  */
 export const NOT_MEASURED = "notMeasured";
-
-/**
- * Whether an object is a mesh, by three's own flag: as a type guard it keeps
- * the mesh's geometry typed, where `instanceof Mesh` widens it to `any`
- * (the same guard as InstancedFurnitureLayer's).
- */
-export function isMesh(object: Object3D): object is Mesh {
-  return (object as { readonly isMesh?: boolean }).isMesh === true;
-}
 
 /** `raycast` as three calls it: a gate may answer false, which three reads. */
 interface GatedRaycastTarget {

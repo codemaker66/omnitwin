@@ -254,7 +254,7 @@ describe("the selection nameplate", () => {
     const raycaster = new Raycaster(origin, centre.clone().sub(origin).normalize());
     const hits = raycaster.intersectObjects([mounted.scene, floor], true);
     expect(hits[0]?.object.parent).toBe(plate.group);
-    const point = measuredPoint(hits);
+    const point = measuredPoint(hits, raycaster.ray);
     expect(point?.[1] ?? Number.POSITIVE_INFINITY).toBeCloseTo(0, 6);
     expect(point?.[2] ?? Number.POSITIVE_INFINITY).toBeLessThan(-3);
   });

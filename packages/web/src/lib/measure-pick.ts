@@ -2,7 +2,7 @@ import { Matrix4, Mesh, Ray, Vector3, type Intersection, type Object3D } from "t
 import type { Point3 } from "./measurement.js";
 import { detectWallHit, type WallHit } from "./guideline.js";
 import { PLANNER_INTERACTION_FLOOR_NAME } from "./planner-interaction-floor.js";
-import { DRAWN_BY_STAND_IN, NOT_MEASURED, ROUND_FOOTPRINT, isMesh } from "./raycast-gate.js";
+import { DRAWN_BY_STAND_IN, NOT_MEASURED, ROUND_FOOTPRINT } from "./raycast-gate.js";
 
 // ---------------------------------------------------------------------------
 // Where a tape lands: the surface under the pointer.
@@ -26,13 +26,15 @@ import { DRAWN_BY_STAND_IN, NOT_MEASURED, ROUND_FOOTPRINT, isMesh } from "./rayc
 // would, on the box, 2.5 cm above the piece and round its sides).
 //
 // A round piece's box stands about its circle, its corners 0.41 m clear of a
-// 6 ft round's rim. The tape meets it as the cylinder inside it, as far round
-// the circle as the box stands round its sides (ROUND_FOOTPRINT): its top,
-// and its side from the height the model draws one (a cloth or cover to the
-// floor, a bare top only at its edge). So the tape lands on a top or a cloth,
-// and a floor click beside the rim, or seen under a bare top, goes on to the
-// floor. A box with square corners (a trestle, a chair, a stage) is its
-// piece's own footprint turned with it, so every hit on it counts.
+// 6 ft round's rim. The tape meets it as the surface its model draws all the
+// way round (ROUND_FOOTPRINT, PlacedFurniture's roundTapeProfile): bands up
+// its height, each a surface of revolution with a level face at its upper end,
+// 2.5 cm out as the box stands. A cloth to the floor is a straight band; a
+// poseur's cover draws in to its waist; a bare round is only its top. So the
+// tape lands on a top, a cloth or a cover, and a floor click beside a rim,
+// seen past a waist or past a bare round's legs, goes on to the floor. A box
+// with square corners (a trestle, a chair, a stage) is its piece's own
+// footprint turned with it, so every hit on it counts.
 // ---------------------------------------------------------------------------
 
 const local = new Vector3();
@@ -45,63 +47,88 @@ interface Landing {
   readonly distance: number;
 }
 
+/** A round piece's profile in its proxy's frame: bands of [height, radius] points, bottom up. */
+type TapeProfile = readonly (readonly (readonly [number, number])[])[];
+
+function isTapeProfile(value: unknown): value is TapeProfile {
+  return Array.isArray(value) && value.every((band: unknown) => Array.isArray(band) && band.every((point: unknown) => (
+    Array.isArray(point) && point.length === 2 && typeof point[0] === "number" && typeof point[1] === "number"
+  )));
+}
+
 /**
- * Where the ray meets a round piece's cylinder (radius `radius` about (cx, cz)
- * in the proxy's frame, from `from` up to `top`): its top or its side, the
- * nearer, ahead of the ray's origin. Null where it misses.
+ * The nearest t ahead of the ray's origin where it meets the surface of
+ * revolution about the y axis whose radius runs straight from r0 at y0 to r1
+ * at y1, within those heights. Null where it misses.
  */
-function cylinderEntry(ray: Ray, radius: number, cx: number, cz: number, from: number, top: number): number | null {
+function frustumEntry(ray: Ray, y0: number, r0: number, y1: number, r1: number): number | null {
+  if (y1 - y0 < 1e-9) return null;
   const { origin: o, direction: d } = ray;
-  let best: number | null = null;
-  if (Math.abs(d.y) > 1e-12) {
-    const t = (top - o.y) / d.y;
-    const x = o.x + t * d.x - cx;
-    const z = o.z + t * d.z - cz;
-    if (t >= 0 && x * x + z * z <= radius * radius + 1e-9) best = t;
+  // radius(y) = a + b y
+  const b = (r1 - r0) / (y1 - y0);
+  const a = r0 - b * y0;
+  const at = a + b * o.y;
+  const qa = d.x * d.x + d.z * d.z - b * b * d.y * d.y;
+  const qb = 2 * (o.x * d.x + o.z * d.z - b * d.y * at);
+  const qc = o.x * o.x + o.z * o.z - at * at;
+  const roots: number[] = [];
+  if (Math.abs(qa) < 1e-12) {
+    if (Math.abs(qb) > 1e-12) roots.push(-qc / qb);
+  } else {
+    const disc = qb * qb - 4 * qa * qc;
+    if (disc < 0) return null;
+    const root = Math.sqrt(disc);
+    roots.push((-qb - root) / (2 * qa), (-qb + root) / (2 * qa));
   }
-  const a = d.x * d.x + d.z * d.z;
-  if (a > 1e-12) {
-    const ox = o.x - cx;
-    const oz = o.z - cz;
-    const b = 2 * (ox * d.x + oz * d.z);
-    const c = ox * ox + oz * oz - radius * radius;
-    const disc = b * b - 4 * a * c;
-    if (disc >= 0) {
-      const t = (-b - Math.sqrt(disc)) / (2 * a);
-      const y = o.y + t * d.y;
-      if (t >= 0 && y >= from && y <= top && (best === null || t < best)) best = t;
-    }
+  let best: number | null = null;
+  for (const t of roots) {
+    const y = o.y + t * d.y;
+    if (t < 0 || y < y0 || y > y1 || a + b * y < 0) continue;
+    if (best === null || t < best) best = t;
   }
   return best;
 }
 
+/** The nearest t ahead of the ray's origin where it meets the level disc of radius r at height y. */
+function discEntry(ray: Ray, y: number, r: number): number | null {
+  const { origin: o, direction: d } = ray;
+  if (Math.abs(d.y) < 1e-12) return null;
+  const t = (y - o.y) / d.y;
+  const x = o.x + t * d.x;
+  const z = o.z + t * d.z;
+  return t >= 0 && x * x + z * z <= r * r + 1e-9 ? t : null;
+}
+
+/** The nearest t at which the ray (in the proxy's frame) meets the profile's surfaces. */
+function profileEntry(ray: Ray, profile: TapeProfile): number | null {
+  const entries: number[] = [];
+  for (const band of profile) {
+    for (let index = 1; index < band.length; index++) {
+      const from = band[index - 1];
+      const to = band[index];
+      if (from === undefined || to === undefined) continue;
+      const side = frustumEntry(ray, from[0], from[1], to[0], to[1]);
+      if (side !== null) entries.push(side);
+    }
+    const top = band[band.length - 1];
+    const face = top === undefined ? null : discEntry(ray, top[0], top[1]);
+    if (face !== null) entries.push(face);
+  }
+  return entries.length === 0 ? null : Math.min(...entries);
+}
+
 /**
  * Where the tape lands for a hit on a drawn surface. On a round piece's pick
- * box it lands where the ray meets the cylinder inside the box, or passes on.
- * Without the ray (a caller that has only the hits), a hit on the box's top
- * counts over the circle and one on its side from the drawn side's height up.
+ * box it lands where the ray meets the surface the piece draws all the way
+ * round, or passes on.
  */
-function landing(hit: Intersection, ray: Ray | undefined): Landing | null {
+function landing(hit: Intersection, ray: Ray): Landing | null {
   const object = hit.object;
-  const drawnFrom: unknown = object.userData[ROUND_FOOTPRINT];
+  const profile: unknown = object.userData[ROUND_FOOTPRINT];
   const here = { point: [hit.point.x, hit.point.y, hit.point.z] as const, distance: hit.distance };
-  if (typeof drawnFrom !== "number" || !isMesh(object)) return here;
-  const geometry = object.geometry;
-  if (geometry.boundingBox === null) geometry.computeBoundingBox();
-  const box = geometry.boundingBox;
-  if (box === null) return here;
-  const radius = Math.min(box.max.x - box.min.x, box.max.z - box.min.z) / 2;
-  const cx = (box.max.x + box.min.x) / 2;
-  const cz = (box.max.z + box.min.z) / 2;
-  if (ray === undefined) {
-    object.worldToLocal(local.copy(hit.point));
-    const dx = local.x - cx;
-    const dz = local.z - cz;
-    const onTop = local.y >= box.max.y - 1e-6;
-    return (onTop ? dx * dx + dz * dz <= radius * radius + 1e-9 : local.y >= drawnFrom) ? here : null;
-  }
+  if (!isTapeProfile(profile)) return here;
   localRay.copy(ray).applyMatrix4(toLocal.copy(object.matrixWorld).invert());
-  const t = cylinderEntry(localRay, radius, cx, cz, drawnFrom, box.max.y);
+  const t = profileEntry(localRay, profile);
   if (t === null) return null;
   localRay.at(t, local).applyMatrix4(object.matrixWorld);
   return { point: [local.x, local.y, local.z], distance: ray.origin.distanceTo(local) };
@@ -123,7 +150,7 @@ export function isMeasuredSurface(object: Object3D): boolean {
  * The nearest drawn surface among a raycast's hits (nearest first) along
  * `ray`, the ray they were cast along: where Measure's point goes.
  */
-export function measuredPoint(hits: readonly Intersection[], ray?: Ray): Point3 | null {
+export function measuredPoint(hits: readonly Intersection[], ray: Ray): Point3 | null {
   let best: Landing | null = null;
   for (const hit of hits) {
     // A landing is never nearer than its hit, so no later hit can beat one already found.

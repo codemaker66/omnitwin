@@ -34,7 +34,7 @@ import { DRAWN_BY_STAND_IN, NOT_MEASURED, ROUND_FOOTPRINT } from "../lib/raycast
 import { FurnitureProxy } from "./FurnitureProxy.js";
 import { InstancedFurnitureLayer } from "./editor/InstancedFurnitureLayer.js";
 import { drawnRotationY } from "./meshes/crafted/crafted-turn.js";
-import { roundDrawnSideFrom } from "./meshes/crafted/crafted-slugs.js";
+import { roundDrawnProfile } from "./meshes/crafted/crafted-slugs.js";
 import { FurnitureSelectionOutlines } from "./editor/FurnitureSelectionOutlines.js";
 import { TableClothMesh } from "./meshes/TableClothMesh.js";
 import { AnimatedTableCloth } from "./meshes/AnimatedTableCloth.js";
@@ -245,25 +245,45 @@ export function placementViolationIds(
  * tape lands on it as a pick does (lib/measure-pick). The box is a little
  * larger than the piece (selectionBoxArgs: 2.5 cm each side and above), so a
  * tape on a top lands 2.5 cm above it. A round piece's box stands about its
- * circle, and a tape meets it as the cylinder inside it, from the height its
- * model draws a side (ROUND_FOOTPRINT, roundDrawnSideFrom): a floor click by a
- * round's rim, inside the box's corner, measures the floor, and a click on a
- * cloth's skirt measures the skirt.
+ * circle, and a tape meets it as the surface its model draws all the way
+ * round, 2.5 cm out (ROUND_FOOTPRINT, roundTapeProfile): a cloth's skirt, a
+ * poseur's cover in to its waist, a bare top's edge. A floor click by a
+ * round's rim, inside the box's corner, or seen past a waist or past legs,
+ * measures the floor.
  */
 const PICK_PROXY_FOR_AN_INSTANCED_PIECE = { [DRAWN_BY_STAND_IN]: true };
 /** Beside its own drawn model the proxy stands in for nothing: the model takes the tape. */
 const PICK_PROXY_BESIDE_ITS_MODEL = {};
 
+/** How far a pick proxy stands round its piece and above it, in metres. */
+const PICK_PROXY_MARGIN = 0.025;
+
 function pickProxyUserData(
   renderModel: boolean,
-  item: Pick<CatalogueItem, "tableShape" | "slug" | "height">,
+  item: Pick<CatalogueItem, "tableShape" | "slug" | "width" | "depth" | "height">,
   scale: number,
-): Readonly<Record<string, boolean | number>> {
+): Readonly<Record<string, unknown>> {
   if (renderModel) return PICK_PROXY_BESIDE_ITS_MODEL;
   if (item.tableShape !== "round") return PICK_PROXY_FOR_AN_INSTANCED_PIECE;
-  // The proxy's frame is centred half the piece's height above its base.
+  return { [DRAWN_BY_STAND_IN]: true, [ROUND_FOOTPRINT]: roundTapeProfile(item, scale) };
+}
+
+/**
+ * A round piece's drawn profile (roundDrawnProfile) in its pick proxy's frame,
+ * which is centred half the piece's height above its base: each point's
+ * height and radius in metres, the radius 2.5 cm out as the box stands, and
+ * the very top 2.5 cm above the piece, at the box's top.
+ */
+export function roundTapeProfile(
+  item: Pick<CatalogueItem, "slug" | "width" | "depth" | "height">,
+  scale: number,
+): readonly (readonly (readonly [number, number])[])[] {
   const height = item.height * scale;
-  return { [DRAWN_BY_STAND_IN]: true, [ROUND_FOOTPRINT]: height * (roundDrawnSideFrom(item.slug) - 0.5) };
+  const radius = (toRenderSpace(Math.min(item.width, item.depth)) * scale) / 2;
+  return roundDrawnProfile(item.slug).map((band) => band.map(([up, out]): readonly [number, number] => [
+    up >= 1 ? height / 2 + PICK_PROXY_MARGIN : height * (up - 0.5),
+    out * radius + PICK_PROXY_MARGIN,
+  ]));
 }
 
 function selectionBoxArgs(
@@ -271,9 +291,9 @@ function selectionBoxArgs(
   scale: number,
 ): [number, number, number] {
   return [
-    toRenderSpace(item.width) * scale + 0.05,
-    item.height * scale + 0.05,
-    toRenderSpace(item.depth) * scale + 0.05,
+    toRenderSpace(item.width) * scale + 2 * PICK_PROXY_MARGIN,
+    item.height * scale + 2 * PICK_PROXY_MARGIN,
+    toRenderSpace(item.depth) * scale + 2 * PICK_PROXY_MARGIN,
   ];
 }
 
