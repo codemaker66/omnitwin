@@ -3893,7 +3893,7 @@ describe("WhenRibbon phase markers on an event the product made", () => {
     await waitFor(() => { expect(noticeText() ?? "").toContain("Moved to 18:45"); });
   });
 
-  it("after a refusal because the booking moved, a colleague putting it back before the calendar is read: the next read reads the phases again, and the markers stand on this place's hours", async () => {
+  it("a refusal because the booking moved, then a colleague putting it back before the calendar is read: the next read reads the phases again, and the markers stand on this place's hours", async () => {
     const before = timed({ arrival: [60, 30], breakdown: [240, 60] });
     const server = serve(before);
     server.standAt(0, 300);
