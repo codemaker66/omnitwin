@@ -1,4 +1,5 @@
 import { vi } from "vitest";
+import { z } from "zod";
 import type { BatchObjectInput, Configuration, ObjectMetadata, PlacedObject } from "../../../api/configurations.js";
 import type { EditorObject } from "../../../stores/editor-store.js";
 import type { LayoutLiveClient, LiveSocket } from "../live-client.js";
@@ -10,7 +11,8 @@ import type { LayoutLiveClient, LiveSocket } from "../live-client.js";
 // all, against the revision it names, stores a new piece under the identity
 // its planner sent (as the API does: a row of this layout already under it is
 // that row, one that is another layout's refuses the save whole, and a piece
-// named by an id and an identity both is refused as malformed) or, as an older
+// named by an id and an identity both, or by one that is not a uuid, is refused
+// as malformed before the revision is read) or, as an older
 // API does, under an id of its own; rounds as the database's columns do, names
 // who made the revision a refused save met, announces every commit to the
 // room, relays the room's live drawing, and can lose any answer: before the
@@ -113,6 +115,9 @@ function lostOnTheWay(): TypeError {
 }
 
 const ANSWER_LOST: ReadonlySet<SaveFate> = new Set(["dropped-after-commit", "dropped-before-commit"]);
+
+/** An id or identity as the API's batch routes take one. */
+const A_UUID = z.uuid();
 
 function samePlace(a: PlacedObject, b: PlacedObject): boolean {
   return a.positionX === b.positionX && a.positionY === b.positionY && a.positionZ === b.positionZ
@@ -271,19 +276,25 @@ export class StandInServer {
 
   async #save(person: string, body: { readonly expectedRevision: number; readonly objects: readonly BatchObjectInput[] }): Promise<Response> {
     this.counts.saves += 1;
-    const named = body.objects.flatMap((input) => input.id ?? input.newId ?? []);
+    const named = body.objects.flatMap((input) => [input.id, input.newId].flatMap((name) => name ?? []));
     this.namedTwice.push(...named.filter((id, index) => named.indexOf(id) !== index));
     const fate = this.fate(person);
     await wait(this.timing.commitMs + this.slowerBy(person));
     if (fate === "dropped-before-commit") throw lostOnTheWay();
     if (fate === "unavailable") return json(503, { error: "Service unavailable", code: "SERVICE_UNAVAILABLE" });
+    // As the API's validation of the body, which comes before the revision is read.
+    if (this.#malformed(body.objects)) {
+      await wait(this.timing.answerMs);
+      if (ANSWER_LOST.has(fate)) throw lostOnTheWay();
+      return json(400, { error: "Validation failed", code: "VALIDATION_ERROR" });
+    }
     if (body.expectedRevision !== this.revision) {
       const refusal = this.#conflict(body.expectedRevision);
       await wait(this.timing.answerMs);
       if (ANSWER_LOST.has(fate)) throw lostOnTheWay();
       return refusal;
     }
-    const refused = this.knowsIdentities ? this.#refusedFor(body.objects) : null;
+    const refused = this.knowsIdentities ? this.#identityTaken(body.objects) : null;
     if (refused !== null) {
       await wait(this.timing.answerMs);
       if (ANSWER_LOST.has(fate)) throw lostOnTheWay();
@@ -315,11 +326,17 @@ export class StandInServer {
     });
   }
 
-  /** The API's refusals of a batch for the names its pieces go by: both at once, or an identity another layout has. */
-  #refusedFor(inputs: readonly BatchObjectInput[]): Response | null {
-    if (inputs.some((input) => input.id !== undefined && input.newId !== undefined)) {
-      return json(400, { error: "Validation failed", code: "VALIDATION_ERROR" });
-    }
+  /**
+   * Whether the API refuses this batch as malformed for the names its pieces go by: an id that is not a uuid, or, once
+   * it knows identities, an identity that is not one or a piece named both ways. An API from before identities drops them.
+   */
+  #malformed(inputs: readonly BatchObjectInput[]): boolean {
+    return inputs.some((input) => (input.id !== undefined && !A_UUID.safeParse(input.id).success)
+      || (this.knowsIdentities && input.newId !== undefined && (input.id !== undefined || !A_UUID.safeParse(input.newId).success)));
+  }
+
+  /** The API's refusal of a batch, inside its transaction, for an identity another layout has as a row. */
+  #identityTaken(inputs: readonly BatchObjectInput[]): Response | null {
     const here = new Set(this.rows.map((row) => row.id));
     const taken = [...new Set(inputs.flatMap((input) => (input.newId !== undefined && !here.has(input.newId)
       && this.takenElsewhere.has(input.newId) ? [input.newId] : [])))].sort();

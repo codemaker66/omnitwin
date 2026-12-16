@@ -10,8 +10,8 @@ import * as selection from "../../../stores/selection-store.js";
 import * as live from "../live-client.js";
 import * as liveDocument from "../live-document.js";
 import {
-  BANQUET_CHAIR, FIRST, Planner, QUICK, ROUND_TABLE, SECOND, StandInServer, THIRD, loadPlannerPage, storedTable, until,
-  type PlannerModules, type SaveFate,
+  BANQUET_CHAIR, CONFIG, FIRST, Planner, QUICK, ROUND_TABLE, SECOND, START_REVISION, StandInServer, THIRD, loadPlannerPage,
+  storedTable, until, type PlannerModules, type SaveFate,
 } from "./stand-in-layout.js";
 
 // ---------------------------------------------------------------------------
@@ -777,6 +777,34 @@ describe("a guest, who is never in the room", () => {
     expect(server.storedAt(6)).toHaveLength(1);
     expect(server.storedAt(8)).toHaveLength(1);
     expectSettled(here, server);
+  });
+});
+
+describe("the stand-in for the API", () => {
+  /** A save of one table sent straight to the stand-in, by the names given: its status and code. */
+  async function sentStraight(server: StandInServer, expectedRevision: number, names: { readonly id?: string; readonly newId?: string }): Promise<{ readonly status: number; readonly code: unknown }> {
+    const answering = server.fetch(`/configurations/${CONFIG}/objects/batch`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${ME.userId}` },
+      body: JSON.stringify({
+        expectedRevision,
+        objects: [{ ...names, assetDefinitionId: ROUND_TABLE, positionX: 6, positionY: 0, positionZ: 1, rotationX: 0, rotationY: 0, rotationZ: 0, scale: 1, sortOrder: 0 }],
+      }),
+    });
+    await vi.advanceTimersByTimeAsync(1_000);
+    const answer = await answering;
+    const body: unknown = await answer.json();
+    return { status: answer.status, code: typeof body === "object" && body !== null && "code" in body ? body.code : null };
+  }
+
+  it("refuses a piece named both ways, or by a name that is not a uuid, before it reads the revision, as the API does", async () => {
+    const server = new StandInServer();
+    const malformed = { status: 400, code: "VALIDATION_ERROR" };
+    expect(await sentStraight(server, START_REVISION - 1, { id: FIRST, newId: THEIRS })).toEqual(malformed);
+    expect(await sentStraight(server, START_REVISION - 1, { newId: "local-1" })).toEqual(malformed);
+    expect(await sentStraight(server, START_REVISION, { newId: "local-1" })).toEqual(malformed);
+    expect(await sentStraight(server, START_REVISION, { id: "first-table" })).toEqual(malformed);
+    expect({ revision: server.revision, rows: server.rows.length }).toEqual({ revision: START_REVISION, rows: 3 });
   });
 });
 
