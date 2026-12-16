@@ -1,1 +1,57 @@
-{}
+{
+  "forbidden-drops-a-queued-row": {
+    "what": "a change one person queued is deleted when the API refuses the next person on the tablet",
+    "edits": [
+      {
+        "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+        "from": "  return err.status === 401 || (err.status === 403 && !(byItsAuthor && err.code === \"FORBIDDEN\"));",
+        "to": "  return err.status === 401;"
+      }
+    ]
+  },
+  "own-refusal-keeps-the-row": {
+    "what": "a change the server refuses for the very person who made it stays queued and goes again under the next person",
+    "edits": [
+      {
+        "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+        "from": "  return authorUserId !== undefined && authorUserId === useAuthStore.getState().user?.id;",
+        "to": "  return false;"
+      }
+    ]
+  },
+  "a-row-of-nobodys-taken-for-ones-own": {
+    "what": "a queued row that names nobody is taken for the sender's own while the page knows nobody yet",
+    "edits": [
+      {
+        "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+        "from": "  return authorUserId !== undefined && authorUserId === useAuthStore.getState().user?.id;",
+        "to": "  return (authorUserId ?? null) === (useAuthStore.getState().user?.id ?? null);"
+      }
+    ]
+  },
+  "any-403-taken-for-the-servers-answer": {
+    "what": "a 403 from anything on the way to the server lets go of the change of the person who made it",
+    "edits": [
+      {
+        "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+        "from": "  return err.status === 401 || (err.status === 403 && !(byItsAuthor && err.code === \"FORBIDDEN\"));",
+        "to": "  return err.status === 401 || (err.status === 403 && !byItsAuthor);"
+      }
+    ]
+  },
+  "the-sender-read-only-as-the-row-goes": {
+    "what": "whoever signs in while a row is on its way is not noticed, and the row is let go",
+    "edits": [
+      {
+        "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+        "from": "    if (keepsQueuedRow(err, byItsAuthor && sentByItsAuthor(op.authorUserId))) {",
+        "to": "    if (keepsQueuedRow(err, byItsAuthor)) {"
+      },
+      {
+        "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+        "from": "          if (!keepsQueuedRow(err, byItsAuthor && sentByItsAuthor(op.authorUserId))) {",
+        "to": "          if (!keepsQueuedRow(err, byItsAuthor)) {"
+      }
+    ]
+  }
+}
