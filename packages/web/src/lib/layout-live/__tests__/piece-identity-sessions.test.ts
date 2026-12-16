@@ -16,10 +16,21 @@ import {
 // who touched it left it, once, or gone because someone took it away. "Where
 // they left it" is read from that person's own screen just after their act;
 // "Keep mine" is an act of the chooser's on every table, "Show their version"
-// gives up the chooser's unsaved acts. Each table's verdict is told apart by
-// whether one person or both acted on it: two people's acts on one table meet
-// in the product's merge, which takes the later save, and that is counted
-// beside, not judged as this fault.
+// gives up the chooser's unsaved acts.
+//
+// A table only one person acted on is held to that rule, and no table may ever
+// stand twice, whoever acted on it. Two people's acts on one table meet in the
+// product's merge, which takes the later save, not the later act: such a table
+// may end as either of them left it last (its spot from one and its
+// centrepiece from the other included), and never in a way neither did.
+//
+// Every save the stand-in refuses fails with one of three messages. Any other
+// failure the planner reports is a fault of the planner's own, and fails the
+// sessions even when every table ends right.
+//
+// Not here: a note, and a guest whose notes are hidden from their own browser.
+// Those are named cases, in editor-store-guest-notes.test.ts and the suites
+// beside it.
 // ---------------------------------------------------------------------------
 
 const SESSIONS = Number(process.env["LAB_SESSIONS"] ?? "40");
@@ -42,6 +53,12 @@ function seeded(seed: number): () => number {
   };
 }
 
+/** How one person left a table last, and when: null when they took it away. */
+interface Left {
+  readonly state: EditorObject | null;
+  readonly atMs: number;
+}
+
 /** What a table is expected to be at the end, and who acted on it. */
 interface Expected {
   state: EditorObject | null;
@@ -49,6 +66,8 @@ interface Expected {
   last: number;
   /** When the last act on it was. */
   atMs: number;
+  /** How each person who acted on it left it last. */
+  readonly lefts: Map<number, Left>;
 }
 
 type Failure = "gone" | "back" | "twice" | "elsewhere" | "stray";
@@ -59,18 +78,35 @@ interface Outcome {
   readonly asked: boolean;
   readonly reloaded: boolean;
   readonly storedUnheard: number;
-  /** Failures on tables only one person acted on. */
+  /** Failures on tables only one person acted on, and every table stored twice, whoever acted on it. */
   readonly own: readonly string[];
-  /** Failures on tables both acted on. */
+  /** Tables both acted on that did not end as the last act left them. */
   readonly shared: readonly string[];
+  /** Of those, the ones that ended as neither of them had left it. */
+  readonly nobodys: readonly string[];
   /** Rows no table of anyone's accounts for. */
   readonly strays: number;
   readonly unsettled: boolean;
 }
 
+function sameSpot(row: EditorObject, left: EditorObject): boolean {
+  return Math.abs(row.positionX - left.positionX) < 0.001 && Math.abs(row.positionZ - left.positionZ) < 0.001;
+}
+
+function sameDressing(row: EditorObject, left: EditorObject): boolean {
+  return (row.centerpiece ?? null) === (left.centerpiece ?? null) && row.notes === left.notes;
+}
+
 function sameAsLeft(row: EditorObject, left: EditorObject): boolean {
-  return Math.abs(row.positionX - left.positionX) < 0.001 && Math.abs(row.positionZ - left.positionZ) < 0.001
-    && (row.centerpiece ?? null) === (left.centerpiece ?? null) && row.notes === left.notes;
+  return sameSpot(row, left) && sameDressing(row, left);
+}
+
+/** Whether somebody left the table so: gone, or standing on this spot and, one of them, dressed like this. */
+function somebodyLeftItSo(row: EditorObject | null, lefts: ReadonlyMap<number, Left>): boolean {
+  const states = [...lefts.values()].map((left) => left.state);
+  if (row === null) return states.includes(null);
+  const standing = states.filter((state): state is EditorObject => state !== null);
+  return standing.some((state) => sameSpot(row, state)) && standing.some((state) => sameDressing(row, state));
 }
 
 async function session(seed: number, ground: Ground): Promise<{ readonly outcome: Outcome; readonly story: readonly string[] }> {
@@ -106,7 +142,7 @@ async function session(seed: number, ground: Ground): Promise<{ readonly outcome
   const tableOf = new Map<string, string>();
   const scoped = (person: number, id: string): string => (id.startsWith("local-") ? `${String(person)}:${id}` : id);
   for (const row of server.rows) {
-    tables.set(row.id, { state: desks[0]?.page.store.placedObjectToEditor(row) ?? null, actors: new Set(), last: -1, atMs: -1 });
+    tables.set(row.id, { state: desks[0]?.page.store.placedObjectToEditor(row) ?? null, actors: new Set(), last: -1, atMs: -1, lefts: new Map() });
     tableOf.set(row.id, row.id);
   }
   /**
@@ -118,6 +154,10 @@ async function session(seed: number, ground: Ground): Promise<{ readonly outcome
     const other = tables.get(from);
     if (into === from || kept === undefined || other === undefined) return;
     for (const actor of other.actors) kept.actors.add(actor);
+    for (const [actor, left] of other.lefts) {
+      const mine = kept.lefts.get(actor);
+      if (mine === undefined || left.atMs >= mine.atMs) kept.lefts.set(actor, left);
+    }
     if (other.atMs > kept.atMs) {
       kept.state = other.state;
       kept.last = other.last;
@@ -180,7 +220,7 @@ async function session(seed: number, ground: Ground): Promise<{ readonly outcome
       if (table === undefined) {
         table = scoped(person, id);
         tableOf.set(table, table);
-        tables.set(table, { state: null, actors: new Set(), last: person, atMs: Date.now() });
+        tables.set(table, { state: null, actors: new Set(), last: person, atMs: Date.now(), lefts: new Map() });
       }
       const expected = tables.get(table);
       if (expected === undefined) return;
@@ -188,6 +228,7 @@ async function session(seed: number, ground: Ground): Promise<{ readonly outcome
       expected.actors.add(person);
       expected.last = person;
       expected.atMs = Date.now();
+      expected.lefts.set(person, { state, atMs: Date.now() });
     };
     for (const object of after) {
       const prior = before.get(object.id);
@@ -209,6 +250,7 @@ async function session(seed: number, ground: Ground): Promise<{ readonly outcome
       }
       for (const [table, expected] of tables) {
         const state = mine.get(table) ?? null;
+        expected.lefts.set(person, { state, atMs: Date.now() });
         const same = state === null ? expected.state === null : expected.state !== null && sameAsLeft(state, expected.state);
         if (same) continue;
         expected.state = state;
@@ -221,6 +263,7 @@ async function session(seed: number, ground: Ground): Promise<{ readonly outcome
     } else {
       const stored = new Map(server.rows.map((row) => [tableOf.get(row.id) ?? row.id, desk.page.store.placedObjectToEditor(row)]));
       for (const [table, expected] of tables) {
+        if (expected.lefts.has(person)) expected.lefts.set(person, { state: stored.get(table) ?? null, atMs: Date.now() });
         if (expected.last !== person) continue;
         expected.state = stored.get(table) ?? null;
       }
@@ -336,24 +379,30 @@ async function session(seed: number, ground: Ground): Promise<{ readonly outcome
   }
   const own: string[] = [];
   const shared: string[] = [];
+  const nobodys: string[] = [];
   for (const [table, expected] of tables) {
     const rows = rowsOf.get(table) ?? [];
     let failure: Failure | null = null;
-    if (expected.state === null) failure = rows.length > 0 ? "back" : null;
+    if (rows.length > 1) failure = "twice";
+    else if (expected.state === null) failure = rows.length > 0 ? "back" : null;
     else if (rows.length === 0) failure = "gone";
-    else if (rows.length > 1) failure = "twice";
     else if (!sameAsLeft(rows[0] as EditorObject, expected.state)) failure = "elsewhere";
     if (failure === null) continue;
-    (expected.actors.size > 1 ? shared : own).push(`${failure} ${table}`);
+    if (failure === "twice" || expected.actors.size < 2) {
+      own.push(`${failure} ${table}`);
+      continue;
+    }
+    shared.push(`${failure} ${table}`);
+    if (!somebodyLeftItSo(rows[0] ?? null, expected.lefts)) nobodys.push(`${failure} ${table}`);
   }
   if (strays > 0) own.push(`stray x${String(strays)}`);
   const outcome: Outcome = {
     seed, ground, asked, reloaded,
     storedUnheard: server.commits.filter((commit) => !commit.heard).length,
-    own, shared, strays,
+    own, shared, nobodys, strays,
     unsettled: desks.some((desk) => desk.state.isDirty || desk.state.saveConflict !== null || desk.state.configRevision !== server.revision),
   };
-  say(`verdict ${JSON.stringify({ own, shared })}`);
+  say(`verdict ${JSON.stringify({ own, shared, nobodys })}`);
   for (const desk of desks) desk.close();
   await vi.advanceTimersByTimeAsync(1_000);
   vi.clearAllTimers();
@@ -361,12 +410,20 @@ async function session(seed: number, ground: Ground): Promise<{ readonly outcome
 }
 
 beforeAll(async () => { pages = [await loadPlannerPage(), await loadPlannerPage()]; }, 180_000);
-afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
+afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
+
+/** What the planner says of a save the stand-in refused, cut off or answered for a gateway (the only ways it fails one). */
+const PLANNED_FAILURE = /save failed: (Network error|Service unavailable|Request failed \(HTTP 502\))/u;
 
 describe(`two people on one layout while answers are lost, on ${VARIANT}`, () => {
   it("leaves every table where the last person who touched it left it, once, or gone because someone took it away", async () => {
     vi.useFakeTimers();
     localStorage.clear();
+    const unplanned = new Map<string, number>();
+    vi.spyOn(console, "error").mockImplementation((...said: readonly unknown[]) => {
+      const line = said.map((one) => (one instanceof Error ? `${one.name}: ${one.message}` : typeof one === "string" ? one : "")).join(" ").trim();
+      if (!PLANNED_FAILURE.test(line)) unplanned.set(line, (unplanned.get(line) ?? 0) + 1);
+    });
     const outcomes: Outcome[] = [];
     const stories: string[] = [];
     for (let seed = 1; seed <= SESSIONS; seed += 1) {
@@ -374,7 +431,7 @@ describe(`two people on one layout while answers are lost, on ${VARIANT}`, () =>
         localStorage.clear();
         const { outcome, story } = await session(seed, ground);
         outcomes.push(outcome);
-        if ((outcome.own.length > 0 || outcome.strays > 0) && stories.length < 40) stories.push(`${JSON.stringify(outcome)}\n${story.join("\n")}`);
+        if ((outcome.own.length > 0 || outcome.nobodys.length > 0 || outcome.strays > 0) && stories.length < 40) stories.push(`${JSON.stringify(outcome)}\n${story.join("\n")}`);
       }
     }
     const count = (found: (outcome: Outcome) => boolean): { count: number; firstSeeds: string[] } => {
@@ -396,8 +453,10 @@ describe(`two people on one layout while answers are lost, on ${VARIANT}`, () =>
       sessionsFailingOwnTables: count((one) => one.own.length > 0),
       sessionsWithAStray: count((one) => one.strays > 0),
       sessionsFailingSharedTables: count((one) => one.shared.length > 0),
-      ownByKind: kinds((one) => one.own), sharedByKind: kinds((one) => one.shared),
+      sessionsEndingAsNobodyLeftIt: count((one) => one.nobodys.length > 0),
+      ownByKind: kinds((one) => one.own), sharedByKind: kinds((one) => one.shared), nobodysByKind: kinds((one) => one.nobodys),
       unsettled: count((one) => one.unsettled).count,
+      unplannedFailures: Object.fromEntries([...unplanned].slice(0, 10)),
     };
     process.stdout.write(`${JSON.stringify(summary)}\n`);
     const out = process.env["LAB_OUT"];
@@ -406,7 +465,9 @@ describe(`two people on one layout while answers are lost, on ${VARIANT}`, () =>
       appendFileSync(`${out}/notes/identity-sessions-${VARIANT}.jsonl`, outcomes.map((outcome) => `${JSON.stringify(outcome)}\n`).join(""));
       appendFileSync(`${out}/notes/identity-stories-${VARIANT}.txt`, `${stories.join("\n\n")}\n`);
     }
-    expect({ own: summary.sessionsFailingOwnTables.count, strays: summary.sessionsWithAStray.count })
-      .toEqual({ own: 0, strays: 0 });
+    expect({
+      own: summary.sessionsFailingOwnTables.count, strays: summary.sessionsWithAStray.count,
+      nobodys: summary.sessionsEndingAsNobodyLeftIt.count, unplanned: [...unplanned.keys()],
+    }).toEqual({ own: 0, strays: 0, nobodys: 0, unplanned: [] });
   }, 2_400_000);
 });
