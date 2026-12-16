@@ -435,7 +435,7 @@ describe.skipIf(explicitUrl === undefined)("resolveTiming reads the right bookin
     expect(await resolveTiming(db, config, eventId)).toEqual(asBefore);
   });
 
-  it("reads the Setup a plain click on the ribbon saved as no doors, after the booking moves whole and after its end changes", async () => {
+  it("reads the Setup a plain click on the ribbon saved as no doors, after the booking moves whole, its end changes and its start is pulled earlier", async () => {
     const { venueId, roomId, configId, userId, eventIds } = await seed();
     const [eventId] = eventIds;
     if (eventId === undefined) throw new Error("fixture");
@@ -444,7 +444,7 @@ describe.skipIf(explicitUrl === undefined)("resolveTiming reads the right bookin
     await db.insert(schema.turnaroundRules).values({ venueId, spaceId: null, eventType: null, name: "House default", minutes: 90 });
     // A dinner typed as 19:00 to 23:00 (BST), and the Setup the ribbon saved from its start for its default hour.
     const dinner = await addBooking({ venueId, roomId, eventId, startsAt: "2026-09-19T18:00:00.000Z", endsAt: "2026-09-19T22:00:00.000Z" });
-    await addPhase({ eventId, roomId, name: "Setup", startsAt: "2026-09-19T18:00:00.000Z", minutes: 60 });
+    const setup = await addPhase({ eventId, roomId, name: "Setup", startsAt: "2026-09-19T18:00:00.000Z", minutes: 60 });
     // As before: Setup from 17:30, guests in 19:00; never setup from 19:00 and guests in 20:00.
     expect(await resolveTiming(db, config, eventId))
       .toEqual({ eventStart: "2026-09-19T18:00:00.000Z", setupBy: "2026-09-19T16:30:00.000Z", bufferMinutes: 90 });
@@ -457,6 +457,14 @@ describe.skipIf(explicitUrl === undefined)("resolveTiming reads the right bookin
     expect((await updateBookingCore(db, actor, dinner, { endsAt: "2026-09-20T23:30:00.000Z" })).ok).toBe(true);
     expect(await resolveTiming(db, config, eventId))
       .toEqual({ eventStart: "2026-09-20T18:00:00.000Z", setupBy: "2026-09-20T16:30:00.000Z", bufferMinutes: 90 });
+    // The start pulled to 17:30 for set-up: an hour of Setup never grows, so it stays 19:00 to 20:00 and is no one's
+    // doors; the booking reads from its new start, as before, never guests in at 20:00.
+    expect((await updateBookingCore(db, actor, dinner, { startsAt: "2026-09-20T16:30:00.000Z" })).ok).toBe(true);
+    const [kept] = await db.select({ startsAt: schema.eventPhases.startsAt, durationMinutes: schema.eventPhases.durationMinutes })
+      .from(schema.eventPhases).where(eq(schema.eventPhases.id, setup));
+    expect([kept?.startsAt?.toISOString(), kept?.durationMinutes]).toEqual(["2026-09-20T18:00:00.000Z", 60]);
+    expect(await resolveTiming(db, config, eventId))
+      .toEqual({ eventStart: "2026-09-20T16:30:00.000Z", setupBy: "2026-09-20T15:00:00.000Z", bufferMinutes: 90 });
   });
 
   it("gives each room of an event the doors of its own room", async () => {

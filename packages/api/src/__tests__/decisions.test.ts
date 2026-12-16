@@ -107,7 +107,28 @@ describe("where a change of a booking's times puts its phases", () => {
     const pastItsEnd = { startsAt: at("2030-03-09T14:00:00.000Z"), endsAt: hire.endsAt };
     expect(placed(setup, atItsEnd)).toEqual(["2030-03-09T13:00:00.000Z", 0]);
     expect(placed(setup, pastItsEnd)).toEqual(as(setup));
-    expect([undone(setup, atItsEnd), undone(setup, pastItsEnd)]).toEqual([as(setup), as(setup)]);
+    expect(undone(setup, pastItsEnd)).toEqual(as(setup));
+    // Left no length, it is an hour or less: the start going back does not open it again; its end, the doors, stays.
+    expect(undone(setup, atItsEnd)).toEqual(["2030-03-09T13:00:00.000Z", 0]);
+  });
+
+  it("never lengthens a Setup of an hour or less: the ribbon's default stays put when the start is pulled earlier", () => {
+    // A dinner booked 19:00 to 23:00 with the ribbon's default Setup 19:00 to 20:00; the office pulls the start to 17:30.
+    const dinner = { startsAt: at("2030-03-09T19:00:00.000Z"), endsAt: at("2030-03-09T23:00:00.000Z") };
+    const ribbonSetup: CarriedPhase = { templateKey: null, name: "Setup", startsAt: dinner.startsAt, durationMinutes: 60 };
+    const earlier = { startsAt: at("2030-03-09T17:30:00.000Z"), endsAt: dinner.endsAt };
+    expect(placed(ribbonSetup, earlier, dinner)).toEqual(as(ribbonSetup));
+    // An hour and a minute is chosen, and opens with the hire.
+    expect(placed({ ...ribbonSetup, durationMinutes: 61 }, earlier, dinner)).toEqual(["2030-03-09T17:30:00.000Z", 151]);
+  });
+
+  it("does not open again a chosen Setup that a later start shrank to an hour or less, keeping its end", () => {
+    // Chosen as 09:00 to 10:30; the start moves to 09:45 and back.
+    const chosen: CarriedPhase = { ...setup, durationMinutes: 90 };
+    const later = { startsAt: at("2030-03-09T09:45:00.000Z"), endsAt: hire.endsAt };
+    expect(placed(chosen, later)).toEqual(["2030-03-09T09:45:00.000Z", 45]);
+    // The cost of the rule above: undone, it stays 09:45 to 10:30, read as no doors; a Doors move brings them back.
+    expect(undone(chosen, later)).toEqual(["2030-03-09T09:45:00.000Z", 45]);
   });
 
   it("moves by the part both edges share when they change by different amounts", () => {
@@ -141,6 +162,79 @@ describe("where a change of a booking's times puts its phases", () => {
     expect([placed(nightSetup, weekOn, night), placed(supper, weekOn, night)])
       .toEqual([["2026-10-31T20:00:00.000Z", 120], ["2026-10-31T23:00:00.000Z", 60]]);
     expect([undone(nightSetup, weekOn, night), undone(supper, weekOn, night)]).toEqual([as(nightSetup), as(supper)]);
+  });
+
+  it("holds three rules over generated sequences of edits around both clock changes", () => {
+    // A small seeded generator, so a failing sequence can be found again by its number.
+    let state = 20261216;
+    const random = (): number => {
+      state = (state + 0x6D2B79F5) >>> 0;
+      let t = state;
+      t = Math.imul(t ^ (t >>> 15), t | 1);
+      t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+    const pick = <T,>(list: readonly T[]): T => {
+      const item = list[Math.floor(random() * list.length)];
+      if (item === undefined) throw new Error("nothing to pick from");
+      return item;
+    };
+    const QUARTER = 15 * 60_000;
+    const quarters = (from: number, to: number): number => Math.round(from + random() * (to - from)) * QUARTER;
+    const bases = ["2026-03-29", "2026-10-25", "2027-03-28", "2027-10-31", "2030-07-13"].map((date) => Date.parse(`${date}T00:00:00.000Z`));
+    const kinds = ["whole", "start", "end", "both", "room"] as const;
+    let edits = 0;
+    let restored = 0;
+    for (let sequence = 0; sequence < 300; sequence += 1) {
+      const startMs = pick(bases) + quarters(-96, 96);
+      let booking = { startsAt: new Date(startMs), endsAt: new Date(startMs + quarters(8, 120)) };
+      // Setups of every length, some from the booking's start and some not, and another phase beside them.
+      let phases: CarriedPhase[] = Array.from({ length: 1 + Math.floor(random() * 3) }, (): CarriedPhase => ({
+        templateKey: null, name: "Setup",
+        startsAt: random() < 0.6 ? booking.startsAt : new Date(booking.startsAt.getTime() + quarters(-40, 40)),
+        durationMinutes: pick([0, 15, 45, 60, 61, 90, 120, 240, Math.floor(random() * 20) * 15]),
+      }));
+      phases.push({ templateKey: null, name: "Dinner", startsAt: new Date(booking.startsAt.getTime() + quarters(0, 40)), durationMinutes: 90 });
+      for (let step = 0; step < 8; step += 1) {
+        const kind = pick(kinds);
+        const s0 = booking.startsAt.getTime();
+        const e0 = booking.endsAt.getTime();
+        const whole = quarters(-200, 200);
+        const [s1, e1]: readonly [number, number] = kind === "whole" ? [s0 + whole, e0 + whole]
+          : kind === "start" ? [s0 + quarters(-24, 24), e0]
+            : kind === "end" ? [s0, e0 + quarters(-24, 24)]
+              : kind === "both" ? [s0 + quarters(-24, 24), e0 + quarters(-24, 24)]
+                : [s0, e0];
+        if (e1 - s1 < QUARTER) continue;
+        const to = { startsAt: new Date(s1), endsAt: new Date(e1) };
+        const label = `sequence ${String(sequence)}, step ${String(step)}, ${kind}: ${JSON.stringify({ booking, to, phases })}`;
+        const next = phases.map((phase): CarriedPhase => ({ ...phase, ...carriedPhaseAfter(phase, booking, to, LONDON) }));
+        const back = next.map((phase): CarriedPhase => ({ ...phase, ...carriedPhaseAfter(phase, to, booking, LONDON) }));
+        phases.forEach((before, index) => {
+          const after = next[index];
+          const reversed = back[index];
+          if (after === undefined || reversed === undefined || before.name !== "Setup") return;
+          const endOf = (phase: CarriedPhase): number => phase.startsAt.getTime() + phase.durationMinutes * 60_000;
+          // 1. A Setup of an hour or less never gets longer.
+          if (before.durationMinutes <= 60) expect(after.durationMinutes, label).toBeLessThanOrEqual(before.durationMinutes);
+          // 2. An edit of an edge alone, or of the room, never moves a Setup's end.
+          if (kind === "start" || kind === "end" || kind === "room") expect(endOf(after), label).toBe(endOf(before));
+          // 3. Reversed, the edit restores a Setup that stays over an hour, unless it set the Setup on the hire's new start
+          //    from elsewhere: it is then the hire's own Setup by every mark it has, and opens with the hire.
+          const landedOnTheStart = before.startsAt.getTime() !== s0 && after.startsAt.getTime() === s1;
+          if (before.durationMinutes > 60 && after.durationMinutes > 60 && !landedOnTheStart) {
+            expect([reversed.startsAt.toISOString(), reversed.durationMinutes], label).toEqual([before.startsAt.toISOString(), before.durationMinutes]);
+            restored += 1;
+          }
+        });
+        booking = to;
+        phases = next;
+        edits += 1;
+      }
+    }
+    // The generator reaches every rule often enough to mean something.
+    expect(edits).toBeGreaterThan(1500);
+    expect(restored).toBeGreaterThan(500);
   });
 });
 

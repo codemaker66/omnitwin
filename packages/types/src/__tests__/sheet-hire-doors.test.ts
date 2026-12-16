@@ -118,8 +118,9 @@ describe("hireDoors: the doors the planner saved, inside the hire", () => {
     expect(hireDoors(dinner, [phase("Setup", dinner.startsAt, 60)])).toBeNull();
     // An hour and a minute is no default: someone chose it.
     expect(hireDoors(dinner, [phase("Setup", dinner.startsAt, 61)])?.guestsIn).toBe("2026-09-19T19:01:00.000Z");
-    // Nor is an hour that starts after the booking's start.
-    expect(hireDoors(dinner, [phase("Setup", "2026-09-19T18:30:00.000Z", 60)])?.guestsIn).toBe("2026-09-19T19:30:00.000Z");
+    // An hour or less is no one's doors wherever it starts: the booking's start may have moved from under it.
+    expect(hireDoors(dinner, [phase("Setup", "2026-09-19T18:30:00.000Z", 60)])).toBeNull();
+    expect(hireDoors({ ...dinner, startsAt: "2026-09-19T16:30:00.000Z" }, [phase("Setup", dinner.startsAt, 60)])).toBeNull();
   });
 
   it("reads the shorter default the ribbon saved on a short booking as no doors", () => {
@@ -133,6 +134,11 @@ describe("hireDoors: the doors the planner saved, inside the hire", () => {
 
   it("still reads a four-hour Setup from the booking's start as the doors where it ends", () => {
     expect(hireDoors(WEDDING, [phase("Setup", WEDDING.startsAt, 240)])?.guestsIn).toBe("2026-09-19T12:00:00.000Z");
+  });
+
+  it("no longer reads a chosen Setup that a later start shrank to 45 minutes, so the booking reads as before", () => {
+    // Chosen as 09:00 to 10:30; the hire's start moved to 09:45, and the Setup with it, keeping its end.
+    expect(hireDoors({ startsAt: "2026-09-19T08:45:00.000Z", endsAt: WEDDING.endsAt }, [phase("Setup", "2026-09-19T08:45:00.000Z", 45)])).toBeNull();
   });
 
   it("answers null, so the sheet reads the booking's start as before, when nothing saved puts doors inside the hire", () => {
@@ -153,14 +159,18 @@ describe("hireDoors: the doors the planner saved, inside the hire", () => {
     expect(hireDoors(WEDDING, [phase("Setup", "2026-09-19T20:00:00.000Z", 300)])).toBeNull();
   });
 
-  it("reads a Setup that ends as the hire begins, the Diary's older way, exactly as the sheet read it before", () => {
-    // The crowded day's breakfast: Setup phase 07:00 to 08:00, booked from 08:00.
+  it("reads the crowded day's hour of Setup before its breakfast as no doors, so the booking reads as before", () => {
+    // The crowded day's breakfast: Setup phase 07:00 to 08:00, booked from 08:00 (the Diary's older way, doors at the start).
     const day = crowdedTradesHallDay();
     const booking = day.calendar.entries.find((entry) => entry.entryType === "booking" && entry.title === "Merchants' Breakfast Briefing");
     if (booking?.entryType !== "booking") throw new Error("the crowded day has a Grand Hall breakfast");
     const phases = day.calendar.entries.flatMap((entry) => (entry.entryType === "phase" && entry.eventId === booking.eventId && entry.spaceId === booking.spaceId ? [entry] : []));
-    // The calendar's phase entries are read as they are, with no template key.
-    expect(hireDoors(booking, phases)).toEqual({ guestsIn: booking.startsAt, setupFrom: "2026-11-14T07:00:00.000Z" });
+    // The calendar's phase entries are read as they are, with no template key; an hour of Setup gives no doors.
+    expect(phases.map((entry) => [entry.name, entry.startsAt, entry.endsAt])).toEqual([["Setup", "2026-11-14T07:00:00.000Z", booking.startsAt]]);
+    expect(hireDoors(booking, phases)).toBeNull();
+    // Longer, it is read: the doors at the booking's start, the setup from 06:30.
+    const longer = phases.map((entry) => ({ ...entry, startsAt: "2026-11-14T06:30:00.000Z" }));
+    expect(hireDoors(booking, longer)).toEqual({ guestsIn: booking.startsAt, setupFrom: "2026-11-14T06:30:00.000Z" });
   });
 
   it("opens the setup window at the hire's start, or at an earlier phase of the event in the room within the day before it", () => {
@@ -289,10 +299,10 @@ describe("generated days: the sheet's three times keep a hallkeeper's rules", ()
       const doors = hireDoors(hire, phases);
       const inHire = (ms: number): boolean => ms >= startMs && ms < endMs;
 
-      // A Setup's end is doors unless it has the ribbon's default shape: from the hire's start, an hour or less.
+      // A Setup's end is doors when it lasts more than an hour, wherever it starts.
       const setupEnds = phases
         .filter((p) => isSetupLike(p) && inHire(Date.parse(p.endsAt)))
-        .filter((p) => !(Date.parse(p.startsAt) === startMs && Date.parse(p.endsAt) - startMs <= 60 * MINUTE))
+        .filter((p) => Date.parse(p.endsAt) - Date.parse(p.startsAt) > 60 * MINUTE)
         .map((p) => Date.parse(p.endsAt));
       if (doors === null) {
         // Null only when nothing saved puts doors inside the hire.
