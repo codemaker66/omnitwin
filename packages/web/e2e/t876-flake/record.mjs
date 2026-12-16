@@ -32,19 +32,19 @@ const order = () => {
   const hold = parsed.findIndex((m) => m.method === 'Fetch.requestPaused' && m.params.request.url === to);
   return hold < 0 ? 'never held' : hold < told ? 'hold first' : 'announced first';
 };
-for (const deal of [0, 20_000, 100_000, 200_000]) {
+for (const deal of [0, 200_000]) {
   globalThis.T876_DEAL = deal;
-  for (const [name, hang] of [['old', false], ['new', false], ['new', true]]) {
-    globalThis.T876_HANG = hang; const seen = {}; const n = deal === 200_000 ? 100 : 25;
+  for (const name of ['old', 'new']) {
+    const seen = {}; const n = 100;
     for (let i = 0; i < n; i += 1) {
       kept = [];
       const stands = await forms[name].pair();
       let outcome = 'missed';
       try { await forms[name].warm({ projects: [{ use: { baseURL: stands.site.origin } }] }, () => {}); } catch (error) { outcome = /something other than a read/u.test(error.message) ? 'caught' : `other: ${error.message.slice(0, 160)}`; }
-      const k = `${order()}, ${outcome}, arrived ${stands.api.seen.length}`; seen[k] = (seen[k] ?? 0) + 1;
+      const k = `${order()}, ${outcome}, arrived: ${[...new Set(stands.api.seen)].sort().join(' + ') || 'nothing'}`; seen[k] = (seen[k] ?? 0) + 1;
       await stands.close();
     }
-    console.log(`RECORD ${new Date().toISOString().slice(11, 19)} ${deal} characters, ${name === 'old' ? "master's check" : 'fixed check'}, the read is ${hang ? 'hung up on' : 'answered'}: ${JSON.stringify(seen)}`);
+    console.log(`RECORD ${new Date().toISOString().slice(11, 19)} ${deal} characters, ${name === 'old' ? "master's check" : 'fixed check'}: ${JSON.stringify(seen)}`);
   }
 }
 process.exit(0);

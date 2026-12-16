@@ -51,6 +51,18 @@ jobs:
           lscpu | grep -E 'Model name|^CPU\(s\)|BogoMIPS' || true
           free -m
 
+      - name: The warm-up against the real development server, three cold starts
+        working-directory: packages/web
+        env:
+          E2E_START_SERVER: "true"
+          T876_GLOBAL_WARM: "1"
+        run: |
+          for start in 1 2 3; do
+            rm -rf node_modules/.vite
+            xvfb-run --auto-servernum pnpm exec playwright test e2e/t876-stand-ins-new.spec.ts -g "refuses a server" --workers=1 --retries=0 --trace=off --reporter=list --output=test-results-w > w.txt 2>&1; rc=$?
+            echo "REAL start $start rc=$rc $(sed 's/\x1b\[[0-9;]*[A-Za-z]//g' w.txt | grep -E 'Warmed|Loaded the planner|warm-up \(E2E|Error|^ +[0-9]+ passed' | head -4 | tr '\n' ';' | cut -c1-420)"
+          done
+
       - name: Does a great deal of header make the hold come first, and is the read then caught
         working-directory: packages/web
         run: node --no-warnings e2e/t876-flake/record.mjs

@@ -7,11 +7,11 @@ import http from "node:http";
 // worker, and writes again as the page is left, once by a request that outlives the page and once by a beacon. A plain
 // browser context shows that the page really does every one of those; the warm-up must let none of it arrive.
 //
-// One thing the warm-up cannot refuse is a read that the server itself sends on to another origin. That read does
-// arrive there, and the warm-up must then fail, answered or not. The stand-in for the API hangs up on it, so that
-// nothing but its leaving can be noticed. The answer that sends it on carries a great deal of headers, which the
-// browser repeats in its announcement of the second hop and not in its hold on it: that makes the hold come first,
-// the order in which Playwright loses the hop's address.
+// Playwright does not ask a route about everything. One page here also goes round it: it reads a file that the site
+// sends on to the API's origin, and has a worker do the same and open a socket. A plain context shows that all three
+// arrive; the warm-up must let none of them, and must fail for the page's own read. The answer that sends a read on
+// carries a great deal of headers. The browser repeats them when it announces the second hop and not when it holds it,
+// which makes the hold come first: the order in which Playwright loses the hop's address.
 
 interface Stand {
   readonly origin: string;
@@ -20,7 +20,7 @@ interface Stand {
   close(): Promise<void>;
 }
 
-type Answer = (path: string, origin: string) => { readonly type: string; readonly body: string } | { readonly movedTo: string } | "hang up" | null;
+type Answer = (path: string, origin: string) => { readonly type: string; readonly body: string } | { readonly movedTo: string } | null;
 
 async function stand(answer: Answer): Promise<Stand> {
   const seen: string[] = [];
@@ -29,10 +29,6 @@ async function stand(answer: Answer): Promise<Stand> {
     const path = (request.url ?? "").split("?")[0] ?? "";
     seen.push(`${request.method ?? "?"} ${path}`);
     const found = answer(path, origin);
-    if (found === "hang up") {
-      request.socket.destroy();
-      return;
-    }
     response.setHeader("access-control-allow-origin", "*");
     if (found === null) {
       response.statusCode = 204;
@@ -69,18 +65,27 @@ async function stand(answer: Answer): Promise<Stand> {
 
 const WORKER = "/stand-in-worker.js";
 const MOVED = "/moved-file.json";
-/** Characters of header on the answer that sends a read on. Chromium takes 256 KB of headers at most. */
+const MOVED_FOR_A_WORKER = "/moved-file-for-a-worker.json";
+const SOCKET_IN_A_WORKER = "/socket-in-a-worker";
+/** Characters of header on an answer that sends a read on. Chromium takes 256 KB of headers at most. */
 const A_GREAT_DEAL = 200_000;
 
+/** What a page does that Playwright asks no route about: its own read that is sent on, and a worker's, and its socket. */
+const ROUND_THE_ROUTE = `
+    fetch(${JSON.stringify(MOVED)}).catch(() => {});
+    const inAWorker = "fetch(" + JSON.stringify(location.origin + ${JSON.stringify(MOVED_FOR_A_WORKER)}) + ").catch(() => {});"
+      + "new WebSocket(" + JSON.stringify(api.replace(/^http/, "ws") + ${JSON.stringify(SOCKET_IN_A_WORKER)}) + ");";
+    new Worker(URL.createObjectURL(new Blob([inAWorker], { type: "text/javascript" })));`;
+
 /** A page that does what a planner could do to an API, on open and as it is left. */
-function plannerPage(apiBase: string, readsAMovedFile: boolean): string {
+function plannerPage(apiBase: string, goesRoundTheRoute: boolean): string {
   return `<!doctype html><title>stand-in planner</title><script type="module">
     const api = ${JSON.stringify(apiBase)};
     fetch(api + "/configurations/warm-up").catch(() => {});
     fetch(api + "/configurations", { method: "POST", body: "{}" }).catch(() => {});
     fetch("/own-file.json").catch(() => {});
     fetch("/write-through-the-site", { method: "POST", body: "x" }).catch(() => {});
-    ${readsAMovedFile ? `fetch(${JSON.stringify(MOVED)}).catch(() => {});` : ""}
+    ${goesRoundTheRoute ? ROUND_THE_ROUTE : ""}
     try { new WebSocket(api.replace(/^http/, "ws") + "/socket"); } catch {}
     if (navigator.serviceWorker) navigator.serviceWorker.register(${JSON.stringify(WORKER)}).catch(() => {});
     const leave = () => {
@@ -96,18 +101,17 @@ interface Pair { readonly site: Stand; readonly api: Stand; close(): Promise<voi
 
 /**
  * The two stand-ins. `apiAt` says where the site's app is told its API is: on the API's own origin, under the site,
- * or at the site's root. With `sendsAReadOn` the page also reads one file that the site sends on to the API's origin,
- * which takes the read and hangs up.
+ * or at the site's root. With `goesRoundTheRoute` the page also does the three things a route is not asked about.
  */
-async function pair(apiAt: "its own origin" | "under the site" | "the site's root", sendsAReadOn = false): Promise<Pair> {
-  const api = await stand((path) => path === MOVED && (globalThis as unknown as { T876_HANG: boolean }).T876_HANG ? "hang up" : null);
+async function pair(apiAt: "its own origin" | "under the site" | "the site's root", goesRoundTheRoute = false): Promise<Pair> {
+  const api = await stand(() => null);
   const site = await stand((path, origin) => {
     const apiBase = apiAt === "its own origin" ? api.origin : apiAt === "under the site" ? `${origin}/api` : origin;
     if (path === "/src/config/env.ts") return { type: "text/javascript", body: `export const API_URL = ${JSON.stringify(apiBase)};` };
-    if (path === "/plan/warm-up") return { type: "text/html", body: plannerPage(apiBase, sendsAReadOn) };
+    if (path === "/plan/warm-up") return { type: "text/html", body: plannerPage(apiBase, goesRoundTheRoute) };
     if (path === "/own-file.json") return { type: "application/json", body: "{}" };
     if (path === WORKER) return { type: "text/javascript", body: "self.addEventListener('fetch', () => {});" };
-    if (path === MOVED && sendsAReadOn) return { movedTo: `${api.origin}${MOVED}` };
+    if (path === MOVED || path === MOVED_FOR_A_WORKER) return { movedTo: `${api.origin}${path}` };
     return null;
   });
   return { site, api, close: async () => { await site.close(); await api.close(); } };
