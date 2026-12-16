@@ -2,11 +2,16 @@ import { toRealWorld } from "../constants/scale.js";
 
 // ---------------------------------------------------------------------------
 // Measurement tool — pure functions
-//
-// The tape states a length and nothing else. It holds no threshold and no
-// colour that passes or fails a gap: the product records no fire risk
-// assessment, so it cannot say what width an exit or a gangway needs here.
 // ---------------------------------------------------------------------------
+
+/** Fire exit minimum clearance in real metres (UK Building Regulations). */
+export const FIRE_EXIT_MINIMUM_M = 1.05;
+
+/** Colour for measurements that meet fire exit clearance. */
+export const MEASUREMENT_COLOR_OK = "#22cc44";
+
+/** Colour for measurements below fire exit minimum. */
+export const MEASUREMENT_COLOR_WARNING = "#ee2222";
 
 /** A 3D point as a tuple. */
 export type Point3 = readonly [number, number, number];
@@ -43,6 +48,20 @@ export function computeRenderDistance(a: Point3, b: Point3): number {
  */
 export function formatDistance(metres: number): string {
   return `${metres.toFixed(2)}m`;
+}
+
+/**
+ * Returns true if the distance is below fire exit minimum clearance.
+ */
+export function isBelowFireExit(metres: number): boolean {
+  return metres < FIRE_EXIT_MINIMUM_M;
+}
+
+/**
+ * Returns the appropriate colour for a measurement based on distance.
+ */
+export function getMeasurementColor(metres: number): string {
+  return isBelowFireExit(metres) ? MEASUREMENT_COLOR_WARNING : MEASUREMENT_COLOR_OK;
 }
 
 /**
