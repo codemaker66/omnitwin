@@ -67,6 +67,11 @@ jobs:
         working-directory: packages/web
         run: node --no-warnings e2e/t876-flake/record.mjs
 
+      - name: The same with the order made certain
+        continue-on-error: true
+        working-directory: packages/web
+        run: node --no-warnings e2e/t876-flake/forced.mjs hold-first
+
       - name: The fixed cases many times, as a shard runs them and with the machine busy, then planted faults
         working-directory: packages/web
         run: |
