@@ -118,8 +118,12 @@ async function progressEventOf(
   query: unknown,
 ): Promise<{ readonly eventId: string | null; readonly linkedEvents: number }> {
   const linked = await linkedEventIds(db, configId);
-  // A cancelled event is read as one the layout does not serve, as the
-  // sheet's times read it (servedRequestedEvent), so ticks and times agree.
+  // A cancelled or lost event is read as one the layout does not serve, as
+  // the sheet's times read it (servedRequestedEvent). With that event the
+  // layout's only one, the ticks stay on it and the times are what its own
+  // bookings give (none once they are released); with other events beside
+  // it, the times are the live booking's and the ticks count for no event,
+  // which the sheet says in its notice for eventless ticks.
   const requested = await servedRequestedEvent(db, linked, requestedEventId(query));
   return {
     eventId: progressEventFor({ linkedEventIds: linked, requestedEventId: requested }),

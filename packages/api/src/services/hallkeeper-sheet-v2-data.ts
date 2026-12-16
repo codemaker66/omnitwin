@@ -603,20 +603,6 @@ export async function linkedEventIds(db: Database, configId: string): Promise<st
   return [...new Set([...links, ...variants, ...frozenPlans].map((row) => row.eventId))];
 }
 
-/**
- * Resolve the sheet's times from the Diary: configuration → linked event(s)
- * → the live booking that holds this configuration's room in this venue.
- *
- * `requestedEventId` narrows that to a single event when this configuration
- * is linked to it, and is ignored otherwise — the contract is spelled out on
- * the branch below.
- *
- * Prospect bookings (the sales pipeline) and released/cancelled rows are
- * excluded — a hallkeeper preps rooms for things that are actually
- * happening. If nothing holds the room we return null; the sheet and PDF
- * then say the event is not scheduled rather than printing a fabricated
- * hour a hallkeeper could set a room to.
- */
 /** Events that are not going ahead: a sheet asked for one is read as though
  *  no event were named (the layout's own events), never as planned. */
 const EVENT_STATUSES_NOT_GOING_AHEAD: ReadonlySet<string> = new Set(["cancelled", "lost"]);
@@ -641,6 +627,20 @@ export async function servedRequestedEvent(
   return row === undefined || EVENT_STATUSES_NOT_GOING_AHEAD.has(row.status) ? null : requestedEventId;
 }
 
+/**
+ * Resolve the sheet's times from the Diary: configuration → linked event(s)
+ * → the live booking that holds this configuration's room in this venue.
+ *
+ * `requestedEventId` narrows that to a single event when this configuration
+ * is linked to it, and is ignored otherwise — the contract is spelled out on
+ * the branch below.
+ *
+ * Prospect bookings (the sales pipeline) and released/cancelled rows are
+ * excluded — a hallkeeper preps rooms for things that are actually
+ * happening. If nothing holds the room we return null; the sheet and PDF
+ * then say the event is not scheduled rather than printing a fabricated
+ * hour a hallkeeper could set a room to.
+ */
 export async function resolveTiming(
   db: Database,
   config: { readonly id: string; readonly spaceId: string; readonly venueId: string },

@@ -9,10 +9,11 @@
   Sheet (and Sheet on a phone) now opens `/hallkeeper/<layout>?eventId=<event>`, so the sheet prints that event's hours
   and its ticks count on that event's day board. Before, it opened the layout alone: the earliest booking's hours, and
   ticks kept for no event. The sheet and its API already ignore an event the layout does not serve.
-- **A cancelled event's sheet never looks live.** A planner tab left open on an event since cancelled (or closed as
-  lost), which the layout still links, opens a sheet that says "The requested event is no longer going ahead. The setup
-  sheet remains available." Its hours and ticks are the layout's own, as with no event named. Before, the floor's sheet
-  showed the cancelled event's own start as "Planned start".
+- **A cancelled event's sheet no longer shows it as planned.** A planner tab left open on an event since cancelled (or
+  closed as lost), which the layout still links, opens a sheet whose hours and ticks are the layout's own, as with no
+  event named. To the venue's floor, who read the event, it says "The requested event is no longer going ahead. The
+  setup sheet remains available."; a planner on the client's side makes no event read and sees no such line. Before,
+  the floor's sheet showed the cancelled event's own start as "Planned start".
 - **Sheet offered only where it opens.** A signed-in person whose role the sheet's route refuses (a client, a sales
   member, a caterer) is no longer offered Events Sheet or Sheet: pressing it led only to "Access needed". The planner
   reads the route's own list. A guest is still offered it, since they may be the venue's staff not yet signed in.
@@ -59,9 +60,9 @@
 
 New: "This layout is already on another account, so it can’t be added to yours." (the claim notice and the sign-in
 dialog, for a plan another account holds), and "The requested event is no longer going ahead. The setup sheet remains
-available." (the sheet, for a cancelled or lost event). Composed from two of the product's own phrases: "Event
-unavailable. The pack compiles without the event, so it won't reach the event day board." Reused in new places: "Loading event…", "Try again",
-"Dismiss", "Describe the event", and the sign-in dialog's claim words.
+available." (the floor's sheet, for a cancelled or lost event). Composed from two of the product's own phrases:
+"Event unavailable. The pack compiles without the event, so it won't reach the event day board." Reused in new
+places: "Loading event…", "Try again", "Dismiss", "Describe the event", and the sign-in dialog's claim words.
 
 ## What was checked
 
@@ -78,8 +79,13 @@ or the planner to a sheet, or sign a guest in.
 - A guest who signs in from the sheet's own tab and whose role the route refuses lands on "Access needed" there.
 - For a hallkeeper, Run of show's note before a first compile says compiling attaches the pack to the event, which a
   hallkeeper cannot do unless the event already links the layout.
-- Other words under the arrival's curtain are not heard either when they arrive while it covers: a failed save's
-  notice and the note on a layout left on the way in.
+- The note on a layout left on the way in (PlannerLeavingNotes), an alert about work that may be lost, arrives under
+  the arrival's curtain and is most likely never heard by a screen-reader user; a failed save's notice
+  (SaveErrorToast) can meet the same, less often.
+- "The requested event is no longer going ahead…" sits beside the sheet's "Retry context" button, which can never
+  help there.
+- The PDF and print of a layout whose only event is cancelled carry no line saying so, only that the Diary holds no
+  hours.
 - The planner's start-up claims a brand-new plan before it has an address (`claimOwnDraft` in `EditorPage.tsx`); a lost
   answer there is not yet recognised as a landed claim.
 - A brief is kept only while the page stays open; the reader keeps no copy across a reload.
