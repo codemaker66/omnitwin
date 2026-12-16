@@ -599,8 +599,10 @@ export function currentPieceId(id: string): string {
  * newer copy gives the piece its row's id. A row a step back or forward returns
  * under a fresh local id has its own id as its identity. A piece taken away
  * keeps its entry: a newer copy may still hold its row. `minted` holds the
- * identities made on this page in this session, the only ones whose row in a
- * copy proves a save of this page's landed. Scoped to the configuration session.
+ * identities made on this page in this session for pieces not yet answered,
+ * the only ones whose row in a copy proves a save of this page's landed: an
+ * answer or a copy that gives a piece its row's id takes its identity out
+ * (answered). Scoped to the configuration session.
  */
 let pieceIdentities: { readonly session: number; readonly ids: Map<string, string>; readonly minted: Set<string> } = {
   session: -1, ids: new Map(), minted: new Set(),
@@ -609,6 +611,20 @@ let pieceIdentities: { readonly session: number; readonly ids: Map<string, strin
 function identities(): Map<string, string> {
   if (pieceIdentities.session !== configurationSession) pieceIdentities = { session: configurationSession, ids: new Map(), minted: new Set() };
   return pieceIdentities.ids;
+}
+
+/**
+ * These pieces have their rows' ids now: they are no longer unanswered, and
+ * their identities leave `minted`, for a row everyone's copies hold proves
+ * nothing about this page's saves.
+ */
+function answered(localIds: Iterable<string>): void {
+  const ids = identities();
+  for (const localId of localIds) {
+    const identity = ids.get(localId);
+    if (identity !== undefined) pieceIdentities.minted.delete(identity);
+    ids.delete(localId);
+  }
 }
 
 /** Saves of this page's whose answer has not come and that may have landed (lib/unheard-save). */
@@ -1333,6 +1349,9 @@ async function draftNotHeldElsewhere(draft: AnonymousPlannerDraft | null): Promi
  * sent cannot be there.
  */
 function serverHoldsKept(draft: AnonymousPlannerDraft, stored: readonly EditorObject[]): boolean {
+  // A row whose note is kept from this browser says nothing of a note the work had on record.
+  const recorded = new Set((plannerDraftBaseObjects(draft) ?? []).filter((piece) => piece.notes !== "").map((piece) => piece.id));
+  if (stored.some((row) => row.noteHeld === true && recorded.has(row.id))) return false;
   const sentUnder = new Map(draft.identities ?? []);
   const sent = underSentIds(draft.objects, (id) => (EDITOR_HISTORY_IDS.isLocalId(id) ? sentUnder.get(id) ?? null : id));
   return sent !== null && holdsDocument(stored, sent);
@@ -2572,7 +2591,7 @@ async function saveDocument(
     const aligned = placedIds !== null;
     const idMap = placedIds ?? new Map<string, string>();
     recordRenames(idMap);
-    for (const localId of idMap.keys()) identities().delete(localId);
+    answered(idMap.keys());
     // The user may have kept editing while the request was in flight —
     // remap the latest state, not the snapshot captured before the await.
     const latest = get();
@@ -2832,7 +2851,7 @@ function withIdentities(objects: readonly EditorObject[], batch: readonly BatchO
 function followRenames(renames: ReadonlyMap<string, string>, revision: number): void {
   if (renames.size === 0) return;
   recordRenames(renames);
-  for (const localId of renames.keys()) identities().delete(localId);
+  answered(renames.keys());
   const selection = useSelectionStore.getState();
   if ([...selection.selectedIds].some((id) => renames.has(id))) {
     selection.selectMultiple([...selection.selectedIds].map((id) => renames.get(id) ?? id));
@@ -2878,6 +2897,10 @@ function answerUnheardSave(theirs: configApi.Configuration): boolean {
   const s = useEditorStore.getState();
   if (theirs.id !== s.configId || s.configRevision === null || theirs.revision <= s.configRevision) return false;
   const copy = (theirs.objects ?? []).map(placedObjectToEditor);
+  // A row whose note is kept from this browser says nothing of a note it has
+  // on record there: taken off here, it may still stand.
+  const onRecord = new Set(s.baseObjects.filter((piece) => piece.notes !== "").map((piece) => piece.id));
+  if (copy.some((row) => row.noteHeld === true && onRecord.has(row.id))) return false;
   if (ownSaveIn(copy, unheardSaves().heldAt(configurationSession, theirs.id, s.configRevision)) === null) return false;
   takeAnsweredCopy(theirs, copy);
   return true;
