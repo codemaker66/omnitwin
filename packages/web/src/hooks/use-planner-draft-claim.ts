@@ -73,6 +73,11 @@ export const NOT_CREATED_HERE: ClaimProblem = {
 /** The sign-in dialog's words for a failed claim, shared with the page's notice. */
 export function claimProblemFor(error: unknown): ClaimProblem {
   if (error instanceof ApiError && error.code === "NOT_PLAN_CREATOR") return NOT_CREATED_HERE;
+  // Already claimed, and not by this person (lib/planner-claim.ts reads whose
+  // it is): their preview can no longer be saved, and asking again cannot help.
+  if (error instanceof ApiError && error.code === "ALREADY_CLAIMED") {
+    return { message: "This layout is already on another account, so it can’t be added to yours.", retryable: false };
+  }
   if (error instanceof ApiError && error.code === "CONFIGURATION_IN_VENUE_WORK") {
     return { message: "The venue is already using this layout for an event, so it stays with the venue. It is still open as a preview.", retryable: false };
   }
@@ -98,28 +103,36 @@ interface ClaimTroubleState {
   readonly trouble: ClaimTrouble | null;
   /** A claim the page asked for is on its way. */
   readonly trying: boolean;
+  /** A claim asked for again waits for the page to allow it (its own gate,
+   *  or a save under way), and goes then. */
+  readonly waiting: boolean;
+  /** The page's own gate for its claim (usePlannerDraftClaim's
+   *  `openAtAddress`): asking again waits whenever the page would not ask. */
+  readonly gateOpen: boolean;
 }
 
 /** The page's failed claim, for the notice that says it. */
-export const usePlannerClaimTrouble = create<ClaimTroubleState>(() => ({ trouble: null, trying: false }));
+export const usePlannerClaimTrouble = create<ClaimTroubleState>(() => ({ trouble: null, trying: false, waiting: false, gateOpen: false }));
 
 function clearTrouble(): void {
-  usePlannerClaimTrouble.setState({ trouble: null, trying: false });
+  usePlannerClaimTrouble.setState({ trouble: null, trying: false, waiting: false });
 }
 
 /** Whether the trouble's layout is still open as the same person's own
- *  unclaimed draft, and whether a public save is under way on it. */
+ *  unclaimed draft, and whether the page would ask for it now: its own gate
+ *  open and no public save under way on it. */
 function standingOf(trouble: ClaimTrouble): "ask" | "wait" | "gone" {
   const auth = useAuthStore.getState();
   const editor = useEditorStore.getState();
   if (!auth.isAuthenticated || (auth.user?.id ?? null) !== trouble.userId) return "gone";
   if (editor.configId !== trouble.configId || !editor.isPublicPreview || trackedClaimSecret(trouble.configId) === null) return "gone";
+  if (!usePlannerClaimTrouble.getState().gateOpen) return "wait";
   return editor.isSaving ? "wait" : "ask";
 }
 
 /** Asks for the claim, and keeps what came of it for the notice. */
 function askForClaim(configId: string, userId: string | null): void {
-  usePlannerClaimTrouble.setState({ trying: true });
+  usePlannerClaimTrouble.setState({ trying: true, waiting: false });
   claimOpenDraft(configId, userId).then(() => {
     const { trouble } = usePlannerClaimTrouble.getState();
     if (trouble === null || (trouble.configId === configId && trouble.userId === userId)) clearTrouble();
@@ -142,14 +155,17 @@ function askForClaim(configId: string, userId: string | null): void {
  * Asks again for the page's failed claim: on "Try again", or by itself
  * (`onlyInPassing`) when the connection is back or the page is shown again.
  * Nothing is asked while a claim is on its way, for another person or
- * layout, or for a plan that is no longer their unclaimed draft.
+ * layout, or for a plan that is no longer their unclaimed draft. While the
+ * page would not ask (its gate shut, or a save under way) it waits, and
+ * usePlannerDraftClaim asks as soon as the page would.
  */
 export function retryPlannerClaim(onlyInPassing: boolean): void {
   const { trouble, trying } = usePlannerClaimTrouble.getState();
   if (trouble === null || trying || !trouble.problem.retryable || (onlyInPassing && !trouble.inPassing)) return;
   const standing = standingOf(trouble);
   if (standing === "gone") clearTrouble();
-  else if (standing === "ask") askForClaim(trouble.configId, trouble.userId);
+  else if (standing === "wait") usePlannerClaimTrouble.setState({ waiting: true });
+  else askForClaim(trouble.configId, trouble.userId);
 }
 
 /**
@@ -172,6 +188,18 @@ export function usePlannerDraftClaim(openAtAddress: boolean): void {
   // claim would close that route under it.
   const isSaving = useEditorStore((state) => state.isSaving);
   const asked = useRef<string | null>(null);
+  const waiting = usePlannerClaimTrouble((state) => state.waiting);
+
+  // The page's own gate, where asking again reads it: Try again waits exactly
+  // when the page's own claim would.
+  useEffect(() => {
+    usePlannerClaimTrouble.setState({ gateOpen: openAtAddress });
+  }, [openAtAddress]);
+
+  // A claim asked for again while the page would not ask goes once it would.
+  useEffect(() => {
+    if (waiting && openAtAddress && !isSaving) retryPlannerClaim(false);
+  }, [waiting, openAtAddress, isSaving]);
 
   useEffect(() => {
     if (!openAtAddress || !isAuthenticated || configId === null || !isPublicPreview || isSaving) return;
@@ -207,5 +235,8 @@ export function usePlannerDraftClaim(openAtAddress: boolean): void {
   }, [openAtAddress]);
 
   // The page that asked is gone, and with it what its notice would say.
-  useEffect(() => clearTrouble, []);
+  useEffect(() => () => {
+    clearTrouble();
+    usePlannerClaimTrouble.setState({ gateOpen: false });
+  }, []);
 }

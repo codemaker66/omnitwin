@@ -8,8 +8,10 @@ import { ActivityStatus } from "../shared/Activity.js";
 // usually gone by the time the page asks, so a failed claim was said nowhere,
 // the plan stayed an unclaimed preview, and the nightly sweep could delete it.
 // In the dialog's own words, with its "Try again" where trying again can
-// help; while a claim is on its way, its working state. Put away, it stays
-// away for that plan and person; a claim asked again by itself goes on.
+// help, said as an alert so a screen reader hears it as it arrives. While a
+// claim is on its way, or waits for the page to allow it (a save under way),
+// its working state. Put away, it stays away for that plan and person; a
+// claim asked again by itself goes on.
 // ---------------------------------------------------------------------------
 
 const noticeStyle: React.CSSProperties = {
@@ -27,13 +29,16 @@ const noticeStyle: React.CSSProperties = {
   boxShadow: "0 8px 24px -8px rgba(0,0,0,0.6)",
 };
 
+// Both controls are at least 44 px square, a finger's width on a phone.
 const actionStyle: React.CSSProperties = {
+  minHeight: 44,
   padding: "4px 12px", fontSize: 12, fontWeight: 600,
   background: "#c98a5b", color: "#141311", border: "none",
   borderRadius: 4, cursor: "pointer",
 };
 
 const dismissStyle: React.CSSProperties = {
+  minWidth: 44, minHeight: 44,
   padding: "4px 10px", fontSize: 14, background: "transparent",
   color: "#f5f0e8", border: "1px solid rgba(245,240,232,0.25)",
   borderRadius: 4, cursor: "pointer",
@@ -41,18 +46,18 @@ const dismissStyle: React.CSSProperties = {
 
 export function PlannerClaimNotice(): ReactElement | null {
   const trouble = usePlannerClaimTrouble((state) => state.trouble);
-  const trying = usePlannerClaimTrouble((state) => state.trying);
+  const working = usePlannerClaimTrouble((state) => state.trying || state.waiting);
   const [putAwayFor, setPutAwayFor] = useState<string | null>(null);
   if (trouble === null) return null;
   const whose = JSON.stringify([trouble.configId, trouble.userId]);
   if (putAwayFor === whose) return null;
   return (
     <div data-testid="planner-claim-notice" style={noticeStyle}>
-      {trying ? (
+      {working ? (
         <ActivityStatus>Adding this layout to your account…</ActivityStatus>
       ) : (
         <>
-          <p role="status" style={{ margin: 0, flex: 1 }}>{trouble.problem.message}</p>
+          <p role="alert" style={{ margin: 0, flex: 1 }}>{trouble.problem.message}</p>
           {trouble.problem.retryable && (
             <button type="button" style={actionStyle} onClick={() => { retryPlannerClaim(false); }}>Try again</button>
           )}

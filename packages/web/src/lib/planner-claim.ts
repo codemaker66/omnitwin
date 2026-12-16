@@ -47,7 +47,16 @@ export async function claimTrackedDraft(configId: string, ownerId: string | null
     await claimConfig(configId, claimSecret);
   } catch (error: unknown) {
     if (!(error instanceof ApiError && error.code === "ALREADY_CLAIMED") || ownerId === null) throw error;
-    const owner = await getConfig(configId).then((config) => config.userId, () => null);
+    let owner: string | null;
+    try {
+      owner = (await getConfig(configId)).userId;
+    } catch (readError: unknown) {
+      // Refused: the plan is not this person's. Any other failure says
+      // nothing of whose it is yet, and is passed on as it came, to be asked
+      // again (no connection, the server's own fault).
+      if (readError instanceof ApiError && (readError.status === 403 || readError.status === 404)) throw error;
+      throw readError;
+    }
     if (owner !== ownerId) throw error;
   }
   forgetClaimSecret(configId);

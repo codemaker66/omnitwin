@@ -116,6 +116,7 @@ async function plannerOpenOn(configId: string): Promise<void> {
 const REFUSED = new ApiError(403, "Insufficient permissions", "FORBIDDEN");
 const NO_CONNECTION = new ApiError(0, "Network error — check your connection", "NETWORK_ERROR");
 const NOT_ADDED = "Couldn't add this layout to your account. Your preview is still available.";
+const OTHER_ACCOUNT = "This layout is already on another account, so it can’t be added to yours.";
 
 /** The claim's answers in turn; the last one stands for every later claim. */
 function claimAnswers(...answers: readonly (Error | "claimed")[]): void {
@@ -177,7 +178,8 @@ describe("a signed-in guest whose plan did not reach their account", () => {
   it("is told so on the page, and Try again adds it, with no reload", async () => {
     await openWithFailedClaim(NO_CONNECTION);
     const shown = await notice();
-    expect(within(shown).getByRole("status").textContent).toBe(NOT_ADDED);
+    // Said as an alert, so a screen reader hears it as it arrives.
+    expect(within(shown).getByRole("alert").textContent).toBe(NOT_ADDED);
     expect(useEditorStore.getState().isPublicPreview).toBe(true);
 
     fireEvent.click(within(shown).getByRole("button", { name: "Try again" }));
@@ -242,20 +244,47 @@ describe("a signed-in guest whose plan did not reach their account", () => {
     configApi.getConfig.mockResolvedValueOnce(draft("draft-1", { isPublicPreview: false, userId: "someone-else" }));
     lineBack();
     await waitFor(() => { expect(configApi.claimConfig).toHaveBeenCalledTimes(2); });
+    const shown = await notice();
     await waitFor(() => {
-      expect(within(screen.getByTestId("planner-claim-notice")).getByRole("status").textContent).toBe(NOT_ADDED);
+      expect(within(shown).getByRole("alert").textContent).toBe(OTHER_ACCOUNT);
     });
+    // Nothing to try again, and no word of a preview that can no longer be saved.
+    expect(within(shown).queryByRole("button", { name: "Try again" })).toBeNull();
     expect(useEditorStore.getState().isPublicPreview).toBe(true);
-    // A refusal that says something of the plan is not asked again by itself.
     lineBack();
     showPageAgain();
+    expect(configApi.claimConfig).toHaveBeenCalledTimes(2);
+  });
+
+  it("asks again by itself when the check of whose plan it is fails in passing", async () => {
+    await openWithFailedClaim(NO_CONNECTION);
+    claimAnswers(new ApiError(409, "Configuration is already claimed", "ALREADY_CLAIMED"));
+    configApi.getConfig.mockRejectedValueOnce(NO_CONNECTION);
+    lineBack();
+    await waitFor(() => { expect(configApi.claimConfig).toHaveBeenCalledTimes(2); });
+    await waitFor(() => { expect(within(screen.getByTestId("planner-claim-notice")).getByRole("alert").textContent).toBe(NOT_ADDED); });
+    configApi.getConfig.mockResolvedValueOnce(draft("draft-1", { isPublicPreview: false, userId: client.id }));
+    lineBack();
+    await waitFor(() => { expect(useEditorStore.getState().isPublicPreview).toBe(false); });
+    expect(configApi.claimConfig).toHaveBeenCalledTimes(3);
+  });
+
+  it("asks a refusal again only when Try again is pressed", async () => {
+    await openWithFailedClaim(new ApiError(400, "A claim secret is required", "VALIDATION_ERROR"));
+    const shown = await notice();
+    expect(within(shown).getByRole("alert").textContent).toBe(NOT_ADDED);
+    lineBack();
+    showPageAgain();
+    expect(configApi.claimConfig).toHaveBeenCalledTimes(1);
+    fireEvent.click(within(shown).getByRole("button", { name: "Try again" }));
+    await waitFor(() => { expect(useEditorStore.getState().isPublicPreview).toBe(false); });
     expect(configApi.claimConfig).toHaveBeenCalledTimes(2);
   });
 
   it("says a refusal in the dialog's words, and does not ask it again", async () => {
     await openWithFailedClaim(new ApiError(409, "This plan is part of the venue's work on an event, so it stays with the venue", "CONFIGURATION_IN_VENUE_WORK"));
     const shown = await notice();
-    expect(within(shown).getByRole("status").textContent)
+    expect(within(shown).getByRole("alert").textContent)
       .toBe("The venue is already using this layout for an event, so it stays with the venue. It is still open as a preview.");
     expect(within(shown).queryByRole("button", { name: "Try again" })).toBeNull();
     lineBack();
