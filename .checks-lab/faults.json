@@ -11,12 +11,12 @@
  },
  "escape-closes-at-once": {
   "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
-  "from": "    if (closing === \"asking\") setClosing(null);\n    else requestClose();",
-  "to": "    if (closing === \"asking\") setClosing(null);\n    else onClose();"
+  "from": "    if (closing === \"asking\") setCloseAsked(null);\n    else requestClose();",
+  "to": "    if (closing === \"asking\") setCloseAsked(null);\n    else onClose();"
  },
  "escape-asks-again-for-ever": {
   "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
-  "from": "    if (closing === \"asking\") setClosing(null);\n    else requestClose();",
+  "from": "    if (closing === \"asking\") setCloseAsked(null);\n    else requestClose();",
   "to": "    requestClose();"
  },
  "escape-heard-under-a-preview": {
@@ -26,8 +26,8 @@
  },
  "asks-with-nothing-unsaved": {
   "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
-  "from": "    else if (unsaved) setClosing(\"asking\");\n    else onClose();",
-  "to": "    else if (state !== null) setClosing(\"asking\");\n    else onClose();"
+  "from": "    else if (unsaved) askToClose(\"asking\");\n    else onClose();",
+  "to": "    else if (state !== null) askToClose(\"asking\");\n    else onClose();"
  },
  "contact-without-a-name-not-counted": {
   "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
@@ -51,13 +51,13 @@
  },
  "close-does-not-wait-for-the-save": {
   "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
-  "from": "    else if (saving) setClosing(\"saving\");\n",
+  "from": "    else if (saving) askToClose(\"saving\");\n",
   "to": "    else if (saving) onClose();\n"
  },
  "second-close-does-not-wait": {
   "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
-  "from": "    else if (saving) setClosing(\"saving\");\n",
-  "to": "    else if (saving && closing === null) setClosing(\"saving\");\n    else if (saving) onClose();\n"
+  "from": "    else if (saving) askToClose(\"saving\");\n",
+  "to": "    else if (saving && closing === null) askToClose(\"saving\");\n    else if (saving) onClose();\n"
  },
  "refused-save-closes-anyway": {
   "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
@@ -91,23 +91,18 @@
  },
  "typing-does-not-answer": {
   "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
-  "from": "  useEffect(() => { setClosing(null); }, [state]);\n",
-  "to": ""
+  "from": "closeAsked.draft === state && closeAsked.ticked === memory.ticked ? closeAsked.how : null;",
+  "to": "closeAsked.ticked === memory.ticked ? closeAsked.how : null;"
  },
  "waiting-close-goes-on-under-typing": {
   "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
-  "from": "  useEffect(() => { setClosing(null); }, [state]);\n",
-  "to": "  useEffect(() => { setClosing((now) => (now === \"asking\" ? null : now)); }, [state]);\n"
- },
- "question-undone-by-the-save-itself": {
-  "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
-  "from": "  useEffect(() => { setClosing(null); }, [state]);\n",
-  "to": "  useEffect(() => { setClosing((now) => (now === \"asking\" ? null : now)); }, [state, memory]);\n"
+  "from": "closeAsked.draft === state && closeAsked.ticked === memory.ticked ? closeAsked.how : null;",
+  "to": "(closeAsked.how === \"saving\" || closeAsked.draft === state) && closeAsked.ticked === memory.ticked ? closeAsked.how : null;"
  },
  "box-ticked-under-a-waiting-close": {
   "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
-  "from": "    setClosing(null);\n    setMemory((m) => ({ ...m, ticked }));",
-  "to": "    setMemory((m) => ({ ...m, ticked }));"
+  "from": "closeAsked.draft === state && closeAsked.ticked === memory.ticked ? closeAsked.how : null;",
+  "to": "closeAsked.draft === state ? closeAsked.how : null;"
  },
  "remembering-waited-for-for-ever": {
   "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
@@ -151,23 +146,23 @@
  },
  "save-and-close-only-saves": {
   "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
-  "from": "onSave={() => { setClosing(\"saving\"); void handleSave(); }}",
-  "to": "onSave={() => { setClosing(null); void handleSave(); }}"
+  "from": "onSave={() => { askToClose(\"saving\"); void handleSave(); }}",
+  "to": "onSave={() => { setCloseAsked(null); void handleSave(); }}"
  },
  "save-and-close-does-not-save": {
   "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
-  "from": "onSave={() => { setClosing(\"saving\"); void handleSave(); }}",
-  "to": "onSave={() => { setClosing(null); onClose(); }}"
+  "from": "onSave={() => { askToClose(\"saving\"); void handleSave(); }}",
+  "to": "onSave={() => { setCloseAsked(null); onClose(); }}"
  },
  "discard-does-not-close": {
   "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
-  "from": "onDiscard={() => { setClosing(null); onClose(); }}",
-  "to": "onDiscard={() => { setClosing(null); }}"
+  "from": "onDiscard={() => { setCloseAsked(null); onClose(); }}",
+  "to": "onDiscard={() => { setCloseAsked(null); }}"
  },
  "keep-editing-closes": {
   "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
-  "from": "onKeep={() => { setClosing(null); }}",
-  "to": "onKeep={() => { setClosing(null); onClose(); }}"
+  "from": "onKeep={() => { setCloseAsked(null); }}",
+  "to": "onKeep={() => { setCloseAsked(null); onClose(); }}"
  },
  "save-offered-when-it-cannot-be": {
   "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",

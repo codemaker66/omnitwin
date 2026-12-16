@@ -81,6 +81,14 @@ import { GOLD, BORDER, CARD_BG, INPUT_BG, TEXT_MUT, TEXT_SEC } from "../../const
 // a long special-instructions block.
 // ---------------------------------------------------------------------------
 
+/** A close that has not happened yet, and the sheet it was asked for over. */
+interface CloseAsked {
+  /** Asking whether to save first, or waiting for a save's answer. */
+  readonly how: "asking" | "saving";
+  readonly draft: EventInstructions | null;
+  readonly ticked: boolean;
+}
+
 export interface EventDetailsPanelProps {
   readonly open: boolean;
   readonly onClose: () => void;
@@ -114,7 +122,8 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
   const [loadAttempt, setLoadAttempt] = useState(0);
   // Closing over changes that are not saved asks first, in the footer, and a
   // close asked for while a save is on its way waits for its answer (T-881).
-  const [closing, setClosing] = useState<"asking" | "saving" | null>(null);
+  // `closing`, below, says whether it still stands.
+  const [closeAsked, setCloseAsked] = useState<CloseAsked | null>(null);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
   const firstAnswerRef = useRef<HTMLButtonElement>(null);
   // The draft as this sheet filled it in from the remembered allergy note;
@@ -223,6 +232,13 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
     return () => { guard.cancelled = true; };
   }, [open, configId, isPublicPreview, userId, userRole, loadAttempt]);
 
+  // A close belongs to the sheet as it stood when it was asked for. Going on
+  // with the sheet calls it off, whether it was asking or waiting: a question
+  // that came up mid-word would take the keyboard, and the next space would
+  // answer it. So does another layout's sheet taking this one's place.
+  const closing = closeAsked !== null && closeAsked.draft === state && closeAsked.ticked === memory.ticked ? closeAsked.how : null;
+  const askToClose = (how: CloseAsked["how"]): void => { setCloseAsked({ how, draft: state, ticked: memory.ticked }); };
+
   const allergyNote = state?.dietary?.otherAllergies ?? "";
 
   // Edits not yet saved: the draft, as it would be sent, differs from what
@@ -241,13 +257,13 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
   // seen. Asked again while the question stands, the keyboard goes back to it.
   const requestClose = (): void => {
     if (closing === "asking") firstAnswerRef.current?.focus();
-    else if (saving) setClosing("saving");
-    else if (unsaved) setClosing("asking");
+    else if (saving) askToClose("saving");
+    else if (unsaved) askToClose("asking");
     else onClose();
   };
   // Escape answers the question too: back to the words.
   useEscapeToClose(() => {
-    if (closing === "asking") setClosing(null);
+    if (closing === "asking") setCloseAsked(null);
     else requestClose();
   }, open && !timelinePreviewActive);
 
@@ -256,15 +272,9 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
   // which is asked about like any other change.
   useEffect(() => {
     if (closing !== "saving" || saving) return;
-    setClosing(error === null && unsaved ? "asking" : null);
+    setCloseAsked((asked) => (asked !== null && error === null && unsaved ? { ...asked, how: "asking" } : null));
     if (error === null && !unsaved) onClose();
   }, [closing, saving, error, unsaved, onClose]);
-
-  // Going on with the sheet calls the close off, whether it was asking or
-  // waiting: a question that came up mid-word would take the keyboard, and the
-  // next space would answer it. (setRememberTicked does the same for the box.)
-  // So does another layout's sheet taking this one's place.
-  useEffect(() => { setClosing(null); }, [state]);
 
   // The question has the keyboard while it stands, and gives it back to where
   // it was, unless the person has taken it somewhere else.
@@ -519,7 +529,6 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
     setMemory((m) => ({ ...m, prefilled: false }));
   };
   const setRememberTicked = (ticked: boolean): void => {
-    setClosing(null);
     setMemory((m) => ({ ...m, ticked }));
   };
   const memoryControl = (
@@ -944,9 +953,9 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
             <EventDetailsCloseQuestion
               firstAnswerRef={firstAnswerRef}
               blockedBy={state !== null && contactHasNoName(state.dayOfContact) ? CONTACT_NEEDS_A_NAME : null}
-              onSave={() => { setClosing("saving"); void handleSave(); }}
-              onDiscard={() => { setClosing(null); onClose(); }}
-              onKeep={() => { setClosing(null); }}
+              onSave={() => { askToClose("saving"); void handleSave(); }}
+              onDiscard={() => { setCloseAsked(null); onClose(); }}
+              onKeep={() => { setCloseAsked(null); }}
             />
           ) : (
             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
