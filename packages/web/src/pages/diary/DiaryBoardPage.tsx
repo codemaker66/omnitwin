@@ -35,6 +35,7 @@ import {
   popMove,
   pushMove,
   rollbackOverride,
+  withoutBooking,
   withoutHeld,
   type MoveSnapshot,
   type UndoEntry,
@@ -201,12 +202,21 @@ export function DiaryBoardPage(): ReactElement {
   // would be refused as one made elsewhere (or said to be someone else's move).
   const [overrides, setOverrides] = useState<ReadonlyMap<string, MoveSnapshot>>(new Map());
   const [savedCopies, setSavedCopies] = useState<ReadonlyMap<string, Booking>>(new Map());
-  // Those of them whose own read has since landed, or failed: each goes once
-  // the board shows a read that has landed.
-  const readSinceRef = useRef(new Set<object>());
+  // The range on screen, and each read the board has shown, numbered as it
+  // first appeared.
+  const rangeKey = `${String(range.fromMs)}:${String(range.toMs)}`;
+  const rangeKeyRef = useRef(rangeKey);
+  rangeKeyRef.current = rangeKey;
+  const shownReadsRef = useRef({ count: 0, numbers: new WeakMap<object, number>() });
+  // Each of them whose own read has settled (landed or failed): the range on
+  // screen when the board asked for that read, the one range whose read from
+  // before the write can be shown again, and how many reads the board had
+  // shown by then. It stands on that range alone, until a read shown there
+  // after that has landed.
+  const readSinceRef = useRef(new Map<object, { readonly rangeKey: string; readonly shownBefore: number }>());
   const [readSinceCount, setReadSinceCount] = useState(0);
-  const readSince = useCallback((held: object) => {
-    readSinceRef.current.add(held);
+  const readSince = useCallback((held: object, askedOn: string) => {
+    readSinceRef.current.set(held, { rangeKey: askedOn, shownBefore: shownReadsRef.current.count });
     setReadSinceCount((count) => count + 1);
   }, []);
   const [pendingMoves, setPendingMoves] = useState(0);
@@ -385,20 +395,31 @@ export function DiaryBoardPage(): ReactElement {
     };
   }, []);
 
-  // The page's own writes whose own read has settled go once the board shows
-  // a read that has landed: not while one is on its way, nor after one failed,
-  // when what it shows may be from before them. A move still on its way, or
-  // one whose read has not settled, stays: a read that lands meanwhile may
-  // have set out before it was saved. The same Map when nothing goes: a fresh
-  // one would rebuild `entries` (and re-render the board) a second time.
+  // A held write whose own read has settled goes once its range shows a read
+  // that first appeared after that. Not a read of another range, nor this
+  // range's read from before the write shown again on the way back, nor what
+  // is still shown after a read failed. A move still on its way, or one whose
+  // read has not settled, stays: a read that lands meanwhile may have set out
+  // before it was saved. The same Map when nothing goes: a fresh one would
+  // rebuild `entries` (and re-render the board) a second time.
   useEffect(() => {
-    if (isRefreshing || refreshFailedAtMs !== null) return;
-    const read = readSinceRef.current;
+    if (data === null) return;
+    const shownReads = shownReadsRef.current;
+    let shownAs = shownReads.numbers.get(data);
+    if (shownAs === undefined) {
+      shownReads.count += 1;
+      shownAs = shownReads.count;
+      shownReads.numbers.set(data, shownAs);
+    }
+    const read = new Set<object>();
+    for (const [held, since] of readSinceRef.current) {
+      if (since.rangeKey === rangeKey && shownAs > since.shownBefore) read.add(held);
+    }
     if (read.size === 0) return;
-    readSinceRef.current = new Set();
+    for (const held of read) readSinceRef.current.delete(held);
     setOverrides((previous) => withoutHeld(previous, read));
     setSavedCopies((previous) => withoutHeld(previous, read));
-  }, [data, isRefreshing, readSinceCount, refreshFailedAtMs]);
+  }, [data, rangeKey, readSinceCount]);
 
   useEffect(() => {
     if (toast === null) return;
@@ -420,15 +441,21 @@ export function DiaryBoardPage(): ReactElement {
 
   const entries: readonly CalendarEntry[] = useMemo(() => {
     const raw = data?.entries ?? [];
+    // A held write stands everywhere until its own read has settled, then on
+    // the range it was asked on alone: any other range's read is newer.
+    const standsHere = (held: object): boolean => {
+      const since = readSinceRef.current.get(held);
+      return since === undefined || since.rangeKey === rangeKey;
+    };
     const withOverrides = raw.map((entry) => {
       if (entry.entryType !== "booking") return entry;
       const saved = savedCopies.get(entry.id);
-      const held = saved === undefined ? entry : entryAsItStands(entry, saved);
+      const held = saved === undefined || !standsHere(saved) ? entry : entryAsItStands(entry, saved);
       const override = overrides.get(entry.id);
-      return override === undefined ? held : { ...held, ...override };
+      return override === undefined || !standsHere(override) ? held : { ...held, ...override };
     });
     return filterBoardEntries(withOverrides, { showExited });
-  }, [data, overrides, savedCopies, showExited]);
+  }, [data, overrides, rangeKey, readSinceCount, savedCopies, showExited]);
 
   const bookingById = useMemo(() => {
     const map = new Map<string, CalendarBookingEntry>();
@@ -602,8 +629,9 @@ export function DiaryBoardPage(): ReactElement {
           } else {
             setToast({ key: Date.now(), message: BOARD_COPY.undo.undone, showUndo: false });
           }
-          // Read again; the move's place stands until this read is in.
-          void refetchAndWait().then(() => { readSince(patch); });
+          // Read again; the move's place stands until this range's read is in.
+          const askedOn = rangeKeyRef.current;
+          void refetchAndWait().then(() => { readSince(patch, askedOn); });
         })
         .catch((caught: unknown) => {
           // Compare-and-delete (review P1): only roll back the override THIS
@@ -957,11 +985,15 @@ export function DiaryBoardPage(): ReactElement {
       if (saved !== undefined) {
         setUndoStack((stack) => afterSavedInDrawer(stack, saved));
         setSavedCopies((previous) => new Map(previous).set(saved.id, saved));
+        // A move of it this board already had answered is behind this save,
+        // which is what now stands; one still on its way may land after it.
+        if (!movesOutRef.current.has(saved.id)) setOverrides((previous) => withoutBooking(previous, saved.id));
       }
       setDrawer(null);
       setToast({ key: Date.now(), message, showUndo: false });
-      // Read again; the booking as saved stands until this read is in.
-      void refetchAndWait().then(() => { if (saved !== undefined) readSince(saved); });
+      // Read again; the booking as saved stands until this range's read is in.
+      const askedOn = rangeKeyRef.current;
+      void refetchAndWait().then(() => { if (saved !== undefined) readSince(saved, askedOn); });
       // A save is the moment an enquiry's standing can have moved (a
       // conversion, a lifecycle step), so the tray reloads here (T-619).
       setEnquiryRetry((value) => value + 1);

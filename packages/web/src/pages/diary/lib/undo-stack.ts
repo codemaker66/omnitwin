@@ -60,6 +60,15 @@ export function withoutHeld<T extends object>(
   return next ?? held;
 }
 
+/** What the board holds, less the one for a booking; the same map when it
+ *  holds none for it. */
+export function withoutBooking<T>(held: ReadonlyMap<string, T>, bookingId: string): ReadonlyMap<string, T> {
+  if (!held.has(bookingId)) return held;
+  const next = new Map(held);
+  next.delete(bookingId);
+  return next;
+}
+
 export function pushMove(
   stack: readonly UndoEntry[],
   entry: UndoEntry,
