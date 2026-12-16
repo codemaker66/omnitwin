@@ -447,13 +447,20 @@ export function ReviewsView({ reviewId = null, onReviewShown }: ReviewsViewProps
   };
 
   const runMove = async (entry: PendingReviewEntry, move: ReviewMove, input: { readonly note: string; readonly notifyTeam: boolean }): Promise<void> => {
+    // The version on screen: the API refuses the decision if a newer one was
+    // submitted. A decision waits while that version is read or could not be
+    // read (the panel holds its buttons), so it never goes without one and
+    // lands on a version nobody saw; a layout with no submitted version on
+    // record is decided as before, naming none.
+    const shown = snapshot.id === entry.id ? snapshot.state : null;
+    const versioned = move === "approved" || move === "changes_requested" || move === "rejected";
+    if (versioned && (shown === null || shown.status === "loading" || shown.status === "error")) return;
+    const judged = shown !== null && shown.status === "ready" ? shown.snapshot.id : undefined;
     setSaving({ id: entry.id, move });
     setFailure(null);
     setMovedNotice(null);
     setAnnouncement(null);
     const hasPlanner = entry.userId !== null;
-    // The version on screen: the API refuses the decision if a newer one was submitted.
-    const judged = snapshot.id === entry.id && snapshot.state.status === "ready" ? snapshot.state.snapshot.id : undefined;
     try {
       let next: ConfigurationReviewStatus;
       let outcome: string;

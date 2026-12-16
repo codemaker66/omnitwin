@@ -812,3 +812,97 @@ describe("decisions say who hears, and what happened", () => {
     expect(screen.queryByTestId("review-context-error")).toBeNull();
   });
 });
+
+describe("a decision waits for the version it is made on", () => {
+  beforeEach(() => {
+    mocks.listPendingReviews.mockResolvedValue([pendingReview({ reviewStatus: "under_review" })]);
+    mocks.getAvailableTransitions.mockResolvedValue(IN_REVIEW);
+    mocks.rejectLayout.mockResolvedValue("rejected");
+  });
+
+  function decision(name: string): HTMLButtonElement {
+    return screen.getByRole("button", { name }) as HTMLButtonElement;
+  }
+
+  it("holds Approve, Ask for changes and Reject while the submitted version is read, then names it", async () => {
+    const read = deferred<SnapshotEnvelope>();
+    mocks.getLatestSnapshot.mockReturnValue(read.promise);
+    render(<ReviewsView />);
+    await openReview();
+    await screen.findByRole("button", { name: "Approve…" });
+    for (const name of ["Approve…", "Ask for changes…", "Reject…"]) expect(decision(name).disabled, name).toBe(true);
+    // Withdrawing names no version, and stays open.
+    expect(decision("Withdraw…").disabled).toBe(false);
+    expect(screen.getAllByText("Reading the submitted plan…")).toHaveLength(2);
+    fireEvent.click(decision("Approve…"));
+    expect(screen.queryByTestId("review-confirm-approved")).toBeNull();
+
+    await act(async () => { read.resolve(snapshotEnvelope()); await read.promise; });
+    await waitFor(() => { expect(decision("Approve…").disabled).toBe(false); });
+    fireEvent.click(decision("Approve…"));
+    fireEvent.click(screen.getByRole("button", { name: "Approve and email" }));
+    await waitFor(() => { expect(mocks.approveLayout).toHaveBeenCalledWith(CONFIG_ID, undefined, undefined, SNAPSHOT_ID); });
+  });
+
+  it("holds them when the version could not be read, offers the retry beside them, and decides once it is read", async () => {
+    mocks.getLatestSnapshot.mockRejectedValueOnce(new Error("snapshot store offline")).mockResolvedValue(snapshotEnvelope());
+    render(<ReviewsView />);
+    await openReview();
+    const hold = await screen.findByTestId("review-plan-hold");
+    expect(hold.textContent).toContain("The submitted plan could not be read.");
+    for (const name of ["Approve…", "Ask for changes…", "Reject…"]) expect(decision(name).disabled, name).toBe(true);
+    expect(mocks.rejectLayout).not.toHaveBeenCalled();
+
+    fireEvent.click(within(hold).getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText(/^Version 2/u)).toBeDefined();
+    await waitFor(() => { expect(decision("Reject…").disabled).toBe(false); });
+    fireEvent.click(decision("Reject…"));
+    const confirm = screen.getByTestId("review-confirm-rejected");
+    fireEvent.change(within(confirm).getByLabelText("Why it cannot be approved"), { target: { value: "Not for this room." } });
+    fireEvent.click(within(confirm).getByRole("button", { name: "Reject" }));
+    await waitFor(() => { expect(mocks.rejectLayout).toHaveBeenCalledWith(CONFIG_ID, "Not for this room.", SNAPSHOT_ID); });
+  });
+
+  it("holds them again when a newer version arrives while a decision is made and cannot be read, and names it once read", async () => {
+    const newer: SnapshotEnvelope = { ...snapshotEnvelope(), id: "00000000-0000-4000-8000-000000007006", version: 3 };
+    mocks.getLatestSnapshot.mockResolvedValueOnce(snapshotEnvelope())
+      .mockRejectedValueOnce(new Error("snapshot store offline"))
+      .mockResolvedValue(newer);
+    mocks.rejectLayout.mockRejectedValueOnce(new ApiError(409, "A newer version was submitted", "SNAPSHOT_CONFLICT")).mockResolvedValue("rejected");
+    render(<ReviewsView />);
+    await openReview();
+    expect(await screen.findByText(/^Version 2/u)).toBeDefined();
+    fireEvent.click(await screen.findByRole("button", { name: "Reject…" }));
+    const confirm = screen.getByTestId("review-confirm-rejected");
+    fireEvent.change(within(confirm).getByLabelText("Why it cannot be approved"), { target: { value: "Not for this room." } });
+    fireEvent.click(within(confirm).getByRole("button", { name: "Reject" }));
+    await screen.findByTestId("review-moved-on");
+
+    // The plan read again failed: no decision goes without the version shown.
+    const hold = await screen.findByTestId("review-plan-hold");
+    expect(decision("Reject…").disabled).toBe(true);
+    fireEvent.click(within(hold).getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText(/^Version 3/u)).toBeDefined();
+    await waitFor(() => { expect(decision("Reject…").disabled).toBe(false); });
+    fireEvent.click(decision("Reject…"));
+    const again = screen.getByTestId("review-confirm-rejected");
+    fireEvent.change(within(again).getByLabelText("Why it cannot be approved"), { target: { value: "Still not for this room." } });
+    fireEvent.click(within(again).getByRole("button", { name: "Reject" }));
+    await waitFor(() => { expect(mocks.rejectLayout).toHaveBeenLastCalledWith(CONFIG_ID, "Still not for this room.", newer.id); });
+    expect(mocks.rejectLayout).toHaveBeenCalledTimes(2);
+  });
+
+  it("decides a layout with no submitted version on record as before, naming none", async () => {
+    mocks.getLatestSnapshot.mockRejectedValue(new ApiError(404, "No snapshot", "NOT_FOUND"));
+    render(<ReviewsView />);
+    await openReview();
+    expect(await screen.findByText("No submitted plan is on record for this layout.")).toBeDefined();
+    await waitFor(() => { expect(decision("Reject…").disabled).toBe(false); });
+    expect(screen.queryByTestId("review-plan-hold")).toBeNull();
+    fireEvent.click(decision("Reject…"));
+    const confirm = screen.getByTestId("review-confirm-rejected");
+    fireEvent.change(within(confirm).getByLabelText("Why it cannot be approved"), { target: { value: "Not for this room." } });
+    fireEvent.click(within(confirm).getByRole("button", { name: "Reject" }));
+    await waitFor(() => { expect(mocks.rejectLayout).toHaveBeenCalledWith(CONFIG_ID, "Not for this room.", undefined); });
+  });
+});
