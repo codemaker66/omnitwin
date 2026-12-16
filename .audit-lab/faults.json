@@ -1,111 +1,111 @@
 {
-  "reuse-ignores-the-room": {
-    "what": "an unedited layout's earlier evidence is reused whatever room it states",
+  "markup-read-unguarded": {
+    "what": "the drawn-notes saver reads the browser storage without a guard",
     "edits": [
       {
-        "file": "packages/api/src/services/saved-layout-evidence.ts",
-        "from": "const roomUnchanged = sameCanonicalJson(evidence.venueRuntime, room);",
-        "to": "const roomUnchanged = true;"
+        "file": "packages/web/src/components/MarkupPersistence.tsx",
+        "from": "  try {\n    return window.localStorage.getItem(key);\n  } catch {\n    return undefined;\n  }",
+        "to": "  return window.localStorage.getItem(key);"
       }
     ]
   },
-  "reuse-compares-only-the-outline": {
-    "what": "the reuse compares the room's outline but not its runtime package, size or name",
+  "markup-write-unguarded": {
+    "what": "the drawn-notes saver writes the browser storage without a guard",
     "edits": [
       {
-        "file": "packages/api/src/services/saved-layout-evidence.ts",
-        "from": "const roomUnchanged = sameCanonicalJson(evidence.venueRuntime, room);",
-        "to": "const roomUnchanged = evidence.venueRuntime.floorPlanOutlineDigest === room.floorPlanOutlineDigest;"
+        "file": "packages/web/src/components/MarkupPersistence.tsx",
+        "from": "  try {\n    window.localStorage.setItem(key, value);\n  } catch {\n    // Refused or full: the drawing stays on this page only.\n  }",
+        "to": "  window.localStorage.setItem(key, value);"
       }
     ]
   },
-  "reuse-ignores-the-planning-policy": {
-    "what": "evidence made under another planning policy is reused",
+  "unreadable-drawing-written-over": {
+    "what": "a drawing that could not be read is written over",
     "edits": [
       {
-        "file": "packages/api/src/services/saved-layout-evidence.ts",
-        "from": "const policyUnchanged = sameCanonicalJson(evidence.policyBundle, planningPolicyBundle());",
-        "to": "const policyUnchanged = true;"
+        "file": "packages/web/src/components/MarkupPersistence.tsx",
+        "from": "loadedKeyRef.current = stored === undefined ? null : key;",
+        "to": "loadedKeyRef.current = key;"
       }
     ]
   },
-  "reuse-ignores-the-tolerances": {
-    "what": "evidence made under other planning tolerances is reused",
+  "exit-pov-not-followed": {
+    "what": "the camera rig does not follow a viewpoint ended in the store",
     "edits": [
       {
-        "file": "packages/api/src/services/saved-layout-evidence.ts",
-        "from": "const tolerancesUnchanged = sameCanonicalJson(evidence.tolerancePolicy, planningTolerancePolicy());",
-        "to": "const tolerancesUnchanged = true;"
+        "file": "packages/web/src/components/CameraRig.tsx",
+        "from": "    followEndedViewpoint();\n  }), [followEndedViewpoint, leaveHumanPovMode]);",
+        "to": "  }), [followEndedViewpoint, leaveHumanPovMode]);"
       }
     ]
   },
-  "reuse-ignores-the-validator": {
-    "what": "a run another validator made is reused",
+  "leaving-keeps-the-flight-running": {
+    "what": "leaving a viewpoint leaves a flight into it running",
     "edits": [
       {
-        "file": "packages/api/src/services/saved-layout-evidence.ts",
-        "from": "const validatorUnchanged = run.data.validatorDigest === LAYOUT_VALIDATOR_DIGEST;",
-        "to": "const validatorUnchanged = true;"
+        "file": "packages/web/src/components/CameraRig.tsx",
+        "from": "    useBookmarkStore.setState({ pendingNavigationId: null, transition: null });\n    leaveHumanPovMode(true);\n  }, [leaveHumanPovMode]);",
+        "to": "    leaveHumanPovMode(true);\n  }, [leaveHumanPovMode]);"
       }
     ]
   },
-  "reuse-ignores-the-validator-context": {
-    "what": "a run made under another validator context is reused",
+  "suspended-rig-never-follows": {
+    "what": "a viewpoint ended while a preview held the camera is never followed",
     "edits": [
       {
-        "file": "packages/api/src/services/saved-layout-evidence.ts",
-        "from": "const contextUnchanged = run.data.contextDigest === layoutValidatorContextDigest(planningValidatorContext());",
-        "to": "const contextUnchanged = true;"
+        "file": "packages/web/src/components/CameraRig.tsx",
+        "from": "    if (!suspended) followEndedViewpoint();",
+        "to": "    if (!suspended) return;"
       }
     ]
   },
-  "reuse-ignores-the-instructions": {
-    "what": "evidence stating instructions since reworded is reused",
+  "present-from-a-viewpoint-hands-over-the-orbit": {
+    "what": "Present started from a viewpoint turns the orbit on while it plays",
     "edits": [
       {
-        "file": "packages/api/src/services/saved-layout-evidence.ts",
-        "from": "const instructionsUnchanged = evidence.eventMetadata.specialInstructions === statedInstructions(configuration);",
-        "to": "const instructionsUnchanged = true;"
+        "file": "packages/web/src/components/CameraRig.tsx",
+        "from": "      leaveHumanPovMode(false);\n      if (controlsRef.current !== null) controlsRef.current.enabled = false;\n      return;",
+        "to": "      leaveHumanPovMode(false);\n      return;"
       }
     ]
   },
-  "reuse-ignores-the-maker": {
-    "what": "evidence naming a maker the layout no longer has is reused",
+  "name-written-to-the-old-id": {
+    "what": "the name form looks the piece up only by the id it was opened with",
     "edits": [
       {
-        "file": "packages/api/src/services/saved-layout-evidence.ts",
-        "from": "const authorUnchanged = evidence.createdBy === configuration.userId;",
-        "to": "const authorUnchanged = true;"
+        "file": "packages/web/src/components/CameraReferenceComposer.tsx",
+        "from": "? heldId : currentPieceId(heldId);",
+        "to": "? heldId : heldId;"
       }
     ]
   },
-  "room-read-without-its-schema": {
-    "what": "the room is compared as read, untrimmed and with a size that may not be a number",
+  "gone-piece-closes-the-form": {
+    "what": "the name form closes when its piece has gone",
     "edits": [
       {
-        "file": "packages/api/src/services/saved-layout-evidence.ts",
-        "from": "return LayoutSnapshotVenueRuntimeReferenceSchema.parse(await loadRoomSource(tx, configuration));",
-        "to": "return await loadRoomSource(tx, configuration);"
+        "file": "packages/web/src/components/CameraReferenceComposer.tsx",
+        "from": "      if (pieceId === null) return;",
+        "to": "      if (pieceId === null) { closeDraft(); return; }"
       }
     ]
   },
-  "room-read-only-when-rebuilding": {
-    "what": "the room is read only when evidence is built anew, so a room that is gone is never noticed on reuse",
+  "new-glide-from-a-viewpoint-cancelled": {
+    "what": "a plain view chosen while looking through a viewpoint is cancelled and the camera put back",
     "edits": [
       {
-        "file": "packages/api/src/services/saved-layout-evidence.ts",
-        "from": "  const room = await currentRoom(tx, input.configuration);\n  if (sameRevision !== null && evidenceStatesToday(sameRevision.payload, input.proof, room, input.configuration)) return sameRevision;",
-        "to": "  if (sameRevision !== null) return sameRevision;\n  const room = await currentRoom(tx, input.configuration);"
+        "file": "packages/web/src/components/CameraRig.tsx",
+        "from": "if (state.transition !== null && state.transition !== previous.transition) {",
+        "to": "if (state.transition !== null && state.transition !== previous.transition && suspendedRef.current) {"
       }
     ]
   },
-  "context-digest-ignores-the-context": {
-    "what": "the validator's context digest is the same for every context",
+  "markup-writes-the-rendered-strokes": {
+    "what": "the drawn-notes saver writes the drawing of the render, not the one the store holds",
     "edits": [
       {
-        "file": "packages/types/src/layout-validator.ts",
-        "from": "    `${LAYOUT_VALIDATOR_DOMAIN_PREFIX}context\\n${stableCanonicalJson(context as CanonicalJsonValue)}`,",
-        "to": "    `${LAYOUT_VALIDATOR_DOMAIN_PREFIX}context\\n`,"
+        "file": "packages/web/src/components/MarkupPersistence.tsx",
+        "from": "keepMarkup(key, serializePlannerMarkup(useMarkupStore.getState().strokes));",
+        "to": "keepMarkup(key, serializePlannerMarkup(strokes));"
       }
     ]
   }
