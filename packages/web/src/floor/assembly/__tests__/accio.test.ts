@@ -448,6 +448,8 @@ describe("Accio, second pass", () => {
     const trestle = getCatalogueItemBySlug("trestle-6ft-white");
     if (trestle === undefined) throw new Error("trestle-6ft-white is missing from the catalogue");
     const flush = -HALL_HALF_WIDTH + trestle.depth / 2;
+    const centreArch = accioWindows().find((window) => window.id === "arch-centre")?.x;
+    if (centreArch === undefined) throw new Error("the hall's middle arch is missing");
     const placedTrestle = (id: string, x: number): PlacedItem => ({
       id, catalogueItemId: trestle.id, label: "", x, y: 0, z: flush, rotationY: 0, clothed: false, clothStyle: null, tableSetting: null, groupId: null,
     });
@@ -455,25 +457,35 @@ describe("Accio, second pass", () => {
       // Six white 6 ft trestles end to end along the window wall, a buffet's length, passing before and between windows.
       "a row of trestles end to end": Array.from({ length: 6 }, (_, index) => placedTrestle(`row-${String(index + 1)}`, 2.5 + (index - 2.5) * trestle.width)),
       "a trestle before each arch": accioWindows().filter((window) => window.arched).map((window) => placedTrestle(`arch-${window.id}`, window.x)),
+      // A buffet line passing the middle arch: a trestle centred before it, and two more end to end on either side.
+      "a buffet line passing an arch": [-2, -1, 0, 1, 2].map((offset) => placedTrestle(`line-${String(offset + 3)}`, centreArch + offset * trestle.width)),
+      // Two trestles end to end, joined before the middle arch: each half before it, so they come through it.
+      "two trestles joined before an arch": [-0.5, 0.5].map((offset, index) => placedTrestle(`pair-${String(index + 1)}`, centreArch + offset * trestle.width)),
     };
     const contacts: string[] = [];
+    const inTheAir: Record<string, string[]> = {};
     for (const [name, layout] of Object.entries(layouts)) {
       const flown = assemblyPieces(layout);
       for (const seed of [SEED, 7]) {
-        const met = collisions(seed, flown);
         // In the air the plan keeps them apart, as it flies them.
-        expect(met.filter((line) => line.includes(" through ")), `${name}, seed ${String(seed)}`).toEqual([]);
+        inTheAir[`${name}, seed ${String(seed)}`] = collisions(seed, flown).filter((line) => line.includes(" through "));
         const landed = contactWithLanded(seed, flown);
-        contacts.push(`${name}, seed ${String(seed)}: ${landed.deepest > 0 ? `${(landed.deepest * 1000).toFixed(1)} mm into ${landed.what}` : "no contact"}`);
+        const { model } = accio(seed, false, flown);
+        const letOut = flown.filter((piece) => model.flight(piece.id)?.limitedAtItsPlace === true)
+          .map((piece) => `${piece.id} through ${model.flight(piece.id)?.window.id ?? "none"}`);
+        contacts.push(`${name}, seed ${String(seed)}: ${landed.deepest > 0 ? `${(landed.deepest * 1000).toFixed(1)} mm into ${landed.what}` : "no contact"}`
+          + `; let out: ${letOut.length > 0 ? letOut.join(", ") : "none"}; ${String(model.fallbacks())} start(s) the plan found no clear moment for`);
       }
     }
     // A piece already down cannot be planned out of the way: how far a neighbour coming down meets it is reported.
     console.log(`contact with a landed neighbour by the window wall: ${contacts.join("; ")}`);
+    console.log(`met in the air: ${JSON.stringify(inTheAir)}`);
     const record = process.env["ASSEMBLY_WALL_DEPTHS"];
     if (record !== undefined) {
       mkdirSync(record, { recursive: true });
-      writeFileSync(join(record, "contact-with-landed-neighbours.json"), `${JSON.stringify(contacts, null, 2)}\n`);
+      writeFileSync(join(record, "contact-with-landed-neighbours.json"), `${JSON.stringify({ contacts, inTheAir }, null, 2)}\n`);
     }
+    for (const [which, met] of Object.entries(inTheAir)) expect(met, which).toEqual([]);
   });
 
   it("settles every piece exactly at its saved transform within the 8 s clip", () => {

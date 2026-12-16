@@ -329,6 +329,8 @@ export interface AccioOptions {
 export interface AccioModel extends DirectionModel {
   /** A piece's flight once the plan has chosen its window (null before). */
   flight(id: string): AccioFlight | null;
+  /** How many starts the last plan found no moment clear of the pieces in the air for. */
+  fallbacks(): number;
 }
 
 export function accioModel(options: AccioOptions = {}): AccioModel {
@@ -346,6 +348,7 @@ export function accioModel(options: AccioOptions = {}): AccioModel {
    * lets a piece out of the limit (step, below).
    */
   let planning = false;
+  const record: AccioPlanRecord = { fallbacks: 0 };
 
   const flightFor = (piece: AssemblyPiece, seed: number): AccioFlight => {
     const window = sources.get(piece.id) ?? nearestWindows(windows, piece.x, isRound(piece), piece.radius)[0];
@@ -413,6 +416,7 @@ export function accioModel(options: AccioOptions = {}): AccioModel {
     camera: { keys, lead: CAMERA_SPRING, follow: CAMERA_SPRING },
     light: ACCIO_SPRINGS.windowLight,
     flight: (id) => flights.get(id) ?? null,
+    fallbacks: () => record.fallbacks,
     plan(base, pieces) {
       for (const piece of pieces) if (piece.role === "table") tablePlaces.set(piece.id, { x: piece.x, z: piece.z });
       planning = true;
@@ -427,7 +431,8 @@ export function accioModel(options: AccioOptions = {}): AccioModel {
             planning = true;
           }
         };
-        return planAccio(base, pieces, windows, sources, model, asTheShowFliesIt);
+        record.fallbacks = 0;
+        return planAccio(base, pieces, windows, sources, model, asTheShowFliesIt, record);
       } finally {
         planning = false;
       }
@@ -586,115 +591,11 @@ const AIR_GAP = 0.03;
 /** A start is put back in these steps, at most this far, until its flight is clear of the pieces already flying. */
 const CLEAR_STEP = 0.02;
 const CLEAR_LIMIT = 1.5;
-
-interface FlightPath {
-  /** Per sample: its middle (x, y, z), then how far it reaches across and up from its middle, swept to its neighbours. */
-  readonly samples: Float64Array;
-  readonly count: number;
-  /** Seconds from its start until it lands. */
-  readonly landing: number;
-  /** The space the whole flight sweeps, reach included: min x, y, z, then max x, y, z. */
-  readonly bounds: readonly [number, number, number, number, number, number];
-}
-
-/** Flies a piece alone on its own springs: where it is while in the air, and when it lands. */
-function flyAlone(piece: AssemblyPiece, model: DirectionModel, graph: ChoreographyGraph): FlightPath {
-  const motion: PieceMotion = createMotion(piece, 0);
-  model.init(motion, graph);
-  motion.started = true;
-  const pose = emptyPose();
-  const values: number[] = [];
-  const bounds: [number, number, number, number, number, number] = [
-    Number.POSITIVE_INFINITY, Number.POSITIVE_INFINITY, Number.POSITIVE_INFINITY,
-    Number.NEGATIVE_INFINITY, Number.NEGATIVE_INFINITY, Number.NEGATIVE_INFINITY,
-  ];
-  let ticks = 0;
-  while (ticks < 20 * 240) {
-    ticks += 1;
-    motion.elapsed += ASSEMBLY_TICK;
-    model.step(motion, ASSEMBLY_TICK);
-    if (motion.landed) break;
-    if (ticks % SAMPLE_TICKS !== 0) continue;
-    model.pose(motion, pose);
-    // A tipped piece reaches further up and less across.
-    const tilt = Math.min(Math.hypot(pose.tiltX, pose.tiltZ), Math.PI / 2);
-    const across = piece.radius * pose.grow;
-    const up = (piece.height / 2) * pose.grow;
-    const reach = across * Math.cos(tilt) + up * Math.sin(tilt);
-    const rise = up * Math.cos(tilt) + across * Math.sin(tilt);
-    const middle = pose.y + pose.pivot;
-    values.push(pose.x, middle, pose.z, reach, rise);
-  }
-  // Each sample stands for the time to its neighbours: it is swept by half the way to each.
-  const count = values.length / 5;
-  const samples = Float64Array.from(values);
-  for (let index = 0; index < count; index++) {
-    let sweep = 0;
-    for (const next of [index - 1, index + 1]) {
-      if (next < 0 || next >= count) continue;
-      const a = index * 5;
-      const b = next * 5;
-      sweep = Math.max(sweep, Math.hypot((values[a] ?? 0) - (values[b] ?? 0), (values[a + 1] ?? 0) - (values[b + 1] ?? 0), (values[a + 2] ?? 0) - (values[b + 2] ?? 0)) / 2);
-    }
-    const at = index * 5;
-    samples[at + 3] = (values[at + 3] ?? 0) + sweep;
-    samples[at + 4] = (values[at + 4] ?? 0) + sweep;
-    bounds[0] = Math.min(bounds[0], (samples[at] ?? 0) - (samples[at + 3] ?? 0));
-    bounds[1] = Math.min(bounds[1], (samples[at + 1] ?? 0) - (samples[at + 4] ?? 0));
-    bounds[2] = Math.min(bounds[2], (samples[at + 2] ?? 0) - (samples[at + 3] ?? 0));
-    bounds[3] = Math.max(bounds[3], (samples[at] ?? 0) + (samples[at + 3] ?? 0));
-    bounds[4] = Math.max(bounds[4], (samples[at + 1] ?? 0) + (samples[at + 4] ?? 0));
-    bounds[5] = Math.max(bounds[5], (samples[at + 2] ?? 0) + (samples[at + 3] ?? 0));
-  }
-  return { samples, count, landing: ticks * ASSEMBLY_TICK, bounds };
-}
-
-interface Scheduled {
-  readonly start: number;
-  readonly path: FlightPath;
-}
-
-/** Whether a flight started at `start` meets any piece already flying (as upright cylinders, tipped). */
-function clashes(path: FlightPath, start: number, flying: readonly Scheduled[], settling = 0): boolean {
-  const end = start + path.count * SAMPLE_SECONDS;
-  const own = path.bounds;
-  // Each piece already flying, held where it landed for `settling` seconds more while it settles there.
-  const held = Math.round(settling / SAMPLE_SECONDS);
-  for (const other of flying) {
-    const theirs = other.path.bounds;
-    if (other.start >= end || other.start + (other.path.count + held) * SAMPLE_SECONDS <= start) continue;
-    if (own[0] > theirs[3] + AIR_GAP || theirs[0] > own[3] + AIR_GAP) continue;
-    if (own[1] > theirs[4] + AIR_GAP || theirs[1] > own[4] + AIR_GAP) continue;
-    if (own[2] > theirs[5] + AIR_GAP || theirs[2] > own[5] + AIR_GAP) continue;
-    const mine = path.samples;
-    const them = other.path.samples;
-    for (let i = 0; i < path.count; i++) {
-      // Sample i is taken (i + 1) samples after its start.
-      const j = Math.round((start + (i + 1) * SAMPLE_SECONDS - other.start) / SAMPLE_SECONDS) - 1;
-      if (j < 0) continue;
-      if (j >= other.path.count + held) break;
-      const a = i * 5;
-      const b = Math.min(j, other.path.count - 1) * 5;
-      const apart = Math.hypot((mine[a] ?? 0) - (them[b] ?? 0), (mine[a + 2] ?? 0) - (them[b + 2] ?? 0));
-      if (apart >= (mine[a + 3] ?? 0) + (them[b + 3] ?? 0) + AIR_GAP) continue;
-      if (Math.abs((mine[a + 1] ?? 0) - (them[b + 1] ?? 0)) < (mine[a + 4] ?? 0) + (them[b + 4] ?? 0) + AIR_GAP) return true;
-    }
-  }
-  return false;
-}
-
-/** The first start from `earliest` at which the flight is clear of every piece already flying. */
-function clearStart(path: FlightPath, earliest: number, flying: readonly Scheduled[], settling = 0): number {
-  for (let delay = 0; delay <= CLEAR_LIMIT + 1e-9; delay += CLEAR_STEP) {
-    if (!clashes(path, earliest + delay, flying, settling)) return earliest + delay;
-  }
-  return earliest;
-}
-
 /**
  * How long a piece that has just landed may still move at its place, seconds: a round's leaf swing, stopped by
- * ACCIO_SPRINGS.leafRest, coming to rest from the furthest it swings (a little over 0.1 m) to REST.metres. A piece let
- * out of the window's limit keeps clear of a neighbour for this long after the neighbour lands.
+ * ACCIO_SPRINGS.leafRest, coming to rest from the furthest it swings (a little over 0.1 m) to REST.metres. The plan
+ * follows each flight on at its place for this long after it lands (see `flyAlone`), and wherever either piece of a
+ * pair is let out of the window's limit, keeps each clear of the other until then.
  */
 const SETTLING_SECONDS = (() => {
   const swing = { value: 0.12, velocity: 0 };
@@ -705,13 +606,185 @@ const SETTLING_SECONDS = (() => {
   }
   return ticks * ASSEMBLY_TICK;
 })();
+/** SETTLING_SECONDS in the plan's samples. */
+const SETTLING_SAMPLES = Math.round(SETTLING_SECONDS / SAMPLE_SECONDS);
+
+interface FlightPath {
+  /** Per sample: its middle (x, y, z), then how far it reaches across and up from its middle, swept to its neighbours. */
+  readonly samples: Float64Array;
+  /** Samples in the air, until it lands. */
+  readonly count: number;
+  /** Samples after those, at its place while it settles there (SETTLING_SAMPLES once it has landed). */
+  readonly settling: number;
+  /** Seconds from its start until it lands. */
+  readonly landing: number;
+  /** The space the whole flight sweeps, reach included: min x, y, z, then max x, y, z. */
+  readonly bounds: readonly [number, number, number, number, number, number];
+  /** The same, with its settling at its place. */
+  readonly heldBounds: readonly [number, number, number, number, number, number];
+}
+
+/**
+ * Flies a piece alone on its own springs: where it is while in the air, and when it lands; then on at its place, on
+ * the same beat, while it settles there.
+ */
+function flyAlone(piece: AssemblyPiece, model: DirectionModel, graph: ChoreographyGraph): FlightPath {
+  const motion: PieceMotion = createMotion(piece, 0);
+  model.init(motion, graph);
+  motion.started = true;
+  const pose = emptyPose();
+  const values: number[] = [];
+  const sample = (): void => {
+    model.pose(motion, pose);
+    // A tipped piece reaches further up and less across.
+    const tilt = Math.min(Math.hypot(pose.tiltX, pose.tiltZ), Math.PI / 2);
+    const across = piece.radius * pose.grow;
+    const up = (piece.height / 2) * pose.grow;
+    const reach = across * Math.cos(tilt) + up * Math.sin(tilt);
+    const rise = up * Math.cos(tilt) + across * Math.sin(tilt);
+    const middle = pose.y + pose.pivot;
+    values.push(pose.x, middle, pose.z, reach, rise);
+  };
+  let ticks = 0;
+  while (ticks < 20 * 240) {
+    ticks += 1;
+    motion.elapsed += ASSEMBLY_TICK;
+    model.step(motion, ASSEMBLY_TICK);
+    if (motion.landed) break;
+    if (ticks % SAMPLE_TICKS !== 0) continue;
+    sample();
+  }
+  const count = values.length / 5;
+  if (motion.landed) {
+    // Sample `count + k` is taken (count + k + 1) samples after its start, as the ones before it.
+    let at = ticks;
+    while (values.length / 5 < count + SETTLING_SAMPLES) {
+      if (at % SAMPLE_TICKS === 0) sample();
+      at += 1;
+      motion.elapsed += ASSEMBLY_TICK;
+      model.step(motion, ASSEMBLY_TICK);
+    }
+  }
+  const total = values.length / 5;
+  // Each sample stands for the time to its neighbours: it is swept by half the way to each. One in the air is swept
+  // only to those in the air, as it always was; one settling, to the last in the air too.
+  const samples = Float64Array.from(values);
+  const bounds: [number, number, number, number, number, number] = [
+    Number.POSITIVE_INFINITY, Number.POSITIVE_INFINITY, Number.POSITIVE_INFINITY,
+    Number.NEGATIVE_INFINITY, Number.NEGATIVE_INFINITY, Number.NEGATIVE_INFINITY,
+  ];
+  const heldBounds: [number, number, number, number, number, number] = [...bounds];
+  for (let index = 0; index < total; index++) {
+    const first = index < count ? 0 : count - 1;
+    const last = index < count ? count - 1 : total - 1;
+    let sweep = 0;
+    for (const next of [index - 1, index + 1]) {
+      if (next < first || next < 0 || next > last) continue;
+      const a = index * 5;
+      const b = next * 5;
+      sweep = Math.max(sweep, Math.hypot((values[a] ?? 0) - (values[b] ?? 0), (values[a + 1] ?? 0) - (values[b + 1] ?? 0), (values[a + 2] ?? 0) - (values[b + 2] ?? 0)) / 2);
+    }
+    const at = index * 5;
+    samples[at + 3] = (values[at + 3] ?? 0) + sweep;
+    samples[at + 4] = (values[at + 4] ?? 0) + sweep;
+    for (const box of index < count ? [bounds, heldBounds] : [heldBounds]) {
+      box[0] = Math.min(box[0], (samples[at] ?? 0) - (samples[at + 3] ?? 0));
+      box[1] = Math.min(box[1], (samples[at + 1] ?? 0) - (samples[at + 4] ?? 0));
+      box[2] = Math.min(box[2], (samples[at + 2] ?? 0) - (samples[at + 3] ?? 0));
+      box[3] = Math.max(box[3], (samples[at] ?? 0) + (samples[at + 3] ?? 0));
+      box[4] = Math.max(box[4], (samples[at + 1] ?? 0) + (samples[at + 4] ?? 0));
+      box[5] = Math.max(box[5], (samples[at + 2] ?? 0) + (samples[at + 3] ?? 0));
+    }
+  }
+  return { samples, count, settling: total - count, landing: ticks * ASSEMBLY_TICK, bounds, heldBounds };
+}
+
+interface Scheduled {
+  readonly start: number;
+  readonly path: FlightPath;
+  /** Let out of the window's limit: it and any piece near it are kept clear of each other while they settle too. */
+  readonly letOut: boolean;
+}
+
+/**
+ * How far a flight started at `start` overlaps any piece already flying (as upright cylinders, tipped), metres: 0
+ * when it meets none. `first`: the first overlap found, enough to know that it meets one. Where either piece of a
+ * pair is let out of the window's limit (`letOut` for this flight), each is followed on at its place while it settles
+ * there after it lands, so neither comes down beside the other while the other still moves; between two pieces never
+ * let out, the flights alone, as they always were.
+ */
+function overlap(path: FlightPath, start: number, flying: readonly Scheduled[], letOut: boolean, first: boolean): number {
+  let deepest = 0;
+  for (const other of flying) {
+    const held = letOut || other.letOut;
+    const mineCount = path.count + (held ? path.settling : 0);
+    const theirCount = other.path.count + (held ? other.path.settling : 0);
+    const end = start + mineCount * SAMPLE_SECONDS;
+    const own = held ? path.heldBounds : path.bounds;
+    const theirs = held ? other.path.heldBounds : other.path.bounds;
+    if (other.start >= end || other.start + theirCount * SAMPLE_SECONDS <= start) continue;
+    if (own[0] > theirs[3] + AIR_GAP || theirs[0] > own[3] + AIR_GAP) continue;
+    if (own[1] > theirs[4] + AIR_GAP || theirs[1] > own[4] + AIR_GAP) continue;
+    if (own[2] > theirs[5] + AIR_GAP || theirs[2] > own[5] + AIR_GAP) continue;
+    const mine = path.samples;
+    const them = other.path.samples;
+    for (let i = 0; i < mineCount; i++) {
+      // Sample i is taken (i + 1) samples after its start.
+      const j = Math.round((start + (i + 1) * SAMPLE_SECONDS - other.start) / SAMPLE_SECONDS) - 1;
+      if (j < 0) continue;
+      if (j >= theirCount) break;
+      const a = i * 5;
+      const b = j * 5;
+      const apart = Math.hypot((mine[a] ?? 0) - (them[b] ?? 0), (mine[a + 2] ?? 0) - (them[b + 2] ?? 0));
+      const across = (mine[a + 3] ?? 0) + (them[b + 3] ?? 0) + AIR_GAP - apart;
+      if (across <= 0) continue;
+      const upward = (mine[a + 4] ?? 0) + (them[b + 4] ?? 0) + AIR_GAP - Math.abs((mine[a + 1] ?? 0) - (them[b + 1] ?? 0));
+      if (upward <= 0) continue;
+      if (first) return Math.min(across, upward);
+      deepest = Math.max(deepest, Math.min(across, upward));
+    }
+  }
+  return deepest;
+}
+
+/**
+ * The first start from `earliest`, in CLEAR_STEP steps up to CLEAR_LIMIT, at which the flight meets no piece already
+ * flying, and whether one was found. When none is, a show with no piece let out of the window's limit plays it at its
+ * earliest, as it always has; where a piece let out is concerned, at the start of the least overlap found.
+ */
+function clearStart(path: FlightPath, earliest: number, flying: readonly Scheduled[], letOut = false): { readonly start: number; readonly clear: boolean } {
+  for (let delay = 0; delay <= CLEAR_LIMIT + 1e-9; delay += CLEAR_STEP) {
+    if (overlap(path, earliest + delay, flying, letOut, true) === 0) return { start: earliest + delay, clear: true };
+  }
+  if (!letOut && !flying.some((other) => other.letOut)) return { start: earliest, clear: false };
+  let start = earliest;
+  let least = Number.POSITIVE_INFINITY;
+  for (let delay = 0; delay <= CLEAR_LIMIT + 1e-9; delay += CLEAR_STEP) {
+    const depth = overlap(path, earliest + delay, flying, letOut, false);
+    if (depth < least - 1e-12) {
+      least = depth;
+      start = earliest + delay;
+    }
+  }
+  return { start, clear: false };
+}
 
 /** A piece's window and start as the plan chose them, from the earliest moment that window allowed. */
 interface Chosen {
   readonly window: AccioWindow;
   readonly earliest: number;
   readonly start: number;
+  /** Whether that start is clear of the pieces already flying (false: the search found none clear). */
+  readonly clear: boolean;
   readonly path: FlightPath;
+  /** Flown let out of the window's limit. */
+  readonly letOut: boolean;
+}
+
+/** What the last plan could not do cleanly, for the record. */
+export interface AccioPlanRecord {
+  /** Starts for which no moment clear of the pieces in the air was found within CLEAR_LIMIT. */
+  fallbacks: number;
 }
 
 interface Stream {
@@ -728,6 +801,7 @@ function planAccio(
   sources: Map<string, AccioWindow>,
   model: DirectionModel,
   asTheShowFliesIt: (piece: AssemblyPiece) => FlightPath,
+  diagnostics: AccioPlanRecord,
 ): DirectionPlan {
   const byId = new Map(pieces.map((piece) => [piece.id, piece]));
   const streams = new Map<string, Stream>(windows.map((window) => [window.id, {
@@ -764,27 +838,34 @@ function planAccio(
     for (const option of ranked) {
       if (best !== null && option.bound >= best.cost - 1e-9) break;
       const path = pathThrough(piece, option.window);
-      const start = clearStart(path, option.earliest, flying);
-      const cost = start + WINDOW_DISTANCE_COST * Math.abs(option.window.x - piece.x);
-      if (best === null || cost < best.cost - 1e-9) best = { window: option.window, earliest: option.earliest, start, cost, path };
+      const found = clearStart(path, option.earliest, flying);
+      const cost = found.start + WINDOW_DISTANCE_COST * Math.abs(option.window.x - piece.x);
+      if (best === null || cost < best.cost - 1e-9) {
+        best = { window: option.window, earliest: option.earliest, start: found.start, clear: found.clear, cost, path, letOut: false };
+      }
     }
-    if (best === null || !limitedThrough(best.window, piece)) return best;
+    if (best === null || !limitedThrough(best.window, piece)) {
+      if (best !== null && !best.clear) diagnostics.fallbacks += 1;
+      return best;
+    }
     // Chosen as the show always chose it, from its trial flights. Through this window the show lets it out of the
     // limit, at its full size by the wall: its start is found for that flight, from the same earliest moment, so the
     // pieces already flying are kept clear of it as it really flies. Its landing time does not change with its size.
     sources.set(piece.id, best.window);
     const path = asTheShowFliesIt(piece);
-    // It is kept clear, too, of a neighbour still settling where it has just landed.
-    return { window: best.window, earliest: best.earliest, start: clearStart(path, best.earliest, flying, SETTLING_SECONDS), path };
+    // It is kept clear, too, of a neighbour still settling where it has just landed, and they of it.
+    const found = clearStart(path, best.earliest, flying, true);
+    if (!found.clear) diagnostics.fallbacks += 1;
+    return { window: best.window, earliest: best.earliest, start: found.start, clear: found.clear, path, letOut: true };
   };
-  const fly = (piece: AssemblyPiece, window: AccioWindow, start: number, path: FlightPath): void => {
+  const fly = (piece: AssemblyPiece, window: AccioWindow, start: number, path: FlightPath, letOut: boolean): void => {
     sources.set(piece.id, window);
     // The model keeps the flight of the window chosen, not the last one tried.
     model.init(createMotion(piece, 0), base);
     starts.set(piece.id, start);
     emit(window, start, isRound(piece));
     landings.set(piece.id, start + path.landing);
-    flying.push({ start, path });
+    flying.push({ start, path, letOut });
   };
 
   // Rounds and other large pieces in the waves' order at a steady cadence,
@@ -816,7 +897,7 @@ function planAccio(
     if (best === null) return;
     previous = wanted;
     sent.push({ distance, start: best.start });
-    fly(piece, best.window, best.start, best.path);
+    fly(piece, best.window, best.start, best.path, best.letOut);
   });
 
   // Chairs: a table's only once it has landed, round it from the top table's
@@ -859,7 +940,7 @@ function planAccio(
           (stream?.lastRound ?? Number.NEGATIVE_INFINITY) + ACCIO_BEATS.tableClear),
       };
     }));
-    if (best !== null) fly(piece, best.window, best.start, best.path);
+    if (best !== null) fly(piece, best.window, best.start, best.path, best.letOut);
   }
 
   // The candles on each table once its last chair is down.

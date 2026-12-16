@@ -120,9 +120,13 @@ plays it also if we want to see it again." (`flag.ts`, remembered per device in
   plan's trial flights keep to it throughout, so every choice of window is
   the one it always made; a piece the chosen window leaves limited is then
   flown once more as the show flies it, and its start found for that flight
-  from the same earliest moment, clear of the pieces in the air and of any
-  neighbour still settling where it has just landed (as long as a round's
-  swing takes to stop there), so they keep clear of one another.
+  from the same earliest moment, clear of the pieces in the air. The plan
+  follows every flight on at its place for as long as a round's swing takes
+  to stop there; wherever either piece of a pair is let out, each is kept
+  clear of the other until then, so neither comes down beside the other while
+  the other still moves. Where no start within the search is clear and a
+  piece let out is concerned, the plan takes the start of the least overlap
+  it found (a show with none let out keeps its earliest, as it always did).
 
 ## Skip, cancel, reduced motion
 
@@ -220,9 +224,11 @@ on a device that asks for reduced motion), gone at rest.
     piece that stands clear of the limit, or that the limit leaves within
     `REST.scale` of its size, keeps to it all the way, as before;
   - pieces let out of the limit by the window wall (a row of 6 ft trestles end
-    to end, a trestle before each arch) never pass through one another in the
-    air (`accio.test.ts`); how far one coming down meets a neighbour already
-    down is reported;
+    to end, a trestle before each arch, a buffet line passing the middle arch,
+    two trestles joined before an arch) never pass through one another in the
+    air or while they settle (`accio.test.ts`); how far one coming down meets
+    a neighbour already down, which pieces were let out, and how many starts
+    the plan found no clear moment for are reported;
   - no piece through another, in the air or into one already down (240 Hz,
     real poses, two seeds);
   - rounds show the camera their tops;
