@@ -19,7 +19,9 @@ guarantee.
   with the revision's compare-and-swap; a save sent as the page goes travels as
   `keepalive` when its body is at most 60,000 bytes (`api/client.ts`;
   browsers refuse more than 64 KiB of pending keepalive bodies). A larger
-  layout still goes, as an ordinary request, while the page stays.
+  layout still goes, as an ordinary request, while the page stays. Each piece
+  not yet answered carries its identity (`newId`, about 47 bytes more), so a
+  layout with many new pieces passes that budget sooner.
 
 ## Leaving (QoL D-01, D-X2, D-X3)
 
