@@ -1,12 +1,11 @@
 #!/usr/bin/env bash
-# The pages in Chromium, at 1366 x 641 and on a phone (390 x 844): the live stack (.audit-lab/stack.sh), the
-# made-up data the pages need, then every page measured on the default branch's web sources and on the
-# candidate's, and the two compared (measure/compare.md, measure/pixels.md, screenshots under measure/).
+# The repository's own browser cases on this candidate, as its CI shards run them. Clean: every step exits 0.
 set -u
 . .audit-lab/lib.sh
-. .audit-lab/stack-steps.sh
-mkdir -p "$LAB_OUT/notes"
-stack_up_or_stop
-lab_note "the pages at 1366 x 641 and on the phone, before and after"
-lab_step measure-1366-and-phone - . bash .audit-lab/measure-run.sh 1366x641,phone390x844
-notes_to_table "measure-$LAB_CHAIN.txt" "the measurement printed no findings: read logs/$LAB_CHAIN-measure-1366-and-phone.log"
+export PWTEST_SHARD_WEIGHTS="117:20:37:67:31:49:97:27"
+lab_step browser-setup - . bash .audit-lab/browser-setup.sh
+told() { while IFS= read -r line; do lab_note "$line"; done < <(head -n 14 "$LAB_OUT/browser/$1/outcomes.txt" | cut -c1-330); }
+lab_step browser-shard-5 - . bash .audit-lab/browser-run.sh shard-5 --shard=5/8
+told shard-5
+lab_step browser-shard-6 - . bash .audit-lab/browser-run.sh shard-6 --shard=6/8
+told shard-6
