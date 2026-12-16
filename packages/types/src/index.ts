@@ -273,6 +273,7 @@ export {
   TaskGroupKindSchema,
   SequenceKindSchema,
   SafeOpsTextSchema,
+  PUBLIC_CLAIM_PHRASES,
   HandoffPackSchema,
   TaskGroupSchema,
   OpsTaskSchema,

@@ -27,15 +27,14 @@ import {
   EventDayIssueNotFoundError,
   EventDayTaskNotFoundError,
   EventDayTaskStatusConflictError,
-  boardForOlderPages,
   getEventDayOpsBoard,
-  issueForOlderPages,
   loadEventForOpsBoard,
   logEventDayIssue,
   updateEventDayIssue,
   updateOpsTaskStatus,
   type LoggedEventDayIssue,
 } from "../services/event-day-ops.js";
+import { boardForOlderPages, issueForOlderPages } from "../services/event-day-staff-words.js";
 import { serializeEventPlanChange } from "../services/event-plan-lifecycle.js";
 
 /** More than a floor ever has waiting. A list cut here is still not empty, so
@@ -54,10 +53,22 @@ function validationError(reply: FastifyReply, details: unknown): FastifyReply {
 }
 
 /** Whether the page asked to be served staff's own words as written
- *  (STAFF_WORDS_HEADER). A page from before them does not ask, and reads
- *  them in the public wording (issueForOlderPages). */
+ *  (STAFF_WORDS_HEADER). A page from before them does not ask, and gets the
+ *  same words with each phrase its rule refuses held together
+ *  (services/event-day-staff-words.ts). */
 function readsStaffWords(request: FastifyRequest): boolean {
   return request.headers[STAFF_WORDS_HEADER] === STAFF_WORDS_AS_WRITTEN;
+}
+
+/** An answer whose form depends on that header says so (Vary), so that no
+ *  cache, now or later, hands one page the form meant for the other. Added to
+ *  what the reply already varies by (the CORS layer's Origin), never over it. */
+function varyByStaffWords(reply: FastifyReply): void {
+  const current = reply.getHeader("vary");
+  const listed = typeof current === "string" ? current : Array.isArray(current) ? current.join(",") : "";
+  const names = listed.split(",").map((name) => name.trim()).filter((name) => name.length > 0);
+  if (!names.some((name) => name === "*" || name.toLowerCase() === STAFF_WORDS_HEADER)) names.push(STAFF_WORDS_HEADER);
+  reply.header("vary", names.join(", "));
 }
 
 /** An issue as this request's page can read it. */
@@ -133,6 +144,9 @@ export async function eventDayEventRoutes(server: FastifyInstance, opts: { db: D
   const { db } = opts;
 
   server.get("/:id/ops-board", { preHandler: [authenticate] }, async (request, reply) => {
+    // Never kept by a browser or a cache, as the board's sibling reads are not.
+    reply.header("Cache-Control", "private, no-store");
+    varyByStaffWords(reply);
     const params = EventIdParam.safeParse(request.params);
     if (!params.success) return validationError(reply, params.error.issues);
 
@@ -193,6 +207,7 @@ export async function eventDayEventRoutes(server: FastifyInstance, opts: { db: D
   });
 
   server.post("/:id/issues", { preHandler: [authenticate] }, async (request, reply) => {
+    varyByStaffWords(reply);
     const params = EventIdParam.safeParse(request.params);
     if (!params.success) return validationError(reply, params.error.issues);
 
@@ -240,6 +255,7 @@ export async function eventDayEventRoutes(server: FastifyInstance, opts: { db: D
   });
 
   server.patch("/:id/issues/:issueId", { preHandler: [authenticate] }, async (request, reply) => {
+    varyByStaffWords(reply);
     const params = IssueParam.safeParse(request.params);
     if (!params.success) return validationError(reply, params.error.issues);
 

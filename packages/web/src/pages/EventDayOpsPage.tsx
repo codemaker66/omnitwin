@@ -223,11 +223,12 @@ function isRetriableError(err: unknown): boolean {
   return err.status === 409 && err.code === "RETRY";
 }
 
-/** An API from before staff's own words refuses them in an issue's detail
- *  with the public-wording rule: a 400 naming the detail with the rule's own
- *  (custom) issue, which no other check on the detail raises. The web and the
- *  API go live some minutes apart, in either order, so the API that takes
- *  them follows. */
+/** An API that does not yet take staff's own words on the way in refuses them
+ *  in an issue's detail with the public-wording rule: a 400 naming the detail
+ *  with the rule's own (custom) issue, which no other check on the detail
+ *  raises. A page that takes them meets one while the web runs minutes ahead
+ *  of the API in a release, or after that API step is rolled back; the row
+ *  waits for the API that takes them. */
 function refusedStaffWords(err: unknown): boolean {
   if (!(err instanceof ApiError) || err.status !== 400 || err.code !== "VALIDATION_ERROR") return false;
   const issues: unknown = err.details;
@@ -462,9 +463,10 @@ function refusedAsUnknownField(err: unknown, field: string): boolean {
 /** The id a new issue is logged under, made here when it is logged, so that
  *  the same report sent again after an answer that never came (the page
  *  queues it then) is answered by the server with the issue it holds, never
- *  logged twice. One per press: a second press, its words perhaps changed
- *  meanwhile, is a report of its own. None where the browser cannot make
- *  one: the server makes it then, as before. */
+ *  logged twice. One per press, save a second press of the very words still
+ *  on their way (submitIssue): a press whose words changed meanwhile is a
+ *  report of its own, never answered with the first one's words. None where
+ *  the browser cannot make one: the server makes it then, as before. */
 function newIssueId(): string | undefined {
   return typeof crypto !== "undefined" && typeof crypto.randomUUID === "function" ? crypto.randomUUID() : undefined;
 }
@@ -639,6 +641,9 @@ export function EventDayOpsPage(): ReactElement {
   const [syncing, setSyncing] = useState(false);
   const [pendingWrites, setPendingWrites] = useState(0);
   const [pendingIssues, setPendingIssues] = useState(0);
+  // The reports on their way now, by their words: the id each went under, and
+  // how many presses of those words share it (submitIssue).
+  const issuesOut = useRef<Map<string, { readonly id: string; presses: number }>>(new Map());
   const [issueDraft, setIssueDraft] = useState<IssueDraft>(EMPTY_ISSUE_DRAFT);
   const [notice, setNotice] = useState<string | null>(null);
   // The changes last read, or null before any read has landed; since when
@@ -1163,7 +1168,15 @@ export function EventDayOpsPage(): ReactElement {
   const submitIssue = useCallback((event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (eventId === undefined) return;
-    const id = newIssueId();
+    // A press of the very words still on their way from a press before it
+    // (a double tap: the draft stays until the first is answered) is that
+    // same report, and goes under its id, so the server logs it once. Any
+    // other press is a report of its own, under an id of its own.
+    const words = JSON.stringify([issueDraft.title, issueDraft.detail, issueDraft.severity]);
+    const out = issuesOut.current.get(words);
+    const id = out?.id ?? newIssueId();
+    if (out !== undefined) out.presses += 1;
+    else if (id !== undefined) issuesOut.current.set(words, { id, presses: 1 });
     const input: CreateEventDayIssueInput = {
       ...(id === undefined ? {} : { id }),
       title: issueDraft.title,
@@ -1183,8 +1196,9 @@ export function EventDayOpsPage(): ReactElement {
         // the issue's own transaction), which is what raises their
         // notifications; say who hears, so nobody assumes more or less.
         setNotice("Issue logged. Staff and hallkeepers are notified.");
+        // Once, though a double tap answers it twice.
         setState((prev) => prev.kind === "ready"
-          ? { kind: "ready", board: { ...prev.board, issues: [issue, ...prev.board.issues] } }
+          ? { kind: "ready", board: { ...prev.board, issues: [issue, ...prev.board.issues.filter((row) => row.id !== issue.id)] } }
           : prev);
         void refreshBoard();
       })
@@ -1202,7 +1216,13 @@ export function EventDayOpsPage(): ReactElement {
         }
       })
       .catch(() => { setNotice("Issue could not be saved on this device. Please try again."); })
-      .finally(() => { setPendingIssues((count) => count - 1); });
+      .finally(() => {
+        setPendingIssues((count) => count - 1);
+        const sending = issuesOut.current.get(words);
+        if (sending === undefined || sending.id !== id) return;
+        sending.presses -= 1;
+        if (sending.presses === 0) issuesOut.current.delete(words);
+      });
   }, [eventId, issueDraft, refreshBoard, refreshPendingCount, heard]);
 
   const acknowledgeChange = useCallback((change: ChangeFeedItem) => {
@@ -1232,9 +1252,9 @@ export function EventDayOpsPage(): ReactElement {
     setIssueBusyId(issue.id);
     void updateEventDayIssue(eventId, issue.id, patch)
       .then((updated) => {
-        // A change never touches the detail. The answer gives it in the
-        // public wording any page can read (api/event-day-ops.ts), so the
-        // detail shown stays the staff's own words, as last read.
+        // A change never touches the detail. The answer gives it with each
+        // refused phrase held together for any page (api/event-day-ops.ts),
+        // so the detail shown stays the staff's own words, as last read.
         setState((prev) => prev.kind === "ready"
           ? { kind: "ready", board: { ...prev.board, issues: prev.board.issues.map((row) => row.id === updated.id ? { ...updated, detail: row.detail } : row) } }
           : prev);

@@ -4,7 +4,6 @@ import {
   EventDayChangesSinceLastHandoffSchema,
   EventDayIssueSchema,
   EventDayOpsBoardSchema,
-  EventDaySafeTextSchema,
   EventDaySetupProgressSchema,
   EventDaySupplierArrivalSchema,
   EventPhaseSchema,
@@ -15,7 +14,6 @@ import {
   TaskCompletionEventSchema,
   UpdateEventDayIssueInputSchema,
   UpdateOpsTaskStatusInputSchema,
-  safePlanningLanguage,
   type CreateEventDayIssueInput,
   type Event,
   type EventDayChangesSinceLastHandoff,
@@ -48,6 +46,7 @@ import { getOpsHandoffPackBundle } from "./ops-compiler.js";
 import { newestHandoffPack } from "./newest-handoff-pack.js";
 import { recordEventPlanChange } from "./event-plan-lifecycle.js";
 import { clipped } from "./client-answer-notice.js";
+import { staffNote, statusLine } from "./event-day-staff-words.js";
 
 /**
  * Who the event's change feed names for a tick or a logged issue (the signed-in
@@ -119,33 +118,6 @@ function toIso(value: Date): string {
 
 function toIsoOrNull(value: Date | null): string | null {
   return value === null ? null : value.toISOString();
-}
-
-function safeEventDayText(text: string, maxLength = 3600): string {
-  const cleaned = safePlanningLanguage(text).trim();
-  const fallback = cleaned.length > 0 ? cleaned : "No event-day note was captured.";
-  const bounded = fallback.length <= maxLength ? fallback : `${fallback.slice(0, maxLength - 3).trim()}...`;
-  return EventDaySafeTextSchema.parse(bounded);
-}
-
-/**
- * An issue as a page from before staff's own words can read it. Such a page
- * reads an issue's detail with the public-wording rule and refuses the whole
- * board over one detail it fails, so the API serves staff's words as written
- * only to a page that asks for them so (STAFF_WORDS_HEADER, routes); any
- * other reader is given the detail in the house's public wording, the words
- * this board's escalation notes already give it (safeEventDayText). A tablet
- * can keep yesterday's page open all day, so this holds for as long as such a
- * page may still be open. Nothing stored is changed.
- */
-export function issueForOlderPages(issue: EventDayIssue): EventDayIssue {
-  if (EventDaySafeTextSchema.safeParse(issue.detail).success) return issue;
-  return { ...issue, detail: safeEventDayText(issue.detail, 4000) };
-}
-
-/** The board as a page from before staff's own words can read it (issueForOlderPages). */
-export function boardForOlderPages(board: EventDayOpsBoard): EventDayOpsBoard {
-  return { ...board, issues: board.issues.map(issueForOlderPages) };
 }
 
 export function resolveTaskStatusTransition(
@@ -348,7 +320,8 @@ function buildEscalationNotes(
   const notes: string[] = [];
   for (const issue of issues) {
     if (issue.severity === "urgent" && issue.status !== "closed") {
-      notes.push(safeEventDayText(issue.escalationNote ?? `${issue.title}: ${issue.detail}`, 500));
+      // The staff's own words, as written (event-day-staff-words.ts).
+      notes.push(staffNote(issue.escalationNote ?? `${issue.title}: ${issue.detail}`));
     }
   }
   for (const update of updates) {
@@ -572,7 +545,7 @@ async function updateOpsTaskStatusIfStillHeld(
       eventId: joined.event.id,
       phaseId: updatedTask.phaseId,
       kind: parsed.status === "blocked" ? "escalation" : "setup",
-      message: safeEventDayText(`Task "${updatedTask.title}" moved from ${fromStatus} to ${parsed.status}.`, 500),
+      message: statusLine(`Task "${updatedTask.title}" moved from ${fromStatus} to ${parsed.status}.`),
       createdBy: actorUserId,
     });
     await recordTickCopy(tx, joined.event, updatedTask, completion.id, { fromStatus, toStatus: parsed.status }, actorUserId, changeActor);
@@ -652,7 +625,7 @@ export async function updateOpsTaskStatus(
       eventId: joined.event.id,
       phaseId: updatedTask.phaseId,
       kind: transition.toStatus === "blocked" ? "escalation" : "setup",
-      message: safeEventDayText(`Task "${updatedTask.title}" moved from ${transition.fromStatus} to ${transition.toStatus}.`, 500),
+      message: statusLine(`Task "${updatedTask.title}" moved from ${transition.fromStatus} to ${transition.toStatus}.`),
       createdBy: input.actorUserId,
     });
 
@@ -760,7 +733,7 @@ export async function logEventDayIssue(
       eventId: input.eventId,
       phaseId: created.phaseId,
       kind: parsed.severity === "urgent" ? "escalation" : "general",
-      message: safeEventDayText(`Issue logged: ${created.title}.`, 500),
+      message: statusLine(`Issue logged: ${created.title}.`),
       createdBy: input.actorUserId,
     });
 
@@ -840,7 +813,7 @@ export async function updateEventDayIssue(
       eventId: input.eventId,
       phaseId: updated.phaseId,
       kind: updated.severity === "urgent" && updated.status !== "closed" ? "escalation" : "general",
-      message: safeEventDayText(`Issue "${updated.title}" updated to ${updated.status}.`, 500),
+      message: statusLine(`Issue "${updated.title}" updated to ${updated.status}.`),
       createdBy: input.actorUserId,
     });
 
