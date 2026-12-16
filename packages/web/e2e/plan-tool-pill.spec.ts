@@ -118,8 +118,8 @@ test.describe("Stage S2 — the tool pill and the clearance ring", () => {
     await expect(page.getByTestId("planner-tool-value")).toHaveText("0°");
 
     // The tape across the staged gap. The planner draws both tables through its instanced layer, whose meshes take
-    // no raycast, so a click on a table meets its hidden pick box: the tape lands on the box's top, 2.5 cm above
-    // the 0.76 m top. A chair is in hand first: taking up the tape puts it down, and no click may set it down.
+    // no raycast, so a click on a round table meets the hidden copy of the geometry it is drawn with: the tape
+    // lands on its 0.76 m top. A chair is in hand first: taking up the tape puts it down, and no click may set it down.
     expect(await page.evaluate(() => window.__plannerTouch?.arm("banquet-chair") ?? false)).toBe(true);
     const placedBefore = await page.evaluate(() => window.__plannerTouch?.placed().length ?? -1);
     expect(placedBefore).toBe(2);
@@ -140,7 +140,7 @@ test.describe("Stage S2 — the tool pill and the clearance ring", () => {
       const canvas = runtime.gl.domElement;
       const bounds = canvas.getBoundingClientRect();
       const r = tableWidth / 2;
-      const top = 0.76 + 0.025;
+      const top = 0.76;
       const bx = 2 + tableWidth + gap;
       const screen = (x: number, y: number, z: number): { x: number; y: number } => {
         const p = camera.position.clone().set(x, y, z).project(camera);
