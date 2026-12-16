@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { eventDisplayName, resolveRotaTimeZone, type EventPhaseGraph } from "@omnitwin/types";
 import { getEventPhaseGraph } from "../api/events.js";
@@ -23,6 +23,9 @@ export interface LinkedEvent {
    *  (the day that name carries); null when it was not read or not usable, and
    *  the name then reads the house's clock. */
   readonly timeZone: string | null;
+  /** Reads the event again (after an "error"). Absent where a caller builds
+   *  a LinkedEvent of its own. */
+  readonly retry?: () => void;
 }
 
 interface StoredLinkedEvent {
@@ -65,9 +68,13 @@ export function useLinkedEvent(expectedVenueId?: string | null): LinkedEvent {
   const venueKey = expectedVenueId === null
     ? "pending"
     : expectedVenueId ?? "unconstrained";
+  // Each retry is a request of its own, so a late answer to the failed one
+  // cannot stand for it.
+  const [attempt, setAttempt] = useState(0);
+  const retry = useCallback(() => { setAttempt((value) => value + 1); }, []);
   const requestKey = requestedEventId.length === 0 || !canReadInternalEventData(auth)
     ? null
-    : JSON.stringify([authorizationKey, requestedEventId, venueKey]);
+    : JSON.stringify([authorizationKey, requestedEventId, venueKey, attempt]);
   const requestGenerationRef = useRef(0);
   const [result, setResult] = useState<StoredLinkedEvent>({
     requestKey: null,
@@ -117,11 +124,12 @@ export function useLinkedEvent(expectedVenueId?: string | null): LinkedEvent {
     return () => { cancelled = true; };
   }, [authorizationKey, expectedVenueId, requestKey, requestedEventId, venuePending]);
 
-  if (requestKey === null) return { status: "none", eventName: null, graph: null, timeZone: null };
+  if (requestKey === null) return { status: "none", eventName: null, graph: null, timeZone: null, retry };
   if (result.requestKey !== requestKey) {
-    return { status: "loading", eventName: null, graph: null, timeZone: null };
+    return { status: "loading", eventName: null, graph: null, timeZone: null, retry };
   }
   return {
+    retry,
     status: result.status,
     // The name people read: an event stored without one (made before
     // eventNameFor named every new event) is called by its occasion and the
