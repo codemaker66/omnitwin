@@ -3997,11 +3997,14 @@ describe("WhenRibbon phase markers on an event the product made", () => {
     moveBookingMock.mockResolvedValue({});
     // A provisional booking: a move of the bar would go without a question.
     renderEvening(apiDefaultPhases(EVENT), bookingAt(0, 300, "hold"));
+    // Live moved and let go from its own keys, which stop at the marker: the
+    // planner's listener has heard no key since the case began.
     await moveAndSave("live", "ArrowLeft");
     const button = how === "Set Doors at 19:30" ? setDoorsAt("19:30") : screen.getByRole("button", { name: "Leave it" });
     act(() => { button.focus(); });
+    // The click Enter gives a button: no press of a pointer counted.
     if (how === "Escape on Leave it") fireEvent.keyDown(button, { key: "Escape", code: "Escape" });
-    else fireEvent.click(button);
+    else fireEvent.click(button, { detail: 0 });
     await untilQuiet();
     expect(doorsLine()).toBeNull();
     const live = screen.getByTestId("when-ribbon-grip-live");
@@ -4010,6 +4013,20 @@ describe("WhenRibbon phase markers on an event the product made", () => {
     expect(legend()).toContain(how === "Set Doors at 19:30" ? "Live 19:30" : "Live 19:45");
     expect(bar()).toContain("18:30 – 23:30");
     expect(moveBookingMock).not.toHaveBeenCalled();
+  });
+
+  it.each(["Set Doors at 19:30", "Leave it"] as const)("answered with the pointer (%s), the focus is not taken to Live's marker nor to the bar: the arrows stay the room's", async (how) => {
+    serve(apiDefaultPhases(EVENT));
+    renderEvening(apiDefaultPhases(EVENT), bookingAt(0, 300, "hold"));
+    await moveAndSave("live", "ArrowLeft");
+    const button = how === "Set Doors at 19:30" ? setDoorsAt("19:30") : screen.getByRole("button", { name: "Leave it" });
+    act(() => { button.focus(); });
+    fireEvent.pointerDown(button);
+    fireEvent.click(button, { detail: 1 });
+    await untilQuiet();
+    expect(doorsLine()).toBeNull();
+    expect(document.activeElement).not.toBe(screen.getByTestId("when-ribbon-grip-live"));
+    expect(document.activeElement).not.toBe(screen.getByTestId("when-ribbon-ingot"));
   });
 
   it("moving only Live where the arrival is saved at Doors says only that the phases were saved", async () => {

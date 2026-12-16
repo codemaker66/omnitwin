@@ -307,6 +307,14 @@ function isDisabled(element: HTMLElement): boolean {
   return (element instanceof HTMLButtonElement || element instanceof HTMLInputElement) && element.disabled;
 }
 
+/** Whether a button's click came from the keys: a click Enter or Space gives
+ *  (or an assistive tool that presses the button) counts no presses of a
+ *  pointer, so its `detail` is 0; a press of a mouse, a finger or a pen counts
+ *  at least one. */
+function pressedFromKeys(clickCount: number): boolean {
+  return clickCount === 0;
+}
+
 /** One booking at one span in one room: what the holds, the phases' reads and
  *  the Undo offer are keyed by. */
 function bookingKeyOf(bookingId: string, span: { readonly startMs: number; readonly endMs: number }, spaceId: string): string {
@@ -1986,20 +1994,23 @@ function RibbonBody({
   // The line is about Live: answered from the keys, the keys go back to Live's
   // marker, not to the bar, where the next arrow and Enter would move the
   // booking itself. Answered with the pointer, the arrows stay the room's.
+  // Which it was, the click says itself (pressedFromKeys): the planner's
+  // record of the last input may not know, since a marker's own keys stop at
+  // the marker and never reach it.
   const focusLiveMarker = useCallback(() => {
     stripRef.current?.querySelector<HTMLElement>(".when-ribbon__grip--live")?.focus({ preventScroll: true });
   }, []);
-  const setDoorsShown = useCallback((draft: RibbonHandles) => {
+  const setDoorsShown = useCallback((draft: RibbonHandles, fromKeys: boolean) => {
     setDoorsAsked(null);
     setAnnouncement("");
-    if (lastInputWasKeys()) focusLiveMarker();
+    if (fromKeys) focusLiveMarker();
     saveHandles(draft, true);
   }, [focusLiveMarker, saveHandles]);
-  const leaveDoors = useCallback(() => {
+  const leaveDoors = useCallback((fromKeys: boolean) => {
     setDoorsAsked(null);
     setHandleDraftBoth(null);
     setAnnouncement("");
-    if (lastInputWasKeys()) focusLiveMarker();
+    if (fromKeys) focusLiveMarker();
   }, [focusLiveMarker, setHandleDraftBoth]);
   // So is a phase handle moved from the keyboard and not yet saved, and the
   // markers kept for the line that asks for Doors. A handle held by the
@@ -2352,11 +2363,11 @@ function RibbonBody({
               type="button"
               className="when-ribbon__button when-ribbon__button--primary"
               disabled={work !== null || held}
-              onClick={() => { setDoorsShown(doorsQuestion); }}
+              onClick={(event) => { setDoorsShown(doorsQuestion, pressedFromKeys(event.detail)); }}
             >
               {RIBBON_COPY.doorsSetAt(formatWallTime(doorsQuestion.doorsMs, timeZone))}
             </button>
-            <button type="button" className="when-ribbon__button" onClick={leaveDoors}>
+            <button type="button" className="when-ribbon__button" onClick={(event) => { leaveDoors(pressedFromKeys(event.detail)); }}>
               {RIBBON_COPY.doorsLeave}
             </button>
           </span>
