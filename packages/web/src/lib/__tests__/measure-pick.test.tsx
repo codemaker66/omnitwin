@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act } from "@testing-library/react";
 import {
   BufferGeometry,
@@ -25,6 +25,12 @@ import type { Point3 } from "../measurement.js";
 import { SurfaceVisibilityGroup } from "../../components/SurfaceVisibilityGroup.js";
 import { mountFrameRoot, type FrameRoot } from "../../components/__tests__/r3f-frame-root.js";
 import { useVisibilityStore } from "../../stores/visibility-store.js";
+import { usePlacementStore } from "../../stores/placement-store.js";
+import { useMeasurementStore } from "../../stores/measurement-store.js";
+import { PlacedFurniture } from "../../components/PlacedFurniture.js";
+import { MeasurementTool } from "../../components/MeasurementTool.js";
+import { getCatalogueItemBySlug } from "../catalogue.js";
+import { createPlacedItem } from "../placement.js";
 
 // ---------------------------------------------------------------------------
 // A tape ends on a surface the scene draws (lib/measure-pick): never on a
@@ -216,5 +222,85 @@ describe("a surface drawn by an opaque stand-in (SurfaceVisibilityGroup)", () =>
     mounted.frame();
     const target = new Vector3(0.7, 0, -0.4);
     expect(off(pick(mounted.scene, rayTo(target, 70, 30, 10)), target)).toBeLessThan(0.001);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// The real scene: PlacedFurniture with its InstancedFurnitureLayer, and the
+// real MeasurementTool listening to the root's canvas. The layer draws every
+// catalogue piece and its meshes take no raycast, so a click on a table meets
+// only the table's hidden pick box: the tape lands on its top, a little above
+// the table's own (the box is 2.5 cm larger each side and above).
+// ---------------------------------------------------------------------------
+describe("Measure on a table in the real planner scene", () => {
+  const table = getCatalogueItemBySlug("round-table-6ft");
+  if (table === undefined) throw new Error("Missing the 6ft round table");
+  const tableId = table.id;
+  let root: FrameRoot | null = null;
+  let canvas: HTMLCanvasElement | null = null;
+
+  afterEach(() => {
+    root?.unmount();
+    root = null;
+    canvas?.remove();
+    canvas = null;
+    act(() => {
+      usePlacementStore.setState({ placedItems: [] });
+      useMeasurementStore.setState({ active: false, measurements: [], pendingPoint: null });
+    });
+    vi.restoreAllMocks();
+  });
+
+  /** Mounts the planner's furniture, the tape and a floor; aims the root's camera at `target` and clicks there. */
+  function clickThroughTheScene(target: Vector3, hide?: (scene: Object3D) => void): Point3 | null {
+    const placed = createPlacedItem(tableId, 1, -0.5);
+    act(() => {
+      usePlacementStore.setState({ placedItems: [placed] });
+      useMeasurementStore.setState({ active: true, measurements: [], pendingPoint: null });
+    });
+    const mounted = mountFrameRoot(
+      <>
+        <mesh name="floor" rotation={[-Math.PI / 2, 0, 0]}>
+          <planeGeometry args={[40, 40]} />
+          <meshBasicMaterial side={DoubleSide} />
+        </mesh>
+        <PlacedFurniture />
+        <MeasurementTool />
+      </>,
+    );
+    root = mounted;
+    mounted.frame();
+    // Drawn by the instanced layer: no model of its own, only the pick box.
+    expect(mounted.scene.getObjectByName(`furniture-${placed.id}-mesh`)).toBeUndefined();
+    expect(mounted.scene.getObjectByName(`furniture-${placed.id}`)?.getObjectByName("item-pick-proxy")).toBeDefined();
+    hide?.(mounted.scene);
+    const state = mounted.store.getState();
+    canvas = state.gl.domElement;
+    document.body.appendChild(canvas);
+    vi.spyOn(canvas, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 100, 100));
+    const camera = state.camera;
+    camera.position.set(target.x - 2.2, target.y + 2.8, target.z + 2.6);
+    camera.lookAt(target);
+    camera.updateMatrixWorld(true);
+    mounted.scene.updateMatrixWorld(true);
+    const click = canvas;
+    act(() => { click.dispatchEvent(new MouseEvent("click", { clientX: 50, clientY: 50, button: 0, bubbles: true })); });
+    return useMeasurementStore.getState().pendingPoint;
+  }
+
+  it("a click on the table's top starts the tape on the top, not on the floor beyond", () => {
+    // Table at (1, -0.5), 0.76 m high: its pick box's top is at 0.785 m.
+    const top = new Vector3(1.3, 0.785, -0.3);
+    expect(off(clickThroughTheScene(top), top)).toBeLessThan(0.005);
+  });
+
+  it("a table hidden by a group above it is passed through, to the floor beyond", () => {
+    const top = new Vector3(1.3, 0.785, -0.3);
+    const point = clickThroughTheScene(top, (scene) => {
+      const furniture = scene.getObjectByName("saved-layout-furniture");
+      if (furniture === undefined) throw new Error("expected the saved layout's furniture group");
+      furniture.visible = false;
+    });
+    expect(point?.[1] ?? Infinity).toBeCloseTo(0, 6);
   });
 });

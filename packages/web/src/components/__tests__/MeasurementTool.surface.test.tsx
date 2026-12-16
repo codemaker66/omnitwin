@@ -20,6 +20,7 @@ import { TapeMeasure } from "../TapeMeasure.js";
 import { useMeasurementStore } from "../../stores/measurement-store.js";
 import { useGuidelineStore } from "../../stores/guideline-store.js";
 import { PLANNER_INTERACTION_FLOOR_NAME } from "../../lib/planner-interaction-floor.js";
+import { DRAWN_BY_STAND_IN } from "../../lib/raycast-gate.js";
 import type { Point3 } from "../../lib/measurement.js";
 
 // ---------------------------------------------------------------------------
@@ -136,7 +137,7 @@ describe("Measure puts each end on the surface under the pointer", () => {
     }
   });
 
-  it("in a captured room the hidden interaction floor is the floor, and a click plane, a pick box and a faded wall are passed through", () => {
+  it("in a captured room the hidden interaction floor is the floor, and a click plane, a faded wall and a pick box beside a drawn model are passed through", () => {
     const target = new Vector3(1.2, 0, -0.7);
     aimAt(target, 40, 30);
     scene.add(floor(PLANNER_INTERACTION_FLOOR_NAME, false));
@@ -150,7 +151,7 @@ describe("Measure puts each end on the surface under the pointer", () => {
       wall.lookAt(camera.position);
       scene.add(wall);
     }
-    // A selected piece's hidden pick box around the point.
+    // A pick box beside its piece's own drawn model (an inspected piece): the model takes the tape, not the box.
     const pickBox = new Mesh(new BoxGeometry(2, 1.5, 2), new MeshBasicMaterial());
     pickBox.name = "item-pick-proxy";
     pickBox.visible = false;
@@ -183,6 +184,45 @@ describe("Measure puts each end on the surface under the pointer", () => {
     render(<MeasurementTool />);
     clickCentre();
     expect(off(useMeasurementStore.getState().pendingPoint, top)).toBeLessThan(0.01);
+  });
+});
+
+describe("Measure on a placed piece the instanced layer draws", () => {
+  // The layer's meshes take no raycast, so a click on such a piece meets only its hidden pick box, flagged as
+  // drawn elsewhere (PlacedFurniture). The tape lands on the box's top, as a click there picks the piece; the box
+  // is a little larger than the piece (2.5 cm each side and above).
+  function instancedTable(parent: Scene | Group): Mesh {
+    const box = new Mesh(new BoxGeometry(1.88, 0.785, 1.88), new MeshBasicMaterial());
+    box.name = "item-pick-proxy";
+    box.visible = false;
+    box.userData[DRAWN_BY_STAND_IN] = true;
+    box.position.set(0, 0.3925, 0);
+    parent.add(box);
+    return box;
+  }
+
+  it("lands on the table's top, as a click there picks the table, in a captured room", () => {
+    const top = new Vector3(0.3, 0.785, 0.2);
+    aimAt(top, 45, 20);
+    scene.add(floor(PLANNER_INTERACTION_FLOOR_NAME, false));
+    instancedTable(scene);
+    render(<MeasurementTool />);
+    clickCentre();
+    expect(off(useMeasurementStore.getState().pendingPoint, top)).toBeLessThan(0.01);
+  });
+
+  it("passes through a table a group above hides, to the floor beyond", () => {
+    const top = new Vector3(0.3, 0.785, 0.2);
+    aimAt(top, 45, 20);
+    scene.add(floor("floor", true));
+    const hidden = new Group();
+    hidden.visible = false;
+    instancedTable(hidden);
+    scene.add(hidden);
+    render(<MeasurementTool />);
+    clickCentre();
+    const beyond = top.clone().add(top.clone().sub(camera.position).multiplyScalar(top.y / (camera.position.y - top.y)));
+    expect(off(useMeasurementStore.getState().pendingPoint, beyond)).toBeLessThan(0.01);
   });
 });
 

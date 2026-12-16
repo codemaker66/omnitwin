@@ -13,12 +13,15 @@ import { DRAWN_BY_STAND_IN } from "./raycast-gate.js";
 // guideline and the circulation lines are all lines, so a click on the floor
 // landed on whichever of them lay nearest the camera, often most of a metre
 // from the pointer, and the tape's length and its exit-width colour with it.
-// Three also hits meshes that are not drawn: a wall's click plane, a piece's
-// pick box, a wall faded away, a ceiling taken off.
+// Three also hits meshes that are not drawn: a wall's click plane, the pick
+// box beside a piece's own drawn model, a wall faded away, a ceiling taken off.
 //
-// A tape ends on a mesh the scene draws. Two hidden things still count: the
-// planner's interaction floor, which is the floor in a captured room, and the
-// meshes behind an opaque stand-in, which are what the stand-in draws.
+// A tape ends on a mesh the scene draws. Hidden things that still count: the
+// planner's interaction floor, which is the floor in a captured room; the
+// meshes behind an opaque stand-in, which are what the stand-in draws; and a
+// placed piece's pick box while the instanced layer draws the piece, since the
+// layer's meshes take no raycast (PlacedFurniture: the tape lands where a pick
+// would, on the box's top, a little above and around the piece itself).
 // ---------------------------------------------------------------------------
 
 /** Whether a tape may end on this object: a surface the scene draws. */

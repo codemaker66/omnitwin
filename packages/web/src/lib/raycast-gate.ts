@@ -23,10 +23,12 @@ export function raycastDescendants(): void {
 export const SELECTION_PICK_IGNORED = "selectionPickIgnored";
 
 /**
- * `userData` flag for a group hidden only because a stand-in draws the same
- * surfaces in its place (SurfaceVisibilityGroup's opaque stand-in). Its meshes
- * are still what a click meets, so the measuring tools count them as drawn
- * (lib/measure-pick.ts).
+ * `userData` flag for an object hidden only because something else draws it
+ * in its place, while it stays what a click meets: the per-mesh group behind
+ * SurfaceVisibilityGroup's opaque stand-in, and a placed piece's pick proxy
+ * while InstancedFurnitureLayer (whose meshes take no raycast) draws the
+ * piece. The measuring tools count it as drawn (lib/measure-pick.ts); a
+ * hidden group above it still hides it.
  */
 export const DRAWN_BY_STAND_IN = "drawnByStandIn";
 
