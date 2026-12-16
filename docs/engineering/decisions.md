@@ -34,6 +34,13 @@ the years 2000 and 2199.
   event's phases in the booking's room from a day before the booking until it
   ends, set-up included, except a phase inside another live booking of the
   same event (`phaseMovesWithBooking`, beside the SQL in `event-binding.ts`).
+  They go where the Diary puts them (`carriedPhaseAfter`): by the part of the
+  change both of the booking's edges share, as its suppliers' arrivals do, so
+  a change of its length moves none of them, the event's arrival (its doors
+  phase) among them; and the room's Setup that began at the booking's start,
+  whatever its length, takes a new start and keeps its end, so the set-up
+  opens with the hire (see the owner's ruling below). The assumption counts
+  only the phases put somewhere else.
   They are part of what the decision is prepared on: a phase added or moved
   since makes it stale. A room block's phases move with it even when its
   event has been called off, and, as in the Diary's conflict view, they are
@@ -78,6 +85,32 @@ A decision is checked against its schema before it is kept, and read back in
 the same transaction, so one that could not be shown is never kept. A row an
 older version kept that this one cannot read is left out of the venue's list
 and answered 409 `DECISION_UNREADABLE`, rather than failing the list.
+
+## A booking's start is the start of the hire (the owner, 5 December 2026)
+
+Among the decisions the owner took on 5 and 6 December 2026, each asked as a
+choice between stated options, `docs/sessions/2026-12-09.md` records this one:
+
+> A Diary booking's start is the start of the hire window, set-up included.
+> The hallkeeper's sheet takes "Guests in" and "Ready by" from the doors phase.
+
+As built:
+
+- **The doors phase** is the event's own timed arrival (the phase keyed
+  `arrival`, or a key-less phase named Arrival) in the booking's room. Its
+  start, when it lies inside the booking, is the sheet's Guests in, and Ready
+  by unless the planner typed a final-touches time (`hireDoors` in
+  `packages/types/src/sheet-brief.ts`, read by the sheet, its PDF, the phone
+  card, the print line and the Day Board's line). Nothing else is read as the
+  doors, not the end of a Setup phase however long it is. Without such a
+  phase the sheet reads the booking's start as Guests in, as it did before.
+- **A change of the booking's length** moves none of its phases, so it
+  leaves the doors where they are, and the room's Setup that began at the
+  booking's start opens with the new start (`carriedPhaseAfter`, above). Two
+  such changes still take the sheet back to the booking's start, because the
+  arrival is then outside the booking and is not read: a later start that
+  passes the doors, after which Guests in reads later than the arrival
+  saved, and an earlier end at or before them.
 
 ## Deciding
 
