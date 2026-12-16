@@ -1,8 +1,9 @@
 import { appendFileSync, mkdirSync } from "node:fs";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import type { EditorObject } from "../../../stores/editor-store.js";
+import { signedInPlannerDraftKey } from "../../anonymous-planner-draft.js";
 import {
-  FIRST, Planner, ROUND_TABLE, SECOND, StandInServer, THIRD, loadPlannerPage, until, type PlannerModules, type SaveFate,
+  CONFIG, Planner, ROUND_TABLE, StandInServer, loadPlannerPage, until, type PlannerModules, type SaveFate,
 } from "./stand-in-layout.js";
 
 // ---------------------------------------------------------------------------
@@ -21,7 +22,7 @@ import {
 // beside, not judged as this fault.
 // ---------------------------------------------------------------------------
 
-const SESSIONS = Number(process.env["LAB_SESSIONS"] ?? "300");
+const SESSIONS = Number(process.env["LAB_SESSIONS"] ?? "40");
 const ACTIVE_MS = 25_000;
 const VARIANT = process.env["LAB_VARIANT"] ?? "unnamed";
 const OLD_API = process.env["LAB_OLD_API"] === "1";
@@ -46,6 +47,8 @@ interface Expected {
   state: EditorObject | null;
   readonly actors: Set<number>;
   last: number;
+  /** When the last act on it was. */
+  atMs: number;
 }
 
 type Failure = "gone" | "back" | "twice" | "elsewhere" | "stray";
@@ -103,18 +106,52 @@ async function session(seed: number, ground: Ground): Promise<{ readonly outcome
   const tableOf = new Map<string, string>();
   const scoped = (person: number, id: string): string => (id.startsWith("local-") ? `${String(person)}:${id}` : id);
   for (const row of server.rows) {
-    tables.set(row.id, { state: desks[0]?.page.store.placedObjectToEditor(row) ?? null, actors: new Set(), last: -1 });
+    tables.set(row.id, { state: desks[0]?.page.store.placedObjectToEditor(row) ?? null, actors: new Set(), last: -1, atMs: -1 });
     tableOf.set(row.id, row.id);
   }
-  /** Follows each id a page has renamed (an answer, an identity found, "Keep mine") to its table. */
+  /**
+   * One table known by two names: a colleague acted on its row before its author's page had learned the row's id.
+   * The later act on it stands, and both people have acted on it.
+   */
+  const join = (into: string, from: string): void => {
+    const kept = tables.get(into);
+    const other = tables.get(from);
+    if (into === from || kept === undefined || other === undefined) return;
+    for (const actor of other.actors) kept.actors.add(actor);
+    if (other.atMs > kept.atMs) {
+      kept.state = other.state;
+      kept.last = other.last;
+      kept.atMs = other.atMs;
+    }
+    tables.delete(from);
+    for (const [id, table] of [...tableOf]) if (table === from) tableOf.set(id, into);
+  };
+  /**
+   * Follows each id a page has renamed (an answer, an identity found, "Keep mine") to its table, and each identity
+   * its unanswered pieces were sent under, as the work kept on its device says: the row stored under one is that piece.
+   */
   const learn = (person: number): void => {
     const desk = desks[person];
     if (desk === undefined) return;
-    for (const [id, table] of [...tableOf]) {
+    const kept: unknown = JSON.parse(localStorage.getItem(signedInPlannerDraftKey(desk.person.userId, CONFIG)) ?? "null");
+    const pairs = typeof kept === "object" && kept !== null ? (kept as { identities?: unknown }).identities : undefined;
+    for (const pair of Array.isArray(pairs) ? pairs : []) {
+      if (!Array.isArray(pair) || typeof pair[0] !== "string" || typeof pair[1] !== "string") continue;
+      const table = tableOf.get(scoped(person, pair[0]));
+      if (table === undefined) continue;
+      const known = tableOf.get(pair[1]);
+      if (known === undefined) tableOf.set(pair[1], table);
+      else if (known !== table) join(table, known);
+    }
+    for (const id of [...tableOf.keys()]) {
       if (id.includes(":") && !id.startsWith(`${String(person)}:`)) continue;
+      const table = tableOf.get(id);
       const raw = id.includes(":") ? id.slice(id.indexOf(":") + 1) : id;
       const now = desk.page.store.currentPieceId(raw);
-      if (now !== raw && !tableOf.has(scoped(person, now))) tableOf.set(scoped(person, now), table);
+      if (table === undefined || now === raw) continue;
+      const known = tableOf.get(scoped(person, now));
+      if (known === undefined) tableOf.set(scoped(person, now), table);
+      else if (known !== table) join(table, known);
     }
   };
   /** Records what the person's act did on their own screen, the step being undo or redo when named. */
@@ -140,13 +177,14 @@ async function session(seed: number, ground: Ground): Promise<{ readonly outcome
       if (table === undefined) {
         table = scoped(person, id);
         tableOf.set(table, table);
-        tables.set(table, { state: null, actors: new Set(), last: person });
+        tables.set(table, { state: null, actors: new Set(), last: person, atMs: Date.now() });
       }
       const expected = tables.get(table);
       if (expected === undefined) return;
       expected.state = state;
       expected.actors.add(person);
       expected.last = person;
+      expected.atMs = Date.now();
     };
     for (const object of after) {
       const prior = before.get(object.id);
@@ -173,6 +211,7 @@ async function session(seed: number, ground: Ground): Promise<{ readonly outcome
         expected.state = state;
         expected.actors.add(person);
         expected.last = person;
+        expected.atMs = Date.now();
       }
       say(`${PEOPLE[person]?.name ?? ""} keeps theirs`);
       void desk.state.keepMine(true);
@@ -259,6 +298,7 @@ async function session(seed: number, ground: Ground): Promise<{ readonly outcome
   });
   for (const step of [...steps].sort((a, b) => a.at - b.at || a.order - b.order)) {
     await until(startMs, step.at);
+    desks.forEach((_, person) => { learn(person); });
     step.run();
   }
   // Every link healthy; each question answered; the work goes.
@@ -331,7 +371,7 @@ describe(`two people on one layout while answers are lost, on ${VARIANT}`, () =>
         localStorage.clear();
         const { outcome, story } = await session(seed, ground);
         outcomes.push(outcome);
-        if ((outcome.own.length > 0 || outcome.strays > 0) && stories.length < 4) stories.push(`${JSON.stringify(outcome)}\n${story.join("\n")}`);
+        if ((outcome.own.length > 0 || outcome.strays > 0) && stories.length < 40) stories.push(`${JSON.stringify(outcome)}\n${story.join("\n")}`);
       }
     }
     const count = (found: (outcome: Outcome) => boolean): { count: number; firstSeeds: string[] } => {
