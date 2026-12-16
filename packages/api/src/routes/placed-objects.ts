@@ -13,7 +13,7 @@ import {
   lockHolds,
   requireEditableConfig,
 } from "../middleware/require-editable-config.js";
-import { identityTakenRefusal, NAMED_BOTH_WAYS, namedOneWay, ownIdentities, syncPlacedObjectBatch, underIdentity, type PlacedObjectRow } from "../lib/placed-object-batch.js";
+import { ownIdentities, syncPlacedObjectBatch, underIdentity, type PlacedObjectRow } from "../lib/placed-object-batch.js";
 import {
   HELD_PIECE_OMITTED_REFUSAL,
   NOTE_HELD_REFUSAL,
@@ -77,13 +77,10 @@ const UpdateObjectBody = z.object({
 const RemoveObjectQuery = z.object({ notesIncluded: z.enum(["true", "false"]).optional() });
 
 const BatchObjectItem = z.object({
-  // In small letters, as the database answers it: the rules below look a piece
-  // up by its id as sent (a guest plan's notes, a row named twice), while the
-  // database takes an id in any letters for the same row.
-  id: z.uuid().toLowerCase().optional(),
+  id: z.uuid().optional(),
   // For a piece without an id: the identity its planner made for it, which it
-  // is stored under (lib/placed-object-batch.ts ownIdentities). In small
-  // letters too.
+  // is stored under (lib/placed-object-batch.ts ownIdentities). In small letters,
+  // as the database answers it, so the same identity is always the same row.
   newId: z.uuid().toLowerCase().optional(),
   assetDefinitionId: z.uuid(),
   positionX: z.number(),
@@ -95,7 +92,7 @@ const BatchObjectItem = z.object({
   scale: z.number().positive().default(1),
   sortOrder: z.number().int().nonnegative().default(0),
   metadata: z.record(z.string(), z.unknown()).nullable().optional(),
-}).refine(namedOneWay, { message: NAMED_BOTH_WAYS, path: ["newId"] });
+});
 
 const BatchBody = z.object({
   expectedRevision: z.number().int().min(1),
@@ -118,8 +115,7 @@ type SignedInSaveOutcome =
   | { readonly status: "conflict"; readonly currentRevision: number }
   | { readonly status: "locked"; readonly reviewStatus: string }
   | { readonly status: "note-held" }
-  | { readonly status: "held-piece-omitted" }
-  | { readonly status: "identity-taken"; readonly identities: readonly string[] };
+  | { readonly status: "held-piece-omitted" };
 
 /**
  * The piece's details, where it stands, and whether its layout is a guest
@@ -552,8 +548,7 @@ export async function placedObjectRoutes(
       // answered for that first.
       if (settled.omitted.length > 0) return refuse({ status: "held-piece-omitted" });
       if (settled.refused.length > 0) return refuse({ status: "note-held" });
-      txResults.push(...await syncPlacedObjectBatch(tx, configId, settled.pieces,
-        (identities) => refuse({ status: "identity-taken", identities })));
+      txResults.push(...await syncPlacedObjectBatch(tx, configId, settled.pieces));
 
       await tx.insert(configurationLayoutRevisions).values({
         configurationId: configId,
@@ -591,7 +586,6 @@ export async function placedObjectRoutes(
     }
     if (saveResult.status === "note-held") return reply.status(409).send(NOTE_HELD_REFUSAL);
     if (saveResult.status === "held-piece-omitted") return reply.status(409).send(HELD_PIECE_OMITTED_REFUSAL);
-    if (saveResult.status === "identity-taken") return reply.status(409).send(identityTakenRefusal(saveResult.identities));
     if (saveResult.status === "conflict") {
       const change = await loadRevisionChange(db, configId, saveResult.currentRevision,
         { ...revisionDisclosure(request.user, result.config), log: request.log });
