@@ -58,5 +58,35 @@
         "to": ""
       }
     ]
+  },
+  "tape-says-a-gangway-is-too-narrow": {
+    "what": "a tape under 1.05 m is named a gangway too narrow",
+    "edits": [
+      {
+        "file": "packages/web/src/components/MeasurementTool.tsx",
+        "from": "  return formatDistance(distance);\n}",
+        "to": "  return distance < 1.05 ? `${formatDistance(distance)} · Gangway too narrow` : formatDistance(distance);\n}"
+      }
+    ]
+  },
+  "solver-wording-off-the-owners-list": {
+    "what": "the solver's fire exit wording is no longer left for the owner to rule on",
+    "edits": [
+      {
+        "file": "packages/web/src/__tests__/public-claim-guard.test.ts",
+        "from": "    words: \"below minimum clearance\",\n",
+        "to": "    words: \"no such words\",\n"
+      }
+    ]
+  },
+  "solver-wording-changed-under-the-list": {
+    "what": "the solver's fire exit wording changes while the guard still leaves it for the owner",
+    "edits": [
+      {
+        "file": "packages/types/src/solver/compliance.ts",
+        "from": "`below minimum clearance ${",
+        "to": "`under the planning exit setting ${"
+      }
+    ]
   }
 }
