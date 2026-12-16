@@ -1,4 +1,4 @@
-import { occasionLabel, type AcceptedDue, type DepositDue, type PricingType, type ProposalNextVersion, type ProposalVersionPayload } from "@omnitwin/types";
+import { ARCHIVED_UNSIGNED_NOTE, occasionLabel, type AcceptedDue, type DepositDue, type PricingType, type ProposalNextVersion, type ProposalVersionPayload } from "@omnitwin/types";
 import type { DeskProposal, ProposalDeskGroup, ProposalHistoryEntry } from "../../../api/proposals.js";
 import { formatMinorAsCurrency, parsePoundsToMinor } from "../../../lib/money-input.js";
 import { documentFacts } from "../../proposal/proposal-document-format.js";
@@ -635,10 +635,14 @@ function historySentence(entry: ProposalHistoryEntry): string {
 }
 
 /** Every move, newest first, with what was said about it, and when the
- *  proposal was started. */
+ *  proposal was started. An archive made with the contract unsigned says so
+ *  as its own sentence: the API's record of it, not someone's note. */
 export function historyMoments(history: readonly ProposalHistoryEntry[], startedAt: string | null): readonly HistoryMoment[] {
   const moments: HistoryMoment[] = history.map((entry) => {
     const note = entry.note === null ? "" : entry.note.trim();
+    if (entry.toStatus === "archived" && note === ARCHIVED_UNSIGNED_NOTE) {
+      return { key: `move:${entry.id}`, at: entry.createdAt, sentence: ARCHIVED_UNSIGNED_NOTE, quote: null };
+    }
     return { key: `move:${entry.id}`, at: entry.createdAt, sentence: historySentence(entry), quote: note === "" ? null : note };
   });
   if (startedAt !== null) moments.push({ key: "started", at: startedAt, sentence: "The proposal was started.", quote: null });

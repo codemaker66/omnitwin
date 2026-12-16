@@ -53,13 +53,16 @@ export interface PanelNavigation {
 }
 
 /** What the panel is doing, so only that control waits. */
-export type ProposalWork = "link" | "withdraw" | "archive" | "version" | "reply" | "layout" | null;
+export type ProposalWork = "link" | "withdraw" | "archive" | "archive-unsigned" | "version" | "reply" | "layout" | null;
 
 export interface ProposalFailure {
   readonly where: "step" | "version" | "reply" | "layout";
   readonly message: string;
   /** A step refused because a deposit or a signature is still due: what is due. */
   readonly due?: AcceptedDue;
+  /** The contract version that refusal named as unsigned: named back, it
+   *  archives without the signature when nothing else is due. */
+  readonly unsignedVersion?: string;
   /** For a version: the composer whose save failed. */
   readonly composer?: number;
   /** The proposal had moved on, so it is being read again. */
@@ -116,6 +119,8 @@ export interface ProposalPanelProps {
   /** Each resolves true once done, so the panel can put its question away. */
   readonly onMakeLink: () => Promise<boolean>;
   readonly onTransition: (to: "withdrawn" | "archived") => Promise<boolean>;
+  /** Archives without the signature, naming the version a refusal said is unsigned. */
+  readonly onArchiveUnsigned: (contractVersionId: string) => Promise<boolean>;
   /** `composer` names the composer saving, which still holds the words
    *  should the version not save. `basedOn` is the version the words started
    *  from (0 for the first), so a version saved meanwhile by someone else is
@@ -438,7 +443,7 @@ function Facts({ proposal, nowMs, check, working, failure, onLayout, headingRef 
 // The one next step, asked first where it cannot be taken back
 // ---------------------------------------------------------------------------
 
-function NextStep({ proposal, shareUrl, working, failure, onMakeLink, onTransition, templateWork, recordsRead, depositRead, contractRead }: ProposalPanelProps & {
+function NextStep({ proposal, shareUrl, working, failure, onMakeLink, onTransition, onArchiveUnsigned, templateWork, recordsRead, depositRead, contractRead }: ProposalPanelProps & {
   readonly templateWork: boolean;
   readonly depositRead: SectionDue<DepositDue> | null;
   readonly contractRead: SectionDue<"unsigned"> | null;
@@ -455,6 +460,10 @@ function NextStep({ proposal, shareUrl, working, failure, onMakeLink, onTransiti
   // The reasons a refusal gave that still stand, or null when none is left to say.
   const standingDue = failure?.where === "step" && failure.due !== undefined ? dueStillStanding(failure.due, recordsRead, depositRead, contractRead) : null;
   const standing = standingDue !== null && dueSentences(standingDue).length > 0 ? standingDue : null;
+  // Refused for the signature alone (a deposit due has no way past): the
+  // version to name in archiving without it. The control stays while it works.
+  const unsignedVersion = standing !== null && standing.deposit === null && standing.contract === "unsigned" ? failure?.unsignedVersion ?? null : null;
+  const archivingUnsigned = working === "archive-unsigned";
 
   // Once the link is made, focus goes to copying it, the booker's next step,
   // unless they have moved on meanwhile.
@@ -598,6 +607,15 @@ function NextStep({ proposal, shareUrl, working, failure, onMakeLink, onTransiti
             </div>
           )}
         </>
+      )}
+      {(unsignedVersion !== null || archivingUnsigned) && (
+        <div className="enq-actions">
+          <button type="button" className="enq-quiet" data-testid="archive-unsigned" disabled={busy} aria-busy={archivingUnsigned}
+            onClick={() => { if (unsignedVersion !== null) void onArchiveUnsigned(unsignedVersion); }}>
+            {archivingUnsigned && <ActivityIndicator size={18} />}
+            {archivingUnsigned ? "Archiving…" : "Archive without the signature"}
+          </button>
+        </div>
       )}
     </section>
   );

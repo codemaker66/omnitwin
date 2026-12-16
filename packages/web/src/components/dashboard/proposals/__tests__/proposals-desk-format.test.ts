@@ -287,6 +287,17 @@ describe("the history", () => {
     ]);
     expect(historyMoments([entry({ toStatus: "declined" })], null).map((moment) => moment.sentence)).toEqual(["Marked declined."]);
   });
+
+  it("says an archive made with the contract unsigned as its own sentence, and any other archive's note as a note", () => {
+    const moments = historyMoments([
+      entry({ id: "a", fromStatus: "accepted", toStatus: "archived", note: "Archived with the contract unsigned.", createdAt: "2026-10-01T10:00:00.000Z" }),
+      entry({ id: "b", fromStatus: "declined", toStatus: "archived", note: "Went elsewhere.", createdAt: "2026-09-30T10:00:00.000Z" }),
+    ], null);
+    expect(moments.map((moment) => [moment.sentence, moment.quote])).toEqual([
+      ["Archived with the contract unsigned.", null],
+      ["Archived.", "Went elsewhere."],
+    ]);
+  });
 });
 describe("the latest send and the link's version", () => {
   it("counts a row from its latest send, and claims no opens for the older share code", () => {

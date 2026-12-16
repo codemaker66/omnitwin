@@ -44,6 +44,7 @@ const mocks = vi.hoisted(() => ({
   getProposalDeposit: vi.fn(),
   cancelProposalDeposit: vi.fn(),
   getProposalContract: vi.fn(),
+  archiveProposalUnsigned: vi.fn(),
 }));
 
 /** Whether an AI drafting provider is configured; by default, as where none is. */
@@ -64,6 +65,7 @@ vi.mock("../../../api/proposals.js", async (importOriginal) => ({
   createQuote: mocks.createQuote,
   deleteQuote: mocks.deleteQuote,
   transitionProposal: mocks.transitionProposal,
+  archiveProposalUnsigned: mocks.archiveProposalUnsigned,
   changeProposalLayout: mocks.changeProposalLayout,
 }));
 vi.mock("../../../api/spaces.js", () => ({ listSpaces: mocks.listSpaces, getVenue: mocks.getVenue }));
@@ -5473,5 +5475,102 @@ describe("an accepted proposal is not archived while a deposit or a signature is
     // Still accepted, and Archive is there to press again.
     expect(panel.getByText("Accepted", { selector: ".enq-chip" })).toBeDefined();
     expect(panel.getByTestId("archive-button").hasAttribute("disabled")).toBe(false);
+  });
+
+  describe("archived without the signature, as a second step", () => {
+    const VERSION = "9d1c0b2a-3e4f-4a5b-8c6d-7e8f9a0b1c2d";
+    const REPLACED = "4b2e7f10-6c3d-4e8a-9f1b-2a3c4d5e6f70";
+    const UNSIGNED_RECORD = historyEntry({ id: "h-archived", fromStatus: "accepted", toStatus: "archived", note: "Archived with the contract unsigned.", createdAt: NOW });
+
+    it("offers it beside a refusal for the signature alone, archives naming the version refused, and the history says so", async () => {
+      const archivedRow = proposal({ ...ACCEPTED, status: "archived", linkOpen: true });
+      existing = [proposal(ACCEPTED)];
+      mocks.getProposalContract.mockResolvedValue(UNSIGNED);
+      mocks.transitionProposal.mockRejectedValue(refusal({ deposit: null, contract: "unsigned", contractVersionId: VERSION }));
+      mocks.archiveProposalUnsigned.mockImplementation(() => {
+        existing = [archivedRow];
+        mocks.getProposalHistory.mockResolvedValue([UNSIGNED_RECORD]);
+        return Promise.resolve(archivedRow);
+      });
+      render(<ProposalsDesk />);
+      const panel = within(await openProposal());
+      // Archive is pressed first, and refused with why, as before.
+      expect(panel.queryByTestId("archive-unsigned")).toBeNull();
+      fireEvent.click(panel.getByTestId("archive-button"));
+      expect((await panel.findByTestId("archive-due")).textContent).toBe("Not archived until the client signs the contract.");
+      const anyway = panel.getByTestId("archive-unsigned");
+      expect(anyway.textContent).toBe("Archive without the signature");
+      expect(mocks.archiveProposalUnsigned).not.toHaveBeenCalled();
+
+      fireEvent.click(anyway);
+      expect(await panel.findByText("Archived", { selector: ".enq-chip" })).toBeDefined();
+      expect(mocks.archiveProposalUnsigned).toHaveBeenCalledWith("p1", VERSION);
+      expect(mocks.transitionProposal).toHaveBeenCalledTimes(1);
+      expect(await panel.findByText("Archived with the contract unsigned.")).toBeDefined();
+      expect(panel.queryByTestId("archive-unsigned")).toBeNull();
+      expect(panel.queryByTestId("archive-due")).toBeNull();
+    });
+
+    it.each<[string, Record<string, unknown>]>([
+      ["a deposit due with the signature", { deposit: "unpaid", contract: "unsigned", contractVersionId: VERSION }],
+      ["a deposit due alone", { deposit: "unpaid", contract: null, contractVersionId: null }],
+      ["a refusal that names no version", { deposit: null, contract: "unsigned" }],
+    ])("offers no way past %s", async (_, due) => {
+      existing = [proposal(ACCEPTED)];
+      mocks.getProposalDeposit.mockResolvedValue({ availability: "test", requests: [REQUESTED] });
+      mocks.getProposalContract.mockResolvedValue(UNSIGNED);
+      mocks.transitionProposal.mockRejectedValue(refusal(due));
+      render(<ProposalsDesk />);
+      const panel = within(await openProposal());
+      expect(await panel.findByTestId("deposit-withdraw")).toBeDefined();
+      fireEvent.click(panel.getByTestId("archive-button"));
+      expect(await panel.findByTestId("archive-due")).toBeDefined();
+      expect(panel.queryByTestId("archive-unsigned")).toBeNull();
+    });
+
+    it("offers it once the deposit is withdrawn and the signature alone is left", async () => {
+      existing = [proposal(ACCEPTED)];
+      mocks.getProposalDeposit.mockResolvedValue({ availability: "test", requests: [REQUESTED] });
+      mocks.getProposalContract.mockResolvedValue(UNSIGNED);
+      mocks.transitionProposal.mockRejectedValue(refusal({ deposit: "unpaid", contract: "unsigned", contractVersionId: VERSION }));
+      mocks.cancelProposalDeposit.mockResolvedValue(WITHDRAWN);
+      render(<ProposalsDesk />);
+      const panel = within(await openProposal());
+      expect(await panel.findByTestId("deposit-withdraw")).toBeDefined();
+      fireEvent.click(panel.getByTestId("archive-button"));
+      expect(Array.from((await panel.findByTestId("archive-due")).querySelectorAll("p")).length).toBe(2);
+      expect(panel.queryByTestId("archive-unsigned")).toBeNull();
+
+      mocks.getProposalDeposit.mockResolvedValue({ availability: "test", requests: [WITHDRAWN] });
+      fireEvent.click(panel.getByTestId("deposit-withdraw"));
+      expect((await panel.findByTestId("archive-unsigned")).textContent).toBe("Archive without the signature");
+      expect(panel.getByTestId("archive-due").textContent).toBe("Not archived until the client signs the contract.");
+    });
+
+    it("waits on that control alone while it works, and a refusal in its place names the version prepared since", async () => {
+      existing = [proposal(ACCEPTED)];
+      mocks.getProposalContract.mockResolvedValue(UNSIGNED);
+      mocks.transitionProposal.mockRejectedValue(refusal({ deposit: null, contract: "unsigned", contractVersionId: VERSION }));
+      let answer: (error: unknown) => void = () => undefined;
+      mocks.archiveProposalUnsigned.mockReturnValueOnce(new Promise((_, reject) => { answer = reject; }));
+      render(<ProposalsDesk />);
+      const panel = within(await openProposal());
+      fireEvent.click(panel.getByTestId("archive-button"));
+      fireEvent.click(await panel.findByTestId("archive-unsigned"));
+
+      const working = panel.getByTestId("archive-unsigned");
+      expect(working.textContent).toBe("Archiving…");
+      expect(working.getAttribute("aria-busy")).toBe("true");
+      expect(working.hasAttribute("disabled")).toBe(true);
+      expect(panel.getByTestId("archive-button").textContent).toBe("Archive");
+      expect(panel.getByTestId("archive-button").hasAttribute("disabled")).toBe(true);
+
+      await act(async () => { answer(refusal({ deposit: null, contract: "unsigned", contractVersionId: REPLACED })); await Promise.resolve(); });
+      await waitFor(() => { expect(panel.getByTestId("archive-unsigned").textContent).toBe("Archive without the signature"); });
+      expect(panel.getByText("Accepted", { selector: ".enq-chip" })).toBeDefined();
+      mocks.archiveProposalUnsigned.mockReturnValueOnce(new Promise(() => undefined));
+      fireEvent.click(panel.getByTestId("archive-unsigned"));
+      expect(mocks.archiveProposalUnsigned).toHaveBeenLastCalledWith("p1", REPLACED);
+    });
   });
 });
