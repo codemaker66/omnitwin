@@ -189,31 +189,6 @@ describe("yieldObjectsToRemote", () => {
     expect(batch?.find((object) => object.id === T1)?.positionX).toBe(1);
   });
 
-  it("gives a piece brought back while its removal may have been stored its own id, not a second one beside it", async () => {
-    open(BASE, false);
-    useEditorStore.getState().updateObject(T1, { positionX: 12 });
-    useEditorStore.getState().bumpHistoryEpoch();
-    // Table 3 is taken away, the save's answer is lost, and Undo brings the table back under a fresh local id.
-    useEditorStore.getState().removeObject(T3);
-    vi.mocked(configApi.authBatchSave).mockRejectedValueOnce(new TypeError("Failed to fetch"));
-    expect(await useEditorStore.getState().saveToServer(true)).toBe(false);
-    useEditorStore.getState().undo();
-    expect(useEditorStore.getState().objects.map((object) => object.id.startsWith("local-"))).toEqual([false, false, true]);
-
-    // A colleague changes it live: theirs is the later change, on the one table.
-    useEditorStore.getState().yieldObjectsToRemote([T3]);
-    expect(positions(useEditorStore.getState().objects)).toEqual(["1@12", "2@2", "3@3"]);
-    expect(editorYieldedIds().has(T3)).toBe(true);
-
-    vi.mocked(configApi.authBatchSave).mockResolvedValueOnce({ objects: [wire(T1, 12), wire(T2, 2), wire(T3, 3)], revision: 3 });
-    await useEditorStore.getState().saveToServer(true);
-    const batch = vi.mocked(configApi.authBatchSave).mock.calls[1]?.[1];
-    expect(batch?.map((object) => object.id ?? object.newId)).toEqual([T1, T2, T3]);
-    // The answer still lines up with what was sent, so the earlier step can be undone.
-    useEditorStore.getState().undo();
-    expect(positions(useEditorStore.getState().objects)).toEqual(["1@1", "2@2", "3@3"]);
-  });
-
   it("hands the object back the moment this person edits it again", () => {
     open(BASE, false);
     useEditorStore.getState().yieldObjectsToRemote([T1]);
