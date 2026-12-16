@@ -493,6 +493,9 @@ export function watchPlannerPageLeave(): () => void {
   };
 }
 
+/** How many times a flush waits for a save in flight and looks again (flushAutoSave). */
+const FLUSH_LOOKS = 3;
+
 /**
  * Cancel the pending auto-save debounce timer and immediately flush any
  * dirty state to the server. Punch list #32: called by SaveSendPanel before
@@ -514,6 +517,15 @@ export function watchPlannerPageLeave(): () => void {
  * yet nothing of the document is left to send, as the next flush would find.
  * The flush answers true then, so Send goes on, on its first press, beside the
  * clear's notice, which stands (ruling R1(b) on #388; delta review S6).
+ *
+ * A save refused and sent again at once (a new piece's identity another
+ * layout holds; in the live room, a save rebased onto a newer version) leaves
+ * no save in flight for one moment, and the one sent again is in flight by the
+ * time this flush looks: its own save then answers false for that alone. So it
+ * waits for that save too and looks again, as the layout switch does
+ * (sendOutgoingWork): at most FLUSH_LOOKS times, each a wait for a save that
+ * had started. A save that fails, its own or the one it waited for, still
+ * answers false.
  */
 export async function flushAutoSave(transport?: BatchSaveTransport): Promise<boolean> {
   if (bridgeSaveTimer !== null) {
@@ -521,18 +533,21 @@ export async function flushAutoSave(transport?: BatchSaveTransport): Promise<boo
     bridgeSaveTimer = null;
   }
   const session = captureEditorSession();
-  await settleInFlightSave(session);
-  if (!isCurrentEditorSession(session)) return false;
-  const state = useEditorStore.getState();
-  if (state.isDirty && state.configId !== null) {
+  for (let look = 1; ; look += 1) {
+    await settleInFlightSave(session);
+    if (!isCurrentEditorSession(session)) return false;
+    const state = useEditorStore.getState();
+    if (!state.isDirty || state.configId === null) return true;
     const authenticated = useAuthStore.getState().isAuthenticated;
     const saved = transport === undefined
       ? await state.saveToServer(authenticated)
       : await state.saveToServer(authenticated, transport);
     if (!isCurrentEditorSession(session)) return false;
-    return saved || landedButForRefusedClears(useEditorStore.getState());
+    const after = useEditorStore.getState();
+    if (saved || landedButForRefusedClears(after)) return true;
+    // Refused only because another save was in flight: wait for it, and look again.
+    if (!after.isSaving || look >= FLUSH_LOOKS) return false;
   }
-  return true;
 }
 
 /** After a save answered false: it landed, and only clears of notes were refused, whose notice stands. */

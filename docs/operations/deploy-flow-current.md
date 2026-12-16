@@ -101,6 +101,14 @@ dashboards before a release.
 
     No note is exposed either way: staff on the signed-in routes always read
     the notes.
+  - Standing rule, from the day a planner that sends piece identities is live
+    (T-798, the planner's half of #638): never roll the API back past #638.
+    That step stores a new piece under the identity its planner made for it,
+    so a save sent again after its answer was lost places the piece once. An
+    API from before it drops the identity, and that save is stored a second
+    time on the same spot, where nobody sees it and every count is wrong.
+    Until such a planner is live no page sends an identity, and the rollback
+    is safe.
 - Manual database workflows exist for specific historical repairs; they are not
   a substitute for a general release process.
 

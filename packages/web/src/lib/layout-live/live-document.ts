@@ -296,6 +296,12 @@ export interface RebaseInput {
   readonly local: readonly EditorObject[];
   /** Objects a later remote write took from this client. */
   readonly yielded: ReadonlySet<string>;
+  /**
+   * Objects this client changed after a colleague's live change to them: its
+   * change is the later one wherever it ended, back where `base` has the
+   * object included.
+   */
+  readonly changedOverColleague?: ReadonlySet<string>;
 }
 
 export interface RebaseResult {
@@ -309,11 +315,13 @@ export interface RebaseResult {
  * Object-level rebase of this client's edits onto the server's document.
  * Field-free and id-keyed — exactly the batch's granularity:
  *   - objects this client did not touch (or yielded) come from the server;
- *   - objects it changed keep its values (its save is the later write);
+ *   - objects it changed keep its values (its save is the later write), and
+ *     so do objects it changed over a colleague's live change, wherever
+ *     they ended;
  *   - its new placements are kept; its deletions stay deleted;
  *   - objects someone else added appear; objects someone else deleted go.
  */
-export function rebaseOntoServer({ server, base, local, yielded }: RebaseInput): RebaseResult {
+export function rebaseOntoServer({ server, base, local, yielded, changedOverColleague }: RebaseInput): RebaseResult {
   const serverById = new Map(server.map((object) => [object.id, object]));
   const baseById = new Map(base.map((object) => [object.id, object]));
   const localIds = new Set(local.map((object) => object.id));
@@ -327,7 +335,8 @@ export function rebaseOntoServer({ server, base, local, yielded }: RebaseInput):
     }
     const onServer = serverById.get(object.id);
     const before = baseById.get(object.id);
-    const touched = !yielded.has(object.id) && (before === undefined || !sameObjectState(before, object));
+    const touched = !yielded.has(object.id)
+      && (before === undefined || !sameObjectState(before, object) || changedOverColleague?.has(object.id) === true);
     if (onServer === undefined) {
       if (touched && before !== undefined) lost.push(object);
       continue;
