@@ -288,14 +288,31 @@ describe("the history", () => {
     expect(historyMoments([entry({ toStatus: "declined" })], null).map((moment) => moment.sentence)).toEqual(["Marked declined."]);
   });
 
-  it("says an archive made with the contract unsigned as its own sentence, and any other archive's note as a note", () => {
+  it("says an archive made with the contract unsigned as its own sentence, with who made it, and any other archive's note as a note", () => {
+    const record = "Archived with contract version 2 unsigned.";
     const moments = historyMoments([
-      entry({ id: "a", fromStatus: "accepted", toStatus: "archived", note: "Archived with the contract unsigned.", createdAt: "2026-10-01T10:00:00.000Z" }),
-      entry({ id: "b", fromStatus: "declined", toStatus: "archived", note: "Went elsewhere.", createdAt: "2026-09-30T10:00:00.000Z" }),
+      entry({ id: "a", fromStatus: "accepted", toStatus: "archived", changedByName: "Desk colleague", note: record, createdAt: "2026-10-01T10:00:00.000Z" }),
+      entry({ id: "b", fromStatus: "accepted", toStatus: "archived", note: record, createdAt: "2026-09-30T10:00:00.000Z" }),
+      entry({ id: "c", fromStatus: "declined", toStatus: "archived", note: "Went elsewhere.", createdAt: "2026-09-29T10:00:00.000Z" }),
     ], null);
     expect(moments.map((moment) => [moment.sentence, moment.quote])).toEqual([
-      ["Archived with the contract unsigned.", null],
+      ["Desk colleague archived it with contract version 2 unsigned.", null],
+      [record, null],
       ["Archived.", "Went elsewhere."],
+    ]);
+  });
+
+  it("takes those words as the record only on a move a person made from accepted to archived", () => {
+    const record = "Archived with contract version 1 unsigned.";
+    const moments = historyMoments([
+      entry({ id: "a", fromStatus: "declined", toStatus: "archived", changedByName: "Desk colleague", note: record, createdAt: "2026-10-01T10:00:00.000Z" }),
+      entry({ id: "b", fromStatus: "accepted", toStatus: "archived", changedBy: null, note: record, createdAt: "2026-09-30T10:00:00.000Z" }),
+      entry({ id: "c", fromStatus: "accepted", toStatus: "archived", note: "Archived with the contract unsigned.", createdAt: "2026-09-29T10:00:00.000Z" }),
+    ], null);
+    expect(moments.map((moment) => [moment.sentence, moment.quote])).toEqual([
+      ["Archived.", record],
+      ["Archived.", record],
+      ["Archived.", "Archived with the contract unsigned."],
     ]);
   });
 });

@@ -1,4 +1,4 @@
-import { ARCHIVED_UNSIGNED_NOTE, occasionLabel, type AcceptedDue, type DepositDue, type PricingType, type ProposalNextVersion, type ProposalVersionPayload } from "@omnitwin/types";
+import { archivedUnsignedNote, archivedUnsignedVersionIn, occasionLabel, type AcceptedDue, type DepositDue, type PricingType, type ProposalNextVersion, type ProposalVersionPayload } from "@omnitwin/types";
 import type { DeskProposal, ProposalDeskGroup, ProposalHistoryEntry } from "../../../api/proposals.js";
 import { formatMinorAsCurrency, parsePoundsToMinor } from "../../../lib/money-input.js";
 import { documentFacts } from "../../proposal/proposal-document-format.js";
@@ -581,6 +581,11 @@ export function dueSentences(due: AcceptedDue): readonly string[] {
   return sentences;
 }
 
+/** Said when archiving without the signature was refused for a contract version prepared since it was offered. */
+export function preparedSinceWords(version: number): string {
+  return `Contract version ${String(version)} was prepared meanwhile.`;
+}
+
 /** What a section below last read is due on it, and under which read of the records. */
 export interface SectionDue<T> {
   readonly due: T | null;
@@ -634,15 +639,26 @@ function historySentence(entry: ProposalHistoryEntry): string {
   }
 }
 
+/** The history's own record of an archive made with the contract unsigned,
+ *  told with the person who made it when the API names them. Only a move a
+ *  person made from accepted to archived carries it: the same words on any
+ *  other move are someone's note. */
+function unsignedArchiveSentence(entry: ProposalHistoryEntry): string | null {
+  if (entry.fromStatus !== "accepted" || entry.toStatus !== "archived" || entry.changedBy === null || entry.note === null) return null;
+  const version = archivedUnsignedVersionIn(entry.note);
+  if (version === null) return null;
+  const who = entry.changedByName?.trim() ?? "";
+  return who === "" ? archivedUnsignedNote(version) : `${who} archived it with contract version ${String(version)} unsigned.`;
+}
+
 /** Every move, newest first, with what was said about it, and when the
  *  proposal was started. An archive made with the contract unsigned says so
- *  as its own sentence: the API's record of it, not someone's note. */
+ *  as its own sentence, with who made it: the API's record, not a note. */
 export function historyMoments(history: readonly ProposalHistoryEntry[], startedAt: string | null): readonly HistoryMoment[] {
   const moments: HistoryMoment[] = history.map((entry) => {
     const note = entry.note === null ? "" : entry.note.trim();
-    if (entry.toStatus === "archived" && note === ARCHIVED_UNSIGNED_NOTE) {
-      return { key: `move:${entry.id}`, at: entry.createdAt, sentence: ARCHIVED_UNSIGNED_NOTE, quote: null };
-    }
+    const unsigned = unsignedArchiveSentence(entry);
+    if (unsigned !== null) return { key: `move:${entry.id}`, at: entry.createdAt, sentence: unsigned, quote: null };
     return { key: `move:${entry.id}`, at: entry.createdAt, sentence: historySentence(entry), quote: note === "" ? null : note };
   });
   if (startedAt !== null) moments.push({ key: "started", at: startedAt, sentence: "The proposal was started.", quote: null });

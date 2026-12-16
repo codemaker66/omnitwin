@@ -13,7 +13,7 @@ import { commentAuthor } from "../../proposal/proposal-document-format.js";
 import { eventDateParts, eventLead, eventWeekday, venueMoment } from "../enquiries/enquiry-desk-format.js";
 import {
   EMPTY_LINE, aiWordsWatch, checkIsFor, lineHasWords, composerLayoutLine, composerStartWords, draftChanges, draftDiffers, draftFromVersion, droppedChanges, dueSentences,
-  dueStillStanding, historyMoments, layoutChoice, layoutFact, linkOpenedSentence, linkVersionWords, notCarriedWords, putAsideWords, recordsShown, savedLayoutWords,
+  dueStillStanding, historyMoments, preparedSinceWords, layoutChoice, layoutFact, linkOpenedSentence, linkVersionWords, notCarriedWords, putAsideWords, recordsShown, savedLayoutWords,
   type ComposerDraft, type KeptVersion, type LayoutChoice, type QuoteLineDraft, type SectionDue, type TakenCheck,
 } from "./proposals-desk-format.js";
 import { ProposalChip } from "./ProposalsStages.js";
@@ -63,6 +63,9 @@ export interface ProposalFailure {
   /** The contract version that refusal named as unsigned: named back, it
    *  archives without the signature when nothing else is due. */
   readonly unsignedVersion?: string;
+  /** That version's number when it was prepared since the second step was
+   *  offered: said before the step is offered again. */
+  readonly preparedSince?: number;
   /** For a version: the composer whose save failed. */
   readonly composer?: number;
   /** The proposal had moved on, so it is being read again. */
@@ -599,6 +602,9 @@ function NextStep({ proposal, shareUrl, working, failure, onMakeLink, onTransiti
       {standing !== null && (
         <>
           <div role="alert" data-testid="archive-due">
+            {unsignedVersion !== null && failure?.preparedSince !== undefined && (
+              <p className="enq-confirm__error" data-testid="contract-prepared-since">{preparedSinceWords(failure.preparedSince)}</p>
+            )}
             {dueSentences(standing).map((sentence) => <p key={sentence} className="enq-confirm__error">{sentence}</p>)}
           </div>
           {standing.deposit !== null && (

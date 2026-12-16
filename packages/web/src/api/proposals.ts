@@ -165,6 +165,8 @@ export const ProposalHistoryEntrySchema = z.object({
   fromStatus: z.string(),
   toStatus: z.string(),
   changedBy: z.string().nullable(),
+  /** The person at the venue who made the move; absent from an API before it said. */
+  changedByName: z.string().nullable().optional(),
   note: z.string().nullable(),
   createdAt: z.string(),
 });

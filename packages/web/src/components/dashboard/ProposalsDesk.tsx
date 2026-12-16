@@ -111,12 +111,14 @@ function dueIn(error: unknown): AcceptedDue | null {
   return due.success && dueSentences(due.data).length > 0 ? due.data : null;
 }
 
-/** The contract version a refusal names as unsigned, which the step to
- *  archive without the signature names back; null when it names none. */
-function unsignedIn(error: unknown): string | null {
+/** The contract version a refusal names as unsigned (its id and number),
+ *  which the step to archive without the signature names back; null when it
+ *  names none. */
+function unsignedIn(error: unknown): { readonly id: string; readonly version: number } | null {
   if (!(error instanceof ApiError) || error.code !== ACCEPTED_DUE_CODE) return null;
   const details = AcceptedDueDetailsSchema.safeParse(error.details);
-  return details.success ? details.data.contractVersionId : null;
+  if (!details.success || details.data.contractVersionId === null || details.data.contractVersion === null) return null;
+  return { id: details.data.contractVersionId, version: details.data.contractVersion };
 }
 
 function isEditable(target: EventTarget | null): boolean {
@@ -499,6 +501,8 @@ function PersonalDesk({ proposalId = null, onProposalShown, onOpenDeal, person }
 
   const openIdRef = useRef<string | null>(null);
   useEffect(() => { openIdRef.current = openId; }, [openId]);
+  /** The contract version the last press to archive without the signature named. */
+  const unsignedPressedRef = useRef<string | null>(null);
 
   /** A proposal the API has just answered with, over the one open. */
   const applyProposal = (next: Partial<DeskProposal> & { readonly id: string }): void => {
@@ -527,12 +531,16 @@ function PersonalDesk({ proposalId = null, onProposalShown, onOpenDeal, person }
         // Its plain words stand once each reason has gone with a change below.
         const due = dueIn(error);
         const unsigned = due === null ? null : unsignedIn(error);
+        // The second step refused for a version prepared since it was
+        // offered: said, with its number, before it is offered again.
+        const preparedSince = work === "archive-unsigned" && unsigned !== null && unsigned.id !== unsignedPressedRef.current ? unsigned.version : null;
         setFailure({
           where,
           message: error instanceof RefusedHere ? error.message : taken ? TAKEN_CHANGED_WORDS : moved ? MOVED_WORDS[where] : FAILURE_WORDS[where],
           ...(composer === undefined ? {} : { composer }), moved,
           ...(due === null ? {} : { due }),
-          ...(unsigned === null ? {} : { unsignedVersion: unsigned }),
+          ...(unsigned === null ? {} : { unsignedVersion: unsigned.id }),
+          ...(preparedSince === null ? {} : { preparedSince }),
         });
         if (due !== null) setReads((current) => ({ ...current, records: current.records + 1 }));
         if (moved) {
@@ -587,10 +595,13 @@ function PersonalDesk({ proposalId = null, onProposalShown, onOpenDeal, person }
   // The second step after a refusal for the signature alone: the API archives
   // it only while the version named is still the one unsigned and no money is
   // due, and records on its history that it went with the contract unsigned.
-  const onArchiveUnsigned = (contractVersionId: string): Promise<boolean> => attempt("step", "archive-unsigned", async (id) => {
-    const moved = await archiveProposalUnsigned(id, contractVersionId);
-    return madeMove(id, moved, "archived");
-  });
+  const onArchiveUnsigned = (contractVersionId: string): Promise<boolean> => {
+    unsignedPressedRef.current = contractVersionId;
+    return attempt("step", "archive-unsigned", async (id) => {
+      const moved = await archiveProposalUnsigned(id, contractVersionId);
+      return madeMove(id, moved, "archived");
+    });
+  };
 
   const saveVersion = (draft: ComposerDraft, composer: number, basedOn: number, basis: string | undefined): Promise<boolean> => attempt("version", "version", async (id) => {
     if (proposal === null) return null;
