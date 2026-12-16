@@ -698,7 +698,8 @@ export function noteChosen(state: NoteState, choice: NoteChoice): NoteState {
   return { box, versions: { ...versions, mine }, choice };
 }
 
-/** With both versions shown and none chosen, Save waits for one. */
+/** With both versions shown and none chosen, Save and every step wait for
+ *  one: a save or a step that lands closes the drawer, and the note with it. */
 export function noteSaveWaits(state: Pick<NoteState, "versions" | "choice">): boolean {
   return state.versions !== null && state.choice === null;
 }

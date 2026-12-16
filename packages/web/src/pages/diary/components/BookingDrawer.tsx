@@ -618,16 +618,20 @@ export function BookingDrawer(props: BookingDrawerProps): ReactElement {
     setErrorFocus((count) => count + 1);
   }
 
+  /** Two notes are shown and none is chosen: nothing is saved and no step is
+   *  taken until the person presses one of the three, since a save or a step
+   *  that lands closes the drawer and the note with it. Said in the group,
+   *  where focus goes. Writing in the box is not a choice. */
+  function waitsForNoteChoice(): boolean {
+    if (changedElsewhere === null || !noteSaveWaits({ versions: changedElsewhere.note, choice: noteChoice })) return false;
+    noteChoiceRef.current?.focus();
+    setNoteWaitSaid(true);
+    return true;
+  }
+
   function submit(): void {
     if (!canWriteDiary) return;
-    // Two notes are shown: the save waits until the person presses one of the
-    // three, and says so in the group, where focus goes. Writing in the box
-    // is not a choice.
-    if (changedElsewhere !== null && noteSaveWaits({ versions: changedElsewhere.note, choice: noteChoice })) {
-      noteChoiceRef.current?.focus();
-      setNoteWaitSaid(true);
-      return;
-    }
+    if (waitsForNoteChoice()) return;
     setSubmitError(null);
     if (mode.kind === "create") {
       const result = formToCreatePayload(form, venueId);
@@ -727,6 +731,7 @@ export function BookingDrawer(props: BookingDrawerProps): ReactElement {
 
   function runTransition(toState: BookingState): void {
     if (mode.kind !== "edit") return;
+    if (waitsForNoteChoice()) return;
     if (toState === "hold" && mode.booking.kind === "prospect") {
       const place = ladderPlace?.(mode.booking.spaceId, Date.parse(mode.booking.startsAt), Date.parse(mode.booking.endsAt));
       setSubmitError(null);
@@ -766,6 +771,7 @@ export function BookingDrawer(props: BookingDrawerProps): ReactElement {
 
   function extendDecision(): void {
     if (mode.kind !== "edit" || extendTo === null) return;
+    if (waitsForNoteChoice()) return;
     const day = formatInlineDay(extendTo, nowMs);
     setStepError(null);
     setBusy(true);
@@ -798,6 +804,7 @@ export function BookingDrawer(props: BookingDrawerProps): ReactElement {
 
   function confirmPromotion(): void {
     if (mode.kind !== "edit" || promotion === null) return;
+    if (waitsForNoteChoice()) return;
     const result = promotionPayload(promotion);
     if (!result.ok) {
       setPromotionErrors(result.fieldErrors);
@@ -856,6 +863,7 @@ export function BookingDrawer(props: BookingDrawerProps): ReactElement {
 
   function confirmEnding(): void {
     if (mode.kind !== "edit" || ending === null) return;
+    if (waitsForNoteChoice()) return;
     const toState = ending;
     const trimmed = endingNote.trim();
     const note = trimmed.length === 0 ? undefined : trimmed;

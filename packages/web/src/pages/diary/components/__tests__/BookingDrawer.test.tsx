@@ -1666,6 +1666,114 @@ describe("BookingDrawer — after a refusal, both forms by one rule", () => {
 });
 
 // ---------------------------------------------------------------------------
+// While both notes wait for a choice, no step lands: a step that lands closes
+// the drawer, and the person's note with it. Each one does what Save does.
+// ---------------------------------------------------------------------------
+
+describe("BookingDrawer — no step lands over the two notes", () => {
+  const NOW = Date.parse("2026-09-16T15:00:00.000Z");
+  const WAIT = "Choose which note to keep, then save.";
+  const hold = booking({ kind: "hold", state: "hold", title: "Guild dinner", rank: 1, notes: "Doors at 18:00",
+    decisionAt: "2026-09-21T11:00:00.000Z", startsAt: "2026-10-10T17:00:00.000Z", endsAt: "2026-10-10T22:00:00.000Z" });
+  const interest = booking({ kind: "prospect", state: "prospect", title: "Guild dinner", notes: "Doors at 18:00",
+    decisionAt: "2026-10-12T11:00:00.000Z", nextAction: "Call on Tuesday" });
+
+  function saved(entry: CalendarBookingEntry, overrides: Partial<Booking> = {}): Booking {
+    return {
+      id: entry.id, venueId: VENUE, spaceId: entry.spaceId, eventId: entry.eventId, kind: entry.kind, status: entry.status,
+      state: entry.state, title: entry.title, eventType: entry.eventType, startsAt: entry.startsAt, endsAt: entry.endsAt,
+      rank: entry.rank, jointFlag: entry.jointFlag, decisionAt: entry.decisionAt, ownerUserId: entry.ownerUserId,
+      nextAction: entry.nextAction, nextActionDueAt: entry.nextActionDueAt, seriesId: entry.seriesId, notes: entry.notes ?? null,
+      createdBy: null, enquiryId: null, createdAt: "2026-09-01T09:00:00.000Z", updatedAt: "2026-09-16T14:32:00.000Z",
+      ...overrides,
+    };
+  }
+  // A step that went ahead would land: what it would answer, so a drawer
+  // that lets it go fails on what it sent, not on a missing answer.
+  afterEach(() => {
+    transitionBookingMock.mockReset();
+    updateBookingMock.mockReset();
+  });
+  function renderAt(entry: CalendarBookingEntry): SavedSpy {
+    transitionBookingMock.mockResolvedValue({ booking: saved(entry, { state: "ink", kind: "ink" }), promotedToFirst: [] });
+    updateBookingMock.mockResolvedValue(saved(entry));
+    const onSaved = vi.fn<(message: string) => void>();
+    render(
+      <BookingDrawer mode={{ kind: "edit", booking: entry }} rooms={ROOMS} venueId={VENUE} role="staff" nowMs={NOW}
+        onClose={vi.fn<() => void>()} onSaved={onSaved}
+        ladderPlace={() => ({ kind: "read", rank: 2, holds: [], confirmed: [] })} />,
+    );
+    return onSaved;
+  }
+  /** The person's note refused over a colleague's: both versions shown, none chosen. */
+  async function twoNotesWaiting(entry: CalendarBookingEntry): Promise<HTMLElement> {
+    updateBookingMock.mockRejectedValueOnce(new ApiError(409, "This booking was changed elsewhere after it was opened here, so nothing was saved.",
+      "BOOKING_CHANGED_SINCE_SEEN", { fields: ["notes"], booking: saved(entry, { notes: "Doors at 18:30" }) }));
+    fireEvent.change(screen.getByRole("textbox", { name: "Notes" }), { target: { value: "Doors at 18:00\nCake by the south door" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => { expect(screen.queryByRole("group", { name: NOTE_VERSIONS })).not.toBeNull(); });
+    return screen.getByRole("group", { name: NOTE_VERSIONS });
+  }
+  /** Nothing was sent or landed, and the group, with focus, says what it waits for. */
+  function waited(group: HTMLElement, onSaved: SavedSpy): void {
+    expect(transitionBookingMock).not.toHaveBeenCalled();
+    expect(updateBookingMock).toHaveBeenCalledTimes(1);
+    expect(onSaved).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(group);
+    expect(within(group).queryByRole("alert")?.textContent).toBe(WAIT);
+    expect(within(group).getByText("Mine").nextElementSibling?.textContent).toBe("Doors at 18:00\nCake by the south door");
+  }
+
+  it("keeps Confirm from landing until one of the three is pressed", async () => {
+    const onSaved = renderAt(hold);
+    const group = await twoNotesWaiting(hold);
+    fireEvent.click(screen.getByRole("button", { name: "Confirm it" }));
+    waited(group, onSaved);
+  });
+
+  it("keeps Extend from landing until one of the three is pressed", async () => {
+    const onSaved = renderAt(hold);
+    const group = await twoNotesWaiting(hold);
+    fireEvent.click(screen.getByRole("button", { name: "Extend to Mon 28 Sept" }));
+    waited(group, onSaved);
+  });
+
+  it("keeps the step to provisional from starting until one of the three is pressed", async () => {
+    const onSaved = renderAt(interest);
+    const group = await twoNotesWaiting(interest);
+    fireEvent.click(screen.getByRole("button", { name: "Make it provisional…" }));
+    waited(group, onSaved);
+    expect(screen.queryByRole("group", { name: "Make Guild dinner provisional?" })).toBeNull();
+  });
+
+  it("keeps an ending from starting until one of the three is pressed", async () => {
+    const onSaved = renderAt(hold);
+    const group = await twoNotesWaiting(hold);
+    fireEvent.click(screen.getByRole("button", { name: "Release…" }));
+    waited(group, onSaved);
+    expect(screen.queryByRole("group", { name: "Release Guild dinner?" })).toBeNull();
+  });
+
+  it("keeps an ending asked before the two notes appeared from landing until one of the three is pressed", async () => {
+    const onSaved = renderAt(hold);
+    fireEvent.click(screen.getByRole("button", { name: "Release…" }));
+    const question = screen.getByRole("group", { name: "Release Guild dinner?" });
+    fireEvent.change(within(question).getByLabelText("Reason (optional, kept with this change)"), { target: { value: "They chose the Saloon" } });
+    const group = await twoNotesWaiting(hold);
+    fireEvent.click(screen.getByRole("button", { name: "Release it" }));
+    waited(group, onSaved);
+  });
+
+  it("keeps a step to provisional asked before the two notes appeared from landing until one of the three is pressed", async () => {
+    const onSaved = renderAt(interest);
+    fireEvent.click(screen.getByRole("button", { name: "Make it provisional…" }));
+    const group = await twoNotesWaiting(interest);
+    fireEvent.click(screen.getByRole("button", { name: "Make it provisional" }));
+    waited(group, onSaved);
+  });
+});
+
+// ---------------------------------------------------------------------------
 // A step refused because a colleague ended the booking since: the booking has
 // no next step left, so the step area is gone, but the refusal, every "Not
 // saved" line and the reason typed are still said, with focus on them.
