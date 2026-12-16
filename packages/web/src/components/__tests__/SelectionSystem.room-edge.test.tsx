@@ -179,14 +179,16 @@ interface HandCase {
   readonly target: { readonly x: number; readonly z: number };
 }
 
-/** Generated hands: pieces grabbed by their tops at chair, table and poseur height, cameras from eye height to 20 m. */
+/** Generated hands: pieces grabbed by their tops at chair, table and poseur height, under cameras from eye height to 20 m. */
 function handCases(seed: number, count: number): readonly HandCase[] {
   const next = seeded(seed);
   const pieces = [["banquet-chair", 0.45], ["round-table-6ft", 0.74], ["trestle-6ft", 0.74], ["poseur-table", 1.1]] as const;
   const cases: HandCase[] = [];
   while (cases.length < count) {
     const [slug, top] = pieces[Math.floor(next() * pieces.length)] ?? pieces[0];
-    const height = top + 0.9 + next() * 19;
+    // At least twice the grab's height, where the plane it is held on is the grab's own (lib/furniture-drag
+    // holdHeight): the ordinary drag, exact. Grabs nearer the camera's height have cases of their own below.
+    const height = Math.max(top + 0.9, top * 2.05) + next() * 18;
     const start = { x: (next() - 0.5) * 8, z: (next() - 0.5) * 4 };
     const angle = next() * Math.PI * 2;
     const reach = 0.5 + next() * 1.5;
@@ -266,6 +268,108 @@ describe("a piece in the hand stays under the pointer where it was grabbed", () 
       checked += 1;
     }
     expect(checked).toBeGreaterThanOrEqual(12);
+  });
+});
+
+/**
+ * A piece grabbed near or above the camera's own height, as in a level view or at a chosen eye height. The drag
+ * holds it on a plane no higher than half the camera's height (lib/furniture-drag holdHeight), by the point on its
+ * own vertical at that height, which keeps its offset from the pointer on the screen. Derived here: where the press
+ * met the pick box (three's Raycaster on the box), that point's foot at half the camera's height and where it shows,
+ * and where the pointer's ray, so offset, meets that plane. Each pointer move is about 100 px of a 1280 x 720 window
+ * (7.5 degrees). On the plane at the grab's own height a 1.65 m grab under a 1.7 m eye ran 2.5 m for it and could
+ * not be pushed away; above the eye it went away as the pointer came down.
+ */
+describe("a piece grabbed near or above the camera's height", () => {
+  const STEP = 60;
+  const cases = [
+    { eye: 1.7, slug: "mic-stand", top: 1.65, note: "just under a 1.7 m eye" },
+    { eye: 1.7, slug: "projector-screen", top: 2.2, note: "above a 1.7 m eye (a screen on a platform)" },
+    { eye: 1.65, slug: "mic-stand", top: 1.6, note: "just under a standing eye" },
+    { eye: 1.18, slug: "mic-stand", top: 1.6, note: "above a sitting eye" },
+  ] as const;
+
+  /** Where the press met the pick box: three's own raycast of the box, not the planner's. */
+  function grabbedAt(at: { readonly x: number; readonly y: number }): Vector3 {
+    const caster = new Raycaster();
+    caster.setFromCamera(new Vector2((at.x / CANVAS) * 2 - 1, -(at.y / CANVAS) * 2 + 1), camera);
+    const [hit] = caster.intersectObjects(scene.children, true);
+    if (hit === undefined) throw new Error("The press meets no piece");
+    return hit.point;
+  }
+
+  /** Where the drag must carry the piece for a pointer at `at`: its held point's ray on the held plane, less the hold's offset. */
+  function expectedFor(at: { readonly x: number; readonly y: number }, hold: { readonly height: number; readonly shift: { readonly x: number; readonly y: number }; readonly offset: { readonly x: number; readonly z: number } }): { readonly x: number; readonly z: number } {
+    const held = rayAt({ x: at.x + hold.shift.x, y: at.y + hold.shift.y }, hold.height);
+    return { x: held.x - hold.offset.x, z: held.z - hold.offset.z };
+  }
+
+  function setUp(eye: number, slug: string, top: number): { readonly piece: PlacedItem; readonly press: { readonly x: number; readonly y: number }; readonly hold: { readonly height: number; readonly shift: { readonly x: number; readonly y: number }; readonly offset: { readonly x: number; readonly z: number } } } {
+    useRoomDimensionsStore.getState().setDimensions({ width: 60, length: 60, height: 7 });
+    const item = catalogue(slug);
+    const piece = createPlacedItem(item.id, 0, 0);
+    usePlacementStore.setState({ placedItems: [piece], snapEnabled: false, ghostPosition: null });
+    useSelectionStore.getState().clearSelection();
+    // Level but for a little: 3 m from the piece, looking 0.4 m down over 6 m.
+    camera.position.set(0, eye, 3);
+    camera.lookAt(0, eye - 0.4, -3);
+    camera.updateMatrixWorld();
+    camera.updateProjectionMatrix();
+    standPickBox(piece, item, top);
+    // On its top where the eye is above it; on its front, near the top, where the eye is below it.
+    const press = top < eye ? screenOf(0, top, 0) : screenOf(0, top - 0.1, item.depth / 2);
+    const grab = grabbedAt(press);
+    const height = eye / 2;
+    expect(grab.y, "the press met the piece above half the camera's height").toBeGreaterThan(height);
+    const foot = new Vector3(grab.x, height, grab.z).project(camera);
+    const shift = { x: (foot.x + 1) * CANVAS / 2 - press.x, y: (1 - foot.y) * CANVAS / 2 - press.y };
+    const base = rayAt({ x: press.x + shift.x, y: press.y + shift.y }, height);
+    return { piece, press, hold: { height, shift, offset: { x: base.x - piece.x, z: base.z - piece.z } } };
+  }
+
+  const fromEye = (spot: { readonly x: number; readonly z: number }): number => Math.hypot(spot.x - camera.position.x, spot.z - camera.position.z);
+
+  for (const { eye, slug, top, note } of cases) {
+    it(`is carried calmly when grabbed ${note}: never still, never the wrong way, as if held at half the camera's height`, () => {
+      const { piece, press, hold } = setUp(eye, slug, top);
+      render(<SelectionSystem />);
+      const start = fromEye(piece);
+      pointer("pointerDown", "mouse", press, 2_000);
+      const moves = [
+        { way: "down", at: { x: press.x, y: press.y + STEP }, most: 1.5 },
+        { way: "up", at: { x: press.x, y: press.y - STEP }, most: 6 },
+        { way: "sideways", at: { x: press.x + STEP, y: press.y }, most: 0.6 },
+      ] as const;
+      for (const [index, { way, at, most }] of moves.entries()) {
+        pointer("pointerMove", "mouse", at, 2_016 + index * 16);
+        const carried = placedNow(piece.id);
+        const expected = expectedFor(at, hold);
+        expect({ way, x: carried.x, z: carried.z }).toEqual({ way, x: expect.closeTo(expected.x, 6), z: expect.closeTo(expected.z, 6) });
+        const travel = Math.hypot(carried.x - piece.x, carried.z - piece.z);
+        expect(travel, `${way}: the piece moves`).toBeGreaterThan(0.05);
+        expect(travel, `${way}: by no more than ${String(most)} m`).toBeLessThan(most);
+        if (way === "down") expect(fromEye(carried), "down brings it nearer").toBeLessThan(start);
+        if (way === "up") expect(fromEye(carried), "up takes it further").toBeGreaterThan(start);
+      }
+      pointer("pointerUp", "mouse", press, 2_100);
+    });
+  }
+
+  it("is carried the same way by a finger, the lift's raise above it", () => {
+    const { piece, press, hold } = setUp(1.7, "projector-screen", 2.2);
+    const raise = ghostRaisePx(852);
+    render(<SelectionSystem />);
+    const start = fromEye(piece);
+    pointer("pointerDown", "touch", press, 2_000);
+    act(() => { now = 2_000 + LIFT_HOLD_MS + 20; vi.advanceTimersByTime(LIFT_HOLD_MS + 20); });
+    expect(useTouchGestureStore.getState().mode).toBe("lift");
+    const at = { x: press.x, y: press.y + STEP };
+    pointer("pointerMove", "touch", { x: at.x, y: at.y + raise }, 2_600);
+    const carried = placedNow(piece.id);
+    const expected = expectedFor(at, hold);
+    expect({ x: carried.x, z: carried.z }).toEqual({ x: expect.closeTo(expected.x, 6), z: expect.closeTo(expected.z, 6) });
+    expect(fromEye(carried)).toBeLessThan(start);
+    pointer("pointerUp", "touch", { x: at.x, y: at.y + raise }, 2_700);
   });
 });
 

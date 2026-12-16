@@ -21,7 +21,7 @@ import { useTouchGestureStore } from "../stores/touch-gesture-store.js";
 import { getCatalogueItem, getCatalogueItemBySlug } from "../lib/catalogue.js";
 import { isDiningTableItem } from "../lib/furniture-semantics.js";
 import { dragMovingIds, getGroupMemberIds, snapPositionToGrid } from "../lib/placement.js";
-import { computeFluidFurnitureDragFrame } from "../lib/furniture-drag.js";
+import { computeFluidFurnitureDragFrame, holdHeight } from "../lib/furniture-drag.js";
 import { isSceneFurniturePlacement } from "../lib/table-dressing.js";
 import { useToolStore } from "../stores/tool-store.js";
 import {
@@ -106,6 +106,24 @@ function screenToFloor(
   if (hit === null) return null;
   return { x: hit.x, z: hit.z };
 }
+
+/**
+ * How a carried piece is held: the level plane it is carried on (metres up),
+ * and the screen offset from the pointer to the point it is held by (client
+ * pixels). The point grabbed itself, with no offset, while the camera stands
+ * well above it; else the point on its own vertical at the plane's height
+ * (lib/furniture-drag holdHeight).
+ */
+interface Hold {
+  readonly height: number;
+  readonly shiftX: number;
+  readonly shiftY: number;
+}
+
+/** Held on the floor, under the pointer: where nothing was met. */
+const FLOOR_HOLD: Hold = { height: 0, shiftX: 0, shiftY: 0 };
+
+const _eye = new Vector3();
 
 /** No settle onto the grid: where every way onto it would leave the room. */
 const OFF_THE_GRID: readonly [number, number] = [0, 0];
@@ -269,8 +287,8 @@ export function SelectionSystem(): null {
   const carry = useRef<CarrySpeed>(CARRY_AT_REST);
   const dragItemId = useRef<string | null>(null);
   const dragGrabOffset = useRef<{ x: number; z: number }>({ x: 0, z: 0 });
-  /** How high the carried piece was grabbed, metres: the plane the drag holds it on. */
-  const dragGrabHeight = useRef(0);
+  /** How the carried piece is held: the plane the drag carries it on, and the held point's offset from the pointer. */
+  const dragHold = useRef<Hold>(FLOOR_HOLD);
   /** Where the carried piece stood when it was taken up, to set it back there if it cannot be set down where let go. */
   const dragOrigin = useRef<{ x: number; z: number } | null>(null);
   // Which hand the drag belongs to, decided at pointer-down from the tool
@@ -380,7 +398,7 @@ export function SelectionSystem(): null {
       readonly itemId: string | null;
       readonly wallKey: WallKey | null;
       /** How high the press met the piece, metres: where a drag of it takes hold. */
-      readonly grabY: number;
+      readonly grabPoint: { readonly x: number; readonly y: number; readonly z: number } | null;
     } {
       cachedRect = canvasEl.getBoundingClientRect();
       const ndcX = ((clientX - cachedRect.left) / cachedRect.width) * 2 - 1;
@@ -390,12 +408,16 @@ export function SelectionSystem(): null {
       // Only furniture and keyed walls can answer, so a subtree that holds
       // neither (the drawn hall) is not tested at all.
       const allIntersects = intersectSelectable(raycaster, scene.children);
-      const found: { itemId: string | null; wallKey: WallKey | null; grabY: number } = { itemId: null, wallKey: null, grabY: 0 };
+      const found: {
+        itemId: string | null;
+        wallKey: WallKey | null;
+        grabPoint: { readonly x: number; readonly y: number; readonly z: number } | null;
+      } = { itemId: null, wallKey: null, grabPoint: null };
       for (const inter of allIntersects) {
         if (found.itemId === null) {
           found.itemId = findFurnitureItemId(inter.object);
           if (found.itemId !== null) {
-            found.grabY = Math.max(0, inter.point.y);
+            found.grabPoint = { x: inter.point.x, y: inter.point.y, z: inter.point.z };
             break;
           }
         }
@@ -408,6 +430,24 @@ export function SelectionSystem(): null {
         }
       }
       return found;
+    }
+
+    /**
+     * How a press at (`clientX`, `clientY`) that met a piece at `point` holds it
+     * (Hold): at the point's own height while the camera stands well above it;
+     * else by the point on its vertical at holdHeight, whose offset on the
+     * screen from the press the pointer keeps, as a finger's lift keeps its
+     * raise. Nothing met: on the floor, under the pointer.
+     */
+    function holdAt(point: { readonly x: number; readonly y: number; readonly z: number } | null, clientX: number, clientY: number): Hold {
+      if (point === null) return FLOOR_HOLD;
+      camera.getWorldPosition(_eye);
+      const height = holdHeight(point.y, _eye.y);
+      if (height === point.y) return { height, shiftX: 0, shiftY: 0 };
+      _worldPos.set(point.x, height, point.z).project(camera);
+      const heldX = cachedRect.left + (_worldPos.x * 0.5 + 0.5) * cachedRect.width;
+      const heldY = cachedRect.top + (-_worldPos.y * 0.5 + 0.5) * cachedRect.height;
+      return { height, shiftX: heldX - clientX, shiftY: heldY - clientY };
     }
 
     function selectionToolsAreIdle(): boolean {
@@ -432,7 +472,7 @@ export function SelectionSystem(): null {
       if (isMarquee.current) useSelectionStore.getState().endMarquee();
       isMarquee.current = false;
       dragItemId.current = null;
-      dragGrabHeight.current = 0;
+      dragHold.current = FLOOR_HOLD;
       dragOrigin.current = null;
       lastMovingIds.current = new Set();
       // Every press passes through here, so no drag inherits the speed of
@@ -454,7 +494,8 @@ export function SelectionSystem(): null {
      */
     function moveDragTo(clientX: number, clientY: number): void {
       // The point grabbed follows the pointer at the height it was grabbed.
-      const grabHit = screenToFloor(clientX, clientY, cachedRect, camera, raycaster, dragGrabHeight.current);
+      const hold = dragHold.current;
+      const grabHit = screenToFloor(clientX + hold.shiftX, clientY + hold.shiftY, cachedRect, camera, raycaster, hold.height);
       const primaryId = dragItemId.current;
       if (grabHit === null || primaryId === null) return;
       const selectedIds = useSelectionStore.getState().selectedIds;
@@ -555,8 +596,8 @@ export function SelectionSystem(): null {
     let actedMode: TouchMode = "idle";
     let touchPointer: number | null = null;
     let pressedPiece: string | null = null;
-    /** How high the finger's press met the piece, metres: where its lift takes hold. */
-    let pressedGrabY = 0;
+    /** Where the finger's press met the piece: where its lift takes hold. */
+    let pressedGrab: { readonly x: number; readonly y: number; readonly z: number } | null = null;
     /**
      * The history gesture a press on a piece opens, as a mouse press on one
      * does (onPointerDown): a save that lands during the hold remaps the
@@ -653,7 +694,8 @@ export function SelectionSystem(): null {
       // until then the piece is still under the id it was pressed on; the drag follows the new id.
       const item = itemId === null ? undefined : (placedItems.find((placed) => placed.id === itemId)
         ?? placedItems.find((placed) => placed.id === pressed));
-      const grabPos = screenToFloor(finger.x, finger.y, cachedRect, camera, raycaster, pressedGrabY);
+      const hold = holdAt(pressedGrab, finger.x, finger.y);
+      const grabPos = screenToFloor(finger.x + hold.shiftX, finger.y + hold.shiftY, cachedRect, camera, raycaster, hold.height);
       if (itemId === null || item === undefined || grabPos === null) {
         closePointerGesture();
         return false;
@@ -662,8 +704,8 @@ export function SelectionSystem(): null {
       for (const gid of getGroupMemberIds(item.id, placedItems)) clearFurnitureSettle(gid);
       dragPointerId.current = pointerId;
       dragItemId.current = itemId;
-      // Held where the finger met it, at that height, as a mouse holds a piece.
-      dragGrabHeight.current = pressedGrabY;
+      // Held where the finger met it, as a mouse holds a piece (holdAt).
+      dragHold.current = hold;
       dragGrabOffset.current = { x: grabPos.x - item.x, z: grabPos.z - item.z };
       gestureKind.current = "move";
       liftOrigin = { x: item.x, z: item.z };
@@ -777,7 +819,7 @@ export function SelectionSystem(): null {
       const armed = useCatalogueStore.getState().selectedItemId !== null;
       const pressed = armed ? null : interactionTargetAt(event.clientX, event.clientY);
       pressedPiece = pressed?.itemId ?? null;
-      pressedGrabY = pressed?.grabY ?? 0;
+      pressedGrab = pressed?.grabPoint ?? null;
       if (pressedPiece !== null) {
         // As a mouse press on a piece (onPointerDown), the gesture opens at the press, not at the
         // lift 300 ms later: a save landing in the hold then remaps the piece's id through it (the
@@ -927,11 +969,12 @@ export function SelectionSystem(): null {
           clearFurnitureSettle(gid);
         }
         const floorPos = screenToFloor(event.clientX, event.clientY, cachedRect, camera, raycaster);
-        // A move holds the piece where the press met it, at that height; a turn or a resize sweeps on the floor.
-        const grabPos = screenToFloor(event.clientX, event.clientY, cachedRect, camera, raycaster, found.grabY);
+        // A move holds the piece where the press met it (holdAt); a turn or a resize sweeps on the floor.
+        const hold = holdAt(found.grabPoint, event.clientX, event.clientY);
+        const grabPos = screenToFloor(event.clientX + hold.shiftX, event.clientY + hold.shiftY, cachedRect, camera, raycaster, hold.height);
         const item = placedItems.find((placed) => placed.id === found.itemId);
         if (floorPos !== null && grabPos !== null && item !== undefined) {
-          dragGrabHeight.current = found.grabY;
+          dragHold.current = hold;
           dragGrabOffset.current = {
             x: grabPos.x - item.x,
             z: grabPos.z - item.z,

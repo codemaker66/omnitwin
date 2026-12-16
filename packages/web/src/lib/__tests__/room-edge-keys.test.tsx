@@ -4,7 +4,11 @@ import { TRADES_HALL_ROOMS, TRADES_HALL_ROOM_FLOORS, placementsOutsideFloor, typ
 import type { Space } from "../../api/spaces.js";
 import { SelectedFurnitureInspector } from "../../components/editor/cockpit/SelectedFurnitureInspector.js";
 import { getCatalogueItem, getCatalogueItemBySlug } from "../catalogue.js";
-import { computeRotatedFootprint, isWithinRoomBounds, type PlacedItem } from "../placement.js";
+import { GRID_SPACING_M, computeRotatedFootprint, createPlacedItem, isWithinRoomBounds, type PlacedItem } from "../placement.js";
+import { MOVE_CLEAR_REACH_M, moveDoorBlockersClear } from "../door-clear-actions.js";
+import { GRAND_HALL_DOOR_CLEAR_SPACES } from "../door-clear-spaces.js";
+import { doorSlideForPieces } from "../keep-doors-clear.js";
+import { useDoorClearSpaceStore } from "../../stores/door-clear-space-store.js";
 import { nudgeSelection, turnSelection, turnedAboutTheirTables } from "../planner-keymap.js";
 import { NO_PIER_RUNS, plannerRoomOf, type PlannerRoomDimensions } from "../room-floor.js";
 import { createTableGroup } from "../table-group.js";
@@ -106,6 +110,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  useDoorClearSpaceStore.getState().setRoomSpaces(null);
   useEditorStore.getState().reset();
   usePlacementStore.setState({ placedItems: [] });
   useRoomDimensionsStore.getState().setDimensions({ width: 21.135, length: 10.59, height: 6.7 });
@@ -213,5 +218,37 @@ describe("a turn of a table with its chairs beside a wall", () => {
     }
     // The fixture holds a turn that would swing a chair out: otherwise this case shows nothing.
     expect(swings).toBeGreaterThan(0);
+  });
+});
+
+describe("a door's \"Move it clear\"", () => {
+  it("takes a piece clear of the door only as far as a save keeps it", () => {
+    // The hall's walls at the door cases' 21 x 10.5 m, with its doors' surveyed clear spaces, and a chair in front
+    // of the end door, as those cases set it.
+    useRoomDimensionsStore.getState().setDimensions({ width: 21, length: 10.5, height: 7 });
+    useDoorClearSpaceStore.getState().setRoomSpaces(GRAND_HALL_DOOR_CLEAR_SPACES);
+    const chair = createPlacedItem(catalogueId("burgess-turini-18-3"), 8.8, 4.8, 0);
+    usePlacementStore.setState({ placedItems: [chair], snapEnabled: true });
+    const slide = doorSlideForPieces([chair], [chair], { spaces: GRAND_HALL_DOOR_CLEAR_SPACES, roomWidthM: 21, roomLengthM: 10.5 }, GRID_SPACING_M, {
+      avoidOthers: "require", maxDistanceM: MOVE_CLEAR_REACH_M,
+    });
+    if (slide.kind !== "slide") throw new Error("The chair before the end door has nowhere to go");
+    // A stored outline whose edge stands half way between where the chair is and where the slide would set it:
+    // the room as the API holds it is less than the walls the slide is planned in.
+    const alongX = Math.abs(slide.dx) >= Math.abs(slide.dz);
+    const edge = alongX ? chair.x + slide.dx / 2 : chair.z + slide.dz / 2;
+    const minX = alongX && slide.dx < 0 ? edge : -10.5;
+    const maxX = alongX && slide.dx > 0 ? edge : 10.5;
+    const minZ = !alongX && slide.dz < 0 ? edge : -5.25;
+    const maxZ = !alongX && slide.dz > 0 ? edge : 5.25;
+    const outline = [{ x: minX, y: minZ }, { x: maxX, y: minZ }, { x: maxX, y: maxZ }, { x: minX, y: maxZ }];
+    useEditorStore.setState({ space: { ...HALL.space, floorPlanOutline: outline } });
+    moveDoorBlockersClear();
+    const [moved] = usePlacementStore.getState().placedItems;
+    if (moved === undefined) throw new Error("The chair is gone");
+    // Where the save keeps it: at that edge, to the API's millimetre, and not short of it.
+    expect(placementsOutsideFloor([{ positionX: moved.x, positionZ: moved.z }], outline)).toEqual([]);
+    const along = alongX ? moved.x : moved.z;
+    expect(Math.abs(along - edge)).toBeLessThan(0.0011);
   });
 });

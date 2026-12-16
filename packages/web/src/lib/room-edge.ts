@@ -246,6 +246,8 @@ function furthest(kept: (dx: number, dz: number) => boolean, ax: number, az: num
  * the pieces are back in the room; a nudge stays where it is).
  */
 export function keepInRoom(edge: RoomEdge, pieces: readonly EdgePiece[], dx: number, dz: number): RoomMove | null {
+  // A move that is no number goes nowhere.
+  if (!Number.isFinite(dx) || !Number.isFinite(dz)) return { dx: 0, dz: 0, held: true };
   // Every place the move and its slides reach lies within its length of where the pieces stand.
   const reach = Math.hypot(dx, dz);
   const moving = movingPieces(edge, pieces).filter((piece) => !clearBy(edge, piece, reach));

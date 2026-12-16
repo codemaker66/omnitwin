@@ -13,6 +13,14 @@
   (a table by its top, a chair by its seat), for a mouse, a pen and a finger. It measured the pointer on the floor
   instead, so a table grabbed by its top 0.74 m up ran h / (h - 0.74) times as far as the pointer for a camera h
   metres up: a third further at 3 m, more lower down.
+- **A piece grabbed near or above the camera's height is carried calmly.** The plane a piece is held on is no
+  higher than half the camera's height. Grabbed higher (a microphone stand's top, a screen's top, from a level view
+  or a chosen eye height), it is held by the point on its own vertical at that height, which keeps its offset from
+  the pointer on the screen, as a finger's lift keeps its raise. It then always follows the pointer below the
+  horizon and never goes the wrong way: for a piece 4 m before a 1.7 m eye, about 1.6 m nearer for 100 px down, 8.5 m
+  further for 100 px up, 0.6 m for 100 px sideways. Held at its own height instead, a 1.65 m grab under a 1.7 m eye
+  ran 3.7 m for 100 px down and could not be pushed away, and a grab above the eye went away as the pointer came
+  down, or did not move. A table top or a chair seat under a camera 1.6 m up or more is held exactly as grabbed.
 - **A piece stops at the room's edge and slides along it.** A drag, an arrow nudge, a position typed in the
   inspector, "Move it clear" of a door and a drag in the 2D plan stop a piece flush against the walls the planner
   draws, and the piece slides along them while the hand goes on. Letting go, the 1 m grid takes the piece only
@@ -44,6 +52,29 @@ marked as through it. The planner's floor stands inside the stored outline (the 
 scan's 21.135 m, its row stores 21.14 m), so a piece whose footprint stands on the floor always saves. A piece
 already through a wall when a move begins may move along it or out of it, never deeper.
 
+## Near the camera's own height: the facts and the bound
+
+- Cameras the planner allows. The orbit (`CameraRig`, `lib/camera-rig.ts`) looks from 0.1 rad off straight down to
+  0.48 pi (3.6 degrees below level), from 1.5 m to max(15 m, 1.6 times the room's largest side) from its target,
+  which stands at 10% of the room's height in a landscape window (0.67 m in the Grand Hall) and 32% on a phone held
+  upright (2.14 m): at least 0.76 m up in a window and 2.23 m on a phone with the target where it starts. A pan can
+  carry the target from below the floor to above the ceiling, and nothing holds the camera above the floor. The
+  modelled Grand Hall's stage allows a level view (`HallStage` LEVEL_POLAR, a hair past level). A chosen eye height
+  is 1.18 m sitting, 1.65 m standing, or 0.7 to 2.2 m, above whatever it stands on; a walk is at about 1.62 m.
+- Pieces a press can meet high up. The catalogue's tallest are the projector screen, the room divider and the
+  television (1.8 m), the microphone stand (1.6 m), the bar counter (1.21 m), the lectern (1.15 m), the poseur tables
+  (1.05 m); a chair's back is 0.88 to 0.95 m. A press meets a piece's pick box 2.5 cm above it, so 1.825 m for the
+  tallest, 2.225 m on a 0.4 m platform. Only a piece outside the catalogue can be resized, up to four times.
+- A null. The press ray always meets the plane at the point it grabbed. During a drag a frame whose ray misses the
+  plane is skipped and the piece stays where it was; above the eye every pointer position below the horizon misses
+  it. On master the floor misses above the horizon in the same way, and a press above the horizon left no offset, so
+  the piece's centre jumped to the floor under the pointer.
+- The bound, chosen from a table of travel per 100 px (`HOLD_SHARE_OF_CAMERA_HEIGHT` in `lib/furniture-drag.ts`):
+  half the camera's height keeps every table top and chair seat exact under any camera 1.6 m up or more, and three
+  fifths made the eye-level grab worse when pushed away (19.8 m against 8.5 m for 100 px up at 1.7 m). Lowering the
+  plane under the pointer itself, without holding the piece by its own vertical, made it far worse: the press ray
+  meets the lower plane far behind the piece, and the same 1.65 m grab ran 62 m, the wrong way, past the camera.
+
 ## What it does not do
 
 - The API is unchanged: what it stores and what it refuses are as they were. No migration.
@@ -71,16 +102,20 @@ standing floor in that one function.
 Nothing yet. The cases and the lab are written; they have not been run.
 
 - `components/__tests__/SelectionSystem.room-edge.test.tsx`: the grabbed point under the pointer over generated
-  camera heights, grab heights and pieces, for a mouse, a pen and a finger; a table with and without its chairs
-  carried past each wall of the Grand Hall at a low and a high camera; a piece stored outside set back, and carried
-  back in.
+  camera heights, grab heights and pieces, for a mouse, a pen and a finger; a microphone stand and a screen grabbed
+  just under and above a sitting, a standing and a 1.7 m eye, carried as if held at half the camera's height, never
+  still, never the wrong way, by a mouse and a finger; a table with and without its chairs carried past each wall of
+  the Grand Hall at a low and a high camera; a piece stored outside set back, and carried back in.
 - `lib/__tests__/room-edge-keys.test.tsx`: generated arrow nudges in all four Trades Hall rooms; typed positions;
-  a turn that would swing a chair out.
+  a turn that would swing a chair out; a door's "Move it clear" stopped where a save keeps the piece.
+- `__tests__/blueprint-room-edge.test.tsx`: a table dragged in the 2D plan past the west wall stops flush against it
+  and slides along it.
 - `__tests__/save-error-toast-outside-room.test.tsx`: over generated layouts the banner names exactly the pieces the
   API's rule refuses, and Show selects them; the words; one full stop.
 - To be checked: the cases on hosted runners, on this change and on master's sources (where each must fail); one
   planted fault per rule; the web and API typechecks; the web package's whole lint; the planner's browser specs; and
-  in Chromium on the live stack, a table dragged by its top past each wall at a low and a high camera, let go, saved.
+  in Chromium on the live stack, a table dragged by its top past each wall at a low and a high camera, let go, saved;
+  a projector screen grabbed near its top from a standing eye's height, carried toward the person.
 
 ## Open
 
