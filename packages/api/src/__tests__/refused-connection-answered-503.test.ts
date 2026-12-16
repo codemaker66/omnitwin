@@ -16,13 +16,17 @@ import { codeOnly } from "./helpers/source-text.js";
 // the refusal's own rethrow (`if (connectionWaitRefusalIn(err) !== null) throw
 // err;`), or after a rethrow of every error but one named
 // (`if (!(err instanceof Named)) throw err;`), or inside a branch that names
-// its error (`if (err instanceof Named)`, never the bare `Error`). Otherwise
-// the catch is listed below with why it is answered as it is.
+// its error (`if (err instanceof Named)`, in every alternative of its
+// condition). Neither the bare `Error` nor `DrizzleQueryError` names one: every
+// failed query, a refused one included, arrives as both. Otherwise the catch is
+// listed below with why it is answered as it is.
 //
 // What it cannot see: a status that is not a literal (`reply.status(e.status)`;
 // at this writing each stands after a named rethrow), a mapper under another
-// name, a catch-all in any other folder or a subfolder, and a refusal
-// answered by a helper the catch calls.
+// name, a catch-all in any other folder or a subfolder, a refusal answered by a
+// helper the catch calls, a rethrow that stands before the answer but inside a
+// narrower branch, and a catch that throws an error of its own without the
+// refusal as its cause.
 // ---------------------------------------------------------------------------
 
 const SOURCE = join(import.meta.dirname, "..");
@@ -47,9 +51,24 @@ const FAILURE_ANSWER = /\.(?:status|code)\(5\d\d\)|\bstatus:\s*5\d\d\b|\bdeny\(\
 /** The refusal's own rethrow. */
 const REFUSAL_RETHROWN = /if\s*\(\s*connectionWaitRefusalIn\(\s*\w+\s*\)\s*!==\s*null\s*\)\s*throw\s+\w+\s*;/u;
 /** Every error but the one named passes on. */
-const UNNAMED_RETHROWN = /if\s*\(\s*!\s*\(\s*\w+\s+instanceof\s+[\w.]+\s*\)\s*\)\s*throw\s+\w+\s*;/u;
-/** A condition that names its error: not negated, and not the bare `Error` every error is. */
-const NAMED_CONDITION = /^if\s*\((?!\s*!)[^{};]*\binstanceof\s+(?!Error\b)[\w.]+[^{};]*\)/u;
+const UNNAMED_RETHROWN = /if\s*\(\s*!\s*\(\s*\w+\s+instanceof\s+(?!(?:Error|DrizzleQueryError)\b)[\w.]+\s*\)\s*\)\s*throw\s+\w+\s*;/u;
+/** One alternative of a condition that names its error: not negated, and not a class every failed query is. */
+const NAMED_ALTERNATIVE = /^(?!\s*!)[^{};]*\binstanceof\s+(?!(?:Error|DrizzleQueryError)\b)[\w.]+/u;
+
+/** Whether the statement is an `if` that names its error in every alternative of its condition. */
+function namesItsError(statement: string): boolean {
+  const opening = /^if\s*\(/u.exec(statement);
+  if (opening === null) return false;
+  const from = opening[0].length;
+  let depth = 1;
+  let to = from;
+  for (; to < statement.length && depth > 0; to += 1) {
+    const ch = statement.charAt(to);
+    if (ch === "(") depth += 1;
+    else if (ch === ")") depth -= 1;
+  }
+  return depth === 0 && statement.slice(from, to - 1).split("||").every((alternative) => NAMED_ALTERNATIVE.test(alternative));
+}
 
 function closingBrace(code: string, open: number): number {
   let depth = 0;
@@ -67,12 +86,12 @@ function closingBrace(code: string, open: number): number {
 /** Whether the answer at `at` stands in a branch that names its error, braced or not. */
 function inNamedBranch(body: string, at: number): boolean {
   const statementStart = Math.max(body.lastIndexOf(";", at), body.lastIndexOf("{", at), body.lastIndexOf("}", at)) + 1;
-  if (NAMED_CONDITION.test(body.slice(statementStart, at).trim())) return true;
+  if (namesItsError(body.slice(statementStart, at).trim())) return true;
   for (let open = body.lastIndexOf("{", at); open > 0; open = body.lastIndexOf("{", open - 1)) {
     if (closingBrace(body, open) < at) continue;
     const before = body.slice(0, open);
     const start = Math.max(before.lastIndexOf(";"), before.lastIndexOf("{"), before.lastIndexOf("}")) + 1;
-    if (NAMED_CONDITION.test(before.slice(start).trim().replace(/^else\s+/u, ""))) return true;
+    if (namesItsError(before.slice(start).trim().replace(/^else\s+/u, ""))) return true;
   }
   return false;
 }
