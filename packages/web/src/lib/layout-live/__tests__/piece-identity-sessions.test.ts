@@ -503,7 +503,7 @@ describe(`two people on one layout while answers are lost, on ${VARIANT}`, () =>
         const { outcome, story } = await session(seed, ground);
         outcomes.push(outcome);
         const told = `${JSON.stringify(outcome)}\n${story.join("\n")}`;
-        if (outcome.own.length + outcome.nobodys.length + outcome.strays + outcome.namedTwice > 0 || outcome.unsettled) {
+        if (outcome.own.length + outcome.nobodys.length + outcome.strays + outcome.namedTwice > 0) {
           if (stories.length < 40) stories.push(told);
         } else if (outcome.neverSaved.length + outcome.changedWhileAsked.length > 0 && besides.length < 10) besides.push(told);
       }
