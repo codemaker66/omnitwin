@@ -4036,10 +4036,29 @@ describe("WhenRibbon phase markers on an event the product made", () => {
     expect(moveBookingMock).not.toHaveBeenCalled();
   });
 
+  // --- the line's place after an answer, and a line just opened ---------------------
+
+  /** As WhenRibbon's own: how long a line just opened takes no pointer's press, and at least keeps its place. */
+  const LINE_SETTLE_MS = 500;
+  const sayLine = (): HTMLElement | null => screen.queryByTestId("when-ribbon-say");
+  /** A press of a mouse: the pointer goes down, then a click that counts one press. */
+  function pointerPress(element: HTMLElement): void {
+    fireEvent.pointerDown(element, { pointerType: "mouse" });
+    fireEvent.click(element, { detail: 1 });
+  }
+  /** The line that asks for Doors, open and stood long enough to be answered with the mouse. */
+  async function doorsLineRead(): Promise<void> {
+    await moveAndSave("live", "ArrowLeft");
+    expect(doorsLine()).not.toBeNull();
+    await advance(LINE_SETTLE_MS);
+  }
+
   it.each(["Set Doors at 19:30", "Leave it"] as const)("answered with the pointer (%s), the focus is not taken to Live's marker nor to the bar: the arrows stay the room's", async (how) => {
+    ownClock();
     serve(apiDefaultPhases(EVENT));
     renderEvening(apiDefaultPhases(EVENT), bookingAt(0, 300, "hold"));
     await moveAndSave("live", "ArrowLeft");
+    await advance(LINE_SETTLE_MS);
     const button = how === "Set Doors at 19:30" ? setDoorsAt("19:30") : screen.getByRole("button", { name: "Leave it" });
     act(() => { button.focus(); });
     fireEvent.pointerDown(button);
@@ -4053,10 +4072,12 @@ describe("WhenRibbon phase markers on an event the product made", () => {
   it.each([
     ["names no kind of pointer, as a screen reader's press in Firefox does", "", true],
     ["names a mouse", "mouse", false],
-  ] as const)("a press that counts one click and %s goes by what it names: the keys go to Live's marker only for none", async (_what, pointerType, toLive) => {
+  ] as const)("a press that counts one click and %s goes by what it names: the keys go to Live's marker and the line closes at once only for none", async (_what, pointerType, toLive) => {
+    ownClock();
     serve(apiDefaultPhases(EVENT));
     renderEvening(apiDefaultPhases(EVENT), bookingAt(0, 300, "hold"));
     await moveAndSave("live", "ArrowLeft");
+    await advance(LINE_SETTLE_MS);
     const button = screen.getByRole("button", { name: "Leave it" });
     act(() => { button.focus(); });
     fireEvent(button, new PointerEvent("click", { bubbles: true, cancelable: true, detail: 1, pointerType }));
@@ -4064,6 +4085,94 @@ describe("WhenRibbon phase markers on an event the product made", () => {
     expect(doorsLine()).toBeNull();
     const live = screen.getByTestId("when-ribbon-grip-live");
     expect(document.activeElement === live).toBe(toLive);
+    // The keys close the line's place at once; a mouse's answer keeps it while the pointer is on it.
+    expect(sayLine() === null).toBe(toLive);
+  });
+
+  it("a mouse's press on a line's button in its first half second does nothing, and the keys answer at once", async () => {
+    ownClock();
+    serve(apiDefaultPhases(EVENT));
+    renderEvening(apiDefaultPhases(EVENT));
+    await moveAndSave("live", "ArrowLeft");
+    const leave = screen.getByRole("button", { name: "Leave it" });
+    pointerPress(leave);
+    expect(doorsLine()).not.toBeNull();
+    fireEvent.click(leave, { detail: 0 });
+    expect(doorsLine()).toBeNull();
+    expect(sayLine()).toBeNull();
+    expect(legend()).toContain("Live 19:45");
+  });
+
+  it("an Undo that opens when the Diary answers takes no mouse's press in its first half second", async () => {
+    ownClock();
+    serve(apiDefaultPhases(EVENT));
+    let writes = 0;
+    moveBookingMock.mockImplementation(() => {
+      writes += 1;
+      getCalendarMock.mockResolvedValue(calendarFixture([writes === 1 ? bookingAt(15, 315, "hold") : bookingAt(0, 300, "hold")]));
+      return Promise.resolve({});
+    });
+    renderEvening(apiDefaultPhases(EVENT), bookingAt(0, 300, "hold"));
+    const ingot = await screen.findByTestId("when-ribbon-ingot");
+    fireEvent.keyDown(ingot, { key: "ArrowRight" });
+    fireEvent.keyDown(ingot, { key: "Enter" });
+    const undo = await screen.findByText("Undo");
+    await waitFor(() => { expect(undo).toHaveProperty("disabled", false); });
+    pointerPress(undo);
+    await settle();
+    expect(moveBookingMock).toHaveBeenCalledTimes(1);
+    await untilQuiet();
+    await advance(LINE_SETTLE_MS);
+    pointerPress(screen.getByText("Undo"));
+    await waitFor(() => { expect(moveBookingMock).toHaveBeenCalledTimes(2); });
+  });
+
+  it("after an answer with the mouse the line keeps its place, empty, while the pointer stays on it, and a press there does nothing", async () => {
+    ownClock();
+    serve(apiDefaultPhases(EVENT));
+    renderEvening(apiDefaultPhases(EVENT));
+    await doorsLineRead();
+    pointerPress(screen.getByRole("button", { name: "Leave it" }));
+    expect(doorsLine()).toBeNull();
+    const held = screen.getByTestId("when-ribbon-say");
+    expect(held.getAttribute("data-held")).toBe("true");
+    expect(held.textContent).toBe("");
+    pointerPress(held);
+    await advance(2_000);
+    expect(sayLine()).toBe(held);
+    expect(moveMock).not.toHaveBeenCalled();
+    expect(legend()).toContain("Live 19:45");
+    // The pointer leaves it, and half a second has long passed: the place goes.
+    fireEvent.pointerLeave(held);
+    expect(sayLine()).toBeNull();
+  });
+
+  it("the line's place goes half a second after the answer once the pointer has left it, not before", async () => {
+    ownClock();
+    serve(apiDefaultPhases(EVENT));
+    renderEvening(apiDefaultPhases(EVENT));
+    await doorsLineRead();
+    pointerPress(screen.getByRole("button", { name: "Leave it" }));
+    const held = screen.getByTestId("when-ribbon-say");
+    fireEvent.pointerLeave(held);
+    expect(sayLine()).toBe(held);
+    await advance(LINE_SETTLE_MS);
+    expect(sayLine()).toBeNull();
+  });
+
+  it("a question that opens while the line keeps its place takes that place, still kept, and an answer from the keys then closes it at once", async () => {
+    ownClock();
+    serve(apiDefaultPhases(EVENT));
+    renderEvening(apiDefaultPhases(EVENT));
+    await doorsLineRead();
+    pointerPress(screen.getByRole("button", { name: "Leave it" }));
+    const held = screen.getByTestId("when-ribbon-say");
+    await moveAndSave("live", "ArrowLeft");
+    expect(sayLine()).toBe(held);
+    expect(held.contains(doorsLine())).toBe(true);
+    expect(held.getAttribute("data-held")).toBe("true");
+    fireEvent.click(screen.getByRole("button", { name: "Leave it" }), { detail: 0 });
+    expect(sayLine()).toBeNull();
   });
 
   it("moving only Live where the arrival is saved at Doors says only that the phases were saved", async () => {

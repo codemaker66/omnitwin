@@ -106,6 +106,10 @@ const DEFAULT_WINDOW_MS = 5 * HOUR_MS;
 const DEFAULT_EVENING_MINUTE = 18 * 60;
 /** How long the window must rest before the venue is asked for a price. */
 const PRICE_DEBOUNCE_MS = 350;
+/** How long a line that has just opened takes no pointer's press, and how long
+ *  at least the line keeps its place after an answer by the pointer: the reach
+ *  of a double click's second press. */
+const SAY_SETTLE_MS = 500;
 /** Release / magnetise (goal 01 §5): mass 2, stiffness 200, damping 24, folded per unit mass. Snaps home like a drawer. */
 const INGOT_SETTLE: SpringConfig = { stiffness: 100, damping: 12 };
 /** The bounce off a confirmed wall — the same drawer, underdamped so the wall is felt. */
@@ -2015,6 +2019,83 @@ function RibbonBody({
     setAnnouncement("");
     if (fromKeys) focusLiveMarker();
   }, [focusLiveMarker, setHandleDraftBoth]);
+  // --- the line's place, and a press on it -----------------------------------
+  // An answer by the pointer empties the line, and the box would close up under
+  // the pointer: the "Booking time" row would come down there (at 1200 px or
+  // less, the room behind the ribbon), and the second press of a double click
+  // would close the ribbon or land on the room. As a tab strip keeps its tabs'
+  // place after one is closed, the line keeps its box, empty, until the pointer
+  // has left it and half a second has passed since the answer, whichever is
+  // later; a press on the empty line does nothing, and a question or sentence
+  // that opens meanwhile takes the place. An answer from the keys closes it at
+  // once. A line that has just opened (some open later than the press that
+  // asked for them: after the bar settles, a kept Enter, or an answer from the
+  // network) lets no pointer's press through for that same half second, so a
+  // pointer that happens to rest where it appears cannot answer it unread; the
+  // keys answer at once.
+  const sayRef = useRef<HTMLDivElement | null>(null);
+  const [sayHeld, setSayHeld] = useState<number | null>(null);
+  const sayHoldRef = useRef<{ pointerIn: boolean; timePassed: boolean; timer: ReturnType<typeof setTimeout> | null }>({ pointerIn: false, timePassed: true, timer: null });
+  const releaseSayHold = useCallback(() => {
+    const hold = sayHoldRef.current;
+    if (hold.timer !== null) clearTimeout(hold.timer);
+    hold.timer = null;
+    hold.timePassed = true;
+    setSayHeld(null);
+  }, []);
+  const holdSayPlace = useCallback(() => {
+    const hold = sayHoldRef.current;
+    if (hold.timer !== null) clearTimeout(hold.timer);
+    hold.pointerIn = true;
+    hold.timePassed = false;
+    hold.timer = setTimeout(() => {
+      hold.timer = null;
+      hold.timePassed = true;
+      if (!hold.pointerIn) setSayHeld(null);
+    }, SAY_SETTLE_MS);
+    setSayHeld(sayRef.current?.getBoundingClientRect().height ?? 0);
+  }, []);
+  const onSayPointerEnter = useCallback(() => {
+    sayHoldRef.current.pointerIn = true;
+  }, []);
+  const onSayPointerLeave = useCallback(() => {
+    const hold = sayHoldRef.current;
+    hold.pointerIn = false;
+    if (hold.timePassed) setSayHeld(null);
+  }, []);
+  useEffect(() => {
+    const hold = sayHoldRef.current;
+    return () => {
+      if (hold.timer !== null) clearTimeout(hold.timer);
+    };
+  }, []);
+  const sayDeafRef = useRef(false);
+  useLayoutEffect(() => {
+    if (pending === null && confirming === null && doorsQuestion === null && notice === null) {
+      sayDeafRef.current = false;
+      return;
+    }
+    sayDeafRef.current = true;
+    const timer = setTimeout(() => {
+      sayDeafRef.current = false;
+    }, SAY_SETTLE_MS);
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [confirming, doorsQuestion, notice, pending]);
+  /** A press on one of the line's buttons: true from the keys, which answer at
+   *  once (and close a kept place at once); false from a pointer, which keeps
+   *  the line's place; null for a pointer's press while the line has only just
+   *  opened, which does nothing. */
+  const pressOnLine = useCallback((event: ReactMouseEvent<HTMLButtonElement>): boolean | null => {
+    if (pressedFromKeys(event)) {
+      releaseSayHold();
+      return true;
+    }
+    if (sayDeafRef.current) return null;
+    holdSayPlace();
+    return false;
+  }, [holdSayPlace, releaseSayHold]);
   // So is a phase handle moved from the keyboard and not yet saved, and the
   // markers kept for the line that asks for Doors. A handle held by the
   // pointer is left to its pointer, which saves on release. Escape pressed on
@@ -2027,7 +2108,10 @@ function RibbonBody({
       const fromLine = doorsLineRef.current?.contains(document.activeElement) === true;
       setHandleDraftBoth(null);
       setAnnouncement("");
-      if (fromLine) focusLiveMarker();
+      if (fromLine) {
+        releaseSayHold();
+        focusLiveMarker();
+      }
     },
   });
   const shownStartMs = self === null
@@ -2153,8 +2237,16 @@ function RibbonBody({
           holds the box by its top (ReferenceViewer.css), its sheet moves the
           line to the foot. The line wraps rather than run past the ribbon's
           edge, which clips. */}
-      {saying ? (
-        <div className="when-ribbon__say" data-testid="when-ribbon-say">
+      {saying || sayHeld !== null ? (
+        <div
+          ref={sayRef}
+          className="when-ribbon__say"
+          data-testid="when-ribbon-say"
+          data-held={sayHeld !== null ? "true" : undefined}
+          style={sayHeld !== null ? { minHeight: `${String(sayHeld)}px` } : undefined}
+          onPointerEnter={onSayPointerEnter}
+          onPointerLeave={onSayPointerLeave}
+        >
           {pending !== null ? (
             <span
               className="when-ribbon__confirm"
@@ -2173,14 +2265,17 @@ function RibbonBody({
                 type="button"
                 className="when-ribbon__button when-ribbon__button--primary"
                 disabled={work !== null || held}
-                onClick={() => { commitSpan(pending.startsAt, pending.endsAt, pending.warning, pending.assumptions); }}
+                onClick={(event) => {
+                  if (pressOnLine(event) !== null) commitSpan(pending.startsAt, pending.endsAt, pending.warning, pending.assumptions);
+                }}
               >
                 {confirmCopy.yes}
               </button>
               <button
                 type="button"
                 className="when-ribbon__button"
-                onClick={() => {
+                onClick={(event) => {
+                  if (pressOnLine(event) === null) return;
                   setPending(null);
                   animateOffsetTo(0, INGOT_SETTLE);
                 }}
@@ -2197,10 +2292,10 @@ function RibbonBody({
               aria-label={RIBBON_COPY.confirmQuestion(rangeLabel(self.startMs, self.endMs, timeZone), self.title)}
             >
               {RIBBON_COPY.confirmQuestion(rangeLabel(self.startMs, self.endMs, timeZone), self.title)}
-              <button type="button" className="when-ribbon__button when-ribbon__button--primary" disabled={confirmWaits} onClick={confirmHold}>
+              <button type="button" className="when-ribbon__button when-ribbon__button--primary" disabled={confirmWaits} onClick={(event) => { if (pressOnLine(event) !== null) confirmHold(); }}>
                 {RIBBON_COPY.confirmYes}
               </button>
-              <button type="button" className="when-ribbon__button" onClick={() => { setConfirming(null); }}>
+              <button type="button" className="when-ribbon__button" onClick={(event) => { if (pressOnLine(event) !== null) setConfirming(null); }}>
                 {RIBBON_COPY.confirmNo}
               </button>
             </span>
@@ -2218,11 +2313,21 @@ function RibbonBody({
                 type="button"
                 className="when-ribbon__button when-ribbon__button--primary"
                 disabled={work !== null || held}
-                onClick={(event) => { setDoorsShown(doorsQuestion, pressedFromKeys(event)); }}
+                onClick={(event) => {
+                  const keys = pressOnLine(event);
+                  if (keys !== null) setDoorsShown(doorsQuestion, keys);
+                }}
               >
                 {RIBBON_COPY.doorsSetAt(formatWallTime(doorsQuestion.doorsMs, timeZone))}
               </button>
-              <button type="button" className="when-ribbon__button" onClick={(event) => { leaveDoors(pressedFromKeys(event)); }}>
+              <button
+                type="button"
+                className="when-ribbon__button"
+                onClick={(event) => {
+                  const keys = pressOnLine(event);
+                  if (keys !== null) leaveDoors(keys);
+                }}
+              >
                 {RIBBON_COPY.doorsLeave}
               </button>
             </span>
@@ -2234,7 +2339,7 @@ function RibbonBody({
             >
               {notice.text}
               {offeredUndo !== null ? (
-                <button type="button" className="when-ribbon__button" disabled={work !== null || held} onClick={() => { undoMove(offeredUndo); }}>
+                <button type="button" className="when-ribbon__button" disabled={work !== null || held} onClick={(event) => { if (pressOnLine(event) !== null) undoMove(offeredUndo); }}>
                   {RIBBON_COPY.undo}
                 </button>
               ) : null}
