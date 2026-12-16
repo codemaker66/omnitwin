@@ -84,11 +84,11 @@ Open:
 - #621, #632, #641 and #638 merged and went live (above).
 - The release review set the order: the outage fix first, then piece identities, then the When ribbon. For the planner it is #638, #643, then the change that never discards work without a press, then #625, because a rare case was found in which choosing a colleague's version can bring back the work just given up; it is older than these changes, and the never-discard change closes it.
 - The release review held #643 until six rare sessions, in which a person's new tables were gone after a reload, were traced. Three were faults in the test's own checker; three come from the rare case above. An independent reader then found that one commit of this lane's in #643 could make a table vanish; it is being repaired before #643's one push.
-- A merge condition between two pull requests: a move on the When ribbon's live view could store the drawn doors as the event's arrival, which #648's sheet would then print as the real doors, an hour late. The fix belongs in #618, which the release review refused for it.
+- A merge order between two pull requests: moving the When ribbon's Live marker alone could store the doors it had only drawn as the event's arrival, which #648's sheet would then print as the real doors, an hour late. The fix belongs in #618, which the release review refused for it; #648 merges first, while nothing on master can give an arrival a time.
 - The owner decided that an accepted proposal with a contract still unsigned is refused at first, and can then be archived with a second, explicit press; #630 carries it.
 - Three read-only counts were run on the live database with the owner's approval. They returned counts and no rows: no table saved twice on one spot, no accepted proposal with an unsigned contract, and no approved sheet whose hours would change were found.
-- Found in the audit's own method: 200 serious claims of the first reading round (lost data, wrong money, privacy, blocked work) had never been checked by a second reader. Independent checkers are on them now; until they finish, those claims are unconfirmed.
-- Practice, after this lane's own faults: every push of a test branch is first tried through the public scan without sending, after one run was never sent; the scan now treats lines already on public master as published, after it had refused branches falsely; a branch's browser cases are run before its push, after #631's CI went red on two of them; independent work is started before a question to the owner; and no other session's question is relayed to the owner.
+- Found in the audit's own method: 200 claims that the first reading round had called serious (lost data, wrong money, privacy, blocked work) had never been checked by a second reader. Independent checkers read all of them that evening against master as it stood: most are so, though milder than first told, none is critical, twelve had already been repaired and sixteen were wrong. The repairs are being built, worst first.
+- Practice, after this lane's own faults: every push of a test branch is first tried through the public scan without sending, after one run was never sent; the scan now treats lines already on public master as published, after it had refused branches falsely; and a branch's browser cases are run before its push, after #631's CI went red on two of them.
 
 ## Where the work stands, 16 December 2026
 
@@ -103,9 +103,9 @@ Open pull requests:
 | #631 | A Diary save never silently replaces what a colleague has just written. | 7abcb0e24 | Refused once, answered, with the review. |
 | #643 | A save whose answer is lost no longer stores its tables twice (the planner's half). | 7e059547e | Refused once and held; one push owed, being repaired. |
 | #645 | The tape measures what is clicked, the 2D view no longer says the exits look clear, and a note typed in 2D goes to the table picked there. | 45343e9b8 | Refused once; its push is built and in its checks, and goes after #659. |
-| #648 (T-903) | The hallkeeper's sheet says guests come in at the event's doors phase, not when the hire begins. | a19e7eb02 | Refused once, answered, with the review; merges only after #618's fix. |
+| #648 (T-903) | The hallkeeper's sheet says guests come in at the event's doors phase, not when the hire begins. | a19e7eb02 | Passed by the release review, its conditions met; waiting to be merged, before #618. |
 | #649 (T-803) | Staff's words on the event-day board are shown as they were written, and a report sent again is logged once. | 784e0b37a | Refused once; its push is built and in its checks. |
-| #659 (T-904) | The planner's tape states a length and gives no verdict on fire exits. | 15c47b925 | Passed on two conditions: its CI run green, and one sentence added to its description. |
+| #659 (T-904) | The planner's tape states a length and gives no verdict on fire exits. | 15c47b925 | Passed by the release review; waits for its GPU gate. |
 | #660 (T-901) | The planner opens even when the browser refuses it storage, Exit POV gives the view back, and a name typed during a piece's first save is kept. | 59e662f6f | Refused once; one push owed. |
 | #661 (T-900) | Freezing a layout records the room and the planning rules as they are now. | 9a29bfd83 | Refused once; one small push built, in its checks. |
 | #665 (T-888, T-889) | When the API is too busy, a page is told so promptly instead of waiting, and the health checks say so. | 4781ad7d5 | Opened 16 December; goes to the release review when its CI is green. |
@@ -124,14 +124,14 @@ Not started:
 - T-803's second step (taking staff's own words), after #649's API is live.
 - T-855, the change history's gaps and a truthful time machine; until it lands, no restore from either is merged.
 - T-819, whether a public marketing image upload can succeed.
-- T-890 (unsent change history kept on the device), and the follow-ups numbered on 16 December: T-891 (keeping the fixed actions up to date), T-894 and T-895 (the When ribbon's moves and window proposals say what the person saw), T-896 (a count of Diary writes that do not), and T-897 and T-898 (two follow-ups of #620).
-- Measure's instruction line, which sits under the tool bar: its fix waits for the owner to choose among pictures being made.
+- T-890 (unsent change history kept on the device), T-913 (stored validator runs read at the version they were recorded with), and the follow-ups numbered on 16 December: T-891 (keeping the fixed actions up to date), T-894 and T-895 (the When ribbon's moves and window proposals say what the person saw), T-896 (a count of Diary writes that do not), and T-897 and T-898 (two follow-ups of #620).
+- T-911, Measure's instruction line, which sits under the tool bar, and a tape that can be seen on any floor: both wait for the owner to choose among pictures being made.
 - Most of the owner's decisions from this audit have still to be put to him.
 
 Still not read, and not measured:
 
 - The second reading round has been read, in another session of this audit; its findings are not yet checked by a second reader or merged into the findings list. #641, #660, #661 and the opening-show fix came from it.
-- The first round's unchecked serious claims (above).
+- The first round's claims that were not called serious are still unchecked.
 - The API's error rate around each deploy has not been read.
 - #568 at a phone-sized window, and the Costs field in Safari, with a real input method or through a screen reader.
 - The timed staff session, property tests, the route by role by venue access table, and query plans on a seeded year of data.
