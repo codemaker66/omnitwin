@@ -236,15 +236,41 @@
 
 /* --- foot ----------------------------------------------------------------- */
 
+/* What must be answered or read (the questions, then the sentence) stands on
+   a line of its own at the ribbon's free edge, away from where the planner
+   holds the box (WhenRibbon.tsx says why). The ribbon clips what runs past
+   its edge, so the line wraps instead, and its buttons stay whole. */
+.when-ribbon__say {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  min-width: 0;
+}
+
+/* The foot is one row as tall as its buttons, at rest and while a question
+   stands, so nothing in it moves the strip: the disclosure gives way first,
+   then the legend, the price and the work in hand, shortened; the buttons
+   stay whole. The working mark, taller than the row, overhangs it. */
 .when-ribbon__foot {
   display: flex;
   align-items: center;
   gap: 12px;
-  min-height: 16px;
+  height: 1.25rem;
   min-width: 0;
+}
+.when-ribbon__foot > .when-ribbon__button,
+.when-ribbon__foot > .when-ribbon__toggle { flex: none; }
+.when-ribbon__foot > .vv-activity-status { flex: 0 0.25 auto; min-width: 0; }
+.when-ribbon__foot .vv-activity-status__label {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .when-ribbon__disclosure {
+  flex: 0 1000 auto;
+  min-width: 0;
   font-size: 0.6875rem;
   color: rgba(244, 239, 230, 0.42);
   white-space: nowrap;
@@ -255,10 +281,12 @@
 .when-ribbon__confirm,
 .when-ribbon__notice {
   display: inline-flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: 4px 8px;
+  max-width: 100%;
+  min-width: 0;
   font-size: 0.7rem;
-  white-space: nowrap;
 }
 
 .when-ribbon__confirm { color: var(--house-text-1, #f4efe6); }
@@ -279,6 +307,7 @@
   border: 1px solid rgba(246, 241, 232, 0.22);
   border-radius: 5px;
   padding: 2px 9px;
+  white-space: nowrap;
   cursor: pointer;
 }
 
@@ -368,6 +397,9 @@
   font-size: 0.6875rem;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
   color: rgba(244, 239, 230, 0.8);
 }
 .when-ribbon__price { color: var(--house-accent-copper, #c98a5b); }
