@@ -536,14 +536,32 @@ export function fieldOnNewerCopy(draft: FormValue, filled: FormValue, newer: For
   return !sameFormValue(filled, newer) && !sameFormValue(draft, newer) ? "contested" : "keeps-draft";
 }
 
+/** Of the fields already shown beside the draft (a note waiting for a choice
+ *  among them), those that stay there against a newer copy: each one whose
+ *  draft still differs from what the form was filled with and from the newer
+ *  value. A refusal that brings nothing new for such a field never takes away
+ *  what the person was shown, nor the choice still to be made; it goes only
+ *  once the draft and the newer value agree. */
+function stillBeside<Field extends string>(
+  beside: readonly Field[],
+  draft: Readonly<Record<Field, FormValue>>,
+  filled: Readonly<Record<Field, FormValue>>,
+  newer: Readonly<Record<Field, FormValue>>,
+): Field[] {
+  return beside.filter((field) => !sameFormValue(draft[field], filled[field]) && !sameFormValue(draft[field], newer[field]));
+}
+
 /** The edit form against a newer copy of its booking, by that rule. A field
  *  the form no longer shows (a hold's details on a booking confirmed
- *  elsewhere) keeps the draft, is never sent and is never contested. */
+ *  elsewhere) keeps the draft, is never sent and is never contested. A field
+ *  already shown beside the draft (`beside`) stays contested while it still
+ *  differs; `carried` names those that stay only for that. */
 export function rebaseDrawerForm(
   form: DrawerForm,
   was: CalendarBookingEntry,
   now: CalendarBookingEntry,
-): { readonly form: DrawerForm; readonly contested: readonly DrawerField[] } {
+  beside: readonly DrawerField[] = [],
+): { readonly form: DrawerForm; readonly contested: readonly DrawerField[]; readonly carried: readonly DrawerField[] } {
   const filled = initialDrawerForm({ kind: "edit", booking: was });
   const newer = initialDrawerForm({ kind: "edit", booking: now });
   const taken: Partial<Record<StringDrawerField, string>> = {};
@@ -555,10 +573,12 @@ export function rebaseDrawerForm(
   }
   const joint = fieldOnNewerCopy(form.jointFlag, filled.jointFlag, newer.jointFlag);
   if (joint === "contested" && fieldShown("jointFlag", newer.kind)) contested.push("jointFlag");
+  const carried = stillBeside<DrawerField>(beside, form, filled, newer).filter((field) => !contested.includes(field) && fieldShown(field, newer.kind));
   // What the booking is cannot be changed here: it is what it is now.
   return {
     form: { ...form, ...taken, jointFlag: joint === "takes-newer" ? newer.jointFlag : form.jointFlag, kind: newer.kind },
-    contested,
+    contested: [...contested, ...carried],
+    carried,
   };
 }
 
@@ -570,12 +590,14 @@ export type PromotionField = (typeof PROMOTION_FIELDS)[number];
  *  of its booking, by the same rule: `filled` is what it was filled with,
  *  `newer` what it would be filled with now from `now`. An option the board
  *  only suggests (the booking has none) was saved nowhere, so it is never
- *  said to have been changed elsewhere. */
+ *  said to have been changed elsewhere. A detail already shown beside the
+ *  draft (`beside`) stays there while it still differs. */
 export function rebasePromotionForm(
   form: PromotionForm,
   filled: PromotionForm,
   newer: PromotionForm,
   now: CalendarBookingEntry,
+  beside: readonly PromotionField[] = [],
 ): { readonly form: PromotionForm; readonly contested: readonly PromotionField[] } {
   const taken: Partial<Record<PromotionField, string>> = {};
   const contested: PromotionField[] = [];
@@ -584,7 +606,8 @@ export function rebasePromotionForm(
     if (outcome === "takes-newer") taken[field] = newer[field];
     else if (outcome === "contested" && (field !== "rank" || now.rank !== null)) contested.push(field);
   }
-  return { form: { ...form, ...taken }, contested };
+  const carried = stillBeside<PromotionField>(beside, form, filled, newer).filter((field) => !contested.includes(field) && (field !== "rank" || now.rank !== null));
+  return { form: { ...form, ...taken }, contested: [...contested, ...carried] };
 }
 
 /** The fields some bookings' forms do not show. */

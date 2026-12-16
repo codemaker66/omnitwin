@@ -336,6 +336,16 @@ export function BookingDrawer(props: BookingDrawerProps): ReactElement {
   const noteWaitId = useId();
   // The question's details the person changed that were changed elsewhere too.
   const [promotionElsewhere, setPromotionElsewhere] = useState<readonly PromotionField[]>([]);
+  // Both as last rendered, for a refusal that arrives later: what is already
+  // beside the draft stays there while the draft still differs from it.
+  const changedElsewhereNowRef = useRef(changedElsewhere);
+  useEffect(() => {
+    changedElsewhereNowRef.current = changedElsewhere;
+  }, [changedElsewhere]);
+  const promotionElsewhereNowRef = useRef(promotionElsewhere);
+  useEffect(() => {
+    promotionElsewhereNowRef.current = promotionElsewhere;
+  }, [promotionElsewhere]);
   // What the person wrote that was never sent: said until the drawer closes.
   const [notSaved, setNotSaved] = useState<readonly NotSavedLine[]>([]);
   const [optionChosen, setOptionChosen] = useState(false);
@@ -516,8 +526,20 @@ export function BookingDrawer(props: BookingDrawerProps): ReactElement {
     const was = mode.booking;
     const current = entryAsItStands(was, now);
     const draft: DrawerForm = { ...formNowRef.current, ...carried };
-    const rebased = rebaseDrawerForm(draft, was, current);
-    const note = rebased.contested.includes("notes") ? { theirs: current.notes ?? "", mine: draft.notes, began: was.notes ?? "" } : null;
+    // What is already beside the draft (the two notes, a value saved
+    // elsewhere, in the form or the question) stays there while the draft
+    // still differs from the booking as it stands: a refusal that brings
+    // nothing new for it never withdraws the choice still to be made.
+    const before = changedElsewhereNowRef.current;
+    const beside: DrawerField[] = [...(before?.fields ?? []), ...promotionElsewhereNowRef.current];
+    if (before !== null && before.note !== null) beside.push("notes");
+    const rebased = rebaseDrawerForm(draft, was, current, beside);
+    const kept = before?.note ?? null;
+    const note = !rebased.contested.includes("notes") ? null
+      : rebased.carried.includes("notes") && kept !== null
+        // Still the same two: theirs as it stands, mine as the person kept it.
+        ? { theirs: current.notes ?? "", mine: kept.mine, began: kept.began }
+        : { theirs: current.notes ?? "", mine: draft.notes, began: was.notes ?? "" };
     const fields = rebased.contested.filter((field) => field !== "notes");
     // What the person wrote that the booking no longer has (confirmed or
     // ended elsewhere) is never sent: each is said, the latest words kept.
@@ -529,6 +551,9 @@ export function BookingDrawer(props: BookingDrawerProps): ReactElement {
     setForm(rebased.form);
     setChangedElsewhere({ fields, note });
     setNoteWaitSaid(false);
+    // With nothing beside the draft any more, an earlier refusal's "shown
+    // beside yours" would be untrue; a save's own refusal says its own.
+    if (note === null && fields.length === 0) setSubmitError(null);
     setNoteChoice(null);
     onChangedElsewhere?.(current);
     return { current, shownBeside: note !== null || fields.length > 0 };
@@ -813,7 +838,7 @@ export function BookingDrawer(props: BookingDrawerProps): ReactElement {
         if (shown === null) return;
         const place = ladderPlace?.(shown.current.spaceId, Date.parse(shown.current.startsAt), Date.parse(shown.current.endsAt));
         const newer = initialPromotionForm(shown.current, place?.kind === "read" ? place.rank : null);
-        const rebased = rebasePromotionForm(asked, filled.form, newer, shown.current);
+        const rebased = rebasePromotionForm(asked, filled.form, newer, shown.current, promotionElsewhereNowRef.current);
         setPromotion(rebased.form);
         setPromotionFilled({ form: newer, from: shown.current });
         setPromotionElsewhere(rebased.contested);
