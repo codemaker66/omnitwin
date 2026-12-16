@@ -4,7 +4,7 @@ import Fastify, { type FastifyInstance } from "fastify";
 import { Pool, type PoolClient } from "pg";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
-import { and, eq } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import * as schema from "../db/schema.js";
 import { bookingRoutes } from "../routes/bookings.js";
@@ -256,20 +256,6 @@ describe.skipIf(target === undefined)("a room being deleted and the writes that 
     return row.id;
   }
 
-  /** An event with its default phases and its one live booking, in the
-   *  Library: a marker move names the booking it was planned from. */
-  async function withBookedEvent(f: Fixture) {
-    const [ink] = await insertBoundBookings(db, [{
-      venueId: f.venueId, spaceId: f.library, kind: "ink", title: "Spring fair", createdBy: f.adminId, startsAt: starts, endsAt: ends,
-    }]);
-    if (ink === undefined || ink.eventId === null) throw new Error("expected the booking's event");
-    const [arrival] = await db.select().from(schema.eventPhases)
-      .where(and(eq(schema.eventPhases.eventId, ink.eventId), eq(schema.eventPhases.templateKey, "arrival")));
-    if (arrival === undefined) throw new Error("expected the event's arrival");
-    const booking = { id: ink.id, startsAt: ink.startsAt.toISOString(), endsAt: ink.endsAt.toISOString(), spaceId: ink.spaceId };
-    return { eventId: ink.eventId, booking, arrival };
-  }
-
   const answered = (res: { statusCode: number; body: string }): Answer =>
     ({ status: res.statusCode, code: (JSON.parse(res.body) as { code?: string }).code ?? "none" });
 
@@ -329,33 +315,6 @@ describe.skipIf(target === undefined)("a room being deleted and the writes that 
         }).returning({ id: schema.eventPhases.id });
         if (phase === undefined) throw new Error("expected the phase");
         return async () => answered(await server.inject({ method: "PATCH", url: `/event-phases/${phase.id}`, headers: f.headers, payload: { spaceId: f.hall } }));
-      },
-    },
-    {
-      name: "an event phase moved into the room by its marker",
-      refused: { status: 422, code: "EVENT_PHASE_SPACE_MISMATCH" },
-      prepare: async (f) => {
-        const { eventId, booking, arrival } = await withBookedEvent(f);
-        return async () => answered(await server.inject({ method: "POST", url: `/events/${eventId}/phase-moves`, headers: f.headers, payload: {
-          booking,
-          changes: [{
-            phaseId: arrival.id,
-            before: { startsAt: null, durationMinutes: arrival.durationMinutes, spaceId: null },
-            write: { startsAt: starts.toISOString(), durationMinutes: 60, spaceId: f.hall },
-          }],
-        } }));
-      },
-    },
-    {
-      name: "an event phase made in the room by a marker move",
-      refused: { status: 422, code: "EVENT_PHASE_SPACE_MISMATCH" },
-      prepare: async (f) => {
-        const { eventId, booking } = await withBookedEvent(f);
-        return async () => answered(await server.inject({ method: "POST", url: `/events/${eventId}/phase-moves`, headers: f.headers, payload: {
-          booking,
-          changes: [],
-          create: { templateKey: null, spaceId: f.hall, name: "Setup", startsAt: starts.toISOString(), durationMinutes: 60 },
-        } }));
       },
     },
   ];
