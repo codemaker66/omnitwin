@@ -13,7 +13,7 @@ import {
   lockHolds,
   requireEditableConfig,
 } from "../middleware/require-editable-config.js";
-import { ownIdentities, syncPlacedObjectBatch, underIdentity, type PlacedObjectRow } from "../lib/placed-object-batch.js";
+import { identityTakenRefusal, NAMED_BOTH_WAYS, namedOneWay, ownIdentities, syncPlacedObjectBatch, underIdentity, type PlacedObjectRow } from "../lib/placed-object-batch.js";
 import {
   HELD_PIECE_OMITTED_REFUSAL,
   NOTE_HELD_REFUSAL,
@@ -77,10 +77,13 @@ const UpdateObjectBody = z.object({
 const RemoveObjectQuery = z.object({ notesIncluded: z.enum(["true", "false"]).optional() });
 
 const BatchObjectItem = z.object({
-  id: z.uuid().optional(),
+  // In small letters, as the database answers it: the rules below look a piece
+  // up by its id as sent (a guest plan's notes, a row named twice), while the
+  // database takes an id in any letters for the same row.
+  id: z.uuid().toLowerCase().optional(),
   // For a piece without an id: the identity its planner made for it, which it
-  // is stored under (lib/placed-object-batch.ts ownIdentities). In small letters,
-  // as the database answers it, so the same identity is always the same row.
+  // is stored under (lib/placed-object-batch.ts ownIdentities). In small
+  // letters too.
   newId: z.uuid().toLowerCase().optional(),
   assetDefinitionId: z.uuid(),
   positionX: z.number(),
@@ -92,7 +95,7 @@ const BatchObjectItem = z.object({
   scale: z.number().positive().default(1),
   sortOrder: z.number().int().nonnegative().default(0),
   metadata: z.record(z.string(), z.unknown()).nullable().optional(),
-});
+}).refine(namedOneWay, { message: NAMED_BOTH_WAYS, path: ["newId"] });
 
 const BatchBody = z.object({
   expectedRevision: z.number().int().min(1),
@@ -115,7 +118,8 @@ type SignedInSaveOutcome =
   | { readonly status: "conflict"; readonly currentRevision: number }
   | { readonly status: "locked"; readonly reviewStatus: string }
   | { readonly status: "note-held" }
-  | { readonly status: "held-piece-omitted" };
+  | { readonly status: "held-piece-omitted" }
+  | { readonly status: "identity-taken"; readonly identities: readonly string[] };
 
 /**
  * The piece's details, where it stands, and whether its layout is a guest
@@ -427,21 +431,7 @@ export async function placedObjectRoutes(
   });
 
   // POST /configurations/:configId/objects/batch — owner, upsert multiple
-  //
-  // The layout's saves have an allowance of their own, apart from the hundred
-  // a minute everything else a person does draws on, so working in a layout
-  // with someone else cannot spend that hundred and nothing else can spend
-  // this. 120 a minute is two a second. The planner saves 400 ms after a
-  // change and one save at a time, so only someone making a change every
-  // half second for a whole minute without a pause would reach it; in a
-  // layout two people are changing, a save that meets the other's newer one
-  // is sent again, so there one change a second can. Every save
-  // is kept whole in the layout's revision log, so each one allowed above
-  // what real people need is room for one account to fill that log.
-  server.post("/batch", {
-    preHandler: [authenticate, requireEditableConfig(db, { paramName: "configId" })],
-    config: { rateLimit: { max: 120, timeWindow: "1 minute" } },
-  }, async (request, reply) => {
+  server.post("/batch", { preHandler: [authenticate, requireEditableConfig(db, { paramName: "configId" })] }, async (request, reply) => {
     const params = ConfigIdParam.safeParse(request.params);
     if (!params.success) {
       return reply.status(400).send({ error: "Invalid config ID", code: "VALIDATION_ERROR" });
@@ -562,7 +552,8 @@ export async function placedObjectRoutes(
       // answered for that first.
       if (settled.omitted.length > 0) return refuse({ status: "held-piece-omitted" });
       if (settled.refused.length > 0) return refuse({ status: "note-held" });
-      txResults.push(...await syncPlacedObjectBatch(tx, configId, settled.pieces));
+      txResults.push(...await syncPlacedObjectBatch(tx, configId, settled.pieces,
+        (identities) => refuse({ status: "identity-taken", identities })));
 
       await tx.insert(configurationLayoutRevisions).values({
         configurationId: configId,
@@ -600,6 +591,7 @@ export async function placedObjectRoutes(
     }
     if (saveResult.status === "note-held") return reply.status(409).send(NOTE_HELD_REFUSAL);
     if (saveResult.status === "held-piece-omitted") return reply.status(409).send(HELD_PIECE_OMITTED_REFUSAL);
+    if (saveResult.status === "identity-taken") return reply.status(409).send(identityTakenRefusal(saveResult.identities));
     if (saveResult.status === "conflict") {
       const change = await loadRevisionChange(db, configId, saveResult.currentRevision,
         { ...revisionDisclosure(request.user, result.config), log: request.log });
