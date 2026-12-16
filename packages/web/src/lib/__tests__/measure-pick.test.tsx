@@ -31,7 +31,10 @@ import { usePlacementStore } from "../../stores/placement-store.js";
 import { useMeasurementStore } from "../../stores/measurement-store.js";
 import { PlacedFurniture } from "../../components/PlacedFurniture.js";
 import { MeasurementTool } from "../../components/MeasurementTool.js";
-import { getCatalogueItemBySlug } from "../catalogue.js";
+import { getCatalogueItem, getCatalogueItemBySlug } from "../catalogue.js";
+import { normalizeFurnitureScale } from "../furniture-scale.js";
+import { createCraftedFurniture } from "../../components/meshes/crafted/crafted-registry.js";
+import { drawnRotationY } from "../../components/meshes/crafted/crafted-turn.js";
 import { createPlacedItem, type PlacedItem } from "../placement.js";
 
 // ---------------------------------------------------------------------------
@@ -75,7 +78,7 @@ function rayTo(target: Vector3, elevationDeg: number, azimuthDeg: number, distan
 
 function pick(root: Object3D, raycaster: Raycaster): Point3 | null {
   root.updateMatrixWorld(true);
-  return measuredPoint(raycaster.intersectObject(root, true), raycaster.ray);
+  return measuredPoint(raycaster.intersectObject(root, true));
 }
 
 function off(point: Point3 | null, target: Vector3): number {
@@ -230,10 +233,10 @@ describe("a surface drawn by an opaque stand-in (SurfaceVisibilityGroup)", () =>
 // ---------------------------------------------------------------------------
 // The real scene: PlacedFurniture with its InstancedFurnitureLayer, and the
 // real MeasurementTool listening to the root's canvas. The layer draws every
-// catalogue piece and its meshes take no raycast, so a click on a table meets
-// only the table's hidden pick box: the tape lands on its top, a little above
-// the table's own (the box is 2.5 cm larger each side and above). A round
-// table's box stands about its circle; past the circle the click goes on.
+// catalogue piece and its meshes take no raycast, so a click on a square
+// piece meets its hidden pick box: the tape lands on its top, 2.5 cm above
+// the piece's own. A round crafted piece is met on the very geometry it is
+// drawn with, and each case below checks the tape against that drawing.
 // ---------------------------------------------------------------------------
 describe("Measure on a table in the real planner scene", () => {
   const table = getCatalogueItemBySlug("round-table-6ft");
@@ -301,14 +304,43 @@ describe("Measure on a table in the real planner scene", () => {
     return useMeasurementStore.getState().pendingPoint;
   }
 
+  /**
+   * What is drawn where a click aimed at `target` from the harness's camera lands: the first point the ray meets
+   * on `placed`'s own crafted model, turned and scaled as the planner draws it, or else on the floor.
+   */
+  function drawnThere(placed: PlacedItem, target: Vector3): Vector3 {
+    const item = getCatalogueItem(placed.catalogueItemId);
+    if (item === undefined) throw new Error("expected a catalogue piece");
+    const model = createCraftedFurniture({ slug: item.slug, width: item.width, depth: item.depth, height: item.height }).object;
+    model.position.set(placed.x, placed.y, placed.z);
+    model.rotation.set(0, drawnRotationY(placed), 0);
+    model.scale.setScalar(normalizeFurnitureScale(placed.scale));
+    const scene = new Group();
+    scene.add(model, plane("floor"));
+    scene.updateMatrixWorld(true);
+    const origin = new Vector3(target.x - 2.2, target.y + 2.8, target.z + 2.6);
+    const hits = new Raycaster(origin, target.clone().sub(origin).normalize()).intersectObject(scene, true)
+      .filter((hit) => !hit.object.name.endsWith(":contact"));
+    const first = hits[0];
+    if (first === undefined) throw new Error("expected the ray to meet the piece or the floor");
+    return first.point;
+  }
+
+  /** Clicks `target` with `placed` in the scene: where the tape lands, checked against what is drawn there. */
+  function landsOnWhatIsDrawn(placed: PlacedItem, target: Vector3): Point3 | null {
+    const point = clickThroughTheScene(target, { placed });
+    expect(off(point, drawnThere(placed, target)), "where the tape lands against what is drawn there").toBeLessThan(1e-4);
+    return point;
+  }
+
   it("a click on the table's top starts the tape on the top, not on the floor beyond", () => {
-    // Table at (1, -0.5), 0.76 m high: its pick box's top is at 0.785 m.
-    const top = new Vector3(1.3, 0.785, -0.3);
-    expect(off(clickThroughTheScene(top), top)).toBeLessThan(0.005);
+    // Table at (1, -0.5): its top is drawn at 0.76 m.
+    const top = new Vector3(1.3, 0.76, -0.3);
+    expect(off(landsOnWhatIsDrawn(createPlacedItem(tableId, 1, -0.5), top), top)).toBeLessThan(0.005);
   });
 
   it("a table hidden by a group above it is passed through, to the floor beyond", () => {
-    const top = new Vector3(1.3, 0.785, -0.3);
+    const top = new Vector3(1.3, 0.76, -0.3);
     const point = clickThroughTheScene(top, {
       hide: (scene) => {
         const furniture = scene.getObjectByName("saved-layout-furniture");
@@ -320,72 +352,84 @@ describe("Measure on a table in the real planner scene", () => {
   });
 
   it("a floor click beside a round table's rim, under its box's corner, measures the floor", () => {
-    // The ray meets the box's top at (1.80, 0.785, -1.30), 0.80 m along each axis from the table's centre: inside
-    // the box (0.94 m each side) and 1.13 m out, past the 0.94 m the box stands round the 0.915 m rim.
+    // The ray passes over the box's top at (1.80, 0.785, -1.30), 0.80 m along each axis from the table's centre and
+    // 1.13 m out, past its 0.915 m rim: the corner of the box, where nothing is drawn.
     const floor = new Vector3(2.42, 0, -2.03);
-    expect(off(clickThroughTheScene(floor), floor)).toBeLessThan(0.005);
+    expect(off(landsOnWhatIsDrawn(createPlacedItem(tableId, 1, -0.5), floor), floor)).toBeLessThan(0.005);
   });
 
-  it("a click near a round table's rim, inside its circle, still measures the top", () => {
-    // 0.85 m from the centre, under the 0.94 m the box stands round the rim.
-    const top = new Vector3(1.6, 0.785, -1.1);
-    expect(off(clickThroughTheScene(top), top)).toBeLessThan(0.005);
+  it("a click near a round table's rim, inside it, still measures the top", () => {
+    const top = new Vector3(1.6, 0.76, -1.1);
+    expect(off(landsOnWhatIsDrawn(createPlacedItem(tableId, 1, -0.5), top), top)).toBeLessThan(0.005);
   });
 
-  it("a click on a white-clothed round's skirt measures the skirt, as far out as the box stands", () => {
-    // The cloth falls to the floor all round: the side facing the camera, 0.94 m out from the centre at (1, -0.5),
-    // 0.4 m up. A hit there counts, where it is drawn; it must not fall through to the floor under the table.
-    const clothed = getCatalogueItemBySlug("round-table-6ft-white");
-    if (clothed === undefined) throw new Error("Missing the white-clothed 6ft round");
-    const skirt = new Vector3(1, 0.4, 0.44);
-    expect(off(clickThroughTheScene(skirt, { placed: createPlacedItem(clothed.id, 1, -0.5) }), skirt)).toBeLessThan(0.005);
+  const clothed = getCatalogueItemBySlug("round-table-6ft-white");
+  if (clothed === undefined) throw new Error("Missing the white-clothed 6ft round");
+  const clothedId = clothed.id;
+
+  it("a click on a white-clothed round's skirt measures the skirt, its folds as drawn", () => {
+    const skirt = new Vector3(1, 0.4, 0.415);
+    const point = landsOnWhatIsDrawn(createPlacedItem(clothedId, 1, -0.5), skirt);
+    expect(off(point, skirt)).toBeLessThan(0.06);
   });
 
   it("a floor click by a white-clothed round's box corner, clear of its cloth, measures the floor", () => {
-    // 0.85 m along each axis from the centre, 1.20 m out: inside the box, outside the cloth's 0.94 m. The ray enters
-    // the box's side about 10 cm up, near its corner, and meets the cylinder nowhere before the floor.
-    const clothed = getCatalogueItemBySlug("round-table-6ft-white");
-    if (clothed === undefined) throw new Error("Missing the white-clothed 6ft round");
+    // 0.85 m along each axis from the centre, 1.20 m out: inside the box, outside the cloth.
     const floor = new Vector3(0.15, 0, 0.35);
-    expect(off(clickThroughTheScene(floor, { placed: createPlacedItem(clothed.id, 1, -0.5) }), floor)).toBeLessThan(0.005);
+    expect(off(landsOnWhatIsDrawn(createPlacedItem(clothedId, 1, -0.5), floor), floor)).toBeLessThan(0.005);
   });
 
-  // The bare round draws its side only at its top's edge, the top 3% of its 0.76 m: below lie its legs.
   it("a click on a bare round's edge band measures the edge", () => {
-    const edge = new Vector3(1, 0.75, 0.44);
-    expect(off(clickThroughTheScene(edge), edge)).toBeLessThan(0.005);
+    const edge = new Vector3(1, 0.75, 0.415);
+    expect(off(landsOnWhatIsDrawn(createPlacedItem(tableId, 1, -0.5), edge), edge)).toBeLessThan(0.02);
   });
 
-  it("a click seen under a bare round's top, past its legs, measures the floor there", () => {
-    const underTheTop = clickThroughTheScene(new Vector3(1, 0.3, 0.44));
-    expect(underTheTop?.[1] ?? Number.POSITIVE_INFINITY).toBeCloseTo(0, 6);
+  it("a click seen under a bare round's top meets its legs where they are drawn, the floor where they are not", () => {
+    landsOnWhatIsDrawn(createPlacedItem(tableId, 1, -0.5), new Vector3(1, 0.3, 0.44));
   });
 
-  // A covered poseur (0.6 m across, 1.05 m high) at (1, -0.5): its stretch cover draws in to a waist 0.126 m round
-  // at 0.62 m, between flares to its top and its feet.
+  // A covered poseur (0.6 m across, 1.05 m high) at (1, -0.5), its legs on its diagonals: its stretch cover draws in
+  // to a waist 0.126 m round at 0.62 m, then flares out down each leg to its foot (crafted-poseur.ts).
   const poseur = getCatalogueItemBySlug("poseur-table-white");
   if (poseur === undefined) throw new Error("Missing the white covered poseur");
   const poseurId = poseur.id;
+  /** A point on the poseur's cover `r` m from its axis, `angle` degrees round, `y` m up. */
+  const onThePoseur = (r: number, angle: number, y: number): Vector3 => new Vector3(
+    1 + r * Math.cos((angle * Math.PI) / 180),
+    y,
+    -0.5 + r * Math.sin((angle * Math.PI) / 180),
+  );
 
   it("a floor click seen past a covered poseur's waist measures the floor", () => {
-    // The ray passes 0.24 m from the poseur's axis at its waist: inside its box (0.325 m), outside its cover, which
-    // it meets nowhere, higher or lower, before the floor.
+    // The ray passes 0.24 m from the poseur's axis at its waist, and meets its cover nowhere before the floor.
     const floor = new Vector3(1.67, 0, -0.92);
-    expect(off(clickThroughTheScene(floor, { placed: createPlacedItem(poseurId, 1, -0.5) }), floor)).toBeLessThan(0.005);
+    expect(off(landsOnWhatIsDrawn(createPlacedItem(poseurId, 1, -0.5), floor), floor)).toBeLessThan(0.005);
   });
 
   it("a click on a covered poseur's cover at its waist measures the cover there", () => {
-    // 0.151 m from the axis on the side facing the camera: the cover's 0.126 m and the 2.5 cm a pick stands out.
-    const cover = new Vector3(0.9025, 0.62, -0.3848);
-    expect(off(clickThroughTheScene(cover, { placed: createPlacedItem(poseurId, 1, -0.5) }), cover)).toBeLessThan(0.005);
+    const cover = onThePoseur(0.126, 130.26, 0.62);
+    expect(off(landsOnWhatIsDrawn(createPlacedItem(poseurId, 1, -0.5), cover), cover)).toBeLessThan(0.02);
   });
 
-  it("a click on a scaled clothed round's skirt measures the skirt where the larger cloth hangs", () => {
-    // Drawn at 1.2 times its size: its cloth hangs 1.098 m from the centre, met 2.5 cm out, 0.5 m up.
-    const clothed = getCatalogueItemBySlug("round-table-6ft-white");
-    if (clothed === undefined) throw new Error("Missing the white-clothed 6ft round");
-    const skirt = new Vector3(1, 0.5, 0.623);
-    expect(off(clickThroughTheScene(skirt, { placed: { ...createPlacedItem(clothed.id, 1, -0.5), scale: 1.2 } }), skirt)).toBeLessThan(0.005);
+  it.each([
+    // [what, distance from the axis, degrees round, height]: the leg facing the camera is at 135 degrees.
+    ["the middle of a leg's flare 0.1 m up", 0.255, 135, 0.1],
+    ["the middle of a leg's flare 0.2 m up", 0.219, 135, 0.2],
+    ["the middle of a leg's flare at its top, 0.38 m up", 0.165, 135, 0.38],
+    ["the edge of a leg's flare 0.1 m up", 0.217, 110.2, 0.1],
+    ["the edge of a leg's flare 0.2 m up", 0.191, 110.2, 0.2],
+    ["the edge of a leg's flare at its top, 0.38 m up", 0.153, 110.2, 0.38],
+  ] as const)("a click on %s of a covered poseur lands on the flare", (_what, r, angle, y) => {
+    const flare = onThePoseur(r, angle, y);
+    const point = landsOnWhatIsDrawn(createPlacedItem(poseurId, 1, -0.5), flare);
+    expect(off(point, flare)).toBeLessThan(0.03);
+  });
+
+  it("a click on a scaled clothed round's skirt measures the larger cloth where it hangs", () => {
+    // Drawn at 1.2 times its size: its cloth hangs about 1.098 m from the centre.
+    const skirt = new Vector3(1, 0.5, 0.598);
+    const point = landsOnWhatIsDrawn({ ...createPlacedItem(clothedId, 1, -0.5), scale: 1.2 }, skirt);
+    expect(off(point, skirt)).toBeLessThan(0.06);
   });
 
   it("a click on a cloth laid on a bare round measures that cloth, which draws itself", () => {

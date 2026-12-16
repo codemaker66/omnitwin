@@ -174,7 +174,7 @@ export function MeasurementTool(): React.ReactElement {
 
     raycaster.setFromCamera(pointer, camera);
     // The surface under the pointer, never a line near it (lib/measure-pick).
-    const point = measuredPoint(raycaster.intersectObjects(scene.children, true), raycaster.ray);
+    const point = measuredPoint(raycaster.intersectObjects(scene.children, true));
     if (point === null) return;
     useMeasurementStore.getState().placePoint(point);
     invalidate();

@@ -25,21 +25,13 @@ export const SELECTION_PICK_IGNORED = "selectionPickIgnored";
 /**
  * `userData` flag for an object hidden only because something else draws it
  * in its place, while it stays what a click meets: the per-mesh group behind
- * SurfaceVisibilityGroup's opaque stand-in, and a placed piece's pick proxy
- * while InstancedFurnitureLayer (whose meshes take no raycast) draws the
- * piece. The measuring tools count it as drawn (lib/measure-pick.ts); a
+ * SurfaceVisibilityGroup's opaque stand-in, and, while InstancedFurnitureLayer
+ * (whose meshes take no raycast) draws a placed piece, its pick proxy or, for a
+ * round crafted piece, the hidden copy of its drawn geometry (PlacedFurniture
+ * tape surface). The measuring tools count it as drawn (lib/measure-pick.ts); a
  * hidden group above it still hides it.
  */
 export const DRAWN_BY_STAND_IN = "drawnByStandIn";
-
-/**
- * `userData` key on a round piece's pick proxy (a round table, a poseur). The
- * proxy is a box about the piece's circle, so its corners stand well clear of
- * the piece: the measuring tools meet it as the surface the piece's model
- * draws all the way round, its value (PlacedFurniture roundTapeProfile), and
- * pass on to what lies beyond (lib/measure-pick.ts).
- */
-export const ROUND_FOOTPRINT = "roundFootprint";
 
 /**
  * `userData` flag for a subtree drawn over the room that is no surface in it,

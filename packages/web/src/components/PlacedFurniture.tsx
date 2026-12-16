@@ -7,6 +7,7 @@ import {
   DoubleSide,
   Group,
   LinearFilter,
+  MeshBasicMaterial,
   SRGBColorSpace,
 } from "three";
 import type { PlannerRoomDimensions } from "../lib/room-floor.js";
@@ -30,11 +31,12 @@ import {
   isDiningTableItem,
 } from "../lib/furniture-semantics.js";
 import { toRenderSpace } from "../constants/scale.js";
-import { DRAWN_BY_STAND_IN, NOT_MEASURED, ROUND_FOOTPRINT } from "../lib/raycast-gate.js";
+import { DRAWN_BY_STAND_IN, NOT_MEASURED, SELECTION_PICK_IGNORED } from "../lib/raycast-gate.js";
 import { FurnitureProxy } from "./FurnitureProxy.js";
 import { InstancedFurnitureLayer } from "./editor/InstancedFurnitureLayer.js";
 import { drawnRotationY } from "./meshes/crafted/crafted-turn.js";
-import { roundDrawnProfile } from "./meshes/crafted/crafted-slugs.js";
+import { craftedSeenGeometries } from "./meshes/crafted/crafted-registry.js";
+import { isCraftedFurnitureSlug } from "../lib/crafted-furniture.js";
 import { FurnitureSelectionOutlines } from "./editor/FurnitureSelectionOutlines.js";
 import { TableClothMesh } from "./meshes/TableClothMesh.js";
 import { AnimatedTableCloth } from "./meshes/AnimatedTableCloth.js";
@@ -244,47 +246,38 @@ export function placementViolationIds(
  * take no raycast, so this hidden box is what a click on the piece meets, and a
  * tape lands on it as a pick does (lib/measure-pick). The box is a little
  * larger than the piece (selectionBoxArgs: 2.5 cm each side and above), so a
- * tape on a top lands 2.5 cm above it. A round piece's box stands about its
- * circle, and a tape meets it as the surface its model draws all the way
- * round, 2.5 cm out (ROUND_FOOTPRINT, roundTapeProfile): a cloth's skirt, a
- * poseur's cover in to its waist, a bare top's edge. A floor click by a
- * round's rim, inside the box's corner, or seen past a waist or past legs,
- * measures the floor.
+ * tape on a top lands 2.5 cm above it.
  */
 const PICK_PROXY_FOR_AN_INSTANCED_PIECE = { [DRAWN_BY_STAND_IN]: true };
-/** Beside its own drawn model the proxy stands in for nothing: the model takes the tape. */
+/**
+ * Beside its own drawn model, or beside its tape surface, the proxy stands in
+ * for nothing: the model, or the surface, takes the tape.
+ */
 const PICK_PROXY_BESIDE_ITS_MODEL = {};
+
+/**
+ * A round piece's box stands about its circle, 0.41 m clear of a 6 ft round's
+ * rim at its corners, and a cloth, a poseur's cover with its flares down the
+ * legs, a bare round's legs are nothing like it. So a round crafted piece the
+ * instanced layer draws is met by the tape on the very geometry it is drawn
+ * with (craftedSeenGeometries), hidden and turned and scaled as it is drawn,
+ * and the box takes no tape: a click lands on what is drawn there, or goes
+ * past to what lies beyond. The selection pick passes it by.
+ */
+const TAPE_SURFACE_USER_DATA = { [DRAWN_BY_STAND_IN]: true, [SELECTION_PICK_IGNORED]: true };
+/** Front faces only, as every crafted material is drawn: a click meets what a person sees. */
+const TAPE_SURFACE_MATERIAL = new MeshBasicMaterial();
+
+function metOnItsDrawing(item: Pick<CatalogueItem, "tableShape" | "slug">): boolean {
+  return item.tableShape === "round" && isCraftedFurnitureSlug(item.slug);
+}
+
+function pickProxyUserData(renderModel: boolean, item: Pick<CatalogueItem, "tableShape" | "slug">): Readonly<Record<string, boolean>> {
+  return renderModel || metOnItsDrawing(item) ? PICK_PROXY_BESIDE_ITS_MODEL : PICK_PROXY_FOR_AN_INSTANCED_PIECE;
+}
 
 /** How far a pick proxy stands round its piece and above it, in metres. */
 const PICK_PROXY_MARGIN = 0.025;
-
-function pickProxyUserData(
-  renderModel: boolean,
-  item: Pick<CatalogueItem, "tableShape" | "slug" | "width" | "depth" | "height">,
-  scale: number,
-): Readonly<Record<string, unknown>> {
-  if (renderModel) return PICK_PROXY_BESIDE_ITS_MODEL;
-  if (item.tableShape !== "round") return PICK_PROXY_FOR_AN_INSTANCED_PIECE;
-  return { [DRAWN_BY_STAND_IN]: true, [ROUND_FOOTPRINT]: roundTapeProfile(item, scale) };
-}
-
-/**
- * A round piece's drawn profile (roundDrawnProfile) in its pick proxy's frame,
- * which is centred half the piece's height above its base: each point's
- * height and radius in metres, the radius 2.5 cm out as the box stands, and
- * the very top 2.5 cm above the piece, at the box's top.
- */
-export function roundTapeProfile(
-  item: Pick<CatalogueItem, "slug" | "width" | "depth" | "height">,
-  scale: number,
-): readonly (readonly (readonly [number, number])[])[] {
-  const height = item.height * scale;
-  const radius = (toRenderSpace(Math.min(item.width, item.depth)) * scale) / 2;
-  return roundDrawnProfile(item.slug).map((band) => band.map(([up, out]): readonly [number, number] => [
-    up >= 1 ? height / 2 + PICK_PROXY_MARGIN : height * (up - 0.5),
-    out * radius + PICK_PROXY_MARGIN,
-  ]));
-}
 
 function selectionBoxArgs(
   item: { width: number; height: number; depth: number },
@@ -719,9 +712,11 @@ const PlacedFurnitureItem = memo(function PlacedFurnitureItem({
     ),
     [catalogueItem, presentationScale],
   );
-  const pickProxyData = useMemo(
-    () => (catalogueItem === undefined ? PICK_PROXY_BESIDE_ITS_MODEL : pickProxyUserData(renderModel, catalogueItem, presentationScale)),
-    [catalogueItem, presentationScale, renderModel],
+  const tapeSurface = useMemo(
+    () => (catalogueItem !== undefined && !renderModel && metOnItsDrawing(catalogueItem)
+      ? craftedSeenGeometries({ slug: catalogueItem.slug, width: catalogueItem.width, depth: catalogueItem.depth, height: catalogueItem.height })
+      : null),
+    [catalogueItem, renderModel],
   );
 
   if (
@@ -764,11 +759,23 @@ const PlacedFurnitureItem = memo(function PlacedFurnitureItem({
           ]}
           rotation={[0, placed.rotationY, 0]}
           visible={false}
-          userData={pickProxyData}
+          userData={pickProxyUserData(renderModel, catalogueItem)}
         >
           <boxGeometry args={memoizedSelectionArgs} />
           <meshBasicMaterial />
         </mesh>
+      )}
+      {tapeSurface !== null && (
+        <group
+          name="item-tape-surface"
+          position={[placed.x, placed.y, placed.z]}
+          rotation={[0, drawnRotationY(placed), 0]}
+          scale={presentationScale}
+          visible={false}
+          userData={TAPE_SURFACE_USER_DATA}
+        >
+          {tapeSurface.map((geometry) => <mesh key={geometry.uuid} geometry={geometry} material={TAPE_SURFACE_MATERIAL} />)}
+        </group>
       )}
 
       {hasCameraReference && (
