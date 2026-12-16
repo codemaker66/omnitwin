@@ -133,5 +133,15 @@
         "to": "      if (was === object) continue;"
       }
     ]
+  },
+  "an-own-removal-forgotten-when-a-copy-is-taken-in": {
+    "what": "taking in a copy forgets the undo step of a row the person's own unanswered save took away, so Undo cannot bring the table back",
+    "edits": [
+      {
+        "file": "packages/web/src/stores/editor-store.ts",
+        "from": ".filter((id) => !takenAwayHere.has(id) || inCopy.has(id))",
+        "to": ".filter(() => true)"
+      }
+    ]
   }
 }
