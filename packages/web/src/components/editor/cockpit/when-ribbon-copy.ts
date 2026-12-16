@@ -33,6 +33,10 @@ export const RIBBON_COPY = {
   undo: "Undo",
   slotTaken: "That slot was just confirmed by someone else — the ribbon has been refreshed.",
   moveFailed: "The Diary could not record that change. The booking keeps its previous time.",
+  /** The same failure's first sentence alone, where the second is not known
+   *  to be true: the booking has left the Diary, a read has landed since, or
+   *  the bar was held while no read had shown where the booking is. */
+  moveNotRecorded: "The Diary could not record that change.",
 
   dragHint: "Drag to move · pull an end to resize · Shift for minute steps",
   keyboardHint:
@@ -82,7 +86,19 @@ export const RIBBON_COPY = {
   handleClearDown: "Clear-down",
   handleEnd: "Ends",
   handleSaved: "Phases saved.",
+  /** A save that stored a marker the person did not move, at the time drawn
+   *  for it: "Phases saved, with Live at 20:00." (a first Doors move writes
+   *  the guests' arrival to Live as drawn). */
+  handleSavedWith: (markers: readonly string[]): string => `Phases saved, with ${markers.join(" and ")}.`,
+  /** Live moved where Doors is only drawn: nothing is sent, and the line
+   *  offers to set Doors at the time shown, with the Live asked for. */
+  doorsFirst: "Set Doors first. Live ends the guests' arrival, which starts at Doors.",
+  doorsSetAt: (time: string): string => `Set Doors at ${time}`,
+  doorsLeave: "Leave it",
   handleFailed: "The phases could not be saved. The markers show the saved times.",
+  /** The same failure's first sentence alone, where the second would not be
+   *  true: the saved times are not known yet, or the move was not saved. */
+  handleNotSaved: "The phases could not be saved.",
   priceLine: (amount: string): string => `${amount} · the venue's current rate for this window`,
   priceNoSlot: "The venue's price sheet has no slot for this window. Ask the office for a price.",
   priceSameDayOnly: "A price is shown for same-day windows only.",
