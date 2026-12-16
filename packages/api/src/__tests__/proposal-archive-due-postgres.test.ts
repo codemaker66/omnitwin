@@ -313,6 +313,20 @@ describe.skipIf(paymentsTestUrl === undefined)("an accepted proposal leaves acce
       expect((await clientContract(f)).body.data?.contract).toMatchObject({ signature: { signerName: "Ada Client" }, signable: false });
     });
 
+    it("archives once the client signs the version that replaced one never signed, and keeps both on record", async () => {
+      // Terms changed before the client signed: only the latest version can
+      // be signed, so the first is left unsigned for good and is never owed.
+      const f = await accepted();
+      await prepared(f);
+      const second = await prepared(f, `${TERMS}\n3. Music ends at midnight.`);
+      expect(second.version).toBe(2);
+      refused(await archive(f), { deposit: null, contract: "unsigned" });
+      expect((await sign(f, second)).status).toBe(201);
+      await archived(f);
+      const versions = (await staffContract(f)).body.data?.versions ?? [];
+      expect(versions.map((version) => [version.version, version.signature === null])).toEqual([[2, false], [1, true]]);
+    });
+
     it("keeps recording what Stripe reports after the archive", async () => {
       const f = await accepted();
       const requestId = await askedFor(f);

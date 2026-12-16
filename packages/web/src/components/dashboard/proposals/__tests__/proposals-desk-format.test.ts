@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { ProposalFacts, ProposalNextVersion, ProposalVersionPayload } from "@omnitwin/types";
 import type { DeskProposal, ProposalHistoryEntry } from "../../../../api/proposals.js";
 import {
-  composerLayoutLine, composerStartWords, draftChanges, draftDiffers, draftFromVersion, dueSentences, groupOf, layoutChoice, layoutFact, groupRows, historyMoments,
+  composerLayoutLine, composerStartWords, draftChanges, draftDiffers, draftFromVersion, dueSentences, dueStillStanding, groupOf, layoutChoice, layoutFact, groupRows, historyMoments,
   linkVersionWords, recordsShown, savedLayoutWords,
   listWords, droppedChanges, notCarriedWords, proposalTone, proposalsSummary, putAsideWords, rowDetails, rowWhen, sameWords, startedAgainWords,
   takenChanges, aiWordsWatch,
@@ -442,13 +442,31 @@ describe("the contract and the deposit, and what keeps a proposal accepted", () 
 
   it("says why it was not archived in one sentence for each thing still due", () => {
     const unpaid = "Not archived while the deposit asked for is unpaid.";
-    const unsettled = "Not archived while the deposit is not settled in Stripe.";
+    const paying = "Not archived until Stripe confirms the deposit's bank payment.";
+    const mismatch = "Not archived while Stripe's payment does not match the deposit asked for.";
     const unsigned = "Not archived until the client signs the contract.";
     expect(dueSentences({ deposit: "unpaid", contract: null })).toEqual([unpaid]);
-    expect(dueSentences({ deposit: "paying", contract: null })).toEqual([unsettled]);
-    expect(dueSentences({ deposit: "mismatch", contract: null })).toEqual([unsettled]);
+    expect(dueSentences({ deposit: "paying", contract: null })).toEqual([paying]);
+    expect(dueSentences({ deposit: "mismatch", contract: null })).toEqual([mismatch]);
     expect(dueSentences({ deposit: null, contract: "unsigned" })).toEqual([unsigned]);
     expect(dueSentences({ deposit: "unpaid", contract: "unsigned" })).toEqual([unpaid, unsigned]);
     expect(dueSentences({ deposit: null, contract: null })).toEqual([]);
+  });
+
+  it("takes a reason away once its section reads otherwise since the refusal, and only then", () => {
+    const due = { deposit: "unpaid", contract: "unsigned" } as const;
+    // Not read again since the refusal (read 3): the reasons stand as the API gave them.
+    expect(dueStillStanding(due, 3, null, null)).toEqual(due);
+    expect(dueStillStanding(due, 3, { due: null, read: 2 }, { due: null, read: 2 })).toEqual(due);
+    // Read again and still the same: they stand.
+    expect(dueStillStanding(due, 3, { due: "unpaid", read: 3 }, { due: "unsigned", read: 3 })).toEqual(due);
+    // The deposit withdrawn (or paid): its reason goes, the contract's stays.
+    expect(dueStillStanding(due, 3, { due: null, read: 3 }, { due: "unsigned", read: 3 })).toEqual({ deposit: null, contract: "unsigned" });
+    // Now a bank payment on its way: something else, not what was said, so it goes too.
+    expect(dueStillStanding(due, 3, { due: "paying", read: 4 }, null)).toEqual({ deposit: null, contract: "unsigned" });
+    // The contract signed.
+    expect(dueStillStanding(due, 3, null, { due: null, read: 3 })).toEqual({ deposit: "unpaid", contract: null });
+    // A section with nothing said of it changes nothing.
+    expect(dueStillStanding({ deposit: null, contract: "unsigned" }, 3, { due: "unpaid", read: 3 }, null)).toEqual({ deposit: null, contract: "unsigned" });
   });
 });

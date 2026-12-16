@@ -1,4 +1,4 @@
-import { occasionLabel, type AcceptedDue, type PricingType, type ProposalNextVersion, type ProposalVersionPayload } from "@omnitwin/types";
+import { occasionLabel, type AcceptedDue, type DepositDue, type PricingType, type ProposalNextVersion, type ProposalVersionPayload } from "@omnitwin/types";
 import type { DeskProposal, ProposalDeskGroup, ProposalHistoryEntry } from "../../../api/proposals.js";
 import { formatMinorAsCurrency, parsePoundsToMinor } from "../../../lib/money-input.js";
 import { documentFacts } from "../../proposal/proposal-document-format.js";
@@ -567,15 +567,45 @@ export function recordsShown(row: Pick<DeskProposal, "status" | "linkOpen">): "o
   return row.status === "archived" && row.linkOpen ? "read only" : null;
 }
 
+const DEPOSIT_DUE_WORDS: Readonly<Record<DepositDue, string>> = {
+  unpaid: "Not archived while the deposit asked for is unpaid.",
+  paying: "Not archived until Stripe confirms the deposit's bank payment.",
+  mismatch: "Not archived while Stripe's payment does not match the deposit asked for.",
+};
+
 /** Why it was not archived, one sentence for each thing still due, as the API said it. */
 export function dueSentences(due: AcceptedDue): readonly string[] {
   const sentences: string[] = [];
-  if (due.deposit === "unpaid") sentences.push("Not archived while the deposit asked for is unpaid.");
-  // A bank payment Stripe has not confirmed, or a payment at another amount:
-  // the deposit section below says which.
-  else if (due.deposit !== null) sentences.push("Not archived while the deposit is not settled in Stripe.");
+  if (due.deposit !== null) sentences.push(DEPOSIT_DUE_WORDS[due.deposit]);
   if (due.contract === "unsigned") sentences.push("Not archived until the client signs the contract.");
   return sentences;
+}
+
+/** What a section below last read is due on it, and under which read of the records. */
+export interface SectionDue<T> {
+  readonly due: T | null;
+  readonly read: number;
+}
+
+/**
+ * The reasons a refusal gave that still stand. A section that has read again
+ * since the refusal (`since`: the read the refusal asked for) and now finds
+ * something else due, or nothing (a withdrawal, a payment, a signature), takes
+ * its reason away, so no reason stands above a section that says otherwise.
+ * A section not yet read again leaves its reason as the API gave it.
+ */
+export function dueStillStanding(
+  due: AcceptedDue,
+  since: number,
+  deposit: SectionDue<DepositDue> | null,
+  contract: SectionDue<"unsigned"> | null,
+): AcceptedDue {
+  const readOtherwise = <T>(section: SectionDue<T> | null, said: T | null): boolean =>
+    said !== null && section !== null && section.read >= since && section.due !== said;
+  return {
+    deposit: readOtherwise(deposit, due.deposit) ? null : due.deposit,
+    contract: readOtherwise(contract, due.contract) ? null : due.contract,
+  };
 }
 
 // ---------------------------------------------------------------------------

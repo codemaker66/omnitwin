@@ -18,7 +18,14 @@ import { latestContractVersion } from "./contracts.js";
 // be added between this read and the move. Everything that changes either
 // without the hold moves it one way only, towards nothing due: a payment
 // landing, a request withdrawn, a signature given. A read that is a moment
-// behind one of those refuses once, and the next press goes through.
+// behind one of those refuses once, and the next press goes through. The one
+// exception: Stripe reporting, late, another amount for a payment it reported
+// paid turns the request into a mismatch (once seen, a mismatch stays); on a
+// proposal already archived it then shows, read only, for the venue to settle
+// in Stripe.
+//
+// Nothing else stops a proposal leaving accepted: any new way out of accepted
+// asks this first, inside the same hold.
 // ---------------------------------------------------------------------------
 
 type Reader = Pick<Database, "select">;
@@ -32,7 +39,7 @@ export async function acceptedDue(db: Reader, proposalId: string): Promise<Accep
   let deposit: AcceptedDue["deposit"] = null;
   if (inForce !== undefined) {
     const attempts = await db.select().from(depositPayments).where(eq(depositPayments.depositRequestId, inForce.id));
-    deposit = depositDue(depositRequestState(false, attempts.map((attempt) => ({ state: paymentRowState(attempt) }))));
+    deposit = depositDue({ state: depositRequestState(false, attempts.map((attempt) => ({ state: paymentRowState(attempt) }))), cancelledAt: inForce.cancelledAt });
   }
   // Only the latest version can be signed; an earlier signature does not sign it.
   let contract: AcceptedDue["contract"] = null;

@@ -122,3 +122,16 @@ describe("the contract on a proposal archived from acceptance", () => {
     expect(terms instanceof HTMLTextAreaElement && terms.value).toBe("1. Deposit 30%.");
   });
 });
+
+describe("what the contract tells the next step", () => {
+  it("tells whether the latest version is still to be signed, and never owes an earlier one", async () => {
+    const told = vi.fn();
+    const replacing: StaffContractVersion = { ...SIGNED, id: "0e2d1c3b-4f5a-4b6c-9d7e-8f9a0b1c2d3e", version: 2 };
+    mockGet.mockResolvedValueOnce(view([VERSION])).mockResolvedValue(view([replacing, VERSION]));
+    const { rerender } = render(<ContractPanel proposal={PROPOSAL} readKey={2} onDue={told} />);
+    await waitFor(() => { expect(told).toHaveBeenLastCalledWith("unsigned", 2); });
+    // Version 2 replaced the unsigned version 1 and was signed: nothing is owed.
+    rerender(<ContractPanel proposal={PROPOSAL} readKey={3} onDue={told} />);
+    await waitFor(() => { expect(told).toHaveBeenLastCalledWith(null, 3); });
+  });
+});

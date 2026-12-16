@@ -11,6 +11,7 @@ import {
   formatDepositMoney,
   type DepositDue,
   type DepositPaymentFacts,
+  type DepositPaymentState,
 } from "../deposits.js";
 
 const NONE: DepositPaymentFacts = {
@@ -115,28 +116,40 @@ describe("money still due on the request in force, which keeps an accepted propo
     ["reported paid with no amount", { ...NONE, paidAt: AT }, "mismatch"],
   ];
 
+  // The request in force, as the API reads it: its state from its attempts.
+  const inForce = (states: readonly DepositPaymentState[]) => ({ state: depositRequestState(false, states.map((state) => ({ state }))), cancelledAt: null });
+  const withdrawn = (states: readonly DepositPaymentState[]) => ({ state: depositRequestState(true, states.map((state) => ({ state }))), cancelledAt: AT });
+
   it.each(table)("with %s", (_, facts, due) => {
-    expect(depositDue(depositRequestState(false, [{ state: depositPaymentState(facts) }]))).toBe(due);
+    expect(depositDue(inForce([depositPaymentState(facts)]))).toBe(due);
   });
 
   it("is due while any attempt leaves it unpaid, and not once one settled it", () => {
-    expect(depositDue(depositRequestState(false, []))).toBe("unpaid");
-    expect(depositDue(depositRequestState(false, [{ state: "failed" }, { state: "open" }]))).toBe("unpaid");
-    expect(depositDue(depositRequestState(false, [{ state: "expired" }, { state: "paid" }]))).toBeNull();
+    expect(depositDue(inForce([]))).toBe("unpaid");
+    expect(depositDue(inForce(["failed", "open"]))).toBe("unpaid");
+    expect(depositDue(inForce(["expired", "paid"]))).toBeNull();
   });
 
-  it("is never due on a request withdrawn, paid as it was withdrawn or not", () => {
-    expect(depositDue(depositRequestState(true, []))).toBeNull();
-    expect(depositDue(depositRequestState(true, [{ state: "open" }]))).toBeNull();
-    expect(depositDue(depositRequestState(true, [{ state: "paid" }]))).toBeNull();
+  it("is never due on a request withdrawn, whatever its attempts came to", () => {
+    expect(depositDue(withdrawn([]))).toBeNull();
+    expect(depositDue(withdrawn(["open"]))).toBeNull();
+    expect(depositDue(withdrawn(["paid"]))).toBeNull();
+    // Withdrawn as a bank payment was on its way, or with a payment at another
+    // amount: on its record (its state says so), but not in force, so not due.
+    expect(withdrawn(["processing"]).state).toBe("processing");
+    expect(depositDue(withdrawn(["processing"]))).toBeNull();
+    expect(withdrawn(["mismatch"]).state).toBe("mismatch");
+    expect(depositDue(withdrawn(["mismatch"]))).toBeNull();
+    expect(depositDue(withdrawn(["partially_refunded"]))).toBeNull();
   });
 
-  it("answers for every state a request can be in", () => {
-    const due = Object.fromEntries(DEPOSIT_REQUEST_STATES.map((state) => [state, depositDue(state)]));
+  it("answers for every state a request can be in, in force or withdrawn", () => {
+    const due = Object.fromEntries(DEPOSIT_REQUEST_STATES.map((state) => [state, depositDue({ state, cancelledAt: null })]));
     expect(due).toEqual({
       requested: "unpaid", processing: "paying", mismatch: "mismatch",
       paid: null, partially_refunded: null, refunded: null, cancelled: null,
     });
+    expect(DEPOSIT_REQUEST_STATES.filter((state) => depositDue({ state, cancelledAt: AT }) !== null)).toEqual([]);
   });
 
   it("reads what the API says is due, and refuses a reason it does not know", () => {

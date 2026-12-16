@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useId, useState, type FormEvent, type ReactElement } from "react";
-import type { DepositRequestView, StaffDepositView } from "@omnitwin/types";
+import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type ReactElement } from "react";
+import { depositDue, type DepositDue, type DepositRequestView, type StaffDepositView } from "@omnitwin/types";
 import { ApiError } from "../../../api/client.js";
 import { cancelProposalDeposit, getProposalDeposit, requestProposalDeposit } from "../../../api/deposits.js";
 import type { DeskProposal } from "../../../api/proposals.js";
@@ -21,31 +21,44 @@ import { depositAskedWords, depositStateWords, depositWithdrawable, parsePercent
 type Load =
   | { readonly kind: "loading" }
   | { readonly kind: "error" }
-  | { readonly kind: "ready"; readonly view: StaffDepositView };
+  | { readonly kind: "ready"; readonly view: StaffDepositView; readonly read: number };
 
 function refusalWords(error: unknown): string {
   if (error instanceof ApiError && error.status !== 500 && error.message !== "") return error.message;
   return "That did not save. Please try again.";
 }
 
-/** `readKey`: a change reads the deposit again, keeping what is on screen meanwhile. */
-export function DepositPanel({ proposal, readOnly = false, readKey = 0 }: {
+/**
+ * `readKey`: a change reads the deposit again, keeping what is on screen
+ * meanwhile. `onDue`: told after each read what is due on the deposit, with
+ * the `readKey` that read was asked under, so an older read can be told apart.
+ */
+export function DepositPanel({ proposal, readOnly = false, readKey = 0, onDue }: {
   readonly proposal: DeskProposal;
   readonly readOnly?: boolean;
   readonly readKey?: number;
+  readonly onDue?: (due: DepositDue | null, read: number) => void;
 }): ReactElement {
   const headingId = useId();
   const [load, setLoad] = useState<Load>({ kind: "loading" });
   const reads = useLatestRequest();
+  const keyRef = useRef(readKey);
+  useEffect(() => { keyRef.current = readKey; }, [readKey]);
 
   const read = useCallback((): void => {
     const owns = reads.begin();
+    const key = keyRef.current;
     getProposalDeposit(proposal.id).then(
-      (view) => { if (owns()) setLoad({ kind: "ready", view }); },
+      (view) => { if (owns()) setLoad({ kind: "ready", view, read: key }); },
       () => { if (owns()) setLoad((current) => current.kind === "ready" ? current : { kind: "error" }); },
     );
   }, [proposal.id, reads]);
   useEffect(() => { read(); }, [read, readKey]);
+  useEffect(() => {
+    if (load.kind !== "ready" || onDue === undefined) return;
+    const inForce = load.view.requests.find((request) => request.cancelledAt === null) ?? null;
+    onDue(inForce === null ? null : depositDue(inForce), load.read);
+  }, [load, onDue]);
 
   return (
     // Focus can be put here (the next step's way on), so a reader lands on it.

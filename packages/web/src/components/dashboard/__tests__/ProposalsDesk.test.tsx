@@ -5300,12 +5300,34 @@ describe("an accepted proposal is not archived while a deposit or a signature is
       amountRefundedMinor: 0, failureMessage: null, createdAt: "2026-09-30T11:00:00.000Z", paidAt: "2026-09-30T11:05:00.000Z", lastEventAt: null,
     }],
   };
+  const attempt = (state: string, received: number, paidAt: string | null) => ({
+    id: "2a6d4f7e-1d0b-4e37-9a38-7b1f2f0c9d11", state, amountMinor: 50_000, currency: "GBP", amountReceivedMinor: received,
+    amountRefundedMinor: 0, failureMessage: null, createdAt: "2026-09-30T11:00:00.000Z", paidAt, lastEventAt: null,
+  });
+  const PAYING = { ...REQUESTED, state: "processing", payments: [attempt("processing", 50_000, null)] };
+  const MISMATCHED = { ...REQUESTED, state: "mismatch", payments: [attempt("mismatch", 40_000, "2026-09-30T11:05:00.000Z")] };
+  const WITHDRAWN = { ...REQUESTED, state: "cancelled", cancelledAt: "2026-09-30T12:00:00.000Z" };
+  /** A contract version prepared and not signed. */
+  const UNSIGNED = {
+    acceptedVersion: 1, clientEmail: null, versions: [{
+      id: "9d1c0b2a-3e4f-4a5b-8c6d-7e8f9a0b1c2d", version: 1, proposalVersion: 1, documentHash: "c".repeat(64),
+      createdAt: "2026-09-30T10:00:00.000Z", createdByLabel: null, signature: null,
+      document: {
+        schemaVersion: "venviewer.contract.v1", contractVersion: 1, preparedAt: "2026-09-30T10:00:00.000Z",
+        venue: { name: "Trades Hall", address: "" }, client: { name: "Elaine Crawford", email: "" },
+        proposal: { title: "Autumn gala", version: 1, versionHash: "b".repeat(64) },
+        event: { eventDate: null, guestCount: null, occasion: null, roomName: null, roomSlug: null }, quote: null, terms: "1. Deposit 20%.",
+      },
+    }],
+  };
+  const refusal = (due: Record<string, unknown>) => new ApiError(409, "A deposit or a contract signature is still due on this accepted proposal.",
+    "DEPOSIT_OR_SIGNATURE_DUE", due);
 
   it("says beside Archive why it stays accepted, one sentence for each thing due, and leads to the deposit's own withdrawal", async () => {
     existing = [proposal(ACCEPTED)];
     mocks.getProposalDeposit.mockResolvedValue({ availability: "test", requests: [REQUESTED] });
-    mocks.transitionProposal.mockRejectedValue(new ApiError(409, "A deposit or a contract signature is still due on this accepted proposal.",
-      "DEPOSIT_OR_SIGNATURE_DUE", { deposit: "unpaid", contract: "unsigned" }));
+    mocks.getProposalContract.mockResolvedValue(UNSIGNED);
+    mocks.transitionProposal.mockRejectedValue(refusal({ deposit: "unpaid", contract: "unsigned" }));
     render(<ProposalsDesk />);
     const panel = within(await openProposal());
     expect(await panel.findByTestId("deposit-withdraw")).toBeDefined();
@@ -5333,8 +5355,8 @@ describe("an accepted proposal is not archived while a deposit or a signature is
 
   it("says only the contract when only the contract is due, with no way to the deposit", async () => {
     existing = [proposal(ACCEPTED)];
-    mocks.transitionProposal.mockRejectedValue(new ApiError(409, "A deposit or a contract signature is still due on this accepted proposal.",
-      "DEPOSIT_OR_SIGNATURE_DUE", { deposit: null, contract: "unsigned" }));
+    mocks.getProposalContract.mockResolvedValue(UNSIGNED);
+    mocks.transitionProposal.mockRejectedValue(refusal({ deposit: null, contract: "unsigned" }));
     render(<ProposalsDesk />);
     const panel = within(await openProposal());
     fireEvent.click(panel.getByTestId("archive-button"));
@@ -5387,5 +5409,67 @@ describe("an accepted proposal is not archived while a deposit or a signature is
     const closed = within(await openProposal());
     expect(closed.queryByTestId("deposit-panel")).toBeNull();
     expect(closed.queryByTestId("contract-panel")).toBeNull();
+  });
+
+  it.each<[string, Record<string, unknown>, string, string]>([
+    ["unpaid", REQUESTED, "Not archived while the deposit asked for is unpaid.", "deposit-withdraw"],
+    // Money on its way cannot be withdrawn: the way on lands on the section, to wait for Stripe.
+    ["paying", PAYING, "Not archived until Stripe confirms the deposit's bank payment.", "deposit-panel"],
+    ["mismatch", MISMATCHED, "Not archived while Stripe's payment does not match the deposit asked for.", "deposit-withdraw"],
+  ])("says a deposit %s in its own sentence, with the way to the deposit", async (reason, request, sentence, lands) => {
+    existing = [proposal(ACCEPTED)];
+    mocks.getProposalDeposit.mockResolvedValue({ availability: "test", requests: [request] });
+    mocks.transitionProposal.mockRejectedValue(refusal({ deposit: reason, contract: null }));
+    render(<ProposalsDesk />);
+    const panel = within(await openProposal());
+    expect(await panel.findByTestId("deposit-state")).toBeDefined();
+    fireEvent.click(panel.getByTestId("archive-button"));
+    expect((await panel.findByTestId("archive-due")).textContent).toBe(sentence);
+    fireEvent.click(panel.getByTestId("show-deposit"));
+    expect(document.activeElement).toBe(panel.getByTestId(lands));
+  });
+
+  it("takes a reason away once its section reads otherwise, so none stands above a withdrawal", async () => {
+    existing = [proposal(ACCEPTED)];
+    mocks.getProposalDeposit.mockResolvedValue({ availability: "test", requests: [REQUESTED] });
+    mocks.getProposalContract.mockResolvedValue(UNSIGNED);
+    mocks.transitionProposal.mockRejectedValue(refusal({ deposit: "unpaid", contract: "unsigned" }));
+    mocks.cancelProposalDeposit.mockResolvedValue(WITHDRAWN);
+    render(<ProposalsDesk />);
+    const panel = within(await openProposal());
+    expect(await panel.findByTestId("deposit-withdraw")).toBeDefined();
+    const depositReads = mocks.getProposalDeposit.mock.calls.length;
+    fireEvent.click(panel.getByTestId("archive-button"));
+    expect(Array.from((await panel.findByTestId("archive-due")).querySelectorAll("p")).length).toBe(2);
+    // The read the refusal asked for agrees with it: both reasons stand.
+    await waitFor(() => { expect(mocks.getProposalDeposit.mock.calls.length).toBe(depositReads + 1); });
+    expect(Array.from(panel.getByTestId("archive-due").querySelectorAll("p")).length).toBe(2);
+
+    mocks.getProposalDeposit.mockResolvedValue({ availability: "test", requests: [WITHDRAWN] });
+    fireEvent.click(panel.getByTestId("deposit-withdraw"));
+    await waitFor(() => { expect(panel.getByTestId("archive-due").textContent).toBe("Not archived until the client signs the contract."); });
+    expect(panel.queryByTestId("show-deposit")).toBeNull();
+    expect(panel.getByTestId("deposit-ask")).toBeDefined();
+  });
+
+  it("still says the press did not go through once every reason has gone", async () => {
+    existing = [proposal(ACCEPTED)];
+    mocks.getProposalDeposit.mockResolvedValue({ availability: "test", requests: [REQUESTED] });
+    mocks.transitionProposal.mockRejectedValue(refusal({ deposit: "unpaid", contract: null }));
+    mocks.cancelProposalDeposit.mockResolvedValue(WITHDRAWN);
+    render(<ProposalsDesk />);
+    const panel = within(await openProposal());
+    expect(await panel.findByTestId("deposit-withdraw")).toBeDefined();
+    fireEvent.click(panel.getByTestId("archive-button"));
+    expect((await panel.findByTestId("archive-due")).textContent).toBe("Not archived while the deposit asked for is unpaid.");
+
+    mocks.getProposalDeposit.mockResolvedValue({ availability: "test", requests: [WITHDRAWN] });
+    fireEvent.click(panel.getByTestId("deposit-withdraw"));
+    expect(await panel.findByText("That did not go through. The proposal is as it was.")).toBeDefined();
+    expect(panel.queryByTestId("archive-due")).toBeNull();
+    expect(panel.queryByTestId("show-deposit")).toBeNull();
+    // Still accepted, and Archive is there to press again.
+    expect(panel.getByText("Accepted", { selector: ".enq-chip" })).toBeDefined();
+    expect(panel.getByTestId("archive-button").hasAttribute("disabled")).toBe(false);
   });
 });

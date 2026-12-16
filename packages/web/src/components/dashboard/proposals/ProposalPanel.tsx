@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactElement, type RefObject } from "react";
-import { LAYOUT_STYLES, MAX_CLIENT_MESSAGE_LENGTH, occasionLabel, type AcceptedDue, type LayoutStyle, type ProposalNextVersion } from "@omnitwin/types";
+import { LAYOUT_STYLES, MAX_CLIENT_MESSAGE_LENGTH, occasionLabel, type AcceptedDue, type DepositDue, type LayoutStyle, type ProposalNextVersion } from "@omnitwin/types";
 import { ArrowLeft, ArrowUpRight, ChevronDown, ChevronUp, Sparkles, X } from "lucide-react";
 import type { DeskProposal, ProposalCommentRow, ProposalHistoryEntry, StaffProposalVersion } from "../../../api/proposals.js";
 import type { Space } from "../../../api/spaces.js";
@@ -12,9 +12,9 @@ import { ActivityIndicator, ActivityStatus } from "../../shared/Activity.js";
 import { commentAuthor } from "../../proposal/proposal-document-format.js";
 import { eventDateParts, eventLead, eventWeekday, venueMoment } from "../enquiries/enquiry-desk-format.js";
 import {
-  EMPTY_LINE, aiWordsWatch, checkIsFor, lineHasWords, composerLayoutLine, composerStartWords, draftChanges, draftDiffers, draftFromVersion, droppedChanges, dueSentences, historyMoments,
-  layoutChoice, layoutFact, linkOpenedSentence, linkVersionWords, notCarriedWords, putAsideWords, recordsShown, savedLayoutWords, type ComposerDraft,
-  type KeptVersion, type LayoutChoice, type QuoteLineDraft, type TakenCheck,
+  EMPTY_LINE, aiWordsWatch, checkIsFor, lineHasWords, composerLayoutLine, composerStartWords, draftChanges, draftDiffers, draftFromVersion, droppedChanges, dueSentences,
+  dueStillStanding, historyMoments, layoutChoice, layoutFact, linkOpenedSentence, linkVersionWords, notCarriedWords, putAsideWords, recordsShown, savedLayoutWords,
+  type ComposerDraft, type KeptVersion, type LayoutChoice, type QuoteLineDraft, type SectionDue, type TakenCheck,
 } from "./proposals-desk-format.js";
 import { ProposalChip } from "./ProposalsStages.js";
 import { PriceList } from "./PriceList.js";
@@ -187,6 +187,16 @@ export function ProposalPanel(props: ProposalPanelProps): ReactElement {
   const context = proposal.dealTitle ?? occasion;
   const sectionRef = useRef<HTMLElement>(null);
   const records = recordsShown(proposal);
+  // What the contract and the deposit sections last read is due on them, so a
+  // refusal's reason goes once its section reads otherwise.
+  const [depositRead, setDepositRead] = useState<SectionDue<DepositDue> | null>(null);
+  const [contractRead, setContractRead] = useState<SectionDue<"unsigned"> | null>(null);
+  const onDepositDue = useCallback((due: DepositDue | null, read: number): void => {
+    setDepositRead((current) => current?.due === due && current.read === read ? current : { due, read });
+  }, []);
+  const onContractDue = useCallback((due: "unsigned" | null, read: number): void => {
+    setContractRead((current) => current?.due === due && current.read === read ? current : { due, read });
+  }, []);
 
   // Words written in a composer the proposal then moves on from (a version
   // saved elsewhere, or the proposal sent or closed meanwhile) are kept to
@@ -320,13 +330,15 @@ export function ProposalPanel(props: ProposalPanelProps): ReactElement {
           </div>
         )}
 
-        <NextStep {...props} templateWork={templateWork} />
+        <NextStep {...props} templateWork={templateWork} depositRead={depositRead} contractRead={contractRead} />
         {/* The contract and the deposit (Plan 19 L5): worked on once accepted,
             and read only once archived from acceptance. */}
         {records !== null && (
-          <ContractPanel key={`contract-${proposal.id}`} proposal={proposal} readOnly={records === "read only"} readKey={props.recordsRead} />
+          <ContractPanel key={`contract-${proposal.id}`} proposal={proposal} readOnly={records === "read only"} readKey={props.recordsRead} onDue={onContractDue} />
         )}
-        {records !== null && <DepositPanel key={proposal.id} proposal={proposal} readOnly={records === "read only"} readKey={props.recordsRead} />}
+        {records !== null && (
+          <DepositPanel key={proposal.id} proposal={proposal} readOnly={records === "read only"} readKey={props.recordsRead} onDue={onDepositDue} />
+        )}
         {start === "closed" ? <KeptDraft {...props} holder={null} /> : <Composer {...props} start={start} report={report} onGoing={onFormGoing} onTemplateWork={setTemplateWork} />}
         <LatestQuote {...props} />
         <Conversation {...props} />
@@ -426,7 +438,11 @@ function Facts({ proposal, nowMs, check, working, failure, onLayout, headingRef 
 // The one next step, asked first where it cannot be taken back
 // ---------------------------------------------------------------------------
 
-function NextStep({ proposal, shareUrl, working, failure, onMakeLink, onTransition, templateWork }: ProposalPanelProps & { readonly templateWork: boolean }): ReactElement {
+function NextStep({ proposal, shareUrl, working, failure, onMakeLink, onTransition, templateWork, recordsRead, depositRead, contractRead }: ProposalPanelProps & {
+  readonly templateWork: boolean;
+  readonly depositRead: SectionDue<DepositDue> | null;
+  readonly contractRead: SectionDue<"unsigned"> | null;
+}): ReactElement {
   const headingId = useId();
   const questionId = useId();
   const [asking, setAsking] = useState<"link" | "withdraw" | null>(null);
@@ -436,6 +452,9 @@ function NextStep({ proposal, shareUrl, working, failure, onMakeLink, onTransiti
   const sendsNewer = sent && proposal.sentVersion !== null && proposal.sentVersion !== proposal.currentVersion;
   const canLink = LINKABLE.includes(proposal.status) && proposal.currentVersion >= 1;
   const busy = working !== null || templateWork;
+  // The reasons a refusal gave that still stand, or null when none is left to say.
+  const standingDue = failure?.where === "step" && failure.due !== undefined ? dueStillStanding(failure.due, recordsRead, depositRead, contractRead) : null;
+  const standing = standingDue !== null && dueSentences(standingDue).length > 0 ? standingDue : null;
 
   // Once the link is made, focus goes to copying it, the booker's next step,
   // unless they have moved on meanwhile.
@@ -559,15 +578,17 @@ function NextStep({ proposal, shareUrl, working, failure, onMakeLink, onTransiti
           </div>
         </div>
       )}
-      {failure?.where === "step" && failure.due === undefined && <p className="enq-confirm__error" role="alert">{failure.message}</p>}
+      {failure?.where === "step" && standing === null && <p className="enq-confirm__error" role="alert">{failure.message}</p>}
       {/* Refused for what is still due: why, one sentence each, and the way
-          on that is already there (the deposit's own section, below). */}
-      {failure?.where === "step" && failure.due !== undefined && (
+          on that is already there (the deposit's own section, below). A
+          reason goes once its section reads otherwise; with none left, the
+          plain words above still say the press did not go through. */}
+      {standing !== null && (
         <>
           <div role="alert" data-testid="archive-due">
-            {dueSentences(failure.due).map((sentence) => <p key={sentence} className="enq-confirm__error">{sentence}</p>)}
+            {dueSentences(standing).map((sentence) => <p key={sentence} className="enq-confirm__error">{sentence}</p>)}
           </div>
-          {failure.due.deposit !== null && (
+          {standing.deposit !== null && (
             <div className="enq-actions">
               <button type="button" className="enq-quiet" data-testid="show-deposit" onClick={showDeposit}>Show the deposit</button>
             </div>

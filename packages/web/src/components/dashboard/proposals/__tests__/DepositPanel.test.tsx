@@ -141,3 +141,15 @@ describe("the deposit on a proposal archived from acceptance", () => {
     await waitFor(() => { expect(screen.getByTestId("deposit-state").textContent).toMatch(/^Paid/u); });
   });
 });
+
+describe("what the deposit tells the next step", () => {
+  it("tells what is due on it after each read, with the read that was asked for", async () => {
+    const told = vi.fn();
+    mockGet.mockResolvedValueOnce(view([REQUEST])).mockResolvedValue(view([{ ...REQUEST, state: "cancelled", cancelledAt: "2026-10-27T12:00:00.000Z" }]));
+    const { rerender } = render(<DepositPanel proposal={PROPOSAL} readKey={4} onDue={told} />);
+    await waitFor(() => { expect(told).toHaveBeenLastCalledWith("unpaid", 4); });
+    // Read again under a newer key, and withdrawn meanwhile: nothing is due.
+    rerender(<DepositPanel proposal={PROPOSAL} readKey={5} onDue={told} />);
+    await waitFor(() => { expect(told).toHaveBeenLastCalledWith(null, 5); });
+  });
+});

@@ -212,8 +212,15 @@ export const DEPOSIT_DUE_REASONS = ["unpaid", "paying", "mismatch"] as const;
 export type DepositDue = (typeof DEPOSIT_DUE_REASONS)[number];
 
 /**
- * Whether money is still due on a request, from where its payments stand.
+ * Whether money is still due on a request, from whether it is in force and
+ * where its payments stand.
  *
+ * - withdrawn (`cancelledAt` set): not in force, so never due, whatever its
+ *   attempts came to; a bank payment still on its way, or a payment at
+ *   another amount, stays on its record and is the venue's to settle in
+ *   Stripe.
+ *
+ * In force:
  * - requested: nothing paid, whatever its attempts did (a page open, a
  *   decline, a bank payment that failed, a page that lapsed): the client can
  *   still pay on their link. Due.
@@ -228,10 +235,10 @@ export type DepositDue = (typeof DEPOSIT_DUE_REASONS)[number];
  * - refunded: paid, then given back in full. This request can never be paid
  *   again (a settled attempt refuses a second page); asking again takes a
  *   new request. Not due.
- * - cancelled: withdrawn, so not in force. Not due.
  */
-export function depositDue(state: DepositRequestState): DepositDue | null {
-  switch (state) {
+export function depositDue(request: { readonly state: DepositRequestState; readonly cancelledAt: string | Date | null }): DepositDue | null {
+  if (request.cancelledAt !== null) return null;
+  switch (request.state) {
     case "requested": return "unpaid";
     case "processing": return "paying";
     case "mismatch": return "mismatch";

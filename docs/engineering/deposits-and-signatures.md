@@ -67,8 +67,13 @@ at the merge slot, and in production since. Deposits stay off there until the St
   money or a signature is due, and `details` says which (`{ deposit, contract }`). `services/accepted-due.ts` reads it
   inside the transaction that holds the proposal's row, the hold the deposit and contract routes take before adding
   either; everything that changes them without that hold (a payment landing, a request withdrawn, a signature given)
-  only moves towards nothing due, so a read a moment behind refuses once and never archives with something due.
-  Money is due on the request in force (`depositDue` in `packages/types/src/deposits.ts`):
+  only moves towards nothing due, so a read a moment behind refuses once and never archives with something due. The
+  one exception: Stripe reporting, late, another amount for a payment it reported paid turns the request into a
+  mismatch (once seen, a mismatch stays), which on a proposal already archived shows read only, for the venue to
+  settle in Stripe. Nothing else stops a proposal leaving accepted (no trigger guards the status), so any new way out
+  of accepted (a bulk archive, setting a contract aside, undoing an acceptance) has to ask `acceptedDue` first,
+  inside the same hold. Money is due on the request in force (`depositDue` in `packages/types/src/deposits.ts`,
+  which answers no for any withdrawn request):
 
   | Request state (its attempts) | Due? | Why |
   | --- | --- | --- |
@@ -77,11 +82,14 @@ at the merge slot, and in production since. Deposits stay off there until the St
   | mismatch (another amount or currency, or no amount) | yes, `mismatch` | the venue must look at it; it can be withdrawn |
   | paid, partially_refunded | no | paid as asked; a refund is the venue's doing |
   | refunded | no | this request can never be paid again |
-  | cancelled (withdrawn, paid as withdrawn or not) | no | not in force |
+  | withdrawn, whatever its attempts came to (paid as withdrawn, a bank payment on its way, another amount) | no | not in force; what it holds is the venue's to settle in Stripe |
 
-  A signature is due while the latest contract version has none; an earlier signed version does not sign it. The
-  desk says why beside Archive, one sentence per reason, and leads to the deposit's own Withdraw. Once archived from
-  accepted, the desk shows the contract and the deposit read only, as the client's link does.
+  A signature is due while the latest contract version has none: an earlier signed version does not sign it, and an
+  earlier version left unsigned when its terms were replaced is never owed (it can no longer be signed). The desk
+  says why beside Archive, one sentence per reason, and leads to the deposit's own section; a reason goes as soon as
+  its section below reads otherwise (a withdrawal, a payment, a signature), and if none is left the desk still says
+  the press did not go through. Once archived from accepted, the desk shows the contract and the deposit read only,
+  as the client's link does.
 
 ## Checks
 

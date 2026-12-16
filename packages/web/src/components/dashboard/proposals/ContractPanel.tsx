@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useState, type FormEvent, type ReactElement } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type ReactElement } from "react";
 import { MAX_CONTRACT_TERMS_LENGTH, type StaffContractVersion, type StaffContractView } from "@omnitwin/types";
 import { ApiError } from "../../../api/client.js";
 import { getProposalContract, prepareProposalContract } from "../../../api/contracts.js";
@@ -20,7 +20,7 @@ import { venueMoment } from "../enquiries/enquiry-desk-format.js";
 type Load =
   | { readonly kind: "loading" }
   | { readonly kind: "error" }
-  | { readonly kind: "ready"; readonly view: StaffContractView };
+  | { readonly kind: "ready"; readonly view: StaffContractView; readonly read: number };
 
 /**
  * "Signed as Ada Client through the link sent to ada@example.com, Tue 27 Oct, 14:05."
@@ -34,23 +34,37 @@ export function contractSignatureWords(version: StaffContractVersion, readOnly =
   return `Signed as ${signature.signerName} through the link sent to ${signature.signerEmail}, ${venueMoment(signature.signedAt) ?? signature.signedAt}.`;
 }
 
-/** `readKey`: a change reads the contract again, keeping what is on screen meanwhile. */
-export function ContractPanel({ proposal, readOnly = false, readKey = 0 }: {
+/**
+ * `readKey`: a change reads the contract again, keeping what is on screen
+ * meanwhile. `onDue`: told after each read whether the latest version is still
+ * to be signed, with the `readKey` that read was asked under.
+ */
+export function ContractPanel({ proposal, readOnly = false, readKey = 0, onDue }: {
   readonly proposal: DeskProposal;
   readonly readOnly?: boolean;
   readonly readKey?: number;
+  readonly onDue?: (due: "unsigned" | null, read: number) => void;
 }): ReactElement {
   const headingId = useId();
   const [load, setLoad] = useState<Load>({ kind: "loading" });
   const reads = useLatestRequest();
+  const keyRef = useRef(readKey);
+  useEffect(() => { keyRef.current = readKey; }, [readKey]);
   const read = useCallback((): void => {
     const owns = reads.begin();
+    const key = keyRef.current;
     getProposalContract(proposal.id).then(
-      (view) => { if (owns()) setLoad({ kind: "ready", view }); },
+      (view) => { if (owns()) setLoad({ kind: "ready", view, read: key }); },
       () => { if (owns()) setLoad((current) => current.kind === "ready" ? current : { kind: "error" }); },
     );
   }, [proposal.id, reads]);
   useEffect(() => { read(); }, [read, readKey]);
+  useEffect(() => {
+    if (load.kind !== "ready" || onDue === undefined) return;
+    // Only the latest version can be signed; an earlier one left unsigned is never owed.
+    const latest = load.view.versions[0] ?? null;
+    onDue(latest !== null && latest.signature === null ? "unsigned" : null, load.read);
+  }, [load, onDue]);
 
   return (
     <section className="enq-section pr-contract" aria-labelledby={headingId} data-testid="contract-panel">

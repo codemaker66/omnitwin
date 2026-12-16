@@ -516,11 +516,11 @@ function PersonalDesk({ proposalId = null, onProposalShown, onOpenDeal, person }
         const taken = where === "version" && error instanceof ApiError && error.code === "REVISION_CONFLICT";
         // Kept accepted for what is still due: said beside the step, and the
         // contract and the deposit read again so they show what the API saw.
+        // Its plain words stand once each reason has gone with a change below.
         const due = dueIn(error);
         setFailure({
           where,
-          message: due !== null ? dueSentences(due).join(" ")
-            : error instanceof RefusedHere ? error.message : taken ? TAKEN_CHANGED_WORDS : moved ? MOVED_WORDS[where] : FAILURE_WORDS[where],
+          message: error instanceof RefusedHere ? error.message : taken ? TAKEN_CHANGED_WORDS : moved ? MOVED_WORDS[where] : FAILURE_WORDS[where],
           ...(composer === undefined ? {} : { composer }), moved,
           ...(due === null ? {} : { due }),
         });
