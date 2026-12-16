@@ -77,7 +77,7 @@ Goal20 stays active. Interior/all-angle/Blake aesthetic acceptance, accurate env
   D03 doorway profiles and reviewed lighting. Preserve the rejected bowl/cloth
   trials as evidence; do not accidentally reintroduce them.
 - Saved-load evidence
-  and review gallery
+  and review gallery, both kept outside the repository,
   document the actual scope. Seven gallery images precede the final high-X light
   reduction. The V011 close-up is occluded and does not verify its hidden section.
 - v035 subsequently qualified and integrated the four-rail inner lip and source-only lower portrait recovery; v036 retains them. The current checkpoint/viewer above supersedes the initial startup state.

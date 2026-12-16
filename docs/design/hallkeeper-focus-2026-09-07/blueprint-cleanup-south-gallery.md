@@ -23,9 +23,11 @@ Compared the viewed source and generated output. This is a cleaned reference ill
 
 ## Exact prompt
 
+Local file paths in the prompt are given by file name.
+
 ```text
 Use case: precise-object-edit.
-Edit target: E:/downloads/blueprints/south gallery.png, the supplied South Gallery floor-plan illustration.
+Edit target: south gallery.png, the supplied South Gallery floor-plan illustration.
 Remove ONLY the long rectangular boardroom dining table and all chairs surrounding it, leaving an empty room. Preserve every architectural stroke: the exact asymmetrical outline, offsets at both ends, narrow top opening, left-side long curved boundary bulging LEFT, both left-side doors and original swing arcs above/below the curve, three right-side exterior rectangular projections/openings of unequal sizes and the lower right little step. Do not mirror, rotate, regularise or simplify the drawing. Keep precisely the same proportions and orientation as the input.
 Preserve the source vertical dimension arrow at the left and the exact text "11.5m". Do not add a width annotation; the source has none. Do not add any other words, room title, north arrow, scale bar, legend, capacity, furniture, ornament, floor texture, shadows or new architecture. Remove the incidental fragment of the neighbouring drawing clipped at the far left edge.
 Style only: crisp dark sage-green architectural linework on a flat plain warm ivory background (#faf8f2), restrained line hierarchy, no background texture, no effects. Entire outline and source dimension label visible with modest blank margin; portrait composition. Faithful cleaned reference illustration, not a measured survey.
