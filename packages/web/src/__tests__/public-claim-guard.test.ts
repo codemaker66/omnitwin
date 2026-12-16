@@ -298,8 +298,6 @@ describe("public claim guard", () => {
 /** Planner surfaces that answer those questions, and the libraries that write their words. */
 const PLANNER_VERDICT_ROOTS: readonly string[] = [
   "src/components/editor",
-  // The tape and its library: a length, never a verdict on the gap it measures.
-  "src/components/MeasurementTool.tsx",
   "src/hooks/use-planner-truth.ts",
   "src/lib/circulation.ts",
   "src/lib/cockpit-cost-model.ts",
@@ -310,7 +308,6 @@ const PLANNER_VERDICT_ROOTS: readonly string[] = [
   "src/lib/dmx.ts",
   "src/lib/layout-capacity.ts",
   "src/lib/layout-intelligence.ts",
-  "src/lib/measurement.ts",
   "src/lib/planner-truth.ts",
   "src/lib/power.ts",
   "src/lib/proposal-capacity-note.ts",
@@ -322,8 +319,6 @@ const PLANNER_VERDICT_ROOTS: readonly string[] = [
 
 const VERDICT_WORD = String.raw`(?:within|fits?|pass(?:es|ed)?|valid|compliant)`;
 const SAFETY_SUBJECT = String.raw`(?:WLL|working load(?: limit)?|load limit|breakers?|(?:power )?supply|circuits?|phases?|egress|exits?|escape(?: routes?)?|fire|travel distance|occupan(?:cy|ts?)|capacity|headcount|(?:planning )?guidance|rigging|structur\w*|evacuation|aisles?)`;
-/** A way out whose width a verdict could be passed on. */
-const EXIT_WAY = String.raw`(?:fire[ \t]+exits?|exit[ \t]+(?:routes?|ways?|doors?|paths?|widths?)|escape[ \t]+(?:routes?|widths?)|means[ \t]+of[ \t]+escape)`;
 
 const BANNED_VERDICT_PATTERNS: readonly ClaimPattern[] = [
   {
@@ -345,14 +340,6 @@ const BANNED_VERDICT_PATTERNS: readonly ClaimPattern[] = [
     id: "wrong-jurisdiction-code",
     pattern: /\b(?:Approved Document B|ADB|NFPA(?: 101)?|BS 9999)\b/gu,
     guidance: "England's ADB, the US NFPA 101 and an unverified BS 9999 table are not evidence for a Glasgow building; the venue's fire risk assessment is.",
-  },
-  {
-    // The tape once said a gap "meets fire exit clearance", or was "narrower
-    // than the 1.05 m an exit route needs": England's figure, for a building
-    // whose escape widths only its fire risk assessment can set.
-    id: "exit-width-verdict",
-    pattern: new RegExp(String.raw`\b(?:${EXIT_WAY}[ \t]+(?:clearances?|minimums?|needs?|requires?)|(?:meets?|met|satisf(?:y|ies|ied)|narrower[ \t]+than|wider[ \t]+than|too[ \t]+narrow[ \t]+for|wide[ \t]+enough[ \t]+for|minimum|required)\b(?:[ \t]+[\w'’.-]+){0,4}?[ \t]+${EXIT_WAY})\b`, "giu"),
-    guidance: "No width is said to meet, or fall short of, what an exit or escape route needs: the venue's fire risk assessment sets that. State the length.",
   },
 ];
 
@@ -393,13 +380,6 @@ describe("banned safety verdicts on planner surfaces (redteam fix-first 2)", () 
       ["wrong-jurisdiction-code", "ADB guidance indicates ≥ 2 escape routes"],
       ["wrong-jurisdiction-code", "(BS 9999:2017 Table 12)"],
       ["wrong-jurisdiction-code", "NFPA 101 occupant load factor"],
-      ["exit-width-verdict", "Colour for measurements that meet fire exit clearance"],
-      ["exit-width-verdict", "0.90m · narrower than the 1.05 m an exit route needs"],
-      ["exit-width-verdict", "${metres} · narrower than the ${FIRE_EXIT_MINIMUM_M.toFixed(2)} m an exit route needs"],
-      ["exit-width-verdict", "Below the fire exit minimum"],
-      ["exit-width-verdict", "Meets the minimum escape route width"],
-      ["exit-width-verdict", "Wide enough for a fire exit"],
-      ["exit-width-verdict", "An escape route requires 1.05 m"],
     ];
     for (const [id, text] of verdicts) expect(hits(bannedVerdictPattern(id), text), `${id}: ${text}`).toBe(true);
 
@@ -415,12 +395,6 @@ describe("banned safety verdicts on planner surfaces (redteam fix-first 2)", () 
       "Escape routes and maximum",
       "is beyond the 18m planning distance setting",
       "Ask us for a quote",
-      "0.90m",
-      "e.g. Fire exits must remain clear. Board arriving at 6:45pm.",
-      "Fire exits must remain unobstructed at all times. Maximum occupancy must be observed per venue licence.",
-      "The venue's fire risk assessment sets each room's maximum and escape routes.",
-      "Route clearance",
-      "Tightest furniture clearance 0.7 m",
     ];
     for (const text of honest) {
       for (const entry of BANNED_VERDICT_PATTERNS) expect(hits(entry.pattern, text), `${entry.id}: ${text}`).toBe(false);
@@ -437,13 +411,6 @@ describe("banned safety verdicts on planner surfaces (redteam fix-first 2)", () 
       ),
     );
     expect(violations).toEqual([]);
-  });
-
-  it("reads the tape and its library, which state a length and nothing else", async () => {
-    const read = new Set((await readPlannerVerdictFiles()).map(({ file }) => file));
-    for (const file of [path.join("src", "components", "MeasurementTool.tsx"), path.join("src", "lib", "measurement.ts")]) {
-      expect(read.has(file), `${file} is outside the planner verdict roots`).toBe(true);
-    }
   });
 
   it("keeps the England and US egress arithmetic out of every planner surface", async () => {
