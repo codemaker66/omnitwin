@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { MouseEvent as ReactMouseEvent, ReactElement } from "react";
+import type { MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent, ReactElement } from "react";
 import { useSearchParams } from "react-router-dom";
 import {
   addRotaDays,
@@ -2032,10 +2032,13 @@ function RibbonBody({
   // asked for them: after the bar settles, a kept Enter, or an answer from the
   // network) lets no pointer's press through for that same half second, so a
   // pointer that happens to rest where it appears cannot answer it unread; the
-  // keys answer at once.
+  // keys answer at once. Whether the pointer is on the line is what its own
+  // enter and leave last said, and a mouse that has just pressed there is: a
+  // finger or a pen that lifts has already left before its tap's click, so a
+  // tap's place goes after the half second.
   const sayRef = useRef<HTMLDivElement | null>(null);
   const [sayHeld, setSayHeld] = useState<number | null>(null);
-  const sayHoldRef = useRef<{ pointerIn: boolean; timePassed: boolean; timer: ReturnType<typeof setTimeout> | null }>({ pointerIn: false, timePassed: true, timer: null });
+  const sayHoldRef = useRef<{ pointerIn: boolean; pressedBy: string; timePassed: boolean; timer: ReturnType<typeof setTimeout> | null }>({ pointerIn: false, pressedBy: "", timePassed: true, timer: null });
   const releaseSayHold = useCallback(() => {
     const hold = sayHoldRef.current;
     if (hold.timer !== null) clearTimeout(hold.timer);
@@ -2046,7 +2049,8 @@ function RibbonBody({
   const holdSayPlace = useCallback(() => {
     const hold = sayHoldRef.current;
     if (hold.timer !== null) clearTimeout(hold.timer);
-    hold.pointerIn = true;
+    if (hold.pressedBy === "mouse") hold.pointerIn = true;
+    hold.pressedBy = "";
     hold.timePassed = false;
     hold.timer = setTimeout(() => {
       hold.timer = null;
@@ -2057,6 +2061,9 @@ function RibbonBody({
   }, []);
   const onSayPointerEnter = useCallback(() => {
     sayHoldRef.current.pointerIn = true;
+  }, []);
+  const onSayPointerDown = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
+    sayHoldRef.current.pressedBy = event.pointerType;
   }, []);
   const onSayPointerLeave = useCallback(() => {
     const hold = sayHoldRef.current;
@@ -2069,9 +2076,18 @@ function RibbonBody({
       if (hold.timer !== null) clearTimeout(hold.timer);
     };
   }, []);
+  // What the line says, part by part: new words, or a new part, are what a
+  // pointer has not read yet. The same words set again (a read that tells what
+  // was already said) and anything outside the line (a price) leave it as it is.
+  const sayWords = [
+    pending === null ? "" : `move ${pending.startsAt} ${pending.endsAt} ${pending.warning ?? ""} ${pending.assumptions.join(" ")}`,
+    confirming === null || pending !== null ? "" : `confirm ${String(confirming.startMs)} ${String(confirming.endMs)}`,
+    doorsQuestion === null || pending !== null ? "" : `doors ${String(doorsQuestion.doorsMs)}`,
+    notice === null || pending !== null ? "" : `${notice.kind} ${notice.text}${notice.kind === "moved" && notice.undo !== null ? " undo" : ""}`,
+  ].filter((part) => part !== "").join("\n");
   const sayDeafRef = useRef(false);
   useLayoutEffect(() => {
-    if (pending === null && confirming === null && doorsQuestion === null && notice === null) {
+    if (sayWords === "") {
       sayDeafRef.current = false;
       return;
     }
@@ -2082,7 +2098,7 @@ function RibbonBody({
     return () => {
       clearTimeout(timer);
     };
-  }, [confirming, doorsQuestion, notice, pending]);
+  }, [sayWords]);
   /** A press on one of the line's buttons: true from the keys, which answer at
    *  once (and close a kept place at once); false from a pointer, which keeps
    *  the line's place; null for a pointer's press while the line has only just
@@ -2246,6 +2262,7 @@ function RibbonBody({
           style={sayHeld !== null ? { minHeight: `${String(sayHeld)}px` } : undefined}
           onPointerEnter={onSayPointerEnter}
           onPointerLeave={onSayPointerLeave}
+          onPointerDown={onSayPointerDown}
         >
           {pending !== null ? (
             <span

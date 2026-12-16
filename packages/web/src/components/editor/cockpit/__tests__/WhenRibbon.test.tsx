@@ -4080,6 +4080,8 @@ describe("WhenRibbon phase markers on an event the product made", () => {
     await advance(LINE_SETTLE_MS);
     const button = screen.getByRole("button", { name: "Leave it" });
     act(() => { button.focus(); });
+    // A mouse presses before it clicks; a screen reader's press in Firefox comes as the click alone.
+    if (pointerType === "mouse") fireEvent.pointerDown(button, { pointerType });
     fireEvent(button, new PointerEvent("click", { bubbles: true, cancelable: true, detail: 1, pointerType }));
     await untilQuiet();
     expect(doorsLine()).toBeNull();
@@ -4156,6 +4158,25 @@ describe("WhenRibbon phase markers on an event the product made", () => {
     const held = screen.getByTestId("when-ribbon-say");
     fireEvent.pointerLeave(held);
     expect(sayLine()).toBe(held);
+    await advance(LINE_SETTLE_MS);
+    expect(sayLine()).toBeNull();
+  });
+
+  it("after a tap the line's place goes half a second after the answer: a finger that lifts has already left it", async () => {
+    ownClock();
+    serve(apiDefaultPhases(EVENT));
+    renderEvening(apiDefaultPhases(EVENT));
+    await doorsLineRead();
+    const leave = screen.getByRole("button", { name: "Leave it" });
+    const line = screen.getByTestId("when-ribbon-say");
+    // A tap, in the order a browser gives it: the finger comes, presses, lifts and is gone, and then the click.
+    fireEvent.pointerEnter(leave, { pointerType: "touch" });
+    fireEvent.pointerDown(leave, { pointerType: "touch" });
+    fireEvent.pointerUp(leave, { pointerType: "touch" });
+    fireEvent.pointerLeave(leave, { pointerType: "touch" });
+    fireEvent.click(leave, { detail: 1 });
+    expect(doorsLine()).toBeNull();
+    expect(sayLine()).toBe(line);
     await advance(LINE_SETTLE_MS);
     expect(sayLine()).toBeNull();
   });
