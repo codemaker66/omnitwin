@@ -109,7 +109,7 @@ describe("copies of one layout's work, brought back together", () => {
     expect(applied.find((object) => object.id === STAGE)?.positionX).toBe(2);
   });
 
-  it("meets the newer version as a conflict, at the older revision, when any copy is from another revision", () => {
+  it("restores on the base of the oldest copy from another revision, so the whole meets the newer version as a conflict", () => {
     const current = copy("page-a", 100, [piece(STAGE, 9), piece(TABLE, 5)], {}, 3);
     const older = copy("page-b", 200, [piece(STAGE, 1), piece(TABLE, 5), piece("local-1", 3, 1, CHAIR)], {}, 2);
     const together = keptWorkTogether([current, older], 3, SERVER);

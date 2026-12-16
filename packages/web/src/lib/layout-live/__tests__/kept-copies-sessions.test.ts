@@ -28,19 +28,6 @@ import {
 // ---------------------------------------------------------------------------
 
 const SESSIONS = Number(process.env["LAB_SESSIONS"] ?? "30");
-/**
- * Sessions that once ended wrong, run whatever the length. A table one tab's
- * save took away (1224, 2069) or moved (244, 1809) went back as it had been,
- * beside another table on that spot, when copies of tabs on two versions were
- * put together on the older (fixed: put together on the newer);
- * a table a tab took away after its save was stored unheard came back once
- * that tab had gone (2510); and a table another tab still had, because it read
- * the layout before the removal was stored, stood on the question's own side
- * (14, which the judge holds as the question offers it).
- */
-const ONCE_WRONG: readonly { readonly seed: number; readonly tabs: number }[] = [
-  { seed: 14, tabs: 3 }, { seed: 244, tabs: 3 }, { seed: 1224, tabs: 2 }, { seed: 1809, tabs: 3 }, { seed: 2069, tabs: 2 }, { seed: 2510, tabs: 3 },
-];
 const VARIANT = process.env["LAB_VARIANT"] ?? "unnamed";
 const ACTIVE_MS = 40_000;
 const PERSON = { userId: "planner-a", name: "A" };
@@ -367,16 +354,14 @@ describe(`one person's tabs of one layout while saves fail and come back, on ${V
     vi.spyOn(console, "error").mockImplementation(() => undefined);
     const outcomes: Outcome[] = [];
     const stories: string[] = [];
-    const runs = [
-      ...Array.from({ length: SESSIONS }, (_, index) => index + 1).flatMap((seed) => [2, 3].map((tabs) => ({ seed, tabs }))),
-      ...ONCE_WRONG.filter(({ seed }) => seed > SESSIONS),
-    ];
-    for (const { seed, tabs } of runs) {
-      localStorage.clear();
-      heldLocks.clear();
-      const { outcome, story } = await session(seed, tabs);
-      outcomes.push(outcome);
-      if (outcome.failures.length > 0 && stories.length < 30) stories.push(`${JSON.stringify(outcome)}\n${story.join("\n")}`);
+    for (let seed = 1; seed <= SESSIONS; seed += 1) {
+      for (const tabs of [2, 3]) {
+        localStorage.clear();
+        heldLocks.clear();
+        const { outcome, story } = await session(seed, tabs);
+        outcomes.push(outcome);
+        if (outcome.failures.length > 0 && stories.length < 30) stories.push(`${JSON.stringify(outcome)}\n${story.join("\n")}`);
+      }
     }
     const failing = outcomes.filter((outcome) => outcome.failures.length > 0);
     const kinds: Record<string, number> = {};

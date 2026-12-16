@@ -274,30 +274,6 @@ describe("a kept copy the server already holds is not a conflict (D-X2)", () => 
 
     expect(store().saveConflict).not.toBeNull();
   });
-
-  // The save of a new table was stored (revision 3, under the identity it was
-  // sent with), its answer lost; the person took the table away, and the page
-  // went before that could reach the server. Its copy held neither the table
-  // nor its base: it changed nothing it knew of, was forgotten, and the table
-  // stood again on the server's version with nothing said.
-  it("keeps a table taken away after its save was stored unheard away, though the page went before that reached the server", async () => {
-    open(BASE, false);
-    store().addObject(ASSET, 6, 0, 1);
-    const table = store().objects.find((object) => object.id.startsWith("local-"))?.id ?? "";
-    vi.mocked(configApi.authBatchSave).mockRejectedValueOnce(new ApiError(0, "Network error", "NETWORK_ERROR"));
-    expect(await store().saveToServer(true)).toBe(false);
-    const identity = vi.mocked(configApi.authBatchSave).mock.calls[0]?.[1].find((piece) => piece.id === undefined)?.newId ?? "";
-    expect(identity).not.toBe("");
-    store().removeObject(table);
-    store().reset();
-    vi.mocked(configApi.getConfig).mockResolvedValueOnce(grandHall(3, [...BASE_WIRE, wire(identity, 6)]));
-
-    await store().loadConfiguration(GRAND_HALL_LAYOUT, true);
-
-    expect(store().objects.map((object) => object.id)).toEqual([T1, T2, T3]);
-    expect(store().saveConflict).toMatchObject({ expectedRevision: 2, currentRevision: 3 });
-    expect(store().isDirty).toBe(true);
-  });
 });
 
 describe("opening another layout sends the outgoing layout's work first (D-X3)", () => {

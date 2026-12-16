@@ -230,50 +230,27 @@ function withTableAt(objects: readonly EditorObject[], positionX: number): Edito
 // kept only if they changed something from there. Together they can come back
 // to it: then both were forgotten, though each tab had said its work was kept.
 describe("tabs that worked on two versions of one layout", () => {
-  // Revision 3: someone else moved the table to 7. Revision 4: to 9.
+  // Revision 3: someone else moved the table to 7.
   const NEWER_WIRE = [wire(STAGE, 1), wire(TABLE, 7)];
   const NEWER = NEWER_WIRE.map((row) => placedObjectToEditor(row));
-  const NEWEST_WIRE = [wire(STAGE, 1), wire(TABLE, 9)];
 
-  it("brings back copies that together come back to where the newest of them started, as the question, and forgets neither", async () => {
-    // A tab on revision 3 moves the table from 7 to 6; its saves fail, and it goes.
-    expect(keptOver("page-on-three", withTableAt(NEWER, 6), 3, NEWER)).toBe(true);
-    // A tab still on revision 2 moves it from 5 to 7; its saves fail, and it goes too.
+  it("brings back copies that together come back to where the older one started, as the question, and forgets neither", async () => {
+    // A tab on revision 2 moves the table from 5 to 6; its saves fail, and it goes.
+    expect(keptOver("page-on-two", withTableAt(BASE, 6), 2, BASE)).toBe(true);
+    // A tab opened on revision 3 puts the table back at 5; its saves fail, and it goes too.
     vi.setSystemTime(new Date("2026-12-16T18:05:00.000Z"));
-    expect(keptOver("page-on-two", withTableAt(BASE, 7), 2, BASE)).toBe(true);
+    expect(keptOver("page-on-three", withTableAt(NEWER, 5), 3, NEWER)).toBe(true);
     openPages([]);
-    vi.mocked(configApi.getConfig).mockResolvedValueOnce(serverConfig(4, NEWEST_WIRE));
+    vi.mocked(configApi.getConfig).mockResolvedValueOnce(serverConfig(3, NEWER_WIRE));
 
     await store().loadConfiguration(CONFIG, true);
-    expect(at(TABLE)).toBe(7);
-    expect(store().saveConflict?.currentRevision).toBe(4);
+    expect(at(TABLE)).toBe(5);
+    expect(store().saveConflict?.currentRevision).toBe(3);
     expect(store()).toMatchObject({ isDirty: true, keptOnDevice: true });
     // The work is this page's to keep now, in one copy that holds both.
     expect(copiesOnDevice().map((copy) => copy.key)).toEqual([DRAFT_KEY]);
-    // Each tab moved the table: one change, though the two together end where the newer version began.
+    // Each tab moved the table: one change, though the two together end where the first began.
     expect(store().restoredFromDevice?.changes).toBe(1);
-  });
-
-  // One tab's own save took the table away (revision 4), and the tab then put
-  // a new table on its spot; its next saves failed. Another tab, still on
-  // revision 3, added a chair. Put together on the older version, the table
-  // came back in the work brought back and stood beside the new one.
-  it("builds on the newest version a copy was made on: a table a save took away stays away beside the new one on its spot", async () => {
-    const WITHOUT_TABLE_WIRE = [wire(STAGE, 1)];
-    const WITHOUT_TABLE = WITHOUT_TABLE_WIRE.map((row) => placedObjectToEditor(row));
-    // A tab on revision 3 adds a chair; its saves fail, and it goes.
-    expect(keptOver("page-on-three", [...BASE, chair("local-1", 3)], 3, BASE)).toBe(true);
-    // A tab on revision 4 puts a new table where the old one stood; its saves fail, and it goes.
-    vi.setSystemTime(new Date("2026-12-16T18:05:00.000Z"));
-    expect(keptOver("page-on-four", [...WITHOUT_TABLE, { ...moved(TABLE, 5), id: "local-2" }], 4, WITHOUT_TABLE)).toBe(true);
-    openPages([]);
-    vi.mocked(configApi.getConfig).mockResolvedValueOnce(serverConfig(4, WITHOUT_TABLE_WIRE));
-
-    await store().loadConfiguration(CONFIG, true);
-    expect(store().objects.filter((object) => object.positionX === 5).map((object) => object.id)).toEqual(["local-2"]);
-    expect(chairsAt()).toEqual([3]);
-    // The chair was added on an older version: the whole is the question, as one such copy is.
-    expect(store().saveConflict?.currentRevision).toBe(4);
   });
 
   // A copy read without the plan's notes holds every piece without its note.

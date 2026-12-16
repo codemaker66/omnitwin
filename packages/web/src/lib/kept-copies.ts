@@ -137,16 +137,10 @@ export function keptCopiesApplied(
 }
 
 /**
- * Several copies of one layout's work as one, to be restored as one would be.
- * It is built on the newest version any of them was edited from, the last the
- * person saw of the layout, the oldest such copy's base. Built on an older
- * one, what a save changed between the two (a table one tab took away or
- * moved, then saved) went back as it had been, untouched by every copy, and
- * stood beside what was done since: a table taken away and a new one put on
- * its spot both stood. Any copy from another revision than the server's makes
- * the whole a conflict, as one such copy does: at the oldest such revision
- * when the version built on is the server's own. `serverObjects` stands in for
- * the base of a copy that has none.
+ * Several copies of one layout's work as one, to be restored as one would be:
+ * on the base of the oldest copy from another revision than the server's (it
+ * then restores as a conflict, as one such copy does), else of the oldest.
+ * `serverObjects` stands in for the base of a copy that has none.
  */
 export function keptWorkTogether(
   drafts: readonly AnonymousPlannerDraft[],
@@ -154,11 +148,8 @@ export function keptWorkTogether(
   serverObjects: readonly EditorObject[],
 ): KeptWork | null {
   const copies = oneIdPerPiece([...drafts].sort((a, b) => a.updatedAtMs - b.updatedAtMs));
-  const newest = Math.max(...copies.map((copy) => copy.baseRevision));
-  const frame = copies.find((copy) => copy.baseRevision === newest);
+  const frame = copies.find((copy) => copy.baseRevision !== serverRevision) ?? copies[0];
   if (frame === undefined) return null;
-  const stale = copies.find((copy) => copy.baseRevision !== serverRevision);
-  const baseRevision = stale !== undefined && frame.baseRevision === serverRevision ? stale.baseRevision : frame.baseRevision;
   const start = plannerDraftBaseObjects(frame) ?? serverObjects;
   const objects = keptCopiesApplied(start, copies, serverObjects).at(-1) ?? start;
   const startIds = new Set(start.map((object) => object.id));
@@ -174,7 +165,7 @@ export function keptWorkTogether(
     configId: frame.configId,
     spaceId: frame.spaceId,
     venueId: frame.venueId,
-    baseRevision,
+    baseRevision: frame.baseRevision,
     updatedAtMs: Math.max(...copies.map((copy) => copy.updatedAtMs)),
     hasUnsavedLocalChanges: true,
     ownerUserId: frame.ownerUserId ?? null,

@@ -16,7 +16,6 @@ import {
   plannerDraftBaseObjects,
   plannerDraftCopyKey,
   plannerDraftNotesRead,
-  plannerDraftWithRowsSentAway,
   plannerDraftWithUnreadNotes,
   plannerDraftWriterIn,
   readPlannerDraftCopies,
@@ -1466,11 +1465,7 @@ interface KeptTogether {
   readonly steps: readonly AnonymousPlannerDraft[] | null;
 }
 
-function keptTogether(kept: readonly KeptCopy[], revision: number, read: readonly EditorObject[], notesRead: boolean): KeptTogether {
-  // A row the server holds under an identity a copy's page sent and then took
-  // away is that piece, taken away: the copy's base holds it, so the copy takes
-  // it away (plannerDraftWithRowsSentAway).
-  const copies = kept.map((copy) => ({ ...copy, draft: plannerDraftWithRowsSentAway(copy.draft, read) }));
+function keptTogether(copies: readonly KeptCopy[], revision: number, read: readonly EditorObject[], notesRead: boolean): KeptTogether {
   // A guest plan's notes go only to the browser that made it. A copy kept by a
   // page that read the plan without them, opened where it is read with them,
   // takes the notes it never read (plannerDraftWithUnreadNotes): each copy on

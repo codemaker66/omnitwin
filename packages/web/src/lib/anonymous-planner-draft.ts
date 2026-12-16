@@ -105,10 +105,6 @@ const AnonymousPlannerDraftSchema = z.object({
   /** The copies of other pages whose work this one holds: they were brought back into its page. Pages from before
    *  this neither write nor read it. Absent for none. */
   carries: z.array(CarriedCopySchema).max(MAX_CARRIED_COPIES).optional(),
-  /** The identity each piece this page had sent, not yet answered, then took away, went under: a save of it may have
-   *  been stored with its answer lost, and a row under it is that piece (plannerDraftWithRowsSentAway). Pages from
-   *  before this neither write nor read it. Absent for none. */
-  sentAway: z.array(z.uuid()).max(MAX_DRAFT_OBJECTS).optional(),
 });
 
 export type AnonymousPlannerDraft = z.infer<typeof AnonymousPlannerDraftSchema>;
@@ -410,9 +406,6 @@ export function persistAnonymousPlannerDraft(
     const identity = sentUnder.get(object.id);
     return identity === undefined ? [] : [[object.id, identity]];
   });
-  // A piece sent and taken away since: its identity is kept, so a row a lost answer hid can be taken away too.
-  const present = new Set(input.objects.map((object) => object.id));
-  const sentAway = [...sentUnder].flatMap(([localId, identity]) => (present.has(localId) ? [] : [identity])).slice(-MAX_DRAFT_OBJECTS);
   const draft: AnonymousPlannerDraft = {
     version: DRAFT_VERSION,
     configId: input.configId,
@@ -428,7 +421,6 @@ export function persistAnonymousPlannerDraft(
     objects: [...input.objects],
     ...(identities.length === 0 ? {} : { identities }),
     ...(carries.length === 0 ? {} : { carries: carries.slice(-MAX_CARRIED_COPIES) }),
-    ...(sentAway.length === 0 ? {} : { sentAway }),
   };
 
   try {
@@ -597,27 +589,6 @@ export function plannerDraftWithUnreadNotes(
     return note === undefined ? object : withNote(object, note);
   });
   return { ...draft, objects, base: { ...draft.base, changed } };
-}
-
-/**
- * A draft with the rows the server holds under identities its page had sent
- * and then took away (`sentAway`), put into its base as rows the draft took
- * away. A save of such a piece may have been stored with its answer lost, and
- * the person took the piece away since; the page went before that could reach
- * the server. Read without them, the draft changed nothing it knew of and was
- * forgotten, and the piece stood again. A row the draft still holds, or its
- * base already names, is left as it is. For a draft with a base only.
- */
-export function plannerDraftWithRowsSentAway(
-  draft: AnonymousPlannerDraft,
-  serverObjects: readonly EditorObject[],
-): AnonymousPlannerDraft {
-  const away = new Set(draft.sentAway ?? []);
-  if (away.size === 0 || draft.base === undefined) return draft;
-  const known = new Set([...draft.objects, ...draft.base.changed].map((object) => object.id));
-  const rows = serverObjects.filter((row) => away.has(row.id) && !known.has(row.id));
-  if (rows.length === 0) return draft;
-  return { ...draft, base: { ...draft.base, changed: [...draft.base.changed, ...rows] } };
 }
 
 /**
