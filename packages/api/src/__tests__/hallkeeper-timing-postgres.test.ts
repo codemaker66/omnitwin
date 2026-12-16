@@ -10,6 +10,7 @@ import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { createDbConnection, type Database, type DatabaseConnection } from "../db/client.js";
 import * as schema from "../db/schema.js";
 import { assembleSheetDataV2, resolveTiming } from "../services/hallkeeper-sheet-v2-data.js";
+import { updateBookingCore, type MutationActor } from "../services/booking-mutations.js";
 import { defaultEventPhaseRows } from "../services/event-binding.js";
 import { generateSheetPdfV2 } from "../services/hallkeeper-pdf-v2.js";
 import { summarizeSheet } from "../lib/hallkeeper-summary.js";
@@ -396,7 +397,7 @@ describe.skipIf(explicitUrl === undefined)("resolveTiming reads the right bookin
       .toEqual({ eventStart: "2026-09-19T12:30:00.000Z", setupBy: "2026-09-19T08:00:00.000Z", bufferMinutes: 270 });
   });
 
-  it("does not take an arrival in another room, before the hire or at its end as this sheet's doors", async () => {
+  it("does not take an arrival with no room, in another room, before the hire or at its end as this sheet's doors", async () => {
     const { venueId, roomId, configId, userId, eventIds } = await seed();
     const [eventId] = eventIds;
     if (eventId === undefined) throw new Error("fixture");
@@ -404,8 +405,11 @@ describe.skipIf(explicitUrl === undefined)("resolveTiming reads the right bookin
     const other = await anotherRoomFor(venueId, userId, eventId);
     await db.insert(schema.turnaroundRules).values({ venueId, spaceId: null, eventType: null, name: "House default", minutes: 90 });
     await addBooking({ venueId, roomId, eventId, startsAt: "2026-09-19T08:00:00.000Z", endsAt: "2026-09-19T17:00:00.000Z" });
-    const arrival = await addPhase({ eventId, roomId: other.roomId, name: "Arrival", templateKey: "arrival", startsAt: "2026-09-19T12:00:00.000Z", minutes: 30 });
+    // Timed inside the booking but in no room: the doors of no room, so not this one's.
+    const arrival = await addPhase({ eventId, roomId: null, name: "Arrival", templateKey: "arrival", startsAt: "2026-09-19T12:00:00.000Z", minutes: 30 });
     const asBefore = { eventStart: "2026-09-19T08:00:00.000Z", setupBy: "2026-09-19T06:30:00.000Z", bufferMinutes: 90 };
+    expect(await resolveTiming(db, config, eventId)).toEqual(asBefore);
+    await db.update(schema.eventPhases).set({ spaceId: other.roomId }).where(eq(schema.eventPhases.id, arrival));
     expect(await resolveTiming(db, config, eventId)).toEqual(asBefore);
 
     const place = (startsAt: string) => db.update(schema.eventPhases).set({ startsAt: new Date(startsAt), spaceId: roomId })
@@ -416,6 +420,30 @@ describe.skipIf(explicitUrl === undefined)("resolveTiming reads the right bookin
       .toEqual({ eventStart: "2026-09-19T08:00:00.000Z", setupBy: "2026-09-19T07:30:00.000Z", bufferMinutes: 30 });
     await place("2026-09-19T17:00:00.000Z");
     expect(await resolveTiming(db, config, eventId)).toEqual(asBefore);
+  });
+
+  it("reads the Setup a plain click on the ribbon saved as no doors, after the booking moves whole and after its end changes", async () => {
+    const { venueId, roomId, configId, userId, eventIds } = await seed();
+    const [eventId] = eventIds;
+    if (eventId === undefined) throw new Error("fixture");
+    const config = { id: configId, spaceId: roomId, venueId };
+    const actor: MutationActor = { id: userId, venueId, role: "admin", platformRole: "none" };
+    await db.insert(schema.turnaroundRules).values({ venueId, spaceId: null, eventType: null, name: "House default", minutes: 90 });
+    // A dinner typed as 19:00 to 23:00 (BST), and the Setup the ribbon saved from its start for its default hour.
+    const dinner = await addBooking({ venueId, roomId, eventId, startsAt: "2026-09-19T18:00:00.000Z", endsAt: "2026-09-19T22:00:00.000Z" });
+    await addPhase({ eventId, roomId, name: "Setup", startsAt: "2026-09-19T18:00:00.000Z", minutes: 60 });
+    // As before: Setup from 17:30, guests in 19:00; never setup from 19:00 and guests in 20:00.
+    expect(await resolveTiming(db, config, eventId))
+      .toEqual({ eventStart: "2026-09-19T18:00:00.000Z", setupBy: "2026-09-19T16:30:00.000Z", bufferMinutes: 90 });
+
+    // Moved whole to the next evening, the Setup goes with it and is still no one's doors.
+    expect((await updateBookingCore(db, actor, dinner, { startsAt: "2026-09-20T18:00:00.000Z", endsAt: "2026-09-20T22:00:00.000Z" })).ok).toBe(true);
+    expect(await resolveTiming(db, config, eventId))
+      .toEqual({ eventStart: "2026-09-20T18:00:00.000Z", setupBy: "2026-09-20T16:30:00.000Z", bufferMinutes: 90 });
+    // A later end moves nothing, and the booking still reads as before.
+    expect((await updateBookingCore(db, actor, dinner, { endsAt: "2026-09-20T23:30:00.000Z" })).ok).toBe(true);
+    expect(await resolveTiming(db, config, eventId))
+      .toEqual({ eventStart: "2026-09-20T18:00:00.000Z", setupBy: "2026-09-20T16:30:00.000Z", bufferMinutes: 90 });
   });
 
   it("gives each room of an event the doors of its own room", async () => {

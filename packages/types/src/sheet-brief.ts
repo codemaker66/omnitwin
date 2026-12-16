@@ -137,8 +137,8 @@ export function sheetTimes(sheet: Pick<HallkeeperSheetV2, "timing" | "instructio
 // event's doors. The doors are read as the planner's When ribbon reads what is
 // saved: the start of the event's arrival phase, else the end of the room's
 // Setup phase, in the booking's room and inside the booking. The ribbon's own
-// default (doors an hour after the start, drawn while nothing is saved) is
-// never read: it is a drawing, not a time anyone gave.
+// default (doors an hour after the start) is never read as doors, drawn or
+// saved: a Setup of its default shape counts as none (RIBBON_DEFAULT_SETUP_MS).
 //
 // With doors, the setup window opens at the hire's start, or earlier where a
 // phase of the event in the room starts within the day before it; never
@@ -174,20 +174,41 @@ export interface HireDoors {
 /** How long before a hire a phase of its event in its room still opens the hire's setup window: the booking's day, as a Diary move carries phases with it. */
 const HIRE_LEAD_MS = 24 * 60 * MINUTE_MS;
 
-const isKeyless = (phase: HireRoomPhase): boolean => phase.templateKey === null || phase.templateKey === undefined;
-const isNamed = (phase: HireRoomPhase, name: string): boolean => phase.name.trim().toLowerCase() === name;
+/**
+ * The longest Setup the When ribbon saved on its own. On the live site,
+ * letting go of any of its markers, even after a plain click, saved a Setup
+ * from the booking's start for the ribbon's default hour (less on a booking
+ * under 2 h 45) and then failed to save the arrival: a row nobody chose, whose
+ * end is no one's doors. So a Setup that starts at its booking's start and
+ * lasts this long or less is read as no doors, and the booking reads as it
+ * did, the earlier and safer hour. A venue whose real set-up is an hour gets
+ * that earlier hour too; doors saved from now on come by the arrival phase.
+ */
+const RIBBON_DEFAULT_SETUP_MS = 60 * MINUTE_MS;
+
+type PhaseKind = Pick<HireRoomPhase, "templateKey" | "name">;
+const isKeyless = (phase: PhaseKind): boolean => phase.templateKey === null || phase.templateKey === undefined;
+const isNamed = (phase: PhaseKind, name: string): boolean => phase.name.trim().toLowerCase() === name;
 /** The event's arrival: its "arrival" phase, or a key-less phase named Arrival. */
-const isArrival = (phase: HireRoomPhase): boolean => phase.templateKey === "arrival" || (isKeyless(phase) && isNamed(phase, "arrival"));
-/** The room's setup: a key-less phase named Setup (the phase table admits no "setup" key). */
-const isSetup = (phase: HireRoomPhase): boolean => isKeyless(phase) && isNamed(phase, "setup");
+const isArrival = (phase: PhaseKind): boolean => phase.templateKey === "arrival" || (isKeyless(phase) && isNamed(phase, "arrival"));
+
+/**
+ * The room's own set-up: a key-less phase named Setup (the phase table admits
+ * no "setup" key), as the When ribbon writes it from the booking's start. Its
+ * end can be the doors (hireDoors).
+ */
+export function isRoomSetupPhase(phase: PhaseKind): boolean {
+  return isKeyless(phase) && isNamed(phase, "setup");
+}
 
 /**
  * The doors the planner saved for a booking, and the setup start that goes
  * with them; null when nothing saved puts doors inside the booking. Doors are
  * the earliest start of an arrival phase in [start, end) of the booking, else
- * the latest end of a Setup phase in that span. `roomPhases` are the timed
- * phases of the booking's own event in the booking's room; a phase whose time
- * cannot be read is skipped.
+ * the latest end of a Setup phase in that span, leaving out a Setup of the
+ * ribbon's default shape (RIBBON_DEFAULT_SETUP_MS). `roomPhases` are the
+ * timed phases of the booking's own event in the booking's room; a phase
+ * whose time cannot be read is skipped.
  */
 export function hireDoors(hire: HireWindow, roomPhases: readonly HireRoomPhase[]): HireDoors | null {
   const parsedStart = instantMs(hire.startsAt);
@@ -207,7 +228,10 @@ export function hireDoors(hire: HireWindow, roomPhases: readonly HireRoomPhase[]
     for (const phase of roomPhases) {
       const from = instantMs(phase.startsAt);
       const to = instantMs(phase.endsAt);
-      if (isSetup(phase) && from !== null && inHire(to) && to >= from && (doorsMs === null || to > doorsMs)) doorsMs = to;
+      if (!isRoomSetupPhase(phase) || from === null || !inHire(to) || to < from) continue;
+      // The ribbon's default, saved by a click: no one's doors.
+      if (from === startMs && to - from <= RIBBON_DEFAULT_SETUP_MS) continue;
+      if (doorsMs === null || to > doorsMs) doorsMs = to;
     }
   }
   if (doorsMs === null) return null;
