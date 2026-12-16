@@ -1,27 +1,24 @@
 #!/usr/bin/env bash
-# The web package whole where this change meets it: its typecheck, eslint on every web file the change touches (four
-# at a time), the web tests that walk the source tree, the repository's tooling tests, the editor store's suites, the
-# start-up requests and the guest claim, and the named cases of piece identities beside the device copy. Every step
-# exits 0.
+# The new cases on the code before the change (the branch's starting commit), each failing on "not answered within";
+# then what a person's browser meets over a real socket while ten requests hold every connection, before and with the
+# change (notes/socket.jsonl); last, the whole API suite and the gate on a PostgreSQL server of its own at CI's port.
+# Clean: the three suites on the code before exit 1 on "not answered within"; every other step exits 0.
 set -u
 . .audit-lab/lib.sh
-lab_step web-typecheck - . pnpm --filter @omnitwin/web typecheck
-WEB_CHANGED="src/lib/anonymous-planner-draft.ts src/lib/kept-copies.ts src/lib/planner-draft-storage.ts src/stores/editor-store.ts
- src/lib/editor-save-status.ts src/components/planner-chrome/Slate.tsx src/lib/planner-held-leaving.ts src/hooks/use-held-leaving.ts
- src/pages/EditorPage.tsx src/components/editor/PlannerLeavingNotes.tsx
- src/lib/__tests__/anonymous-planner-draft.test.ts src/lib/__tests__/kept-copies.test.ts src/lib/__tests__/planner-draft-storage.test.ts
- src/stores/__tests__/editor-store-conflict-choice.test.ts src/stores/__tests__/editor-store-kept-copies.test.ts
- src/lib/layout-live/__tests__/kept-copies-sessions.test.ts src/lib/layout-live/__tests__/piece-identity-sessions.test.ts
- src/lib/__tests__/slate-save-state.test.ts src/stores/__tests__/editor-store-leaving.test.ts
- src/components/planner-chrome/__tests__/slate-leaving.test.tsx src/components/editor/__tests__/PlannerLeavingNotes.test.tsx
- src/__tests__/EditorPage.address-hold.test.tsx"
-lab_note "web files the change touches: $(echo $WEB_CHANGED | wc -w)"
-lab_step web-lint-as-ci - . pnpm --filter @omnitwin/web lint
-WALK='readdirSync|readdir\(|import\.meta\.glob|globSync|fast-glob|walkSync|listFiles'
-WEB_WALKERS=$(git grep -l -E "$WALK" -- 'packages/web/src' | grep -E '\.test\.tsx?$' | sed 's|^packages/web/||' | tr '\n' ' ')
-lab_note "web tests that walk the source: $(echo $WEB_WALKERS | wc -w) files"
-if [ -n "$WEB_WALKERS" ]; then lab_step web-source-walkers - packages/web npx vitest run $WEB_WALKERS; else lab_note "no web test walks the source"; fi
-lab_step tooling-tests - . node --test .github/scripts/*.test.mjs
-lab_step editor-store-suites - packages/web npx vitest run src/stores/__tests__/editor-store src/__tests__/editor-store.test.ts
-lab_step startup-requests-and-guest-claim - packages/web npx vitest run src/__tests__/EditorPage.startup-requests.test.tsx src/__tests__/EditorPage.sign-in-claim.test.tsx src/stores/__tests__/editor-store-startup-handoff.test.ts src/__tests__/public-claim-guard.test.ts src/api/__tests__/plan-claim-secret-header.test.ts
-lab_step identity-named-cases - packages/web npx vitest run src/lib/layout-live/__tests__/piece-identity.test.ts src/lib/layout-live/__tests__/changed-over-colleague.test.ts src/lib/__tests__/unheard-save.test.ts
+. .audit-lab/shared.sh
+lab_step client-database - . bash .audit-lab/client-db.sh
+lab_note "the code before the change: the next three steps exit 1, each case on not answered within"
+lab_old "$BEFORE" $OLD_FILES
+lab_step pg-suite-on-the-code-before - packages/api npx vitest run --reporter=verbose "$PG_SUITE" -t "$ON_THE_CODE_BEFORE"
+lab_old "$BEFORE" $OLD_FILES
+lab_step neon-suite-on-the-code-before - packages/api npx vitest run --reporter=verbose "$NEON_SUITE" -t "$ON_THE_CODE_BEFORE"
+lab_old "$BEFORE" $OLD_FILES
+lab_step route-on-the-code-before - packages/api npx vitest run --reporter=verbose "$ROUTE"
+lab_note "one request over a real socket while every connection is held: before and with the change, both exit 0"
+lab_old "$BEFORE" $OLD_FILES
+lab_probe zz-lab-socket.test.ts packages/api/src/__tests__/zz-lab-socket.test.ts
+lab_step socket-on-the-code-before - packages/api env LAB_NOTES=before npx vitest run --reporter=verbose src/__tests__/zz-lab-socket.test.ts
+lab_probe zz-lab-socket.test.ts packages/api/src/__tests__/zz-lab-socket.test.ts
+lab_step socket-with-the-change - packages/api env LAB_NOTES=with-the-change npx vitest run --reporter=verbose src/__tests__/zz-lab-socket.test.ts
+lab_note "the whole API suite as CI's API job runs it, then the gate on its report: exits 0"
+lab_step whole-api-suite-and-the-gate - . bash .audit-lab/api-whole.sh

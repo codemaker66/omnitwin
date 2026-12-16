@@ -639,28 +639,6 @@ describe("a save refused for a held note, after keeping this version over a newe
   });
 });
 
-describe("a newer version that hides a note the person took off", () => {
-  const MINE = "TEST ONLY by the window";
-  const THEIRS = "TEST ONLY nut allergy, table by the door";
-
-  it("is not taken for the person's own save, so nothing says their note is gone while it stands", async () => {
-    const server: PlanOnServer = { revision: 4, notes: new Map() };
-    serveNotesAsTheApiDoes(server);
-    await open(plan([placed(A), placed(B)], false));
-    store().setObjectNotes(B, MINE);
-    expect(await store().saveToServer(false)).toBe(true);
-    // The maker rewrites B's note. This browser takes its own note off B, and nothing else, and its save meets that
-    // version, which says only that B holds a note: the same as no note, to a browser the notes are kept from.
-    server.notes.set(B, THEIRS);
-    server.revision += 1;
-    vi.mocked(configApi.getPublicConfig).mockResolvedValue({ ...plan([placed(A), placed(B, { noteHeld: true })], false), revision: server.revision });
-    store().setObjectNotes(B, "");
-    expect(await store().saveToServer(false)).toBe(false);
-    expect(store().saveConflict?.currentRevision).toBe(server.revision);
-    expect(server.notes.get(B)).toBe(THEIRS);
-  });
-});
-
 describe("a save refused for a held note the person wrote over", () => {
   it("keeps what this browser knows of its other notes, and does not send the save again", async () => {
     // A holds a note this browser is not shown. Work kept here wrote on A; B's note is this browser's own.

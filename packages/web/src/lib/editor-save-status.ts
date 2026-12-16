@@ -141,13 +141,6 @@ export interface SlateSaveInput {
    */
   readonly refusedClear?: boolean;
   readonly conflict: SlateConflict | null;
-  /**
-   * `saveError` is a failure the person's answer to `conflict` met ("Keep
-   * mine" or "Show the other version" could not read the newer version, or
-   * its save did not arrive), not the question's own sentence: it is said
-   * above the question, which stands.
-   */
-  readonly answerFailed?: boolean;
   readonly lockReason: "phase-preview" | "in-review" | null;
   readonly lastSavedAt: Date | null;
   /** The venue's IANA zone for the times the slate names. */
@@ -277,13 +270,12 @@ export function slateSaveState(input: SlateSaveInput): SlateSaveState {
   }
   if (input.conflict !== null) {
     const choice = conflictNotice(input.conflict, timeZone);
-    const answerFailed = refusal === null && input.answerFailed === true ? input.saveError : null;
     return state({
       kind: "changed-elsewhere",
       status: "Not saved",
       detail: "changed elsewhere",
       mark: "problem",
-      notice: refusal !== null ? { ...choice, heading: refusal.heading } : answerFailed !== null ? { ...choice, heading: answerFailed } : choice,
+      notice: refusal === null ? choice : { ...choice, heading: refusal.heading },
       sendWaits: true,
     });
   }
