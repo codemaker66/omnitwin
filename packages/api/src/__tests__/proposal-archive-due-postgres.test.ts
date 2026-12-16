@@ -226,6 +226,19 @@ describe.skipIf(paymentsTestUrl === undefined)("an accepted proposal leaves acce
       expect(await stored(f)).toEqual({ status: "archived", deleted: false, moves: ["archived"] });
     });
 
+    it("while a deposit withdrawn and asked for again is unpaid: the request in force decides, not the one before it", async () => {
+      const f = await accepted();
+      const first = await askedFor(f);
+      expect((await withdraw(f, first)).status).toBe(200);
+      const second = await askedFor(f);
+      expect(second).not.toBe(first);
+      refused(await archive(f), { deposit: "unpaid", contract: null });
+      expect((await clientDeposit(f)).body.data).toMatchObject({ payable: true, request: { id: second, state: "requested" } });
+
+      expect((await withdraw(f, second)).status).toBe(200);
+      await archived(f);
+    });
+
     it("while a bank payment waits for Stripe, and archives once Stripe confirms it", async () => {
       const f = await accepted();
       const requestId = await askedFor(f);
