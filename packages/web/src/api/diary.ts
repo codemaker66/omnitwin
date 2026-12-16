@@ -214,7 +214,7 @@ function refusedSeenAsUnknownField(caught: unknown): boolean {
  * as long as the page meets that API. Nothing is lost or written twice: the
  * command keeps its id.
  *
- * Removed by T-??? once no page can meet an API from before: the API that
+ * Removed by T-896 once no page can meet an API from before: the API that
  * knows the word is live, and no rollback to one without it is planned.
  */
 export async function updateBookingAsSeen(bookingId: string, patch: EditBookingPatch): Promise<Booking> {
