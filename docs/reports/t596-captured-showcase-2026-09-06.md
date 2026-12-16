@@ -6,7 +6,7 @@ served GH2 is long on Z with X bounds ±5.043551 m. Its aerial/overhead position
 also exceeded the captured 6.88706525 m ceiling. The installed OrbitControls'
 planner polar limit then moved that final position to approximately
 `[7.9667, 2.0040, 0.8386]`, matching the observed wall-side failure. The screenshot
-is preserved at `D:/claude/reference-viewer-20260906/cinematic-capture-boundary-failure.png`.
+is preserved as `cinematic-capture-boundary-failure.png`, kept outside the repository.
 
 For the matching staged Grand Hall source, Showcase now follows a 13.2-second
 presentation path at X 0.4 m, Y 1.6 m and Z 7.5 → 5 → 2.5 → 7.5 m. It retains

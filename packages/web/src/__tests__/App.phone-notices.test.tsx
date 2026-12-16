@@ -36,7 +36,7 @@ describe.each([
   { device: "a phone", narrow: true, coarse: true },
   { device: "a tablet, whose wide screen still takes touch", narrow: false, coarse: true },
 ])("the planner's notices on $device", ({ narrow, coarse }) => {
-  it("stand on the bottom bar, the line about the last tap nearest to it, and are no part of it", () => {
+  it("stand on the bottom bar, the door's notice nearest to it, and are no part of it", () => {
     media.narrow = narrow;
     media.coarse = coarse;
     render(<App compactDesktop />);
@@ -46,8 +46,11 @@ describe.each([
     const line = screen.getByTestId("placement-notice-region");
     const door = screen.getByTestId("door-clear-notice-region");
     expect(line.textContent).toBe("None left in store");
-    // One column: the door's notice, the line, then the bar with whatever card it carries.
-    expect([...(bar.parentElement?.children ?? [])]).toEqual([door, line, bar]);
+    // Neither keeps the place it has on a laptop, which a phone's bar and its card cover.
+    expect([line.className, door.className]).toEqual(["placement-notice is-mobile", "door-clear-notice is-mobile"]);
+    // One column: the line, the door's notice, then the bar with whatever card it carries. The line comes and goes by
+    // itself, so it stands on top: under the door's notice it would move that notice's button from beneath a finger.
+    expect([...(bar.parentElement?.children ?? [])]).toEqual([line, door, bar]);
     // Beside the bar and not inside it: the bar is hidden whole when the planner's chrome is cleared away.
     expect(bar.contains(line)).toBe(false);
   });

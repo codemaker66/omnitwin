@@ -3,7 +3,7 @@
 Every printed hallkeeper sheet states in words which version it is and when it
 was printed, and carries a QR code that opens a no-sign-in page answering one
 question: is this copy current? This is fix-first item 16 of the October 2026
-upgrade brief (`D:/claude/dream-platform-20261016/redteam/final__judge.json`,
+upgrade brief (`final__judge.json`,
 `adjudicate__living-record.json`).
 
 ## What the paper says

@@ -95,9 +95,56 @@ describe("the furniture list under a finger", () => {
     render(<MemoryRouter><VerticalToolbox /></MemoryRouter>);
     expect(within(screen.getByTestId("mobile-object-sheet")).getByText("To move: hold for a moment, then drag.")).toBeTruthy();
   });
+
+  /** What the browser sends when it takes the gesture for itself, as it does for a scroll. */
+  function takenByTheBrowser(): void {
+    fireEvent.pointerCancel(window, { pointerId: 7, pointerType: "touch" });
+  }
+  const aFrameLater = async (): Promise<void> => { await act(async () => { await new Promise((later) => { setTimeout(later, 40); }); }); };
+
+  it.each([["before it has picked anything up", 0, -90], ["once a piece has been picked up", 90, 0]])(
+    "leaves nothing in hand or on the screen when the browser takes the gesture %s, and the next tap takes its piece", async (_when, across, down) => {
+      const row = openList();
+      press(row, "touch", across, down);
+
+      takenByTheBrowser();
+      await aFrameLater();
+
+      expect(pickedUp()).toBe(false);
+      expect(useCatalogueStore.getState().selectedItemId).toBeNull();
+      expect(screen.queryByTestId("catalogue-drag-preview")).toBeNull();
+      fireEvent.click(row);
+      expect(useCatalogueStore.getState().selectedItemId).toBe(getCatalogueItemBySlug("round-table-6ft")?.id);
+    });
+
+  it("says nothing of holding to a mouse in a narrow window, which just drags", () => {
+    media.coarse = false;
+    const table = createTableGroup(getCatalogueItemBySlug("round-table-6ft")?.id ?? "missing-round", 0, 0, 0, 8);
+    usePlacementStore.setState({ placedItems: table });
+    useSelectionStore.setState({ selectedIds: new Set(table.map((piece) => piece.id)) });
+    render(<MemoryRouter><VerticalToolbox /></MemoryRouter>);
+    expect(within(screen.getByTestId("mobile-object-sheet")).queryByText(/hold for a moment/u)).toBeNull();
+  });
 });
 
 describe("the furniture list under a mouse", () => {
+  it("keeps a second drag's own click from taking a piece, however soon after the first drag it began", async () => {
+    media.narrow = false;
+    media.coarse = false;
+    const row = openList();
+    const release = { pointerId: 7, pointerType: "mouse", button: 0, clientX: FROM.clientX + 90, clientY: FROM.clientY };
+    press(row, "mouse", 90, 0);
+    fireEvent.pointerUp(window, release);
+    // Begun before the first drag has tidied up after itself.
+    press(row, "mouse", 90, 0);
+    await act(async () => { await new Promise((later) => { setTimeout(later, 5); }); });
+    fireEvent.pointerUp(window, release);
+    fireEvent.click(screen.getByTestId("catalogue-item-trestle-6ft"));
+    await act(async () => { await new Promise((later) => { setTimeout(later, 5); }); });
+
+    expect(useCatalogueStore.getState().selectedItemId).toBeNull();
+  });
+
   it("takes the next piece clicked after one was dragged out of it, and not the click that ends a drag", async () => {
     media.narrow = false;
     media.coarse = false;

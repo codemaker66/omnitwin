@@ -2,7 +2,7 @@
 
 Design, 18 October 2026. Status: **approved by Blake on 18 October 2026** (first build: the People Book). Each piece still gets its own
 design and Blake's approval before it is built. Branch `claude/replacement-map-20261018`. Evidence workspace
-`D:/claude/replacement-map-20261017/` (outside the repo).
+is the local `replacement-map-20261017` folder (outside the repo).
 
 ## 1. What Blake asked for, and why
 
@@ -137,7 +137,7 @@ team loves or hates its system, so they decide the order here.
 ## 5. Where we stand (verified in code)
 
 A verified inventory of origin/master `cc9e8e4d` on 18 October traced 275 jobs from screen to route to table,
-each with file and line evidence (`D:/claude/replacement-map-20261017/coverage-cc9e8e4d.md`):
+each with file and line evidence (`coverage-cc9e8e4d.md`, kept outside the repository):
 
 | Live | Partial | Missing | API only | Schema only | Dark | Unverified |
 |---:|---:|---:|---:|---:|---:|---:|
@@ -196,7 +196,7 @@ the client's hub; the guest's page; the supplier's pass; the hallkeeper's sheet;
 own work.
 
 <!--GENERATED-SECTIONS-->
-<!-- Generated from D:/claude/replacement-map-20261017/page/map.json by tools/build_page.py; edit the data, not this block. -->
+<!-- Generated from page/map.json (kept outside the repository) by tools/build_page.py; edit the data, not this block. -->
 
 ## 7. The replacement map
 
@@ -450,11 +450,11 @@ You decided seven questions on 18 October. The rest are asked when the piece the
 ## 13. Evidence and method
 
 - **Code.** A read-only snapshot of origin/master `cc9e8e4d` traced 275 jobs from screen to route to table,
-  every cited file and line machine-checked (`D:/claude/replacement-map-20261017/coverage-cc9e8e4d.md` and
+  every cited file and line machine-checked (`coverage-cc9e8e4d.md`, kept outside the repository, and
   `.json`). Two headline claims were re-checked by hand on 18 October (the public venue list and the
   unbuilt retention). Merges #109, #110 and #121 landed afterwards and are noted, not re-traced.
 - **Research.** Seven files written on 18 October from public API references, help centres, published
-  guides, user reviews and UK primary sources (`D:/claude/replacement-map-20261017/research/`): r1 Salesforce,
+  guides, user reviews and UK primary sources (the local `research/` folder): r1 Salesforce,
   Delphi and OPERA; r2 the venue sales-and-catering systems; r3 Cvent's sourcing and hospitality tools,
   including its public OpenAPI file; r4 registration and ticketing; r5 hosts and private events; r6 the
   all-day standard; r7 money, contracts and VAT. They extend the 16 October research (21 roles, 27 products,

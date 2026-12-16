@@ -21,7 +21,7 @@
   pointer-events: none;
 }
 
-/* Phones and tablets: on the bottom bar, above the placement line (VerticalToolbox). */
+/* Phones and tablets: on the bottom bar, under the placement line (VerticalToolbox). */
 .door-clear-notice.is-mobile {
   position: static;
   align-self: center;

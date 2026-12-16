@@ -625,7 +625,6 @@ test.describe("Small phone canvas placement", () => {
     const line = page.getByTestId("placement-notice");
     await expect(line).toBeVisible();
     await expect(line).not.toHaveText("");
-    await testInfo.attach("small-phone-refused-tap", { body: await page.screenshot(), contentType: "image/png" });
 
     // It takes no pointer, so what is drawn over it is asked about with the pointer let through to it for a moment.
     const stands = await line.evaluate((node) => {
@@ -640,7 +639,11 @@ test.describe("Small phone canvas placement", () => {
         foot: box.bottom,
       };
     });
+    // Measured first: the line clears itself after six seconds, and a screenshot can take that long on a busy runner.
+    await testInfo.attach("small-phone-refused-tap", { body: await page.screenshot(), contentType: "image/png" });
     expect(stands, JSON.stringify(stands)).toMatchObject({ nothingOverIt: true, insideTheWindow: true });
+    // The notice about a table before a door, when there is one, stands in the same column and has no place of its own.
+    await expect(page.getByTestId("door-clear-notice-region")).toHaveCSS("position", "static");
     // Nor does it cover the card that says what to do next.
     expect(stands.foot).toBeLessThanOrEqual((await card.boundingBox())?.y ?? 0);
   });

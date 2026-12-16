@@ -58,7 +58,7 @@ export function App({ compactDesktop = false }: { readonly compactDesktop?: bool
       {!timelinePreviewActive && (
         <VerticalToolbox
           compactDesktop={compactDesktop}
-          phoneNotices={<><DoorClearNotice mobile /><PlacementNotice mobile /></>}
+          phoneNotices={<><PlacementNotice mobile /><DoorClearNotice mobile /></>}
         />
       )}
       {!timelinePreviewActive && !mobileChrome && (

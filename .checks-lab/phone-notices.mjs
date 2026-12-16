@@ -99,6 +99,19 @@ for (const name of CASES) {
       const pressable = () => move.evaluate((node) => { const b = node.getBoundingClientRect(); const on = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2); return on !== null && (on === node || node.contains(on)); });
       row.canBePressed = await pressable();
       await shot("notice");
+      // The stand-in has no sign-in, so no real timeline: only the height one takes at the foot of the screen is put there (54dvh, its open height).
+      const withATimelineOpen = async (label) => {
+        const set = await page.evaluate(() => { const shell = document.querySelector(".cockpit-shell"); if (shell === null) return false; shell.style.setProperty("--client-event-dock-height", "54dvh"); return true; });
+        if (!set) return { note: "no shell" };
+        await page.waitForTimeout(500);
+        const bar = await page.getByTestId("mobile-planner-topbar").boundingBox();
+        const found = { ...(await measure("door-clear-notice")), canBePressed: await pressable(), topBarEnds: bar === null ? null : Math.round(bar.y + bar.height) };
+        await shot(label);
+        await page.evaluate(() => { document.querySelector(".cockpit-shell")?.style.removeProperty("--client-event-dock-height"); });
+        await page.waitForTimeout(500);
+        return found;
+      };
+      row.withATimeline = await withATimelineOpen("timeline");
       // The same with that table chosen, when the bar carries the table's card: the table is looked for with a few taps on the floor by the door.
       const size = page.viewportSize();
       const chosen = page.getByTestId("mobile-object-sheet");
@@ -110,6 +123,7 @@ for (const name of CASES) {
         await page.waitForTimeout(700);
         row.whileChosen = { ...(await measure("door-clear-notice")), canBePressed: await pressable() };
         await shot("chosen");
+        row.whileChosenWithATimeline = await withATimelineOpen("chosen-timeline");
       }
     }
     if (name === "refused-tap") await shot("notice");

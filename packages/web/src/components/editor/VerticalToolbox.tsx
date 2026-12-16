@@ -1473,6 +1473,11 @@ function MobileDockButton(action: MobileDockAction): React.ReactElement {
   );
 }
 
+/** A finger that moves at once looks round the room, so the hold has to be said (lib/touch-arbiter). A mouse just drags. */
+function HowAFingerMovesIt(): React.ReactElement | null {
+  return useIsCoarsePointer() ? <div style={mobileSheetDetailStyle}>To move: hold for a moment, then drag.</div> : null;
+}
+
 function MobilePlannerDock({
   mode,
   activeTool,
@@ -1553,8 +1558,7 @@ function MobilePlannerDock({
         <div data-testid="mobile-object-sheet" style={mobileSheetStyle}>
           <div style={mobileSheetTitleStyle}>{selectedName ?? "Selected item"}</div>
           {selectedDetail !== null && <div style={mobileSheetDetailStyle}>{selectedDetail}</div>}
-          {/* A finger that moves at once looks round the room, so the hold has to be said (lib/touch-arbiter). */}
-          <div style={mobileSheetDetailStyle}>To move: hold for a moment, then drag.</div>
+          <HowAFingerMovesIt />
           <div id="mobile-object-notes" />
         </div>
       ) : null}
@@ -1680,7 +1684,8 @@ export function VerticalToolbox({ compactDesktop = false, phoneNotices }: Vertic
   const [searchQuery, setSearchQuery] = useState("");
   const [catalogueDragPreview, setCatalogueDragPreview] = useState<CatalogueDragPreview | null>(null);
   const categoryRefs = useRef<Map<FurnitureCategory, HTMLDivElement>>(new Map());
-  const suppressNextAssetClickRef = useRef(false);
+  // The drag whose own click is still to be swallowed, or null.
+  const suppressNextAssetClickRef = useRef<object | null>(null);
   const catalogueDragRafRef = useRef<number | null>(null);
   const catalogueDragCleanupRef = useRef<(() => void) | null>(null);
   const [onboardingDismissed, setOnboardingDismissed] = useState<boolean>(() => {
@@ -1937,6 +1942,7 @@ export function VerticalToolbox({ compactDesktop = false, phoneNotices }: Vertic
     // to scroll with, so whichever way it drags, it has the piece.
     const scrollsTheList = event.pointerType !== "mouse";
     let dragging = false;
+    const thisDrag = {};
 
     const clearDragChrome = (): void => {
       document.body.classList.remove("omni-catalogue-dragging");
@@ -1951,14 +1957,17 @@ export function VerticalToolbox({ compactDesktop = false, phoneNotices }: Vertic
       catalogueDragCleanupRef.current = null;
       // A click this release brings with it has been swallowed by the time this
       // runs. Most bring none, since a drag ends somewhere else, and the mark
-      // left standing would swallow the next one, meant for a piece.
-      window.setTimeout(() => { suppressNextAssetClickRef.current = false; }, 0);
+      // left standing would swallow the next one, meant for a piece. A drag
+      // begun since has a mark of its own, which is not this one's to clear.
+      window.setTimeout(() => {
+        if (suppressNextAssetClickRef.current === thisDrag) suppressNextAssetClickRef.current = null;
+      }, 0);
     };
 
     function beginDrag(clientX: number, clientY: number): void {
       if (dragging) return;
       dragging = true;
-      suppressNextAssetClickRef.current = true;
+      suppressNextAssetClickRef.current = thisDrag;
       document.body.classList.add("omni-catalogue-dragging");
       document.body.style.cursor = "grabbing";
       useCatalogueStore.getState().startDrag(item.id);
@@ -2002,6 +2011,11 @@ export function VerticalToolbox({ compactDesktop = false, phoneNotices }: Vertic
         usePlacementStore.getState().clearGhost();
         useSelectionStore.getState().setActiveGuides([]);
       }
+      // A frame already asked for would put the preview back after this clears it.
+      if (catalogueDragRafRef.current !== null) {
+        window.cancelAnimationFrame(catalogueDragRafRef.current);
+        catalogueDragRafRef.current = null;
+      }
       setCatalogueDragPreview(null);
     }
 
@@ -2012,8 +2026,8 @@ export function VerticalToolbox({ compactDesktop = false, phoneNotices }: Vertic
   }, [queueCatalogueDragPreview, settleCatalogueDragPreview]);
 
   const handleAssetClick = useCallback((item: CatalogueItem) => {
-    if (suppressNextAssetClickRef.current) {
-      suppressNextAssetClickRef.current = false;
+    if (suppressNextAssetClickRef.current !== null) {
+      suppressNextAssetClickRef.current = null;
       return;
     }
     useCatalogueStore.getState().selectItem(item.id);
@@ -2280,7 +2294,7 @@ export function VerticalToolbox({ compactDesktop = false, phoneNotices }: Vertic
               color: "#f4e5c7", background: "#27221b", border: "1px solid #756346", cursor: "pointer" }}>
             <X size={20} aria-hidden />
           </button>}
-          <div style={mobileChrome ? { maxHeight: "inherit", overflowY: "auto", padding: "24px 18px", boxSizing: "border-box" } : { display: "contents" }}>
+          <div style={mobileChrome ? { maxHeight: "inherit", overflowY: "auto", overscrollBehavior: "contain", padding: "24px 18px", boxSizing: "border-box" } : { display: "contents" }}>
           <div style={{ ...catalogueHeroStyle, ...(mobileChrome ? { paddingRight: 44 } : {}) }}>
             <div style={{ width: 40, height: 3, borderRadius: 2, background: `linear-gradient(90deg, ${GOLD}, rgba(201, 138, 91,0.12))`, marginBottom: 12 }} />
             <div style={{ fontSize: 11, fontWeight: 700, textTransform: "uppercase" as const, letterSpacing: 2.4, color: GOLD, marginBottom: 4 }}>

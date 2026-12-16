@@ -4,10 +4,15 @@
   "from": "          {phoneNotices}\n",
   "to": ""
  },
- "line-above-the-door-notice": {
+ "door-notice-above-the-line": {
   "file": "packages/web/src/App.tsx",
-  "from": "<><DoorClearNotice mobile /><PlacementNotice mobile /></>",
-  "to": "<><PlacementNotice mobile /><DoorClearNotice mobile /></>"
+  "from": "<><PlacementNotice mobile /><DoorClearNotice mobile /></>",
+  "to": "<><DoorClearNotice mobile /><PlacementNotice mobile /></>"
+ },
+ "door-notice-keeps-its-laptop-place": {
+  "file": "packages/web/src/App.tsx",
+  "from": "<PlacementNotice mobile /><DoorClearNotice mobile />",
+  "to": "<PlacementNotice mobile /><DoorClearNotice />"
  },
  "phone-says-it-twice": {
   "file": "packages/web/src/App.tsx",
@@ -41,8 +46,23 @@
  },
  "next-click-swallowed-after-a-drag": {
   "file": "packages/web/src/components/editor/VerticalToolbox.tsx",
-  "from": "      window.setTimeout(() => { suppressNextAssetClickRef.current = false; }, 0);\n",
+  "from": "      window.setTimeout(() => {\n        if (suppressNextAssetClickRef.current === thisDrag) suppressNextAssetClickRef.current = null;\n      }, 0);\n",
   "to": ""
+ },
+ "older-drags-tidying-clears-the-mark": {
+  "file": "packages/web/src/components/editor/VerticalToolbox.tsx",
+  "from": "        if (suppressNextAssetClickRef.current === thisDrag) suppressNextAssetClickRef.current = null;\n",
+  "to": "        suppressNextAssetClickRef.current = null;\n"
+ },
+ "cancel-leaves-a-queued-preview": {
+  "file": "packages/web/src/components/editor/VerticalToolbox.tsx",
+  "from": "      if (catalogueDragRafRef.current !== null) {\n        window.cancelAnimationFrame(catalogueDragRafRef.current);\n        catalogueDragRafRef.current = null;\n      }\n      setCatalogueDragPreview(null);\n",
+  "to": "      setCatalogueDragPreview(null);\n"
+ },
+ "cancel-keeps-the-piece-in-hand": {
+  "file": "packages/web/src/components/editor/VerticalToolbox.tsx",
+  "from": "      finishSession();\n      if (dragging) {\n        useCatalogueStore.getState().endDrag();\n",
+  "to": "      finishSession();\n      if (dragging) {\n"
  },
  "mouse-only-sideways": {
   "file": "packages/web/src/components/editor/VerticalToolbox.tsx",
@@ -56,8 +76,13 @@
  },
  "hold-not-said": {
   "file": "packages/web/src/components/editor/VerticalToolbox.tsx",
-  "from": "          <div style={mobileSheetDetailStyle}>To move: hold for a moment, then drag.</div>\n",
+  "from": "          <HowAFingerMovesIt />\n",
   "to": ""
+ },
+ "hold-said-to-a-mouse": {
+  "file": "packages/web/src/components/editor/VerticalToolbox.tsx",
+  "from": "  return useIsCoarsePointer() ? <div style={mobileSheetDetailStyle}>To move",
+  "to": "  return useIsCoarsePointer() !== null ? <div style={mobileSheetDetailStyle}>To move"
  },
  "laptop-loses-the-door-notice": {
   "file": "packages/web/src/App.tsx",
