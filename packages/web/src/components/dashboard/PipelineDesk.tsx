@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent, type ReactElement } from "react";
-import { isValidOpportunityStageTransition, type OpportunityLostTo } from "@omnitwin/types";
+import { isValidOpportunityStageTransition, type OpportunityLostTo, type OpportunitySeen } from "@omnitwin/types";
 import { Plus, X } from "lucide-react";
 import {
-  addFollowUpTask, addOpportunityActivity, createOpportunity, getOpportunity, getPipeline, updateFollowUpTaskStatus,
+  addFollowUpTask, addOpportunityActivity, createOpportunity, dealChangedSinceSeen, getOpportunity, getPipeline, updateFollowUpTaskStatus,
   updateOpportunity, type FollowUpTask, type Opportunity, type PipelineOpportunity, type PipelineSummary,
 } from "../../api/crm.js";
+import { notChangedWords, notSavedWords } from "./changed-elsewhere.js";
 import { ApiError } from "../../api/client.js";
 import { createProposal } from "../../api/proposals.js";
 import { useMediaQuery } from "../../hooks/use-media-query.js";
@@ -14,7 +15,9 @@ import { useAuthStore } from "../../stores/auth-store.js";
 import { useBoardClock } from "../../pages/hallkeeper/lib/use-board-clock.js";
 import { ActivityIndicator, ActivityStatus } from "../shared/Activity.js";
 import { deskGreeting, venueCalendarDate, venueYear, type SummaryPart } from "./enquiries/enquiry-desk-format.js";
-import { DealPanel, type DealDetail, type DealPanelProps, type DealSaving } from "./pipeline/DealPanel.js";
+import {
+  DealPanel, type DealDetail, type DealPanelProps, type DealSaving, type NextStepChange, type SeenSave,
+} from "./pipeline/DealPanel.js";
 import { PipelineLedger } from "./pipeline/PipelineLedger.js";
 import { PipelineOverview } from "./pipeline/PipelineOverview.js";
 import { PipelineStages } from "./pipeline/PipelineStages.js";
@@ -336,17 +339,49 @@ export function PipelineDesk({ opportunityId = null, onOpportunityShown, onOpenP
     setAnnouncement("A proposal draft is made. Open it under Proposals to write it.");
   });
 
-  const onSaveValue = (minor: number): Promise<boolean> => attempt("value", "value", async () => {
-    if (current === null) return;
-    applyDeal(await updateOpportunity(current.opportunity.id, { estimatedValueMinor: minor }));
-    setAnnouncement("The value is saved.");
-  });
+  /**
+   * A value or a next step, saved as the person saw it. Refused because a
+   * colleague changed one of its fields since, nothing is written: the panel
+   * takes the deal as it stands, says so where the save was made, and the
+   * editor keeps what was typed beside what was saved.
+   */
+  const saveAsSeen = async (
+    where: "value" | "next",
+    change: { readonly estimatedValueMinor?: number; readonly nextAction?: string; readonly nextActionDueAt?: string | null },
+    seen: OpportunitySeen,
+    typed: boolean,
+    said: string,
+  ): Promise<SeenSave> => {
+    if (current === null || saving !== null) return { kind: "failed" };
+    const id = current.opportunity.id;
+    setSaving(where);
+    setFailure(null);
+    try {
+      applyDeal(await updateOpportunity(id, { ...change, seen }));
+      setAnnouncement(said);
+      afterChange(id);
+      return { kind: "saved" };
+    } catch (error: unknown) {
+      const changed = await dealChangedSinceSeen(error, id, seen, change).catch(() => null);
+      if (changed === null) {
+        setFailure({ where, message: FAILURE_WORDS[where] });
+        return { kind: "failed" };
+      }
+      applyDeal(changed.opportunity);
+      const at = changed.opportunity.updatedAt;
+      setFailure({ where, message: typed ? notSavedWords("deal", at, nowMs) : notChangedWords("deal", at, nowMs) });
+      afterChange(id);
+      return { kind: "changed", fields: changed.fields, standing: changed.opportunity };
+    } finally {
+      setSaving(null);
+    }
+  };
 
-  const onSaveNext = (nextAction: string, dueAt: string | null): Promise<boolean> => attempt("next", "next", async () => {
-    if (current === null) return;
-    applyDeal(await updateOpportunity(current.opportunity.id, { nextAction, nextActionDueAt: dueAt }));
-    setAnnouncement("The next step is saved.");
-  });
+  const onSaveValue = (minor: number, seen: number, typed: boolean): Promise<SeenSave> =>
+    saveAsSeen("value", { estimatedValueMinor: minor }, { estimatedValueMinor: seen }, typed, "The value is saved.");
+
+  const onSaveNext = (change: NextStepChange, seen: NextStepChange): Promise<SeenSave> =>
+    saveAsSeen("next", change, seen, true, "The next step is saved.");
 
   const onAddTask = (title: string, dueAt: string | null): Promise<boolean> => attempt("task", "task", async () => {
     if (current === null) return;

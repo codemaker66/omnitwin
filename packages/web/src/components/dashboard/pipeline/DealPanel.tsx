@@ -1,7 +1,8 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactElement, type RefObject } from "react";
 import { occasionLabel } from "@omnitwin/types";
 import { ArrowLeft, ArrowUpRight, ChevronDown, ChevronUp, X } from "lucide-react";
-import type { OpportunityLostTo, PriceBasis } from "@omnitwin/types";
+import type { OpportunityLostTo, OpportunitySeenField, PriceBasis } from "@omnitwin/types";
+import { LEFT_BLANK, savedElsewhereWords } from "../changed-elsewhere.js";
 import type { Activity, DealContact, DealQuote, FollowUpTask, Opportunity, StageMove } from "../../../api/crm.js";
 import { getCompetitorNames, type CompetitorNames } from "../../../api/competitor-watch.js";
 import type { StaffProposal } from "../../../api/proposals.js";
@@ -9,7 +10,7 @@ import { formatMinorAsCurrency, parsePoundsToMinor } from "../../../lib/money-in
 import { ActivityIndicator, ActivityStatus } from "../../shared/Activity.js";
 import { poundsTyped } from "../pricing/competitor-watch-format.js";
 import { proposalStatusWords } from "../clients/clients-desk-format.js";
-import { eventDateParts, eventLead, eventWeekday, venueCalendarDate, venueMoment, venueSince } from "../enquiries/enquiry-desk-format.js";
+import { eventDateParts, eventLead, eventWeekday, venueCalendarDate, venueDate, venueMoment, venueSince } from "../enquiries/enquiry-desk-format.js";
 import {
   CLOSE_REASONS, dealTimeline, dueIsPressing, dueWords, isClosingMove, stagePath, stageSince, stageSteps, type DealStep,
 } from "./pipeline-desk-format.js";
@@ -32,6 +33,20 @@ export interface DealDetail {
   readonly room: string | null;
   /** The newest live quote, which the value can be filled from. */
   readonly latestQuote: DealQuote | null;
+}
+
+/** How a change that says what the person saw ended: saved; not saved (said
+ *  where it was made); or refused because a colleague changed one of its
+ *  fields since, with those fields and the deal as it now stands. */
+export type SeenSave =
+  | { readonly kind: "saved" }
+  | { readonly kind: "failed" }
+  | { readonly kind: "changed"; readonly fields: readonly OpportunitySeenField[]; readonly standing: Opportunity };
+
+/** The next step's fields a change names, and what the person saw of them. */
+export interface NextStepChange {
+  readonly nextAction?: string;
+  readonly nextActionDueAt?: string | null;
 }
 
 /** What the panel is saving. That control says so; the desk makes one
@@ -61,8 +76,11 @@ export interface DealPanelProps {
    *  `lostTo` is who won, said only as a deal is marked lost. */
   readonly onMove: (to: string, reason: string | null, lostTo?: OpportunityLostTo) => Promise<boolean>;
   readonly onDraftProposal: () => Promise<boolean>;
-  readonly onSaveValue: (minor: number) => Promise<boolean>;
-  readonly onSaveNext: (nextAction: string, dueAt: string | null) => Promise<boolean>;
+  /** `seen` is the value the person was shown; `typed` says whether they
+   *  wrote it (the editor) or took it (the quote's total). */
+  readonly onSaveValue: (minor: number, seen: number, typed: boolean) => Promise<SeenSave>;
+  /** Only the fields the person changed, with what they saw of each. */
+  readonly onSaveNext: (change: NextStepChange, seen: NextStepChange) => Promise<SeenSave>;
   readonly onAddTask: (title: string, dueAt: string | null) => Promise<boolean>;
   readonly onCompleteTask: (task: FollowUpTask) => void;
   readonly onAddNote: (body: string) => Promise<boolean>;
@@ -81,6 +99,16 @@ function isEditable(target: EventTarget): boolean {
  *  same calendar day in Glasgow all year round. */
 function dayToDueAt(day: string): string | null {
   return /^\d{4}-\d{2}-\d{2}$/u.test(day) ? `${day}T12:00:00.000Z` : null;
+}
+
+/** A stored due moment as the date input shows it. */
+function dueDay(dueAt: string | null): string {
+  return dueAt === null ? "" : venueCalendarDate(dueAt) ?? "";
+}
+
+/** A value as the panel shows it, without pence when there are none. */
+function valueWords(minor: number, currency: string): string | null {
+  return minor > 0 ? formatMinorAsCurrency(minor, currency).replace(/\.00$/u, "") : null;
 }
 
 export function DealPanel(props: DealPanelProps): ReactElement {
@@ -166,8 +194,12 @@ function DealFacts({ detail, nowMs, saving, failure, onSaveValue }: DealPanelPro
   const [editing, setEditing] = useState(false);
   const [pounds, setPounds] = useState("");
   const [invalid, setInvalid] = useState(false);
+  // The value the editor was opened on, or last shown beside it: what a save
+  // says the person saw. A colleague's value saved since stands under theirs.
+  const [base, setBase] = useState(deal.estimatedValueMinor);
+  const [elsewhere, setElsewhere] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
-  const value = deal.estimatedValueMinor > 0 ? formatMinorAsCurrency(deal.estimatedValueMinor, deal.currency).replace(/\.00$/u, "") : null;
+  const value = valueWords(deal.estimatedValueMinor, deal.currency);
   // The value follows the quote only when the booker says so; a figure they
   // set is theirs. A quote in another currency is not offered.
   const quote = detail.latestQuote !== null && detail.latestQuote.currency === deal.currency ? detail.latestQuote : null;
@@ -178,7 +210,13 @@ function DealFacts({ detail, nowMs, saving, failure, onSaveValue }: DealPanelPro
   const open = (): void => {
     setPounds(deal.estimatedValueMinor > 0 ? (deal.estimatedValueMinor / 100).toFixed(2).replace(/\.00$/u, "") : "");
     setInvalid(false);
+    setBase(deal.estimatedValueMinor);
+    setElsewhere(null);
     setEditing(true);
+  };
+  const close = (): void => {
+    setEditing(false);
+    setElsewhere(null);
   };
   const save = (): void => {
     if (saving !== null) return;
@@ -187,7 +225,19 @@ function DealFacts({ detail, nowMs, saving, failure, onSaveValue }: DealPanelPro
       setInvalid(true);
       return;
     }
-    void onSaveValue(minor).then((saved) => { if (saved) setEditing(false); });
+    // Nothing changed: nothing to send.
+    if (minor === base) {
+      close();
+      return;
+    }
+    void onSaveValue(minor, base, true).then((outcome) => {
+      if (outcome.kind === "saved") close();
+      if (outcome.kind !== "changed") return;
+      // The person's figure stays in the box; the colleague's stands under it,
+      // and is what the next save says it saw.
+      setElsewhere(savedElsewhereWords(valueWords(outcome.standing.estimatedValueMinor, outcome.standing.currency) ?? LEFT_BLANK));
+      setBase(outcome.standing.estimatedValueMinor);
+    });
   };
 
   return (
@@ -216,14 +266,15 @@ function DealFacts({ detail, nowMs, saving, failure, onSaveValue }: DealPanelPro
               <input ref={inputRef} inputMode="decimal" value={pounds} disabled={saving === "value"}
                 aria-invalid={invalid} aria-describedby={invalid ? "pl-value-error" : undefined}
                 onChange={(event) => { setPounds(event.target.value); setInvalid(false); }}
-                onKeyDown={(event) => { if (event.key === "Escape") { event.stopPropagation(); setEditing(false); } }} />
+                onKeyDown={(event) => { if (event.key === "Escape") { event.stopPropagation(); close(); } }} />
             </label>
+            {elsewhere !== null && <p className="enq-next__hint" data-testid="deal-value-elsewhere">{elsewhere}</p>}
             <div className="enq-actions">
               <button type="submit" className="enq-cta" disabled={saving !== null} aria-busy={saving === "value"}>
                 {saving === "value" && <ActivityIndicator size={18} />}
                 {saving === "value" ? "Saving…" : "Save the value"}
               </button>
-              <button type="button" className="enq-quiet" disabled={saving === "value"} onClick={() => { setEditing(false); }}>Cancel</button>
+              <button type="button" className="enq-quiet" disabled={saving === "value"} onClick={close}>Cancel</button>
             </div>
             {invalid && <p className="enq-confirm__error" id="pl-value-error" role="alert">Enter pounds, like 18400 or 18400.50.</p>}
           </form>
@@ -240,7 +291,7 @@ function DealFacts({ detail, nowMs, saving, failure, onSaveValue }: DealPanelPro
               <p className="pl-value__quote">
                 <span>The latest quote comes to {quoted}.</span>
                 <button type="button" className="enq-quiet" disabled={saving !== null} aria-busy={saving === "value"}
-                  onClick={() => { void onSaveValue(quote.totalMinor); }}>
+                  onClick={() => { void onSaveValue(quote.totalMinor, deal.estimatedValueMinor, false); }}>
                   {saving === "value" && <ActivityIndicator size={18} />}
                   {saving === "value" ? "Saving…" : `Use ${quoted}`}
                 </button>
@@ -267,46 +318,103 @@ function NextStep({ detail, nowMs, saving, failure, onMove, onDraftProposal, onS
   const [editing, setEditing] = useState(false);
   const [text, setText] = useState(deal.nextAction);
   const [day, setDay] = useState("");
+  // The step and date the editor was opened on, or last shown beside it: what
+  // a save says the person saw. A colleague's saved since stands under theirs.
+  const [base, setBase] = useState<{ readonly nextAction: string; readonly nextActionDueAt: string | null }>(
+    { nextAction: deal.nextAction, nextActionDueAt: deal.nextActionDueAt },
+  );
+  const [elsewhere, setElsewhere] = useState<{ readonly text: string | null; readonly day: string | null } | null>(null);
   const textRef = useRef<HTMLInputElement>(null);
   const busy = saving === "step";
   const held = saving !== null;
   const closed = deal.stage === "won" || deal.stage === "lost" || deal.stage === "archived";
   const due = dueWords(deal, nowMs);
   const pressing = dueIsPressing(deal, nowMs);
+  // Words typed that differ from what the editor was opened on.
+  const typed = editing && (text.trim() !== base.nextAction || day !== dueDay(base.nextActionDueAt));
 
-  // A deal that moved on puts any half-made decision away. Settled while
-  // rendering rather than in an effect, which would also run once the panel
-  // first appears and undo a Change pressed before then.
-  const [seen, setSeen] = useState({ id: deal.id, stage: deal.stage });
-  if (seen.id !== deal.id || seen.stage !== deal.stage) {
-    setSeen({ id: deal.id, stage: deal.stage });
+  // A deal that moved on puts any half-made decision away, but never words
+  // the person has typed: those stay, with what was saved beside them.
+  // Settled while rendering rather than in an effect, which would also run
+  // once the panel first appears and undo a Change pressed before then.
+  const [shown, setShown] = useState({ id: deal.id, stage: deal.stage });
+  if (shown.id !== deal.id || shown.stage !== deal.stage) {
+    setShown({ id: deal.id, stage: deal.stage });
     setClosing(null);
-    setEditing(false);
+    if (!typed) {
+      setEditing(false);
+      setElsewhere(null);
+    }
   }
   useEffect(() => { if (editing) textRef.current?.focus(); }, [editing]);
 
+  const closeEditor = (): void => {
+    setEditing(false);
+    setElsewhere(null);
+  };
+  // The person's own move gives the deal its stage's step: an editor left
+  // open puts itself away once the move is saved, as before.
+  const afterOwnMove = (saved: boolean): void => { if (saved) closeEditor(); };
   const run = (stepToRun: DealStep): void => {
     if (isClosingMove(stepToRun)) {
       setClosing(stepToRun.to);
       return;
     }
-    if (stepToRun.kind === "draft-proposal") void onDraftProposal();
-    else void onMove(stepToRun.to, null);
+    if (stepToRun.kind === "draft-proposal") void onDraftProposal().then(afterOwnMove);
+    else void onMove(stepToRun.to, null).then(afterOwnMove);
   };
   const openEditor = (): void => {
     setText(deal.nextAction);
-    setDay(deal.nextActionDueAt === null ? "" : venueCalendarDate(deal.nextActionDueAt) ?? "");
+    setDay(dueDay(deal.nextActionDueAt));
+    setBase({ nextAction: deal.nextAction, nextActionDueAt: deal.nextActionDueAt });
+    setElsewhere(null);
     setEditing(true);
   };
   const saveNext = (): void => {
     if (held || text.trim() === "") return;
-    void onSaveNext(text.trim(), day === "" ? null : dayToDueAt(day)).then((saved) => { if (saved) setEditing(false); });
+    // Only what the person changed is sent, with what they saw of it, so a
+    // colleague's step or date saved meanwhile is never put back.
+    const words = text.trim();
+    const textChanged = words !== base.nextAction;
+    const dayChanged = day !== dueDay(base.nextActionDueAt);
+    if (!textChanged && !dayChanged) {
+      closeEditor();
+      return;
+    }
+    const dueAt = day === "" ? null : dayToDueAt(day);
+    const change: NextStepChange = {
+      ...(textChanged ? { nextAction: words } : {}),
+      ...(dayChanged ? { nextActionDueAt: dueAt } : {}),
+    };
+    const seenOf: NextStepChange = {
+      ...(textChanged ? { nextAction: base.nextAction } : {}),
+      ...(dayChanged ? { nextActionDueAt: base.nextActionDueAt } : {}),
+    };
+    void onSaveNext(change, seenOf).then((outcome) => {
+      if (outcome.kind === "saved") closeEditor();
+      if (outcome.kind !== "changed") return;
+      const standing = outcome.standing;
+      // What the person wrote stays as written, with the colleague's beside
+      // it; a field they left alone takes the saved value. What is shown is
+      // what the next save says it saw.
+      setElsewhere({
+        text: outcome.fields.includes("nextAction") ? savedElsewhereWords(standing.nextAction) : null,
+        day: outcome.fields.includes("nextActionDueAt")
+          ? savedElsewhereWords(standing.nextActionDueAt === null ? LEFT_BLANK : venueDate(standing.nextActionDueAt) ?? LEFT_BLANK)
+          : null,
+      });
+      if (!textChanged) setText(standing.nextAction);
+      if (!dayChanged) setDay(dueDay(standing.nextActionDueAt));
+      setBase({ nextAction: standing.nextAction, nextActionDueAt: standing.nextActionDueAt });
+    });
   };
 
   return (
     <section className="enq-section pl-next" aria-labelledby={headingId}>
       <h3 id={headingId}>Next step</h3>
-      {!closed && (
+      {/* An editor holding words typed stays, even on a deal closed elsewhere
+          meanwhile, until the person saves or cancels it. */}
+      {(editing || !closed) && (
         editing ? (
           <form className="pl-next__form" onSubmit={(event) => { event.preventDefault(); saveNext(); }}>
             <label>
@@ -314,16 +422,18 @@ function NextStep({ detail, nowMs, saving, failure, onMove, onDraftProposal, onS
               <input ref={textRef} value={text} maxLength={500} required disabled={saving === "next"}
                 onChange={(event) => { setText(event.target.value); }} />
             </label>
+            {elsewhere !== null && elsewhere.text !== null && <p className="enq-next__hint" data-testid="deal-next-elsewhere">{elsewhere.text}</p>}
             <label>
               <span>Due on</span>
               <input type="date" value={day} disabled={saving === "next"} onChange={(event) => { setDay(event.target.value); }} />
             </label>
+            {elsewhere !== null && elsewhere.day !== null && <p className="enq-next__hint" data-testid="deal-due-elsewhere">{elsewhere.day}</p>}
             <div className="enq-actions">
               <button type="submit" className="enq-cta" disabled={held || text.trim() === ""} aria-busy={saving === "next"}>
                 {saving === "next" && <ActivityIndicator size={18} />}
                 {saving === "next" ? "Saving…" : "Save the next step"}
               </button>
-              <button type="button" className="enq-quiet" disabled={saving === "next"} onClick={() => { setEditing(false); }}>Cancel</button>
+              <button type="button" className="enq-quiet" disabled={saving === "next"} onClick={closeEditor}>Cancel</button>
             </div>
           </form>
         ) : (
@@ -340,7 +450,10 @@ function NextStep({ detail, nowMs, saving, failure, onMove, onDraftProposal, onS
         <ConfirmClose title={deal.title} venueId={deal.venueId} to={closing} saving={busy} held={held}
           onConfirm={(reason, lostTo) => {
             const move = lostTo === null ? onMove(closing, reason) : onMove(closing, reason, lostTo);
-            void move.then((saved) => { if (saved) setClosing(null); });
+            void move.then((saved) => {
+              if (saved) setClosing(null);
+              afterOwnMove(saved);
+            });
           }}
           onCancel={() => { setClosing(null); }} />
       ) : (
