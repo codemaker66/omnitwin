@@ -135,12 +135,15 @@ async function session(seed: number, ground: Ground): Promise<{ readonly outcome
     if (desk === undefined) return;
     const kept: unknown = JSON.parse(localStorage.getItem(signedInPlannerDraftKey(desk.person.userId, CONFIG)) ?? "null");
     const pairs = typeof kept === "object" && kept !== null ? (kept as { identities?: unknown }).identities : undefined;
-    for (const pair of Array.isArray(pairs) ? pairs : []) {
-      if (!Array.isArray(pair) || typeof pair[0] !== "string" || typeof pair[1] !== "string") continue;
-      const table = tableOf.get(scoped(person, pair[0]));
+    const list: readonly unknown[] = Array.isArray(pairs) ? (pairs as unknown[]) : [];
+    for (const pair of list) {
+      if (!Array.isArray(pair)) continue;
+      const [localId, identity] = pair as unknown[];
+      if (typeof localId !== "string" || typeof identity !== "string") continue;
+      const table = tableOf.get(scoped(person, localId));
       if (table === undefined) continue;
-      const known = tableOf.get(pair[1]);
-      if (known === undefined) tableOf.set(pair[1], table);
+      const known = tableOf.get(identity);
+      if (known === undefined) tableOf.set(identity, table);
       else if (known !== table) join(table, known);
     }
     for (const id of [...tableOf.keys()]) {
