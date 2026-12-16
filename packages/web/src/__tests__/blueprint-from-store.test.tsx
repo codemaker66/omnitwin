@@ -338,3 +338,25 @@ describe("BlueprintPage offers nothing that does nothing", () => {
     expect(screen.queryAllByRole("button", { name: "Rotate 90°" }).length).toBeGreaterThan(0);
   });
 });
+
+// ---------------------------------------------------------------------------
+// No door position is recorded for any room, and escape routes are the
+// venue's fire risk assessment's to state: the status bar says so, with the
+// person to ask, as the 3D view's Evidence lens does, and never "Looks clear"
+// (docs/engineering/planner-honest-numbers.md).
+// ---------------------------------------------------------------------------
+describe("the 2D view gives no verdict on the exits", () => {
+  it.each([["the planner's 2D view", "editor-store"], ["the demo", "demo"]] as const)(
+    "in %s, escape routes read Not recorded with the person to ask",
+    (_view, source) => {
+      useEditorStore.getState().replaceObjectsFromScene([object("table", "round-table-6ft", null)]);
+      const { container } = render(<BlueprintPage source={source} />);
+      const bar = container.querySelector(".bp-status-bar")?.textContent ?? "";
+      expect(bar).not.toContain("Looks clear");
+      expect(bar).not.toContain("Egress");
+      expect(bar).toContain("Escape routes and maximum");
+      expect(bar).toContain("Not recorded");
+      expect(bar).toContain("Ask the venue's events team when you send your enquiry.");
+    },
+  );
+});

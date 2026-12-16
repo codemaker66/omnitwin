@@ -50,6 +50,8 @@ import { copyForEditorSaveStatus, deriveEditorSaveStatus } from "../lib/editor-s
 import { refusedOverHeldNote } from "../lib/guest-plan-notes.js";
 import { ActivityIndicator } from "../components/shared/Activity.js";
 import { PlacementNotice } from "../components/editor/PlacementNotice.js";
+import { NOT_RECORDED_ASK_HINT } from "../components/editor/cockpit/NotRecorded.js";
+import { usePlannerTruth } from "../hooks/use-planner-truth.js";
 import { useIsCoarsePointer, useIsNarrowViewport } from "../hooks/use-media-query.js";
 import { useTradesHallVenue } from "../hooks/use-trades-hall-venue.js";
 import { useCockpitStore } from "../stores/cockpit-store.js";
@@ -2284,16 +2286,21 @@ function estimateTargetForKind(scene: BlueprintScene, kind: BlueprintItem["kind"
 // ---------------------------------------------------------------------------
 
 function StatusBar({ metrics, enquireHref, onExportPng }: { metrics: ReturnType<typeof computeStatusMetrics>; enquireHref: string | null; onExportPng: (() => void) | null }): ReactElement {
+  // Escape routes are the venue's fire risk assessment's to state, and no door
+  // position is recorded: "Not recorded" with the person to ask, as the 3D
+  // view's Evidence lens says it (docs/engineering/planner-honest-numbers.md).
+  const escapeAsk = usePlannerTruth().ask("escape-routes");
   return (
     <div className="bp-status-bar" style={statusBar}>
       <StatusChip label={metrics.seatsArePlaced ? "Seats placed" : "Seats"} value={String(metrics.totalSeats)} />
       <StatusChip label="Rounds" value={String(metrics.roundCount)} />
       <StatusChip label="Floor used" value={`${String(metrics.floorUsedPercent)}%`} />
-      <StatusChip
-        label="Egress draft"
-        value={metrics.fireEgressClear ? "Looks clear" : "Needs review"}
-        highlight={metrics.fireEgressClear ? "ok" : "warn"}
-      />
+      <StatusChip label="Escape routes and maximum" value="Not recorded" />
+      {escapeAsk.href !== null ? (
+        <a style={ghostCtaStyle} href={escapeAsk.href} title={NOT_RECORDED_ASK_HINT}>{escapeAsk.label}</a>
+      ) : (
+        <span style={{ color: INK_FAINT, fontSize: 12 }}>{escapeAsk.fallback}</span>
+      )}
       <div style={{ flex: 1 }} />
       {onExportPng !== null ? (
         <button type="button" style={ghostCtaStyle} onClick={onExportPng}>Export PNG</button>
@@ -2305,14 +2312,12 @@ function StatusBar({ metrics, enquireHref, onExportPng }: { metrics: ReturnType<
   );
 }
 
-function StatusChip({ label, value, highlight }: { label: string; value: string; highlight?: "ok" | "warn" }): ReactElement {
-  const okColor = "#2e7a3a";
-  const warnColor = ACCENT_RED;
+function StatusChip({ label, value }: { label: string; value: string }): ReactElement {
   return (
     <div style={statusChip}>
       <span style={{ color: INK_FAINT, fontSize: 12 }}>{label}</span>
       <span style={{
-        color: highlight === "ok" ? okColor : highlight === "warn" ? warnColor : INK,
+        color: INK,
         fontSize: 13,
         fontWeight: 500,
       }}>{value}</span>
