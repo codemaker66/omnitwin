@@ -311,6 +311,24 @@ describe("a signed-in guest whose plan did not reach their account", () => {
     expect(screen.queryByTestId("planner-claim-notice")).toBeNull();
   });
 
+  it("holds a Try again pressed during a save while the plan is read again, and goes once it is open again", async () => {
+    await openWithFailedClaim(NO_CONNECTION);
+    const shown = await notice();
+    act(() => { useEditorStore.setState({ isSaving: true }); });
+    fireEvent.click(within(shown).getByRole("button", { name: "Try again" }));
+    expect(within(await notice()).getByRole("status").textContent).toBe("Adding this layout to your account…");
+
+    // The page reads the plan again: its own claim would not go, nor does this one.
+    act(() => { useEditorStore.setState({ isLoading: true }); });
+    act(() => { useEditorStore.setState({ isSaving: false }); });
+    await act(async () => { await new Promise((resolve) => { setTimeout(resolve, 0); }); });
+    expect(configApi.claimConfig).toHaveBeenCalledTimes(1);
+
+    act(() => { useEditorStore.setState({ isLoading: false }); });
+    await waitFor(() => { expect(useEditorStore.getState().isPublicPreview).toBe(false); });
+    expect(configApi.claimConfig).toHaveBeenCalledTimes(2);
+  });
+
   it("can be put away, and goes on asking by itself", async () => {
     await openWithFailedClaim(NO_CONNECTION);
     fireEvent.click(within(await notice()).getByRole("button", { name: "Dismiss" }));
