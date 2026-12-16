@@ -117,7 +117,12 @@ plays it also if we want to see it again." (`flag.ts`, remembered per device in
   its speed; a second press goes straight to the end. Escape (an `operation`
   layer in the planner's Escape order) goes straight to the end at once:
   every piece snaps to its saved transform, with the camera at the final
-  framing. A press on the room is swallowed so it doesn't also select.
+  framing. A press on the room is swallowed so it doesn't also select. By
+  touch too: a finger that goes down on the room while the show holds it or
+  plays selects, lifts and moves nothing, the press that ends the show
+  included, whichever of the window's listeners hears it first (the planner's
+  touch arbiter asks `pressIsTheShows`). Once the show is over the same hold
+  lifts a piece as always.
 - **A doubled press is one press:** the second click of a double-click on
   Present, or a doubled Enter, is still the press that asked for the show. For
   half a second (`SAME_PRESS_MS`, measured between the presses' own times,
@@ -204,7 +209,12 @@ on a device that asks for reduced motion), gone at rest.
     only while mounted, presses on the room, a double-click on Present
     playing the whole show, and a long press that ended the show starting no
     other; a tap let through after a drag on the room, and a cancelled
-    press forgotten; and on a device that asks for reduced motion, a request
+    press forgotten; a finger held on a landed table during the show, with the
+    planner's selection over the same canvas in either order, moving nothing
+    and the same hold moving it after the show
+    (`components/__tests__/SelectionSystem.assembly.test.tsx`); a floor that
+    empties under the hold giving the room back; and on a device that asks for
+    reduced motion, a request
     made before the device asked let go as placed with nothing played (the
     director's second guard: `recall.ts` makes no request there for an
     opening nobody asked to see play), the whole show for a link or a press

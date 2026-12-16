@@ -43,7 +43,7 @@ import { assemblySeed, createAssemblyShow, sameLayout, type AssemblyShow } from 
 import type { CameraPose } from "./engine.js";
 import {
   EMPTY_ROOM, consumeAssemblyRequest, markLayoutSeen, notePressOverShow, pressBelongsToTheAsking, pressEndsAssembly, releaseHold,
-  speedUpAssembly, takeHold, useAssemblyRecallStore,
+  speedUpAssembly, takeHold, takePressForTheShow, tellWhetherShowHasTheRoom, useAssemblyRecallStore,
   type AssemblyRequest,
 } from "./recall.js";
 
@@ -416,6 +416,9 @@ export function GrandAssembly({ onCamera }: GrandAssemblyProps): ReactElement {
       // to be kept from the planner would otherwise be the person's next tap, wherever it lands.
       swallowing = null;
       swallowClick = false;
+      // A press that goes down while the show has the room is the show's, whatever it does to the show below: the
+      // touch arbiter may hear it after this, once the show is over, and must not lift a piece with it (recall.ts).
+      if (stage.current.kind !== "idle") takePressForTheShow(event);
       // A press on the arrival's curtain (or its links) is not the show's at all (AH1).
       const phase = usePlannerArrivalStore.getState().phase;
       if (isThresholdCovering(phase)) {
@@ -503,8 +506,11 @@ export function GrandAssembly({ onCamera }: GrandAssemblyProps): ReactElement {
     mounted.current = true;
     // On its stage until it leaves: a replay asked for meanwhile (Present) is taken up here.
     useAssemblyRecallStore.setState({ onStage: true });
+    // While the show holds the room or plays, a press on the room is the show's alone, by touch as by mouse.
+    tellWhetherShowHasTheRoom(() => stage.current.kind !== "idle");
     return () => {
       mounted.current = false;
+      tellWhetherShowHasTheRoom(null);
       useAssemblyRecallStore.setState({ onStage: false });
     };
   }, []);
