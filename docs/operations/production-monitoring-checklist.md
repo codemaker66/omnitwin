@@ -11,8 +11,7 @@ This checklist records what production monitoring must show before a release is 
 | Probe | Purpose | Expected result |
 |---|---|---|
 | `GET /health/live` | Process liveness. | `200` with `status: ok`. |
-| `GET /health/ready` | Database readiness. | `200` when DB is reachable and migrated; `503 DB_UNREACHABLE` when no connection is made or `SELECT 1` does not answer within 5 s; `503 DB_POOL_FULL` when every connection is in use and none comes free within 5 s; `503 MIGRATIONS_PENDING` while the image is ahead of the database. |
-| `GET /health/db` | Database reachability. | As `/health/ready` without the migrations. Asked however often while the pool is full, it adds at most one waiter to the pool's queue. Railway asks `/health/ready` only while it switches a deployment, so on an ordinary day only an outside monitor on this path notices a full pool. |
+| `GET /health/ready` | Database readiness. | `200` when DB is reachable, `503 DB_UNREACHABLE` when not. |
 | `GET /health/version` | Release provenance. | Version, git SHA, build timestamp, environment. |
 | `GET /health/observability` | Monitoring env visibility. | Public-safe Sentry and metrics configured/missing status. |
 | `GET /metrics` | Prometheus scrape. | `404` unless `METRICS_TOKEN` is configured and provided. |
