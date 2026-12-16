@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
+import { TRADES_HALL_ROOMS } from "@omnitwin/types";
 import { roomSplatBundle, walkPoseForBundle } from "../../data/room-splat-bundles.js";
 import { useBookmarkStore } from "../../stores/bookmark-store.js";
 import { useCockpitStore } from "../../stores/cockpit-store.js";
@@ -15,7 +16,7 @@ const source: PlannerSceneSourceEvidence = {
 };
 const input = { dimensions, roomSlug: "grand-hall", configId: "demo", spaceId: "hall", layerMode: "splat" as const, sceneSource: source };
 const space = { id: "hall", venueId: "venue", slug: "grand-hall", name: "Grand Hall",
-  widthM: "21", lengthM: "10.5", heightM: "7", floorPlanOutline: [] };
+  widthM: "21.14", lengthM: "10.59", heightM: "7", floorPlanOutline: [...TRADES_HALL_ROOMS[0].floorPlanOutline] };
 
 beforeEach(() => {
   useCockpitStore.getState().reset();

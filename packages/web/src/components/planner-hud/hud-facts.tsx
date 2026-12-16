@@ -58,14 +58,16 @@ export function HudFactsProvider({ eventGuests, children }: { readonly eventGues
   const roomSlug = useEditorStore((state) => state.space?.slug ?? null);
   const doorSpaces = useDoorClearSpaceStore((state) => state.spaces);
   const doorsRecorded = useDoorClearSpaceStore((state) => state.recorded);
+  // The recorded room whose survey this is (the recorded Grand Hall's alone): its exits and walls for the gangway review.
+  const recordedRoom = useDoorClearSpaceStore((state) => state.recordedRoom);
   const kind = usePlannerEventStore((state) => state.eventKind);
   const room = useRoomDimensionsStore((state) => state.dimensions);
   const facts = useMemo(
-    () => roomFacts({ items, guests: planned ?? eventGuests, roomSlug, doorSpaces: doorsRecorded ? doorSpaces : null, kind, room }),
-    [items, planned, eventGuests, roomSlug, doorSpaces, doorsRecorded, kind, room],
+    () => roomFacts({ items, guests: planned ?? eventGuests, roomSlug, doorSpaces: doorsRecorded ? doorSpaces : null, recordedRoom, kind, room }),
+    [items, planned, eventGuests, roomSlug, doorSpaces, doorsRecorded, recordedRoom, kind, room],
   );
   // Once the room is known, its gangway design is worked out in an idle moment, before a layout needs it.
-  useEffect(() => (roomSlug === null ? undefined : warmGangwayDesignWhenIdle(room, roomSlug)), [room, roomSlug]);
+  useEffect(() => (roomSlug === null ? undefined : warmGangwayDesignWhenIdle(room, recordedRoom)), [room, roomSlug, recordedRoom]);
   return <HudFactsContext.Provider value={facts}>{children}</HudFactsContext.Provider>;
 }
 
