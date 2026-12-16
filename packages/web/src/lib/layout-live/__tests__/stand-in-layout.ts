@@ -175,6 +175,8 @@ export class StandInServer {
   readonly takenElsewhere = new Set<string>();
   /** The identities each save so refused was told of, in order. */
   readonly refusedIdentities: (readonly string[])[] = [];
+  /** The rows a save sent here named more than once, by an id or an identity: the API takes the last entry, and no planner sends one. */
+  readonly namedTwice: string[] = [];
   readonly #down = new Set<string>();
   readonly #joined = new Set<StandInSocket>();
   #nextRow = 900;
@@ -269,6 +271,8 @@ export class StandInServer {
 
   async #save(person: string, body: { readonly expectedRevision: number; readonly objects: readonly BatchObjectInput[] }): Promise<Response> {
     this.counts.saves += 1;
+    const named = body.objects.flatMap((input) => input.id ?? input.newId ?? []);
+    this.namedTwice.push(...named.filter((id, index) => named.indexOf(id) !== index));
     const fate = this.fate(person);
     await wait(this.timing.commitMs + this.slowerBy(person));
     if (fate === "dropped-before-commit") throw lostOnTheWay();

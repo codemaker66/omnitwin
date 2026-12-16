@@ -27,6 +27,9 @@ import {
 // colleague's live change can take its place on screen first), and the tables
 // that changed on a person's screen while a question waited for their answer.
 //
+// No save may name a row twice, by its id and by its identity: the API would
+// take the last entry, and the planner reads every copy before it sends again.
+//
 // Every save the stand-in refuses fails with one of three messages. Any other
 // failure the planner reports, and any error thrown while a copy of the layout
 // is taken in (the live room's reader catches those without a word), is a fault
@@ -86,6 +89,8 @@ interface Outcome {
   readonly storedUnheard: number;
   /** Saves refused for an id another layout has taken. */
   readonly refusedIdentities: number;
+  /** Rows a save named more than once. */
+  readonly namedTwice: number;
   /** Failures on tables only one person acted on, and every table stored twice, whoever acted on it. */
   readonly own: readonly string[];
   /** Tables both acted on that did not end as the last act left them. */
@@ -445,7 +450,7 @@ async function session(seed: number, ground: Ground): Promise<{ readonly outcome
   const outcome: Outcome = {
     seed, ground, asked, reloaded,
     storedUnheard: server.commits.filter((commit) => !commit.heard).length,
-    refusedIdentities: server.refusedIdentities.length,
+    refusedIdentities: server.refusedIdentities.length, namedTwice: server.namedTwice.length,
     own, shared, nobodys, neverSaved, changedWhileAsked, strays,
     unsettled: desks.some((desk) => desk.state.isDirty || desk.state.saveConflict !== null || desk.state.configRevision !== server.revision),
   };
@@ -496,7 +501,7 @@ describe(`two people on one layout while answers are lost, on ${VARIANT}`, () =>
         const { outcome, story } = await session(seed, ground);
         outcomes.push(outcome);
         const told = `${JSON.stringify(outcome)}\n${story.join("\n")}`;
-        if (outcome.own.length + outcome.nobodys.length + outcome.strays > 0) {
+        if (outcome.own.length + outcome.nobodys.length + outcome.strays + outcome.namedTwice > 0) {
           if (stories.length < 40) stories.push(told);
         } else if (outcome.neverSaved.length + outcome.changedWhileAsked.length > 0 && besides.length < 10) besides.push(told);
       }
@@ -518,6 +523,7 @@ describe(`two people on one layout while answers are lost, on ${VARIANT}`, () =>
       asked: count((one) => one.asked).count, reloaded: count((one) => one.reloaded).count,
       storingUnheard: count((one) => one.storedUnheard > 0).count,
       refusedAnIdentity: count((one) => one.refusedIdentities > 0).count,
+      sessionsNamingARowTwice: count((one) => one.namedTwice > 0),
       sessionsFailingOwnTables: count((one) => one.own.length > 0),
       sessionsWithAStray: count((one) => one.strays > 0),
       sessionsFailingSharedTables: count((one) => one.shared.length > 0),
@@ -537,7 +543,7 @@ describe(`two people on one layout while answers are lost, on ${VARIANT}`, () =>
     }
     expect({
       own: summary.sessionsFailingOwnTables.count, strays: summary.sessionsWithAStray.count,
-      nobodys: summary.sessionsEndingAsNobodyLeftIt.count, unplanned: [...unplanned.keys()],
-    }).toEqual({ own: 0, strays: 0, nobodys: 0, unplanned: [] });
+      nobodys: summary.sessionsEndingAsNobodyLeftIt.count, namedTwice: summary.sessionsNamingARowTwice.count, unplanned: [...unplanned.keys()],
+    }).toEqual({ own: 0, strays: 0, nobodys: 0, namedTwice: 0, unplanned: [] });
   }, 2_400_000);
 });
