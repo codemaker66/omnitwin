@@ -1,4 +1,0 @@
-packages/web/src/stores/action-log-sync.ts
-packages/web/src/stores/__tests__/action-log-sync-sending.test.ts
-packages/web/src/stores/__tests__/action-log-sync-reopened.test.ts
-packages/web/src/stores/__tests__/action-log-sync-server.test.ts
