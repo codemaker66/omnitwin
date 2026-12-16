@@ -33,6 +33,10 @@ export const RIBBON_COPY = {
   undo: "Undo",
   slotTaken: "That slot was just confirmed by someone else — the ribbon has been refreshed.",
   moveFailed: "The Diary could not record that change. The booking keeps its previous time.",
+  /** The same failure's first sentence alone, where the second is not known
+   *  to be true: the booking has left the Diary, a read has landed since, or
+   *  the bar was held while no read had shown where the booking is. */
+  moveNotRecorded: "The Diary could not record that change.",
 
   dragHint: "Drag to move · pull an end to resize · Shift for minute steps",
   keyboardHint:
@@ -82,6 +86,10 @@ export const RIBBON_COPY = {
   handleClearDown: "Clear-down",
   handleEnd: "Ends",
   handleSaved: "Phases saved.",
+  /** A save that stored a marker the person did not move, at the time drawn
+   *  for it: "Phases saved, with Doors at 19:30." The hallkeeper's sheet goes
+   *  by that time, so it is said. */
+  handleSavedWith: (markers: readonly string[]): string => `Phases saved, with ${markers.join(" and ")}.`,
   handleFailed: "The phases could not be saved. The markers show the saved times.",
   /** The same failure's first sentence alone, where the second would not be
    *  true: the saved times are not known yet, or the move was not saved. */

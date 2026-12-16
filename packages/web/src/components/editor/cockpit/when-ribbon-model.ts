@@ -35,11 +35,12 @@ export { resolveTurnaroundGuideline, type TurnaroundGuideline };
 //    largest minutes — resolveTurnaroundGuideline mirrors the engine's
 //    resolveTurnaroundRule exactly and is pinned by tests).
 //
-// Phases carry absolute times owned by the event. When a booking's start
-// changes (a move, or its start edge pulled), the API shifts the event's timed
-// phases in its room by that change; only a change of its end leaves them
-// where they were. The shell reads the phases again whenever the booking's
-// start, end or room changes. Ghost occupancies include phases; the dragged
+// Phases carry absolute times owned by the event. When a booking moves, the
+// API may carry the event's timed phases in its room along (a whole move or a
+// change of room does; whether pulling an edge does is the API's rule). The
+// ribbon assumes neither: the shell reads the phases again whenever the
+// booking's start, end or room changes, and nothing here shifts a phase by
+// the bar's change. Ghost occupancies include phases; the dragged
 // ingot is the booking span itself.
 // ---------------------------------------------------------------------------
 
@@ -825,6 +826,42 @@ export function ribbonPhaseWrites(
     changes.push({ op: durationMinutes === 0 ? "delete" : "update", ...write });
   }
   return [...changes, ...creates];
+}
+
+/** A marker a save stores at a time the person did not set. */
+export interface RibbonStampedMarker {
+  readonly marker: "doors" | "live";
+  readonly ms: number;
+}
+
+/** The markers a save stores that the person did not move, at the time they
+ *  were drawn, where the event did not already hold that time: the edges of
+ *  the arrival it writes that came from the markers as drawn. Moving Live
+ *  alone writes the arrival from Doors as drawn (a default, or a saved
+ *  arrival the booking has cut or left behind); a first Doors move writes it
+ *  to Live as drawn. Clear-down stamps nothing (it writes its own start and
+ *  the booking's own end), nor does a Setup (the booking's own start and
+ *  Doors, which then moved). The hallkeeper's sheet goes by the arrival's
+ *  start, so the ribbon says these times. `writes` is what ribbonPhaseWrites
+ *  planned from the same markers, phases and booking. */
+export function ribbonStampedMarkers(
+  next: RibbonHandles,
+  phases: readonly RibbonPhaseInput[],
+  booking: BookingSpan,
+  writes: readonly RibbonPhaseWrite[],
+  defaults: RibbonHandleDefaults = RIBBON_HANDLE_DEFAULTS,
+): readonly RibbonStampedMarker[] {
+  const arrival = writes.find((write) => write.templateKey === "arrival");
+  if (arrival === undefined) return [];
+  const shown = deriveRibbonHandles(booking, phases, defaults);
+  const startMs = Date.parse(arrival.startsAt);
+  const endMs = startMs + arrival.durationMinutes * MINUTE_MS;
+  const stored = arrival.phaseId === null ? undefined : phases.find((phase) => phase.id === arrival.phaseId);
+  const held = stored === undefined ? null : storedSpan(stored);
+  const stamped: RibbonStampedMarker[] = [];
+  if (next.doorsMs === shown.doorsMs && held?.startMs !== startMs) stamped.push({ marker: "doors", ms: startMs });
+  if (next.liveMs === shown.liveMs && held?.endMs !== endMs) stamped.push({ marker: "live", ms: endMs });
+  return stamped;
 }
 
 // --- the client's day (goal 19 S6) ------------------------------------------
