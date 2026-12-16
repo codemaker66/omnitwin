@@ -13,6 +13,9 @@ import { useToolStore } from "../../stores/tool-store.js";
 import { useTouchGestureStore } from "../../stores/touch-gesture-store.js";
 import { getCatalogueItemBySlug } from "../../lib/catalogue.js";
 import { PLANNER_INTERACTION_FLOOR_NAME } from "../../lib/planner-interaction-floor.js";
+import { useChairDialogStore } from "../../stores/chair-dialog-store.js";
+import { cancelChairQuestion } from "../../lib/chair-question.js";
+import { armOrCancel } from "../planner-chrome/card-keys.js";
 
 // ---------------------------------------------------------------------------
 // A piece in hand and a tape taken up, both listening to the canvas: taking up
@@ -113,5 +116,56 @@ describe("taking up a tape with a piece in hand", () => {
     clickFloor();
     expect(usePlacementStore.getState().placedItems).toHaveLength(0);
     expect(useCatalogueStore.getState().selectedItemId).toBeNull();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// The other order: with a tape up, a piece taken into the hand, by whatever way,
+// puts the tape down (Measure gives way to Select; the T tape is put away). The
+// next click is then a placing click and never also a tape point.
+// ---------------------------------------------------------------------------
+describe("taking a piece into the hand with a tape up", () => {
+  const roundTable = getCatalogueItemBySlug("round-table-6ft");
+  if (roundTable === undefined) throw new Error("Round table fixture missing");
+  const roundTableId = roundTable.id;
+
+  const ways: readonly (readonly [string, () => void])[] = [
+    ["the furniture list", () => { useCatalogueStore.getState().selectItem(poseurId); }],
+    ["a digit on the card rail", () => { armOrCancel("piece:poseur-table"); }],
+    ["a catalogue card", () => { useCatalogueStore.getState().armCard("piece:poseur-table"); }],
+    ["the table offered back after the chair question", () => {
+      useChairDialogStore.getState().showDialog({ catalogueItemId: roundTableId, x: 0, z: 0, rotationY: 0, tableShape: "round" });
+      cancelChairQuestion();
+    }],
+  ];
+
+  beforeEach(() => {
+    useCatalogueStore.setState({ selectedItemId: null, armedCardId: null, cardParams: null, dragActive: false });
+  });
+
+  afterEach(() => {
+    useChairDialogStore.getState().clearDialog();
+  });
+
+  it.each(ways)("by %s, Measure gives way to Select and the click starts no tape", (_way, fill) => {
+    render(<><PlacementGhost /><MeasurementTool /></>);
+    act(() => { useToolStore.getState().setTool("measure"); });
+    act(() => { fill(); });
+    expect(useCatalogueStore.getState().selectedItemId).not.toBeNull();
+    expect(useToolStore.getState().activeTool).toBe("select");
+    expect(useMeasurementStore.getState().active).toBe(false);
+    clickFloor();
+    expect(useMeasurementStore.getState().pendingPoint).toBeNull();
+    expect(useMeasurementStore.getState().measurements).toHaveLength(0);
+  });
+
+  it.each(ways)("by %s, the T tape is put away", (_way, fill) => {
+    render(<><PlacementGhost /><TapeMeasure /></>);
+    act(() => { useGuidelineStore.getState().toggle(); });
+    act(() => { fill(); });
+    expect(useCatalogueStore.getState().selectedItemId).not.toBeNull();
+    expect(useGuidelineStore.getState().active).toBe(false);
+    clickFloor();
+    expect(useGuidelineStore.getState().guidelines).toHaveLength(0);
   });
 });

@@ -114,7 +114,7 @@ describe("tool-store", () => {
     expect(useMeasurementStore.getState().active).toBe(true);
   });
 
-  it("taking up the T tape puts down the piece in hand; putting it away leaves a piece taken since", () => {
+  it("taking up the T tape puts down the piece in hand; putting it away touches nothing", () => {
     useCatalogueStore.getState().selectItem("round-table-6ft");
     useSelectionStore.getState().selectMultiple(["a"]);
 
@@ -123,13 +123,27 @@ describe("tool-store", () => {
     expect(useCatalogueStore.getState().selectedItemId).toBeNull();
     expect(useSelectionStore.getState().selectedIds).toEqual(new Set(["a"]));
 
-    useCatalogueStore.getState().selectItem("round-table-6ft");
     useGuidelineStore.getState().toggle();
     expect(useGuidelineStore.getState().active).toBe(false);
+    useCatalogueStore.getState().selectItem("round-table-6ft");
     expect(useCatalogueStore.getState().selectedItemId).toBe("round-table-6ft");
 
     useGuidelineStore.getState().activate();
     expect(useCatalogueStore.getState().selectedItemId).toBeNull();
+  });
+
+  it("a piece taken into the hand puts Measure down to Select, and the T tape away, and keeps the piece", () => {
+    useToolStore.getState().setTool("measure");
+    useCatalogueStore.getState().selectItem("round-table-6ft");
+    expect(useToolStore.getState().activeTool).toBe("select");
+    expect(useMeasurementStore.getState().active).toBe(false);
+    expect(useCatalogueStore.getState().selectedItemId).toBe("round-table-6ft");
+
+    useCatalogueStore.getState().clearSelection();
+    useGuidelineStore.getState().activate();
+    useCatalogueStore.getState().selectItem("round-table-6ft");
+    expect(useGuidelineStore.getState().active).toBe(false);
+    expect(useCatalogueStore.getState().selectedItemId).toBe("round-table-6ft");
   });
 
   it("whatever puts the pen down elsewhere, the store follows, so D picks it up again", () => {

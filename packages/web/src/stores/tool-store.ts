@@ -107,3 +107,14 @@ useMarkupStore.subscribe((state, previous) => {
 useGuidelineStore.subscribe((state, previous) => {
   if (state.active && !previous.active) putDownThePieceInHand();
 });
+
+// And the mirror: a piece taken into the hand, by whatever way (the list, a
+// card, a digit, the piece offered back after the chair question, a drag),
+// puts the tape down, so a click is never both a measurement and a placing.
+// Measure gives way to Select; the T tape is put away. Putting a tape down
+// leaves the hand as it is, so neither rule sets off the other.
+useCatalogueStore.subscribe((state, previous) => {
+  if (state.selectedItemId === null || previous.selectedItemId !== null) return;
+  if (useToolStore.getState().activeTool === "measure") useToolStore.getState().setTool("select");
+  if (useGuidelineStore.getState().active) useGuidelineStore.getState().deactivate();
+});
