@@ -7,7 +7,7 @@ inventory and completed project work live and ready for the 7 September demo.
 
 ## Exact source composition
 
-Worktree: `D:/claude/venviewer-demo-release-20260906`, branch
+Worktree: `venviewer-demo-release-20260906`, branch
 `codex/trades-hall-demo-release`, created from exact `fffae64d`. That commit is a
 documentation follow-up to the qualified combined application `b0477037`.
 

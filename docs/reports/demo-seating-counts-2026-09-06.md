@@ -2,7 +2,7 @@
 
 Status: implementation and CPU regression checks complete; coordinating agent owns the pending real planner browser check. No deployment performed.
 
-Worktree: `D:/claude/venviewer-demo-seating-20260906`
+Worktree: `venviewer-demo-seating-20260906`
 
 Branch: `codex/demo-seating-counts`
 
@@ -55,12 +55,12 @@ The implementation agent ran no browser or GPU sessions. The coordinator's initi
 
 ## Local browser handoff
 
-From `D:/claude/venviewer-demo-seating-20260906/packages/web`:
+From `packages/web` in that worktree:
 
 ```powershell
 $env:VITE_API_URL='https://api.venviewer.com'
-$env:SPLAT_STAGING_ROOT='D:/claude/splats'
-& 'C:/Users/blake/AppData/Roaming/npm/pnpm.cmd' exec vite --host 127.0.0.1 --port 5199 --strictPort
+$env:SPLAT_STAGING_ROOT='the local splat staging folder'
+pnpm exec vite --host 127.0.0.1 --port 5199 --strictPort
 ```
 
 Use the existing actual draft `/plan/3b18bfc3-4a40-4723-8130-13134c80e16e?space=grand-hall&capture=1` with GET-only API passthrough and blocked writes. Compare the 3D placed seating metric to the 2D footer, then set the guest target in one view and confirm it in the other. No object changes are required for this browser check.
