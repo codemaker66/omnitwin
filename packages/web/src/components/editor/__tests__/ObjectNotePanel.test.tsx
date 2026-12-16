@@ -414,29 +414,22 @@ describe("a new table given its server id by the autosave", () => {
   });
 
   it("keeps the note being typed when a newer revision holding exactly this document is taken as this save done", async () => {
-    // This save landed and its answer was lost: the browser sent it again by
-    // itself, and that copy is refused for revision 2, which holds both tables
-    // under the identities this page sent them with.
+    // An earlier save of this very document landed unheard: this one is
+    // refused for revision 2, which holds it, under the server's ids.
     useEditorStore.setState({ configId: LAYOUT_ID, configRevision: 1, isPublicPreview: false });
     const { container } = render(<DockFixture />);
     fireEvent.change(field(container), { target: { value: "Speakers' table" } });
 
     const [first, second] = bothTables();
-    let sentAs: readonly (string | undefined)[] = [];
-    vi.mocked(configApi.authBatchSave).mockImplementation((_configId, objects) => {
-      sentAs = objects.map((piece) => piece.newId);
-      return Promise.reject(new ApiError(409, "Layout changed on the server. Reload before saving again.", "REVISION_CONFLICT",
-        { expectedRevision: 1, currentRevision: 2, changedBy: null, changedAt: null }));
-    });
-    vi.mocked(configApi.getConfig).mockImplementation(() => Promise.resolve(serverCopy(2, [wireOf(sentAs[0] ?? "", first), wireOf(sentAs[1] ?? "", second)])));
+    vi.mocked(configApi.authBatchSave).mockRejectedValue(new ApiError(409, "Layout changed on the server. Reload before saving again.", "REVISION_CONFLICT",
+      { expectedRevision: 1, currentRevision: 2, changedBy: null, changedAt: null }));
+    vi.mocked(configApi.getConfig).mockResolvedValue(serverCopy(2, [wireOf(SERVER_FIRST, first), wireOf(SERVER_SECOND, second)]));
     let saved = false;
     await act(async () => { saved = await useEditorStore.getState().saveToServer(true); });
     expect(saved).toBe(true);
-    const placedFirst = sentAs[0] ?? "";
-    expect(placedFirst).not.toBe("");
-    expect(useSelectionStore.getState().selectedIds.has(placedFirst)).toBe(true);
+    expect(useSelectionStore.getState().selectedIds.has(SERVER_FIRST)).toBe(true);
 
-    expect(noteOf(placedFirst)).toBe("Speakers' table");
+    expect(noteOf(SERVER_FIRST)).toBe("Speakers' table");
     expect(field(container).value).toBe("Speakers' table");
   });
 

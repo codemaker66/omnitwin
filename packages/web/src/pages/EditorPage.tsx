@@ -25,8 +25,7 @@ import { SaveSendPanel } from "../components/editor/SaveSendPanel.js";
 import { MobilePlannerTopBar } from "../components/editor/MobilePlannerTopBar.js";
 import { EventLinkedPlannerBootstrap } from "../components/editor/EventLinkedPlannerBootstrap.js";
 import { SubmitForReviewPanel } from "../components/editor/SubmitForReviewPanel.js";
-import { HeldLayoutNotice, PlannerLeavingNotes } from "../components/editor/PlannerLeavingNotes.js";
-import { noteHeldLeavingPlace, usePlannerHeldLeaving } from "../lib/planner-held-leaving.js";
+import { PlannerLeavingNotes } from "../components/editor/PlannerLeavingNotes.js";
 import { EditorBridge } from "../components/editor/EditorBridge.js";
 import { LayoutLiveLayer } from "../components/editor/LayoutLiveLayer.js";
 import { PlannerCockpit } from "../components/editor/cockpit/PlannerCockpit.js";
@@ -483,20 +482,6 @@ export function EditorPage(): React.ReactElement {
       if (!answered) leavingCutShort = leavingLayout;
     };
   }, [entryKey, leavingLayout, leftLayoutSearch, navigate, roomSwitchApproval, switchLeaves]);
-
-  // Another layout's address arrived (a link, Back or Forward) while the open
-  // layout's work could be neither saved nor kept on this device: the store
-  // held that load (lib/planner-held-leaving). The open layout's address comes
-  // back in the same history entry, and where the person was going is kept for
-  // their choice, which goes there by replacing that entry again.
-  const heldLeaving = usePlannerHeldLeaving((state) => state.held);
-  const heldHere = heldLeaving !== null && heldLeaving.going === null && urlConfigId === heldLeaving.opening ? heldLeaving.leaving : null;
-  const { pathname: atPath, search: atSearch, hash: atHash } = location;
-  useEffect(() => {
-    if (heldHere === null) return;
-    noteHeldLeavingPlace({ pathname: atPath, search: atSearch, hash: atHash });
-    void navigate({ pathname: `/plan/${heldHere}`, search: leftLayoutSearch }, { replace: true });
-  }, [atHash, atPath, atSearch, heldHere, leftLayoutSearch, navigate]);
 
   // While the page shows its own start-up's layout at such an address, that
   // layout is this entry's plan. The planner can rewrite its own address in
@@ -1147,9 +1132,6 @@ export function SaveErrorToast({
     setPutAway(true);
   };
   const refusedPiece = useEditorStore((s) => (s.saveErrorCode === NOTE_HELD_CODE ? pieceNamedForRefusedSave(s) : null));
-  // Another layout held for this one's work, which this device cannot keep: that is said here first.
-  const heldLeaving = usePlannerHeldLeaving((state) => state.held);
-  if (heldLeaving !== null) return <HeldLayoutNotice held={heldLeaving} />;
   const heldNoteRefusal = refusedPiece === null ? message : `${refusedPiece}: ${message}`;
   const failure = conflict === null
     // Honest about where the changes are (T-635 N5, item 9): nothing keeps
