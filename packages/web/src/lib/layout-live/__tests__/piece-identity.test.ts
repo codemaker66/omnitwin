@@ -671,6 +671,34 @@ describe("a page put away or reloaded", () => {
     expect(server.storedAt(8)).toHaveLength(1);
     expectSettled(here, server);
   });
+
+  it("keeps the work on this device when a reload cannot read the layout, and the next reload brings it back and stores it once", async () => {
+    const server = new StandInServer();
+    const here = await open(server);
+    here.place(ROUND_TABLE, 6);
+    here.move(FIRST, 4);
+    // The link drops as the page reloads, before the autosave: the read is refused, and the page shows no layout.
+    await until(startMs, 1_000);
+    server.dropRoom(ME.userId);
+    server.readFails = () => true;
+    const failing = here.reopen();
+    await until(startMs, 2_000);
+    await failing;
+    expect({ open: here.state.configId, failed: here.state.error !== null }).toEqual({ open: null, failed: true });
+    await until(startMs, 10_000);
+    expect(server.counts.saves).toBe(0);
+    // Once the link is back the person reloads again: the work kept here comes back, as one step, and is saved.
+    server.readFails = () => false;
+    server.restoreRoom(ME.userId);
+    const reopening = here.reopen();
+    await until(startMs, 11_000);
+    await reopening;
+    expect(here.state.restoredFromDevice?.changes).toBe(2);
+    await until(startMs, 40_000);
+    expect(server.storedAt(6)).toHaveLength(1);
+    expect(depthsAt(server, 1)).toEqual([4]);
+    expectSettled(here, server);
+  });
 });
 
 describe("a piece answered on this page is a row like any other", () => {
