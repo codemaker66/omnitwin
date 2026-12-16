@@ -236,20 +236,41 @@
 
 /* --- foot ----------------------------------------------------------------- */
 
-/* The ribbon clips what runs past its edge, so the foot wraps instead: the
-   questions and the sentence come first and are never cut, and the
-   disclosure, the legend and the price give way, onto the next line or
-   shortened. */
-.when-ribbon__foot {
+/* What must be answered or read (the questions, then the sentence) stands on
+   a line of its own at the ribbon's free edge, away from where the planner
+   holds the box (WhenRibbon.tsx says why). The ribbon clips what runs past
+   its edge, so the line wraps instead, and its buttons stay whole. */
+.when-ribbon__say {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 4px 12px;
-  min-height: 16px;
   min-width: 0;
 }
 
+/* The foot is one row as tall as its buttons, at rest and while a question
+   stands, so nothing in it moves the strip: the disclosure gives way first,
+   then the legend, the price and the work in hand, shortened; the buttons
+   stay whole. The working mark, taller than the row, overhangs it. */
+.when-ribbon__foot {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 1.25rem;
+  min-width: 0;
+}
+.when-ribbon__foot > .when-ribbon__button,
+.when-ribbon__foot > .when-ribbon__toggle { flex: none; }
+.when-ribbon__foot > .vv-activity-status { flex: 0 0.25 auto; min-width: 0; }
+.when-ribbon__foot .vv-activity-status__label {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .when-ribbon__disclosure {
+  flex: 0 1000 auto;
+  min-width: 0;
   font-size: 0.6875rem;
   color: rgba(244, 239, 230, 0.42);
   white-space: nowrap;

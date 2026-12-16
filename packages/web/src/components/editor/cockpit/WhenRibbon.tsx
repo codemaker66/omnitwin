@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { ReactElement } from "react";
+import type { MouseEvent as ReactMouseEvent, ReactElement } from "react";
 import { useSearchParams } from "react-router-dom";
 import {
   addRotaDays,
@@ -307,12 +307,15 @@ function isDisabled(element: HTMLElement): boolean {
   return (element instanceof HTMLButtonElement || element instanceof HTMLInputElement) && element.disabled;
 }
 
-/** Whether a button's click came from the keys: a click Enter or Space gives
+/** Whether a button's click came from the keys. A click Enter or Space gives
  *  (or an assistive tool that presses the button) counts no presses of a
- *  pointer, so its `detail` is 0; a press of a mouse, a finger or a pen counts
- *  at least one. */
-function pressedFromKeys(clickCount: number): boolean {
-  return clickCount === 0;
+ *  pointer, so its `detail` is 0; a screen reader's press in Firefox counts
+ *  one but names no kind of pointer; and a press that tells neither way
+ *  follows the last input the planner heard. A press of a mouse, a finger or
+ *  a pen counts at least one and names its pointer. */
+function pressedFromKeys(event: ReactMouseEvent<HTMLButtonElement>): boolean {
+  const native = event.nativeEvent;
+  return event.detail === 0 || ("pointerType" in native && native.pointerType === "") || lastInputWasKeys();
 }
 
 /** One booking at one span in one room: what the holds, the phases' reads and
@@ -1994,9 +1997,9 @@ function RibbonBody({
   // The line is about Live: answered from the keys, the keys go back to Live's
   // marker, not to the bar, where the next arrow and Enter would move the
   // booking itself. Answered with the pointer, the arrows stay the room's.
-  // Which it was, the click says itself (pressedFromKeys): the planner's
+  // Which it was, the click says first (pressedFromKeys): the planner's
   // record of the last input may not know, since a marker's own keys stop at
-  // the marker and never reach it.
+  // the marker and never reach it, so it decides only where the click cannot.
   const focusLiveMarker = useCallback(() => {
     stripRef.current?.querySelector<HTMLElement>(".when-ribbon__grip--live")?.focus({ preventScroll: true });
   }, []);
@@ -2137,8 +2140,108 @@ function RibbonBody({
   const confirmWaits = work !== null || (moveCheck !== null && moveCheck.tell.kind !== "answered") || held;
   const offeredUndo = notice?.kind === "moved" ? notice.undo : null;
   const pendingRange = pending === null ? "" : rangeLabel(Date.parse(pending.startsAt), Date.parse(pending.endsAt), timeZone);
+  // A question or a sentence stands: the line at the ribbon's free edge holds it.
+  const saying = pending !== null || confirming !== null || doorsQuestion !== null || notice !== null;
+  const legendText = office !== null && writable && handles !== null ? handleLegend(handles, timeZone) : null;
   return (
     <aside className="when-ribbon" data-testid="when-ribbon" data-variant={variant.kind} aria-label="When" onFocus={onRibbonFocus} onBlur={onRibbonBlur}>
+      {/* What must be answered or read (the questions, then the sentence)
+          stands on a line of its own at the ribbon's free edge: the top, where
+          the planner holds the box by its foot, so a line that opens or closes
+          grows or shrinks the box away from the strip, and the bar and the
+          markers stay under the pointer that let them go. Where the planner
+          holds the box by its top (ReferenceViewer.css), its sheet moves the
+          line to the foot. The line wraps rather than run past the ribbon's
+          edge, which clips. */}
+      {saying ? (
+        <div className="when-ribbon__say" data-testid="when-ribbon-say">
+          {pending !== null ? (
+            <span
+              className="when-ribbon__confirm"
+              data-testid="when-ribbon-confirm"
+              role="alertdialog"
+              aria-label={confirmCopy.question(pendingRange)}
+            >
+              {confirmCopy.question(pendingRange)}
+              {pending.assumptions.length > 0 ? (
+                <span className="when-ribbon__confirm-note" data-testid="when-ribbon-assumptions">{pending.assumptions.join(" · ")}</span>
+              ) : null}
+              {pending.warning !== null ? (
+                <span className="when-ribbon__confirm-warning">{pending.warning}</span>
+              ) : null}
+              <button
+                type="button"
+                className="when-ribbon__button when-ribbon__button--primary"
+                disabled={work !== null || held}
+                onClick={() => { commitSpan(pending.startsAt, pending.endsAt, pending.warning, pending.assumptions); }}
+              >
+                {confirmCopy.yes}
+              </button>
+              <button
+                type="button"
+                className="when-ribbon__button"
+                onClick={() => {
+                  setPending(null);
+                  animateOffsetTo(0, INGOT_SETTLE);
+                }}
+              >
+                {confirmCopy.no}
+              </button>
+            </span>
+          ) : null}
+          {confirming !== null && pending === null ? (
+            <span
+              className="when-ribbon__confirm"
+              data-testid="when-ribbon-confirm-time"
+              role="alertdialog"
+              aria-label={RIBBON_COPY.confirmQuestion(rangeLabel(self.startMs, self.endMs, timeZone), self.title)}
+            >
+              {RIBBON_COPY.confirmQuestion(rangeLabel(self.startMs, self.endMs, timeZone), self.title)}
+              <button type="button" className="when-ribbon__button when-ribbon__button--primary" disabled={confirmWaits} onClick={confirmHold}>
+                {RIBBON_COPY.confirmYes}
+              </button>
+              <button type="button" className="when-ribbon__button" onClick={() => { setConfirming(null); }}>
+                {RIBBON_COPY.confirmNo}
+              </button>
+            </span>
+          ) : null}
+          {doorsQuestion !== null && pending === null ? (
+            <span
+              ref={doorsLineRef}
+              className="when-ribbon__confirm"
+              data-testid="when-ribbon-doors"
+              role="alertdialog"
+              aria-label={RIBBON_COPY.doorsFirst}
+            >
+              {RIBBON_COPY.doorsFirst}
+              <button
+                type="button"
+                className="when-ribbon__button when-ribbon__button--primary"
+                disabled={work !== null || held}
+                onClick={(event) => { setDoorsShown(doorsQuestion, pressedFromKeys(event)); }}
+              >
+                {RIBBON_COPY.doorsSetAt(formatWallTime(doorsQuestion.doorsMs, timeZone))}
+              </button>
+              <button type="button" className="when-ribbon__button" onClick={(event) => { leaveDoors(pressedFromKeys(event)); }}>
+                {RIBBON_COPY.doorsLeave}
+              </button>
+            </span>
+          ) : null}
+          {notice !== null && pending === null ? (
+            <span
+              className={`when-ribbon__notice when-ribbon__notice--${notice.kind === "moved" && notice.warned ? "warning" : notice.kind}`}
+              role={notice.kind === "error" ? "alert" : "status"}
+            >
+              {notice.text}
+              {offeredUndo !== null ? (
+                <button type="button" className="when-ribbon__button" disabled={work !== null || held} onClick={() => { undoMove(offeredUndo); }}>
+                  {RIBBON_COPY.undo}
+                </button>
+              ) : null}
+            </span>
+          ) : null}
+        </div>
+      ) : null}
       <div className="when-ribbon__row">
         <span className="when-ribbon__eyebrow">{RIBBON_COPY.heading}</span>
         <span className="when-ribbon__day">{formatWallDay(day.range.fromMs, timeZone)}</span>
@@ -2295,107 +2398,22 @@ function RibbonBody({
           }) : null}
         </div>
       </div>
-      {/* What must be answered or read comes first in the foot (the questions,
-          then the sentence), and the foot wraps rather than run past the
-          ribbon's edge, which clips: the disclosure, the legend and the price
-          give way. */}
+      {/* The foot is one row, at rest and while a question stands: the
+          disclosure gives way first, then the legend and the price, shortened
+          (their words in full on hover and to a screen reader); its buttons
+          stay whole. */}
       <div className="when-ribbon__foot">
-        {pending !== null ? (
-          <span
-            className="when-ribbon__confirm"
-            data-testid="when-ribbon-confirm"
-            role="alertdialog"
-            aria-label={confirmCopy.question(pendingRange)}
-          >
-            {confirmCopy.question(pendingRange)}
-            {pending.assumptions.length > 0 ? (
-              <span className="when-ribbon__confirm-note" data-testid="when-ribbon-assumptions">{pending.assumptions.join(" · ")}</span>
-            ) : null}
-            {pending.warning !== null ? (
-              <span className="when-ribbon__confirm-warning">{pending.warning}</span>
-            ) : null}
-            <button
-              type="button"
-              className="when-ribbon__button when-ribbon__button--primary"
-              disabled={work !== null || held}
-              onClick={() => { commitSpan(pending.startsAt, pending.endsAt, pending.warning, pending.assumptions); }}
-            >
-              {confirmCopy.yes}
-            </button>
-            <button
-              type="button"
-              className="when-ribbon__button"
-              onClick={() => {
-                setPending(null);
-                animateOffsetTo(0, INGOT_SETTLE);
-              }}
-            >
-              {confirmCopy.no}
-            </button>
-          </span>
-        ) : null}
-        {confirming !== null && pending === null ? (
-          <span
-            className="when-ribbon__confirm"
-            data-testid="when-ribbon-confirm-time"
-            role="alertdialog"
-            aria-label={RIBBON_COPY.confirmQuestion(rangeLabel(self.startMs, self.endMs, timeZone), self.title)}
-          >
-            {RIBBON_COPY.confirmQuestion(rangeLabel(self.startMs, self.endMs, timeZone), self.title)}
-            <button type="button" className="when-ribbon__button when-ribbon__button--primary" disabled={confirmWaits} onClick={confirmHold}>
-              {RIBBON_COPY.confirmYes}
-            </button>
-            <button type="button" className="when-ribbon__button" onClick={() => { setConfirming(null); }}>
-              {RIBBON_COPY.confirmNo}
-            </button>
-          </span>
-        ) : null}
-        {doorsQuestion !== null && pending === null ? (
-          <span
-            ref={doorsLineRef}
-            className="when-ribbon__confirm"
-            data-testid="when-ribbon-doors"
-            role="alertdialog"
-            aria-label={RIBBON_COPY.doorsFirst}
-          >
-            {RIBBON_COPY.doorsFirst}
-            <button
-              type="button"
-              className="when-ribbon__button when-ribbon__button--primary"
-              disabled={work !== null || held}
-              onClick={(event) => { setDoorsShown(doorsQuestion, pressedFromKeys(event.detail)); }}
-            >
-              {RIBBON_COPY.doorsSetAt(formatWallTime(doorsQuestion.doorsMs, timeZone))}
-            </button>
-            <button type="button" className="when-ribbon__button" onClick={(event) => { leaveDoors(pressedFromKeys(event.detail)); }}>
-              {RIBBON_COPY.doorsLeave}
-            </button>
-          </span>
-        ) : null}
-        {notice !== null && pending === null ? (
-          <span
-            className={`when-ribbon__notice when-ribbon__notice--${notice.kind === "moved" && notice.warned ? "warning" : notice.kind}`}
-            role={notice.kind === "error" ? "alert" : "status"}
-          >
-            {notice.text}
-            {offeredUndo !== null ? (
-              <button type="button" className="when-ribbon__button" disabled={work !== null || held} onClick={() => { undoMove(offeredUndo); }}>
-                {RIBBON_COPY.undo}
-              </button>
-            ) : null}
-          </span>
-        ) : null}
-        <span className="when-ribbon__disclosure">{RIBBON_COPY.disclosure}</span>
-        {office !== null && writable && handles !== null ? (
-          <span className="when-ribbon__legend" data-testid="when-ribbon-legend" title={RIBBON_COPY.handleHint}>
-            {handleLegend(handles, timeZone)}
+        <span className="when-ribbon__disclosure" title={RIBBON_COPY.disclosure}>{RIBBON_COPY.disclosure}</span>
+        {legendText !== null ? (
+          <span className="when-ribbon__legend" data-testid="when-ribbon-legend" title={`${legendText}. ${RIBBON_COPY.handleHint}`}>
+            {legendText}
           </span>
         ) : null}
         {work === "saving" ? <ActivityStatus>Saving phases…</ActivityStatus> : null}
         {price.kind === "working" ? (
           <ActivityStatus>Working out the price…</ActivityStatus>
         ) : price.kind === "ready" || price.kind === "note" ? (
-          <span className={`when-ribbon__price${price.kind === "note" ? " when-ribbon__price--note" : ""}`} data-testid="when-ribbon-price">
+          <span className={`when-ribbon__price${price.kind === "note" ? " when-ribbon__price--note" : ""}`} data-testid="when-ribbon-price" title={price.text}>
             {price.text}
           </span>
         ) : null}
