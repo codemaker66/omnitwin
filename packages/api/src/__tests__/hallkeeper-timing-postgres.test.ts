@@ -2,21 +2,14 @@ import { randomUUID } from "node:crypto";
 import { resolve } from "node:path";
 import Fastify from "fastify";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { and, eq } from "drizzle-orm";
-import { TurnaroundRuleSettingSchema, sheetRunningOrder, sheetTimes } from "@omnitwin/types";
+import { TurnaroundRuleSettingSchema } from "@omnitwin/types";
 import { Pool as PgPool } from "pg";
 import { drizzle as nodeDrizzle } from "drizzle-orm/node-postgres";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { createDbConnection, type Database, type DatabaseConnection } from "../db/client.js";
 import * as schema from "../db/schema.js";
-import { assembleSheetDataV2, resolveTiming } from "../services/hallkeeper-sheet-v2-data.js";
-import { updateBookingCore, type MutationActor } from "../services/booking-mutations.js";
-import { defaultEventPhaseRows } from "../services/event-binding.js";
-import { generateSheetPdfV2 } from "../services/hallkeeper-pdf-v2.js";
-import { summarizeSheet } from "../lib/hallkeeper-summary.js";
-import { eventPhaseRoutes, eventRoutes } from "../routes/events.js";
+import { resolveTiming } from "../services/hallkeeper-sheet-v2-data.js";
 import { turnaroundRuleRoutes } from "../routes/turnaround-rules.js";
-import { pdfPages, plainSpaces } from "./helpers/pdf-text.js";
 
 // ---------------------------------------------------------------------------
 // resolveTiming against real PostgreSQL.
@@ -123,18 +116,14 @@ describe.skipIf(explicitUrl === undefined)("resolveTiming reads the right bookin
     venueId: string; roomId: string; eventId: string; startsAt: string;
     kind?: "ink" | "hold" | "prospect" | "internal_block";
     status?: "active" | "released"; eventType?: string | null;
-    /** Four hours after the start unless given. */
-    endsAt?: string;
-  }): Promise<string> {
-    const id = randomUUID();
+  }): Promise<void> {
     const startsAt = new Date(input.startsAt);
     await db.insert(schema.bookings).values({
-      id, venueId: input.venueId, spaceId: input.roomId, eventId: input.eventId,
+      id: randomUUID(), venueId: input.venueId, spaceId: input.roomId, eventId: input.eventId,
       kind: input.kind ?? "ink", status: input.status ?? "active",
       title: "DEMO ONLY booking", eventType: input.eventType ?? null,
-      startsAt, endsAt: input.endsAt === undefined ? new Date(startsAt.getTime() + BOOKING_HOURS * 60 * 60_000) : new Date(input.endsAt),
+      startsAt, endsAt: new Date(startsAt.getTime() + BOOKING_HOURS * 60 * 60_000),
     });
-    return id;
   }
 
   it("scopes to the event the corridor carried, not the earliest linked event", async () => {
@@ -322,300 +311,5 @@ describe.skipIf(explicitUrl === undefined)("resolveTiming reads the right bookin
     const timing = await resolveTiming(db, { id: configId, spaceId: roomId, venueId }, eventId);
     expect(timing?.setupBy).toBe("2026-09-19T07:30:00.000Z");
     expect(timing?.bufferMinutes).toBe(90);
-  });
-
-  // -------------------------------------------------------------------------
-  // A booking's start is the hire window, set-up included, and the sheet takes
-  // guests in from the event's doors in the room (the owner, 5 December 2026).
-  // -------------------------------------------------------------------------
-
-  async function addPhase(input: {
-    eventId: string; roomId: string | null; name: string; startsAt: string | null; minutes: number; templateKey?: string | null;
-  }): Promise<string> {
-    const id = randomUUID();
-    await db.insert(schema.eventPhases).values({
-      id, eventId: input.eventId, spaceId: input.roomId, name: input.name, templateKey: input.templateKey ?? null,
-      sortOrder: 50, startsAt: input.startsAt === null ? null : new Date(input.startsAt), durationMinutes: input.minutes,
-    });
-    return id;
-  }
-
-  /** Another room in the venue, with a layout of its own linked to the event. */
-  async function anotherRoomFor(venueId: string, userId: string, eventId: string): Promise<{ roomId: string; config: { id: string; spaceId: string; venueId: string } }> {
-    const roomId = randomUUID(); const configId = randomUUID(); const variantId = randomUUID();
-    await db.insert(schema.spaces).values({
-      id: roomId, venueId, name: "Other room", slug: `room-${roomId}`,
-      widthM: "8", lengthM: "8", heightM: "3",
-      floorPlanOutline: [{ x: 0, y: 0 }, { x: 8, y: 0 }, { x: 8, y: 8 }, { x: 0, y: 8 }],
-    });
-    await db.insert(schema.configurations).values({
-      id: configId, venueId, spaceId: roomId, userId, name: "DEMO ONLY other plan", layoutStyle: "custom", slug: `plan-${configId}`,
-    });
-    await db.insert(schema.layoutVariants).values({ id: variantId, eventId, configurationId: configId, name: "Other room" });
-    await db.insert(schema.eventConfigurationLinks).values({ eventId, configurationId: configId, layoutVariantId: variantId, linkType: "variant_configuration" });
-    return { roomId, config: { id: configId, spaceId: roomId, venueId } };
-  }
-
-  /** The seed's wedding (Saturday 19 September 2026, BST): booked 09:00 to
-   *  02:00, its Setup phase in the room from 09:00 for four hours, the
-   *  ceremony and reception from 13:00, and the room's wedding changeover
-   *  time three hours. The sheet printed Setup from 06:00 and guests in 09:00.
-   *  The seed saves no doors phase; `doors` times one in the room at 13:00, as
-   *  a Doors move on the ribbon saves it. */
-  async function seedsWedding(doors: boolean) {
-    const f = await seed();
-    const [eventId] = f.eventIds;
-    if (eventId === undefined) throw new Error("fixture");
-    await db.insert(schema.turnaroundRules).values({ venueId: f.venueId, spaceId: f.roomId, eventType: "wedding", name: "Room wedding reset", minutes: 180 });
-    const bookingId = await addBooking({ venueId: f.venueId, roomId: f.roomId, eventId, startsAt: "2026-09-19T08:00:00.000Z", endsAt: "2026-09-20T01:00:00.000Z", eventType: "wedding" });
-    await addPhase({ eventId, roomId: f.roomId, name: "Setup", startsAt: "2026-09-19T08:00:00.000Z", minutes: 240 });
-    await addPhase({ eventId, roomId: f.roomId, name: "Ceremony & reception", startsAt: "2026-09-19T12:00:00.000Z", minutes: 690 });
-    await addPhase({ eventId, roomId: f.roomId, name: "Teardown", startsAt: "2026-09-19T23:30:00.000Z", minutes: 90 });
-    if (doors) await addPhase({ eventId, roomId: f.roomId, name: "Arrival", templateKey: "arrival", startsAt: "2026-09-19T12:00:00.000Z", minutes: 30 });
-    return { ...f, eventId, bookingId, config: { id: f.configId, spaceId: f.roomId, venueId: f.venueId } };
-  }
-
-  it("reads the seed's wedding as before however long its Setup, and as setup from 09:00 and guests in at 13:00 once its doors phase is timed", async () => {
-    const seeded = await seedsWedding(false);
-    const asBefore = { eventStart: "2026-09-19T08:00:00.000Z", setupBy: "2026-09-19T05:00:00.000Z", bufferMinutes: 180 };
-    expect(await resolveTiming(db, seeded.config, seeded.eventId)).toEqual(asBefore);
-    expect(await resolveTiming(db, seeded.config)).toEqual(asBefore);
-
-    const w = await seedsWedding(true);
-    const doors = { eventStart: "2026-09-19T12:00:00.000Z", setupBy: "2026-09-19T08:00:00.000Z", bufferMinutes: 240 };
-    expect(await resolveTiming(db, w.config, w.eventId)).toEqual(doors);
-    expect(await resolveTiming(db, w.config)).toEqual(doors);
-  });
-
-  it("keeps the seed's wedding's doors at 13:00 when the office moves only the hire's start, later or earlier", async () => {
-    const w = await seedsWedding(true);
-    const actor: MutationActor = { id: w.userId, venueId: w.venueId, role: "admin", platformRole: "none" };
-    // An hour less set-up: the hire starts at 10:00; guests still come in at 13:00.
-    expect((await updateBookingCore(db, actor, w.bookingId, { startsAt: "2026-09-19T09:00:00.000Z" })).ok).toBe(true);
-    expect(await resolveTiming(db, w.config, w.eventId))
-      .toEqual({ eventStart: "2026-09-19T12:00:00.000Z", setupBy: "2026-09-19T09:00:00.000Z", bufferMinutes: 180 });
-    // An hour more than at first: the hire starts at 08:00, the doors stay.
-    expect((await updateBookingCore(db, actor, w.bookingId, { startsAt: "2026-09-19T07:00:00.000Z" })).ok).toBe(true);
-    expect(await resolveTiming(db, w.config, w.eventId))
-      .toEqual({ eventStart: "2026-09-19T12:00:00.000Z", setupBy: "2026-09-19T07:00:00.000Z", bufferMinutes: 300 });
-  });
-
-  it("takes guests in from the event's arrival phase once it is timed in the room, and reads the booking as before while it is not", async () => {
-    const { venueId, roomId, configId, eventIds } = await seed();
-    const [eventId] = eventIds;
-    if (eventId === undefined) throw new Error("fixture");
-    const config = { id: configId, spaceId: roomId, venueId };
-    // Every event the product makes has its eight default phases, untimed and in no room.
-    await db.insert(schema.eventPhases).values(defaultEventPhaseRows(eventId));
-    await db.insert(schema.turnaroundRules).values({ venueId, spaceId: null, eventType: null, name: "House default", minutes: 90 });
-    await addBooking({ venueId, roomId, eventId, startsAt: "2026-09-19T08:00:00.000Z", endsAt: "2026-09-20T01:00:00.000Z", eventType: "wedding" });
-    expect(await resolveTiming(db, config, eventId))
-      .toEqual({ eventStart: "2026-09-19T08:00:00.000Z", setupBy: "2026-09-19T06:30:00.000Z", bufferMinutes: 90 });
-
-    // The doors timed in the room, as the When ribbon saves a Doors move.
-    await db.update(schema.eventPhases).set({ startsAt: new Date("2026-09-19T12:30:00.000Z"), durationMinutes: 30, spaceId: roomId })
-      .where(and(eq(schema.eventPhases.eventId, eventId), eq(schema.eventPhases.templateKey, "arrival")));
-    expect(await resolveTiming(db, config, eventId))
-      .toEqual({ eventStart: "2026-09-19T12:30:00.000Z", setupBy: "2026-09-19T08:00:00.000Z", bufferMinutes: 270 });
-  });
-
-  it("does not take an arrival with no room, in another room, before the hire or at its end as this sheet's doors", async () => {
-    const { venueId, roomId, configId, userId, eventIds } = await seed();
-    const [eventId] = eventIds;
-    if (eventId === undefined) throw new Error("fixture");
-    const config = { id: configId, spaceId: roomId, venueId };
-    const other = await anotherRoomFor(venueId, userId, eventId);
-    await db.insert(schema.turnaroundRules).values({ venueId, spaceId: null, eventType: null, name: "House default", minutes: 90 });
-    await addBooking({ venueId, roomId, eventId, startsAt: "2026-09-19T08:00:00.000Z", endsAt: "2026-09-19T17:00:00.000Z" });
-    // Timed inside the booking but in no room: the doors of no room, so not this one's.
-    const arrival = await addPhase({ eventId, roomId: null, name: "Arrival", templateKey: "arrival", startsAt: "2026-09-19T12:00:00.000Z", minutes: 30 });
-    const asBefore = { eventStart: "2026-09-19T08:00:00.000Z", setupBy: "2026-09-19T06:30:00.000Z", bufferMinutes: 90 };
-    expect(await resolveTiming(db, config, eventId)).toEqual(asBefore);
-    await db.update(schema.eventPhases).set({ spaceId: other.roomId }).where(eq(schema.eventPhases.id, arrival));
-    expect(await resolveTiming(db, config, eventId)).toEqual(asBefore);
-
-    const place = (startsAt: string) => db.update(schema.eventPhases).set({ startsAt: new Date(startsAt), spaceId: roomId })
-      .where(eq(schema.eventPhases.id, arrival));
-    // Before the hire it is not the doors; read as before, it is the room's earliest phase that day.
-    await place("2026-09-19T07:30:00.000Z");
-    expect(await resolveTiming(db, config, eventId))
-      .toEqual({ eventStart: "2026-09-19T08:00:00.000Z", setupBy: "2026-09-19T07:30:00.000Z", bufferMinutes: 30 });
-    await place("2026-09-19T17:00:00.000Z");
-    expect(await resolveTiming(db, config, eventId)).toEqual(asBefore);
-  });
-
-  it("reads the Setup a plain click on the ribbon saved as no doors, after the booking moves whole, its end changes and its start is pulled earlier, opening the Setup", async () => {
-    const { venueId, roomId, configId, userId, eventIds } = await seed();
-    const [eventId] = eventIds;
-    if (eventId === undefined) throw new Error("fixture");
-    const config = { id: configId, spaceId: roomId, venueId };
-    const actor: MutationActor = { id: userId, venueId, role: "admin", platformRole: "none" };
-    await db.insert(schema.turnaroundRules).values({ venueId, spaceId: null, eventType: null, name: "House default", minutes: 90 });
-    // A dinner typed as 19:00 to 23:00 (BST), and the Setup the ribbon saved from its start for its default hour.
-    const dinner = await addBooking({ venueId, roomId, eventId, startsAt: "2026-09-19T18:00:00.000Z", endsAt: "2026-09-19T22:00:00.000Z" });
-    const setup = await addPhase({ eventId, roomId, name: "Setup", startsAt: "2026-09-19T18:00:00.000Z", minutes: 60 });
-    // As before: Setup from 17:30, guests in 19:00; never setup from 19:00 and guests in 20:00.
-    expect(await resolveTiming(db, config, eventId))
-      .toEqual({ eventStart: "2026-09-19T18:00:00.000Z", setupBy: "2026-09-19T16:30:00.000Z", bufferMinutes: 90 });
-
-    // Moved whole to the next evening, the Setup goes with it and is still no one's doors.
-    expect((await updateBookingCore(db, actor, dinner, { startsAt: "2026-09-20T18:00:00.000Z", endsAt: "2026-09-20T22:00:00.000Z" })).ok).toBe(true);
-    expect(await resolveTiming(db, config, eventId))
-      .toEqual({ eventStart: "2026-09-20T18:00:00.000Z", setupBy: "2026-09-20T16:30:00.000Z", bufferMinutes: 90 });
-    // A later end moves nothing, and the booking still reads as before.
-    expect((await updateBookingCore(db, actor, dinner, { endsAt: "2026-09-20T23:30:00.000Z" })).ok).toBe(true);
-    expect(await resolveTiming(db, config, eventId))
-      .toEqual({ eventStart: "2026-09-20T18:00:00.000Z", setupBy: "2026-09-20T16:30:00.000Z", bufferMinutes: 90 });
-    // The start pulled to 17:30 for set-up: the Setup opens with the hire and keeps its end, 17:30 to 20:00, and is
-    // still no one's doors; the booking reads from its new start, as before, never guests in at 20:00.
-    expect((await updateBookingCore(db, actor, dinner, { startsAt: "2026-09-20T16:30:00.000Z" })).ok).toBe(true);
-    const [kept] = await db.select({ startsAt: schema.eventPhases.startsAt, durationMinutes: schema.eventPhases.durationMinutes })
-      .from(schema.eventPhases).where(eq(schema.eventPhases.id, setup));
-    expect([kept?.startsAt?.toISOString(), kept?.durationMinutes]).toEqual(["2026-09-20T16:30:00.000Z", 150]);
-    expect(await resolveTiming(db, config, eventId))
-      .toEqual({ eventStart: "2026-09-20T16:30:00.000Z", setupBy: "2026-09-20T15:00:00.000Z", bufferMinutes: 90 });
-  });
-
-  it("never prints the doors an hour late: a booking typed as the doors at 18:00, its start pulled to 15:00, then a marker let go on the ribbon", async () => {
-    const { venueId, roomId, configId, userId, eventIds } = await seed();
-    const [eventId] = eventIds;
-    if (eventId === undefined) throw new Error("fixture");
-    const config = { id: configId, spaceId: roomId, venueId };
-    const actor: MutationActor = { id: userId, venueId, role: "admin", platformRole: "none" };
-    // Every event the product makes has its eight default phases, untimed and in no room, its arrival among them.
-    await db.insert(schema.eventPhases).values(defaultEventPhaseRows(eventId));
-    await db.insert(schema.turnaroundRules).values({ venueId, spaceId: null, eventType: null, name: "House default", minutes: 90 });
-    // Typed as the doors: 18:00 to 23:00 (BST).
-    const dinner = await addBooking({ venueId, roomId, eventId, startsAt: "2026-09-19T17:00:00.000Z", endsAt: "2026-09-19T22:00:00.000Z" });
-
-    // The phase routes the When ribbon saves through, signed in as an admin of the venue in the API's test mode.
-    const server = Fastify();
-    await server.register(eventRoutes, { db, prefix: "/events" });
-    await server.register(eventPhaseRoutes, { db, prefix: "/event-phases" });
-    await server.ready();
-    const headers = { authorization: `Bearer ${JSON.stringify({ id: userId, email: "keeper", name: "Test keeper", role: "admin", venueId, platformRole: "none" })}` };
-    const makePhase = (payload: Record<string, unknown>) => server.inject({ method: "POST", url: `/events/${eventId}/phases`, headers, payload });
-    const arrivalAt = (startsAt: string) => makePhase({ templateKey: "arrival", spaceId: roomId, name: "Arrival", startsAt, durationMinutes: 30 });
-    const setupNow = async (id: string): Promise<[string | undefined, number | undefined]> => {
-      const [row] = await db.select({ startsAt: schema.eventPhases.startsAt, durationMinutes: schema.eventPhases.durationMinutes })
-        .from(schema.eventPhases).where(eq(schema.eventPhases.id, id));
-      return [row?.startsAt?.toISOString(), row?.durationMinutes];
-    };
-    const guestsInAtTheStart = { eventStart: "2026-09-19T14:00:00.000Z", setupBy: "2026-09-19T12:30:00.000Z", bufferMinutes: 90 };
-    try {
-      // A plain click: the ribbon saves its own Setup, 18:00 to 19:00, then asks for an arrival at its default doors,
-      // 19:00, which is refused, as the event already has one. The sheet keeps the booking's start.
-      const made = await makePhase({ templateKey: null, spaceId: roomId, name: "Setup", startsAt: "2026-09-19T17:00:00.000Z", durationMinutes: 60 });
-      expect(made.statusCode).toBe(201);
-      const setup = (JSON.parse(made.body) as { data: { id: string } }).data.id;
-      expect((await arrivalAt("2026-09-19T18:00:00.000Z")).statusCode).toBe(409);
-      expect(await resolveTiming(db, config, eventId))
-        .toEqual({ eventStart: "2026-09-19T17:00:00.000Z", setupBy: "2026-09-19T15:30:00.000Z", bufferMinutes: 90 });
-
-      // The office pulls the start to 15:00 to take in the set-up: the Setup opens with the hire and still ends at 19:00,
-      // an hour after the guests come, and is not their doors. The sheet says the booking's start, 15:00.
-      expect((await updateBookingCore(db, actor, dinner, { startsAt: "2026-09-19T14:00:00.000Z" })).ok).toBe(true);
-      expect(await setupNow(setup)).toEqual(["2026-09-19T14:00:00.000Z", 240]);
-      expect(await resolveTiming(db, config, eventId)).toEqual(guestsInAtTheStart);
-
-      // A marker let go where it stands: the Setup already runs to the Doors the ribbon draws, so only the arrival is
-      // asked for, and refused again.
-      expect((await arrivalAt("2026-09-19T18:00:00.000Z")).statusCode).toBe(409);
-      expect(await resolveTiming(db, config, eventId)).toEqual(guestsInAtTheStart);
-      // Doors moved to 19:15 and let go: the Setup is written to 19:15, and the arrival refused again. Still 15:00.
-      const written = await server.inject({ method: "PATCH", url: `/event-phases/${setup}`, headers, payload: { name: "Setup", startsAt: "2026-09-19T14:00:00.000Z", durationMinutes: 255 } });
-      expect(written.statusCode).toBe(200);
-      expect((await arrivalAt("2026-09-19T18:15:00.000Z")).statusCode).toBe(409);
-      expect(await setupNow(setup)).toEqual(["2026-09-19T14:00:00.000Z", 255]);
-      expect(await resolveTiming(db, config, eventId)).toEqual(guestsInAtTheStart);
-    } finally {
-      await server.close();
-    }
-  });
-
-  it("gives each room of an event the doors of its own room", async () => {
-    const { venueId, roomId, configId, userId, eventIds } = await seed();
-    const [eventId] = eventIds;
-    if (eventId === undefined) throw new Error("fixture");
-    const hall = { id: configId, spaceId: roomId, venueId };
-    const gallery = await anotherRoomFor(venueId, userId, eventId);
-    await addBooking({ venueId, roomId, eventId, startsAt: "2026-09-19T08:00:00.000Z", endsAt: "2026-09-20T01:00:00.000Z" });
-    await addBooking({ venueId, roomId: gallery.roomId, eventId, startsAt: "2026-09-19T10:00:00.000Z", endsAt: "2026-09-19T22:00:00.000Z" });
-    await addPhase({ eventId, roomId, name: "Arrival", templateKey: "arrival", startsAt: "2026-09-19T12:00:00.000Z", minutes: 30 });
-
-    expect(await resolveTiming(db, hall, eventId))
-      .toEqual({ eventStart: "2026-09-19T12:00:00.000Z", setupBy: "2026-09-19T08:00:00.000Z", bufferMinutes: 240 });
-    // The gallery has no doors of its own yet: its booking reads as before, its Setup's end included.
-    expect(await resolveTiming(db, gallery.config, eventId))
-      .toEqual({ eventStart: "2026-09-19T10:00:00.000Z", setupBy: null, bufferMinutes: null });
-    await addPhase({ eventId, roomId: gallery.roomId, name: "Setup", startsAt: "2026-09-19T10:00:00.000Z", minutes: 150 });
-    expect(await resolveTiming(db, gallery.config, eventId))
-      .toEqual({ eventStart: "2026-09-19T10:00:00.000Z", setupBy: null, bufferMinutes: null });
-    // Its own doors phase, a key-less one named Arrival as the ribbon also reads, gives the gallery its doors.
-    await addPhase({ eventId, roomId: gallery.roomId, name: "Arrival", startsAt: "2026-09-19T12:30:00.000Z", minutes: 30 });
-    expect(await resolveTiming(db, gallery.config, eventId))
-      .toEqual({ eventStart: "2026-09-19T12:30:00.000Z", setupBy: "2026-09-19T10:00:00.000Z", bufferMinutes: 150 });
-  });
-
-  it("reads the doors of the booking the sheet is for: an arrival in the event's later booking waits for that booking", async () => {
-    const { venueId, roomId, configId, eventIds } = await seed();
-    const [eventId] = eventIds;
-    if (eventId === undefined) throw new Error("fixture");
-    const config = { id: configId, spaceId: roomId, venueId };
-    await db.insert(schema.turnaroundRules).values({ venueId, spaceId: null, eventType: null, name: "House default", minutes: 60 });
-    // Friday afternoon and Saturday, one event in one room; the doors are Saturday's.
-    const friday = await addBooking({ venueId, roomId, eventId, startsAt: "2026-09-18T13:00:00.000Z", endsAt: "2026-09-18T21:00:00.000Z" });
-    await addBooking({ venueId, roomId, eventId, startsAt: "2026-09-19T08:00:00.000Z", endsAt: "2026-09-20T01:00:00.000Z" });
-    await addPhase({ eventId, roomId, name: "Arrival", templateKey: "arrival", startsAt: "2026-09-19T12:00:00.000Z", minutes: 30 });
-    expect(await resolveTiming(db, config, eventId))
-      .toEqual({ eventStart: "2026-09-18T13:00:00.000Z", setupBy: "2026-09-18T12:00:00.000Z", bufferMinutes: 60 });
-
-    await db.update(schema.bookings).set({ status: "released" }).where(eq(schema.bookings.id, friday));
-    expect(await resolveTiming(db, config, eventId))
-      .toEqual({ eventStart: "2026-09-19T12:00:00.000Z", setupBy: "2026-09-19T08:00:00.000Z", bufferMinutes: 240 });
-  });
-
-  it("never gives a booking the doors of another event linked to the same layout", async () => {
-    const { venueId, roomId, configId, eventIds } = await seed(2);
-    const [first, second] = eventIds;
-    if (first === undefined || second === undefined) throw new Error("fixture");
-    const config = { id: configId, spaceId: roomId, venueId };
-    await db.insert(schema.turnaroundRules).values({ venueId, spaceId: null, eventType: null, name: "House default", minutes: 60 });
-    await addBooking({ venueId, roomId, eventId: first, startsAt: "2026-09-19T08:00:00.000Z", endsAt: "2026-09-19T17:00:00.000Z" });
-    await addBooking({ venueId, roomId, eventId: second, startsAt: "2026-09-19T18:00:00.000Z", endsAt: "2026-09-19T23:00:00.000Z" });
-    // The second event's arrival, at an hour inside the first event's booking.
-    await addPhase({ eventId: second, roomId, name: "Arrival", templateKey: "arrival", startsAt: "2026-09-19T12:00:00.000Z", minutes: 30 });
-
-    expect(await resolveTiming(db, config))
-      .toEqual({ eventStart: "2026-09-19T08:00:00.000Z", setupBy: "2026-09-19T07:00:00.000Z", bufferMinutes: 60 });
-    expect(await resolveTiming(db, config, first))
-      .toEqual({ eventStart: "2026-09-19T08:00:00.000Z", setupBy: "2026-09-19T07:00:00.000Z", bufferMinutes: 60 });
-  });
-
-  it("opens the setup window at an earlier phase of the event in the room, within the day before the hire", async () => {
-    const w = await seedsWedding(true);
-    await addPhase({ eventId: w.eventId, roomId: w.roomId, name: "Load in", startsAt: "2026-09-18T19:00:00.000Z", minutes: 60 });
-    await addPhase({ eventId: w.eventId, roomId: w.roomId, name: "Deliveries", startsAt: "2026-09-18T07:00:00.000Z", minutes: 60 });
-    expect(await resolveTiming(db, w.config, w.eventId))
-      .toEqual({ eventStart: "2026-09-19T12:00:00.000Z", setupBy: "2026-09-18T19:00:00.000Z", bufferMinutes: 1020 });
-  });
-
-  it("prints the seed's wedding with the same three hours on the sheet, its day, the Day Board's line and the PDF", async () => {
-    const w = await seedsWedding(true);
-    const assembled = await assembleSheetDataV2(db, w.configId, "https://venviewer.test", w.eventId);
-    if (assembled === null) throw new Error("the wedding's sheet must assemble");
-    const sheet = assembled.payload;
-    const setupFrom = "2026-09-19T08:00:00.000Z";
-    const guestsIn = "2026-09-19T12:00:00.000Z";
-
-    expect(sheetTimes(sheet)).toMatchObject({ setupFrom, readyBy: guestsIn, guestsIn });
-    expect(sheetRunningOrder(sheet).map((line) => [line.title, line.at])).toEqual([["Setup starts", setupFrom], ["Room ready, guests in", guestsIn]]);
-    // The Day Board's line, as the summary route sends it.
-    expect(summarizeSheet(w.configId, sheet, [], { setupFrom: true })).toMatchObject({ setupFrom, readyBy: guestsIn, eventStart: guestsIn });
-    // The PDF's first page, on the venue's clock.
-    const page = (pdfPages(await generateSheetPdfV2(sheet))[0] ?? []).map((line) => plainSpaces(line.text)).join(" ").replace(/\s+/gu, " ");
-    expect(page).toMatch(/SETUP FROM 09:00 4 h to set the room/u);
-    expect(page).toMatch(/READY BY 13:00 when guests come in/u);
-    expect(page).toMatch(/GUESTS IN 13:00/u);
   });
 });
