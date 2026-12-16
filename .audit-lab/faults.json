@@ -1,1111 +1,226 @@
 {
-  "booking-check-taken-out": {
-    "what": "a move planned from a booking that has since moved, changed room or left the Diary is saved as if it stood there",
+  "todays-rules-put-back": {
+    "what": "today's three rules put back together: one key for every page, the question let go before the other version is read, and a load that goes on over work it cannot keep",
     "edits": [
       {
-        "file": "packages/api/src/routes/events.ts",
-        "from": "      const plannedFrom = live.find((row) => row.id === booking.id);\n      if (plannedFrom === undefined || !bookingStandsAsHeld(plannedFrom, booking)) return { kind: \"booking_moved\", phases: current } as const;\n",
-        "to": "      const plannedFrom = { id: booking.id, spaceId: booking.spaceId, startsAt: new Date(booking.startsAt), endsAt: new Date(booking.endsAt) };\n"
-      }
-    ]
-  },
-  "booking-check-after-the-phase-check": {
-    "what": "the booking is checked only after the named phases, so a booking move that took its phases along is told as a change of phases",
-    "edits": [
-      {
-        "file": "packages/api/src/routes/events.ts",
-        "from": "      if (plannedFrom === undefined || !bookingStandsAsHeld(plannedFrom, booking)) return { kind: \"booking_moved\", phases: current } as const;\n      const named: { readonly change: EventPhaseMoveChange; readonly row: EventPhaseRow }[] = [];\n      for (const change of changes) {\n        const row = current.find((candidate) => candidate.id === change.phaseId);\n        if (row === undefined) return { kind: \"unknown_phase\" } as const;\n        named.push({ change, row });\n      }\n      if (named.some(({ change, row }) => !readsAsHeld(row, change.before))) return { kind: \"changed\", phases: current } as const;\n",
-        "to": "      const named: { readonly change: EventPhaseMoveChange; readonly row: EventPhaseRow }[] = [];\n      for (const change of changes) {\n        const row = current.find((candidate) => candidate.id === change.phaseId);\n        if (row === undefined) return { kind: \"unknown_phase\" } as const;\n        named.push({ change, row });\n      }\n      if (named.some(({ change, row }) => !readsAsHeld(row, change.before))) return { kind: \"changed\", phases: current } as const;\n      if (plannedFrom === undefined || !bookingStandsAsHeld(plannedFrom, booking)) return { kind: \"booking_moved\", phases: current } as const;\n"
-      }
-    ]
-  },
-  "booking-times-compared-as-written": {
-    "what": "the booking's start and end are compared as the text sent, not as instants",
-    "edits": [
-      {
-        "file": "packages/api/src/routes/events.ts",
-        "from": "    && row.startsAt.getTime() === Date.parse(held.startsAt)\n    && row.endsAt.getTime() === Date.parse(held.endsAt);\n",
-        "to": "    && row.startsAt.toISOString() === held.startsAt\n    && row.endsAt.toISOString() === held.endsAt;\n"
-      }
-    ]
-  },
-  "booking-room-not-compared": {
-    "what": "a booking moved to another room still counts as the one the move was planned from",
-    "edits": [
-      {
-        "file": "packages/api/src/routes/events.ts",
-        "from": "  return row.spaceId === held.spaceId\n",
-        "to": "  return row.spaceId.length > 0\n"
-      }
-    ]
-  },
-  "booking-end-not-compared": {
-    "what": "a booking whose end was brought in still counts as the one the move was planned from",
-    "edits": [
-      {
-        "file": "packages/api/src/routes/events.ts",
-        "from": "    && row.endsAt.getTime() === Date.parse(held.endsAt);\n",
-        "to": "    && row.endsAt.getTime() > 0;\n"
-      }
-    ]
-  },
-  "released-booking-counted-live": {
-    "what": "a released or cancelled booking still counts as a live booking of the event",
-    "edits": [
-      {
-        "file": "packages/api/src/routes/events.ts",
-        "from": ".where(and(eq(bookings.eventId, eventRow.id), eq(bookings.status, \"active\"), isNull(bookings.deletedAt)));",
-        "to": ".where(and(eq(bookings.eventId, eventRow.id), isNull(bookings.deletedAt)));"
-      }
-    ]
-  },
-  "bookings-read-before-the-event-lock": {
-    "what": "the event's bookings are read before the event's lock is held, so a Diary move holding it is not seen",
-    "edits": [
-      {
-        "file": "packages/api/src/routes/events.ts",
-        "from": "      const [held] = await tx.select({ id: events.id }).from(events)\n        .where(and(eq(events.id, eventRow.id), isNull(events.deletedAt))).limit(1).for(\"no key update\");\n      if (held === undefined) return { kind: \"gone\" } as const;\n      const live: LiveBooking[] = await tx\n        .select({ id: bookings.id, spaceId: bookings.spaceId, startsAt: bookings.startsAt, endsAt: bookings.endsAt })\n        .from(bookings)\n        .where(and(eq(bookings.eventId, eventRow.id), eq(bookings.status, \"active\"), isNull(bookings.deletedAt)));\n",
-        "to": "      const live: LiveBooking[] = await tx\n        .select({ id: bookings.id, spaceId: bookings.spaceId, startsAt: bookings.startsAt, endsAt: bookings.endsAt })\n        .from(bookings)\n        .where(and(eq(bookings.eventId, eventRow.id), eq(bookings.status, \"active\"), isNull(bookings.deletedAt)));\n      const [held] = await tx.select({ id: events.id }).from(events)\n        .where(and(eq(events.id, eventRow.id), isNull(events.deletedAt))).limit(1).for(\"no key update\");\n      if (held === undefined) return { kind: \"gone\" } as const;\n"
-      }
-    ]
-  },
-  "bookings-read-under-a-share-lock": {
-    "what": "the event's bookings are read under a share lock, so a Diary move that wrote the booking and waits for the event deadlocks with the marker move",
-    "edits": [
-      {
-        "file": "packages/api/src/routes/events.ts",
-        "from": ".where(and(eq(bookings.eventId, eventRow.id), eq(bookings.status, \"active\"), isNull(bookings.deletedAt)));",
-        "to": ".where(and(eq(bookings.eventId, eventRow.id), eq(bookings.status, \"active\"), isNull(bookings.deletedAt))).for(\"share\");"
-      }
-    ]
-  },
-  "other-booking-rule-taken-out": {
-    "what": "a phase another live booking of the event holds is changed from the markers of the booking named",
-    "edits": [
-      {
-        "file": "packages/api/src/routes/events.ts",
-        "from": "      if (named.some(({ row }) => heldByAnotherBooking(row, plannedFrom, live))) return { kind: \"other_booking\", phases: current } as const;\n",
-        "to": ""
-      }
-    ]
-  },
-  "phase-outside-the-named-booking-always-refused": {
-    "what": "a phase the named booking does not hold is refused even when no other booking holds it, so a Clear-down left behind can never be set again",
-    "edits": [
-      {
-        "file": "packages/api/src/routes/events.ts",
-        "from": "  return live.some((other) => other.id !== plannedFrom.id && bookingHoldsPhase(bookingSpanOf(other), phase));\n",
-        "to": "  return live.length > 0;\n"
-      }
-    ]
-  },
-  "other-booking-rule-ignores-rooms": {
-    "what": "the other-booking rule reads every phase as in no room, so a booking in another room takes a phase of this one",
-    "edits": [
-      {
-        "file": "packages/api/src/routes/events.ts",
-        "from": "  return { spaceId: row.spaceId, startMs, endMs: startMs + row.durationMinutes * 60_000 };\n",
-        "to": "  return { spaceId: null, startMs, endMs: startMs + row.durationMinutes * 60_000 };\n"
-      }
-    ]
-  },
-  "other-booking-judged-by-the-write": {
-    "what": "the other-booking rule judges where the move puts the phase, not where it stands, so a booking's markers can take another booking's phase",
-    "edits": [
-      {
-        "file": "packages/api/src/routes/events.ts",
-        "from": "      if (named.some(({ row }) => heldByAnotherBooking(row, plannedFrom, live)))",
-        "to": "      if (named.some(({ change, row }) => heldByAnotherBooking({ ...row, startsAt: new Date(change.write.startsAt), durationMinutes: change.write.durationMinutes, spaceId: change.write.spaceId }, plannedFrom, live)))"
-      }
-    ]
-  },
-  "feed-names-a-first-room-as-layout": {
-    "what": "the change feed names a phase's first room a change of the layout",
-    "edits": [
-      {
-        "file": "packages/api/src/routes/events.ts",
-        "from": "      const roomChanged = row.spaceId !== null && row.spaceId !== change.write.spaceId;\n",
-        "to": "      const roomChanged = row.spaceId !== change.write.spaceId;\n"
-      }
-    ]
-  },
-  "feed-skips-a-first-room-at-the-same-time": {
-    "what": "the change feed writes nothing when a phase takes its first room at the time it already had",
-    "edits": [
-      {
-        "file": "packages/api/src/routes/events.ts",
-        "from": "      const timeChanged = firstRoom || row.startsAt?.getTime()",
-        "to": "      const timeChanged = row.startsAt?.getTime()"
-      }
-    ]
-  },
-  "move-route-holds-no-room": {
-    "what": "the marker move writes into a room without holding it, so a room being deleted can take a phase still to come",
-    "edits": [
-      {
-        "file": "packages/api/src/routes/events.ts",
-        "from": "        if (!(await lockLiveRoom(tx, eventRow.venueId, room))) return { kind: \"room_deleted\" } as const;\n",
-        "to": "        if (room.length === 0) return { kind: \"room_deleted\" } as const;\n"
-      }
-    ]
-  },
-  "keyed-create-race-not-caught": {
-    "what": "a keyed phase the old phase POST made while the move waited is answered with a server error",
-    "edits": [
-      {
-        "file": "packages/api/src/routes/events.ts",
-        "from": "      if (!violatesPhaseTemplateUnique(error)) throw error;\n",
-        "to": "      if (error !== null) throw error;\n"
-      }
-    ]
-  },
-  "move-without-a-booking-taken": {
-    "what": "a move that names no booking it was planned from is taken",
-    "edits": [
-      {
-        "file": "packages/types/src/event-phase-graph.ts",
-        "from": "  booking: EventPhaseMoveBookingSchema,\n",
-        "to": "  booking: EventPhaseMoveBookingSchema.optional(),\n"
-      }
-    ]
-  },
-  "phase-in-no-room-held-by-no-booking": {
-    "what": "a phase in no room is held by no booking",
-    "edits": [
-      {
-        "file": "packages/types/src/event-phase-graph.ts",
-        "from": "  if (phase.spaceId !== null && phase.spaceId !== booking.spaceId) return false;\n",
-        "to": "  if (phase.spaceId !== booking.spaceId) return false;\n"
-      }
-    ]
-  },
-  "phase-touching-an-edge-held": {
-    "what": "a phase that only touches a booking's start or end counts as held by it",
-    "edits": [
-      {
-        "file": "packages/types/src/event-phase-graph.ts",
-        "from": "  if (phase.endMs > phase.startMs) return phase.startMs < booking.endMs && phase.endMs > booking.startMs;\n",
-        "to": "  if (phase.endMs > phase.startMs) return phase.startMs <= booking.endMs && phase.endMs >= booking.startMs;\n"
-      }
-    ]
-  },
-  "phase-of-no-length-at-an-edge-not-held": {
-    "what": "a phase of no length at a booking's start or end counts as outside it",
-    "edits": [
-      {
-        "file": "packages/types/src/event-phase-graph.ts",
-        "from": "  return phase.startMs >= booking.startMs && phase.startMs <= booking.endMs;\n",
-        "to": "  return phase.startMs > booking.startMs && phase.startMs < booking.endMs;\n"
-      }
-    ]
-  },
-  "template-branch-and-race-catch-out": {
-    "what": "a second phase of a kind the event has is not refused before the write, nor caught after it, and is answered with a server error",
-    "edits": [
-      {
-        "file": "packages/api/src/routes/events.ts",
-        "from": "  if (key !== null) return rows.some((row) => row.templateKey === key);\n",
-        "to": ""
+        "file": "packages/web/src/lib/anonymous-planner-draft.ts",
+        "from": "  if (holder?.page === writerPageId) return layoutKey;",
+        "to": "  if (holder !== undefined) return layoutKey;"
       },
       {
-        "file": "packages/api/src/routes/events.ts",
-        "from": "      if (!violatesPhaseTemplateUnique(error)) throw error;\n",
-        "to": "      if (error !== null) throw error;\n"
-      }
-    ]
-  },
-  "marker-move-names-the-calendar-span-not-the-bar": {
-    "what": "a marker move names the booking at the calendar's span, not where the bar stands",
-    "edits": [
-      {
-        "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
-        "from": "{ id: plannedOn, startsAt: iso(self.startMs), endsAt: iso(self.endMs), spaceId: day.spaceId }",
-        "to": "{ id: plannedOn, startsAt: iso(day.self.startMs), endsAt: iso(day.self.endMs), spaceId: day.spaceId }"
-      }
-    ]
-  },
-  "booking-moved-refusal-reads-no-calendar": {
-    "what": "a refusal because the booking moved reads nothing again",
-    "edits": [
-      {
-        "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
-        "from": "              afterFailedMove({ bookingId: plannedOn, tell: { kind: \"booking-moved\" } });\n",
-        "to": ""
-      }
-    ]
-  },
-  "other-booking-refusal-read-again-not-shown": {
-    "what": "a refusal because another booking of the event holds a phase is taken as refused: its phases are not shown, and the event is read again",
-    "edits": [
-      {
-        "file": "packages/web/src/components/editor/cockpit/when-ribbon-phases.ts",
-        "from": "        case \"EVENT_PHASE_OTHER_BOOKING\": return { kind: \"other-booking\", phases };",
-        "to": "        case \"EVENT_PHASE_OTHER_BOOKING\": return { kind: \"refused\" };"
-      }
-    ]
-  },
-  "booking-moved-refusal-taken-as-phases-changed": {
-    "what": "a refusal because the booking moved is read as phases changed by a colleague",
-    "edits": [
-      {
-        "file": "packages/web/src/components/editor/cockpit/when-ribbon-phases.ts",
-        "from": "        case \"EVENT_BOOKING_MOVED\": return { kind: \"booking-moved\", phases };",
-        "to": "        case \"EVENT_BOOKING_MOVED\": return { kind: \"changed\", phases };"
-      }
-    ]
-  },
-  "left-behind-keyed-phase-kept": {
-    "what": "a keyed phase left behind by its booking is kept, so its own marker cannot set it again",
-    "edits": [
-      {
-        "file": "packages/web/src/components/editor/cockpit/when-ribbon-model.ts",
-        "from": "  if (keyed && !others.some((other) => bookingHoldsPhase(other, placed))) return { phase, state: \"left\", span: null };\n",
-        "to": ""
-      }
-    ]
-  },
-  "other-bookings-of-the-event-not-consulted": {
-    "what": "the save is planned without the event's other live bookings",
-    "edits": [
-      {
-        "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
-        "from": "const writes = ribbonPhaseWrites(next, phaseInputs, { spaceId: day.spaceId, startMs: self.startMs, endMs: self.endMs }, day.otherBookings);",
-        "to": "const writes = ribbonPhaseWrites(next, phaseInputs, { spaceId: day.spaceId, startMs: self.startMs, endMs: self.endMs });"
-      }
-    ]
-  },
-  "other-bookings-all-taken-as-in-this-room": {
-    "what": "the event's other bookings are taken as standing in this booking's room",
-    "edits": [
-      {
-        "file": "packages/web/src/components/editor/cockpit/when-ribbon-model.ts",
-        "from": "    .map((entry) => ({ spaceId: entry.spaceId, startMs: Date.parse(entry.startsAt), endMs: Date.parse(entry.endsAt) }));",
-        "to": "    .map((entry) => ({ spaceId: selfEntry.spaceId, startMs: Date.parse(entry.startsAt), endMs: Date.parse(entry.endsAt) }));"
-      }
-    ]
-  },
-  "phase-another-booking-holds-written": {
-    "what": "a keyed phase another live booking of the event holds is written from this booking",
-    "edits": [
-      {
-        "file": "packages/web/src/components/editor/cockpit/when-ribbon-model.ts",
-        "from": "  if (keyed && !others.some((other) => bookingHoldsPhase(other, placed))) return",
-        "to": "  if (keyed) return"
-      }
-    ]
-  },
-  "key-less-setup-left-behind-written": {
-    "what": "a key-less Setup outside the booking is written over by a marker",
-    "edits": [
-      {
-        "file": "packages/web/src/components/editor/cockpit/when-ribbon-model.ts",
-        "from": "  if (keyed && !others.some(",
-        "to": "  if (!others.some("
-      }
-    ]
-  },
-  "phase-in-another-room-written": {
-    "what": "a keyed phase in another room where the event has a live booking is written from this one",
-    "edits": [
-      {
-        "file": "packages/web/src/components/editor/cockpit/when-ribbon-model.ts",
-        "from": "  if (elsewhere(phase, booking) && (!keyed || others.some((other) => other.spaceId === phase.spaceId))) {",
-        "to": "  if (elsewhere(phase, booking) && !keyed) {"
-      }
-    ]
-  },
-  "timed-reread-drops-the-save-question": {
-    "what": "the timed read of phases not known drops a save's open question",
-    "edits": [
-      {
-        "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
-        "from": "      if (beginWork(\"reading\")) void readAgain().finally(endWork);\n    }, PHASE_REREAD_DELAY_MS);",
-        "to": "      if (beginWork(\"reading\")) {\n        bookingMoved();\n        void readAgain().finally(endWork);\n      }\n    }, PHASE_REREAD_DELAY_MS);"
-      }
-    ]
-  },
-  "failed-read-not-read-again-while-a-save-is-asked": {
-    "what": "a read that fails while a save's question is open is not read again on its own",
-    "edits": [
-      {
-        "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
-        "from": "    if (phasesKnownRef.current) return;\n    if (!eventGoneRef.current) {",
-        "to": "    if (phasesKnownRef.current || checkRef.current !== null) return;\n    if (!eventGoneRef.current) {"
-      }
-    ]
-  },
-  "neither-asked-nor-before-told-as-not-saved": {
-    "what": "a read that is neither as asked nor as before tells the save as not saved",
-    "edits": [
-      {
-        "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
-        "from": "    else if (ribbonMoveUnwritten(check.move, read, check.before)) setNotice(",
-        "to": "    else setNotice("
-      }
-    ]
-  },
-  "gone-event-keeps-the-save-question-open": {
-    "what": "an event that is gone keeps being read, and a save's question is never closed",
-    "edits": [
-      {
-        "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
-        "from": "    if (!eventGoneRef.current) {\n      setPhasesBehind((count) => count + 1);\n      return;\n    }",
-        "to": "    {\n      setPhasesBehind((count) => count + 1);\n      return;\n    }"
-      }
-    ]
-  },
-  "booking-change-keeps-the-save-question": {
-    "what": "a change of the booking does not drop a save's open question",
-    "edits": [
-      {
-        "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
-        "from": "  const bookingMoved = useCallback(() => {\n    bookingChangesRef.current += 1;\n    phasesKnownRef.current = false;",
-        "to": "  const bookingMoved = useCallback(() => {\n    phasesKnownRef.current = false;"
-      }
-    ]
-  },
-  "calendar-read-takes-the-first-booking": {
-    "what": "each calendar read takes the event's first booking, not the one on the bar",
-    "edits": [
-      {
-        "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
-        "from": "buildRibbonDay(data, eventId, keep);",
-        "to": "buildRibbonDay(data, eventId, null);"
-      }
-    ]
-  },
-  "verdict-ignores-which-booking-moved": {
-    "what": "a move with no answer is told from whichever booking the read shows",
-    "edits": [
-      {
-        "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
-        "from": "    if (day === null || day.self.id !== moveCheck.bookingId) return;",
-        "to": "    if (day === null) return;"
-      }
-    ]
-  },
-  "undo-goes-back-to-the-calendar-span": {
-    "what": "where Undo goes back to is taken from the calendar, not from where the bar stood",
-    "edits": [
-      {
-        "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
-        "from": "      const previous = { startMs: self.startMs, endMs: self.endMs };\n      const undo: UndoState",
-        "to": "      const previous = { startMs: day.self.startMs, endMs: day.self.endMs };\n      const undo: UndoState"
-      }
-    ]
-  },
-  "failed-move-puts-the-bar-on-the-calendar-span": {
-    "what": "a failed move puts the bar where the calendar has it, not where it stood",
-    "edits": [
-      {
-        "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
-        "from": "          setOverride(readSince ? null : previous);\n          if (outcome.kind === \"refused\") {\n            setNotice(refusedNotice(outcome.code, readSince ? null : noticeAbout(bookingId,",
-        "to": "          setOverride(null);\n          if (outcome.kind === \"refused\") {\n            setNotice(refusedNotice(outcome.code, readSince ? null : noticeAbout(bookingId,"
-      }
-    ]
-  },
-  "undo-offer-outlives-a-move-of-its-booking": {
-    "what": "a sentence about the booking, and the Undo beside it, stays after the booking has moved elsewhere",
-    "edits": [
-      {
-        "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
-        "from": "      about.place.spaceId === day.spaceId && about.place.startMs === self.startMs && about.place.endMs === self.endMs\n      && (!about.whileProvisional || self.kind === \"hold\")));",
-        "to": "      (!about.whileProvisional || self.kind === \"hold\")));"
-      }
-    ]
-  },
-  "bar-lets-arrows-pass-while-held-up": {
-    "what": "the bar claims its keys only after the lock and the question checks",
-    "edits": [
-      {
-        "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
-        "from": "      if (RIBBON_KEYS.has(event.key)) event.preventDefault();\n      if (!writable || day === null || pending !== null || workRef.current !== null || heldRef.current) return;",
-        "to": "      if (!writable || day === null || pending !== null || workRef.current !== null || heldRef.current) return;\n      if (RIBBON_KEYS.has(event.key)) event.preventDefault();"
-      }
-    ]
-  },
-  "time-field-disabled-while-a-write-is-out": {
-    "what": "the time field is disabled while a write is out",
-    "edits": [
-      {
-        "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
-        "from": "              onChange={(event) => {\n                queuedTypedRef.current = null;",
-        "to": "              disabled={work !== null}\n              onChange={(event) => {\n                queuedTypedRef.current = null;"
-      }
-    ]
-  },
-  "calendar-landing-after-own-move-reads-again": {
-    "what": "the calendar landing where the ribbon's own move put the booking starts a second read of the phases",
-    "edits": [
-      {
-        "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
-        "from": "            lastBookingKeyRef.current = bookingKeyOf(bookingId, asked, roomAsRead(dayRef.current, bookingId, spaceId));\n",
-        "to": ""
-      }
-    ]
-  },
-  "owed-read-kept-after-a-read-that-covers-it": {
-    "what": "a read owed for a booking change is still made after a read that covers it",
-    "edits": [
-      {
-        "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
-        "from": "  const readAgain = useCallback(async (): Promise<void> => {\n    rereadWantedRef.current = false;\n",
-        "to": "  const readAgain = useCallback(async (): Promise<void> => {\n"
-      }
-    ]
-  },
-  "phases-reread-while-the-bar-is-held": {
-    "what": "the timed read of phases not known takes the lock while the bar is held or settling",
-    "edits": [
-      {
-        "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
-        "from": "    if (phasesBehind === 0 || work !== null || readingLate || drag !== null || settling\n      || keyboardDrag !== null || pending !== null || confirming !== null) return;",
-        "to": "    if (phasesBehind === 0 || work !== null || readingLate) return;"
-      }
-    ]
-  },
-  "marker-release-meeting-the-lock-is-silent": {
-    "what": "a marker let go while another write holds the lock says nothing",
-    "edits": [
-      {
-        "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
-        "from": "      if (move === null || !phasesKnownRef.current || !beginWork(\"saving\")) {\n        notSaved();",
-        "to": "      if (move === null || !phasesKnownRef.current || !beginWork(\"saving\")) {\n        if (workRef.current === null) notSaved();"
-      }
-    ]
-  },
-  "bar-drop-meeting-the-lock-is-silent": {
-    "what": "a bar drop that meets another write goes back without a word",
-    "edits": [
-      {
-        "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
-        "from": "        animateOffsetTo(0, INGOT_SETTLE);\n        setNotice({ kind: \"error\", text: RIBBON_COPY.moveFailed, about: noticeAbout(self.id, day.spaceId, self) });\n        return;",
-        "to": "        animateOffsetTo(0, INGOT_SETTLE);\n        return;"
-      }
-    ]
-  },
-  "ended-hold-keeps-its-spoken-line": {
-    "what": "a hold ended by a change of the booking leaves its last spoken line",
-    "edits": [
-      {
-        "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
-        "from": "    if (barHeld) setAnnouncement(self === null ? \"\" : rangeLabel(self.startMs, self.endMs, timeZone));\n    else if (markerHeld) setAnnouncement(\"\");\n",
-        "to": ""
-      }
-    ]
-  },
-  "two-phases-to-make-sends-one": {
-    "what": "a plan that makes two phases is sent with one of them",
-    "edits": [
-      {
-        "file": "packages/web/src/components/editor/cockpit/when-ribbon-phases.ts",
-        "from": "  if (creates.length > 1) return null;\n",
-        "to": ""
-      }
-    ]
-  },
-  "settling-bar-not-stopped-by-a-booking-change": {
-    "what": "a bar still settling is not stopped when its booking changes, and lands on the old one",
-    "edits": [
-      {
-        "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
-        "from": "    if (pendingRef.current !== null || landingRef.current !== null) {",
-        "to": "    if (pendingRef.current !== null) {"
-      }
-    ]
-  },
-  "landed-warning-without-saying-it-moved": {
-    "what": "a move that lands with a warning says only the warning",
-    "edits": [
-      {
-        "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
-        "from": "        text: `${RIBBON_COPY.moved(range)}${echo}${warning === null ? \"\" : ` ${warning}`}`,",
-        "to": "        text: warning === null ? `${RIBBON_COPY.moved(range)}${echo}` : `${warning}${echo}`,"
-      }
-    ]
-  },
-  "confirm-does-not-wait-for-an-untold-move": {
-    "what": "confirming a time does not wait for a booking move that is untold",
-    "edits": [
-      {
-        "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
-        "from": "  const confirmWaits = work !== null || (moveCheck !== null && moveCheck.tell.kind !== \"answered\") || held;",
-        "to": "  const confirmWaits = work !== null || held;"
-      }
-    ]
-  },
-  "confirmed-sentence-names-the-calendar-span": {
-    "what": "the confirmed sentence names the calendar's span, not the time asked about",
-    "edits": [
-      {
-        "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
-        "from": "      if (span !== null) setNotice({ kind: \"hint\", text: RIBBON_COPY.confirmed(rangeLabel(span.startMs, span.endMs, timeZone)), about: noticeAbout(asked.bookingId, span.spaceId, span) });",
-        "to": "      if (span !== null) setNotice({ kind: \"hint\", text: RIBBON_COPY.confirmed(dayRef.current === null ? \"\" : rangeLabel(dayRef.current.self.startMs, dayRef.current.self.endMs, timeZone)), about: noticeAbout(asked.bookingId, span.spaceId, span) });"
-      }
-    ]
-  },
-  "read-ahead-takes-no-number-of-its-own": {
-    "what": "a read ahead sets out without a number of its own",
-    "edits": [
-      {
-        "file": "packages/web/src/pages/diary/hooks/useCalendar.ts",
-        "from": "      if (known !== undefined && known.readAtMs >= Date.now() - CALENDAR_REUSE_MS / 2) continue;\n      readCountRef.current += 1;\n",
-        "to": "      if (known !== undefined && known.readAtMs >= Date.now() - CALENDAR_REUSE_MS / 2) continue;\n"
-      }
-    ]
-  },
-  "doors-writes-a-setup-though-the-arrival-is-kept": {
-    "what": "a Doors move whose arrival cannot be written from this booking still makes or times a Setup on its own",
-    "edits": [
-      {
-        "file": "packages/web/src/components/editor/cockpit/when-ribbon-model.ts",
-        "from": "  if (moved.doorsMs !== shown.doorsMs && ownedPhase(phases, \"arrival\", booking, others).state === \"kept\") return [];\n",
-        "to": ""
-      }
-    ]
-  },
-  "keyed-phase-in-a-released-room-stays-kept": {
-    "what": "a keyed phase in a room where the event has no live booking left stays kept",
-    "edits": [
-      {
-        "file": "packages/web/src/components/editor/cockpit/when-ribbon-model.ts",
-        "from": "  if (elsewhere(phase, booking) && (!keyed || others.some((other) => other.spaceId === phase.spaceId))) {",
-        "to": "  if (elsewhere(phase, booking)) {"
-      }
-    ]
-  },
-  "changes-keep-their-own-room": {
-    "what": "a phase changed keeps the room it had instead of taking the booking's",
-    "edits": [
-      {
-        "file": "packages/web/src/components/editor/cockpit/when-ribbon-phases.ts",
-        "from": "        durationMinutes: write.op === \"delete\" ? 0 : write.durationMinutes,\n        spaceId: booking.spaceId,",
-        "to": "        durationMinutes: write.op === \"delete\" ? 0 : write.durationMinutes,\n        spaceId: stored.spaceId ?? booking.spaceId,"
-      }
-    ]
-  },
-  "bar-lets-home-and-page-keys-pass": {
-    "what": "the bar keeps only Left and Right",
-    "edits": [
-      {
-        "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
-        "from": "      if (RIBBON_KEYS.has(event.key)) event.preventDefault();\n      if (!writable",
-        "to": "      if (arrow) event.preventDefault();\n      if (!writable"
-      }
-    ]
-  },
-  "marker-lets-home-and-page-keys-pass": {
-    "what": "a marker lets Up, Down, Home, End and the page keys reach the planner",
-    "edits": [
-      {
-        "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
-        "from": "        // A marker keeps the bar's keys too, whenever it has the focus.\n        if (RIBBON_KEYS.has(event.key)) event.preventDefault();\n",
-        "to": ""
-      }
-    ]
-  },
-  "focus-not-handed-to-the-bar": {
-    "what": "a control that goes away with the focus leaves it on the page",
-    "edits": [
-      {
-        "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
-        "from": "    if (lastInputWasKeys() && (active === null || active === document.body || active === control)) ingotRef.current?.focus({ preventScroll: true });",
-        "to": ""
-      }
-    ]
-  },
-  "focus-taken-after-a-mouse-press": {
-    "what": "the bar takes the focus after a press of the mouse too",
-    "edits": [
-      {
-        "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
-        "from": "    if (lastInputWasKeys() && (active",
-        "to": "    if ((active"
-      }
-    ]
-  },
-  "typed-enter-dropped-while-work-is-out": {
-    "what": "an Enter in the time field while a write is out is dropped",
-    "edits": [
-      {
-        "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
-        "from": "        queuedTypedRef.current = { text: typed, booking: typedBooking };\n",
-        "to": ""
-      }
-    ]
-  },
-  "typing-on-keeps-the-entered-time": {
-    "what": "typing on after a kept Enter does not set it aside",
-    "edits": [
-      {
-        "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
-        "from": "                queuedTypedRef.current = null;\n                setTyped(event.target.value);",
-        "to": "                setTyped(event.target.value);"
-      }
-    ]
-  },
-  "typed-enter-ignored-under-a-question": {
-    "what": "an Enter in the time field while a move's question is open does nothing",
-    "edits": [
-      {
-        "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
-        "from": "      enterTypedNow(typed);\n    },",
-        "to": "      if (pendingRef.current !== null) return;\n      enterTypedNow(typed);\n    },"
-      }
-    ]
-  },
-  "confirm-question-survives-a-booking-change": {
-    "what": "the confirm question stays open when its booking changes",
-    "edits": [
-      {
-        "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
-        "from": "    if (confirmingRef.current !== null) {\n      confirmingRef.current = null;\n      setConfirming(null);\n    }\n",
-        "to": ""
-      }
-    ]
-  },
-  "confirmation-failure-said-at-once": {
-    "what": "a refused or unanswered confirmation says it failed without reading the calendar",
-    "edits": [
-      {
-        "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
-        "from": "        afterFailedMove({ bookingId: asked.bookingId, tell: { kind: \"confirm\", answered: false } });",
-        "to": "        setNotice({ kind: \"error\", text: RIBBON_COPY.confirmFailed });"
-      }
-    ]
-  },
-  "confirmation-outside-the-lock": {
-    "what": "a confirmation goes without the one lock",
-    "edits": [
-      {
-        "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
-        "from": "    if (!beginWork(\"confirming\")) return;\n",
-        "to": ""
-      }
-    ]
-  },
-  "booking-moved-refusal-reads-once": {
-    "what": "after a refusal because the booking moved the calendar is read once, not until a read lands",
-    "edits": [
-      {
-        "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
-        "from": "              afterFailedMove({ bookingId: plannedOn, tell: { kind: \"booking-moved\" } });",
-        "to": "              refetch();"
-      }
-    ]
-  },
-  "hand-leaves-the-keyboard-hold": {
-    "what": "taking the bar by hand leaves an hour held from the keyboard",
-    "edits": [
-      {
-        "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
-        "from": "        if (keyboardDragRef.current !== null) {\n          keyboardDragRef.current = null;\n          setKeyboardDrag(null);\n          setAnnouncement(\"\");\n        }\n",
-        "to": ""
-      }
-    ]
-  },
-  "lost-pointer-keeps-its-drag": {
-    "what": "a pointer lost without a release keeps the bar's drag",
-    "edits": [
-      {
-        "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
-        "from": "          onPointerCancel={onPointerCancel}\n          onLostPointerCapture={onPointerCancel}\n",
-        "to": "          onPointerCancel={onPointerCancel}\n"
-      }
-    ]
-  },
-  "timed-read-under-a-keyboard-hold": {
-    "what": "the timed read of phases takes the lock under a keyboard hold, a question or a confirmation",
-    "edits": [
-      {
-        "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
-        "from": "\n      || keyboardDrag !== null || pending !== null || confirming !== null) return;",
-        "to": ") return;"
-      }
-    ]
-  },
-  "answered-move-owes-no-read": {
-    "what": "the read after the ribbon's own answered move is not read again when it fails",
-    "edits": [
-      {
-        "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
-        "from": "    setMoveCheck({ bookingId, tell: { kind: \"answered\" }, openedAfterRead: afterRead });\n",
-        "to": ""
-      }
-    ]
-  },
-  "phases-judged-only-on-a-changed-key": {
-    "what": "the phases are read again only when the calendar's own picture changes",
-    "edits": [
-      {
-        "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
-        "from": "  }, [bookingKey, bookingMoved, calendarReadNumber, day, readAfterBookingChange]);",
-        "to": "  }, [bookingKey, bookingMoved, readAfterBookingChange]);"
-      }
-    ]
-  },
-  "narrow-read-gives-the-bar-away": {
-    "what": "a narrow read without the bar's booking moves the bar to the event's other booking",
-    "edits": [
-      {
-        "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
-        "from": "    if (narrow && shown !== null && built?.self.id !== keep) return { day: shown, holdingBar: true, widen: true };\n",
-        "to": ""
-      }
-    ]
-  },
-  "moved-booking-refusal-holds-nothing": {
-    "what": "while the calendar is read after a refusal because the booking moved, the bar takes moves",
-    "edits": [
-      {
-        "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
-        "from": "  const held = calendarHeld\n    || (moveCheck !== null && (moveCheck.tell.kind === \"booking-moved\" || moveCheck.bookingMoved === true));",
-        "to": "  const held = calendarHeld;"
-      }
-    ]
-  },
-  "answered-confirmation-offers-confirm-again": {
-    "what": "after an answered confirmation the booking is provisional again until a read",
-    "edits": [
-      {
-        "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
-        "from": "      setConfirmedAt({ bookingId: asked.bookingId, afterRead });\n",
-        "to": ""
-      }
-    ]
-  },
-  "bar-held-only-on-the-way-out": {
-    "what": "a bar on screen is held only while the search widens: when the search narrows again the bar goes until the week's read lands",
-    "edits": [
-      {
-        "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
-        "from": "    if (shown !== null && !ownRead) return { day: shown, holdingBar: true, widen: false };",
-        "to": "    if (shown !== null && !ownRead && windowDays === 90) return { day: shown, holdingBar: true, widen: false };"
-      }
-    ]
-  },
-  "held-bar-not-read-again": {
-    "what": "a bar held for its search's own read is not read again when that read fails",
-    "edits": [
-      {
-        "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
-        "from": "    if ((moveCheck === null && !calendarHeld) || calendarReading) return;",
-        "to": "    if (moveCheck === null || calendarReading) return;"
-      }
-    ]
-  },
-  "confirm-does-not-wait-for-a-held-bar": {
-    "what": "Confirm this time can be pressed while the bar is held for a read of the calendar",
-    "edits": [
-      {
-        "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
-        "from": "  const confirmWaits = work !== null || (moveCheck !== null && moveCheck.tell.kind !== \"answered\") || held;",
-        "to": "  const confirmWaits = work !== null || (moveCheck !== null && moveCheck.tell.kind !== \"answered\");"
-      }
-    ]
-  },
-  "held-bar-takes-a-move": {
-    "what": "Move it, or a drop, goes out while the bar is held for a read of the calendar",
-    "edits": [
-      {
-        "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
-        "from": "              disabled={work !== null || held}\n              onClick={() => { commitSpan(pending.startsAt",
-        "to": "              disabled={work !== null}\n              onClick={() => { commitSpan(pending.startsAt"
+        "file": "packages/web/src/stores/editor-store.ts",
+        "from": "    let theirs: configApi.Configuration | null;\n    try {\n      theirs = await readLayoutToOpen(configId, isAuthenticated, null);",
+        "to": "    discardPageCopies(configId, draftOwner(), plannerPageId(), copiesCarried());\n    set({ saveError: null, saveErrorCode: null, saveConflict: null });\n    let theirs: configApi.Configuration | null;\n    try {\n      theirs = await readLayoutToOpen(configId, isAuthenticated, null);"
       },
       {
-        "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
-        "from": "      if (variant.kind === \"office\" && heldRef.current) {\n        setPending(null);\n        animateOffsetTo(0, INGOT_SETTLE);\n        setNotice({ kind: \"error\", text: RIBBON_COPY.moveNotRecorded });\n        return;\n      }\n",
+        "file": "packages/web/src/stores/editor-store.ts",
+        "from": "      if (lostOnLeaving !== null && leaving !== null && !goesWithoutWork) {",
+        "to": "      if (lostOnLeaving !== null && leaving === \"\" && !goesWithoutWork) {"
+      }
+    ]
+  },
+  "every-page-writes-the-layout-key": {
+    "what": "today's rule put back: every page writes its copy under the layout's one key, over another page's work",
+    "edits": [
+      {
+        "file": "packages/web/src/lib/anonymous-planner-draft.ts",
+        "from": "  if (holder?.page === writerPageId) return layoutKey;",
+        "to": "  if (holder !== undefined) return layoutKey;"
+      }
+    ]
+  },
+  "only-the-oldest-copy-comes-back": {
+    "what": "an opening brings back the oldest of several pages' copies alone, and lets the others go with it",
+    "edits": [
+      {
+        "file": "packages/web/src/stores/editor-store.ts",
+        "from": "  if (copies.length < 2) return { ...one(copies[0]?.draft ?? null), used: copies, spent: [], steps: null };",
+        "to": "  if (copies.length < 99) return { ...one(copies[0]?.draft ?? null), used: copies, spent: [], steps: null };"
+      }
+    ]
+  },
+  "carried-copies-go-before-this-page-keeps-its-own": {
+    "what": "the copies a page brought back are removed before its own copy is written, so a refused write loses them",
+    "edits": [
+      {
+        "file": "packages/web/src/lib/anonymous-planner-draft.ts",
+        "from": "  const target = writer === undefined ? key : keyToKeep(storage, key, writer, carried);",
+        "to": "  const target = writer === undefined ? key : keyToKeep(storage, key, writer, carried);\n  removeCarried(carried.filter((copy) => copy.key !== target), null);"
+      }
+    ]
+  },
+  "their-version-let-go-before-it-is-read": {
+    "what": "today's rule put back: the question and the device's copy go before the other version is read",
+    "edits": [
+      {
+        "file": "packages/web/src/stores/editor-store.ts",
+        "from": "    let theirs: configApi.Configuration | null;\n    try {\n      theirs = await readLayoutToOpen(configId, isAuthenticated, null);",
+        "to": "    discardPageCopies(configId, draftOwner(), plannerPageId(), copiesCarried());\n    set({ saveError: null, saveErrorCode: null, saveConflict: null });\n    let theirs: configApi.Configuration | null;\n    try {\n      theirs = await readLayoutToOpen(configId, isAuthenticated, null);"
+      }
+    ]
+  },
+  "a-failed-answer-is-not-said": {
+    "what": "the slate says nothing of a failure an answer to the question met, as before",
+    "edits": [
+      {
+        "file": "packages/web/src/lib/editor-save-status.ts",
+        "from": "    const answerFailed = refusal === null && input.answerFailed === true ? input.saveError : null;",
+        "to": "    const answerFailed = refusal === null && input.answerFailed === false ? input.saveError : null;"
+      }
+    ]
+  },
+  "a-load-goes-on-over-work-it-cannot-keep": {
+    "what": "today's rule put back: a load of another layout goes on over work this device can neither save nor keep",
+    "edits": [
+      {
+        "file": "packages/web/src/stores/editor-store.ts",
+        "from": "      if (lostOnLeaving !== null && leaving !== null && !goesWithoutWork) {",
+        "to": "      if (lostOnLeaving !== null && leaving === \"\" && !goesWithoutWork) {"
+      }
+    ]
+  },
+  "the-held-address-is-not-put-back": {
+    "what": "the page leaves the other layout's address standing while its load is held",
+    "edits": [
+      {
+        "file": "packages/web/src/pages/EditorPage.tsx",
+        "from": "    if (heldHere === null) return;",
+        "to": "    if (heldHere !== \"\") return;"
+      }
+    ]
+  },
+  "the-choice-forgets-where-the-person-was-going": {
+    "what": "the held choice opens the layout asked for in place, and leaves the address where it was",
+    "edits": [
+      {
+        "file": "packages/web/src/hooks/use-held-leaving.ts",
+        "from": "    if (leaving.going !== null) {",
+        "to": "    if (leaving.going !== null && leaving.going.hash === \"never\") {"
+      }
+    ]
+  },
+  "the-slates-own-switch-does-not-approve": {
+    "what": "going without the work from the slate's switch to another of the event's layouts leaves the load that follows to be held again",
+    "edits": [
+      {
+        "file": "packages/web/src/components/planner-chrome/Slate.tsx",
+        "from": "      if (going.opensByLoad && facts.configId !== null) approveLeavingWithoutWork(facts.configId);",
+        "to": "      if (going.opensByLoad && facts.configId === \"\") approveLeavingWithoutWork(facts.configId);"
+      }
+    ]
+  },
+  "a-change-while-their-version-reads-is-let-go": {
+    "what": "today's rule put back: the version the person chose opens over a change they made while it was being read",
+    "edits": [
+      {
+        "file": "packages/web/src/stores/editor-store.ts",
+        "from": "      if (chosen !== null && (get().objects !== chosen.pressed || gestureOwnsCurrentDocument() || olderThanAsked(config.revision, get()))) return;",
+        "to": "      if (chosen !== null && olderThanAsked(config.revision, get())) return;"
+      }
+    ]
+  },
+  "an-older-version-opens-with-no-question-left": {
+    "what": "today's rule put back: with no question left when the other version arrives, one older than the page's own opens",
+    "edits": [
+      {
+        "file": "packages/web/src/stores/editor-store.ts",
+        "from": "  const floor = state.saveConflict?.currentRevision ?? state.configRevision;",
+        "to": "  const floor = state.saveConflict?.currentRevision ?? null;"
+      }
+    ]
+  },
+  "copies-together-forgotten-for-what-they-come-to": {
+    "what": "today's rule put back: several pages' copies that together change nothing from the oldest one's start are all forgotten",
+    "edits": [
+      {
+        "file": "packages/web/src/stores/editor-store.ts",
+        "from": "        && (kept.used.length > 1 || changedBetween(draftBase, localDraft.objects).size > 0)",
+        "to": "        && changedBetween(draftBase, localDraft.objects).size > 0"
+      }
+    ]
+  },
+  "the-receipt-counts-what-the-copies-come-to": {
+    "what": "the restore receipt counts only what several pages' copies come to together, not what each changed",
+    "edits": [
+      {
+        "file": "packages/web/src/stores/editor-store.ts",
+        "from": "          changes: restoredChangeCount(restoreBase, restoredDraft.objects, kept.steps, readObjects),",
+        "to": "          changes: changedBetween(restoreBase, restoredDraft.objects).size,"
+      }
+    ]
+  },
+  "copies-put-together-before-their-notes-are-read": {
+    "what": "today's rule put back: copies are put together first, and only then given the notes a copy never read",
+    "edits": [
+      {
+        "file": "packages/web/src/stores/editor-store.ts",
+        "from": "  const shown = keptWorkTogether(live.map((copy) => shownHere(copy.draft)), revision, read);",
+        "to": "  const shown = together === null ? null : { ...together, draft: shownHere(together.draft) };"
+      }
+    ]
+  },
+  "the-choice-is-looked-for-after-the-read": {
+    "what": "today's rule put back: a load looks for the choice to go without the work only once the layout asked for is read",
+    "edits": [
+      {
+        "file": "packages/web/src/stores/editor-store.ts",
+        "from": "    const goesWithoutWork = leaving !== null && leaving !== configId && takeLeavingApproval(leaving);",
+        "to": "    const goesWithoutWork = false;"
+      },
+      {
+        "file": "packages/web/src/stores/editor-store.ts",
+        "from": "      if (lostOnLeaving !== null && leaving !== null && !goesWithoutWork) {",
+        "to": "      if (lostOnLeaving !== null && leaving !== null && !goesWithoutWork && !takeLeavingApproval(leaving)) {"
+      }
+    ]
+  },
+  "a-choice-outlives-the-layout-it-was-for": {
+    "what": "today's rule put back: the editor's reset leaves a choice to go without the work standing for a later load",
+    "edits": [
+      {
+        "file": "packages/web/src/stores/editor-store.ts",
+        "from": "    forgetLeavingApproval();\n",
         "to": ""
       }
     ]
   },
-  "kept-bar-outlives-its-event": {
-    "what": "the bar kept for its booking is kept across a change of event",
+  "the-slates-room-switch-leaves-its-choice-standing": {
+    "what": "today's rule put back: going without the work by the slate's room switch leaves the choice standing",
     "edits": [
       {
-        "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
-        "from": "    const kept = shownRef.current !== null && shownRef.current.eventId === eventId ? shownRef.current : null;",
-        "to": "    const kept = shownRef.current;"
+        "file": "packages/web/src/components/planner-chrome/Slate.tsx",
+        "from": "    }, false);\n",
+        "to": "    }, true);\n"
       }
     ]
   },
-  "search-width-outlives-its-event": {
-    "what": "the search's width is carried to the next event opened",
+  "the-question-loses-its-heading": {
+    "what": "the failure an answer met is said in the place of the question's own heading, as before",
     "edits": [
       {
-        "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
-        "from": "  const windowDays = width.eventId === eventId ? width.days : 7;",
-        "to": "  const windowDays = width.days;"
+        "file": "packages/web/src/lib/editor-save-status.ts",
+        "from": "answerFailed !== null ? { ...choice, body: `${answerFailed} ${choice.body}` } : choice,",
+        "to": "answerFailed !== null ? { ...choice, heading: answerFailed } : choice,"
       }
     ]
   },
-  "answered-confirmation-owes-no-read": {
-    "what": "an answered confirmation reads the calendar once, and not again when that read fails",
+  "a-server-message-taken-for-the-answer": {
+    "what": "any failure beside the question, a server's own message included, is said as what the answer met, as before",
     "edits": [
       {
-        "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
-        "from": "      setMoveCheck({ bookingId: asked.bookingId, tell: span === null ? { kind: \"confirm\", answered: true } : { kind: \"answered\" }, openedAfterRead: afterRead });\n",
-        "to": ""
+        "file": "packages/web/src/components/planner-chrome/Slate.tsx",
+        "from": "    answerFailed: conflict !== null && facts.saveError === KEEP_MINE_UNREAD_ERROR,",
+        "to": "    answerFailed: conflict !== null && facts.saveError !== null && facts.saveErrorCode !== \"REVISION_CONFLICT\","
       }
     ]
   },
-  "read-during-own-move-moves-the-bar": {
-    "what": "a calendar read that lands while the ribbon's own move is out moves the bar back",
+  "reload-shows-no-working-state": {
+    "what": "today's rule put back: Reload in today's chrome shows nothing while the newer version is read",
     "edits": [
       {
-        "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
-        "from": "    if (day !== null && day.self.id === movingRef.current) return;\n",
-        "to": ""
-      }
-    ]
-  },
-  "kept-enter-keyed-without-its-day": {
-    "what": "a kept Enter in the time field is sent though the booking has moved to another day",
-    "edits": [
-      {
-        "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
-        "from": "  const typedBooking = self === null || day === null ? null : `${self.id}|${day.spaceId}|${String(day.range.fromMs)}`;",
-        "to": "  const typedBooking = self === null || day === null ? null : `${self.id}|${day.spaceId}`;"
-      }
-    ]
-  },
-  "moved-refusal-replaces-a-move-question": {
-    "what": "a refusal because the booking moved replaces a move's open question, which is then never told",
-    "edits": [
-      {
-        "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
-        "from": "      if (check.tell.kind === \"booking-moved\" && open !== null && (open.tell.kind === \"move\" || open.tell.kind === \"confirm\")) {\n        return { ...open, bookingMoved: true, openedAfterRead: latestCalendarReadNumber() };\n      }\n",
-        "to": ""
-      }
-    ]
-  },
-  "owed-read-holds-confirming": {
-    "what": "the calendar read owed after the ribbon's own answered move holds Confirm this time until it lands",
-    "edits": [
-      {
-        "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
-        "from": "  const confirmWaits = work !== null || (moveCheck !== null && moveCheck.tell.kind !== \"answered\") || held;",
-        "to": "  const confirmWaits = work !== null || moveCheck !== null || held;"
-      }
-    ]
-  },
-  "bar-span-judged-by-a-new-picture": {
-    "what": "the span the ribbon's own move put on the bar goes only when a read brings a new calendar picture, not when a read numbered after the answer lands",
-    "edits": [
-      {
-        "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
-        "from": "    setOverride(null);\n  }, [calendarReadNumber, day]);",
-        "to": "    setOverride(null);\n  }, [day]);"
-      }
-    ]
-  },
-  "confirmed-sentence-names-the-time-asked": {
-    "what": "an answered confirmation names the time asked about, not the time the Diary's answer holds the booking at",
-    "edits": [
-      {
-        "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
-        "from": "      if (span !== null) setNotice({ kind: \"hint\", text: RIBBON_COPY.confirmed(rangeLabel(span.startMs, span.endMs, timeZone)), about: noticeAbout(asked.bookingId, span.spaceId, span) });",
-        "to": "      if (span !== null) setNotice({ kind: \"hint\", text: RIBBON_COPY.confirmed(rangeLabel(asked.startMs, asked.endMs, timeZone)), about: noticeAbout(asked.bookingId, span.spaceId, span) });"
-      }
-    ]
-  },
-  "untimed-confirmation-answer-told-by-no-read": {
-    "what": "a confirmation answered without a time it can read is never told: the read owed after it says nothing",
-    "edits": [
-      {
-        "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
-        "from": "      setMoveCheck({ bookingId: asked.bookingId, tell: span === null ? { kind: \"confirm\", answered: true } : { kind: \"answered\" }, openedAfterRead: afterRead });\n",
-        "to": "      setMoveCheck({ bookingId: asked.bookingId, tell: { kind: \"answered\" }, openedAfterRead: afterRead });\n"
-      }
-    ]
-  },
-  "save-names-no-marker-it-stamped": {
-    "what": "a save that stored a marker the person did not move says only that the phases were saved",
-    "edits": [
-      {
-        "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
-        "from": "      const savedText = stamped.length === 0\n",
-        "to": "      const savedText = true\n"
-      }
-    ]
-  },
-  "lost-answer-save-says-the-short-sentence": {
-    "what": "a save whose answer was lost, told by the read after it, does not name the marker it stored",
-    "edits": [
-      {
-        "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
-        "from": "setNotice({ kind: \"hint\", text: check.savedText });",
-        "to": "setNotice({ kind: \"hint\", text: RIBBON_COPY.handleSaved });"
-      }
-    ]
-  },
-  "stamped-markers-ignore-what-is-stored": {
-    "what": "Doors is named as stored by a save though the arrival already stood there",
-    "edits": [
-      {
-        "file": "packages/web/src/components/editor/cockpit/when-ribbon-model.ts",
-        "from": "  if (next.doorsMs === shown.doorsMs && held?.startMs !== startMs) stamped.push",
-        "to": "  if (next.doorsMs === shown.doorsMs) stamped.push"
-      }
-    ]
-  },
-  "stamps-taken-from-any-phase-written": {
-    "what": "the markers named are taken from whichever phase the save writes, so a Clear-down move names Doors and Live",
-    "edits": [
-      {
-        "file": "packages/web/src/components/editor/cockpit/when-ribbon-model.ts",
-        "from": "  const arrival = writes.find((write) => write.templateKey === \"arrival\");",
-        "to": "  const arrival = writes[0];"
-      }
-    ]
-  },
-  "a-sentence-outlives-its-booking": {
-    "what": "a sentence about one booking stays beside another booking while a read is owed",
-    "edits": [
-      {
-        "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
-        "from": "self.id === about.bookingId && (readOwed || (",
-        "to": "(readOwed || ("
-      }
-    ]
-  },
-  "provisional-sentence-outlives-a-confirmation": {
-    "what": "\"The time stays provisional\" stays after the time has been confirmed",
-    "edits": [
-      {
-        "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
-        "from": "      about.place.spaceId === day.spaceId && about.place.startMs === self.startMs && about.place.endMs === self.endMs\n      && (!about.whileProvisional || self.kind === \"hold\")));",
-        "to": "      about.place.spaceId === day.spaceId && about.place.startMs === self.startMs && about.place.endMs === self.endMs));"
-      }
-    ]
-  },
-  "owed-read-gives-a-sentence-no-grace": {
-    "what": "a sentence the Diary's answer makes true goes before the read owed after it has caught up with it",
-    "edits": [
-      {
-        "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
-        "from": "self.id === about.bookingId && (readOwed || (",
-        "to": "self.id === about.bookingId && (("
-      }
-    ]
-  },
-  "held-drop-says-nothing": {
-    "what": "a bar dropped while it is held goes back without a word",
-    "edits": [
-      {
-        "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
-        "from": "        animateOffsetTo(0, INGOT_SETTLE);\n        setNotice({ kind: \"error\", text: RIBBON_COPY.moveNotRecorded });\n",
-        "to": "        animateOffsetTo(0, INGOT_SETTLE);\n"
-      }
-    ]
-  },
-  "called-off-move-says-it-keeps-its-time": {
-    "what": "a refused move of a booking that has left the Diary says the booking keeps its previous time",
-    "edits": [
-      {
-        "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
-        "from": "  if (code === \"BOOKING_NOT_ACTIVE\" || previous === null) return",
-        "to": "  if (previous === null) return"
-      }
-    ]
-  },
-  "refusal-after-a-read-says-it-keeps-its-time": {
-    "what": "a move refused after a read has landed since says the booking keeps its previous time",
-    "edits": [
-      {
-        "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
-        "from": "            setNotice(refusedNotice(outcome.code, readSince ? null : noticeAbout(bookingId, spaceId, previous), true));",
-        "to": "            setNotice(refusedNotice(outcome.code, noticeAbout(bookingId, spaceId, previous), true));"
-      }
-    ]
-  },
-  "moved-refusal-mark-holds-nothing": {
-    "what": "a refusal because the booking moved, kept as a mark on an untold move, does not hold the bar",
-    "edits": [
-      {
-        "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
-        "from": "  const held = calendarHeld\n    || (moveCheck !== null && (moveCheck.tell.kind === \"booking-moved\" || moveCheck.bookingMoved === true));",
-        "to": "  const held = calendarHeld\n    || (moveCheck !== null && moveCheck.tell.kind === \"booking-moved\");"
-      }
-    ]
-  },
-  "moved-refusal-keeps-the-phase-mark": {
-    "what": "after a refusal because the booking moved, a read with the booking put back reads no phases again",
-    "edits": [
-      {
-        "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
-        "from": "              lastBookingKeyRef.current = \"\";\n",
-        "to": ""
-      }
-    ]
-  },
-  "undo-of-a-time-confirmed-since-asks-nothing": {
-    "what": "Undo moves a time confirmed since it was moved without asking first",
-    "edits": [
-      {
-        "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
-        "from": "    if (undo.provisional && (day.self.kind === \"ink\" || countsConfirmed)) {",
-        "to": "    if (false) {"
-      }
-    ]
-  },
-  "kept-enter-done-before-the-reads": {
-    "what": "a kept Enter is done in the render the lock is given back, before the reads a booking change takes it for",
-    "edits": [
-      {
-        "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
-        "from": "    if (work !== null || workRef.current !== null || held || queued === null) return;",
-        "to": "    if (work !== null || held || queued === null) return;"
-      }
-    ]
-  },
-  "bar-drag-outlives-an-unheard-release": {
-    "what": "a mouse moving over the bar with no button down carries on the drag whose release was never heard",
-    "edits": [
-      {
-        "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
-        "from": "      if (event.pointerType === \"mouse\" && event.buttons === 0) {\n        onPointerCancel(event);",
-        "to": "      if (false) {\n        onPointerCancel(event);"
-      }
-    ]
-  },
-  "marker-drag-outlives-an-unheard-release": {
-    "what": "a mouse moving over a marker with no button down carries on the drag whose release was never heard",
-    "edits": [
-      {
-        "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
-        "from": "      if (event.pointerType === \"mouse\" && event.buttons === 0) {\n        onHandlePointerCancel(event);",
-        "to": "      if (false) {\n        onHandlePointerCancel(event);"
-      }
-    ]
-  },
-  "refused-move-sentence-tied-to-its-booking": {
-    "what": "a refused move's sentence is tied to the booking again, so it goes when the bar comes to show the event's other option",
-    "edits": [
-      {
-        "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
-        "from": "            setNotice(refusedNotice(outcome.code, readSince ? null : noticeAbout(bookingId, spaceId, previous), true));",
-        "to": "            setNotice({ ...refusedNotice(outcome.code, readSince ? null : noticeAbout(bookingId, spaceId, previous), true), about: noticeAbout(bookingId, spaceId, previous) });"
-      }
-    ]
-  },
-  "own-move-forgets-the-room-read": {
-    "what": "the ribbon's own answered move marks the room the move began in, forgetting a room read while it was out",
-    "edits": [
-      {
-        "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
-        "from": "lastBookingKeyRef.current = bookingKeyOf(bookingId, asked, roomAsRead(dayRef.current, bookingId, spaceId));",
-        "to": "lastBookingKeyRef.current = bookingKeyOf(bookingId, asked, spaceId);"
-      }
-    ]
-  },
-  "own-undo-forgets-the-room-read": {
-    "what": "the ribbon's own answered Undo marks the room the move began in, forgetting a room read while it was out",
-    "edits": [
-      {
-        "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
-        "from": "lastBookingKeyRef.current = bookingKeyOf(undo.bookingId, asked, roomAsRead(dayRef.current, undo.bookingId, undo.spaceId));",
-        "to": "lastBookingKeyRef.current = bookingKeyOf(undo.bookingId, asked, undo.spaceId);"
+        "file": "packages/web/src/pages/EditorPage.tsx",
+        "from": "    setReloading(true);",
+        "to": "    setReloading(false);"
       }
     ]
   }
