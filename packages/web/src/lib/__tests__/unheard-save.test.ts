@@ -1,14 +1,19 @@
 import { describe, expect, it } from "vitest";
+import { z } from "zod";
 import { ApiError } from "../../api/client.js";
 import type { PlacedObject } from "../../api/configurations.js";
 import { editorToBatch, placedObjectToEditor, type EditorObject } from "../../stores/editor-store.js";
 import { holdsDocument } from "../saved-layout-content.js";
 import {
+  DERIVED_REPLACEMENTS,
   UnheardSaves,
   asSent,
   identitiesTaken,
   ownPiecesIn,
   ownSaveIn,
+  replacedIn,
+  replacementIdentity,
+  replacementsOf,
   saveMayHaveLanded,
   sentTwice,
   underSentIds,
@@ -73,6 +78,37 @@ describe("a refusal for identities that are other layouts' rows", () => {
     expect(identitiesTaken(refusal(undefined))).toBeNull();
     expect(identitiesTaken(refusal({ identities: MINE }))).toBeNull();
     expect(identitiesTaken(refusal({ identities: [7, MINE] }))).toEqual([MINE]);
+  });
+});
+
+describe("the identity a piece takes when another layout has taken its own", () => {
+  const LAYOUT = "00000000-0000-4000-8000-00000000c0f1";
+  const ANOTHER_LAYOUT = "00000000-0000-4000-8000-00000000c0f2";
+
+  it("is this fixed one, made from the refused identity and the layout, in every release", () => {
+    expect(replacementIdentity(SECOND, LAYOUT)).toBe("f88201af-c3fd-5487-986f-3a31352024f4");
+    expect(replacementsOf(SECOND, LAYOUT)).toEqual(["f88201af-c3fd-5487-986f-3a31352024f4", "5e950f6b-519f-52fc-bc94-856dba0c5cd0"]);
+    expect(replacementsOf(SECOND, LAYOUT)).toHaveLength(DERIVED_REPLACEMENTS);
+  });
+
+  it("is another in another layout, the same whatever the case of the names, and one the schemas take", () => {
+    expect(replacementIdentity(SECOND, ANOTHER_LAYOUT)).toBe("d3e38c39-fd00-5b97-b3ef-987d863dfd41");
+    expect(replacementIdentity(SECOND.toUpperCase(), LAYOUT.toUpperCase())).toBe(replacementIdentity(SECOND, LAYOUT));
+    expect(z.uuid().safeParse(replacementIdentity(MINE, LAYOUT)).success).toBe(true);
+  });
+
+  it("never comes back to an earlier one, nor to the refused one", () => {
+    const chain = [MINE, ...replacementsOf(MINE, LAYOUT)];
+    expect(new Set(chain).size).toBe(chain.length);
+  });
+
+  it("is followed in a copy that holds a piece's replacement and not its identity, and only then", () => {
+    const identities = new Map([["local-1", SECOND], ["local-2", MINE], ["local-3", ALSO_MINE]]);
+    const second = replacementsOf(MINE, LAYOUT)[1] ?? "";
+    const copy = [piece(FIRST, 1), piece(replacementIdentity(SECOND, LAYOUT), 2), piece(MINE, 6), piece(second, 6), piece(THEIRS, 8)];
+    expect(new Map(replacedIn(copy, identities, LAYOUT))).toEqual(new Map([["local-1", replacementIdentity(SECOND, LAYOUT)]]));
+    expect(new Map(replacedIn([piece(second, 6)], identities, LAYOUT))).toEqual(new Map([["local-2", second]]));
+    expect(replacedIn([piece(FIRST, 1)], identities, ANOTHER_LAYOUT).size).toBe(0);
   });
 });
 

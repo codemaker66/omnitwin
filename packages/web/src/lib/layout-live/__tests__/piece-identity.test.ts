@@ -7,6 +7,7 @@ import * as auth from "../../../stores/auth-store.js";
 import * as store from "../../../stores/editor-store.js";
 import * as liveStore from "../../../stores/layout-live-store.js";
 import * as selection from "../../../stores/selection-store.js";
+import { replacementIdentity, replacementsOf } from "../../unheard-save.js";
 import * as live from "../live-client.js";
 import * as liveDocument from "../live-document.js";
 import {
@@ -130,12 +131,17 @@ describe("a save stored while its answer was lost", () => {
 });
 
 describe("an identity that is another layout's row", () => {
-  /** From here on every identity this page makes is another layout's row, until `enough` says so. */
-  function othersHaveEveryIdentity(server: StandInServer, enough: () => boolean): void {
+  /**
+   * From here on every identity this page makes is another layout's row, until `enough` says so; with
+   * `replacementsToo`, so is every replacement made from one in this layout.
+   */
+  function othersHaveEveryIdentity(server: StandInServer, enough: () => boolean, replacementsToo = false): void {
     const realRandom = crypto.randomUUID.bind(crypto);
     vi.spyOn(crypto, "randomUUID").mockImplementation(() => {
       const made = realRandom();
-      if (!enough()) server.takenElsewhere.add(made);
+      if (enough()) return made;
+      server.takenElsewhere.add(made);
+      if (replacementsToo) for (const replacement of replacementsOf(made, CONFIG)) server.takenElsewhere.add(replacement);
       return made;
     });
   }
@@ -184,18 +190,133 @@ describe("an identity that is another layout's row", () => {
     expectSettled(here, server);
   });
 
-  it("is asked for anew once a save, not without end: the save then fails, and the work stays", async () => {
+  it("is given up a few times in one save, not without end: the save then fails, and the work stays", async () => {
     const server = new StandInServer();
     const here = await open(server);
-    othersHaveEveryIdentity(server, () => false);
+    othersHaveEveryIdentity(server, () => false, true);
     here.place(ROUND_TABLE, 6);
     const saving = here.state.saveToServer(true);
     await until(startMs, 2_000);
     expect(await saving).toBe(false);
-    expect(server.counts.saves).toBe(2);
+    // Its identity, two replacements made from it, and a random one: four sendings, then the save stops.
+    expect(server.counts.saves).toBe(4);
     expect(here.state).toMatchObject({ saveErrorCode: "PIECE_IDENTITY_TAKEN", isDirty: true, isSaving: false, saveConflict: null });
     expect(here.shown().some((object) => object.positionX === 6)).toBe(true);
     expect(server.storedAt(6)).toEqual([]);
+  });
+});
+
+describe("a table brought back after another layout has taken its id", () => {
+  const THERE = { userId: COLLEAGUE, name: "Planner There" };
+  let colleaguePage: PlannerModules | null = null;
+  let colleague: Planner | null = null;
+  /** The most tables either page held at once on the second table's spot. */
+  let mostOnTheSpot = 0;
+  const watching: (() => void)[] = [];
+
+  beforeAll(async () => { colleaguePage = await loadPlannerPage(); }, 180_000);
+
+  afterEach(() => {
+    for (const stop of watching.splice(0)) stop();
+    colleague?.close();
+    colleague = null;
+  });
+
+  function watch(desk: Planner): void {
+    watching.push(desk.page.store.useEditorStore.subscribe((state) => {
+      mostOnTheSpot = Math.max(mostOnTheSpot, state.objects.filter((object) => Math.abs(object.positionX - 2) < 1e-6).length);
+    }));
+  }
+
+  /** The person in the room and the colleague with their link down; the colleague's first save never arrives. */
+  async function together(server: StandInServer): Promise<{ readonly here: Planner; readonly there: Planner }> {
+    const here = await open(server);
+    let colleagueSaves = 0;
+    server.fate = (person) => {
+      if (person !== COLLEAGUE) return "answered";
+      colleagueSaves += 1;
+      return colleagueSaves === 1 ? "dropped-before-commit" : "answered";
+    };
+    const page = colleaguePage;
+    if (page === null) throw new Error("the colleague's page did not load");
+    server.dropRoom(COLLEAGUE);
+    const there = new Planner(page, THERE, server);
+    colleague = there;
+    there.open();
+    mostOnTheSpot = 0;
+    watch(here);
+    watch(there);
+    return { here, there };
+  }
+
+  it("stands once when two people each put it back with Undo, and never twice on either screen", async () => {
+    const server = new StandInServer();
+    const { here, there } = await together(server);
+    // Both take the table away: the person's save is stored and answered, the colleague's never arrives.
+    here.takeAway(SECOND);
+    there.takeAway(SECOND);
+    await until(startMs, 4_000);
+    expect(server.storedAt(2)).toEqual([]);
+    server.takenElsewhere.add(SECOND);
+    // Both put it back with Undo: each page has the id refused, and sends the table under the identity every page of this layout makes from it.
+    here.state.undo();
+    await until(startMs, 5_000);
+    there.state.undo();
+    await until(startMs, 12_000);
+    server.restoreRoom(COLLEAGUE);
+    await until(startMs, 45_000);
+    expect(server.storedAt(2).map((row) => row.id)).toEqual([replacementIdentity(SECOND, CONFIG)]);
+    expect(mostOnTheSpot).toBe(1);
+    expectSettled(here, server);
+    expectSettled(there, server);
+  });
+
+  it("stands once when one puts it back with Undo after the other kept their version with it, and never twice on either screen", async () => {
+    const server = new StandInServer();
+    const { here, there } = await together(server);
+    // The person takes the table away and is answered; the colleague, who has not seen that, moves another, unsaved.
+    here.takeAway(SECOND);
+    there.move(FIRST, 5);
+    await until(startMs, 4_000);
+    server.takenElsewhere.add(SECOND);
+    // The colleague reloads, is asked which version to keep, and keeps theirs, which has the table.
+    const reopening = there.reopen();
+    await until(startMs, 4_500);
+    await reopening;
+    expect(there.state.saveConflict).not.toBeNull();
+    const keeping = there.state.keepMine(true);
+    await until(startMs, 6_000);
+    expect(await keeping).toBe(true);
+    // Its replacement is stored and reaches the person's screen; then the person puts the table back with Undo, onto that row.
+    expect(here.piecesAt(2).map((piece) => piece.id)).toEqual([replacementIdentity(SECOND, CONFIG)]);
+    here.state.undo();
+    expect(here.piecesAt(2).map((piece) => piece.id)).toEqual([replacementIdentity(SECOND, CONFIG)]);
+    await until(startMs, 12_000);
+    server.restoreRoom(COLLEAGUE);
+    await until(startMs, 45_000);
+    expect(server.storedAt(2).map((row) => row.id)).toEqual([replacementIdentity(SECOND, CONFIG)]);
+    expect(depthsAt(server, 1)).toEqual([5]);
+    expect(mostOnTheSpot).toBe(1);
+    expectSettled(here, server);
+    expectSettled(there, server);
+  });
+
+  it("goes under the next replacement when the first is taken too, stored once, and nobody is told", async () => {
+    const server = new StandInServer();
+    const here = await open(server);
+    const told: string[] = [];
+    watching.push(here.page.store.useEditorStore.subscribe((state) => { if (state.saveErrorCode === "PIECE_IDENTITY_TAKEN") told.push(state.saveError ?? ""); }));
+    here.takeAway(SECOND);
+    await until(startMs, 4_000);
+    const [first, next] = replacementsOf(SECOND, CONFIG);
+    server.takenElsewhere.add(SECOND);
+    server.takenElsewhere.add(first ?? "");
+    here.state.undo();
+    await until(startMs, 20_000);
+    expect(server.refusedIdentities).toEqual([[SECOND], [first]]);
+    expect(server.storedAt(2).map((row) => row.id)).toEqual([next]);
+    expect(told).toEqual([]);
+    expectSettled(here, server);
   });
 });
 

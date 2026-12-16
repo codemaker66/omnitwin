@@ -94,12 +94,16 @@ import { createOneShotHandoff } from "../lib/one-shot-handoff.js";
 import { changedBetween, locallyModifiedIds, rebaseOntoServer, sameObjectState } from "../lib/layout-live/live-document.js";
 import { holdsDocument } from "../lib/saved-layout-content.js";
 import {
+  DERIVED_REPLACEMENTS,
   UnheardSaves,
   asSent,
   identitiesTaken,
   ownPiecesIn,
   ownSaveIn,
   removedBy,
+  replacedIn,
+  replacementIdentity,
+  replacementsOf,
   saveMayHaveLanded,
   sentTwice,
   underSentIds,
@@ -614,7 +618,9 @@ export function currentPieceId(id: string): string {
  * in everyone's copies once, but a piece the person has not changed since a
  * save sent it is theirs as sent, so a colleague's later change to it stays
  * (lib/unheard-save ownPiecesIn). Identities restored from this device's copy
- * are in neither.
+ * are in neither. An identity refused as another layout's row, or whose
+ * replacement a newer copy holds, gives way to its replacement, which is in
+ * whichever of the two it was in (identitiesReplaced).
  */
 let pieceIdentities: {
   readonly session: number; readonly ids: Map<string, string>; readonly minted: Set<string>; readonly broughtBack: Set<string>;
@@ -645,19 +651,48 @@ function piecesAnswered(localIds: Iterable<string>): void {
 }
 
 /**
- * These identities are other layouts' rows (lib/unheard-save identitiesTaken):
- * a piece that goes by one takes a new one with the next save (withIdentities).
- * Whether any piece of this page's does.
+ * These identities are other layouts' rows (lib/unheard-save identitiesTaken),
+ * refused after the save had the ones in `refusedBefore` refused: a piece that
+ * goes by one takes its replacement (replacementIdentity), the one every page
+ * of this layout takes, unless the save has had DERIVED_REPLACEMENTS refused
+ * already or that replacement was refused in it too; then a random one, made
+ * with the next save (withIdentities). Whether any piece of this page's does.
  */
-function identitiesGivenUp(taken: readonly string[]): boolean {
+function identitiesGivenUp(taken: readonly string[], refusedBefore: readonly (readonly string[])[]): boolean {
   const ids = identities();
+  const configId = useEditorStore.getState().configId;
+  const refused = new Set([...refusedBefore.flat(), ...taken]);
   const going = [...ids].filter(([, identity]) => taken.includes(identity));
+  const replaced = new Map<string, string>();
   for (const [localId, identity] of going) {
+    const replacement = configId !== null && refusedBefore.length < DERIVED_REPLACEMENTS ? replacementIdentity(identity, configId) : null;
+    if (replacement !== null && !refused.has(replacement)) {
+      replaced.set(localId, replacement);
+      continue;
+    }
     pieceIdentities.minted.delete(identity);
     pieceIdentities.broughtBack.delete(identity);
     ids.delete(localId);
   }
+  identitiesReplaced(replaced);
   return going.length > 0;
+}
+
+/**
+ * These pieces go by these replacements from now on. A replacement is made on
+ * this page, or brought back here, exactly as the identity it replaces was:
+ * one refused for a piece this page minted can only be this page's, and one
+ * for a row brought back can be any page's that brought that row back.
+ */
+function identitiesReplaced(replaced: ReadonlyMap<string, string>): void {
+  const ids = identities();
+  for (const [localId, replacement] of replaced) {
+    const identity = ids.get(localId);
+    if (identity === undefined) continue;
+    ids.set(localId, replacement);
+    if (pieceIdentities.minted.delete(identity)) pieceIdentities.minted.add(replacement);
+    if (pieceIdentities.broughtBack.delete(identity)) pieceIdentities.broughtBack.add(replacement);
+  }
 }
 
 /** Saves of this page's whose answer has not come and that may have landed (lib/unheard-save). */
@@ -812,6 +847,35 @@ function comeBackAsNew(healed: ReadonlyMap<string, string>): void {
     identities().set(copy, original);
     pieceIdentities.broughtBack.add(original);
   }
+}
+
+/**
+ * A row a step back or forward returned under a fresh local id whose
+ * replacement already stands in the document: another page of this layout
+ * brought the same piece back after its id was taken elsewhere, under the
+ * identity every page takes (lib/unheard-save replacementsOf). The step puts
+ * that row where it puts the piece, never a second one beside it.
+ */
+function landedOnStandingReplacements(step: HistoryStep<EditorObject>, configId: string | null): HistoryStep<EditorObject> {
+  if (step.healed.size === 0 || configId === null) return step;
+  const standing = new Set(step.objects.map((object) => object.id));
+  const onto = new Map<string, string>();
+  for (const [original, copy] of step.healed) {
+    const row = replacementsOf(original, configId).find((id) => standing.has(id));
+    if (row !== undefined) onto.set(copy, row);
+  }
+  if (onto.size === 0) return step;
+  const rows = new Set(onto.values());
+  return {
+    ...step,
+    objects: step.objects.filter((object) => !rows.has(object.id)).map((object) => {
+      const row = onto.get(object.id);
+      return row === undefined ? object : { ...object, id: row };
+    }),
+    history: remapHistoryIds(step.history, onto),
+    selection: step.selection.map((id) => onto.get(id) ?? id),
+    healed: new Map([...step.healed].filter(([, copy]) => !onto.has(copy))),
+  };
 }
 
 // G4 Slice 1: every sealed gesture ALSO lands in the append-only action log
@@ -2157,8 +2221,9 @@ export const useEditorStore = create<EditorStore>()(withSaveFacts((set, get) => 
     if (isLayoutTimelineMutationLocked()) return;
     activeHistoryGesture = null;
     const s = get();
-    const step = performUndo(s.history, s.objects, historyIdsFor(s));
-    if (step === null) return;
+    const performed = performUndo(s.history, s.objects, historyIdsFor(s));
+    if (performed === null) return;
+    const step = landedOnStandingReplacements(performed, s.configId);
     if (stepRefusedForHeldNote(s, step.objects, nothingUndoneLine)) return;
     actionEmitter.afterUndo(s.history); // G4: seals the popped gesture + logs history.undo
     interactionEpoch++;
@@ -2173,8 +2238,9 @@ export const useEditorStore = create<EditorStore>()(withSaveFacts((set, get) => 
     if (isLayoutTimelineMutationLocked()) return;
     activeHistoryGesture = null;
     const s = get();
-    const step = performRedo(s.history, s.objects, historyIdsFor(s));
-    if (step === null) return;
+    const performed = performRedo(s.history, s.objects, historyIdsFor(s));
+    if (performed === null) return;
+    const step = landedOnStandingReplacements(performed, s.configId);
     if (stepRefusedForHeldNote(s, step.objects, nothingRedoneLine)) return;
     actionEmitter.afterRedo(step.history); // G4: logs history.redo
     interactionEpoch++;
@@ -2478,14 +2544,16 @@ function saidTogether(...words: readonly (string | null)[]): string | null {
  * The save itself. `keeping` is "Keep mine": it may run while the conflict it
  * settles is pending (every other save waits for the person's choice), and a
  * 409 during it is always reported as a fresh conflict, never rebased, even
- * in the live room: a third version is the person's to see first. `again` is
- * this same save sent once more, its pieces under new identities.
+ * in the live room: a third version is the person's to see first.
+ * `refusedBefore` holds what each earlier sending of this same save had
+ * refused as other layouts' rows: it goes again under new identities, a few
+ * times at most (identitiesGivenUp).
  */
 async function saveDocument(
   isAuthenticated: boolean | undefined,
   keeping: boolean,
   transport?: configApi.BatchSaveTransport,
-  again = false,
+  refusedBefore: readonly (readonly string[])[] = [],
 ): Promise<boolean> {
   const get = useEditorStore.getState;
   const set = useEditorStore.setState;
@@ -2520,7 +2588,7 @@ async function saveDocument(
   // not shown, whatever wrote the working one: this is the one place every
   // path to a save must pass. Such a piece is put back first and the person
   // is told it stayed; only then is the document, which now has it, sent.
-  if (putBackHeldNotePieces()) return saveDocument(isAuthenticated, keeping, transport, again);
+  if (putBackHeldNotePieces()) return saveDocument(isAuthenticated, keeping, transport, refusedBefore);
 
   // The save path: the signed-in route for a layout someone owns, and for a
   // public preview only when that route answers this person (usesSignedInRoutes).
@@ -2783,11 +2851,13 @@ async function saveDocument(
       ? saveMayHaveLanded(err)
       : sentTwice(conflict, thisSave, useAuthStore.getState().user?.id ?? null));
     // A new piece's identity is another layout's row: nothing was stored, and
-    // the person has nothing to do with it. Those pieces take new identities
-    // and the same save goes again, once: a new one cannot be taken too.
-    if (!again && identitiesGivenUp(identitiesTaken(err) ?? [])) {
+    // the person has nothing to do with it. Those pieces take their
+    // replacements and the same save goes again: at most DERIVED_REPLACEMENTS
+    // times so, then once more under random identities, then it fails.
+    const taken = identitiesTaken(err);
+    if (taken !== null && refusedBefore.length <= DERIVED_REPLACEMENTS && identitiesGivenUp(taken, refusedBefore)) {
       set({ isSaving: false });
-      return await saveDocument(isAuthenticated, keeping, transport, true);
+      return await saveDocument(isAuthenticated, keeping, transport, [...refusedBefore, taken]);
     }
     if (conflict !== null) {
       // Someone committed first. Read their version: in the live room this
@@ -2939,6 +3009,8 @@ function followRenames(renames: ReadonlyMap<string, string>, revision: number): 
 function takeOwnPieces(revision: number, copy: readonly EditorObject[]): void {
   const s = useEditorStore.getState();
   if (s.configRevision === null || revision <= s.configRevision) return;
+  // A piece another page sent first under its replacement is that row (lib/unheard-save replacedIn).
+  if (s.configId !== null) identitiesReplaced(replacedIn(copy, identities(), s.configId));
   const saves = unheardSaves().heldAt(configurationSession, s.configId, s.configRevision);
   const own = ownPiecesIn(copy, s, identities(), saves, (identity) => pieceIdentities.minted.has(identity),
     (identity) => pieceIdentities.broughtBack.has(identity));

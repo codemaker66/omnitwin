@@ -54,10 +54,14 @@ const SESSIONS = Number(process.env["LAB_SESSIONS"] ?? "40");
 /**
  * Sessions that once ended wrong, run every time: two people each brought the same removed table back, one with Undo
  * and one with "Keep mine", and two stood (417); a save named by id and by identity a table taken away and brought back
- * while a colleague changed it (557).
+ * while a colleague changed it (557); two people each brought back a removed table whose id another layout had taken,
+ * each page gave the id up for a random one of its own, and two stood (398, 1761, 1882, 2629) or one stood where
+ * neither had left it (5284).
  */
 const ONCE_WRONG: readonly { readonly seed: number; readonly ground: Ground }[] = [
   { seed: 417, ground: "one grid" }, { seed: 557, ground: "one grid" },
+  { seed: 398, ground: "own ground" }, { seed: 1761, ground: "one grid" }, { seed: 1882, ground: "one grid" },
+  { seed: 2629, ground: "one grid" }, { seed: 5284, ground: "one grid" },
 ];
 const ACTIVE_MS = 25_000;
 const VARIANT = process.env["LAB_VARIANT"] ?? "unnamed";

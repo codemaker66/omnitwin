@@ -3,6 +3,7 @@ import type { RevisionConflict } from "../api/configuration-conflict.js";
 import type { BatchObjectInput } from "../api/configurations.js";
 import type { EditorObject } from "../stores/editor-store.js";
 import { sameObjectState } from "./layout-live/live-document.js";
+import { nameBasedUuid } from "./name-based-uuid.js";
 import { holdsDocument, sameSavedPiece } from "./saved-layout-content.js";
 
 // ---------------------------------------------------------------------------
@@ -20,7 +21,11 @@ import { holdsDocument, sameSavedPiece } from "./saved-layout-content.js";
 // No piece is ever compared with another to decide whether they are one. An
 // identity another layout has as a row refuses the save whole, so nothing is
 // ever stored under an id this planner did not send: those pieces take new
-// identities and the save goes again (identitiesTaken).
+// identities and the save goes again (identitiesTaken). Each new one is made
+// from the one refused and the layout, the same on every page of every
+// release (replacementIdentity), so two people who bring one removed piece
+// back store it once; a copy that holds a piece's replacement and not its
+// identity holds that piece, sent first by another page (replacedIn).
 //
 // What the saves sent is kept too, while their answer may still be one that
 // landed (UnheardSaves). A copy holding a piece minted on this page and not
@@ -78,6 +83,65 @@ export function identitiesTaken(failure: unknown): readonly string[] | null {
   if (typeof details !== "object" || details === null || !("identities" in details) || !Array.isArray(details.identities)) return null;
   const named: readonly unknown[] = details.identities;
   return named.filter((one): one is string => typeof one === "string");
+}
+
+/**
+ * The namespace of replacement identities: the name-based UUID of
+ * "piece-identity-replacement" in the catalogue's namespace. It never changes:
+ * pages of every release must arrive at the same replacement.
+ */
+const REPLACEMENT_NAMESPACE = "2f30b051-8677-551c-b438-5b19938f8e87";
+
+/** How many refusals in a row one save answers with replacements before it takes a random identity. */
+export const DERIVED_REPLACEMENTS = 2;
+
+/**
+ * The identity a piece goes by in this layout once this one is refused as
+ * another layout's row: a name-based UUID of the layout and the refused
+ * identity, so every page of the layout, of any release, arrives at the same
+ * one and the API stores the piece once, however many people bring it back
+ * (packages/api lib/placed-object-batch ownIdentities). Two layouts that each
+ * had one identity refused arrive at two. SHA-1 spreads honest identities as
+ * well as random ones; anyone who knows a layout and one of its rows can work
+ * the replacements out, and by storing them in a layout of their own can delay
+ * a save by DERIVED_REPLACEMENTS refusals, never stop it: the store then takes
+ * a random identity (editor-store identitiesGivenUp).
+ */
+export function replacementIdentity(refused: string, configId: string): string {
+  return nameBasedUuid(REPLACEMENT_NAMESPACE, `${configId.toLowerCase()}:${refused.toLowerCase()}`);
+}
+
+/** The replacements an identity can come to, in order: its own, then that one's, DERIVED_REPLACEMENTS in all. */
+export function replacementsOf(identity: string, configId: string): readonly string[] {
+  const chain: string[] = [];
+  let current = identity;
+  for (let step = 0; step < DERIVED_REPLACEMENTS; step += 1) {
+    current = replacementIdentity(current, configId);
+    chain.push(current);
+  }
+  return chain;
+}
+
+/**
+ * The pieces whose identity a newer copy does not hold but whose replacement
+ * it does: another page of this layout had the identity refused and sent the
+ * same piece again under its replacement, so this page's would be refused too.
+ * Local id to the replacement each goes by from now on; read before the copy
+ * is (ownPiecesIn), so the piece is that row and never stands beside it.
+ */
+export function replacedIn(
+  copy: readonly EditorObject[],
+  identities: ReadonlyMap<string, string>,
+  configId: string,
+): ReadonlyMap<string, string> {
+  const rows = new Set(copy.map((row) => row.id));
+  const replaced = new Map<string, string>();
+  for (const [localId, identity] of identities) {
+    if (rows.has(identity)) continue;
+    const row = replacementsOf(identity, configId).find((id) => rows.has(id));
+    if (row !== undefined) replaced.set(localId, row);
+  }
+  return replaced;
 }
 
 /** A save sent and not yet answered, or answered with a failure that may have followed its commit. */
