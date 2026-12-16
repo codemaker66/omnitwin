@@ -133,7 +133,6 @@ describe.skipIf(paymentsTestUrl === undefined)("an accepted proposal leaves acce
     return { status: row?.status ?? "", deleted: row?.deleted ?? false, moves: moves.map((move) => move.to_status) };
   }
 
-  /** Refused with what is due; an unsigned contract also names its version (`unsignedVersion`, when the case knows it). */
   interface Move { readonly fromStatus: string; readonly toStatus: string; readonly changedBy: string | null; readonly note: string | null; readonly createdAt: string }
 
   /** The proposal's history, as the desk reads it. */
@@ -155,6 +154,7 @@ describe.skipIf(paymentsTestUrl === undefined)("an accepted proposal leaves acce
     return { f, version };
   }
 
+  /** Refused with what is due; an unsigned contract also names its version (`unsignedVersion`, when the case knows it). */
   function refused(res: Reply<unknown> | undefined, due: AcceptedDue, unsignedVersion?: string): void {
     expect(res?.status, JSON.stringify(res?.body)).toBe(409);
     expect(res?.body.code).toBe(ACCEPTED_DUE_CODE);
