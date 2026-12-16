@@ -108,23 +108,6 @@ export function floorUsedPercent(scene: BlueprintScene): number {
   return Math.max(0, Math.min(100, Math.round(pct)));
 }
 
-/**
- * Fire egress heuristic: each door must have a clear 1.2 m radius free of
- * furniture. Returns `true` when every listed door is clear. No doors = vacuously clear.
- */
-export function fireEgressClear(scene: BlueprintScene): boolean {
-  const doors = scene.room.doors;
-  if (doors === undefined || doors.length === 0) return true;
-  const CLEARANCE_M = 1.2;
-  for (const door of doors) {
-    const dp = doorPoint(door.wall, door.distanceM, scene.room);
-    for (const item of scene.items) {
-      if (distanceToItemM(dp, item) < CLEARANCE_M) return false;
-    }
-  }
-  return true;
-}
-
 /** Distance from a point to the nearest surface of an item, in metres. 0 if inside. */
 export function distanceToItemM(p: Point, item: BlueprintItem): number {
   if (item.shape === "round") {
@@ -149,7 +132,6 @@ export function computeStatusMetrics(scene: BlueprintScene): StatusMetrics {
     seatsArePlaced: scene.placedChairCount !== undefined,
     roundCount: roundCount(scene.items),
     floorUsedPercent: floorUsedPercent(scene),
-    fireEgressClear: fireEgressClear(scene),
   };
 }
 
