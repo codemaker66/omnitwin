@@ -1,11 +1,13 @@
 import { randomUUID } from "node:crypto";
 import { resolve } from "node:path";
-import { Pool } from "pg";
+import type { FastifyBaseLogger } from "fastify";
+import { Pool, type PoolClient } from "pg";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { eq } from "drizzle-orm";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { VenueRequest } from "@omnitwin/types";
+import { createDbConnection } from "../db/client.js";
 import * as schema from "../db/schema.js";
 import { sendPush, type PushSendOptions, type PushSender, type PushSubscriptionKeys } from "../services/push.js";
 import { pushForReply, pushForRequestEscalated, pushForRequestLanded } from "../services/push-triggers.js";
@@ -205,6 +207,53 @@ describe.skipIf(testUrl === undefined)("web push (0092)", () => {
     expect(told).toEqual([]);
     expect(sender.calls).toEqual([]);
     expect(await sends()).toEqual([]);
+  });
+
+  it("when no database connection comes in time, a delivered push whose record cannot be written is never written down as failed, a device whose claim cannot be written is left untold this time, and the venue's other devices are still told", async () => {
+    // The API's own pool, with a short wait: once the first device is told, every connection is taken, so its
+    // record and the next device's claim are refused; then they are given back, and the third device is told.
+    const connection = createDbConnection(testUrl ?? "", { connectionWaitMs: 300, onConnectionWait: () => undefined });
+    const lent: unknown = Reflect.get(connection.db, "$client");
+    if (!(lent instanceof Pool)) throw new Error("The factory did not build pg's pool for this address");
+    const pool = lent;
+    const held: PoolClient[] = [];
+    const letGo = (): void => { for (const client of held.splice(0)) client.release(); };
+    const events: string[] = [];
+    const note = (...args: unknown[]): void => {
+      const [fields] = args;
+      const event: unknown = typeof fields === "object" && fields !== null ? Reflect.get(fields, "event") : undefined;
+      if (typeof event !== "string") return;
+      events.push(event);
+      if (event === "push.claim_failed") letGo();
+    };
+    const logger: FastifyBaseLogger = {
+      level: "info",
+      fatal: note, error: note, warn: note, info: note, debug: note, trace: note, silent: note,
+      child: () => logger,
+    };
+    const told: string[] = [];
+    const send: PushSender = async (subscription) => {
+      told.push(subscription.endpoint);
+      if (told.length === 1) for (let n = 0; n < 10; n += 1) held.push(await pool.connect());
+      return { statusCode: 201 };
+    };
+    try {
+      const records = await sendPush(connection.db, {
+        venueId: VENUE, userIds: [ADMIN, STAFF, REQUESTER], event: "request.landed", title: "t", body: "b", url: "/", tag: "x",
+        idempotencyKeyBase: "push:test:no-connection",
+      }, { send, logger });
+      expect(records.map((record) => record.status)).toEqual(["sent", "sent"]);
+      expect(told).toHaveLength(2);
+      expect(events).toEqual(["push.record_failed", "push.claim_failed"]);
+      // The first device's send stands as pending, never failed; the device whose claim was refused has no row; the
+      // third was told and recorded.
+      const rows = await sends();
+      expect(rows.map((row) => row.status).sort()).toEqual(["pending", "sent"]);
+      expect(rows.map((row) => row.endpoint).sort()).toEqual([...told].sort());
+    } finally {
+      letGo();
+      await connection.close();
+    }
   });
 
   it("a reply on a client-facing request thread still tells the hallkeeper who raised it", async () => {
