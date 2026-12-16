@@ -195,9 +195,11 @@ const isArrival = (phase: PhaseKind): boolean => phase.templateKey === "arrival"
 /**
  * The room's own set-up: a key-less phase named Setup (the phase table admits
  * no "setup" key), as the When ribbon writes it from the booking's start. Its
- * end can be the doors (hireDoors).
+ * end can be the doors (hireDoors), and the Diary keeps it opening with the
+ * hire when the booking's start moves (carriedPhaseAfter in the API's
+ * event-binding.ts).
  */
-export function isRoomSetupPhase(phase: PhaseKind): boolean {
+export function isRoomSetupPhase(phase: { readonly templateKey?: string | null; readonly name: string }): boolean {
   return isKeyless(phase) && isNamed(phase, "setup");
 }
 

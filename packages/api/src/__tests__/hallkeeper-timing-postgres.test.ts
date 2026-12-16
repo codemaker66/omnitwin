@@ -364,11 +364,11 @@ describe.skipIf(explicitUrl === undefined)("resolveTiming reads the right bookin
     const [eventId] = f.eventIds;
     if (eventId === undefined) throw new Error("fixture");
     await db.insert(schema.turnaroundRules).values({ venueId: f.venueId, spaceId: f.roomId, eventType: "wedding", name: "Room wedding reset", minutes: 180 });
-    await addBooking({ venueId: f.venueId, roomId: f.roomId, eventId, startsAt: "2026-09-19T08:00:00.000Z", endsAt: "2026-09-20T01:00:00.000Z", eventType: "wedding" });
+    const bookingId = await addBooking({ venueId: f.venueId, roomId: f.roomId, eventId, startsAt: "2026-09-19T08:00:00.000Z", endsAt: "2026-09-20T01:00:00.000Z", eventType: "wedding" });
     await addPhase({ eventId, roomId: f.roomId, name: "Setup", startsAt: "2026-09-19T08:00:00.000Z", minutes: 240 });
     await addPhase({ eventId, roomId: f.roomId, name: "Ceremony & reception", startsAt: "2026-09-19T12:00:00.000Z", minutes: 690 });
     await addPhase({ eventId, roomId: f.roomId, name: "Teardown", startsAt: "2026-09-19T23:30:00.000Z", minutes: 90 });
-    return { ...f, eventId, config: { id: f.configId, spaceId: f.roomId, venueId: f.venueId } };
+    return { ...f, eventId, bookingId, config: { id: f.configId, spaceId: f.roomId, venueId: f.venueId } };
   }
 
   it("reads the seed's wedding as setup from 09:00 and guests in at 13:00, where its Setup phase ends", async () => {
@@ -376,6 +376,19 @@ describe.skipIf(explicitUrl === undefined)("resolveTiming reads the right bookin
     const doors = { eventStart: "2026-09-19T12:00:00.000Z", setupBy: "2026-09-19T08:00:00.000Z", bufferMinutes: 240 };
     expect(await resolveTiming(db, w.config, w.eventId)).toEqual(doors);
     expect(await resolveTiming(db, w.config)).toEqual(doors);
+  });
+
+  it("keeps the seed's wedding's doors at 13:00 when the office moves only the hire's start, later or earlier", async () => {
+    const w = await seedsWedding();
+    const actor: MutationActor = { id: w.userId, venueId: w.venueId, role: "admin", platformRole: "none" };
+    // An hour less set-up: the hire starts at 10:00; guests still come in at 13:00.
+    expect((await updateBookingCore(db, actor, w.bookingId, { startsAt: "2026-09-19T09:00:00.000Z" })).ok).toBe(true);
+    expect(await resolveTiming(db, w.config, w.eventId))
+      .toEqual({ eventStart: "2026-09-19T12:00:00.000Z", setupBy: "2026-09-19T09:00:00.000Z", bufferMinutes: 180 });
+    // An hour more than at first: the hire starts at 08:00, the doors stay.
+    expect((await updateBookingCore(db, actor, w.bookingId, { startsAt: "2026-09-19T07:00:00.000Z" })).ok).toBe(true);
+    expect(await resolveTiming(db, w.config, w.eventId))
+      .toEqual({ eventStart: "2026-09-19T12:00:00.000Z", setupBy: "2026-09-19T07:00:00.000Z", bufferMinutes: 300 });
   });
 
   it("takes guests in from the event's arrival phase once it is timed in the room, and reads the booking as before while it is not", async () => {

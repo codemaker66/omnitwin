@@ -320,4 +320,32 @@ describe.skipIf(target === undefined)("window proposals on migrated PostgreSQL",
     expect(sooner.decisionAt?.getTime()).toBe(soonStart - 86_400_000);
     expect(sooner.nextActionDueAt).toEqual(sooner.decisionAt);
   });
+
+  it("moves the event's phases with a proposal moved whole, and none with a change of its length but its Setup's start", async () => {
+    const f = await fixture();
+    granted(await propose(f, f.client, "18:00", "23:00"));
+    // The event's Setup from the hire's start until the doors at 20:00, and its speeches at 21:00.
+    const [setup, speeches] = await db.insert(schema.eventPhases).values([
+      { eventId: f.eventId, spaceId: f.roomId, templateKey: null, name: "Setup", sortOrder: 0, startsAt: new Date(at("18:00")), durationMinutes: 120 },
+      { eventId: f.eventId, spaceId: f.roomId, templateKey: null, name: "Speeches", sortOrder: 1, startsAt: new Date(at("21:00")), durationMinutes: 30 },
+    ]).returning({ id: schema.eventPhases.id });
+    if (setup === undefined || speeches === undefined) throw new Error("expected the phases");
+    const where = async (): Promise<[string | undefined, number | undefined][]> => {
+      const rows = await db.select({ id: schema.eventPhases.id, startsAt: schema.eventPhases.startsAt, durationMinutes: schema.eventPhases.durationMinutes })
+        .from(schema.eventPhases).where(eq(schema.eventPhases.eventId, f.eventId));
+      return [setup.id, speeches.id].map((id) => {
+        const row = rows.find((candidate) => candidate.id === id);
+        return [row?.startsAt?.toISOString(), row?.durationMinutes];
+      });
+    };
+    // An hour earlier start, same end: the Setup opens at 17:00 and still ends at the doors; the speeches stay.
+    granted(await propose(f, f.client, "17:00", "23:00"));
+    expect(await where()).toEqual([[at("17:00"), 180], [at("21:00"), 30]]);
+    // Back as it was.
+    granted(await propose(f, f.client, "18:00", "23:00"));
+    expect(await where()).toEqual([[at("18:00"), 120], [at("21:00"), 30]]);
+    // Moved whole an hour earlier: everything goes with it.
+    granted(await propose(f, f.client, "17:00", "22:00"));
+    expect(await where()).toEqual([[at("17:00"), 120], [at("20:00"), 30]]);
+  });
 });
