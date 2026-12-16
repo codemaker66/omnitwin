@@ -105,18 +105,43 @@ function openLayout(): void {
   render(<Boundary><MarkupPersistence /></Boundary>);
 }
 
+/**
+ * The test runner starts its browser with error capturing off. An error thrown
+ * in an effect then escapes the guard React reports it through, before React
+ * can hand it to the boundary, and leaves React mid-commit: every later case
+ * in the file would fail for that one. A browser captures it, so it is
+ * captured here too, and code that throws fails only its own case.
+ */
+function captureErrorsAsABrowserDoes(): () => void {
+  const happyDom: unknown = Reflect.get(window, "happyDOM");
+  const settings: unknown = typeof happyDom === "object" && happyDom !== null ? Reflect.get(happyDom, "settings") : null;
+  if (typeof settings !== "object" || settings === null) return () => undefined;
+  const before: unknown = Reflect.get(settings, "disableErrorCapturing");
+  Reflect.set(settings, "disableErrorCapturing", false);
+  return () => { Reflect.set(settings, "disableErrorCapturing", before); };
+}
+
+let stopCapturing: () => void = () => undefined;
+
 beforeEach(() => {
+  stopCapturing = captureErrorsAsABrowserDoes();
   useEditorStore.setState({ configId: LAYOUT });
   // A drawing from the layout open before: it must not follow into this one.
   useMarkupStore.getState().loadStrokes([{ ...KEPT_STROKE, id: "markup-9" }]);
 });
 
+// The browser's own storage goes back first, whatever the case left behind.
 afterEach(() => {
-  cleanup();
-  restoreStorage();
-  useMarkupStore.getState().loadStrokes([]);
-  useMarkupStore.getState().setActive(false);
-  useEditorStore.setState({ configId: null });
+  try {
+    restoreStorage();
+    cleanup();
+  } finally {
+    restoreStorage();
+    stopCapturing();
+    useMarkupStore.getState().loadStrokes([]);
+    useMarkupStore.getState().setActive(false);
+    useEditorStore.setState({ configId: null });
+  }
 });
 
 describe("the drawn notes on a browser whose storage is refused or full", () => {
