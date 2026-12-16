@@ -1,14 +1,13 @@
 #!/usr/bin/env bash
-# The When ribbon, its questions on a line at the ribbon's free edge and its foot one row: chain 2, the whole cockpit
-# folder, the web typecheck, the web package's own lint command, the API typecheck, the tooling tests, and the
-# repository's own check of added lines before a push. Every step exits 0.
+# The whole web suite, second half; the API typecheck; the API package's lint, whole; the API tests that walk
+# the source tree; and the repository's tooling tests. Every step exits 0.
 set -u
 . .audit-lab/lib.sh
-MASTER=a9e57be6ab295bfd9f9839c73ae9ea6850c752dc
-lab_step cockpit-folder - packages/web timeout -k 15 1500 npx vitest run src/components/editor/cockpit
-lab_step web-typecheck - . pnpm --filter @omnitwin/web typecheck
-lab_step web-lint-whole - . pnpm --filter @omnitwin/web lint
+lab_step web-suite-second-half - packages/web npx vitest run --shard=2/2
 lab_step api-typecheck - . pnpm --filter @omnitwin/api typecheck
+lab_step api-lint-whole - . pnpm --filter @omnitwin/api lint
+WALK='readdirSync|readdir\(|import\.meta\.glob|globSync|fast-glob|walkSync|listFiles'
+API_WALKERS=$(git grep -l -E "$WALK" -- 'packages/api/src' | grep -E '\.test\.ts$' | sed 's|^packages/api/||' | tr '\n' ' ')
+lab_note "API tests that walk the source: $(echo $API_WALKERS | wc -w) files"
+if [ -n "$API_WALKERS" ]; then lab_step api-source-walkers - packages/api npx vitest run $API_WALKERS; else lab_note "no API test walks the source"; fi
 lab_step tooling-tests - . node --test .github/scripts/*.test.mjs
-# "No added line names a folder on someone's own computer.", against the default branch as it is now.
-lab_step added-lines-before-push - . bash .audit-lab/before-push.sh $MASTER
