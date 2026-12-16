@@ -9,8 +9,11 @@ import warmTheServer from "./support/warm-the-server.js";
 // worker, and writes again as the page is left, once by a request that outlives the page and once by a beacon. A plain
 // browser context shows that the page really does every one of those; the warm-up must let none of it arrive.
 //
-// One thing the warm-up cannot refuse is a read that the server itself sends on to another origin. That read does
-// arrive there, and the warm-up must then fail.
+// Playwright does not ask a route about everything. One page here also goes round it: it reads a file that the site
+// sends on to the API's origin, and has a worker do the same and open a socket. A plain context shows that all three
+// arrive; the warm-up must let none of them, and must fail for the page's own read. The browser holds that read's second
+// hop before or after it announces it, as it happens, and when the hold comes first Playwright loses the hop's address:
+// the warm-up must notice the read in either order.
 
 interface Stand {
   readonly origin: string;
@@ -63,16 +66,25 @@ async function stand(answer: Answer): Promise<Stand> {
 
 const WORKER = "/stand-in-worker.js";
 const MOVED = "/moved-file.json";
+const MOVED_FOR_A_WORKER = "/moved-file-for-a-worker.json";
+const SOCKET_IN_A_WORKER = "/socket-in-a-worker";
+
+/** What a page does that Playwright asks no route about: its own read that is sent on, and a worker's, and its socket. */
+const ROUND_THE_ROUTE = `
+    fetch(${JSON.stringify(MOVED)}).catch(() => {});
+    const inAWorker = "fetch(" + JSON.stringify(location.origin + ${JSON.stringify(MOVED_FOR_A_WORKER)}) + ").catch(() => {});"
+      + "new WebSocket(" + JSON.stringify(api.replace(/^http/, "ws") + ${JSON.stringify(SOCKET_IN_A_WORKER)}) + ");";
+    new Worker(URL.createObjectURL(new Blob([inAWorker], { type: "text/javascript" })));`;
 
 /** A page that does what a planner could do to an API, on open and as it is left. */
-function plannerPage(apiBase: string, readsAMovedFile: boolean): string {
+function plannerPage(apiBase: string, goesRoundTheRoute: boolean): string {
   return `<!doctype html><title>stand-in planner</title><script type="module">
     const api = ${JSON.stringify(apiBase)};
     fetch(api + "/configurations/warm-up").catch(() => {});
     fetch(api + "/configurations", { method: "POST", body: "{}" }).catch(() => {});
     fetch("/own-file.json").catch(() => {});
     fetch("/write-through-the-site", { method: "POST", body: "x" }).catch(() => {});
-    ${readsAMovedFile ? `fetch(${JSON.stringify(MOVED)}).catch(() => {});` : ""}
+    ${goesRoundTheRoute ? ROUND_THE_ROUTE : ""}
     try { new WebSocket(api.replace(/^http/, "ws") + "/socket"); } catch {}
     if (navigator.serviceWorker) navigator.serviceWorker.register(${JSON.stringify(WORKER)}).catch(() => {});
     const leave = () => {
@@ -88,17 +100,17 @@ interface Pair { readonly site: Stand; readonly api: Stand; close(): Promise<voi
 
 /**
  * The two stand-ins. `apiAt` says where the site's app is told its API is: on the API's own origin, under the site,
- * or at the site's root. With `sendsAReadOn` the page also reads one file that the site sends on to the API's origin.
+ * or at the site's root. With `goesRoundTheRoute` the page also does the three things a route is not asked about.
  */
-async function pair(apiAt: "its own origin" | "under the site" | "the site's root", sendsAReadOn = false): Promise<Pair> {
+async function pair(apiAt: "its own origin" | "under the site" | "the site's root", goesRoundTheRoute = false): Promise<Pair> {
   const api = await stand(() => null);
   const site = await stand((path, origin) => {
     const apiBase = apiAt === "its own origin" ? api.origin : apiAt === "under the site" ? `${origin}/api` : origin;
     if (path === "/src/config/env.ts") return { type: "text/javascript", body: `export const API_URL = ${JSON.stringify(apiBase)};` };
-    if (path === "/plan/warm-up") return { type: "text/html", body: plannerPage(apiBase, sendsAReadOn) };
+    if (path === "/plan/warm-up") return { type: "text/html", body: plannerPage(apiBase, goesRoundTheRoute) };
     if (path === "/own-file.json") return { type: "application/json", body: "{}" };
     if (path === WORKER) return { type: "text/javascript", body: "self.addEventListener('fetch', () => {});" };
-    if (path === MOVED && sendsAReadOn) return { movedTo: `${api.origin}${MOVED}` };
+    if (path === MOVED || path === MOVED_FOR_A_WORKER) return { movedTo: `${api.origin}${path}` };
     return null;
   });
   return { site, api, close: async () => { await site.close(); await api.close(); } };
@@ -106,15 +118,15 @@ async function pair(apiAt: "its own origin" | "under the site" | "the site's roo
 
 /**
  * Opens the stand-in planner in a plain context and leaves it, and returns once everything it sends has been heard:
- * the API's read, the write on open, the socket and both leaving writes at `heard` under `underApi`, and the write
- * through the site and the service worker's script at the site.
+ * the API's read, the write on open, the socket and both leaving writes at `heard` under `underApi`, with whatever
+ * `besides` names, and the write through the site and the service worker's script at the site.
  */
-async function throughAPlainContext(browser: Browser, stands: Pair, heard: Stand, underApi: string): Promise<void> {
+async function throughAPlainContext(browser: Browser, stands: Pair, heard: Stand, underApi: string, besides: readonly string[] = []): Promise<void> {
   const context = await browser.newContext();
   const page = await context.newPage();
   await page.goto(`${stands.site.origin}/plan/warm-up`);
   await expect.poll(() => heard.seen).toEqual(expect.arrayContaining([
-    `GET ${underApi}/configurations/warm-up`, `POST ${underApi}/configurations`, `SOCKET ${underApi}/socket`,
+    `GET ${underApi}/configurations/warm-up`, `POST ${underApi}/configurations`, `SOCKET ${underApi}/socket`, ...besides,
   ]));
   await expect.poll(() => stands.site.seen).toEqual(expect.arrayContaining(["POST /write-through-the-site", `GET ${WORKER}`]));
   await page.goto("about:blank");
@@ -139,8 +151,8 @@ async function warmed(stands: Pair): Promise<string> {
 test.describe("the browser shards' warm-up", () => {
   test("lets nothing reach an API on another origin, on open or as its page is left", async ({ browser }) => {
     // First, that the stand-in planner really sends: through a plain context all of it arrives at the API.
-    const plain = await pair("its own origin");
-    await throughAPlainContext(browser, plain, plain.api, "");
+    const plain = await pair("its own origin", true);
+    await throughAPlainContext(browser, plain, plain.api, "", [`GET ${MOVED}`, `GET ${MOVED_FOR_A_WORKER}`, `SOCKET ${SOCKET_IN_A_WORKER}`]);
     await plain.close();
 
     const stands = await pair("its own origin");
@@ -156,17 +168,17 @@ test.describe("the browser shards' warm-up", () => {
     }
     await stands.close();
 
-    // What no refusal reaches: a read that the server itself sends on to another origin. It arrives there, and the
-    // warm-up fails for it, saying nothing else.
-    const sentOn = await pair("its own origin", true);
+    // What the route is not asked about does not arrive either, and the warm-up fails for the read that the server
+    // itself sends on to another origin, saying nothing else.
+    const round = await pair("its own origin", true);
     const said2: string[] = [];
-    await expect(warmTheServer({ projects: [{ use: { baseURL: sentOn.site.origin } }] }, (line) => { said2.push(line); }))
-      .rejects.toThrow(`was answered by something other than a read of the development server: GET ${sentOn.api.origin}. No case has run.`);
+    await expect(warmTheServer({ projects: [{ use: { baseURL: round.site.origin } }] }, (line) => { said2.push(line); }))
+      .rejects.toThrow(`asked past its route for something other than a read of the development server: GET ${round.api.origin}. No case has run.`);
     await alreadyOnItsWay();
-    expect(sentOn.api.seen).toEqual([`GET ${MOVED}`]);
-    expect(sentOn.site.seen.filter(notAReading)).toEqual([]);
+    expect(round.api.seen).toEqual([]);
+    expect(round.site.seen.filter(notAReading)).toEqual([]);
     expect(said2).toEqual([]);
-    await sentOn.close();
+    await round.close();
   });
 
   test("lets nothing reach an API that is served through the development server", async ({ browser }) => {
