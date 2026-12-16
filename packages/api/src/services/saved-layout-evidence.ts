@@ -203,7 +203,10 @@ function evidenceStatesToday(
   const roomUnchanged = sameCanonicalJson(evidence.venueRuntime, room);
   const policyUnchanged = sameCanonicalJson(evidence.policyBundle, planningPolicyBundle());
   const tolerancesUnchanged = sameCanonicalJson(evidence.tolerancePolicy, planningTolerancePolicy());
-  // A run of another validator version does not parse at all (its schema pins the version).
+  // Only a run of today's validator version reaches this comparison: one of another
+  // version does not parse (its schema pins the version), so verifyProof in
+  // ensureSavedLayoutEvidence has already refused it with CONFIGURATION_PROOF_INVALID.
+  // It is refused, not rebuilt, and editing the layout does not get past that.
   const validatorUnchanged = run.data.validatorDigest === LAYOUT_VALIDATOR_DIGEST;
   const contextUnchanged = run.data.contextDigest === layoutValidatorContextDigest(planningValidatorContext());
   const instructionsUnchanged = evidence.eventMetadata.specialInstructions === statedInstructions(configuration);

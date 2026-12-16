@@ -297,6 +297,34 @@ async function waitForConfigurationLockWaiters(
   );
 }
 
+/**
+ * Waits until a statement matching `pattern` is waiting on a lock that the
+ * backend `blockedBy` holds, as the database's own lock view reports it, and
+ * returns that statement's backend.
+ */
+async function waitForStatementBlockedBy(observer: Client, pattern: RegExp, blockedBy: number): Promise<number> {
+  const deadline = Date.now() + 5_000;
+  let seen: readonly Readonly<Record<string, unknown>>[] = [];
+  while (Date.now() < deadline) {
+    const result = await observer.query<{ readonly pid: number; readonly query: string; readonly blockers: number[] }>(
+      "SELECT pid, query, pg_blocking_pids(pid) AS blockers FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'",
+    );
+    seen = result.rows;
+    const match = result.rows.find((row) => pattern.test(row.query) && row.blockers.includes(blockedBy));
+    if (match !== undefined) return match.pid;
+    await new Promise<void>((resolve) => setTimeout(resolve, 20));
+  }
+  throw new Error(`No statement matching ${pattern.source} waited on backend ${String(blockedBy)}: ${JSON.stringify(seen)}`);
+}
+
+async function backendPid(client: Client): Promise<number> {
+  const pid = (await client.query<{ readonly pid: number }>("SELECT pg_backend_pid()::int AS pid")).rows[0]?.pid;
+  if (pid === undefined) throw new Error("No backend for the connection");
+  return pid;
+}
+
+const ROOM_READ_UNDER_LOCK = /from\s+"spaces"[\s\S]*for share/iu;
+
 async function seedFixture(db: Database): Promise<void> {
   await db.insert(venues).values({
     id: SNAPSHOT.venueId,
@@ -2438,14 +2466,14 @@ describe.runIf(RUN_ENABLED)("phase layout PostgreSQL rehearsal", () => {
     expect(await evidenceRows(plan.configurationId)).toHaveLength(2);
   });
 
-  it("does not reuse evidence that names a runtime package the room no longer has", async () => {
+  it("does not reuse evidence that states another runtime package than the room has now", async () => {
     const plan = await createManualPlan(await createRoom());
     expect((await freezeManual(plan)).statusCode).toBe(201);
-    const withdrawn = await recordEarlierEvidence(plan.configurationId, {
-      change: (payload) => ({ ...payload, venueRuntime: { ...payload.venueRuntime, runtimePackageId: randomUUID(), runtimeVenueManifestDigest: sha256Hex("a runtime package since withdrawn") } }),
+    const otherPackage = await recordEarlierEvidence(plan.configurationId, {
+      change: (payload) => ({ ...payload, venueRuntime: { ...payload.venueRuntime, runtimePackageId: randomUUID(), runtimeVenueManifestDigest: sha256Hex("another runtime package") } }),
     });
     const later = await freezeSecondPhase(plan);
-    expect(later.canonicalSnapshotId).not.toBe(withdrawn);
+    expect(later.canonicalSnapshotId).not.toBe(otherPackage);
     const laterRow = await frozenPhaseRow(later.snapshotId);
     expect(laterRow.payload.venueRuntime.runtimePackageId).toBeNull();
     expect(laterRow.payload.venueRuntime.runtimeVenueManifestDigest).toBeNull();
@@ -2611,6 +2639,143 @@ describe.runIf(RUN_ENABLED)("phase layout PostgreSQL rehearsal", () => {
     const later = await freezeSecondPhase(plan);
     expect(later.canonicalSnapshotId).not.toBe(earlier.canonicalSnapshotId);
     expect((await frozenPhaseRow(later.snapshotId)).payload.createdBy).toBeNull();
+  });
+
+  it("makes a freeze wait for a room change under way, and freezes the room as that change leaves it", async () => {
+    const roomId = await createRoom();
+    const plan = await createManualPlan(roomId);
+    expect((await freezeManual(plan)).statusCode).toBe(201);
+    const freezeApp = await requiredServerBuilder()();
+    const editor = new Client({ connectionString: TEST_DATABASE_URL });
+    const observer = new Client({ connectionString: TEST_DATABASE_URL });
+    await Promise.all([editor.connect(), observer.connect()]);
+    const pending: Promise<unknown>[] = [];
+    let open = false;
+    try {
+      await editor.query("BEGIN");
+      open = true;
+      await editor.query("UPDATE spaces SET floor_plan_outline = $1::jsonb, width_m = 24, updated_at = now() WHERE id = $2", [JSON.stringify(CORRECTED_OUTLINE), roomId]);
+      const freezing = freezeManual({ ...plan, phaseId: plan.secondPhaseId }, freezeApp).then((response) => response);
+      pending.push(freezing);
+      await waitForStatementBlockedBy(observer, ROOM_READ_UNDER_LOCK, await backendPid(editor));
+      await editor.query("COMMIT");
+      open = false;
+      const response = await freezing;
+      expect(response.statusCode, response.body).toBe(201);
+      const frozen = FreezeEnvelopeSchema.parse(response.json()).data;
+      expect((await frozenPhaseRow(frozen.snapshotId)).payload.venueRuntime.floorPlanOutline).toEqual(CORRECTED_OUTLINE);
+    } finally {
+      if (open) await editor.query("ROLLBACK");
+      await Promise.allSettled(pending);
+      await Promise.all([editor.end(), observer.end(), freezeApp.close()]);
+    }
+  });
+
+  it("makes a freeze wait for a room's deletion under way, and then refuses it", async () => {
+    const roomId = await createRoom();
+    const plan = await createManualPlan(roomId);
+    expect((await freezeManual(plan)).statusCode).toBe(201);
+    const before = await evidenceRows(plan.configurationId);
+    const freezeApp = await requiredServerBuilder()();
+    const editor = new Client({ connectionString: TEST_DATABASE_URL });
+    const observer = new Client({ connectionString: TEST_DATABASE_URL });
+    await Promise.all([editor.connect(), observer.connect()]);
+    const pending: Promise<unknown>[] = [];
+    let open = false;
+    try {
+      await editor.query("BEGIN");
+      open = true;
+      await editor.query("UPDATE spaces SET deleted_at = now(), updated_at = now() WHERE id = $1", [roomId]);
+      const freezing = freezeManual({ ...plan, phaseId: plan.secondPhaseId }, freezeApp).then((response) => response);
+      pending.push(freezing);
+      await waitForStatementBlockedBy(observer, ROOM_READ_UNDER_LOCK, await backendPid(editor));
+      await editor.query("COMMIT");
+      open = false;
+      const response = await freezing;
+      expect(response.statusCode, response.body).toBe(409);
+      expect(response.json()).toMatchObject({ code: "CONFIGURATION_PLANNING_SOURCE_INVALID" });
+      expect(await evidenceRows(plan.configurationId)).toEqual(before);
+    } finally {
+      if (open) await editor.query("ROLLBACK");
+      await Promise.allSettled(pending);
+      await Promise.all([editor.end(), observer.end(), freezeApp.close()]);
+    }
+  });
+
+  it("makes a room change wait for a freeze under way, which records the room as it read it", async () => {
+    const roomId = await createRoom();
+    const plan = await createManualPlan(roomId);
+    expect((await freezeManual(plan)).statusCode).toBe(201);
+    const db = requiredDatabase();
+    const holdKey = `frozen-evidence-hold:${plan.secondPhaseId}`;
+    // Holds the freeze inside its transaction, after it has read the room, until the holder lets go.
+    await db.execute(sql.raw(`CREATE FUNCTION frozen_evidence_hold_test() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.event_phase_id = '${plan.secondPhaseId}'::uuid THEN PERFORM pg_advisory_xact_lock(hashtextextended('${holdKey}', 0)); END IF; RETURN NEW; END $$`));
+    await db.execute(sql.raw("CREATE TRIGGER frozen_evidence_hold_test BEFORE INSERT ON phase_layout_snapshots FOR EACH ROW EXECUTE FUNCTION frozen_evidence_hold_test()"));
+    const freezeApp = await requiredServerBuilder()();
+    const holder = new Client({ connectionString: TEST_DATABASE_URL });
+    const observer = new Client({ connectionString: TEST_DATABASE_URL });
+    await Promise.all([holder.connect(), observer.connect()]);
+    const pending: Promise<unknown>[] = [];
+    let held = false;
+    try {
+      await holder.query("SELECT pg_advisory_lock(hashtextextended($1, 0))", [holdKey]);
+      held = true;
+      const freezing = freezeManual({ ...plan, phaseId: plan.secondPhaseId }, freezeApp).then((response) => response);
+      pending.push(freezing);
+      const freezePid = await waitForStatementBlockedBy(observer, /insert\s+into\s+"phase_layout_snapshots"/iu, await backendPid(holder));
+      const changing = requiredServer().inject({ method: "PATCH", url: `/venues/${SNAPSHOT.venueId}/spaces/${roomId}`, headers: authHeaders(), payload: { floorPlanOutline: CORRECTED_OUTLINE } }).then((response) => response);
+      pending.push(changing);
+      await waitForStatementBlockedBy(observer, /update\s+"spaces"/iu, freezePid);
+      await holder.query("SELECT pg_advisory_unlock(hashtextextended($1, 0))", [holdKey]);
+      held = false;
+      const [frozenResponse, changedResponse] = await Promise.all([freezing, changing]);
+      expect(frozenResponse.statusCode, frozenResponse.body).toBe(201);
+      expect(changedResponse.statusCode, changedResponse.body).toBe(200);
+      const frozen = FreezeEnvelopeSchema.parse(frozenResponse.json()).data;
+      expect((await frozenPhaseRow(frozen.snapshotId)).payload.venueRuntime.floorPlanOutline).toEqual(ROOM_OUTLINE);
+    } finally {
+      if (held) await holder.query("SELECT pg_advisory_unlock(hashtextextended($1, 0))", [holdKey]);
+      await Promise.allSettled(pending);
+      await Promise.all([holder.end(), observer.end(), freezeApp.close()]);
+      await db.execute(sql.raw("DROP TRIGGER frozen_evidence_hold_test ON phase_layout_snapshots"));
+      await db.execute(sql.raw("DROP FUNCTION frozen_evidence_hold_test()"));
+    }
+  });
+
+  it("refuses an unedited layout whose name was reworded without it being saved, until it is saved", async () => {
+    const plan = await createManualPlan(await createRoom());
+    expect((await freezeManual(plan)).statusCode).toBe(201);
+    const before = await evidenceRows(plan.configurationId);
+    // A person's erasure rewords a layout's name and leaves its updated_at as it was (services/people-erasure.ts).
+    await requiredDatabase().update(configurations).set({ name: "DEMO ONLY reworded manual evidence" }).where(eq(configurations.id, plan.configurationId));
+    const refused = await freezeManual({ ...plan, phaseId: plan.secondPhaseId });
+    expect(refused.statusCode, refused.body).toBe(409);
+    expect(refused.json()).toMatchObject({ code: "CONFIGURATION_LAYOUT_MISMATCH" });
+    expect(await evidenceRows(plan.configurationId)).toEqual(before);
+    const saved = await requiredServer().inject({ method: "PATCH", url: `/configurations/${plan.configurationId}`, headers: authHeaders(), payload: { name: "DEMO ONLY renamed manual evidence" } });
+    expect(saved.statusCode, saved.body).toBe(200);
+    const later = await freezeSecondPhase(plan);
+    expect((await frozenPhaseRow(later.snapshotId)).payload.layoutName).toBe("DEMO ONLY renamed manual evidence");
+  });
+
+  it("refuses an unedited layout whose catalogue size changed, and writes no evidence", async () => {
+    const plan = await createManualPlan(await createRoom());
+    expect((await freezeManual(plan)).statusCode).toBe(201);
+    const before = await evidenceRows(plan.configurationId);
+    const assetId = plan.objects[0]?.assetDefinitionId;
+    if (assetId === undefined) throw new Error("Missing stored object");
+    const db = requiredDatabase();
+    const [asset] = await db.select({ widthM: assetDefinitions.widthM }).from(assetDefinitions).where(eq(assetDefinitions.id, assetId));
+    if (asset === undefined) throw new Error("Missing catalogue row");
+    await db.update(assetDefinitions).set({ widthM: fixed(Number(asset.widthM) + 0.1, 3) }).where(eq(assetDefinitions.id, assetId));
+    try {
+      const refused = await freezeManual({ ...plan, phaseId: plan.secondPhaseId });
+      expect(refused.statusCode, refused.body).toBe(409);
+      expect(refused.json()).toMatchObject({ code: "CONFIGURATION_OBJECT_CONTENT_MISMATCH" });
+      expect(await evidenceRows(plan.configurationId)).toEqual(before);
+    } finally {
+      await db.update(assetDefinitions).set({ widthM: asset.widthM }).where(eq(assetDefinitions.id, assetId));
+    }
   });
 
   it("refuses to freeze an unedited layout whose room's outline is gone, or whose room is deleted, and adds no evidence", async () => {
