@@ -19,7 +19,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        sample: [1, 2, 3]
+        sample: [1, 2, 3, 4]
     env:
       E2E_START_SERVER: "false"
     steps:
@@ -51,46 +51,13 @@ jobs:
           lscpu | grep -E 'Model name|^CPU\(s\)|BogoMIPS' || true
           free -m
 
-      - name: Lint and types of the two files as they will be
-        if: matrix.sample == 1
-        continue-on-error: true
+      - name: One case very many times, every failure in full
         working-directory: packages/web
         run: |
-          pnpm exec eslint e2e/support/warm-the-server.ts e2e/warm-the-server.spec.ts && echo "LINT clean" || echo "LINT faults"
-          pnpm exec tsc -p e2e --noEmit > types.txt 2>&1 || true
-          echo "TYPES lines naming the two files: $(grep -c 'warm-the-server' types.txt || true); lines in all: $(grep -c 'error TS' types.txt || true)"
-          grep 'warm-the-server' types.txt | head -10 || true
-
-      - name: The warm-up against the real development server, three cold starts
-        working-directory: packages/web
-        env:
-          E2E_START_SERVER: "true"
-          T876_GLOBAL_WARM: "1"
-        run: |
-          for start in 1 2 3; do
-            rm -rf node_modules/.vite
-            xvfb-run --auto-servernum pnpm exec playwright test e2e/t876-stand-ins-new.spec.ts -g "refuses a server" --workers=1 --retries=0 --trace=off --reporter=list --output=test-results-w > w.txt 2>&1; rc=$?
-            echo "REAL start $start rc=$rc $(sed 's/\x1b\[[0-9;]*[A-Za-z]//g' w.txt | grep -E 'Warmed|Loaded the planner|warm-up \(E2E|Error|^ +[0-9]+ passed' | head -4 | tr '\n' ';' | cut -c1-420)"
-          done
-
-      - name: Does a great deal of header make the hold come first, and is the read then caught
-        working-directory: packages/web
-        run: node --no-warnings e2e/t876-flake/record.mjs
-
-      - name: The same with the order made certain
-        continue-on-error: true
-        working-directory: packages/web
-        run: node --no-warnings e2e/t876-flake/forced.mjs hold-first
-
-      - name: The fixed cases many times, as a shard runs them and with the machine busy, then planted faults
-        working-directory: packages/web
-        run: |
-          round() { # label, repeats, workers
-            xvfb-run --auto-servernum pnpm exec playwright test e2e/t876-stand-ins-new.spec.ts --repeat-each=$2 --workers=$3 --retries=0 --trace=off --reporter=dot --output=test-results-x > out.txt 2>&1 || true
+          for workers in 1 4; do
+            repeats=$([ $workers = 1 ] && echo 150 || echo 900)
+            xvfb-run --auto-servernum pnpm exec playwright test e2e/t876-stand-ins-new.spec.ts -g "another origin" --repeat-each=$repeats --workers=$workers --retries=0 --trace=off --reporter=dot --output=test-results-x > out.txt 2>&1 || true
             sed -i 's/\x1b\[[0-9;]*[A-Za-z]//g' out.txt
-            echo "RESULT $(date -u +%H:%M:%S) $1: repeats=$2 workers=$3 $(grep -E '^ +[0-9]+ (passed|failed|flaky)' out.txt | tr -s ' ' | tr '\n' ';')"
-            grep -E 'Error:|Received promise|^ +at .*spec.ts:[0-9]+:[0-9]+' out.txt | sort | uniq -c | sort -rn | head -8
-          }
-          round "fixed, as a shard runs them" 80 1
-          round "fixed, machine busy" 40 8
-          if [ "${{ matrix.sample }}" = 1 ]; then bash e2e/t876-flake/plants.sh; fi
+            echo "RESULT $(date -u +%H:%M:%S) repeats=$repeats workers=$workers $(grep -E '^ +[0-9]+ (passed|failed|flaky)' out.txt | tr -s ' ' | tr '\n' ';')"
+            grep -a -E -A14 '^ +[0-9]+\) ' out.txt | head -160 || true
+          done
