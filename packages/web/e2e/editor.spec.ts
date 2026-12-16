@@ -270,7 +270,6 @@ test.describe("Public Editor", () => {
     await page.mouse.move(startX + 48, startY + 24, { steps: 8 });
     await page.mouse.up();
     await expect(deck.getByText("1 stroke", { exact: true })).toBeVisible();
-    await expect(deck).toContainText("Drawings for this layout are kept in this tab until it closes.");
     await deck.getByRole("button", { name: "Finish drawing" }).click();
 
     // The 2D plan takes the 3D view off the page; coming back puts it on again.
@@ -282,6 +281,8 @@ test.describe("Public Editor", () => {
     await page.getByRole("button", { name: "Draw on the floor" }).click();
     await expect(deck.getByText("1 stroke", { exact: true })).toBeVisible();
     await expect(page.getByTestId("markup-panel").getByRole("button", { name: "Undo" })).toBeEnabled();
+    // And the deck says only what this browser does with it.
+    await expect(deck).toContainText("Drawings for this layout are kept in this tab until it closes.");
   });
 
   test("furniture catalogue lists Round Table", async ({ page }) => {
