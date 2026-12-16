@@ -538,7 +538,8 @@ describe("StuckWork", () => {
     expect(document.activeElement).toBe(document.body);
     fireEvent.click(button);
     await screen.findByText("Nothing is stuck.");
-    await waitFor(() => { expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Stuck work" })); });
+    // The page's title is its one first-level heading, and takes the focus.
+    await waitFor(() => { expect(document.activeElement).toBe(screen.getByRole("heading", { level: 1, name: "Stuck work" })); });
   });
 
   it("moves focus to the heading when it was lost and the list cannot be read again after an action", async () => {

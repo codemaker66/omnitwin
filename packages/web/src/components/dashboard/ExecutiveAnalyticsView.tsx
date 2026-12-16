@@ -194,7 +194,8 @@ export function ExecutiveAnalyticsView(): React.ReactElement {
       <div style={{ display: "grid", gap: 18 }}>
         <section style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 16 }}>
           <div>
-            <h2 style={{ margin: "6px 0", color: "#fff7e8", fontSize: 28, fontFamily: "var(--house-serif)", lineHeight: 1.15, letterSpacing: 0 }}>Executive analytics</h2>
+            {/* The page's own first-level heading; its sections are the next level down. */}
+            <h1 style={{ margin: "6px 0", color: "#fff7e8", fontSize: 28, fontFamily: "var(--house-serif)", lineHeight: 1.15, letterSpacing: 0 }}>Executive analytics</h1>
             <p style={{ margin: 0, maxWidth: 760, color: "rgba(246,241,232,0.88)", lineHeight: 1.5 }}>
               {data.disclosure}.
             </p>
@@ -274,7 +275,7 @@ export function ExecutiveAnalyticsView(): React.ReactElement {
             <div style={cardStyle}>
               <p style={labelStyle}>Revenue scenario</p>
               <div style={{ marginTop: 12 }}>
-                <h3 style={{ margin: "0 0 8px", color: "#fff7e8", fontSize: 18 }}>{scenario.name}</h3>
+                <h2 style={{ margin: "0 0 8px", color: "#fff7e8", fontSize: 18 }}>{scenario.name}</h2>
                 <p style={{ margin: "0 0 8px", color: "rgba(246,241,232,0.82)", fontWeight: 700 }}>
                   {formatReadingMoney(scenario.estimatedRevenueMinor, scenario.currency)} revenue · {formatReadingMoney(scenario.estimatedMarginMinor, scenario.currency)} margin
                 </p>

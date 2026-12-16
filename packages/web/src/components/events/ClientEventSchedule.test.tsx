@@ -130,3 +130,18 @@ describe("customer planning schedule", () => {
     await waitFor(() => { expect(screen.getByText("Dinner")).toBeTruthy(); });
   });
 });
+
+describe("the phases' headings", () => {
+  afterEach(cleanup);
+  // On the event's own page the phases come straight under the event's name,
+  // the first-level heading, so each is a second-level heading; in the
+  // planner's dock they stay under the dock's own.
+  it("are second-level on the event's page and third-level in the dock", () => {
+    const view = render(<ClientEventPhases data={data} headingLevel={2} />);
+    const named = data.phases.map((phase) => phase.name);
+    expect(screen.getAllByRole("heading", { level: 2 }).map((heading) => heading.textContent)).toEqual(named);
+    view.unmount();
+    render(<ClientEventPhases data={data} />);
+    expect(screen.getAllByRole("heading", { level: 3 }).map((heading) => heading.textContent)).toEqual(named);
+  });
+});

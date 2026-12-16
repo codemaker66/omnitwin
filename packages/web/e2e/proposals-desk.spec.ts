@@ -1096,7 +1096,10 @@ test.describe("Proposals desk", () => {
     await page.setViewportSize({ width: 390, height: 844 });
     await proposalRow(page, "Spring gala proposal").click();
     await expect(page.getByRole("heading", { level: 2, name: "Spring gala proposal" })).toBeFocused();
-    await expect(page.getByRole("heading", { level: 1, name: "Proposals" })).toHaveCount(0);
+    // The ledger's own heading goes with it; the page keeps its name, said by
+    // the workspace's unseen heading alone.
+    await expect(page.locator("main h1:not([data-workspace-heading])")).toHaveCount(0);
+    await expect(page.getByRole("heading", { level: 1, name: "Proposals" })).toHaveAttribute("data-workspace-heading", "true");
     await expect(page.getByText("Write the first version below, then send it.")).toBeVisible();
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     expect(overflow).toBeLessThanOrEqual(0);
