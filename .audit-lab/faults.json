@@ -1,31 +1,241 @@
 {
-  "tape-surface-misplaced": {
-    "what": "the tape's hidden copy of a round piece stands 5 cm along from where the piece is drawn",
+  "a-plain-archive-let-past-the-signature": {
+    "what": "an archive that names no unsigned version is let through while the contract is unsigned, so the refusal is no longer a step the server holds",
     "edits": [
       {
-        "file": "packages/web/src/components/PlacedFurniture.tsx",
-        "from": "          name=\"item-tape-surface\"\n          position={[placed.x, placed.y, placed.z]}",
-        "to": "          name=\"item-tape-surface\"\n          position={[placed.x + 0.05, placed.y, placed.z]}"
+        "file": "packages/api/src/services/accepted-due.ts",
+        "from": "\n    && namedVersionId !== undefined && namedVersionId === due.contractVersionId;",
+        "to": ";"
       }
     ]
   },
-  "tape-surface-unturned": {
-    "what": "the tape meets a round piece as if it were not turned",
+  "any-named-version-lets-it-past": {
+    "what": "any contract version named lets the archive through, so the second step can be carried to another proposal or past a version prepared since",
     "edits": [
       {
-        "file": "packages/web/src/components/PlacedFurniture.tsx",
-        "from": "          name=\"item-tape-surface\"\n          position={[placed.x, placed.y, placed.z]}\n          rotation={[0, drawnRotationY(placed), 0]}",
-        "to": "          name=\"item-tape-surface\"\n          position={[placed.x, placed.y, placed.z]}\n          rotation={[0, placed.rotationY, 0]}"
+        "file": "packages/api/src/services/accepted-due.ts",
+        "from": "namedVersionId !== undefined && namedVersionId === due.contractVersionId;",
+        "to": "namedVersionId !== undefined;"
       }
     ]
   },
-  "tape-surface-unscaled": {
-    "what": "the tape meets a round piece at its catalogue size, not the size it is drawn",
+  "money-due-let-past-with-the-second-step": {
+    "what": "the second step archives while a deposit is still due, as long as the contract is unsigned too",
     "edits": [
       {
-        "file": "packages/web/src/components/PlacedFurniture.tsx",
-        "from": "          scale={presentationScale}\n          visible={false}\n          userData={TAPE_SURFACE_USER_DATA}",
-        "to": "          visible={false}\n          userData={TAPE_SURFACE_USER_DATA}"
+        "file": "packages/api/src/services/accepted-due.ts",
+        "from": "toStatus === \"archived\" && due.deposit === null && due.contract === \"unsigned\"",
+        "to": "toStatus === \"archived\" && due.contract === \"unsigned\""
+      }
+    ]
+  },
+  "the-record-without-its-words": {
+    "what": "an archive made with the contract unsigned is written to the history as an ordinary archive, so nothing says the contract was unsigned",
+    "edits": [
+      {
+        "file": "packages/api/src/routes/proposals.ts",
+        "from": "note: unsignedNote ?? parsed.data.note ?? null,",
+        "to": "note: parsed.data.note ?? null,"
+      }
+    ]
+  },
+  "the-record-names-nobody": {
+    "what": "the history row of a move records no person, so who archived with the contract unsigned is lost",
+    "edits": [
+      {
+        "file": "packages/api/src/routes/proposals.ts",
+        "from": "changedBy: request.user.id,\n        note: unsignedNote ??",
+        "to": "changedBy: null,\n        note: unsignedNote ??"
+      }
+    ]
+  },
+  "a-record-that-fails-is-let-go": {
+    "what": "the history row is written in a savepoint whose failure is ignored, so a proposal is archived with the contract unsigned and no record of it",
+    "edits": [
+      {
+        "file": "packages/api/src/routes/proposals.ts",
+        "from": "      await tx.insert(proposalStatusHistory).values({\n        proposalId: params.data.id,\n        fromStatus,\n        toStatus: parsed.data.status,\n        changedBy: request.user.id,\n        note: unsignedNote ?? parsed.data.note ?? null,\n      });",
+        "to": "      await tx.transaction((savepoint) => savepoint.insert(proposalStatusHistory).values({\n        proposalId: params.data.id,\n        fromStatus,\n        toStatus: parsed.data.status,\n        changedBy: request.user.id,\n        note: unsignedNote ?? parsed.data.note ?? null,\n      }).then(() => undefined)).catch(() => undefined);"
+      }
+    ]
+  },
+  "two-presses-both-archive": {
+    "what": "a move no longer checks under the hold where the proposal stands, so two presses at once both archive and both write a record",
+    "edits": [
+      {
+        "file": "packages/api/src/routes/proposals.ts",
+        "from": "      if (held?.status !== fromStatus || held.status === parsed.data.status) return null;",
+        "to": "      if (held === undefined) return null;"
+      }
+    ]
+  },
+  "an-admin-moves-it-again": {
+    "what": "a move into the status the proposal already has is let through, so an admin's second press archives it again and closes the client's link",
+    "edits": [
+      {
+        "file": "packages/api/src/routes/proposals.ts",
+        "from": "      if (held?.status !== fromStatus || held.status === parsed.data.status) return null;",
+        "to": "      if (held?.status !== fromStatus) return null;"
+      }
+    ]
+  },
+  "the-second-step-skips-who-may-archive": {
+    "what": "a request carrying the second step skips the check of who may work on the venue's proposals and which moves their role may make",
+    "edits": [
+      {
+        "file": "packages/api/src/routes/proposals.ts",
+        "from": "    if (!canManageCommercial(request.user, proposal.venueId)) {\n      return reply.status(403).send({ error: \"Insufficient permissions\", code: \"FORBIDDEN\" });\n    }\n    if (!canTransitionProposal(proposal.status, parsed.data.status, request.user.role)) {",
+        "to": "    if (parsed.data.unsignedContractVersionId === undefined && !canManageCommercial(request.user, proposal.venueId)) {\n      return reply.status(403).send({ error: \"Insufficient permissions\", code: \"FORBIDDEN\" });\n    }\n    if (parsed.data.unsignedContractVersionId === undefined && !canTransitionProposal(proposal.status, parsed.data.status, request.user.role)) {"
+      }
+    ]
+  },
+  "the-step-taken-on-any-move": {
+    "what": "an unsigned contract version may be named on any move and beside a note, so it is no longer only the archive's second step",
+    "edits": [
+      {
+        "file": "packages/api/src/routes/proposals.ts",
+        "from": "}).refine((body) => body.unsignedContractVersionId === undefined || (body.status === \"archived\" && (body.note ?? null) === null), {",
+        "to": "}).refine(() => true, {"
+      }
+    ]
+  },
+  "a-typed-note-passes-for-the-record": {
+    "what": "a note typed in the record's own words is kept, so anyone can write what reads as an archive made with the contract unsigned",
+    "edits": [
+      {
+        "file": "packages/api/src/routes/proposals.ts",
+        "from": "}).refine((body) => body.note === undefined || body.note === null || archivedUnsignedVersionIn(body.note) === null, {",
+        "to": "}).refine(() => true, {"
+      }
+    ]
+  },
+  "the-record-without-its-version": {
+    "what": "the record always names contract version 1, so an archive leaving a later version unsigned is recorded wrongly",
+    "edits": [
+      {
+        "file": "packages/api/src/routes/proposals.ts",
+        "from": "? archivedUnsignedNote(due.contractVersion) : null;",
+        "to": "? archivedUnsignedNote(1) : null;"
+      }
+    ]
+  },
+  "the-name-not-looked-up": {
+    "what": "the history route names nobody, so who archived without the signature cannot be read at the venue",
+    "edits": [
+      {
+        "file": "packages/api/src/routes/proposals.ts",
+        "from": "changedByName: sql<string | null>`COALESCE(NULLIF(btrim(${users.displayName}), ''), NULLIF(btrim(${users.name}), ''))`,",
+        "to": "changedByName: sql<string | null>`NULL`,"
+      }
+    ]
+  },
+  "a-signature-kept-without-the-hold": {
+    "what": "the client's signature is kept without holding the proposal, so it can be kept just after an archive made without it",
+    "edits": [
+      {
+        "file": "packages/api/src/routes/contracts.ts",
+        "from": "const [held] = await tx.select().from(proposals).where(eq(proposals.id, proposal.id)).limit(1).for(\"update\");\n        const now = await latestContractVersion(tx, proposal.id);",
+        "to": "const [held] = await tx.select().from(proposals).where(eq(proposals.id, proposal.id)).limit(1);\n        const now = await latestContractVersion(tx, proposal.id);"
+      }
+    ]
+  },
+  "a-signature-not-checked-under-the-hold": {
+    "what": "the client's signature is not checked again once the proposal is held, so it is kept on a proposal archived a moment before",
+    "edits": [
+      {
+        "file": "packages/api/src/routes/contracts.ts",
+        "from": "if (held === undefined || held.deletedAt !== null || !signable(held, now, document)) return \"not signable\" as const;",
+        "to": "if (held === undefined) return \"not signable\" as const;"
+      }
+    ]
+  },
+  "no-second-button-beside-the-refusal": {
+    "what": "the desk shows the refusal for an unsigned contract with no button to archive without the signature",
+    "edits": [
+      {
+        "file": "packages/web/src/components/dashboard/proposals/ProposalPanel.tsx",
+        "from": "{(unsignedVersion !== null || archivingUnsigned) && (",
+        "to": "{archivingUnsigned && ("
+      }
+    ]
+  },
+  "the-second-button-past-a-deposit": {
+    "what": "the button to archive without the signature is offered while a deposit is still due",
+    "edits": [
+      {
+        "file": "packages/web/src/components/dashboard/proposals/ProposalPanel.tsx",
+        "from": "standing !== null && standing.deposit === null && standing.contract === \"unsigned\" ? failure?.unsignedVersion",
+        "to": "standing !== null && standing.contract === \"unsigned\" ? failure?.unsignedVersion"
+      }
+    ]
+  },
+  "the-button-kept-from-the-refusal-not-what-stands": {
+    "what": "the button follows what the refusal said rather than what still stands, so it never comes once the deposit is withdrawn and only the signature is left",
+    "edits": [
+      {
+        "file": "packages/web/src/components/dashboard/proposals/ProposalPanel.tsx",
+        "from": "standing !== null && standing.deposit === null && standing.contract === \"unsigned\" ? failure?.unsignedVersion",
+        "to": "standing !== null && failure?.due?.deposit === null && standing.contract === \"unsigned\" ? failure.unsignedVersion"
+      }
+    ]
+  },
+  "the-second-press-sent-as-a-plain-archive": {
+    "what": "the button to archive without the signature sends an ordinary archive naming no version, which the API refuses again",
+    "edits": [
+      {
+        "file": "packages/web/src/components/dashboard/ProposalsDesk.tsx",
+        "from": "const moved = await archiveProposalUnsigned(id, contractVersionId);",
+        "to": "const moved = await transitionProposal(id, \"archived\");"
+      }
+    ]
+  },
+  "the-second-button-gone-while-it-works": {
+    "what": "the button to archive without the signature goes the moment it is pressed, so nothing shows the archive is being made",
+    "edits": [
+      {
+        "file": "packages/web/src/components/dashboard/proposals/ProposalPanel.tsx",
+        "from": "{(unsignedVersion !== null || archivingUnsigned) && (",
+        "to": "{unsignedVersion !== null && ("
+      }
+    ]
+  },
+  "the-version-prepared-meanwhile-not-said": {
+    "what": "a refusal for a contract version prepared since the button was offered shows as before, and the button is offered again without a word",
+    "edits": [
+      {
+        "file": "packages/web/src/components/dashboard/ProposalsDesk.tsx",
+        "from": "const preparedSince = work === \"archive-unsigned\" && unsigned !== null && unsigned.id !== unsignedPressedRef.current ? unsigned.version : null;",
+        "to": "const preparedSince = unsigned !== null && unsigned.id === \"\" ? unsigned.version : null;"
+      }
+    ]
+  },
+  "the-unsigned-archive-told-as-a-quoted-note": {
+    "what": "the history tells an archive made with the contract unsigned as a plain archive with a quoted note",
+    "edits": [
+      {
+        "file": "packages/web/src/components/dashboard/proposals/proposals-desk-format.ts",
+        "from": "    if (unsigned !== null) return { key:",
+        "to": "    if (unsigned !== null && unsigned === \"\") return { key:"
+      }
+    ]
+  },
+  "the-record-taken-from-any-move": {
+    "what": "the desk takes the record's words as the record on any archive, a client's or one from declined, so a typed note passes for it",
+    "edits": [
+      {
+        "file": "packages/web/src/components/dashboard/proposals/proposals-desk-format.ts",
+        "from": "if (entry.fromStatus !== \"accepted\" || entry.toStatus !== \"archived\" || entry.changedBy === null || entry.note === null) return null;",
+        "to": "if (entry.toStatus !== \"archived\" || entry.note === null) return null;"
+      }
+    ]
+  },
+  "the-name-left-off-the-line": {
+    "what": "the history line of an archive without the signature leaves out who made it",
+    "edits": [
+      {
+        "file": "packages/web/src/components/dashboard/proposals/proposals-desk-format.ts",
+        "from": "return who === \"\" ? archivedUnsignedNote(version) : `${who} archived it with contract version ${String(version)} unsigned.`;",
+        "to": "return who === who ? archivedUnsignedNote(version) : `${who} archived it with contract version ${String(version)} unsigned.`;"
       }
     ]
   }
