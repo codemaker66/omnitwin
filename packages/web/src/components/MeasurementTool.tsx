@@ -4,6 +4,7 @@ import { Html } from "@react-three/drei";
 import { BufferGeometry, Float32BufferAttribute, Raycaster, Vector2 } from "three";
 import { TriangleAlert } from "lucide-react";
 import { useMeasurementStore, type Measurement } from "../stores/measurement-store.js";
+import { measuredPoint } from "../lib/measure-pick.js";
 import {
   type Point3,
   FIRE_EXIT_MINIMUM_M,
@@ -145,7 +146,7 @@ function PendingDot({ position }: { readonly position: Point3 }): React.ReactEle
  * Measurement tool — R3F component (must be inside Canvas).
  *
  * When active (M takes up the tape):
- * - Left-click on any surface → places a measurement point
+ * - Left-click on a drawn surface → places a measurement point there
  * - First click sets the start point (yellow dot)
  * - Second click completes the measurement (line + label)
  * - Esc lets go of the first point, then puts the tape away
@@ -172,18 +173,11 @@ export function MeasurementTool(): React.ReactElement {
     pointer.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
 
     raycaster.setFromCamera(pointer, camera);
-    const intersects = raycaster.intersectObjects(scene.children, true);
-
-    // Find the first intersection that's not a measurement line or helper
-    for (const hit of intersects) {
-      const name = hit.object.name;
-      if (name.startsWith("measurement-")) continue;
-
-      const point: Point3 = [hit.point.x, hit.point.y, hit.point.z];
-      useMeasurementStore.getState().placePoint(point);
-      invalidate();
-      break;
-    }
+    // The surface under the pointer, never a line near it (lib/measure-pick).
+    const point = measuredPoint(raycaster.intersectObjects(scene.children, true));
+    if (point === null) return;
+    useMeasurementStore.getState().placePoint(point);
+    invalidate();
   }, [camera, gl, scene, raycaster, pointer, invalidate]);
 
   // Invalidate when store changes externally (e.g. toolbar button)

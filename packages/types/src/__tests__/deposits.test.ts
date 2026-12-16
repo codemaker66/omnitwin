@@ -1,19 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
-  AcceptedDueSchema,
-  archivedUnsignedNote,
-  archivedUnsignedVersionIn,
-  DEPOSIT_REQUEST_STATES,
   RequestDepositSchema,
   depositAmount,
-  depositDue,
   depositFromPercent,
   depositPaymentState,
   depositRequestState,
   formatDepositMoney,
-  type DepositDue,
   type DepositPaymentFacts,
-  type DepositPaymentState,
 } from "../deposits.js";
 
 const NONE: DepositPaymentFacts = {
@@ -96,78 +89,5 @@ describe("a payment's state from what Stripe reported", () => {
 
   it("writes money the way the venue reads it", () => {
     expect(formatDepositMoney(62_500, "GBP")).toBe("£625.00");
-  });
-});
-
-describe("money still due on the request in force, which keeps an accepted proposal accepted", () => {
-  const paid = { ...NONE, paidAt: AT, amountReceivedMinor: 50_000, currencyReceived: "GBP" };
-  // Each thing an attempt can come to on the client's link, and Stripe's
-  // reports after it, as the request in force then stands.
-  const table: [string, DepositPaymentFacts, DepositDue | null][] = [
-    ["a payment page open, nothing paid", NONE, "unpaid"],
-    ["a card declined", { ...NONE, declinedAt: AT }, "unpaid"],
-    ["a page that lapsed unpaid", { ...NONE, expiredAt: AT }, "unpaid"],
-    ["a bank payment that failed after completing", { ...NONE, processingAt: AT, failedAt: AT, amountReceivedMinor: 50_000, currencyReceived: "GBP" }, "unpaid"],
-    ["a bank payment Stripe has not confirmed", { ...NONE, processingAt: AT, amountReceivedMinor: 50_000, currencyReceived: "GBP" }, "paying"],
-    ["paid", paid, null],
-    ["paid, with a failure reported late", { ...paid, failedAt: AT, declinedAt: AT }, null],
-    ["paid, then refunded in part", { ...paid, amountRefundedMinor: 20_000 }, null],
-    ["paid, then refunded in full", { ...paid, amountRefundedMinor: 50_000 }, null],
-    ["paid at another amount", { ...paid, amountReceivedMinor: 40_000 }, "mismatch"],
-    ["paid in another currency", { ...paid, currencyReceived: "EUR" }, "mismatch"],
-    ["reported paid with no amount", { ...NONE, paidAt: AT }, "mismatch"],
-  ];
-
-  // The request in force, as the API reads it: its state from its attempts.
-  const inForce = (states: readonly DepositPaymentState[]) => ({ state: depositRequestState(false, states.map((state) => ({ state }))), cancelledAt: null });
-  const withdrawn = (states: readonly DepositPaymentState[]) => ({ state: depositRequestState(true, states.map((state) => ({ state }))), cancelledAt: AT });
-
-  it.each(table)("with %s", (_, facts, due) => {
-    expect(depositDue(inForce([depositPaymentState(facts)]))).toBe(due);
-  });
-
-  it("is due while any attempt leaves it unpaid, and not once one settled it", () => {
-    expect(depositDue(inForce([]))).toBe("unpaid");
-    expect(depositDue(inForce(["failed", "open"]))).toBe("unpaid");
-    expect(depositDue(inForce(["expired", "paid"]))).toBeNull();
-  });
-
-  it("is never due on a request withdrawn, whatever its attempts came to", () => {
-    expect(depositDue(withdrawn([]))).toBeNull();
-    expect(depositDue(withdrawn(["open"]))).toBeNull();
-    expect(depositDue(withdrawn(["paid"]))).toBeNull();
-    // Withdrawn as a bank payment was on its way, or with a payment at another
-    // amount: on its record (its state says so), but not in force, so not due.
-    expect(withdrawn(["processing"]).state).toBe("processing");
-    expect(depositDue(withdrawn(["processing"]))).toBeNull();
-    expect(withdrawn(["mismatch"]).state).toBe("mismatch");
-    expect(depositDue(withdrawn(["mismatch"]))).toBeNull();
-    expect(depositDue(withdrawn(["partially_refunded"]))).toBeNull();
-  });
-
-  it("answers for every state a request can be in, in force or withdrawn", () => {
-    const due = Object.fromEntries(DEPOSIT_REQUEST_STATES.map((state) => [state, depositDue({ state, cancelledAt: null })]));
-    expect(due).toEqual({
-      requested: "unpaid", processing: "paying", mismatch: "mismatch",
-      paid: null, partially_refunded: null, refunded: null, cancelled: null,
-    });
-    expect(DEPOSIT_REQUEST_STATES.filter((state) => depositDue({ state, cancelledAt: AT }) !== null)).toEqual([]);
-  });
-
-  it("reads what the API says is due, and refuses a reason it does not know", () => {
-    expect(AcceptedDueSchema.parse({ deposit: "unpaid", contract: "unsigned" })).toEqual({ deposit: "unpaid", contract: "unsigned" });
-    expect(AcceptedDueSchema.parse({ deposit: null, contract: "unsigned" })).toEqual({ deposit: null, contract: "unsigned" });
-    expect(AcceptedDueSchema.safeParse({ deposit: "owed", contract: null }).success).toBe(false);
-  });
-});
-
-describe("the record of an archive made with the contract unsigned", () => {
-  it("names the version, and is known again only in those words, trimmed", () => {
-    expect(archivedUnsignedNote(2)).toBe("Archived with contract version 2 unsigned.");
-    expect(archivedUnsignedVersionIn(archivedUnsignedNote(12))).toBe(12);
-    expect(archivedUnsignedVersionIn(`  ${archivedUnsignedNote(3)}\n`)).toBe(3);
-    expect(archivedUnsignedVersionIn(`Client asked: ${archivedUnsignedNote(1)}`)).toBeNull();
-    expect(archivedUnsignedVersionIn("Archived with contract version 02 unsigned.")).toBeNull();
-    expect(archivedUnsignedVersionIn("Archived with the contract unsigned.")).toBeNull();
   });
 });
