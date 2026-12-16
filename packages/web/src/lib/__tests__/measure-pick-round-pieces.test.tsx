@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { act } from "@testing-library/react";
-import { DoubleSide, Group, Mesh, MeshBasicMaterial, PlaneGeometry, Raycaster, Vector3, type Object3D } from "three";
+import { DoubleSide, Group, Matrix4, Mesh, MeshBasicMaterial, PlaneGeometry, Raycaster, Vector3, type InstancedMesh, type Object3D } from "three";
 import { CANONICAL_ASSETS } from "@omnitwin/types";
 import { measuredPoint } from "../measure-pick.js";
 import { createPlacedItem, type PlacedItem } from "../placement.js";
@@ -120,4 +120,41 @@ describe("the tape meets every round piece on what its model draws", () => {
     expect(landed).toBeGreaterThan(100);
     expect(wrong).toEqual([]);
   }, 180_000);
+});
+
+describe("the tape's copy of a round piece stands where the instanced layer draws it", () => {
+  it("has the matrix of the piece's own slot, turned in its group and scaled, and again after a move", () => {
+    const round = ROUND_PIECES.find((asset) => asset.slug === "poseur-table-white");
+    if (round === undefined) throw new Error("expected the covered poseur");
+    const first: PlacedItem = { ...createPlacedItem(round.id, 1.3, -0.8, 0.4, "group-a"), scale: 1.15 };
+    act(() => { usePlacementStore.setState({ placedItems: [first] }); });
+    const mounted = mountFrameRoot(<PlacedFurniture />);
+    root = mounted;
+    const compare = (placed: PlacedItem): void => {
+      // Two seconds of frames: any settling the layer draws after a change has come to rest.
+      for (let step = 0; step < 120; step++) mounted.frame(1 / 60);
+      mounted.scene.updateMatrixWorld(true);
+      const surface = mounted.scene.getObjectByName(`furniture-${placed.id}`)?.getObjectByName("item-tape-surface");
+      if (surface === undefined) throw new Error("expected the piece's tape surface");
+      const slots: Matrix4[] = [];
+      mounted.scene.getObjectByName("instanced-furniture")?.traverse((object) => {
+        const mesh = object as Partial<InstancedMesh>;
+        if (mesh.isInstancedMesh !== true || mesh.count === undefined || mesh.count < 1 || mesh.getMatrixAt === undefined) return;
+        const slot = new Matrix4();
+        mesh.getMatrixAt(0, slot);
+        slots.push(new Matrix4().multiplyMatrices(object.matrixWorld, slot));
+      });
+      expect(slots.length).toBeGreaterThan(0);
+      for (const slot of slots) {
+        surface.matrixWorld.elements.forEach((value, index) => {
+          expect(Math.abs(value - (slot.elements[index] ?? Number.NaN)), `matrix element ${String(index)}`).toBeLessThan(1e-5);
+        });
+      }
+    };
+    compare(first);
+    // Moved, turned and grown as a person would: the copy follows the drawing.
+    const moved: PlacedItem = { ...first, x: -2.1, z: 0.6, rotationY: 1.9, scale: 0.9 };
+    act(() => { usePlacementStore.setState({ placedItems: [moved] }); });
+    compare(moved);
+  });
 });
