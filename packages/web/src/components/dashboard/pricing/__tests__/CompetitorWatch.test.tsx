@@ -462,6 +462,20 @@ describe("changing a venue in the set", () => {
     });
   });
 
+  it("reads the watch when a refusal carries no details, and shows what was saved beside the words", async () => {
+    const theirs = competitor({ reason: "Hotel weddings for 150 and more." });
+    mocks.getCompetitorWatch.mockResolvedValueOnce(watch({ competitors: [competitor({ captures: [capture()] }), ART] }))
+      .mockResolvedValue(watch({ competitors: [theirs, ART] }));
+    mocks.changeCompetitor.mockRejectedValueOnce(new ApiError(409, "This venue was changed elsewhere after it was opened here, so nothing was saved.",
+      "COMPETITOR_CHANGED_SINCE_SEEN"));
+    await openChange();
+    fireEvent.change(screen.getByLabelText("Why it is in the set"), { target: { value: "Large hotel weddings." } });
+    fireEvent.click(screen.getByRole("button", { name: "Save the change" }));
+    expect(await screen.findByText("This venue was changed elsewhere, so nothing was saved. The saved version is shown beside yours.")).toBeTruthy();
+    expect(screen.getByTestId("competitor-reason-elsewhere").textContent).toBe("Saved elsewhere: Hotel weddings for 150 and more.");
+    expect((screen.getByLabelText("Why it is in the set") as HTMLTextAreaElement).value).toBe("Large hotel weddings.");
+  });
+
   it("sends nothing when the form is saved as it was opened", async () => {
     await openChange();
     fireEvent.click(screen.getByRole("button", { name: "Save the change" }));

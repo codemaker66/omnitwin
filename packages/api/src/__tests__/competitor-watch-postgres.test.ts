@@ -803,4 +803,44 @@ describe.skipIf(testUrl === undefined)("the competitor watch on isolated Postgre
     }
     expect((await storedVenue(voco)).reason).toBe("The colleague's reason");
   });
+
+  function allowCheck(id: string, as = asManager): Promise<LightMyRequestResponse> {
+    return server.inject({ method: "PUT", url: `/venues/${VENUE}/competitor-watch/${id}/page-check`, headers: as, payload: { termsRead: true, robotsRead: true } });
+  }
+
+  it("never leaves the weekly check on for a page cleared by a colleague, in either order", async () => {
+    const voco = idOf(await startSet(), VOCO);
+    // The check allowed first, then the page cleared: the change turns it off.
+    expect((await allowCheck(voco)).statusCode).toBe(200);
+    expect((await changeVenue(voco, { pricePageUrl: null }, asAdmin)).statusCode).toBe(200);
+    expect((await storedVenue(voco)).checks_allowed_at).toBeNull();
+    // The page cleared first, then the check asked for: refused, and left off.
+    await pool.query("UPDATE competitor_venues SET price_page_url = $2 WHERE id = $1", [voco, NEW_PAGE]);
+    expect((await changeVenue(voco, { pricePageUrl: null }, asAdmin)).statusCode).toBe(200);
+    const refused = await allowCheck(voco);
+    expect(refused.statusCode).toBe(409);
+    expect(refused.json<{ code: string }>().code).toBe("NO_PAGE");
+    expect((await storedVenue(voco)).checks_allowed_at).toBeNull();
+  });
+
+  it("judges the weekly check under the venue's lock, so a page a colleague clears while it waits is never checked", async () => {
+    const voco = idOf(await startSet(), VOCO);
+    const colleague = await pool.connect();
+    try {
+      await colleague.query("BEGIN");
+      await colleague.query("SELECT 1 FROM competitor_venues WHERE id = $1 FOR UPDATE", [voco]);
+      const waiting = allowCheck(voco);
+      await waitingForLock();
+      await colleague.query("UPDATE competitor_venues SET price_page_url = NULL, updated_at = now() WHERE id = $1", [voco]);
+      await colleague.query("COMMIT");
+      const refused = await waiting;
+      expect(refused.statusCode).toBe(409);
+      expect(refused.json<{ code: string }>().code).toBe("NO_PAGE");
+    } finally {
+      colleague.release();
+    }
+    const now = await storedVenue(voco);
+    expect(now.price_page_url).toBeNull();
+    expect(now.checks_allowed_at).toBeNull();
+  });
 });

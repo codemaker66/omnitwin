@@ -116,11 +116,15 @@ const CompetitorChangedSinceSeenSchema = z.object({
 /** What such a refusal says, or null for any other failure. One whose
  *  details cannot be read is said without the fields, with the watch read
  *  again. */
-export async function competitorChangedSinceSeen(caught: unknown, venueId: string): Promise<CompetitorChangedSinceSeen | null> {
+export async function competitorChangedSinceSeen(
+  caught: unknown,
+  venueId: string,
+  read: (venueId: string) => Promise<CompetitorWatch> = getCompetitorWatch,
+): Promise<CompetitorChangedSinceSeen | null> {
   if (!(caught instanceof ApiError) || caught.code !== COMPETITOR_CHANGED_SINCE_SEEN) return null;
   const told = CompetitorChangedSinceSeenSchema.safeParse(caught.details);
   if (told.success) return told.data;
-  return { fields: [], changedAt: "", watch: await getCompetitorWatch(venueId) };
+  return { fields: [], changedAt: "", watch: await read(venueId) };
 }
 
 export async function removeCompetitor(venueId: string, competitorId: string): Promise<CompetitorWatch> {

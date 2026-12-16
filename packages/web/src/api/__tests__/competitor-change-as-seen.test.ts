@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { CompetitorCreateSchema } from "@omnitwin/types";
 import { changeCompetitorAsSeen, competitorChangedSinceSeen } from "../competitor-watch.js";
 import { _resetTokenGetterForTests } from "../auth-bridge.js";
 import { competitor, watch } from "../../components/dashboard/pricing/__tests__/competitor-watch-fixtures.js";
@@ -23,16 +24,21 @@ function sentBody(call: number): unknown {
 
 const CHANGE = { reason: "Large hotel weddings.", seen: { reason: "The only rival that publishes headline prices on its own site." } };
 
+/** The API from before `seen`: its change schema was the create schema made
+ *  partial and strict, and its route answered a refusal with the issues. */
+function olderApiRefusal(body: unknown): Response {
+  const parsed = CompetitorCreateSchema.partial().strict().safeParse(body);
+  if (parsed.success) throw new Error("the older schema took the change");
+  return answer(400, { error: "Validation failed", code: "VALIDATION_ERROR", details: parsed.error.issues });
+}
+
 beforeEach(() => { fetchMock.mockReset(); vi.stubGlobal("fetch", fetchMock); _resetTokenGetterForTests(); });
 afterEach(() => { vi.unstubAllGlobals(); });
 
 describe("a change to a venue in the set, as the person saw it", () => {
   it("is sent with what was seen, and once more without it to an API that does not know the word", async () => {
     fetchMock
-      .mockResolvedValueOnce(answer(400, {
-        error: "Validation failed", code: "VALIDATION_ERROR",
-        details: [{ code: "unrecognized_keys", keys: ["seen"], path: [], message: "Unrecognized key: \"seen\"" }],
-      }))
+      .mockResolvedValueOnce(olderApiRefusal(CHANGE))
       .mockResolvedValueOnce(answer(200, { data: { checkReset: false, watch: watch({ competitors: [competitor()] }) } }));
     const saved = await changeCompetitorAsSeen("v1", "c1", CHANGE);
     expect(saved.checkReset).toBe(false);
@@ -63,5 +69,15 @@ describe("a change to a venue in the set, as the person saw it", () => {
     expect(refused?.changedAt).toBe("2026-10-17T13:32:00.000Z");
     expect(refused?.watch.competitors[0]?.reason).toBe("The colleague's reason.");
     expect(await competitorChangedSinceSeen(new Error("offline"), "v1")).toBeNull();
+  });
+
+  it("reads the watch as it stands when a refusal for a colleague's change carries no details", async () => {
+    const standing = watch({ competitors: [competitor({ reason: "The colleague's reason." })] });
+    fetchMock.mockResolvedValueOnce(answer(409, { error: "This venue was changed elsewhere after it was opened here, so nothing was saved.", code: "COMPETITOR_CHANGED_SINCE_SEEN" }));
+    const caught: unknown = await changeCompetitorAsSeen("v1", "c1", CHANGE).catch((error: unknown) => error);
+    const read = vi.fn((): Promise<typeof standing> => Promise.resolve(standing));
+    const refused = await competitorChangedSinceSeen(caught, "v1", read);
+    expect(read).toHaveBeenCalledWith("v1");
+    expect(refused).toEqual({ fields: [], changedAt: "", watch: standing });
   });
 });

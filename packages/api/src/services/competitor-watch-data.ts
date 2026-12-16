@@ -432,7 +432,7 @@ export async function updateCompetitor(db: Database, venueId: string, competitor
       const [current] = await tx.select().from(competitorVenues)
         .where(and(eq(competitorVenues.id, competitorId), eq(competitorVenues.venueId, venueId), isNull(competitorVenues.removedAt)))
         .limit(1)
-        .for("update");
+        .for("no key update");
       if (current === undefined) return NOT_IN_SET;
       const website = change.website === undefined ? current.website : blankToNull(change.website);
       const pricePageUrl = change.pricePageUrl === undefined ? current.pricePageUrl : blankToNull(change.pricePageUrl);
@@ -505,16 +505,27 @@ export async function removeCompetitor(db: Database, venueId: string, competitor
   return done ? { ok: true } : NOT_IN_SET;
 }
 
+/**
+ * The weekly check, allowed for the page and website as they stand: both are
+ * read and judged under the venue's row lock and the permission written in
+ * the same transaction, so an address a colleague changes meanwhile is either
+ * judged here or resets the permission after it, never switched on unjudged.
+ */
 export async function allowPageCheck(db: Database, venueId: string, competitorId: string, actorId: string, now: Date): Promise<WatchWrite<object>> {
-  const current = await liveCompetitor(db, venueId, competitorId);
-  if (current === null) return NOT_IN_SET;
-  if (current.pricePageUrl === null) return refusal(409, "NO_PAGE", "Record the page to check first, on the venue's own website.");
-  const refused = pricePageRefusal(current.pricePageUrl, current.website);
-  if (refused !== null) return refusal(409, "ADDRESS_REFUSED", refused);
-  const done = await touchCompetitor(db, venueId, competitorId, {
-    checksAllowedAt: now, checksAllowedBy: actorId, nextCheckAfter: null, updatedAt: now, updatedBy: actorId,
+  return db.transaction(async (tx): Promise<WatchWrite<object>> => {
+    const [current] = await tx.select().from(competitorVenues)
+      .where(and(eq(competitorVenues.id, competitorId), eq(competitorVenues.venueId, venueId), isNull(competitorVenues.removedAt)))
+      .limit(1)
+      .for("no key update");
+    if (current === undefined) return NOT_IN_SET;
+    if (current.pricePageUrl === null) return refusal(409, "NO_PAGE", "Record the page to check first, on the venue's own website.");
+    const refused = pricePageRefusal(current.pricePageUrl, current.website);
+    if (refused !== null) return refusal(409, "ADDRESS_REFUSED", refused);
+    await tx.update(competitorVenues)
+      .set({ checksAllowedAt: now, checksAllowedBy: actorId, nextCheckAfter: null, updatedAt: now, updatedBy: actorId })
+      .where(and(eq(competitorVenues.id, competitorId), eq(competitorVenues.venueId, venueId)));
+    return { ok: true };
   });
-  return done ? { ok: true } : NOT_IN_SET;
 }
 
 export async function withdrawPageCheck(db: Database, venueId: string, competitorId: string, actorId: string, now: Date): Promise<WatchWrite<object>> {

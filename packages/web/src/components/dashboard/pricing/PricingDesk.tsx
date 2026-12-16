@@ -426,7 +426,7 @@ export function PricingDesk(): ReactElement {
       setOpen({ kind: "competitor", id });
       return { kind: "saved" };
     } catch (error: unknown) {
-      const refused = await watchApi.competitorChangedSinceSeen(error, venueId).catch(() => null);
+      const refused = await watchApi.competitorChangedSinceSeen(error, venueId, watchApi.getCompetitorWatch).catch(() => null);
       const standing = refused?.watch.competitors.find((competitor) => competitor.id === id);
       if (refused === null || standing === undefined) {
         setPanelError(errorWords(error, "The venue could not be saved. Nothing was changed."));
