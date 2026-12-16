@@ -95,11 +95,12 @@ export function AutoFillPrompt({ style, published, onPlaced, onCancel }: AutoFil
   // Fill over the layout behind fillKeepOuts: the same plan the store will lay, over what is placed now, to the room's own doors.
   const fillsOver = style === "dinner-rounds" && plannerFeatureEnabled("fillKeepOuts");
   const placedItems = usePlacementStore((state) => (fillsOver ? state.placedItems : null));
-  const roomSlug = useEditorStore((state) => state.space?.slug ?? null);
+  // The room's ways out are its recorded survey's, with its doors (the door store's recorded room: the recorded hall's alone).
+  const recordedRoom = useDoorClearSpaceStore((state) => state.recordedRoom);
   const objects = useEditorStore((state) => state.objects);
   // A round with a note this browser is not shown stays where it stands: the preview is given what the store reads.
   const heldNotes = useEditorStore((state) => heldNoteIds(state));
-  const exits = useMemo(() => roomExits(roomSlug), [roomSlug]);
+  const exits = useMemo(() => roomExits(recordedRoom), [recordedRoom]);
   // A round's seats are the event's chair as well (its table group reads it), so both plans follow the event.
   const preview = useMemo((): { readonly plan: AutoFillPlan | null; readonly fill: RoomFill | NoRoomFill | null } | null => {
     if (guests === null) return null;
