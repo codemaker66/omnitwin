@@ -1,0 +1,44 @@
+// -----------------------------------------------------------------------------
+// enquiry-draft — what a guest has typed into the tour's enquiry form.
+//
+// Held above the form (TwinViewerControls), so closing it, on purpose or by a
+// stray press, keeps every word until a send succeeds; the next opening starts
+// from it. Memory only: never written to storage, so nothing outlives the page.
+// A module of its own so the rail can hold the draft without loading the form,
+// which arrives only when a visitor reaches for Enquire.
+// -----------------------------------------------------------------------------
+
+export interface TwinEnquiryDraft {
+  readonly email: string;
+  readonly phone: string;
+  readonly name: string;
+  readonly eventDate: string;
+  readonly eventType: string;
+  readonly guestCount: string;
+  readonly message: string;
+}
+
+export const EMPTY_TWIN_ENQUIRY_DRAFT: TwinEnquiryDraft = {
+  email: "",
+  phone: "",
+  name: "",
+  eventDate: "",
+  eventType: "",
+  guestCount: "",
+  message: "",
+};
+
+const DRAFT_FIELDS = [
+  "email",
+  "phone",
+  "name",
+  "eventDate",
+  "eventType",
+  "guestCount",
+  "message",
+] as const satisfies readonly (keyof TwinEnquiryDraft)[];
+
+/** Whether nothing has been typed yet. */
+export function isEmptyTwinEnquiryDraft(draft: TwinEnquiryDraft): boolean {
+  return DRAFT_FIELDS.every((field) => draft[field] === "");
+}

@@ -1,306 +1,211 @@
 {
-  "limit-never-passes": {
-    "what": "a caller's limit is a thousand times longer: in practice a request waits for a connection without end again",
+  "strafe-walks-the-wrong-way": {
+    "what": "D and the right arrow walk to the viewpoint on the visitor's left again, and A and the left arrow to the right",
     "edits": [
       {
-        "file": "packages/api/src/db/connection-wait.ts",
-        "from": "    if (callback === undefined) return connectPromised(limitMs, true, nobody);",
-        "to": "    if (callback === undefined) return connectPromised(limitMs * 1000, true, nobody);"
+        "file": "packages/web/src/twin/TravelControls.tsx",
+        "from": "      const dirX = (fx / flat) * move.forward + (-fz / flat) * move.right;",
+        "to": "      const dirX = (fx / flat) * move.forward + (-fz / flat) * -move.right;"
       },
       {
-        "file": "packages/api/src/db/connection-wait.ts",
-        "from": "    wait(limitMs, true, callback, nobody);",
-        "to": "    wait(limitMs * 1000, true, callback, nobody);"
+        "file": "packages/web/src/twin/TravelControls.tsx",
+        "from": "      const dirZ = (fz / flat) * move.forward + (fx / flat) * move.right;",
+        "to": "      const dirZ = (fz / flat) * move.forward + (fx / flat) * -move.right;"
       }
     ]
   },
-  "each-wait-takes-a-fresh-limit": {
-    "what": "a request's waits each take a person's whole wait afresh instead of what its budget leaves, so a request that waits several times outlives its socket",
+  "browser-shortcuts-taken-by-the-tour": {
+    "what": "a key held with Ctrl, Cmd or Alt walks, turns or zooms the tour, and the browser's own shortcut is cancelled",
     "edits": [
       {
-        "file": "packages/api/src/db/connection-wait.ts",
-        "from": "    return wouldQueue() ? Math.min(own, budget.deadline - Date.now()) : own;",
-        "to": "    return own;"
-      }
-    ]
-  },
-  "spent-budget-still-queues": {
-    "what": "a request whose time for waiting has run out still joins the pool's queue, and can be lent a connection",
-    "edits": [
-      {
-        "file": "packages/api/src/db/connection-wait.ts",
-        "from": "    if (limitMs <= 0) {",
-        "to": "    if (limitMs < -1e12) {"
-      }
-    ]
-  },
-  "late-connection-kept": {
-    "what": "the connection that comes for a refused caller is never given back, so the pool loses it",
-    "edits": [
-      {
-        "file": "packages/api/src/db/connection-wait.ts",
-        "from": "          client.release();\n          settle();",
-        "to": "          settle();"
-      }
-    ]
-  },
-  "refused-caller-answered-again": {
-    "what": "the connection that comes for a refused caller is handed to it as well, so it is answered twice and its statement runs",
-    "edits": [
-      {
-        "file": "packages/api/src/db/connection-wait.ts",
-        "from": "      if (client !== undefined) {\n        queueMicrotask(() => {\n          client.release();\n          settle();\n        });\n      }",
-        "to": "      callback(error, client, done);"
-      }
-    ]
-  },
-  "late-connection-released-twice": {
-    "what": "the connection that comes for a refused caller is given back twice",
-    "edits": [
-      {
-        "file": "packages/api/src/db/connection-wait.ts",
-        "from": "          client.release();\n          settle();",
-        "to": "          client.release();\n          client.release();\n          settle();"
-      }
-    ]
-  },
-  "episode-never-ends": {
-    "what": "the line that says requests are answered again is never written",
-    "edits": [
-      {
-        "file": "packages/api/src/db/connection-wait.ts",
-        "from": "    if (episode === null || !episode.quietPassed) return;",
-        "to": "    if (episode === null || episode.refused >= 0) return;"
-      }
-    ]
-  },
-  "episode-ends-only-when-a-caller-is-served": {
-    "what": "the episode ends only when a caller is handed a connection, so on a pool that goes quiet its last line waits for the next request",
-    "edits": [
-      {
-        "file": "packages/api/src/db/connection-wait.ts",
-        "from": "    if (!episode.servedSince && pool.waitingCount > 0) return;",
-        "to": "    if (!episode.servedSince) return;"
-      }
-    ]
-  },
-  "episode-ends-without-a-quiet-time": {
-    "what": "the episode ends the moment the queue empties, so a pool hovering at capacity writes a pair of lines for each refusal",
-    "edits": [
-      {
-        "file": "packages/api/src/db/connection-wait.ts",
-        "from": "    if (episode === null || !episode.quietPassed) return;",
-        "to": "    if (episode === null) return;"
-      }
-    ]
-  },
-  "health-refusals-counted-as-people": {
-    "what": "a health check's refusal opens and counts an episode, as a person's does",
-    "edits": [
-      {
-        "file": "packages/api/src/db/connection-wait.ts",
-        "from": "      const refusal = refusalNow(limitMs);\n      if (counted) refused(refusal);",
-        "to": "      const refusal = refusalNow(limitMs);\n      refused(refusal);"
-      }
-    ]
-  },
-  "notice-waits-with-the-request": {
-    "what": "work beside a request waits for its connections as the person's request does, so a busy moment drops a notice instead of delaying it",
-    "edits": [
-      {
-        "file": "packages/api/src/db/connection-wait.ts",
-        "from": "  const running = keptUntilClosed(unattended(before === undefined ? work : () => before.then(() => work(), () => work())));",
-        "to": "  const running = keptUntilClosed(before === undefined ? work() : before.then(() => work(), () => work()));"
-      }
-    ]
-  },
-  "notice-holds-the-answer": {
-    "what": "the request waits for its notices however long they take, past its own time",
-    "edits": [
-      {
-        "file": "packages/api/src/db/connection-wait.ts",
-        "from": "  lastBeside.set(budget, running.then(() => undefined, () => undefined));\n  return new Promise<void>((resolve, reject) => {",
-        "to": "  lastBeside.set(budget, running.then(() => undefined, () => undefined));\n  if (budget.waitMs > 0) return running;\n  return new Promise<void>((resolve, reject) => {"
-      }
-    ]
-  },
-  "email-waits-with-the-request": {
-    "what": "an e-mail sent from a request waits for its connection as the person's request does",
-    "edits": [
-      {
-        "file": "packages/api/src/services/email.ts",
-        "from": "  unattended(() => setImmediate(() => {",
-        "to": "  ((run: () => NodeJS.Immediate) => run())(() => setImmediate(() => {"
-      }
-    ]
-  },
-  "push-waits-with-the-request": {
-    "what": "a push a request sets off waits for its connection as the person's request does",
-    "edits": [
-      {
-        "file": "packages/api/src/services/push-triggers.ts",
-        "from": "  return keptUntilClosed(unattended(() => replied(db, reply, deps)));",
-        "to": "  return keptUntilClosed(replied(db, reply, deps));"
-      }
-    ]
-  },
-  "push-record-refusal-written-as-failed": {
-    "what": "a delivered push whose record cannot be written is written down as failed instead",
-    "edits": [
-      {
-        "file": "packages/api/src/services/push.ts",
-        "from": "      deps.logger?.warn({ event: \"push.record_failed\", subscriptionId: device.id, status: \"sent\", err: recordError }, \"push.record_failed\");",
-        "to": "      await db.update(pushSends).set({ status: \"failed\", statusCode: delivered.statusCode, lastError: \"record refused\" }).where(eq(pushSends.id, row.id));"
-      }
-    ]
-  },
-  "push-claim-refusal-stops-the-loop": {
-    "what": "one device's claim that cannot be written stops the loop, so the venue's other devices are never told",
-    "edits": [
-      {
-        "file": "packages/api/src/services/push.ts",
-        "from": "      deps.logger?.warn({ event: \"push.claim_failed\", subscriptionId: device.id, err: error }, \"push.claim_failed\");\n      continue;",
-        "to": "      throw error;"
-      }
-    ]
-  },
-  "dietary-guard-hides-refusal": {
-    "what": "the remembered-note store turns a refused connection into a failed write, answered 500 and reported",
-    "edits": [
-      {
-        "file": "packages/api/src/services/dietary-memory.ts",
-        "from": "    throw connectionWaitRefusalIn(error) ?? new DietaryMemoryWriteError(error);",
-        "to": "    throw new DietaryMemoryWriteError(error);"
-      }
-    ]
-  },
-  "refusal-answered-as-a-server-error": {
-    "what": "the error handler no longer knows a refusal: the request is answered 500 Internal server error",
-    "edits": [
-      {
-        "file": "packages/api/src/middleware/error-normalizer.ts",
-        "from": "    if (refusal !== null) {",
-        "to": "    if (refusal === undefined) {"
-      }
-    ]
-  },
-  "lock-check-fails-open": {
-    "what": "a save's lock check fails open on a refusal, so the save waits for a connection a second time in the route",
-    "edits": [
-      {
-        "file": "packages/api/src/middleware/require-editable-config.ts",
-        "from": "      if (connectionWaitRefusalIn(err) !== null) throw err;\n",
+        "file": "packages/web/src/twin/tour-keys.ts",
+        "from": "  if (event.ctrlKey || event.metaKey || event.altKey) {\n    return true;\n  }\n",
         "to": ""
       }
     ]
   },
-  "health-checks-queue-each": {
-    "what": "every health check takes its own place in the pool's queue, however full it is",
+  "select-keys-taken-by-the-tour": {
+    "what": "the arrows and first letters pressed in a select walk and turn the tour instead of choosing",
     "edits": [
       {
-        "file": "packages/api/src/db/client.ts",
-        "from": "    if (!saturated(pool)) return probeOnce(limited, read, () => undefined);",
-        "to": "    if (saturated(pool) || !saturated(pool)) return probeOnce(limited, read, () => undefined);"
+        "file": "packages/web/src/twin/tour-keys.ts",
+        "from": "    element instanceof HTMLTextAreaElement ||\n    element instanceof HTMLSelectElement\n",
+        "to": "    element instanceof HTMLTextAreaElement\n"
       }
     ]
   },
-  "health-checks-queue-again-after-a-refusal": {
-    "what": "once a health check has been refused, the next one asked while the pool is still full takes another place in its queue",
+  "dialog-presses-reach-the-tour": {
+    "what": "a press made in a dialog, or while a modal dialog is open, walks, turns or zooms the tour behind it",
     "edits": [
       {
-        "file": "packages/api/src/db/client.ts",
-        "from": "    if (queued && refusedAs !== null) return Promise.resolve(refusedAs);",
-        "to": "    if (queued && refusedAs !== null && !queued) return Promise.resolve(refusedAs);"
+        "file": "packages/web/src/twin/tour-keys.ts",
+        "from": "(takesItsOwnKeys(at) || at.closest(DIALOG) !== null)",
+        "to": "takesItsOwnKeys(at)"
+      },
+      {
+        "file": "packages/web/src/twin/tour-keys.ts",
+        "from": "  return document.querySelector(OPEN_MODAL) !== null;",
+        "to": "  return false;"
       }
     ]
   },
-  "health-waits-past-its-limit": {
-    "what": "a health check waits four times its limit for a connection",
+  "used-presses-acted-on-again": {
+    "what": "an arrow the Walk, Dollhouse and Plan switch has already used also walks the tour, and an answered Escape still clears a measurement",
     "edits": [
       {
-        "file": "packages/api/src/db/client.ts",
-        "from": "    lent = await limited.connectWithin(HEALTH_PROBE_MS, left);",
-        "to": "    lent = await limited.connectWithin(HEALTH_PROBE_MS * 4, left);"
+        "file": "packages/web/src/twin/tour-keys.ts",
+        "from": "  if (event.defaultPrevented) {\n    return true;\n  }\n",
+        "to": ""
       }
     ]
   },
-  "health-statement-given-no-floor": {
-    "what": "a health check lent its connection at the end of its wait gives SELECT 1 no time, reports the database unreachable and closes a healthy connection",
+  "form-keys-travel-on-to-the-tour": {
+    "what": "key presses in the enquiry form travel on to the window, where the tour behind it hears them",
     "edits": [
       {
-        "file": "packages/api/src/db/client.ts",
-        "from": "Math.max(HEALTH_STATEMENT_FLOOR_MS, HEALTH_PROBE_MS - (Date.now() - startedAt))",
-        "to": "Math.max(0, HEALTH_PROBE_MS - (Date.now() - startedAt))"
+        "file": "packages/web/src/twin/TwinEnquiryModal.tsx",
+        "from": "    if (event.key !== \"Escape\") event.stopPropagation();",
+        "to": "    if (event.key === \"Unidentified\") event.stopPropagation();"
       }
     ]
   },
-  "health-select-kept-open": {
-    "what": "a health check whose SELECT 1 did not answer gives its connection back to be lent again instead of closing it",
+  "typed-words-lost-on-close": {
+    "what": "putting the enquiry form away throws away what the guest typed, so it opens empty again",
     "edits": [
       {
-        "file": "packages/api/src/db/client.ts",
-        "from": "    client.release(new Error(\"The health check's statement did not answer in time\"));",
-        "to": "    client.release();"
+        "file": "packages/web/src/twin/TwinViewerControls.tsx",
+        "from": "          draft={enquiryDraft}\n",
+        "to": "          draft={EMPTY_TWIN_ENQUIRY_DRAFT}\n"
       }
     ]
   },
-  "spent-budget-refused-with-room": {
-    "what": "a request whose time for waiting has run out is refused at once even with an idle connection or room to make one",
+  "closes-while-a-send-is-on-its-way": {
+    "what": "the enquiry form can be put away by a press on the dark margin while its send is still on the way",
     "edits": [
       {
-        "file": "packages/api/src/db/connection-wait.ts",
-        "from": "    return wouldQueue() ? Math.min(own, budget.deadline - Date.now()) : own;",
-        "to": "    return Math.min(own, budget.deadline - Date.now());"
+        "file": "packages/web/src/twin/TwinEnquiryModal.tsx",
+        "from": "    if (!isSubmitting) onClose();",
+        "to": "    onClose();"
       }
     ]
   },
-  "budget-begins-before-the-body": {
-    "what": "a request's budget begins when it arrives, so a body slow to arrive spends it, and its waits in a full pool are refused at once",
+  "margin-closes-on-a-drag-from-the-panel": {
+    "what": "a drag that starts in the message and is let go on the dark margin closes the form",
     "edits": [
       {
-        "file": "packages/api/src/middleware/connection-budget.ts",
-        "from": "    withinConnectionBudget({ deadline: Date.now() + budgetMs, waitMs, answered: () => reply.sent }, done);",
-        "to": "    withinConnectionBudget({ deadline: Date.now() - reply.elapsedTime + budgetMs, waitMs, answered: () => reply.sent }, done);"
+        "file": "packages/web/src/twin/TwinEnquiryModal.tsx",
+        "from": "      if (wholePressOnMargin) close();",
+        "to": "      close();"
       }
     ]
   },
-  "work-beside-out-of-order": {
-    "what": "a request's second piece of work beside it does not wait for the first, so after its deadline a change can be announced before its deal moves",
+  "typed-words-kept-after-a-send": {
+    "what": "after a send has succeeded, the form opens again holding the enquiry already sent",
     "edits": [
       {
-        "file": "packages/api/src/db/connection-wait.ts",
-        "from": "  const before = lastBeside.get(budget);",
-        "to": "  const before: Promise<void> | undefined = undefined;"
+        "file": "packages/web/src/twin/TwinViewerControls.tsx",
+        "from": "            setEnquiryDraft(EMPTY_TWIN_ENQUIRY_DRAFT);",
+        "to": "            setEnquiryDraft((kept) => kept);"
       }
     ]
   },
-  "pool-ends-before-work-beside": {
-    "what": "a closing pool ends at once, so work beside a request still waiting for a connection is dropped at a deploy",
+  "focus-left-behind-after-a-send": {
+    "what": "after a send, focus is not taken to the heading that names the outcome",
     "edits": [
       {
-        "file": "packages/api/src/db/client.ts",
-        "from": "      closing ??= workBesideSettled(WORK_BESIDE_CLOSE_MS).then(() => pool.end());",
-        "to": "      closing ??= pool.end();"
+        "file": "packages/web/src/twin/TwinEnquiryModal.tsx",
+        "from": "    if (submitted) successHeadingRef.current?.focus();",
+        "to": "    if (submitted) successHeadingRef.current?.blur();"
       }
     ]
   },
-  "spent-refusal-logged-as-a-wait": {
-    "what": "callers refused at once are logged as if they had waited 0 ms for a connection",
+  "outcome-region-made-with-its-words": {
+    "what": "the status region is made afresh with the outcome already in it, which a screen reader does not announce",
     "edits": [
       {
-        "file": "packages/api/src/db/connection-wait.ts",
-        "from": "${event.limitMs === 0 ? \"their requests' time for waiting had run out\" : `no connection within ${String(event.limitMs)} ms`}",
-        "to": "no connection within ${String(event.limitMs)} ms"
+        "file": "packages/web/src/twin/TwinEnquiryModal.tsx",
+        "from": "        <p className=\"vv-sr-only\" role=\"status\" aria-live=\"polite\" aria-atomic=\"true\">",
+        "to": "        <p key={String(submitted)} className=\"vv-sr-only\" role=\"status\" aria-live=\"polite\" aria-atomic=\"true\">"
       }
     ]
   },
-  "health-answer-at-once-always-pool-full": {
-    "what": "a health check asked again while a refused check's place is still queued always says every connection is in use, even when the database does not answer",
+  "escape-only-from-inside-the-form": {
+    "what": "Escape no longer closes the enquiry form wherever focus is",
     "edits": [
       {
-        "file": "packages/api/src/db/client.ts",
-        "from": "    if (queued && refusedAs !== null) return Promise.resolve(refusedAs);",
-        "to": "    if (queued && refusedAs !== null) return Promise.resolve<ProbeOutcome<T>>({ status: \"pool-full\" });"
+        "file": "packages/web/src/twin/TwinEnquiryModal.tsx",
+        "from": "  useEscapeToClose(close, !isSubmitting);",
+        "to": "  useEscapeToClose(close, false);"
+      }
+    ]
+  },
+  "measure-escape-blind-to-dialogs": {
+    "what": "Escape pressed in the enquiry form or another open dialog clears the measurement behind it",
+    "edits": [
+      {
+        "file": "packages/web/src/twin/measure/MeasureLayer.tsx",
+        "from": "      if (event.key !== \"Escape\" || pressBelongsElsewhere(event)) {",
+        "to": "      if (event.key !== \"Escape\") {"
+      }
+    ]
+  },
+  "heading-shift-tab-leaves-the-panel": {
+    "what": "Shift and Tab from the Rooms panel's heading leave the panel for the button behind the backdrop",
+    "edits": [
+      {
+        "file": "packages/web/src/twin/shell/RoomSelector.tsx",
+        "from": "          active === headingRef.current ||\n",
+        "to": ""
+      }
+    ]
+  },
+  "ride-planned-from-the-viewpoint-left": {
+    "what": "a room picked while a glide is in flight is routed from the viewpoint being left, so the visitor can stay where the glide put them",
+    "edits": [
+      {
+        "file": "packages/web/src/twin/travel-route.ts",
+        "from": "  const route = shortestRoute(pick.landingId ?? pick.fromId, pick.toId, edges);",
+        "to": "  const route = shortestRoute(pick.fromId, pick.toId, edges);"
+      }
+    ]
+  },
+  "dot-breathes-under-reduced-motion": {
+    "what": "for a visitor who asks for reduced motion the current dot still pulses and keeps the view redrawing",
+    "edits": [
+      {
+        "file": "packages/web/src/twin/DollhouseStage.tsx",
+        "from": "      if (prefersReducedMotion()) {",
+        "to": "      if (prefersReducedMotion() && !isCurrent) {"
+      }
+    ]
+  },
+  "shift-tab-from-a-focused-heading-leaves": {
+    "what": "Shift and Tab from a heading a dialog has put focus on leave the dialog for the page behind it",
+    "edits": [
+      {
+        "file": "packages/web/src/lib/use-focus-trap.ts",
+        "from": "        if (active === first || beforeFirst) {",
+        "to": "        if (active === first) {"
+      }
+    ]
+  },
+  "receipt-names-an-address-edited-later": {
+    "what": "the receipt names what the email field holds when the answer arrives, which may not be the address that was sent",
+    "edits": [
+      {
+        "file": "packages/web/src/twin/TwinEnquiryModal.tsx",
+        "from": "          setSentTo(address);",
+        "to": "          setSentTo(emailRef.current?.value ?? \"\");"
+      }
+    ]
+  },
+  "guest-count-read-up-to-the-first-letter": {
+    "what": "a guest count typed as 1e2 is sent as one guest",
+    "edits": [
+      {
+        "file": "packages/web/src/twin/TwinEnquiryModal.tsx",
+        "from": "Math.trunc(Number(guestCount))",
+        "to": "Number.parseInt(guestCount, 10)"
       }
     ]
   }
