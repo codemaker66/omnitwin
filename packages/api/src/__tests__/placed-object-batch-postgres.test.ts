@@ -631,6 +631,49 @@ describe.skipIf(target === undefined)("placed-object batch saves on migrated Pos
     expect(await stored(configId)).toHaveLength(1);
   });
 
+  /** A person of the test's own, and the header their requests carry. */
+  async function signedIn(who: { role: string; platformRole: "none" | "admin"; venueId: string | null }): Promise<{ authorization: string }> {
+    const id = randomUUID();
+    const row = { id, name: "Batch lock person", email: `${id}@batch.invalid`, ...who };
+    await db.insert(schema.users).values(row);
+    return { authorization: `Bearer ${JSON.stringify(row)}` };
+  }
+
+  /** The three kinds of write the review lock guards, sent one after the other: what each was answered. */
+  async function writeEach(configId: string, revision: number, headers: { authorization: string }) {
+    const answer = (response: LightMyRequestResponse) => ({ status: response.statusCode, code: response.json<{ code?: string }>().code ?? null });
+    const rename = await server.inject({ method: "PATCH", url: `/configurations/${configId}`, headers,
+      payload: { name: "TEST ONLY renamed in review" } });
+    const add = await server.inject({ method: "POST", url: `/configurations/${configId}/objects`, headers,
+      payload: { assetDefinitionId: chairId, positionX: 2, positionY: 0, positionZ: 2 } });
+    const batch = await server.inject({ method: "POST", url: `/configurations/${configId}/objects/batch`, headers,
+      payload: { expectedRevision: revision, objects: [] } });
+    return { rename: answer(rename), add: answer(add), batch: answer(batch) };
+  }
+
+  it.each(["submitted", "approved"])("holds the venue's own staff at a %s layout on every write, changing nothing", async (reviewStatus) => {
+    const configId = await configuration();
+    const first = await save(configId, 1, [item(0)]);
+    await db.update(schema.configurations).set({ reviewStatus }).where(eq(schema.configurations.id, configId));
+    const before = await stored(configId);
+    const held = { status: 409, code: "CONFIG_LOCKED" };
+    expect(await writeEach(configId, first.revision, await signedIn({ role: "staff", platformRole: "none", venueId })))
+      .toEqual({ rename: held, add: held, batch: held });
+    expect(await stored(configId)).toEqual(before);
+    const [row] = await db.select({ name: schema.configurations.name, revision: schema.configurations.revision })
+      .from(schema.configurations).where(eq(schema.configurations.id, configId));
+    expect(row).toEqual({ name: "TEST ONLY batch layout", revision: first.revision });
+  });
+
+  it("lets a platform admin of no venue write through a review", async () => {
+    const configId = await configuration();
+    const first = await save(configId, 1, [item(0)]);
+    await db.update(schema.configurations).set({ reviewStatus: "submitted" }).where(eq(schema.configurations.id, configId));
+    expect(await writeEach(configId, first.revision, await signedIn({ role: "planner", platformRole: "admin", venueId: null })))
+      .toEqual({ rename: { status: 200, code: null }, add: { status: 201, code: null }, batch: { status: 200, code: null } });
+    expect(await stored(configId)).toEqual([]);
+  });
+
   it("holds a guest plan in review still, as it holds a signed-in planner's", async () => {
     // The venue may take a guest plan into review; until it is sent back,
     // its snapshot is the plan, and the public link may not move it.

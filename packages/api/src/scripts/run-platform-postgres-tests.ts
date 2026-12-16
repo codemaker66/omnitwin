@@ -67,7 +67,7 @@ export const PLATFORM_POSTGRES_TEST_FILES = [
   // ...and through the signed-in routes: a staff save that does not say it read them never loses them (T-759).
   "src/__tests__/signed-in-guest-notes-postgres.test.ts",
   "src/__tests__/role-vocabulary-postgres.test.ts",
-  // An open socket acts with its person's current role: /ws/configurations saves and /ws/diary commands.
+  // An open socket acts with its person's current role (/ws/diary commands, the live room), and the layout socket saves nothing.
   "src/__tests__/socket-identity-postgres.test.ts",
   // A deleted Clerk account's person keeps no venue role, layout link, pending invitation or other person's membership (T-672).
   "src/__tests__/clerk-offboarding-postgres.test.ts",
