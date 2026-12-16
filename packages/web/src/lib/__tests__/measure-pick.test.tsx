@@ -340,6 +340,15 @@ describe("Measure on a table in the real planner scene", () => {
     expect(off(clickThroughTheScene(skirt, { placed: createPlacedItem(clothed.id, 1, -0.5) }), skirt)).toBeLessThan(0.005);
   });
 
+  it("a floor click by a white-clothed round's box corner, clear of its cloth, measures the floor", () => {
+    // 0.85 m along each axis from the centre, 1.20 m out: inside the box, outside the cloth's 0.94 m. The ray enters
+    // the box's side about 10 cm up, near its corner, and meets the cylinder nowhere before the floor.
+    const clothed = getCatalogueItemBySlug("round-table-6ft-white");
+    if (clothed === undefined) throw new Error("Missing the white-clothed 6ft round");
+    const floor = new Vector3(0.15, 0, 0.35);
+    expect(off(clickThroughTheScene(floor, { placed: createPlacedItem(clothed.id, 1, -0.5) }), floor)).toBeLessThan(0.005);
+  });
+
   // The bare round draws its side only at its top's edge, the top 3% of its 0.76 m: below lie its legs.
   it("a click on a bare round's edge band measures the edge", () => {
     const edge = new Vector3(1, 0.75, 0.44);
