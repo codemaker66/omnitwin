@@ -574,7 +574,7 @@ function SubmittedPlan({ entry, snapshot, onRetry }: {
       {snapshot.status === "ready" && <PlanFacts entry={entry} snapshot={snapshot.snapshot} />}
       {snapshot.status === "unshown" && (
         <p className="enq-next__hint" data-testid="review-plan-unshown">
-          {`Version ${snapshot.version.toLocaleString("en-GB")} cannot be shown here: open the layout to look it over.`}
+          {`Version ${snapshot.version.toLocaleString("en-GB")} cannot be shown here: open the layout to look it over as it stands now.`}
         </p>
       )}
       <div className="enq-actions rev-tools">

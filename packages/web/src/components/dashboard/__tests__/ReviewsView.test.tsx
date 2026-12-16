@@ -899,7 +899,7 @@ describe("a decision waits for the version it is made on", () => {
     render(<ReviewsView />);
     await openReview();
     expect((await screen.findByTestId("review-plan-unshown")).textContent)
-      .toBe("Version 2 cannot be shown here: open the layout to look it over.");
+      .toBe("Version 2 cannot be shown here: open the layout to look it over as it stands now.");
     expect(screen.getByRole("link", { name: "Open the layout (opens in a new tab)" })).toBeDefined();
     expect(screen.queryByTestId("review-plan-hold")).toBeNull();
     await waitFor(() => { expect(decision("Approve…").disabled).toBe(false); });
