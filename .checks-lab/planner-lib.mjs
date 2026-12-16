@@ -20,6 +20,9 @@ export const DEVICES = {
   "desk-1920": { viewport: { width: 1920, height: 953 }, deviceScaleFactor: 1, isMobile: false, hasTouch: false },
   "lap-1536": { viewport: { width: 1536, height: 704 }, deviceScaleFactor: 1.25, isMobile: false, hasTouch: false },
   "lap-1366": { viewport: { width: 1366, height: 641 }, deviceScaleFactor: 1, isMobile: false, hasTouch: false },
+  // Narrower desk windows, where the planner's right-hand column is at its two smaller widths.
+  "win-1100": { viewport: { width: 1100, height: 700 }, deviceScaleFactor: 1, isMobile: false, hasTouch: false },
+  "win-960": { viewport: { width: 960, height: 600 }, deviceScaleFactor: 1, isMobile: false, hasTouch: false },
   phone: {
     viewport: { width: 393, height: 852 }, deviceScaleFactor: 3, isMobile: true, hasTouch: true,
     userAgent: "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Mobile Safari/537.36",
