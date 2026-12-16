@@ -578,7 +578,11 @@ function NextStep({ proposal, shareUrl, working, failure, onMakeLink, onTransiti
           </div>
         </div>
       )}
-      {failure?.where === "step" && standing === null && <p className="enq-confirm__error" role="alert">{failure.message}</p>}
+      {/* Spoken only when the refusal named no reason. Otherwise it comes as the
+          last reason goes, often by the person's own withdrawal below, and would
+          be heard as that withdrawal having failed. */}
+      {failure?.where === "step" && standing === null
+        && <p className="enq-confirm__error" role={failure.due === undefined ? "alert" : undefined}>{failure.message}</p>}
       {/* Refused for what is still due: why, one sentence each, and the way
           on that is already there (the deposit's own section, below). A
           reason goes once its section reads otherwise; with none left, the
