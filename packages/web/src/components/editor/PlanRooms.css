@@ -1,0 +1,100 @@
+.plan-rooms__name,
+button.plan-rooms__trigger {
+  min-width: 0;
+  max-width: 100%;
+  color: var(--vv-forest);
+  font: 400 clamp(21px, 1.8vw, 30px)/1.12 var(--house-serif);
+  letter-spacing: -.025em;
+}
+
+button.plan-rooms__trigger {
+  min-height: 44px;
+  padding: 5px 8px;
+  border: 0;
+  border-radius: var(--house-radius-key);
+  background: var(--vv-ivory-3);
+  display: inline-flex;
+  gap: 8px;
+  align-items: center;
+  cursor: pointer;
+}
+
+.plan-rooms__name,
+.plan-rooms__trigger span {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.plan-rooms__trigger span { padding-top: .14em; }
+.plan-rooms__trigger svg { flex: none; }
+button.plan-rooms__trigger:is(:hover, [aria-expanded="true"]) { background: var(--vv-ivory-2); }
+
+.pc-popover.plan-rooms {
+  --plan-rooms-width: min(380px, calc(100vw - 24px));
+  box-sizing: border-box;
+  width: var(--plan-rooms-width);
+  left: clamp(12px, var(--pc-popover-left), calc(100vw - var(--plan-rooms-width) - 12px));
+  max-height: calc(100dvh - var(--pc-popover-top, 72px) - 16px - env(safe-area-inset-bottom));
+  overflow: auto;
+  overscroll-behavior: contain;
+  background: var(--vv-ivory-3);
+  color: var(--vv-forest);
+  box-shadow: 0 4px var(--vv-ivory-2), 0 7px var(--vv-forest), var(--house-shadow-e2);
+  border: 1px solid var(--vv-rule);
+  border-radius: var(--house-radius-surface);
+  font: 400 14px/1.45 var(--house-sans);
+  padding: 6px 18px 16px;
+}
+
+.plan-rooms button {
+  font: inherit;
+  cursor: pointer;
+  color: inherit;
+  background: transparent;
+  border: 0;
+  border-radius: var(--house-radius-key);
+  min-height: 44px;
+}
+
+.plan-rooms button[aria-disabled="true"] { cursor: default; }
+.plan-rooms__trigger:focus-visible,
+.plan-rooms button:focus-visible { outline: 2px solid var(--vv-copper-ink); outline-offset: 2px; }
+.plan-rooms__title { display: flex; align-items: center; justify-content: space-between; }
+.plan-rooms__title span {
+  text-transform: uppercase;
+  letter-spacing: .12em;
+  color: var(--vv-copper-ink);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.plan-rooms__title button { display: grid; place-items: center; width: 44px; margin-right: -8px; }
+.plan-rooms h2 { margin: 0; font: 400 29px/1.1 var(--house-serif); overflow-wrap: anywhere; }
+.plan-rooms p { margin: 4px 0 12px; color: var(--vv-forest-soft); }
+.plan-rooms__list { display: grid; gap: 4px; margin: 0 -6px; }
+.plan-rooms button.plan-rooms__row {
+  display: flex;
+  text-align: left;
+  gap: 12px;
+  align-items: center;
+  padding: 7px 10px;
+  font-weight: 600;
+  min-height: 52px;
+}
+.plan-rooms__row span { flex: 1; overflow-wrap: anywhere; }
+.plan-rooms__row small { display: block; font-size: 13px; font-weight: 400; }
+.plan-rooms__row img { width: 66px; height: 44px; object-fit: cover; border-radius: var(--house-radius-control); }
+.plan-rooms button[aria-current="page"] { color: var(--vv-ivory-3); background: var(--vv-forest); }
+.plan-rooms__row[aria-current="page"] > small { color: var(--vv-ivory); }
+.plan-rooms .plan-rooms__note { padding: 10px; background: var(--vv-oxblood-bg); margin-bottom: 8px; }
+.plan-rooms__note p { color: var(--vv-oxblood); }
+.plan-rooms__note button { padding-inline: 14px; border: 1px solid var(--vv-forest-soft); font-weight: 600; }
+.plan-rooms button:not([aria-disabled="true"]):hover { background: var(--vv-ivory-2); }
+@media (max-width: 540px) {
+  button.plan-rooms__trigger { padding-inline: 4px; gap: 4px; }
+  .plan-rooms__trigger svg { width: 14px; }
+  .plan-rooms button.plan-rooms__row { min-height: 48px; padding-block: 6px; }
+  .plan-rooms__row img { width: 54px; height: 36px; }
+}

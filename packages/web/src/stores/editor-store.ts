@@ -1958,7 +1958,11 @@ export const useEditorStore = create<EditorStore>()(withSaveFacts((set, get) => 
   replaceObjectsFromScene: (objects) => {
     if (isLayoutTimelineMutationLocked()) return;
     const s = get();
-    const history = recordedHistory(s.history, s.selectedObjectId, s.objects, objects);
+    // Redo of a changeover must not restore a selection on a removed chair.
+    const remaining = objects.length < s.objects.length ? new Set(objects.map(object => object.id)) : null;
+    const selectionAfter = remaining === null ? undefined
+      : captureSelection(s.selectedObjectId).filter(id => remaining.has(id));
+    const history = recordedHistory(s.history, s.selectedObjectId, s.objects, objects, selectionAfter);
     if (history === null) return;
     set({ objects, isDirty: true, history });
     notifyLocalChange(s.objects, objects);

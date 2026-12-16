@@ -32,8 +32,10 @@ vi.mock("../hooks/use-media-query.js", () => ({
 }));
 
 const { EditorPage } = await import("../pages/EditorPage.js");
+const { PlannerArrivalShell } = await import("../components/editor/PlannerArrivalShell.js");
 const { useEditorStore } = await import("../stores/editor-store.js");
 const { useCockpitStore } = await import("../stores/cockpit-store.js");
+const { usePlannerArrivalStore } = await import("../stores/planner-arrival-store.js");
 const originalLoadConfiguration = useEditorStore.getState().loadConfiguration;
 
 beforeEach(() => {
@@ -52,6 +54,39 @@ afterEach(() => {
 });
 
 describe("EditorPage cockpit", () => {
+  it("reveals the 2D drawing on the first visit through the shared planner route", async () => {
+    const before = usePlannerArrivalStore.getState().sessionId;
+    render(
+      <MemoryRouter initialEntries={["/plan/cfg-1?view=2d"]}>
+        <Routes>
+          <Route element={<PlannerArrivalShell />}>
+            <Route path="/plan/:code" element={<EditorPage />} />
+          </Route>
+        </Routes>
+      </MemoryRouter>,
+    );
+    expect(await screen.findByTestId("mock-blueprint")).toBeTruthy();
+    await waitFor(() => { expect(usePlannerArrivalStore.getState().phase).toBe("revealed"); });
+    expect(usePlannerArrivalStore.getState().sessionId).toBe(before + 1);
+    expect(screen.queryByTestId("planner-cockpit")).toBeNull();
+  });
+
+  it("opens a room directly in 2D without waiting for a 3D frame or changing the device preference", async () => {
+    const key = "venviewer.planner-chrome";
+    const original = localStorage.getItem(key);
+    localStorage.setItem(key, "hud");
+    try {
+      render(<MemoryRouter initialEntries={["/plan/cfg-1?view=2d"]}>
+        <Routes><Route path="/plan/:code" element={<EditorPage />} /></Routes>
+      </MemoryRouter>);
+      expect(await screen.findByTestId("mock-blueprint")).toBeTruthy();
+      await waitFor(() => { expect(usePlannerArrivalStore.getState().phase).toBe("revealed"); });
+      expect(localStorage.getItem(key)).toBe("hud");
+    } finally {
+      if (original === null) localStorage.removeItem(key);
+      else localStorage.setItem(key, original);
+    }
+  });
   it("consumes only the current displayed capture and withdraws it for another config, hidden layer and 2D", async () => {
     media.mobile = true;
     useEditorStore.setState({ space: null });
@@ -68,6 +103,7 @@ describe("EditorPage cockpit", () => {
     act(() => { useCockpitStore.getState().setLayerMode("splat"); });
     expect(screen.getByTestId("consumer-truth").getAttribute("data-capture")).toBe("staged");
     fireEvent.click(screen.getByRole("button", { name: "Show test plan" }));
+    expect(await screen.findByTestId("mock-blueprint")).toBeTruthy();
     expect(screen.getByTestId("consumer-truth").getAttribute("data-capture")).toBe("none");
     expect(screen.getByTestId("consumer-truth").textContent).toBe("2D planning geometry");
   });
@@ -86,7 +122,7 @@ describe("EditorPage cockpit", () => {
     );
     await waitFor(() => { expect(screen.getByTestId("planner-cockpit")).toBeTruthy(); });
     fireEvent.click(screen.getByRole("button", { name: "Continue in 2D" }));
-    expect(screen.getByTestId("mock-blueprint")).toBeTruthy();
+    expect(await screen.findByTestId("mock-blueprint")).toBeTruthy();
     expect(screen.queryByTestId("planner-cockpit")).toBeNull();
     expect(pathname).toBe("/plan/cfg-1");
     expect(useEditorStore.getState().objects).toBe(objects);

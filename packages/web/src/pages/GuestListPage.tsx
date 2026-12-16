@@ -1,11 +1,14 @@
 import { useEffect, useId, useRef, useState, type ChangeEvent, type KeyboardEvent as KeyEvent, type ReactElement } from "react";
-import { flushSync } from "react-dom";
+import { useDeviceList } from "../components/guest-list/use-device-list.js";
 import { getPublicConfig } from "../api/configurations.js";
 import { GuestPanel, type RoomState } from "../components/guest-list/GuestPanel.js";
 import { GuestPaste, type PastedGuest } from "../components/guest-list/GuestPaste.js";
 import { GuestRows, type GuestFilter } from "../components/guest-list/GuestRows.js";
 import { GuestTables } from "../components/guest-list/GuestTables.js";
 import { KitGate } from "../components/guest-list/KitGate.js";
+import { PartyDesk } from "../components/guest-list/PartyDesk.js";
+import { useLocation } from "react-router-dom";
+import { partyEntry, takePartySnapshot, type DeskTable } from "../lib/blueprint/party-handoff.js";
 import {
   counted,
   DATE_REFUSED,
@@ -66,50 +69,28 @@ export default GuestListPage;
 // Opening: the list from this device, and the room from the plan
 // ---------------------------------------------------------------------------
 
-/**
- * Reads the device every time the page mounts: removes lists past their day,
- * then opens this plan's list, or, when the page state already holds it (the
- * planner went to another page of the app and came back), takes up what
- * another tab did meanwhile. Answers false until that read has returned: the
- * page stays in its opening state till then, so nothing can be typed over a
- * list the page has not yet seen.
- */
-function useOpenedList(planId: string, store: GuestListStore): boolean {
-  const [read, setRead] = useState(false);
-  /** A sweep of this mount removed this plan's list. Kept through React's second run of the effect in development. */
-  const sweptHere = useRef(false);
-  useEffect(() => {
-    const left = new AbortController();
-    // Read afresh after each wait: the planner may leave while one runs.
-    const gone = (): boolean => left.signal.aborted;
-    void (async () => {
-      // The sweep goes first, so a list past its removal day is not shown. That holds when this
-      // sweep gets the lock: when another tab holds the lock past the bound, the sweep removes
-      // nothing this time, and the list is opened.
-      try {
-        if ((await store.sweep(Date.now())).includes(planId)) sweptHere.current = true;
-      } catch {
-        // A tidy-up only: the list still opens.
-      }
-      if (gone()) return;
-      const page = useGuestListStore.getState();
-      const mount = { sweptHere: sweptHere.current };
-      if (page.planId !== planId) await page.open(planId, store, undefined, mount);
-      else await page.refresh(mount);
-      // In one step with its effects, as when the page state itself changes: the desk is never on the page half set up.
-      if (!gone()) flushSync(() => { setRead(true); });
-    })();
-    return () => { left.abort(); };
-  }, [planId, store]);
-  return read;
-}
-
 /** The one read of the plan, to count its tables. Any failure leaves the list as it is. */
-function useRoom(planId: string): RoomState {
-  const [room, setRoom] = useState<RoomState>({ status: "waiting" });
+type DeskRoom = RoomState & { readonly snapshot?: readonly DeskTable[] | null };
+
+function useRoom(planId: string): DeskRoom {
+  const [room, setRoom] = useState<DeskRoom>({ status: "waiting" });
+  const { hash } = useLocation();
+  const pending = useRef<{ hash: string; read: ReturnType<typeof takePartySnapshot> } | null>(null);
   useEffect(() => {
     const controller = new AbortController();
     void (async () => {
+      if (hash.startsWith("#desk=")) {
+        // StrictMode repeats the effect. Both callers must use the same one-use read.
+        if (pending.current?.hash !== hash) pending.current = { hash, read: takePartySnapshot(planId, hash) };
+        const snapshot = await pending.current.read;
+        if (!controller.signal.aborted) {
+          setRoom(snapshot === null ? { status: "failed", snapshot } : {
+            status: "ready", name: "", snapshot,
+            tables: { tables: snapshot.length, seatsEach: snapshot.map((row) => row.seats) },
+          });
+        }
+        return;
+      }
       try {
         const plan = await getPublicConfig(planId, controller.signal);
         if (!controller.signal.aborted) setRoom({ status: "ready", name: plan.name, tables: planTables(plan.objects ?? []) });
@@ -118,45 +99,8 @@ function useRoom(planId: string): RoomState {
       }
     })();
     return () => { controller.abort(); };
-  }, [planId]);
+  }, [planId, hash]);
   return room;
-}
-
-/**
- * A change waiting to be kept is kept as the tab goes out of sight, and as the
- * page is left (a close, a reload, a move to another site): the save starts at
- * once, without waiting out the autosave, and once the page has gone nothing is
- * tried again. Nothing is written in the first moments after a change, and a
- * save started as a tab closes may not finish, so while a change is waiting to
- * be kept, or being kept, the browser is asked to confirm leaving: the page
- * state asks, not this page, so it asks whatever page of the app is showing.
- * When the page is seen again, or its window gains focus, what another tab did
- * to the list is taken up, unless a change here is still unsaved. A page the
- * browser brings back from its back-forward cache is on the screen again.
- */
-function useKeepWhenHidden(): void {
-  useEffect(() => {
-    const takeUp = (): void => { void useGuestListStore.getState().refresh(); };
-    const keep = (): void => { void useGuestListStore.getState().flush(); };
-    const gone = (): void => { useGuestListStore.getState().pageGone(); };
-    const back = (event: PageTransitionEvent): void => {
-      if (event.persisted) useGuestListStore.getState().pageHere();
-    };
-    const onVisibility = (): void => {
-      if (document.visibilityState === "hidden") keep();
-      else takeUp();
-    };
-    document.addEventListener("visibilitychange", onVisibility);
-    window.addEventListener("focus", takeUp);
-    window.addEventListener("pagehide", gone);
-    window.addEventListener("pageshow", back);
-    return () => {
-      document.removeEventListener("visibilitychange", onVisibility);
-      window.removeEventListener("focus", takeUp);
-      window.removeEventListener("pagehide", gone);
-      window.removeEventListener("pageshow", back);
-    };
-  }, []);
 }
 
 function GuestDesk({ planId, store }: { readonly planId: string; readonly store: GuestListStore }): ReactElement {
@@ -164,13 +108,7 @@ function GuestDesk({ planId, store }: { readonly planId: string; readonly store:
   const phase = useGuestListStore((s) => s.phase);
   const list = useGuestListStore((s) => s.list);
   const room = useRoom(planId);
-  const read = useOpenedList(planId, store);
-  // While this page is here, a save another tab was busy over is tried again; once it has gone, nothing is.
-  useEffect(() => {
-    useGuestListStore.getState().pageHere();
-    return () => { useGuestListStore.getState().pageGone(); };
-  }, []);
-  useKeepWhenHidden();
+  const read = useDeviceList(planId, store);
   // Each delete draws the desk afresh, so nothing the planner typed, pasted or was told about a guest stays on the page.
   const [erasures, setErasures] = useState(0);
   const erase = async (): Promise<void> => {
@@ -287,6 +225,10 @@ function ReadyDesk({ planId, list, room, onErase, afterErase }: ReadyDeskProps):
   const counts = summary(list);
 
   const [view, setView] = useState<View>(() => (list.tables.length > 0 ? "tables" : "all"));
+  const { requested, number: requestedTable } = partyEntry(useLocation().search);
+  const { snapshot }: DeskRoom = room;
+  const [partyOpen, setPartyOpen] = useState(!afterErase && requested);
+  const [useList, setUseList] = useState(false);
   const [openTableId, setOpenTableId] = useState<string | null>(null);
   const [moving, setMoving] = useState<string | null>(null);
   const [returnView, setReturnView] = useState<View | null>(null);
@@ -445,6 +387,13 @@ function ReadyDesk({ planId, list, room, onErase, afterErase }: ReadyDeskProps):
 
   const takeRoomTables = (): void => {
     if (room.status !== "ready") return;
+    if (snapshot !== undefined && snapshot !== null) {
+      const tables = snapshot.map(({ number, seats }) => ({ id: crypto.randomUUID(), name: "", number, seats }));
+      apply((current) => current.tables.length === 0 ? { ...current, tables, changedSincePrint: true } : current);
+      showView("tables");
+      focusOn("next");
+      return;
+    }
     const count = Math.min(room.tables.tables, TABLES_MAX);
     const seatsEach = room.tables.seatsEach.slice(0, count);
     const ids: readonly string[] = Array.from({ length: count }, () => crypto.randomUUID());
@@ -589,6 +538,78 @@ function ReadyDesk({ planId, list, room, onErase, afterErase }: ReadyDeskProps):
     { view: "tables", label: "Tables", value: counts.tables },
   ];
 
+  const preferredTable = list.tables.find((table) => table.number === requestedTable);
+  const partyTable = openTable ?? preferredTable ?? list.tables[0];
+  const stale = snapshot === null || (snapshot !== undefined && (snapshot.length !== list.tables.length ||
+    snapshot.some((row) => list.tables.find((t) => t.number === row.number)?.seats !== row.seats)));
+  const needsChoice = !useList && stale && list.tables.length > 0;
+  const notices = (
+    <div className="gl-notices" role="status">
+      {snapshot !== undefined && (
+        <div className="gl-notice" data-tone="attention">
+          <p>{snapshot === null ? "Plan snapshot unavailable. Reopen Seat a party from the 2D plan to refresh it."
+            : needsChoice ? "The current 2D snapshot and this guest list have different table numbers or seat counts."
+            : useList && stale ? "Using your guest list independently of the 2D plan."
+            : "2D snapshot at opening. Only tables with grouped chairs are included. Reopen from the plan after changes."}</p>
+        </div>
+      )}
+      {unread ? (
+        <div className="gl-notice" data-notice="unread" data-tone="alert" role="alert">
+          <p>{NOT_OPENED}</p>
+        </div>
+      ) : !kept && (
+        <div className="gl-notice" data-notice="not-kept" data-tone="alert" role="alert">
+          <p>{NOT_KEPT}</p>
+        </div>
+      )}
+      {notice !== null && (
+        <div className="gl-notice" data-notice={notice.kind} data-tone="attention">
+          <p>{noticeWords(notice)}</p>
+          <button type="button" className="gl-link" onClick={() => { closeAndRefocus(closeNotice, null); }}>Close</button>
+        </div>
+      )}
+      {room.status === "failed" && snapshot === undefined && !roomNoticeClosed && (
+        <div className="gl-notice" data-notice="room" data-tone="attention">
+          <p>The room for this plan could not be opened, so its tables were not counted. Your list is unaffected.</p>
+          <button type="button" className="gl-link" onClick={() => { closeAndRefocus(() => { setRoomNoticeClosed(true); }, null); }}>Close</button>
+        </div>
+      )}
+      {differ !== null && (
+        <div className="gl-notice" data-notice="differ" data-tone="attention">
+          <p>{`The room has ${counted(differ.room, "table", "tables")}; your list has ${String(differ.list)}.`}</p>
+        </div>
+      )}
+      {tableNotice !== null && (
+        <div className="gl-notice" data-notice="tables" data-tone="settled">
+          <p>{tableNotice}</p>
+          <button type="button" className="gl-link" onClick={() => { closeAndRefocus(() => { setTableNotice(null); }, tableNoticeFrom.current); }}>Close</button>
+        </div>
+      )}
+    </div>
+  );
+
+  if (partyOpen && !pasteShown && partyTable !== undefined && !needsChoice && room.status !== "waiting") {
+    return (
+      <PartyDesk
+        key={takeUps}
+        title={title}
+        list={list}
+        initialTable={partyTable}
+        snapshot={stale ? undefined : snapshot ?? undefined}
+        missingTable={requestedTable !== null && preferredTable === undefined ? requestedTable : null}
+        onApply={(next) => {
+          apply((current) => current === list ? next : current);
+          return useGuestListStore.getState().list?.guests === next.guests;
+        }}
+        onClose={() => { setPartyOpen(false); focusOn("showing"); }}
+        onAdd={askPaste}
+        canUndo={canUndo}
+        onUndo={undoLast}
+        notices={notices}
+      />
+    );
+  }
+
   return (
     <div className="gl-desk" data-testid="guest-list-desk">
       <main className="gl-sheet">
@@ -657,41 +678,29 @@ function ReadyDesk({ planId, list, room, onErase, afterErase }: ReadyDeskProps):
           ))}
         </dl>
 
-        {/* Always on the page, so a notice that appears in it is announced; the two that warn of losing work are alerts. */}
-        <div className="gl-notices" role="status">
-          {unread ? (
-            <div className="gl-notice" data-notice="unread" data-tone="alert" role="alert">
-              <p>{NOT_OPENED}</p>
-            </div>
-          ) : !kept && (
-            <div className="gl-notice" data-notice="not-kept" data-tone="alert" role="alert">
-              <p>{NOT_KEPT}</p>
-            </div>
-          )}
-          {notice !== null && (
-            <div className="gl-notice" data-notice={notice.kind} data-tone="attention">
-              <p>{noticeWords(notice)}</p>
-              <button type="button" className="gl-link" onClick={() => { closeAndRefocus(closeNotice, null); }}>Close</button>
-            </div>
-          )}
-          {room.status === "failed" && !roomNoticeClosed && (
-            <div className="gl-notice" data-notice="room" data-tone="attention">
-              <p>The room for this plan could not be opened, so its tables were not counted. Your list is unaffected.</p>
-              <button type="button" className="gl-link" onClick={() => { closeAndRefocus(() => { setRoomNoticeClosed(true); }, null); }}>Close</button>
-            </div>
-          )}
-          {differ !== null && (
-            <div className="gl-notice" data-notice="differ" data-tone="attention">
-              <p>{`The room has ${counted(differ.room, "table", "tables")}; your list has ${String(differ.list)}.`}</p>
-            </div>
-          )}
-          {tableNotice !== null && (
-            <div className="gl-notice" data-notice="tables" data-tone="settled">
-              <p>{tableNotice}</p>
-              <button type="button" className="gl-link" onClick={() => { closeAndRefocus(() => { setTableNotice(null); }, tableNoticeFrom.current); }}>Close</button>
-            </div>
-          )}
-        </div>
+        {notices}
+
+        {partyOpen && (
+          <div className="gp-invite">
+            <h2 className="gl-section-title">Seat a party</h2>
+            <p>{needsChoice ? "Check your table numbers and seats before continuing. The list has not been changed." : pasteShown
+              ? "Paste one guest per line. Include a party column to select a group in one go, or pick names separately."
+              : "Choose the tables for this list to start seating guests together."}</p>
+            <p>Anyone using this browser with the plan address can see this list.</p>
+            {needsChoice && <button type="button" className="gl-button" onClick={() => { setUseList(true); }}>Use guest list numbers only</button>}
+            {!needsChoice && !pasteShown && !tablesFormOpen && (
+              room.status === "waiting" ? <ActivityStatus>Checking the room…</ActivityStatus> :
+              room.status === "ready" && room.tables.tables > 0 ? (
+                <button className="gl-button gl-button--primary" type="button" onClick={takeRoomTables}>
+                  {`Use ${counted(Math.min(room.tables.tables, TABLES_MAX), "table", "tables")} from the room`}
+                </button>
+              ) : (
+                <button className="gl-button gl-button--primary" type="button" onClick={() => { openTablesForm("next"); }}>Choose tables</button>
+              )
+            )}
+            <button type="button" className="gl-link" onClick={() => { setPartyOpen(false); }}>Stay on the guest list</button>
+          </div>
+        )}
 
         {chosen !== undefined && (
           <div className="gl-moving" role="group" aria-labelledby={`${id}-moving`}>
@@ -711,6 +720,14 @@ function ReadyDesk({ planId, list, room, onErase, afterErase }: ReadyDeskProps):
         )}
 
         <p className="gl-said" role="status" translate="no">{said}</p>
+        {!partyOpen && !pasteShown && chosen === undefined && !tablesFormOpen && (
+          <div className="gp-shortcut">
+            <button type="button" className="gl-button gl-button--primary"
+              onClick={() => { setSaid(""); setPartyOpen(true); }}>
+              Seat a party
+            </button>
+          </div>
+        )}
 
         {pasteShown && (
           <GuestPaste

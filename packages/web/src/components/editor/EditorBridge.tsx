@@ -104,8 +104,8 @@ export function editorToPlacedItem(obj: EditorObject): PlacedItem {
  * shared furniture-scale seam.
  *
  * sortOrder is preserved by looking up the existing editor object so reload
- * doesn't scramble user-defined ordering. New items get sortOrder=0 here and
- * are assigned a real index by the editor store on first save.
+ * doesn't scramble user-defined ordering. The bridge appends new placements
+ * in floor order so the server's sort cannot move a new table to the front.
  */
 export function placedItemToEditor(item: PlacedItem, existing: EditorObject | undefined): EditorObject {
   const base: EditorObject = {
@@ -137,7 +137,7 @@ export function placedItemToEditor(item: PlacedItem, existing: EditorObject | un
 }
 
 /** Check if two placed-item arrays have the same state across all mutable fields. */
-function itemsMatch(a: readonly PlacedItem[], b: readonly EditorObject[]): boolean {
+export function itemsMatch(a: readonly PlacedItem[], b: readonly EditorObject[]): boolean {
   if (a.length !== b.length) return false;
   for (let i = 0; i < a.length; i++) {
     const pa = a[i];
@@ -308,8 +308,15 @@ export function EditorBridge(): null {
       const editorState = useEditorStore.getState();
       const liveOverlay = useLayoutLiveStore.getState().overlay;
       const existingById = new Map(editorState.objects.map((o) => [o.id, o]));
+      let lastOrder = editorState.objects.reduce((last, object) => Math.max(last, object.sortOrder), -1);
       const newEditorObjects = liveOverlay.size === 0
-        ? state.placedItems.map((item) => placedItemToEditor(item, existingById.get(item.id)))
+        ? state.placedItems.map((item) => {
+          const existing = existingById.get(item.id);
+          const next = placedItemToEditor(item, existing);
+          if (existing !== undefined) return next;
+          lastOrder = Math.min(lastOrder + 1, 2147483647);
+          return { ...next, sortOrder: lastOrder };
+        })
         : decomposeSceneItems(state.placedItems, editorState.objects, liveOverlay);
       const shown = composeWithOverlay(editorState.objects, liveOverlay);
 

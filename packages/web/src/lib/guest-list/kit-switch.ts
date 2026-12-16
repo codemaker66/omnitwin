@@ -13,18 +13,24 @@ const OFF = "off";
 
 /** Whether the kit's pages should answer on this device, for this address. */
 export function kitRequested(search: string): boolean {
+  return kitAccess(search) === "allowed";
+}
+
+/** A table can still be drawn privately when the guest kit is switched off.
+ * Without a saved choice, let the user decide before revealing any names. */
+export function kitAccess(search: string): "allowed" | "off" | "ask" {
   const asked = new URLSearchParams(search).get(KIT_PARAM);
   if (asked === ON) {
     try { window.localStorage.setItem(KIT_STORAGE_KEY, ON); } catch { /* a convenience only */ }
-    return true;
+    return "allowed";
   }
   if (asked === OFF) {
     try { window.localStorage.removeItem(KIT_STORAGE_KEY); } catch { /* a convenience only */ }
-    return false;
+    return "off";
   }
   try {
-    return window.localStorage.getItem(KIT_STORAGE_KEY) === ON;
+    return window.localStorage.getItem(KIT_STORAGE_KEY) === ON ? "allowed" : "ask";
   } catch {
-    return false;
+    return "ask";
   }
 }

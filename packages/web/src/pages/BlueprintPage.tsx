@@ -42,9 +42,11 @@ import { DEFAULT_CATALOGUE } from "../lib/blueprint/types.js";
 import { DEMO_SCENE, DEMO_SELECTED_ID } from "../lib/blueprint/demo-scene.js";
 import {
   adaptEditorStateToBlueprintScene,
-  blueprintPointToEditorPosition,
 } from "../lib/blueprint/adapt.js";
-import { canRedo, canUndo } from "../lib/editor-history.js";
+import { PlanDesk, deskLocked, selectDeskPiece } from "../components/editor/PlanDesk.js";
+import { useLayoutLiveStore } from "../stores/layout-live-store.js";
+import { DoorClearNotice } from "../components/editor/DoorClearNotice.js";
+import { usePlannerRoomDimensions } from "../hooks/use-planner-room-dimensions.js";
 import { useEditorStore } from "../stores/editor-store.js";
 import { copyForEditorSaveStatus, deriveEditorSaveStatus } from "../lib/editor-save-status.js";
 import { refusedOverHeldNote } from "../lib/guest-plan-notes.js";
@@ -125,11 +127,12 @@ function releasePointerCaptureSafely(target: Element, pointerId: number): void {
 
 export interface BlueprintPageProps {
   readonly source?: "demo" | "editor-store";
+  readonly onRoom?: (() => void) | undefined;
 }
 
 export function BlueprintPage(props: BlueprintPageProps = {}): ReactElement {
   const source = props.source ?? "demo";
-  if (source === "editor-store") return <BlueprintFromStore />;
+  if (source === "editor-store") return <BlueprintFromStore {...props} />;
   return <BlueprintDemo />;
 }
 
@@ -712,7 +715,7 @@ function tryLoadSavedScene(): BlueprintScene | null {
 // Store-backed variant — live from the 3D editor (selection sync + drag)
 // ---------------------------------------------------------------------------
 
-function BlueprintFromStore(): ReactElement {
+function BlueprintFromStore({ onRoom }: BlueprintPageProps): ReactElement {
   const space = useEditorStore((s) => s.space);
   const objects = useEditorStore((s) => s.objects);
   const lastSavedAt = useEditorStore((s) => s.lastSavedAt);
@@ -722,7 +725,7 @@ function BlueprintFromStore(): ReactElement {
   const saveError = useEditorStore((s) => s.saveError);
   const saveConflict = useEditorStore((s) => s.saveConflict);
   const selectedObjectId = useEditorStore((s) => s.selectedObjectId);
-  const history = useEditorStore((s) => s.history);
+  usePlannerRoomDimensions();
   const plannedGuestCount = useCockpitStore((s) => s.plannedGuestCount);
   // As the 3D view decides it (App.tsx): a phone's notice sits above its toolbar.
   const isNarrow = useIsNarrowViewport();
@@ -732,11 +735,6 @@ function BlueprintFromStore(): ReactElement {
   const [eventType, setEventType] = useState<EventType>("wedding");
   const guestCount = plannedGuestCount ?? 0;
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
-  const [cursor, setCursor] = useState<{ x: number; y: number } | null>(null);
-  // The view's own zoom and pan: they change what is shown, never the layout.
-  const [zoom, setZoom] = useState<number>(1);
-  const [pan, setPan] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
-
   useEffect(() => {
     const t = setInterval(() => { setNowMs(Date.now()); }, 60_000);
     return () => { clearInterval(t); };
@@ -765,85 +763,32 @@ function BlueprintFromStore(): ReactElement {
     [scene, selectedObjectId],
   );
 
-  const metrics = useMemo(() => computeStatusMetrics(scene), [scene]);
 
-  const handleSelect = (id: string | null): void => {
-    const s = useEditorStore.getState();
-    if (id === null) s.deselectObject(); else s.selectObject(id);
-  };
 
-  // Dispatch drag-to-move to the editor store so the 3D view reflects
-  // the same change when you toggle back. When the moved item belongs
-  // to a group (e.g. a round table with auto-arranged chairs sharing
-  // its groupId), translate every group member by the same delta so
-  // chairs travel with the table — the 2D view must move grouped
-  // items as one body, matching 3D drag behaviour.
-  const handleMoveTo = (id: string, center: { x: number; y: number }): void => {
-    const s = useEditorStore.getState();
-    const { positionX: newPositionX, positionZ: newPositionZ } =
-      blueprintPointToEditorPosition(center, scene.room);
-
-    const moved = s.objects.find((o) => o.id === id);
-    if (moved === undefined) return;
-
-    if (moved.groupId !== null) {
-      const dx = newPositionX - moved.positionX;
-      const dz = newPositionZ - moved.positionZ;
-      const groupIds = new Set<string>();
-      for (const o of s.objects) {
-        if (o.groupId === moved.groupId) groupIds.add(o.id);
-      }
-      s.moveObjectsByDelta(groupIds, dx, dz);
-      return;
-    }
-
-    s.updateObject(id, { positionX: newPositionX, positionZ: newPositionZ });
-  };
+  const isLocked = useEditorStore(deskLocked);
+  const hasLiveChanges = useLayoutLiveStore(s => s.overlay.size > 0);
 
   return (
-    <div className="bp-root" style={shell}>
-      <Chrome scene={scene} savedLabel={savedLabel} dirty={saveStatus === "unsaved" || saveStatus === "failed"} saving={isSaving} />
-      {/* T-615: the planner's 2D mode. This is the other half of the
-          landmark pair with PlannerCockpit's stage — exactly one of the two
-          is mounted at a time, so #main-content stays unique, and
-          EditorPage's skip link reaches whichever is showing. Chrome and
-          StatusBar are plain divs outside it, so nothing loses a role. */}
-      <main id="main-content" className="bp-body" style={body}>
-        <LeftSidebar
-          scene={scene}
-          onEventType={setEventType}
-          guestCountLabel={plannedGuestCount === null ? "Not set" : String(plannedGuestCount)}
-          onGuestsDelta={(d) => {
-            const cockpit = useCockpitStore.getState();
-            const next = Math.max(0, Math.min(MAX_GUEST_FLOW_AGENTS, (cockpit.plannedGuestCount ?? 0) + d));
-            cockpit.setPlannedGuestCount(next > 0 ? next : null);
-          }}
-          onTapAdd={null}
-          onApplyTemplate={null}
-          onClear={null}
-          onOpenHelp={null}
-        />
-        <CanvasPane
-          scene={scene}
-          selectedId={selectedObjectId}
-          selectedIds={selectedObjectId === null ? EMPTY_IDS : [selectedObjectId]}
-          onSelect={(id) => { handleSelect(id); }}
-          onMoveTo={handleMoveTo}
-          onAddFromChip={null}
-          onCursor={setCursor}
-          cursor={cursor}
-          canUndo={canUndo(history)}
-          canRedo={canRedo(history)}
-          onUndo={() => { useEditorStore.getState().undo(); }}
-          onRedo={() => { useEditorStore.getState().redo(); }}
-          guides={EMPTY_GUIDES}
-          zoom={zoom}
-          setZoom={setZoom}
-          pan={pan}
-          setPan={setPan}
-        />
-        {/* Rotate and Remove are left to the 3D view, which moves and removes
-            a table with its chairs; offering them here did nothing. */}
+    <>
+      <PlanDesk key={configId ?? space?.id} scene={scene} savedLabel={savedLabel}
+        saving={isSaving} dirty={saveStatus === "failed" || saveStatus === "unsaved"}
+        onRoom={onRoom} mobile={mobileChrome}
+        rectLabel={getRectLabel} bodyLabel={getRectBodyLabel}
+        plannedGuests={plannedGuestCount}
+        onGuestsDelta={(d) => {
+          const cockpit = useCockpitStore.getState();
+          const next = Math.max(0, Math.min(MAX_GUEST_FLOW_AGENTS, (cockpit.plannedGuestCount ?? 0) + d));
+          cockpit.setPlannedGuestCount(next > 0 ? next : null);
+        }}>
+        <Section label="Event type">
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+            {(["wedding", "gala", "conference"] as const).map((type) => (
+              <Pill key={type} active={eventType === type} onClick={() => { setEventType(type); }}>
+                {type.charAt(0).toUpperCase() + type.slice(1)}
+              </Pill>
+            ))}
+          </div>
+        </Section>
         <RightInspector
           scene={scene}
           selected={selectedItem}
@@ -856,25 +801,19 @@ function BlueprintFromStore(): ReactElement {
           onRaiseToTop={null}
           onLowerToBottom={null}
           layers={layers}
-          onSelectLayer={(id) => { handleSelect(id); }}
+          onSelectLayer={selectDeskPiece}
           onToggleLayerLock={null}
           onReorderLayers={null}
         />
-      </main>
-      <StatusBar metrics={metrics} enquireHref={null} onExportPng={null} />
-      {/* The planner's placement notices (an Undo or Redo refused for a held
-          note, a piece that stayed), in the same polite status the 3D view
-          mounts (App.tsx). Without it a refused Undo here did nothing and said
-          nothing (delta review of #388 at 713dc3f1, C2). */}
+      </PlanDesk>
       <PlacementNotice mobile={mobileChrome} />
-    </div>
+      <DoorClearNotice mobile={mobileChrome} readOnly={isLocked || hasLiveChanges} />
+    </>
   );
 }
 
 /** The front door's enquiry form: the one form that reaches the venue. */
 const ENQUIRE_HREF = "/#enquire";
-const EMPTY_GUIDES: readonly AlignmentGuide[] = [];
-const EMPTY_IDS: readonly string[] = [];
 
 // ---------------------------------------------------------------------------
 // Chrome
@@ -2040,7 +1979,7 @@ function RightInspector(props: {
           )}
           <span style={{ marginTop: 16, color: INK_FAINT, fontSize: 11, letterSpacing: 1 }}>
             {String(countByKind(scene.items, selected.kind))}
-            {scene.placedChairCount !== undefined && scene.guestCount === 0
+            {scene.placedChairCount !== undefined
               ? ""
               : ` / ${String(estimateTargetForKind(scene, selected.kind))}`} placed
           </span>
@@ -2074,7 +2013,9 @@ function RightInspector(props: {
             </div>
           ) : null}
           <span style={{ marginTop: 12, color: INK_FAINT, fontSize: 11, lineHeight: 1.5 }}>
-            Arrows nudge · Shift+Arrow = 1 m · R rotates · Del removes · Esc deselects · ⌘Z undo
+            {onRotate === null
+              ? "On the drawing, arrows move 1 cm. Hold Shift for 10 cm. Esc deselects."
+              : "Arrows nudge · Shift+Arrow = 1 m · R rotates · Del removes · Esc deselects · ⌘Z undo"}
           </span>
         </>
       )}

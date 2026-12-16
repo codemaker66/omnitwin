@@ -34,7 +34,7 @@ import { ObjectNotePanel } from "../components/editor/ObjectNotePanel.js";
 import { EventDetailsPanel } from "../components/editor/EventDetailsPanel.js";
 import { TruthModeIndicator } from "../components/truth/TruthModeIndicator.js";
 import { FloatingWidgetFrame } from "../components/shared/FloatingWidgetFrame.js";
-import { BlueprintPage } from "./BlueprintPage.js";
+import { ActivityStatus } from "../components/shared/Activity.js";
 import {
   buildPlannerTruthSummary,
   isTruthModeUiEnabled,
@@ -877,7 +877,10 @@ export function EditorPage(): React.ReactElement {
 function PlannerChrome(): React.ReactElement {
   usePlannerToolKeys();
   const location = useLocation();
-  const chrome = useMemo(() => plannerChromeRequested(location.search), [location.search]);
+  // A drawing link works even on a device that last tried a 3D-only skin.
+  // The preference itself still applies to the next normal visit.
+  const chrome = useMemo(() => new URLSearchParams(location.search).get("view") === "2d"
+    ? "v1" : plannerChromeRequested(location.search), [location.search]);
   // The scene asks which chrome is mounted, and this is the one answer: the address and the device's memory can say
   // something else by the time of a click (another tab's flag), and what is on screen has not changed.
   useLayoutEffect(() => {
@@ -885,7 +888,14 @@ function PlannerChrome(): React.ReactElement {
     return () => { setMountedPlannerChrome(null); };
   }, [chrome]);
   const hasOuterArrivalHost = useHasOuterPlannerArrivalHost();
-  if (chrome === "v1") return <PlannerCommsLayer />;
+  // Keep the drawing's stock and room controls off the 3D startup path.
+  // Suspend the desk and its toolbars together so their portal hosts exist
+  // when the notes and handoff controls look for them.
+  if (chrome === "v1") return (
+    <Suspense fallback={<ActivityStatus>Opening the drawing…</ActivityStatus>}>
+      <PlannerCommsLayer />
+    </Suspense>
+  );
   const media = resolveArrivalMedia({ pathname: location.pathname, search: location.search });
   return (
     <Suspense
@@ -914,6 +924,11 @@ function PlannerChrome(): React.ReactElement {
  */
 const NO_2D_VIEW: PlannerWork = { continueIn2d: null };
 
+const BlueprintPage = lazy(async () => {
+  const module = await import("./BlueprintPage.js");
+  return { default: module.BlueprintPage };
+});
+
 /** The HUD (13 Nov 2026: the hall as one picture, and one shelf), loaded only behind `?chrome=hud`. */
 const PlannerHud = lazy(async () => {
   const module = await import("../components/planner-hud/PlannerHud.js");
@@ -940,8 +955,10 @@ const PlannerChromeV2 = lazy(async () => {
  */
 function PlannerCommsLayer(): React.ReactElement {
   const [eventDetailsOpen, setEventDetailsOpen] = useState(false);
-  const [viewMode, setViewMode] = useState<"3d" | "2d">("3d");
   const [searchParams] = useSearchParams();
+  const [viewMode, setViewMode] = useState<"3d" | "2d">(() =>
+    searchParams.get("view") === "2d" && !isLayoutTimelineMutationLocked() ? "2d" : "3d",
+  );
   const isNarrow = useIsNarrowViewport();
   const isTouch = useIsCoarsePointer();
   const configId = useEditorStore((s) => s.configId);
@@ -978,6 +995,10 @@ function PlannerCommsLayer(): React.ReactElement {
   const showStandaloneTruthIndicator = !timelinePreviewActive
     && truthModeEnabled
     && (mobile || viewMode !== "3d");
+  // On direct entry there is no 3D scene to signal the first visible frame.
+  useEffect(() => {
+    if (viewMode === "2d") usePlannerArrivalStore.getState().dismissImmediately();
+  }, [viewMode]);
   const changeViewMode = useCallback((nextMode: "3d" | "2d"): void => {
     if (timelinePreviewActive && nextMode === "2d") return;
     recordPlannerArrivalChoice();
@@ -1029,12 +1050,12 @@ function PlannerCommsLayer(): React.ReactElement {
             <PlannerCockpit mobile={mobile} hasLinkedEvent={hasLinkedEvent} />
           </PlannerWorkContext.Provider>
         ) : (
-          <BlueprintPage source="editor-store" />
+          <BlueprintPage source="editor-store" onRoom={mobile ? undefined : () => { changeViewMode("3d"); }} />
         )}
       </div>
       {mobile ? (
         <MobilePlannerTopBar mode={viewMode} onModeChange={changeViewMode} />
-      ) : (
+      ) : viewMode === "2d" ? null : (
         <ViewModeToggle
           mode={viewMode}
           onChange={changeViewMode}
@@ -1071,8 +1092,8 @@ function PlannerCommsLayer(): React.ReactElement {
       )}
       </div>
       <EventDetailsPanel open={eventDetailsOpen} onClose={() => { setEventDetailsOpen(false); }} />
-      <ObjectNotePanel embedded={viewMode === "3d" && !mobile} mobile={mobile} viewMode={viewMode} />
-      <SaveSendPanel avoidRightDock={viewMode === "3d" && !mobile} embedded={viewMode === "3d" && !mobile} />
+      <ObjectNotePanel embedded={viewMode === "2d" || !mobile} mobile={mobile} viewMode={viewMode} />
+      <SaveSendPanel avoidRightDock={viewMode === "3d" && !mobile} inDrawing={viewMode === "2d" && !mobile} embedded={viewMode === "3d" && !mobile} />
       <SubmitForReviewPanel />
       {!mobile && showStandaloneTruthIndicator && <TruthModeIndicator summary={truthSummary} />}
       {saveError !== null ? (

@@ -11,6 +11,7 @@ import {
 } from "@omnitwin/types";
 import type { LandingRoute } from "./landing-route.js";
 import { measurementDeclined } from "./measurement-choice.js";
+import { privateDocumentSignal } from "./private-document.js";
 import { webVitalsSampleRate, type WebVitalsEnv } from "./web-vitals-rate.js";
 
 // ---------------------------------------------------------------------------
@@ -255,7 +256,8 @@ export interface StartWebVitalsOptions {
 export async function startWebVitals(options: StartWebVitalsOptions): Promise<boolean> {
   // A load that lands on a page that never reports (NEVER_REPORTED_PAGES) is
   // neither sampled nor measured, and the library is never loaded for it.
-  if (isNeverReported(options.landing.paths)) {
+  const isPrivate = (): boolean => privateDocumentSignal.aborted;
+  if (isPrivate() || isNeverReported(options.landing.paths)) {
     options.landing.stop();
     return false;
   }
@@ -278,6 +280,11 @@ export async function startWebVitals(options: StartWebVitalsOptions): Promise<bo
   );
   followLandingPage(options.landing, reporter);
   const { onCLS, onINP, onLCP, onTTFB } = await import("web-vitals");
+  // The editor can open the seating desk while the library is still loading.
+  if (isPrivate()) {
+    options.landing.stop();
+    return false;
+  }
   // Every change, so the values held are current when the visitor moves on.
   onLCP(reporter.add, { reportAllChanges: true });
   onINP(reporter.add, { reportAllChanges: true });
@@ -291,17 +298,23 @@ export async function startWebVitals(options: StartWebVitalsOptions): Promise<bo
   // keep reaches no tab already open): the choice is read again here, before every
   // send. At the first hide after it is set, nothing is sent, this load's
   // values included, and this listener and the route's following stop. The
-  // library's own observers cannot be stopped (web-vitals 6 returns no way
-  // to), so they keep updating the four values held, which are never sent.
+  // library's own observers cannot be stopped, so silence the reporter to
+  // discard both the values held and any that arrive after this point.
+  function stop(): void {
+    reporter.silence();
+    options.landing.stop();
+    document.removeEventListener("visibilitychange", onHidden);
+    privateDocumentSignal.removeEventListener("abort", stop);
+  }
   const onHidden = (): void => {
     if (document.visibilityState !== "hidden") return;
-    if (measurementDeclined()) {
-      document.removeEventListener("visibilitychange", onHidden);
-      options.landing.stop();
+    if (privateDocumentSignal.aborted || measurementDeclined()) {
+      stop();
       return;
     }
     reporter.flush();
   };
   document.addEventListener("visibilitychange", onHidden);
+  privateDocumentSignal.addEventListener("abort", stop);
   return true;
 }

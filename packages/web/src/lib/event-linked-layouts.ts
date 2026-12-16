@@ -110,6 +110,15 @@ function candidateConfigurations(graph: EventPhaseGraph): readonly CandidateRefe
   }));
 }
 
+/** A same-room configuration from a different event cannot be offered to
+ * the phase handoff just because the URL included this event's id. */
+export function hasEventLayout(graph: EventPhaseGraph, configId: string, spaceId: string): boolean {
+  try {
+    return candidateConfigurations(graph).some(ref => ref.configurationId === configId
+      && (ref.phaseRoomIds === null || ref.phaseRoomIds.has(spaceId)));
+  } catch { return false; }
+}
+
 /** Resolve only event-owned references through the authenticated configuration API. */
 export async function resolveEventLinkedLayouts(input: {
   readonly eventId: string;

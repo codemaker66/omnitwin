@@ -19,6 +19,12 @@ beforeEach(() => {
 afterEach(() => { cleanup(); useEditorStore.getState().reset(); });
 
 describe("SaveSendPanel", () => {
+  it("docks the guest handoff inside the drawing tools so it cannot cover Details", () => {
+    const { container } = render(<><div id="plan-desk-send" /><SaveSendPanel inDrawing /></>);
+    const button = screen.getByRole("button", { name: "Send to Events Team" });
+    expect(button.parentElement?.id).toBe("plan-desk-send");
+    expect(container.querySelector("[data-floating-widget-id]")).toBeNull();
+  });
   it("offers a guest's draft to the events team", () => {
     render(<SaveSendPanel embedded />);
     expect(screen.getByRole("button", { name: "Send to Events Team" })).toBeTruthy();
