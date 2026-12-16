@@ -59,7 +59,7 @@ decision, not a silent change). On 31 October the lead reports every goal as clo
 - Goals closed: 14, 15, 16, 17. Historical: 00, 18. Absorbed: 04 into 19. Everything else open.
 - Hygiene: 12 open PRs (#25, #27, #28 dead since September); the shared checkout is 1,546 commits behind with
   174 untracked files, so new sessions read stale goals; 82 unpushed commits in 38 worktrees; only-copy work is
-  backed up privately (D:/claude/rescue, rounds 1–3) but only on this PC.
+  backed up privately (a local rescue folder, rounds 1–3) but only on this PC.
 
 ## 3. Lanes
 
@@ -115,7 +115,7 @@ L8's second venue and L9 do not all fit four PC lanes in three working days. Run
 ## 5. What only Blake can do (and when it blocks)
 
 1. Railway device login (now; blocks the API redeploy).
-2. The setup sitting (D:/claude/completion-audit-20261016/SETUP-SITTING.md): rotate the Anthropic, ElevenLabs and
+2. The setup sitting (`SETUP-SITTING.md`, in the task's private notes): rotate the Anthropic, ElevenLabs and
    R2 keys; Clerk name, logo, legal URLs, Verify, sign-up mode; GitHub branch protection and a production reviewer;
    uptime monitors; Railway and Vercel variable pass including VAPID and the AI variables; invite Elaine and a
    hallkeeper (Friday 23; blocks L1's checks, L4, L6, L9).

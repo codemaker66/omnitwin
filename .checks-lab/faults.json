@@ -6,13 +6,18 @@
  },
  "form-not-opened": {
   "file": "packages/web/src/components/editor/use-send-press.ts",
-  "from": "      if (send.ready) onReady();\n      else if",
-  "to": "      if (!send.ready)"
+  "from": "      if (send.ready) onReady();\n      else if (send.because !== null)",
+  "to": "      if (!send.ready && send.because !== null)"
  },
  "form-opened-all-the-same": {
   "file": "packages/web/src/components/editor/use-send-press.ts",
-  "from": "      if (send.ready) onReady();\n      else if",
-  "to": "      onReady();\n      if (!send.ready)"
+  "from": "      if (send.ready) onReady();\n      else if (send.because !== null)",
+  "to": "      onReady();\n      if (!send.ready && send.because !== null)"
+ },
+ "gone-for-good-in-strict-mode": {
+  "file": "packages/web/src/components/editor/use-send-press.ts",
+  "from": "    mounted.current = true;\n    return",
+  "to": "    return"
  },
  "button-left-busy": {
   "file": "packages/web/src/components/editor/use-send-press.ts",

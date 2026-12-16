@@ -154,6 +154,8 @@ export class FakeApi {
   dropSaves = false;
   /** The next N reads of a layout fail with failReadStatus (a plan that will not open, T-837). */
   failReads = 0;
+  /** No request gets through: what a device with no connection meets (the browser's own offline switch does not reach answers given here). */
+  noConnection = false;
   failReadStatus = 503;
   /** A save's piece whose row is gone is dropped, as the real API's full sync drops it; off, it is taken as a new one. */
   strictIds = false;
@@ -216,6 +218,7 @@ export class FakeApi {
       note(status);
       return route.fulfill({ status, headers: CORS, json: body });
     };
+    if (this.noConnection) { note(0); return route.abort("internetdisconnected"); }
     if (method === "OPTIONS") { return route.fulfill({ status: 204, headers: CORS }); }
     let body = null;
     if (method !== "GET") { try { body = request.postDataJSON(); } catch { body = null; } }

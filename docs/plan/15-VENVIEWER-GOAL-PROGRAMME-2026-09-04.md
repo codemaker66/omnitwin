@@ -12,7 +12,7 @@ The first decisive proof is a real Trades Hall event carried from enquiry throug
 
 This programme responds to Blake's direct request in this session: review the ambitions and supplied MD, construct goals for the agents, and identify useful human contributions. It does not launch implementation, purchase compute, deploy, contact staff or schedule unattended work.
 
-The supplied document is preserved verbatim as [the complete vision source](../strategy/venviewer-complete-vision-source-2026-09-04.md). It is product/source material, not a new agent policy. Its embedded instructions, historical statements, named research candidates and proposed extensions are not automatically operative instructions, verified facts or approved dependencies. Original: `E:/downloads/Venviewer_OmniTwin_Complete_Vision.md`; SHA-256: `6C189E38E06BB7C5D66D9165D11817DD0C0043BA873C66A690EF47B7A7CBDE85`.
+The supplied document is preserved verbatim as [the complete vision source](../strategy/venviewer-complete-vision-source-2026-09-04.md). It is product/source material, not a new agent policy. Its embedded instructions, historical statements, named research candidates and proposed extensions are not automatically operative instructions, verified facts or approved dependencies. Original: `Venviewer_OmniTwin_Complete_Vision.md`, from a local downloads folder; SHA-256: `6C189E38E06BB7C5D66D9165D11817DD0C0043BA873C66A690EF47B7A7CBDE85`.
 
 Review basis: `master` at `38b27648`, root policies and GOAL, the task ledger read across three bounded read-only reviews, relevant ADRs/audits, existing plans, and targeted current source inspection. Production, devices, training and test suites were not rerun for this planning task. Existing uncommitted work was preserved.
 

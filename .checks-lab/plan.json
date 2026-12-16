@@ -7,7 +7,7 @@
      "tests": "own.txt",
      "workers": 4,
      "old": {
-      "commit": "7d0cc735da6fdb73ce3ba4aab83ee1f87d592300",
+      "commit": "b198ebd2aaa4b6c03fe1ff326f7f20ed4a1d5eff",
       "paths": [
        "packages/web/src/components/editor/MobilePlannerTopBar.tsx",
        "packages/web/src/components/editor/SaveSendPanel.tsx",
@@ -31,7 +31,7 @@
     {
      "name": "eslint",
      "dir": "packages/web",
-     "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/components/editor/MobilePlannerTopBar.tsx src/components/editor/SaveSendPanel.tsx src/components/editor/__tests__/MobilePlannerTopBar.test.tsx src/components/editor/__tests__/SaveSendPanel.test.tsx src/components/editor/__tests__/use-send-press.test.ts src/components/editor/use-send-press.ts src/components/planner-hud/HudSheets.tsx src/components/planner-hud/__tests__/send-sheet.test.tsx"
+     "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/__tests__/save-send-panel.test.ts src/components/editor/MobilePlannerTopBar.tsx src/components/editor/SaveSendPanel.tsx src/components/editor/__tests__/MobilePlannerTopBar.test.tsx src/components/editor/__tests__/SaveSendPanel.test.tsx src/components/editor/__tests__/use-send-press.test.ts src/components/editor/use-send-press.ts src/components/planner-hud/HudSheets.tsx src/components/planner-hud/__tests__/send-sheet.test.tsx"
     },
     {
      "name": "web-typecheck",
@@ -46,6 +46,15 @@
      "name": "wide",
      "tests": "wide.txt",
      "workers": 4
+    },
+    {
+     "name": "browser",
+     "run": "bash .checks-lab/install-browser.sh"
+    },
+    {
+     "name": "specs-that-send",
+     "dir": "packages/web",
+     "run": "E2E_CAPTURE_CACHE_DIR=/tmp/venviewer-e2e-captures-v1 pnpm --filter @omnitwin/web e2e:stage-captures && E2E_CAPTURE_CACHE_DIR=/tmp/venviewer-e2e-captures-v1 CI=1 pnpm exec playwright test e2e/editor-mobile-shell.spec.ts e2e/public-config-flow.spec.ts e2e/planner-submit.spec.ts --retries=0 --reporter=line && echo passed; status=$?; cp -r test-results \"$LAB_OUT/specs-that-send\" 2>/dev/null; exit $status"
     }
    ]
   },
@@ -57,6 +66,7 @@
      "failure-answered-with-silence",
      "form-not-opened",
      "form-opened-all-the-same",
+     "gone-for-good-in-strict-mode",
      "button-left-busy",
      "old-reason-said-over-a-new-press",
      "said-of-the-next-layout",
@@ -86,15 +96,15 @@
     },
     {
      "name": "journeys-after",
-     "run": "QOL_SOFTWARE=1 node .checks-lab/send.mjs --build \"$RUNNER_TEMP/builds/after\" --device lap-1366 --label after-lap-1366 --out \"$LAB_OUT/send\" && QOL_SOFTWARE=1 node .checks-lab/send.mjs --build \"$RUNNER_TEMP/builds/after\" --device phone --label after-phone --out \"$LAB_OUT/send\" && QOL_SOFTWARE=1 node .checks-lab/send.mjs --build \"$RUNNER_TEMP/builds/after\" --device phone-320 --label after-phone-320 --out \"$LAB_OUT/send\""
+     "run": "s=0; { QOL_SOFTWARE=1 node .checks-lab/send.mjs --build \"$RUNNER_TEMP/builds/after\" --device lap-1366 --label after-lap-1366 --out \"$LAB_OUT/send\"; } || s=1; { QOL_SOFTWARE=1 node .checks-lab/send.mjs --build \"$RUNNER_TEMP/builds/after\" --device phone --label after-phone --out \"$LAB_OUT/send\"; } || s=1; { QOL_SOFTWARE=1 node .checks-lab/send.mjs --build \"$RUNNER_TEMP/builds/after\" --device phone-320 --label after-phone-320 --out \"$LAB_OUT/send\"; } || s=1; exit $s"
     },
     {
      "name": "build-before",
-     "run": "bash .checks-lab/build.sh 7d0cc735da6fdb73ce3ba4aab83ee1f87d592300 \"$RUNNER_TEMP/builds/before\""
+     "run": "bash .checks-lab/build.sh b198ebd2aaa4b6c03fe1ff326f7f20ed4a1d5eff \"$RUNNER_TEMP/builds/before\""
     },
     {
      "name": "journeys-before",
-     "run": "QOL_SOFTWARE=1 node .checks-lab/send.mjs --build \"$RUNNER_TEMP/builds/before\" --device lap-1366 --label before-lap-1366 --out \"$LAB_OUT/send\" && QOL_SOFTWARE=1 node .checks-lab/send.mjs --build \"$RUNNER_TEMP/builds/before\" --device phone --label before-phone --out \"$LAB_OUT/send\""
+     "run": "s=0; { QOL_SOFTWARE=1 node .checks-lab/send.mjs --build \"$RUNNER_TEMP/builds/before\" --device lap-1366 --label before-lap-1366 --out \"$LAB_OUT/send\"; } || s=1; { QOL_SOFTWARE=1 node .checks-lab/send.mjs --build \"$RUNNER_TEMP/builds/before\" --device phone --label before-phone --out \"$LAB_OUT/send\"; } || s=1; exit $s"
     }
    ]
   }

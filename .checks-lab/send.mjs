@@ -70,7 +70,7 @@ for (const name of CASES) {
     await page.waitForTimeout(1000);
 
     if (name === "failed-save") { api.failSaves = 99; api.failStatus = 503; }
-    if (name === "offline") await run.context.setOffline(true);
+    if (name === "offline") { api.noConnection = true; await run.context.setOffline(true); }
 
     if (run.touch) {
       await press(page.getByTestId("planner-toolbar").getByRole("button", { name: "Add", exact: true }));
@@ -104,7 +104,7 @@ for (const name of CASES) {
     await shot("stopped");
 
     api.failSaves = 0;
-    if (name === "offline") await run.context.setOffline(false);
+    if (name === "offline") { api.noConnection = false; await run.context.setOffline(false); }
     await page.waitForTimeout(1500);
     await press(send);
     await form.first().waitFor({ state: "visible", timeout: 15000 });

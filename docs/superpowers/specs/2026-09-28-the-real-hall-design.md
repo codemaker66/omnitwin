@@ -8,7 +8,7 @@ Blake's decisions, 28 September 2026:
 - Judging: "Private preview links" — the new stage may run on preview deployments, never on venviewer.com, while the public Gaussian-splat hold stays.
 
 Design page with the proof renders: https://claude.ai/artifact/SuxsBiZPpu2WcCBBLDGfXq
-Evidence (on the build PC): `D:/claude/visual-firstprinciples-20260928/` (render-proof, floor, photo-staging, research reports). Diagnosis it builds on: `D:/claude/splat-quality-20260923/final-recommendation.json`.
+Evidence (on the build PC): the local `visual-firstprinciples-20260928` folder (render-proof, floor, photo-staging, research reports). Diagnosis it builds on: `final-recommendation.json` in the local `splat-quality-20260923` folder.
 
 ## 1. Problem, measured
 

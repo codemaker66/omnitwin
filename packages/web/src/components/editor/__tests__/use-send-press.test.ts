@@ -1,3 +1,4 @@
+import { StrictMode } from "react";
 import { act, cleanup, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useEditorStore, type EditorSaveConflict } from "../../../stores/editor-store.js";
@@ -125,6 +126,15 @@ describe("useSendPress", () => {
     expect(result.current.stoppedBy).toBe(COULD_NOT);
     act(() => { useEditorStore.setState({ configId: "another-plan" }); });
     expect(result.current.stoppedBy).toBeNull();
+  });
+
+  it("runs on in React's strict mode too, where the button is put up, taken down and put up again", async () => {
+    const onReady = vi.fn();
+    mocks.prepare.mockResolvedValueOnce(true);
+    const { result } = renderHook(() => useSendPress(onReady), { wrapper: StrictMode });
+    await act(async () => { result.current.press("plan"); await Promise.resolve(); });
+    expect(result.current.preparing).toBe(false);
+    expect(onReady).toHaveBeenCalledTimes(1);
   });
 
   it("opens nothing once its button has left the page", async () => {

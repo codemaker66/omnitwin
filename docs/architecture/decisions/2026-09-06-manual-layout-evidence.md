@@ -62,7 +62,7 @@ Verification belongs to the focused pure normalization tests and real PostgreSQL
 phase lifecycle rehearsal, including manual approval, changed saves, same-plan
 concurrent phases, same-phase retries, queued edits, invalid prior proof, final
 append rollback, room-flip and tenant/room denials. Receipts remain under
-`D:/claude/demo-platform-local-20260906`; passing these checks qualifies the local
+the local evidence folder; passing these checks qualifies the local
 API behavior only.
 
 Verified locally at 18:42 UTC: 68 focused tests passed, including 26 actual

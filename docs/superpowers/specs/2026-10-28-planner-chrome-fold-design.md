@@ -1,6 +1,6 @@
 # Planner chrome that folds away (T-680): design
 
-Date: 28 Oct 2026. Branch `claude/planner-chrome-fold` (worktree `E:/claude/planner-chrome-fold`).
+Date: 28 Oct 2026. Branch `claude/planner-chrome-fold` (a separate worktree named `planner-chrome-fold`).
 T-679 belongs to lane E's door rule, so this is T-680 (checked against master, open and closed PRs, branches
 and the programme ledgers).
 
@@ -11,7 +11,7 @@ Blake, 28 Oct 2026, with a screenshot of the live planner (`venviewer.com/plan/�
 philosophy of the sublime as we have discussed throughout the project should be employed."
 
 The v1 chrome covers 29.2 % of a 1600 × 1000 frame at rest, and 35.8 % at 1366 × 768
-(`D:/claude/planner-qol-20261026/baseline/tasks.md:16`). The hall should be able to fill the screen.
+(`baseline/tasks.md:16` in the planner QoL task's private notes). The hall should be able to fill the screen.
 
 The project's sublime is Burke's: scale, mass and luminous intensity met from a secure position, with clear,
 dependable agency (`.claude/conventions/product-experience.md`). Folding gives the room back. The one mark that
@@ -74,7 +74,7 @@ The planner lead (L3) added these rules on 28 Oct:
   - A new kind, `chrome`, is added to `ESCAPE_ORDER` last, after `selection`. Modal, operation, popover, panel and
     selection all close first; the chair question (#290) holds a `modal` layer.
   - The guard test refuses any other keydown listener or Escape reading.
-- **The approved chrome spec reserves the key** (`D:/claude/planner-polish-20261018/ui/final/spec.md` §4.3 and the
+- **The approved chrome spec reserves the key** (`ui/final/spec.md` §4.3 in the planner polish task's private notes, and the
   keys table): "`\` hides them and `\` or Esc brings them back"; "`\` | Hide or show the chrome". v1 uses the same
   key. Tab is not used, because it is the browser's focus key.
 - **Material and motion law** (spec §8):
