@@ -25,7 +25,7 @@ import {
 // neon-serverless session, each in both of drizzle's builds (the module build
 // `import` loads, which the API runs, and the CommonJS build `require` loads,
 // which scripts and tools may). This repository patches all four
-// (patches/drizzle-orm@0.45.2.patch); a build without the patch fails here.
+// (patches/drizzle-orm-0.45.2.patch); a build without the patch fails here.
 //
 // Pools of one and two clients, three transactions and a query at once, and
 // every combination of what their BEGINs meet. The Neon driver's write

@@ -42,7 +42,7 @@ instance count or update count; remove it when upgrading to a compatible helper.
 
 ## drizzle-orm: a refused BEGIN gives its connection back
 
-`drizzle-orm@0.45.2.patch` changes `transaction()` in the two pooled sessions the API
+`drizzle-orm-0.45.2.patch` changes `transaction()` in the two pooled sessions the API
 uses, `node-postgres` (pg's pool, local databases) and `neon-serverless` (production),
 in both module builds of each (`session.js`, which `import` loads and the API runs, and
 `session.cjs`, which `require` loads). Upstream sends BEGIN before the `try` whose

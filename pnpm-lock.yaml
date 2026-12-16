@@ -44,7 +44,7 @@ patchedDependencies:
     path: patches/@react-three__drei@9.122.0.patch
   drizzle-orm@0.45.2:
     hash: mxemztw2anedprizd4mcqtmniy
-    path: patches/drizzle-orm@0.45.2.patch
+    path: patches/drizzle-orm-0.45.2.patch
   three@0.186.0:
     hash: wvv6uuc5e5chr7i45ishntcw5q
     path: patches/three@0.186.0.patch
