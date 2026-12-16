@@ -39,7 +39,6 @@ import { useEditorStore } from "../../stores/editor-store.js";
 import { useAuthStore } from "../../stores/auth-store.js";
 import { useLayoutTimelinePreviewStore } from "../../stores/layout-timeline-preview-store.js";
 import { isLayoutTimelineMutationLocked } from "../../lib/layout-timeline-preview-lock.js";
-import { cutToLength } from "../../lib/whole-characters.js";
 import { logPlannerAction } from "../../stores/planner-action-log.js";
 import { patchConfigMetadata, getConfig } from "../../api/configurations.js";
 import { ApiError } from "../../api/client.js";
@@ -493,7 +492,7 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
         ...prev,
         doorSchedule: {
           entries: prev.doorSchedule.entries.map((e, i) =>
-            i === doorIdx ? { ...e, label: cutToLength(label, 100) } : e,
+            i === doorIdx ? { ...e, label: label.slice(0, 100) } : e,
           ),
         },
       };
@@ -671,7 +670,7 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
               <Section title="Special instructions">
                 <textarea
                   value={state.specialInstructions}
-                  onChange={(e) => { setState((s) => s === null ? s : ({ ...s, specialInstructions: cutToLength(e.target.value, 4000) })); }}
+                  onChange={(e) => { setState((s) => s === null ? s : ({ ...s, specialInstructions: e.target.value.slice(0, 4000) })); }}
                   rows={5}
                   placeholder="e.g. Fire exits must remain clear. Board arriving at 6:45pm. Bride's family seated at table 3."
                   style={textareaStyle}
@@ -684,7 +683,7 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
                     <Field label="Name" error={state.dayOfContact.name.trim().length === 0 ? "Required" : null}>
                       <input
                         type="text" value={state.dayOfContact.name}
-                        onChange={(e) => { updateContact({ name: cutToLength(e.target.value, 120) }); }}
+                        onChange={(e) => { updateContact({ name: e.target.value.slice(0, 120) }); }}
                         style={inputStyle}
                         aria-invalid={state.dayOfContact.name.trim().length === 0}
                       />
@@ -692,7 +691,7 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
                     <Field label="Role">
                       <input
                         type="text" value={state.dayOfContact.role}
-                        onChange={(e) => { updateContact({ role: cutToLength(e.target.value, 120) }); }}
+                        onChange={(e) => { updateContact({ role: e.target.value.slice(0, 120) }); }}
                         placeholder="Planner, MOH, best man…"
                         style={inputStyle}
                       />
@@ -700,7 +699,7 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
                     <Field label="Phone">
                       <input
                         type="tel" value={state.dayOfContact.phone}
-                        onChange={(e) => { updateContact({ phone: cutToLength(e.target.value, 40) }); }}
+                        onChange={(e) => { updateContact({ phone: e.target.value.slice(0, 40) }); }}
                         placeholder="+44 …"
                         style={inputStyle}
                       />
@@ -708,7 +707,7 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
                     <Field label="Email">
                       <input
                         type="email" value={state.dayOfContact.email}
-                        onChange={(e) => { updateContact({ email: cutToLength(e.target.value, 255) }); }}
+                        onChange={(e) => { updateContact({ email: e.target.value.slice(0, 255) }); }}
                         style={inputStyle}
                       />
                     </Field>
@@ -728,7 +727,7 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
               <Section title="Access & load-in notes">
                 <textarea
                   value={state.accessNotes}
-                  onChange={(e) => { setState((s) => s === null ? s : ({ ...s, accessNotes: cutToLength(e.target.value, 1500) })); }}
+                  onChange={(e) => { setState((s) => s === null ? s : ({ ...s, accessNotes: e.target.value.slice(0, 1500) })); }}
                   rows={3}
                   placeholder="Service entrance at south door. Parking in cobbled yard. No vehicles after 15:00."
                   style={textareaStyle}
@@ -756,7 +755,7 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
                     />
                     <input
                       type="text" value={d.reason}
-                      onChange={(e) => { updateDeadline(i, { reason: cutToLength(e.target.value, 200) }); }}
+                      onChange={(e) => { updateDeadline(i, { reason: e.target.value.slice(0, 200) }); }}
                       placeholder="Reason (optional)"
                       style={inputStyle}
                     />
@@ -1115,7 +1114,7 @@ function AccessibilityEditor({ value, onChange, onClear }: AccessibilityEditorPr
       <Field label="Notes">
         <textarea
           value={value.notes}
-          onChange={(e) => { onChange({ notes: cutToLength(e.target.value, 1000) }); }}
+          onChange={(e) => { onChange({ notes: e.target.value.slice(0, 1000) }); }}
           rows={3}
           placeholder="BSL interpreter stage-left. Assistance dogs welcome."
           style={textareaStyle}
@@ -1179,7 +1178,7 @@ function DietaryEditor({ value, onChange, onClear, memoryControl }: DietaryEdito
       <Field label="Other allergies / notes">
         <textarea
           value={value.otherAllergies}
-          onChange={(e) => { onChange({ otherAllergies: cutToLength(e.target.value, 1000) }); }}
+          onChange={(e) => { onChange({ otherAllergies: e.target.value.slice(0, 1000) }); }}
           rows={2}
           placeholder="One guest: shellfish, severe. Two guests: sesame intolerance."
           aria-describedby={allergyHintId}
@@ -1293,7 +1292,7 @@ function DoorScheduleEditor(props: DoorScheduleEditorProps): React.ReactElement 
               <input
                 type="text"
                 value={ev.note}
-                onChange={(e) => { props.onUpdateEvent(doorIdx, eventIdx, { note: cutToLength(e.target.value, 200) }); }}
+                onChange={(e) => { props.onUpdateEvent(doorIdx, eventIdx, { note: e.target.value.slice(0, 200) }); }}
                 placeholder="Note (optional) — e.g. after VIP arrival"
                 style={inputStyle}
               />
@@ -1368,7 +1367,7 @@ function ProtectedPremisesEditor({ value, onChange, onClear }: ProtectedPremises
       <Field label="Responsible person">
         <input
           type="text" value={value.responsiblePerson ?? ""}
-          onChange={(e) => { const next = cutToLength(e.target.value, 200); onChange((current) => ({ ...current, responsiblePerson: next })); }}
+          onChange={(e) => { const next = e.target.value.slice(0, 200); onChange((current) => ({ ...current, responsiblePerson: next })); }}
           placeholder="Person or organisation in control of the premises for this event"
           style={inputStyle}
         />
@@ -1378,7 +1377,7 @@ function ProtectedPremisesEditor({ value, onChange, onClear }: ProtectedPremises
         <Field label="Lead on duty">
           <input
             type="text" value={value.dutyLead?.name ?? ""}
-            onChange={(e) => { const name = cutToLength(e.target.value, 120); onChange((current) => ({ ...current, dutyLead: { ...current.dutyLead, name } })); }}
+            onChange={(e) => { const name = e.target.value.slice(0, 120); onChange((current) => ({ ...current, dutyLead: { ...current.dutyLead, name } })); }}
             placeholder="Who leads the procedures"
             style={inputStyle}
           />
@@ -1386,7 +1385,7 @@ function ProtectedPremisesEditor({ value, onChange, onClear }: ProtectedPremises
         <Field label="Their role">
           <input
             type="text" value={value.dutyLead?.role ?? ""}
-            onChange={(e) => { const role = cutToLength(e.target.value, 120); onChange((current) => ({ ...current, dutyLead: { ...current.dutyLead, role } })); }}
+            onChange={(e) => { const role = e.target.value.slice(0, 120); onChange((current) => ({ ...current, dutyLead: { ...current.dutyLead, role } })); }}
             placeholder="Duty manager, head of security…"
             style={inputStyle}
           />
@@ -1415,7 +1414,7 @@ function ProtectedPremisesEditor({ value, onChange, onClear }: ProtectedPremises
                 <input
                   type="text" value={briefing?.note ?? ""}
                   aria-label={`${copy.label} note or document reference`}
-                  onChange={(e) => { updateProcedure(procedure, { note: cutToLength(e.target.value, PROCEDURE_NOTE_MAX) }); }}
+                  onChange={(e) => { updateProcedure(procedure, { note: e.target.value.slice(0, PROCEDURE_NOTE_MAX) }); }}
                   placeholder="Note or document reference (optional)"
                   style={{ ...inputStyle, marginTop: 8 }}
                 />
@@ -1460,7 +1459,7 @@ function ProtectedPremisesEditor({ value, onChange, onClear }: ProtectedPremises
         <input
           type="text" value={value.doorSupervision?.note ?? ""}
           aria-label="Door supervision note"
-          onChange={(e) => { const note = cutToLength(e.target.value, PROCEDURE_NOTE_MAX); onChange((current) => ({ ...current, doorSupervision: { ...current.doorSupervision, note } })); }}
+          onChange={(e) => { const note = e.target.value.slice(0, PROCEDURE_NOTE_MAX); onChange((current) => ({ ...current, doorSupervision: { ...current.doorSupervision, note } })); }}
           placeholder="Note (optional)"
           style={{ ...inputStyle, marginTop: 8 }}
         />
@@ -1469,7 +1468,7 @@ function ProtectedPremisesEditor({ value, onChange, onClear }: ProtectedPremises
       <Field label="Notes">
         <textarea
           value={value.notes ?? ""}
-          onChange={(e) => { const notes = cutToLength(e.target.value, PROTECTED_PREMISES_NOTES_MAX); onChange((current) => ({ ...current, notes })); }}
+          onChange={(e) => { const notes = e.target.value.slice(0, PROTECTED_PREMISES_NOTES_MAX); onChange((current) => ({ ...current, notes })); }}
           rows={3}
           style={textareaStyle}
         />

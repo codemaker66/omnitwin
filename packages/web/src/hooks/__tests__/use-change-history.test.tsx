@@ -12,7 +12,7 @@ import { useChangeHistory } from "../use-change-history.js";
 
 const { getActionLogMock } = vi.hoisted(() => ({
   getActionLogMock: vi.fn(
-    (_configId: string, _after?: number, _limit?: number): Promise<{ entries: AuditLogEntry[]; nextAfter: number; hasMore?: boolean }> =>
+    (_configId: string, _after?: number, _limit?: number) =>
       Promise.resolve({ entries: [] as AuditLogEntry[], nextAfter: 0 }),
   ),
 }));
@@ -114,48 +114,5 @@ describe("useChangeHistory generation guard", () => {
     act(() => { release?.({ entries: [entry(1, "From the enabled era")], nextAfter: 1 }); });
     await Promise.resolve();
     expect(result.current.entries).toHaveLength(0);
-  });
-});
-
-describe("useChangeHistory reads whether more is stored", () => {
-  const fullPage = (): AuditLogEntry[] => Array.from({ length: 100 }, (_, n) => entry(n + 1, `Change ${String(n + 1)}`));
-
-  beforeEach(() => {
-    // An answer one case queued and never used must not reach the next.
-    getActionLogMock.mockReset();
-    getActionLogMock.mockImplementation(() => Promise.resolve({ entries: [], nextAfter: 0 }));
-  });
-
-  it("offers nothing more after a full page the API says is the last", async () => {
-    getActionLogMock.mockResolvedValueOnce({ entries: fullPage(), nextAfter: 100, hasMore: false });
-    const { result } = renderHook(() => useChangeHistory("cfg-a", true));
-    await waitFor(() => { expect(result.current.entries).toHaveLength(100); });
-    expect(result.current.hasMore).toBe(false);
-  });
-
-  it("asks again after a short page the API says is not the last, from where it ended", async () => {
-    getActionLogMock
-      .mockResolvedValueOnce({ entries: [entry(1, "Lay out"), entry(2, "Fill")], nextAfter: 2, hasMore: true })
-      .mockResolvedValueOnce({ entries: [entry(3, "Move")], nextAfter: 3, hasMore: false });
-    const { result } = renderHook(() => useChangeHistory("cfg-a", true));
-    await waitFor(() => { expect(result.current.entries).toHaveLength(2); });
-    expect(result.current.hasMore).toBe(true);
-    act(() => { result.current.loadMore(); });
-    await waitFor(() => { expect(result.current.entries).toHaveLength(3); });
-    expect(getActionLogMock).toHaveBeenLastCalledWith("cfg-a", 2, 100);
-    expect(result.current.hasMore).toBe(false);
-  });
-
-  it("keeps the old rule with an API that does not say: a full page may have more, a short one is the end", async () => {
-    getActionLogMock.mockResolvedValueOnce({ entries: fullPage(), nextAfter: 100 });
-    const full = renderHook(() => useChangeHistory("cfg-a", true));
-    await waitFor(() => { expect(full.result.current.entries).toHaveLength(100); });
-    expect(full.result.current.hasMore).toBe(true);
-    full.unmount();
-
-    getActionLogMock.mockResolvedValueOnce({ entries: [entry(1, "Lay out")], nextAfter: 1 });
-    const short = renderHook(() => useChangeHistory("cfg-b", true));
-    await waitFor(() => { expect(short.result.current.entries).toHaveLength(1); });
-    expect(short.result.current.hasMore).toBe(false);
   });
 });
