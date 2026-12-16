@@ -76,6 +76,14 @@ export function storedGangwayReview(metadata: unknown): GangwayReview | null {
   return parsed.success ? parsed.data : null;
 }
 
+/** The open layout's room has not been read yet, so there is nothing to work its review out from. The layout itself is saved by then. */
+export class GangwayRoomNotReadError extends Error {
+  constructor() {
+    super("The layout's room has not been read, so its gangway review was not recorded.");
+    this.name = "GangwayRoomNotReadError";
+  }
+}
+
 export interface GangwayRecordDeps {
   /** The layout's metadata as stored now. */
   readonly read: (configId: string) => Promise<unknown>;
@@ -126,7 +134,7 @@ async function recordNow(deps: GangwayRecordDeps): Promise<boolean> {
   if (configId === null || isPublicPreview) return true;
   if (!(await deps.flush())) throw new Error("The layout did not save, so its gangway review was not recorded.");
   if (useEditorStore.getState().configId !== configId) return true;
-  if (!holdsOwnRoom()) throw new Error("The layout's room has not been read, so its gangway review was not recorded.");
+  if (!holdsOwnRoom()) throw new GangwayRoomNotReadError();
   const items = derivedItems(usePlacementStore.getState().placedItems, useRoomDimensionsStore.getState().dimensions, useDoorClearSpaceStore.getState().recordedRoom);
   const stored = storedGangwayReview(await deps.read(configId));
   const review: GangwayReview = { items: [...withGangwayDecisions(items, stored?.items ?? [])] };
