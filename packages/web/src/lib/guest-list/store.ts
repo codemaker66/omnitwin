@@ -568,7 +568,7 @@ export const LOCK_WAIT_MS = 2_000;
  * lock, and as every browser did before. Why a request was rejected is never
  * looked at.
  */
-const acrossTabs: Exclusive = async <T>(work: () => Promise<T>): Promise<Alone<T>> => {
+const acrossTabs: Exclusive = async <T>(work: (guarded: boolean) => Promise<T>): Promise<Alone<T>> => {
   // Typed as always present, but an older browser has no `locks`, or has it empty.
   const locks = typeof navigator === "undefined" ? undefined : (navigator.locks as LockManager | null | undefined);
   if (locks === undefined || locks === null) return { ran: true, value: await work(false) };
