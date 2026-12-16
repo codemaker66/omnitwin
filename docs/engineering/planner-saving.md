@@ -100,8 +100,10 @@ frozen as it hides). Nothing then guesses which stored piece is whose:
   it goes as new under its own id. So does a piece their version deleted that
   "Keep mine" brings back: two people who each bring the same piece back store
   it once. While it stands under its local id, a colleague's live change to the
-  row gives it its id back (`yieldObjectsToRemote`), never a second one beside
-  it. A row the copy holds exactly as an unanswered save sent it is the
+  row never puts a second one beside it (`yieldObjectsToRemote`); the piece
+  takes the row's id at once only when no save of the person's is out and none
+  that may have landed removed the row, and otherwise keeps its identity, to be
+  stored again if the row is gone and to be the row if a copy holds it. A row the copy holds exactly as an unanswered save sent it is the
   person's own state, so a move put back stays.
 - A copy is always read before anything is sent on its revision, so no piece
   goes by its row's id and by its identity both, and a colleague's change to a
@@ -112,7 +114,10 @@ frozen as it hides). Nothing then guesses which stored piece is whose:
   the save goes again at once, and nobody is told. Each new identity is made
   from the refused one and the layout (`lib/unheard-save.ts`
   `replacementIdentity`, a name-based UUID, the same in every release), so
-  two people who bring one removed piece back store it once; a copy holding a
+  two people who bring one removed piece back store it once, unless both its
+  replacements are taken as well (someone who can read the layout, a guest
+  plan's link included, can store them in a layout of their own: the pages
+  then take random identities and the piece is stored twice); a copy holding a
   piece's replacement and not its identity holds that piece, and an Undo
   that brings the piece back while its replacement stands moves that row. A
   replacement refused in turn has its own, twice at most in one save; then

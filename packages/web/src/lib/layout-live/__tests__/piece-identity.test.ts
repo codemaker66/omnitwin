@@ -204,6 +204,18 @@ describe("an identity that is another layout's row", () => {
     expectSettled(here, server);
   });
 
+  it("keeps a person who waits for the save waiting while it goes again, and tells them it was saved", async () => {
+    const server = new StandInServer();
+    const here = await open(server);
+    othersHaveEveryIdentity(server, () => server.refusedIdentities.length > 0);
+    here.place(ROUND_TABLE, 6);
+    const saving = here.state.saveToServer(true);
+    const waiting = here.page.bridge.flushAutoSave();
+    await until(startMs, 2_000);
+    expect({ saved: await saving, waited: await waiting, sendings: server.counts.saves }).toEqual({ saved: true, waited: true, sendings: 2 });
+    expect(server.storedAt(6)).toHaveLength(1);
+  });
+
   it("is given up a few times in one save, not without end: the save then fails, and the work stays", async () => {
     const server = new StandInServer();
     const here = await open(server);
@@ -332,6 +344,55 @@ describe("a table brought back after another layout has taken its id", () => {
     expect(told).toEqual([]);
     expectSettled(here, server);
   });
+});
+
+describe("a table taken away and put back with Undo while a colleague is moving it", () => {
+  const THERE = { userId: COLLEAGUE, name: "Planner There" };
+  let colleaguePage: PlannerModules | null = null;
+  let colleague: Planner | null = null;
+
+  beforeAll(async () => { colleaguePage = await loadPlannerPage(); }, 180_000);
+
+  afterEach(() => {
+    colleague?.close();
+    colleague = null;
+  });
+
+  const ways = [
+    ["the removal stored and its answer lost", "dropped-after-commit", 0],
+    ["the removal stored and answered after the colleague's move arrived", "answered", 600],
+  ] as const;
+  for (const [how, fate, slower] of ways) {
+    it(`stands once, where the colleague left it (${how})`, async () => {
+      const server = new StandInServer();
+      server.slowerBy = (person) => (person === ME.userId ? slower : 0);
+      const here = await open(server, [fate]);
+      const page = colleaguePage;
+      if (page === null) throw new Error("the colleague's page did not load");
+      const there = new Planner(page, THERE, server);
+      colleague = there;
+      there.open();
+      // The colleague takes hold of the second table, moves it, and holds it still.
+      await until(startMs, 500);
+      const token = there.state.beginHistoryGesture();
+      if (token === null) throw new Error("the colleague took hold of the table");
+      there.state.updateObject(SECOND, { positionZ: 3 });
+      // The person takes it away; that save goes 0.4 s later, and the person puts the table back with Undo as it goes.
+      await until(startMs, 700);
+      here.takeAway(SECOND);
+      await until(startMs, 1_150);
+      here.state.undo();
+      // The colleague moves it on, which reaches the person while the removal is out or its answer lost, and lets go.
+      await until(startMs, 1_200);
+      there.state.updateObject(SECOND, { positionZ: 4 });
+      await until(startMs, 4_000);
+      there.state.endHistoryGesture(token);
+      await until(startMs, 45_000);
+      expect(depthsAt(server, 2)).toEqual([4]);
+      expectSettled(here, server);
+      expectSettled(there, server);
+    });
+  }
 });
 
 describe("a save the browser sent twice by itself", () => {

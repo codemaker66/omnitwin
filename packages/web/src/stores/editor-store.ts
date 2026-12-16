@@ -656,17 +656,26 @@ function piecesAnswered(localIds: Iterable<string>): void {
  * goes by one takes its replacement (replacementIdentity), the one every page
  * of this layout takes, unless the save has had DERIVED_REPLACEMENTS refused
  * already or that replacement was refused in it too; then a random one, made
- * with the next save (withIdentities). Whether any piece of this page's does.
+ * with the next save (withIdentities). Only one the refused request sent as a
+ * new piece's (`refused`): an answer naming any other, such as the identity
+ * of a piece taken away whose row may be stored here unheard, gives nothing
+ * up, or Undo would later send that piece under a new identity and it would
+ * stand twice. Whether any piece of this page's does.
  */
-function identitiesGivenUp(taken: readonly string[], refusedBefore: readonly (readonly string[])[]): boolean {
+function identitiesGivenUp(
+  taken: readonly string[],
+  refused: readonly BatchObjectInput[],
+  refusedBefore: readonly (readonly string[])[],
+): boolean {
+  const sentNew = new Set(refused.flatMap((input) => (input.newId === undefined ? [] : [input.newId])));
   const ids = identities();
   const configId = useEditorStore.getState().configId;
-  const refused = new Set([...refusedBefore.flat(), ...taken]);
-  const going = [...ids].filter(([, identity]) => taken.includes(identity));
+  const refusedHere = new Set([...refusedBefore.flat(), ...taken]);
+  const going = [...ids].filter(([, identity]) => taken.includes(identity) && sentNew.has(identity));
   const replaced = new Map<string, string>();
   for (const [localId, identity] of going) {
     const replacement = configId !== null && refusedBefore.length < DERIVED_REPLACEMENTS ? replacementIdentity(identity, configId) : null;
-    if (replacement !== null && !refused.has(replacement)) {
+    if (replacement !== null && !refusedHere.has(replacement)) {
       replaced.set(localId, replacement);
       continue;
     }
@@ -694,6 +703,9 @@ function identitiesReplaced(replaced: ReadonlyMap<string, string>): void {
     if (pieceIdentities.broughtBack.delete(identity)) pieceIdentities.broughtBack.add(replacement);
   }
 }
+
+/** How many times a save has been marked in flight: a save sent again tells by it whether it went (saveDocument). */
+let saveSendings = 0;
 
 /** Saves of this page's whose answer has not come and that may have landed (lib/unheard-save). */
 let unheardSavesKept: UnheardSaves | null = null;
@@ -2145,12 +2157,18 @@ export const useEditorStore = create<EditorStore>()(withSaveFacts((set, get) => 
     if (yielding.size === 0) return;
     for (const id of yielding) yieldedIds.add(id);
     // A row this person took away and brought back while a save may have
-    // removed it stands under a fresh local id (comeBackAsNew): it is that
-    // row, so it takes its id back instead of the row standing beside it.
-    const returning = new Map(s.objects.flatMap((object): [string, string][] => {
+    // removed it stands under a fresh local id (comeBackAsNew), for that row.
+    // Once no save of theirs is out and none that may have landed removed the
+    // row, it is that row: it takes its id back instead of the row standing
+    // beside it. Until then the row may be gone: the piece keeps its identity,
+    // to be stored again if so and to be the row if not (takeOwnPieces), and
+    // the row is not put back beside it.
+    const standingFor = new Map(s.objects.flatMap((object): [string, string][] => {
       const row = identities().get(object.id);
       return row !== undefined && yielding.has(row) ? [[object.id, row]] : [];
     }));
+    const mayBeGone = s.isSaving ? null : removedBy(unheardSaves().heldAt(configurationSession, s.configId, s.configRevision));
+    const returning = new Map([...standingFor].filter(([, row]) => mayBeGone !== null && !mayBeGone.has(row)));
     let changed = false;
     const objects = s.objects.map((object) => {
       const id = returning.get(object.id) ?? object.id;
@@ -2161,7 +2179,7 @@ export const useEditorStore = create<EditorStore>()(withSaveFacts((set, get) => 
       return confirmed;
     });
     // A yielded object this person had deleted comes back as the server's.
-    const standing = new Set(objects.map((object) => object.id));
+    const standing = new Set([...objects.map((object) => object.id), ...standingFor.values()]);
     for (const id of yielding) {
       if (standing.has(id)) continue;
       const confirmed = baseById.get(id);
@@ -2564,7 +2582,8 @@ async function saveDocument(
   const { configId, configRevision, isSaving, isPublicPreview, venueId, saveConflict } = get();
   // What this save sends; the note-clearing step below may take a piece back into it.
   let objects = get().objects;
-  if (configId === null || isSaving) return false;
+  // A save sent again because an identity was refused is still the one in flight.
+  if (configId === null || (isSaving && refusedBefore.length === 0)) return false;
   // A conflict waits for the person's choice. Any other save could only meet
   // it again (and, in the live room, merge what they have not chosen).
   if (!keeping && saveConflict !== null) return false;
@@ -2622,8 +2641,11 @@ async function saveDocument(
   // savingChanges is captured from pendingChanges here (deriveSaveFacts). A
   // pending conflict stays until this save lands: only then is it settled.
   set({ isSaving: true, ...standingRefusal(get()) });
+  saveSendings += 1;
   // The save of the document, kept until its answer settles it (lib/unheard-save).
   let thisSave: UnheardSave | null = null;
+  // The pieces the last request of this save sent: a refusal names what it refused among them (identitiesGivenUp).
+  let lastSent: readonly BatchObjectInput[] = [];
   try {
     const save = viaSignedIn ? configApi.authBatchSave : configApi.publicBatchSave;
     // The word that this document holds every note. Off the signed-in route,
@@ -2640,6 +2662,7 @@ async function saveDocument(
     if (clearing !== null) {
       let cleared: configApi.BatchSaveResponse | null = null;
       try {
+        lastSent = clearing;
         cleared = sending === undefined
           ? await save(configId, clearing, revision)
           : await save(configId, clearing, revision, sending);
@@ -2673,9 +2696,10 @@ async function saveDocument(
     const batch = withIdentities(objects, viaSignedIn
       ? objects.map(editorToBatch)
       : namingReplacedNotes(objects.map(editorToBatch), objects, get().baseObjects));
-    const send = (pieces: readonly BatchObjectInput[], at: number): ReturnType<typeof save> => sending === undefined
-      ? save(configId, pieces, at)
-      : save(configId, pieces, at, sending);
+    const send = (pieces: readonly BatchObjectInput[], at: number): ReturnType<typeof save> => {
+      lastSent = pieces;
+      return sending === undefined ? save(configId, pieces, at) : save(configId, pieces, at, sending);
+    };
     // A save refused for a held note, though no words of the person's stand
     // over one, was refused for a note this browser has on record that is out
     // of date: "Keep mine" carries the notes confirmed at one revision onto a
@@ -2854,10 +2878,15 @@ async function saveDocument(
     // the person has nothing to do with it. Those pieces take their
     // replacements and the same save goes again: at most DERIVED_REPLACEMENTS
     // times so, then once more under random identities, then it fails.
+    // It stays in flight throughout, so nobody waiting for it hears that it
+    // failed while it is on its way (EditorBridge flushAutoSave).
     const taken = identitiesTaken(err);
-    if (taken !== null && refusedBefore.length <= DERIVED_REPLACEMENTS && identitiesGivenUp(taken, refusedBefore)) {
-      set({ isSaving: false });
-      return await saveDocument(isAuthenticated, keeping, transport, [...refusedBefore, taken]);
+    if (taken !== null && refusedBefore.length <= DERIVED_REPLACEMENTS && identitiesGivenUp(taken, lastSent, refusedBefore)) {
+      const sendings = saveSendings;
+      const resent = saveDocument(isAuthenticated, keeping, transport, [...refusedBefore, taken]);
+      // It could not go at all (a drag began meanwhile, or the page is going): settled, the work unsaved.
+      if (saveSendings === sendings) set({ isSaving: false });
+      return await resent;
     }
     if (conflict !== null) {
       // Someone committed first. Read their version: in the live room this
