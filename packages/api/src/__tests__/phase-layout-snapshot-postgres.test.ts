@@ -34,6 +34,7 @@ import { createDb, type Database } from "../db/client.js";
 import { seedCanonicalAssets } from "../db/seed-canonical-assets.js";
 import {
   assetDefinitions,
+  assetVersions,
   canonicalLayoutSnapshots,
   configurations,
   eventPhases,
@@ -42,6 +43,7 @@ import {
   phaseLayoutSnapshots,
   placedObjects,
   revenueScenarios,
+  runtimePackages,
   spaces,
   users,
   venues,
@@ -538,13 +540,35 @@ async function evidenceRows(configurationId: string) {
 }
 
 /** A room of this venue of its own, drawn as the seeded room is, so a case can change it alone. */
-async function createRoom(): Promise<string> {
+async function createRoom(name = "Evidence room"): Promise<string> {
   const id = randomUUID();
   await requiredDatabase().insert(spaces).values({
-    id, venueId: SNAPSHOT.venueId, name: "Evidence room", slug: `evidence-${id}`,
+    id, venueId: SNAPSHOT.venueId, name, slug: `evidence-${id}`,
     widthM: "21.00", lengthM: "10.50", heightM: "7.00", floorPlanOutline: ROOM_OUTLINE,
   });
   return id;
+}
+
+/** The room's first runtime package, ready inside the venue, with the visual it names. */
+async function publishRuntimePackage(roomId: string): Promise<string> {
+  const db = requiredDatabase();
+  const venueSlug = SNAPSHOT.venueRuntime.venueSlug;
+  const roomSlug = `evidence-${roomId}`;
+  const [visual] = await db.insert(assetVersions).values({
+    venueSlug, roomSlug, assetKind: "splat", sourceType: "manual", fileName: "room.spz", fileExt: ".spz",
+    r2Key: `venues/${venueSlug}/${roomSlug}/room.spz`, runtimeStatus: "usable",
+  }).returning({ id: assetVersions.id });
+  if (visual === undefined) throw new Error("No visual asset written");
+  const [runtime] = await db.insert(runtimePackages).values({
+    venueSlug, roomSlug, revision: 1, identityKind: "content_sha256", contentDigest: sha256Hex(`runtime package for ${roomSlug}`),
+    primaryVisualAssetVersionId: visual.id, runtimeStatus: "internal_ready",
+    manifestJson: {
+      schemaVersion: "venviewer.runtime-package.v1", venueSlug, roomSlug, packageType: "room-runtime",
+      assets: { primaryVisualAssetVersionId: visual.id, semanticMeshAssetVersionId: null, collisionAssetVersionId: null, pointCloudAssetVersionId: null },
+    },
+  }).returning({ id: runtimePackages.id });
+  if (runtime === undefined) throw new Error("No runtime package written");
+  return runtime.id;
 }
 
 async function frozenPhaseRow(snapshotId: string) {
@@ -2431,19 +2455,24 @@ describe.runIf(RUN_ENABLED)("phase layout PostgreSQL rehearsal", () => {
   it("does not reuse evidence made under another planning policy", async () => {
     const plan = await createManualPlan(await createRoom());
     expect((await freezeManual(plan)).statusCode).toBe(201);
-    // Neither change is part of the validator's context, so only the policy itself tells them apart.
+    // Not part of the validator's context, so only the policy itself tells them apart.
     const earlierPolicy = await recordEarlierEvidence(plan.configurationId, {
-      change: (payload) => ({
-        ...payload,
-        policyBundle: { ...payload.policyBundle, humanReviewRequiredFor: ["egress route"] },
-        tolerancePolicy: { ...payload.tolerancePolicy, floorContainmentToleranceM: 0.05 },
-      }),
+      change: (payload) => ({ ...payload, policyBundle: { ...payload.policyBundle, humanReviewRequiredFor: ["egress route"] } }),
     });
     const later = await freezeSecondPhase(plan);
     expect(later.canonicalSnapshotId).not.toBe(earlierPolicy);
-    const laterRow = await frozenPhaseRow(later.snapshotId);
-    expect(laterRow.payload.policyBundle).toEqual(planningPolicyBundle());
-    expect(laterRow.payload.tolerancePolicy.floorContainmentToleranceM).toBe(SNAPSHOT.tolerancePolicy.floorContainmentToleranceM);
+    expect((await frozenPhaseRow(later.snapshotId)).payload.policyBundle).toEqual(planningPolicyBundle());
+  });
+
+  it("does not reuse evidence made under other planning tolerances", async () => {
+    const plan = await createManualPlan(await createRoom());
+    expect((await freezeManual(plan)).statusCode).toBe(201);
+    const earlierTolerances = await recordEarlierEvidence(plan.configurationId, {
+      change: (payload) => ({ ...payload, tolerancePolicy: { ...payload.tolerancePolicy, floorContainmentToleranceM: 0.05 } }),
+    });
+    const later = await freezeSecondPhase(plan);
+    expect(later.canonicalSnapshotId).not.toBe(earlierTolerances);
+    expect((await frozenPhaseRow(later.snapshotId)).payload.tolerancePolicy).toEqual(SNAPSHOT.tolerancePolicy);
   });
 
   it("does not reuse evidence whose run another validator made", async () => {
@@ -2486,6 +2515,102 @@ describe.runIf(RUN_ENABLED)("phase layout PostgreSQL rehearsal", () => {
       expect(rows).toHaveLength(2);
       expect(rows.find((row) => row.id === later?.canonicalSnapshotId)?.payload.venueRuntime.floorPlanOutline).toEqual(CORRECTED_OUTLINE);
     } finally { await otherApp.close(); }
+  });
+
+  it("freezes an unedited layout against the room's name or height as it stands after either alone changed", async () => {
+    const roomId = await createRoom();
+    const plan = await createManualPlan(roomId);
+    const first = await freezeManual(plan);
+    expect(first.statusCode, first.body).toBe(201);
+    const earlier = FreezeEnvelopeSchema.parse(first.json()).data;
+    const renamed = await requiredServer().inject({ method: "PATCH", url: `/venues/${SNAPSHOT.venueId}/spaces/${roomId}`, headers: authHeaders(), payload: { name: "Evidence room east" } });
+    expect(renamed.statusCode, renamed.body).toBe(200);
+    const afterRename = await freezeSecondPhase(plan);
+    expect(afterRename.canonicalSnapshotId).not.toBe(earlier.canonicalSnapshotId);
+    expect((await frozenPhaseRow(afterRename.snapshotId)).payload.venueRuntime.spaceName).toBe("Evidence room east");
+    const raised = await requiredServer().inject({ method: "PATCH", url: `/venues/${SNAPSHOT.venueId}/spaces/${roomId}`, headers: authHeaders(), payload: { heightM: 9 } });
+    expect(raised.statusCode, raised.body).toBe(200);
+    const again = await freezeManual(plan);
+    expect(again.statusCode, again.body).toBe(201);
+    const afterRaise = FreezeEnvelopeSchema.parse(again.json()).data;
+    expect(afterRaise.canonicalSnapshotId).not.toBe(afterRename.canonicalSnapshotId);
+    const raisedRow = await frozenPhaseRow(afterRaise.snapshotId);
+    expect(raisedRow.payload.venueRuntime.spaceDimensions).toEqual({ width: 21, length: 10.5, height: 9 });
+    expect(raisedRow.payload.venueRuntime.spaceName).toBe("Evidence room east");
+    expect(await evidenceRows(plan.configurationId)).toHaveLength(3);
+  });
+
+  it("reuses an unedited layout's evidence while the room and its runtime package are as they were", async () => {
+    const roomId = await createRoom();
+    const runtimeId = await publishRuntimePackage(roomId);
+    const plan = await createManualPlan(roomId);
+    const first = await freezeManual(plan);
+    expect(first.statusCode, first.body).toBe(201);
+    const earlier = FreezeEnvelopeSchema.parse(first.json()).data;
+    const later = await freezeSecondPhase(plan);
+    expect(later.canonicalSnapshotId).toBe(earlier.canonicalSnapshotId);
+    const laterRow = await frozenPhaseRow(later.snapshotId);
+    expect(laterRow.payload.venueRuntime.runtimePackageId).toBe(runtimeId);
+    expect(laterRow.payload.venueRuntime.runtimeVenueManifestDigest).toMatch(/^[a-f0-9]{64}$/u);
+    const again = await freezeManual(plan);
+    expect(again.statusCode, again.body).toBe(200);
+    expect(FreezeEnvelopeSchema.parse(again.json()).data).toMatchObject({ outcome: "already_current", snapshotId: earlier.snapshotId });
+    expect(await evidenceRows(plan.configurationId)).toHaveLength(1);
+  });
+
+  it("reuses evidence for a room whose stored name has spaces at its ends, and says already current", async () => {
+    const plan = await createManualPlan(await createRoom("  Evidence room  "));
+    const first = await freezeManual(plan);
+    expect(first.statusCode, first.body).toBe(201);
+    const earlier = FreezeEnvelopeSchema.parse(first.json()).data;
+    expect((await frozenPhaseRow(earlier.snapshotId)).payload.venueRuntime.spaceName).toBe("Evidence room");
+    const later = await freezeSecondPhase(plan);
+    expect(later.canonicalSnapshotId).toBe(earlier.canonicalSnapshotId);
+    const again = await freezeManual(plan);
+    expect(again.statusCode, again.body).toBe(200);
+    expect(FreezeEnvelopeSchema.parse(again.json()).data).toMatchObject({ outcome: "already_current", snapshotId: earlier.snapshotId });
+    expect(await evidenceRows(plan.configurationId)).toHaveLength(1);
+  });
+
+  it("refuses an unedited layout whose room's size cannot be read as a number, without a server error", async () => {
+    const roomId = await createRoom();
+    const plan = await createManualPlan(roomId);
+    expect((await freezeManual(plan)).statusCode).toBe(201);
+    const before = await evidenceRows(plan.configurationId);
+    await requiredDatabase().update(spaces).set({ heightM: "NaN" }).where(eq(spaces.id, roomId));
+    const response = await freezeManual({ ...plan, phaseId: plan.secondPhaseId });
+    expect(response.statusCode, response.body).toBe(409);
+    expect(response.json()).toMatchObject({ code: "CONFIGURATION_PLANNING_SOURCE_INVALID" });
+    expect(await evidenceRows(plan.configurationId)).toEqual(before);
+  });
+
+  it("does not reuse evidence stating instructions since reworded without the layout being saved", async () => {
+    const plan = await createManualPlan(await createRoom());
+    const authored = await requiredServer().inject({ method: "PATCH", url: `/configurations/${plan.configurationId}`, headers: authHeaders(), payload: { metadata: { instructions: { specialInstructions: "Ring the bride's father at the door" } } } });
+    expect(authored.statusCode, authored.body).toBe(200);
+    const first = await freezeManual(plan);
+    expect(first.statusCode, first.body).toBe(201);
+    const earlier = FreezeEnvelopeSchema.parse(first.json()).data;
+    expect((await frozenPhaseRow(earlier.snapshotId)).payload.eventMetadata.specialInstructions).toBe("Ring the bride's father at the door");
+    // A person's erasure rewords a layout's instructions and leaves its updated_at as it was (services/people-erasure.ts).
+    await requiredDatabase().update(configurations).set({ metadata: { instructions: { specialInstructions: "Ring the family at the door" } } })
+      .where(eq(configurations.id, plan.configurationId));
+    const later = await freezeSecondPhase(plan);
+    expect(later.canonicalSnapshotId).not.toBe(earlier.canonicalSnapshotId);
+    expect((await frozenPhaseRow(later.snapshotId)).payload.eventMetadata.specialInstructions).toBe("Ring the family at the door");
+  });
+
+  it("does not reuse evidence naming a maker the layout no longer has", async () => {
+    const plan = await createManualPlan(await createRoom());
+    const first = await freezeManual(plan);
+    expect(first.statusCode, first.body).toBe(201);
+    const earlier = FreezeEnvelopeSchema.parse(first.json()).data;
+    expect((await frozenPhaseRow(earlier.snapshotId)).payload.createdBy).toBe(ACTOR_ID);
+    // Offboarding hands a person's layouts to the venue and leaves their updated_at as it was (services/offboarding.ts).
+    await requiredDatabase().update(configurations).set({ userId: null }).where(eq(configurations.id, plan.configurationId));
+    const later = await freezeSecondPhase(plan);
+    expect(later.canonicalSnapshotId).not.toBe(earlier.canonicalSnapshotId);
+    expect((await frozenPhaseRow(later.snapshotId)).payload.createdBy).toBeNull();
   });
 
   it("refuses to freeze an unedited layout whose room's outline is gone, or whose room is deleted, and adds no evidence", async () => {

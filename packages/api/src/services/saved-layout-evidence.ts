@@ -6,6 +6,8 @@ import {
   ConfigurationMetadataSchema,
   FloorPlanOutlineSchema,
   LAYOUT_VALIDATOR_DIGEST,
+  LayoutSnapshotEventMetadataSchema,
+  LayoutSnapshotVenueRuntimeReferenceSchema,
   LayoutValidatorRunSchema,
   canonicalLayoutSnapshotDigest,
   deterministicEventArchitectUuid,
@@ -153,10 +155,15 @@ async function loadRoomSource(tx: Transaction, configuration: SavedConfiguration
   };
 }
 
-/** The room as it stands now, held against change until the freeze commits. */
+/**
+ * The room as it stands now, held against change until the freeze commits,
+ * read through the schema its evidence was stored through: that trims the
+ * name and package id, so an unchanged room compares equal, and refuses a
+ * size that is not a number, as the build path would.
+ */
 async function currentRoom(tx: Transaction, configuration: SavedConfiguration): Promise<LayoutSnapshotVenueRuntimeReference> {
   try {
-    return await loadRoomSource(tx, configuration);
+    return LayoutSnapshotVenueRuntimeReferenceSchema.parse(await loadRoomSource(tx, configuration));
   } catch (error) {
     if (error instanceof ZodError) throw new PhaseLayoutSnapshotConflictError("CONFIGURATION_PLANNING_SOURCE_INVALID");
     throw error;
@@ -167,26 +174,42 @@ function sameCanonicalJson(left: unknown, right: unknown): boolean {
   return stableCanonicalJson(CanonicalJsonValueSchema.parse(left)) === stableCanonicalJson(CanonicalJsonValueSchema.parse(right));
 }
 
+/** The layout's special instructions as its evidence would state them now; undefined when unreadable. */
+function statedInstructions(configuration: SavedConfiguration): string | null | undefined {
+  const metadata = ConfigurationMetadataSchema.safeParse(configuration.metadata ?? {});
+  if (!metadata.success) return undefined;
+  const stated = LayoutSnapshotEventMetadataSchema.shape.specialInstructions
+    .safeParse(metadata.data.instructions?.specialInstructions ?? null);
+  return stated.success ? stated.data : undefined;
+}
+
 /**
  * Earlier evidence speaks for today only while nothing it states beyond the
- * layout has changed: the room as it stands (outline, size, name, runtime
- * package), the planning policy, and the validator and context of its run.
- * The layout itself is held by its revision and object checks.
+ * layout's saved revision has changed: the room as it stands (outline, size,
+ * name, runtime package), the planning policy and tolerances, the validator
+ * and context of its run, and two things that change without the revision
+ * moving: the special instructions (a person's erasure rewords them) and who
+ * made the layout (offboarding clears it). The pieces are held by the object
+ * checks, the name, style, visibility and guests by the layout checks.
  */
 function evidenceStatesToday(
   evidence: CanonicalLayoutSnapshotV0,
   proof: LayoutProofSource | null,
   room: LayoutSnapshotVenueRuntimeReference,
+  configuration: SavedConfiguration,
 ): boolean {
   const run = LayoutValidatorRunSchema.safeParse(proof?.payload);
   if (!run.success) return false;
   const roomUnchanged = sameCanonicalJson(evidence.venueRuntime, room);
-  const policyUnchanged = sameCanonicalJson({ bundle: evidence.policyBundle, tolerances: evidence.tolerancePolicy },
-    { bundle: planningPolicyBundle(), tolerances: planningTolerancePolicy() });
+  const policyUnchanged = sameCanonicalJson(evidence.policyBundle, planningPolicyBundle());
+  const tolerancesUnchanged = sameCanonicalJson(evidence.tolerancePolicy, planningTolerancePolicy());
   // A run of another validator version does not parse at all (its schema pins the version).
   const validatorUnchanged = run.data.validatorDigest === LAYOUT_VALIDATOR_DIGEST;
   const contextUnchanged = run.data.contextDigest === layoutValidatorContextDigest(planningValidatorContext());
-  return roomUnchanged && policyUnchanged && validatorUnchanged && contextUnchanged;
+  const instructionsUnchanged = evidence.eventMetadata.specialInstructions === statedInstructions(configuration);
+  const authorUnchanged = evidence.createdBy === configuration.userId;
+  return roomUnchanged && policyUnchanged && tolerancesUnchanged && validatorUnchanged && contextUnchanged
+    && instructionsUnchanged && authorUnchanged;
 }
 
 /** Caller holds phase/configuration advisory locks and the saved configuration row lock. */
@@ -212,7 +235,7 @@ export async function ensureSavedLayoutEvidence(tx: Transaction, input: SavedLay
   // The room is read before any reuse: evidence for walls that have since
   // moved, or for a room that is gone, is never frozen as current.
   const room = await currentRoom(tx, input.configuration);
-  if (sameRevision !== null && evidenceStatesToday(sameRevision.payload, input.proof, room)) return sameRevision;
+  if (sameRevision !== null && evidenceStatesToday(sameRevision.payload, input.proof, room, input.configuration)) return sameRevision;
   const createdAt = new Date(Math.max(Date.now(), previous === null ? 0 : Date.parse(previous.snapshotCreatedAt) + 1));
   let payload: CanonicalLayoutSnapshotV0;
   try {
