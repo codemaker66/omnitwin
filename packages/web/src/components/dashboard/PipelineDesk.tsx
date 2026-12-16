@@ -5,13 +5,14 @@ import {
   addFollowUpTask, addOpportunityActivity, createOpportunity, dealChangedSinceSeen, getOpportunity, getPipeline, updateFollowUpTaskStatus,
   updateOpportunity, type FollowUpTask, type Opportunity, type PipelineOpportunity, type PipelineSummary,
 } from "../../api/crm.js";
-import { notChangedWords, notSavedWords } from "./changed-elsewhere.js";
+import { failedAwayWords, notChangedWords, notSavedWords, refusedAwayWords } from "./changed-elsewhere.js";
 import { ApiError } from "../../api/client.js";
 import { createProposal } from "../../api/proposals.js";
 import { useMediaQuery } from "../../hooks/use-media-query.js";
 import { useLatestRequest } from "../../hooks/use-latest-request.js";
 import { parsePoundsToMinor } from "../../lib/money-input.js";
 import { useAuthStore } from "../../stores/auth-store.js";
+import { useToastStore } from "../../stores/toast-store.js";
 import { useBoardClock } from "../../pages/hallkeeper/lib/use-board-clock.js";
 import { ActivityIndicator, ActivityStatus } from "../shared/Activity.js";
 import { deskGreeting, venueCalendarDate, venueYear, type SummaryPart } from "./enquiries/enquiry-desk-format.js";
@@ -124,6 +125,10 @@ export function PipelineDesk({ opportunityId = null, onOpportunityShown, onOpenP
   // The deal open now, for an answer that lands after the person has moved
   // to another: what it says belongs to the deal it was for.
   const openIdRef = useRef<string | null>(null);
+  // Which save the desk's spinner belongs to: a save left behind on another
+  // deal never clears the spinner of one made since.
+  const saveRef = useRef(0);
+  const addToast = useToastStore((state) => state.addToast);
 
   const rows = list.status === "ready" ? list.rows : list.status === "error" ? list.previous?.rows ?? [] : [];
   const summary = list.status === "ready" ? list.summary : list.status === "error" ? list.previous?.summary ?? null : null;
@@ -285,6 +290,7 @@ export function PipelineDesk({ opportunityId = null, onOpportunityShown, onOpenP
   const attempt = async (where: NonNullable<Failure>["where"], busy: DealSaving, work: () => Promise<void>): Promise<boolean> => {
     if (current === null || saving !== null) return false;
     const id = current.opportunity.id;
+    const mine = ++saveRef.current;
     setSaving(busy);
     setFailure(null);
     try {
@@ -302,7 +308,7 @@ export function PipelineDesk({ opportunityId = null, onOpportunityShown, onOpenP
       if (movedOn) afterChange(id);
       return false;
     } finally {
-      setSaving(null);
+      if (saveRef.current === mine) setSaving(null);
     }
   };
 
@@ -358,6 +364,9 @@ export function PipelineDesk({ opportunityId = null, onOpportunityShown, onOpenP
   ): Promise<SeenSave> => {
     if (current === null || saving !== null) return { kind: "failed" };
     const id = current.opportunity.id;
+    // Taken now: the person may have moved to another deal when it answers.
+    const title = current.opportunity.title;
+    const mine = ++saveRef.current;
     setSaving(where);
     setFailure(null);
     try {
@@ -367,9 +376,13 @@ export function PipelineDesk({ opportunityId = null, onOpportunityShown, onOpenP
       return { kind: "saved" };
     } catch (error: unknown) {
       const changed = await dealChangedSinceSeen(error, id, seen, change, getOpportunity).catch(() => null);
-      // The person has moved to another deal: this one is read afresh when
-      // it is opened again, and nothing is said on the deal open now.
-      if (openIdRef.current !== id) return { kind: "failed" };
+      // The person has moved to another deal: nothing is said on the deal
+      // open now, and a notice naming this one says its save did not land.
+      // It is read afresh when it is opened again.
+      if (openIdRef.current !== id) {
+        addToast(changed === null ? failedAwayWords(title, FAILURE_WORDS[where]) : refusedAwayWords(title, where === "value" ? "value" : "next step"), "error");
+        return { kind: "failed" };
+      }
       if (changed === null) {
         setFailure({ where, message: FAILURE_WORDS[where] });
         return { kind: "failed" };
@@ -380,7 +393,7 @@ export function PipelineDesk({ opportunityId = null, onOpportunityShown, onOpenP
       afterChange(id);
       return { kind: "changed", fields: changed.fields, standing: changed.opportunity };
     } finally {
-      setSaving(null);
+      if (saveRef.current === mine) setSaving(null);
     }
   };
 

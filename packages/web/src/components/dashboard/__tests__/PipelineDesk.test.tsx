@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { Profiler, StrictMode } from "react";
 import { ApiError } from "../../../api/client.js";
 import { PipelineDesk } from "../PipelineDesk.js";
+import { useToastStore } from "../../../stores/toast-store.js";
 
 // ---------------------------------------------------------------------------
 // The pipeline desk (roadmap X1): open deals by when their next step is due,
@@ -830,24 +831,58 @@ describe("a colleague's change to the same deal", () => {
     expect(panel.getByText(/^This deal was changed elsewhere/u)).toBeDefined();
   });
 
-  it("says nothing on the deal now open when a refusal lands after the person moved to another", async () => {
-    let refuse: (error: unknown) => void = () => undefined;
+  for (const [answer, notice] of [
+    ["refused", "Henderson wedding: the value was not saved. It was changed elsewhere; open the deal to see what was saved."],
+    ["failed", "Henderson wedding: The value did not save. It is as it was."],
+  ] as const) {
+    it(`says a save ${answer} after the person moved to another deal in a notice naming its deal, and nothing on the deal now open`, async () => {
+      useToastStore.setState({ toasts: [] });
+      let answerWith: (error: unknown) => void = () => undefined;
+      mocks.getPipeline.mockResolvedValue(pipeline({ opportunities: [deal(), deal({ id: "opp2", title: "Merchants dinner" })] }));
+      mocks.getOpportunity.mockImplementation((id: string) => Promise.resolve(id === "opp2"
+        ? detail({}, { id: "opp2", title: "Merchants dinner" })
+        : detail({}, { estimatedValueMinor: 1_900_000 })));
+      mocks.updateOpportunity.mockReturnValueOnce(new Promise((_resolve, reject) => { answerWith = reject; }));
+      render(<PipelineDesk />);
+      const panel = within(await openDeal());
+      fireEvent.click(panel.getByRole("button", { name: "Change the value" }));
+      fireEvent.change(panel.getByLabelText("Estimated value, in pounds"), { target: { value: "15000" } });
+      fireEvent.click(panel.getByRole("button", { name: "Save the value" }));
+      fireEvent.click(row(/^Merchants dinner,/u));
+      expect(await screen.findByRole("heading", { level: 2, name: "Merchants dinner" })).toBeDefined();
+      await act(async () => {
+        answerWith(answer === "refused" ? changedSince(["estimatedValueMinor"], { estimatedValueMinor: 1_900_000 }) : new Error("Unavailable"));
+        await Promise.resolve();
+      });
+      await waitFor(() => { expect(useToastStore.getState().toasts.map((toast) => [toast.message, toast.type])).toEqual([[notice, "error"]]); });
+      expect(screen.queryByText(/changed elsewhere/u)).toBeNull();
+      expect(screen.queryByText("The value did not save. It is as it was.")).toBeNull();
+    });
+  }
+
+  it("keeps the spinner of a save on the deal now open when a save left behind answers", async () => {
+    useToastStore.setState({ toasts: [] });
+    let leftBehind: (error: unknown) => void = () => undefined;
     mocks.getPipeline.mockResolvedValue(pipeline({ opportunities: [deal(), deal({ id: "opp2", title: "Merchants dinner" })] }));
-    mocks.getOpportunity.mockImplementation((id: string) => Promise.resolve(id === "opp2"
-      ? detail({}, { id: "opp2", title: "Merchants dinner" })
-      : detail({}, { estimatedValueMinor: 1_900_000 })));
-    mocks.updateOpportunity.mockReturnValueOnce(new Promise((_resolve, reject) => { refuse = reject; }));
+    mocks.getOpportunity.mockImplementation((id: string) => Promise.resolve(id === "opp2" ? detail({}, { id: "opp2", title: "Merchants dinner" }) : detail()));
+    mocks.updateOpportunity
+      .mockReturnValueOnce(new Promise((_resolve, reject) => { leftBehind = reject; }))
+      .mockReturnValueOnce(new Promise(() => undefined));
     render(<PipelineDesk />);
-    const panel = within(await openDeal());
-    fireEvent.click(panel.getByRole("button", { name: "Change the value" }));
-    fireEvent.change(panel.getByLabelText("Estimated value, in pounds"), { target: { value: "15000" } });
-    fireEvent.click(panel.getByRole("button", { name: "Save the value" }));
+    const first = within(await openDeal());
+    fireEvent.click(first.getByRole("button", { name: "Change the value" }));
+    fireEvent.change(first.getByLabelText("Estimated value, in pounds"), { target: { value: "15000" } });
+    fireEvent.click(first.getByRole("button", { name: "Save the value" }));
     fireEvent.click(row(/^Merchants dinner,/u));
-    expect(await screen.findByRole("heading", { level: 2, name: "Merchants dinner" })).toBeDefined();
-    await act(async () => { refuse(changedSince(["estimatedValueMinor"], { estimatedValueMinor: 1_900_000 })); await Promise.resolve(); });
-    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
-    expect(screen.queryByText(/changed elsewhere/u)).toBeNull();
-    expect(screen.queryByText("The value did not save. It is as it was.")).toBeNull();
+    const heading = await screen.findByRole("heading", { level: 2, name: "Merchants dinner" });
+    const second = within(heading.closest("section") as HTMLElement);
+    fireEvent.click(second.getByRole("button", { name: "Change the value" }));
+    fireEvent.change(second.getByLabelText("Estimated value, in pounds"), { target: { value: "21000" } });
+    fireEvent.click(second.getByRole("button", { name: "Save the value" }));
+    expect(second.getByRole("button", { name: /Saving…/u })).toBeDefined();
+    await act(async () => { leftBehind(new Error("Unavailable")); await Promise.resolve(); });
+    await waitFor(() => { expect(useToastStore.getState().toasts).toHaveLength(1); });
+    expect(second.getByRole("button", { name: /Saving…/u })).toBeDefined();
   });
 
   it("sends nothing when the editor is saved as it was opened", async () => {

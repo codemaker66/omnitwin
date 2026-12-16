@@ -42,5 +42,17 @@ export function savedElsewhereWords(value: string): string {
   return `Saved elsewhere: ${value}`;
 }
 
+/** A deal save refused for a colleague's change after the person had moved
+ *  to another deal: said in a notice, naming the deal it was for. */
+export function refusedAwayWords(title: string, what: "value" | "next step"): string {
+  return `${title}: the ${what} was not saved. It was changed elsewhere; open the deal to see what was saved.`;
+}
+
+/** A deal save that failed after the person had moved to another deal: the
+ *  desk's own failure sentence, naming the deal. */
+export function failedAwayWords(title: string, failure: string): string {
+  return `${title}: ${failure}`;
+}
+
 /** A saved value with nothing in it. */
 export const LEFT_BLANK = "left blank";
