@@ -210,6 +210,7 @@ describe("the hall as built, from its Room pose outside the door wall (HallViewD
     // The camera stands outside the door wall, which the overview cuts through its dado.
     expect(cuts[wallIndex("door")] ?? Number.NaN).toBeCloseTo(HALL_CUTS.near, 6);
     const meshes: Mesh[] = [];
+    const threes: Mesh[] = [];
     for (const built of [hallGeometry(), hallWallGeometry(drawnRelief(relief)), hallThresholdGeometry()]) {
       for (const [key, part] of built.geometries) {
         const mesh = new Mesh(part, new MeshBasicMaterial());
@@ -217,8 +218,14 @@ describe("the hall as built, from its Room pose outside the door wall (HallViewD
         mesh.raycast = (raycaster, intersects) => { raycastUnderTheCuts(mesh, raycaster, intersects, cuts, sectionMaskClearsBays(key)); };
         mesh.updateMatrixWorld(true);
         meshes.push(mesh);
+        // The same mesh under three's own raycast, as the planner met it before.
+        const own = new Mesh(part, new MeshBasicMaterial());
+        own.name = key;
+        own.updateMatrixWorld(true);
+        threes.push(own);
       }
     }
+    let threeStopsShort = 0;
     const origin = new Vector3(...camera);
     const missed: string[] = [];
     // Every metre along the hall and across its middle: 119 floor points, among them one where three's own
@@ -226,11 +233,16 @@ describe("the hall as built, from its Room pose outside the door wall (HallViewD
     for (let x = -8; x <= 8; x += 1) {
       for (let z = -3; z <= 3; z += 1) {
         const target = new Vector3(x, 0, z);
-        const first = new Raycaster(origin, target.clone().sub(origin).normalize()).intersectObjects(meshes, false)[0];
+        const raycaster = new Raycaster(origin, target.clone().sub(origin).normalize());
+        const first = raycaster.intersectObjects(meshes, false)[0];
+        const own = raycaster.intersectObjects(threes, false)[0];
+        if (own === undefined || own.point.distanceTo(target) > 0.02) threeStopsShort += 1;
         const off = first === undefined ? Number.POSITIVE_INFINITY : first.point.distanceTo(target);
         if (off > 0.02) missed.push(`(${String(x)}, ${String(z)}): ${first === undefined ? "nothing" : `${first.object.name} at ${first.point.toArray().map((v) => v.toFixed(2)).join(", ")}`}`);
       }
     }
     expect(missed).toEqual([]);
-  }, 120_000);
+    // Among these points three's own raycast stops short of the floor, so the case can tell the two apart.
+    expect(threeStopsShort).toBeGreaterThanOrEqual(1);
+  }, 180_000);
 });
