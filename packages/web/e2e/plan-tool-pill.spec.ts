@@ -125,6 +125,14 @@ test.describe("Stage S2 — the tool pill and the clearance ring", () => {
     expect(placedBefore).toBe(2);
     await page.keyboard.press("KeyM");
     await expect(page.getByTestId("planner-tool-measure")).toHaveAttribute("aria-pressed", "true");
+    // The points below are worked out once and clicked one after another: the camera has come to rest first.
+    await expect.poll(() => page.evaluate(async () => {
+      const camera = window.__venPerf?.camera;
+      if (camera === undefined) return Number.POSITIVE_INFINITY;
+      const before = [...camera.matrixWorld.elements];
+      await new Promise((resolve) => { setTimeout(resolve, 300); });
+      return Math.max(...camera.matrixWorld.elements.map((value, index) => Math.abs(value - (before[index] ?? 0))));
+    }), { timeout: 30_000, message: "waiting for the camera to come to rest" }).toBeLessThan(0.0001);
     const aim = await page.evaluate(([tableWidth, gap]) => {
       const runtime = window.__venPerf;
       if (runtime === undefined) return null;
@@ -150,7 +158,8 @@ test.describe("Stage S2 — the tool pill and the clearance ring", () => {
       }
       // 2. From the first table's top to the floor 1 m beyond it: the tape that tells the top from the floor
       // behind it, since a top point carried down the ray to the floor would read another length. Of three
-      // directions, the clear one whose two readings differ most.
+      // directions, the clear one whose two readings differ most. All three lie on the floor: the room here is
+      // 13.4 by 11.2 m round the origin.
       const toCamera = Math.atan2(camera.position.z - 2, camera.position.x - 2);
       let down: { a: { x: number; y: number }; b: { x: number; y: number }; tape: number; floorBehind: number } | null = null;
       for (const turn of [0, Math.PI / 2, -Math.PI / 2]) {
