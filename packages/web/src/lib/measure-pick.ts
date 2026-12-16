@@ -12,7 +12,7 @@ import { DRAWN_BY_STAND_IN, NOT_MEASURED, ROUND_FOOTPRINT, isMesh } from "./rayc
 // the point on the line nearest the ray. The floor grid, an earlier tape, a
 // guideline and the circulation lines are all lines, so a click on the floor
 // landed on whichever of them lay nearest the camera, often most of a metre
-// from the pointer, and the tape's length and its exit-width colour with it.
+// from the pointer, and the tape's length with it.
 // Three also hits meshes that are not drawn: a wall's click plane, the pick
 // box beside a piece's own drawn model, a wall faded away, a ceiling taken off.
 //
