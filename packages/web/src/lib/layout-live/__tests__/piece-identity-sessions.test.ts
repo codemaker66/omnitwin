@@ -29,6 +29,8 @@ import {
 //
 // No save may name a row twice, by its id and by its identity: the API would
 // take the last entry, and the planner reads every copy before it sends again.
+// And every session ends settled: on both pages nothing waits to be saved,
+// nobody is being asked, and the revision held is the one stored.
 //
 // Every save the stand-in refuses fails with one of three messages. Any other
 // failure the planner reports, and any error thrown while a copy of the layout
@@ -501,7 +503,7 @@ describe(`two people on one layout while answers are lost, on ${VARIANT}`, () =>
         const { outcome, story } = await session(seed, ground);
         outcomes.push(outcome);
         const told = `${JSON.stringify(outcome)}\n${story.join("\n")}`;
-        if (outcome.own.length + outcome.nobodys.length + outcome.strays + outcome.namedTwice > 0) {
+        if (outcome.own.length + outcome.nobodys.length + outcome.strays + outcome.namedTwice > 0 || outcome.unsettled) {
           if (stories.length < 40) stories.push(told);
         } else if (outcome.neverSaved.length + outcome.changedWhileAsked.length > 0 && besides.length < 10) besides.push(told);
       }
@@ -543,7 +545,8 @@ describe(`two people on one layout while answers are lost, on ${VARIANT}`, () =>
     }
     expect({
       own: summary.sessionsFailingOwnTables.count, strays: summary.sessionsWithAStray.count,
-      nobodys: summary.sessionsEndingAsNobodyLeftIt.count, namedTwice: summary.sessionsNamingARowTwice.count, unplanned: [...unplanned.keys()],
-    }).toEqual({ own: 0, strays: 0, nobodys: 0, namedTwice: 0, unplanned: [] });
+      nobodys: summary.sessionsEndingAsNobodyLeftIt.count, namedTwice: summary.sessionsNamingARowTwice.count,
+      unsettled: summary.unsettled, unplanned: [...unplanned.keys()],
+    }).toEqual({ own: 0, strays: 0, nobodys: 0, namedTwice: 0, unsettled: 0, unplanned: [] });
   }, 2_400_000);
 });
