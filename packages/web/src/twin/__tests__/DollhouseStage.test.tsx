@@ -91,6 +91,38 @@ function mount(onDive: (id: string) => void = vi.fn()) {
   );
 }
 
+function stubReducedMotion(reduce: boolean): void {
+  vi.stubGlobal("matchMedia", (query: string) => ({
+    matches: reduce && query === "(prefers-reduced-motion: reduce)",
+    media: query,
+    addEventListener: (): void => undefined,
+    removeEventListener: (): void => undefined,
+  }));
+}
+
+/**
+ * The inert stand-ins for three's objects carry none of their properties.
+ * Gives the dot groups the one the frame loop reads first (a three Object3D
+ * starts visible), and returns a reading of the current dot's glow as the
+ * frame loop writes it.
+ */
+function standInDots(container: HTMLElement): () => unknown {
+  for (const group of container.querySelectorAll('group[name^="twin-dot-"]')) {
+    Object.assign(group, { visible: true });
+  }
+  const material = container.querySelector('group[name="twin-dot-scan_001"] meshstandardmaterial');
+  return () => {
+    if (material === null) return undefined;
+    const glow: unknown = Reflect.get(material, "emissiveIntensity");
+    return glow;
+  };
+}
+
+/** One painted frame at this clock time, for every dot. */
+function runFrames(elapsedTime: number): void {
+  for (const frame of frameCallbacks) frame({ clock: { elapsedTime } }, 1 / 60);
+}
+
 beforeEach(() => {
   invalidate.mockClear();
   useGLTFMock.mockClear();
@@ -100,6 +132,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  vi.unstubAllGlobals();
 });
 
 describe("DollhouseStage — mesh frame", () => {
@@ -192,6 +225,35 @@ describe("DollhouseStage — node dots", () => {
       fireEvent.click(hit);
     }
     expect(onDive).toHaveBeenCalledExactlyOnceWith("scan_002");
+  });
+
+  it("lets the current dot breathe, and keeps asking for frames, for a visitor who has not asked for reduced motion", () => {
+    stubReducedMotion(false);
+    const { container } = mount();
+    const glow = standInDots(container);
+
+    runFrames(1);
+    const first = glow();
+    invalidate.mockClear();
+    runFrames(2);
+    // Unchanged from before: a swing of emissive light, a frame asked for each time.
+    expect(first).toBeTypeOf("number");
+    expect(glow()).not.toBe(first);
+    expect(invalidate).toHaveBeenCalled();
+  });
+
+  it("holds the current dot still and lets the view come to rest for a visitor who asks for reduced motion", () => {
+    stubReducedMotion(true);
+    const { container } = mount();
+    const glow = standInDots(container);
+
+    runFrames(1);
+    expect(glow()).toBe(DOLLHOUSE_DOT_PULSE_BASE);
+    invalidate.mockClear();
+    for (const elapsed of [2, 3, 4.5, 60]) runFrames(elapsed);
+    // No pulse, and no frame asked for: the demand loop is left to sleep.
+    expect(glow()).toBe(DOLLHOUSE_DOT_PULSE_BASE);
+    expect(invalidate).not.toHaveBeenCalled();
   });
 
   it("swallows a look-drag that ends over a dot (delta > 4 px)", () => {
