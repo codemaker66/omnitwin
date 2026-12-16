@@ -1964,6 +1964,11 @@ describe("EventDayOpsPage", () => {
     // expected failures in round three, now pass: the later press names the
     // lost one's key.)
     describe("every order of presses, answers and a replay", () => {
+      // Pressed by someone signed in, as every press on this page is: each
+      // queued row then says who made it, and a refusal is of that person.
+      beforeEach(() => { signInAs(FIRST_PERSON); });
+      afterEach(() => { signOut(); });
+
       type Press = (typeof PRESSES)[number];
       interface Order {
         readonly fates: readonly Fate[];
