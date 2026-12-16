@@ -144,9 +144,11 @@ async function submitReviewWithNotifications(configId: string, notifyTeam?: bool
   try {
     await recordGangwayReview();
   } catch (error) {
-    throw new Error(error instanceof GangwayRoomNotReadError
-      ? "This layout is saved, but its room has not loaded yet, so it was not sent. Try again in a moment, or reload the page."
-      : "Saving the gangway review failed. Retry before submitting the layout.");
+    if (!(error instanceof GangwayRoomNotReadError)) throw new Error("Saving the gangway review failed. Retry before submitting the layout.");
+    // A read still out may yet answer, so trying again can work. One that failed is made again only with the layout.
+    throw new Error(error.readFailed
+      ? "This layout is saved, but its room could not be loaded, so it was not sent. Reload the page, then send it again."
+      : "This layout is saved, but its room has not loaded yet, so it was not sent. Try again in a moment.");
   }
   assertCurrent();
 

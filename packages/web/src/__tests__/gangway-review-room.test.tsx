@@ -444,13 +444,27 @@ describe("the planner's page, in its 2D plan, with the 3D room never shown", () 
       expect(api.submitForReview).toHaveBeenCalledTimes(1);
     });
 
-  it("says that the room has not loaded, and sends nothing, when the room's read has failed", async () => {
+  it("says that the room could not be loaded, and to reload, and sends nothing, when the room's read has failed", async () => {
     vi.mocked(spacesApi.getSpace).mockRejectedValue(new ApiError(0, "Network error", "NETWORK_ERROR"));
     await openTheTwoDimensionalPlan();
+    expect(useEditorStore.getState().spaceLoadFailed).toBe(true);
 
-    await expect(send()).rejects.toThrow("This layout is saved, but its room has not loaded yet, so it was not sent. Try again in a moment, or reload the page.");
+    await expect(send()).rejects.toMatchObject({ message: "This layout is saved, but its room could not be loaded, so it was not sent. Reload the page, then send it again." });
 
     expect(api.submitForReview).not.toHaveBeenCalled();
     expect(written()).toEqual([]);
+  });
+
+  it("says that the room has not loaded yet while its read is still out, and sends the layout on the next try once it has", async () => {
+    let readTheRoom: (room: Space) => void = () => undefined;
+    vi.mocked(spacesApi.getSpace).mockReturnValue(new Promise((resolve) => { readTheRoom = resolve; }));
+    await openTheTwoDimensionalPlan();
+
+    await expect(send()).rejects.toMatchObject({ message: "This layout is saved, but its room has not loaded yet, so it was not sent. Try again in a moment." });
+    expect(api.submitForReview).not.toHaveBeenCalled();
+
+    await act(async () => { readTheRoom(HALL_ROW); await Promise.resolve(); });
+    expect(await send()).toBe("submitted");
+    expect(api.submitForReview).toHaveBeenCalledTimes(1);
   });
 });
