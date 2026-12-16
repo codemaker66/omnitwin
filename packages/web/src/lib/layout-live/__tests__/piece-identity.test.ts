@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import * as authBridge from "../../../api/auth-bridge.js";
 import * as configurations from "../../../api/configurations.js";
 import * as bridge from "../../../components/editor/EditorBridge.js";
@@ -10,7 +10,7 @@ import * as selection from "../../../stores/selection-store.js";
 import * as live from "../live-client.js";
 import * as liveDocument from "../live-document.js";
 import {
-  BANQUET_CHAIR, FIRST, Planner, ROUND_TABLE, SECOND, StandInServer, THIRD, storedTable, until,
+  BANQUET_CHAIR, FIRST, Planner, QUICK, ROUND_TABLE, SECOND, StandInServer, THIRD, loadPlannerPage, storedTable, until,
   type PlannerModules, type SaveFate,
 } from "./stand-in-layout.js";
 
@@ -329,6 +329,50 @@ describe("a colleague's save between the lost answer and this planner's next rea
     // Nothing in the copy says the save landed: the table goes again, once.
     expect(server.storedAt(6)).toHaveLength(1);
     expectSettled(here, server);
+  });
+});
+
+describe("a table a colleague picks up and puts back in the live room while the person's save goes unanswered", () => {
+  const THERE = { userId: COLLEAGUE, name: "Planner There" };
+  let colleaguePage: PlannerModules | null = null;
+  let colleague: Planner | null = null;
+
+  beforeAll(async () => { colleaguePage = await loadPlannerPage(); }, 180_000);
+
+  afterEach(() => {
+    colleague?.close();
+    colleague = null;
+  });
+
+  it("stays where the person's stored move put it when their next save meets that move", async () => {
+    // Each save reaches the room 3 s after it is stored, so the person's next save goes before the room's read.
+    const server = new StandInServer({ timing: { ...QUICK, announceMs: 3_000 } });
+    const here = await open(server, ["gateway-after-commit"]);
+    // The move is stored at 3 s, and a gateway answers it with a failure.
+    here.move(SECOND, 4);
+    await until(startMs, 3_500);
+    expect(depthsAt(server, 2)).toEqual([4]);
+    const page = colleaguePage;
+    if (page === null) throw new Error("the colleague's page did not load");
+    const there = new Planner(page, THERE, server);
+    colleague = there;
+    there.open();
+    await until(startMs, 4_000);
+    // The colleague picks the table up and puts it back where it is stored: the person's screen gives it to them.
+    const token = there.state.beginHistoryGesture();
+    there.state.updateObject(SECOND, { positionZ: 6 });
+    await until(startMs, 4_100);
+    there.state.updateObject(SECOND, { positionZ: 4 });
+    if (token !== null) there.state.endHistoryGesture(token);
+    await until(startMs, 5_000);
+    expect(here.state.objects.find((piece) => piece.id === SECOND)?.positionZ).toBe(1);
+    // The person goes on; that save is refused, and the copy it reads is their own stored move, its answer lost.
+    here.move(THIRD, 2);
+    await until(startMs, 40_000);
+    expect(depthsAt(server, 2)).toEqual([4]);
+    expect(depthsAt(server, 3)).toEqual([2]);
+    expectSettled(here, server);
+    expectSettled(there, server);
   });
 });
 

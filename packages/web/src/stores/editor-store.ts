@@ -2932,14 +2932,20 @@ function answerUnheardSave(theirs: configApi.Configuration): boolean {
   return true;
 }
 
-/** The copy a lost answer was taken from becomes the version this document is saved as. */
+/**
+ * The copy a lost answer was taken from becomes the version this document is
+ * saved as. A piece given to a colleague's later write is the copy's, as after
+ * any answer (snapYieldedToBase): never sent again at the person's older value.
+ */
 function takeAnsweredCopy(theirs: configApi.Configuration, copy: readonly EditorObject[]): void {
   const latest = useEditorStore.getState();
+  const objects = snapYieldedToBase(latest.objects, copy);
   useEditorStore.setState({
+    objects,
     baseObjects: copy,
     configRevision: theirs.revision,
     configName: theirs.name,
-    isDirty: changedBetween(copy, latest.objects).size > 0,
+    isDirty: changedBetween(copy, objects).size > 0,
     isSaving: false,
     lastSavedAt: theirs.updatedAt === undefined ? new Date() : new Date(theirs.updatedAt),
     ...standingRefusal(latest),
