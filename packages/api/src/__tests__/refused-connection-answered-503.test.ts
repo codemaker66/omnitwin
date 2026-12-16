@@ -6,32 +6,76 @@ import { codeOnly } from "./helpers/source-text.js";
 // ---------------------------------------------------------------------------
 // A request refused a database connection is answered 503 with the API's own
 // words, and nothing is logged for it alone (T-888): the error handler does
-// that once the refusal reaches it. A route's catch that answers every error
-// it does not name with a 5xx of its own would answer a refusal as that
-// failure instead ("AI draft generation failed", 502), and log a line for each
-// refused request in a busy minute. This reads every catch in routes/ whose
-// last answer is a 5xx, and every route error mapper: each passes a refusal on
-// first (connectionWaitRefusalIn), or passes on every error it does not name,
-// or is listed below with why it is answered as it is.
+// that once the refusal reaches it. A catch that answers every error it does
+// not name with a 5xx of its own would answer a refusal as that failure
+// instead ("AI draft generation failed", 502), and log a line for each refused
+// request in a busy minute. This reads every catch, every promise `.catch(`
+// callback and every route error mapper (`function …Error(…): FastifyReply`)
+// in routes/, middleware/ and services/ (not their subfolders). Each 5xx it answers, as a reply's
+// status or code or a result's `status: 5xx` or `deny(5xx`, must stand after
+// the refusal's own rethrow (`if (connectionWaitRefusalIn(err) !== null) throw
+// err;`), or after a rethrow of every error but one named
+// (`if (!(err instanceof Named)) throw err;`), or inside a branch that names
+// its error (`if (err instanceof Named)`, never the bare `Error`). Otherwise
+// the catch is listed below with why it is answered as it is.
+//
+// What it cannot see: a status that is not a literal (`reply.status(e.status)`;
+// at this writing each stands after a named rethrow), a mapper under another
+// name, a catch-all in any other folder or a subfolder, and a refusal
+// answered by a helper the catch calls.
 // ---------------------------------------------------------------------------
 
-const ROUTES = join(import.meta.dirname, "..", "routes");
+const SOURCE = join(import.meta.dirname, "..");
+const FOLDERS = ["routes", "middleware", "services"] as const;
 
 /** Catches answered as they are, by file and a line of their own. */
 const ANSWERED_AS_THEY_ARE: readonly { readonly file: string; readonly inside: string; readonly why: string }[] = [
-  { file: "deposits.ts", inside: "\"deposit.close_failed\", sessionId: lapsing.stripeCheckoutSessionId", why: "its try only asks Stripe to close a page" },
-  { file: "deposits.ts", inside: "\"deposit.checkout_failed\"", why: "its try only asks Stripe to open a page" },
-  { file: "webhooks.ts", inside: "\"Clerk webhook processing failed\"", why: "it answers 503 itself, with the retry its sender needs" },
+  { file: "routes/deposits.ts", inside: "\"deposit.close_failed\", sessionId: lapsing.stripeCheckoutSessionId", why: "its try only asks Stripe to close a page" },
+  { file: "routes/deposits.ts", inside: "\"deposit.checkout_failed\"", why: "its try only asks Stripe to open a page" },
+  { file: "routes/webhooks.ts", inside: "\"Clerk webhook processing failed\"", why: "it answers 503 itself, with the retry its sender needs" },
 ];
 
 /** The files whose catches or mappers pass a refusal on by name: the walk must find each of them doing it. */
 const PASSING_ON = [
-  "ai-assistant.ts", "assets.ts", "decisions.ts", "enquiry-summary-draft.ts", "event-architect.ts", "foundry-derivative-rights.ts",
-  "proposal-message-draft.ts", "reconstruction-foundry.ts", "runtime-package-previews.ts",
+  "middleware/require-editable-config.ts", "routes/ai-assistant.ts", "routes/assets.ts", "routes/decisions.ts", "routes/enquiry-summary-draft.ts",
+  "routes/event-architect.ts", "routes/foundry-derivative-rights.ts", "routes/proposal-message-draft.ts", "routes/reconstruction-foundry.ts",
+  "routes/runtime-package-previews.ts",
 ] as const;
 
-/** `if (!(error instanceof Named)) throw error;`: every error but the one named passes on. */
-const PASSES_ON_THE_UNNAMED = /if\s*\(\s*!\s*\(\s*\w+\s+instanceof\s+\w+\s*\)\s*\)\s*throw\b/u;
+const OPENS = /\bcatch\s*(?:\([^)]*\))?\s*\{|\.catch\(\s*(?:async\s*)?(?:\([^)]*\)|\w+)\s*=>\s*\{|\bfunction\s+\w*Error\s*\([^)]*\)\s*:\s*FastifyReply\s*\{/gu;
+const FAILURE_ANSWER = /\.(?:status|code)\(5\d\d\)|\bstatus:\s*5\d\d\b|\bdeny\(\s*5\d\d\b/gu;
+/** The refusal's own rethrow. */
+const REFUSAL_RETHROWN = /if\s*\(\s*connectionWaitRefusalIn\(\s*\w+\s*\)\s*!==\s*null\s*\)\s*throw\s+\w+\s*;/u;
+/** Every error but the one named passes on. */
+const UNNAMED_RETHROWN = /if\s*\(\s*!\s*\(\s*\w+\s+instanceof\s+[\w.]+\s*\)\s*\)\s*throw\s+\w+\s*;/u;
+/** A condition that names its error: not negated, and not the bare `Error` every error is. */
+const NAMED_CONDITION = /^if\s*\((?!\s*!)[^{};]*\binstanceof\s+(?!Error\b)[\w.]+[^{};]*\)/u;
+
+function closingBrace(code: string, open: number): number {
+  let depth = 0;
+  for (let at = open; at < code.length; at += 1) {
+    const ch = code.charAt(at);
+    if (ch === "{") depth += 1;
+    else if (ch === "}") {
+      depth -= 1;
+      if (depth === 0) return at;
+    }
+  }
+  return code.length - 1;
+}
+
+/** Whether the answer at `at` stands in a branch that names its error, braced or not. */
+function inNamedBranch(body: string, at: number): boolean {
+  const statementStart = Math.max(body.lastIndexOf(";", at), body.lastIndexOf("{", at), body.lastIndexOf("}", at)) + 1;
+  if (NAMED_CONDITION.test(body.slice(statementStart, at).trim())) return true;
+  for (let open = body.lastIndexOf("{", at); open > 0; open = body.lastIndexOf("{", open - 1)) {
+    if (closingBrace(body, open) < at) continue;
+    const before = body.slice(0, open);
+    const start = Math.max(before.lastIndexOf(";"), before.lastIndexOf("{"), before.lastIndexOf("}")) + 1;
+    if (NAMED_CONDITION.test(before.slice(start).trim().replace(/^else\s+/u, ""))) return true;
+  }
+  return false;
+}
 
 interface Catch {
   readonly file: string;
@@ -42,36 +86,32 @@ interface Catch {
   readonly passesRefusalOn: boolean;
 }
 
-/** Every catch block and route error mapper in routes/ whose last answer is a 5xx. */
+/** Every catch, `.catch(` callback and route error mapper in the folders read that answers a 5xx. */
 function catchesAnswering5xx(): Catch[] {
   const found: Catch[] = [];
-  for (const file of readdirSync(ROUTES).filter((name) => name.endsWith(".ts")).sort()) {
-    const text = readFileSync(join(ROUTES, file), "utf8").replace(/\r\n/gu, "\n");
-    const code = codeOnly(text);
-    for (const match of code.matchAll(/\bcatch\s*(?:\([^)]*\))?\s*\{|\bfunction\s+\w*Error\s*\([^)]*\)\s*:\s*FastifyReply\s*\{/gu)) {
-      const open = match.index + match[0].length - 1;
-      let depth = 0;
-      let close = open;
-      for (; close < code.length; close += 1) {
-        const ch = code.charAt(close);
-        if (ch === "{") depth += 1;
-        else if (ch === "}") {
-          depth -= 1;
-          if (depth === 0) break;
-        }
+  for (const folder of FOLDERS) {
+    for (const name of readdirSync(join(SOURCE, folder)).filter((entry) => entry.endsWith(".ts")).sort()) {
+      const file = `${folder}/${name}`;
+      const text = readFileSync(join(SOURCE, file), "utf8").replace(/\r\n/gu, "\n");
+      const code = codeOnly(text);
+      for (const match of code.matchAll(OPENS)) {
+        const open = match.index + match[0].length - 1;
+        const close = closingBrace(code, open);
+        const body = code.slice(open, close + 1);
+        const answers = [...body.matchAll(FAILURE_ANSWER)];
+        if (answers.length === 0) continue;
+        const unpassed = answers.filter((answer) => {
+          const before = body.slice(0, answer.index);
+          return !REFUSAL_RETHROWN.test(before) && !UNNAMED_RETHROWN.test(before) && !inNamedBranch(body, answer.index);
+        });
+        found.push({
+          file,
+          line: text.slice(0, match.index).split("\n").length,
+          text: text.slice(open, close + 1),
+          namesTheRefusal: REFUSAL_RETHROWN.test(body),
+          passesRefusalOn: unpassed.length === 0,
+        });
       }
-      const body = code.slice(open, close + 1);
-      const last = [...body.matchAll(/\.status\(5\d\d\)/gu)].at(-1);
-      if (last === undefined) continue;
-      const before = body.slice(0, last.index);
-      const namesTheRefusal = before.includes("connectionWaitRefusalIn(");
-      found.push({
-        file,
-        line: text.slice(0, match.index).split("\n").length,
-        text: text.slice(open, close + 1),
-        namesTheRefusal,
-        passesRefusalOn: namesTheRefusal || PASSES_ON_THE_UNNAMED.test(before) || /\bthrow\s+\w+\s*;\s*\}$/u.test(body),
-      });
     }
   }
   return found;
@@ -80,7 +120,7 @@ function catchesAnswering5xx(): Catch[] {
 describe("a refused database connection is answered 503, never as a route's own failure", () => {
   const catches = catchesAnswering5xx();
 
-  it("every catch in routes/ whose last answer is a 5xx passes a refusal on first", () => {
+  it("every 5xx a catch answers stands after the refusal is passed on, or in a branch that names its error", () => {
     const listed = (entry: Catch): boolean => ANSWERED_AS_THEY_ARE.some((known) => known.file === entry.file && entry.text.includes(known.inside));
     expect(catches.filter((entry) => !entry.passesRefusalOn && !listed(entry)).map((entry) => `${entry.file}:${String(entry.line)}`)).toEqual([]);
   });
