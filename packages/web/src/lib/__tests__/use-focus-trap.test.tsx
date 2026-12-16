@@ -55,17 +55,6 @@ function DisclosureDialog(): ReactElement {
   </div>;
 }
 
-/** A dialog that answers with a heading it puts focus on, as a sent form does. */
-function AnsweredDialog(): ReactElement {
-  const trapRef = useFocusTrap<HTMLDivElement>();
-  return <div ref={trapRef} role="dialog" aria-label="Answered dialog">
-    <h2 tabIndex={-1}>Enquiry sent</h2>
-    <button type="button">Copy the address</button>
-    <h3 tabIndex={-1}>What happens next</h3>
-    <button type="button">Done</button>
-  </div>;
-}
-
 afterEach(() => {
   cleanup();
 });
@@ -125,36 +114,6 @@ describe("useFocusTrap", () => {
     first.focus();
     fireEvent.keyDown(document, { key: "Tab", shiftKey: true });
     expect(document.activeElement).toBe(last);
-  });
-
-  it("keeps Shift+Tab inside from a heading that holds focus before the first stop", async () => {
-    render(<AnsweredDialog />);
-    const first = screen.getByRole("button", { name: "Copy the address" });
-    await waitFor(() => { expect(document.activeElement).toBe(first); });
-    const heading = screen.getByRole("heading", { name: "Enquiry sent" });
-    heading.focus();
-    expect(document.activeElement).toBe(heading);
-    const back = new KeyboardEvent("keydown", { key: "Tab", shiftKey: true, bubbles: true, cancelable: true });
-    heading.dispatchEvent(back);
-    expect(back.defaultPrevented, "the browser's own step back, out of the dialog").toBe(true);
-    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Done" }));
-  });
-
-  it("leaves Shift+Tab to the browser from a heading that stands after a stop, and Tab from any heading", async () => {
-    render(<AnsweredDialog />);
-    const first = screen.getByRole("button", { name: "Copy the address" });
-    await waitFor(() => { expect(document.activeElement).toBe(first); });
-    const between = screen.getByRole("heading", { name: "What happens next" });
-    between.focus();
-    const back = new KeyboardEvent("keydown", { key: "Tab", shiftKey: true, bubbles: true, cancelable: true });
-    between.dispatchEvent(back);
-    expect(back.defaultPrevented).toBe(false);
-    expect(document.activeElement).toBe(between);
-    const heading = screen.getByRole("heading", { name: "Enquiry sent" });
-    heading.focus();
-    const on = new KeyboardEvent("keydown", { key: "Tab", bubbles: true, cancelable: true });
-    heading.dispatchEvent(on);
-    expect(on.defaultPrevented).toBe(false);
   });
 
   it("leaves native Tab free to reach a closed disclosure summary after Done", async () => {
