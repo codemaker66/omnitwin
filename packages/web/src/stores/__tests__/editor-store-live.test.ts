@@ -189,7 +189,7 @@ describe("yieldObjectsToRemote", () => {
     expect(batch?.find((object) => object.id === T1)?.positionX).toBe(1);
   });
 
-  it("gives a piece brought back while its removal may have been stored its own id, not a second one beside it", async () => {
+  it("keeps a piece brought back while its removal may have been stored under its identity, never a second one beside it", async () => {
     open(BASE, false);
     useEditorStore.getState().updateObject(T1, { positionX: 12 });
     useEditorStore.getState().bumpHistoryEpoch();
@@ -200,9 +200,11 @@ describe("yieldObjectsToRemote", () => {
     useEditorStore.getState().undo();
     expect(useEditorStore.getState().objects.map((object) => object.id.startsWith("local-"))).toEqual([false, false, true]);
 
-    // A colleague changes it live: theirs is the later change, on the one table.
+    // A colleague changes it live. The removal may have been stored, so the piece goes on under its identity, to be
+    // stored again if the row is gone and to be the row if not; the row is not put back beside it.
     useEditorStore.getState().yieldObjectsToRemote([T3]);
-    expect(positions(useEditorStore.getState().objects)).toEqual(["1@12", "2@2", "3@3"]);
+    expect(useEditorStore.getState().objects.map((object) => [object.id.startsWith("local-"), object.positionX]))
+      .toEqual([[false, 12], [false, 2], [true, 3]]);
     expect(editorYieldedIds().has(T3)).toBe(true);
 
     vi.mocked(configApi.authBatchSave).mockResolvedValueOnce({ objects: [wire(T1, 12), wire(T2, 2), wire(T3, 3)], revision: 3 });

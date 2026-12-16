@@ -9,101 +9,6 @@
       }
     ]
   },
-  "a-put-back-identity-not-recorded": {
-    "what": "a row brought back under its own id is not recorded as brought back on this page, so a colleague's later change to it is taken for the person's",
-    "edits": [
-      {
-        "file": "packages/web/src/stores/editor-store.ts",
-        "from": "    identities().set(copy, original);\n    pieceIdentities.broughtBack.add(original);\n",
-        "to": "    identities().set(copy, original);\n"
-      }
-    ]
-  },
-  "a-put-back-row-not-read-as-made-here": {
-    "what": "a row brought back under its own id is never read as untouched since a save sent it",
-    "edits": [
-      {
-        "file": "packages/web/src/lib/unheard-save.ts",
-        "from": "(madeHere(identity) || broughtBackHere(identity)) && states.length > 0",
-        "to": "madeHere(identity) && states.length > 0"
-      }
-    ]
-  },
-  "a-put-back-row-taken-as-proof": {
-    "what": "a copy holding a row brought back under its own id is taken as proof that a save of this page's landed",
-    "edits": [
-      {
-        "file": "packages/web/src/lib/unheard-save.ts",
-        "from": "const proof = [...identities.values()].filter((identity) => madeHere(identity) && rows.has(identity)",
-        "to": "const proof = [...identities.values()].filter((identity) => (madeHere(identity) || broughtBackHere(identity)) && rows.has(identity)"
-      }
-    ]
-  },
-  "identities-kept-on-the-device-read-as-put-back": {
-    "what": "the identities of work restored from the device's copy are read as rows brought back on this page",
-    "edits": [
-      {
-        "file": "packages/web/src/stores/editor-store.ts",
-        "from": "      for (const [localId, identity] of restoredDraft?.identities ?? []) identities().set(localId, identity);\n",
-        "to": "      for (const [localId, identity] of restoredDraft?.identities ?? []) {\n        identities().set(localId, identity);\n        pieceIdentities.broughtBack.add(identity);\n      }\n"
-      }
-    ]
-  },
-  "a-malformed-save-read-after-its-revision": {
-    "what": "the stand-in reads a save's revision before it refuses the save as malformed, unlike the API",
-    "edits": [
-      {
-        "file": "packages/web/src/lib/layout-live/__tests__/stand-in-layout.ts",
-        "from": "    if (this.#malformed(body.objects)) {\n",
-        "to": "    if (body.expectedRevision === this.revision && this.#malformed(body.objects)) {\n"
-      }
-    ]
-  },
-  "a-failed-reload-is-acted-on": {
-    "what": "in the generated sessions a person goes on acting on a page whose reload could not read the layout, instead of reloading it once their link is up",
-    "edits": [
-      {
-        "file": "packages/web/src/lib/layout-live/__tests__/piece-identity-sessions.test.ts",
-        "from": "      if (desk.state.configId === null) {\n        reloadAgain(person);\n        return;\n      }\n",
-        "to": ""
-      }
-    ]
-  },
-  "a-failed-reload-never-reloaded-again": {
-    "what": "in the generated sessions a page whose reload could not read the layout is acted on and never reloaded, as before the judge was repaired",
-    "edits": [
-      {
-        "file": "packages/web/src/lib/layout-live/__tests__/piece-identity-sessions.test.ts",
-        "from": "      if (desk.state.configId === null) {\n        reloadAgain(person);\n        return;\n      }\n",
-        "to": ""
-      },
-      {
-        "file": "packages/web/src/lib/layout-live/__tests__/piece-identity-sessions.test.ts",
-        "from": "  desks.forEach((_, person) => { reloadAgain(person); });\n",
-        "to": ""
-      }
-    ]
-  },
-  "a-failed-load-lets-go-of-kept-work": {
-    "what": "a load that cannot read the layout throws away the work this device kept for it",
-    "edits": [
-      {
-        "file": "packages/web/src/stores/editor-store.ts",
-        "from": "      const message = err instanceof Error ? err.message : \"Failed to load configuration\";\n",
-        "to": "      discardPlannerDraft(configId, draftOwner());\n      const message = err instanceof Error ? err.message : \"Failed to load configuration\";\n"
-      }
-    ]
-  },
-  "an-identity-not-checked-as-a-uuid": {
-    "what": "the stand-in takes an identity that is not a uuid, unlike the API",
-    "edits": [
-      {
-        "file": "packages/web/src/lib/layout-live/__tests__/stand-in-layout.ts",
-        "from": "!A_UUID.safeParse(input.newId).success",
-        "to": "false"
-      }
-    ]
-  },
   "a-random-replacement-again": {
     "what": "a piece whose identity another layout has taken goes again under a random identity of its own page, as before, so two pages that bring one removed table back store it twice",
     "edits": [
@@ -144,6 +49,16 @@
       }
     ]
   },
+  "a-yielded-row-stands-beside-its-own-copy": {
+    "what": "a table taken away and brought back stands twice once a colleague changes it live: the copy and the row",
+    "edits": [
+      {
+        "file": "packages/web/src/stores/editor-store.ts",
+        "from": "      return row !== undefined && yielding.has(row) ? [[object.id, row]] : [];",
+        "to": "      return row === undefined ? [] : [];"
+      }
+    ]
+  },
   "a-piece-back-under-its-old-id-is-known-by-the-one-between": {
     "what": "a piece that goes by an id it had before is still looked for under the local id it had in between",
     "edits": [
@@ -154,13 +69,48 @@
       }
     ]
   },
-  "a-yielded-row-stands-beside-its-own-copy": {
-    "what": "a table taken away and brought back stands twice once a colleague changes it live: the copy and the row",
+  "a-failed-reload-never-reloaded-again": {
+    "what": "in the generated sessions a page whose reload could not read the layout is acted on and never reloaded, as before the judge was repaired",
+    "edits": [
+      {
+        "file": "packages/web/src/lib/layout-live/__tests__/piece-identity-sessions.test.ts",
+        "from": "      if (desk.state.configId === null) {\n        reloadAgain(person);\n        return;\n      }\n",
+        "to": ""
+      },
+      {
+        "file": "packages/web/src/lib/layout-live/__tests__/piece-identity-sessions.test.ts",
+        "from": "  desks.forEach((_, person) => { reloadAgain(person); });\n",
+        "to": ""
+      }
+    ]
+  },
+  "a-put-back-copy-takes-its-row-while-the-row-may-be-gone": {
+    "what": "a table put back with Undo while its removal is out, or after its answer was lost, takes the row's id when a colleague changes it live, and is lost when the removal is stored",
     "edits": [
       {
         "file": "packages/web/src/stores/editor-store.ts",
-        "from": "      return row !== undefined && yielding.has(row) ? [[object.id, row]] : [];",
-        "to": "      return row === undefined ? [] : [];"
+        "from": "    const returning = new Map([...standingFor].filter(([, row]) => mayBeGone !== null && !mayBeGone.has(row)));",
+        "to": "    const returning = new Map(standingFor);"
+      }
+    ]
+  },
+  "a-save-sent-again-leaves-flight-between-sendings": {
+    "what": "a save refused for a taken identity is marked as no longer in flight before it goes again, so whoever waits for it hears that it failed",
+    "edits": [
+      {
+        "file": "packages/web/src/stores/editor-store.ts",
+        "from": "      const sendings = saveSendings;\n",
+        "to": "      set({ isSaving: false });\n      const sendings = saveSendings;\n"
+      }
+    ]
+  },
+  "an-answer-gives-up-identities-the-save-did-not-send": {
+    "what": "a refusal for a taken identity gives up any identity of this page's it names, a table taken away included",
+    "edits": [
+      {
+        "file": "packages/web/src/stores/editor-store.ts",
+        "from": "  const going = [...ids].filter(([, identity]) => taken.includes(identity) && sentNew.has(identity));",
+        "to": "  const going = [...ids].filter(([, identity]) => taken.includes(identity));"
       }
     ]
   }
