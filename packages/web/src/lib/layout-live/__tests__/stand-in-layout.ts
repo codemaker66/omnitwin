@@ -619,6 +619,25 @@ export class Planner {
     this.page.bridge.scheduleAutoSave(!this.server.guest);
   }
 
+  /**
+   * Moves a piece as a drag on the page does: every piece the scene shows is rebuilt through the bridge's own
+   * conversions, one of them moved, and the store is handed them all (EditorBridge's scene-to-store path).
+   */
+  moveThroughScene(id: string, to: { readonly positionX?: number; readonly positionZ?: number }): void {
+    const { bridge, liveDocument, liveStore } = this.page;
+    const overlay = liveStore.useLayoutLiveStore.getState().overlay;
+    const objects = this.state.objects;
+    const items = liveDocument.composeWithOverlay(objects, overlay).map((object) => bridge.editorToPlacedItem(object))
+      .map((item) => (item.id === id ? { ...item, x: to.positionX ?? item.x, z: to.positionZ ?? item.z } : item));
+    const existing = new Map(objects.map((object) => [object.id, object]));
+    const rebuilt = overlay.size === 0
+      ? items.map((item) => bridge.placedItemToEditor(item, existing.get(item.id)))
+      : bridge.decomposeSceneItems(items, objects, overlay);
+    this.state.bumpHistoryEpoch();
+    this.state.replaceObjectsFromScene(rebuilt);
+    this.page.bridge.scheduleAutoSave(!this.server.guest);
+  }
+
   takeAway(id: string): void {
     this.state.bumpHistoryEpoch();
     this.state.removeObject(id);
