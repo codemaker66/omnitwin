@@ -598,8 +598,12 @@ describe(`two people on one layout while answers are lost, on ${VARIANT}`, () =>
 // the other takes it away and puts it back with Undo as that removal is being
 // saved, its answer coming or lost. A held table's page takes in nothing
 // while it is held, so its person goes on moving a table that may be gone.
-// The table must stand once, where one of them left it last, the others as
-// they were, and both pages must end settled. At least one session in ten
+// Now and then the taker moves the table they put back, before or after the
+// holder lets go. The table must stand once, where one of them left it last
+// (a move of the taker's made after the holder's save was stored is the
+// last; where the taker put it back, only if the holder was told it was
+// removed), held once by each page's document throughout, the others as they
+// were, and both pages must end settled. At least one session in ten
 // must meet the moment itself: the putting-back page gives the table up live
 // to its holder while the piece it put back stands for that row.
 // ---------------------------------------------------------------------------
@@ -645,7 +649,20 @@ describe("one person holding a table while the other takes it away and puts it b
         holder.open();
         await vi.advanceTimersByTimeAsync(3_000);
         const startMs = Date.now();
-        const table = server.rows[Math.floor(random() * server.rows.length)]?.id ?? "";
+        const held = server.rows[Math.floor(random() * server.rows.length)];
+        const table = held?.id ?? "";
+        const across = Number(held?.positionX);
+        // How many pieces either page's document held at once on the table's spot, and whether the holder was told it was removed.
+        let mostOnOnePage = 0;
+        let holderTold = false;
+        const watching = [
+          ...[taker, holder].map((desk) => desk.page.store.useEditorStore.subscribe((state) => {
+            mostOnOnePage = Math.max(mostOnOnePage, state.objects.filter((object) => Math.abs(object.positionX - across) < 1e-6).length);
+          })),
+          holder.page.liveStore.useLayoutLiveStore.subscribe((state) => {
+            if (state.notice?.text.startsWith("Someone else removed") === true) holderTold = true;
+          }),
+        ];
         let at = between(200, 1_000);
         await until(startMs, at);
         const token = holder.state.beginHistoryGesture();
@@ -660,17 +677,38 @@ describe("one person holding a table while the other takes it away and puts it b
         at += between(20, 300);
         await until(startMs, at);
         holder.state.updateObject(table, { positionZ: 5 });
-        at += between(1_500, 3_000);
-        await until(startMs, at);
-        if (token !== null) holder.state.endHistoryGesture(token);
-        await until(startMs, at + 40_000);
+        // The holder lets go a while later; now and then the taker moves the table they put back, before or after that.
+        const releaseAt = at + between(1_500, 3_000);
+        const takerMoveAt = random() < 0.5 ? at + between(100, 4_500) : null;
+        let takerMovedAt: number | null = null;
+        for (const step of [{ at: releaseAt, move: false }, ...(takerMoveAt === null ? [] : [{ at: takerMoveAt, move: true }])].sort((a, b) => a.at - b.at)) {
+          await until(startMs, step.at);
+          if (!step.move) {
+            if (token !== null) holder.state.endHistoryGesture(token);
+            continue;
+          }
+          const copy = taker.state.objects.find((object) => Math.abs(object.positionX - across) < 1e-6);
+          if (copy === undefined) continue;
+          takerMovedAt = Date.now();
+          taker.move(copy.id, 6);
+        }
+        await until(startMs, Math.max(releaseAt, takerMoveAt ?? 0) + 40_000);
         if (metHere) met += 1;
         const where = server.rows.filter((row) => row.id === table).map((row) => Number(row.positionZ));
         const others = server.rows.filter((row) => row.id !== table).map((row) => Number(row.positionZ));
         const settled = [taker, holder].every((desk) => !desk.state.isDirty && desk.state.saveConflict === null && desk.state.configRevision === server.revision);
-        if (where.length !== 1 || !(where[0] === 1 || where[0] === 5) || others.length !== 2 || others.some((depth) => depth !== 1) || !settled) {
-          failures.push(`seed ${String(seed)}: ${JSON.stringify({ table, where, others, settled, met: metHere })}`);
+        const onEachPage = [taker, holder].map((desk) => desk.state.objects.filter((object) => object.id === table).length);
+        // Where one of them left it last: the taker's move, made after the holder's save was stored, is the last; made
+        // before, either may stand. The table where the taker put it back is right only if the holder was told it was removed.
+        const holderSavedAt = server.commits.find((commit) => commit.by === holding.userId)?.atMs ?? null;
+        const allowed = takerMovedAt !== null
+          ? (holderSavedAt !== null && takerMovedAt > holderSavedAt ? [6] : [5, 6])
+          : (holderTold ? [1, 5] : [5]);
+        if (where.length !== 1 || !allowed.includes(where[0] ?? -1) || others.length !== 2 || others.some((depth) => depth !== 1) || !settled
+          || onEachPage.some((count) => count !== 1) || mostOnOnePage > 1) {
+          failures.push(`seed ${String(seed)}: ${JSON.stringify({ table, where, allowed, others, settled, onEachPage, mostOnOnePage, holderTold, takerMovedAt, holderSavedAt, met: metHere })}`);
         }
+        for (const stop of watching.splice(0)) stop();
         taker.close();
         holder.close();
         await vi.advanceTimersByTimeAsync(1_000);
