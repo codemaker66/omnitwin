@@ -403,12 +403,12 @@ const OWNERS_TO_RULE: readonly OwnersToRule[] = [
     // The shared layout solver keeps furniture a set distance from a fire
     // exit, by default 1.05 m (England's figure; printed "1.1m"), and words a
     // breach "below minimum clearance". Neither the web nor the API calls the
-    // solver. Whether that figure and its wording stay is a decision of policy;
-    // the owner has been asked, and until he rules it is named here, unchanged.
+    // solver. Whether that figure and its wording stay is a decision of policy
+    // and the owner's to make; until it is made it is named here, unchanged.
     file: path.join("..", "types", "src", "solver", "compliance.ts"),
     patternId: "exit-width-verdict",
     words: "below minimum clearance",
-    why: "the owner has been asked whether the solver's fire exit setting and its wording stay",
+    why: "whether the solver's fire exit setting and its wording stay is for the owner to decide",
   },
 ];
 
