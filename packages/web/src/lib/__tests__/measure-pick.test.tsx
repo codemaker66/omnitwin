@@ -76,6 +76,11 @@ function rayTo(target: Vector3, elevationDeg: number, azimuthDeg: number, distan
   return new Raycaster(origin, target.clone().sub(origin).normalize());
 }
 
+/** A mesh, by three's own flag: as a type guard it keeps the mesh's types, where `instanceof Mesh` widens them to `any`. */
+function isMesh(object: Object3D): object is Mesh {
+  return (object as { readonly isMesh?: boolean }).isMesh === true;
+}
+
 function pick(root: Object3D, raycaster: Raycaster): Point3 | null {
   root.updateMatrixWorld(true);
   return measuredPoint(raycaster.intersectObject(root, true));
@@ -440,7 +445,7 @@ describe("Measure on a table in the real planner scene", () => {
     // The cloth: the one mesh of the piece drawn in a lit material, beside its hidden pick box.
     const piece = mounted.scene.getObjectByName(`furniture-${placed.id}`);
     const cloths: Mesh[] = [];
-    piece?.traverse((object) => { if (object instanceof Mesh && object.material instanceof MeshStandardMaterial) cloths.push(object); });
+    piece?.traverse((object) => { if (isMesh(object) && object.material instanceof MeshStandardMaterial) cloths.push(object); });
     expect(cloths).toHaveLength(1);
     const cloth = cloths[0];
     if (cloth === undefined) throw new Error("expected the laid cloth");
