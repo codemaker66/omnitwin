@@ -263,6 +263,8 @@ describe("LoadoutsView", () => {
 
     render(<LoadoutsView />);
 
+    // The page's title is its one first-level heading.
+    expect(await screen.findByRole("heading", { level: 1, name: "Reference loadouts" })).toBeTruthy();
     // The button is drawn at once and works once a room is chosen.
     const newLoadout = await screen.findByRole("button", { name: "New loadout" });
     await waitFor(() => { expect(newLoadout).toHaveProperty("disabled", false); });

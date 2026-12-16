@@ -900,9 +900,7 @@ export function SelectionSystem(): null {
       const ndcX = ((clientX - cachedRect.left) / cachedRect.width) * 2 - 1;
       const ndcY = -((clientY - cachedRect.top) / cachedRect.height) * 2 + 1;
       raycaster.setFromCamera(_ndc.set(ndcX, ndcY), camera);
-      // The selection pick's own visit: it passes the hidden copy of a round piece's drawn geometry, which only
-      // the tape needs (PlacedFurniture), and meets the piece on its pick box as before.
-      const intersects = intersectSelectable(raycaster, findFurnitureGroups(scene));
+      const intersects = raycaster.intersectObjects(findFurnitureGroups(scene), true);
       let placedId: string | null = null;
       for (const inter of intersects) {
         placedId = findFurnitureItemId(inter.object);
@@ -1285,7 +1283,7 @@ export function SelectionSystem(): null {
       raycaster.setFromCamera(_ndc.set(ndcX, ndcY), camera);
 
       const dblClickFurniture = findFurnitureGroups(scene);
-      const intersects = intersectSelectable(raycaster, dblClickFurniture);
+      const intersects = raycaster.intersectObjects(dblClickFurniture, true);
       if (intersects.length === 0) return;
 
       const hitObj = intersects[0]?.object;

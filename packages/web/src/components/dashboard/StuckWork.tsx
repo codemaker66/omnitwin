@@ -280,7 +280,8 @@ export function StuckWork(): ReactElement {
       <header className="admin-panel-header">
         <div>
           <p className="admin-panel-kicker">Platform admin</p>
-          <h2 id="stuck-work-title" ref={heading} tabIndex={-1}>Stuck work</h2>
+          {/* The page's own first-level heading, drawn as the registry's. */}
+          <h1 id="stuck-work-title" ref={heading} tabIndex={-1}>Stuck work</h1>
           {reading !== null && (
             <p>
               {summary(reading).map((part, index) => (

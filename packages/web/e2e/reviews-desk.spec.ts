@@ -181,8 +181,9 @@ async function openDesk(page: Page, viewers: readonly string[] = []): Promise<Re
   return emulator;
 }
 
+/** A review's row, by the title it shows; its name is what the row shows. */
 function queueRow(page: Page, name: string) {
-  return page.locator(`button[data-review-id][aria-label^="${name},"]`);
+  return page.locator("button[data-review-id]").filter({ has: page.locator(".enq-row__title").getByText(name, { exact: true }) });
 }
 
 /**
@@ -202,8 +203,8 @@ test.describe("Layout reviews desk", () => {
 
     await arriveAtDesk(page, "/dashboard?view=reviews");
     await expect(page.getByRole("main")).toHaveAccessibleName("Pending reviews");
-    await expect(page.getByRole("button", { name: "To start, 2" })).toBeVisible();
-    await expect(page.getByRole("button", { name: "In review, 1" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "2 To start" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "1 In review" })).toBeVisible();
     const wedding = queueRow(page, "Anderson wedding reception");
     await expect(wedding).toHaveAttribute("tabindex", "0");
     await wedding.focus();
@@ -243,7 +244,7 @@ test.describe("Layout reviews desk", () => {
     await page.keyboard.type("Keep the 1.2 m route clear beside the main doors.");
     await page.keyboard.press("Control+Enter");
     await expect(page.getByText("Back with Fiona Grant for changes. It returns to To start when it is submitted again.")).toBeVisible();
-    await expect(queueRow(page, "Merchants' dinner")).toHaveAttribute("aria-label", /With planner/u);
+    await expect(queueRow(page, "Merchants' dinner")).toHaveAccessibleName(/With planner/u);
 
     // The third, already in review: j carries on down the queue from here.
     await page.keyboard.press("j");

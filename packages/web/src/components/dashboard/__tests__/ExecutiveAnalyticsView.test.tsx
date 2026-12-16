@@ -103,6 +103,8 @@ describe("ExecutiveAnalyticsView", () => {
     await waitFor(() => {
       expect(screen.getByText("Executive analytics")).toBeDefined();
     });
+    // The page's title is its one first-level heading.
+    expect(screen.getByRole("heading", { level: 1, name: "Executive analytics" })).toBeDefined();
 
     expect(screen.getByText("£12,500")).toBeDefined();
     expect(screen.getByText("42%")).toBeDefined();

@@ -5,6 +5,7 @@ import type { ActiveReviewer, PendingReviewEntry, ReviewHistoryEntry, SnapshotEn
 import { ApiError } from "../../../api/client.js";
 import { useAuthStore } from "../../../stores/auth-store.js";
 import { ReviewsView } from "../ReviewsView.js";
+import { nameOf, namesMissingTheirWords, namesMissingTheirWordsAmong } from "../../../test/control-names.js";
 
 // ---------------------------------------------------------------------------
 // The Layout reviews desk (roadmap X2): the queue in three stages beside a
@@ -169,7 +170,7 @@ function wideDesk(): void {
 
 function row(name: string): HTMLElement {
   const found = document.querySelectorAll<HTMLButtonElement>("button[data-review-id]");
-  const match = [...found].find((button) => button.getAttribute("aria-label")?.startsWith(`${name},`) === true);
+  const match = [...found].find((button) => button.querySelector(".enq-row__title")?.textContent === name);
   if (match === undefined) throw new Error(`No queue row for ${name}`);
   return match;
 }
@@ -217,21 +218,22 @@ describe("the queue", () => {
     await findRow("Reception Room review pack");
     const headings = [...document.querySelectorAll(".enq-group")].map((heading) => heading.textContent);
     expect(headings).toEqual(["To start, 2", "In review, 1", "With planner, 1"]);
-    const order = [...document.querySelectorAll("button[data-review-id]")].map((button) => button.getAttribute("aria-label")?.split(",")[0]);
+    const order = [...document.querySelectorAll("button[data-review-id]")].map((button) => button.querySelector(".enq-row__title")?.textContent);
     expect(order).toEqual(["Reception Room review pack", "Late submission", "Hogmanay ball", "Burns supper"]);
 
-    expect(row("Late submission").getAttribute("aria-label"))
-      .toBe("Late submission, To start, event Sat 3 Oct 2026, Reception Room, 120 guests, Planned by Fiona Grant, submitted 30 minutes ago");
-    expect(row("Burns supper").getAttribute("aria-label")).toContain("no event date yet");
-    expect(row("Burns supper").getAttribute("aria-label")).toContain("changes asked for 2 days ago");
+    // Named by the layout, its facts, its stage and how long it has waited
+    // there (the age said once), then the event's whole date.
+    expect(nameOf(row("Late submission")))
+      .toBe("Late submission Reception Room · 120 guests · Planned by Fiona Grant To start , submitted 30 minutes ago, Saturday 3 October 2026");
+    expect(nameOf(row("Burns supper"))).toMatch(/^Burns supper .*, changes asked for 2 days ago, date to be confirmed$/u);
     // The event's date leads each row; a year is shown only when it is not this one.
     expect(within(row("Hogmanay ball")).getByText("31").closest(".enq-date")?.textContent).toBe("Fri31Dec ’27");
     // The wait is copper where it waits on the venue, and plain where it waits on the planner.
     expect(row("Late submission").querySelector(".rev-row__wait")).not.toBeNull();
     expect(row("Burns supper").querySelector(".rev-row__wait")).toBeNull();
 
-    expect(screen.getByRole("button", { name: "To start, 2" }).getAttribute("aria-pressed")).toBe("false");
-    expect(screen.getByRole("button", { name: "All, 4" }).getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByRole("button", { name: "2 To start" }).getAttribute("aria-pressed")).toBe("false");
+    expect(screen.getByRole("button", { name: "4 All" }).getAttribute("aria-pressed")).toBe("true");
     expect(screen.getByTestId("reviews-summary").textContent)
       .toBe("2 layouts to start are waiting for a reviewer; the longest-waiting was submitted yesterday. 1 layout in review waits for a decision. 1 layout with its planner for changes.");
   });
@@ -243,10 +245,10 @@ describe("the queue", () => {
     ]);
     render(<ReviewsView />);
     await findRow("Reception Room review pack");
-    fireEvent.click(screen.getByRole("button", { name: "In review, 1" }));
+    fireEvent.click(screen.getByRole("button", { name: "1 In review" }));
     expect(document.querySelectorAll("button[data-review-id]")).toHaveLength(1);
     expect(row("Hogmanay ball")).toBeDefined();
-    fireEvent.click(screen.getByRole("button", { name: "With planner, 0" }));
+    fireEvent.click(screen.getByRole("button", { name: "0 With planner" }));
     expect(screen.getByRole("heading", { name: "None at this stage" })).toBeDefined();
   });
 
@@ -523,8 +525,8 @@ describe("decisions say who hears, and what happened", () => {
 
     await waitFor(() => { expect(mocks.requestChanges).toHaveBeenCalledWith(CONFIG_ID, "Widen the aisle by the stage.", SNAPSHOT_ID); });
     expect(await screen.findByText("Back with Fiona Grant for changes. It returns to To start when it is submitted again.")).toBeDefined();
-    expect(row("Reception Room review pack").getAttribute("aria-label")).toContain("With planner");
-    expect(screen.getByRole("button", { name: "With planner, 1" })).toBeDefined();
+    expect(nameOf(row("Reception Room review pack"))).toContain("With planner");
+    expect(screen.getByRole("button", { name: "1 With planner" })).toBeDefined();
   });
 
   it("offers a rehearsal plan's quiet approval as a plain choice, and says what it does", async () => {
@@ -810,5 +812,18 @@ describe("decisions say who hears, and what happened", () => {
     expect(screen.getByText("Current staff review.")).toBeDefined();
     expect(screen.queryByText("Obsolete submitted history.")).toBeNull();
     expect(screen.queryByTestId("review-context-error")).toBeNull();
+  });
+});
+
+describe("ReviewsView names each control by the words it shows", () => {
+  it("calls each stage by its count and stage, and each layout by what its row shows, in their order", async () => {
+    mocks.listPendingReviews.mockResolvedValue([
+      pendingReview(),
+      pendingReview({ id: SECOND_ID, name: "Hogmanay ball", reviewStatus: "under_review" }),
+    ]);
+    render(<ReviewsView />);
+    await findRow("Reception Room review pack");
+    expect(namesMissingTheirWords(screen.getByRole("group", { name: "Show layouts by stage" }))).toEqual([]);
+    expect(namesMissingTheirWordsAmong([...document.querySelectorAll<HTMLElement>("button[data-review-id]")])).toEqual([]);
   });
 });

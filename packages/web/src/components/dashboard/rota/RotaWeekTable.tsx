@@ -3,6 +3,7 @@ import { Plus } from "lucide-react";
 import {
   STAFF_UNAVAILABILITY_LABELS,
   rotaClock,
+  rotaDayMonthYear,
   rotaDurationShort,
   rotaInstant,
   rotaWeekDates,
@@ -270,12 +271,15 @@ export function RotaDayList({
           const count = week.shifts.filter((shift) => shift.status !== "cancelled" && shiftDate(shift, week.timeZone) === date).length;
           return (
             <button key={date} type="button" role="tab" id={`${tabsId}-${date}`} aria-controls={`${tabsId}-panel`}
-              aria-selected={date === current} tabIndex={date === current ? 0 : -1} aria-label={`${dayOf.full}, ${String(count)} ${count === 1 ? "shift" : "shifts"}`}
+              aria-selected={date === current} tabIndex={date === current ? 0 : -1}
               className="rota-days__tab" data-today={date === today ? "true" : undefined}
               ref={(element) => { if (element === null) tabRefs.current.delete(date); else tabRefs.current.set(date, element); }}
               onClick={() => { onDayChange(date); }} onKeyDown={(event) => { move(event, index); }}>
-              <span className="rota-days__weekday">{dayOf.weekday}</span>
+              {/* Named by what it shows, the date run on to its month and year once
+                  ("Mon 7 December 2026"), then its shifts. */}
+              <span className="rota-days__weekday">{dayOf.weekday}</span>{" "}
               <span className="rota-days__date">{dayOf.day}</span>
+              <span className="vv-sr-only"> {rotaDayMonthYear(date).split(" ").slice(1).join(" ")}, {String(count)} {count === 1 ? "shift" : "shifts"}</span>
             </button>
           );
         })}

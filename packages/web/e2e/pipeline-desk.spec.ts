@@ -186,8 +186,9 @@ async function openDesk(page: Page, width = 1440, height = 900): Promise<Emulato
   return emulator;
 }
 
+/** A deal's row, by the title it shows; its name is what the row shows. */
 function dealRow(page: Page, title: string) {
-  return page.locator(`button[data-deal-id][aria-label^="${title},"]`);
+  return page.locator("button[data-deal-id]").filter({ has: page.locator(".enq-row__title").getByText(title, { exact: true }) });
 }
 
 function groups(page: Page): Promise<string[]> {
@@ -202,7 +203,7 @@ test.describe("Pipeline desk", () => {
     await expect(page.getByTestId("pipeline-summary"))
       .toHaveText("1 deal has a step due today, and 1 is overdue. £24,600 is open across 3 deals.");
     await expect.poll(() => groups(page)).toEqual(["Overdue", "Due today", "No date set"]);
-    await expect(page.getByRole("button", { name: "Proposal sent, 1, £18,400" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "1 Proposal sent £18,400" })).toBeVisible();
 
     // The first row is the tab stop; the arrow keys and Enter open a deal.
     const henderson = dealRow(page, "Henderson wedding");
@@ -271,7 +272,10 @@ test.describe("Pipeline desk", () => {
     await page.goto("/dashboard?view=pipeline");
     await dealRow(page, "Spring gala").click();
     await expect(page.getByRole("heading", { level: 2, name: "Spring gala" })).toBeFocused();
-    await expect(page.getByRole("heading", { level: 1, name: "Pipeline" })).toHaveCount(0);
+    // The ledger's own heading goes with it; the page keeps its name, said by
+    // the workspace's unseen heading alone.
+    await expect(page.locator("main h1:not([data-workspace-heading])")).toHaveCount(0);
+    await expect(page.getByRole("heading", { level: 1, name: "Pipeline" })).toHaveAttribute("data-workspace-heading", "true");
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     expect(overflow).toBeLessThanOrEqual(0);
 
