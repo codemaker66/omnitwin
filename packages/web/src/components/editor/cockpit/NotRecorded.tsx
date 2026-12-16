@@ -12,9 +12,6 @@ import type { AskAction } from "../../../lib/unrecorded-ask.js";
 // treatment (house-tokens.css): no hue carries the meaning, the words do.
 // ---------------------------------------------------------------------------
 
-/** What an Ask link does, said beside it wherever it is offered. */
-export const NOT_RECORDED_ASK_HINT = "Opens an email with the question written. Nothing is sent until you send it.";
-
 export interface NotRecordedProps {
   /** The fact, e.g. "Point WLL". */
   readonly label: string;
@@ -44,7 +41,7 @@ export function NotRecorded({ label, ask, testId, detail }: NotRecordedProps): R
             {ask.label}
           </a>
           <span className="lens-panel__unrecorded-hint" id={hintId}>
-            {NOT_RECORDED_ASK_HINT}
+            Opens an email with the question written. Nothing is sent until you send it.
           </span>
         </>
       ) : (
