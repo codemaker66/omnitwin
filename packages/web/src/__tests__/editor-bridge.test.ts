@@ -325,3 +325,50 @@ describe("dressing metadata bridge roundtrip (C2)", () => {
     expect(restored.centerpiece).toBe("candelabra");
   });
 });
+
+// The bridge copies the store's pieces into the room's store in an effect, with the pieces of its last render, and
+// its guard keeps that copy from coming back as the person's change. The guard can only matter when the copy differs
+// from the store as it then stands. Here another component writes the store in a layout effect of the same commit,
+// which runs before the bridge's effect: without the guard, the bridge's older copy comes back over that write.
+describe("EditorBridge's guard against taking its own copy for the person's change", () => {
+  it("keeps a store write made in the same commit as its copy, marks nothing unsaved, and tells the live room nothing", async () => {
+    const React = await import("react");
+    const { act, render, cleanup } = await import("@testing-library/react");
+    const { EditorBridge, __resetEditorBridgeMountCountForTests } = await import("../components/editor/EditorBridge.js");
+    const { placedObjectToEditor, setEditorLiveHooks } = await import("../stores/editor-store.js");
+    const { usePlacementStore } = await import("../stores/placement-store.js");
+    type Pieces = ReturnType<typeof useEditorStore.getState>["objects"];
+    const row = { id: "t1", configurationId: "cfg", assetDefinitionId: "round-table-6ft", positionX: "1", positionY: "0",
+      positionZ: "2", rotationX: "0", rotationY: "0", rotationZ: "0", scale: "1", sortOrder: 0, metadata: null };
+    const at = (x: string): Pieces => [placedObjectToEditor({ ...row, positionX: x })];
+    const first = at("1");
+    const second = at("2");
+    const third = at("3");
+    function RewriteInTheSameCommit(): null {
+      const objects = useEditorStore((s) => s.objects);
+      React.useLayoutEffect(() => { if (objects === second) useEditorStore.setState({ objects: third }); }, [objects]);
+      return null;
+    }
+    vi.useFakeTimers();
+    try {
+      __resetEditorBridgeMountCountForTests();
+      usePlacementStore.setState({ placedItems: [] });
+      useEditorStore.setState({ configId: "cfg", configRevision: 1, objects: first, baseObjects: first, isDirty: false });
+      const heard = { onLocalChange: vi.fn(), onSaved: vi.fn() };
+      setEditorLiveHooks(heard);
+      render(React.createElement(React.Fragment, null, React.createElement(RewriteInTheSameCommit), React.createElement(EditorBridge)));
+
+      act(() => { useEditorStore.setState({ objects: second }); });
+
+      const state = useEditorStore.getState();
+      expect(state.objects[0]?.positionX).toBe(third[0]?.positionX);
+      expect(state.isDirty).toBe(false);
+      expect(heard.onLocalChange).not.toHaveBeenCalled();
+    } finally {
+      setEditorLiveHooks(null);
+      cleanup();
+      vi.clearAllTimers();
+      vi.useRealTimers();
+    }
+  });
+});
