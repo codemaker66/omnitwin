@@ -73,15 +73,20 @@ jobs:
         run: |
           : > gpu-files.txt
           evict_gpu() { xargs -a gpu-files.txt python3 e2e/rm-probe/evict.py; }
+          resident() { if [ -s gpu-files.txt ]; then python3 e2e/rm-probe/resident.py gpu-files.txt "$1"; fi; }
           drop_all() { sync; echo 3 | sudo tee /proc/sys/vm/drop_caches > /dev/null; }
           one() { # the arm's name
             rm -rf node_modules/.vite test-results
             rc=0
+            resident "$1 before"
+            python3 e2e/rm-probe/watch-gpu.py watch.log & watcher=$!
             xvfb-run --auto-servernum pnpm exec playwright test e2e/amissing-book-integration.spec.ts e2e/rm-first-frame-probe.spec.ts -g "blocked storage does not prevent starting|what the page does until" --workers=1 --retries=0 --reporter=list > it.txt 2>&1 || rc=$?
             sed -i 's/\x1b\[[0-9;]*[A-Za-z]//g' it.txt
+            kill $watcher 2>/dev/null || true; wait $watcher 2>/dev/null || true
+            resident "$1 after"
             echo "ARM $1 $(date -u +%H:%M:%S) rc=$rc $(grep -a -o 'Warmed the development server[^;]*' it.txt | sed 's/Warmed the development server at http:..localhost:5173 before the first case/warmed/') | $(grep -a -m1 'RMPROBE ' it.txt)"
             if [ $rc -ne 0 ]; then grep -a -E 'Error|Timeout' it.txt | cut -c1-400 | head -6; fi
-            if [ "$2" = say ] || grep -a -q 'RMPROBE SLO[W]' it.txt; then grep -a -E 'RMPROBE-' it.txt | cut -c1-3500; fi
+            if [ "$2" = say ] || grep -a -q 'RMPROBE SLO[W]' it.txt; then grep -a -E 'RMPROBE-' it.txt | cut -c1-3500; python3 e2e/rm-probe/gpu-story.py watch.log it.txt; fi
           }
           one first-time say
           one warm say
@@ -99,6 +104,24 @@ jobs:
             one warm $say
           done
           echo "ROUNDS $i"
+          # Once more with every open of the GPU process written down. Tracing slows the round, so it is not timed with the others.
+          sudo apt-get install -y -q strace > /dev/null 2>&1 || true
+          if command -v strace > /dev/null; then
+            drop_all; rm -rf node_modules/.vite test-results
+            xvfb-run --auto-servernum strace -f --seccomp-bpf -ttt -e trace=openat -o opens.txt pnpm exec playwright test e2e/rm-first-frame-probe.spec.ts --workers=1 --retries=0 --reporter=list > it.txt 2>&1 || true
+            sed -i 's/\x1b\[[0-9;]*[A-Za-z]//g' it.txt
+            grep -a -m1 'RMPROBE ' it.txt || true
+            python3 - <<'PY'
+          import os, re
+          origin = int((re.search(r"origin=(\d+)", open("it.txt", errors="replace").read()) or [0, "0"])[1])
+          wanted = {os.path.realpath(l.strip()) for l in open("gpu-files.txt") if l.strip()}
+          first = {}
+          for line in open("opens.txt", errors="replace"):
+              m = re.match(r'\d+ (\d+\.\d+) openat\([^"]*"([^"]+)".*= \d+', line)
+              if m and os.path.realpath(m[2]) in wanted and origin and float(m[1]) * 1000 > origin: first.setdefault(os.path.realpath(m[2]), float(m[1]) * 1000 - origin)
+          for path, at in sorted(first.items(), key=lambda row: row[1])[:40]: print(f"OPENED {at:8.0f} ms {os.path.getsize(path) / 1e6:7.1f} MB {path}")
+          PY
+          fi
 
       - name: Where the page-load case's time goes, eight times
         working-directory: packages/web

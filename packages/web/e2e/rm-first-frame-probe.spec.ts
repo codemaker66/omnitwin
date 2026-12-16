@@ -166,10 +166,11 @@ test.describe("first frame probe", () => {
     // eslint-disable-next-line no-console -- the measurement's output
     console.log(`RMPROBE-PROFILE ${held.join(" || ") || "nothing over 250 ms"}`);
     const timeline = await readStageTimeline(page);
+    const origin = await page.evaluate(() => performance.timeOrigin).catch(() => 0);
     const marks = await page.evaluate(() => window.__rmMarks ?? []).catch(() => ["the page did not answer"]);
     const slow = developing === null || developing > 9_000;
     // eslint-disable-next-line no-console -- the measurement's output
-    console.log(`RMPROBE ${slow ? "SLOW" : "ok"} developing=${String(developing)} documents=${String(timeline?.documents)} firstPaint=${String(timeline?.firstPaint)}`);
+    console.log(`RMPROBE ${slow ? "SLOW" : "ok"} developing=${String(developing)} documents=${String(timeline?.documents)} firstPaint=${String(timeline?.firstPaint)} origin=${String(Math.round(origin))}`);
     if (slow) {
       // eslint-disable-next-line no-console -- the measurement's output
       console.log(`RMPROBE-MARKS ${marks.join(" || ")}`);
