@@ -52,6 +52,7 @@
      "finger-up-picks-it-up",
      "pen-up-picks-it-up",
      "finger-never-picks-it-up",
+     "next-click-swallowed-after-a-drag",
      "mouse-only-sideways",
      "phone-told-to-drag",
      "hold-not-said",

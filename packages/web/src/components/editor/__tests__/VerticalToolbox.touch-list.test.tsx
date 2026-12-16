@@ -98,6 +98,27 @@ describe("the furniture list under a finger", () => {
 });
 
 describe("the furniture list under a mouse", () => {
+  it("takes the next piece clicked after one was dragged out of it, and not the click that ends a drag", async () => {
+    media.narrow = false;
+    media.coarse = false;
+    const row = openList();
+    const other = screen.getByTestId("catalogue-item-trestle-6ft");
+    press(row, "mouse", 90, 0);
+    fireEvent.pointerUp(window, { pointerId: 7, pointerType: "mouse", button: 0, clientX: FROM.clientX + 90, clientY: FROM.clientY });
+    // Let go over the list, the browser sends a click with the release: that is the drag's own, and takes nothing.
+    fireEvent.click(other);
+    await act(async () => { await new Promise((later) => { setTimeout(later, 5); }); });
+    expect(pickedUp()).toBe(false);
+    expect(useCatalogueStore.getState().selectedItemId).toBeNull();
+
+    press(row, "mouse", 90, 0);
+    fireEvent.pointerUp(window, { pointerId: 7, pointerType: "mouse", button: 0, clientX: FROM.clientX + 90, clientY: FROM.clientY });
+    await act(async () => { await new Promise((later) => { setTimeout(later, 5); }); });
+    fireEvent.click(other);
+
+    expect(useCatalogueStore.getState().selectedItemId).toBe(getCatalogueItemBySlug("trestle-6ft")?.id);
+  });
+
   it.each([["up", 0, -90], ["down", 0, 90], ["across", 90, 0]])("picks the piece up whichever way it drags: %s", (_way, across, down) => {
     media.narrow = false;
     media.coarse = false;

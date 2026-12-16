@@ -1,7 +1,7 @@
 // On a phone or a tablet: when a tap can set nothing down, can the person read why? And the notice about a table in front of a door?
 //   node journey-phone-notices.mjs --build <dist> [--device phone|phone-320|tablet] [--out <dir>] [--label NAME]
 // The production build against the stand-in API held in memory. (1) An empty plan: a 6 ft round is set down, and the next one
-// is put on the very same spot. (2) A plan saved with a table in front of the door by the fireplace, then that table chosen. Each notice is measured against the
+// is put on the very same spot. (2) A plan saved with a table in front of the fire exit, then that table chosen. Each notice is measured against the
 // window, and asked what is drawn over it at five points across; and whether it covers the bar or the card the bar carries.
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -55,8 +55,8 @@ for (const name of CASES) {
   });
   try {
     const [round] = roundsOfTen(1, ID);
-    // The door by the fireplace is the one a touch screen's first view shows: at x -8.87 in its long wall (hall-spec), its clear space 1.5 m into the room.
-    api.seed({ id: ID, name: "Phone notices", objects: name === "refused-tap" ? [] : [{ ...round, id: "a0a0a0a0-0000-4000-8000-000000000001", positionX: option("door-x", "-8.870"), positionZ: "4.300", sortOrder: 1, metadata: { displayLabel: "Table 1" } }] });
+    // The fire exit, in the fireplace end, is the door a touch screen's first view shows: at z -3.24 (hall-spec), its clear space 1.5 m into the room.
+    api.seed({ id: ID, name: "Phone notices", objects: name === "refused-tap" ? [] : [{ ...round, id: "a0a0a0a0-0000-4000-8000-000000000001", positionX: "-9.600", positionZ: "-3.235", sortOrder: 1, metadata: { displayLabel: "Table 1" } }] });
     await page.goto(run.url(`/plan/${ID}`), { waitUntil: "domcontentloaded", timeout: 90000 });
     await page.getByTestId("mobile-planner-topbar").waitFor({ state: "visible", timeout: 90000 });
     const began = Date.now();

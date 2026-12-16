@@ -1949,6 +1949,10 @@ export function VerticalToolbox({ compactDesktop = false, phoneNotices }: Vertic
       window.removeEventListener("pointercancel", onPointerCancel);
       clearDragChrome();
       catalogueDragCleanupRef.current = null;
+      // A click this release brings with it has been swallowed by the time this
+      // runs. Most bring none, since a drag ends somewhere else, and the mark
+      // left standing would swallow the next one, meant for a piece.
+      window.setTimeout(() => { suppressNextAssetClickRef.current = false; }, 0);
     };
 
     function beginDrag(clientX: number, clientY: number): void {

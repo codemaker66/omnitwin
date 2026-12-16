@@ -39,6 +39,11 @@
   "from": "(!scrollsTheList || across > along)",
   "to": "!scrollsTheList"
  },
+ "next-click-swallowed-after-a-drag": {
+  "file": "packages/web/src/components/editor/VerticalToolbox.tsx",
+  "from": "      window.setTimeout(() => { suppressNextAssetClickRef.current = false; }, 0);\n",
+  "to": ""
+ },
  "mouse-only-sideways": {
   "file": "packages/web/src/components/editor/VerticalToolbox.tsx",
   "from": "(!scrollsTheList || across > along)",

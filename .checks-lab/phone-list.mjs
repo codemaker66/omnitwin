@@ -1,7 +1,8 @@
 // The furniture list under a finger: does it scroll from a row, and does a tap still take the piece?
 //   node journey-phone-list.mjs --build <dist> [--device phone|phone-320|tablet] [--out <dir>] [--label NAME]
 // The production build against the stand-in API held in memory. The list is opened and a finger that lands on a row goes up the
-// screen (a real touch scroll, made by the browser's own input code). Then: how far the list went, and whether a piece was
+// screen (touch events given to the browser's own input code, which scrolls or not as it would). A section's name, which scrolls
+// in every version, is the control: if the list does not go from there either, the measurement says nothing. Then: how far the list went, and whether a piece was
 // picked up instead. Then a tap on the row now under the finger: is that piece in hand?
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -50,6 +51,9 @@ try {
     await page.getByTestId("planner-toolbar").getByRole("button", { name: "Add", exact: true }).tap();
     await list.waitFor({ state: "visible", timeout: 15000 });
     await page.waitForTimeout(700);
+    // A row or a name well inside the list's window: a small phone shows neither until the list has gone down a little.
+    await page.getByTestId(from === "a row" ? "catalogue-item-round-table-6ft-white" : "category-header-chair").first().scrollIntoViewIfNeeded();
+    await page.waitForTimeout(400);
     // The finger lands on something inside the list's own window, low down, and goes up.
     const box = await list.boundingBox();
     const spot = await page.evaluate(({ what, top, bottom, left, right }) => {
@@ -63,8 +67,17 @@ try {
     }, { what: from, top: box.y, bottom: box.y + box.height, left: box.x, right: box.x + box.width });
     if (spot === null) { row.swipes.push({ from, note: "nothing of that kind in view" }); await list.getByRole("button", { name: "Close furniture catalogue" }).tap(); await page.waitForTimeout(500); continue; }
     const before = await state();
-    await cdp.send("Input.synthesizeScrollGesture", { x: Math.round(spot.x), y: Math.round(spot.y), yDistance: -220, xDistance: 0, gestureSourceType: "touch", speed: 900, preventFling: true });
-    await page.waitForTimeout(400);
+    const finger = (type, y) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x: Math.round(spot.x), y: Math.round(y), id: 1 }] });
+    await finger("touchStart", spot.y);
+    for (let step = 1; step <= 14; step += 1) { await finger("touchMove", spot.y - step * 12); await sleep(16); }
+    await sleep(60);
+    await finger("touchEnd", 0);
+    // Drawn in software, a frame can take seconds: the list is given six to show where it went.
+    for (let waited = 0; waited < 6000; waited += 200) {
+      await sleep(200);
+      const now = await list.isVisible().catch(() => false) ? (await state()).scrolled : null;
+      if (now === null || Math.abs(now - (before.scrolled ?? 0)) > 60) break;
+    }
     const open = await list.isVisible().catch(() => false);
     const after = open ? await state() : null;
     const picked = await page.evaluate(() => document.body.classList.contains("omni-catalogue-dragging")) || await page.getByTestId("mobile-planner-sheet").isVisible().catch(() => false);
