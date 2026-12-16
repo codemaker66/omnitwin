@@ -1,216 +1,211 @@
 {
-  "issue-detail-held-to-public-wording": {
-    "what": "an issue's detail is read with the public-wording rule again, so one issue in staff's own words makes a page refuse the whole board",
+  "strafe-walks-the-wrong-way": {
+    "what": "D and the right arrow walk to the viewpoint on the visitor's left again, and A and the left arrow to the right",
     "edits": [
       {
-        "file": "packages/types/src/event-day-ops.ts",
-        "from": "  detail: EventDayStaffTextSchema,\n  status: EventDayIssueStatusSchema,",
-        "to": "  detail: EventDaySafeTextSchema,\n  status: EventDayIssueStatusSchema,"
-      }
-    ]
-  },
-  "escalation-notes-held-to-public-wording": {
-    "what": "the board's escalation notes are read with the public-wording rule again, so a note in a colleague's own words makes a page refuse the board",
-    "edits": [
-      {
-        "file": "packages/types/src/event-day-ops.ts",
-        "from": "  escalationNotes: z.array(EventDayStaffTextSchema),",
-        "to": "  escalationNotes: z.array(EventDaySafeTextSchema),"
-      }
-    ]
-  },
-  "staff-words-reworded-in-escalation-notes": {
-    "what": "an urgent issue's own words are passed through the public rewording for the escalation notes, so a warning can read as its opposite",
-    "edits": [
-      {
-        "file": "packages/api/src/services/event-day-ops.ts",
-        "from": "import { staffNote, statusLine } from \"./event-day-staff-words.js\";",
-        "to": "import { staffNote, statusLine } from \"./event-day-staff-words.js\";\nimport { safePlanningLanguage } from \"@omnitwin/types\";"
+        "file": "packages/web/src/twin/TravelControls.tsx",
+        "from": "      const dirX = (fx / flat) * move.forward + (-fz / flat) * move.right;",
+        "to": "      const dirX = (fx / flat) * move.forward + (-fz / flat) * -move.right;"
       },
       {
-        "file": "packages/api/src/services/event-day-ops.ts",
-        "from": "      notes.push(staffNote(issue.escalationNote ?? `${issue.title}: ${issue.detail}`));",
-        "to": "      notes.push(staffNote(safePlanningLanguage(issue.escalationNote ?? `${issue.title}: ${issue.detail}`)));"
+        "file": "packages/web/src/twin/TravelControls.tsx",
+        "from": "      const dirZ = (fz / flat) * move.forward + (fx / flat) * move.right;",
+        "to": "      const dirZ = (fz / flat) * move.forward + (fx / flat) * -move.right;"
       }
     ]
   },
-  "older-pages-served-staff-words-as-written": {
-    "what": "the API serves staff's own words as written to every reader, so a page from before them, open on a tablet, refuses the whole board",
+  "browser-shortcuts-taken-by-the-tour": {
+    "what": "a key held with Ctrl, Cmd or Alt walks, turns or zooms the tour, and the browser's own shortcut is cancelled",
     "edits": [
       {
-        "file": "packages/api/src/routes/event-day-ops.ts",
-        "from": "  return request.headers[STAFF_WORDS_HEADER] === STAFF_WORDS_AS_WRITTEN;",
-        "to": "  return true;"
-      }
-    ]
-  },
-  "status-lines-stored-as-written": {
-    "what": "a status line quoting a title in staff's own words is stored as written, so the board's own read of its status lines refuses it and every page's board fails",
-    "edits": [
-      {
-        "file": "packages/api/src/services/event-day-staff-words.ts",
-        "from": "  return heldTogether(cut(text));",
-        "to": "  return cut(text);"
-      }
-    ]
-  },
-  "phrase-inside-a-held-phrase-left-whole": {
-    "what": "phrases are held together in one pass only, so a phrase beginning inside one just held (fire approved for occupancy) is left for the rule to refuse",
-    "edits": [
-      {
-        "file": "packages/api/src/services/event-day-staff-words.ts",
-        "from": "    if (next === held) return held;",
-        "to": "    return next;"
-      }
-    ]
-  },
-  "report-sent-again-logged-under-a-new-id": {
-    "what": "the API ignores the id the tablet made for an issue, so a report sent again after a lost answer is logged twice and the floor is told twice",
-    "edits": [
-      {
-        "file": "packages/api/src/services/event-day-ops.ts",
-        "from": "      ...(parsed.id === undefined ? {} : { id: parsed.id }),\n",
+        "file": "packages/web/src/twin/tour-keys.ts",
+        "from": "  if (event.ctrlKey || event.metaKey || event.altKey) {\n    return true;\n  }\n",
         "to": ""
       }
     ]
   },
-  "another-events-issue-answered-for-its-id": {
-    "what": "a report sent under an id another venue's event holds is answered with that other venue's issue",
+  "select-keys-taken-by-the-tour": {
+    "what": "the arrows and first letters pressed in a select walk and turn the tour instead of choosing",
     "edits": [
       {
-        "file": "packages/api/src/services/event-day-ops.ts",
-        "from": "      if (held === undefined || held.eventId !== event.id) {",
-        "to": "      if (held === undefined) {"
+        "file": "packages/web/src/twin/tour-keys.ts",
+        "from": "    element instanceof HTMLTextAreaElement ||\n    element instanceof HTMLSelectElement\n",
+        "to": "    element instanceof HTMLTextAreaElement\n"
       }
     ]
   },
-  "waiting-report-meets-the-key-unprepared": {
-    "what": "a report that arrives while its first send is still being written fails on the key instead of being answered with that issue",
+  "dialog-presses-reach-the-tour": {
+    "what": "a press made in a dialog, or while a modal dialog is open, walks, turns or zooms the tour behind it",
     "edits": [
       {
-        "file": "packages/api/src/services/event-day-ops.ts",
-        "from": "    }).onConflictDoNothing({ target: eventDayIssues.id }).returning();",
-        "to": "    }).returning();"
+        "file": "packages/web/src/twin/tour-keys.ts",
+        "from": "(takesItsOwnKeys(at) || at.closest(DIALOG) !== null)",
+        "to": "takesItsOwnKeys(at)"
+      },
+      {
+        "file": "packages/web/src/twin/tour-keys.ts",
+        "from": "  return document.querySelector(OPEN_MODAL) !== null;",
+        "to": "  return false;"
       }
     ]
   },
-  "answers-vary-by-nothing": {
-    "what": "the board's answers do not say they depend on the staff-words header, so a cache could hand an older page the form meant for a newer one",
+  "used-presses-acted-on-again": {
+    "what": "an arrow the Walk, Dollhouse and Plan switch has already used also walks the tour, and an answered Escape still clears a measurement",
     "edits": [
       {
-        "file": "packages/api/src/routes/event-day-ops.ts",
-        "from": "  reply.header(\"vary\", names.join(\", \"));",
+        "file": "packages/web/src/twin/tour-keys.ts",
+        "from": "  if (event.defaultPrevented) {\n    return true;\n  }\n",
         "to": ""
       }
     ]
   },
-  "board-read-without-asking-for-staff-words": {
-    "what": "the page reads the board without asking for staff's own words, so it is given them held together rather than as written",
+  "form-keys-travel-on-to-the-tour": {
+    "what": "key presses in the enquiry form travel on to the window, where the tour behind it hears them",
     "edits": [
       {
-        "file": "packages/web/src/api/event-day-ops.ts",
-        "from": "  return api.get(`/events/${eventId}/ops-board`, EventDayOpsBoardSchema, undefined, AS_WRITTEN);",
-        "to": "  return api.get(`/events/${eventId}/ops-board`, EventDayOpsBoardSchema);"
+        "file": "packages/web/src/twin/TwinEnquiryModal.tsx",
+        "from": "    if (event.key !== \"Escape\") event.stopPropagation();",
+        "to": "    if (event.key === \"Unidentified\") event.stopPropagation();"
       }
     ]
   },
-  "forbidden-drops-a-queued-row": {
-    "what": "a change one person queued is deleted when the API refuses the next person on the tablet",
+  "typed-words-lost-on-close": {
+    "what": "putting the enquiry form away throws away what the guest typed, so it opens empty again",
     "edits": [
       {
-        "file": "packages/web/src/pages/EventDayOpsPage.tsx",
-        "from": "  return isRetriableError(err) || (err instanceof ApiError && (err.status === 401 || err.status === 403));",
-        "to": "  return isRetriableError(err) || (err instanceof ApiError && err.status === 401);"
+        "file": "packages/web/src/twin/TwinViewerControls.tsx",
+        "from": "          draft={enquiryDraft}\n",
+        "to": "          draft={EMPTY_TWIN_ENQUIRY_DRAFT}\n"
       }
     ]
   },
-  "issue-not-resent-without-its-id": {
-    "what": "an API from before an issue's own id refuses the field and the report is not sent again without it",
+  "closes-while-a-send-is-on-its-way": {
+    "what": "the enquiry form can be put away by a press on the dark margin while its send is still on the way",
     "edits": [
       {
-        "file": "packages/web/src/pages/EventDayOpsPage.tsx",
-        "from": "    if (input.id === undefined || !refusedAsUnknownField(err, \"id\")) throw err;",
-        "to": "    throw err;"
+        "file": "packages/web/src/twin/TwinEnquiryModal.tsx",
+        "from": "    if (!isSubmitting) onClose();",
+        "to": "    onClose();"
       }
     ]
   },
-  "queued-report-takes-a-new-id": {
-    "what": "a report whose answer never came is queued under a new id, so its replay is logged as a second issue",
+  "margin-closes-on-a-drag-from-the-panel": {
+    "what": "a drag that starts in the message and is let go on the dark margin closes the form",
     "edits": [
       {
-        "file": "packages/web/src/pages/EventDayOpsPage.tsx",
-        "from": "          return enqueueEventDayIssueCreate(eventId, input, author)",
-        "to": "          return enqueueEventDayIssueCreate(eventId, { ...input, id: newIssueId() }, author)"
+        "file": "packages/web/src/twin/TwinEnquiryModal.tsx",
+        "from": "      if (wholePressOnMargin) close();",
+        "to": "      close();"
       }
     ]
   },
-  "issue-change-shows-the-answers-wording": {
-    "what": "after Take it, Resolve or Close the page shows the issue's detail as the answer gives it, held together, not as it read it",
+  "typed-words-kept-after-a-send": {
+    "what": "after a send has succeeded, the form opens again holding the enquiry already sent",
     "edits": [
       {
-        "file": "packages/web/src/pages/EventDayOpsPage.tsx",
-        "from": "row.id === updated.id ? { ...updated, detail: row.detail } : row",
-        "to": "row.id === updated.id ? updated : row"
+        "file": "packages/web/src/twin/TwinViewerControls.tsx",
+        "from": "            setEnquiryDraft(EMPTY_TWIN_ENQUIRY_DRAFT);",
+        "to": "            setEnquiryDraft((kept) => kept);"
       }
     ]
   },
-  "every-press-of-the-same-words-one-id": {
-    "what": "the id of a report is kept for its words after it is answered, so pressing Log issue again with the same words is answered with the first issue and the second report is lost",
+  "focus-left-behind-after-a-send": {
+    "what": "after a send, focus is not taken to the heading that names the outcome",
     "edits": [
       {
-        "file": "packages/web/src/pages/EventDayOpsPage.tsx",
-        "from": "        if (sending.presses === 0) issuesOut.current.delete(words);",
+        "file": "packages/web/src/twin/TwinEnquiryModal.tsx",
+        "from": "    if (submitted) successHeadingRef.current?.focus();",
+        "to": "    if (submitted) successHeadingRef.current?.blur();"
+      }
+    ]
+  },
+  "outcome-region-made-with-its-words": {
+    "what": "the status region is made afresh with the outcome already in it, which a screen reader does not announce",
+    "edits": [
+      {
+        "file": "packages/web/src/twin/TwinEnquiryModal.tsx",
+        "from": "        <p className=\"vv-sr-only\" role=\"status\" aria-live=\"polite\" aria-atomic=\"true\">",
+        "to": "        <p key={String(submitted)} className=\"vv-sr-only\" role=\"status\" aria-live=\"polite\" aria-atomic=\"true\">"
+      }
+    ]
+  },
+  "escape-only-from-inside-the-form": {
+    "what": "Escape no longer closes the enquiry form wherever focus is",
+    "edits": [
+      {
+        "file": "packages/web/src/twin/TwinEnquiryModal.tsx",
+        "from": "  useEscapeToClose(close, !isSubmitting);",
+        "to": "  useEscapeToClose(close, false);"
+      }
+    ]
+  },
+  "measure-escape-blind-to-dialogs": {
+    "what": "Escape pressed in the enquiry form or another open dialog clears the measurement behind it",
+    "edits": [
+      {
+        "file": "packages/web/src/twin/measure/MeasureLayer.tsx",
+        "from": "      if (event.key !== \"Escape\" || pressBelongsElsewhere(event)) {",
+        "to": "      if (event.key !== \"Escape\") {"
+      }
+    ]
+  },
+  "heading-shift-tab-leaves-the-panel": {
+    "what": "Shift and Tab from the Rooms panel's heading leave the panel for the button behind the backdrop",
+    "edits": [
+      {
+        "file": "packages/web/src/twin/shell/RoomSelector.tsx",
+        "from": "          active === headingRef.current ||\n",
         "to": ""
       }
     ]
   },
-  "double-tap-sent-under-a-new-id": {
-    "what": "a double tap of Log issue sends the second press under an id of its own, so the floor gets the same issue twice",
+  "ride-planned-from-the-viewpoint-left": {
+    "what": "a room picked while a glide is in flight is routed from the viewpoint being left, so the visitor can stay where the glide put them",
     "edits": [
       {
-        "file": "packages/web/src/pages/EventDayOpsPage.tsx",
-        "from": "    const id = out?.id ?? newIssueId();",
-        "to": "    const id = newIssueId();"
+        "file": "packages/web/src/twin/travel-route.ts",
+        "from": "  const route = shortestRoute(pick.landingId ?? pick.fromId, pick.toId, edges);",
+        "to": "  const route = shortestRoute(pick.fromId, pick.toId, edges);"
       }
     ]
   },
-  "double-tap-listed-twice": {
-    "what": "a double tap answered twice with the same issue lists it twice on the board",
+  "dot-breathes-under-reduced-motion": {
+    "what": "for a visitor who asks for reduced motion the current dot still pulses and keeps the view redrawing",
     "edits": [
       {
-        "file": "packages/web/src/pages/EventDayOpsPage.tsx",
-        "from": "issues: [issue, ...prev.board.issues.filter((row) => row.id !== issue.id)]",
-        "to": "issues: [issue, ...prev.board.issues]"
+        "file": "packages/web/src/twin/DollhouseStage.tsx",
+        "from": "      if (prefersReducedMotion()) {",
+        "to": "      if (prefersReducedMotion() && !isCurrent) {"
       }
     ]
   },
-  "tick-refused-for-this-person-deleted": {
-    "what": "a sheet tick one hallkeeper queued is deleted when the next person on the tablet may read the sheet but not tick it",
+  "shift-tab-from-a-focused-heading-leaves": {
+    "what": "Shift and Tab from a heading a dialog has put focus on leave the dialog for the page behind it",
     "edits": [
       {
-        "file": "packages/web/src/lib/progress-sync-queue.ts",
-        "from": "  if (result.status === null || result.status === 403) return \"keep\";",
-        "to": "  if (result.status === null) return \"keep\";"
+        "file": "packages/web/src/lib/use-focus-trap.ts",
+        "from": "        if (active === first || beforeFirst) {",
+        "to": "        if (active === first) {"
       }
     ]
   },
-  "same-words-on-another-event-one-id": {
-    "what": "the same words pressed on another event while the first event's report is still out carry that report's id, so one of the two is refused",
+  "receipt-names-an-address-edited-later": {
+    "what": "the receipt names what the email field holds when the answer arrives, which may not be the address that was sent",
     "edits": [
       {
-        "file": "packages/web/src/pages/EventDayOpsPage.tsx",
-        "from": "JSON.stringify([eventId, issueDraft.title, issueDraft.detail, issueDraft.severity])",
-        "to": "JSON.stringify([issueDraft.title, issueDraft.detail, issueDraft.severity])"
+        "file": "packages/web/src/twin/TwinEnquiryModal.tsx",
+        "from": "          setSentTo(address);",
+        "to": "          setSentTo(emailRef.current?.value ?? \"\");"
       }
     ]
   },
-  "every-tick-asked-after-a-refusal": {
-    "what": "after the server has refused one tick of a sheet for the person signed in, every other queued tick of it is sent as well, and each refused",
+  "guest-count-read-up-to-the-first-letter": {
+    "what": "a guest count typed as 1e2 is sent as one guest",
     "edits": [
       {
-        "file": "packages/web/src/pages/HallkeeperPage.tsx",
-        "from": "            if (result.status === 403) person.refused = true;\n",
-        "to": ""
+        "file": "packages/web/src/twin/TwinEnquiryModal.tsx",
+        "from": "Math.trunc(Number(guestCount))",
+        "to": "Number.parseInt(guestCount, 10)"
       }
     ]
   }

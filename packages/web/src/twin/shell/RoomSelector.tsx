@@ -286,7 +286,15 @@ export function RoomSelector({
       // Escape, on the close button, and on the backdrop.
       const active = document.activeElement;
       if (event.shiftKey) {
-        if (active === first || !panel.contains(active) || active === panel) {
+        // The heading holds the caret when the panel opens but is not a stop
+        // of its own (tabindex -1), so the browser's Shift+Tab from it would
+        // leave the panel for the Rooms button behind the backdrop.
+        if (
+          active === first ||
+          active === headingRef.current ||
+          !panel.contains(active) ||
+          active === panel
+        ) {
           event.preventDefault();
           last.focus();
         }
