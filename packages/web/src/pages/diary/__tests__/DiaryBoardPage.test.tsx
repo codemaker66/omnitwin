@@ -563,6 +563,36 @@ describe("DiaryBoardPage", () => {
     }]);
   });
 
+  it("keeps the board's own move still on its way over a save from the drawer that landed first", async () => {
+    let resolveMove: (() => void) | undefined;
+    const firstMove = new Promise<void>((resolve) => { resolveMove = resolve; });
+    updateBookingAsSeenMock.mockReset()
+      .mockReturnValueOnce(firstMove)
+      .mockResolvedValueOnce(macleodSavedAs("MacLeod ceilidh"))
+      .mockResolvedValue({});
+    renderPage();
+    fireEvent.click(screen.getByRole("button", { name: "Timeline" }));
+    const block = await screen.findByRole("button", { name: new RegExp(`${titleOf(HOLD_ID)} — Provisional`, "u") });
+    getCalendarMock.mockImplementation(() => new Promise<CalendarResponse>(() => undefined));
+    fireEvent.keyDown(block, { key: " " });
+    fireEvent.keyDown(block, { key: "ArrowRight" });
+    fireEvent.keyDown(block, { key: " " }); // to 18:15, still on its way
+    fireEvent.keyDown(await screen.findByRole("button", { name: new RegExp(`${titleOf(HOLD_ID)} — Provisional`, "u") }), { key: "Enter" });
+    fireEvent.change(await screen.findByDisplayValue("MacLeod wedding"), { target: { value: "MacLeod ceilidh" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    expect(await screen.findByText("Saved MacLeod ceilidh.")).toBeDefined();
+    // The save landed before the move: the move still stands where it goes.
+    const again = await screen.findByRole("button", { name: /^MacLeod ceilidh — Provisional/u });
+    fireEvent.keyDown(again, { key: " " });
+    fireEvent.keyDown(again, { key: "ArrowRight" });
+    fireEvent.keyDown(again, { key: " " });
+    expect(updateBookingAsSeenMock.mock.calls[2]).toEqual([HOLD_ID, {
+      spaceId: GRAND_HALL, startsAt: "2026-09-18T18:30:00.000Z", endsAt: "2026-09-18T23:30:00.000Z",
+      seen: { spaceId: GRAND_HALL, startsAt: "2026-09-18T18:15:00.000Z", endsAt: "2026-09-18T23:15:00.000Z" },
+    }]);
+    await act(async () => { resolveMove?.(); await firstMove; });
+  });
+
   it("holds a booking saved from the drawer until the board has read it again, so reopened at once it says what was saved", async () => {
     updateBookingAsSeenMock.mockReset()
       .mockResolvedValueOnce(macleodSavedAs("MacLeod ceilidh"))
