@@ -22,7 +22,7 @@ import { announcePromotionNotices } from "../services/hold-promotion.js";
 import { EscalationScheduler } from "../services/escalation-scheduler.js";
 import { installEscalationScheduler } from "../services/escalation-wake.js";
 import { pushForRequestEscalated, tell } from "../services/push-triggers.js";
-import { AuthMessage, resolveWsUser } from "./auto-save.js";
+import { AuthMessage, resolveWsUser } from "./layout-socket.js";
 import {
   currentAuthority,
   readCurrentSocketUser,
@@ -56,7 +56,7 @@ import {
 //
 // Protocol:
 //   client → { type: "auth", token, presence?, afterCursor? }   first message,
-//            auto-save style; presence: false marks a connection that only
+//            as on the layout socket; presence: false marks a connection that only
 //            listens (the requests and notifications channel), which hears
 //            what its role may hear but is nobody "here" on the Diary;
 //            afterCursor asks for a replay of the conversation stream
@@ -632,7 +632,7 @@ export async function recheckDiaryConnections(db: Pick<Database, "select">, hub:
 
 /** The person behind one connection, read again before a command. */
 async function connectionAuthorityHolds(db: Database, venueId: string, connection: DiaryLiveConnection): Promise<boolean> {
-  const current = await readCurrentSocketUser(db, { userId: connection.user.userId, clerkId: connection.clerkId }, { lock: false });
+  const current = await readCurrentSocketUser(db, { userId: connection.user.userId, clerkId: connection.clerkId });
   return diaryAuthorityHolds(current, venueId, connection.user);
 }
 

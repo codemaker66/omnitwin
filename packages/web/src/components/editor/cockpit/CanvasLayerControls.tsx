@@ -3,7 +3,7 @@ import { Cuboid, Sparkles, Layers3, Footprints, type LucideIcon } from "lucide-r
 import { COCKPIT_LAYER_MODES, type CockpitLayerMode } from "../../../lib/cockpit-modes.js";
 import { useCockpitStore } from "../../../stores/cockpit-store.js";
 import { useBookmarkStore } from "../../../stores/bookmark-store.js";
-import { useEditorStore } from "../../../stores/editor-store.js";
+import { usePlannerCaptureRoom } from "../../../hooks/use-room-runtime-splat.js";
 import { roomSplatBundle } from "../../../data/room-splat-bundles.js";
 import { TRADES_HALL_RUNTIME_ROOMS } from "../../../lib/runtime-package-resolution.js";
 import { FloatingWidgetFrame, type FloatingWidgetPlacement } from "../../shared/FloatingWidgetFrame.js";
@@ -37,11 +37,11 @@ const LAYER_CONTROLS_DEFAULT_PLACEMENT: FloatingWidgetPlacement = {
 
 /**
  * Whether the captured layer may be chosen: wherever Gaussian splats may run,
- * and past the hold for an allowlisted device-day timing cut of this room
- * (data/device-day-splat-bundles.ts), which the planner then draws.
+ * and past the hold for an allowlisted device-day timing cut of this room's
+ * capture (data/device-day-splat-bundles.ts), which the planner then draws.
  */
-function captureSelectable(spaceSlug: string | null): boolean {
-  return gaussianSplatsAvailable() || deviceDayBundleForRoom(currentSearch(), spaceSlug) !== null;
+function captureSelectable(captureRoom: string | null): boolean {
+  return gaussianSplatsAvailable() || deviceDayBundleForRoom(currentSearch(), captureRoom) !== null;
 }
 
 const LAYER_CONTROLS_AVOID_SELECTORS = [
@@ -66,14 +66,15 @@ const LAYER_CONTROLS_AVOID_SELECTORS = [
  * procedural mesh and the measured Gaussian-splat capture.
  */
 /**
- * Whether the loaded space's capture can be walked: it must exist and carry
- * walk data (where the scanner stood). Static manifest data — no fetch.
+ * Whether the loaded space's capture (usePlannerCaptureRoom) can be walked:
+ * it must exist and carry walk data (where the scanner stood). Static
+ * manifest data — no fetch.
  */
-function walkAvailableForSlug(spaceSlug: string | null): boolean {
-  if (spaceSlug === null) return false;
-  const known = TRADES_HALL_RUNTIME_ROOMS.some((room) => room.slug === spaceSlug);
+function walkAvailableForSlug(captureRoom: string | null): boolean {
+  if (captureRoom === null) return false;
+  const known = TRADES_HALL_RUNTIME_ROOMS.some((room) => room.slug === captureRoom);
   if (!known) return false;
-  const bundle = roomSplatBundle(spaceSlug);
+  const bundle = roomSplatBundle(captureRoom);
   return bundle !== null && bundle.spawn !== null && bundle.bounds !== null;
 }
 
@@ -85,10 +86,10 @@ function walkAvailableForSlug(spaceSlug: string | null): boolean {
  * choosing a light leaves it open, to compare one light with the next.
  */
 export function HallViewSheetControls({ onViewChosen }: { readonly onViewChosen: () => void }): ReactElement | null {
-  const spaceSlug = useEditorStore((s) => s.space?.slug ?? null);
-  const splatsAvailable = captureSelectable(spaceSlug);
+  const captureRoom = usePlannerCaptureRoom();
+  const splatsAvailable = captureSelectable(captureRoom);
   const povActive = useBookmarkStore((s) => s.activeReferenceId !== null);
-  const walkAvailable = useMemo(() => walkAvailableForSlug(spaceSlug), [spaceSlug]);
+  const walkAvailable = useMemo(() => walkAvailableForSlug(captureRoom), [captureRoom]);
   const modelledHall = useModelledGrandHall();
   if (!modelledHall) return null;
   return (
@@ -102,13 +103,14 @@ export function HallViewSheetControls({ onViewChosen }: { readonly onViewChosen:
 export function CanvasLayerControls({ embedded = false }: { readonly embedded?: boolean }): ReactElement | null {
   const staff = useAuthStore((state) => canReadInternalEventData(state));
   const layerMode = useCockpitStore((s) => s.layerMode);
-  const spaceSlug = useEditorStore((s) => s.space?.slug ?? null);
-  const splatsAvailable = captureSelectable(spaceSlug);
+  // The capture the scene may mount here: the Grand Hall's only for the recorded hall (plannerCaptureRoom).
+  const captureRoom = usePlannerCaptureRoom();
+  const splatsAvailable = captureSelectable(captureRoom);
   const visibleLayerMode = splatsAvailable ? layerMode : "mesh";
   const cameraInteractionActive = useCockpitStore((s) => s.cameraInteractionActive);
   const walkMode = useCockpitStore((s) => s.walkMode);
   const povActive = useBookmarkStore((s) => s.activeReferenceId !== null);
-  const walkAvailable = useMemo(() => walkAvailableForSlug(spaceSlug), [spaceSlug]);
+  const walkAvailable = useMemo(() => walkAvailableForSlug(captureRoom), [captureRoom]);
   const walkDisabled = !splatsAvailable || !walkAvailable || povActive;
   const modelledHall = useModelledGrandHall();
 

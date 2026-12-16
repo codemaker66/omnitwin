@@ -8,6 +8,7 @@ import { THEATRE_SPACING } from "../theatre-layout.js";
 import { toRealWorld } from "../../constants/scale.js";
 import { computeBoundingBox, roomGeometries } from "../../data/room-geometries.js";
 import { footprintInsideWalls, onOrInside, type Walls } from "./walls-the-slow-way.js";
+import { drawnPierRuns } from "./drawn-pier-runs.js";
 
 // ---------------------------------------------------------------------------
 // The rear walkway on a room's own floor (#410 meets audit editor-save-4).
@@ -66,7 +67,7 @@ interface Room {
 function room(name: string): Room {
   const geometry = roomGeometries[name];
   if (geometry === undefined) throw new Error(`no geometry for ${name}`);
-  const floor = roomFloorOf(geometry.wallPolygon);
+  const floor = roomFloorOf(geometry.wallPolygon, drawnPierRuns(name));
   if (floor === undefined) throw new Error(`${name} has no floor of its own`);
   const box = computeBoundingBox(geometry.wallPolygon);
   return { walls: geometry.wallPolygon, widthM: box.width, lengthM: box.depth, floor };
