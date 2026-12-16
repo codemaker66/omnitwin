@@ -16,7 +16,6 @@ import {
 } from "../lib/camera-animation.js";
 import { useBookmarkStore } from "../stores/bookmark-store.js";
 import { useCameraReferenceStore } from "../stores/camera-reference-store.js";
-import { currentPieceId } from "../stores/editor-store.js";
 import { usePlacementStore } from "../stores/placement-store.js";
 import { useEscapeLayer } from "../lib/planner-keys.js";
 import "./CameraReferenceComposer.css";
@@ -150,18 +149,6 @@ function sourceCopy(
     : "Floor grid viewpoint";
 }
 
-/**
- * The id the right-clicked piece goes by as the name is saved. A piece placed
- * moments before has a local id until its first save lands and gives it the
- * server's, which can happen while the name is typed: the name follows it to
- * that id. Null when the piece is no longer in the room.
- */
-function pieceNamedNow(heldId: string): string | null {
-  const items = usePlacementStore.getState().placedItems;
-  const id = items.some((item) => item.id === heldId) ? heldId : currentPieceId(heldId);
-  return items.some((item) => item.id === id) ? id : null;
-}
-
 function labelEyebrow(
   source: "floor" | "furniture",
   furnitureCategory: "chair" | "table" | "other" | undefined,
@@ -251,12 +238,8 @@ export function CameraReferenceComposer(): React.ReactElement | null {
   const cleanName = name.trim().length > 0 ? name.trim() : activeDraft.suggestedName;
 
   function commitComposer(): void {
-    const heldId = activeDraft.placedItemId ?? null;
-    const pieceId = heldId === null ? null : pieceNamedNow(heldId);
     if (isFurnitureLabelMode) {
-      // A piece that has gone keeps the form open, with the name in it.
-      if (pieceId === null) return;
-      usePlacementStore.getState().setItemLabel(pieceId, cleanName);
+      usePlacementStore.getState().setItemLabel(activeDraft.placedItemId ?? "", cleanName);
     }
     if (!cameraControlsVisible) {
       closeDraft();
@@ -266,7 +249,7 @@ export function CameraReferenceComposer(): React.ReactElement | null {
       name: cleanName,
       source: activeDraft.source,
       sourceLabel: activeDraft.sourceLabel,
-      placedItemId: pieceId ?? heldId,
+      placedItemId: activeDraft.placedItemId ?? null,
       point: activeDraft.point,
       baseY: activeDraft.baseY,
       yaw: activeDraft.yaw,
