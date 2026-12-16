@@ -541,8 +541,11 @@ export async function opportunityRoutes(
       if (refusal !== null) return { kind: "refused", refusal };
       if (stageRefusal !== null) return { kind: "stage_refused", refusal: stageRefusal };
       // What the person saw of the fields this changes, judged under the
-      // deal's row lock, taken here where the UPDATE below would take it, so
-      // the person is still held before the deal. A field stored as neither
+      // deal's row lock: the lock the UPDATE below takes (FOR NO KEY UPDATE),
+      // taken a few statements early at the same point, so the person is
+      // still held before the deal. It waits for any other change to the deal
+      // and makes every other change wait for it, but not a new follow-up,
+      // note, move or quote that only names the deal. A field stored as neither
       // what they saw nor what they set was changed by someone else since:
       // nothing is written, and the deal is answered as it stands. A change
       // that says nothing of what it saw (a page from before this) is judged
@@ -552,7 +555,7 @@ export async function opportunityRoutes(
         const [locked] = await tx.select().from(opportunities)
           .where(eq(opportunities.id, opportunity.id))
           .limit(1)
-          .for("update");
+          .for("no key update");
         if (locked === undefined) return { kind: "not_found" };
         const fields = opportunityFieldsChangedSinceSeen(seenFormOf(locked), seen, settingOf(parsed.data));
         if (fields.length > 0) return { kind: "changed_since_seen", fields, opportunity: locked };

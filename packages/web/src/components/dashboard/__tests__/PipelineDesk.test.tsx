@@ -801,6 +801,55 @@ describe("a colleague's change to the same deal", () => {
     expect(panel.getByText("£19,000")).toBeDefined();
   });
 
+  it("takes the sentence away with the editor when the person cancels after a refusal", async () => {
+    mocks.getOpportunity.mockResolvedValueOnce(detail()).mockResolvedValue(detail({}, { estimatedValueMinor: 1_900_000 }));
+    mocks.updateOpportunity.mockRejectedValueOnce(changedSince(["estimatedValueMinor"], { estimatedValueMinor: 1_900_000 }));
+    render(<PipelineDesk />);
+    const panel = within(await openDeal());
+    fireEvent.click(panel.getByRole("button", { name: "Change the value" }));
+    fireEvent.change(panel.getByLabelText("Estimated value, in pounds"), { target: { value: "15000" } });
+    fireEvent.click(panel.getByRole("button", { name: "Save the value" }));
+    await panel.findByText(/^This deal was changed elsewhere/u);
+    fireEvent.click(panel.getByRole("button", { name: "Cancel" }));
+    expect(panel.queryByText(/^This deal was changed elsewhere/u)).toBeNull();
+    expect(panel.getByText("£19,000")).toBeDefined();
+  });
+
+  it("reads the deal when a refusal carries no details, and shows what was saved beside the words", async () => {
+    const theirs = { nextAction: "Call the client back" };
+    mocks.getOpportunity.mockResolvedValueOnce(detail()).mockResolvedValue(detail({}, theirs));
+    mocks.updateOpportunity.mockRejectedValueOnce(new ApiError(409, "This deal was changed elsewhere after it was opened here, so nothing was saved.",
+      "OPPORTUNITY_CHANGED_SINCE_SEEN"));
+    render(<PipelineDesk />);
+    const panel = within(await openDeal());
+    fireEvent.click(panel.getByRole("button", { name: "Change" }));
+    fireEvent.change(panel.getByLabelText("What is owed next"), { target: { value: "Send the menus" } });
+    fireEvent.click(panel.getByRole("button", { name: "Save the next step" }));
+    expect((await panel.findByTestId("deal-next-elsewhere")).textContent).toBe("Saved elsewhere: Call the client back");
+    expect(panel.getByDisplayValue("Send the menus")).toBeDefined();
+    expect(panel.getByText(/^This deal was changed elsewhere/u)).toBeDefined();
+  });
+
+  it("says nothing on the deal now open when a refusal lands after the person moved to another", async () => {
+    let refuse: (error: unknown) => void = () => undefined;
+    mocks.getPipeline.mockResolvedValue(pipeline({ opportunities: [deal(), deal({ id: "opp2", title: "Merchants dinner" })] }));
+    mocks.getOpportunity.mockImplementation((id: string) => Promise.resolve(id === "opp2"
+      ? detail({}, { id: "opp2", title: "Merchants dinner" })
+      : detail({}, { estimatedValueMinor: 1_900_000 })));
+    mocks.updateOpportunity.mockReturnValueOnce(new Promise((_resolve, reject) => { refuse = reject; }));
+    render(<PipelineDesk />);
+    const panel = within(await openDeal());
+    fireEvent.click(panel.getByRole("button", { name: "Change the value" }));
+    fireEvent.change(panel.getByLabelText("Estimated value, in pounds"), { target: { value: "15000" } });
+    fireEvent.click(panel.getByRole("button", { name: "Save the value" }));
+    fireEvent.click(row(/^Merchants dinner,/u));
+    expect(await screen.findByRole("heading", { level: 2, name: "Merchants dinner" })).toBeDefined();
+    await act(async () => { refuse(changedSince(["estimatedValueMinor"], { estimatedValueMinor: 1_900_000 })); await Promise.resolve(); });
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+    expect(screen.queryByText(/changed elsewhere/u)).toBeNull();
+    expect(screen.queryByText("The value did not save. It is as it was.")).toBeNull();
+  });
+
   it("sends nothing when the editor is saved as it was opened", async () => {
     render(<PipelineDesk />);
     const panel = within(await openDeal());

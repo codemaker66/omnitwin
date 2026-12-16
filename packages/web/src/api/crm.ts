@@ -306,11 +306,12 @@ export async function dealChangedSinceSeen(
   id: string,
   seen: OpportunitySeen,
   setting: Readonly<Partial<Record<OpportunitySeenField, string | number | null>>>,
+  read: (id: string) => Promise<OpportunityDetail> = getOpportunity,
 ): Promise<DealChangedSinceSeen | null> {
   if (!(caught instanceof ApiError) || caught.code !== OPPORTUNITY_CHANGED_SINCE_SEEN) return null;
   const told = DealChangedSinceSeenSchema.safeParse(caught.details);
   if (told.success) return told.data;
-  const opportunity = (await getOpportunity(id)).opportunity;
+  const opportunity = (await read(id)).opportunity;
   return { fields: opportunityFieldsChangedSinceSeen(opportunity, seen, setting), opportunity };
 }
 

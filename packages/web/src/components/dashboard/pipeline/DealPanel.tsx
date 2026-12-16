@@ -81,6 +81,10 @@ export interface DealPanelProps {
   readonly onSaveValue: (minor: number, seen: number, typed: boolean) => Promise<SeenSave>;
   /** Only the fields the person changed, with what they saw of each. */
   readonly onSaveNext: (change: NextStepChange, seen: NextStepChange) => Promise<SeenSave>;
+  /** Puts away what the last save said where it was made, once its editor
+   *  is closed: a refusal's "shown beside yours" with nothing beside it
+   *  would no longer be true. */
+  readonly onDismissFailure: (where: "value" | "next") => void;
   readonly onAddTask: (title: string, dueAt: string | null) => Promise<boolean>;
   readonly onCompleteTask: (task: FollowUpTask) => void;
   readonly onAddNote: (body: string) => Promise<boolean>;
@@ -186,7 +190,7 @@ export function DealPanel(props: DealPanelProps): ReactElement {
 // Facts, with the value that can be put right in place
 // ---------------------------------------------------------------------------
 
-function DealFacts({ detail, nowMs, saving, failure, onSaveValue }: DealPanelProps): ReactElement {
+function DealFacts({ detail, nowMs, saving, failure, onSaveValue, onDismissFailure }: DealPanelProps): ReactElement {
   const deal = detail.opportunity;
   const date = eventDateParts(deal.preferredDate);
   const weekday = eventWeekday(deal.preferredDate);
@@ -217,6 +221,7 @@ function DealFacts({ detail, nowMs, saving, failure, onSaveValue }: DealPanelPro
   const close = (): void => {
     setEditing(false);
     setElsewhere(null);
+    onDismissFailure("value");
   };
   const save = (): void => {
     if (saving !== null) return;
@@ -309,7 +314,7 @@ function DealFacts({ detail, nowMs, saving, failure, onSaveValue }: DealPanelPro
 // The next step: what is owed and when, and the stage's one move
 // ---------------------------------------------------------------------------
 
-function NextStep({ detail, nowMs, saving, failure, onMove, onDraftProposal, onSaveNext }: DealPanelProps): ReactElement {
+function NextStep({ detail, nowMs, saving, failure, onMove, onDraftProposal, onSaveNext, onDismissFailure }: DealPanelProps): ReactElement {
   const deal = detail.opportunity;
   const headingId = useId();
   const drafted = detail.proposals.some((proposal) => proposal.status === "draft");
@@ -351,6 +356,7 @@ function NextStep({ detail, nowMs, saving, failure, onMove, onDraftProposal, onS
   const closeEditor = (): void => {
     setEditing(false);
     setElsewhere(null);
+    onDismissFailure("next");
   };
   // The person's own move gives the deal its stage's step: an editor left
   // open puts itself away once the move is saved, as before.

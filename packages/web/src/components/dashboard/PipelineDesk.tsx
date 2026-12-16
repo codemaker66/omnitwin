@@ -121,10 +121,14 @@ export function PipelineDesk({ opportunityId = null, onOpportunityShown, onOpenP
   const reportedRef = useRef<string | null>(null);
   const onShownRef = useRef(onOpportunityShown);
   useEffect(() => { onShownRef.current = onOpportunityShown; });
+  // The deal open now, for an answer that lands after the person has moved
+  // to another: what it says belongs to the deal it was for.
+  const openIdRef = useRef<string | null>(null);
 
   const rows = list.status === "ready" ? list.rows : list.status === "error" ? list.previous?.rows ?? [] : [];
   const summary = list.status === "ready" ? list.summary : list.status === "error" ? list.previous?.summary ?? null : null;
   const openId = target?.id ?? null;
+  useEffect(() => { openIdRef.current = openId; });
 
   /** Reads the pipeline from its start; `keep` rows keeps as many as are shown. */
   const readList = useCallback((keep = PAGE): void => {
@@ -358,11 +362,14 @@ export function PipelineDesk({ opportunityId = null, onOpportunityShown, onOpenP
     setFailure(null);
     try {
       applyDeal(await updateOpportunity(id, { ...change, seen }));
-      setAnnouncement(said);
+      if (openIdRef.current === id) setAnnouncement(said);
       afterChange(id);
       return { kind: "saved" };
     } catch (error: unknown) {
-      const changed = await dealChangedSinceSeen(error, id, seen, change).catch(() => null);
+      const changed = await dealChangedSinceSeen(error, id, seen, change, getOpportunity).catch(() => null);
+      // The person has moved to another deal: this one is read afresh when
+      // it is opened again, and nothing is said on the deal open now.
+      if (openIdRef.current !== id) return { kind: "failed" };
       if (changed === null) {
         setFailure({ where, message: FAILURE_WORDS[where] });
         return { kind: "failed" };
@@ -502,6 +509,7 @@ export function PipelineDesk({ opportunityId = null, onOpportunityShown, onOpenP
           onAddTask={onAddTask}
           onCompleteTask={onCompleteTask}
           onAddNote={onAddNote}
+          onDismissFailure={(where) => { setFailure((shown) => shown?.where === where ? null : shown); }}
           onOpenProposal={(id) => { onOpenProposal?.(id); }}
           onOpenClient={onOpenClient}
         />
