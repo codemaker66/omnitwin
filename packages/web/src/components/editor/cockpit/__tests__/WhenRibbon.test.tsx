@@ -4306,4 +4306,79 @@ describe("WhenRibbon phase markers on an event the product made", () => {
     expect(moveMock).not.toHaveBeenCalled();
     expect(legend()).toBe(DEFAULT_LEGEND);
   });
+
+  // --- a tap is not a move ------------------------------------------------------------
+
+  it.each([0, 1, 2] as const)("a touch tap with %s px of travel on a marker off the quarter hour moves it nowhere and writes nothing", async (travel) => {
+    // The arrival saved 19:37 to 20:07: Doors and Live stand off the quarter hour.
+    const phases = timed({ arrival: [67, 30] });
+    serve(phases);
+    renderEvening(phases);
+    const doors = await screen.findByTestId("when-ribbon-grip-doors");
+    const shown = "Setup 18:30 · Doors 19:37 · Live 20:07 · Clear-down 22:30 · Ends 23:30";
+    expect(legend()).toBe(shown);
+    fireEvent.pointerDown(doors, { pointerId: 7, pointerType: "touch", clientX: 200 });
+    fireEvent.pointerMove(doors, { pointerId: 7, pointerType: "touch", clientX: 200 });
+    fireEvent.pointerMove(doors, { pointerId: 7, pointerType: "touch", clientX: 200 + travel });
+    expect(legend()).toBe(shown);
+    fireEvent.pointerUp(screen.getByTestId("when-ribbon-grip-doors"), { pointerId: 7, pointerType: "touch", clientX: 200 + travel });
+    await settle();
+    expect(moveMock).not.toHaveBeenCalled();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(legend()).toBe(shown);
+  });
+
+  it("a touch tap on a marker while a nudge from the keys waits for Enter saves nothing, and the nudge stays as it was", async () => {
+    serve(apiDefaultPhases(EVENT));
+    renderEvening(apiDefaultPhases(EVENT));
+    const clearDown = await screen.findByTestId("when-ribbon-grip-clear-down");
+    fireEvent.keyDown(clearDown, { key: "ArrowLeft" });
+    const nudged = "Setup 18:30 · Doors 19:30 · Live 20:00 · Clear-down 22:15 · Ends 23:30";
+    expect(legend()).toBe(nudged);
+    const doors = screen.getByTestId("when-ribbon-grip-doors");
+    fireEvent.pointerDown(doors, { pointerId: 9, pointerType: "touch", clientX: 200 });
+    fireEvent.pointerMove(doors, { pointerId: 9, pointerType: "touch", clientX: 201 });
+    fireEvent.pointerUp(screen.getByTestId("when-ribbon-grip-doors"), { pointerId: 9, pointerType: "touch", clientX: 201 });
+    await settle();
+    expect(moveMock).not.toHaveBeenCalled();
+    expect(legend()).toBe(nudged);
+  });
+
+  it.each([0, 2] as const)("a touch tap with %s px of travel on a booking off the quarter hour moves it nowhere", async (travel) => {
+    serve(apiDefaultPhases(EVENT));
+    moveBookingMock.mockResolvedValue({});
+    renderEvening(apiDefaultPhases(EVENT), bookingAt(7, 307, "hold"));
+    const ingot = await screen.findByTestId("when-ribbon-ingot");
+    await settle();
+    fireEvent.pointerDown(ingot, { pointerId: 8, pointerType: "touch", clientX: 400 });
+    fireEvent.pointerMove(ingot, { pointerId: 8, pointerType: "touch", clientX: 400 });
+    fireEvent.pointerMove(ingot, { pointerId: 8, pointerType: "touch", clientX: 400 + travel });
+    expect(screen.queryByTestId("when-ribbon-shadow")).toBeNull();
+    fireEvent.pointerUp(screen.getByTestId("when-ribbon-ingot"), { pointerId: 8, pointerType: "touch", clientX: 400 + travel });
+    // A bar let go lands when its spring settles, well inside three seconds.
+    await act(async () => { await new Promise((resolve) => { setTimeout(resolve, 3_000); }); });
+    expect(moveBookingMock).not.toHaveBeenCalled();
+    expect(bar()).toContain("18:37 – 23:37");
+  }, 15_000);
+
+  it("a real drag goes from where it was pressed: Doors pulled 20 px lands half an hour earlier, and the bar follows the pointer from its first pixel", async () => {
+    serve(apiDefaultPhases(EVENT));
+    renderEvening(apiDefaultPhases(EVENT), bookingAt(0, 300, "hold"));
+    const doors = await screen.findByTestId("when-ribbon-grip-doors");
+    fireEvent.pointerDown(doors, { pointerId: 1, clientX: 200 });
+    fireEvent.pointerMove(doors, { pointerId: 1, clientX: 180 });
+    expect(legend()).toBe("Setup 18:30 · Doors 19:00 · Live 20:00 · Clear-down 22:30 · Ends 23:30");
+    fireEvent.pointerUp(screen.getByTestId("when-ribbon-grip-doors"), { pointerId: 1, clientX: 180 });
+    await untilQuiet();
+    expect(sentChanges()).toEqual([[ARRIVAL_ID, { startsAt: atEvening(30), durationMinutes: 60, spaceId: ROOM }]]);
+    const ingot = screen.getByTestId("when-ribbon-ingot");
+    const offsetPx = (): number => Number(/^translateX\((.+)px\)$/u.exec(ingot.style.transform)?.[1] ?? "0");
+    fireEvent.pointerDown(ingot, { pointerId: 2, clientX: 400 });
+    fireEvent.pointerMove(ingot, { pointerId: 2, clientX: 403 });
+    expect(offsetPx()).toBeCloseTo(3, 6);
+    expect(screen.queryByTestId("when-ribbon-shadow")).toBeNull();
+    fireEvent.pointerMove(ingot, { pointerId: 2, clientX: 406 });
+    expect(offsetPx()).toBeCloseTo(6, 6);
+    fireEvent.lostPointerCapture(ingot, { pointerId: 2 });
+  });
 });

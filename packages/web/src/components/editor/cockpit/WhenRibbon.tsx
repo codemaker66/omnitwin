@@ -36,6 +36,7 @@ import {
 } from "../../../pages/diary/lib/board-time.js";
 import { prefersReducedMotion } from "../../../lib/reduced-motion.js";
 import { lastInputWasKeys, useEscapeLayer } from "../../../lib/planner-keys.js";
+import { DRAG_THRESHOLD_PX } from "../../../lib/selection.js";
 import { stepSpring, isSpringSettled, type SpringConfig, type SpringState } from "../../../lib/springs.js";
 import {
   beginRibbonDrag,
@@ -226,6 +227,10 @@ interface HandleSession {
   readonly startClientX: number;
   readonly handle: RibbonHandle;
   readonly origin: RibbonHandles;
+  /** The markers' draft as it stood at the press (a nudge from the keyboard,
+   *  or the markers kept for the line that asks for Doors), or none: a press
+   *  that moves nothing leaves it as it was. */
+  readonly before: RibbonHandles | null;
 }
 
 interface PendingCommit {
@@ -1458,7 +1463,15 @@ function RibbonBody({
       }
       const rawDeltaPx = event.clientX - session.startClientX;
       const rawDeltaMs = (rawDeltaPx / pxPerHour) * HOUR_MS;
-      const next = moveRibbonDrag(current, day, rawDeltaMs, event.shiftKey);
+      // A pointer that has not travelled past the planner's drag threshold
+      // from where it was pressed moves nothing: a tap is not a move, though a
+      // touch screen sends pointer moves with no travel, and a booking off the
+      // quarter hour is not snapped onto it. The bar itself still follows the
+      // pointer, measured from where it was pressed, so a drag starts with no
+      // jump.
+      const next: RibbonDrag = Math.abs(rawDeltaPx) <= DRAG_THRESHOLD_PX
+        ? { ...current, proposedStartMs: current.originStartMs, proposedEndMs: current.originEndMs, overshootMs: 0, bufferHit: null, coveredInkTitle: null }
+        : moveRibbonDrag(current, day, rawDeltaMs, event.shiftKey);
       if (session.mode === "move") {
         // The bar itself follows the pointer 1:1, compressed against
         // hard walls — the snapped landing lives on the shadow.
@@ -1872,21 +1885,23 @@ function RibbonBody({
         event.preventDefault();
         event.stopPropagation();
         if (touchToSettle()) return;
-        handleSessionRef.current = { pointerId: event.pointerId, startClientX: event.clientX, handle, origin: handles };
+        // Nothing changes at the press: the markers move only once the pointer
+        // has travelled past the drag threshold.
+        const before = handleDraftRef.current;
+        handleSessionRef.current = { pointerId: event.pointerId, startClientX: event.clientX, handle, origin: before ?? handles, before };
         const captureTarget = event.currentTarget;
         if (typeof captureTarget.setPointerCapture === "function") {
           captureTarget.setPointerCapture(event.pointerId);
         }
-        setHandleDraftBoth(handles);
       },
-    [handles, pending, setHandleDraftBoth, touchToSettle, writable],
+    [handles, pending, touchToSettle, writable],
   );
   const onHandlePointerCancel = useCallback(
     (event: React.PointerEvent<HTMLElement>) => {
       const session = handleSessionRef.current;
       if (session === null || event.pointerId !== session.pointerId) return;
       handleSessionRef.current = null;
-      setHandleDraftBoth(null);
+      setHandleDraftBoth(session.before);
     },
     [setHandleDraftBoth],
   );
@@ -1900,10 +1915,17 @@ function RibbonBody({
         onHandlePointerCancel(event);
         return;
       }
-      const deltaMs = ((event.clientX - session.startClientX) / pxPerHour) * HOUR_MS;
+      const travelPx = event.clientX - session.startClientX;
       const previous = handleDraftRef.current ?? session.origin;
-      const next = moveRibbonHandle(session.origin, session.handle, handleValue(session.origin, session.handle) + deltaMs, { fine: event.shiftKey });
-      if (handleValue(next, session.handle) !== handleValue(previous, session.handle)) tick();
+      // A pointer that has not travelled past the planner's drag threshold
+      // from where it was pressed moves nothing: a tap is not a move, though a
+      // touch screen sends pointer moves with no travel, and a marker off the
+      // quarter hour stays where it stands. Past it, the marker goes where the
+      // travel from the press puts it, as before.
+      const next = Math.abs(travelPx) <= DRAG_THRESHOLD_PX
+        ? session.before
+        : moveRibbonHandle(session.origin, session.handle, handleValue(session.origin, session.handle) + (travelPx / pxPerHour) * HOUR_MS, { fine: event.shiftKey });
+      if (handleValue(next ?? session.origin, session.handle) !== handleValue(previous, session.handle)) tick();
       setHandleDraftBoth(next);
     },
     [onHandlePointerCancel, pxPerHour, setHandleDraftBoth, tick],
@@ -1913,8 +1935,10 @@ function RibbonBody({
       const session = handleSessionRef.current;
       if (session === null || event.pointerId !== session.pointerId) return;
       handleSessionRef.current = null;
+      // Let go within the threshold, the press moved nothing: nothing is
+      // saved, and a draft from before it stays as it was.
       const draft = handleDraftRef.current;
-      if (draft !== null) saveHandles(draft);
+      if (draft !== null && draft !== session.before) saveHandles(draft);
       event.stopPropagation();
     },
     [saveHandles],
