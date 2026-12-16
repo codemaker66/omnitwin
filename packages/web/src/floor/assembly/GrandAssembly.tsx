@@ -28,7 +28,7 @@ import { MeshBasicNodeMaterial } from "three/webgpu";
 import { float, min, smoothstep, uniform, uv, vec3 } from "three/tsl";
 import { usePlacementStore } from "../../stores/placement-store.js";
 import type { PlacedItem } from "../../lib/placement.js";
-import { useEditorStore } from "../../stores/editor-store.js";
+import { currentPieceId, useEditorStore } from "../../stores/editor-store.js";
 import { useSelectionStore } from "../../stores/selection-store.js";
 import { useCockpitStore } from "../../stores/cockpit-store.js";
 import { useHallViewStore } from "../../stores/hall-view-store.js";
@@ -39,7 +39,7 @@ import { prefersReducedMotion } from "../../lib/reduced-motion.js";
 import { useEscapeLayer } from "../../lib/planner-keys.js";
 import { presentedPiece, publishFurniturePresentation, type PresentationFrame } from "../presentation-channel.js";
 import { ACCIO_CAMERA_LANDSCAPE, ACCIO_CAMERA_PORTRAIT, accioWindows, type AccioWindow } from "./accio.js";
-import { assemblySeed, createAssemblyShow, sameLayout, type AssemblyShow } from "./show.js";
+import { assemblySeed, createAssemblyShow, type AssemblyShow } from "./show.js";
 import type { CameraPose } from "./engine.js";
 import {
   EMPTY_ROOM, consumeAssemblyRequest, markLayoutSeen, notePressOverShow, pressBelongsToTheAsking, pressEndsAssembly, releaseHold,
@@ -631,10 +631,12 @@ export function GrandAssembly({ onCamera }: GrandAssemblyProps): ReactElement {
     }
     const { show } = current;
     // The layout changed under the show (an edit, a co-editor, another layout): its true state at once.
-    // The same layout handed over again (a store re-sync) is not a change.
+    // The same layout handed over again is not a change: a store re-sync, or a save's answer, which gives new pieces
+    // the ids the server chose (currentPieceId) and keeps each place as the layout stores it. The show then goes on,
+    // each piece drawn under the id it goes by now.
     const placed = usePlacementStore.getState().placedItems;
     if (placed !== current.items) {
-      if (!sameLayout(placed, show.items)) {
+      if (!show.follow(placed, currentPieceId)) {
         cancel();
         return;
       }

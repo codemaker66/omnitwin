@@ -145,7 +145,12 @@ plays it also if we want to see it again." (`flag.ts`, remembered per device in
   so a slow renderer still plays it in about its own time.
 - **Cancel:** any real change to the layout (`sameLayout`), another layout
   opening, walking, the timeline preview or leaving the planner returns the
-  true state at once and leaves the camera where it is.
+  true state at once and leaves the camera where it is. A save that lands
+  during the show is no change: it gives new pieces the ids the server chose
+  (`currentPieceId` in `stores/editor-store.ts`), may hand the rows back in
+  another order, and keeps each place to the millimetre and each turn to a
+  hundred-thousandth of a radian. The show plays on, each piece drawn under
+  the id it goes by now (`show.ts`, `layoutIds` and `follow`).
 - **Reduced motion:** the layout is simply there, unless the show was asked
   for (see "When it plays"). A show that does play on such a device is never
   played on at speed: the Skip says "Skip to the end" from the start, and the
@@ -199,7 +204,10 @@ on a device that asks for reduced motion), gone at rest.
   - rounds show the camera their tops;
   - nothing across the lens or set down across its table;
   - the final framing inside the orbit's limits with no chandelier mid-frame;
-  - skip, cancel and reduced motion;
+  - skip, cancel and reduced motion; a save's answer (new ids, another order,
+    places as kept) taken as the same layout and drawn under the new ids,
+    and the finest nudge still a change (`show.test.ts`, and through the
+    director with the layout's real save in `GrandAssembly.test.tsx`);
   - the flag's three modes, and the Skip's states: playing, hurried, fading
     as the room is given back, then gone;
   - the Skip through the director, stepped frame by frame
