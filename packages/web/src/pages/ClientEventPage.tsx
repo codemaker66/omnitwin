@@ -19,7 +19,7 @@ export function ClientEventPage(): React.ReactElement {
     {data === null ? <><h1>Your event</h1><ClientEventScheduleState result={result} /></> : <>
       <ClientEventHeading data={data} />
       <button type="button" className="client-event-button" onClick={result.refresh} style={{ marginTop: 20 }}>Refresh schedule</button>
-      <ClientEventPhases data={data} />
+      <ClientEventPhases data={data} headingLevel={2} />
       {/* Goal 19 S4: the client asks the house about a slot from here. */}
       <ClientRequests eventId={data.event.id} slots={data.slots} timeZone={data.venue.timezone} />
       <section className="client-event-layouts" aria-label="Your saved layouts"><h2>Your saved layouts</h2>

@@ -1,4 +1,4 @@
-import { useRef } from "react";
+import { useId, useRef } from "react";
 import type { KeyboardEvent as ReactKeyboardEvent, ReactElement } from "react";
 import type {
   CalendarBookingEntry,
@@ -375,6 +375,7 @@ function SlipDate({ preferredDate, nowMs, onShowDate }: {
   readonly nowMs: number;
   readonly onShowDate?: (sought: string, typed: string, from: HTMLElement) => void;
 }): ReactElement {
+  const moreId = useId();
   const date = eventDateParts(preferredDate);
   const spoken = eventDateLong(preferredDate);
   if (preferredDate === null || date === null || spoken === null) {
@@ -390,9 +391,9 @@ function SlipDate({ preferredDate, nowMs, onShowDate }: {
   const year = Number(date.year) === venueYear(nowMs) ? "" : ` ’${date.year.slice(2)}`;
   const face = (
     <>
-      <span className="diary-slip-date-caps" aria-hidden="true">{date.weekday}</span>
-      <span className="diary-slip-date-day" aria-hidden="true">{date.day}</span>
-      <span className="diary-slip-date-caps" aria-hidden="true">{`${date.month}${year}`}</span>
+      <span className="diary-slip-date-caps">{date.weekday}</span>{" "}
+      <span className="diary-slip-date-day">{date.day}</span>{" "}
+      <span className="diary-slip-date-caps">{`${date.month}${year}`}</span>
     </>
   );
   if (onShowDate === undefined) return <span className={className} role="img" aria-label={spoken}>{face}</span>;
@@ -401,13 +402,16 @@ function SlipDate({ preferredDate, nowMs, onShowDate }: {
     <button
       type="button"
       className={className}
-      aria-label={BOARD_COPY.trayEnquiries.showDate(spoken)}
+      aria-describedby={moreId}
       title={BOARD_COPY.trayEnquiries.showDate(date.full)}
       onClick={(event) => {
         onShowDate(sought, date.full, event.currentTarget);
       }}
     >
+      {/* Named by the date it shows; what pressing it does follows as its
+          description, in whole words. */}
       {face}
+      <span id={moreId} hidden>{BOARD_COPY.trayEnquiries.showDate(spoken)}</span>
     </button>
   );
 }

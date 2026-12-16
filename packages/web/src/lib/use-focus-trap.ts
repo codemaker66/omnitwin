@@ -109,13 +109,7 @@ export function useFocusTrap<T extends HTMLElement>(
       }
 
       if (e.shiftKey) {
-        // A heading a dialog focuses as it opens or answers (tabindex -1) is
-        // not a stop of its own. Standing before the first stop, the browser's
-        // own Shift+Tab from it would leave the dialog for the page behind.
-        const active = document.activeElement;
-        const beforeFirst = active !== null &&
-          (first.compareDocumentPosition(active) & Node.DOCUMENT_POSITION_PRECEDING) !== 0;
-        if (active === first || beforeFirst) {
+        if (document.activeElement === first) {
           e.preventDefault();
           last.focus();
         }

@@ -18,14 +18,21 @@ export function scheduleTimeLabel(startsAt: string | null, durationMinutes: numb
   return `${startDay} · ${time.format(start)}${durationMinutes === 0 ? "" : `–${endDay === startDay ? "" : `${endDay} · `}${time.format(end)}`}`;
 }
 
-export function ClientEventPhases({ data }: { readonly data: ClientEventSchedule }): React.ReactElement {
+/** The event's phases. On the event's own page each phase is a second-level
+ *  heading under the event's name; in the planner's dock, a third under the
+ *  dock's own. */
+export function ClientEventPhases({ data, headingLevel = 3 }: {
+  readonly data: ClientEventSchedule;
+  readonly headingLevel?: 2 | 3;
+}): React.ReactElement {
+  const Heading = headingLevel === 2 ? "h2" : "h3";
   return <>
     <p className="client-event-disclosure">Working plan · Times may change. All times are shown in {data.venue.timezone}.</p>
     {data.phases.length === 0 ? <p className="client-event-empty">Your venue team has not added the event schedule yet. You can continue planning your room.</p>
       : <ol className="client-event-phases" aria-label="Event planning schedule">
         {data.phases.map((phase, index) => <li key={phase.id}>
           <span className="client-event-phase-number" aria-hidden="true">{String(index + 1).padStart(2, "0")}</span>
-          <div className="client-event-phase-copy"><h3>{phase.name}</h3>
+          <div className="client-event-phase-copy"><Heading>{phase.name}</Heading>
             <p><Clock3 size={14} aria-hidden="true" />{scheduleTimeLabel(phase.startsAt, phase.durationMinutes, data.venue.timezone)}</p>
             <p><MapPin size={14} aria-hidden="true" />{phase.space?.name ?? "Room to be confirmed"}</p>
           </div>

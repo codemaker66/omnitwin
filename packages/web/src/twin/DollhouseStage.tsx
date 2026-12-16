@@ -33,7 +33,6 @@ import {
 } from "./dollhouse-cutaway.js";
 import { applyDollhouseCaps, meshRootWorldMatrix } from "./dollhouse-peel.js";
 import { pruneDollhouseShell } from "./dollhouse-shell.js";
-import { prefersReducedMotion } from "./reduced-motion.js";
 
 // -----------------------------------------------------------------------------
 // DollhouseStage — the orbitable mesh of the hall with posed node dots
@@ -52,11 +51,9 @@ import { prefersReducedMotion } from "./reduced-motion.js";
 // Each dot is a gold sphere with a spring-driven hover pulse (springs, never
 // tweens) and the same 4 px event.delta drag-guard as NavMarkers; the current
 // node's dot breathes an emissive pulse, which also keeps the demand-mode
-// canvas painting while the dollhouse is up. For a visitor who asks for
-// reduced motion the dot holds its base glow and asks for no frames, so the
-// view comes to rest; OrbitControls wakes the loop itself while it damps (its
-// onChange in TwinViewer's orbit rig). Clicking a dot calls onDive(id) — Task
-// 6 turns that into the spring flight.
+// canvas painting while the dollhouse is up (OrbitControls damping rides the
+// same frames). Clicking a dot calls onDive(id) — Task 6 turns that into the
+// spring flight.
 //
 // Plan: docs/superpowers/plans/2026-07-02-twin-phase2-dollhouse.md (Task 4).
 // -----------------------------------------------------------------------------
@@ -312,19 +309,10 @@ function DollhouseDot({
       invalidate();
     }
     if (isCurrent && materialRef.current !== null) {
-      const material = materialRef.current;
-      if (prefersReducedMotion()) {
-        // Still: the base glow, set once (the preference may change while the
-        // dot is mid-breath), then no frame is asked for.
-        if (material.emissiveIntensity !== DOLLHOUSE_DOT_PULSE_BASE) {
-          material.emissiveIntensity = DOLLHOUSE_DOT_PULSE_BASE;
-          invalidate();
-        }
-        return;
-      }
       // The breath: an ambient emissive swing on the node you are standing
-      // on. Its invalidate() keeps the demand loop painting in dollhouse mode.
-      material.emissiveIntensity =
+      // on. Its invalidate() keeps the demand loop painting in dollhouse
+      // mode, which OrbitControls damping relies on too.
+      materialRef.current.emissiveIntensity =
         DOLLHOUSE_DOT_PULSE_BASE +
         DOLLHOUSE_DOT_PULSE_AMPLITUDE *
           Math.sin(state.clock.elapsedTime * DOLLHOUSE_DOT_PULSE_SPEED);

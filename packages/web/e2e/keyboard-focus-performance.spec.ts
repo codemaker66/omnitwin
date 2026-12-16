@@ -1436,7 +1436,7 @@ test("admin nested space, pricing, and destructive dialogs stay accessible and k
 test("review change request asks inline, keeps Tab within it, and Escape returns to the step that asked", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   const problems = await openDashboardView(page, "staff", "reviews");
-  await page.locator('button[data-review-id][aria-label^="Reception Room dinner review,"]').click();
+  await page.locator("button[data-review-id]").filter({ has: page.locator(".enq-row__title", { hasText: /^Reception Room dinner review$/u }) }).click();
   const askForChanges = page.getByRole("button", { name: "Ask for changes…" });
   await expect(askForChanges).toBeVisible();
   await askForChanges.click();
