@@ -87,8 +87,15 @@ describe("BlueprintFromStore save status", () => {
     expect(mobile()).toContain("Save failed - retry");
     act(() => { useEditorStore.setState({ saveConflict: { expectedRevision: 1, currentRevision: 2, message: "Changed elsewhere",
       changedBy: null, changedAt: null, byYou: false, theirChange: null } }); });
-    expect(chrome()).toContain("Save conflict - reload");
-    expect(mobile()).toContain("Reload layout");
+    expect(chrome()).toContain("Choose a version");
+    expect(mobile()).toContain("Choose a version");
+    // Put away, or tried while offline, the choice leaves no error standing. Nothing is saved until it is made, so
+    // a phone's bar, the only control there that answers it, goes on offering it.
+    act(() => { useEditorStore.getState().putConflictAway(); });
+    act(() => { useEditorStore.setState({ saveError: null, saveErrorCode: null, isDirty: true }); });
+    expect(chrome()).toContain("Choose a version");
+    fireEvent.click(screen.getByRole("button", { name: "Choose a version" }));
+    expect(useEditorStore.getState().putAwayConflict).toBeNull();
     act(() => { useEditorStore.setState({ isDirty: false, saveError: null, saveConflict: null, lastSavedAt: null }); });
     expect(chrome()).toContain("Layout saved");
     expect(mobile()).toContain("Layout saved");

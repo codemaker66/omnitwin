@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { createMemoryRouter, RouterProvider } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "../api/client.js";
@@ -6,21 +6,20 @@ import type { Configuration } from "../api/configurations.js";
 import type { Space, Venue } from "../api/spaces.js";
 
 // ---------------------------------------------------------------------------
-// A plan that would not load again, with the planner's real bridge (T-837).
+// A save clash, with the planner's real bridge.
 //
-// EditorPage.load-failure.test.tsx stands in for the bridge between the 3D
-// room and the editor store. One journey needs the real one: a save clash,
-// then Reload with the connection gone. Reload lets the unsaved work go. The
-// planner then comes off the screen for the read, and the bridge, as it goes,
-// sends whatever is still unsaved. Before the fix that was the very work the
-// person had just let go, sent to the plan once more; "Start a new plan" then
-// sent it again and said it had been kept on this device.
+// Someone else's change reaches the server first, and the save of this
+// person's is refused. The planner then asks which version goes on. This file
+// follows both answers through the real page, the real notice, the real editor
+// store, the real room store and the bridge between them, with the person's
+// change made in the room, as a drag makes it. Only the network, the drawn
+// room and the planner's heavy panels are replaced. A spy stands where the
+// live room's client registers, to hear anything the page would tell other
+// people in the layout.
 //
-// So this file mounts the real bridge, the real room store and the real editor
-// store, and the person's change is made in the room, as a drag makes it. Only
-// the network, the drawn room and the planner's heavy panels are replaced. A
-// spy stands where the live room's client registers, to hear anything the
-// page would tell other people in the layout.
+// Until this the planner offered Reload alone. It threw this person's work
+// away, put the loading screen up, and with the connection gone left them on a
+// screen that said the plan would not load again (T-837).
 // ---------------------------------------------------------------------------
 
 vi.mock("../components/planner-chrome/PlannerChromeV2.js", () => ({ PlannerChromeV2: () => <div data-testid="planner-chrome-v2" /> }));
@@ -84,12 +83,6 @@ const routes = [
   { path: "/plan/:code", element: <EditorPage /> },
 ];
 
-type Router = ReturnType<typeof createMemoryRouter>;
-
-function address(router: Router): string {
-  return router.state.location.pathname + router.state.location.search;
-}
-
 async function plannerOpenOn(configId: string): Promise<void> {
   await waitFor(() => {
     expect(screen.getByTestId("planner-3d-shell").getAttribute("data-planner-config-id")).toBe(configId);
@@ -101,20 +94,6 @@ async function tick(ms: number): Promise<void> {
   await act(async () => { await vi.advanceTimersByTimeAsync(ms); });
 }
 
-/** Every request made so far that names this plan, by the API call that made it. */
-function requestsNaming(configId: string): string[] {
-  const made: Record<string, readonly (readonly unknown[])[]> = {
-    getPublicConfig: configApi.getPublicConfig.mock.calls,
-    getConfig: configApi.getConfig.mock.calls,
-    createPublicConfig: configApi.createPublicConfig.mock.calls,
-    claimConfig: configApi.claimConfig.mock.calls,
-    publicBatchSave: configApi.publicBatchSave.mock.calls,
-    authBatchSave: configApi.authBatchSave.mock.calls,
-    patchConfigMetadata: configApi.patchConfigMetadata.mock.calls,
-  };
-  return Object.entries(made).flatMap(([name, calls]) => calls.filter((args) => JSON.stringify(args).includes(configId)).map(() => name));
-}
-
 /** What the live room's client would be told, from the moment it is listening. */
 function listenAsTheLiveRoom(): { readonly onLocalChange: ReturnType<typeof vi.fn>; readonly onSaved: ReturnType<typeof vi.fn> } {
   const heard = { onLocalChange: vi.fn(), onSaved: vi.fn() };
@@ -122,23 +101,34 @@ function listenAsTheLiveRoom(): { readonly onLocalChange: ReturnType<typeof vi.f
   return heard;
 }
 
+/** Their version, revision 4: the same table, moved to 5 m along. */
+const THEIRS = plan("plan-open", { revision: 4, objects: [{ ...TABLE, id: "plan-open-table", configurationId: "plan-open", positionX: "5" }] });
+
+const tableInTheRoom = (): number | undefined => usePlacementStore.getState().placedItems.find((item) => item.id === "plan-open-table")?.x;
+
+/** Where the table stood, and where this person then put it, as the room measures it. */
+let before = 0;
+let mine = 0;
+
 /**
  * A guest's plan open in the planner; its table moved in the room, as a drag moves it; the save the bridge sends
- * for that refused, because someone else's change got to the server first. The planner now offers Reload.
+ * for that refused, because someone else's change got to the server first. The planner now asks which version goes on.
  */
-async function moveTheTableThenMeetAClash(): Promise<Router> {
+async function moveTheTableThenMeetAClash(): Promise<void> {
   configApi.getPublicConfig.mockResolvedValue(plan("plan-open"));
-  const router = createMemoryRouter(routes, { initialEntries: ["/plan/plan-open"] });
-  render(<RouterProvider router={router} />);
+  render(<RouterProvider router={createMemoryRouter(routes, { initialEntries: ["/plan/plan-open"] })} />);
   await plannerOpenOn("plan-open");
   // The bridge has put the plan's table in the room.
   await waitFor(() => { expect(usePlacementStore.getState().placedItems.map((item) => item.id)).toEqual(["plan-open-table"]); });
   expect(useEditorStore.getState().isDirty).toBe(false);
+  before = tableInTheRoom() ?? Number.NaN;
+  mine = before + 2;
   conflictApi.parseRevisionConflict.mockReturnValue({ expectedRevision: 3, currentRevision: 4, message: CLASH.message, changedBy: null, changedAt: null });
-  configApi.publicBatchSave.mockRejectedValue(CLASH);
+  configApi.publicBatchSave.mockRejectedValueOnce(CLASH);
+  configApi.getPublicConfig.mockResolvedValue(THEIRS);
 
   act(() => {
-    usePlacementStore.setState({ placedItems: usePlacementStore.getState().placedItems.map((item) => ({ ...item, x: item.x + 2 })) });
+    usePlacementStore.setState({ placedItems: usePlacementStore.getState().placedItems.map((item) => ({ ...item, x: mine })) });
   });
   expect(useEditorStore.getState().isDirty).toBe(true);
   await tick(SAVE_PAUSE_MS + 200);
@@ -146,15 +136,22 @@ async function moveTheTableThenMeetAClash(): Promise<Router> {
   await waitFor(() => { expect(useEditorStore.getState().saveConflict).not.toBeNull(); });
   expect(configApi.publicBatchSave).toHaveBeenCalledTimes(1);
   expect(useEditorStore.getState()).toMatchObject({ isDirty: true, keptOnDevice: true });
-  return router;
 }
 
-/** Reload, the one thing a clash offers, pressed with the connection gone: the plan will not load again. */
-async function pressReloadWithNoConnection(): Promise<void> {
-  configApi.getPublicConfig.mockRejectedValue(NO_CONNECTION);
-  fireEvent.click(screen.getByRole("button", { name: "Reload" }));
-  await screen.findByRole("heading", { name: "This plan would not load again" });
+const notice = (): HTMLElement => screen.getByRole("region", { name: "This layout was changed elsewhere." });
+const choose = async (name: string): Promise<void> => {
+  await act(async () => { fireEvent.click(within(notice()).getByRole("button", { name })); await Promise.resolve(); });
+};
+/** The version the server holds after the next save lands, which says what it was sent. */
+function theNextSaveLands(): void {
+  configApi.publicBatchSave.mockImplementationOnce((_id, objects, revision) => Promise.resolve({
+    revision: revision + 1,
+    objects: objects.map((piece, index) => ({ ...TABLE, id: piece.id ?? `placed-${String(index)}`, configurationId: "plan-open",
+      positionX: String(piece.positionX), positionY: String(piece.positionY), positionZ: String(piece.positionZ) })),
+  }));
 }
+/** The revision each save was made over. */
+const savedOver = (): readonly unknown[] => configApi.publicBatchSave.mock.calls.map((call) => call[2]);
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -190,39 +187,91 @@ afterEach(() => {
   useEditorStore.setState({ isOnline: true });
 });
 
-describe("a plan that would not load again, with the planner's real bridge (T-837)", () => {
-  it("sends the plan nothing more, and tells the live room nothing, once Reload has let the unsaved work go", async () => {
+describe("a save clash, with the planner's real bridge", () => {
+  it("says what they changed, and offers both versions", async () => {
+    await moveTheTableThenMeetAClash();
+    expect(notice().textContent).toContain("The newer version moved");
+    expect(within(notice()).getAllByRole("button").map((button) => button.textContent)).toEqual(["Show the newer version", "Keep mine", "Not now"]);
+  });
+
+  it("puts the newer version in the room without leaving the planner, sends nothing, and tells the live room nothing", async () => {
     await moveTheTableThenMeetAClash();
     const liveRoom = listenAsTheLiveRoom();
+    const planner = screen.getByTestId("planner-cockpit");
 
-    await pressReloadWithNoConnection();
+    await choose("Show the newer version");
 
+    await waitFor(() => { expect(useEditorStore.getState().configRevision).toBe(4); });
+    expect(screen.queryByRole("region", { name: /changed/u })).toBeNull();
+    // Their table is where they put it, in the same planner: it never gave way to a loading screen.
+    expect(tableInTheRoom()).toBeCloseTo(before * 5, 5);
+    expect(screen.getByTestId("planner-cockpit")).toBe(planner);
     // Past the bridge's save pause, so a save it had left waiting would have gone by now.
     await tick(SAVE_PAUSE_MS + 1000);
-    // The one save is the clash's own. The work was let go before the planner came off the screen, so the bridge
-    // had nothing to send as it went.
     expect(configApi.publicBatchSave).toHaveBeenCalledTimes(1);
-    expect(useEditorStore.getState()).toMatchObject({ configId: "plan-open", isDirty: false, keptOnDevice: false });
-    // Other people in the layout may hold the newer version by now: they are never sent this person's old pieces.
+    expect(useEditorStore.getState().isDirty).toBe(false);
     expect(liveRoom.onLocalChange).not.toHaveBeenCalled();
   });
 
-  it("then starts a new plan with no request to the old one and no word of kept work", async () => {
-    const router = await moveTheTableThenMeetAClash();
-    const liveRoom = listenAsTheLiveRoom();
-    await pressReloadWithNoConnection();
-    const askedOfTheOldPlan = requestsNaming("plan-open");
+  it("brings this person's version back with Undo, in the room too, and saves it over the newer one after the usual pause", async () => {
+    await moveTheTableThenMeetAClash();
+    await choose("Show the newer version");
+    await waitFor(() => { expect(useEditorStore.getState().configRevision).toBe(4); });
+    theNextSaveLands();
 
-    fireEvent.click(screen.getByRole("button", { name: "Start a new plan" }));
+    act(() => { useEditorStore.getState().undo(); });
 
-    await plannerOpenOn("plan-new");
+    expect(tableInTheRoom()).toBeCloseTo(mine, 5);
+    await tick(SAVE_PAUSE_MS + 200);
+    await waitFor(() => { expect(useEditorStore.getState().isDirty).toBe(false); });
+    expect(savedOver()).toEqual([3, 4]);
+    expect(tableInTheRoom()).toBeCloseTo(mine, 5);
+  });
+
+  it("leaves the plan open, with this person's work, when the newer version cannot be read, and says so", async () => {
+    await moveTheTableThenMeetAClash();
+    configApi.getPublicConfig.mockRejectedValue(NO_CONNECTION);
+
+    await choose("Show the newer version");
+
+    expect(within(notice()).getByRole("alert").textContent).toBe("The newer version could not be read, so yours is still open. Try again.");
+    expect(screen.queryByRole("heading", { name: /would not/u })).toBeNull();
+    expect(tableInTheRoom()).toBeCloseTo(mine, 5);
+    expect(useEditorStore.getState()).toMatchObject({ configId: "plan-open", isDirty: true, keptOnDevice: true });
+    expect(configApi.publicBatchSave).toHaveBeenCalledTimes(1);
+  });
+
+  it("saves this person's version over the newer one with Keep mine, and goes on saving afterwards", async () => {
+    await moveTheTableThenMeetAClash();
+    theNextSaveLands();
+
+    await choose("Keep mine");
+
+    await waitFor(() => { expect(useEditorStore.getState().isDirty).toBe(false); });
+    expect(screen.queryByRole("region", { name: /changed/u })).toBeNull();
+    expect(tableInTheRoom()).toBeCloseTo(mine, 5);
+    theNextSaveLands();
+    act(() => {
+      usePlacementStore.setState({ placedItems: usePlacementStore.getState().placedItems.map((item) => ({ ...item, x: item.x + 1 })) });
+    });
+    await tick(SAVE_PAUSE_MS + 200);
+    await waitFor(() => { expect(configApi.publicBatchSave).toHaveBeenCalledTimes(3); });
+    expect(savedOver()).toEqual([3, 4, 5]);
+  });
+
+  it("saves nothing while the choice is put away, and keeps the work on this device", async () => {
+    await moveTheTableThenMeetAClash();
+    fireEvent.click(within(notice()).getByRole("button", { name: "Not now" }));
+    expect(screen.queryByRole("region", { name: /changed/u })).toBeNull();
+    // No other save notice takes its place: there is nothing to retry.
+    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+
+    act(() => {
+      usePlacementStore.setState({ placedItems: usePlacementStore.getState().placedItems.map((item) => ({ ...item, x: item.x + 1 })) });
+    });
     await tick(SAVE_PAUSE_MS + 1000);
-    expect(address(router)).toBe("/plan/plan-new");
-    expect(requestsNaming("plan-open")).toEqual(askedOfTheOldPlan);
-    expect(useEditorStore.getState().leftBehind).toBeNull();
-    expect(screen.queryByText(/kept on this device/u)).toBeNull();
-    expect(liveRoom.onLocalChange).not.toHaveBeenCalled();
-    // The room holds the new plan's pieces, which are none: the old plan's table did not come with it.
-    expect(usePlacementStore.getState().placedItems).toEqual([]);
+
+    expect(configApi.publicBatchSave).toHaveBeenCalledTimes(1);
+    expect(useEditorStore.getState()).toMatchObject({ isDirty: true, keptOnDevice: true });
   });
 });

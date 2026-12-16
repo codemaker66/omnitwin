@@ -207,15 +207,18 @@ function state(partial: Partial<SlateSaveState> & Pick<SlateSaveState, "kind" | 
   return { detail: null, title: null, notice: null, sendWaits: false, lineAction: null, ...partial };
 }
 
-const BOTH_KEPT = "Whichever you keep, the other stays in History.";
+/** What each choice does, whoever made the newer version. No screen opens an earlier version, so neither is said to be kept. */
+const LOOK_FIRST = "Look at that version first if you like: Undo brings yours back. Keeping yours replaces it.";
+const LOOK_FIRST_BOTH_YOURS = "Look at that version first if you like: Undo brings this one back. Keeping this one replaces it.";
 
-function conflictNotice(conflict: SlateConflict, timeZone: string): SlateNotice {
+/** The choice a save clash leaves to the person, in the words every chrome uses. */
+export function conflictNotice(conflict: SlateConflict, timeZone: string = DEFAULT_VENUE_TIME_ZONE): SlateNotice {
   const at = conflict.changedAt === null ? "" : ` at ${clockTime(conflict.changedAt, timeZone)}`;
   const change = conflict.theirChange === null ? null : describeLayoutChange(conflict.theirChange);
   if (conflict.byYou) {
     return {
       heading: `You changed this layout in another tab${at}.`,
-      body: change === null ? BOTH_KEPT : `That tab ${change}. ${BOTH_KEPT}`,
+      body: change === null ? LOOK_FIRST_BOTH_YOURS : `That tab ${change}. ${LOOK_FIRST_BOTH_YOURS}`,
       actions: [{ id: "show-theirs", label: "Show that version" }, { id: "keep-mine", label: "Keep this one" }],
     };
   }
@@ -223,13 +226,13 @@ function conflictNotice(conflict: SlateConflict, timeZone: string): SlateNotice 
   if (name.length === 0) {
     return {
       heading: `This layout was changed elsewhere${at}.`,
-      body: change === null ? BOTH_KEPT : `The newer version ${change}. ${BOTH_KEPT}`,
+      body: change === null ? LOOK_FIRST : `The newer version ${change}. ${LOOK_FIRST}`,
       actions: [{ id: "show-theirs", label: "Show the newer version" }, { id: "keep-mine", label: "Keep mine" }],
     };
   }
   return {
     heading: `${name} changed this layout${at}.`,
-    body: change === null ? BOTH_KEPT : `${name} ${change}. ${BOTH_KEPT}`,
+    body: change === null ? LOOK_FIRST : `${name} ${change}. ${LOOK_FIRST}`,
     actions: [{ id: "show-theirs", label: `Show ${name}'s version` }, { id: "keep-mine", label: "Keep mine" }],
   };
 }

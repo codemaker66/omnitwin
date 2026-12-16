@@ -40,6 +40,7 @@ import {
   copyForRefusedSave,
   deriveEditorSaveStatus,
 } from "../../lib/editor-save-status.js";
+import { CHOOSE_A_VERSION, goToSaveClash } from "../../lib/save-clash.js";
 import { refusedOverHeldNote } from "../../lib/guest-plan-notes.js";
 import {
   PLANNER_TOOLBAR_COMMAND_EVENT,
@@ -1742,9 +1743,9 @@ export function VerticalToolbox({ compactDesktop = false, phoneNotices }: Vertic
   const saveCopy = saveConflict === null
     ? baseSaveCopy
     : {
-      label: "Reload layout",
-      shortLabel: "Reload",
-      description: "This layout changed in another tab. Reload the server copy before saving again.",
+      label: CHOOSE_A_VERSION,
+      shortLabel: "Choose",
+      description: "This layout was changed elsewhere. Nothing more is saved until you choose which version to keep.",
     };
   const selectedIds = useSelectionStore((s) => s.selectedIds);
   // Catalogue ids of the selected furniture only: dragging replaces placedItems
@@ -1932,7 +1933,7 @@ export function VerticalToolbox({ compactDesktop = false, phoneNotices }: Vertic
     // regardless of the flag.
     const authed = useAuthStore.getState().isAuthenticated;
     if (useEditorStore.getState().saveConflict !== null) {
-      void useEditorStore.getState().reloadAfterConflict(authed);
+      goToSaveClash();
       return;
     }
     void useEditorStore.getState().saveToServer(authed);

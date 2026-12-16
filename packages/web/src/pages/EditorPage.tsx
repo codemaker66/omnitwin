@@ -30,6 +30,7 @@ import { SubmitForReviewPanel } from "../components/editor/SubmitForReviewPanel.
 import { PlannerLeavingNotes } from "../components/editor/PlannerLeavingNotes.js";
 import { PlannerClaimNotice } from "../components/editor/PlannerClaimNotice.js";
 import { useRemovalReceipts } from "../components/editor/use-removal-receipts.js";
+import { SaveClashNotice } from "../components/editor/SaveClashNotice.js";
 import { EditorBridge } from "../components/editor/EditorBridge.js";
 import { LayoutLiveLayer } from "../components/editor/LayoutLiveLayer.js";
 import { PlannerCockpit } from "../components/editor/cockpit/PlannerCockpit.js";
@@ -1105,7 +1106,7 @@ function PlannerCommsLayer(): React.ReactElement {
   const configId = useEditorStore((s) => s.configId);
   const isPublicPreview = useEditorStore((s) => s.isPublicPreview);
   const saveError = useEditorStore((s) => s.saveError);
-  const saveConflict = useEditorStore((s) => s.saveConflict);
+  const saveClashed = useEditorStore((s) => s.saveConflict !== null);
   const placedObjectCount = useEditorStore((s) => s.objects.length);
   const truthSpaceId = useEditorStore((s) => s.space?.id ?? null);
   const sceneSource = useCockpitStore((s) => s.sceneSource);
@@ -1233,9 +1234,9 @@ function PlannerCommsLayer(): React.ReactElement {
       <SaveSendPanel avoidRightDock={viewMode === "3d" && !mobile} embedded={viewMode === "3d" && !mobile} />
       <SubmitForReviewPanel />
       {!mobile && showStandaloneTruthIndicator && <TruthModeIndicator summary={truthSummary} />}
-      {saveError !== null ? (
-        <SaveErrorToast message={saveError} isAuthenticated={authState} conflict={saveConflict} />
-      ) : <PlannerLeavingNotes />}
+      {saveClashed ? <SaveClashNotice />
+        : saveError !== null ? <SaveErrorToast message={saveError} isAuthenticated={authState} />
+          : <PlannerLeavingNotes />}
     </>
   );
 }
@@ -1244,15 +1245,14 @@ function PlannerCommsLayer(): React.ReactElement {
  * Non-destructive save-failure toast. Docks bottom-centre so it doesn't
  * overlap the SaveSendPanel (bottom-right). Provides an inline retry
  * (re-fires saveToServer) and a dismiss. The 3D Canvas above stays
- * mounted — the user's in-progress layout is preserved. */
+ * mounted — the user's in-progress layout is preserved. A save that met
+ * someone else's change is not one to retry: SaveClashNotice asks about it. */
 export function SaveErrorToast({
   message,
   isAuthenticated,
-  conflict,
 }: {
   message: string;
   isAuthenticated: boolean;
-  conflict: { readonly expectedRevision: number; readonly currentRevision: number } | null;
 }): React.ReactElement | null {
   const timelinePreviewActive = useLayoutTimelinePreviewStore((state) => state.mode !== "inactive");
   const [putAway, setPutAway] = useState(false);
@@ -1260,10 +1260,6 @@ export function SaveErrorToast({
     if (isLayoutTimelineMutationLocked()) return;
     useEditorStore.getState().clearSaveError();
     void useEditorStore.getState().saveToServer(isAuthenticated);
-  };
-  const reload = (): void => {
-    if (isLayoutTimelineMutationLocked()) return;
-    void useEditorStore.getState().reloadAfterConflict(isAuthenticated);
   };
   // A save refused because it would change a note this browser is not shown
   // (409 NOTE_HELD), or leave out a piece holding one (409 HELD_PIECE_OMITTED):
@@ -1313,15 +1309,13 @@ export function SaveErrorToast({
     useSelectionStore.getState().selectMultiple(ids);
     useEditorStore.getState().selectObject(first);
   };
-  const failure = conflict === null
-    // Honest about where the changes are (T-635 N5, item 9): nothing keeps
-    // them outside this tab, and the next attempt is Retry or the next change
-    // (EditorBridge's autosave), not a timer. It used to say "Your layout is
-    // safe; we'll try again." The API's sentence ends in its own full stop.
-    ? outsideLine ?? (backInside
-      ? BACK_INSIDE_LINE
-      : `Couldn't save — ${endedOnce(message)} Your changes are held in this tab until they save: press Retry, or your next change will try again.`)
-    : `Couldn't save — ${endedOnce(message)} Server revision ${String(conflict.currentRevision)} is newer than this tab's revision ${String(conflict.expectedRevision)}.`;
+  // Honest about where the changes are (T-635 N5, item 9): nothing keeps
+  // them outside this tab, and the next attempt is Retry or the next change
+  // (EditorBridge's autosave), not a timer. It used to say "Your layout is
+  // safe; we'll try again." The API's sentence ends in its own full stop.
+  const failure = outsideLine ?? (backInside
+    ? BACK_INSIDE_LINE
+    : `Couldn't save — ${endedOnce(message)} Your changes are held in this tab until they save: press Retry, or your next change will try again.`);
   const body = refusedForHeldNote ? heldNoteRefusal : failure;
   if (putAway && refusedForHeldNote) return null;
   return (
@@ -1345,7 +1339,7 @@ export function SaveErrorToast({
     >
       <span style={{ color: "#e88", fontSize: 15 }}>⚠</span>
       <span style={{ flex: 1 }}>{body}</span>
-      {conflict === null && refusedForHeldNote ? null : conflict === null && outsideLine !== null ? (
+      {refusedForHeldNote ? null : outsideLine !== null ? (
         <button
           type="button"
           onClick={showOutside}
@@ -1357,7 +1351,7 @@ export function SaveErrorToast({
         >
           Show
         </button>
-      ) : conflict === null ? (
+      ) : (
         <button
           type="button"
           onClick={retry}
@@ -1371,21 +1365,6 @@ export function SaveErrorToast({
           }}
         >
           {timelinePreviewActive ? "Exit preview to retry" : "Retry"}
-        </button>
-      ) : (
-        <button
-          type="button"
-          onClick={reload}
-          disabled={timelinePreviewActive}
-          title={timelinePreviewActive ? "Exit the room timeline preview before reloading this layout." : undefined}
-          style={{
-            padding: "4px 12px", fontSize: 12, fontWeight: 600,
-            background: "#c98a5b", color: "#141311", border: "none",
-            borderRadius: 4, cursor: timelinePreviewActive ? "default" : "pointer",
-            opacity: timelinePreviewActive ? 0.6 : 1,
-          }}
-        >
-          {timelinePreviewActive ? "Exit preview to reload" : "Reload"}
         </button>
       )}
       <button

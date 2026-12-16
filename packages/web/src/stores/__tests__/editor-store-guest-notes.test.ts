@@ -434,6 +434,59 @@ describe("a browser that is not shown the plan's notes", () => {
     expect(noteOn(B)).toBe("TEST ONLY VIP table");
   });
 
+  /** B carries this browser's own note, confirmed at revision 5; its next words on it then meet someone else's revision 6. */
+  async function ownNoteMeetsRevision6(theirs: readonly PlacedObject[]): Promise<void> {
+    await open(plan([placed(A, { noteHeld: true }), placed(B)], false));
+    store().setObjectNotes(B, "TEST ONLY VIP ta");
+    vi.mocked(configApi.publicBatchSave).mockResolvedValueOnce({
+      objects: [placed(A, { noteHeld: true }), placed(B, { notes: "TEST ONLY VIP ta" })], revision: 5,
+    });
+    expect(await store().saveToServer(false)).toBe(true);
+    store().setObjectNotes(B, "TEST ONLY VIP table");
+    vi.mocked(configApi.publicBatchSave).mockRejectedValueOnce(
+      new ApiError(409, "Layout changed on the server. Reload before saving again.", "REVISION_CONFLICT", { expectedRevision: 5, currentRevision: 6 }),
+    );
+    vi.mocked(configApi.getPublicConfig).mockResolvedValue({ ...plan(theirs, false), revision: 6 });
+    expect(await store().saveToServer(false)).toBe(false);
+    expect(store().saveConflict?.currentRevision).toBe(6);
+  }
+
+  // Looking at the newer version first is the other choice, and Undo the way
+  // back from it. The read of that version hides this browser's own note, so
+  // taken as it stands the next save of their words would have been refused.
+  it("goes on writing its own note after a look at the newer version, and after Undo brings its own version back", async () => {
+    await ownNoteMeetsRevision6([placed(A, { noteHeld: true }, 2), placed(B, { noteHeld: true })]);
+
+    expect(await store().showTheirVersion(false)).toBe(true);
+    // Their version, with the note this browser wrote still read on its piece, and nothing to save.
+    expect(store()).toMatchObject({ configRevision: 6, isDirty: false, pendingChanges: 0 });
+    expect(noteOn(B)).toBe("TEST ONLY VIP ta");
+    expect(noteHeldOn(store(), A)).toBe(true);
+
+    store().undo();
+    expect(noteOn(B)).toBe("TEST ONLY VIP table");
+    vi.mocked(configApi.publicBatchSave).mockResolvedValueOnce({
+      objects: [placed(A, { noteHeld: true }), placed(B, { notes: "TEST ONLY VIP table" })], revision: 7,
+    });
+    expect(await store().saveToServer(false)).toBe(true);
+    expect(sentPiece(2, B)).toMatchObject({ replacesNote: "TEST ONLY VIP ta", metadata: { notes: "TEST ONLY VIP table" } });
+    expect(sentPiece(2, A).replacesNote).toBeUndefined();
+    expect(saveSent(2).args).toBe(3);
+  });
+
+  it("brings its own version back with Undo even when theirs has a new piece holding a note, and leaves that piece standing", async () => {
+    const THEIR_NEW = "0a0a0a0a-0000-4000-8000-0000000000c9";
+    await ownNoteMeetsRevision6([placed(A, { noteHeld: true }), placed(B, { noteHeld: true }), placed(THEIR_NEW, { noteHeld: true }, 4)]);
+    expect(await store().showTheirVersion(false)).toBe(true);
+
+    store().undo();
+
+    // A step back that would take such a piece away is refused whole: the way back promised here is not one.
+    expect(noteOn(B)).toBe("TEST ONLY VIP table");
+    expect(store().objects.map((object) => object.id).sort()).toEqual([A, B, THEIR_NEW].sort());
+    expect(usePlacementNoticeStore.getState().notice?.text ?? "").not.toMatch(/Nothing was undone/u);
+  });
+
   it("goes on writing, or takes off, its own note when work kept here is restored after a reload", async () => {
     // The copy's own base records the note the server had confirmed here.
     persistAnonymousPlannerDraft({
@@ -2561,6 +2614,7 @@ describe("no save names words this browser has not shown the person, over seeded
     "a save that meets a newer version",
     "Keep mine",
     "Show their version",
+    "an Undo from their version back to the person's own",
     "a piece placed with a note, saved",
   ] as const;
   type Transition = (typeof TRANSITIONS)[number];
@@ -2764,6 +2818,12 @@ describe("no save names words this browser has not shown the person, over seeded
           following = false;
           try {
             await store().showTheirVersion(false);
+            // Half the time the person goes back to their own, as the planner offers them.
+            if (store().saveConflict === null && next() < 0.5) {
+              steps.push("  then Undo");
+              store().undo();
+              if (store().isDirty) reached.add("an Undo from their version back to the person's own");
+            }
           } finally {
             following = true;
           }
