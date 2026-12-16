@@ -329,12 +329,13 @@ export type Booking = z.infer<typeof BookingSchema>;
 // notes, let them choose").
 //
 // A Diary write that rests on something on the person's screen says what it
-// was, field by field, for exactly the fields it changes; a step that ends or
-// changes a booking's standing says the standing, room and hours it was
-// pressed on. The API judges it under the booking's row lock: a field stored
-// as neither what the person saw nor what they are setting has been changed
-// by someone else since, and the whole write is refused with the booking as
-// it stands. Two people changing two different fields both still save.
+// was, field by field, for exactly the fields it changes, and may also say
+// the standing, room, event and hours it assumed; a step that ends or
+// changes a booking's standing says those it was pressed on. The API judges
+// it under the booking's row lock: a field stored as neither what the person
+// saw nor what they are setting has been changed by someone else since, and
+// the whole write is refused with the booking as it stands. Two people
+// changing two different fields both still save.
 // Optional throughout: a page from before this says nothing of what it saw
 // and is judged as before.
 // ---------------------------------------------------------------------------
@@ -380,8 +381,15 @@ export const BookingSeenSchema = z.object({
 }).strict();
 export type BookingSeen = z.infer<typeof BookingSeenSchema>;
 
-/** What a step that ends or changes a booking's standing was pressed on. */
-export const BOOKING_STANDING_SEEN_FIELDS = ["state", "spaceId", "startsAt", "endsAt"] as const satisfies readonly BookingSeenField[];
+/** What a step that ends or changes a booking's standing was pressed on: its
+ *  standing, its room and event, and its hours. A change may name any of them
+ *  beside the fields it changes, as what it assumed (a decision date set on a
+ *  hold that stood where it was shown). */
+export const BOOKING_STANDING_SEEN_FIELDS = ["state", "spaceId", "eventId", "startsAt", "endsAt"] as const satisfies readonly BookingSeenField[];
+
+/** A step's standing named without its event, as the first pages to say what
+ *  they saw named it: still taken, and judged without the event. */
+const STANDING_SEEN_WITHOUT_EVENT: readonly BookingSeenField[] = BOOKING_STANDING_SEEN_FIELDS.filter((field) => field !== "eventId");
 
 const INSTANT_SEEN_FIELDS: ReadonlySet<BookingSeenField> = new Set<BookingSeenField>([
   "startsAt",
@@ -429,6 +437,18 @@ function namedFields(value: Readonly<Record<string, unknown>>): string[] {
 
 function sameFieldNames(left: readonly string[], right: readonly string[]): boolean {
   return left.length === right.length && left.every((field, index) => field === right[index]);
+}
+
+/** What a change says it saw, less the standing fields it names only as what
+ *  it assumed (named, but not changed): what is left must be exactly the
+ *  fields it changes. */
+function seenOfChangedFields(
+  seen: Readonly<Record<string, unknown>>,
+  changes: Readonly<Record<string, unknown>>,
+): Readonly<Record<string, unknown>> {
+  const changed = namedFields(changes);
+  const standing: readonly string[] = BOOKING_STANDING_SEEN_FIELDS;
+  return Object.fromEntries(Object.entries(seen).filter(([field]) => changed.includes(field) || !standing.includes(field)));
 }
 
 /** The refusal's code, and what it carries: which fields, and the booking as
@@ -537,9 +557,10 @@ export const UpdateBookingSchema = z
     nextActionDueAt: IsoInstantSchema.optional(),
     seriesId: z.uuid().nullable().optional(),
     notes: z.string().max(2000).nullable().optional(),
-    /** What the person saw of exactly the fields this changes. An API from
-     *  before it refuses the key (this schema is strict), and the page sends
-     *  the change again without it. */
+    /** What the person saw of exactly the fields this changes, and of any part
+     *  of the booking's standing, room, event and hours the change assumed
+     *  (BOOKING_STANDING_SEEN_FIELDS). An API from before it refuses the key
+     *  (this schema is strict), and the page sends the change again without it. */
     seen: BookingSeenSchema.optional(),
   })
   .strict()
@@ -555,12 +576,14 @@ export const UpdateBookingSchema = z
         message: "endsAt must be after startsAt — a booking occupies a real interval.",
       });
     }
-    const { seen, ...changes } = value;
+    const { seen: said, ...changes } = value;
+    // The standing it only assumed is judged like the rest, and set aside here.
+    const seen = said === undefined ? undefined : seenOfChangedFields(said, changes);
     if (seen !== undefined && !sameFieldNames(namedFields(seen), namedFields(changes))) {
       ctx.addIssue({
         code: "custom",
         path: ["seen"],
-        message: "Say what was seen of exactly the fields this changes.",
+        message: "Say what was seen of exactly the fields this changes, and of no others but its standing.",
       });
     }
   });
@@ -588,7 +611,7 @@ export const TransitionBookingSchema = z.object({
   /** Why it was lost (migration 0100). Optional: a lost step that names no
    *  reason still records the loss. */
   lostReason: BookingLostReasonSchema.optional(),
-  /** The standing, room and hours the step was pressed on, and what the
+  /** The standing, room, event and hours the step was pressed on, and what the
    *  person saw of each hold detail it gives. An API from before it drops the
    *  key (this schema is not strict) and judges the step as before. */
   seen: BookingSeenSchema.optional(),
@@ -599,8 +622,9 @@ export const TransitionBookingSchema = z.object({
   message: "Only a booking marked lost takes a lost reason.",
   path: ["lostReason"],
 }).refine((input) => input.seen === undefined
+  || sameFieldNames(namedFields(input.seen), [...STANDING_SEEN_WITHOUT_EVENT, ...namedFields(input.hold ?? {})].sort())
   || sameFieldNames(namedFields(input.seen), [...BOOKING_STANDING_SEEN_FIELDS, ...namedFields(input.hold ?? {})].sort()), {
-  message: "Say the standing, room and hours seen, and what was seen of each hold detail given.",
+  message: "Say the standing, room, event and hours seen, and what was seen of each hold detail given.",
   path: ["seen"],
 });
 export type TransitionBookingInput = z.infer<typeof TransitionBookingSchema>;

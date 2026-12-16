@@ -3,8 +3,10 @@ import {
   BOOKING_SEEN_FIELDS,
   BookingChangedSinceSeenSchema,
   BookingSchema,
+  BookingSeenSchema,
   DiaryCommandSchema,
   TransitionBookingSchema,
+  TransitionHoldSchema,
   UpdateBookingSchema,
   bookingFieldsChangedSinceSeen,
   type Booking,
@@ -99,13 +101,31 @@ describe("UpdateBookingSchema with what was seen", () => {
     expect(UpdateBookingSchema.safeParse({ notes: "Doors at 19:00" }).success).toBe(true);
   });
 
+  it("takes what a change assumed of the booking's standing, room, event and hours, beside what it saw of the fields it changes", () => {
+    const standing = { state: "hold", spaceId: BOOKING.spaceId, eventId: null, startsAt: BOOKING.startsAt, endsAt: BOOKING.endsAt } as const;
+    // A decision date set on a hold that stood where it was shown.
+    expect(UpdateBookingSchema.safeParse({
+      decisionAt: "2027-02-08T12:00:00.000Z", seen: { decisionAt: BOOKING.decisionAt, ...standing },
+    }).success).toBe(true);
+    // A room changed, the hours it kept assumed as shown.
+    expect(UpdateBookingSchema.safeParse({
+      spaceId: "00000000-0000-4000-8000-0000000000a2",
+      seen: { spaceId: BOOKING.spaceId, startsAt: BOOKING.startsAt, endsAt: BOOKING.endsAt },
+    }).success).toBe(true);
+    // What it assumed is judged like what it changes.
+    expect(bookingFieldsChangedSinceSeen({ ...BOOKING, state: "ink", rank: null }, { decisionAt: BOOKING.decisionAt, ...standing },
+      { decisionAt: "2027-02-08T12:00:00.000Z" })).toEqual(["state"]);
+  });
+
   it("refuses what was seen of any other set of fields than the change makes", () => {
     for (const body of [
       { notes: "Doors at 19:00", seen: {} },
       { notes: "Doors at 19:00", seen: { notes: "Doors at 18:30", title: "Chamber dinner" } },
       { notes: "Doors at 19:00", title: "Chamber supper", seen: { notes: "Doors at 18:30" } },
       { notes: "Doors at 19:00", seen: { title: "Chamber dinner" } },
-      { notes: "Doors at 19:00", seen: { notes: "Doors at 18:30", state: "hold" } },
+      // Beside the fields it changes, it may assume only the standing.
+      { notes: "Doors at 19:00", seen: { notes: "Doors at 18:30", nextAction: "Call the client" } },
+      { notes: "Doors at 19:00", seen: { state: "hold" } },
     ]) {
       const parsed = UpdateBookingSchema.safeParse(body);
       expect(parsed.success).toBe(false);
@@ -148,6 +168,29 @@ describe("TransitionBookingSchema with what was seen", () => {
   it("refuses a step that names only part of its standing", () => {
     const { state: _state, ...withoutState } = standing;
     expect(TransitionBookingSchema.safeParse({ toState: "released", seen: withoutState }).success).toBe(false);
+  });
+
+  it("takes a step's event with its standing, and still a standing named without it, as the first pages to say it named it", () => {
+    const withEvent = { ...standing, eventId: "00000000-0000-4000-8000-0000000000e1" };
+    expect(TransitionBookingSchema.safeParse({ toState: "released", seen: withEvent }).success).toBe(true);
+    expect(TransitionBookingSchema.safeParse({ toState: "released", seen: { ...standing, eventId: null } }).success).toBe(true);
+    expect(TransitionBookingSchema.safeParse({
+      toState: "hold", hold: { nextAction: "Call on Tuesday" }, seen: { ...withEvent, state: "prospect", nextAction: "Call on Monday" },
+    }).success).toBe(true);
+    expect(TransitionBookingSchema.safeParse({ toState: "released", seen: standing }).success).toBe(true);
+    // A booking moved to another event since is refused by it.
+    expect(bookingFieldsChangedSinceSeen({ ...BOOKING, eventId: "00000000-0000-4000-8000-0000000000e2" }, withEvent, {})).toEqual(["eventId"]);
+  });
+});
+
+describe("Every field a change can set has a word for what was seen of it", () => {
+  it("names each field of a change, and each hold detail of a step to provisional, among the fields seen", () => {
+    const seenFields: readonly string[] = BOOKING_SEEN_FIELDS;
+    expect(Object.keys(BookingSeenSchema.shape).sort()).toEqual([...seenFields].sort());
+    // Otherwise a save of that field that says what it saw would be refused as
+    // malformed, and nothing would send it again without it.
+    expect(Object.keys(UpdateBookingSchema.shape).filter((key) => key !== "seen" && !seenFields.includes(key))).toEqual([]);
+    expect(Object.keys(TransitionHoldSchema.shape).filter((key) => !seenFields.includes(key))).toEqual([]);
   });
 });
 

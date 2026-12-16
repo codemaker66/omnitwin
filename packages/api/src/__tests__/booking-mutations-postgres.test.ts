@@ -269,7 +269,7 @@ describe.skipIf(target === undefined)("booking mutation concurrency on migrated 
     return BookingChangedSinceSeenSchema.parse(result.details);
   }
   function standing(row: Awaited<ReturnType<typeof stored>>): BookingSeen {
-    return { state: deriveBookingState(row.kind, row.status), spaceId: row.spaceId,
+    return { state: deriveBookingState(row.kind, row.status), spaceId: row.spaceId, eventId: row.eventId,
       startsAt: row.startsAt.toISOString(), endsAt: row.endsAt.toISOString() };
   }
   async function history(id: string) {
@@ -388,7 +388,7 @@ describe.skipIf(target === undefined)("booking mutation concurrency on migrated 
     expect(await history(row.id)).toEqual([]);
   });
 
-  it("judges a release again under its locks: a move committed while it waits refuses it with the booking as it stands", async () => {
+  it("judges a step again under its locks: a move, or a detail written, while it waits refuses it with the booking as it stands", async () => {
     const f = await fixture("hold", 2), row = first(f);
     const seen = standing(row);
     await withLockedBooking(row.id, async (client) => {
@@ -402,6 +402,27 @@ describe.skipIf(target === undefined)("booking mutation concurrency on migrated 
     });
     expect((await stored(row.id)).status).toBe("active");
     expect(await history(row.id)).toEqual([]);
+
+    // A step to provisional waits for its lock while someone gives a date to
+    // the next action it sets. The booking's standing, room and hours are as
+    // they were, so only the judgement under the lock can see it.
+    const [prospect] = await insertBoundBookings(db, [{ venueId: f.venueId, spaceId: f.spaceId, kind: "prospect", title: "Interest only",
+      createdBy: f.actor.id, startsAt: new Date("2030-04-10T10:00:00.000Z"), endsAt: new Date("2030-04-10T12:00:00.000Z"),
+      nextAction: "Call on Tuesday" }]);
+    if (prospect === undefined) throw new Error("Missing interest-only booking");
+    const hold = { decisionAt: "2030-03-20T10:00:00.000Z", nextActionDueAt: "2030-03-18T10:00:00.000Z", rank: 1 };
+    const pressedOn: BookingSeen = { ...standing(prospect), decisionAt: null, nextActionDueAt: null, rank: null };
+    await withLockedBooking(prospect.id, async (client) => {
+      const step = transitionBookingCore(db, f.actor, prospect.id, { toState: "hold", hold, seen: pressedOn });
+      await blocked(1);
+      await client.query("UPDATE bookings SET next_action_due_at = '2030-03-17T09:00:00Z' WHERE id = $1", [prospect.id]);
+      await client.query("COMMIT");
+      const refusal = refusedOver(await step);
+      expect(refusal.fields).toEqual(["nextActionDueAt"]);
+      expect(refusal.booking.nextActionDueAt).toBe("2030-03-17T09:00:00.000Z");
+    });
+    expect(await stored(prospect.id)).toMatchObject({ kind: "prospect", nextActionDueAt: new Date("2030-03-17T09:00:00.000Z") });
+    expect(await history(prospect.id)).toEqual([]);
   });
 
   it("tells a release whose booking went to another room while it waited for the ladder, with the booking as it stands", async () => {
@@ -553,6 +574,70 @@ describe.skipIf(target === undefined)("booking mutation concurrency on migrated 
     }
     expect((await stored(row.id)).status).toBe("active");
     expect(await history(row.id)).toEqual([]);
+  });
+
+  it("refuses a step on a booking moved to another event since, through the request, and takes a standing named without its event as before", async () => {
+    const f = await fixture("hold", 2);
+    const [row, other] = f.rows;
+    if (row === undefined || other === undefined || other.eventId === null) throw new Error("Missing fixture bookings");
+    const seen = standing(row);
+    expect(await updateBookingCore(db, f.actor, row.id, { eventId: other.eventId })).toMatchObject({ ok: true });
+    const server = Fastify();
+    await server.register(bookingRoutes, { db, prefix: "/bookings" });
+    await server.ready();
+    try {
+      const authorization = `Bearer ${JSON.stringify({ ...f.actor, email: "fixture" })}`;
+      const refused = await server.inject({ method: "POST", url: `/bookings/${row.id}/transition`, headers: { authorization },
+        payload: { toState: "released", seen } });
+      expect(refused.statusCode).toBe(409);
+      expect(BookingChangedSinceSeenSchema.parse(refused.json<{ details: unknown }>().details))
+        .toMatchObject({ fields: ["eventId"], booking: { eventId: other.eventId } });
+      expect((await stored(row.id)).status).toBe("active");
+      // Named without its event, as the first pages to say it did, the
+      // standing is taken and judged without it.
+      const { eventId: _event, ...withoutEvent } = seen;
+      const released = await server.inject({ method: "POST", url: `/bookings/${row.id}/transition`, headers: { authorization },
+        payload: { toState: "released", seen: withoutEvent } });
+      expect(released.statusCode).toBe(200);
+    } finally {
+      await server.close();
+    }
+    expect((await stored(row.id)).status).toBe("released");
+  });
+
+  it("refuses a decision date on a booking that is no longer a hold, sent with no word of what was seen, and leaves the date as it was", async () => {
+    const f = await fixture("hold"), row = first(f);
+    expect(await transitionBookingCore(db, f.actor, row.id, { toState: "ink", seen: standing(row) })).toMatchObject({ ok: true });
+    expect(await updateBookingCore(db, f.actor, row.id, { decisionAt: "2030-01-08T10:00:00.000Z" })).toMatchObject({
+      ok: false, status: 400, code: "VALIDATION_ERROR", details: [expect.objectContaining({ path: ["decisionAt"] })],
+    });
+    expect(await stored(row.id)).toMatchObject({ kind: "ink", decisionAt: new Date("2030-01-01T10:00:00.000Z") });
+  });
+
+  it("judges an extension on the standing, room, event and hours it assumed, and refuses one pressed on a hold confirmed elsewhere since", async () => {
+    const f = await fixture("hold"), row = first(f);
+    const server = Fastify();
+    await server.register(bookingRoutes, { db, prefix: "/bookings" });
+    await server.ready();
+    try {
+      const authorization = `Bearer ${JSON.stringify({ ...f.actor, email: "fixture" })}`;
+      const extended = await server.inject({ method: "PATCH", url: `/bookings/${row.id}`, headers: { authorization },
+        payload: { decisionAt: "2030-01-05T10:00:00.000Z", seen: { decisionAt: "2030-01-01T10:00:00.000Z", ...standing(row) } } });
+      expect(extended.statusCode).toBe(200);
+      expect((await stored(row.id)).decisionAt).toEqual(new Date("2030-01-05T10:00:00.000Z"));
+
+      // Confirmed elsewhere; an extension from a page that still shows the hold.
+      const held = await stored(row.id);
+      expect(await transitionBookingCore(db, f.actor, row.id, { toState: "ink", seen: standing(held) })).toMatchObject({ ok: true });
+      const refused = await server.inject({ method: "PATCH", url: `/bookings/${row.id}`, headers: { authorization },
+        payload: { decisionAt: "2030-01-08T10:00:00.000Z", seen: { decisionAt: "2030-01-05T10:00:00.000Z", ...standing(held) } } });
+      expect(refused.statusCode).toBe(409);
+      expect(BookingChangedSinceSeenSchema.parse(refused.json<{ details: unknown }>().details))
+        .toMatchObject({ fields: ["state"], booking: { state: "ink", decisionAt: "2030-01-05T10:00:00.000Z" } });
+    } finally {
+      await server.close();
+    }
+    expect(await stored(row.id)).toMatchObject({ kind: "ink", decisionAt: new Date("2030-01-05T10:00:00.000Z") });
   });
 
   // --- Generated sessions ----------------------------------------------------

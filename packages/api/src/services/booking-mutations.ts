@@ -241,9 +241,13 @@ const BOOKING_STATE_CHANGED: BookingMutationDeny = {
  * decision of 5 December 2026): a field stored as neither what they saw nor
  * what they are setting was changed by someone else since, and the whole
  * write is refused, naming the fields, with the booking as it stands so the
- * person is shown what was saved. Null when the write may go ahead. Called
- * with the booking read under its row lock, so nothing can change between
- * this judgement and the write.
+ * person is shown what was saved. Null when the write may go ahead. A write
+ * goes ahead only on a judgement made with the booking read under its row
+ * lock, so nothing can change between that judgement and the write: an
+ * update is judged only there. A step is also judged once before its locks,
+ * which can only refuse it sooner, and one found changed while it waited is
+ * told with the booking read after its transaction (staleAsSeen); neither of
+ * those lets a write through.
  */
 function changedSinceSeen(
   row: BookingRow,
@@ -522,6 +526,13 @@ async function updateBookingLocked(
 
   if (patch.rank !== undefined && row.kind !== "hold") {
     return validationDeny([{ path: ["rank"], message: "Only a provisional hold has an option number." }]);
+  }
+  // A decision is a hold's to make: a date set on a booking confirmed, or not
+  // yet provisional, is one nobody is asked to keep (an extension pressed on a
+  // hold someone else has confirmed since, from a page that says nothing of
+  // what it saw).
+  if (patch.decisionAt !== undefined && row.kind !== "hold") {
+    return validationDeny([{ path: ["decisionAt"], message: "Only a provisional hold has a decision date." }]);
   }
   // A viewing is a show-round for its enquiry, never part of an event
   // (bookings_viewing_has_no_event backs this at the database).
