@@ -1054,6 +1054,20 @@
       ],
       "expectedStatus": "passed",
       "limits": "This is reviewed inventory admission, not execution evidence. These three cases were absent from sourceRunId, sourceReports and the earlier admissions. They run the warm-up against stand-in servers on the test's own machine, so they prove what its browser context refuses there (other origins, writes, the API's address, other sockets, a service worker, and what a page sends as it is left) and that its last check fails on a redirected read; they do not prove that the real planner sends nothing else, that going offline adds anything behind the route, or the warm-up's effect on timing; every current case still requires execution in the hosted browser gate. The listing bytes carry the checkout's absolute paths and the listing's start time, so a re-listing reproduces this identity, not this hash."
+    },
+    {
+      "date": "2026-12-16",
+      "reason": "A browser that refuses the site its storage, as one set to block site data does, opened every layout to the error screen, and a drawing on the floor was lost when the 3D view left the page (T-901). One case holds both in a browser: with both of the site's storages refused, a layout opens with the room drawn, a stroke is drawn, the 2D plan is opened and closed, the Draw tools' Undo still has the stroke, and the Draw tools say the drawing is kept in this tab until it closes.",
+      "sourceCommit": "6ae92b641d2fcdefc4b8c58e9eacf887b1464a10",
+      "sourceFile": "packages/web/e2e/editor.spec.ts",
+      "sourceFileGitBlobSha256": "05e023d413cc6c5bea4adedefe6efc58c5ac4fc62595f6e92fba640c951a3fb2",
+      "inventoryCommand": "pnpm --filter @omnitwin/web exec playwright test --list --update-snapshots=none --reporter=json",
+      "inventorySha256": "8bbc663393a83af7cde977e716f4276514e517ffdfd2bc1486cd016c754cafb8",
+      "caseIds": [
+        "d2f56d7d370f0ba02e91-3c9be28a616d13bf022a"
+      ],
+      "expectedStatus": "passed",
+      "limits": "This is reviewed inventory admission, not execution evidence. This case was absent from sourceRunId, sourceReports and the earlier admissions. It refuses storage by making the page's own storage getters throw against a stand-in API on the test's own machine, so it proves that the planner opens and keeps one stroke through the 2D plan and back there; it does not prove a full storage, which unit cases hold, nor every browser's own refusal, nor the other shells that keep drawings; every current case still requires execution in the hosted browser gate. The listing is the one the lab made at this candidate; its bytes carry the checkout's absolute paths and the listing's start time, so a re-listing reproduces this identity, not this hash."
     }
   ],
   "cases": [
@@ -5962,6 +5976,17 @@
       "suitePath": [
         "warm-the-server.spec.ts",
         "the browser shards' warm-up"
+      ],
+      "project": "chromium",
+      "expectedStatus": "passed"
+    },
+    {
+      "id": "d2f56d7d370f0ba02e91-3c9be28a616d13bf022a",
+      "file": "editor.spec.ts",
+      "title": "a browser that refuses the site its storage opens the layout, and a drawing stays through the 2D plan and back",
+      "suitePath": [
+        "editor.spec.ts",
+        "Public Editor"
       ],
       "project": "chromium",
       "expectedStatus": "passed"
