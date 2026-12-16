@@ -2,14 +2,15 @@ import { createRef } from "react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { cleanup, render } from "@testing-library/react";
 import { EnquiryTrapField } from "../components/shared/EnquiryTrap.js";
-import { unnamedControlsInPage, visibleControlsInPage } from "../test/in-page-controls.js";
+import { controlContractInPage, unnamedControlsInPage, visibleControlsInPage } from "../test/in-page-controls.js";
 
 // ---------------------------------------------------------------------------
 // The browser audits' rule for a control no person can reach (review of #438).
 //
-// Two end-to-end audits read every control a page draws: one reports those
-// with no accessible name, the other asks each a name, a real address and a
-// usable size. The public enquiry forms carry a hidden field against scripts,
+// Three end-to-end audits read every control a page draws: one reports those
+// with no accessible name, the button audit asks each a name, a real address
+// and a usable size, and the production route pass asks the same of the live
+// site. The public enquiry forms carry a hidden field against scripts,
 // which no person reaches, and the audits must not ask it for a name: a label
 // or a title on it is exactly what autofill reads.
 //
@@ -47,11 +48,20 @@ function control(markup: string, left: number, top: number): Element {
   return made;
 }
 
-/** What each audit says of the page: the tags of the controls with no name, and of every control it reads. */
-function audited(): { readonly unnamed: readonly string[]; readonly read: readonly string[] } {
+/** The production route pass's words for a control with no name. */
+const NO_NAME = "visible enabled control has no accessible or visible name";
+
+/** What each audit says of the page: the tags of the controls with no name, every control the button audit
+ *  reads, and each issue the production route pass finds. */
+function audited(): {
+  readonly unnamed: readonly string[];
+  readonly read: readonly string[];
+  readonly contract: readonly string[];
+} {
   return {
     unnamed: unnamedControlsInPage().map((issue) => issue.tagName),
     read: visibleControlsInPage().map((snapshot) => `${snapshot.tagName} "${snapshot.label}"`),
+    contract: controlContractInPage().issues.map((issue) => `${issue.selector}: ${issue.reason}`),
   };
 }
 
@@ -79,22 +89,43 @@ describe("the browser audits and a control no person can reach", () => {
     if (field === null) throw new Error("No hidden field");
     // Where a browser draws it: the box holding it sits 10,000 px left of the form.
     drawnAt(field, -10000, 300);
-    expect(audited()).toEqual({ unnamed: [], read: ['button "Send enquiry"'] });
+    expect(audited()).toEqual({ unnamed: [], read: ['button "Send enquiry"'], contract: [] });
+  });
+
+  it("still reports an unnamed field drawn on the page", () => {
+    control('<input type="text">', 40, 40);
+    expect(audited()).toEqual({
+      unnamed: ["input"],
+      read: ['button "Send enquiry"', 'input ""'],
+      contract: [`input: ${NO_NAME}`],
+    });
   });
 
   it("still reports an aria-hidden, untabbable control that is drawn on the page, where a person who sees it can click it", () => {
     control('<div aria-hidden="true"><button type="button" tabindex="-1"></button></div>', 40, 40);
-    expect(audited()).toEqual({ unnamed: ["button"], read: ['button "Send enquiry"', 'button ""'] });
+    expect(audited()).toEqual({
+      unnamed: ["button"],
+      read: ['button "Send enquiry"', 'button ""'],
+      contract: [`button: ${NO_NAME}`],
+    });
   });
 
   it("still reports a control drawn off to the left that nothing hides from assistive technology", () => {
     control('<input type="text" tabindex="-1">', -10000, 300);
-    expect(audited()).toEqual({ unnamed: ["input"], read: ['button "Send enquiry"', 'input ""'] });
+    expect(audited()).toEqual({
+      unnamed: ["input"],
+      read: ['button "Send enquiry"', 'input ""'],
+      contract: [`input: ${NO_NAME}`],
+    });
   });
 
   it("still reports a hidden control drawn off the page that the keyboard can land on", () => {
     control('<div aria-hidden="true"><input type="text" tabindex="0"></div>', -10000, 300);
-    expect(audited()).toEqual({ unnamed: ["input"], read: ['button "Send enquiry"', 'input ""'] });
+    expect(audited()).toEqual({
+      unnamed: ["input"],
+      read: ['button "Send enquiry"', 'input ""'],
+      contract: [`input: ${NO_NAME}`],
+    });
   });
 
   it("measures on the page, not in the window: a control scrolled out of sight to the left or above is still on the page", () => {
@@ -103,10 +134,11 @@ describe("the browser audits and a control no person can reach", () => {
     control('<div aria-hidden="true"><input type="text" tabindex="-1"></div>', -300, 40);
     control('<div aria-hidden="true"><button type="button" tabindex="-1"></button></div>', 40, -300);
     expect(audited().unnamed).toEqual(["input", "button"]);
+    expect(audited().contract).toEqual([`input: ${NO_NAME}`, `button: ${NO_NAME}`]);
   });
 
   it("passes over a hidden, untabbable control drawn wholly above the page as it does one to the left", () => {
     control('<div aria-hidden="true"><input type="text" tabindex="-1"></div>', 40, -10000);
-    expect(audited()).toEqual({ unnamed: [], read: ['button "Send enquiry"'] });
+    expect(audited()).toEqual({ unnamed: [], read: ['button "Send enquiry"'], contract: [] });
   });
 });

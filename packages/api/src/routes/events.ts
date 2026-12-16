@@ -8,6 +8,7 @@ import {
   CreateLayoutVariantSchema,
   EventConfigurationLinkSchema,
   EventPhaseGraphSchema,
+  EventPhaseMoveSchema,
   EventPhaseSchema,
   EventScenarioSchema,
   toEventPlanAudienceRole,
@@ -17,18 +18,27 @@ import {
   PlatformRoleSchema,
   UpdateEventPhaseSchema,
   UpdateEventSchema,
+  bookingHoldsPhase,
   defaultEventPhaseInputs,
+  type BookingSpan,
+  type CreateEventPhase,
   type Event,
   type EventConfigurationLink,
   type EventPhase,
   type EventPhaseGraph,
+  type EventPhaseMoveBooking,
+  type EventPhaseMoveChange,
+  type EventPhaseMoveRefusal,
+  type EventPhasePlacement,
   type EventPlanChangeSurface,
+  type PhaseSpan,
   type EventScenario,
   type LayoutVariant,
   type PhaseLayoutSnapshot,
 } from "@omnitwin/types";
 import { z } from "zod";
 import {
+  bookings,
   configurations,
   eventConfigurationLinks,
   eventPhases,
@@ -40,6 +50,7 @@ import {
   users,
 } from "../db/schema.js";
 import type { Database } from "../db/client.js";
+import { reportFailureAfterWrite } from "../observability/report-failure.js";
 import { authenticate } from "../middleware/auth.js";
 import { canAccessInternalEvent, canAccessResource, canManageVenue, canWriteEvents, isEventWriteRole } from "../utils/query.js";
 import { recordEventPlanChange } from "../services/event-plan-lifecycle.js";
@@ -417,6 +428,82 @@ function eventPhaseSpaceMismatch(reply: FastifyReply): FastifyReply {
   });
 }
 
+/** Whether a phase reads exactly as the planner's copy held it: the same
+ *  instant (or both untimed), the same length and the same room. */
+function readsAsHeld(row: EventPhaseRow, held: EventPhasePlacement): boolean {
+  const rowMs = row.startsAt === null ? null : row.startsAt.getTime();
+  const heldMs = held.startsAt === null ? null : Date.parse(held.startsAt);
+  return rowMs === heldMs && row.durationMinutes === held.durationMinutes && row.spaceId === held.spaceId;
+}
+
+/** Whether the phase a move would make is already there: one of its kind
+ *  (template), or a key-less one of its name (trimmed, any case) in its room
+ *  or in none, the one the ribbon would have changed instead. A key-less
+ *  phase in another room is that room's own. */
+function makesSecondPhase(rows: readonly EventPhaseRow[], create: CreateEventPhase): boolean {
+  const key = create.templateKey ?? null;
+  if (key !== null) return rows.some((row) => row.templateKey === key);
+  const name = create.name.trim().toLowerCase();
+  const room = create.spaceId ?? null;
+  return rows.some((row) => row.templateKey === null && row.name.trim().toLowerCase() === name
+    && (row.spaceId === null || row.spaceId === room));
+}
+
+/** A live booking of the event: its room and span. */
+interface LiveBooking {
+  readonly id: string;
+  readonly spaceId: string;
+  readonly startsAt: Date;
+  readonly endsAt: Date;
+}
+
+/** Whether a live booking stands where the planner's copy held it: the same
+ *  room, and the same start and end instants however they were written. */
+function bookingStandsAsHeld(row: LiveBooking, held: EventPhaseMoveBooking): boolean {
+  return row.spaceId === held.spaceId
+    && row.startsAt.getTime() === Date.parse(held.startsAt)
+    && row.endsAt.getTime() === Date.parse(held.endsAt);
+}
+
+function bookingSpanOf(row: LiveBooking): BookingSpan {
+  return { spaceId: row.spaceId, startMs: row.startsAt.getTime(), endMs: row.endsAt.getTime() };
+}
+
+/** A phase's room and span as stored; null when it has no time, so that no
+ *  booking holds it. */
+function phaseSpanOf(row: EventPhaseRow): PhaseSpan | null {
+  if (row.startsAt === null) return null;
+  const startMs = row.startsAt.getTime();
+  return { spaceId: row.spaceId, startMs, endMs: startMs + row.durationMinutes * 60_000 };
+}
+
+/** Whether a phase, as stored, belongs to another live booking of the event
+ *  and not to the one the move was planned from (bookingHoldsPhase, the rule
+ *  the ribbon draws by). One booking's markers never take another's phase. */
+function heldByAnotherBooking(row: EventPhaseRow, plannedFrom: LiveBooking, live: readonly LiveBooking[]): boolean {
+  const phase = phaseSpanOf(row);
+  if (phase === null || bookingHoldsPhase(bookingSpanOf(plannedFrom), phase)) return false;
+  return live.some((other) => other.id !== plannedFrom.id && bookingHoldsPhase(bookingSpanOf(other), phase));
+}
+
+type PhaseConn = Database | EventLinkTransaction;
+
+/** Every phase of the event, in its order. */
+async function phasesOf(conn: PhaseConn, eventId: string): Promise<EventPhaseRow[]> {
+  return conn.select().from(eventPhases).where(eq(eventPhases.eventId, eventId)).orderBy(eventPhases.sortOrder);
+}
+
+/** A well-formed move that wrote nothing: 409, why, and the event's phases as
+ *  they stand, so the page can show them without another read. */
+function moveRefused(
+  reply: FastifyReply,
+  code: EventPhaseMoveRefusal["code"],
+  error: string,
+  phases: readonly EventPhaseRow[],
+): FastifyReply {
+  return reply.status(409).send({ error, code, details: { phases: phases.map(serializePhase) } });
+}
+
 export async function eventRoutes(server: FastifyInstance, opts: { db: Database }): Promise<void> {
   const { db } = opts;
 
@@ -560,6 +647,162 @@ export async function eventRoutes(server: FastifyInstance, opts: { db: Database 
       return reply.status(500).send({ error: "Failed to create event phase", code: "EVENT_PHASE_CREATE_FAILED" });
     }
     return reply.status(201).send({ data: serializePhase(phase) });
+  });
+
+  // A When ribbon marker move, saved whole or not at all. In one transaction
+  // under the event's row lock (the lock a phase edit takes, and a Diary
+  // change of a booking's time, room or standing takes before it commits),
+  // later statements read the event's live bookings and its phases. The
+  // booking the move was planned from must still be live on the event at the
+  // room, start and end the planner's copy held: a booking moved since may
+  // have taken its phases with it, or may have had none timed to take. Every
+  // phase named must be this event's and read exactly as that copy held it,
+  // and must not belong to another live booking of the event rather than the
+  // one named; the phase to make must not be there already. Else nothing is
+  // written and the answer carries the phases as they stand. Then every room
+  // written into is held to the commit, as the phase routes hold it, and
+  // every write is made. The change feed gets its rows after the commit.
+  server.post("/:id/phase-moves", { preHandler: [authenticate] }, async (request, reply) => {
+    const params = EventIdParam.safeParse(request.params);
+    if (!params.success) return validationError(reply, params.error.issues);
+    if (!requireEventWriteRole(request, reply)) return;
+    const parsed = EventPhaseMoveSchema.safeParse(request.body);
+    if (!parsed.success) return validationError(reply, parsed.error.issues);
+    const eventRow = await requireEventWriteAccess(db, request, reply, params.data.id);
+    if (eventRow === null) return;
+    const { booking, changes, create } = parsed.data;
+
+    const outcome = await db.transaction(async (tx) => {
+      const [held] = await tx.select({ id: events.id }).from(events)
+        .where(and(eq(events.id, eventRow.id), isNull(events.deletedAt))).limit(1).for("no key update");
+      if (held === undefined) return { kind: "gone" } as const;
+      const live: LiveBooking[] = await tx
+        .select({ id: bookings.id, spaceId: bookings.spaceId, startsAt: bookings.startsAt, endsAt: bookings.endsAt })
+        .from(bookings)
+        .where(and(eq(bookings.eventId, eventRow.id), eq(bookings.status, "active"), isNull(bookings.deletedAt)));
+      const current = await phasesOf(tx, eventRow.id);
+      const plannedFrom = live.find((row) => row.id === booking.id);
+      if (plannedFrom === undefined || !bookingStandsAsHeld(plannedFrom, booking)) return { kind: "booking_moved", phases: current } as const;
+      const named: { readonly change: EventPhaseMoveChange; readonly row: EventPhaseRow }[] = [];
+      for (const change of changes) {
+        const row = current.find((candidate) => candidate.id === change.phaseId);
+        if (row === undefined) return { kind: "unknown_phase" } as const;
+        named.push({ change, row });
+      }
+      if (named.some(({ change, row }) => !readsAsHeld(row, change.before))) return { kind: "changed", phases: current } as const;
+      if (named.some(({ row }) => heldByAnotherBooking(row, plannedFrom, live))) return { kind: "other_booking", phases: current } as const;
+      if (create !== undefined && makesSecondPhase(current, create)) return { kind: "exists", phases: current } as const;
+      // Every room written into is held before anything is written, so a
+      // room being deleted refuses the whole move (admin-venues-3).
+      const rooms = new Set<string>();
+      for (const { change } of named) if (change.write.spaceId !== null) rooms.add(change.write.spaceId);
+      const createRoom = create?.spaceId ?? null;
+      if (createRoom !== null) rooms.add(createRoom);
+      for (const room of [...rooms].sort()) {
+        if (!(await lockLiveRoom(tx, eventRow.venueId, room))) return { kind: "room_deleted" } as const;
+      }
+      const writtenAt = new Date();
+      for (const { change } of named) {
+        await tx.update(eventPhases).set({
+          startsAt: new Date(change.write.startsAt),
+          durationMinutes: change.write.durationMinutes,
+          spaceId: change.write.spaceId,
+          updatedAt: writtenAt,
+        }).where(eq(eventPhases.id, change.phaseId));
+      }
+      if (create !== undefined) {
+        await tx.insert(eventPhases).values({
+          eventId: eventRow.id,
+          spaceId: createRoom,
+          templateKey: create.templateKey ?? null,
+          name: create.name,
+          sortOrder: current.reduce((highest, row) => Math.max(highest, row.sortOrder), -1) + 1,
+          startsAt: dateOrNull(create.startsAt),
+          durationMinutes: create.durationMinutes,
+          guestCount: create.guestCount ?? null,
+          opsTasksCount: create.opsTasksCount,
+          reviewGatesCount: create.reviewGatesCount,
+          densityStatus: "not_checked",
+          densityLabel: "Density not checked",
+          staffConflictsStatus: "not_checked",
+          staffConflictsLabel: "Staff conflicts not checked",
+          notes: create.notes ?? null,
+        });
+      }
+      const saved = await phasesOf(tx, eventRow.id);
+      return { kind: "saved", named, saved } as const;
+    }).catch(async (error: unknown) => {
+      // The old phase POST made one of the kind this move makes after the move
+      // read the phases: the event's one of each kind refuses the second, and
+      // nothing of the move is written.
+      if (!violatesPhaseTemplateUnique(error)) throw error;
+      return { kind: "exists", phases: await phasesOf(db, eventRow.id) } as const;
+    });
+
+    if (outcome.kind === "gone") return reply.status(404).send({ error: "Event not found", code: "NOT_FOUND" });
+    if (outcome.kind === "unknown_phase") return reply.status(404).send({ error: "Event phase not found", code: "NOT_FOUND" });
+    if (outcome.kind === "room_deleted") return eventPhaseSpaceMismatch(reply);
+    if (outcome.kind === "booking_moved") {
+      return moveRefused(reply, "EVENT_BOOKING_MOVED",
+        "The booking moved or left the Diary after the phases were planned on it. Nothing was saved.", outcome.phases);
+    }
+    if (outcome.kind === "changed") {
+      return moveRefused(reply, "EVENT_PHASES_CHANGED", "The event's phases changed after they were read. Nothing was saved.", outcome.phases);
+    }
+    if (outcome.kind === "other_booking") {
+      return moveRefused(reply, "EVENT_PHASE_OTHER_BOOKING",
+        "A phase this move changes belongs to another booking of the event. Nothing was saved.", outcome.phases);
+    }
+    if (outcome.kind === "exists") {
+      return moveRefused(reply, "EVENT_PHASE_EXISTS", "This event already has that phase. Nothing was saved.", outcome.phases);
+    }
+
+    // One row per phase whose time or room changed, as PATCH /event-phases/:id
+    // writes for that change. A phase given a room when it had none (the
+    // booking's, from its marker) has its times set, not its layout changed:
+    // only a change of a room it had names the layout.
+    const actorRole = toEventPlanAudienceRole(request.user.role);
+    for (const { change, row } of outcome.named) {
+      const updated = outcome.saved.find((candidate) => candidate.id === row.id);
+      if (updated === undefined) continue;
+      const firstRoom = row.spaceId === null && change.write.spaceId !== null;
+      const roomChanged = row.spaceId !== null && row.spaceId !== change.write.spaceId;
+      const timeChanged = firstRoom || row.startsAt?.getTime() !== Date.parse(change.write.startsAt)
+        || row.durationMinutes !== change.write.durationMinutes;
+      const affectedSurfaces = changedSurfacesForPhasePatch({
+        ...(roomChanged ? { spaceId: change.write.spaceId } : {}),
+        ...(timeChanged ? { startsAt: change.write.startsAt, durationMinutes: change.write.durationMinutes } : {}),
+      });
+      if (affectedSurfaces.length === 0) continue;
+      try {
+        await recordEventPlanChange(db, {
+          eventId: eventRow.id,
+          venueId: eventRow.venueId,
+          actorUserId: request.user.id,
+          actorRole,
+          actorLabel: request.user.email,
+          sourceKind: "event",
+          sourceId: updated.id,
+          title: "Event phase updated",
+          summary: `${updated.name} phase changed: ${affectedSurfaces.join(", ").replace(/_/g, " ")}.`,
+          beforeSummary: `${row.name}, ${String(row.durationMinutes)} min`,
+          afterSummary: `${updated.name}, ${String(updated.durationMinutes)} min`,
+          affectedSurfaces,
+          audienceRoles: ["staff", "hallkeeper"],
+          riskLevel: requiresHallkeeperAcknowledgement(affectedSurfaces) ? "attention" : "info",
+          requiresHallkeeperAcknowledgement: requiresHallkeeperAcknowledgement(affectedSurfaces),
+          actionPath: `/ops/events/${eventRow.id}`,
+        });
+      } catch (error) {
+        reportFailureAfterWrite(request.log, error, {
+          event: "event_phase_move.change_feed_failed",
+          message: "A saved phase move's change-feed row was not written",
+          fields: { eventId: eventRow.id, phaseId: updated.id },
+          tags: { "event.id": eventRow.id, "phase_move.stage": "change_feed" },
+        });
+      }
+    }
+    return { data: { phases: outcome.saved.map(serializePhase) } };
   });
 
   server.post("/:id/scenarios", { preHandler: [authenticate] }, async (request, reply) => {
