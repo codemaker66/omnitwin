@@ -47,4 +47,38 @@ describe("the 2D status bar's Ask link", () => {
     expect(ask.getAttribute("aria-describedby")).toBe(hint.id);
     expect(ask.hasAttribute("title")).toBe(false);
   });
+
+  it("sets the sentence at 4.5:1 or more against the bar's paper, as small text needs", () => {
+    const { container } = render(<BlueprintPage source="editor-store" />);
+    const bar = container.querySelector(".bp-status-bar");
+    if (!(bar instanceof HTMLElement)) throw new Error("expected the 2D view's status bar");
+    const hint = within(bar).getByText(NOT_RECORDED_ASK_HINT);
+    const ink = declaredColour(hint.getAttribute("style"), "color");
+    const paper = declaredColour(bar.getAttribute("style"), "background");
+    expect(contrast(ink, paper), `${ink.join(",")} on ${paper.join(",")}`).toBeGreaterThanOrEqual(4.5);
+  });
 });
+
+/** The first colour declared for `property` in an inline style, as written there (#rrggbb or rgb()). */
+function declaredColour(style: string | null, property: string): readonly [number, number, number] {
+  const match = new RegExp(`(?:^|;)\\s*${property}(?:-color)?\\s*:\\s*([^;]+)`, "u").exec(style ?? "");
+  const value = (match?.[1] ?? "").trim();
+  const hex = /#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})/iu.exec(value);
+  if (hex !== null) return [Number.parseInt(hex[1] ?? "", 16), Number.parseInt(hex[2] ?? "", 16), Number.parseInt(hex[3] ?? "", 16)];
+  const rgb = /rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/u.exec(value);
+  if (rgb !== null) return [Number(rgb[1]), Number(rgb[2]), Number(rgb[3])];
+  throw new Error(`No ${property} colour in the style "${style ?? ""}"`);
+}
+
+function luminance([r, g, b]: readonly [number, number, number]): number {
+  const channel = (value: number): number => {
+    const c = value / 255;
+    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  };
+  return 0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b);
+}
+
+function contrast(a: readonly [number, number, number], b: readonly [number, number, number]): number {
+  const [x, y] = [luminance(a), luminance(b)];
+  return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
+}

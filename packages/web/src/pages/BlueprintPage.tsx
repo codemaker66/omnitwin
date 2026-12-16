@@ -2308,8 +2308,9 @@ function StatusBar({ metrics, enquireHref, onExportPng }: { metrics: ReturnType<
       {escapeAsk.href !== null ? (
         <>
           <a style={ghostCtaStyle} href={escapeAsk.href} aria-describedby={askHintId}>{escapeAsk.label}</a>
-          {/* Said in words beside the link, as NotRecorded says it, never only in a tooltip a finger cannot raise. */}
-          <span id={askHintId} style={{ color: INK_FAINT, fontSize: 12 }}>{NOT_RECORDED_ASK_HINT}</span>
+          {/* Said in words beside the link, as NotRecorded says it, never only in a tooltip a finger cannot raise.
+              In the page's ink: its faint ink is 3.1:1 on the paper, under the 4.5:1 small text needs. */}
+          <span id={askHintId} style={{ color: INK, fontSize: 12 }}>{NOT_RECORDED_ASK_HINT}</span>
         </>
       ) : (
         <span style={{ color: INK_FAINT, fontSize: 12 }}>{escapeAsk.fallback}</span>
