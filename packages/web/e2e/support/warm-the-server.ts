@@ -35,7 +35,9 @@ interface WithBaseUrl {
  * Playwright does not ask the route about everything: not about a redirect's later hops, a socket opened inside a
  * worker, or a request the browser makes with no frame or no network id of its own. None of those can leave for another
  * address either, because the browser reaches every address but the server's own through a proxy where nothing listens.
- * What they can still reach is the server itself, so they would matter if the API were ever served through it.
+ * The server is let through only under the host and port of its base URL. Under another name for this machine it would
+ * go to that proxy too, so the setup would fail and not reach further. What such a request can still reach is the server
+ * itself, so it would matter if the API were ever served through it.
  *
  * The development server sends no read on to another address. Should it, the setup fails and names where. It reads that
  * from the browser's own account of the page's requests, because Playwright's can be wrong here: when the browser holds
