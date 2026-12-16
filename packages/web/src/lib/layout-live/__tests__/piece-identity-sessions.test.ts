@@ -37,12 +37,20 @@ import {
 //
 // Not here: a note, and a guest whose notes are hidden from their own browser.
 // Those are named cases, in editor-store-guest-notes.test.ts and the suites
-// beside it. And nobody presses "Show their version" while their own link is
-// down: it cannot be read then, and the planner keeps the work they gave up
-// and saves it later, a fault of its own that these sessions are not about.
+// beside it. "Show their version" pressed while the person's own link is down
+// cannot read that version: the question stays, with their work, until they
+// answer it again, and the rule holds for the answer that is taken.
 // ---------------------------------------------------------------------------
 
 const SESSIONS = Number(process.env["LAB_SESSIONS"] ?? "40");
+/**
+ * Sessions that once ended wrong, run every time: two people each brought the same removed table back, one with Undo
+ * and one with "Keep mine", and two stood (417); a save named by id and by identity a table taken away and brought back
+ * while a colleague changed it (557).
+ */
+const ONCE_WRONG: readonly { readonly seed: number; readonly ground: Ground }[] = [
+  { seed: 417, ground: "one grid" }, { seed: 557, ground: "one grid" },
+];
 const ACTIVE_MS = 25_000;
 const VARIANT = process.env["LAB_VARIANT"] ?? "unnamed";
 const OLD_API = process.env["LAB_OLD_API"] === "1";
@@ -329,7 +337,7 @@ async function session(seed: number, ground: Ground): Promise<{ readonly outcome
       if (reopening.has(person)) return;
       if (desk.state.saveConflict !== null) {
         const keep = random() < 0.7;
-        answer(person, keep || down.has(desk.person.userId));
+        answer(person, keep);
         return;
       }
       const roll = random();
@@ -495,16 +503,19 @@ describe(`two people on one layout while answers are lost, on ${VARIANT}`, () =>
     const outcomes: Outcome[] = [];
     const stories: string[] = [];
     const besides: string[] = [];
-    for (let seed = 1; seed <= SESSIONS; seed += 1) {
-      for (const ground of ["own ground", "one grid"] as const) {
-        localStorage.clear();
-        const { outcome, story } = await session(seed, ground);
-        outcomes.push(outcome);
-        const told = `${JSON.stringify(outcome)}\n${story.join("\n")}`;
-        if (outcome.own.length + outcome.nobodys.length + outcome.strays + outcome.namedTwice > 0) {
-          if (stories.length < 40) stories.push(told);
-        } else if (outcome.neverSaved.length + outcome.changedWhileAsked.length > 0 && besides.length < 10) besides.push(told);
-      }
+    const runs = [
+      ...Array.from({ length: SESSIONS }, (_, index) => index + 1)
+        .flatMap((seed) => (["own ground", "one grid"] as const).map((ground) => ({ seed, ground }))),
+      ...ONCE_WRONG.filter(({ seed }) => seed > SESSIONS),
+    ];
+    for (const { seed, ground } of runs) {
+      localStorage.clear();
+      const { outcome, story } = await session(seed, ground);
+      outcomes.push(outcome);
+      const told = `${JSON.stringify(outcome)}\n${story.join("\n")}`;
+      if (outcome.own.length + outcome.nobodys.length + outcome.strays + outcome.namedTwice > 0) {
+        if (stories.length < 40) stories.push(told);
+      } else if (outcome.neverSaved.length + outcome.changedWhileAsked.length > 0 && besides.length < 10) besides.push(told);
     }
     const count = (found: (outcome: Outcome) => boolean): { count: number; firstSeeds: string[] } => {
       const hits = outcomes.filter(found);

@@ -4,6 +4,7 @@ import type { PlacedObject } from "../../api/configurations.js";
 import { ApiError } from "../../api/client.js";
 import { signedInPlannerDraftKey } from "../../lib/anonymous-planner-draft.js";
 import { undoLabel } from "../../lib/editor-history.js";
+import { approveLeavingWithoutWork, usePlannerHeldLeaving } from "../../lib/planner-held-leaving.js";
 import { useAuthStore, type AuthUser } from "../auth-store.js";
 import * as actionLogApi from "../../api/action-log.js";
 import { useActionLogStore } from "../action-log-store.js";
@@ -389,6 +390,96 @@ describe("opening another layout sends the outgoing layout's work first (D-X3)",
   });
 });
 
+// Opening another layout by its address (a link, Back or Forward) while this
+// one's work can be neither saved nor kept here: the load used to go on, the
+// work was gone, and only the next layout said so.
+describe("a load of another layout over work this device cannot keep", () => {
+  function banquetMoved(): EditorObject[] {
+    // Over the draft size cap (1,000 pieces) this device keeps no copy.
+    const banquet = Array.from({ length: 1001 }, (_, index) => editor(`00000000-0000-4000-8000-${String(index).padStart(12, "0")}`, index));
+    open(banquet, false);
+    store().updateObject(banquet[0]?.id ?? "", { positionX: 0.5 });
+    expect(store().keptOnDevice).toBe(false);
+    return banquet;
+  }
+
+  it("holds, as the slate's switch does: the layout and the move stay, and the hold names where the person was going", async () => {
+    const banquet = banquetMoved();
+    vi.mocked(configApi.authBatchSave).mockRejectedValue(new ApiError(500, "Server error", "INTERNAL"));
+    vi.mocked(configApi.getConfig).mockResolvedValue(saloon());
+
+    await store().loadConfiguration(SALOON_LAYOUT, true);
+    expect(store()).toMatchObject({ configId: GRAND_HALL_LAYOUT, isDirty: true, isLoading: false, leftBehind: null });
+    expect(store().objects.find((object) => object.id === banquet[0]?.id)?.positionX).toBe(0.5);
+    expect(usePlannerHeldLeaving.getState().held).toEqual({
+      leaving: GRAND_HALL_LAYOUT, opening: SALOON_LAYOUT, destination: "Drinks reception", going: null,
+    });
+
+    // The person chooses to open it without them: it opens, and says the work is lost.
+    approveLeavingWithoutWork(GRAND_HALL_LAYOUT);
+    await store().loadConfiguration(SALOON_LAYOUT, true);
+    expect(store().configId).toBe(SALOON_LAYOUT);
+    expect(store().leftBehind).toMatchObject({ configId: GRAND_HALL_LAYOUT, kept: false });
+    expect(usePlannerHeldLeaving.getState().held).toBeNull();
+  });
+
+  it("goes on once the work is saved, with nothing held", async () => {
+    banquetMoved();
+    vi.mocked(configApi.authBatchSave).mockRejectedValueOnce(new ApiError(500, "Server error", "INTERNAL"));
+    vi.mocked(configApi.getConfig).mockResolvedValue(saloon());
+    await store().loadConfiguration(SALOON_LAYOUT, true);
+    expect(store().configId).toBe(GRAND_HALL_LAYOUT);
+
+    // Try again: the save lands, and the layout asked for opens.
+    const sent = store().objects;
+    vi.mocked(configApi.authBatchSave).mockResolvedValueOnce({ objects: sent.map((object) => wire(object.id, object.positionX)), revision: 3 });
+    expect(await store().saveToServer(true)).toBe(true);
+    await store().loadConfiguration(SALOON_LAYOUT, true);
+    expect(store().configId).toBe(SALOON_LAYOUT);
+    expect(store().leftBehind).toBeNull();
+    expect(usePlannerHeldLeaving.getState().held).toBeNull();
+  });
+
+  // The choice stands for 10 s, and the load looked for it only once the
+  // layout asked for had been read: a slower read, over the same failing
+  // link, held the layout again after the person had chosen to go.
+  it("opens the layout the person chose to go to without the work, however long it takes to read", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    banquetMoved();
+    vi.mocked(configApi.authBatchSave).mockRejectedValue(new ApiError(500, "Server error", "INTERNAL"));
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const read = deferred<configApi.Configuration>();
+    vi.mocked(configApi.getConfig).mockReturnValueOnce(read.promise);
+
+    approveLeavingWithoutWork(GRAND_HALL_LAYOUT);
+    const opening = store().loadConfiguration(SALOON_LAYOUT, true);
+    vi.setSystemTime(Date.now() + 11_000);
+    read.resolve(saloon());
+    await opening;
+    expect(store().configId).toBe(SALOON_LAYOUT);
+    expect(store().leftBehind).toMatchObject({ configId: GRAND_HALL_LAYOUT, kept: false });
+    expect(usePlannerHeldLeaving.getState().held).toBeNull();
+  });
+
+  // The slate's room switch closes the layout with no load: a choice made
+  // for it stood for 10 s, and the next load leaving that layout went over
+  // its work without asking.
+  it("asks again once the layout the choice was made for has closed", async () => {
+    banquetMoved();
+    approveLeavingWithoutWork(GRAND_HALL_LAYOUT);
+    closeLayout();
+    // The layout is open again, its work again neither saved nor kept here.
+    banquetMoved();
+    vi.mocked(configApi.authBatchSave).mockRejectedValue(new ApiError(500, "Server error", "INTERNAL"));
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    vi.mocked(configApi.getConfig).mockResolvedValue(saloon());
+
+    await store().loadConfiguration(SALOON_LAYOUT, true);
+    expect(store().configId).toBe(GRAND_HALL_LAYOUT);
+    expect(usePlannerHeldLeaving.getState().held).toMatchObject({ leaving: GRAND_HALL_LAYOUT, opening: SALOON_LAYOUT });
+  });
+});
+
 describe("saveBeforeLayoutChange", () => {
   it("has nothing to do for a saved layout", async () => {
     open(BASE, false);
@@ -559,5 +650,37 @@ describe("a save can be sent so it outlives the page", () => {
     vi.mocked(configApi.authBatchSave).mockResolvedValueOnce(savedGrandHall(3, [wire(T1, 10), wire(T2, 2), wire(T3, 3)]));
     await store().saveToServer(true, { keepalive: true });
     expect(vi.mocked(configApi.authBatchSave).mock.calls[0]?.[3]).toEqual({ keepalive: true });
+  });
+});
+
+// A save refused because a new piece's identity is another layout's row gives
+// up that identity, and goes again. It gave up any identity of this page's the
+// answer named: one of a table taken away, whose row a save stored here with
+// its answer lost, was given up too, and Undo then sent the table under a new
+// identity, to stand twice.
+describe("a save refused for an identity another layout holds", () => {
+  it("gives up nothing when the answer names the identity of a table taken away, which that save did not send", async () => {
+    open(BASE, false);
+    store().addObject(ASSET, 6, 0, 1);
+    const table = store().objects.find((object) => object.id.startsWith("local-"))?.id ?? "";
+    // Its save goes, and its answer is lost: it may be stored.
+    vi.mocked(configApi.authBatchSave).mockRejectedValueOnce(new ApiError(0, "Network error", "NETWORK_ERROR"));
+    expect(await store().saveToServer(true)).toBe(false);
+    const identity = vi.mocked(configApi.authBatchSave).mock.calls[0]?.[1].find((piece) => piece.id === undefined)?.newId ?? "";
+    expect(identity).not.toBe("");
+
+    // The table is taken away, and the next save's answer names its identity.
+    store().removeObject(table);
+    vi.mocked(configApi.authBatchSave).mockRejectedValueOnce(new ApiError(409, "Nothing was saved: a piece could not be added. Try again.",
+      "PIECE_IDENTITY_TAKEN", { identities: [identity] }));
+    expect(await store().saveToServer(true)).toBe(false);
+    // Nothing given up, so nothing went again.
+    expect(configApi.authBatchSave).toHaveBeenCalledTimes(2);
+
+    // Undo puts the table back, and the next save sends it under the identity it was first sent with.
+    store().undo();
+    vi.mocked(configApi.authBatchSave).mockRejectedValueOnce(new ApiError(500, "Server error", "INTERNAL"));
+    await store().saveToServer(true);
+    expect(vi.mocked(configApi.authBatchSave).mock.calls[2]?.[1].find((piece) => piece.id === undefined)?.newId).toBe(identity);
   });
 });

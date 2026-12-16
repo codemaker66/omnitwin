@@ -1802,6 +1802,45 @@ describe("Keep mine refused for notes the maker rewrote, among many notes of the
     expect(store()).toMatchObject({ saveError: null, saveErrorCode: null, isDirty: false });
   });
 
+  // The first save of the halving places the piece placed after the conflict.
+  // Refused because that piece's identity is another layout's row, nothing is
+  // stored: the save starts again from the beginning, the piece under a new
+  // identity, and every save of the halving after the one that places it
+  // names it by its id alone.
+  it("starts again when the halving's first save is refused for an identity another layout holds, and places the piece once", async () => {
+    const server: PlanOnServer = { revision: 4, notes: new Map() };
+    const PLACED_NOTE = "TEST ONLY placed after the conflict";
+    const tables = await theyRewrite(server, 9, [6], () => {
+      store().addObject(CHAIR, 11, 0, 0);
+      store().setObjectNotes(store().objects.at(-1)?.id ?? "", PLACED_NOTE);
+    });
+    const api = vi.mocked(configApi.publicBatchSave).getMockImplementation();
+    if (api === undefined) throw new Error("no API model");
+    const sentBefore = savesSent();
+    let taken: string | undefined;
+    // The refused save goes as the API answers it; the save after it, which leaves every recorded note, is turned away.
+    vi.mocked(configApi.publicBatchSave).mockImplementation((...sent) => {
+      if (savesSent() !== sentBefore + 2) return api(...sent);
+      taken = sent[1].find((piece) => piece.newId !== undefined)?.newId;
+      return Promise.reject(new ApiError(409, "Nothing was saved: a piece could not be added. Try again.", "PIECE_IDENTITY_TAKEN",
+        { identities: taken === undefined ? [] : [taken] }));
+    });
+
+    expect(await store().keepMine(false)).toBe(true);
+    expect(taken).toBeDefined();
+    // Sent again from the beginning, under a new identity.
+    const again = sentBefore + 2;
+    expect(saveSent(again).batch.find((piece) => piece.newId !== undefined)?.newId).not.toBe(taken);
+    const holders = [...server.notes].filter(([, note]) => note === PLACED_NOTE).map(([id]) => id);
+    expect(holders).toHaveLength(1);
+    for (let n = again + 2; n < savesSent(); n += 1) {
+      expect(saveSent(n).batch.filter((piece) => piece.newId !== undefined)).toEqual([]);
+    }
+    expect(server.notes.get(tableId(6))).toBe(THEIR_NOTE);
+    ownNotesKept(tables, server, [6]);
+    expect(store()).toMatchObject({ saveError: null, saveErrorCode: null, isDirty: false });
+  });
+
   // Delta review of #388 at 33a8e0ad, S6. Send flushes the work first; when
   // that flush's own save proved a clear refused, the save landed everything
   // else, yet Send stopped on the first press and went on only on a second.

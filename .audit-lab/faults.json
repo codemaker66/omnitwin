@@ -1,0 +1,287 @@
+{
+  "todays-rules-put-back": {
+    "what": "today's three rules put back together: one key for every page, the question let go before the other version is read, and a load that goes on over work it cannot keep",
+    "edits": [
+      {
+        "file": "packages/web/src/lib/anonymous-planner-draft.ts",
+        "from": "  if (holder?.page === writerPageId) return layoutKey;",
+        "to": "  if (holder !== undefined) return layoutKey;"
+      },
+      {
+        "file": "packages/web/src/stores/editor-store.ts",
+        "from": "    let theirs: configApi.Configuration | null;\n    try {\n      theirs = await readLayoutToOpen(configId, isAuthenticated, null);",
+        "to": "    discardPageCopies(configId, draftOwner(), plannerPageId(), copiesCarried());\n    set({ saveError: null, saveErrorCode: null, saveConflict: null });\n    let theirs: configApi.Configuration | null;\n    try {\n      theirs = await readLayoutToOpen(configId, isAuthenticated, null);"
+      },
+      {
+        "file": "packages/web/src/stores/editor-store.ts",
+        "from": "      if (lostOnLeaving !== null && leaving !== null && !goesWithoutWork) {",
+        "to": "      if (lostOnLeaving !== null && leaving === \"\" && !goesWithoutWork) {"
+      }
+    ]
+  },
+  "every-page-writes-the-layout-key": {
+    "what": "today's rule put back: every page writes its copy under the layout's one key, over another page's work",
+    "edits": [
+      {
+        "file": "packages/web/src/lib/anonymous-planner-draft.ts",
+        "from": "  if (holder?.page === writerPageId) return layoutKey;",
+        "to": "  if (holder !== undefined) return layoutKey;"
+      }
+    ]
+  },
+  "only-the-oldest-copy-comes-back": {
+    "what": "an opening brings back the oldest of several pages' copies alone, and lets the others go with it",
+    "edits": [
+      {
+        "file": "packages/web/src/stores/editor-store.ts",
+        "from": "  if (copies.length < 2) return { ...one(copies[0]?.draft ?? null), used: copies, spent: [], steps: null };",
+        "to": "  if (copies.length < 99) return { ...one(copies[0]?.draft ?? null), used: copies, spent: [], steps: null };"
+      }
+    ]
+  },
+  "carried-copies-go-before-this-page-keeps-its-own": {
+    "what": "the copies a page brought back are removed before its own copy is written, so a refused write loses them",
+    "edits": [
+      {
+        "file": "packages/web/src/lib/anonymous-planner-draft.ts",
+        "from": "  const target = writer === undefined ? key : keyToKeep(storage, key, writer, carried);",
+        "to": "  const target = writer === undefined ? key : keyToKeep(storage, key, writer, carried);\n  removeCarried(carried.filter((copy) => copy.key !== target), null);"
+      }
+    ]
+  },
+  "their-version-let-go-before-it-is-read": {
+    "what": "today's rule put back: the question and the device's copy go before the other version is read",
+    "edits": [
+      {
+        "file": "packages/web/src/stores/editor-store.ts",
+        "from": "    let theirs: configApi.Configuration | null;\n    try {\n      theirs = await readLayoutToOpen(configId, isAuthenticated, null);",
+        "to": "    discardPageCopies(configId, draftOwner(), plannerPageId(), copiesCarried());\n    set({ saveError: null, saveErrorCode: null, saveConflict: null });\n    let theirs: configApi.Configuration | null;\n    try {\n      theirs = await readLayoutToOpen(configId, isAuthenticated, null);"
+      }
+    ]
+  },
+  "a-failed-answer-is-not-said": {
+    "what": "the slate says nothing of a failure an answer to the question met, as before",
+    "edits": [
+      {
+        "file": "packages/web/src/lib/editor-save-status.ts",
+        "from": "    const answerFailed = refusal === null && input.answerFailed === true ? input.saveError : null;",
+        "to": "    const answerFailed = refusal === null && input.answerFailed === false ? input.saveError : null;"
+      }
+    ]
+  },
+  "a-load-goes-on-over-work-it-cannot-keep": {
+    "what": "today's rule put back: a load of another layout goes on over work this device can neither save nor keep",
+    "edits": [
+      {
+        "file": "packages/web/src/stores/editor-store.ts",
+        "from": "      if (lostOnLeaving !== null && leaving !== null && !goesWithoutWork) {",
+        "to": "      if (lostOnLeaving !== null && leaving === \"\" && !goesWithoutWork) {"
+      }
+    ]
+  },
+  "the-held-address-is-not-put-back": {
+    "what": "the page leaves the other layout's address standing while its load is held",
+    "edits": [
+      {
+        "file": "packages/web/src/pages/EditorPage.tsx",
+        "from": "    if (heldHere === null) return;",
+        "to": "    if (heldHere !== \"\") return;"
+      }
+    ]
+  },
+  "the-choice-forgets-where-the-person-was-going": {
+    "what": "the held choice opens the layout asked for in place, and leaves the address where it was",
+    "edits": [
+      {
+        "file": "packages/web/src/hooks/use-held-leaving.ts",
+        "from": "    if (leaving.going !== null) {",
+        "to": "    if (leaving.going !== null && leaving.going.hash === \"never\") {"
+      }
+    ]
+  },
+  "the-slates-own-switch-does-not-approve": {
+    "what": "going without the work from the slate's switch to another of the event's layouts leaves the load that follows to be held again",
+    "edits": [
+      {
+        "file": "packages/web/src/components/planner-chrome/Slate.tsx",
+        "from": "      if (going.opensByLoad && facts.configId !== null) approveLeavingWithoutWork(facts.configId);",
+        "to": "      if (going.opensByLoad && facts.configId === \"\") approveLeavingWithoutWork(facts.configId);"
+      }
+    ]
+  },
+  "a-change-while-their-version-reads-is-let-go": {
+    "what": "today's rule put back: the version the person chose opens over a change they made while it was being read",
+    "edits": [
+      {
+        "file": "packages/web/src/stores/editor-store.ts",
+        "from": "      if (chosen !== null && (get().objects !== chosen.pressed || gestureOwnsCurrentDocument() || olderThanAsked(config.revision, get()))) return;",
+        "to": "      if (chosen !== null && olderThanAsked(config.revision, get())) return;"
+      }
+    ]
+  },
+  "an-older-version-opens-with-no-question-left": {
+    "what": "today's rule put back: with no question left when the other version arrives, one older than the page's own opens",
+    "edits": [
+      {
+        "file": "packages/web/src/stores/editor-store.ts",
+        "from": "  const floor = state.saveConflict?.currentRevision ?? state.configRevision;",
+        "to": "  const floor = state.saveConflict?.currentRevision ?? null;"
+      }
+    ]
+  },
+  "copies-together-forgotten-for-what-they-come-to": {
+    "what": "today's rule put back: several pages' copies that together change nothing from the oldest one's start are all forgotten",
+    "edits": [
+      {
+        "file": "packages/web/src/stores/editor-store.ts",
+        "from": "        && (kept.used.length > 1 || changedBetween(draftBase, localDraft.objects).size > 0)",
+        "to": "        && changedBetween(draftBase, localDraft.objects).size > 0"
+      }
+    ]
+  },
+  "the-receipt-counts-what-the-copies-come-to": {
+    "what": "the restore receipt counts only what several pages' copies come to together, not what each changed",
+    "edits": [
+      {
+        "file": "packages/web/src/stores/editor-store.ts",
+        "from": "          changes: restoredChangeCount(restoreBase, restoredDraft.objects, kept.steps, readObjects),",
+        "to": "          changes: changedBetween(restoreBase, restoredDraft.objects).size,"
+      }
+    ]
+  },
+  "copies-put-together-before-their-notes-are-read": {
+    "what": "today's rule put back: copies are put together first, and only then given the notes a copy never read",
+    "edits": [
+      {
+        "file": "packages/web/src/stores/editor-store.ts",
+        "from": "  const shown = keptWorkTogether(live.map((copy) => shownHere(copy.draft)), revision, read);",
+        "to": "  const shown = together === null ? null : { ...together, draft: shownHere(together.draft) };"
+      }
+    ]
+  },
+  "the-choice-is-looked-for-after-the-read": {
+    "what": "today's rule put back: a load looks for the choice to go without the work only once the layout asked for is read",
+    "edits": [
+      {
+        "file": "packages/web/src/stores/editor-store.ts",
+        "from": "    const goesWithoutWork = leaving !== null && leaving !== configId && takeLeavingApproval(leaving);",
+        "to": "    const goesWithoutWork = false;"
+      },
+      {
+        "file": "packages/web/src/stores/editor-store.ts",
+        "from": "      if (lostOnLeaving !== null && leaving !== null && !goesWithoutWork) {",
+        "to": "      if (lostOnLeaving !== null && leaving !== null && !goesWithoutWork && !takeLeavingApproval(leaving)) {"
+      }
+    ]
+  },
+  "a-choice-outlives-the-layout-it-was-for": {
+    "what": "today's rule put back: the editor's reset leaves a choice to go without the work standing for a later load",
+    "edits": [
+      {
+        "file": "packages/web/src/stores/editor-store.ts",
+        "from": "    forgetLeavingApproval();\n",
+        "to": ""
+      }
+    ]
+  },
+  "the-slates-room-switch-leaves-its-choice-standing": {
+    "what": "today's rule put back: going without the work by the slate's room switch leaves the choice standing",
+    "edits": [
+      {
+        "file": "packages/web/src/components/planner-chrome/Slate.tsx",
+        "from": "    }, false);\n",
+        "to": "    }, true);\n"
+      }
+    ]
+  },
+  "the-question-loses-its-heading": {
+    "what": "the failure an answer met is said in the place of the question's own heading, as before",
+    "edits": [
+      {
+        "file": "packages/web/src/lib/editor-save-status.ts",
+        "from": "answerFailed !== null ? { ...choice, body: `${answerFailed} ${choice.body}` } : choice,",
+        "to": "answerFailed !== null ? { ...choice, heading: answerFailed } : choice,"
+      }
+    ]
+  },
+  "a-server-message-taken-for-the-answer": {
+    "what": "any failure beside the question, a server's own message included, is said as what the answer met, as before",
+    "edits": [
+      {
+        "file": "packages/web/src/components/planner-chrome/Slate.tsx",
+        "from": "    answerFailed: conflict !== null && facts.saveError === KEEP_MINE_UNREAD_ERROR,",
+        "to": "    answerFailed: conflict !== null && facts.saveError !== null && facts.saveErrorCode !== \"REVISION_CONFLICT\","
+      }
+    ]
+  },
+  "reload-shows-no-working-state": {
+    "what": "today's rule put back: Reload in today's chrome shows nothing while the newer version is read",
+    "edits": [
+      {
+        "file": "packages/web/src/pages/EditorPage.tsx",
+        "from": "    setReloading(true);",
+        "to": "    setReloading(false);"
+      }
+    ]
+  },
+  "a-flush-takes-a-save-sent-again-for-its-own-failure": {
+    "what": "today's rule put back: a flush whose own save met a save sent again in flight answers false at once",
+    "edits": [
+      {
+        "file": "packages/web/src/components/editor/EditorBridge.tsx",
+        "from": "    if (!after.isSaving || look >= FLUSH_LOOKS) return false;",
+        "to": "    return false;"
+      }
+    ]
+  },
+  "a-flush-looks-again-without-end": {
+    "what": "a flush looks again for as long as a save is in flight after its own, with no bound",
+    "edits": [
+      {
+        "file": "packages/web/src/components/editor/EditorBridge.tsx",
+        "from": "    if (!after.isSaving || look >= FLUSH_LOOKS) return false;",
+        "to": "    if (!after.isSaving) return false;"
+      }
+    ]
+  },
+  "an-answer-gives-up-identities-the-save-did-not-send": {
+    "what": "today's rule put back: a refusal for a taken identity gives up any identity of this page's it names",
+    "edits": [
+      {
+        "file": "packages/web/src/stores/editor-store.ts",
+        "from": "  const going = [...ids].filter(([, identity]) => taken.includes(identity) && sentNew.has(identity));",
+        "to": "  const going = [...ids].filter(([, identity]) => taken.includes(identity));"
+      }
+    ]
+  },
+  "keep-mine-brings-a-piece-back-under-a-fresh-identity": {
+    "what": "a piece their version deleted goes under an identity of its own when the person keeps theirs, so a colleague who brings it back too stores a second one",
+    "edits": [
+      {
+        "file": "packages/web/src/stores/editor-store.ts",
+        "from": "      comeBackAsNew(rekeyed);",
+        "to": "      // left out"
+      }
+    ]
+  },
+  "a-piece-back-under-its-old-id-is-known-by-the-one-between": {
+    "what": "a piece that goes by an id it had before is still looked for under the local id it had in between",
+    "edits": [
+      {
+        "file": "packages/web/src/stores/editor-store.ts",
+        "from": "    renamedPieces.ids.delete(to);",
+        "to": "    // left out"
+      }
+    ]
+  },
+  "a-yielded-row-stands-beside-its-own-copy": {
+    "what": "a table taken away and brought back stands twice once a colleague changes it live: the copy and the row",
+    "edits": [
+      {
+        "file": "packages/web/src/stores/editor-store.ts",
+        "from": "      return row !== undefined && yielding.has(row) ? [[object.id, row]] : [];",
+        "to": "      return row === undefined ? [] : [];"
+      }
+    ]
+  }
+}

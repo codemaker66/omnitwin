@@ -252,4 +252,60 @@ describe("flushAutoSave reports only what is true", () => {
 
     await expect(flushAutoSave()).resolves.toBe(false);
   });
+
+  // A save refused and sent again at once (a new piece's identity another
+  // layout holds; in the live room, a save rebased onto a newer version): no
+  // save is in flight for one moment, and by the time the flush looks the one
+  // sent again is. Its own save then answered false for that alone, and Share,
+  // Send or Submit for review said the latest changes did not save.
+  describe("while a save is refused and sent again at once", () => {
+    /** The store's own refusal of a save while another is in flight; otherwise this outcome. */
+    function savesUnlessOneIsOut(outcome: boolean) {
+      return vi.fn(() => Promise.resolve(useEditorStore.getState().isSaving ? false : outcome));
+    }
+
+    it("waits for the save sent again, and is true once it lands", async () => {
+      const saveToServer = savesUnlessOneIsOut(true);
+      setStore({ isDirty: true, isSaving: true, saveToServer });
+      const flushing = flushAutoSave();
+      // Refused, and sent again in the same tick.
+      setStore({ isSaving: false });
+      setStore({ isSaving: true });
+      await vi.advanceTimersByTimeAsync(50);
+      // The save sent again lands, with everything.
+      setStore({ isSaving: false, isDirty: false });
+
+      await expect(flushing).resolves.toBe(true);
+      expect(saveToServer).toHaveBeenCalledTimes(1);
+    });
+
+    it("still says a save that really failed: the one sent again fails, and so does its own", async () => {
+      const saveToServer = savesUnlessOneIsOut(false);
+      setStore({ isDirty: true, isSaving: true, saveToServer });
+      const flushing = flushAutoSave();
+      setStore({ isSaving: false });
+      setStore({ isSaving: true });
+      await vi.advanceTimersByTimeAsync(50);
+      // The save sent again fails: the work is still unsaved.
+      setStore({ isSaving: false });
+
+      await expect(flushing).resolves.toBe(false);
+      expect(saveToServer).toHaveBeenCalledTimes(2);
+    });
+
+    it("never waits without end: saves that keep starting answer it false after a few looks", async () => {
+      // Every save it asks for meets another, which ends a moment later and is followed by the next.
+      const saveToServer = vi.fn(() => {
+        setStore({ isSaving: true });
+        setTimeout(() => { setStore({ isSaving: false }); }, 10);
+        return Promise.resolve(false);
+      });
+      setStore({ isDirty: true, isSaving: false, saveToServer });
+      const flushing = flushAutoSave();
+      await vi.advanceTimersByTimeAsync(200);
+
+      await expect(flushing).resolves.toBe(false);
+      expect(saveToServer).toHaveBeenCalledTimes(3);
+    });
+  });
 });

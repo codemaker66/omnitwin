@@ -184,6 +184,26 @@ describe("an identity that is another layout's row", () => {
     expectSettled(here, server);
   });
 
+  // An action that must save first (Share, Send, Submit for review, a phase's
+  // frozen copy, a visitor link, a PDF) waits for the save in flight. Refused
+  // and sent again at once, that save left none in flight for one moment, the
+  // action's own save met the one sent again, and the action said the latest
+  // changes did not save, though they were about to.
+  it("lets an action that must save first go on once the save sent again under a new identity lands", async () => {
+    const server = new StandInServer();
+    const here = await open(server);
+    othersHaveEveryIdentity(server, () => server.refusedIdentities.length > 0);
+    here.place(ROUND_TABLE, 6);
+    const saving = here.state.saveToServer(true);
+    const flushed = here.page.bridge.flushAutoSave();
+    await until(startMs, 2_000);
+    expect(await saving).toBe(true);
+    expect(await flushed).toBe(true);
+    expect(server.refusedIdentities).toHaveLength(1);
+    expect(server.storedAt(6)).toHaveLength(1);
+    expectSettled(here, server);
+  });
+
   it("is asked for anew once a save, not without end: the save then fails, and the work stays", async () => {
     const server = new StandInServer();
     const here = await open(server);
@@ -196,6 +216,24 @@ describe("an identity that is another layout's row", () => {
     expect(here.state).toMatchObject({ saveErrorCode: "PIECE_IDENTITY_TAKEN", isDirty: true, isSaving: false, saveConflict: null });
     expect(here.shown().some((object) => object.positionX === 6)).toBe(true);
     expect(server.storedAt(6)).toEqual([]);
+  });
+});
+
+describe("an action that must save first, while the save in flight meets a colleague's newer version", () => {
+  it("goes on once that save, rebased onto the colleague's version and sent again, lands", async () => {
+    const server = new StandInServer();
+    const here = await open(server);
+    here.place(ROUND_TABLE, 6);
+    const saving = here.state.saveToServer(true);
+    // The colleague's save lands while this one is on its way: this one meets their revision, takes it in, and goes again.
+    server.colleagueMoves(COLLEAGUE, SECOND, 4);
+    const flushed = here.page.bridge.flushAutoSave();
+    await until(startMs, 5_000);
+    expect(await saving).toBe(true);
+    expect(await flushed).toBe(true);
+    expect(server.storedAt(6)).toHaveLength(1);
+    expect(depthsAt(server, 2)).toEqual([4]);
+    expectSettled(here, server);
   });
 });
 
