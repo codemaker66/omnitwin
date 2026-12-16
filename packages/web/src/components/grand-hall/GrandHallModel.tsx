@@ -48,8 +48,7 @@ import { useHallViewStore } from "../../stores/hall-view-store.js";
 import { useHallFinish, type HallFinish } from "./hall-finish.js";
 import { createDoorLeafMaterials, createHallCasterMaterials, createHallMaterials, disposeHallMaterials, HallGlazingUniforms, HallSectionUniforms, type HallCasterMaterials, type HallMaterialOptions, type HallMaterials } from "./hall-materials.js";
 import { DoorSwing, DoorSwingUniforms, doorCuts, hallDoorGeometry, raycastDoorLeaves } from "./hall-doors.js";
-import { raycastUnderTheCuts, sectionMaskClearsBays } from "./hall-cut-raycast.js";
-import type { HallMaterialKey } from "./hall-builders.js";
+import { hallMeshRaycasts } from "./hall-cut-raycast.js";
 import { prefersReducedMotion } from "../../lib/reduced-motion.js";
 import { buildGlazingPanes, createGlassMaterial, GLASS_PRESETS, parseGlassPreset, withGlazingClosed } from "./hall-glazing.js";
 import { HALL_MOODS, HallMoodUniforms, hallFrameStep, moodEase, type HallMoodName, type HallMoodSpec } from "./hall-mood.js";
@@ -496,15 +495,8 @@ function GrandHallModelBody({ mood, view, finish: finishOverride, overviewChande
   }, []);
   // The room, its walls and its thresholds the same way: a raycast meets only
   // what this frame's cuts leave drawn, never a ledge or a ceiling the cutaway
-  // has taken away (raycastUnderTheCuts), whose material keeps that mask.
-  const hallRaycast = useMemo(() => {
-    const underTheCuts = (clearsBays: boolean) => function raycast(this: Mesh, raycaster: Raycaster, intersects: Intersection[]): void {
-      raycastUnderTheCuts(this, raycaster, intersects, cutState.current, clearsBays);
-    };
-    const clearing = underTheCuts(true);
-    const keeping = underTheCuts(false);
-    return (key: HallMaterialKey) => (sectionMaskClearsBays(key) ? clearing : keeping);
-  }, []);
+  // has taken away (hallMeshRaycasts), as its material's mask draws it.
+  const hallRaycast = useMemo(() => hallMeshRaycasts(() => cutState.current), []);
   const cutsEasing = useRef(false);
   // The cuts ease in the frame loop, which draws on demand: the stage coming or going asks for a frame. Where no
   // screen shows the hall as a stage, this asks for none.

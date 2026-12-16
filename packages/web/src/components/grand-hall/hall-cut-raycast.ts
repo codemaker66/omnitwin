@@ -96,3 +96,21 @@ export function raycastUnderTheCuts(
   }
   intersects.length = kept;
 }
+
+/** A mesh's `raycast` as three calls it, on the mesh. */
+export type HallMeshRaycast = (this: Mesh, raycaster: Raycaster, intersects: Intersection[]) => void;
+
+/**
+ * The raycast each of the hall's meshes takes, by its material: under the
+ * cuts `cuts` gives at the moment of the cast (the frame's eased cuts), and
+ * clearing a cut bay only for the materials whose mask does. GrandHallModel
+ * gives every room, wall and threshold mesh the one for its material.
+ */
+export function hallMeshRaycasts(cuts: () => readonly number[]): (key: HallMaterialKey) => HallMeshRaycast {
+  const underTheCuts = (clearsBays: boolean): HallMeshRaycast => function raycast(this: Mesh, raycaster: Raycaster, intersects: Intersection[]): void {
+    raycastUnderTheCuts(this, raycaster, intersects, cuts(), clearsBays);
+  };
+  const clearing = underTheCuts(true);
+  const keeping = underTheCuts(false);
+  return (key) => (sectionMaskClearsBays(key) ? clearing : keeping);
+}

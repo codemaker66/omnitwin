@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import { BufferAttribute, BufferGeometry, Mesh, MeshBasicMaterial, Raycaster, Vector3, type Intersection } from "three";
 import { HALL_CUTS, wallCutHeight } from "../GrandHallModel.js";
 import { HALL_VIEW_POSES } from "../HallViewDirector.js";
-import { drawnUnderTheCuts, raycastUnderTheCuts, sectionMaskClearsBays } from "../hall-cut-raycast.js";
+import { drawnUnderTheCuts, hallMeshRaycasts, raycastUnderTheCuts, sectionMaskClearsBays } from "../hall-cut-raycast.js";
 import { hallGeometry, hallThresholdGeometry, hallWallGeometry } from "../hall-geometry.js";
 import { parseWallRelief } from "../hall-relief.js";
 import { HALL_WALLS, wallPoint, type HallWall } from "../hall-spec.js";
@@ -146,6 +146,53 @@ describe("the hit's rules are the walls' mask", () => {
     expect(sectionMaskClearsBays("wallPhotoGloss")).toBe(true);
     expect(sectionMaskClearsBays("mahoganyDark")).toBe(false);
     expect(sectionMaskClearsBays("ceilingPhoto")).toBe(false);
+  });
+});
+
+describe("the raycast each of the hall's meshes takes (GrandHallModel)", () => {
+  // Relief standing in a window's bay, just above its board, while the window wall is cut below the window's head.
+  const slot = BAY_SLOTS[0];
+  if (slot === undefined) throw new Error("No window bay");
+  const frame = HALL_WALLS[slot.wall];
+  if (frame === undefined) throw new Error("No window wall");
+  const y = slot.clearFrom + 0.05;
+  const [x, , z] = wallPoint(frame, (slot.u0 + slot.u1) / 2, y, -(BAY_FRONT + slot.glass) / 2);
+  const cleared = [NONE, NONE, NONE, NONE, NONE];
+  cleared[slot.wall] = Math.min(slot.head - 0.01, y + 0.5);
+  const whole = [NONE, NONE, NONE, NONE, NONE];
+
+  function castOnto(key: "wallPhoto" | "mahoganyDark", cuts: () => readonly number[]): Intersection[] {
+    const mesh = ledge(x, y, z, slot?.wall ?? 0, -1, 0.02);
+    mesh.raycast = hallMeshRaycasts(cuts)(key);
+    return new Raycaster(new Vector3(x, 20, z), new Vector3(0, -1, 0)).intersectObject(mesh, false);
+  }
+
+  it("clears a cut bay for the walls' photographed relief and for no other material", () => {
+    expect(castOnto("wallPhoto", () => cleared)).toEqual([]);
+    expect(castOnto("mahoganyDark", () => cleared)).toHaveLength(1);
+    expect(castOnto("wallPhoto", () => whole)).toHaveLength(1);
+  });
+
+  it("reads the cuts at each cast, as they ease frame by frame", () => {
+    let now: readonly number[] = whole;
+    const mesh = ledge(x, y, z, slot.wall, -1, 0.02);
+    mesh.raycast = hallMeshRaycasts(() => now)("wallPhoto");
+    const cast = (): Intersection[] => new Raycaster(new Vector3(x, 20, z), new Vector3(0, -1, 0)).intersectObject(mesh, false);
+    expect(cast()).toHaveLength(1);
+    now = cleared;
+    expect(cast()).toEqual([]);
+  });
+
+  it("is what GrandHallModel gives its room, wall and threshold meshes, from the frame's cuts", () => {
+    const code = readFileSync(path.resolve("src/components/grand-hall/GrandHallModel.tsx"), "utf8")
+      .replace(/\/\*[\s\S]*?\*\//gu, "")
+      .replace(/\/\/[^\n]*/gu, "");
+    expect(code).toMatch(/const hallRaycast = useMemo\(\(\) => hallMeshRaycasts\(\(\) => cutState\.current\), \[\]\)/u);
+    for (const name of ["name={`grand-hall-${key}`}", "name={`grand-hall-walls-${key}`}", "name=\"grand-hall-thresholds\""]) {
+      const line = code.split("\n").find((text) => text.includes(name));
+      expect(line, `the mesh ${name}`).toBeDefined();
+      expect(line ?? "", `the mesh ${name}`).toContain("raycast={hallRaycast(key)}");
+    }
   });
 });
 
