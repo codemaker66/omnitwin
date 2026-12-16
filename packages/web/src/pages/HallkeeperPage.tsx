@@ -696,6 +696,8 @@ export function HallkeeperPage(): React.ReactElement {
     // checklist would spend their whole allowance of requests, so the rest wait
     // for the next try unsent.
     const person = { refused: false };
+    /** Asked afresh before each read and each tick: an answer in between may have refused them. */
+    const personRefused = (): boolean => person.refused;
     try {
       if (mountedRef.current) setSyncingConfigs((previous) => new Set(previous).add(sheetId));
 
@@ -711,7 +713,7 @@ export function HallkeeperPage(): React.ReactElement {
       }
 
       for (const { eventId: scopeEventId, ops } of byEvent.values()) {
-        if (person.refused) break;
+        if (personRefused()) break;
         // Authoritative server truth. If we can't read it, leave this
         // event's ops queued rather than guessing and dropping edits.
         let serverChecked: Set<string>;
@@ -741,7 +743,7 @@ export function HallkeeperPage(): React.ReactElement {
 
         // Server still differs — replay each desired checked state.
         for (const op of replay) {
-          if (person.refused) break;
+          if (personRefused()) break;
           await inRowOrder(op.configId, op.rowKey, scopeEventId, async () => {
             if (!(await stillQueued(op))) return;
             let result: ReplayResult;
