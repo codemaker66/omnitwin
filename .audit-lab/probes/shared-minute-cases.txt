@@ -1,0 +1,92 @@
+
+// ---------------------------------------------------------------------------
+// A busy shared minute, counted by request: one planner at work in a layout
+// beside others at work in it, for one minute, at several paces, on two links,
+// and with the others' saves falling at ten places between this planner's own
+// changes. Each count is one minute's requests of this planner's, by kind.
+// ---------------------------------------------------------------------------
+/** The table this planner works on: the first in the suite's layout. */
+const MY_TABLE = "00000000-0000-4000-8000-000000000001";
+interface SharedMinute { readonly pace: string; readonly mineMs: number; readonly othersMs: number; readonly holdMs: number }
+const SHARED_MINUTES: readonly SharedMinute[] = [
+  { pace: "both change something every two seconds", mineMs: 2_000, othersMs: 2_000, holdMs: 0 },
+  { pace: "both change something every second", mineMs: 1_000, othersMs: 1_000, holdMs: 0 },
+  { pace: "both change something every half second", mineMs: 500, othersMs: 500, holdMs: 0 },
+  { pace: "this planner every second, three others every second each", mineMs: 1_000, othersMs: 333, holdMs: 0 },
+  { pace: "this planner drags for three seconds in every four, three others save every second each", mineMs: 4_000, othersMs: 333, holdMs: 3_000 },
+  { pace: "this planner only watches, three others save every second each", mineMs: 0, othersMs: 333, holdMs: 0 },
+];
+const LINKS: readonly { readonly link: string; readonly timing: LinkTiming }[] = [
+  { link: "quick", timing: QUICK },
+  { link: "slower", timing: { commitMs: 180, answerMs: 90, announceMs: 60, readMs: 450 } },
+];
+const PLACES = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9];
+const minutes: { pace: string; link: string; place: number; save: number; history: number; read: number; asked: boolean; behindAtTheEnd: boolean }[] = [];
+
+describe("a busy shared minute, by request", () => {
+  for (const { pace, mineMs, othersMs, holdMs } of SHARED_MINUTES) {
+    for (const { link, timing } of LINKS) {
+      for (const place of PLACES) {
+        it(`${pace}, ${link} link, the others' saves at place ${String(place)}`, async () => {
+          await join(timing);
+          const events: { at: number; run: () => void }[] = [];
+          let held: symbol | null = null;
+          if (mineMs > 0) {
+            for (let at = 0, index = 0; at < 60_000; at += mineMs, index += 1) {
+              if (holdMs === 0) {
+                events.push({ at, run: () => { change(MY_TABLE, 10 + index); } });
+                continue;
+              }
+              events.push({ at, run: () => {
+                held = useEditorStore.getState().beginHistoryGesture();
+                useEditorStore.getState().updateObject(MY_TABLE, { positionX: 10 + index });
+              } });
+              events.push({ at: at + holdMs, run: () => {
+                if (held !== null) useEditorStore.getState().endHistoryGesture(held);
+                held = null;
+                scheduleAutoSave(true);
+              } });
+            }
+          }
+          for (let at = Math.round(othersMs * place / 10); at < 60_000; at += othersMs) {
+            events.push({ at, run: () => { api.colleagueSaves(); } });
+          }
+          events.sort((a, b) => a.at - b.at);
+          for (const event of events) {
+            await until(event.at);
+            event.run();
+          }
+          await until(60_000);
+          const counted = { ...api.counts };
+          await until(75_000);
+          // A planner asked which version to keep stops saving until it is answered, and nobody answers here.
+          const asked = useEditorStore.getState().saveConflict !== null;
+          minutes.push({ pace, link, place, ...counted, asked, behindAtTheEnd: revisionHeld() !== api.revision });
+          // Nobody else is left on an older layout once it is quiet again.
+          if (!asked) expect(revisionHeld()).toBe(api.revision);
+        });
+      }
+    }
+  }
+
+  it("the counts, for the record", async () => {
+    const { appendFileSync, mkdirSync } = await import("node:fs");
+    const folder = `${process.env["LAB_OUT"] ?? "."}/notes`;
+    mkdirSync(folder, { recursive: true });
+    const span = (values: readonly number[]): string => values.length === 0 ? "none" : `${String(Math.min(...values))} to ${String(Math.max(...values))}`;
+    for (const { pace } of SHARED_MINUTES) {
+      for (const { link } of LINKS) {
+        const all = minutes.filter((row) => row.pace === pace && row.link === link);
+        const rows = all.filter((row) => !row.asked);
+        const line = {
+          pace, link, minutes: all.length, stoppedByAQuestion: all.length - rows.length,
+          saves: span(rows.map((row) => row.save)), historyUploads: span(rows.map((row) => row.history)), reads: span(rows.map((row) => row.read)),
+          all: span(rows.map((row) => row.save + row.history + row.read)), behindAtTheEnd: rows.filter((row) => row.behindAtTheEnd).length,
+        };
+        appendFileSync(`${folder}/${process.env["LAB_NOTES"] ?? "counts"}.jsonl`, `${JSON.stringify(line)}\n`);
+        process.stdout.write(`${JSON.stringify(line)}\n`);
+      }
+    }
+    expect(minutes.length).toBeGreaterThan(0);
+  });
+});
