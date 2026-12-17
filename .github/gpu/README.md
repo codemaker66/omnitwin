@@ -302,10 +302,10 @@ the CPU partition from 455 to 456.
 
 On 10 December 2026 one ordinary case is admitted in a new spec for named
 guest seating and portraits on the guest list, and re-admitted on 14 December,
-when it gained its print and list-store checks, and on 15 December, placed
-after the last admission above: twelve guests are seated at a 12-seat round
-table, their portrait files are matched by name while a file that names no
-guest is never guessed, the table's ring shows the portraits kept on the
+when it gained its print and list-store checks, and on 15 and 17 December,
+placed after the last admission above: twelve guests are seated at a 12-seat
+round table, their portrait files are matched by name while a file that names
+no guest is never guessed, the table's ring shows the portraits kept on the
 device and switches to Names and to the ivory card, a round table stops at 12
 seats, one click swaps two seats and the swap survives a reload, the Host &
 VIP guide draws its twelve portraits on screen and in print media, each
