@@ -361,10 +361,14 @@ function usePrint(beforePrint?: () => Promise<boolean>): PrintControl {
   const stillHere = (): boolean => here.current;
   /** The page's list says it has changed since its last print. */
   const changedSincePrint = (): boolean => useGuestListStore.getState().list?.changedSincePrint === true;
-  /** A save or a read since took up an empty list in place of one that is no longer stored. */
+  /**
+   * A save or a read since took up another list in place of one that is no longer stored: an empty one,
+   * or one another tab started since, which the planner has not yet seen and did not ask to print.
+   */
   const foundGone = (takenUpBefore: number): boolean => {
     const { takeUps, notice } = useGuestListStore.getState();
-    return takeUps !== takenUpBefore && (notice?.kind === "removed-elsewhere" || notice?.kind === "removed-by-rule");
+    return takeUps !== takenUpBefore
+      && (notice?.kind === "removed-elsewhere" || notice?.kind === "removed-by-rule" || notice?.kind === "replaced-elsewhere");
   };
 
   // One press. What it recorded, what it met and what it saw before it recorded are kept on the
@@ -408,9 +412,9 @@ function usePrint(beforePrint?: () => Promise<boolean>): PrintControl {
       const first = await page().flush();
       lastFlushBusy = first.busy;
       if (!stillHere()) return;
-      // That save found the list gone (deleted in another tab, or removed under the rule). There
-      // is nothing to print, and the page says so; recording a print would store an empty list
-      // again.
+      // That save found the list gone (deleted in another tab, or removed under the rule), and the
+      // page took up an empty list, or the one another tab started since. Nothing is printed, and the
+      // page says so: recording a print would store a list the planner did not ask to print.
       if (foundGone(takenUp)) return;
       // Or it found another tab busy with the list, so the change is still not kept; or a delete
       // asked for in this tab is still going. When that delete is of this plan's list, nothing

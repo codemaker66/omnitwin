@@ -36,6 +36,11 @@ export type KitNotice =
   | { readonly kind: "other-tab" }
   /** The list this page held is no longer stored: an empty one was taken, and nothing was written back. */
   | { readonly kind: "removed-elsewhere" }
+  /**
+   * The list this page held was deleted in another tab, and a list started there since is stored: the
+   * page took that one up in its place, and its own last change, made to the deleted list, was not kept.
+   */
+  | { readonly kind: "replaced-elsewhere" }
   /** The list was deleted in this tab, and a list another tab stored since has been taken up. */
   | { readonly kind: "added-after-delete" }
   /** This page's own sweep removed the list, past its removal day: an empty one was taken. */
@@ -589,15 +594,20 @@ export const useGuestListStore: UseBoundStore<StoreApi<GuestListState>> = create
     const whatWaits = (session: Session): Pick<Session, "ordinary" | "ifOther"> => ({ ordinary: session.ordinary, ifOther: session.ifOther });
 
     /**
-     * The page takes an empty list in place of one that is no longer stored,
-     * and says why: this page's own sweep removed it under the rule, or it was
-     * removed elsewhere. Undo goes too: its steps belong to the list that was
-     * removed. Nothing is left to save, so the names are not written back.
+     * The page takes up the removal of a list that is no longer stored, and
+     * says why: this page's own sweep removed it under the rule, or it was
+     * removed elsewhere. In its place the page takes the list another tab has
+     * started since (`startedThere`, from a save's answer), so its next change
+     * is saved over that list as the copy it loaded; or, with none, an empty
+     * one. Undo goes too: its steps belong to the list that was removed.
+     * Nothing is left to save, so the names are not written back.
      */
-    function takeEmpty(session: Session, view: ListView | undefined): void {
-      const notice: KitNotice = session.sweptHere ? { kind: "removed-by-rule" } : { kind: "removed-elsewhere" };
+    function takeRemoval(session: Session, view: ListView | undefined, startedThere?: GuestList): void {
+      let notice: KitNotice = session.sweptHere ? { kind: "removed-by-rule" } : { kind: "removed-elsewhere" };
+      if (startedThere !== undefined) notice = { kind: "replaced-elsewhere" };
       // The removed list's portraits leave the device now, not after a grace: its Undo goes with it, so
-      // nothing can bring them back. Those of the page's list, its Undo and the copies of the last give-way.
+      // nothing can bring them back. Those of the page's list, its Undo and the copies of the last give-way;
+      // never one the list stored now names, which the store keeps back.
       const named = new Set<string>();
       for (const list of [get().list, ...session.undo, session.gaveWay?.theirs, session.gaveWay?.shown]) {
         for (const guest of list?.guests ?? []) {
@@ -612,12 +622,14 @@ export const useGuestListStore: UseBoundStore<StoreApi<GuestListState>> = create
       nothingWaiting(session);
       // The lists remembered from the last give-way go too: no name of a removed list stays in memory here.
       session.gaveWay = null;
-      session.loaded = null;
       session.undo = [];
+      // The list started since is the copy this page has loaded now; with none, the page has loaded none.
+      session.loaded = startedThere === undefined ? null : stampOf(startedThere);
+      if (startedThere !== undefined) session.erasedHere = false;
       // The page takes the removal up, and with it the mark as read with it.
       adoptSafely(session.store, session.planId, view);
       set({
-        list: emptyGuestList(session.planId, session.now()),
+        list: startedThere ?? emptyGuestList(session.planId, session.now()),
         kept: true,
         canUndo: false,
         notice,
@@ -634,8 +646,9 @@ export const useGuestListStore: UseBoundStore<StoreApi<GuestListState>> = create
      * An unread session reads the device first and writes only when nothing is
      * stored; otherwise the change stays unsaved and the list is not kept.
      * When the list has been removed from the device since this session loaded
-     * it, nothing is written: the page takes an empty list and says so, and a
-     * session no longer on the page drops its change.
+     * it, nothing is written: the page takes up the list another tab has started
+     * since, or an empty one, and says so, and a session no longer on the page
+     * drops its change.
      * The run answers how it ended: busy only when it stopped on a busy answer
      * with the change still waiting on the page.
      */
@@ -702,8 +715,9 @@ export const useGuestListStore: UseBoundStore<StoreApi<GuestListState>> = create
             return BUSY;
           }
           if (answer.kind === "removed-elsewhere") {
-            // A change made while this save ran belongs to the removed list, and goes with it.
-            if (isCurrent(session)) takeEmpty(session, answer.view);
+            // A change made while this save ran belongs to the removed list, and goes with it. The page takes
+            // up the list another tab started since, when one is stored, or an empty one.
+            if (isCurrent(session)) takeRemoval(session, answer.view, answer.list);
             else nothingWaiting(session);
             return NOT_BUSY;
           }
@@ -1306,7 +1320,7 @@ export const useGuestListStore: UseBoundStore<StoreApi<GuestListState>> = create
             set({ unread: false, kept: true });
           }
           // This session opened or saved a list that is no longer stored, or this page's sweep has just removed one.
-          if (session.loaded !== null || session.sweptHere) takeEmpty(session, opened.view);
+          if (session.loaded !== null || session.sweptHere) takeRemoval(session, opened.view);
           // Nothing is stored, and the page keeps its list, which is not stored either: the mark read after
           // the read is taken, with no stored list for it to protect.
           else adoptSafely(session.store, session.planId, opened.view);

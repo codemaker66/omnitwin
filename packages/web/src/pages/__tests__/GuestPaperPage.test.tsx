@@ -32,6 +32,7 @@ const TABLE_CANARY = "Morag Quillfeather";
 const TITLE = "Fraser and Okafor";
 const REMOVED_ELSEWHERE_WORDS = "This list is no longer kept in this browser. It was deleted in another tab, or this browser's stored data was cleared.";
 const ADDED_AFTER_DELETE_WORDS = "This list was changed in another tab after it was deleted here. It is kept in this browser again.";
+const REPLACED_ELSEWHERE_WORDS = "This list was deleted in another tab, and the list started there since is shown here instead. Your last change here was not kept.";
 const PRINT_OF_OLDER_COPY_WORDS = "That printout was made from an older copy of this list, which was changed in another tab. Do not use that printout: print it again.";
 const REMOVED_BY_RULE_WORDS ="This list was removed from this browser: a list is removed 30 days after its event, or 90 days after its last change.";
 const OTHER_TAB_BUSY_WORDS = "Another tab is busy with this list, so your last change is not kept yet. It is tried again while this page is open. Stay on this page until it is kept.";
@@ -1402,6 +1403,29 @@ describe("the guest paper page: the Print button's sheet has a number no other s
     await waitFor(() => { expect(button.getAttribute("aria-busy")).toBe("false"); });
     expect(printSpy).not.toHaveBeenCalled();
     expect((await memoryStore(backend).open(PLAN_ID)).kind).toBe("new");
+  });
+
+  it("stops when keeping a change still waiting finds the list deleted and another started in another tab: that list is shown, nothing is printed, and nothing is stored over it", async () => {
+    const backend = memoryBackend();
+    // This page's saves hold the cross-tab lock, so a save reads the stored list's count.
+    const store = createGuestListStore(withBackend<unknown>(backend), async (work) => ({ ran: true, value: await work(true) }));
+    expect((await store.save(list180(), null)).kind).toBe("saved");
+    open(`${PAPER}?kit=on`, store);
+    await paper("table-plan");
+    // Another tab deletes the list and starts a new one; this page has had no focus or visibility event.
+    const other = memoryStore(backend);
+    await other.erase(PLAN_ID);
+    expect((await other.save({ ...emptyGuestList(PLAN_ID, "2026-11-14T10:00:00.000Z"), title: "Started there" }, null)).kind).toBe("saved");
+    changeStillWaiting();
+
+    const button = within(tools()).getByRole("button", { name: "Print" });
+    fireEvent.click(button);
+    expect(await within(tools()).findByText(REPLACED_ELSEWHERE_WORDS)).toBeTruthy();
+    await waitFor(() => { expect(button.getAttribute("aria-busy")).toBe("false"); });
+    expect(printSpy).not.toHaveBeenCalled();
+    const kept = await memoryStore(backend).open(PLAN_ID);
+    expect(kept.kind === "ready" ? kept.list.title : null).toBe("Started there");
+    expect(text(tools().querySelector(".gp-tools__count"))).toBe("0 names");
   });
 });
 
@@ -2776,6 +2800,9 @@ describe("the guest paper page: the notices that have a second form", () => {
     expect(noticeWords({ kind: "print-of-older-copy" })).toBe(PRINT_OF_OLDER_COPY_WORDS);
     expect(noticeWords({ kind: "print-of-older-copy", byBrowserPrint: false })).toBe(PRINT_OF_OLDER_COPY_WORDS);
     expect(noticeWords({ kind: "print-of-older-copy", byBrowserPrint: true })).toBe(BROWSER_PRINT_OF_OLDER_COPY_WORDS);
+    // A removal taken up has its own words when the list started in another tab is shown in its place.
+    expect(noticeWords({ kind: "removed-elsewhere" })).toBe(REMOVED_ELSEWHERE_WORDS);
+    expect(noticeWords({ kind: "replaced-elsewhere" })).toBe(REPLACED_ELSEWHERE_WORDS);
   });
 
   it("after a dialog during whose press the browser's own Print command printed, the word of an older printout names that printout, so the sheet just printed is not doubted", async () => {

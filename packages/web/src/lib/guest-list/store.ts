@@ -23,9 +23,11 @@ export const GUEST_PHOTOS_STORE = "photos";
 export const PORTRAIT_PRUNE_GRACE_MS = 60 * 60 * 1000;
 
 /**
- * How long a plan's mark of erasure is kept: thirty days. It holds no picture and no name. A tab left
- * open (or frozen) on the erased list outlives it only if it stays so for more than thirty days; until
- * then that tab stores no portrait for the erased list.
+ * How long a plan's mark of erasure is kept once the plan has no stored list: thirty days. It holds no
+ * picture and no name. While a list is stored for the plan the mark stays: the tabs on that list hold it
+ * as their view, and a mark gone would read to them as another Delete. A tab left open (or frozen) on an
+ * erased list, with no list stored since, outlives the mark only if it stays so for more than thirty days;
+ * until then that tab stores no portrait for the erased list.
  */
 export const ERASE_MARK_LIFE_MS = 30 * 24 * 60 * 60 * 1000;
 
@@ -87,8 +89,10 @@ export interface GuestPhotoStore {
    * a new mark of erasure, in one step, so anything stored since the first step goes with them. The
    * mark refuses, in every tab, portraits begun for a view taken before it. It moves no tab's view.
    * Resolves whether the portraits are gone. A mark that cannot be written (storage full) does not stop
-   * the delete, but then no other tab is refused by it: a portrait one stores meanwhile stays until that
-   * tab finds the list removed, at its next read of the list or its next save, and then goes.
+   * the delete, but then no other tab is refused by it, and a portrait one stores meanwhile is kept until
+   * that tab finds the list removed: at its next read of the list when no other list is stored by then,
+   * or at its next save when the stored list's count shows the removal. Otherwise it stays until the list
+   * page next opens the plan afresh, once its hour's grace has passed.
    */
   erasePlan(planId: string): Promise<boolean>;
   /**
@@ -99,7 +103,8 @@ export interface GuestPhotoStore {
   /**
    * Removes any portrait whose plan id is not in `keptPlanIds`. With `keepStoredSinceMs`, one stored at
    * or after that moment (or at a moment that cannot be read) is kept: its list may not be saved yet.
-   * A mark of erasure goes only once stored before `keepMarksSinceMs` (never when that is not given).
+   * A mark of erasure goes only once its plan has no stored list (its id is not in `keptPlanIds`) and it
+   * was stored before `keepMarksSinceMs` (never when that is not given).
    */
   sweepOrphans(keptPlanIds: ReadonlySet<string>, keepStoredSinceMs?: number, keepMarksSinceMs?: number): Promise<void>;
 }
@@ -295,7 +300,10 @@ export function createGuestPhotoStore(handle: CacheHandle<unknown>, options: Gue
       try {
         for (const row of await handle.list()) {
           if (row.key.startsWith(ERASED_PREFIX)) {
-            // A mark holds no picture: it is kept its thirty days, which only a tab left open (or frozen) longer outlives.
+            // A mark holds no picture. It stays while its plan has a stored list, whose tabs hold it as their
+            // view: a mark gone would read to them as another Delete.
+            if (keptPlanIds.has(row.key.slice(ERASED_PREFIX.length))) continue;
+            // Otherwise it is kept its thirty days, which only a tab left open (or frozen) longer outlives.
             if (keepMarksSinceMs === undefined || storedSince(row.stored.storedAt, keepMarksSinceMs)) continue;
             await handle.delete(row.key);
             continue;
@@ -458,11 +466,13 @@ export type Saved =
    */
   | { readonly kind: "saved-over-other"; readonly stamp: Stamp; readonly paper?: PaperRecord; readonly view?: ListView }
   /**
-   * Nothing is stored where the caller had loaded a copy: the list was removed
-   * since (deleted in another tab, or the browser's stored data was cleared).
-   * Nothing was written, so a removed list is never written back.
+   * The copy the caller had loaded was removed since, and nothing was
+   * written, so a removed list is never written back. Either nothing is stored
+   * now (deleted in another tab, or the browser's stored data was cleared), or
+   * `list` is: another tab's list, started after that removal, as `open` would
+   * return it, for the caller to take up in its place.
    */
-  | { readonly kind: "removed-elsewhere"; readonly view?: ListView }
+  | { readonly kind: "removed-elsewhere"; readonly view?: ListView; readonly list?: GuestList }
   /**
    * Asked to give way, and a valid stored copy was not the one the caller had
    * loaded: nothing was written. `list` is that copy, as `open` would return it.
@@ -499,9 +509,10 @@ export interface GuestListStore {
    * loaded a copy, nothing is written. Nor is anything written, or given way
    * to, when the copy the caller loaded was removed since and another list is
    * stored now (a save held across another tab's Delete and that tab's new
-   * list): the answer is "removed-elsewhere", as when nothing is stored. Nor is
-   * anything written over a list kept by a later version of the kit: the
-   * answer is then "not-kept".
+   * list): the answer is "removed-elsewhere", with the list stored now. A
+   * caller that loaded no copy has none that could have been removed, so its
+   * list is written over another's as above. Nor is anything written over a
+   * list kept by a later version of the kit: the answer is then "not-kept".
    *
    * The paper's version never goes down on the device. When another tab's
    * copy had been printed under a larger number than the list being saved, or
@@ -532,7 +543,12 @@ export interface GuestListStore {
    * store is kept. The page calls it only as it takes up the list that view was read with.
    */
   adoptView(planId: string, view: ListView | undefined): void;
-  /** Removes these portraits of a plan from the device: those a list taken up as removed named. */
+  /**
+   * Removes these portraits of a plan from the device: those a list taken up as removed named. Never one
+   * the list stored now names, read in the same turn of the cross-tab lock as the removal: an answer that
+   * took a live list for removed costs it no portrait. When the lock is not had in time, or what is stored
+   * cannot be read as a list, nothing is removed, and the tidy-up decides.
+   */
   forgetPortraits(planId: string, photoIds: ReadonlySet<string>): Promise<void>;
 }
 
@@ -634,16 +650,22 @@ export function createGuestListStore(
   }
 
   /**
-   * Whether the list a tab loaded has been removed since, now that another list is stored. Known by the
-   * plan's mark of erasure: a Delete or a sweep leaves a new one only once the list has gone, so a mark
-   * that is no longer the one the page took up with its list says its list was removed. When the mark
-   * could not be written (storage full), known under the cross-tab lock by the stored list's revision:
-   * every save counts one more than the larger of the stored copy's and its own loaded copy's, so a
-   * later copy of the list this tab loaded always counts higher, and a stored copy that does not was
-   * started after a removal. Without the lock a save can land out of turn and count lower, so the
-   * revision is not read then.
+   * Whether the copy of the list a tab loaded has been removed since, now that another list is stored.
+   * A tab that loaded no copy has none that could have been removed: its list is the person's, typed
+   * here, and is kept. Otherwise it is known by the plan's mark of erasure: a Delete or a sweep leaves a
+   * new mark only once the list has gone, and no mark is taken away while its plan has a stored list, so
+   * a mark that is no longer the one the page took up with its list says that list was removed. When the
+   * mark could not be written (storage full), or the tab holds no view, or the mark cannot be read, it is
+   * known only under the cross-tab lock, by the stored list's count: every save counts one more than the
+   * larger of the stored copy's and its own loaded copy's, so while every save holds the lock a later
+   * copy of the list this tab loaded counts higher, and a stored copy that does not was started after a
+   * removal. A save made without the lock can land out of turn and count lower, so a save without it
+   * does not read the count; and one made without it in another tab can still make the count read a
+   * live list as removed here. That answer costs the live list no portrait: `forgetPortraits` never
+   * removes one the list stored now names.
    */
   async function removedSince(planId: string, stored: GuestList, loaded: Stamp | null, guarded: boolean): Promise<boolean> {
+    if (loaded === null) return false;
     if (photos !== undefined) {
       const view = photos.viewOf(planId);
       if (view !== undefined) {
@@ -651,7 +673,7 @@ export function createGuestListStore(
         if (mark !== undefined && mark !== view) return true;
       }
     }
-    return guarded && loaded !== null && stored.revision <= loaded.revision;
+    return guarded && stored.revision <= loaded.revision;
   }
 
   async function save(list: GuestList, loaded: Stamp | null, opts: SaveOptions | undefined, guarded: boolean): Promise<Saved> {
@@ -679,10 +701,13 @@ export function createGuestListStore(
         anothers = !(parsed.success && loaded !== null && sameStamp(stampOf(parsed.data), loaded));
         // The copy this tab loaded was removed since, and the list stored now is another one, started
         // after the removal: this tab's list is not written over it, nor does it give way to it. The page
-        // takes the removal up, and with it the mark as it stands now, and a change it made goes with the
-        // removed list.
+        // takes that list up in place of the removed one, and with it the mark as it stands now, and a
+        // change it made goes with the removed list.
         if (anothers && parsed.success && (await removedSince(checked.data.planId, parsed.data, loaded, guarded))) {
-          return photos === undefined ? { kind: "removed-elsewhere" } : { kind: "removed-elsewhere", view: await photos.readView(checked.data.planId) };
+          const startedThere = repairGuestList(parsed.data).list;
+          return photos === undefined
+            ? { kind: "removed-elsewhere", list: startedThere }
+            : { kind: "removed-elsewhere", list: startedThere, view: await photos.readView(checked.data.planId) };
         }
         // Asked to give way: another's valid copy stands, and nothing is written.
         if (anothers && parsed.success && opts?.yieldToOther === true) {
@@ -714,6 +739,34 @@ export function createGuestListStore(
       return photos === undefined ? { kind, stamp, ...paper } : { kind, stamp, ...paper, view };
     } catch {
       return { kind: "not-kept" };
+    }
+  }
+
+  /**
+   * Removes the portraits a list taken up as removed named, but never one the list stored now names: a
+   * removal that was not one (a live list read as removed) costs that list no picture. In a true removal
+   * this keeps nothing back, for the list started since has portraits of its own, under new ids.
+   */
+  async function forget(planId: string, photoIds: ReadonlySet<string>): Promise<void> {
+    if (photos === undefined || photoIds.size === 0) return;
+    let named: ReadonlySet<string>;
+    try {
+      const stored = await handle.get(planId);
+      if (stored === null) {
+        named = new Set<string>();
+      } else {
+        // What is stored cannot be read as a list here, and may name them: the tidy-up decides.
+        if (keptByLaterKit(stored.value)) return;
+        const parsed = GuestListSchema.safeParse(stored.value);
+        if (!parsed.success) return;
+        named = new Set(parsed.data.guests.flatMap((guest) => (guest.photoId !== undefined && guest.photoId !== null ? [guest.photoId] : [])));
+      }
+    } catch {
+      // The list stored now could not be read: nothing is removed, and the tidy-up decides.
+      return;
+    }
+    for (const photoId of photoIds) {
+      if (!named.has(photoId)) await photos.remove(planId, photoId);
     }
   }
 
@@ -788,19 +841,20 @@ export function createGuestListStore(
     return removed;
   }
 
-  // A save (its read, its write and its read-back), a delete and a sweep each run alone, across
-  // every tab: a delete cannot land inside another tab's save, nor one save inside another.
-  // When another tab holds the lock too long, nothing is done: the save answers "busy", the delete
-  // leaves the list (the page reads back and says so), a value that cannot be read stays where
-  // it is, and the sweep removes nothing this time.
+  // A save (its read, its write and its read-back), a delete, a sweep and the removal of a removed
+  // list's portraits each run alone, across every tab: a delete cannot land inside another tab's save,
+  // nor one save inside another. When another tab holds the lock too long, nothing is done: the save
+  // answers "busy", the delete leaves the list (the page reads back and says so), a value that cannot
+  // be read stays where it is, the sweep removes nothing this time, and the portraits wait for the
+  // tidy-up.
   return {
     open,
     adoptView: (planId, view) => {
       photos?.adoptView(planId, view);
     },
     forgetPortraits: async (planId, photoIds) => {
-      if (photos === undefined) return;
-      for (const photoId of photoIds) await photos.remove(planId, photoId);
+      // In one turn of the lock: no save lands between the read of the list stored now and the removal.
+      await exclusive(() => forget(planId, photoIds));
     },
     save: async (list, loaded, opts) => {
       const alone = await exclusive((guarded) => save(list, loaded, opts, guarded));
