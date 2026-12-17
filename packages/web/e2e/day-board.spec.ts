@@ -240,6 +240,7 @@ test.describe("Day Board", () => {
     await expect(page.locator(".dayboard-free")).toHaveText("Also free today: South Gallery.");
     await expect(page.getByRole("region", { name: "South Gallery" })).toHaveCount(0);
     expect(await unreadableText(page, ".dayboard", "day board")).toEqual([]);
+    await page.screenshot({ path: test.info().outputPath("office-timetable.png"), fullPage: true });
 
     // → reads tomorrow; t comes back to today.
     const reads = asked.length;
@@ -374,5 +375,6 @@ test.describe("Day Board", () => {
     expect(await doors.evaluate(colour)).not.toBe(await guests.evaluate(colour));
     await expect(page.locator(".dayboard-slab[data-state='live'] .dayboard-verb-words")).toHaveText("LIVE · 30 min elapsed");
     expect(await unreadableText(page, ".dayboard", "the wall")).toEqual([]);
+    await page.screenshot({ path: test.info().outputPath("wall-timetable.png") });
   });
 });
