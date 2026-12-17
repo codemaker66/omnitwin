@@ -6,6 +6,7 @@ bit for bit equal. The GHR1 comparison runs the old relief-mesh.mjs (copied byte
 a shim modules.mjs) against relief-mesh-room.mjs; it needs a node install with meshoptimizer
 (SURVEYED_ROOMS_NODE_ROOT, default: the checkout these tools are in) and is skipped without one.
 """
+import collections
 import contextlib
 import io
 import json
@@ -3040,6 +3041,863 @@ class Things(unittest.TestCase):
         self.assertEqual(sorted(was["repair"]), ["holes", "mirror"])
         # what the mirror and the holes leave: the top's hole and its twin closed, the kept half's legs as the scan drew them
         self.assertEqual((was["repair"]["mirror"]["trianglesKept"], was["repair"]["holes"]["closed"], len(bare.tris)), (48 + 10 + 4 + 4 + 1, 2, 2 * 67 + 8))
+
+    # --- the rear: a thing drawn behind a cut, as its own outline there carried back ---
+
+    REAR = dict(wall="south", cut=0.45, back=0.1)
+
+    def cabinet_parts(self, foot=0.02):
+        """A cabinet before the south wall as a scan holds one that stands with its back to the wall: its front,
+        0.7 m out, whole, and of its two sides and its top what could be seen from the room, from the front back
+        to 0.3 m; of its back, nothing. The sides stand at u 1.0 and 1.4 and the top 0.6 m up; the side at u 1.4
+        begins `foot` above the floor. Four sheets on four texture pages, each with corners of its own: they
+        meet by place alone, as a scan's sheets do where its texture is cut."""
+        return [self.sheet((1.0, 0.7, 0.0), (0.4, 0, 0), (0, 0, 0.6), 2, 3, page=4),              # the front
+                self.sheet((1.0, 0.3, 0.0), (0, 0.4, 0), (0, 0, 0.6), 4, 3, page=5),              # the side at u 1.0
+                self.sheet((1.0, 0.3, 0.6), (0.4, 0, 0), (0, 0.4, 0), 2, 4, page=3),              # the top
+                self.sheet((1.4, 0.3, foot), (0, 0.4, 0), (0, 0, 0.6 - foot), 4, 3, page=6)]      # the side at u 1.4
+
+    def cabinet(self, foot=0.02):
+        return self.join(*self.cabinet_parts(foot))
+
+    def swept(self, outline, d=(0.3, 0.7), page=0, wall=None):
+        """A skin with the same outline in every plane square to the south wall (or to `wall`, a frame of the
+        test's own) from d[0] to d[1]: the line through `outline`, a list of (u, y). A quad of two triangles on
+        each of its sides, corners shared from side to side; a plane between d[0] and d[1] meets each quad in
+        two sides, either side of its diagonal."""
+        points = [(u, depth, y) for u, y in outline for depth in d]
+        uv = [(0.1 + 0.8 * k / (len(outline) - 1), 0.2 + 0.6 * j) for k in range(len(outline)) for j in range(2)]
+        tris = [quad for k in range(len(outline) - 1) for quad in ((2 * k, 2 * k + 2, 2 * k + 3), (2 * k, 2 * k + 3, 2 * k + 1))]
+        placed = self.in_frame(points) if wall is None else things.from_wall(wall, 0.5, *np.array(points, float).T)
+        return things.Mesh(placed, np.array(uv), np.full(len(points), page), np.array(tris, np.int64))
+
+    @staticmethod
+    def lone_sides(mesh, tris):
+        """Of some triangles' sides, those no second triangle of the mesh has, by where their two ends stand."""
+        def side(a, b):
+            return frozenset((tuple(np.round(mesh.P[a], 9)), tuple(np.round(mesh.P[b], 9))))
+
+        uses = collections.Counter(side(tri[k], tri[(k + 1) % 3]) for tri in mesh.tris for k in range(3))
+        return [(int(tri[k]), int(tri[(k + 1) % 3])) for tri in tris for k in range(3) if uses[side(tri[k], tri[(k + 1) % 3])] == 1]
+
+    def looks_out(self, mesh, tris, foot_u, wall=None):
+        """Whether each of some drawn strips' triangles looks out of its outline: away from the place on the floor
+        at `foot_u` along the wall (the south wall, or `wall`), in the triangle's own plane square to the wall."""
+        wall = self.south if wall is None else wall
+        normal = np.cross(mesh.P[tris[:, 1]] - mesh.P[tris[:, 0]], mesh.P[tris[:, 2]] - mesh.P[tris[:, 0]])
+        centre = mesh.P[tris].mean(axis=1)
+        foot = things.from_wall(wall, 0.5, np.full(len(tris), foot_u), things.wall_coordinates(wall, centre)[1], np.zeros(len(tris)))
+        return np.einsum("ij,ij->i", normal, centre - foot) > 0
+
+    def test_a_rear_is_the_things_own_outline_at_the_cut_carried_back_and_closed(self):
+        cabinet, rear = self.cabinet(), self.REAR
+        thing = dict(id="cabinet", rear=rear)
+        mesh, did = things.draw_rear(cabinet, thing, self.walls, 0.5)
+        # Behind the cut, 0.45 m before the wall: of each side its three squares from 0.3 to 0.4 m, whole, and the three
+        # the cut crosses (twelve triangles a side), and of the top two squares and two (eight). The outline the rest
+        # has in the cut's plane: six sides up the side at u 1.0 (a crossed square gives two, either side of its
+        # diagonal), four across the top, six down the side at u 1.4 and, from where that side stops 2 cm up, one more
+        # to the floor. Twenty corners: seven, five and seven of the scan's own (each sheet has its own where two
+        # meet), and the foot.
+        self.assertEqual(did, dict(wall="south", cut=0.45, back=0.1, trianglesCleared=32, trianglesCut=16, sides=17, feet=1, joins=0, kink=0.0, u=[1.0, 1.4], top=0.6,
+                                   trianglesAdded=3 * 17, cornersAdded=1 + 2 * 20 + 17))
+        json.dumps(did)
+        self.assertEqual(things.REAR_FOOT, 0.05)
+        self.assertEqual(list(did), ["wall", "cut", "back", "trianglesCleared", "trianglesCut", "sides", "feet", "joins", "kink", "u", "top", "trianglesAdded", "cornersAdded"])
+        cleared, on, taken, parted = things.clear_rear(cabinet, self.south, rear)
+        self.assertEqual((taken, parted, int(on.sum())), (32, 16, 19))
+        own, added = len(cleared.P), did["trianglesAdded"]
+        # THE SCAN'S OWN PART is what the clear leaves, to the last bit and in its order: none of its corners is moved,
+        # and nothing of it lies behind the cut
+        self.assertTrue(np.array_equal(mesh.P[:own], cleared.P) and np.array_equal(mesh.UV[:own], cleared.UV) and np.array_equal(mesh.page[:own], cleared.page)
+                        and np.array_equal(mesh.tris[:-added], cleared.tris))
+        u, d = things.wall_coordinates(self.south, mesh.P)
+        y = mesh.P[:, 2] - 0.5
+        self.assertTrue((d[:own] >= 0.45 - 1e-12).all() and np.allclose(d[:own][on], 0.45, atol=1e-12))
+        # THE FOOT: one corner on the floor's plane straight below the outline's end at u 1.4, in the cut's plane, with that end's picture
+        (end,) = np.flatnonzero(on & (np.abs(u[:own] - 1.4) < 1e-9) & (np.abs(y[:own] - 0.02) < 1e-9)).tolist()
+        self.assertTrue(np.allclose([u[own], d[own]], [1.4, 0.45], atol=1e-12) and y[own] == 0.0)
+        self.assertTrue(np.array_equal(mesh.UV[own], mesh.UV[end]) and mesh.page[own] == mesh.page[end] == 6)
+        # EVERY OTHER DRAWN CORNER stands in the plane 0.1 m before the wall
+        self.assertTrue(np.allclose(d[own + 1:], 0.1, atol=1e-12))
+        strips, fan = mesh.tris[-added:-17].reshape(17, 2, 3), mesh.tris[-17:]
+        # THE STRIPS, two triangles a side, in the order the outline is walked from its end with the lesser u. Each
+        # begins on two corners of the scan's own in the cut's plane (the last on one of them and the foot): none is
+        # repeated there.
+        line = []
+        for pair in strips:
+            a = int(pair[0, 0])
+            (b,) = sorted(set(pair[pair <= own].tolist()) - {a})
+            self.assertTrue(bool(on[[corner for corner in (a, b) if corner < own]].all()))
+            line.append((a, b))
+        place = np.stack([u, y], axis=1)
+        self.assertTrue(np.allclose(place[line[0][0]], (1.0, 0.0), atol=1e-12))
+        self.assertEqual(line[-1], (end, own))
+        self.assertTrue(all(np.allclose(place[line[k][1]], place[line[k + 1][0]], atol=1e-12) for k in range(16)))
+        # up the side at u 1.0, across the top, down the side at u 1.4, and its foot: where each side of the outline ends
+        self.assertTrue(np.allclose([place[b] for _, b in line], [(1.0, 0.1 * k) for k in range(1, 7)] + [(1.0 + 0.1 * k, 0.6) for k in range(1, 5)]
+                                    + [(1.4, 0.6 - 0.58 / 6 * k) for k in range(1, 7)] + [(1.4, 0.0)], atol=1e-12))
+        # Each strip ends on copies of its two corners in the plane of the back, each at its corner's own place along
+        # the wall and its own height, with its picture. Two sides that share a corner share its copy; where two
+        # sheets of the scan meet (twice here) each has a corner of its own at that place, and so a copy of its own.
+        copies = {}
+        for (a, b), pair in zip(line, strips):
+            behind = sorted(set(pair[pair > own].tolist()))
+            self.assertEqual(len(behind), 2)
+            for corner in (a, b):
+                (copy,) = [c for c in behind if np.allclose(place[c], place[corner], atol=1e-12)]
+                self.assertTrue(np.array_equal(mesh.UV[copy], mesh.UV[corner]) and mesh.page[copy] == mesh.page[corner])
+                self.assertEqual(copies.setdefault(corner, copy), copy)
+        self.assertEqual((len(copies), len(set(copies.values()))), (20, 20))
+        flat = strips.reshape(-1, 3)
+        normal = np.cross(mesh.P[flat[:, 1]] - mesh.P[flat[:, 0]], mesh.P[flat[:, 2]] - mesh.P[flat[:, 0]])
+        into = np.array([*self.south["normalE57"], 0.0], float)
+        self.assertTrue(np.allclose(normal @ into, 0.0, atol=1e-12))                       # every strip is square to the wall,
+        self.assertTrue(self.looks_out(mesh, flat, 1.2).all())                             # looks out of the outline,
+        self.assertAlmostEqual(float(np.linalg.norm(normal, axis=1).sum() / 2), (0.6 + 0.4 + 0.6) * 0.35, places=12)     # and they are the outline's length by the depth drawn
+        # THE FAN closes the outline in the back's plane: one triangle a side, looking towards the wall, on copies of
+        # its side's two corners that are its own (the back is another face than the strips) and a third corner on
+        # the floor midway between the outline's feet (u 1.2), which wears the middle of its side's two pictures
+        normal = np.cross(mesh.P[fan[:, 1]] - mesh.P[fan[:, 0]], mesh.P[fan[:, 2]] - mesh.P[fan[:, 0]])
+        self.assertTrue((normal @ into < 0).all() and np.allclose(d[fan], 0.1, atol=1e-12))
+        self.assertAlmostEqual(float(np.linalg.norm(normal, axis=1).sum() / 2), 0.4 * 0.6, places=12)      # the whole of the outline's inside, down to the floor
+        self.assertFalse(set(fan.reshape(-1).tolist()) & set(strips.reshape(-1).tolist()))
+        closing = {}
+        for (a, b), tri in zip(line, fan):
+            third = int(tri.max())
+            self.assertTrue(np.allclose(place[third], (1.2, 0.0), atol=1e-12) and y[third] == 0.0)
+            self.assertTrue(np.array_equal(mesh.UV[third], (mesh.UV[a] + mesh.UV[b]) / 2) and mesh.page[third] == mesh.page[a] == mesh.page[b])
+            for corner in (a, b):
+                (copy,) = [int(c) for c in tri if c != third and np.allclose(place[c], place[corner], atol=1e-12)]
+                self.assertTrue(np.array_equal(mesh.UV[copy], mesh.UV[corner]) and mesh.page[copy] == mesh.page[corner])
+                self.assertEqual(closing.setdefault(corner, copy), copy)
+        self.assertEqual((len(closing), len(set(closing.values()))), (20, 20))
+        # THE PICTURE is the scan's own along the cut, drawn out: each side's triangles on that side's page
+        self.assertEqual([int(mesh.page[a]) for a, _ in line], [5] * 6 + [3] * 4 + [6] * 7)
+        drawn = mesh.tris[-added:]
+        self.assertTrue((mesh.page[drawn] == mesh.page[drawn][:, :1]).all())
+        # CLOSED: of the drawn triangles' sides, only those along the floor are no second triangle's (the open foot:
+        # one of each end's strip and two of the fan), and the foot's own upright side, beside which the scan's
+        # side stops short of the floor
+        lone = self.lone_sides(mesh, drawn)
+        self.assertEqual(sorted(tuple(sorted((round(float(y[a]), 9), round(float(y[b]), 9)))) for a, b in lone), [(0.0, 0.0)] * 4 + [(0.0, 0.02)])
+        # the scan handed in is not touched, and the same scan gives the same thing again
+        self.assertTrue(all(np.array_equal(p, q) for p, q in zip(cabinet, self.cabinet())))
+        again, same = things.draw_rear(self.cabinet(), thing, self.walls, 0.5)
+        self.assertTrue(all(np.array_equal(p, q) for p, q in zip(again, mesh)) and same == did)
+        # an end 4.9 cm above the floor is taken down as one 2 cm above it is; with both ends on the floor there is no foot to add
+        self.assertEqual(things.draw_rear(self.cabinet(foot=0.049), thing, self.walls, 0.5)[1]["feet"], 1)
+        on_floor = things.draw_rear(self.cabinet(foot=0.0), thing, self.walls, 0.5)[1]
+        self.assertEqual((on_floor["feet"], on_floor["sides"], on_floor["cornersAdded"]), (0, 16, 2 * 19 + 16))
+
+    def test_a_rear_has_no_shape_of_its_own_and_takes_a_cut_on_the_scans_own_corners(self):
+        """What is drawn is the outline the thing has where it is cut, whatever that is: a skin with shoulders and
+        a leaning side is carried back as it stands, corner for corner, and closed over the whole of its inside
+        and no more. The scan's own winding does not matter. And a cut that passes through corners of the mesh
+        cuts nothing: the triangles that touch it from behind go whole, and the sides the others have in it are
+        the outline."""
+        outline = [(1.0, 0.0), (1.02, 0.5), (1.06, 0.6), (1.34, 0.62), (1.4, 0.55), (1.38, 0.0)]
+        rear = dict(wall="south", cut=0.5, back=0.12)
+        walk = [point for a, b in zip(outline, outline[1:]) for point in (a, ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2))] + [outline[-1]]
+        ring = outline + [outline[0]]
+        inside = abs(sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(ring, ring[1:]))) / 2
+        length = sum(float(np.hypot(b[0] - a[0], b[1] - a[1])) for a, b in zip(outline, outline[1:]))
+        for listed in (outline, outline[::-1]):                                    # the scan's triangles one way round, and the other
+            mesh, did = things.draw_rear(self.swept(listed, page=7), dict(id="skin", rear=rear), self.walls, 0.5)
+            # every quad is crossed: ten triangles, each cut; two sides a quad, eleven corners, both ends on the floor
+            self.assertEqual(did, dict(wall="south", cut=0.5, back=0.12, trianglesCleared=10, trianglesCut=10, sides=10, feet=0, joins=0, kink=0.0, u=[1.0, 1.4], top=0.62,
+                                       trianglesAdded=30, cornersAdded=2 * 11 + 10))
+            u, d = things.wall_coordinates(self.south, mesh.P)
+            y = mesh.P[:, 2] - 0.5
+            own = len(mesh.P) - did["cornersAdded"]
+            # the strips' copies, then the fan's, each in the order walked from the end with the lesser u: every corner
+            # of the outline (the skin's own and the middle of each side, where its quad's diagonal is cut) at its own place
+            for first in (own, own + 11):
+                self.assertTrue(np.allclose(np.stack([u[first:first + 11], y[first:first + 11]], axis=1), walk, atol=1e-12))
+            self.assertTrue(np.allclose(d[own:], 0.12, atol=1e-12))
+            self.assertTrue(np.allclose(np.stack([u[own + 22:], y[own + 22:]], axis=1), (1.19, 0.0), atol=1e-12))       # the fan meets midway between the feet
+            strips, fan = mesh.tris[-30:-10], mesh.tris[-10:]
+            self.assertAlmostEqual(float(things.triangle_areas(mesh.P, strips).sum()), length * (0.5 - 0.12), places=12)
+            self.assertAlmostEqual(float(things.triangle_areas(mesh.P, fan).sum()), inside, places=12)                   # the outline's inside, once
+            self.assertTrue(self.looks_out(mesh, strips, 1.19).all())
+            normal = np.cross(mesh.P[fan[:, 1]] - mesh.P[fan[:, 0]], mesh.P[fan[:, 2]] - mesh.P[fan[:, 0]])
+            self.assertTrue((normal @ np.array([*self.south["normalE57"], 0.0], float) < 0).all())
+            self.assertEqual(len(self.lone_sides(mesh, mesh.tris[-30:])), 4)                                           # open along the floor and nowhere else
+        # A CUT ON THE SCAN'S OWN CORNERS: two rings of quads that meet in the plane 0.5 m before the wall
+        before = self.swept(outline, d=(0.5, 0.7), page=7)
+        mesh, did = things.draw_rear(self.join(self.swept(outline, d=(0.3, 0.5), page=7), before), dict(id="skin", rear=rear), self.walls, 0.5)
+        self.assertEqual(did, dict(wall="south", cut=0.5, back=0.12, trianglesCleared=10, trianglesCut=0, sides=5, feet=0, joins=0, kink=0.0, u=[1.0, 1.4], top=0.62,
+                                   trianglesAdded=15, cornersAdded=2 * 6 + 5))
+        self.assertTrue(np.array_equal(mesh.P[:12], before.P) and np.array_equal(mesh.tris[:10], before.tris))             # the ring before the cut, whole and as it was
+        u, _ = things.wall_coordinates(self.south, mesh.P)
+        self.assertTrue(np.allclose(np.stack([u[12:18], mesh.P[12:18, 2] - 0.5], axis=1), outline, atol=1e-12))
+
+    def test_a_rear_joins_two_corners_of_the_scan_that_stand_apart_at_one_place_of_its_outline(self):
+        """Where two runs of the outline's sides end on two corners of the scan that stand apart within the
+        weld (here two sheets whose edges miss each other by 0.4 mm, as a texture cut's two copies of a corner
+        do), the outline would break: the strips either side would end on two corners, and a hairline would
+        run back between them. A side of its own joins the two, on a new corner at the second one's place that
+        wears the first one's picture. Seen from the middle of the foot both of these run the wrong way round:
+        each join's new corner stands 0.4 mm x 0.6 / 0.6325 = 0.38 mm back from the line of sight to the corner
+        it left. That is within what a scan wanders by, and the report says it (kink)."""
+        parts = self.cabinet_parts()
+        parts[2] = self.sheet((0.9996, 0.3, 0.6), (0.4008, 0, 0), (0, 0.4, 0), 2, 4, page=3)       # the top, 0.4 mm past the sides' own tops at either end
+        cabinet = self.join(*parts)
+        mesh, did = things.draw_rear(cabinet, dict(id="cabinet", rear=self.REAR), self.walls, 0.5)
+        # nineteen sides: the seventeen of the cabinet whose sheets meet, and a join at each end of the top; of new
+        # corners in the cut's plane one for each join and the foot's, and 22 corners on the outline with them
+        self.assertEqual(did, dict(wall="south", cut=0.45, back=0.1, trianglesCleared=32, trianglesCut=16, sides=19, feet=1, joins=2, kink=0.0004, u=[1.0, 1.4], top=0.6,
+                                   trianglesAdded=3 * 19, cornersAdded=3 + 2 * 22 + 19))
+        cleared, on, _, _ = things.clear_rear(cabinet, self.south, self.REAR)
+        own, added = len(cleared.P), did["trianglesAdded"]
+        u, d = things.wall_coordinates(self.south, mesh.P)
+        y = mesh.P[:, 2] - 0.5
+        (left,) = np.flatnonzero(on & (np.abs(u[:own] - 1.0) < 1e-9) & (np.abs(y[:own] - 0.6) < 1e-9)).tolist()         # the top corner of the side at u 1.0,
+        (top_left,) = np.flatnonzero(on & (np.abs(u[:own] - 0.9996) < 1e-9)).tolist()                                 # the top's own corner 0.4 mm beside it,
+        (top_right,) = np.flatnonzero(on & (np.abs(u[:own] - 1.4004) < 1e-9)).tolist()                                # and the same at the other end
+        (right,) = np.flatnonzero(on & (np.abs(u[:own] - 1.4) < 1e-9) & (np.abs(y[:own] - 0.6) < 1e-9)).tolist()
+        # The joins' corners are the first of the new ones, in the order walked, and the foot's the last: each join's in
+        # the cut's plane at the very place of the corner the outline goes on from, with the picture of the one it came from
+        for corner, came_from, goes_on in ((own, left, top_left), (own + 1, top_right, right)):
+            self.assertTrue(np.array_equal(mesh.P[corner], mesh.P[goes_on]) and np.array_equal(mesh.UV[corner], mesh.UV[came_from]) and mesh.page[corner] == mesh.page[came_from])
+        self.assertTrue(y[own + 2] == 0.0 and np.allclose([u[own + 2], d[own + 2]], [1.4, 0.45], atol=1e-12))
+        strips = mesh.tris[-added:-19].reshape(19, 2, 3)
+        line = []
+        for pair in strips:
+            a = int(pair[0, 0])
+            (b,) = sorted(set(pair[pair < own + 3].tolist()) - {a})
+            line.append((a, b))
+        # six sides up, the join, four across, the join, six down, the foot: a join's strip and its fan triangle on the page of the corner it came from
+        self.assertEqual((line[6], line[11], line[18][1]), ((left, own), (top_right, own + 1), own + 2))
+        self.assertEqual([int(mesh.page[a]) for a, _ in line], [5] * 7 + [3] * 5 + [6] * 7)
+        drawn = mesh.tris[-added:]
+        self.assertTrue((mesh.page[drawn] == mesh.page[drawn][:, :1]).all())
+        # CLOSED behind the cut: the only sides of the drawn triangles that no second triangle has are those along the
+        # floor, the foot's upright side, and the two joins' own sides in the cut's plane, where the scan's own sheets
+        # miss each other
+        lone = self.lone_sides(mesh, drawn)
+        self.assertEqual(sorted(tuple(sorted((round(float(y[a]), 9), round(float(y[b]), 9)))) for a, b in lone), [(0.0, 0.0)] * 4 + [(0.0, 0.02)] + [(0.6, 0.6)] * 2)
+        self.assertTrue(all(abs(d[a] - 0.45) < 1e-12 and abs(d[b] - 0.45) < 1e-12 for a, b in lone if y[a] > 0.5))
+        # corners no further apart than a nanometre are one place, and nothing joins them: the cabinet whose sheets meet
+        self.assertEqual(things.draw_rear(self.cabinet(), dict(id="cabinet", rear=self.REAR), self.walls, 0.5)[1]["joins"], 0)
+        # a join is as long as its two loose ends stand apart, 0.4 mm here: never longer than the weld, since two ends
+        # further apart than that are not joined (a gap of 3 mm is a hole: the refusals)
+        for corner, came_from in ((own, left), (own + 1, top_right)):
+            self.assertAlmostEqual(float(np.linalg.norm(mesh.P[corner] - mesh.P[came_from])), 0.0004, places=12)
+        # A RUN SHORTER THAN THE WELD BETWEEN TWO SEAMS: a strip of texture that tapers to under 2 mm where the cut
+        # crosses it. Three sheets, each on a page and corners of its own: the left side's lower part, a side 1.0 mm
+        # long, and the rest. The short side's ends stand 0.5 mm and 0.58 mm from its neighbours' ends, and those 1.9 mm
+        # from each other: four loose ends at one place. The short side's two are never each other's; the four pair the
+        # way that joins most and bridges least (1.08 mm in all, against 2.96 mm the other way round), so the outline
+        # walks through the short side on two joins. Seven sides on ten corners: one, a join, the short one, a join, three.
+        def rings(outline, page):
+            return self.join(self.swept(outline, d=(0.3, 0.5), page=page), self.swept(outline, d=(0.5, 0.7), page=page))
+
+        strip = self.join(rings([(1.0, 0.0), (1.0, 0.3)], 5), rings([(1.0003, 0.3004), (1.0003, 0.3014)], 6),
+                          rings([(1.0, 0.3019), (1.0, 0.6), (1.4, 0.6), (1.4, 0.0)], 7))
+        mesh, did = things.draw_rear(strip, dict(id="skin", rear=dict(wall="south", cut=0.5, back=0.12)), self.walls, 0.5)
+        self.assertEqual(did, dict(wall="south", cut=0.5, back=0.12, trianglesCleared=10, trianglesCut=0, sides=7, feet=0, joins=2, kink=0.0, u=[1.0, 1.4], top=0.6,
+                                   trianglesAdded=21, cornersAdded=2 + 2 * 10 + 7))
+        own = len(mesh.P) - did["cornersAdded"]
+        u, _ = things.wall_coordinates(self.south, mesh.P)
+        y = mesh.P[:, 2] - 0.5
+        # the joins' two new corners, in the order walked: at the short side's lower end with the left side's picture
+        # (page 5), and at the rest's first corner with the short side's (page 6)
+        self.assertTrue(np.allclose([(u[own], y[own]), (u[own + 1], y[own + 1])], [(1.0003, 0.3004), (1.0, 0.3019)], atol=1e-12))
+        self.assertEqual([int(mesh.page[own]), int(mesh.page[own + 1])], [5, 6])
+        self.assertEqual([int(mesh.page[tri[0]]) for tri in mesh.tris[-7:]], [5, 5, 6, 6, 7, 7, 7])          # the fan, side by side: each on its side's page
+        self.assertEqual(len(self.lone_sides(mesh, mesh.tris[-21:])), 4 + 2)                                # the floor's four, and the two joins' own sides
+        # THE OUTLINE'S LAST SIDE ON A PAGE OF ITS OWN, 0.3 mm long: three loose ends at one place. The short side's two
+        # stand nearer each other (0.3 mm) than the long run's end does to either (1.24 and 1.53 mm), and are still
+        # never each other's: they are one side's two ends. The long run's end takes the nearer of them, and the
+        # other is the outline's own end, on the floor. Five sides on seven corners: three, a join, the short one.
+        last = self.join(rings([(1.0, 0.0), (1.0, 0.6), (1.4, 0.6), (1.4, 0.0015)], 5), rings([(1.4003, 0.0003), (1.4003, 0.0)], 6))
+        mesh, did = things.draw_rear(last, dict(id="skin", rear=dict(wall="south", cut=0.5, back=0.12)), self.walls, 0.5)
+        self.assertEqual(did, dict(wall="south", cut=0.5, back=0.12, trianglesCleared=8, trianglesCut=0, sides=5, feet=0, joins=1, kink=0.0, u=[1.0, 1.4], top=0.6,
+                                   trianglesAdded=15, cornersAdded=1 + 2 * 7 + 5))
+        self.assertEqual(len(self.lone_sides(mesh, mesh.tris[-15:])), 4 + 1)
+        # TWO SHORT RUNS IN A ROW AT AN END OF THE OUTLINE ARE REFUSED. The last 1.6 mm of the side at u 1.4 on two pages
+        # of their own, 0.5 and 0.6 mm long, after gaps of 0.3 and 0.2 mm: five loose ends at one place. Paired by what
+        # is nearest they are one line (0.5 mm bridged in all), and the end left over is on the floor. But two loose
+        # ends by it run on elsewhere than into its own run's other end: which of the three runs is the outline's last
+        # is not told at that scale, and the words say what stands there.
+        rest = [(1.0, 0.0), (1.0, 0.6), (1.4, 0.6)]
+        rear = dict(id="skin", rear=dict(wall="south", cut=0.5, back=0.12))
+
+        def fork(mesh):
+            with self.assertRaises(SystemExit) as caught:
+                things.draw_rear(mesh, rear, self.walls, 0.5)
+            return str(caught.exception)
+
+        strips_told = ("a second skin of the mesh stands in the cut, or the skin folds on itself; or the scan's texture is cut into short strips there (2 runs of the skin "
+                       "no longer than 2 mm), and which end runs on into which cannot be told. Move the cut to where the skin is one sheet")
+        two = self.join(rings(rest + [(1.4, 0.0016)], 5), rings([(1.4, 0.0013), (1.4, 0.0008)], 6), rings([(1.4, 0.0006), (1.4, 0.0)], 7))
+        self.assertEqual(fork(two), "thing skin: rear: the cut (d 0.5 on wall south): the thing's skin forks in the cut's plane at u 1.400, 0.000 m above the floor "
+                         "(3 sides meet there): " + strips_told)
+        # ... the same at the outline's first sides
+        first = self.join(rings([(1.0, 0.0), (1.0, 0.0006)], 7), rings([(1.0, 0.0008), (1.0, 0.0013)], 6), rings([(1.0, 0.0016), (1.0, 0.6), (1.4, 0.6), (1.4, 0.0)], 5))
+        self.assertEqual(fork(first), "thing skin: rear: the cut (d 0.5 on wall south): the thing's skin forks in the cut's plane at u 1.000, 0.000 m above the floor "
+                         "(3 sides meet there): " + strips_told)
+        # ... and where the two lie SIDE BY SIDE: a speck on the floor, 0.1 mm long, and a strip from 0.2 to 1.0 mm up,
+        # 0.3 mm further along the wall; the side's own end stands 2.7 mm up, within the weld of the strip's top alone
+        # (1.73 mm). The nearest ends are the speck's and the strip's (0.95 and 0.36 mm, against 1.73 and 0.32 mm as one
+        # line): paired so they are a ring of their own, and the side's end is left with a loose end by it that runs on
+        # elsewhere. Taken through as one line instead, a separate ring that stands by a seam would be taken into the
+        # outline the same way; so this is refused.
+        beside = self.join(rings(rest + [(1.4, 0.0027)], 5), rings([(1.4003, 0.0010), (1.4003, 0.0002)], 6), rings([(1.4, 0.0001), (1.4, 0.0)], 7))
+        self.assertEqual(fork(beside), "thing skin: rear: the cut (d 0.5 on wall south): the thing's skin forks in the cut's plane at u 1.400, 0.003 m above the floor "
+                         "(2 sides meet there): " + strips_told)
+        # A LAST RUN THAT CURLS back to within the weld of where it began is refused too: 2.8 mm along its three sides
+        # (no short run: the words name none), its two ends 0.8 mm apart, on a page of its own. The side runs on into
+        # its nearer end, and its far end is left over with its own run's other end by it.
+        curl = self.join(rings(rest + [(1.4, 0.0015)], 5), rings([(1.4, 0.0012), (1.4, 0.0002), (1.4008, 0.0001), (1.4008, 0.0011)], 6))
+        self.assertEqual(fork(curl), "thing skin: rear: the cut (d 0.5 on wall south): the thing's skin forks in the cut's plane at u 1.401, 0.001 m above the floor "
+                         "(3 sides meet there): a second skin of the mesh stands in the cut, or the skin folds on itself. Move the cut to where the skin is one sheet")
+        # A SEPARATE SHEET BY A SEAM IS A RING BESIDE THE LINE, not a part of it. The top has a seam at u 1.2; a closed
+        # sheet of three sides begins and ends 1 mm above it and stands 15 cm up. Four loose ends at one place. The
+        # seam's two are each other's and the sheet's two are each other's, with nothing to bridge: that is taken, and
+        # the sheet is a ring joined to nothing. (Through the sheet, over two joins of a millimetre, the top would be
+        # drawn 15 cm higher than it is.)
+        sheet = self.join(rings([(1.0, 0.0), (1.0, 0.6), (1.2, 0.6)], 5), rings([(1.2, 0.601), (1.197, 0.75), (1.203, 0.75), (1.2, 0.601)], 6),
+                          rings([(1.2, 0.6), (1.4, 0.6), (1.4, 0.0)], 7))
+        self.assertEqual(fork(sheet), "thing skin: rear: the cut (d 0.5 on wall south): the thing's skin in the cut's plane is in more than one piece: beside the line "
+                         "from the floor to the floor, 3 sides make a ring joined to nothing. Move the cut to where the skin is one sheet")
+        # A SEAM HALF A MILLIMETRE BEFORE A CORNER OF THE OUTLINE. The left side's top end has a corner of another run
+        # within the weld of it (the outline's own corner, 1.0 mm on). That is no second skin standing by it: the end
+        # runs on into that very run. Five sides (one, a join, the rest's three) on seven corners.
+        near = self.join(rings([(1.0, 0.0), (1.0, 0.599)], 5), rings([(1.0, 0.5995), (1.0, 0.6), (1.4, 0.6), (1.4, 0.0)], 6))
+        self.assertEqual(things.draw_rear(near, rear, self.walls, 0.5)[1],
+                         dict(wall="south", cut=0.5, back=0.12, trianglesCleared=8, trianglesCut=0, sides=5, feet=0, joins=1, kink=0.0, u=[1.0, 1.4], top=0.6,
+                              trianglesAdded=15, cornersAdded=1 + 2 * 7 + 5))
+        # NO MORE THAN REAR_ENDS LOOSE ENDS TIED TO ONE ANOTHER ARE PAIRED. Three strips of 0.8 mm in a row, 0.3 mm
+        # apart, half way up the side at u 1.0: eight loose ends, each within the weld of the next. They pair in a row
+        # (four joins of 0.3 mm) and the outline walks through all three: eleven sides on sixteen corners.
+        def strips(count):
+            parts = [rings([(1.0, 0.0), (1.0, 0.3)], 5)]
+            parts += [rings([(1.0, 0.3003 + 0.0011 * k), (1.0, 0.3011 + 0.0011 * k)], 6 + k) for k in range(count)]
+            return self.join(*parts, rings([(1.0, 0.3003 + 0.0011 * count), (1.0, 0.6), (1.4, 0.6), (1.4, 0.0)], 6 + count))
+
+        self.assertEqual(things.REAR_ENDS, 8)
+        self.assertEqual(things.draw_rear(strips(3), rear, self.walls, 0.5)[1],
+                         dict(wall="south", cut=0.5, back=0.12, trianglesCleared=14, trianglesCut=0, sides=11, feet=0, joins=4, kink=0.0, u=[1.0, 1.4], top=0.6,
+                              trianglesAdded=33, cornersAdded=4 + 2 * 16 + 11))
+        # four strips make ten ends: refused, in words that say what was found
+        with self.assertRaises(SystemExit) as caught:
+            things.draw_rear(strips(4), rear, self.walls, 0.5)
+        self.assertEqual(str(caught.exception), "thing skin: rear: the cut (d 0.5 on wall south): 10 loose ends of the thing's skin are tied to one another (each within "
+                         "2 mm of another, or the two ends of a run no longer than that), from u 1.000, 0.300 m above the floor to u 1.000, 0.305 m above the floor, "
+                         "and no more than 8 are paired. Move the cut")
+        # ... and ends are tied THROUGH a short run as well as by standing close: four strips of 1.9 mm, 0.3 mm apart.
+        # No end of one stands within the weld of the far end of the next (2.2 mm), so by closeness alone these are
+        # five seams of two ends each; a strip's two ends being one place, they are ten ends tied to one another.
+        def long_strips(count):
+            parts = [rings([(1.0, 0.0), (1.0, 0.3)], 5)]
+            parts += [rings([(1.0, 0.3003 + 0.0022 * k), (1.0, 0.3022 + 0.0022 * k)], 6 + k) for k in range(count)]
+            return self.join(*parts, rings([(1.0, 0.3003 + 0.0022 * count), (1.0, 0.6), (1.4, 0.6), (1.4, 0.0)], 6 + count))
+
+        self.assertEqual(things.draw_rear(long_strips(3), rear, self.walls, 0.5)[1],
+                         dict(wall="south", cut=0.5, back=0.12, trianglesCleared=14, trianglesCut=0, sides=11, feet=0, joins=4, kink=0.0, u=[1.0, 1.4], top=0.6,
+                              trianglesAdded=33, cornersAdded=4 + 2 * 16 + 11))
+        self.assertEqual(fork(long_strips(4)), "thing skin: rear: the cut (d 0.5 on wall south): 10 loose ends of the thing's skin are tied to one another (each within "
+                         "2 mm of another, or the two ends of a run no longer than that), from u 1.000, 0.300 m above the floor to u 1.000, 0.309 m above the floor, "
+                         "and no more than 8 are paired. Move the cut")
+        # AN EXACT TIE. A spike on the top, 0.4 mm wide and 10 cm high, on a page of its own, both of whose ends stand
+        # on the very place where the top's two runs end and begin: four loose ends at one place, and every pairing of
+        # two pairs bridges nothing: two of them walk the spike, one way round and the other, and the third leaves it a
+        # ring of its own. The first found is taken, in the order of the ends' numbers in the mesh: here the side's end
+        # with the spike's first, so the spike in its own order, up its side at u 1.1998 first. Seen from the middle of the foot (u 1.2) that
+        # corner stands 0.2 mm back from the way the outline has come round. Eight sides on eleven corners, no join.
+        tie = self.join(rings([(1.0, 0.0), (1.0, 0.6), (1.2, 0.6)], 5), rings([(1.2, 0.6), (1.1998, 0.65), (1.2, 0.7), (1.2002, 0.65), (1.2, 0.6)], 6),
+                        rings([(1.2, 0.6), (1.4, 0.6), (1.4, 0.0)], 7))
+        mesh, did = things.draw_rear(tie, rear, self.walls, 0.5)
+        self.assertEqual(did, dict(wall="south", cut=0.5, back=0.12, trianglesCleared=16, trianglesCut=0, sides=8, feet=0, joins=0, kink=0.0002, u=[1.0, 1.4], top=0.7,
+                                   trianglesAdded=24, cornersAdded=2 * 11 + 8))
+        own = len(mesh.P) - did["cornersAdded"]
+        u, _ = things.wall_coordinates(self.south, mesh.P)
+        self.assertTrue(np.allclose(u[own:own + 11], [1.0, 1.0, 1.2, 1.2, 1.1998, 1.2, 1.2002, 1.2, 1.2, 1.4, 1.4], atol=1e-12))
+
+    def test_a_rear_follows_a_finely_made_outline_side_by_side_and_joins_nothing_but_loose_ends(self):
+        """Corners that stand closer than the weld along the outline are still the outline's corners. A shoulder
+        rounded in sides of 2 mm (1 mm each in the cut's plane, where a quad's diagonal is cut) is followed side
+        by side. Welded as the pieces step welds, the whole shoulder would be one place and the drawn part
+        would begin on a chord across it, a step of 1.5 cm with an open slit beside it. Only two loose ends are
+        ever joined: a run of sides that stops on a corner of the mesh, beside another that does."""
+        steps = 40
+        shoulder = [(1.05 - 0.05 * float(np.cos(np.pi / 2 * k / steps)), 0.5 + 0.05 * float(np.sin(np.pi / 2 * k / steps))) for k in range(steps + 1)]
+        outline = [(1.0, 0.0)] + shoulder + [(1.4, 0.55), (1.4, 0.0)]
+        self.assertLess(max(float(np.hypot(b[0] - a[0], b[1] - a[1])) for a, b in zip(shoulder, shoulder[1:])), things.WELD)
+        rear = dict(wall="south", cut=0.5, back=0.12)
+        mesh, did = things.draw_rear(self.swept(outline, page=7), dict(id="skin", rear=rear), self.walls, 0.5)
+        # 43 sides of the skin (one up, forty round the shoulder, one across, one down), each a quad of two triangles,
+        # each triangle cut and giving one side of the outline: 86 sides on 87 corners, nothing joined, nothing standing back
+        self.assertEqual(did, dict(wall="south", cut=0.5, back=0.12, trianglesCleared=86, trianglesCut=86, sides=86, feet=0, joins=0, kink=0.0, u=[1.0, 1.4], top=0.55,
+                                   trianglesAdded=3 * 86, cornersAdded=2 * 87 + 86))
+        own = len(mesh.P) - did["cornersAdded"]
+        u, _ = things.wall_coordinates(self.south, mesh.P)
+        y = mesh.P[:, 2] - 0.5
+        walk = [point for a, b in zip(outline, outline[1:]) for point in (a, ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2))] + [outline[-1]]
+        # the strips' copies stand where the outline's own corners do, one for one: every corner of the shoulder
+        self.assertTrue(np.allclose(np.stack([u[own:own + 87], y[own:own + 87]], axis=1), walk, atol=1e-12))
+        ring = outline + [outline[0]]
+        inside = abs(sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(ring, ring[1:]))) / 2
+        length = sum(float(np.hypot(b[0] - a[0], b[1] - a[1])) for a, b in zip(outline, outline[1:]))
+        strips, fan = mesh.tris[-3 * 86:-86], mesh.tris[-86:]
+        self.assertAlmostEqual(float(things.triangle_areas(mesh.P, strips).sum()), length * (0.5 - 0.12), places=12)
+        self.assertAlmostEqual(float(things.triangle_areas(mesh.P, fan).sum()), inside, places=12)                       # the outline's inside, once
+        self.assertEqual(len(self.lone_sides(mesh, mesh.tris[-3 * 86:])), 4)                                            # open along the floor and nowhere else
+        # A SIDE SHORTER THAN THE WELD is a side like any other. Two rings of quads that meet in the cut's plane, one
+        # of whose sides there is 1.6 mm long: the outline has it, a strip 1.6 mm wide stands on it, nothing is joined.
+        short = [(1.0, 0.0), (1.0, 0.3), (1.001, 0.3012), (1.0, 0.6), (1.4, 0.6), (1.4, 0.0)]
+        rings = self.join(self.swept(short, d=(0.3, 0.5), page=7), self.swept(short, d=(0.5, 0.7), page=7))
+        mesh, did = things.draw_rear(rings, dict(id="skin", rear=rear), self.walls, 0.5)
+        self.assertEqual(did, dict(wall="south", cut=0.5, back=0.12, trianglesCleared=10, trianglesCut=0, sides=5, feet=0, joins=0, kink=0.0, u=[1.0, 1.4], top=0.6,
+                                   trianglesAdded=15, cornersAdded=2 * 6 + 5))
+        u, _ = things.wall_coordinates(self.south, mesh.P)
+        # A LOOSE END'S OWN RUN. The skin's first side from the floor is 1.6 mm long, so the outline's end has two
+        # corners of its own run within the weld of it (0.8 and 1.6 mm up). They are its own, not another part of the
+        # skin standing on it: nothing forks. Four sides of the skin, eight of the outline on nine corners.
+        low = [(1.0, 0.0), (1.0, 0.0016), (1.0, 0.6), (1.4, 0.6), (1.4, 0.0)]
+        self.assertEqual(things.draw_rear(self.swept(low, page=7), dict(id="skin", rear=rear), self.walls, 0.5)[1],
+                         dict(wall="south", cut=0.5, back=0.12, trianglesCleared=8, trianglesCut=8, sides=8, feet=0, joins=0, kink=0.0, u=[1.0, 1.4], top=0.6,
+                              trianglesAdded=24, cornersAdded=2 * 9 + 8))
+        # A BEND BY AN END. The first two sides from the floor are 1.2 mm each and meet at a right angle: the corner
+        # after the bend stands 2.4 mm from the end along the run and 1.7 mm from it straight. It is the end's own run
+        # all the same, not another part of the skin standing by it. Five sides of the skin, ten of the outline.
+        bent = [(1.0, 0.0), (1.0, 0.0012), (1.0012, 0.0012), (1.0012, 0.6), (1.4, 0.6), (1.4, 0.0)]
+        self.assertEqual(things.draw_rear(self.swept(bent, page=7), dict(id="skin", rear=rear), self.walls, 0.5)[1],
+                         dict(wall="south", cut=0.5, back=0.12, trianglesCleared=10, trianglesCut=10, sides=10, feet=0, joins=0, kink=0.0, u=[1.0, 1.4], top=0.6,
+                              trianglesAdded=30, cornersAdded=2 * 11 + 10))
+        # the strips' copies: the ring's six corners in the cut's plane, the short side's two among them
+        self.assertTrue(np.allclose(np.stack([u[12:18], mesh.P[12:18, 2] - 0.5], axis=1), short, atol=1e-12))
+        self.assertEqual(len(self.lone_sides(mesh, mesh.tris[-15:])), 4)
+
+    def test_a_rear_takes_a_scans_own_wandering_and_no_more(self):
+        """Seen from the middle of its foot the outline must run one way round. A scan's skin wanders by
+        millimetres, so a corner may stand back from the way the outline has come round by REAR_KINK and no
+        more: a notch of a few millimetres in a side is drawn as it stands and told in the report, and a deeper
+        one is an overhang, refused. No side is let off: a join's own run is in the report too (the test of
+        the joins has two that run back by the 0.4 mm they are long)."""
+        self.assertEqual(things.REAR_KINK, 0.005)
+        rear = dict(wall="south", cut=0.5, back=0.12)
+
+        def notched(depth):
+            """A skin whose side at u 1.4 steps in by `depth` between 0.4 and 0.392 m up, on its way down."""
+            return [(1.0, 0.0), (1.0, 0.6), (1.4, 0.6), (1.4, 0.4), (1.4 - depth, 0.396), (1.4, 0.392), (1.4, 0.0)]
+
+        # From the middle of the foot (u 1.2) the line of sight to the corner 0.4 m up runs 0.2 along and 0.4 up,
+        # 0.4472 m. The notch's corner, 6 mm in and 4 mm down from it, stands (0.4 x 0.006 - 0.2 x 0.004) / 0.4472 =
+        # 3.6 mm back from that line.
+        outline = notched(0.006)
+        mesh, did = things.draw_rear(self.swept(outline, page=7), dict(id="skin", rear=rear), self.walls, 0.5)
+        self.assertEqual(did, dict(wall="south", cut=0.5, back=0.12, trianglesCleared=12, trianglesCut=12, sides=12, feet=0, joins=0, kink=0.0036, u=[1.0, 1.4], top=0.6,
+                                   trianglesAdded=36, cornersAdded=2 * 13 + 12))
+        # The drawn part is the outline as it stands, notch and all. Its two sides into the notch run the other way
+        # round, each under a fan triangle of 4 cm2 (half of 0.2 x 0.398 - 0.4 x 0.197, and of 0.197 x 0.396 -
+        # 0.398 x 0.194): there the fan lies over itself, and its triangles together are the outline's inside and
+        # twice those 8 cm2.
+        ring = outline + [outline[0]]
+        inside = abs(sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(ring, ring[1:]))) / 2
+        self.assertAlmostEqual(float(things.triangle_areas(mesh.P, mesh.tris[-12:]).sum()), inside + 2 * 0.0008, places=12)
+        self.assertEqual(len(self.lone_sides(mesh, mesh.tris[-36:])), 4)
+        # 8 mm in, the corner stands (0.4 x 0.008 - 0.2 x 0.004) / 0.4472 = 5.37 mm back: more than a scan wanders by
+        with self.assertRaises(SystemExit) as caught:
+            things.draw_rear(self.swept(notched(0.008), page=7), dict(id="skin", rear=rear), self.walls, 0.5)
+        self.assertEqual(str(caught.exception), "thing skin: rear: the cut (d 0.5 on wall south): the outline cannot be closed at the back from the middle of its foot "
+                         "(u 1.200 on the floor): seen from there its corner at u 1.392, 0.396 m above the floor stands 5.37 mm back from where the outline had come round "
+                         "to, at u 1.400, 0.400 m above the floor, and no more than 5 mm is taken for a scan's own wandering. The outline hangs over itself")
+        # the edge itself, to two hundredths of a millimetre: a notch whose corner stands 4.99 mm back is drawn (its kink
+        # reads 0.005), and one whose corner stands 5.01 mm back is refused, in a number that says which side of 5 it is
+        self.assertEqual(things.draw_rear(self.swept(notched(0.007579), page=7), dict(id="skin", rear=rear), self.walls, 0.5)[1]["kink"], 0.005)
+        with self.assertRaises(SystemExit) as caught:
+            things.draw_rear(self.swept(notched(0.0076013), page=7), dict(id="skin", rear=rear), self.walls, 0.5)
+        self.assertIn("stands 5.01 mm back from where the outline had come round to", str(caught.exception))
+        # ... and a corner refused is never shown as the limit itself: one that stands 5.002 mm back, which to the
+        # hundredth is 5.00, is told as 5.01 (0.4 x 0.0075924 - 0.0008 = 0.00223696, over 0.4472136)
+        with self.assertRaises(SystemExit) as caught:
+            things.draw_rear(self.swept(notched(0.0075924), page=7), dict(id="skin", rear=rear), self.walls, 0.5)
+        self.assertIn("its corner at u 1.392, 0.396 m above the floor stands 5.01 mm back from where the outline had come round to", str(caught.exception))
+
+    def test_a_rear_is_drawn_alike_before_a_wall_off_the_axes_whichever_way_its_frame_turns(self):
+        """The stage works in the frame of the wall it is given, and nothing in it leans on that frame lying
+        along an axis or on the hand it has. The same skin before a wall turned 0.6 rad off the axes, the
+        wall's normal on the one side of its run (as roomlib's walls have it: along, before and up are a
+        left-handed frame) or on the other (the same room seen in a mirror), listed one way round or the
+        other, gives the same report, strips that look out of the outline and a fan turned to the wall."""
+        outline = [(1.0, 0.0), (1.02, 0.5), (1.06, 0.6), (1.34, 0.62), (1.4, 0.55), (1.38, 0.0)]
+        rear = dict(wall="slant", cut=0.5, back=0.12)
+        walk = [point for a, b in zip(outline, outline[1:]) for point in (a, ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2))] + [outline[-1]]
+        ring = outline + [outline[0]]
+        inside = abs(sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(ring, ring[1:]))) / 2
+        length = sum(float(np.hypot(b[0] - a[0], b[1] - a[1])) for a, b in zip(outline, outline[1:]))
+        run = (float(np.cos(0.6)), float(np.sin(0.6)))
+        # roomlib's own walls are of the first hand: (along x before) . up is -1 for the south wall of this room
+        self.assertEqual(round(self.south["uE57"][0] * self.south["normalE57"][1] - self.south["uE57"][1] * self.south["normalE57"][0], 12), -1.0)
+        for hand in (-1.0, 1.0):
+            wall = dict(cornerE57=[12.3, -4.5], uE57=list(run), normalE57=[-hand * run[1], hand * run[0]])
+            self.assertEqual(round(run[0] * wall["normalE57"][1] - run[1] * wall["normalE57"][0], 12), hand)
+            into = np.array([*wall["normalE57"], 0.0], float)
+            for listed in (outline, outline[::-1]):
+                mesh, did = things.draw_rear(self.swept(listed, page=7, wall=wall), dict(id="skin", rear=rear), dict(slant=wall), 0.5)
+                self.assertEqual(did, dict(wall="slant", cut=0.5, back=0.12, trianglesCleared=10, trianglesCut=10, sides=10, feet=0, joins=0, kink=0.0, u=[1.0, 1.4],
+                                           top=0.62, trianglesAdded=30, cornersAdded=2 * 11 + 10))
+                u, d = things.wall_coordinates(wall, mesh.P)
+                y = mesh.P[:, 2] - 0.5
+                own = len(mesh.P) - did["cornersAdded"]
+                self.assertTrue((d[:own] >= 0.5 - 1e-12).all() and np.allclose(d[own:], 0.12, atol=1e-12))
+                for first in (own, own + 11):
+                    self.assertTrue(np.allclose(np.stack([u[first:first + 11], y[first:first + 11]], axis=1), walk, atol=1e-12))
+                strips, fan = mesh.tris[-30:-10], mesh.tris[-10:]
+                normal = np.cross(mesh.P[strips[:, 1]] - mesh.P[strips[:, 0]], mesh.P[strips[:, 2]] - mesh.P[strips[:, 0]])
+                self.assertTrue(np.allclose(normal @ into, 0.0, atol=1e-12) and self.looks_out(mesh, strips, 1.19, wall).all())
+                self.assertAlmostEqual(float(things.triangle_areas(mesh.P, strips).sum()), length * (0.5 - 0.12), places=12)
+                normal = np.cross(mesh.P[fan[:, 1]] - mesh.P[fan[:, 0]], mesh.P[fan[:, 2]] - mesh.P[fan[:, 0]])
+                self.assertTrue((normal @ into < 0).all())
+                self.assertAlmostEqual(float(things.triangle_areas(mesh.P, fan).sum()), inside, places=12)
+                self.assertEqual(len(self.lone_sides(mesh, mesh.tris[-30:])), 4)
+
+    def test_a_rears_drawn_corners_are_held_to_the_things_own_boxes(self):
+        """What a rear draws is a part of the thing, and the thing's boxes are what the checker held to the
+        room's outline. The checker holds `back` to the box on the rear's own wall. A thing before two walls
+        has a second box, in another wall's frame, and carried back the outline can pass that box's end: the
+        build refuses it, by the wall and the box."""
+        scan = self.join(self.cabinet(), self.sheet((0.5, 0.0, 0.005), (2.0, 0, 0), (0, 1.5, 0), 4, 3, page=1),        # the floor, 5 mm up
+                         self.sheet((0.5, 0.03, 0.0), (2.0, 0, 0), (0, 0, 1.0), 2, 2, page=2))                         # the wall's own, 3 cm before its plane
+        south = dict(wall="south", u=[0.8, 1.6], d=[0.07, 1.2])
+        thing = dict(id="cabinet", name="Cabinet", walls=[south], y=[0.0, 1.5], leastArea=0.05, rear=self.REAR)
+        alone, was = things.build(self.CFG, scan, thing)
+        self.assertEqual(was["repair"]["rear"]["cornersAdded"], 58)
+        for other in ("east", "west"):
+            # the cabinet's own place in the other wall's frame, with 5 cm to spare: the scan's sides stop 0.3 m before the
+            # south wall, and the back is drawn 0.1 m before it, 0.2 m further on
+            along, before = things.wall_coordinates(self.walls[other], self.cabinet().P)
+            snug = dict(wall=other, u=[round(float(along.min()) - 0.05, 3), round(float(along.max()) + 0.05, 3)], d=[round(float(before.min()) - 0.05, 3), round(float(before.max()) + 0.05, 3)])
+            with self.assertRaises(SystemExit) as caught:
+                things.build(self.CFG, scan, dict(thing, walls=[south, snug]))
+            # every drawn corner but the foot's, which stands in the cut's plane: 20 and 20 copies and the fan's 17 third corners
+            self.assertIn(f"thing cabinet: rear: what it draws leaves the thing's own box on wall {other} (u {snug['u'][0]:g}..{snug['u'][1]:g}, "
+                          f"d {snug['d'][0]:g}..{snug['d'][1]:g}): 57 of its corners, one at u ", str(caught.exception))
+            self.assertTrue(str(caught.exception).endswith(". What is drawn is a part of the thing, and its boxes are what was held to the room's outline. Widen that box, or move `back`"))
+            # a second box with room for the back: the thing is what it is with one wall
+            roomy = dict(wall=other, u=[snug["u"][0] - 0.2, snug["u"][1] + 0.2], d=[snug["d"][0] - 0.2, snug["d"][1] + 0.2])
+            mesh, facts = things.build(self.CFG, scan, dict(thing, walls=[south, roomy]))
+            self.assertTrue(all(np.array_equal(p, q) for p, q in zip(mesh, alone)) and facts["repair"]["rear"] == was["repair"]["rear"])
+        # THE RULE ITSELF, on corners handed to it. A corner a micrometre past a box's edge is in the box (IN_BOX is
+        # twice the checker's own slack for `back`, so that a back the checker takes at a box's very edge is not
+        # refused here on rounding); three micrometres past, it is not. And the heights are held as the boxes are.
+        self.assertEqual(things.IN_BOX, 2e-6)
+        things.rear_in_boxes(self.in_frame([(1.2, 0.07 - 1e-6, 0.0), (1.6 + 1e-6, 0.1, 0.3)]), thing, self.walls, 0.5)
+        with self.assertRaises(SystemExit) as caught:
+            things.rear_in_boxes(self.in_frame([(1.2, 0.1, 0.0), (1.2, 0.07 - 3e-6, 0.1), (1.6 + 3e-6, 0.1, 0.3)]), thing, self.walls, 0.5)
+        self.assertEqual(str(caught.exception), "thing cabinet: rear: what it draws leaves the thing's own box on wall south (u 0.8..1.6, d 0.07..1.2): 2 of its corners, "
+                         "one at u 1.200, d 0.070. What is drawn is a part of the thing, and its boxes are what was held to the room's outline. Widen that box, or move `back`")
+        # each edge of the box by itself, and the thing's lowest and highest: one corner three micrometres past it is
+        # refused, and one micrometre past it is in
+        for u, d, y in ((0.8, 0.1, 0.1), (1.6, 0.1, 0.1), (1.2, 0.07, 0.1), (1.2, 1.2, 0.1), (1.2, 0.1, 0.0), (1.2, 0.1, 1.5)):
+            away = (-1.0 if (u, d, y) in ((0.8, 0.1, 0.1), (1.2, 0.07, 0.1), (1.2, 0.1, 0.0)) else 1.0)
+            axis = 0 if u in (0.8, 1.6) else 1 if d in (0.07, 1.2) else 2
+            past = [u, d, y]
+            past[axis] += away * 3e-6
+            with self.assertRaises(SystemExit):
+                things.rear_in_boxes(self.in_frame([(1.2, 0.1, 0.1), tuple(past)]), thing, self.walls, 0.5)
+            past[axis] -= away * 2e-6
+            things.rear_in_boxes(self.in_frame([(1.2, 0.1, 0.1), tuple(past)]), thing, self.walls, 0.5)
+        with self.assertRaises(SystemExit) as caught:
+            things.rear_in_boxes(self.in_frame([(1.2, 0.1, 0.0), (1.2, 0.1, 0.3)]), dict(thing, y=[0.01, 1.5]), self.walls, 0.5)
+        self.assertEqual(str(caught.exception), "thing cabinet: rear: what it draws leaves the thing's own heights (y 0.01..1.5): 1 of its corners, one at 0.000 m "
+                         "above the floor. What is drawn is a part of the thing")
+        # A BACK AT THE CHECKER'S OWN EDGE. check_room takes a back up to a micrometre behind the thing's box (its own
+        # slack), and the build draws it; ten micrometres behind, the build refuses every corner at the back.
+        edge = things.build(self.CFG, scan, dict(thing, rear=dict(self.REAR, back=0.07 - 1e-6)))[1]["repair"]["rear"]
+        self.assertEqual((edge["back"], edge["cornersAdded"]), (0.07 - 1e-6, 58))
+        with self.assertRaises(SystemExit) as caught:
+            things.build(self.CFG, scan, dict(thing, rear=dict(self.REAR, back=0.07 - 1e-5)))
+        self.assertIn("thing cabinet: rear: what it draws leaves the thing's own box on wall south (u 0.8..1.6, d 0.07..1.2): 57 of its corners, one at u 1.000, d 0.070",
+                      str(caught.exception))
+        # A MIRRORED THING. The stage comes after the mirror, so the rear is drawn on both sides of the mirror's plane,
+        # and on the far side it lies outside the thing's box, as the thing's own mesh does there: the checker holds
+        # the reflection of the kept side to the room, and so does this rule. The box holds the cabinet from u 1.1; it
+        # is mirrored about u 1.2 and its right side kept. Its outline at the cut: the side at u 1.4 and its reflection
+        # at u 1.0 (six sides each, each ending 2 cm above the floor: two feet) and the kept half of the top with its
+        # reflection (four): eighteen sides on twenty-one corners. Cleared and cut as the whole cabinet is.
+        mirrored = dict(thing, walls=[dict(south, u=[1.1, 1.6])], mirror=dict(wall="south", about=1.2, keep="right"))
+        mesh, facts = things.build(self.CFG, scan, mirrored)
+        self.assertEqual(facts["repair"]["rear"], dict(wall="south", cut=0.45, back=0.1, trianglesCleared=32, trianglesCut=16, sides=18, feet=2, joins=0, kink=0.0,
+                                                       u=[1.0, 1.4], top=0.6, trianglesAdded=54, cornersAdded=2 + 2 * 21 + 18))
+        along, _ = things.wall_coordinates(self.south, mesh.P[-62:])
+        # of the 62 corners added, 19 stand outside the box, on the far side: the left foot, and the strips' and the fan's
+        # copies of it, of the reflected side's seven corners and of the top's corner at u 1.0
+        self.assertEqual((int((along < 1.1 - 1e-9).sum()), round(float(along.min()), 9), round(float(along.max()), 9)), (1 + 2 * 9, 1.0, 1.4))
+        # ... what leaves both the box and the reflection is refused, in words that name both: the back 0.1 m out, the box from 0.2 m
+        with self.assertRaises(SystemExit) as caught:
+            things.build(self.CFG, scan, dict(mirrored, walls=[dict(south, u=[1.1, 1.6], d=[0.2, 1.2])]))
+        self.assertIn("thing cabinet: rear: what it draws leaves the thing's own box on wall south (u 1.1..1.6, d 0.2..1.2) and the reflection of the side its mirror keeps: "
+                      "60 of its corners, one at u 1.000, d 0.100.", str(caught.exception))
+        # ... and a corner on the far side is held by its twin: with the box ending at u 1.35, a corner at u 1.08 (its twin
+        # at 1.32) is in, and one at u 1.02 (its twin at 1.38) is not
+        narrow = dict(mirrored, walls=[dict(south, u=[1.1, 1.35])])
+        things.rear_in_boxes(self.in_frame([(1.08, 0.1, 0.1)]), narrow, self.walls, 0.5)
+        with self.assertRaises(SystemExit) as caught:
+            things.rear_in_boxes(self.in_frame([(1.08, 0.1, 0.1), (1.02, 0.1, 0.1)]), narrow, self.walls, 0.5)
+        self.assertIn("and the reflection of the side its mirror keeps: 1 of its corners, one at u 1.020, d 0.100.", str(caught.exception))
+        # ... but only by a twin on the side the mirror KEEPS: with the box from u 0.9 to 1.35, a corner at u 1.4 is past
+        # the box on the kept side, and its twin at u 1.0, though in the box, stands on the side the mirror throws away
+        with self.assertRaises(SystemExit) as caught:
+            things.rear_in_boxes(self.in_frame([(1.4, 0.1, 0.1)]), dict(mirrored, walls=[dict(south, u=[0.9, 1.35])]), self.walls, 0.5)
+        self.assertIn("(u 0.9..1.35, d 0.07..1.2) and the reflection of the side its mirror keeps: 1 of its corners, one at u 1.400, d 0.100.", str(caught.exception))
+        # ... and the side kept may be the LEFT: the box from u 1.05 to 1.3, mirrored about u 1.2. A corner at u 1.32 is
+        # past the box, and its twin at u 1.08 is in it, on the side kept. One at u 1.38 has its twin at u 1.02, outside.
+        kept_left = dict(mirrored, walls=[dict(south, u=[1.05, 1.3])], mirror=dict(wall="south", about=1.2, keep="left"))
+        things.rear_in_boxes(self.in_frame([(1.32, 0.1, 0.1)]), kept_left, self.walls, 0.5)
+        with self.assertRaises(SystemExit) as caught:
+            things.rear_in_boxes(self.in_frame([(1.32, 0.1, 0.1), (1.38, 0.1, 0.1)]), kept_left, self.walls, 0.5)
+        self.assertIn("(u 1.05..1.3, d 0.07..1.2) and the reflection of the side its mirror keeps: 1 of its corners, one at u 1.380, d 0.100.", str(caught.exception))
+        # (a corner at u 1.0, left of a box from u 1.05 to 1.5: its twin at u 1.4 is in the box, on the side thrown away)
+        with self.assertRaises(SystemExit) as caught:
+            things.rear_in_boxes(self.in_frame([(1.0, 0.1, 0.1)]), dict(kept_left, walls=[dict(south, u=[1.05, 1.5])]), self.walls, 0.5)
+        self.assertIn("(u 1.05..1.5, d 0.07..1.2) and the reflection of the side its mirror keeps: 1 of its corners, one at u 1.000, d 0.100.", str(caught.exception))
+        # ... and the mirror's plane is its OWN wall's, not the rear's. A thing held by a box on the west wall (u 0.3 to
+        # 0.6 along it, 4.4 to 5.2 m before it), mirrored about u 0.6 of that wall with its left side kept, its rear on
+        # the south wall. A corner at u 0.85 along the west wall is past the box, and its twin at u 0.35 is in it. One at
+        # u 0.95 has its twin at u 0.25, outside.
+        west = dict(mirrored, walls=[dict(wall="west", u=[0.3, 0.6], d=[4.4, 5.2])], mirror=dict(wall="west", about=0.6, keep="left"))
+        things.rear_in_boxes(self.in_frame([(0.85, 4.8, 0.1)], wall="west"), west, self.walls, 0.5)
+        with self.assertRaises(SystemExit) as caught:
+            things.rear_in_boxes(self.in_frame([(0.85, 4.8, 0.1), (0.95, 4.8, 0.1)], wall="west"), west, self.walls, 0.5)
+        self.assertIn("thing cabinet: rear: what it draws leaves the thing's own box on wall west (u 0.3..0.6, d 4.4..5.2) and the reflection of the side its mirror "
+                      "keeps: 1 of its corners, one at u 0.950, d 4.800.", str(caught.exception))
+
+    def test_a_rear_refuses_a_cut_that_does_not_meet_the_thing_in_one_line_standing_on_the_floor(self):
+        """rear_outline's refusals, each in its own words, by the thing's id and the cut."""
+        def refused(mesh, **changes):
+            with self.assertRaises(SystemExit) as caught:
+                things.draw_rear(mesh, dict(id="cabinet", rear=dict(self.REAR, **changes)), self.walls, 0.5)
+            return str(caught.exception)
+
+        cabinet = self.cabinet()
+        # nothing of the thing at the cut: the whole of it behind (0.75 m), or the whole of it before (0.25 m)
+        for cut in (0.75, 0.25):
+            self.assertEqual(refused(cabinet, cut=cut), f"thing cabinet: rear: the cut (d {cut} on wall south) meets none of the thing's skin: the thing lies "
+                                                        "wholly before it, or wholly behind")
+        # the thing at the cut only as a side of no length: a triangle two of whose corners are one place, in the cut's plane
+        closed_up = things.Mesh(self.in_frame([(1.1, 0.45, 0.2), (1.1, 0.45, 0.2), (1.2, 0.6, 0.3)]), np.array([(0.5, 0.5), (0.6, 0.5), (0.55, 0.6)]), np.full(3, 5), np.array([(0, 1, 2)]))
+        self.assertEqual(refused(closed_up), "thing cabinet: rear: the cut (d 0.45 on wall south) meets the thing's skin only in sides of no length (1): there is no "
+                                             "outline there to carry back. Move the cut")
+        # (beside a skin that the cut does meet, such a side is left out and nothing is said: the cabinet is drawn as it is alone)
+        self.assertEqual(things.draw_rear(self.join(cabinet, closed_up), dict(id="cabinet", rear=self.REAR), self.walls, 0.5)[1],
+                         things.draw_rear(cabinet, dict(id="cabinet", rear=self.REAR), self.walls, 0.5)[1])
+        # a triangle lying in the cut's own plane
+        level = things.Mesh(self.in_frame([(1.1, 0.45, 0.2), (1.3, 0.45, 0.2), (1.2, 0.45, 0.4)]), np.array([(0.5, 0.5), (0.6, 0.5), (0.55, 0.6)]), np.full(3, 5), np.array([(0, 1, 2)]))
+        self.assertEqual(refused(self.join(cabinet, level)), "thing cabinet: rear: the cut (d 0.45 on wall south) has 1 of the thing's triangles lying in its own plane: "
+                                                              "the thing's outline there is not a line. Move the cut a millimetre")
+        # A FORK: a shelf inside it, 0.3 m up, from side to side. It meets the side at u 1.0 at a corner of that side's
+        # outline; at the other side, whose corners stand elsewhere, it ends in the air (and the fork is told first).
+        shelf = self.sheet((1.0, 0.3, 0.3), (0.4, 0, 0), (0, 0.4, 0), 2, 4, page=3)
+        self.assertEqual(refused(self.join(cabinet, shelf)), "thing cabinet: rear: the cut (d 0.45 on wall south): the thing's skin forks in the cut's plane at u 1.000, 0.300 m "
+                                                              "above the floor (3 sides meet there): a second skin of the mesh stands in the cut, or the skin folds on itself. "
+                                                              "Move the cut to where the skin is one sheet")
+        # ... a fork of another kind: three loose ends at one place. A flap that leaves the cabinet's top corner at u 1.0,
+        # a sheet of its own as the side and the top are: which of the three runs on into which cannot be told.
+        flap = self.sheet((1.0, 0.3, 0.6), (-0.1, 0, 0.1), (0, 0.4, 0), 1, 4, page=2)
+        self.assertEqual(refused(self.join(cabinet, flap)), "thing cabinet: rear: the cut (d 0.45 on wall south): the thing's skin forks in the cut's plane at u 1.000, 0.600 m "
+                                                             "above the floor (3 sides meet there): a second skin of the mesh stands in the cut, or the skin folds on itself. "
+                                                             "Move the cut to where the skin is one sheet")
+        # ... and a fork on ONE corner of the mesh: a fin that leaves a skin along one of its own edges, on that edge's two
+        # corners. Where the cut crosses the edge, three sides of the outline meet on one corner.
+        skin = self.swept([(1.0, 0.0), (1.0, 0.5), (1.4, 0.5), (1.4, 0.0)])
+        finned = things.Mesh(np.concatenate([skin.P, self.in_frame([(0.9, 0.3, 0.6), (0.9, 0.7, 0.6)])]), np.concatenate([skin.UV, [(0.2, 0.2), (0.2, 0.8)]]),
+                             np.concatenate([skin.page, [0, 0]]), np.concatenate([skin.tris, [(2, 8, 9), (2, 9, 3)]]))
+        self.assertEqual(refused(finned, cut=0.5), "thing cabinet: rear: the cut (d 0.5 on wall south): the thing's skin forks in the cut's plane at u 1.000, 0.500 m "
+                                                   "above the floor (3 sides meet there): a second skin of the mesh stands in the cut, or the skin folds on itself. "
+                                                   "Move the cut to where the skin is one sheet")
+        # ... and a run that comes back by its own end is another part of the skin there, though it is the same run: its
+        # own run is the end's own only for as far as it stays within the weld of it. The outline goes up, over and
+        # down into a pocket whose corner stands 1.1 mm from where it began (two rings of quads that meet in the cut's
+        # plane, so that the outline has the skin's own corners and no others).
+        pocket = [(1.0, 0.0), (1.0, 0.3), (1.1, 0.3), (1.1, 0.0008), (1.0008, 0.0008), (1.0008, 0.2), (1.4, 0.2), (1.4, 0.0)]
+        self.assertEqual(refused(self.join(self.swept(pocket, d=(0.3, 0.5)), self.swept(pocket, d=(0.5, 0.7))), cut=0.5),
+                         "thing cabinet: rear: the cut (d 0.5 on wall south): the thing's skin forks in the cut's plane at u 1.000, 0.000 m above the floor (3 sides meet "
+                         "there): a second skin of the mesh stands in the cut, or the skin folds on itself. Move the cut to where the skin is one sheet")
+        # ... and three runs at one place are a fork whichever of them an end left over belongs to. Half way up the side
+        # at u 1.0 the skin is cut: its lower part ends 0.3 m up; a strip 0.8 mm long on a page of its own follows, from
+        # 0.1 mm on; its upper part begins 1.5 mm on; and a shelf of the mesh leaves the skin there too, from 0.1 mm
+        # beside the upper part's first corner. Five loose ends at one place. The lower part runs on into the strip and
+        # the upper part into the shelf (0.1 mm each), and the strip's upper end is left over. The lower part's end is
+        # by it and runs on into its own run's other end; the upper part's and the shelf's are by it too, and run on into
+        # each other. (Four sides of the mesh end at those four loose ends, the strip's own among them; and the words
+        # name the one short run tied there.)
+        def ring_at(outline, page):
+            return self.join(self.swept(outline, d=(0.3, 0.5), page=page), self.swept(outline, d=(0.5, 0.7), page=page))
+
+        three = self.join(ring_at([(1.0, 0.0), (1.0, 0.3)], 5), ring_at([(1.0, 0.3001), (1.0, 0.3009)], 6),
+                          ring_at([(1.0, 0.3015), (1.0, 0.6), (1.4, 0.6), (1.4, 0.0)], 7), ring_at([(1.0001, 0.3015), (1.2, 0.3015)], 8))
+        self.assertEqual(refused(three, cut=0.5), "thing cabinet: rear: the cut (d 0.5 on wall south): the thing's skin forks in the cut's plane at u 1.000, 0.301 m above "
+                         "the floor (4 sides meet there): a second skin of the mesh stands in the cut, or the skin folds on itself; or the scan's texture is cut into "
+                         "short strips there (1 run of the skin no longer than 2 mm), and which end runs on into which cannot be told. Move the cut to where the skin is "
+                         "one sheet")
+        # ... and a loop that leaves the side 0.3 m up and comes back to where it left, in two pieces of its own with a
+        # seam at its far corner: three loose ends at one place. The side runs on into the loop's first piece, and the
+        # end of its second is left over. Followed all the way round the three are one line; but at this place three
+        # runs end, and the end left over has two loose ends by it that run on into each other.
+        loop = self.join(ring_at([(1.0, 0.0), (1.0, 0.3)], 5), ring_at([(1.0, 0.3), (1.1, 0.3), (1.1, 0.4)], 6), ring_at([(1.1, 0.4), (1.0, 0.4), (1.0, 0.3)], 7))
+        self.assertEqual(refused(loop, cut=0.5), "thing cabinet: rear: the cut (d 0.5 on wall south): the thing's skin forks in the cut's plane at u 1.000, 0.300 m above "
+                         "the floor (3 sides meet there): a second skin of the mesh stands in the cut, or the skin folds on itself. Move the cut to where the skin is one sheet")
+        # IN PIECES: the top has a hole where the cut crosses it (its two squares from 0.4 to 0.5 m)
+        parts = self.cabinet_parts()
+        parts[2] = self.without(parts[2], [1, 5, 9, 13])
+        self.assertEqual(refused(self.join(*parts)), "thing cabinet: rear: the cut (d 0.45 on wall south): the thing's skin in the cut's plane is in 2 pieces (it ends at "
+                                                      "u 1.000, 0.000 m above the floor; at u 1.000, 0.600 m above the floor; at u 1.400, 0.020 m above the floor; at "
+                                                      "u 1.400, 0.600 m above the floor): the skin has a hole where the cut crosses it, or a second sheet of the mesh "
+                                                      "stands in the cut. Move the cut to where the skin is whole, and one sheet")
+        # ... and a gap wider than the weld is a hole, which nothing joins across: the top 3 mm past the sides' own tops at either end
+        parts = self.cabinet_parts()
+        parts[2] = self.sheet((0.997, 0.3, 0.6), (0.406, 0, 0), (0, 0.4, 0), 2, 4, page=3)
+        self.assertEqual(refused(self.join(*parts)), "thing cabinet: rear: the cut (d 0.45 on wall south): the thing's skin in the cut's plane is in 3 pieces (it ends at "
+                                                      "u 0.997, 0.600 m above the floor; at u 1.000, 0.000 m above the floor; at u 1.000, 0.600 m above the floor; at "
+                                                      "u 1.400, 0.020 m above the floor; at u 1.400, 0.600 m above the floor; at u 1.403, 0.600 m above the floor): the skin "
+                                                      "has a hole where the cut crosses it, or a second sheet of the mesh stands in the cut. Move the cut to where the skin "
+                                                      "is whole, and one sheet")
+        # ... and a fleck of skin a millimetre long, alone in the cut, is a piece too. Its two ends stand within the weld of
+        # each other and are never each other's (they are one run's): paired, it would be told as a ring of one side.
+        fleck = self.join(ring_at([(1.0, 0.0), (1.0, 0.6), (1.4, 0.6), (1.4, 0.0)], 5), ring_at([(1.2, 0.3), (1.2, 0.301)], 6))
+        self.assertEqual(refused(fleck, cut=0.5), "thing cabinet: rear: the cut (d 0.5 on wall south): the thing's skin in the cut's plane is in 2 pieces (it ends at "
+                         "u 1.000, 0.000 m above the floor; at u 1.200, 0.300 m above the floor; at u 1.200, 0.301 m above the floor; at u 1.400, 0.000 m above the floor): "
+                         "the skin has a hole where the cut crosses it, or a second sheet of the mesh stands in the cut. Move the cut to where the skin is whole, and one sheet")
+        # ... and a ring is counted among the pieces: the cabinet whose top has a hole where the cut crosses it, and a
+        # closed box inside it that touches nothing. Two sides that end, and a ring.
+        parts = self.cabinet_parts()
+        parts[2] = self.without(parts[2], [1, 5, 9, 13])
+        self.assertEqual(refused(self.join(*parts, self.box((1.1, 1.3), (0.3, 0.7), (0.2, 0.4)))),
+                         "thing cabinet: rear: the cut (d 0.45 on wall south): the thing's skin in the cut's plane is in 3 pieces (it ends at u 1.000, 0.000 m above the "
+                         "floor; at u 1.000, 0.600 m above the floor; at u 1.400, 0.020 m above the floor; at u 1.400, 0.600 m above the floor): the skin has a hole "
+                         "where the cut crosses it, or a second sheet of the mesh stands in the cut. Move the cut to where the skin is whole, and one sheet")
+        # A RING: a closed box clear of the floor, and nothing else
+        self.assertEqual(refused(self.box((1.0, 1.4), (0.3, 0.7), (0.1, 0.5))), "thing cabinet: rear: the cut (d 0.45 on wall south): the thing's skin in the cut's plane is "
+                                                                                  "a closed ring of 8 sides, with no end at the floor: `rear` draws a thing that stands on "
+                                                                                  "the floor and has no underside")
+        # ... a ring is a ring still where a texture seam cuts its skin: its two ends, 1 mm apart, are one place, and the
+        # outline runs on from the one into the other (four sides of the skin, eight of the outline)
+        self.assertEqual(refused(self.swept([(1.0, 0.1), (1.0, 0.5), (1.4, 0.5), (1.4, 0.1), (1.001, 0.1)]), cut=0.5),
+                         "thing cabinet: rear: the cut (d 0.5 on wall south): the thing's skin in the cut's plane is a closed ring of 8 sides, with no end at the floor: "
+                         "`rear` draws a thing that stands on the floor and has no underside")
+        # ... two of them are counted as two
+        self.assertEqual(refused(self.join(self.box((1.0, 1.1), (0.3, 0.7), (0.1, 0.5)), self.box((1.3, 1.4), (0.3, 0.7), (0.1, 0.5)))),
+                         "thing cabinet: rear: the cut (d 0.45 on wall south): the thing's skin in the cut's plane is 2 closed rings, of 16 sides together, with no end at the "
+                         "floor: `rear` draws a thing that stands on the floor and has no underside")
+        self.assertEqual(refused(self.join(cabinet, self.box((1.05, 1.15), (0.3, 0.7), (0.2, 0.4)), self.box((1.25, 1.35), (0.3, 0.7), (0.2, 0.4)))),
+                         "thing cabinet: rear: the cut (d 0.45 on wall south): the thing's skin in the cut's plane is in more than one piece: beside the line from the floor "
+                         "to the floor, 16 sides make 2 rings joined to nothing. Move the cut to where the skin is one sheet")
+        # ... and a ring beside the line: a closed box inside the cabinet, touching nothing
+        self.assertEqual(refused(self.join(cabinet, self.box((1.1, 1.3), (0.3, 0.7), (0.2, 0.4)))),
+                         "thing cabinet: rear: the cut (d 0.45 on wall south): the thing's skin in the cut's plane is in more than one piece: beside the line from the floor "
+                         "to the floor, 8 sides make a ring joined to nothing. Move the cut to where the skin is one sheet")
+        # AN END THAT STOPS SHORT OF THE FLOOR, by more than 5 cm (4.9 cm is taken down: the test before this one)
+        self.assertEqual(refused(self.cabinet(foot=0.08)), "thing cabinet: rear: the cut (d 0.45 on wall south): the outline's end at u 1.400, 0.080 m above the floor is more "
+                                                            "than 5 cm above the floor's plane: the scan's skin stops short of the floor there, and a drawn side stands on it. "
+                                                            "Move the cut to where the skin reaches the floor")
+        self.assertIn("the outline's end at u 1.400, 0.051 m above the floor is more than 5 cm above the floor's plane", refused(self.cabinet(foot=0.051)))
+        # ... and one under the floor's plane
+        self.assertEqual(refused(self.swept([(1.0, -0.01), (1.0, 0.5), (1.4, 0.5), (1.4, 0.0)]), cut=0.5),
+                         "thing cabinet: rear: the cut (d 0.5 on wall south): the outline's end at u 1.000 lies 1.0 cm under the floor's plane: a drawn side stands on that plane")
+        # TWO ENDS AT ONE PLACE ALONG THE WALL (1 mm apart along it, 3 cm in height): there is nothing between them to close
+        self.assertEqual(refused(self.swept([(1.0, 0.0), (0.9, 0.3), (1.2, 0.5), (1.3, 0.2), (1.001, 0.03)]), cut=0.5),
+                         "thing cabinet: rear: the cut (d 0.5 on wall south): the outline's two ends stand at one place along the wall (u 1.000, 0.000 m above the floor; "
+                         "u 1.001, 0.030 m above the floor): it encloses nothing to draw back")
+        # AN OUTLINE THAT HANGS OVER ITSELF: a head wider than its stem. The underside of the head cannot be seen from the
+        # middle of the foot, and a fan from there would lie outside the outline. Its first corner, 0.1 m along the
+        # underside, stands (0.3 x 0.2 - 0.1 x 0.3) / 0.3162 = 94.9 mm back from the line of sight to the stem's top.
+        head = [(1.1, 0.0), (1.1, 0.3), (0.9, 0.3), (0.9, 0.5), (1.5, 0.5), (1.5, 0.3), (1.3, 0.3), (1.3, 0.0)]
+        self.assertEqual(refused(self.swept(head), cut=0.5),
+                         "thing cabinet: rear: the cut (d 0.5 on wall south): the outline cannot be closed at the back from the middle of its foot (u 1.200 on the floor): "
+                         "seen from there its corner at u 1.000, 0.300 m above the floor stands 94.87 mm back from where the outline had come round to, at u 1.100, 0.300 m "
+                         "above the floor, and no more than 5 mm is taken for a scan's own wandering. The outline hangs over itself")
+        # ... a fold made of steps shorter than the weld is a fold all the same: the top runs on to u 1.3 and then back 4 cm
+        # in steps of 1.6 mm, rising, before it goes on. Each step is two sides of 0.8 mm, and the seventh corner back,
+        # 5.6 mm along and 0.7 mm up, is the first to stand more than 5 mm back: (0.6 x 0.0056 + 0.1 x 0.0007) / 0.6083 = 5.6 mm
+        fold = [(1.0, 0.0), (1.0, 0.6), (1.3, 0.6)] + [(1.3 - 0.0016 * k, 0.6 + 0.0002 * k) for k in range(1, 26)] + [(1.4, 0.62), (1.4, 0.0)]
+        self.assertIn("seen from there its corner at u 1.294, 0.601 m above the floor stands 5.64 mm back from where the outline had come round to, at u 1.300, 0.600 m "
+                      "above the floor, and no more than 5 mm is taken for a scan's own wandering. The outline hangs over itself", refused(self.swept(fold), cut=0.5))
+        # ... as it is in one side: the corner midway along it stands (0.6 x 0.02 + 0.1 x 0.003) / 0.6083 = 20.2 mm back
+        self.assertIn("seen from there its corner at u 1.280, 0.603 m above the floor stands 20.22 mm back from where the outline had come round to, at u 1.300, 0.600 m",
+                      refused(self.swept([(1.0, 0.0), (1.0, 0.6), (1.3, 0.6), (1.26, 0.606), (1.4, 0.62), (1.4, 0.0)]), cut=0.5))
+        # ... and a fold of more than a quarter turn. The outline comes down to the floor at u 1.5 and runs back along it, a
+        # millimetre up, to u 0.9. From the middle of the foot (u 1.3) that corner stands almost ON the line of sight
+        # to the corner at u 1.5, the other way: so it is measured from the middle itself, 0.4 m (two rings of quads
+        # that meet in the cut's plane, so that the outline has the skin's own corners and no others).
+        back_along = [(1.0, 0.0), (1.0, 0.5), (1.5, 0.5), (1.5, 0.0), (0.9, 0.001), (1.6, 0.0)]
+        self.assertIn("seen from there its corner at u 0.900, 0.001 m above the floor stands 400.00 mm back from where the outline had come round to, at u 1.500, 0.000 m "
+                      "above the floor", refused(self.join(self.swept(back_along, d=(0.3, 0.5)), self.swept(back_along, d=(0.5, 0.7))), cut=0.5))
+        # ... and a corner at the very middle of the foot (here to the last bit: a wall whose frame is the scan's own)
+        # is no direction to have come round to. The outline touches the floor there and runs back across itself: its
+        # next corner is measured from where the outline had come round to BEFORE the touch, (0.1 x 0.3 + 0.5 x 0.1) /
+        # 0.5099 = 156.89 mm back. Taken for the furthest round, the touch would let every corner after it through.
+        plain = dict(cornerE57=[0.0, 0.0], uE57=[1.0, 0.0], normalE57=[0.0, 1.0])
+        crossed = [(1.0, 0.0), (1.0, 0.5), (1.3, 0.5), (1.2, 0.0), (1.1, 0.3), (1.4, 0.0)]
+        with self.assertRaises(SystemExit) as caught:
+            things.draw_rear(self.join(self.swept(crossed, d=(0.3, 0.5), wall=plain), self.swept(crossed, d=(0.5, 0.7), wall=plain)),
+                             dict(id="cabinet", rear=dict(wall="plain", cut=0.5, back=0.1)), dict(plain=plain), 0.5)
+        self.assertIn("seen from there its corner at u 1.100, 0.300 m above the floor stands 156.89 mm back from where the outline had come round to, at u 1.300, 0.500 m "
+                      "above the floor", str(caught.exception))
+        # A SIDE IN THE FLOOR'S OWN PLANE: the skin runs along the floor before it stands up
+        self.assertEqual(refused(self.swept([(1.0, 0.0), (1.1, 0.0), (1.1, 0.5), (1.4, 0.5), (1.4, 0.0)]), cut=0.5),
+                         "thing cabinet: rear: the cut (d 0.5 on wall south): the outline's side from u 1.000, 0.000 m above the floor to u 1.050, 0.000 m above the floor "
+                         "lies in the floor's own plane: the thing's skin runs along the floor there, and a side drawn back from it would lie in the floor. Move the cut to "
+                         "where the skin stands up from the floor")
+        # nothing is touched by a refusal, and the cabinet as it stands is drawn
+        self.assertTrue(all(np.array_equal(p, q) for p, q in zip(cabinet, self.cabinet())))
+        things.draw_rear(cabinet, dict(id="cabinet", rear=self.REAR), self.walls, 0.5)
+
+    def test_a_rear_is_drawn_after_the_holes_and_before_the_legs_and_a_thing_without_one_is_as_it_was(self):
+        """Through the build: the rear step is handed the thing as the stages before it left it, the mirror's and
+        the holes' own reports are what they are without it, the legs come after it, and it runs for a thing that
+        asks and for no other: a thing without `rear` is built without the stage and its report has no such key."""
+        scan = self.join(self.cabinet(), self.sheet((0.5, 0.0, 0.005), (2.0, 0, 0), (0, 1.5, 0), 4, 3, page=1),        # the floor, 5 mm up
+                         self.sheet((0.5, 0.03, 0.0), (2.0, 0, 0), (0, 0, 1.0), 2, 2, page=2))                         # the wall's own, 3 cm before its plane
+        thing = dict(id="cabinet", name="Cabinet", walls=[dict(wall="south", u=[0.8, 1.6], d=[0.07, 1.2])], y=[0.0, 1.5], leastArea=0.05, closeHoles=0.5, rear=self.REAR)
+        plain = {key: value for key, value in thing.items() if key != "rear"}
+        bare, was = things.build(self.CFG, scan, plain)
+        mesh, facts = things.build(self.CFG, scan, thing)
+        expected, did = things.draw_rear(bare, thing, self.walls, 0.5)
+        self.assertEqual((facts["repair"]["rear"], list(facts["repair"])), (did, ["mirror", "holes", "rear"]))
+        self.assertTrue(all(np.array_equal(p, q) for p, q in zip(mesh, expected)))
+        self.assertEqual((did["trianglesCleared"], did["trianglesCut"], did["sides"], did["feet"]), (32, 16, 17, 1))
+        self.assertEqual((facts["repair"]["mirror"], facts["repair"]["holes"]), (was["repair"]["mirror"], was["repair"]["holes"]))
+        self.assertEqual({key: value for key, value in facts.items() if key not in ("repair", "area")}, {key: value for key, value in was.items() if key not in ("repair", "area")})
+        json.dumps(facts)
+        # no triangle lies in the floor's plane: the open foot is not capped
+        self.assertFalse((mesh.P[mesh.tris, 2] == 0.5).all(axis=1).any())
+        # the file's entry carries the report and the config's own entry; the back stands 0.1 m before the south wall, whose plane is the planner's z = -2
+        positions = things.planner_positions(self.CFG, mesh.P)
+        entry = json.loads(json.dumps(things.entry(thing, positions, mesh.tris, facts, {})))
+        self.assertEqual((entry["repair"]["rear"], entry["config"]["rear"], entry["triangles"], entry["vertices"]), (did, self.REAR, len(mesh.tris), len(mesh.P)))
+        self.assertAlmostEqual(entry["bounds"]["min"][2], -1.9, places=6)
+        # THE ORDER: after the holes, before the legs (the checker refuses a thing with both; the build would run them so)
+        order = []
+
+        def stage(name, real):
+            def run(mesh_, *rest, **named):
+                order.append(name)
+                return real(mesh_, *rest, **named) if real else (mesh_, {})
+            return run
+
+        with mock.patch.object(things, "close_holes", stage("holes", things.close_holes)), mock.patch.object(things, "draw_rear", stage("rear", things.draw_rear)):
+            with mock.patch.object(things, "rebuild_legs", stage("legs", None)):
+                things.build(self.CFG, scan, dict(thing, legs={}))
+        self.assertEqual(order, ["holes", "rear", "legs"])
+        # a refusal comes through the build by the thing's id
+        with self.assertRaises(SystemExit) as caught:
+            things.build(self.CFG, scan, dict(thing, rear=dict(self.REAR, cut=0.25)))
+        self.assertIn("thing cabinet: rear: the cut (d 0.25 on wall south) meets none of the thing's skin", str(caught.exception))
+
+        # WITHOUT THE ENTRY the stage does not run, and the thing is what the stages before it give
+        def never(*_args, **_kwargs):
+            raise AssertionError("the rear step ran for a thing without a rear")
+
+        with mock.patch.object(things, "draw_rear", never):
+            again, same = things.build(self.CFG, scan, plain)
+            self.assertNotIn("rear", things.build(self.CFG, self.scan(), self.THING)[1]["repair"])
+            with self.assertRaises(AssertionError):
+                things.build(self.CFG, scan, thing)
+        self.assertTrue(all(np.array_equal(p, q) for p, q in zip(again, bare)) and same == was and sorted(was["repair"]) == ["holes", "mirror"])
 
     def test_the_pages_are_packed_side_by_side_each_in_a_gutter_of_its_own_edge(self):
         colours = {3: (200, 10, 10), 7: (10, 200, 10), 12: (10, 10, 200)}

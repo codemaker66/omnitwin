@@ -4,6 +4,7 @@
 // in it. Neither is the Saloon's real piano or counter: they are a box and an
 // open corner of three faces, placed where a piano and a counter might stand.
 
+import { createHash } from "node:crypto";
 import { parseThingMesh } from "../../thing-mesh.js";
 import type { SurveyedRoomThing } from "../../use-surveyed-room.js";
 
@@ -154,9 +155,9 @@ export function thingRecord(thing: FixtureThing): RawThing {
 
 /**
  * Writes the things into a raw record: its `things` block, each mesh listed
- * at its file's real size and each picture as a placeholder, as the fixture's
- * other images are. Returns the mesh files' bytes by name, for a test's
- * server to answer with.
+ * at its file's real size and SHA-256, as the survey tools list it, and each
+ * picture as a placeholder, as the fixture's other images are. Returns the
+ * mesh files' bytes by name, for a test's server to answer with.
  */
 export function addThings(record: RawThingsRecord, things: readonly FixtureThing[] = SALOON_THINGS): Map<string, ArrayBuffer> {
   const zero = "0".repeat(64);
@@ -165,7 +166,7 @@ export function addThings(record: RawThingsRecord, things: readonly FixtureThing
     const block = thingRecord(thing);
     const file = encodeThingFile(thing.mesh);
     meshes.set(block.mesh, file);
-    record.files[block.mesh] = { bytes: file.byteLength, sha256: zero };
+    record.files[block.mesh] = { bytes: file.byteLength, sha256: createHash("sha256").update(new Uint8Array(file)).digest("hex") };
     record.files[block.picture] = { bytes: 0, sha256: zero };
     return block;
   });

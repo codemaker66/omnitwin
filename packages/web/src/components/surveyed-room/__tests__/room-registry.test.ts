@@ -8,7 +8,9 @@ import {
   type SurveyedRoomEntry,
 } from "../room-registry.js";
 
-const SALOON: SurveyedRoomEntry = { slug: "saloon", base: "/rooms/saloon/survey-2026-07-11", revision: 3 };
+// A table of the test's own: the Saloon's folder at a revision the planner's own table does not list, so an
+// answer read from the wrong table shows.
+const SALOON: SurveyedRoomEntry = { slug: "saloon", base: "/rooms/saloon/survey-2026-07-11", revision: 9 };
 const ROOMS: ReadonlyMap<string, SurveyedRoomEntry> = new Map([["saloon", SALOON]]);
 
 describe("surveyed room registry", () => {
@@ -18,7 +20,7 @@ describe("surveyed room registry", () => {
     expect(surveyedRoomFor("trades-hall", "saloon")).toEqual({
       slug: "saloon",
       base: "/rooms/saloon/survey-2026-07-11",
-      revision: 2,
+      revision: 3,
       opening: { position: [0, 8.741, 10.317], target: [0, 1.1, -0.2] },
     });
     expect(surveyedRoomFor("trades-hall", "grand-hall")).toBeNull();
@@ -58,7 +60,8 @@ describe("the revision a folder is listed at", () => {
     const rooms: ReadonlyMap<string, SurveyedRoomEntry> = new Map([
       ["saloon", SALOON], ["reception-room", { slug: "reception-room", base: "/rooms/reception-room/survey-2026-08-01", revision: 7 }],
     ]);
-    expect(listedRevision("/rooms/saloon/survey-2026-07-11", rooms)).toBe(3);
+    expect(SALOON.revision).not.toBe(SURVEYED_ROOMS.get("saloon")?.revision);
+    expect(listedRevision("/rooms/saloon/survey-2026-07-11", rooms)).toBe(9);
     expect(listedRevision("/rooms/reception-room/survey-2026-08-01", rooms)).toBe(7);
     // The folder itself, whole: not one beside it, under it or with a slash more.
     expect(listedRevision("/rooms/saloon/survey-2026-07-12", rooms)).toBeNull();

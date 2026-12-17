@@ -19,8 +19,9 @@
 // tone; the photographs, the things' pictures among them, follow in the
 // background and are swapped in as each arrives (room-photos.ts).
 // `onPhotoProgress` says how many this device loads and how many have arrived
-// or failed, by name: a caller shows that through the shared Activity
-// component and can say when a photograph did not load.
+// or failed, by name and with the reason: a caller shows that through the
+// shared Activity component, can say when a photograph did not load, and
+// keeps why for whoever looks into it.
 //
 // Everything on the GPU is made here and freed here: the geometries, the
 // materials and the photographs go when the room, the photograph quality or
@@ -50,6 +51,13 @@ import type { SurveyedRoom } from "./use-surveyed-room.js";
 /** The room itself is never selected, so a press does not test its triangles (lib/raycast-gate.ts). */
 const ROOM_USER_DATA = { [SELECTION_PICK_IGNORED]: true };
 
+/** A photograph that could not be used: its file, and why in its loader's own words (photo-loader.ts). */
+export interface SurveyedRoomPhotoFailure {
+  readonly file: string;
+  /** For a log or a developer: not words for a planner. */
+  readonly detail: string;
+}
+
 /** How a room's photographs stand, its things' pictures among them: counted as files, never estimated. */
 export interface SurveyedRoomPhotoProgress {
   /** The photographs this device loads for the room: its surfaces', and one a thing that stands in it. */
@@ -58,6 +66,8 @@ export interface SurveyedRoomPhotoProgress {
   readonly settled: number;
   /** The files that failed; their surfaces, or their things, stay in the plain tone. */
   readonly failed: readonly string[];
+  /** The same files with why each failed, in the order they did. */
+  readonly failures: readonly SurveyedRoomPhotoFailure[];
 }
 
 export interface SurveyedRoomModelProps {
@@ -115,14 +125,16 @@ export function SurveyedRoomModel({ room, photoQuality, grade, onPhotoProgress }
   useEffect(() => {
     let live = true;
     const sources = roomPhotoSources(room.record, room.entry, quality);
-    const failed: string[] = [];
+    const failures: SurveyedRoomPhotoFailure[] = [];
     let settled = 0;
-    const tell = (): void => { report.current?.({ expected: sources.length, settled, failed: [...failed] }); };
+    const tell = (): void => {
+      report.current?.({ expected: sources.length, settled, failed: failures.map((failure) => failure.file), failures: [...failures] });
+    };
     tell();
-    photos.load(sources, (source, loaded) => {
+    photos.load(sources, (source, loaded, why) => {
       if (!live) return;
       settled += 1;
-      if (!loaded) failed.push(source.file);
+      if (!loaded) failures.push({ file: source.file, detail: why ?? "it could not be loaded" });
       tell();
       invalidate();
     });

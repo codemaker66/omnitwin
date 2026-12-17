@@ -28,7 +28,8 @@ interface SurveyedRoomStore {
 }
 
 function samePhotos(a: SurveyedRoomPhotosStatus | null, b: SurveyedRoomPhotosStatus): boolean {
-  return a !== null && a.expected === b.expected && a.settled === b.settled && a.failed === b.failed;
+  // A failure is told once, as its photograph settles: the same count of them is the same failures.
+  return a !== null && a.expected === b.expected && a.settled === b.settled && a.failed === b.failed && a.failures.length === b.failures.length;
 }
 
 export const useSurveyedRoomStore = create<SurveyedRoomStore>()((set) => ({

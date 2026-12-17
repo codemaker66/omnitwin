@@ -60,7 +60,9 @@ const FILES_DONE_WITH = { settled: 0, expected: null } as const;
 
 /** The drawn room's photograph report (SurveyedRoomModel's `onPhotoProgress`), kept for the caption. */
 function reportPhotos(progress: SurveyedRoomPhotoProgress): void {
-  useSurveyedRoomStore.getState().reportPhotos({ expected: progress.expected, settled: progress.settled, failed: progress.failed.length });
+  useSurveyedRoomStore.getState().reportPhotos({
+    expected: progress.expected, settled: progress.settled, failed: progress.failed.length, failures: progress.failures,
+  });
 }
 
 export function PlannerSurveyedRoom({ request, roomName, dimensions, fovDeg, onDrawn }: PlannerSurveyedRoomProps): null {

@@ -2,6 +2,12 @@ import { createHash, webcrypto } from "node:crypto";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { PhotographLoader, type PhotographRequest } from "../photo-loader.js";
 
+// What a loader reports of a file it refuses (file-hash.ts) is caught here, not sent.
+const reports = vi.hoisted(() => ({
+  reportFailure: vi.fn<(kind: string, tags?: Readonly<Record<string, string | number | undefined>>, each?: string) => void>(),
+}));
+vi.mock("../../../observability/failure-reports.js", () => reports);
+
 // The loader's two doors to the browser are stood in for: the fetch that
 // brings a picture's bytes, and the decode that makes an image of them.
 type FetchFn = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
@@ -51,6 +57,7 @@ function messageOf(error: unknown): string {
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  reports.reportFailure.mockClear();
 });
 
 describe("PhotographLoader", () => {
@@ -136,6 +143,31 @@ describe("PhotographLoader", () => {
     expect(messageOf(broken.error)).toBe("The source image could not be decoded.");
   });
 
+  it("reports a picture it refuses, by its size or by its SHA-256, and none it could not fetch, find or decode", async () => {
+    vi.stubGlobal("crypto", webcrypto);
+    const listed: PhotographRequest = { ...PICTURE, sha256: hashOf(bytes(5)) };
+    // Never arrived; not found; arrived whole, and not a picture a browser can decode: none of them is a refusal.
+    vi.stubGlobal("fetch", vi.fn<FetchFn>(() => Promise.reject(new TypeError("Failed to fetch"))));
+    expect(messageOf((await settled(new PhotographLoader(OPTIONS), listed)).error)).toBe("Failed to fetch");
+    serve(() => "<!doctype html><title>Not found</title>", { status: 404 });
+    expect(messageOf((await settled(new PhotographLoader(OPTIONS), listed)).error)).toContain("HTTP 404");
+    serve(() => bytes(5));
+    vi.stubGlobal("createImageBitmap", vi.fn<DecodeFn>(() => Promise.reject(new Error("The source image could not be decoded."))));
+    expect(messageOf((await settled(new PhotographLoader(OPTIONS), listed)).error)).toBe("The source image could not be decoded.");
+    expect(reports.reportFailure).not.toHaveBeenCalled();
+
+    // Another size; then the listed size and other bytes. Each is told with what was found and what is listed.
+    serve(() => bytes(6));
+    expect(messageOf((await settled(new PhotographLoader(OPTIONS), listed)).error)).toContain("is 6 bytes but the record lists 5");
+    const other = new Uint8Array(5).fill(8);
+    serve(() => other);
+    expect(messageOf((await settled(new PhotographLoader(OPTIONS), listed)).error)).toContain("has the SHA-256");
+    expect(reports.reportFailure.mock.calls).toEqual([
+      ["survey-file-refused", { file: "thing-counter.webp", reason: "size", found: 6, listed: 5, asked: PICTURE.url }, PICTURE.url],
+      ["survey-file-refused", { file: "thing-counter.webp", reason: "hash", found: hashOf(other), listed: hashOf(bytes(5)), asked: PICTURE.url }, PICTURE.url],
+    ]);
+  });
+
   it("holds a picture to the SHA-256 its record lists, and refuses other bytes of the listed size undecoded", async () => {
     vi.stubGlobal("crypto", webcrypto);
     const listed: PhotographRequest = { ...PICTURE, sha256: hashOf(bytes(5)) };
@@ -169,12 +201,21 @@ describe("PhotographLoader", () => {
   });
 
   it("holds a picture to its size alone on a page that cannot hash, as a page outside a secure context cannot", async () => {
-    // No SubtleCrypto: a development server reached by a name other than localhost, over plain http.
-    vi.stubGlobal("crypto", {});
     const made = image();
     decode(made);
     serve(() => bytes(5));
+    // Where a hash can be made, the picture's bytes are read out of its blob for it.
+    const read = vi.spyOn(Blob.prototype, "arrayBuffer");
+    vi.stubGlobal("crypto", webcrypto);
+    expect(await settled(new PhotographLoader(OPTIONS), { ...PICTURE, sha256: hashOf(bytes(5)) })).toEqual({ image: made, error: null });
+    const readForTheHash = read.mock.calls.length;
+    expect(readForTheHash).toBeGreaterThan(0);
+    // No SubtleCrypto: a development server reached by a name other than localhost, over plain http. The bytes
+    // are not read out again: nothing would be made of them.
+    vi.stubGlobal("crypto", {});
     expect(await settled(new PhotographLoader(OPTIONS), { ...PICTURE, sha256: hashOf(bytes(6)) })).toEqual({ image: made, error: null });
+    expect(read.mock.calls.length).toBe(readForTheHash);
+    read.mockRestore();
     // The size is held all the same.
     serve(() => bytes(6));
     expect(messageOf((await settled(new PhotographLoader(OPTIONS), { ...PICTURE, sha256: hashOf(bytes(6)) })).error)).toContain("is 6 bytes but the record lists 5");
@@ -196,6 +237,45 @@ describe("PhotographLoader", () => {
     expect(result.image).toBeNull();
     expect(result.error instanceof DOMException ? result.error.name : "").toBe("AbortError");
     expect(decoder).not.toHaveBeenCalled();
+  });
+
+  it("ends a stopped load in the stop even where its bytes are not the listed ones, and reports nothing of it", async () => {
+    let finish: (digest: ArrayBuffer) => void = () => undefined;
+    const digest = vi.fn(() => new Promise<ArrayBuffer>((resolve) => { finish = resolve; }));
+    vi.stubGlobal("crypto", { subtle: { digest } });
+    serve(() => bytes(5));
+    const decoder = decode();
+    const loader = new PhotographLoader(OPTIONS);
+    const pending = settled(loader, { ...PICTURE, sha256: hashOf(bytes(5)) });
+    await vi.waitFor(() => { expect(digest).toHaveBeenCalledTimes(1); });
+    loader.abort();
+    // The hash comes out wrong: thirty-two zero bytes. The load was stopped first, so it is neither refused nor reported.
+    finish(new ArrayBuffer(32));
+    const result = await pending;
+    expect(result.image).toBeNull();
+    expect(result.error instanceof DOMException ? result.error.name : "").toBe("AbortError");
+    expect(decoder).not.toHaveBeenCalled();
+    expect(reports.reportFailure).not.toHaveBeenCalled();
+  });
+
+  it("ends a load stopped while its body was read in the stop even where the body is not the listed size, and reports nothing of it", async () => {
+    // A server whose answer has come and whose body is still being read.
+    let finish: (body: Blob) => void = () => undefined;
+    const response = new Response(null);
+    const read = vi.spyOn(response, "blob").mockImplementation(() => new Promise<Blob>((resolve) => { finish = resolve; }));
+    vi.stubGlobal("fetch", vi.fn<FetchFn>(() => Promise.resolve(response)));
+    const decoder = decode();
+    const loader = new PhotographLoader(OPTIONS);
+    const pending = settled(loader, PICTURE);
+    await vi.waitFor(() => { expect(read).toHaveBeenCalledTimes(1); });
+    loader.abort();
+    // The body comes in at six bytes where the record lists five. The load was stopped first, so it is neither refused nor reported.
+    finish(new Blob([bytes(6)]));
+    const result = await pending;
+    expect(result.image).toBeNull();
+    expect(result.error instanceof DOMException ? result.error.name : "").toBe("AbortError");
+    expect(decoder).not.toHaveBeenCalled();
+    expect(reports.reportFailure).not.toHaveBeenCalled();
   });
 
   it("stops the requests still in flight when it is aborted, and takes a new one afterwards", async () => {

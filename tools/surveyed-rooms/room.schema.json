@@ -523,7 +523,7 @@
       "type": "object",
       "additionalProperties": false,
       "required": ["id", "name", "walls", "y", "leastArea"],
-      "description": "Something that stands in the room, cut from the scan's mesh: the triangles whose corners all lie in every listed wall's box and in the height range y, less the floor's, less those the scan has no picture of, less the triangles whose centre lies in a drop box, less the second of two triangles on the same three corners that run opposite ways round, less every connected piece that is then smaller than leastArea; then mirrored, its small holes closed and its legs rebuilt, where asked. Published as thing-<id>.bin and thing-<id>.webp. check_room holds the boxes to the room.",
+      "description": "Something that stands in the room, cut from the scan's mesh: the triangles whose corners all lie in every listed wall's box and in the height range y, less the floor's, less those the scan has no picture of, less the triangles whose centre lies in a drop box, less the second of two triangles on the same three corners that run opposite ways round, less every connected piece that is then smaller than leastArea; then mirrored, its small holes closed, its rear drawn and its legs rebuilt, where asked. Published as thing-<id>.bin and thing-<id>.webp. check_room holds the boxes to the room.",
       "properties": {
         "id": { "$ref": "#/$defs/id", "description": "Names its two files, thing-<id>.bin and thing-<id>.webp." },
         "name": { "type": "string", "minLength": 1 },
@@ -571,6 +571,18 @@
           }
         },
         "closeHoles": { "$ref": "#/$defs/positive", "description": "Metres: an open loop of edges no longer round than this is closed, unless it may be its own sheet's outline (the sheet no larger than a circle that long round). Keep it well under the open back and underside, which stay open." },
+        "rear": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["wall", "cut", "back"],
+          "description": "For a thing that stands with its back to a wall, of which the scan holds the front only (no station saw its back; of the halves of its sides by the wall the scan made too little, in the shade, at a slant or shut off, so the mesh draws them caved in, in shards, or not at all; its top, seen only at a slant, is coarse and of uncertain height). After the mirror and the holes, the thing's triangles are cleared behind the plane d = cut of one wall's frame, each one that crosses the plane cut on it, and the outline the thing has in that plane is carried straight back to d = back and closed there, its two ends stood on the floor. The step refuses a cut that does not meet the thing's skin in one line with an end within 5 cm of the floor on either side (a fork, a hole, a ring), an outline that hangs over itself (seen from the middle of its foot, a corner of it stands more than 5 mm back from the way the outline has come round: a scan's own wandering is taken, and the record says how much of it there is, repair.rear.kink), and a drawn part that leaves the thing's own boxes (for a mirrored thing: its boxes and the reflection of the side its mirror keeps). The drawn faces begin on the scan's own corners and wear the picture its skin has along the cut, drawn out. Behind the cut such a thing is no longer the scan's own triangles, and the record says so (repair.rear). check_room holds the numbers to each other and to the thing. A thing with legs has no rear.",
+          "properties": {
+            "wall": { "$ref": "#/$defs/id", "description": "The wall whose frame cut and back are in: one of the thing's walls, the one it turns its back to." },
+            "cut": { "$ref": "#/$defs/positive", "description": "Metres before the wall's plane, inside the thing's box: the plane the thing is cut on. Set it where the scan's skin is still whole and true, and as near the wall as that holds: what lies before it stays the scan's own." },
+            "back": { "$ref": "#/$defs/nonNegative", "description": "Metres before the wall's plane, behind cut and no nearer the wall than the thing's box begins: where the thing's back stands. Neither check_room nor the step can look: measure it on the photographs (the foot of a side, seen along the wall), and say in the note what it rests on." },
+            "note": { "$ref": "#/$defs/note" }
+          }
+        },
         "legs": {
           "type": "object",
           "additionalProperties": false,
@@ -578,7 +590,7 @@
           "description": "For thin legs the scan drew badly (a few large triangles, their sides smeared, ending in ragged points): each is rebuilt below the thing's body as a square leg that tapers to the floor, after the mirror and the holes. The thing's triangles of each leg are cleared first, as those stages left them: the scan's own, the mirror's reflections of them and what the hole closing laid among them. Every face of every rebuilt leg wears the picture of the one leg face the scan holds whole (template). A leg's width at the floor and at top is given here (width), measured on that face, and the step holds the template's own leg, drawn at that width, to lie on it. Below top such a leg is no longer the scan's own triangles, and the record says so (repair.legs, whose trianglesCleared counts every triangle cleared, reflections and the hole closing's among them). check_room holds the numbers to each other and to the thing, and the legs clear of one another. A leg that stands in the mirror's own plane cannot be given: its clear box would lie across the plane.",
           "properties": {
             "wall": { "$ref": "#/$defs/id", "description": "The wall whose frame the legs' u and d are in: one of the thing's walls." },
-            "top": { "$ref": "#/$defs/positive", "description": "Metres above the floor's plane: a rebuilt leg stands from the floor to here. Keep it under the thing's body, where the legs end: neither check_room nor the step looks." },
+            "top": { "$ref": "#/$defs/positive", "description": "Metres above the floor's plane: a rebuilt leg stands from the floor to here. Keep it under the thing's body, where the legs end: neither check_room nor the step looks. Keep it clear of the scan's own corners too, never at a height read off one of them: a corner within float rounding above it has its triangle cut, and a sliver that thin stays." },
             "clearBelow": { "$ref": "#/$defs/positive", "description": "Metres above the floor's plane, below top: a triangle of the thing whose centre lies in a leg's clear box and whose lowest corner is below this is the leg's: it is cut at top, and only its part above is kept, so that from the floor to top the rebuilt leg stands alone. One that begins at this height or above it (the foot of an apron a little under top) is no leg's, and stays whole." },
             "width": { "type": "array", "items": { "$ref": "#/$defs/positive" }, "minItems": 2, "maxItems": 2, "description": "Metres: a leg's square section at the floor and at top; between them it runs straight. Measure it on the template face." },
             "template": {

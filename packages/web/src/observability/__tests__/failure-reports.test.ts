@@ -28,6 +28,24 @@ describe("failure reports", () => {
     expect(tags).toEqual({ failure: "gpu-error", surface: "walk", detail: "x".repeat(200) });
   });
 
+  it("sends a kind that is told apart once per page for each, and sends nothing of what tells them apart", () => {
+    const counter = "/rooms/saloon/survey-2026-07-11/thing-counter.webp?r=3";
+    const piano = "/rooms/saloon/survey-2026-07-11/thing-piano.webp?r=3";
+    reportFailure("survey-file-refused", { file: "thing-counter.webp", reason: "size", found: 6, listed: 5 }, counter);
+    // The same file again, whatever it is refused for this time.
+    reportFailure("survey-file-refused", { file: "thing-counter.webp", reason: "hash" }, counter);
+    reportFailure("survey-file-refused", { file: "thing-piano.webp", reason: "hash" }, piano);
+    // A kind that is not told apart is counted as before, whatever the other has sent.
+    reportFailure("save-failed", { status: 500 });
+    reportFailure("save-failed", { status: 502 });
+
+    expect(sentry.captureWarning.mock.calls).toEqual([
+      ["Venviewer failure: survey-file-refused", { failure: "survey-file-refused", file: "thing-counter.webp", reason: "size", found: "6", listed: "5" }],
+      ["Venviewer failure: survey-file-refused", { failure: "survey-file-refused", file: "thing-piano.webp", reason: "hash" }],
+      ["Venviewer failure: save-failed", { failure: "save-failed", status: "500" }],
+    ]);
+  });
+
   it("never throws into the failure it reports, whatever Sentry does", async () => {
     sentry.captureWarning.mockImplementationOnce(() => Promise.reject(new Error("offline")));
     expect(() => { reportFailure("renderer-failed"); }).not.toThrow();

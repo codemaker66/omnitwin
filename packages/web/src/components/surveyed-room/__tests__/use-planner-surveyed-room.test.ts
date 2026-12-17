@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { act, cleanup, render, waitFor, type RenderResult } from "@testing-library/react";
@@ -58,9 +59,12 @@ function serveSaloon(missing: string | null = null, revision: number | null = nu
   if (revision !== null) record.revision = revision;
   const walls = encodeReliefFile(record.walls.map((wall) => flatWallEntry(wall.reliefId, wall.length, wall.height)));
   const ceiling = encodeReliefFile([flatCeilingEntry("ceiling", record.ceiling.extent.x, record.ceiling.extent.z)]);
-  const zero = "0".repeat(64);
-  record.files["walls-relief.bin"] = { bytes: walls.byteLength, sha256: zero };
-  record.files["ceiling-relief.bin"] = { bytes: ceiling.byteLength, sha256: zero };
+  // Listed as the survey tools list a file, by its real size and SHA-256: the load holds each relief to both.
+  const listed = (file: ArrayBuffer): { bytes: number; sha256: string } => (
+    { bytes: file.byteLength, sha256: createHash("sha256").update(new Uint8Array(file)).digest("hex") }
+  );
+  record.files["walls-relief.bin"] = listed(walls);
+  record.files["ceiling-relief.bin"] = listed(ceiling);
   const bodies: Readonly<Record<string, () => BodyInit>> = {
     "survey.json": () => JSON.stringify(record), "walls-relief.bin": () => walls.slice(0), "ceiling-relief.bin": () => ceiling.slice(0),
   };
@@ -274,7 +278,7 @@ describe("usePlannerSurveyedRoom, where a survey is asked for", () => {
     // The planner's own view of the room's data, from as far back as holds the room as surveyed.
     expect(seam.opening).toEqual(surveyedRoomOpeningPose(room.geometry, DIMENSIONS, FOV));
     // The drawn room's photograph reports reach the caption.
-    act(() => { seam.model?.props.onPhotoProgress?.({ expected: 3, settled: 1, failed: [] }); });
+    act(() => { seam.model?.props.onPhotoProgress?.({ expected: 3, settled: 1, failed: [], failures: [] }); });
     expect(surveyedRoomCaption(status())).toBe("Loading the Saloon's photographs · 1 of 3");
   });
 
@@ -507,17 +511,17 @@ describe("what the planner says of a surveyed room", () => {
     // Drawn, but its model has not reported: nothing is known to be loading, so nothing is claimed.
     expect(surveyedRoomCaption(drawn)).toBeNull();
     expect(surveyedRoomWorking(drawn)).toBe(false);
-    const arriving = { ...drawn, photos: { expected: 3, settled: 1, failed: 0 } };
+    const arriving = { ...drawn, photos: { expected: 3, settled: 1, failed: 0, failures: [] } };
     expect(surveyedRoomCaption(arriving)).toBe("Loading the Saloon's photographs · 1 of 3");
     expect(surveyedRoomWorking(arriving)).toBe(true);
-    const whole = { ...drawn, photos: { expected: 3, settled: 3, failed: 0 } };
+    const whole = { ...drawn, photos: { expected: 3, settled: 3, failed: 0, failures: [] } };
     expect(surveyedRoomCaption(whole)).toBeNull();
     expect(surveyedRoomWorking(whole)).toBe(false);
     expect(surveyedRoomTrouble(whole)).toBe(false);
   });
 
   it("keeps a still note when a photograph, or the survey, could not load", () => {
-    const patchy = { ...drawn, photos: { expected: 3, settled: 3, failed: 1 } };
+    const patchy = { ...drawn, photos: { expected: 3, settled: 3, failed: 1, failures: [{ file: "floor-1463.webp", detail: "floor-1463.webp: HTTP 404" }] } };
     expect(surveyedRoomCaption(patchy)).toBe("Some of the Saloon's photographs could not load, so parts of the room are drawn in a plain tone. Planning is unaffected.");
     expect(surveyedRoomWorking(patchy)).toBe(false);
     expect(surveyedRoomTrouble(patchy)).toBe(true);
@@ -536,16 +540,16 @@ describe("what the planner says of a surveyed room", () => {
   it("keeps a drawn room's photographs through its own reports, and drops them when another load begins", () => {
     const store = useSurveyedRoomStore.getState();
     store.publish({ roomName: "Saloon", phase: "ready", files: { settled: 0, expected: null }, failure: null });
-    store.reportPhotos({ expected: 3, settled: 2, failed: 0 });
-    expect(status()?.photos).toEqual({ expected: 3, settled: 2, failed: 0 });
+    store.reportPhotos({ expected: 3, settled: 2, failed: 0, failures: [] });
+    expect(status()?.photos).toEqual({ expected: 3, settled: 2, failed: 0, failures: [] });
     // The scene's word again, the room still drawn: the photographs stand.
     store.publish({ roomName: "Saloon", phase: "ready", files: { settled: 0, expected: null }, failure: null });
-    expect(status()?.photos).toEqual({ expected: 3, settled: 2, failed: 0 });
+    expect(status()?.photos).toEqual({ expected: 3, settled: 2, failed: 0, failures: [] });
     store.publish({ roomName: "Saloon", phase: "loading", files: { settled: 0, expected: null }, failure: null });
     expect(status()?.photos).toBeNull();
     store.publish(null);
     // With no surveyed room asked for, a late report is no one's.
-    store.reportPhotos({ expected: 3, settled: 3, failed: 0 });
+    store.reportPhotos({ expected: 3, settled: 3, failed: 0, failures: [] });
     expect(status()).toBeNull();
   });
 });
