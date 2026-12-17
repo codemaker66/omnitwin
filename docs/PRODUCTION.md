@@ -422,7 +422,7 @@ Once you've done Phase 1 and sent me the credentials, **tell me "go"** and I'll 
 
 ### 3.12 🤖 Data-seeding script
 - `packages/api/src/scripts/seed-customer.ts`: given a customer name + admin email, creates the tenant, first venue, default spaces, invites the admin.
-- Run via `pnpm --filter @omnitwin/api seed-customer --name "Trades Hall" --email blake@...`.
+- Run via `pnpm --filter @omnitwin/api seed-customer --name "Trades Hall" --email <the founder's address>`.
 
 
 ---
