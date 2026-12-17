@@ -10,13 +10,17 @@ export class ApiError extends Error {
   readonly status: number;
   readonly code: string;
   readonly details: unknown;
+  /** The error answer's parsed body, untrusted, for a caller that reads a
+   *  field this class does not lift out (the action log's stated limits). */
+  readonly body: unknown;
 
-  constructor(status: number, message: string, code: string, details?: unknown) {
+  constructor(status: number, message: string, code: string, details?: unknown, body?: unknown) {
     super(message);
     this.name = "ApiError";
     this.status = status;
     this.code = code;
     this.details = details;
+    this.body = body;
   }
 }
 
@@ -109,7 +113,7 @@ function responseError(status: number, body: unknown): ApiError {
     ?? "UNKNOWN";
   const details = objectField(body, "details");
   return new ApiError(status, message, code,
-    details === undefined ? objectField(error, "details") : details);
+    details === undefined ? objectField(error, "details") : details, body);
 }
 
 async function request<T>(opts: RequestOptions, schema?: ResponseSchema<T>): Promise<T> {
@@ -250,7 +254,7 @@ export const api = {
     path: string,
     body: unknown,
     schema?: ResponseSchema<T>,
-    options?: { idempotencyKey?: string },
+    options?: { idempotencyKey?: string; signal?: AbortSignal },
   ): Promise<T> =>
     request<T>({ method: "PATCH", path, body, ...options }, schema),
 

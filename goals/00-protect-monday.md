@@ -39,7 +39,7 @@ Protect Monday 7 September's demo for Elaine. Complete and measure the T-581 pla
 - W0 (a) the verification sweep ran: both blockers and three majors were stale (cached agents judging code that dbc9ec62 had fixed); the skeptic's own reproduction against HEAD passed with all eleven sharp tiles failing and the whole hall still drawn.
 - W0 (b) T-580 done (a6743830): /living-hall fetches 5 tiles and 35.9 MB, not 8 and 62.8.
 - W0 (d) demo smoke done (ff19558d): five checks, non-zero exit on failure, green against production.
-- W0 (c) open: the planner on production at 20 Mbps, first captured tile 22.5 s, last 53.3 s, 106.9 MB, no coarse rung (D:/claude/ladder-sweep/planner-load.mjs). The card's 15 s trigger fired.
+- W0 (c) open: the planner on production at 20 Mbps, first captured tile 22.5 s, last 53.3 s, 106.9 MB, no coarse rung (`planner-load.mjs`). The card's 15 s trigger fired.
 - The Diary, corridor, sheet and Day Board have never been clicked on production by a signed-in user.
 
 ## Decided
@@ -50,7 +50,7 @@ Protect Monday 7 September's demo for Elaine. Complete and measure the T-581 pla
 
 ## The work
 
-1. T-581, test first: a unit test that CockpitSplatLayer mounts the coarsest level before the served level and never a second host; then the change; then `node D:/claude/ladder-sweep/planner-load.mjs` before and after at 20 Mbps, with separate browser evidence of presented pixels and usable interaction. Keep this work on its isolated branch under the later no-Saturday-planner-push instruction. Lint, Typecheck, Build and Test remain required checks; current CI/E2E defects do not waive runtime verification. If first splat pixels remain above 15 s, record the result and investigate before later production qualification.
+1. T-581, test first: a unit test that CockpitSplatLayer mounts the coarsest level before the served level and never a second host; then the change; then `node <path to planner-load.mjs>` before and after at 20 Mbps, with separate browser evidence of presented pixels and usable interaction. Keep this work on its isolated branch under the later no-Saturday-planner-push instruction. Lint, Typecheck, Build and Test remain required checks; current CI/E2E defects do not waive runtime verification. If first splat pixels remain above 15 s, record the result and investigate before later production qualification.
 2. The 08:00 runs: a /loop or a scheduled task that runs `node packages/web/scripts/demo-smoke.mjs` from packages/web on Saturday, Sunday and Monday at 08:00 BST, appends the five lines to docs/sessions/2026-09-0N.md, and push-notifies Blake only when the exit code is non-zero.
 3. Saturday's rehearsal: Blake signs in on production and walks docs/plan/12 §4 with the session watching console and network. Every break becomes a T-row for Tuesday; only the §3 list is fixed before 18:00.
 4. Monday: the 08:00 smoke, nothing else touches production; the session stands by for §5.
@@ -62,7 +62,7 @@ The immediate V0 protection slice is complete when the three morning smoke resul
 ## Verify
 
 ```
-node D:/claude/ladder-sweep/planner-load.mjs
+node <path to planner-load.mjs>
 node packages/web/scripts/demo-smoke.mjs
 pnpm --filter @omnitwin/web typecheck && pnpm --filter @omnitwin/web test -- --run
 gh run list --branch master --limit 1

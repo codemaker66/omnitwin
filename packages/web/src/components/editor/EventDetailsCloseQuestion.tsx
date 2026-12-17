@@ -1,0 +1,47 @@
+import { useId, type ReactElement, type RefObject } from "react";
+import { BORDER, GOLD, TEXT_SEC } from "../../constants/ui-palette.js";
+
+// ---------------------------------------------------------------------------
+// EventDetailsCloseQuestion: asked in the footer of Event details, in place of
+// its buttons, when the sheet is closed over changes that are not saved
+// (T-881). Closing it used to throw them away. The words stay in view, and
+// going back to them answers the question too.
+//
+// Saving comes first and has the keyboard, so Enter saves and closes. Escape
+// goes back to the words.
+// ---------------------------------------------------------------------------
+
+export interface EventDetailsCloseQuestionProps {
+  readonly firstAnswerRef: RefObject<HTMLButtonElement>;
+  /** What stands in the way of saving, in words; null when the changes can be saved. */
+  readonly blockedBy: string | null;
+  readonly onSave: () => void;
+  readonly onDiscard: () => void;
+  readonly onKeep: () => void;
+}
+
+const buttonStyle: React.CSSProperties = {
+  flex: "1 1 auto", minHeight: 44, padding: "8px 16px", fontSize: 13, fontWeight: 600,
+  borderRadius: 6, cursor: "pointer", fontFamily: "inherit",
+};
+const firstStyle: React.CSSProperties = { ...buttonStyle, background: GOLD, color: "#111", border: "none" };
+const otherStyle: React.CSSProperties = { ...buttonStyle, background: "transparent", color: "#ddd", border: `1px solid ${BORDER}` };
+
+export function EventDetailsCloseQuestion({ firstAnswerRef, blockedBy, onSave, onDiscard, onKeep }: EventDetailsCloseQuestionProps): ReactElement {
+  const titleId = useId();
+  const wordsId = useId();
+  const canSave = blockedBy === null;
+  return (
+    <div role="alertdialog" aria-labelledby={titleId} aria-describedby={wordsId}>
+      <h3 id={titleId} style={{ margin: 0, fontSize: 14, color: "#fff" }}>{canSave ? "Save before closing?" : "Close without saving?"}</h3>
+      <p id={wordsId} style={{ margin: "4px 0 12px", fontSize: 12, lineHeight: 1.5, color: TEXT_SEC }}>
+        {blockedBy ?? "This sheet has changes that are not saved yet."}
+      </p>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+        {canSave && <button ref={firstAnswerRef} type="button" style={firstStyle} onClick={onSave}>Save and close</button>}
+        <button ref={canSave ? undefined : firstAnswerRef} type="button" style={canSave ? otherStyle : firstStyle} onClick={onKeep}>Keep editing</button>
+        <button type="button" style={otherStyle} onClick={onDiscard}>Discard changes</button>
+      </div>
+    </div>
+  );
+}

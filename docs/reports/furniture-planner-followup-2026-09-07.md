@@ -25,7 +25,7 @@ identities and use actual chair dimensions for spacing and capacity.
 
 ## New source assets
 
-The source folders are `E:/downloads/furniture_glbs/4ft_tressel_black_cloth` and
+The source folders, in a local downloads folder, are `4ft_tressel_black_cloth` and
 `4ft_tressel_white_cloth`. Each provides a distinct one-million-triangle PBR GLB.
 The original files remain unchanged. The existing reproducible preparation script
 produces 50,000 triangles per model, with base-colour, normal and metallic/roughness
@@ -120,7 +120,7 @@ and 80 chairs at 52,986 triangles, both with base-colour, normal and metallic ma
 The native canvas was 3814 × 1720 at DPR 2. The furniture task inspected its CUA
 screenshot inline. The navigation task additionally saved its independently
 captured 19:16:49 UTC image at
-`D:/claude/venviewer-presentation-readiness-20260907/navigation-live/planner-design-7f2a701.jpg`,
+`planner-design-7f2a701.jpg`, kept outside the repository,
 which the furniture task then inspected from disk. This also qualifies the explicit-route fix
 against the previously restored 162-object locked historical preview.
 
@@ -188,7 +188,7 @@ after actual five-decimal API rotation rounding (minimum gaps 0.909998m and 0.95
 The original approved 162-object plan remains unchanged.
 
 Detailed evidence and the supported generated-draft API plan are under
-`D:/claude/furniture-followup-20260907`. Wider device-performance targets and
+the local evidence folder. Wider device-performance targets and
 founder aesthetic acceptance remain separate.
 
 An independent closeout review found a separate scaled-chair capacity edge case:
@@ -209,4 +209,4 @@ establish that both configurations predate this task's writes. Their concurrent
 work was preserved. The protected original 162 objects, configuration, snapshots
 and bookings retain their baseline hashes; there remain four events, 15 bookings,
 zero sent-email rows, zero stock rows, 40 assets and 69 migrations. Receipt:
-`D:/claude/venviewer-presentation-readiness-20260907/preservation-after-live-qa-inventory-20260907.json`.
+`preservation-after-live-qa-inventory-20260907.json`, kept outside the repository.

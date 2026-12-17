@@ -3,7 +3,7 @@
 **Status:** candidate fit, authority none — not reviewed, no surveyed control, no calibration/rights change. T-502 remains gated on a human-reviewed TransformArtifactV0.
 **Date:** 2026-08-05
 **Spec followed:** `docs/operations/portalcam-raw-audit-2026-07-16.md` §4 workflow, unblocked by the §8 review pack and Blake's 2026-08-05 room-identity review (relayed phone verdict; PNG hashes re-verified this session against `review-record-2026-08-05.json`).
-**Full receipt:** `F:\VenviewerReconstructionWork\reception-preview-cloud-2026-08-05\e57-crop-icp-2026-08-05\crop-icp-result-2026-08-05.json`.
+**Full receipt:** `crop-icp-result-2026-08-05.json` on the capture drive.
 
 ## What ran
 

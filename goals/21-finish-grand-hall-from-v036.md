@@ -44,7 +44,7 @@ only when the inherited contract and Blake's acceptance are actually satisfied.
 
 ## Authoritative starting point
 
-Production root: `D:/claude/t597-grand-hall-production` (P below).
+Production root: the local `t597-grand-hall-production` folder (P below).
 
 - Qualified master: `P/assets/hall-open-portals-integration-goal20-20261018/r04/Grand Hall - Open Portal Candidate v036.blend`.
 - Portable: `P/delivery/Grand Hall - Current.blend`.
