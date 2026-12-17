@@ -786,9 +786,11 @@ function ReadyDesk({ planId, list, room, onErase, afterErase }: ReadyDeskProps):
           setSaid("");
         }}
         // Where this device is not keeping the list, the file now stands in for it: the page state stops
-        // asking the browser before the tab goes, until the list next changes or the device is found to
-        // be keeping it after all. (The file holds the guests' names, their parties, table numbers and
-        // seats; not the event's name, its date or the tables' own names.)
+        // asking the browser before the tab goes over a change that only waits, until the planner next
+        // changes the list (a print is not such a change) or the page comes to say the device is keeping
+        // it after all. While a save is on its way, or a delete is still going, the browser is still
+        // asked. (The file holds the guests' names, their parties, table numbers and seats; not the
+        // event's name, its date or the tables' own names.)
         onDownloaded={() => { useGuestListStore.getState().listDownloaded(); }}
         onErase={onErase}
       />

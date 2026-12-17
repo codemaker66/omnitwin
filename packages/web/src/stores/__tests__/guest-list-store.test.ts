@@ -2073,6 +2073,188 @@ describe("guest list page state: another tab is busy with the list", () => {
 });
 
 // ---------------------------------------------------------------------------
+// On a device that is not keeping the list, the list lives only in the page.
+// When the page goes to another plan's list, the last try to keep it is
+// refused like the others and what was changed goes with the session. Nobody
+// is on the page to be told, so the plan says so when it is next opened.
+// ---------------------------------------------------------------------------
+
+describe("guest list page state: a list left for another plan's on a device that is not keeping it", () => {
+  const noStorage: GuestListStore = {
+    open: () => Promise.resolve({ kind: "no-storage" }),
+    save: () => Promise.resolve({ kind: "not-kept" }),
+    erase: () => Promise.resolve(),
+    eraseUnreadable: () => Promise.resolve(),
+    sweep: () => Promise.resolve([]),
+  };
+
+  it("says, on a device with no storage, that the changes made before the page left the plan were not kept; it is said once", async () => {
+    await state().open(PLAN_A, noStorage, clock());
+    state().apply((list) => ({ ...list, guests: [guest(1)] }));
+    await state().flush();
+    expect(state().kept).toBe(false);
+    expect(state().changeWaiting()).toBe(true);
+
+    // The page goes to another plan's list: the last try is refused like the others, and the list goes with the session.
+    await state().open(PLAN_B, noStorage, clock());
+    expect(state().planId).toBe(PLAN_B);
+    expect(state().notice).toBeNull();
+    expect(state().changeWaiting()).toBe(false);
+    expect(vi.getTimerCount()).toBe(0);
+
+    // Back on the first plan the list is empty, and the page says why. It is said once.
+    await state().open(PLAN_A, noStorage, clock());
+    expect(state().list?.guests).toEqual([]);
+    expect(state().kept).toBe(false);
+    expect(state().notice).toEqual({ kind: "changes-not-kept-on-leaving" });
+    await state().open(PLAN_B, noStorage, clock());
+    await state().open(PLAN_A, noStorage, clock());
+    expect(state().notice).toBeNull();
+  });
+
+  it("says it too when the planner had downloaded the list before leaving: the page comes back empty, and the file is the planner's copy", async () => {
+    await state().open(PLAN_A, noStorage, clock());
+    state().apply((list) => ({ ...list, guests: [guest(1)] }));
+    await state().flush();
+    state().listDownloaded();
+
+    await state().open(PLAN_B, noStorage, clock());
+    expect(state().notice).toBeNull();
+    await state().open(PLAN_A, noStorage, clock());
+    expect(state().list?.guests).toEqual([]);
+    expect(state().notice).toEqual({ kind: "changes-not-kept-on-leaving" });
+  });
+
+  it("says it on a device that reads the list and refuses to write it, beside the list as the device holds it; a change kept as the page left says nothing", async () => {
+    const { backend, store } = device();
+    let refuses = false;
+    const flaky: GuestListStore = {
+      ...store,
+      save: async (list, loaded, opts) => {
+        if (refuses) return { kind: "not-kept" };
+        return store.save(list, loaded, opts);
+      },
+    };
+    await state().open(PLAN_A, flaky, clock());
+    state().apply((list) => ({ ...list, guests: [guest(1)] }));
+    await state().flush();
+    expect(state().kept).toBe(true);
+
+    // A change still waiting as the page leaves is kept by the last try: nothing is said of it later.
+    state().apply(titled("Kept as the page left"));
+    await state().open(PLAN_B, flaky, clock());
+    await state().open(PLAN_A, flaky, clock());
+    expect(state().list?.title).toBe("Kept as the page left");
+    expect(state().notice).toBeNull();
+
+    // The device starts refusing. The change waits, the page leaves, and the last try is refused too.
+    refuses = true;
+    state().apply(titled("Never kept"));
+    await state().flush();
+    expect(state().kept).toBe(false);
+    await state().open(PLAN_B, flaky, clock());
+    expect(storedTitle(await reopened(backend, PLAN_A))).toBe("Kept as the page left");
+
+    await state().open(PLAN_A, flaky, clock());
+    expect(state().list?.title).toBe("Kept as the page left");
+    expect(state().list?.guests).toEqual([guest(1)]);
+    expect(state().kept).toBe(true);
+    expect(state().notice).toEqual({ kind: "changes-not-kept-on-leaving" });
+  });
+
+  it("says it on a device whose stored list could not be read", async () => {
+    const { store } = device();
+    const unread: GuestListStore = { ...store, open: () => Promise.resolve({ kind: "not-kept" }) };
+    await state().open(PLAN_A, unread, clock());
+    expect(state().unread).toBe(true);
+    state().apply((list) => ({ ...list, guests: [guest(1)] }));
+    await state().flush();
+    expect(state().kept).toBe(false);
+    expect(state().changeWaiting()).toBe(true);
+
+    await state().open(PLAN_B, unread, clock());
+    await state().open(PLAN_A, unread, clock());
+    expect(state().unread).toBe(true);
+    expect(state().list?.guests).toEqual([]);
+    expect(state().notice).toEqual({ kind: "changes-not-kept-on-leaving" });
+  });
+
+  it("is forgotten when the plan next opens on a stored value that cannot be read: a new list started there, and kept, is not said to have lost anything", async () => {
+    const { backend, store } = device();
+    // The first read of the plan is refused; every later one is the device's own.
+    let refused = true;
+    const flaky: GuestListStore = {
+      ...store,
+      open: (planId) => (refused && planId === PLAN_A ? Promise.resolve({ kind: "not-kept" }) : store.open(planId)),
+    };
+    await state().open(PLAN_A, flaky, clock());
+    expect(state().unread).toBe(true);
+    refused = false;
+    // The device has come to hold a value that is not a list: a change made here is not written over it.
+    await withBackend<unknown>(backend).put(PLAN_A, { planId: PLAN_A, guests: "not a list" });
+    state().apply((list) => ({ ...list, guests: [guest(1)] }));
+    await state().flush();
+    expect(state().kept).toBe(false);
+
+    // The page leaves. Back on the plan, it shows that what is stored cannot be read.
+    await state().open(PLAN_B, flaky, clock());
+    await state().open(PLAN_A, flaky, clock());
+    expect(state().phase).toBe("unreadable");
+
+    // A new list is started there, changed and kept. Left and opened again, it has lost nothing and says nothing.
+    await state().startAgain();
+    state().apply((list) => ({ ...list, guests: [guest(2)] }));
+    await state().flush();
+    expect(state().kept).toBe(true);
+    await state().open(PLAN_B, flaky, clock());
+    await state().open(PLAN_A, flaky, clock());
+    expect(state().list?.guests).toEqual([guest(2)]);
+    expect(state().notice).toBeNull();
+  });
+
+  it("says nothing of a list the planner deleted, when the page left while the delete was waiting for a save the device then refused", async () => {
+    const { store } = device();
+    const gate = deferred<undefined>();
+    // A device that refuses to write and still deletes. Its save waits here to be answered.
+    const refusing: GuestListStore = {
+      ...store,
+      save: async () => {
+        await gate.promise;
+        return { kind: "not-kept" };
+      },
+    };
+    await state().open(PLAN_A, refusing, clock());
+    state().apply((list) => ({ ...list, guests: [guest(1)] }));
+    await vi.advanceTimersByTimeAsync(AUTOSAVE_MS);
+
+    // The planner deletes the list, and opens another plan's while the delete waits for that save.
+    const deleting = state().eraseList();
+    const opening = state().open(PLAN_B, refusing, clock());
+    gate.resolve(undefined);
+    await deleting;
+    await opening;
+
+    // Back on the first plan there is a new, empty list, and no word of changes not kept.
+    await state().open(PLAN_A, refusing, clock());
+    expect(state().list?.guests).toEqual([]);
+    expect(state().notice).toBeNull();
+  });
+
+  it("a plan left with nothing changed says nothing, and a reset forgets what was to be said", async () => {
+    await state().open(PLAN_A, noStorage, clock());
+    await state().open(PLAN_B, noStorage, clock());
+    await state().open(PLAN_A, noStorage, clock());
+    expect(state().notice).toBeNull();
+
+    state().apply((list) => ({ ...list, guests: [guest(1)] }));
+    await state().flush();
+    await state().open(PLAN_B, noStorage, clock());
+    state().reset();
+    await state().open(PLAN_A, noStorage, clock());
+    expect(state().notice).toBeNull();
+  });
+});
+// ---------------------------------------------------------------------------
 // A change that waits on a busy tab is not tried again once the kit's pages
 // have gone, so the tab must not be closed over it without a word. While
 // anything waits, the page state itself asks the browser to confirm leaving,
@@ -2488,9 +2670,9 @@ describe("guest list page state: the browser is asked before the tab goes while 
   });
 
   // A downloaded file stops the question only while this device is not keeping the list. Wherever
-  // the page finds, without a save of its own landing, that the device is keeping a list after all,
-  // the browser is asked again about whatever then waits. A read alone is not that: a device can
-  // answer reads and refuse this tab's writes.
+  // the page comes to say, without a save of its own landing, that the device is keeping a list
+  // after all, the browser is asked again about whatever then waits. The read a save makes first
+  // on a device that could not be read is not that: the write that follows may be refused.
 
   /** A device that answers its saves as told: it refuses them, another tab is busy with the list, or they are tried for real. */
   function toldDevice(store: GuestListStore): {
@@ -3132,7 +3314,7 @@ describe("guest list page state: a press of the Print button", () => {
     const before = state().list;
 
     const press = state().beginPrint();
-    expect(press).toEqual({ before: null, recorded: null, waitingBefore: false, olderCopySaid: false, otherPrint: false });
+    expect(press).toEqual({ before: null, recorded: null, waitingBefore: false, olderCopySaid: false, olderCopyOfBrowserPrint: false, otherPrint: false });
     state().recordPress(press, printAt(PRESSED_AT));
     expect(press.before).toBe(before);
     expect(press.recorded).toBe(state().list);
@@ -3436,7 +3618,8 @@ describe("guest list page state: a press of the Print button", () => {
     await state().flush();
     expect(storedTitle(await reopened(backend, PLAN_A))).toBe("Waiting");
     expect(state().changeWaiting()).toBe(false);
-    expect(state().notice).toEqual({ kind: "print-held" });
+    // No tab is busy any more, so the word is in the form that says the change is kept.
+    expect(state().notice).toEqual({ kind: "print-held", changeKept: true });
     noticed.stop();
   });
 
@@ -3884,6 +4067,39 @@ describe("guest list page state: a press of the Print button", () => {
     noticed.stop();
   });
 
+  it("the word that the change is kept and nothing was printed is that ending's alone: a later press stopped with nothing waiting says the plain held words, and a sheet of the browser's own Print puts it away", async () => {
+    const { store } = device();
+    const { waits, say } = answering(store);
+    await openedWith(waits);
+
+    await heldByThePlannersOwnChange(say);
+    say("as-kept");
+    await vi.advanceTimersByTimeAsync(AUTOSAVE_MS);
+    await state().flush();
+    expect(state().notice).toEqual({ kind: "print-held", changeKept: true });
+
+    // A later press is stopped by a busy tab with nothing of the planner's waiting: the plain held words, which name the busy tab.
+    say("busy");
+    const press = state().beginPrint();
+    state().recordPress(press, printAt(PRESSED_AT));
+    expect(await state().flush()).toEqual({ busy: true });
+    await state().printNotMade(press, true, true);
+    expect(state().notice).toEqual({ kind: "print-held" });
+
+    // The kept ending once more, and then the browser's own Print prints: nothing says "nothing was printed" any more.
+    state().apply(titled("Waiting again"));
+    const second = state().beginPrint();
+    expect(await state().flush()).toEqual({ busy: true });
+    await state().printNotMade(second, true, true);
+    expect(state().notice).toEqual({ kind: "other-tab-busy", printHeld: true });
+    say("as-kept");
+    await vi.advanceTimersByTimeAsync(AUTOSAVE_MS);
+    await state().flush();
+    expect(state().notice).toEqual({ kind: "print-held", changeKept: true });
+    state().browserPrinting();
+    expect(state().notice).toBeNull();
+  });
+
   /** A change as the list page makes one: it also marks the list changed since its print. */
   const typed = (title: string) => (list: GuestList): GuestList => ({ ...list, title, changedSincePrint: true });
 
@@ -3917,8 +4133,8 @@ describe("guest list page state: a press of the Print button", () => {
     const stored = await reopened(backend, PLAN_A);
     expect(stored.kind === "ready" ? [stored.list.title, stored.list.paperVersion, stored.list.printedAt, stored.list.changedSincePrint] : null)
       .toEqual(["Typed during the press", 0, null, true]);
-    // The change is kept, and the page still says to press Print again.
-    expect(state().notice).toEqual({ kind: "print-held" });
+    // The change is kept: the page says so, and still says to press Print again.
+    expect(state().notice).toEqual({ kind: "print-held", changeKept: true });
     noticed.stop();
   });
 
@@ -4228,6 +4444,94 @@ describe("guest list page state: a press of the Print button", () => {
     state().printMade(state().beginPrint());
     expect(state().notice).toEqual({ kind: "other-tab-busy" });
     expect(state().changeWaiting()).toBe(true);
+  });
+
+  /**
+   * A print whose record gave way, then a press whose dialog opened while the browser's own Print
+   * printed too: the word of an older printout is showing in the form that names that printout.
+   */
+  async function afterABrowserPrintDuringAPress(backend: CacheBackend): Promise<void> {
+    await otherTabChanges(backend, PLAN_A);
+    printAt("2026-11-14T09:30:00.000Z")();
+    await state().flush();
+    const earlier = state().beginPrint();
+    state().browserPrinting();
+    state().printMade(earlier);
+    expect(state().notice).toEqual({ kind: "print-of-older-copy", byBrowserPrint: true });
+  }
+
+  it("a later press that sends out no sheet, and whose own record gave way and was kept, leaves the word that names the browser's own Print as it was: stopped on the paper, or left", async () => {
+    for (const held of [true, false]) {
+      state().reset();
+      const { backend, store } = device();
+      const { waits } = answering(store);
+      await openedWith(waits);
+      await afterABrowserPrintDuringAPress(backend);
+
+      // Another tab keeps a list this page has not seen. The next press records, and its record gives way to it.
+      await otherTabChanges(backend, PLAN_A, { title: "Theirs again", updatedAt: "2026-11-14T09:45:00.000Z" });
+      const press = state().beginPrint();
+      state().recordPress(press, printAt("2026-11-14T10:00:00.000Z"));
+      expect(press.olderCopySaid).toBe(true);
+      await state().flush();
+      expect(state().list?.title).toBe("Theirs again");
+      expect(state().changeWaiting()).toBe(false);
+
+      // The press ends with no dialog. It sent out no sheet, so the printout the word speaks of is still the earlier one.
+      await state().printNotMade(press, held, false);
+      expect(state().notice).toEqual({ kind: "print-of-older-copy", byBrowserPrint: true });
+      expect(press.olderCopyOfBrowserPrint).toBe(true);
+    }
+  });
+
+  it("and when that record still waits on their list as the press ends, it is taken back and the word is as it was", async () => {
+    const { backend, store } = device();
+    let busyOnceTakenUp = false;
+    let takenUp = false;
+    const waits: GuestListStore = {
+      ...store,
+      save: async (list, loaded, opts) => {
+        if (busyOnceTakenUp && takenUp) return { kind: "busy" };
+        const answer = await store.save(list, loaded, opts);
+        if (busyOnceTakenUp && answer.kind === "other-kept") takenUp = true;
+        return answer;
+      },
+    };
+    await openedWith(waits);
+    await afterABrowserPrintDuringAPress(backend);
+
+    const theirs = await otherTabChanges(backend, PLAN_A, { title: "Theirs again", updatedAt: "2026-11-14T09:45:00.000Z" });
+    busyOnceTakenUp = true;
+    const press = state().beginPrint();
+    state().recordPress(press, printAt("2026-11-14T10:00:00.000Z"));
+    // The record gives way to their list, and then the other tab is busy: the record waits on their list.
+    expect(await state().flush()).toEqual({ busy: true });
+    expect(state().notice).toEqual({ kind: "print-of-older-copy" });
+    expect(state().changeWaiting()).toBe(true);
+
+    // The planner leaves the paper: the record is taken back, and nothing is said of a printout this press never made.
+    await state().printNotMade(press, false, true);
+    expect(state().changeWaiting()).toBe(false);
+    expect([state().list?.title, state().list?.paperVersion]).toEqual([theirs.title, theirs.paperVersion]);
+    expect(state().notice).toEqual({ kind: "print-of-older-copy", byBrowserPrint: true });
+  });
+
+  it("a press that began with the plain word of an older printout showing leaves the plain word", async () => {
+    const { backend, store } = device();
+    const { waits } = answering(store);
+    await openedWith(waits);
+    await otherTabChanges(backend, PLAN_A);
+    printAt("2026-11-14T09:30:00.000Z")();
+    await state().flush();
+    expect(state().notice).toEqual({ kind: "print-of-older-copy" });
+
+    await otherTabChanges(backend, PLAN_A, { title: "Theirs again", updatedAt: "2026-11-14T09:45:00.000Z" });
+    const press = state().beginPrint();
+    state().recordPress(press, printAt("2026-11-14T10:00:00.000Z"));
+    expect(press.olderCopySaid).toBe(true);
+    await state().flush();
+    await state().printNotMade(press, true, false);
+    expect(state().notice).toEqual({ kind: "print-of-older-copy" });
   });
 
   it("waits for a try another caller started just as the press's own answered, and only then takes the record back", async () => {

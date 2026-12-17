@@ -80,9 +80,13 @@ export function keepingLine(list: GuestList): string {
 export const DATE_REFUSED =
   `That date would remove this list straight away: a list is removed ${String(KEEP_DAYS_AFTER_EVENT)} days after its event. Check the year.`;
 
-/** This browser cannot keep a list (it has no storage for one), or refused to write it. */
+/**
+ * This browser cannot keep a list (it has no storage for one), or refused to write it. The list
+ * then lives only in the page: it goes when the tab is closed, and when another plan's guest list
+ * is opened in the same tab.
+ */
 export const NOT_KEPT =
-  "This browser is not keeping the list. It will be gone when you close this tab. Download it before you leave.";
+  "This browser is not keeping the list. It will be gone when you close this tab or open another plan's guest list. Download it before you leave.";
 
 /** A list may be kept here, but the read of it failed just now: the page has not seen it and does not touch it. */
 export const NOT_OPENED =
@@ -144,7 +148,7 @@ export const OTHER_TAB_BUSY =
 /**
  * The same, when the Print button was stopped by it too: the planner's own change waits on the
  * busy tab, no print's record waits with it, and no save is on its way. One sentence says the
- * consequence and the next step. Once the change is kept, `PRINT_HELD` takes its place: unless a
+ * consequence and the next step. Once the change is kept, `PRINT_HELD_CHANGE_KEPT` takes its place: unless a
  * press of this plan is going then (it is about to print), or that save went over another tab's
  * copy (the words that this tab's version was kept are said then).
  */
@@ -158,9 +162,26 @@ export const OTHER_TAB_BUSY_PRINT_HELD =
  */
 export const PRINT_HELD = "Another tab is busy with this list, so nothing was printed. Press Print again in a moment.";
 
+/**
+ * The same, said as the planner's own change is kept after `OTHER_TAB_BUSY_PRINT_HELD`. The save
+ * could only land because the other tab had let go, so these words name no busy tab: the change
+ * that was waiting is kept, no sheet went out, and the next press prints. They speak of that
+ * change only, so they stay true while they show: a change made since may be waiting, or not kept.
+ */
+export const PRINT_HELD_CHANGE_KEPT = "The change that was waiting is kept. Nothing was printed: press Print again.";
+
 /** The page left this list with a change waiting while another tab was busy with it: that change was dropped. */
 export const LAST_CHANGE_NOT_KEPT =
   "The last change made to this list before you left it was not kept: another tab was busy with the list.";
+
+/**
+ * The page left this list for another plan's while this browser could not keep what had been
+ * changed here: it had no storage, it refused the write, or it held a list the page had not been
+ * able to read and so would not write over. Those changes went with the page. The words say no
+ * more than that: changes kept earlier are still there, and a list may be stored.
+ */
+export const CHANGES_NOT_KEPT_ON_LEAVING =
+  "Changes made to this list before you left it were not kept: this browser could not keep them.";
 
 /** The words of a notice from the page's state. Each is a fixed sentence, or a count in one. */
 export function noticeWords(notice: Exclude<KitNotice, null>): string {
@@ -182,9 +203,11 @@ export function noticeWords(notice: Exclude<KitNotice, null>): string {
     case "other-tab-busy":
       return notice.printHeld === true ? OTHER_TAB_BUSY_PRINT_HELD : OTHER_TAB_BUSY;
     case "print-held":
-      return PRINT_HELD;
+      return notice.changeKept === true ? PRINT_HELD_CHANGE_KEPT : PRINT_HELD;
     case "last-change-not-kept":
       return LAST_CHANGE_NOT_KEPT;
+    case "changes-not-kept-on-leaving":
+      return CHANGES_NOT_KEPT_ON_LEAVING;
   }
 }
 
