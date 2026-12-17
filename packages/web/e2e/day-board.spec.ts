@@ -254,6 +254,7 @@ test.describe("Day Board", () => {
     await page.emulateMedia({ reducedMotion: "reduce" });
     await page.setViewportSize({ width: 1000, height: 900 });
     await openBoard(page);
+    await expect(page.locator('[data-signal="amber-deep"] .dayboard-signal')).toBeVisible();
     await expect(page.locator(".dayboard-slab[data-state='live'] .dayboard-verb-words")).toHaveText("LIVE · 30 min elapsed");
     const running = await page.evaluate(() => Array.from(document.querySelectorAll(".dayboard *"))
       .flatMap((element) => [getComputedStyle(element), getComputedStyle(element, "::after"), getComputedStyle(element, "::before")])
@@ -365,6 +366,12 @@ test.describe("Day Board", () => {
     await expect(page.getByRole("main", { name: "The Day Board, wall display" })).toBeVisible();
     await expect(page.locator(".dayboard")).toHaveAttribute("data-register", "wall");
     await expect(page.getByRole("button", { name: "Previous day" })).toHaveCount(0);
+    const doors = page.locator('[data-signal="amber-deep"] .dayboard-signal');
+    const guests = page.locator('[data-signal="amber"] .dayboard-signal');
+    await expect(doors).toBeVisible();
+    await expect(guests).toBeVisible();
+    const colour = (edge: HTMLElement | SVGElement): string => getComputedStyle(edge).borderLeftColor;
+    expect(await doors.evaluate(colour)).not.toBe(await guests.evaluate(colour));
     await expect(page.locator(".dayboard-slab[data-state='live'] .dayboard-verb-words")).toHaveText("LIVE · 30 min elapsed");
     expect(await unreadableText(page, ".dayboard", "the wall")).toEqual([]);
   });
