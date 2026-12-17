@@ -452,7 +452,11 @@ export function anotherSheet(
 
 /**
  * `view`, on an answer the page takes up and where a portrait store is kept: the plan's mark of
- * erasure as read within the save, with the list it answers for.
+ * erasure, for the page to take with the list it answers for. It is the mark as the save read it
+ * before it read the stored list, as `open` answers, so a Delete that lands after that read (only a
+ * save without the cross-tab lock can meet one) leaves the page a view that refuses that list's
+ * portraits, and its next save finds the list removed. With no list stored, it is the mark as it
+ * stands after the read, as with `open`.
  */
 export type Saved =
   /** Written over nothing, or over the very copy the caller had loaded. */
@@ -654,7 +658,9 @@ export function createGuestListStore(
    * A tab that loaded no copy has none that could have been removed: its list is the person's, typed
    * here, and is kept. Otherwise it is known by the plan's mark of erasure: a Delete or a sweep leaves a
    * new mark only once the list has gone, and no mark is taken away while its plan has a stored list, so
-   * a mark that is no longer the one the page took up with its list says that list was removed. When the
+   * a mark that is no longer the one the page took up with its list says that list was removed. That mark
+   * is read here, after the stored list, so a Delete that landed before the list was read is seen; the
+   * view the save's answer carries is the one read before the list. When the
    * mark could not be written (storage full), or the tab holds no view, or the mark cannot be read, it is
    * known only under the cross-tab lock, by the stored list's count: every save counts one more than the
    * larger of the stored copy's and its own loaded copy's, so while every save holds the lock a later
@@ -681,11 +687,17 @@ export function createGuestListStore(
     const checked = GuestListSchema.safeParse(list);
     if (!checked.success) return { kind: "not-kept" };
     try {
+      // Where the plan's erasure stands is read before the stored list, as `open` reads it: a list read
+      // after the mark is never one the mark has erased. That mark goes with any list the answer carries,
+      // and with this list once written, so a Delete landing after this read (only a save without the
+      // lock can meet one) leaves the page a view that refuses the list's portraits.
+      const before = photos === undefined ? undefined : await photos.readView(checked.data.planId);
       const stored = await handle.get(checked.data.planId);
       // A list kept by a later version of the kit, which this one cannot read, is never written over.
       if (stored !== null && keptByLaterKit(stored.value)) return { kind: "not-kept" };
       // The copy the caller loaded is gone: it was removed, and is not written back. The page takes the
-      // removal up, and with it the mark as it stands now (read under the lock, so no delete is between).
+      // removal up with an empty list, and the mark as it stands now: no list goes with it, so, as when
+      // `open` finds none, the mark after the read is as safe to take.
       if (stored === null && loaded !== null) {
         return photos === undefined ? { kind: "removed-elsewhere" } : { kind: "removed-elsewhere", view: await photos.readView(checked.data.planId) };
       }
@@ -701,19 +713,19 @@ export function createGuestListStore(
         anothers = !(parsed.success && loaded !== null && sameStamp(stampOf(parsed.data), loaded));
         // The copy this tab loaded was removed since, and the list stored now is another one, started
         // after the removal: this tab's list is not written over it, nor does it give way to it. The page
-        // takes that list up in place of the removed one, and with it the mark as it stands now, and a
-        // change it made goes with the removed list.
+        // takes that list up in place of the removed one, and with it the mark as it stood before that list
+        // was read, and a change it made goes with the removed list.
         if (anothers && parsed.success && (await removedSince(checked.data.planId, parsed.data, loaded, guarded))) {
           const startedThere = repairGuestList(parsed.data).list;
           return photos === undefined
             ? { kind: "removed-elsewhere", list: startedThere }
-            : { kind: "removed-elsewhere", list: startedThere, view: await photos.readView(checked.data.planId) };
+            : { kind: "removed-elsewhere", list: startedThere, view: before };
         }
         // Asked to give way: another's valid copy stands, and nothing is written.
         if (anothers && parsed.success && opts?.yieldToOther === true) {
-          // The page takes the other copy up, and with it the mark as it stands now.
+          // The page takes the other copy up, and with it the mark as it stood before that copy was read.
           const theirs = repairGuestList(parsed.data).list;
-          return photos === undefined ? { kind: "other-kept", list: theirs } : { kind: "other-kept", list: theirs, view: await photos.readView(checked.data.planId) };
+          return photos === undefined ? { kind: "other-kept", list: theirs } : { kind: "other-kept", list: theirs, view: before };
         }
         if (anothers && parsed.success && anotherSheet(parsed.data, checked.data)) {
           // Their sheet is out under that number, and it was not this list: changed since that print.
@@ -733,10 +745,10 @@ export function createGuestListStore(
       const kept = GuestListSchema.safeParse(back.value);
       if (!kept.success || !sameStamp(stampOf(kept.data), stamp)) return { kind: "not-kept" };
       const kind = anothers ? "saved-over-other" : "saved";
-      // The list the page shows is now the stored one: the mark as it stands, for the page to take with it.
-      const view = photos === undefined ? undefined : await photos.readView(toStore.planId);
+      // The list the page shows is now the stored one: it takes the mark as it stood before the save read
+      // the stored list, so a Delete of this list after its read-back leaves a view that refuses it.
       const paper = carried === null ? {} : { paper: carried };
-      return photos === undefined ? { kind, stamp, ...paper } : { kind, stamp, ...paper, view };
+      return photos === undefined ? { kind, stamp, ...paper } : { kind, stamp, ...paper, view: before };
     } catch {
       return { kind: "not-kept" };
     }

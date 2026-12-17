@@ -1979,6 +1979,163 @@ describe("guest list store: a save for a list removed since writes nothing over 
     const answer = await tabB.save({ ...opened.list, title: "B again" }, stampOf(opened.list));
     expect(answer.kind).toBe("saved-over-other");
   });
+
+  // A save without the lock reads the stored list, and the plan's mark, one after the other: another tab's
+  // Delete can land between them. The mark it answers with, for the page to take with a list, is the one
+  // read before the stored list, as `open` answers: a Delete after that read leaves the page a view that
+  // refuses the list's portraits, and its next save finds the list removed.
+  const thirdList = listFor(PLAN_A, { updatedAt: "2026-11-13T12:00:00.000Z", guests: [guestAt(8, null, null, "A third guest")] });
+
+  /** A read the test holds once it has read: the `nth` after `arm`, until `release`. */
+  function heldRead(nth: number): { readonly arm: () => void; readonly passed: () => Promise<void>; readonly isHeld: () => boolean; readonly release: () => void } {
+    let armed = false;
+    let reads = 0;
+    let held = false;
+    let letGo: () => void = () => undefined;
+    const goes = new Promise<void>((resolve) => { letGo = resolve; });
+    return {
+      arm: () => {
+        armed = true;
+        reads = 0;
+      },
+      passed: async () => {
+        if (!armed) return;
+        reads += 1;
+        if (reads !== nth) return;
+        armed = false;
+        held = true;
+        await goes;
+      },
+      isHeld: () => held,
+      release: () => { letGo(); },
+    };
+  }
+
+  /** Tab A, with the lock as this browser gives it, and tab B without it, whose reads of the list and of the mark pass through the test. */
+  function tabsWithHeldReads(onListRead: () => Promise<void>, onMarkRead: () => Promise<void> = () => Promise.resolve()): {
+    readonly listBackend: CacheBackend;
+    readonly photoBackend: CacheBackend;
+    readonly photosB: GuestPhotoStore;
+    readonly tabA: GuestListStore;
+    readonly tabB: GuestListStore;
+  } {
+    const listBackend = memoryBackend();
+    const photoBackend = memoryBackend();
+    const photosB = createGuestPhotoStore(withBackend<unknown>(through(photoBackend, {
+      get: async (key) => {
+        const value = await photoBackend.get(key);
+        if (key === `#erased:${PLAN_A}`) await onMarkRead();
+        return value;
+      },
+    })));
+    const tabB = createGuestListStore(withBackend<unknown>(through(listBackend, {
+      get: async (key) => {
+        const value = await listBackend.get(key);
+        if (key === PLAN_A) await onListRead();
+        return value;
+      },
+    })), unguarded, photosB);
+    const tabA = createGuestListStore(withBackend<unknown>(listBackend), undefined, createGuestPhotoStore(withBackend<unknown>(photoBackend)));
+    return { listBackend, photoBackend, photosB, tabA, tabB };
+  }
+
+  it("without the lock, a list the save finds, deleted in another tab before the mark is read, is carried with the mark read before it: its portraits are refused, and the next save writes nothing back", async () => {
+    const hold = heldRead(1);
+    const { listBackend, photoBackend, photosB, tabA, tabB } = tabsWithHeldReads(hold.passed);
+    expect((await tabA.save(deletedList, null)).kind).toBe("saved");
+    const opened = await tabB.open(PLAN_A);
+    if (opened.kind !== "ready") throw new Error(opened.kind);
+    tabB.adoptView(PLAN_A, opened.view);
+    // A deletes the list B loaded and starts another: B's save finds its own list removed.
+    await tabA.erase(PLAN_A);
+    expect((await tabA.save(startedList, null)).kind).toBe("saved");
+    const before = await photosB.readView(PLAN_A);
+    hold.arm();
+    const saving = tabB.save({ ...deletedList, title: "Typed before the Delete" }, stampOf(opened.list));
+    await vi.waitFor(() => { expect(hold.isHeld()).toBe(true); });
+    // B has read A's list. Before B reads the mark, A deletes that list too and starts a third.
+    await tabA.erase(PLAN_A);
+    expect((await tabA.save(thirdList, null)).kind).toBe("saved");
+    expect(await photosB.readView(PLAN_A)).not.toBe(before);
+    hold.release();
+    const answer = await saving;
+    if (answer.kind !== "removed-elsewhere" || answer.list === undefined) throw new Error(answer.kind);
+    // The list B read is carried, with the mark as it stood before B read it.
+    expect(answer.list.guests.map((one) => one.name)).toEqual(["A new guest"]);
+    expect(answer.view).toBe(before);
+    // B takes it up, as the page does: a portrait for that list, deleted since, is refused.
+    tabB.adoptView(PLAN_A, answer.view);
+    expect(await photosB.putForList(PLAN_A, uuid(96), PORTRAIT, photosB.viewOf(PLAN_A))).toBe("erased");
+    expect(await planRows(photoBackend, PLAN_A)).toEqual([]);
+    // Its next save, still without the lock, finds that list removed too, and writes nothing over the third.
+    const next = await tabB.save({ ...answer.list, title: "Changed after the take-up" }, stampOf(answer.list));
+    expect(next.kind).toBe("removed-elsewhere");
+    expect(await storedNames(listBackend)).toEqual(["A third guest"]);
+  });
+
+  it("without the lock, a copy a save gives way to, deleted in another tab after the save's check and before its answer, is carried with the mark read before the copy: its portraits are refused, and the next save writes nothing back", async () => {
+    let listRead = false;
+    const hold = heldRead(1);
+    const { listBackend, photoBackend, photosB, tabA, tabB } = tabsWithHeldReads(
+      () => {
+        listRead = true;
+        return Promise.resolve();
+      },
+      () => (listRead ? hold.passed() : Promise.resolve()),
+    );
+    expect((await tabA.save(deletedList, null)).kind).toBe("saved");
+    const opened = await tabB.open(PLAN_A);
+    if (opened.kind !== "ready") throw new Error(opened.kind);
+    tabB.adoptView(PLAN_A, opened.view);
+    // A saves a later copy of the list B loaded: B's save, asked to give way, gives way to it.
+    expect((await tabA.save({ ...opened.list, title: "Changed in A", updatedAt: "2026-11-13T10:30:00.000Z" }, stampOf(opened.list))).kind).toBe("saved");
+    const before = await photosB.readView(PLAN_A);
+    listRead = false;
+    hold.arm();
+    const saving = tabB.save({ ...opened.list, title: "Printed in B" }, stampOf(opened.list), { yieldToOther: true });
+    await vi.waitFor(() => { expect(hold.isHeld()).toBe(true); });
+    // B has read A's copy and found it not removed. Before B answers, A deletes that copy and starts another.
+    await tabA.erase(PLAN_A);
+    expect((await tabA.save(startedList, null)).kind).toBe("saved");
+    hold.release();
+    const answer = await saving;
+    if (answer.kind !== "other-kept") throw new Error(answer.kind);
+    expect(answer.list.title).toBe("Changed in A");
+    expect(answer.view).toBe(before);
+    tabB.adoptView(PLAN_A, answer.view);
+    expect(await photosB.putForList(PLAN_A, uuid(97), PORTRAIT, photosB.viewOf(PLAN_A))).toBe("erased");
+    expect(await planRows(photoBackend, PLAN_A)).toEqual([]);
+    // Its next save, an ordinary one, finds that copy removed, and writes nothing over the list started since.
+    const next = await tabB.save({ ...answer.list, title: "Changed after giving way" }, stampOf(answer.list));
+    expect(next.kind).toBe("removed-elsewhere");
+    expect(await storedNames(listBackend)).toEqual(["A new guest"]);
+  });
+
+  it("without the lock, a save's own list, deleted in another tab after the save read it back, is answered with the mark read before the stored list: its portraits are refused, and the next save writes nothing back", async () => {
+    const hold = heldRead(2);
+    const { listBackend, photoBackend, photosB, tabA, tabB } = tabsWithHeldReads(hold.passed);
+    expect((await tabA.save(deletedList, null)).kind).toBe("saved");
+    const opened = await tabB.open(PLAN_A);
+    if (opened.kind !== "ready") throw new Error(opened.kind);
+    tabB.adoptView(PLAN_A, opened.view);
+    const before = await photosB.readView(PLAN_A);
+    hold.arm();
+    const saving = tabB.save({ ...opened.list, title: "Changed in B" }, stampOf(opened.list));
+    // B has written its list and read it back. Before B reads the mark, A deletes it and starts another.
+    await vi.waitFor(() => { expect(hold.isHeld()).toBe(true); });
+    await tabA.erase(PLAN_A);
+    expect((await tabA.save(startedList, null)).kind).toBe("saved");
+    hold.release();
+    const answer = await saving;
+    if (answer.kind !== "saved") throw new Error(answer.kind);
+    expect(answer.view).toBe(before);
+    tabB.adoptView(PLAN_A, answer.view);
+    expect(await photosB.putForList(PLAN_A, uuid(98), PORTRAIT, photosB.viewOf(PLAN_A))).toBe("erased");
+    expect(await planRows(photoBackend, PLAN_A)).toEqual([]);
+    const next = await tabB.save({ ...opened.list, title: "Changed in B again" }, answer.stamp);
+    expect(next.kind).toBe("removed-elsewhere");
+    expect(await storedNames(listBackend)).toEqual(["A new guest"]);
+  });
 });
 
 describe("guest list store: a read that finds the list answers the mark as it stood before the list was read", () => {
