@@ -1,46 +1,221 @@
 {
-  "close-waits-on-a-snapshot": {
-    "what": "a closing pool waits only for the work in hand when it began: work that starts while it waits is cut off",
+  "grabbed-on-the-floor": {
+    "what": "the drag measures the pointer on the floor again, not at the height the piece was grabbed",
     "edits": [
       {
-        "file": "packages/api/src/db/connection-wait.ts",
-        "from": "export async function workBesideSettled(withinMs: number): Promise<void> {\n  const until = Date.now() + withinMs;\n  while (workBeside.size > 0) {\n    const left = until - Date.now();\n    if (left <= 0) return;\n    let timer: NodeJS.Timeout | undefined;\n    const timedOut = await Promise.race([\n      Promise.allSettled([...workBeside]).then(() => false),\n      new Promise<boolean>((resolve) => { timer = setTimeout(() => { resolve(true); }, left); }),\n    ]);\n    clearTimeout(timer);\n    if (timedOut) return;\n  }\n}\n",
-        "to": "export async function workBesideSettled(withinMs: number): Promise<void> {\n  if (workBeside.size === 0) return;\n  let timer: NodeJS.Timeout | undefined;\n  await Promise.race([\n    Promise.allSettled([...workBeside]),\n    new Promise<void>((resolve) => { timer = setTimeout(resolve, withinMs); }),\n  ]);\n  clearTimeout(timer);\n}\n"
+        "file": "packages/web/src/components/SelectionSystem.tsx",
+        "from": "      const grabHit = screenToFloor(clientX + hold.shiftX, clientY + hold.shiftY, cachedRect, camera, raycaster, hold.height);",
+        "to": "      const grabHit = screenToFloor(clientX, clientY, cachedRect, camera, raycaster);"
       }
     ]
   },
-  "email-registers-late": {
-    "what": "an e-mail is counted as work in hand only on its next tick: a pool closing in between does not wait for it",
+  "hand-passes-the-wall": {
+    "what": "the drag moves the pieces wherever the hand goes, through the room's walls",
     "edits": [
       {
-        "file": "packages/api/src/services/email.ts",
-        "from": "  void keptUntilClosed(unattended(() => new Promise<void>((resolve) => { setImmediate(resolve); })\n    .then(() => sendEmail(payload, options)).catch((err: unknown) => {",
-        "to": "  unattended(() => setImmediate(() => {\n    void keptUntilClosed(sendEmail(payload, options).catch((err: unknown) => {"
-      },
-      {
-        "file": "packages/api/src/services/email.ts",
-        "from": "        // Nothing left to log with.\n      }\n    })));\n}",
-        "to": "        // Nothing left to log with.\n      }\n    }));\n  }));\n}"
+        "file": "packages/web/src/components/SelectionSystem.tsx",
+        "from": "      const move = placement.moveItemsInRoom(allMovingIds, frame.dx, frame.dz);\n      if (move === null) placement.moveItemsByDelta(allMovingIds, frame.dx, frame.dz);",
+        "to": "      placement.moveItemsByDelta(allMovingIds, frame.dx, frame.dz);\n      const move = { dx: frame.dx, dz: frame.dz, held: false };\n      if (move.dx !== move.dx) placement.moveItemsByDelta(allMovingIds, 0, 0);"
       }
     ]
   },
-  "email-waits-with-the-request": {
-    "what": "an e-mail sent from a request waits for its connection as the person's request does",
+  "grid-snaps-through-the-wall": {
+    "what": "letting go, the grid takes the pieces whether or not that keeps them in the room",
     "edits": [
       {
-        "file": "packages/api/src/services/email.ts",
-        "from": "  void keptUntilClosed(unattended(() => new Promise<void>((resolve) => { setImmediate(resolve); })",
-        "to": "  void keptUntilClosed(((run: () => Promise<void>) => run())(() => new Promise<void>((resolve) => { setImmediate(resolve); })"
+        "file": "packages/web/src/components/SelectionSystem.tsx",
+        "from": "          const fits = (dx: number, dz: number): boolean => keepInRoom(edge, moving, dx, dz)?.held === false;",
+        "to": "          const fits = (_dx: number, _dz: number): boolean => true;"
       }
     ]
   },
-  "command-record-failure-loses-the-announcement": {
-    "what": "a socket command whose ledger row is refused after its core commits throws before it is announced: the change stands, the device is told it failed, and its retry is a replay never announced",
+  "let-go-outside-stays-outside": {
+    "what": "a piece taken up outside the room and let go, or cut off, still outside stays there",
     "edits": [
       {
-        "file": "packages/api/src/services/conversation-commands.ts",
-        "from": "  // The core has committed; its ledger row is a write of its own, on a new\n  // connection. Refused or failed, the change still stands, so it is still\n  // announced and acknowledged as applied. A retry then finds no row, runs the\n  // core again, and is a replay by the core's own key, announced by nobody. A\n  // refused connection is said once in the pool's lines; any other failure is\n  // reported and logged here, once.\n  let written: \"recorded\" | \"duplicate\" | \"unrecorded\";\n  try {\n    written = await record(db, command, connectionVenueId, actor, \"applied\", outcome.status, null);\n  } catch (error) {\n    written = \"unrecorded\";\n    if (connectionWaitRefusalIn(error) === null) {\n      captureBackgroundError(error, { \"conversation.event\": \"conversation.command_record_failed\" });\n      logger?.error({ event: \"conversation.command_record_failed\", commandId: command.commandId, err: error }, \"an applied command could not be recorded\");\n    }\n  }\n",
-        "to": "  const written = await record(db, command, connectionVenueId, actor, \"applied\", outcome.status, null);\n"
+        "file": "packages/web/src/components/SelectionSystem.tsx",
+        "from": "      if (saveKeepsAll(currentRoomEdge(), moving)) return false;",
+        "to": "      if (moving.length > 0 || saveKeepsAll(currentRoomEdge(), moving)) return false;"
+      }
+    ]
+  },
+  "nudge-passes-the-wall": {
+    "what": "the arrow keys move the selection through the room's walls",
+    "edits": [
+      {
+        "file": "packages/web/src/lib/planner-keymap.ts",
+        "from": "    nudged.move = usePlacementStore.getState().moveItemsInRoom(moving, toRenderSpace(direction.x * metres), toRenderSpace(direction.z * metres));",
+        "to": "    usePlacementStore.getState().moveItemsByDelta(moving, toRenderSpace(direction.x * metres), toRenderSpace(direction.z * metres));"
+      }
+    ]
+  },
+  "turn-swings-a-chair-out": {
+    "what": "a turn of a table with its chairs is made even when it swings a chair out of the room",
+    "edits": [
+      {
+        "file": "packages/web/src/lib/planner-keymap.ts",
+        "from": "  if (leavesRoom) {",
+        "to": "  if (leavesRoom && Number.isNaN(delta)) {"
+      }
+    ]
+  },
+  "typed-position-passes-the-wall": {
+    "what": "a position typed in the inspector is taken as typed, past the room's walls",
+    "edits": [
+      {
+        "file": "packages/web/src/components/editor/cockpit/SelectedFurnitureInspector.tsx",
+        "from": "moved.move = usePlacementStore.getState().moveItemsInRoom(ids, ",
+        "to": "usePlacementStore.getState().moveItemsByDelta(ids, "
+      }
+    ]
+  },
+  "page-judges-a-millimetre-off": {
+    "what": "the page judges a save's pieces a tenth of a millimetre per metre off the API's outline",
+    "edits": [
+      {
+        "file": "packages/web/src/lib/room-edge.ts",
+        "from": "  const placements = objects.map((object) => ({ positionX: toRealWorld(object.positionX), positionZ: toRealWorld(object.positionZ) }));",
+        "to": "  const placements = objects.map((object) => ({ positionX: toRealWorld(object.positionX) * 1.0001, positionZ: toRealWorld(object.positionZ) * 1.0001 }));"
+      }
+    ]
+  },
+  "banner-names-no-piece": {
+    "what": "a save refused for a piece outside the room says why, and not which piece",
+    "edits": [
+      {
+        "file": "packages/web/src/lib/outside-room-refusal.ts",
+        "from": "  if (pieces.length === 0) return null;",
+        "to": "  if (pieces.length >= 0) return null;"
+      }
+    ]
+  },
+  "full-stop-twice": {
+    "what": "the banner ends the API's own sentence with a second full stop",
+    "edits": [
+      {
+        "file": "packages/web/src/lib/outside-room-refusal.ts",
+        "from": "  return /[.!?]$/.test(trimmed) ? trimmed : `${trimmed}.`;",
+        "to": "  return `${trimmed}.`;"
+      }
+    ]
+  },
+  "grab-plane-unbounded": {
+    "what": "a piece is held at the height it was grabbed however near the camera's own height, or above it",
+    "edits": [
+      {
+        "file": "packages/web/src/lib/furniture-drag.ts",
+        "from": "  return Math.min(Math.max(0, grabY), Math.max(0, HOLD_SHARE_OF_CAMERA_HEIGHT * cameraY));",
+        "to": "  return Math.max(0, grabY);"
+      }
+    ]
+  },
+  "plan-drag-passes-the-wall": {
+    "what": "a drag in the 2D plan moves a table wherever the pointer goes, through the room's walls",
+    "edits": [
+      {
+        "file": "packages/web/src/pages/BlueprintPage.tsx",
+        "from": "    const edge = spaceRoomEdge(space, tradesHallVenue);",
+        "to": "    const edge = Number.isNaN(0) ? spaceRoomEdge(space, tradesHallVenue) : null;"
+      }
+    ]
+  },
+  "door-move-passes-the-wall": {
+    "what": "\"Move it clear\" takes a piece as far as the door's slide asks, out of the room",
+    "edits": [
+      {
+        "file": "packages/web/src/lib/door-clear-actions.ts",
+        "from": "      const move = keepInRoom(currentRoomEdge(), pieces, toRenderSpace(slide.dx), toRenderSpace(slide.dz));",
+        "to": "      const move = { dx: toRenderSpace(slide.dx), dz: toRenderSpace(slide.dz), held: false };"
+      }
+    ]
+  },
+  "held-point-behind-the-eye": {
+    "what": "a piece is held by the point below the one grabbed even where that point stands beside or behind the eye",
+    "edits": [
+      {
+        "file": "packages/web/src/components/SelectionSystem.tsx",
+        "from": "      if (!(heldDepth >= HELD_POINT_MIN_DEPTH_SHARE * grabDepth) || !(grabDepth > 0)) return exact;",
+        "to": "      if (Number.isNaN(heldDepth) && HELD_POINT_MIN_DEPTH_SHARE > 1 && grabDepth < 0) return exact;"
+      }
+    ]
+  },
+  "press-off-the-floor-drops-the-hold": {
+    "what": "a mouse or pen press whose ray never comes down to the floor leaves the piece held on the floor, with no grab and no origin",
+    "edits": [
+      {
+        "file": "packages/web/src/components/SelectionSystem.tsx",
+        "from": "        if (grabPos !== null && item !== undefined) {",
+        "to": "        if (floorPos !== null && grabPos !== null && item !== undefined) {"
+      }
+    ]
+  },
+  "cut-off-drag-leaves-it-outside": {
+    "what": "a carry cut off (Esc, the window losing focus, the pointer cancelled) leaves a piece taken up outside at a new place outside",
+    "edits": [
+      {
+        "file": "packages/web/src/components/SelectionSystem.tsx",
+        "from": "      if (setBackIfOutside()) invalidateRef.current();",
+        "to": "      if (Number.isNaN(0) && setBackIfOutside()) invalidateRef.current();"
+      }
+    ]
+  },
+  "typed-field-keeps-the-typed-number": {
+    "what": "a typed X or Z the piece did not take stays in the field",
+    "edits": [
+      {
+        "file": "packages/web/src/components/editor/cockpit/SelectedFurnitureInspector.tsx",
+        "from": "        // afresh (its key); one the piece did not take (stopped at a wall, refused) leaves this, the value it has.\n        event.currentTarget.value = String(value);",
+        "to": "        // afresh (its key); one the piece did not take (stopped at a wall, refused) leaves this, the value it has.\n        if (Number.isNaN(value)) event.currentTarget.value = String(value);"
+      }
+    ]
+  },
+  "typed-change-unsaid": {
+    "what": "a typed X or Z stopped at the wall changes the number without a word",
+    "edits": [
+      {
+        "file": "packages/web/src/components/editor/cockpit/SelectedFurnitureInspector.tsx",
+        "from": "    if (Math.abs(stands - metres) > 0.0005) postPlacementNotice(stoppedAtWallLine(axis, stands));",
+        "to": "    if (Math.abs(stands - metres) > 1e9) postPlacementNotice(stoppedAtWallLine(axis, stands));"
+      }
+    ]
+  },
+  "door-held-short-counts-as-clear": {
+    "what": "\"Move it clear\" counts a door as kept clear though the walls stopped the piece still in front of it",
+    "edits": [
+      {
+        "file": "packages/web/src/lib/door-clear-actions.ts",
+        "from": "      const cleared = slide.doors.filter((door) => !stillIn.has(door));",
+        "to": "      const cleared = slide.doors.filter((door) => door === door || !stillIn.has(door));"
+      }
+    ]
+  },
+  "hand-stops-on-the-wall-line": {
+    "what": "the hand stops a piece exactly on the wall's line, where the save's rounded answer can put it through",
+    "edits": [
+      {
+        "file": "packages/web/src/lib/room-edge.ts",
+        "from": "export const HAND_CLEARANCE = 0.001;",
+        "to": "export const HAND_CLEARANCE = 0;"
+      }
+    ]
+  },
+  "banner-says-outside-after-it-is-back": {
+    "what": "once every piece is back inside, the banner still gives the refusal's words that something stands outside",
+    "edits": [
+      {
+        "file": "packages/web/src/pages/EditorPage.tsx",
+        "from": "  const backInside = outsideRoom && space !== null && space.floorPlanOutline.length >= 3 && piecesOutside.length === 0;",
+        "to": "  const backInside = outsideRoom && space === null && piecesOutside.length === 0;"
+      }
+    ]
+  },
+  "drawn-floor-wider-than-stored": {
+    "what": "the Grand Hall is drawn a centimetre past the outline its saves are judged on",
+    "edits": [
+      {
+        "file": "packages/web/src/data/room-geometries.ts",
+        "from": "const GRAND_HALL_HW = 10.5675; // half the x extent = 21.135 m / 2",
+        "to": "const GRAND_HALL_HW = 10.58; // half the x extent = 21.135 m / 2"
       }
     ]
   }

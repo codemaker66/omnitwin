@@ -2,8 +2,8 @@ import { describe, expect, it } from "vitest";
 import { DECISION_APPROVER_ROLES } from "@omnitwin/types";
 import { DIARY_WRITE_ROLES, type BookingRow } from "../services/booking-mutations.js";
 import { detectCalendarConflicts, type ConflictPhaseInput } from "../services/calendar-conflicts.js";
-import { clip, moveConsequences, type Neighbourhood } from "../services/decisions.js";
-import { phaseMovesWithBooking } from "../services/event-binding.js";
+import { carriedPhases, clip, moveConsequences, phasesMovedBy, type Neighbourhood } from "../services/decisions.js";
+import { carriedPhaseAfter, phaseMovesWithBooking, type CarriedPhase } from "../services/event-binding.js";
 
 // ---------------------------------------------------------------------------
 // The prepared decision's pure parts (goal 09 M1). Its behaviour on the
@@ -64,6 +64,189 @@ describe("the event phases a booking's move carries", () => {
   });
 });
 
+describe("where a change of a booking's times puts its phases", () => {
+  // A booking's start is the start of its hire, set-up included (ruled 5
+  // December 2026): its phases follow it moved whole, by its suppliers' rule,
+  // and a change of its length moves none of them, its arrival among them; the
+  // room's Setup that began at its start keeps opening with the hire, whatever
+  // its length, and keeps its end, unless the new start passes that end.
+  const LONDON = "Europe/London";
+  const at = (iso: string): Date => new Date(iso);
+  // A wedding booked 09:00 to 02:00, its Setup from 09:00 for four hours and its ceremony and reception from 13:00.
+  const hire = { startsAt: at("2030-03-09T09:00:00.000Z"), endsAt: at("2030-03-10T02:00:00.000Z") };
+  const setup: CarriedPhase = { templateKey: null, name: "Setup", startsAt: at("2030-03-09T09:00:00.000Z"), durationMinutes: 240 };
+  const ceremony: CarriedPhase = { templateKey: null, name: "Ceremony & reception", startsAt: at("2030-03-09T13:00:00.000Z"), durationMinutes: 690 };
+  const placed = (phase: CarriedPhase, to: { startsAt: Date; endsAt: Date }, from = hire): [string, number] => {
+    const next = carriedPhaseAfter(phase, from, to, LONDON);
+    return [next.startsAt.toISOString(), next.durationMinutes];
+  };
+  /** The change and its reverse put the phase back exactly. */
+  const undone = (phase: CarriedPhase, to: { startsAt: Date; endsAt: Date }, from = hire): [string, number] => {
+    const next = carriedPhaseAfter(phase, from, to, LONDON);
+    return placed({ ...phase, ...next }, from, to);
+  };
+  const as = (phase: CarriedPhase): [string, number] => [phase.startsAt.toISOString(), phase.durationMinutes];
+
+  it("moves every phase with a booking moved whole", () => {
+    const week = { startsAt: at("2030-03-16T09:00:00.000Z"), endsAt: at("2030-03-17T02:00:00.000Z") };
+    expect([placed(setup, week), placed(ceremony, week)]).toEqual([["2030-03-16T09:00:00.000Z", 240], ["2030-03-16T13:00:00.000Z", 690]]);
+    expect([undone(setup, week), undone(ceremony, week)]).toEqual([as(setup), as(ceremony)]);
+  });
+
+  it("moves none with a change of length: the Setup takes a new start and keeps its end", () => {
+    const later = { startsAt: at("2030-03-09T10:00:00.000Z"), endsAt: hire.endsAt };
+    const earlier = { startsAt: at("2030-03-09T08:00:00.000Z"), endsAt: hire.endsAt };
+    const longer = { startsAt: hire.startsAt, endsAt: at("2030-03-10T03:00:00.000Z") };
+    expect([placed(setup, later), placed(ceremony, later)]).toEqual([["2030-03-09T10:00:00.000Z", 180], as(ceremony)]);
+    expect([placed(setup, earlier), placed(ceremony, earlier)]).toEqual([["2030-03-09T08:00:00.000Z", 300], as(ceremony)]);
+    expect([placed(setup, longer), placed(ceremony, longer)]).toEqual([as(setup), as(ceremony)]);
+    for (const to of [later, earlier, longer]) expect([undone(setup, to), undone(ceremony, to)]).toEqual([as(setup), as(ceremony)]);
+  });
+
+  it("leaves the Setup no length at a new start at its end, and where it stood at one past it", () => {
+    const atItsEnd = { startsAt: at("2030-03-09T13:00:00.000Z"), endsAt: hire.endsAt };
+    const pastItsEnd = { startsAt: at("2030-03-09T14:00:00.000Z"), endsAt: hire.endsAt };
+    expect(placed(setup, atItsEnd)).toEqual(["2030-03-09T13:00:00.000Z", 0]);
+    expect(placed(setup, pastItsEnd)).toEqual(as(setup));
+    expect(undone(setup, pastItsEnd)).toEqual(as(setup));
+    // Left no length, it still began at the hire's start: the start going back opens it again.
+    expect(undone(setup, atItsEnd)).toEqual(as(setup));
+  });
+
+  it("opens the ribbon's own hour of Setup with the hire too, so a start moved either way never leaves it before the hire", () => {
+    // A dinner booked 19:00 to 23:00 with the ribbon's default Setup 19:00 to 20:00.
+    const dinner = { startsAt: at("2030-03-09T19:00:00.000Z"), endsAt: at("2030-03-09T23:00:00.000Z") };
+    const ribbonSetup: CarriedPhase = { templateKey: null, name: "Setup", startsAt: dinner.startsAt, durationMinutes: 60 };
+    // The office pulls the start to 17:30 for set-up: the Setup opens at 17:30 and still ends at 20:00.
+    const earlier = { startsAt: at("2030-03-09T17:30:00.000Z"), endsAt: dinner.endsAt };
+    expect(placed(ribbonSetup, earlier, dinner)).toEqual(["2030-03-09T17:30:00.000Z", 150]);
+    // A start half an hour later takes the Setup along: 19:30 to 20:00, inside the hire, not left at 19:00 before it.
+    const later = { startsAt: at("2030-03-09T19:30:00.000Z"), endsAt: dinner.endsAt };
+    expect(placed(ribbonSetup, later, dinner)).toEqual(["2030-03-09T19:30:00.000Z", 30]);
+    for (const to of [earlier, later]) expect(undone(ribbonSetup, to, dinner)).toEqual(as(ribbonSetup));
+  });
+
+  it("opens again a chosen Setup that a later start shrank to an hour or less, so the start going back restores it", () => {
+    // Chosen as 09:00 to 10:30; the start moves to 09:45 and back.
+    const chosen: CarriedPhase = { ...setup, durationMinutes: 90 };
+    const later = { startsAt: at("2030-03-09T09:45:00.000Z"), endsAt: hire.endsAt };
+    expect(placed(chosen, later)).toEqual(["2030-03-09T09:45:00.000Z", 45]);
+    expect(undone(chosen, later)).toEqual(as(chosen));
+  });
+
+  it("moves by the part both edges share when they change by different amounts", () => {
+    // Start two hours later and end one: moved an hour, and the Setup opens with the new start.
+    const apart = { startsAt: at("2030-03-09T11:00:00.000Z"), endsAt: at("2030-03-10T03:00:00.000Z") };
+    expect([placed(setup, apart), placed(ceremony, apart)]).toEqual([["2030-03-09T11:00:00.000Z", 180], ["2030-03-09T14:00:00.000Z", 690]]);
+    // Start two hours earlier and end one: moved an hour earlier, and the Setup still opens with the start.
+    const back = { startsAt: at("2030-03-09T07:00:00.000Z"), endsAt: at("2030-03-10T01:00:00.000Z") };
+    expect([placed(setup, back), placed(ceremony, back)]).toEqual([["2030-03-09T07:00:00.000Z", 300], ["2030-03-09T12:00:00.000Z", 690]]);
+    // Start and end the opposite ways: no move.
+    const wider = { startsAt: at("2030-03-09T08:00:00.000Z"), endsAt: at("2030-03-10T03:00:00.000Z") };
+    expect(placed(ceremony, wider)).toEqual(as(ceremony));
+    for (const to of [apart, back, wider]) expect([undone(setup, to), undone(ceremony, to)]).toEqual([as(setup), as(ceremony)]);
+  });
+
+  it("keeps an arrival at the start, a Setup the office keyed otherwise and one that began later where the move puts them", () => {
+    const earlier = { startsAt: at("2030-03-09T07:30:00.000Z"), endsAt: hire.endsAt };
+    const arrival: CarriedPhase = { templateKey: "arrival", name: "Arrival", startsAt: hire.startsAt, durationMinutes: 30 };
+    const keyed: CarriedPhase = { templateKey: "room-flip", name: "Setup", startsAt: hire.startsAt, durationMinutes: 240 };
+    const laterSetup: CarriedPhase = { ...setup, startsAt: at("2030-03-09T09:30:00.000Z") };
+    expect([placed(arrival, earlier), placed(keyed, earlier), placed(laterSetup, earlier)]).toEqual([as(arrival), as(keyed), as(laterSetup)]);
+  });
+
+  it("keeps a phase's place on the clock when a booking through the night the clocks go back is moved whole a week on", () => {
+    // Saturday 24 October 2026 20:00 BST to Sunday 04:00 GMT, moved to Saturday 31 October 20:00 to Sunday 04:00 GMT.
+    const night = { startsAt: at("2026-10-24T19:00:00.000Z"), endsAt: at("2026-10-25T04:00:00.000Z") };
+    const weekOn = { startsAt: at("2026-10-31T20:00:00.000Z"), endsAt: at("2026-11-01T04:00:00.000Z") };
+    const nightSetup: CarriedPhase = { templateKey: null, name: "Setup", startsAt: night.startsAt, durationMinutes: 120 };
+    const supper: CarriedPhase = { templateKey: null, name: "Supper", startsAt: at("2026-10-24T22:00:00.000Z"), durationMinutes: 60 };
+    // 20:00 and 23:00 on the clock before; 20:00 and 23:00 on the clock after.
+    expect([placed(nightSetup, weekOn, night), placed(supper, weekOn, night)])
+      .toEqual([["2026-10-31T20:00:00.000Z", 120], ["2026-10-31T23:00:00.000Z", 60]]);
+    expect([undone(nightSetup, weekOn, night), undone(supper, weekOn, night)]).toEqual([as(nightSetup), as(supper)]);
+  });
+
+  it("holds three rules over generated sequences of edits around both clock changes", () => {
+    // A small seeded generator, so a failing sequence can be found again by its number.
+    let state = 20261216;
+    const random = (): number => {
+      state = (state + 0x6D2B79F5) >>> 0;
+      let t = state;
+      t = Math.imul(t ^ (t >>> 15), t | 1);
+      t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+    const pick = <T,>(list: readonly T[]): T => {
+      const item = list[Math.floor(random() * list.length)];
+      if (item === undefined) throw new Error("nothing to pick from");
+      return item;
+    };
+    const QUARTER = 15 * 60_000;
+    const quarters = (from: number, to: number): number => Math.round(from + random() * (to - from)) * QUARTER;
+    const bases = ["2026-03-29", "2026-10-25", "2027-03-28", "2027-10-31", "2030-07-13"].map((date) => Date.parse(`${date}T00:00:00.000Z`));
+    const kinds = ["whole", "start", "end", "both", "room"] as const;
+    let edits = 0;
+    let opened = 0;
+    let restored = 0;
+    for (let sequence = 0; sequence < 300; sequence += 1) {
+      const startMs = pick(bases) + quarters(-96, 96);
+      let booking = { startsAt: new Date(startMs), endsAt: new Date(startMs + quarters(8, 120)) };
+      // Setups of every length, some from the booking's start and some not, and another phase beside them.
+      let phases: CarriedPhase[] = Array.from({ length: 1 + Math.floor(random() * 3) }, (): CarriedPhase => ({
+        templateKey: null, name: "Setup",
+        startsAt: random() < 0.6 ? booking.startsAt : new Date(booking.startsAt.getTime() + quarters(-40, 40)),
+        durationMinutes: pick([0, 15, 45, 60, 61, 90, 120, 240, Math.floor(random() * 20) * 15]),
+      }));
+      phases.push({ templateKey: null, name: "Dinner", startsAt: new Date(booking.startsAt.getTime() + quarters(0, 40)), durationMinutes: 90 });
+      for (let step = 0; step < 8; step += 1) {
+        const kind = pick(kinds);
+        const s0 = booking.startsAt.getTime();
+        const e0 = booking.endsAt.getTime();
+        const whole = quarters(-200, 200);
+        const [s1, e1]: readonly [number, number] = kind === "whole" ? [s0 + whole, e0 + whole]
+          : kind === "start" ? [s0 + quarters(-24, 24), e0]
+            : kind === "end" ? [s0, e0 + quarters(-24, 24)]
+              : kind === "both" ? [s0 + quarters(-24, 24), e0 + quarters(-24, 24)]
+                : [s0, e0];
+        if (e1 - s1 < QUARTER) continue;
+        const to = { startsAt: new Date(s1), endsAt: new Date(e1) };
+        const label = `sequence ${String(sequence)}, step ${String(step)}, ${kind}: ${JSON.stringify({ booking, to, phases })}`;
+        const next = phases.map((phase): CarriedPhase => ({ ...phase, ...carriedPhaseAfter(phase, booking, to, LONDON) }));
+        const back = next.map((phase): CarriedPhase => ({ ...phase, ...carriedPhaseAfter(phase, to, booking, LONDON) }));
+        phases.forEach((before, index) => {
+          const after = next[index];
+          const reversed = back[index];
+          if (after === undefined || reversed === undefined || before.name !== "Setup") return;
+          const endOf = (phase: CarriedPhase): number => phase.startsAt.getTime() + phase.durationMinutes * 60_000;
+          // 1. A Setup that began at the hire's start, whatever its length, begins at the new start after an edit of the
+          //    start alone, unless the new start is past its end.
+          if (kind === "start" && before.startsAt.getTime() === s0 && s1 <= endOf(before)) {
+            expect(after.startsAt.getTime(), label).toBe(s1);
+            opened += 1;
+          }
+          // 2. An edit of an edge alone, or of the room, never moves a Setup's end.
+          if (kind === "start" || kind === "end" || kind === "room") expect(endOf(after), label).toBe(endOf(before));
+          // 3. Reversed, the edit restores every Setup, unless it set one on the hire's new start from elsewhere: that
+          //    one is then the hire's own Setup by every mark it has, and opens with the hire.
+          const landedOnTheStart = before.startsAt.getTime() !== s0 && after.startsAt.getTime() === s1;
+          if (!landedOnTheStart) {
+            expect([reversed.startsAt.toISOString(), reversed.durationMinutes], label).toEqual([before.startsAt.toISOString(), before.durationMinutes]);
+            restored += 1;
+          }
+        });
+        booking = to;
+        phases = next;
+        edits += 1;
+      }
+    }
+    // The generator reaches every rule often enough to mean something.
+    expect(edits).toBeGreaterThan(1500);
+    expect(opened).toBeGreaterThan(100);
+    expect(restored).toBeGreaterThan(500);
+  });
+});
+
 // A move's consequences, from the Diary's own conflict engine, on rooms built
 // here. Their PostgreSQL reading is in decisions-postgres.test.ts.
 const ROOM = "room";
@@ -92,6 +275,33 @@ function diary(world: Neighbourhood): string[] {
     .filter((conflict) => conflict.type === "insufficient_turnaround")
     .map((conflict) => `${conflict.entryIds.join(">")} ${/^Only (\d+) minutes/u.exec(conflict.explanation)?.[1] ?? "?"}`);
 }
+
+describe("a decision moves the phases where the Diary puts them", () => {
+  it("leaves a set-up where it is when only the booking's start moves, so breakfast keeps its gap", () => {
+    // Breakfast 08:00 to 10:00; the wedding 14:00 to 18:00 with its set-up from 12:00. The office asks to start at 12:00.
+    const breakfast = bookingRow("breakfast", "breakfast-event", day(10, 8), day(10, 10));
+    const wedding = bookingRow("wedding", "wedding-event", day(10, 14), day(10, 18));
+    const setUp = timedPhase("set-up", "wedding-event", day(10, 12), day(10, 14));
+    const world = held([breakfast, wedding], [setUp], 60);
+    const to = { startsAt: day(10, 12), endsAt: day(10, 18) };
+    // Carried by the booking, and put nowhere else: the hour after breakfast stays two.
+    expect(carriedPhases(world, wedding).map((phase) => phase.id)).toEqual(["set-up"]);
+    expect(phasesMovedBy(world, wedding, to, carriedPhases(world, wedding))).toEqual([]);
+    expect(moveConsequences(world, wedding, to)).toEqual([]);
+    // Moved whole two hours earlier, the set-up goes too, and meets breakfast's end.
+    const whole = { startsAt: day(10, 12), endsAt: day(10, 16) };
+    expect(phasesMovedBy(world, wedding, whole, carriedPhases(world, wedding)).map((phase) => phase.id)).toEqual(["set-up"]);
+    expect(moveConsequences(world, wedding, whole).map((consequence) => consequence.kind)).toEqual(["insufficient_turnaround"]);
+  });
+
+  it("opens the room's Setup with a new start, keeping its end", () => {
+    const wedding = bookingRow("wedding", "wedding-event", day(10, 14), day(10, 18));
+    const setup = { ...timedPhase("setup", "wedding-event", day(10, 14), day(10, 16)), name: "Setup", templateKey: null };
+    const world = held([wedding], [setup], 60);
+    const moved = phasesMovedBy(world, wedding, { startsAt: day(10, 12), endsAt: day(10, 18) }, carriedPhases(world, wedding));
+    expect(moved.map((phase) => phase.id)).toEqual(["setup"]);
+  });
+});
 
 describe("a move beside its own event's other pieces (T-695 review of #400, Y1)", () => {
   // The decision weighs the moved booking's block apart from the rest of its

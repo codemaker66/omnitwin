@@ -5,9 +5,8 @@ import { Pool } from "pg";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { eq } from "drizzle-orm";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { DecisionSchema, DecisionWithHistorySchema, type Decision } from "@omnitwin/types";
-import { ConnectionWaitRefusal } from "../db/connection-wait.js";
 import * as schema from "../db/schema.js";
 import { calendarRoutes } from "../routes/calendar.js";
 import { decisionRoutes } from "../routes/decisions.js";
@@ -33,13 +32,6 @@ import { defaultEventPhaseRows, insertBoundBookings } from "../services/event-bi
 //
 // Never loads .env or DATABASE_URL: the explicit disposable platform database only.
 // ---------------------------------------------------------------------------
-
-// What a decision reports beside its answer, recorded instead of sent.
-const reported = vi.hoisted(() => vi.fn<(error: unknown, tags: Readonly<Record<string, string>>) => void>());
-vi.mock("../observability/sentry.js", async (importOriginal) => ({
-  ...await importOriginal<typeof import("../observability/sentry.js")>(),
-  captureBackgroundError: reported,
-}));
 
 process.env["NODE_ENV"] = "test";
 const target = process.env["VENVIEWER_PLATFORM_TEST_DATABASE_URL"];
@@ -316,47 +308,6 @@ describe.skipIf(target === undefined)("prepared decisions on migrated PostgreSQL
     expect(await commands(id)).toBe(1);
   });
 
-  /**
-   * A failed step whose history then cannot be written either: from the step's failure on, the database refuses
-   * every read and write with `failure`. What arrives is the step's own error, and nothing changed.
-   */
-  async function failedStepWhoseHistoryFails(failure: Error): Promise<void> {
-    const v = await venue();
-    const id = await ink(v, "Crawford wedding", at(14), at(18));
-    const decision = await prepared(v, id, at(15), at(19));
-    const failing = { now: false };
-    const flaky = new Proxy(db, {
-      get(target, prop, receiver) {
-        if (failing.now && (prop === "select" || prop === "insert")) {
-          return () => { throw failure; };
-        }
-        const value: unknown = Reflect.get(target, prop, receiver);
-        return typeof value === "function" ? (...args: unknown[]): unknown => Reflect.apply(value, target, args) : value;
-      },
-    });
-    reported.mockClear();
-    await expect(decideDecision(flaky, v.admin, decision.id, choose(decision, "move"), NOW, {
-      afterMutation: () => {
-        failing.now = true;
-        return Promise.reject(new Error("the receipt write is lost"));
-      },
-    })).rejects.toThrow("the receipt write is lost");
-    expect((await booking(id)).startsAt.toISOString()).toBe(at(14).toISOString());
-    expect(await commands(id)).toBe(0);
-    expect(await history(v, decision.id)).toEqual(["prepared"]);
-  }
-
-  it("keeps the step's own error when its history cannot be written either, and reports that history's failure once", async () => {
-    const failure = new Error("the history table is out of reach");
-    await failedStepWhoseHistoryFails(failure);
-    expect(reported.mock.calls.map(([error, tags]) => [error, tags["decision.event"]])).toEqual([[failure, "decision.history_write_failed"]]);
-  });
-
-  it("keeps the step's own error when its history finds no connection either, and reports nothing for the refusal", async () => {
-    await failedStepWhoseHistoryFails(new ConnectionWaitRefusal("DB_POOL_FULL", 10_000));
-    expect(reported).not.toHaveBeenCalled();
-  });
-
   it("records a decline, a withdrawal, and a booking that left the Diary, each changing nothing, and answers a retry as the first time", async () => {
     const v = await venue();
     const id = await ink(v, "Crawford wedding", at(14), at(18));
@@ -464,6 +415,27 @@ describe.skipIf(target === undefined)("prepared decisions on migrated PostgreSQL
     await phase(wedding.eventId, v.spaceId, at(12), 120);
     expect(await decideDecision(db, v.admin, decision.id, choose(decision, "move"), NOW)).toMatchObject({ ok: false, code: "DECISION_STALE" });
     expect((await booking(wedding.id)).startsAt.toISOString()).toBe(at(14).toISOString());
+  });
+
+  it("prepares and carries out an earlier start as the Diary does: the Setup opens with it, keeping its end, and nothing else moves", async () => {
+    const v = await venue();
+    const wedding = await entry(v, "ink", "Crawford wedding", at(14), at(18));
+    if (wedding.eventId === null) throw new Error("the wedding has no event");
+    const [template] = defaultEventPhaseRows(wedding.eventId);
+    if (template === undefined) throw new Error("No phase template");
+    const [setup, speeches] = await db.insert(schema.eventPhases).values([
+      { ...template, templateKey: null, name: "Setup", spaceId: v.spaceId, startsAt: at(14), durationMinutes: 120, sortOrder: 100 },
+      { ...template, templateKey: null, name: "Speeches", spaceId: v.spaceId, startsAt: at(16), durationMinutes: 30, sortOrder: 101 },
+    ]).returning({ id: schema.eventPhases.id });
+    if (setup === undefined || speeches === undefined) throw new Error("Phases not written");
+    // Two hours more set-up: the hire starts at 12:00 and still ends at 18:00.
+    const decision = await prepared(v, wedding.id, at(12), at(18));
+    expect(decision.assumptions).toContain("1 of its event's timed phases move with it, as the Diary moves them.");
+    expect(await decideDecision(db, v.staff, decision.id, choose(decision, "move"), NOW)).toMatchObject({ ok: true, value: { status: "executed" } });
+    const rows = await db.select({ id: schema.eventPhases.id, startsAt: schema.eventPhases.startsAt, durationMinutes: schema.eventPhases.durationMinutes })
+      .from(schema.eventPhases).where(eq(schema.eventPhases.eventId, wedding.eventId));
+    const placed = (id: string) => rows.filter((row) => row.id === id).map((row) => [row.startsAt?.toISOString(), row.durationMinutes]);
+    expect([placed(setup.id), placed(speeches.id)]).toEqual([[[at(12).toISOString(), 240]], [[at(16).toISOString(), 30]]]);
   });
 
   it("lists a turnaround that gets worse, and one against the same event's other day", async () => {

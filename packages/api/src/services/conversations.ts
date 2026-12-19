@@ -457,25 +457,17 @@ export async function sendMessageCore(
   if (thread === null) return THREAD_NOT_FOUND;
   if (!(await admits(db, actor, thread))) return FORBIDDEN;
 
-  // The thread as the message leaves it, and a replay's receipts, are read on
-  // the message's own connection before it commits. Read after, they could be
-  // refused in a full pool: the message stood, the sender was told 503, and
-  // their retry (the same key) was a replay, which is never announced, so the
-  // other side was never told of the message.
-  const sent = await db.transaction(async (tx) => {
-    const appended = await appendMessage(tx, thread, {
-      kind: "text", authorUserId: actor.id, authorName: actor.name, authorRole: actor.role,
-      body: input.body, idempotencyKey: input.idempotencyKey,
-    });
-    const after = await loadThread(tx, threadId);
-    const receipts = appended.replay ? (await receiptsFor(tx, [appended.row.id])).get(appended.row.id) ?? [] : [];
-    return { ...appended, after, receipts };
-  });
+  const sent = await db.transaction((tx) => appendMessage(tx, thread, {
+    kind: "text", authorUserId: actor.id, authorName: actor.name, authorRole: actor.role,
+    body: input.body, idempotencyKey: input.idempotencyKey,
+  }));
+  const after = await loadThread(db, threadId);
+  const receipts = sent.replay ? (await receiptsFor(db, [sent.row.id])).get(sent.row.id) ?? [] : [];
   return {
     ok: true,
     replay: sent.replay,
-    thread: serializeThread(sent.after ?? thread),
-    message: serializeMessage(sent.row, sent.receipts),
+    thread: serializeThread(after ?? thread),
+    message: serializeMessage(sent.row, receipts),
   };
 }
 
