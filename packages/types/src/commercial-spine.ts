@@ -265,6 +265,101 @@ export const CreateOpportunitySchema = z.object({
 });
 export type CreateOpportunity = z.infer<typeof CreateOpportunitySchema>;
 
+// ---------------------------------------------------------------------------
+// What a person saw of a deal (the Diary's rule, applied to the Pipeline desk).
+//
+// A change to a deal may say what the person saw of exactly the fields it
+// changes. The API judges it under the deal's row lock: a field stored as
+// neither what the person saw nor what they are setting has been changed by
+// someone else since, and the whole change is refused with the deal as it
+// stands, so the person is shown what was saved beside what they typed. Two
+// people changing two different fields both still save. A stage has its own
+// guard (OPPORTUNITY_STAGE_CHANGED) and is not named here.
+// Optional: a page from before this says nothing of what it saw and is judged
+// as before; an API from before this drops the key (this schema strips the
+// keys it does not know) and saves as before.
+// ---------------------------------------------------------------------------
+
+export const OPPORTUNITY_SEEN_FIELDS = [
+  "title",
+  "clientAccountId",
+  "primaryContactId",
+  "sourceEnquiryId",
+  "eventType",
+  "preferredDate",
+  "guestCount",
+  "estimatedValueMinor",
+  "currency",
+  "nextAction",
+  "nextActionDueAt",
+] as const;
+export const OpportunitySeenFieldSchema = z.enum(OPPORTUNITY_SEEN_FIELDS);
+export type OpportunitySeenField = z.infer<typeof OpportunitySeenFieldSchema>;
+
+/** Each field as the deal reads, untrimmed, so a value the person was shown
+ *  is compared exactly as it was shown. */
+export const OpportunitySeenSchema = z.object({
+  title: z.string().max(200).optional(),
+  clientAccountId: ClientAccountIdSchema.nullable().optional(),
+  primaryContactId: ContactIdSchema.nullable().optional(),
+  sourceEnquiryId: EnquiryIdSchema.nullable().optional(),
+  eventType: z.string().max(100).nullable().optional(),
+  preferredDate: DateStringSchema.nullable().optional(),
+  guestCount: z.number().int().nonnegative().nullable().optional(),
+  estimatedValueMinor: MinorUnitAmountSchema.optional(),
+  currency: z.string().length(3).optional(),
+  nextAction: z.string().max(500).optional(),
+  nextActionDueAt: IsoDateTimeSchema.nullable().optional(),
+}).strict();
+export type OpportunitySeen = z.infer<typeof OpportunitySeenSchema>;
+
+/** One field's value, as the deal reads it or a change sets it. */
+export type OpportunitySeenValue = string | number | null | undefined;
+
+/** One field's two values, the same when they say the same: the due moment by
+ *  the instant it names, everything else exactly. */
+function sameOpportunityValue(field: OpportunitySeenField, left: OpportunitySeenValue, right: OpportunitySeenValue): boolean {
+  if (left === null || right === null || left === undefined || right === undefined) return left === right;
+  if (field === "nextActionDueAt" && typeof left === "string" && typeof right === "string") {
+    return Date.parse(left) === Date.parse(right);
+  }
+  return left === right;
+}
+
+/** The fields named in `seen` whose value in `stored` is neither what the
+ *  person saw nor what `setting` gives them: someone else has changed them
+ *  since. Empty when the change may go ahead. The API applies it under the
+ *  deal's row lock. */
+export function opportunityFieldsChangedSinceSeen(
+  stored: Readonly<Record<OpportunitySeenField, OpportunitySeenValue>>,
+  seen: OpportunitySeen,
+  setting: Readonly<Partial<Record<OpportunitySeenField, OpportunitySeenValue>>>,
+): OpportunitySeenField[] {
+  return OPPORTUNITY_SEEN_FIELDS.filter((field) => {
+    const saw = seen[field];
+    if (saw === undefined) return false;
+    const now = stored[field];
+    if (sameOpportunityValue(field, now, saw)) return false;
+    const set = setting[field];
+    return set === undefined || !sameOpportunityValue(field, now, set);
+  });
+}
+
+/** The fields of a deal an object names with a value. */
+function namedOpportunityFields(value: Readonly<Record<string, unknown>>): string[] {
+  const fields: readonly string[] = OPPORTUNITY_SEEN_FIELDS;
+  return Object.entries(value).filter(([key, field]) => field !== undefined && fields.includes(key)).map(([key]) => key).sort();
+}
+
+/** The refusal's code, and what it carries: which fields, and the deal as it
+ *  stands, so the person is shown what was saved. */
+export const OPPORTUNITY_CHANGED_SINCE_SEEN = "OPPORTUNITY_CHANGED_SINCE_SEEN";
+export const OpportunityChangedSinceSeenSchema = z.object({
+  fields: z.array(OpportunitySeenFieldSchema),
+  opportunity: OpportunitySchema,
+});
+export type OpportunityChangedSinceSeen = z.infer<typeof OpportunityChangedSinceSeenSchema>;
+
 export const UpdateOpportunitySchema = CreateOpportunitySchema.omit({ venueId: true }).partial().extend({
   // zod 4 applies a default inside .partial(), so a patch that leaves the
   // currency out would reset it to GBP; an unsent currency stays as stored.
@@ -273,6 +368,16 @@ export const UpdateOpportunitySchema = CreateOpportunitySchema.omit({ venueId: t
   note: SafeCommercialTextSchema.nullable().optional(),
   /** Who won, given only when the deal is marked lost (the competitor watch). */
   lostTo: OpportunityLostToSchema.optional(),
+  /** What the person saw of exactly the deal's fields this changes. */
+  seen: OpportunitySeenSchema.optional(),
+}).superRefine((value, ctx) => {
+  const { seen, ...changes } = value;
+  if (seen === undefined) return;
+  const said = namedOpportunityFields(seen);
+  const changed = namedOpportunityFields(changes);
+  if (said.length !== changed.length || said.some((field, index) => field !== changed[index])) {
+    ctx.addIssue({ code: "custom", path: ["seen"], message: "Say what was seen of exactly the fields this changes." });
+  }
 });
 export type UpdateOpportunity = z.infer<typeof UpdateOpportunitySchema>;
 
