@@ -99,4 +99,5 @@ Codex's EXECUTION.md is the ownership board: on 2026-09-04 it claimed goal 00's 
 | 08 The Foundry | ready for F1 when the R2 upload completes | pod EXITED; upload in flight |
 | 09 The venue's mind | blocked on 06 | — |
 | 10 The platform | ready for P1 (CI truthful) after Monday | — |
+| 22 [The platform on Studio](22-the-platform-on-studio.md) | in progress: slice S0 (T-923) | Run started 19 December 2026: Trades Hall Studio becomes the planner the platform serves, through one bridge with a written contract. The record is [T-923](../docs/state/tasks/T-923-the-platform-on-studio.md). |
 | 23 [The house behind the room](23-the-house-behind-the-room.md) | in progress (T-924) | Run started 19 December 2026: the December review's findings fixed or closed, and the twenty everyday jobs of a venue office built behind the Studio planner. The goal file keeps its own slice board. |
