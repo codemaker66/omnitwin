@@ -26,10 +26,11 @@ import { eventDayEventRoutes, eventDayOpsTaskRoutes } from "../routes/event-day-
 // An issue's title and detail, a task's title and note, and the board's notes
 // and status lines built from them are what staff write to each other: not
 // held to the rule that stops the venue making claims in public (the owner's
-// decision of 5 December 2026), and never reworded. In two steps: this one
-// READS them; the inputs still refuse the rule's phrases in an issue's detail
-// and a task's note until the next step. So the details and notes here are
-// stored as the next step will store them, and this API must read them: for a
+// decision of 5 December 2026), and never reworded. In two steps: the first
+// READS them, while the inputs still refused the rule's phrases in an issue's
+// detail and a task's note; the second takes them on the way in too. So most
+// details and notes here are stored directly, as rows the first step must
+// read whichever step wrote them, and the API must read them: for a
 // page that asks (the staff-words header) as written everywhere on the board;
 // for a page from before, which carries the rule, the same words with each
 // phrase held together, read here with that page's own schema. Titles never
@@ -332,17 +333,34 @@ describe.skipIf(target === undefined)("staff's own words, and a report sent agai
       expect(OpsTaskSchema.parse(again.body.data).status).toBe("blocked");
     });
 
-    it("still refuses staff's own words on the way in until the next step: an issue's detail, a change to it and a task's note", async () => {
+    // This second step: the inputs take them. This case asserted the refusal.
+    it("takes staff's own words on the way in: a new issue, a change to it and a task's note, stored as written and read by both kinds of page", async () => {
       const eventId = await newEvent();
-      const issueId = await storedIssue(eventId, "Lift", "Use the north stair.");
       const { taskId } = await newTask();
 
-      const logged = await send("POST", `/events/${eventId}/issues`, { payload: { title: "Stage drapes", detail: WORDS }, asWritten: true });
-      const changed = await send("PATCH", `/events/${eventId}/issues/${issueId}`, { payload: { detail: WORDS }, asWritten: true });
-      const ticked = await send("PATCH", `/ops-tasks/${taskId}/status`, { payload: { status: "blocked", note: WORDS }, asWritten: true });
+      const logged = await send("POST", `/events/${eventId}/issues`, { payload: { title: "Ramp", detail: TURNED, severity: "urgent" }, asWritten: true });
+      expect(logged.statusCode).toBe(201);
+      expect(EventDayIssueSchema.parse(logged.body.data).detail).toBe(TURNED);
+      const issueId = EventDayIssueSchema.parse(logged.body.data).id;
+      expect(await storedDetail(issueId)).toBe(TURNED);
 
-      expect([logged.statusCode, changed.statusCode, ticked.statusCode]).toEqual([400, 400, 400]);
-      expect(await storedDetail(issueId)).toBe("Use the north stair.");
+      const { asking, older } = await boards(eventId);
+      expect(asking.issues.find((issue) => issue.id === issueId)?.detail).toBe(TURNED);
+      expect(asking.escalationNotes).toContain(`Ramp: ${TURNED}`);
+      expect(asRead(older.issues.find((issue) => issue.id === issueId)?.detail ?? "")).toBe(TURNED);
+
+      const changed = await send("PATCH", `/events/${eventId}/issues/${issueId}`, { payload: { detail: UNCLEARED }, asWritten: false });
+      expect(changed.statusCode).toBe(200);
+      expect(OlderPageIssueSchema.safeParse(changed.body.data).success).toBe(true);
+      expect(await storedDetail(issueId)).toBe(UNCLEARED);
+      await boards(eventId);
+
+      const note = "Drapes not fire approved yet; waiting on the supplier.";
+      const ticked = await send("PATCH", `/ops-tasks/${taskId}/status`, { payload: { status: "blocked", idempotencyKey: `block-${taskId}`, note }, asWritten: true });
+      expect(ticked.statusCode).toBe(200);
+      const [completion] = await db.select({ note: schema.taskCompletionEvents.note }).from(schema.taskCompletionEvents)
+        .where(eq(schema.taskCompletionEvents.opsTaskId, taskId));
+      expect(completion?.note).toBe(note);
     });
   });
 
