@@ -15,7 +15,7 @@ import { GPU_SCOPE_POLICY } from './gpu-scope.mjs';
 // to be the CPU partition, each case once: the number changes how the work is divided,
 // never what must run.
 export const BROWSER_POLICY = Object.freeze({ version: 'venviewer-browser-partition-v1',
-  playwright: '1.59.1', project: 'chromium', total: 466, cpu: 461, gpu: 5,
+  playwright: '1.59.1', project: 'chromium', total: 465, cpu: 460, gpu: 5,
   skipped: 54, expectedFailures: 4, gpuFile: 'twin-performance.spec.ts', cpuShards: 8 });
 const HERE = dirname(fileURLToPath(import.meta.url));
 const requireThat = (condition, message) => { if (!condition) throw new Error(message); };
