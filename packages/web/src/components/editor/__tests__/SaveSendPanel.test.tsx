@@ -41,16 +41,17 @@ describe("SaveSendPanel", () => {
       return Promise.resolve(false);
     });
     render(<SaveSendPanel embedded />);
-    expect(screen.queryByRole("alert")).toBeNull();
+    // The region is there from the start, and says nothing.
+    expect(screen.getByRole("alert").textContent).toBe("");
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Send to Events Team" })); await Promise.resolve(); });
 
-    expect(screen.getByRole("alert").textContent).toBe("Not sent yet: your last changes could not be saved. Send again once they are.");
+    expect(screen.getByRole("alert").textContent).toBe("Not sent: your latest changes did not save. Send again to try once more.");
     expect(screen.queryByTestId("enquiry-ready")).toBeNull();
 
     mocks.prepare.mockResolvedValueOnce(true);
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Send to Events Team" })); await Promise.resolve(); });
     expect(screen.getByTestId("enquiry-ready")).toBeTruthy();
-    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getByRole("alert").textContent).toBe("");
   });
 
   it("is not offered before anything is placed", () => {

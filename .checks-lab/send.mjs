@@ -37,18 +37,26 @@ for (const name of CASES) {
   const press = (locator) => (run.touch ? locator.tap() : locator.click());
   const shot = (what) => page.screenshot({ path: join(OUT, `${LABEL}-${name}-${what}.png`) }).catch(() => undefined);
   const form = page.getByRole("dialog").filter({ hasText: /email/iu });
-  const send = page.getByRole("button", { name: "Send to Events Team" });
+  // The button in its own place: the form, once open, has a button of the same name.
+  const send = page.getByTestId(run.touch ? "mobile-planner-topbar" : "save-send-panel").getByRole("button", { name: "Send to Events Team" });
   /** The words about sending, if any are on the page, and whether a person can read them. */
   const said = () => page.evaluate(() => {
     const node = [...document.querySelectorAll("[role=alert], [role=status]")].find((one) => /not sent/iu.test(one.textContent ?? ""));
     if (node === undefined) return null;
     const box = node.getBoundingClientRect();
-    const across = [0.1, 0.3, 0.5, 0.7, 0.9].map((share) => document.elementFromPoint(box.left + box.width * share, box.top + box.height / 2));
+    // Fifteen points: five across, on three lines down the words.
+    const points = [0.2, 0.5, 0.8].flatMap((down) => [0.1, 0.3, 0.5, 0.7, 0.9].map((share) => [box.left + box.width * share, box.top + box.height * down]));
+    const across = points.map(([x, y]) => document.elementFromPoint(x, y));
+    // What the words lie over: anything under them that a person presses or reads, the room and the words' own frame apart.
+    const named = (one) => one.getAttribute("data-testid") ?? one.getAttribute("aria-label") ?? `${one.tagName.toLowerCase()}:${(one.textContent ?? "").trim().slice(0, 30)}`;
+    const under = points.flatMap(([x, y]) => { const stack = document.elementsFromPoint(x, y); return stack.slice(stack.findIndex((one) => one === node || node.contains(one)) + 1); })
+      .filter((one) => !one.contains(node) && one.tagName !== "CANVAS" && one.matches("button, a, input, select, textarea, summary, [role=button], [role=alert], [role=status], [data-testid]"));
     return {
       words: (node.textContent ?? "").trim(), box: { x: Math.round(box.left), y: Math.round(box.top), w: Math.round(box.width), h: Math.round(box.height) },
       insideTheWindow: box.left >= 0 && box.top >= 0 && box.right <= innerWidth && box.bottom <= innerHeight,
       nothingOverThem: across.every((one) => one !== null && (one === node || node.contains(one))),
       over: [...new Set(across.filter((one) => one !== null && one !== node && !node.contains(one)).map((one) => `${one.tagName.toLowerCase()}.${String(one.className).slice(0, 60)}`))],
+      liesOver: [...new Set(under.map(named))].slice(0, 12),
       fontSize: getComputedStyle(node).fontSize,
     };
   });
@@ -96,7 +104,7 @@ for (const name of CASES) {
       for (let n = 0; n < 4; n += 1) { await page.keyboard.press("ArrowRight"); await page.waitForTimeout(120); }
     }
     await page.waitForTimeout(4500);
-    row.steps.push({ what: "the change is made and its save has not gone", others: await others() });
+    row.steps.push({ what: "the change is made and its save has not gone", said: await said(), others: await others() });
 
     await press(send);
     await page.waitForTimeout(2500);

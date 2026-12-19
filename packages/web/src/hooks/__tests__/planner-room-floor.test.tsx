@@ -82,6 +82,23 @@ function openRoom(name: string): PlannerRoomDimensions {
   return openSpace(spaceNamed(name));
 }
 
+it("says whose size the room store holds: nobody's while a room is being read, then that room's", () => {
+  useEditorStore.setState({ space: null });
+  const { rerender } = renderHook(() => usePlannerRoomDimensions());
+  expect(useRoomDimensionsStore.getState().roomId).toBeNull();
+  const standIn = useRoomDimensionsStore.getState().dimensions;
+
+  useEditorStore.setState({ space: spaceNamed("Grand Hall") });
+  rerender();
+  expect(useRoomDimensionsStore.getState().roomId).toBe("s-Grand Hall");
+  // The stand-in is the Grand Hall's own size: what reads the size has nothing new to take in.
+  expect(useRoomDimensionsStore.getState().dimensions).toBe(standIn);
+
+  useEditorStore.setState({ space: spaceNamed("Saloon") });
+  rerender();
+  expect(useRoomDimensionsStore.getState().roomId).toBe("s-Saloon");
+});
+
 /** An admin's edit of a stored outline: its first corner moved 1 cm along x. */
 function firstCornerMoved(outline: readonly FloorPlanPoint[]): FloorPlanPoint[] {
   return outline.map((point, i) => (i === 0 ? { x: point.x + 0.01, y: point.y } : point));

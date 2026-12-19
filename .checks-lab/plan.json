@@ -7,7 +7,7 @@
      "tests": "own.txt",
      "workers": 4,
      "old": {
-      "commit": "b198ebd2aaa4b6c03fe1ff326f7f20ed4a1d5eff",
+      "commit": "7edffc10fa66231c46c81e278fe04415fcef1215",
       "paths": [
        "packages/web/src/components/editor/MobilePlannerTopBar.tsx",
        "packages/web/src/components/editor/SaveSendPanel.tsx",
@@ -70,17 +70,34 @@
      "button-left-busy",
      "old-reason-said-over-a-new-press",
      "said-of-the-next-layout",
+     "the-layouts-name-taken-for-the-session",
      "opens-after-its-button-has-gone",
      "said-of-a-layout-left",
-     "a-throw-left-unanswered",
-     "clash-said-as-something-else",
-     "offline-said-as-a-failure",
-     "kept-here-when-it-is-not",
-     "failure-said-of-a-save-under-way",
+     "a-throw-called-a-save-on-its-way",
+     "clash-put-before-offline",
+     "preview-not-put-first",
      "preview-not-said",
+     "browsers-own-word-not-taken",
+     "offline-said-as-something-else",
+     "kept-here-when-it-is-not",
+     "clash-said-as-something-else",
+     "held-note-told-to-try-again",
+     "lock-told-to-try-again",
+     "failure-said-of-a-save-under-way",
+     "said-again-with-no-press",
+     "failure-forgotten-with-its-notice",
+     "a-throw-forgotten-at-once",
+     "offline-words-outlast-the-connection",
+     "clash-words-outlast-the-clash",
+     "preview-words-outlast-the-preview",
+     "two-presses-at-once",
+     "one-press-and-no-more",
      "desk-says-nothing",
      "phone-says-nothing",
-     "sheet-says-nothing"
+     "sheet-says-nothing",
+     "desk-region-put-in-with-its-words",
+     "phone-region-put-in-with-its-words",
+     "sheet-region-put-in-with-its-words"
     ]
    }
   },
@@ -96,11 +113,11 @@
     },
     {
      "name": "journeys-after",
-     "run": "s=0; { QOL_SOFTWARE=1 node .checks-lab/send.mjs --build \"$RUNNER_TEMP/builds/after\" --device lap-1366 --label after-lap-1366 --out \"$LAB_OUT/send\"; } || s=1; { QOL_SOFTWARE=1 node .checks-lab/send.mjs --build \"$RUNNER_TEMP/builds/after\" --device phone --label after-phone --out \"$LAB_OUT/send\"; } || s=1; { QOL_SOFTWARE=1 node .checks-lab/send.mjs --build \"$RUNNER_TEMP/builds/after\" --device phone-320 --label after-phone-320 --out \"$LAB_OUT/send\"; } || s=1; exit $s"
+     "run": "s=0; { QOL_SOFTWARE=1 node .checks-lab/send.mjs --build \"$RUNNER_TEMP/builds/after\" --device lap-1366 --label after-lap-1366 --out \"$LAB_OUT/send\"; } || s=1; { QOL_SOFTWARE=1 node .checks-lab/send.mjs --build \"$RUNNER_TEMP/builds/after\" --device win-1100 --label after-win-1100 --out \"$LAB_OUT/send\"; } || s=1; { QOL_SOFTWARE=1 node .checks-lab/send.mjs --build \"$RUNNER_TEMP/builds/after\" --device win-960 --label after-win-960 --out \"$LAB_OUT/send\"; } || s=1; { QOL_SOFTWARE=1 node .checks-lab/send.mjs --build \"$RUNNER_TEMP/builds/after\" --device phone --label after-phone --out \"$LAB_OUT/send\"; } || s=1; { QOL_SOFTWARE=1 node .checks-lab/send.mjs --build \"$RUNNER_TEMP/builds/after\" --device phone-320 --label after-phone-320 --out \"$LAB_OUT/send\"; } || s=1; exit $s"
     },
     {
      "name": "build-before",
-     "run": "bash .checks-lab/build.sh b198ebd2aaa4b6c03fe1ff326f7f20ed4a1d5eff \"$RUNNER_TEMP/builds/before\""
+     "run": "bash .checks-lab/build.sh 7edffc10fa66231c46c81e278fe04415fcef1215 \"$RUNNER_TEMP/builds/before\""
     },
     {
      "name": "journeys-before",

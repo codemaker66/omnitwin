@@ -330,7 +330,8 @@ export function MobilePlannerTopBar({
           </button>
         ) : null}
         {/* Under the buttons, across the bar: the save notice has the foot of the screen. */}
-        {stoppedBy !== null && <p role="alert" style={stoppedStyle}>{stoppedBy}</p>}
+        {/* One region, there from the start: a notice put into the page already holding its words is not reliably read out. */}
+        <p role="alert" className={stoppedBy === null ? "vv-sr-only" : undefined} style={stoppedBy === null ? undefined : stoppedStyle}>{stoppedBy}</p>
       </div>
 
       {showPlanPdf && configId !== null ? (

@@ -363,7 +363,8 @@ function SendSheet(): ReactElement {
           {/* Why the key is off is said in the sheet's own words, at full strength, not on the faded key. */}
           {previewing ? <p className="hud-sheet__say" id={SEND_WAITS_ID}>Leave the preview to send.</p> : null}
           {/* Said here, because a guest's plaque says only that this is a draft. */}
-          {stoppedBy !== null ? <p className="hud-sheet__say" role="alert">{stoppedBy}</p> : null}
+          {/* One region, there from the start: a notice put into the page already holding its words is not reliably read out. */}
+          <p className={stoppedBy === null ? "vv-sr-only" : "hud-sheet__say"} role="alert">{stoppedBy}</p>
           <div className="hud-sheet__row">
             <button ref={keyRef} type="button" className="hud-act" disabled={preparing || previewing} aria-busy={preparing} aria-describedby={previewing ? SEND_WAITS_ID : undefined} onClick={send}>
               {preparing ? <ActivityIndicator size={16} /> : null}

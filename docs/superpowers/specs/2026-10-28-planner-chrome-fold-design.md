@@ -6,9 +6,9 @@ and the programme ledgers).
 
 ## Intent
 
-Blake, 28 Oct 2026, with a screenshot of the live planner (`venviewer.com/plan/…`, Grand Hall, empty layout, night):
-"The UI elements, I want to be able to minimise them for cleaner design. make it as aesthetic as possible, the
-philosophy of the sublime as we have discussed throughout the project should be employed."
+Blake, 28 Oct 2026, with a screenshot of the live planner (`venviewer.com/plan/…`, Grand Hall, empty layout, night),
+said he wanted to be able to minimise the UI elements for a cleaner design, as aesthetic as possible, with the
+philosophy of the sublime, as discussed throughout the project, employed.
 
 The v1 chrome covers 29.2 % of a 1600 × 1000 frame at rest, and 35.8 % at 1366 × 768
 (`baseline/tasks.md:16` in the planner QoL task's private notes). The hall should be able to fill the screen.
@@ -26,8 +26,8 @@ stays, the venue's crest, is the way back to the tools, so nobody is ever strand
 2. **First open is as today; folds are remembered** per device.
 3. **The fold control shows when you reach for it.** It is invisible at rest. It appears while the pointer is over
    that panel or focus is inside it, and is always shown where there is no hover.
-4. **The playback was approved:** "Yes, write it up and build".
-5. **"Crest hides; name goes home".** The crest becomes the switch that hides and shows the tools. The venue and
+4. **The playback was approved:** write it up and build.
+5. **The crest hides; the name goes home.** The crest becomes the switch that hides and shows the tools. The venue and
    room name beside it stays the link home. People who click the crest from habit get a one-line note saying how to
    bring the tools back.
 
@@ -63,7 +63,7 @@ The planner lead (L3) added these rules on 28 Oct:
 - Chrome that reopens itself. Only the person unfolds.
 - A stranded person: any hidden state without a visible way back on screen.
 - A hidden save failure, offline state or conflict.
-- A new always-on button. Blake: "a mute button always on screen is not aesthetically pleasing".
+- A new always-on button. Blake said a mute button always on screen is not aesthetically pleasing.
 - Remaining controls jumping when another unit folds. Controls never move; they fold into their own home.
 - Motion on keyboard toggles; bounce; anything ambient or pulsing.
 

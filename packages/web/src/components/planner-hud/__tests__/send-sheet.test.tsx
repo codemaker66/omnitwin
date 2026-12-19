@@ -144,21 +144,21 @@ describe("the Send sheet", () => {
   it("asks for nothing when the save says no, or fails, and says why in the sheet", async () => {
     const refused = pendingSave();
     const sheet = openSend();
-    expect(within(sheet).queryByRole("alert")).toBeNull();
+    expect(within(sheet).getByRole("alert").textContent).toBe("");
     fireEvent.click(within(sheet).getByRole("button", { name: "Continue" }));
     act(() => { useEditorStore.setState({ saveError: "Request failed (HTTP 503)." }); });
     await refused.settle(false);
-    expect(within(sheet).getByRole("alert").textContent).toBe("Not sent yet: your last changes could not be saved. Send again once they are.");
+    expect(within(sheet).getByRole("alert").textContent).toBe("Not sent: your latest changes did not save. Send again to try once more.");
     expect(screen.queryByTestId("enquiry-form")).toBeNull();
     expect(within(sheet).getByRole("button", { name: "Continue" })).toBeTruthy();
 
     const failed = pendingSave();
     fireEvent.click(within(sheet).getByRole("button", { name: "Continue" }));
-    expect(within(sheet).queryByRole("alert")).toBeNull();
+    expect(within(sheet).getByRole("alert").textContent).toBe("");
     await failed.fail();
     await waitFor(() => { expect(within(sheet).getByRole("button", { name: "Continue" })).toBeTruthy(); });
     expect(screen.queryByTestId("enquiry-form")).toBeNull();
-    expect(within(sheet).getByRole("alert").textContent).toMatch(/^Not sent yet: /u);
+    expect(within(sheet).getByRole("alert").textContent).toBe("Not sent: your latest changes did not save. Send again to try once more.");
     act(() => { useEditorStore.setState({ saveError: null }); });
   });
 

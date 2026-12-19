@@ -1054,6 +1054,34 @@
       ],
       "expectedStatus": "passed",
       "limits": "This is reviewed inventory admission, not execution evidence. These three cases were absent from sourceRunId, sourceReports and the earlier admissions. They run the warm-up against stand-in servers on the test's own machine, so they prove what its browser context refuses there (other origins, writes, the API's address, other sockets, a service worker, and what a page sends as it is left) and that its last check fails on a redirected read; they do not prove that the real planner sends nothing else, that going offline adds anything behind the route, or the warm-up's effect on timing; every current case still requires execution in the hosted browser gate. The listing bytes carry the checkout's absolute paths and the listing's start time, so a re-listing reproduces this identity, not this hash."
+    },
+    {
+      "date": "2026-12-16",
+      "reason": "A layout's gangway review goes to the venue with the layout, and is worked out from the room's own size and doors, so a layout whose room is not known is not sent for approval (T-856). One case holds that refusal in a browser: the room's read fails, the review panel says that the room could not be loaded and to reload the page, the submit endpoint is not called, and the button stays.",
+      "sourceCommit": "dc0f874e0d655a60405a8a059a360354d3d078ee",
+      "sourceFile": "packages/web/e2e/planner-submit.spec.ts",
+      "sourceFileGitBlobSha256": "815ad51180f77733290ca55468bb2a583ca7e2e57c7d5c1b09b8411b98869663",
+      "inventoryCommand": "pnpm --filter @omnitwin/web exec playwright test --list --update-snapshots=none --reporter=json",
+      "inventorySha256": "21bb9b18bf70db9f149117894f41373e7b97a06125b6127ef0cf07faac6613e8",
+      "caseIds": [
+        "0f4d6526277b5a781f19-83c473162ec66a06abdf"
+      ],
+      "expectedStatus": "passed",
+      "limits": "This is reviewed inventory admission, not execution evidence. This case was absent from sourceRunId, sourceReports and the earlier admissions. It runs against a stand-in API on the test's own machine with the room's read aborted, so it proves what the panel says and that nothing is sent when that read fails; it does not prove the other sentence, said while a room is still loading, which a case on the page itself holds, nor what a real server's failures look like; every current case still requires execution in the hosted browser gate. The listing bytes carry the checkout's absolute paths and the listing's start time, so a re-listing reproduces this identity, not this hash."
+    },
+    {
+      "date": "2026-12-17",
+      "reason": "Named guest seating and portraits on the guest list, in a browser: twelve pasted guests are seated at the room's 12-seat round table; twelve portrait files are matched to guests by file name, and a thirteenth file that names no guest is left unmatched, never guessed; the table's ring then shows twelve portraits kept on the device (each re-encoded to WebP or JPEG of at most 40 KB in IndexedDB), and switches to Names (a first name and an initial shows) and to the ivory card; a round table stops at 12 seats while a long table goes to 13 of 24; one click swaps two guests' seats and the swap survives a reload; the private Host & VIP guide draws its twelve portraits on screen and in print media, each decoded over its guest's monogram, while Covers holds no guest name and no picture; and deleting the list removes its record from the list store and every portrait of the plan from the portrait store. No request but the plan's own read leaves the page. Re-admitted on 14 December 2026, when the case gained its print and list-store checks, and on 15 and 17 December 2026 at the next free index, after the planner mobile-shell (T-876), arrival-curtain (T-866), shard warm-up (T-876) and unknown-room (T-856) admissions.",
+      "sourceCommit": "ce713c0f80ad0cf4f57b5aa4f8100923d5191f2a",
+      "sourceFile": "packages/web/e2e/guest-list-portraits.spec.ts",
+      "sourceFileGitBlobSha256": "36b639a98ac25f6812aff81bb86f48f052005048637b558b8105b72c1820d066",
+      "inventoryCommand": "pnpm --filter @omnitwin/web exec playwright test --list --project=chromium --update-snapshots=none --reporter=json",
+      "inventorySha256": "fbe1dab753fbc375699bb4914d24c6a12c4a90d56b54a0e221fb851ea5f25a3f",
+      "caseIds": [
+        "d93e3c383c6d89c7f27e-7e89bd1713825fe84d61"
+      ],
+      "expectedStatus": "passed",
+      "limits": "This is reviewed inventory admission, not execution evidence. This case was absent from sourceRunId, sourceReports and the earlier admissions. It answers the plan read by a route mock and records every other off-origin request (house pattern), and its portraits are synthetic PNGs the test draws, so it proves the guest list's seating, portrait storage, print-media drawing and erasure in hosted Chromium (not a printer's output), not a real photograph's decode on a phone, nor what the production error reporter would send. The listing bytes carry the checkout's absolute paths and the listing's start time, so a re-listing reproduces this identity, not this hash."
     }
   ],
   "cases": [
@@ -5962,6 +5990,28 @@
       "suitePath": [
         "warm-the-server.spec.ts",
         "the browser shards' warm-up"
+      ],
+      "project": "chromium",
+      "expectedStatus": "passed"
+    },
+    {
+      "id": "0f4d6526277b5a781f19-83c473162ec66a06abdf",
+      "file": "planner-submit.spec.ts",
+      "title": "a layout whose room could not be loaded is not sent, and the panel says to reload",
+      "suitePath": [
+        "planner-submit.spec.ts",
+        "Planner submit for review"
+      ],
+      "project": "chromium",
+      "expectedStatus": "passed"
+    },
+    {
+      "id": "d93e3c383c6d89c7f27e-7e89bd1713825fe84d61",
+      "file": "guest-list-portraits.spec.ts",
+      "title": "bulk-matches 12 portraits on a 12-seat round table, enforces round cap, swaps seats, prints host guide, and erases cleanly with zero egress",
+      "suitePath": [
+        "guest-list-portraits.spec.ts",
+        "named guest seating rings and local portraits"
       ],
       "project": "chromium",
       "expectedStatus": "passed"

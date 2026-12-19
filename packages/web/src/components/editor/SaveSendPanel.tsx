@@ -72,8 +72,13 @@ const stoppedStyle: React.CSSProperties = {
   fontSize: 12.5,
   lineHeight: 1.4,
 };
-/** In the desk's fixed corner the button stays where it was pressed, and the words go in the clear space under it. */
-const underTheButton: React.CSSProperties = { position: "absolute", top: "100%", left: 0, right: 0 };
+/**
+ * In the desk's fixed corner the button stays where it was pressed, and the words go in the clear space under it:
+ * wider than the button, towards the room, so that the longest of them still ends above the foot of the window.
+ */
+const underTheButton: React.CSSProperties = { position: "absolute", top: "100%", right: 0, width: "max(100%, 320px)" };
+/** In the floating panel the words take the panel's width and never set it: a long sentence would widen the panel and move its button. */
+const noWider: React.CSSProperties = { width: 0, minWidth: "100%" };
 
 export function SaveSendPanel({
   avoidRightDock = false,
@@ -108,7 +113,9 @@ export function SaveSendPanel({
     {flushing && <ActivityIndicator size={18} />}
     {flushing ? "Preparing layout" : timelinePreviewActive ? "Exit preview to send" : "Send to Events Team"}
   </button>
-    {stoppedBy !== null && <p role="alert" style={embedded ? { ...stoppedStyle, ...underTheButton } : stoppedStyle}>{stoppedBy}</p>}
+    {/* One region, there from the start: a notice put into the page already holding its words is not reliably read out. */}
+    <p role="alert" className={stoppedBy === null ? "vv-sr-only" : undefined}
+      style={stoppedBy === null ? undefined : { ...stoppedStyle, ...(embedded ? underTheButton : noWider) }}>{stoppedBy}</p>
   </>;
   return (
     <>

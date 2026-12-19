@@ -1,10 +1,15 @@
 import { z } from "zod";
 import {
+  BOOKING_CHANGED_SINCE_SEEN,
+  BookingChangedSinceSeenSchema,
   BookingSchema,
   CalendarResponseSchema,
   DiaryAckResequenceSchema,
   PromotionDraftSchema,
+  bookingFieldsChangedSinceSeen,
   type Booking,
+  type BookingChangedSinceSeen,
+  type BookingSeen,
   type PromotionDraft,
   type BookingLostReason,
   type BookingState,
@@ -15,7 +20,8 @@ import {
   type DiaryCommandAck,
   type TransitionHoldInput,
 } from "@omnitwin/types";
-import { api } from "./client.js";
+import { ApiError, api } from "./client.js";
+import { reportFailure } from "../observability/failure-reports.js";
 import { sendCommandViaChannelOrRest, sendViaChannelOrRest } from "../pages/diary/lib/diary-command-channel.js";
 
 // ---------------------------------------------------------------------------
@@ -77,6 +83,10 @@ export interface EditBookingPatch extends MoveBookingPatch {
    *  verifies the event belongs to the booking's venue); nothing in the client
    *  ever sent it, so the Diary and the planner stayed strangers. */
   readonly eventId?: string | null;
+  /** What the person saw of exactly the fields this changes (the owner's
+   *  decision of 5 December 2026). Sent by updateBookingAsSeen, which copes
+   *  with an API from before it. */
+  readonly seen?: BookingSeen;
 }
 
 /**
@@ -141,11 +151,14 @@ export async function transitionBooking(
   /** Why a booking marked lost was lost, when the person said (migration
    *  0100). Only a move to "lost" takes one; the API refuses it otherwise. */
   lostReason?: BookingLostReason,
+  /** The standing, room and hours the step was pressed on, and what was seen
+   *  of each hold detail given. An API from before it drops the key. */
+  seen?: BookingSeen,
 ): Promise<TransitionOutcome> {
   return sendCommandViaChannelOrRest(
-    (commandId) => ({ kind: "booking.transition", commandId, bookingId, payload: { toState, note, hold, lostReason } }),
+    (commandId) => ({ kind: "booking.transition", commandId, bookingId, payload: { toState, note, hold, lostReason, seen } }),
     (commandId) =>
-      api.post(`/bookings/${bookingId}/transition`, { toState, note, hold, lostReason }, undefined, TransitionReplySchema, {
+      api.post(`/bookings/${bookingId}/transition`, { toState, note, hold, lostReason, seen }, undefined, TransitionReplySchema, {
         idempotencyKey: commandId,
         keepEnvelope: true,
       }).then((reply) => ({ booking: reply.data, promotedToFirst: promotions(reply.resequence) })),
@@ -163,4 +176,76 @@ export async function convertEnquiry(input: ConvertEnquiryInput): Promise<Bookin
  *  nor the input names a room. */
 export async function bookViewing(input: BookViewingInput): Promise<Booking> {
   return api.post("/bookings/viewings", input, undefined, BookingSchema);
+}
+
+/** One booking as it stands. */
+export async function getBooking(bookingId: string, signal?: AbortSignal): Promise<Booking> {
+  return api.get(`/bookings/${encodeURIComponent(bookingId)}`, BookingSchema, signal);
+}
+
+// ---------------------------------------------------------------------------
+// What the person saw (the owner's decision of 5 December 2026): a change says
+// what its fields showed when the person made it, and the API refuses it when
+// someone else has changed one since, with the booking as it stands.
+// ---------------------------------------------------------------------------
+
+/** An API from before `seen` answers it with a 400 naming it as a key it does
+ *  not know (its update schema is strict). Only that answer: any other 400 is
+ *  a refusal like any other. */
+function refusedSeenAsUnknownField(caught: unknown): boolean {
+  if (!(caught instanceof ApiError) || caught.status !== 400 || caught.code !== "VALIDATION_ERROR") return false;
+  const issues: unknown = caught.details;
+  return Array.isArray(issues) && issues.some((issue: unknown) => typeof issue === "object" && issue !== null
+    && "code" in issue && issue.code === "unrecognized_keys"
+    && "keys" in issue && Array.isArray(issue.keys) && issue.keys.includes("seen"));
+}
+
+/**
+ * Saves a change that says what the person saw (`patch.seen`). A bridge for a
+ * page that runs ahead of its API: the web and the API go live minutes apart,
+ * in either order, and either can be rolled back alone. An API from before
+ * refuses the word it does not know, and the change is sent once more as it
+ * used to be, and judged as it used to be.
+ *
+ * Over the live socket that costs more than a second request. The API from
+ * before answers the command with an error frame, on which the page closes
+ * the socket: Live goes off, the change goes by request, and Live is back
+ * about a second later, when the board and the tray are read again and
+ * colleagues see this person leave and return. Each change does it again for
+ * as long as the page meets that API. Nothing is lost or written twice: the
+ * command keeps its id.
+ *
+ * Removed by T-896 once no page can meet an API from before: the API that
+ * knows the word is live, and no rollback to one without it is planned.
+ */
+export async function updateBookingAsSeen(bookingId: string, patch: EditBookingPatch): Promise<Booking> {
+  try {
+    return await updateBooking(bookingId, patch);
+  } catch (caught) {
+    if (patch.seen === undefined || !refusedSeenAsUnknownField(caught)) throw caught;
+    // Once per page, so its use can be counted until it is removed.
+    reportFailure("seen-refused-by-an-older-api");
+    const { seen: _unknownToTheOlderApi, ...asBefore } = patch;
+    return updateBooking(bookingId, asBefore);
+  }
+}
+
+/**
+ * What a refusal over a change made since says: the fields and the booking as
+ * it stands. A refusal replayed from the API's record of a command (an answer
+ * lost on the way and asked for again) carries only its code: the booking is
+ * then read, and the fields judged against it by the API's own rule. Null for
+ * any other failure.
+ */
+export async function changedSinceSeen(
+  caught: unknown,
+  bookingId: string,
+  seen: BookingSeen,
+  setting: Parameters<typeof bookingFieldsChangedSinceSeen>[2],
+): Promise<BookingChangedSinceSeen | null> {
+  if (!(caught instanceof ApiError) || caught.code !== BOOKING_CHANGED_SINCE_SEEN) return null;
+  const told = BookingChangedSinceSeenSchema.safeParse(caught.details);
+  if (told.success) return told.data;
+  const booking = await getBooking(bookingId);
+  return { fields: bookingFieldsChangedSinceSeen(booking, seen, setting), booking };
 }
