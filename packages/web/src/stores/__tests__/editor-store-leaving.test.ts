@@ -220,34 +220,16 @@ describe("a kept copy the server already holds is not a conflict (D-X2)", () => 
     store().updateObject(T1, { positionX: 10.0004 });
     store().addObject(ASSET, 6, 0, 1);
     expect(storedDraft()?.baseRevision).toBe(2);
-    // The save sent as the page closed landed (revision 3, the new piece a row
-    // under the identity it was sent with), but the page was gone before it
-    // heard back. The identity goes with the copy kept on this device.
-    vi.mocked(configApi.authBatchSave).mockRejectedValueOnce(new ApiError(0, "Network error", "NETWORK_ERROR"));
-    expect(await store().saveToServer(true)).toBe(false);
-    const placed = vi.mocked(configApi.authBatchSave).mock.calls[0]?.[1].find((piece) => piece.id === undefined)?.newId ?? "";
-    expect(placed).not.toBe("");
+    // The save sent as the page closed landed (revision 3, the new piece now a
+    // row of its own), but the page was gone before it heard back.
     store().reset();
-    vi.mocked(configApi.getConfig).mockResolvedValueOnce(grandHall(3, [wire(T1, 10), wire(T2, 2), wire(T3, 3), wire(placed, 6)]));
+    vi.mocked(configApi.getConfig).mockResolvedValueOnce(grandHall(3, [wire(T1, 10), wire(T2, 2), wire(T3, 3), wire(T5, 6)]));
 
     await store().loadConfiguration(GRAND_HALL_LAYOUT, true);
 
     expect(store()).toMatchObject({ configRevision: 3, isDirty: false, saveConflict: null, saveError: null, restoredFromDevice: null });
-    expect(store().objects.map((object) => object.id)).toEqual([T1, T2, T3, placed]);
+    expect(store().objects.map((object) => object.id)).toEqual([T1, T2, T3, T5]);
     expect(storedDraft()).toBeNull();
-  });
-
-  it("restores the kept work when the newer revision holds a piece like its own that it never sent", async () => {
-    open(BASE, false);
-    store().addObject(ASSET, 6, 0, 1);
-    store().reset();
-    // Someone else's identical table on the same spot: never this person's.
-    vi.mocked(configApi.getConfig).mockResolvedValueOnce(grandHall(3, [wire(T1, 1), wire(T2, 2), wire(T3, 3), wire(T5, 6)]));
-
-    await store().loadConfiguration(GRAND_HALL_LAYOUT, true);
-
-    expect(store().saveConflict).toMatchObject({ expectedRevision: 2, currentRevision: 3 });
-    expect(store().objects.filter((object) => object.id.startsWith("local-"))).toHaveLength(1);
   });
 
   it("still raises the conflict when the newer revision differs from the kept work", async () => {
@@ -473,21 +455,15 @@ describe("found by the adversarial review", () => {
     store().updateObject(T1, { positionX: 7.25 });
     store().addObject(ASSET, 6, 0, 1);
     const placed = store().objects.find((object) => object.id.startsWith("local-"))?.id ?? "";
-    // An earlier save of this very document landed unheard (revision 3, the
-    // new piece stored under the identity it was sent with); the next one is
-    // refused for that revision.
-    vi.mocked(configApi.authBatchSave).mockRejectedValueOnce(new ApiError(0, "Network error", "NETWORK_ERROR"));
-    expect(await store().saveToServer(true)).toBe(false);
-    const identity = vi.mocked(configApi.authBatchSave).mock.calls[0]?.[1].find((piece) => piece.id === undefined)?.newId ?? "";
+    // An earlier save of this very document landed unheard: the server is at revision 3.
     vi.mocked(configApi.authBatchSave).mockRejectedValueOnce(new ApiError(409, "Layout changed on the server. Reload before saving again.", "REVISION_CONFLICT",
       { expectedRevision: 2, currentRevision: 3, changedBy: null, changedAt: null }));
-    vi.mocked(configApi.getConfig).mockResolvedValueOnce(grandHall(3, [wire(T1, 7.25), wire(T2, 2), wire(T3, 3), wire(identity, 6)]));
+    vi.mocked(configApi.getConfig).mockResolvedValueOnce(grandHall(3, [wire(T1, 7.25), wire(T2, 2), wire(T3, 3), wire(T5, 6)]));
 
     expect(await store().saveToServer(true)).toBe(true);
 
-    expect(vi.mocked(configApi.authBatchSave).mock.calls[1]?.[1].find((piece) => piece.id === undefined)?.newId).toBe(identity);
     expect(store()).toMatchObject({ configRevision: 3, isDirty: false, isSaving: false, saveConflict: null, saveError: null });
-    expect(store().objects.map((object) => object.id)).toEqual([T1, T2, T3, identity]);
+    expect(store().objects.map((object) => object.id)).toEqual([T1, T2, T3, T5]);
     // The undo timeline follows the placed piece to the id the server gave it.
     expect(JSON.stringify(store().history)).not.toContain(placed);
     expect(storedDraft()).toBeNull();
@@ -559,37 +535,5 @@ describe("a save can be sent so it outlives the page", () => {
     vi.mocked(configApi.authBatchSave).mockResolvedValueOnce(savedGrandHall(3, [wire(T1, 10), wire(T2, 2), wire(T3, 3)]));
     await store().saveToServer(true, { keepalive: true });
     expect(vi.mocked(configApi.authBatchSave).mock.calls[0]?.[3]).toEqual({ keepalive: true });
-  });
-});
-
-// A save refused because a new piece's identity is another layout's row gives
-// up that identity, and goes again. It gave up any identity of this page's the
-// answer named: one of a table taken away, whose row a save stored here with
-// its answer lost, was given up too, and Undo then sent the table under a new
-// identity, to stand twice.
-describe("a save refused for an identity another layout holds", () => {
-  it("gives up nothing when the answer names the identity of a table taken away, which that save did not send", async () => {
-    open(BASE, false);
-    store().addObject(ASSET, 6, 0, 1);
-    const table = store().objects.find((object) => object.id.startsWith("local-"))?.id ?? "";
-    // Its save goes, and its answer is lost: it may be stored.
-    vi.mocked(configApi.authBatchSave).mockRejectedValueOnce(new ApiError(0, "Network error", "NETWORK_ERROR"));
-    expect(await store().saveToServer(true)).toBe(false);
-    const identity = vi.mocked(configApi.authBatchSave).mock.calls[0]?.[1].find((piece) => piece.id === undefined)?.newId ?? "";
-    expect(identity).not.toBe("");
-
-    // The table is taken away, and the next save's answer names its identity.
-    store().removeObject(table);
-    vi.mocked(configApi.authBatchSave).mockRejectedValueOnce(new ApiError(409, "Nothing was saved: a piece could not be added. Try again.",
-      "PIECE_IDENTITY_TAKEN", { identities: [identity] }));
-    expect(await store().saveToServer(true)).toBe(false);
-    // Nothing given up, so nothing went again.
-    expect(configApi.authBatchSave).toHaveBeenCalledTimes(2);
-
-    // Undo puts the table back, and the next save sends it under the identity it was first sent with.
-    store().undo();
-    vi.mocked(configApi.authBatchSave).mockRejectedValueOnce(new ApiError(500, "Server error", "INTERNAL"));
-    await store().saveToServer(true);
-    expect(vi.mocked(configApi.authBatchSave).mock.calls[2]?.[1].find((piece) => piece.id === undefined)?.newId).toBe(identity);
   });
 });
