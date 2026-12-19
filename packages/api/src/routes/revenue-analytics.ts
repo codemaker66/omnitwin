@@ -14,6 +14,7 @@ import {
   type RevenueScenario,
 } from "@omnitwin/types";
 import type { Database } from "../db/client.js";
+import { oneAfterAnother } from "../db/one-after-another.js";
 import {
   bookings,
   comfortConstraints,
@@ -144,7 +145,7 @@ async function loadRevenueScenarioBundle(
   db: Pick<Database, "select">,
   scenarioRow: RevenueScenarioRow,
 ): Promise<z.infer<typeof RevenueScenarioBundleSchema>> {
-  const [assumptions, constraints] = await Promise.all([
+  const [assumptions, constraints] = await oneAfterAnother([
     db.select().from(pricingAssumptions).where(eq(pricingAssumptions.revenueScenarioId, scenarioRow.id)),
     db.select().from(comfortConstraints).where(eq(comfortConstraints.revenueScenarioId, scenarioRow.id)),
   ]);

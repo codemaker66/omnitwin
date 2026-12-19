@@ -10,11 +10,13 @@ import { registerConnectionBudget } from "../middleware/connection-budget.js";
 import { registerErrorNormalizer } from "../middleware/error-normalizer.js";
 import { configurationReviewRoutes } from "../routes/configuration-reviews.js";
 import { enquiryRoutes } from "../routes/enquiries.js";
+import { threadRoutes } from "../routes/conversations.js";
 import { eventRoutes } from "../routes/events.js";
 import { publicEnquiryRoutes } from "../routes/public-enquiries.js";
 import { referencePhotoRoutes } from "../routes/reference-photos.js";
 import { requestRoutes } from "../routes/requests.js";
 import { revenueScenarioRoutes } from "../routes/revenue-analytics.js";
+import { rotaRoutes } from "../routes/rota.js";
 import { venueTeamRoutes } from "../routes/venue-team.js";
 import { isEmailDeliveryConfigured } from "../services/email.js";
 
@@ -47,6 +49,13 @@ const email = vi.hoisted(() => vi.fn<(message: unknown, options: { readonly idem
 vi.mock("../services/email.js", async (importOriginal) => ({
   ...await importOriginal<typeof import("../services/email.js")>(),
   sendEmailAsync: email,
+}));
+
+// What the house bus is told (a message's announcement among it), recorded instead of sent.
+const announcements = vi.hoisted(() => vi.fn<(logger: unknown, event: string, payload: object) => void>());
+vi.mock("../observability/event-bus.js", async (importOriginal) => ({
+  ...await importOriginal<typeof import("../observability/event-bus.js")>(),
+  emit: announcements,
 }));
 
 const target = process.env["VENVIEWER_PLATFORM_TEST_DATABASE_URL"];
@@ -92,20 +101,7 @@ describe.skipIf(target === undefined)("a move's notices while every database con
     const lent: unknown = Reflect.get(connection.db, "$client");
     if (!(lent instanceof Pool)) throw new Error("The factory did not build pg's pool for this address");
     pool = lent;
-    // Every statement the API's pool sends goes through its client's query: a COMMIT is noted as it is sent.
-    pool.on("acquire", (client) => {
-      if (Reflect.get(client, "commitNoted") === true) return;
-      Reflect.set(client, "commitNoted", true);
-      const query: unknown = Reflect.get(client, "query");
-      if (typeof query !== "function") return;
-      Reflect.set(client, "query", (...args: unknown[]): unknown => {
-        const first = args[0];
-        const text: unknown = typeof first === "string" ? first : typeof first === "object" && first !== null ? Reflect.get(first, "text") : undefined;
-        if (typeof text === "string" && /^\s*commit\b/iu.test(text)) commit.sent = true;
-        const answer: unknown = Reflect.apply(query, client, args);
-        return answer;
-      });
-    });
+    noteCommits(pool);
     server = Fastify({ logger: false, connectionTimeout: SOCKET_MS });
     registerErrorNormalizer(server);
     registerConnectionBudget(server, { socketTimeoutMs: SOCKET_MS, waitMs: WAIT_MS });
@@ -117,6 +113,8 @@ describe.skipIf(target === undefined)("a move's notices while every database con
     await server.register(eventRoutes, { db: connection.db, prefix: "/events" });
     await server.register(revenueScenarioRoutes, { db: connection.db, prefix: "/revenue-scenarios" });
     await server.register(referencePhotoRoutes, { db: connection.db, prefix: "/loadouts/:loadoutId/photos" });
+    await server.register(threadRoutes, { db: connection.db, prefix: "/threads" });
+    await server.register(rotaRoutes, { db: connection.db, prefix: "/venues/:venueId/rota" });
     await server.ready();
   }, 60_000);
 
@@ -162,6 +160,23 @@ describe.skipIf(target === undefined)("a move's notices while every database con
     return server.inject({ method: "POST", url: `/configurations/${f.configId}/review/${action}`, payload: {}, headers: { authorization: token(f, who) } });
   }
 
+  /** Every statement a pool sends goes through its client's query: a COMMIT is noted as it is sent. */
+  function noteCommits(lending: Pool): void {
+    lending.on("acquire", (client) => {
+      if (Reflect.get(client, "commitNoted") === true) return;
+      Reflect.set(client, "commitNoted", true);
+      const query: unknown = Reflect.get(client, "query");
+      if (typeof query !== "function") return;
+      Reflect.set(client, "query", (...args: unknown[]): unknown => {
+        const first = args[0];
+        const text: unknown = typeof first === "string" ? first : typeof first === "object" && first !== null ? Reflect.get(first, "text") : undefined;
+        if (typeof text === "string" && /^\s*commit\b/iu.test(text)) commit.sent = true;
+        const answer: unknown = Reflect.apply(query, client, args);
+        return answer;
+      });
+    });
+  }
+
   /** The venue's in-app notices so far. */
   async function noticesFor(venueId: string): Promise<number> {
     const rows = await drizzle(fixturePool, { schema }).select({ id: schema.eventPlanNotifications.id })
@@ -178,18 +193,18 @@ describe.skipIf(target === undefined)("a move's notices while every database con
    * Holds every connection of the API's pool, and lends one at a time to the request's waits until its COMMIT is
    * sent: the move is made, and from then on every connection is in use. `giveBack` gives them all back.
    */
-  async function holdEveryConnection(): Promise<{ readonly giveBack: () => Promise<void> }> {
+  async function holdEveryConnection(holding: Pool = pool): Promise<{ readonly giveBack: () => Promise<void> }> {
     const held: PoolClient[] = [];
-    for (let n = 0; n < 10; n += 1) held.push(await pool.connect());
+    for (let n = 0; n < 10; n += 1) held.push(await holding.connect());
     let lending = true;
     const lender = (async () => {
       while (lending) {
-        if (!commit.sent && pool.waitingCount > 0) {
+        if (!commit.sent && holding.waitingCount > 0) {
           const client = held.shift();
           if (client !== undefined) {
             client.release();
             // Taken back once the waiter is done with it: the pool hands it on in the order it was asked.
-            held.push(await pool.connect());
+            held.push(await holding.connect());
           }
         }
         await sleep(5);
@@ -404,5 +419,93 @@ describe.skipIf(target === undefined)("a move's notices while every database con
       method: "POST", url: `/loadouts/${loadoutId}/photos/reorder`, payload: { photoIds: reversed }, headers: { authorization: token(f, "admin") },
     }), 200);
     expect(response.json<{ data: { id: string }[] }>().data.map((photo) => photo.id)).toEqual(reversed);
+  }, 60_000);
+
+  it("a message sent while every connection is in use is answered 201 and announced once; its retry is a replay, never announced again", async () => {
+    const f = await fixture();
+    const threadId = randomUUID();
+    await drizzle(fixturePool, { schema }).insert(schema.threads).values({ id: threadId, venueId: f.venueId, audience: "staff-private", subject: "person" });
+    const idempotencyKey = randomUUID();
+    const send = (): Promise<LightMyRequestResponse> => server.inject({
+      method: "POST", url: `/threads/${threadId}/messages`, payload: { body: "TEST ONLY message", idempotencyKey }, headers: { authorization: namedAdmin(f) },
+    });
+    announcements.mockClear();
+    const response = await storedWhileEveryConnectionIsInUse(send, 201);
+    const messageId = response.json<{ data: { id: string } }>().data.id;
+    const announced = (): number => announcements.mock.calls
+      .filter(([, event, payload]) => event === "conversation.changed" && Reflect.get(payload, "messageId") === messageId).length;
+    expect(announced()).toBe(1);
+    expect((await send()).statusCode).toBe(200);
+    expect(announced()).toBe(1);
+    const stored = await drizzle(fixturePool, { schema }).select({ id: schema.messages.id }).from(schema.messages).where(eq(schema.messages.threadId, threadId));
+    expect(stored).toHaveLength(1);
+  }, 60_000);
+
+  it("a person added to the rota while every connection is in use is answered 201, and is added once", async () => {
+    const f = await fixture();
+    await storedWhileEveryConnectionIsInUse(() => server.inject({
+      method: "POST", url: `/venues/${f.venueId}/rota/people`, headers: { authorization: token(f, "admin") },
+      payload: {
+        displayName: "TEST ONLY person", email: null, phone: null, employmentType: "casual", skills: [], barTrainedOn: null, turns18On: null,
+        rightToWorkCheckedOn: null, rightToWorkExpiresOn: null, workingTimeOptOut: false, userId: null,
+      },
+    }), 201);
+    const stored = await drizzle(fixturePool, { schema }).select({ id: schema.staffMembers.id }).from(schema.staffMembers)
+      .where(eq(schema.staffMembers.venueId, f.venueId));
+    expect(stored).toHaveLength(1);
+  }, 60_000);
+
+  it("a rota shift changed while every connection is in use is answered 200 with the change, never as stale", async () => {
+    const f = await fixture();
+    const fixtures = drizzle(fixturePool, { schema });
+    const shiftId = randomUUID();
+    // Nobody on it yet: a person's working-time rules are not what this case is about.
+    const startsAt = new Date(Date.now() + 3 * 24 * 3_600_000);
+    await fixtures.insert(schema.rotaShifts).values({
+      id: shiftId, venueId: f.venueId, staffMemberId: null, role: "setup", startsAt, endsAt: new Date(startsAt.getTime() + 4 * 3_600_000),
+    });
+    const response = await storedWhileEveryConnectionIsInUse(() => server.inject({
+      method: "PATCH", url: `/venues/${f.venueId}/rota/shifts/${shiftId}`, payload: { expectedRevision: 1, note: "TEST ONLY changed" },
+      headers: { authorization: token(f, "admin") },
+    }), 200);
+    expect(response.json<{ data: { note: string | null } }>().data.note).toBe("TEST ONLY changed");
+    const [stored] = await fixtures.select({ revision: schema.rotaShifts.revision }).from(schema.rotaShifts).where(eq(schema.rotaShifts.id, shiftId));
+    expect(stored?.revision).toBe(2);
+  }, 60_000);
+
+  it("an approval whose notices find no connection within the pool's own limit is answered 200, and the failure is logged once as review.notice_failed", async () => {
+    if (target === undefined) throw new Error("Explicit test database required");
+    const f = await fixture();
+    expect((await review(f, "planner", "submit")).statusCode).toBe(200);
+    expect((await review(f, "staff", "start-review")).statusCode).toBe(200);
+    await expect.poll(() => email.mock.calls.length, { timeout: 5_000 }).toBeGreaterThan(0);
+    await sleep(200);
+    commit.sent = false;
+    // The same routes on a pool whose own limit is a second, so the notices' wait is refused within the case.
+    const short = createDbConnection(target, { connectionWaitMs: 1_000, onConnectionWait: () => undefined });
+    const shortPool: unknown = Reflect.get(short.db, "$client");
+    if (!(shortPool instanceof Pool)) throw new Error("The factory did not build pg's pool for this address");
+    noteCommits(shortPool);
+    const lines: string[] = [];
+    const app = Fastify({ logger: { level: "error", stream: { write: (line: string) => { lines.push(line); } } }, connectionTimeout: SOCKET_MS });
+    registerErrorNormalizer(app);
+    registerConnectionBudget(app, { socketTimeoutMs: SOCKET_MS, waitMs: WAIT_MS });
+    await app.register(configurationReviewRoutes, { db: short.db, prefix: "/configurations" });
+    await app.ready();
+    try {
+      const holding = await holdEveryConnection(shortPool);
+      try {
+        const response = await app.inject({
+          method: "POST", url: `/configurations/${f.configId}/review/approve`, payload: {}, headers: { authorization: token(f, "staff") },
+        });
+        expect(response.statusCode).toBe(200);
+        await expect.poll(() => lines.filter((line) => line.includes("\"review.notice_failed\"")).length, { timeout: 10_000 }).toBe(1);
+      } finally {
+        await holding.giveBack();
+      }
+    } finally {
+      await app.close();
+      await short.close();
+    }
   }, 60_000);
 });

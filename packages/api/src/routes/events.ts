@@ -40,6 +40,7 @@ import {
   users,
 } from "../db/schema.js";
 import type { Database } from "../db/client.js";
+import { oneAfterAnother } from "../db/one-after-another.js";
 import { authenticate } from "../middleware/auth.js";
 import { canAccessInternalEvent, canAccessResource, canManageVenue, canWriteEvents, isEventWriteRole } from "../utils/query.js";
 import { recordEventPlanChange } from "../services/event-plan-lifecycle.js";
@@ -275,7 +276,7 @@ async function buildPhaseGraph(
   eventRow: EventRow,
   options: { readonly snapshotPayloads: "include" | "omit" } = { snapshotPayloads: "include" },
 ): Promise<EventPhaseGraph> {
-  const [phaseRows, scenarioRows, variantRows, linkRows, snapshotRows] = await Promise.all([
+  const [phaseRows, scenarioRows, variantRows, linkRows, snapshotRows] = await oneAfterAnother([
     db.select().from(eventPhases).where(eq(eventPhases.eventId, eventRow.id)).orderBy(eventPhases.sortOrder),
     db.select().from(eventScenarios).where(eq(eventScenarios.eventId, eventRow.id)).orderBy(eventScenarios.createdAt),
     db.select().from(layoutVariants).where(eq(layoutVariants.eventId, eventRow.id)).orderBy(layoutVariants.createdAt),
