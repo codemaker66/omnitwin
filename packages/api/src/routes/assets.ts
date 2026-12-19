@@ -66,6 +66,7 @@ import {
   runtimeQaRecords,
   runtimeTransformArtifacts,
 } from "../db/schema.js";
+import { connectionWaitRefusalIn } from "../db/connection-wait.js";
 import type { Database } from "../db/client.js";
 import type { Env } from "../env.js";
 import { runtimeAssetStorageKeySha256 } from "../lib/runtime-asset-receipt.js";
@@ -2080,6 +2081,7 @@ export async function assetRoutes(
       const response = await sendRuntimeAssetBytes(asset, parsedRange, "private, max-age=300", reply);
       return response;
     } catch (error: unknown) {
+      if (connectionWaitRefusalIn(error) !== null) throw error;
       request.log.warn({
         err: error,
         assetVersionId: parsedParams.data.assetVersionId,
@@ -2237,6 +2239,7 @@ export async function assetRoutes(
           code: "RUNTIME_PROFILE_MEMBER_INTEGRITY_FAILED",
         });
       }
+      if (connectionWaitRefusalIn(error) !== null) throw error;
       request.log.warn({
         err: error,
         profileId: parsedParams.data.profileId,

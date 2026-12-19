@@ -43,9 +43,6 @@ export interface ReviewContextState {
 export type SnapshotState =
   | { readonly status: "loading" }
   | { readonly status: "ready"; readonly snapshot: ConfigurationSheetSnapshot }
-  /** Read, but its plan does not fit the sheet this desk draws (an older or
-   *  newer shape): the version is known, and a decision names it. */
-  | { readonly status: "unshown"; readonly id: string; readonly version: number }
   | { readonly status: "none" }
   | { readonly status: "error" };
 
@@ -305,30 +302,11 @@ function NextStep(props: ReviewPanelProps): ReactElement {
     );
   }
 
-  // A decision names the version shown, so it waits while that version is
-  // read or could not be read: the reviewer decides only on a version they
-  // know, and the API never decides on one they did not. A version read whose
-  // plan cannot be drawn here is known, and named. A layout with no submitted
-  // version on record is decided as before, naming none.
-  const planUnknown = props.snapshot.status === "loading" || props.snapshot.status === "error";
-  const planHold = planUnknown && (
-    props.snapshot.status === "loading"
-      ? <ActivityStatus className="enq-panel__activity">Reading the submitted plan…</ActivityStatus>
-      : (
-        <div className="rev-plan__retry" data-testid="review-plan-hold">
-          <p className="enq-next__hint">The submitted plan could not be read.</p>
-          <button type="button" className="enq-quiet" onClick={props.onRetrySnapshot}>Try again</button>
-        </div>
-      )
-  );
-
   if (decision.confirming !== null) {
-    const versioned = decision.confirming !== "withdrawn";
     return (
       <div className="rev-next">
         <ConfirmDecision entry={entry} decision={decision.confirming} demoEligible={gates.demoEligible}
-          saving={decision.saving !== null} held={versioned && planUnknown} onConfirm={props.onConfirm} onCancel={props.onCancel} />
-        {versioned && planHold}
+          saving={decision.saving !== null} onConfirm={props.onConfirm} onCancel={props.onCancel} />
         {notices}
       </div>
     );
@@ -337,7 +315,6 @@ function NextStep(props: ReviewPanelProps): ReactElement {
   const can = (status: ConfigurationReviewStatus): boolean => gates.availableTransitions.includes(status);
   // Actions stay where they are while the gates are read again, and wait.
   const busy = decision.saving !== null || context.status === "loading";
-  const decisionHeld = busy || planUnknown;
   const withdraw = can("withdrawn") && (
     <button type="button" className="enq-quiet" data-decision="withdrawn" onClick={() => { props.onRequest("withdrawn"); }} disabled={busy}>
       Withdraw…
@@ -376,32 +353,30 @@ function NextStep(props: ReviewPanelProps): ReactElement {
             <div className="enq-actions">
               {can("approved") && (
                 <button type="button" className="enq-cta" data-primary="true" data-decision="approved"
-                  onClick={() => { props.onRequest("approved"); }} disabled={decisionHeld}>
+                  onClick={() => { props.onRequest("approved"); }} disabled={busy}>
                   Approve…
                 </button>
               )}
               {can("changes_requested") && (
                 <button type="button" className="enq-quiet" data-decision="changes_requested"
-                  onClick={() => { props.onRequest("changes_requested"); }} disabled={decisionHeld}>
+                  onClick={() => { props.onRequest("changes_requested"); }} disabled={busy}>
                   Ask for changes…
                 </button>
               )}
               {can("rejected") && (
                 <button type="button" className="enq-quiet" data-decision="rejected"
-                  onClick={() => { props.onRequest("rejected"); }} disabled={decisionHeld}>
+                  onClick={() => { props.onRequest("rejected"); }} disabled={busy}>
                   Reject…
                 </button>
               )}
               {withdraw}
             </div>
           )}
-          {planHold !== false && (can("approved") || can("changes_requested") || can("rejected")) ? planHold : (
-            <p className="enq-next__hint">
-              {can("approved")
-                ? `${hasPlanner ? "Each decision emails the planner" : "Approving emails your hallkeepers"}. You will see who hears before anything is sent.`
-                : noDecisionWords(entry.reviewStatus)}
-            </p>
-          )}
+          <p className="enq-next__hint">
+            {can("approved")
+              ? `${hasPlanner ? "Each decision emails the planner" : "Approving emails your hallkeepers"}. You will see who hears before anything is sent.`
+              : noDecisionWords(entry.reviewStatus)}
+          </p>
           {notices}
         </div>
       );
@@ -476,14 +451,11 @@ const DECISION_TONE: Readonly<Record<ReviewDecision, "approved" | "declined" | "
   withdrawn: "declined",
 };
 
-function ConfirmDecision({ entry, decision, demoEligible, saving, held, onConfirm, onCancel }: {
+function ConfirmDecision({ entry, decision, demoEligible, saving, onConfirm, onCancel }: {
   readonly entry: PendingReviewEntry;
   readonly decision: ReviewDecision;
   readonly demoEligible: boolean;
   readonly saving: boolean;
-  /** The decision waits: the version it would name is being read, or could
-   *  not be. The note stays as typed. */
-  readonly held: boolean;
   readonly onConfirm: (input: { readonly note: string; readonly notifyTeam: boolean }) => void;
   readonly onCancel: () => void;
 }): ReactElement {
@@ -497,7 +469,7 @@ function ConfirmDecision({ entry, decision, demoEligible, saving, held, onConfir
   const hasPlanner = entry.userId !== null;
   const emails = decision !== "approved" || !demoEligible || notifyTeam;
   const needsNote = words.noteLabel !== null;
-  const ready = !saving && !held && (!needsNote || note.trim() !== "");
+  const ready = !saving && (!needsNote || note.trim() !== "");
 
   // A precise pointer goes straight to the note; on touch the keyboard would
   // cover the confirmation, so focus lands on the question instead.
@@ -572,11 +544,6 @@ function SubmittedPlan({ entry, snapshot, onRetry }: {
         </div>
       )}
       {snapshot.status === "ready" && <PlanFacts entry={entry} snapshot={snapshot.snapshot} />}
-      {snapshot.status === "unshown" && (
-        <p className="enq-next__hint" data-testid="review-plan-unshown">
-          {`Version ${snapshot.version.toLocaleString("en-GB")} cannot be shown here: open the layout to look it over as it stands now.`}
-        </p>
-      )}
       <div className="enq-actions rev-tools">
         <a className="enq-quiet" href={`/plan/${entry.id}`} target="_blank" rel="noreferrer">
           Open the layout <ArrowUpRight size={16} aria-hidden="true" />
