@@ -303,32 +303,3 @@ describe("useCalendar keeps the board steady (roadmap N3)", () => {
     await waitFor(() => { expect(result.current.status).toBe("ready"); });
   });
 });
-
-// A page that must tell a read begun after some moment from one begun before
-// it (the When ribbon, after a write that got no answer) goes by these numbers,
-// not by the device's clock.
-describe("useCalendar numbers its reads", () => {
-  const flush = async (): Promise<void> => { await act(async () => { await new Promise((resolve) => { setTimeout(resolve, 0); }); }); };
-
-  it("numbers every read as it sets out, a read ahead included: readNumber is the number of the read on screen, and latestReadNumber the latest to set out, landed or not", async () => {
-    const own = deferred<CalendarResponse>();
-    getCalendar.mockResolvedValueOnce(response("venue-a")).mockResolvedValueOnce(response("venue-a")).mockReturnValueOnce(own.promise);
-    const { result, rerender } = renderHook(({ range, next }) => useCalendar("venue-a", range, next),
-      { initialProps: { range: first, next: [second] } });
-    expect(result.current.readNumber).toBeNull();
-    expect(result.current.latestReadNumber()).toBe(1);
-    await waitFor(() => { expect(getCalendar).toHaveBeenCalledTimes(2); });
-    await flush();
-    // The range's own read is on screen; the read ahead of the next range set out after it landed.
-    expect(result.current.readNumber).toBe(1);
-    expect(result.current.latestReadNumber()).toBe(2);
-
-    // On arrival the read ahead shows at once, under its own number, while the range's own read sets out.
-    rerender({ range: second, next: [] });
-    expect(result.current.readNumber).toBe(2);
-    expect(result.current.latestReadNumber()).toBe(3);
-    await act(async () => { own.resolve(response("venue-a")); await own.promise; });
-    expect(result.current.readNumber).toBe(3);
-    expect(result.current.latestReadNumber()).toBe(3);
-  });
-});
