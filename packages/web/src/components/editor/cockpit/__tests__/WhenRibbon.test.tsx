@@ -4098,11 +4098,14 @@ describe("WhenRibbon phase markers on an event the product made", () => {
     await moveAndSave("live", "ArrowLeft");
     const leave = screen.getByRole("button", { name: "Leave it" });
     pointerPress(leave);
+    // The mouse came in the line's first half second: the line stands, and Live is still where it was asked for.
     expect(doorsLine()).not.toBeNull();
+    expect(legend()).toContain("Live 19:45");
     fireEvent.click(leave, { detail: 0 });
     expect(doorsLine()).toBeNull();
     expect(sayLine()).toBeNull();
-    expect(legend()).toContain("Live 19:45");
+    // The keys' "Leave it" puts Live back where it was drawn.
+    expect(legend()).toContain("Live 20:00");
   });
 
   it("an Undo that opens when the Diary answers takes no mouse's press in its first half second", async () => {
@@ -4142,8 +4145,9 @@ describe("WhenRibbon phase markers on an event the product made", () => {
     pointerPress(held);
     await advance(2_000);
     expect(sayLine()).toBe(held);
+    // "Leave it" put Live back where it was drawn, and the press on the empty place moved and sent nothing.
     expect(moveMock).not.toHaveBeenCalled();
-    expect(legend()).toContain("Live 19:45");
+    expect(legend()).toContain("Live 20:00");
     // The pointer leaves it, and half a second has long passed: the place goes.
     fireEvent.pointerLeave(held);
     expect(sayLine()).toBeNull();
