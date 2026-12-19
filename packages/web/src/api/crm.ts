@@ -1,14 +1,6 @@
 import { z } from "zod";
-import {
-  DealLostToSchema,
-  OPPORTUNITY_CHANGED_SINCE_SEEN,
-  OPPORTUNITY_SEEN_FIELDS,
-  opportunityFieldsChangedSinceSeen,
-  type OpportunityLostTo,
-  type OpportunitySeen,
-  type OpportunitySeenField,
-} from "@omnitwin/types";
-import { ApiError, api } from "./client.js";
+import { DealLostToSchema, type OpportunityLostTo } from "@omnitwin/types";
+import { api } from "./client.js";
 import { StaffProposalSchema } from "./proposals.js";
 
 export const OpportunityStageSchema = z.enum([
@@ -277,42 +269,8 @@ export async function updateOpportunity(id: string, input: Partial<CreateOpportu
   readonly note?: string | null;
   /** Who won, said only as the deal is marked lost. */
   readonly lostTo?: OpportunityLostTo;
-  /** What the person saw of exactly the fields this changes. An API from
-   *  before it drops the key and saves as before. */
-  readonly seen?: OpportunitySeen;
 }): Promise<Opportunity> {
   return api.patch(`/opportunities/${id}`, input, OpportunitySchema);
-}
-
-/** A change refused because someone else changed one of its fields after the
- *  deal was read here: which fields, and the deal as it stands. */
-export interface DealChangedSinceSeen {
-  readonly fields: readonly OpportunitySeenField[];
-  readonly opportunity: Opportunity;
-}
-
-const DealChangedSinceSeenSchema = z.object({
-  fields: z.array(z.enum(OPPORTUNITY_SEEN_FIELDS)),
-  opportunity: OpportunitySchema,
-});
-
-/**
- * What a refusal over a change made since says. One whose details cannot be
- * read is answered by reading the deal, and its fields judged against it by
- * the API's own rule. Null for any other failure.
- */
-export async function dealChangedSinceSeen(
-  caught: unknown,
-  id: string,
-  seen: OpportunitySeen,
-  setting: Readonly<Partial<Record<OpportunitySeenField, string | number | null>>>,
-  read: (id: string) => Promise<OpportunityDetail> = getOpportunity,
-): Promise<DealChangedSinceSeen | null> {
-  if (!(caught instanceof ApiError) || caught.code !== OPPORTUNITY_CHANGED_SINCE_SEEN) return null;
-  const told = DealChangedSinceSeenSchema.safeParse(caught.details);
-  if (told.success) return told.data;
-  const opportunity = (await read(id)).opportunity;
-  return { fields: opportunityFieldsChangedSinceSeen(opportunity, seen, setting), opportunity };
 }
 
 export async function addOpportunityActivity(id: string, body: string): Promise<Activity> {
