@@ -14,6 +14,7 @@ import { HELD_NOTE_LINE, heldNoteIds, noteHeldOn } from "../../lib/guest-plan-no
 import { GOLD, BORDER, CARD_BG, TEXT_SEC, TEXT_MUT } from "../../constants/ui-palette.js";
 import { ActivityStatus } from "../shared/Activity.js";
 import { useOnlineStatus } from "../../hooks/use-online-status.js";
+import { flushAutoSave } from "./EditorBridge.js";
 import type { EditorObject } from "../../stores/editor-store.js";
 
 // ---------------------------------------------------------------------------
@@ -28,9 +29,14 @@ import type { EditorObject } from "../../stores/editor-store.js";
 //
 // The note is never lost (approved spec 4.5, QoL B-04/C-14): it saves as you
 // type, 400 ms after the last keystroke, and at once on blur, on a change of
-// selection and on unmount. With several pieces selected it belongs to the
-// table of the selection's unit, never to whichever id came first (often a
-// chair); with several tables, or none, the panel says so and takes no note.
+// selection, on unmount, as the page goes out of sight or away, and as the
+// browser steps back or forward. The dressing's chair style and centrepiece
+// are written on blur and on each of those same ways out. Words written as
+// the page goes travel in the save that goes with it.
+//
+// With several pieces selected the note belongs to the table of the
+// selection's unit, never to whichever id came first (often a chair); with
+// several tables, or none, the panel says so and takes no note.
 //
 // A guest plan's notes go only to the browser that made the plan. In any other
 // browser a piece that holds one shows a single line in place of the field
@@ -71,6 +77,48 @@ const rowLabelStyle: React.CSSProperties = {
 };
 
 /**
+ * Words still in a field go into the layout as the page goes out of sight or
+ * away, and as the browser steps back or forward. The planner's page-leave
+ * save (EditorBridge, watchPlannerPageLeave) reads the layout as the page
+ * goes, and it began listening first: these listeners capture, so they run
+ * before it and its one request carries the words. Words written as the page
+ * goes ask for that save here as well, so they go whichever listener runs
+ * first. A step through history leaves the save to the layout's own leaving
+ * (saveBeforeLayoutChange, or the bridge's as the planner unmounts).
+ */
+function useWordsKeptAsThePageGoes(write: () => void): void {
+  useEffect(() => {
+    const going = (): void => {
+      const before = useEditorStore.getState().objects;
+      write();
+      if (useEditorStore.getState().objects !== before) saveAsThePageGoes();
+    };
+    const hidden = (): void => {
+      if (document.visibilityState === "hidden") going();
+    };
+    const stepped = (): void => { write(); };
+    window.addEventListener("pagehide", going, true);
+    // Fired at the document, and heard here on its way down, before the
+    // document's own listeners.
+    window.addEventListener("visibilitychange", hidden, true);
+    window.addEventListener("popstate", stepped, true);
+    return () => {
+      window.removeEventListener("pagehide", going, true);
+      window.removeEventListener("visibilitychange", hidden, true);
+      window.removeEventListener("popstate", stepped, true);
+    };
+  }, [write]);
+}
+
+/** Words just written as the page goes are sent with it, as the planner's
+ *  page-leave save sends unsaved work: a request that outlives the page.
+ *  Offline it could only fail: the words wait on this device with the rest of
+ *  the layout's unsaved work, as the planner's own page-leave save leaves it. */
+function saveAsThePageGoes(): void {
+  if (useEditorStore.getState().isOnline) void flushAutoSave({ keepalive: true });
+}
+
+/**
  * DRESSING (C2) — segmented linen / place-setting controls plus free-text
  * chair style and centrepiece for the selected table. Linen and tableware
  * write through the placement store (the single catalogue-gated path the
@@ -88,12 +136,15 @@ function DressingSection({ objectId }: { readonly objectId: string }): React.Rea
   const tableSetting = useEditorStore((s) => s.objects.find((x) => x.id === objectId)?.tableSetting ?? null);
   const savedChairStyle = useEditorStore((s) => s.objects.find((x) => x.id === objectId)?.chairStyle ?? null);
   const savedCenterpiece = useEditorStore((s) => s.objects.find((x) => x.id === objectId)?.centerpiece ?? null);
-  const setObjectDressing = useEditorStore((s) => s.setObjectDressing);
 
   const [chairDraft, setChairDraft] = useState("");
   const [centerpieceDraft, setCenterpieceDraft] = useState("");
   // The piece and the saved words the drafts were last seeded from.
   const seeded = useRef<{ readonly objectId: string; readonly chair: string; readonly centerpiece: string } | null>(null);
+  // The drafts as last set, the words of that piece. The ways out of the
+  // fields read them here: what is on screen can still be the last piece's
+  // words for a moment after another is chosen.
+  const drafts = useRef<{ readonly chair: string; readonly centerpiece: string }>({ chair: "", centerpiece: "" });
 
   // Same draft law as the note below. Another piece is seeded from its own
   // words. On the same piece, a draft the person has not changed follows the
@@ -109,28 +160,43 @@ function DressingSection({ objectId }: { readonly objectId: string }): React.Rea
     // The same piece under the id a save gave it is not another piece: words
     // being typed stay and are committed to it (audit editor-save-5).
     if (previous === null || (previous.objectId !== objectId && currentPieceId(previous.objectId) !== objectId)) {
-      setChairDraft(chair);
-      setCenterpieceDraft(centerpiece);
-      return;
+      drafts.current = { chair, centerpiece };
+    } else {
+      const shown = drafts.current;
+      drafts.current = {
+        chair: shown.chair.trim() === previous.chair.trim() ? chair : shown.chair,
+        centerpiece: shown.centerpiece.trim() === previous.centerpiece.trim() ? centerpiece : shown.centerpiece,
+      };
     }
-    setChairDraft((draft) => (draft.trim() === previous.chair.trim() ? chair : draft));
-    setCenterpieceDraft((draft) => (draft.trim() === previous.centerpiece.trim() ? centerpiece : draft));
+    setChairDraft(drafts.current.chair);
+    setCenterpieceDraft(drafts.current.centerpiece);
   }, [objectId, savedChairStyle, savedCenterpiece]);
+
+  // The words in the fields go to the piece they were typed for wherever they
+  // differ from what it holds: on blur, and on every other way out (another
+  // piece chosen, the panel closing or unmounting, the page going). A draft
+  // the person has not changed follows the saved words, so nothing is
+  // written back over them.
+  const writeDrafts = useCallback((): void => {
+    const at = seeded.current;
+    const editor = useEditorStore.getState();
+    const piece = at === null ? undefined : editor.objects.find((object) => object.id === at.objectId);
+    if (piece === undefined) return;
+    const { chair, centerpiece } = drafts.current;
+    const patch: { chairStyle?: string; centerpiece?: string } = {};
+    if (chair.trim() !== (piece.chairStyle ?? "")) patch.chairStyle = chair;
+    if (centerpiece.trim() !== (piece.centerpiece ?? "")) patch.centerpiece = centerpiece;
+    if (patch.chairStyle !== undefined || patch.centerpiece !== undefined) editor.setObjectDressing(piece.id, patch);
+  }, []);
+  // Another piece chosen, or the fields gone with the panel: this piece's
+  // words are written first.
+  useEffect(() => writeDrafts, [objectId, writeDrafts]);
+  useWordsKeptAsThePageGoes(writeDrafts);
 
   const catalogueItem = assetDefinitionId === null ? undefined : getCatalogueItem(assetDefinitionId);
   if (catalogueItem === undefined || !canApplyTableLinenToItem(catalogueItem)) return null;
   const dining = isDiningTableItem(catalogueItem);
 
-  const commitChair = (): void => {
-    if (chairDraft.trim() !== (savedChairStyle ?? "")) {
-      setObjectDressing(objectId, { chairStyle: chairDraft });
-    }
-  };
-  const commitCenterpiece = (): void => {
-    if (centerpieceDraft.trim() !== (savedCenterpiece ?? "")) {
-      setObjectDressing(objectId, { centerpiece: centerpieceDraft });
-    }
-  };
   const onEnterBlur = (e: React.KeyboardEvent<HTMLInputElement>): void => {
     if (e.key === "Enter") e.currentTarget.blur();
   };
@@ -185,8 +251,11 @@ function DressingSection({ objectId }: { readonly objectId: string }): React.Rea
               value={chairDraft}
               maxLength={MAX_CHAIR_STYLE}
               placeholder="e.g. Chiavari gold, house banquet"
-              onChange={(e) => { setChairDraft(e.target.value); }}
-              onBlur={commitChair}
+              onChange={(e) => {
+                drafts.current = { ...drafts.current, chair: e.target.value };
+                setChairDraft(e.target.value);
+              }}
+              onBlur={writeDrafts}
               onKeyDown={onEnterBlur}
               style={dressingInputStyle}
             />
@@ -199,8 +268,11 @@ function DressingSection({ objectId }: { readonly objectId: string }): React.Rea
               value={centerpieceDraft}
               maxLength={MAX_CENTERPIECE}
               placeholder="e.g. low white florals, candelabra"
-              onChange={(e) => { setCenterpieceDraft(e.target.value); }}
-              onBlur={commitCenterpiece}
+              onChange={(e) => {
+                drafts.current = { ...drafts.current, centerpiece: e.target.value };
+                setCenterpieceDraft(e.target.value);
+              }}
+              onBlur={writeDrafts}
               onKeyDown={onEnterBlur}
               style={dressingInputStyle}
             />
@@ -369,6 +441,10 @@ export function ObjectNotePanel({ embedded = false, mobile = false, viewMode = "
   useEffect(() => {
     if (!timelinePreviewActive) flush();
   }, [timelinePreviewActive, flush]);
+
+  // The page going, or the browser stepping back or forward, does not wait
+  // for the pause: the note goes into the layout first.
+  useWordsKeptAsThePageGoes(flush);
 
   const onType = (next: string): void => {
     if (selectedId === null) return;
