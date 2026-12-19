@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type ReactElement } from "react";
+import { useCallback, useEffect, useId, useState, type FormEvent, type ReactElement } from "react";
 import { MAX_CONTRACT_TERMS_LENGTH, type StaffContractVersion, type StaffContractView } from "@omnitwin/types";
 import { ApiError } from "../../../api/client.js";
 import { getProposalContract, prepareProposalContract } from "../../../api/contracts.js";
@@ -13,59 +13,37 @@ import { venueMoment } from "../enquiries/enquiry-desk-format.js";
 // the quote as accepted, the client and their email), so nothing is retyped.
 // The booker sees who signed which version and when, with the record a
 // signature keeps. Changing the terms makes a new version for the client to
-// sign; a signature already given stays with the version it signed. Once the
-// proposal is archived from acceptance, what is on record shows read only.
+// sign; a signature already given stays with the version it signed.
 // ---------------------------------------------------------------------------
 
 type Load =
   | { readonly kind: "loading" }
   | { readonly kind: "error" }
-  | { readonly kind: "ready"; readonly view: StaffContractView; readonly read: number };
+  | { readonly kind: "ready"; readonly view: StaffContractView };
 
 /**
  * "Signed as Ada Client through the link sent to ada@example.com, Tue 27 Oct, 14:05."
  * or "Not signed yet." The name is what the signer typed; the email is where the
  * link went, not a checked identity, so the words keep the two apart.
- * `readOnly`: the proposal was archived, so its link can no longer sign.
  */
-export function contractSignatureWords(version: StaffContractVersion, readOnly = false): string {
+export function contractSignatureWords(version: StaffContractVersion): string {
   const signature = version.signature;
-  if (signature === null) return readOnly ? "Not signed." : "Not signed yet. The client signs it on their link.";
+  if (signature === null) return "Not signed yet. The client signs it on their link.";
   return `Signed as ${signature.signerName} through the link sent to ${signature.signerEmail}, ${venueMoment(signature.signedAt) ?? signature.signedAt}.`;
 }
 
-/**
- * `readKey`: a change reads the contract again, keeping what is on screen
- * meanwhile. `onDue`: told after each read whether the latest version is still
- * to be signed, with the `readKey` that read was asked under and the number
- * of the latest version it shows.
- */
-export function ContractPanel({ proposal, readOnly = false, readKey = 0, onDue }: {
-  readonly proposal: DeskProposal;
-  readonly readOnly?: boolean;
-  readonly readKey?: number;
-  readonly onDue?: (due: "unsigned" | null, read: number, latest: number | null) => void;
-}): ReactElement {
+export function ContractPanel({ proposal }: { readonly proposal: DeskProposal }): ReactElement {
   const headingId = useId();
   const [load, setLoad] = useState<Load>({ kind: "loading" });
   const reads = useLatestRequest();
-  const keyRef = useRef(readKey);
-  useEffect(() => { keyRef.current = readKey; }, [readKey]);
   const read = useCallback((): void => {
     const owns = reads.begin();
-    const key = keyRef.current;
     getProposalContract(proposal.id).then(
-      (view) => { if (owns()) setLoad({ kind: "ready", view, read: key }); },
+      (view) => { if (owns()) setLoad({ kind: "ready", view }); },
       () => { if (owns()) setLoad((current) => current.kind === "ready" ? current : { kind: "error" }); },
     );
   }, [proposal.id, reads]);
-  useEffect(() => { read(); }, [read, readKey]);
-  useEffect(() => {
-    if (load.kind !== "ready" || onDue === undefined) return;
-    // Only the latest version can be signed; an earlier one left unsigned is never owed.
-    const latest = load.view.versions[0] ?? null;
-    onDue(latest !== null && latest.signature === null ? "unsigned" : null, load.read, latest?.version ?? null);
-  }, [load, onDue]);
+  useEffect(() => { read(); }, [read]);
 
   return (
     <section className="enq-section pr-contract" aria-labelledby={headingId} data-testid="contract-panel">
@@ -77,17 +55,12 @@ export function ContractPanel({ proposal, readOnly = false, readKey = 0, onDue }
           <div className="enq-actions"><button type="button" className="enq-quiet" onClick={() => { setLoad({ kind: "loading" }); read(); }}>Try again</button></div>
         </>
       )}
-      {load.kind === "ready" && <ContractBody proposal={proposal} view={load.view} readOnly={readOnly} onChanged={read} />}
+      {load.kind === "ready" && <ContractBody proposal={proposal} view={load.view} onChanged={read} />}
     </section>
   );
 }
 
-function ContractBody({ proposal, view, readOnly, onChanged }: {
-  readonly proposal: DeskProposal;
-  readonly view: StaffContractView;
-  readonly readOnly: boolean;
-  readonly onChanged: () => void;
-}): ReactElement {
+function ContractBody({ proposal, view, onChanged }: { readonly proposal: DeskProposal; readonly view: StaffContractView; readonly onChanged: () => void }): ReactElement {
   const [editing, setEditing] = useState(false);
   const latest = view.versions[0] ?? null;
   const earlier = view.versions.slice(1);
@@ -106,14 +79,11 @@ function ContractBody({ proposal, view, readOnly, onChanged }: {
           <p className="pr-contract__version" data-testid="contract-version">
             Version {String(latest.version)}, prepared {venueMoment(latest.createdAt) ?? ""}{latest.createdByLabel === null ? "" : ` by ${latest.createdByLabel}`}, from proposal version {String(latest.proposalVersion)}.
           </p>
-          <p className="pr-contract__signature" data-testid="contract-signature">{contractSignatureWords(latest, readOnly)}</p>
+          <p className="pr-contract__signature" data-testid="contract-signature">{contractSignatureWords(latest)}</p>
           {latest.signature !== null && <SignatureRecord version={latest} />}
         </div>
       )}
-      {readOnly ? (
-        // What is on record, and nothing to prepare or change.
-        latest === null && <p className="enq-next__hint" data-testid="contract-none">No contract was prepared.</p>
-      ) : blocked !== null || acceptedVersion === null ? (
+      {blocked !== null || acceptedVersion === null ? (
         <p className="enq-next__hint" data-testid="contract-blocked">{blocked}</p>
       ) : latest === null || editing ? (
         <PrepareContract proposal={proposal} acceptedVersion={acceptedVersion} latest={latest}
@@ -129,7 +99,7 @@ function ContractBody({ proposal, view, readOnly, onChanged }: {
           <ul>
             {earlier.map((version) => (
               <li key={version.id}>
-                Version {String(version.version)}: {contractSignatureWords(version, readOnly)}
+                Version {String(version.version)}: {contractSignatureWords(version)}
                 {version.signature !== null && <SignatureRecord version={version} />}
               </li>
             ))}
