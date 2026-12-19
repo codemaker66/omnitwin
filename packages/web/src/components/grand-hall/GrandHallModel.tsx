@@ -43,6 +43,7 @@ import { HALL_PHOTO_COUNT, HallPhotos } from "./hall-photos.js";
 import type { HallDetailLayer } from "./hall-detail.js";
 import { useHallDetail } from "./use-hall-detail.js";
 import { isHallInitialGeometryReady, prepareHallInitialGeometry, prepareWallRelief } from "./hall-arrival.js";
+import { followLightArrivalSurvey } from "./hall-arrival-survey.js";
 import { isThresholdActive, isThresholdCovering, usePlannerArrivalStore } from "../../stores/planner-arrival-store.js";
 import { useHallViewStore } from "../../stores/hall-view-store.js";
 import { useHallFinish, type HallFinish } from "./hall-finish.js";
@@ -414,6 +415,11 @@ export function GrandHallModel(props: GrandHallModelProps): ReactElement | null 
   const [geometryReady, setGeometryReady] = useState(
     () => isHallInitialGeometryReady() || !isThresholdCovering(usePlannerArrivalStore.getState().phase),
   );
+  // On a light link the survey starts here, as the 3D view comes up (hall-arrival-survey.ts),
+  // in the photographs' size the body will take.
+  const deviceFinish = useHallFinish();
+  const photoQuality = (props.finish ?? deviceFinish).photoQuality;
+  useEffect(() => followLightArrivalSurvey(photoQuality), [photoQuality]);
   useEffect(() => {
     if (geometryReady) return undefined;
     let live = true;

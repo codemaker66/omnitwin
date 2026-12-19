@@ -4,6 +4,7 @@ import { isModelledGrandHall } from "../components/grand-hall/hall-identity.js";
 import { startHallSurveyFiles } from "../components/grand-hall/hall-survey-early.js";
 import { hallSurveyStartFiles } from "../components/grand-hall/hall-survey-files.js";
 import { isTradesHallVenueSlug } from "../hooks/use-trades-hall-venue.js";
+import { whenArrivalLinkSettled } from "./arrival-link.js";
 import { currentDeviceContext, deviceFormFactor } from "./device-tier.js";
 import { probeGpu, type GpuReading } from "./gpu-class.js";
 import { choosePlannerRoom, PLANNER_DEFAULT_SPACE_SLUG } from "./planner-default-room.js";
@@ -58,9 +59,17 @@ function dataSaverOn(): boolean {
  * Starts the drawn hall's first files, when the size it will take is already
  * certain. With Data Saver on they are left to the hall, which fetches them
  * only once it is drawn, as the front door's background fetch is skipped.
+ * Only on a full link (lib/arrival-link.ts, T-875): on a light one these Low
+ * downloads would compete with the planner's own code, and the hall starts
+ * them itself as its 3D view comes up, relief first and at High
+ * (hall-arrival-survey.ts). A pending verdict is waited for: a fresh visit
+ * on a fast line settles it within a fraction of a second, usually before the
+ * route matches; one whose code came from the cache settles it as the plate
+ * arrives; and index.html settles any within 4 s.
  */
-function startGrandHallFiles(reading: GpuReading): void {
+async function startGrandHallFiles(reading: GpuReading): Promise<void> {
   if (dataSaverOn()) return;
+  if ((await whenArrivalLinkSettled()) !== "full") return;
   const quality = earlyHallPhotoQuality(deviceFormFactor(currentDeviceContext()), reading);
   if (quality !== null) startHallSurveyFiles(hallSurveyStartFiles(quality));
 }
@@ -85,7 +94,7 @@ export function startPlannerRoute(address: PlannerRouteAddress): void {
       const rooms = await listSpaces(resolution.venue.id, { shared: true });
       const wanted = new URLSearchParams(address.search).get("space") ?? PLANNER_DEFAULT_SPACE_SLUG;
       const room = choosePlannerRoom(rooms, wanted);
-      if (isModelledGrandHall(room, isTradesHallVenueSlug(resolution.venue.slug))) startGrandHallFiles(await reading);
+      if (isModelledGrandHall(room, isTradesHallVenueSlug(resolution.venue.slug))) await startGrandHallFiles(await reading);
     })
     .catch(() => undefined);
 }

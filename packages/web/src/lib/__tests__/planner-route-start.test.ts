@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { TRADES_HALL_ROOMS } from "@omnitwin/types";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Space, Venue } from "../../api/spaces.js";
 import type { GpuReading } from "../gpu-class.js";
 
@@ -26,6 +26,7 @@ const { startHallSurveyFiles } = vi.mocked(await import("../../components/grand-
 const { hallSurveyStartFiles } = await import("../../components/grand-hall/hall-survey-files.js");
 const { choosePlannerRoom } = await import("../planner-default-room.js");
 const { plannerBootstrapAddress, startPlannerRoute } = await import("../planner-route-start.js");
+const { ARRIVAL_LINK_EVENT } = await import("../arrival-link.js");
 
 const trades: Venue = { id: "venue-trades", name: "Trades Hall", slug: "trades-hall-glasgow", address: "85 Glassford Street", logoUrl: null, brandColour: null };
 const city: Venue = { id: "venue-city", name: "City Rooms", slug: "city-rooms", address: "1 George Square", logoUrl: null, brandColour: null };
@@ -198,6 +199,56 @@ describe("the Grand Hall's first files", () => {
     await settle();
     expect(spaces.listSpaces).toHaveBeenCalledTimes(1);
     expect(startHallSurveyFiles).not.toHaveBeenCalled();
+  });
+});
+
+// T-875: on a light link these Low downloads would compete with the planner's
+// own code, so the hall starts its files itself as its view comes up; the
+// route start waits for a pending verdict (index.html's, src/lib/arrival-link.ts).
+describe("the Grand Hall's first files and the link verdict", () => {
+  function linkIs(verdict: "light" | "full" | "pending"): void {
+    document.documentElement.dataset.arrivalLink = verdict;
+  }
+
+  afterEach(() => { delete document.documentElement.dataset.arrivalLink; });
+
+  it("start nothing on a light link", async () => {
+    linkIs("light");
+    startPlannerRoute(plan("?space=grand-hall"));
+    await settle();
+    // The shared reads still start; only the hall's downloads are left to the hall.
+    expect(spaces.listSpaces).toHaveBeenCalled();
+    expect(startHallSurveyFiles).not.toHaveBeenCalled();
+  });
+
+  it("wait while the verdict is pending, then start when it settles full", async () => {
+    linkIs("pending");
+    startPlannerRoute(plan("?space=grand-hall"));
+    await settle();
+    expect(spaces.listSpaces).toHaveBeenCalled();
+    expect(startHallSurveyFiles).not.toHaveBeenCalled();
+    linkIs("full");
+    window.dispatchEvent(new Event(ARRIVAL_LINK_EVENT));
+    await settle();
+    expect(startHallSurveyFiles).toHaveBeenCalledTimes(1);
+    expect(startHallSurveyFiles).toHaveBeenCalledWith(hallSurveyStartFiles(0.5));
+  });
+
+  it("start nothing when a pending verdict settles light", async () => {
+    linkIs("pending");
+    startPlannerRoute(plan("?space=grand-hall"));
+    await settle();
+    linkIs("light");
+    window.dispatchEvent(new Event(ARRIVAL_LINK_EVENT));
+    await settle();
+    expect(startHallSurveyFiles).not.toHaveBeenCalled();
+  });
+
+  it("start as before on a full link", async () => {
+    linkIs("full");
+    startPlannerRoute(plan("?space=grand-hall"));
+    await settle();
+    expect(startHallSurveyFiles).toHaveBeenCalledWith(hallSurveyStartFiles(0.5));
   });
 });
 

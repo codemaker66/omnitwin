@@ -104,6 +104,147 @@
           // once it is drawn. A copy here could not know the adapter or be stopped when the planner gives up, and in
           // slow-link lab runs its lowest-priority download held the hall's own request for the same file until it
           // finished.
+          if (room === "grand-hall") {
+            // The link verdict (T-875), once per page: "light" where the film,
+            // its end plate and the hall's early downloads would compete with
+            // the planner's own code for a slow line, else "full", the arrival
+            // as it was. Save-Data and Chromium's effective type decide at
+            // once; otherwise the page's own same-origin downloads do: their
+            // bytes over the union of their first-to-last-byte times, so a slow
+            // server or a long round trip is not taken for a slow line. The
+            // lab's slow-phone profile (1.6 Mbps / 150 ms, CPU 4x) reads about
+            // 200 B/ms, 4G at 20 Mbps 1,300 or more; the line is at 300. Written
+            // to <html data-arrival-link> ("pending" until then) for
+            // src/lib/arrival-link.ts, with a grand-hall:arrival-* mark and a
+            // vv:arrival-link event; ?arrival=light|full forces it. It needs
+            // only the plate's preload, whichever Grand Hall plate that is.
+            // src/__tests__/planner-arrival-link.test.ts runs this script.
+            (function () {
+              var root = document.documentElement, connection = navigator.connection || null;
+              var LIGHT_BELOW = 300, EARLY = 600, FAST = 1200, MIN_SPAN = 100;
+              var FULL_MIN_BYTES = 40960, LIGHT_MIN_BYTES = 153600, FULL_SURE_BYTES = 262144;
+              var STORE = "venviewer.arrival.light.v1", PLATE = "/images/arrival/grand-hall-";
+              var link = "pending", observer = null, deadline = 0, plateLoaded = false;
+              // An engine without imagesrcset on a preload (Safari before 17.2)
+              // fetches nothing for it: no plate is on its way to be late.
+              var plateAsked = "imageSrcset" in posterPreload;
+              var settle = function (verdict, reason, measured) {
+                if (link !== "pending") return;
+                var rate = measured === null ? null : Math.round(measured);
+                link = verdict;
+                if (observer !== null) observer.disconnect();
+                window.clearTimeout(deadline);
+                root.dataset.arrivalLink = verdict;
+                root.dataset.arrivalLinkReason = reason;
+                if (rate !== null) root.dataset.arrivalLinkRate = String(rate);
+                try {
+                  // Only a light this page measured is kept; Save-Data, the effective
+                  // type and the estimate are read afresh on every page.
+                  if (verdict === "light" && (reason === "rate" || reason === "poster-late")) sessionStorage.setItem(STORE, String(Date.now()));
+                  else if (verdict === "full" && rate !== null) sessionStorage.removeItem(STORE);
+                } catch (_e) { /* storage refused */ }
+                try { performance.mark("grand-hall:arrival-" + verdict, { detail: { reason: reason, rate: rate } }); } catch (_e) { /* no User Timing */ }
+                try { window.dispatchEvent(new Event("vv:arrival-link")); } catch (_e) { /* no Event constructor */ }
+              };
+              // No reading: light if this tab measured light within 15 minutes
+              // (Retry reloads the page) or Chromium estimates under 2 Mbps.
+              var unread = function () {
+                var stored = 0;
+                try { stored = Number(sessionStorage.getItem(STORE)) || 0; } catch (_e) { /* storage refused */ }
+                if (stored > 0 && Date.now() - stored < 900000) settle("light", "stored", null);
+                else if (connection !== null && connection.downlink > 0 && connection.downlink < 2) settle("light", "hint", null);
+                else settle("full", "no-reading", null);
+              };
+              var judge = function (atDeadline) {
+                if (link !== "pending") return;
+                if (typeof performance.getEntriesByType !== "function") {
+                  if (plateLoaded || (atDeadline && !plateAsked)) unread(); else if (atDeadline) settle("light", "poster-late", null);
+                  return;
+                }
+                var entries = performance.getEntriesByType("resource"), site = location.origin + "/", plate = location.origin + PLATE;
+                var bytes = 0, spans = [], first = Infinity, last = -Infinity, cached = 0, seen = {};
+                var plateDone = plateLoaded, plateCached = false, unsized = false;
+                for (var ei = 0; ei < entries.length; ei++) {
+                  var entry = entries[ei], sent = entry.transferSize, size = entry.encodedBodySize;
+                  if (entry.name.indexOf(site) !== 0) continue;
+                  seen[entry.name] = true;
+                  var isPlate = entry.name.indexOf(plate) === 0, sized = typeof sent === "number" && typeof size === "number" && size > 0;
+                  if (isPlate) { plateDone = true; unsized = unsized || !sized; plateCached = plateCached || (sized && sent < size); }
+                  if (!sized) continue;
+                  // From the cache (a hit sends nothing, a revalidated 304 less than
+                  // its body): no reading, but a sign of a repeat visit.
+                  if (sent < size) { if (!isPlate && size >= FULL_MIN_BYTES) cached++; continue; }
+                  if (!(entry.responseStart > 0) || entry.responseEnd < entry.responseStart) continue;
+                  bytes += size;
+                  spans.push([entry.responseStart, entry.responseEnd]);
+                  first = Math.min(first, entry.responseStart);
+                  last = Math.max(last, entry.responseEnd);
+                }
+                spans.sort(function (a, b) { return a[0] - b[0]; });
+                var span = 0, from = 0, to = -1;
+                for (var sj = 0; sj < spans.length; sj++) {
+                  if (spans[sj][0] > to) { span += Math.max(0, to - from); from = spans[sj][0]; to = spans[sj][1]; }
+                  else to = Math.max(to, spans[sj][1]);
+                }
+                span += Math.max(0, to - from);
+                var rate = span > 0 ? bytes / span : Infinity, envelope = bytes / Math.max(last - first, 1);
+                // A short sample misreads both ways: slow start under-reads a fast
+                // line, and the lab's slow line read its first file at up to 306 B/ms
+                // and its first 150 KB at up to 297. So light takes 150 KB read under
+                // the line; full takes 256 KB at or over it, or 40 KB at twice it.
+                if (span >= MIN_SPAN && bytes >= LIGHT_MIN_BYTES && rate < LIGHT_BELOW) settle("light", "rate", rate);
+                else if (span >= MIN_SPAN && bytes >= FULL_SURE_BYTES) settle("full", "rate", rate);
+                else if (span >= MIN_SPAN && bytes >= FULL_MIN_BYTES && rate >= EARLY) settle("full", "rate-early", rate);
+                // A fast line moves 40 KB inside a few ms, too short a span for the
+                // rules above; from first byte to last, gaps and all, the lab's slow
+                // line never passed 215 B/ms, so 4x the line leaves bursts no room.
+                else if (bytes >= FULL_MIN_BYTES && envelope >= FAST) settle("full", "rate-fast", envelope);
+                // No sizes, and none to come: an engine that reports none, or WebKit
+                // (sizes from Safari 16.4), whose cache hits report no body.
+                else if (plateDone && unsized) unread();
+                // A repeat visit: the plate and the code came from the cache.
+                else if (plateCached && cached >= 2 && bytes < FULL_MIN_BYTES) unread();
+                // The plate is in, and so is every script and stylesheet the page
+                // asked for (its code came from the cache, as after the front door's
+                // prefetch): nothing more will come to read, so judge with what there is.
+                else if (plateDone && codeIn(seen)) unread();
+                // A plate still loading at 4 s came in under about 150 B/ms, even the 576 KB one.
+                else if (atDeadline) { if (plateDone || !plateAsked) unread(); else settle("light", "poster-late", null); }
+              };
+              // Whether every same-origin script, module preload and stylesheet in
+              // the page has an entry, from the network or the cache.
+              var codeIn = function (seen) {
+                var code = document.querySelectorAll('script[src], link[rel="modulepreload"], link[rel="preload"][as="script"], link[rel="preload"][as="style"], link[rel="stylesheet"]');
+                for (var ci = 0; ci < code.length; ci++) {
+                  var url = code[ci].src || code[ci].href;
+                  if (url && url.indexOf(location.origin + "/") === 0 && !seen[url]) return false;
+                }
+                return true;
+              };
+              var check = function (atDeadline) {
+                try { judge(atDeadline); } catch (_e) { settle("full", "error", null); }
+              };
+              posterPreload.addEventListener("load", function () { plateLoaded = true; check(false); }, { once: true });
+              posterPreload.addEventListener("error", function () { settle("full", "poster-error", null); }, { once: true });
+              try {
+                var forced = new URLSearchParams(location.search).get("arrival");
+                root.dataset.arrivalLink = "pending";
+                if (forced === "light" || forced === "full") settle(forced, "override", null);
+                else if (connection !== null && connection.saveData === true) settle("light", "save-data", null);
+                else if (connection !== null && /^(?:slow-2g|2g|3g)$/.test(connection.effectiveType)) settle("light", "ect", null);
+                else {
+                  if (typeof PerformanceObserver === "function") {
+                    try {
+                      observer = new PerformanceObserver(function () { check(false); });
+                      observer.observe({ type: "resource", buffered: true });
+                    } catch (_e) { observer = null; }
+                  }
+                  deadline = window.setTimeout(function () { check(true); }, Math.max(0, 4000 - performance.now()));
+                  check(false);
+                }
+              } catch (_e) { settle("full", "error", null); }
+            })();
+          }
         }
       }
     </script>

@@ -72,6 +72,25 @@ describe("the early files", () => {
     expect(fetchMock).toHaveBeenCalledWith("/a", { credentials: "same-origin", priority: "low" });
   });
 
+  it("counts the files it starts", () => {
+    expect(startHallSurveyFiles(["/a", "/b"])).toBe(2);
+    expect(startHallSurveyFiles(["/a", "/c"])).toBe(1);
+  });
+
+  it("does not start a file the hall has already fetched for itself (T-875: a start that waited on the link verdict)", () => {
+    expect(takeHallSurveyFile("/walls")).toBeNull();
+    expect(startHallSurveyFiles(["/walls", "/dome"])).toBe(1);
+    expect(fetchMock.mock.calls).toEqual([["/dome", { credentials: "same-origin", priority: "low" }]]);
+  });
+
+  it("starts at the priority it is given, in the order given (T-875's light arrival, at High)", () => {
+    startHallSurveyFiles(["/relief", "/walls"], { priority: "high" });
+    expect(fetchMock.mock.calls).toEqual([
+      ["/relief", { credentials: "same-origin", priority: "high" }],
+      ["/walls", { credentials: "same-origin", priority: "high" }],
+    ]);
+  });
+
   it("gives a file once, to whoever takes it first", async () => {
     startHallSurveyFiles(["/a"]);
     const taken = takeHallSurveyFile("/a");
