@@ -1098,6 +1098,20 @@
       ],
       "expectedStatus": "passed",
       "limits": "This is reviewed inventory admission, not execution evidence. These cases were absent from sourceRunId, sourceReports and the earlier admissions. They run at one phone size against a stand-in API, the list's case in a plain room, so they prove where the notices stand and that the list scrolls there; they do not prove the same on a tablet, nor with a timeline open at the foot of the screen, where the column still reaches under the top bar, nor what a real finger, Safari or a pen does; every current case still requires execution in the hosted browser gate. The listing was made by the gate's own command at sourceCommit on a hosted runner; its bytes carry the checkout's absolute paths and the listing's start time, so a re-listing reproduces this identity, not this hash."
+    },
+    {
+      "date": "2026-12-19",
+      "reason": "When the save before a guest's Send did not go through, nothing said that the layout had not been sent. Send now says why beside its button, and on a desk the sentence stands over the button while the view switch and the panel above step up for it: under the button is the foot of the window, where the planner's own notice of the failed save and a visitor's schedule card stand. That placement is a stylesheet's and a measured height's, which no component case has a layout to show, so one browser case holds it (T-884).",
+      "sourceCommit": "dbe797bc6f7446f81b96d97cd8e175d78ce970cd",
+      "sourceFile": "packages/web/e2e/public-config-flow.spec.ts",
+      "sourceFileGitBlobSha256": "c863af9a457f071fadd6e180ad6e88632ab05941feea3ed41ba926ac317381a1",
+      "inventoryCommand": "pnpm --filter @omnitwin/web exec playwright test --list --update-snapshots=none --reporter=json",
+      "inventorySha256": "c7cf5eb0bc08f5cca3f99188825a062af6523c34af3199a42ce7630e775d415a",
+      "caseIds": [
+        "098b539f18aead5c39f5-de75abf3efbe0ae356b2"
+      ],
+      "expectedStatus": "passed",
+      "limits": "This is reviewed inventory admission, not execution evidence. This case was absent from sourceRunId, sourceReports and the earlier admissions. It runs at one desk size, 1100 by 700, as a visitor with an event link against a stand-in API, with the save refused and then let through; it asks what is drawn over the sentence, what the sentence lies over and whether the controls beside it take a press, with the schedule card folded and open. It does not cover the other eight sentences, the phone's top bar, the heads-up chrome's sheet, the staff room timeline, a real screen reader or Safari."
     }
   ],
   "cases": [
@@ -6063,6 +6077,17 @@
         "editor-mobile-shell.spec.ts",
         "Small phone canvas placement",
         "as a phone's own browser answers"
+      ],
+      "project": "chromium",
+      "expectedStatus": "passed"
+    },
+    {
+      "id": "098b539f18aead5c39f5-de75abf3efbe0ae356b2",
+      "file": "public-config-flow.spec.ts",
+      "title": "a layout that could not be sent says why over the Send button, clear of the view switch, the save notice and the schedule card",
+      "suitePath": [
+        "public-config-flow.spec.ts",
+        "Editor with placed objects"
       ],
       "project": "chromium",
       "expectedStatus": "passed"
