@@ -823,7 +823,7 @@ describe("a decision waits for the version it is made on", () => {
   });
 
   function decision(name: string): HTMLButtonElement {
-    return screen.getByRole("button", { name }) as HTMLButtonElement;
+    return screen.getByRole<HTMLButtonElement>("button", { name });
   }
 
   it("holds Approve, Ask for changes and Reject while the submitted version is read, then names it", async () => {

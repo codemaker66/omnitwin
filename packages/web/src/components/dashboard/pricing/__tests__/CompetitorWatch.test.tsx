@@ -353,8 +353,8 @@ describe("the weekly page check", () => {
 
     expect(await screen.findByText(/^This venue was changed elsewhere (at|on) [^,]*14:32, so nothing was changed\. It now stands as shown above\.$/u)).toBeTruthy();
     expect(screen.getByRole("link", { name: "https://www.glasgowartclub.co.uk/weddings/ (opens in a new tab)" })).toBeTruthy();
-    expect((screen.getByLabelText("I have read the site's terms, and they allow an automated check") as HTMLInputElement).checked).toBe(false);
-    expect((screen.getByRole("button", { name: "Allow the weekly check" }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByLabelText<HTMLInputElement>("I have read the site's terms, and they allow an automated check").checked).toBe(false);
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: "Allow the weekly check" }).disabled).toBe(true);
     expect(screen.queryByText("The weekly page check for voco Grand Central is on, under your name.")).toBeNull();
   });
 
@@ -459,9 +459,9 @@ describe("changing a venue in the set", () => {
 
     expect(await screen.findByText(/^This venue was changed elsewhere (at|on) [^,]*14:32, so nothing was saved\. The saved version is shown beside yours\.$/u)).toBeTruthy();
     expect(screen.getByTestId("competitor-reason-elsewhere").textContent).toBe("Saved elsewhere: Hotel weddings for 150 and more.");
-    expect((screen.getByLabelText("Why it is in the set") as HTMLTextAreaElement).value).toBe("Large hotel weddings.");
+    expect(screen.getByLabelText<HTMLTextAreaElement>("Why it is in the set").value).toBe("Large hotel weddings.");
     // The page the person left alone is the colleague's now, and is never sent back.
-    expect((screen.getByLabelText("The page with their prices, on that website (optional)") as HTMLInputElement).value).toBe(THEIR_PAGE);
+    expect(screen.getByLabelText<HTMLInputElement>("The page with their prices, on that website (optional)").value).toBe(THEIR_PAGE);
     expect(screen.queryByTestId("competitor-pricePageUrl-elsewhere")).toBeNull();
 
     fireEvent.click(screen.getByRole("button", { name: "Save the change" }));
@@ -495,7 +495,7 @@ describe("changing a venue in the set", () => {
     fireEvent.click(screen.getByRole("button", { name: "Save the change" }));
     expect(await screen.findByText("This venue was changed elsewhere, so nothing was saved. The saved version is shown beside yours.")).toBeTruthy();
     expect(screen.getByTestId("competitor-reason-elsewhere").textContent).toBe("Saved elsewhere: Hotel weddings for 150 and more.");
-    expect((screen.getByLabelText("Why it is in the set") as HTMLTextAreaElement).value).toBe("Large hotel weddings.");
+    expect(screen.getByLabelText<HTMLTextAreaElement>("Why it is in the set").value).toBe("Large hotel weddings.");
   });
 
   it("sends nothing when the form is saved as it was opened", async () => {
