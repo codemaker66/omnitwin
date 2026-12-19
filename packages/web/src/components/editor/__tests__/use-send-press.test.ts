@@ -29,7 +29,7 @@ const SAYS = {
   preview: "Not sent: leave the preview first, then send again.",
   offlineKept: "Not sent: you are offline. Your changes are kept on this device. Send again when you are back online.",
   offlineNotKept: "Not sent: you are offline. Keep this page open, and send again when you are back online.",
-  clashBesideItsNotice: "Not sent: this layout was changed in another tab. Use the save notice first, then send again.",
+  clashBesideItsNotice: "Not sent: this layout was changed in another tab. Choose which version to keep, then send again.",
   clashWithNoNotice: "Not sent: this layout was changed in another tab, and cannot be sent until that is settled.",
   locked: "Not sent: this layout is locked while the venue reviews it.",
   failed: "Not sent: your latest changes did not save. Send again to try once more.",
@@ -84,17 +84,16 @@ describe("readyToSend", () => {
 
   // Only the save notice settles a clash. Reloading the page does not: work kept on the device comes back with its
   // clash, and work that is not kept is lost. So nothing here says to reload.
-  it("names no one for a clash, which the planner cannot know, and points to the save notice in a place that shows one", async () => {
+  it("names no one for a clash, which the planner cannot know, and points to the planner's own choice in a place that has it", async () => {
     saveLeaves(CLASHED);
     expect(await readyToSend("plan", IN_THE_PLANNER)).toEqual({ ready: false, stop: "clash", because: SAYS.clashBesideItsNotice });
   });
 
   it.each([
-    ["the heads-up chrome's sheet, which shows a guest no save notice", undefined, CLASHED],
-    ["the planner once its save notice has been put away", IN_THE_PLANNER, { ...CLASHED, saveError: null, saveErrorCode: null }],
-  ])("advises nothing about a clash where nothing it could say would work: %s", async (_where, place, left) => {
+    ["the heads-up chrome's sheet, which shows a guest no save notice", CLASHED],
+  ])("advises nothing about a clash where nothing it could say would work: %s", async (_where, left) => {
     saveLeaves(left);
-    const send = await readyToSend("plan", place);
+    const send = await readyToSend("plan");
     expect(send).toEqual({ ready: false, stop: "clash", because: SAYS.clashWithNoNotice });
     expect(SAYS.clashWithNoNotice).not.toMatch(/reload|send again|notice/iu);
   });
@@ -248,15 +247,22 @@ describe("useSendPress", () => {
   });
 
   // The words are read from the store as it is now, not as it was at the press.
-  it("points to the save notice only while it is showing: once it is put away, the clash is said without it", async () => {
+  it("brings the choice back when it had been put away, with the press it stopped, since its words point there", async () => {
     const { result } = renderHook(() => useSendPress(() => undefined, IN_THE_PLANNER));
-    saveLeaves(CLASHED);
+    saveLeaves({ ...CLASHED, putAwayConflict: CLASH });
     await act(async () => { result.current.press("plan"); await Promise.resolve(); });
-    expect(result.current.stoppedBy).toBe(SAYS.clashBesideItsNotice);
 
-    act(() => { useEditorStore.getState().clearSaveError(); });
-    expect(useEditorStore.getState().saveConflict).not.toBeNull();
+    expect(result.current.stoppedBy).toBe(SAYS.clashBesideItsNotice);
+    expect(useEditorStore.getState().putAwayConflict).toBeNull();
+  });
+
+  it("leaves a choice that was put away alone where the place has no notice to bring back", async () => {
+    const { result } = renderHook(() => useSendPress(() => undefined));
+    saveLeaves({ ...CLASHED, putAwayConflict: CLASH });
+    await act(async () => { result.current.press("plan"); await Promise.resolve(); });
+
     expect(result.current.stoppedBy).toBe(SAYS.clashWithNoNotice);
+    expect(useEditorStore.getState().putAwayConflict).toBe(CLASH);
   });
 
   it("says a clash once a save that had failed meets one, in place of sending again", async () => {

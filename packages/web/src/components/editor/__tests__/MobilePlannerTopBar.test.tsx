@@ -169,8 +169,8 @@ describe("MobilePlannerTopBar send during a room timeline preview", () => {
 });
 
 describe("MobilePlannerTopBar when the layout is not ready to send", () => {
-  // The phone's bar stands in a planner that shows its save notice, which is what settles a clash.
-  it("points to the save notice when a clash stopped it", async () => {
+  // The phone's bar stands in a planner whose notice asks which version goes on, which is what settles a clash.
+  it("points to the choice between versions when a clash stopped it", async () => {
     mocks.prepare.mockImplementationOnce(() => {
       useEditorStore.setState({
         saveConflict: { expectedRevision: 2, currentRevision: 3, message: "Layout changed on the server. Reload before saving again.", changedBy: null, changedAt: null, byYou: false, theirChange: null },
@@ -180,7 +180,7 @@ describe("MobilePlannerTopBar when the layout is not ready to send", () => {
     });
     render(<MobilePlannerTopBar mode="3d" onModeChange={vi.fn()} />);
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Send to Events Team" })); await Promise.resolve(); });
-    expect(screen.getByRole("alert").textContent).toBe("Not sent: this layout was changed in another tab. Use the save notice first, then send again.");
+    expect(screen.getByRole("alert").textContent).toBe("Not sent: this layout was changed in another tab. Choose which version to keep, then send again.");
   });
 
   it("says under its buttons why the layout did not go, and opens the form once it can", async () => {
