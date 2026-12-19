@@ -9,7 +9,7 @@
     {
      "name": "live",
      "dir": ".",
-     "run": "QOL_SOFTWARE=1 OUT_DIR=\"$LAB_OUT/live-t887\" node .checks-lab/live-check.mjs --only t887 2>&1 | tee \"$LAB_OUT/live-t887.txt\"; s_t887=${PIPESTATUS[0]}; [ \"$s_t887\" -eq 0 ]"
+     "run": "QOL_SOFTWARE=1 OUT_DIR=\"$LAB_OUT/live-t884\" node .checks-lab/live-check.mjs --only t884 2>&1 | tee \"$LAB_OUT/live-t884.txt\"; s_t884=${PIPESTATUS[0]}; [ \"$s_t884\" -eq 0 ]"
     }
    ]
   },
@@ -21,12 +21,12 @@
     },
     {
      "name": "build-before",
-     "run": "bash .checks-lab/build.sh 7edffc10fa66231c46c81e278fe04415fcef1215 \"$RUNNER_TEMP/builds/before\""
+     "run": "bash .checks-lab/build.sh ae619ccb8346810f66390c183d61a49a3d885d21 \"$RUNNER_TEMP/builds/before\""
     },
     {
      "name": "control-before",
      "dir": ".",
-     "run": "QOL_SOFTWARE=1 BUILD_DIR=\"$RUNNER_TEMP/builds/before\" OUT_DIR=\"$LAB_OUT/before-t887\" node .checks-lab/live-check.mjs --only t887 2>&1 | tee \"$LAB_OUT/before-t887.txt\"; s_t887=${PIPESTATUS[0]}; if [ \"$s_t887\" -ne 0 ]; then exit 1; fi; echo \"NOT ALL OF THEM FAILED\"; exit 0",
+     "run": "QOL_SOFTWARE=1 BUILD_DIR=\"$RUNNER_TEMP/builds/before\" OUT_DIR=\"$LAB_OUT/before-t884\" node .checks-lab/live-check.mjs --only t884 2>&1 | tee \"$LAB_OUT/before-t884.txt\"; s_t884=${PIPESTATUS[0]}; if [ \"$s_t884\" -ne 0 ]; then exit 1; fi; echo \"NOT ALL OF THEM FAILED\"; exit 0",
      "expect": "fail"
     }
    ]
@@ -44,7 +44,7 @@
     {
      "name": "control-deployed",
      "dir": ".",
-     "run": "QOL_SOFTWARE=1 BUILD_DIR=\"$RUNNER_TEMP/builds/deployed\" OUT_DIR=\"$LAB_OUT/deployed-t887\" node .checks-lab/live-check.mjs --only t887 2>&1 | tee \"$LAB_OUT/deployed-t887.txt\"; s_t887=${PIPESTATUS[0]}; [ \"$s_t887\" -eq 0 ]"
+     "run": "QOL_SOFTWARE=1 BUILD_DIR=\"$RUNNER_TEMP/builds/deployed\" OUT_DIR=\"$LAB_OUT/deployed-t884\" node .checks-lab/live-check.mjs --only t884 2>&1 | tee \"$LAB_OUT/deployed-t884.txt\"; s_t884=${PIPESTATUS[0]}; [ \"$s_t884\" -eq 0 ]"
     }
    ]
   },

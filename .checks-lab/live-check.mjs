@@ -27,6 +27,8 @@ const isApi = (url) => (served === null ? url.hostname === "api.venviewer.com" :
 const OUT = process.env.OUT_DIR ?? "live-merged";
 const LAPTOP = { viewport: { width: 1366, height: 641 }, deviceScaleFactor: 1 };
 // The small phone the repository's own browser cases use for these notices.
+// A desk window narrow enough that the planner's own save notice reaches under the Send button's column.
+const DESK_1100 = { viewport: { width: 1100, height: 700 }, deviceScaleFactor: 1 };
 const SMALL_PHONE = {
   viewport: { width: 320, height: 568 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true,
   userAgent: "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Mobile Safari/537.36",
@@ -54,7 +56,7 @@ const browser = await chromium.launch(process.env.QOL_SOFTWARE === "1"
  * stand-in once the planner has made it, before the planner is opened on it again: the pieces it holds, or whose it is.
  */
 async function visitor(name, dress = () => undefined, device = LAPTOP) {
-  const run = { blocked: [], refusedWrites: [], answered: [], relayed: [], batches: [], reads: [], errors: [], standIn: null, writesSeen: 0, dress };
+  const run = { blocked: [], refusedWrites: [], answered: [], relayed: [], batches: [], reads: [], errors: [], passedOn: [], standIn: null, writesSeen: 0, failSaves: false, failed: 0, dress };
   report.runs[name] = run;
   const context = await browser.newContext(device);
   // The "What are you planning?" question is another change's; it is told to keep quiet so the room is reachable.
@@ -76,7 +78,11 @@ async function visitor(name, dress = () => undefined, device = LAPTOP) {
     const request = route.request();
     const url = new URL(request.url());
     if (/sentry|vercel-insights|_vercel\/(insights|speed)/u.test(url.href)) { run.blocked.push(`${request.method()} ${url.hostname}`); return route.abort(); }
-    if (!isApi(url)) return route.continue();
+    if (!isApi(url)) {
+      // A write to any other host is let through as the page sent it, and written down: the checks below read the list.
+      if (!["GET", "HEAD", "OPTIONS"].includes(request.method())) run.passedOn.push(`${request.method()} ${url.hostname}${url.pathname}`);
+      return route.continue();
+    }
     if (request.method() !== "GET" && request.method() !== "OPTIONS") run.writesSeen += 1;
     if (request.method() === "OPTIONS") {
       const asked = request.headers();
@@ -94,6 +100,7 @@ async function visitor(name, dress = () => undefined, device = LAPTOP) {
     }
     if (run.standIn !== null && (url.pathname.startsWith(`/public/configurations/${STAND_IN_ID}`) || url.pathname.startsWith(`/configurations/${STAND_IN_ID}`))) {
       if (request.method() === "GET") return route.fulfill({ json: { data: run.standIn } });
+      if (run.failSaves === true) { run.answered.push(`${request.method()} ${url.pathname}`); run.failed += 1; return route.fulfill({ status: 503, json: { error: "The server could not save the layout." } }); }
       const saved = request.postDataJSON() ?? {};
       run.answered.push(`${request.method()} ${url.pathname}`);
       if (url.pathname.endsWith("/objects/batch")) {
@@ -161,6 +168,23 @@ async function openThePlanner(page, run, phone = false) {
 }
 const shot = (page, name) => page.screenshot({ path: join(OUT, `${name}.png`) }).catch(() => undefined);
 
+/**
+ * No write reached the live service. The router answers the stand-in's own writes and refuses every other one sent to
+ * the API, so a count of them could never fail. These can: nothing was refused (the page tried no write the check did
+ * not expect); no write went on to the site's own hosts; and what was answered is the stand-in's draft, asked for at
+ * most once, and saves of it. A third party's script may write to its own host (the sign-in service's): those are
+ * listed in the report, by host and path, and are not this site's data.
+ */
+function wroteOnlyToTheStandIn(run) {
+  const SITE = /(^|\.)venviewer\.com$/u;
+  const drafts = run.answered.filter((line) => line === "POST /public/configurations").length;
+  const strangers = run.answered.filter((line) => line !== "POST /public/configurations" && !line.includes(`/configurations/${run.id}`));
+  const toTheSite = run.passedOn.filter((line) => SITE.test(line.split(" ")[1].split("/")[0]) || line.includes(new URL(ORIGIN).hostname));
+  check("no write was refused: the page tried none but the stand-in's own", run.refusedWrites.length === 0, `refused ${run.refusedWrites.join(", ") || "none"}`);
+  check("no write went on to the site's own hosts", toTheSite.length === 0, `to the site: ${toTheSite.join(", ") || "none"}; to other hosts, by their own scripts: ${run.passedOn.filter((line) => !toTheSite.includes(line)).join(", ") || "none"}`);
+  check("every write the API was sent was the stand-in's: its draft, asked for at most once, and saves of it", run.writesSeen === run.answered.length + run.refusedWrites.length && drafts <= 1 && strangers.length === 0, `tried ${String(run.writesSeen)}: ${run.answered.join(", ") || "none"}`);
+}
+
 // T-837: a plan that will not open.
 if (ONLY.includes("t837")) {
   section = "T-837";
@@ -201,8 +225,7 @@ if (ONLY.includes("t837")) {
     check("the run completed", false, String(error?.message ?? error).slice(0, 300));
     await shot(page, "t837-failure");
   }
-  // By the router above no write can reach the live service: each is answered by the stand-in or refused here. This counts them.
-  check("no write reached the live service: each one the page tried was answered by the stand-in or refused in the browser", run.writesSeen === run.answered.length + run.refusedWrites.length, `tried ${String(run.writesSeen)}: answered ${run.answered.join(", ") || "none"}; refused ${run.refusedWrites.join(", ") || "none"}`);
+  wroteOnlyToTheStandIn(run);
   await context.close();
 }
 
@@ -260,8 +283,7 @@ if (ONLY.includes("t881")) {
     check("the run completed", false, String(error?.message ?? error).slice(0, 300));
     await shot(page, "t881-failure");
   }
-  // By the router above no write can reach the live service: each is answered by the stand-in or refused here. This counts them.
-  check("no write reached the live service: each one the page tried was answered by the stand-in or refused in the browser", run.writesSeen === run.answered.length + run.refusedWrites.length, `tried ${String(run.writesSeen)}: answered ${run.answered.join(", ") || "none"}; refused ${run.refusedWrites.join(", ") || "none"}`);
+  wroteOnlyToTheStandIn(run);
   await context.close();
 }
 
@@ -304,8 +326,7 @@ if (ONLY.includes("t856")) {
     check("the run completed", false, String(error?.message ?? error).slice(0, 300));
     await shot(page, "t856-failure");
   }
-  // By the router above no write can reach the live service: each is answered by the stand-in or refused here. This counts them.
-  check("no write reached the live service: each one the page tried was answered by the stand-in or refused in the browser", run.writesSeen === run.answered.length + run.refusedWrites.length, `tried ${String(run.writesSeen)}: answered ${run.answered.join(", ") || "none"}; refused ${run.refusedWrites.join(", ") || "none"}`);
+  wroteOnlyToTheStandIn(run);
   await context.close();
 }
 
@@ -313,7 +334,7 @@ if (ONLY.includes("t856")) {
 if (ONLY.includes("t887")) {
   section = "T-887";
   const sleep = (ms) => new Promise((wake) => { setTimeout(wake, ms); });
-  const wrote = (run) => check("no write reached the live service: each one the page tried was answered by the stand-in or refused in the browser", run.writesSeen === run.answered.length + run.refusedWrites.length, `tried ${String(run.writesSeen)}: answered ${run.answered.join(", ")}; refused ${run.refusedWrites.join(", ")}`);
+  const wrote = wroteOnlyToTheStandIn;
   /** Where a notice stands, what is drawn over it at five points across, and what it covers. It takes no pointer, so for the question the pointer is let through to it. */
   const measure = (page, testId) => page.getByTestId(testId).first().evaluate((node) => {
     const own = node.style.pointerEvents;
@@ -490,10 +511,77 @@ if (ONLY.includes("t887")) {
   }
 }
 
+// T-884: Send says why a layout did not go, over the Send button, clear of the view switch and the save notice.
+if (ONLY.includes("t884")) {
+  section = "T-884";
+  const SENTENCE = "Not sent: your latest changes did not save. Send again to try once more.";
+  const { run, context, page } = await visitor("t884", (standIn, own) => {
+    standIn.objects = [own.row({ assetDefinitionId: ROUND_TABLE, positionX: -2.6, positionY: 0, positionZ: -2.5, rotationX: 0, rotationY: 0, rotationZ: 0, scale: 1, sortOrder: 0, metadata: null }, "live-check-seed-0001")];
+    return standIn;
+  }, DESK_1100);
+  /** The Send panel as a person meets it: the words, where they stand against the button, and what is on top of each. */
+  const panel = () => page.evaluate(() => {
+    const box = (node) => { if (node === null) return null; const b = node.getBoundingClientRect(); return { x: Math.round(b.left), y: Math.round(b.top), w: Math.round(b.width), h: Math.round(b.height), bottom: Math.round(b.bottom) }; };
+    const own = document.querySelector("[data-testid=save-send-panel]");
+    const words = own?.querySelector("[role=alert]") ?? null;
+    const button = [...(own?.querySelectorAll("button") ?? [])].find((one) => /Send to Events Team|Preparing/u.test(one.textContent ?? "")) ?? null;
+    const view = document.querySelector(".reference-view-switch");
+    // Five points across, two pixels in from each edge: is the thing itself on top there?
+    const onTop = (node) => { if (node === null) return null; const b = node.getBoundingClientRect(); return [0, 0.25, 0.5, 0.75, 1].map((share) => { const hit = document.elementFromPoint(b.left + 2 + (b.width - 4) * share, b.top + b.height / 2); return hit !== null && (hit === node || node.contains(hit)); }).filter(Boolean).length; };
+    const shown = words !== null && !words.classList.contains("vv-sr-only") && (words.textContent ?? "").trim() !== "";
+    return { said: (words?.textContent ?? "").trim(), shown, words: box(words), button: box(button), view: box(view), wordsOnTop: shown ? onTop(words) : null, buttonOnTop: onTop(button), viewOnTop: onTop(view), rise: document.documentElement.style.getPropertyValue("--send-words-rise") };
+  });
+  try {
+    await openThePlanner(page, run);
+    const send = page.getByTestId("save-send-panel").getByRole("button", { name: "Send to Events Team" });
+    const form = page.getByRole("dialog").filter({ hasText: /email/iu });
+    const before = await panel();
+    check("the stand-in's table is in the planner and nothing is said by Send yet", (await page.getByText("Table 1", { exact: true }).count()) > 0 && before.shown === false && before.rise === "", JSON.stringify({ said: before.said, rise: before.rise }));
+
+    // A change whose save the stand-in refuses, as a server in trouble would.
+    run.failSaves = true;
+    await page.getByText("Table 1", { exact: true }).first().click();
+    await page.waitForTimeout(800);
+    for (let n = 0; n < 4; n += 1) { await page.keyboard.press("ArrowRight"); await page.waitForTimeout(120); }
+    await page.waitForTimeout(4500);
+    check("the change's own save was tried and refused by the stand-in", run.failed >= 1, `refused saves: ${String(run.failed)}`);
+    await send.click();
+    await page.waitForTimeout(2500);
+    const stopped = await panel();
+    await shot(page, "t884-1-not-sent");
+    check("Send says why the layout did not go, in the reviewed words", stopped.said === SENTENCE, stopped.said.slice(0, 200));
+    check("no form opened for a layout that was not saved", !(await form.first().isVisible().catch(() => false)));
+    check("the words stand over the Send button, not under it", stopped.words !== null && stopped.button !== null && stopped.words.bottom <= stopped.button.y, JSON.stringify({ words: stopped.words, button: stopped.button }));
+    check("the words are themselves on top at five points across: nothing is drawn over them", stopped.wordsOnTop === 5, `on top at ${String(stopped.wordsOnTop)} of 5`);
+    check("the view switch stands just above the words, moved up by their height", stopped.view !== null && stopped.words !== null && stopped.view.bottom <= stopped.words.y && stopped.words.y - stopped.view.bottom <= 12 && stopped.viewOnTop === 5, JSON.stringify({ view: stopped.view, words: stopped.words, rise: stopped.rise, viewOnTop: stopped.viewOnTop }));
+    check("the Send button stays where it was and is pressable across its width", before.button !== null && stopped.button !== null && Math.abs(stopped.button.bottom - before.button.bottom) <= 1.5 && stopped.buttonOnTop === 5, JSON.stringify({ before: before.button, after: stopped.button, onTop: stopped.buttonOnTop }));
+
+    // Saves get through again: one more press sends, and the words and their room go.
+    run.failSaves = false;
+    await page.waitForTimeout(1500);
+    await send.click();
+    const opened = await form.first().waitFor({ state: "visible", timeout: 20000 }).then(() => true, () => false);
+    await page.waitForTimeout(500);
+    const after = await panel();
+    await shot(page, "t884-2-form");
+    check("once saves get through, the same press opens the form to send", opened);
+    check("the words and the room made for them are gone", after.shown === false && after.rise === "", JSON.stringify({ said: after.said, rise: after.rise }));
+    check("the stand-in holds the table where it was moved to", run.batches.length >= 1 && run.batches.at(-1).pieces.length === 1 && Math.abs(run.batches.at(-1).pieces[0].x - -2.6) > 0.05, JSON.stringify(run.batches.at(-1)?.pieces ?? null));
+    // The form is left unsent: nothing of this check goes to the venue.
+    await page.keyboard.press("Escape");
+    await page.waitForTimeout(600);
+  } catch (error) {
+    check("the run completed", false, String(error?.message ?? error).slice(0, 300));
+    await shot(page, "t884-failure");
+  }
+  wroteOnlyToTheStandIn(run);
+  await context.close();
+}
+
 await browser.close();
 served?.close();
 report.finishedAt = new Date().toISOString();
 writeFileSync(join(OUT, "report.json"), JSON.stringify(report, null, 2));
 const by = (name) => { const mine = report.checks.filter((one) => one.section === name); return `${name} ${String(mine.filter((one) => one.ok).length)}/${String(mine.length)}`; };
-console.log(`against ${report.against}; entry ${String(report.entryScript)}; ${["T-837", "T-881", "T-856", "T-887"].filter((name) => report.checks.some((one) => one.section === name)).map(by).join(", ")}: ${failed === 0 ? "ALL PASS" : `${String(failed)} FAILED`}`);
+console.log(`against ${report.against}; entry ${String(report.entryScript)}; ${["T-837", "T-881", "T-856", "T-887", "T-884"].filter((name) => report.checks.some((one) => one.section === name)).map(by).join(", ")}: ${failed === 0 ? "ALL PASS" : `${String(failed)} FAILED`}`);
 process.exit(failed === 0 ? 0 : 1);
