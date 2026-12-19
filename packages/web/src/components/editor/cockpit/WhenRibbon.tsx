@@ -311,6 +311,17 @@ function isDisabled(element: HTMLElement): boolean {
   return (element instanceof HTMLButtonElement || element instanceof HTMLInputElement) && element.disabled;
 }
 
+/** Where a question opened from the keys puts the focus: "Move it" (a move
+ *  has its Undo); "Leave it" for a client's proposal and "Not yet" for a
+ *  confirmation (neither has one); "Leave it" for the line that asks for
+ *  Doors (it stores nothing). */
+const QUESTION_FOCUS: Readonly<Record<"move" | "propose" | "confirm" | "doors", string>> = {
+  move: '[data-testid="when-ribbon-confirm"] > button',
+  propose: '[data-testid="when-ribbon-confirm"] > button:last-of-type',
+  confirm: '[data-testid="when-ribbon-confirm-time"] > button:last-of-type',
+  doors: '[data-testid="when-ribbon-doors"] > button:last-of-type',
+};
+
 /** The words of the question a move asks before it goes: the client's
  *  proposal to the office, or the office's move of a confirmed booking. */
 function moveQuestionCopy(kind: RibbonVariant["kind"]): { readonly question: (range: string) => string; readonly yes: string; readonly no: string } {
@@ -685,7 +696,7 @@ function RibbonBody({
   const focusedControlRef = useRef<HTMLElement | null>(null);
   // A question opened from the keys, whose button takes them in the render
   // that shows it (the layout effect below the line's own hooks).
-  const focusQuestionRef = useRef<"move" | "confirm" | "doors" | null>(null);
+  const focusQuestionRef = useRef<"move" | "propose" | "confirm" | "doors" | null>(null);
   const onRibbonFocus = useCallback((event: React.FocusEvent<HTMLElement>) => {
     if (event.target instanceof HTMLElement) focusedControlRef.current = event.target;
   }, []);
@@ -1564,11 +1575,12 @@ function RibbonBody({
         if (drop.effect === "commit") {
           // Keyboard commits are never animated — they repeat all day.
           if (needsConfirm(drop)) {
-            // Opened from the keys, the question takes them: its first button
-            // gets the focus (this Enter's own press is prevented above, so it
-            // answers nothing), and it is spoken with its choices.
+            // Opened from the keys, the question takes them (this Enter's own
+            // press is prevented above, so it answers nothing), and it is
+            // spoken with its choices: the office's on "Move it", the client's
+            // proposal, which has no Undo, on "Leave it".
             const ask = moveQuestionCopy(variant.kind);
-            focusQuestionRef.current = "move";
+            focusQuestionRef.current = variant.kind === "client" ? "propose" : "move";
             setAnnouncement(RIBBON_COPY.askAloud(ask.question(rangeLabel(Date.parse(drop.startsAt), Date.parse(drop.endsAt), timeZone)), ask.yes, ask.no));
             setPending({ startsAt: drop.startsAt, endsAt: drop.endsAt, warning: drop.warning, assumptions: [] });
           } else {
@@ -2175,19 +2187,15 @@ function RibbonBody({
   // Opened from the keys, a question takes them (focusQuestionRef), on the
   // answer that can be undone, or, where the act cannot be undone or would
   // store what nobody chose, on the answer that stores nothing: "Move it" (a
-  // move has its Undo), "Not yet" (a confirmation has none), "Leave it" (the
+  // move has its Undo); "Not yet" (a confirmation has none); "Leave it" for
+  // the client's proposal (it has none either); "Leave it" for Doors (the
   // line is there so that no Doors time is stored by reflex). The Enter that opened it had its own press prevented, so it
   // answers nothing; a held key's repeats are swallowed on the line (below).
   useLayoutEffect(() => {
     const asked = focusQuestionRef.current;
     if (asked === null) return;
     focusQuestionRef.current = null;
-    const selector = asked === "move"
-      ? '[data-testid="when-ribbon-confirm"] > button'
-      : asked === "confirm"
-        ? '[data-testid="when-ribbon-confirm-time"] > button:last-of-type'
-        : '[data-testid="when-ribbon-doors"] > button:last-of-type';
-    sayRef.current?.querySelector<HTMLButtonElement>(selector)?.focus({ preventScroll: true });
+    sayRef.current?.querySelector<HTMLButtonElement>(QUESTION_FOCUS[asked])?.focus({ preventScroll: true });
   });
   /** A held Enter or Space repeats; on the line its repeats press nothing. */
   const onSayKeyDown = useCallback((event: React.KeyboardEvent<HTMLDivElement>) => {
