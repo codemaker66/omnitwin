@@ -72,7 +72,6 @@ import {
   type ResizeHandle,
   type TemplateId,
 } from "../lib/blueprint/reducer.js";
-import { editorObjectAsEdgePiece, keepInRoom, spaceRoomEdge } from "../lib/room-edge.js";
 import "./BlueprintPage.css";
 
 // ---------------------------------------------------------------------------
@@ -787,25 +786,18 @@ function BlueprintFromStore(): ReactElement {
     const moved = s.objects.find((o) => o.id === id);
     if (moved === undefined) return;
 
-    // Held to the room's edge as a move in 3D is (lib/room-edge): stopped at the walls, sliding along them. A
-    // piece already standing where a save refuses it follows the pointer until it is back in the room.
-    const asked = { dx: newPositionX - moved.positionX, dz: newPositionZ - moved.positionZ };
-    const groupIds = new Set<string>();
-    for (const o of s.objects) {
-      if (o.id === id || (moved.groupId !== null && o.groupId === moved.groupId)) groupIds.add(o.id);
-    }
-    const edge = spaceRoomEdge(space, tradesHallVenue);
-    const move = edge === null ? null : keepInRoom(edge, s.objects.filter((o) => groupIds.has(o.id)).map(editorObjectAsEdgePiece), asked.dx, asked.dz);
-    const { dx, dz } = move ?? asked;
-    if (move?.held !== true) {
-      // Where it was asked to go, to the last bit, as before.
-      if (moved.groupId !== null) s.moveObjectsByDelta(groupIds, asked.dx, asked.dz);
-      else s.updateObject(id, { positionX: newPositionX, positionZ: newPositionZ });
+    if (moved.groupId !== null) {
+      const dx = newPositionX - moved.positionX;
+      const dz = newPositionZ - moved.positionZ;
+      const groupIds = new Set<string>();
+      for (const o of s.objects) {
+        if (o.groupId === moved.groupId) groupIds.add(o.id);
+      }
+      s.moveObjectsByDelta(groupIds, dx, dz);
       return;
     }
-    if (dx === 0 && dz === 0) return;
-    if (moved.groupId !== null) s.moveObjectsByDelta(groupIds, dx, dz);
-    else s.updateObject(id, { positionX: moved.positionX + dx, positionZ: moved.positionZ + dz });
+
+    s.updateObject(id, { positionX: newPositionX, positionZ: newPositionZ });
   };
 
   return (
