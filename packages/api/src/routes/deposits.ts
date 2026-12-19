@@ -1,6 +1,5 @@
 import { randomUUID } from "node:crypto";
 import type { FastifyInstance, FastifyReply } from "fastify";
-import { besideTheRequest } from "../db/connection-wait.js";
 import { and, desc, eq, inArray, isNull } from "drizzle-orm";
 import { z } from "zod";
 import {
@@ -337,21 +336,17 @@ export async function proposalShareDepositRoutes(
     const integrity = requestIntegrity(row, accepted);
     if (!integrity.ok) {
       request.log.error({ event: "deposit.amount_mismatch", proposalId: proposal.id, depositRequestId: row.id, refusal: integrity.refusal }, "a deposit request no longer matches its accepted version");
-      // A busy minute delays the team's notice rather than dropping it, and it
-      // never holds the client's answer past the request's own time.
-      await besideTheRequest(async () => {
-        try {
-          await notifyCommercialTeam(db, {
-            venueId: proposal.venueId,
-            title: "Deposit could not be paid",
-            body: `The client tried to pay the deposit on ${proposal.title}, but it no longer matches the version they accepted, so nothing was charged. Withdraw it and ask again.`,
-            severity: "attention",
-            actionPath: proposalDeskPath(proposal.id),
-          });
-        } catch (err) {
-          request.log.error({ event: "deposit.notice_failed", depositRequestId: row.id, err }, "the team could not be told of a deposit mismatch");
-        }
-      });
+      try {
+        await notifyCommercialTeam(db, {
+          venueId: proposal.venueId,
+          title: "Deposit could not be paid",
+          body: `The client tried to pay the deposit on ${proposal.title}, but it no longer matches the version they accepted, so nothing was charged. Withdraw it and ask again.`,
+          severity: "attention",
+          actionPath: proposalDeskPath(proposal.id),
+        });
+      } catch (err) {
+        request.log.error({ event: "deposit.notice_failed", depositRequestId: row.id, err }, "the team could not be told of a deposit mismatch");
+      }
       return reply.status(409).send(AMOUNT_MISMATCH);
     }
 

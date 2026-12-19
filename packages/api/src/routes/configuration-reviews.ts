@@ -2,7 +2,6 @@ import type { FastifyInstance, FastifyBaseLogger, FastifyReply } from "fastify";
 import { z } from "zod";
 import { eq, and, isNull, asc, desc, inArray } from "drizzle-orm";
 import type { Database } from "../db/client.js";
-import { besideTheRequest } from "../db/connection-wait.js";
 import {
   configurations,
   configurationReviewHistory,
@@ -340,34 +339,6 @@ function fireEmail(
     .catch((err: unknown) => { reportEmailFailure(logger, "email.queue_failed", idempotencyKey, err); });
 }
 
-/** A review move whose notices follow it once it has committed. */
-type ReviewMove = "submit" | "approve" | "reject" | "request-changes";
-
-/**
- * A review move's notices (its emails, and for an approval the approval.recorded
- * event), once the move has committed. They are not what the person waits
- * for, so they run beside the request (db/connection-wait.ts): a busy minute
- * delays them rather than dropping them, and the person is answered by the
- * request's own deadline. One that cannot be prepared, as when no database
- * connection comes for the reads they need, is reported and logged
- * (review.notice_failed), never answered as a failed move: the move stands,
- * and a retry would be refused as already made.
- */
-function noticesAfterMove(logger: FastifyBaseLogger, move: ReviewMove, configId: string, notices: () => Promise<void>): Promise<void> {
-  return besideTheRequest(async () => {
-    try {
-      await notices();
-    } catch (err) {
-      reportFailureAfterWrite(logger, err, {
-        event: "review.notice_failed",
-        message: "review move recorded but its notices could not be prepared",
-        fields: { configId, move },
-        tags: { "review.event": "review.notice_failed", "review.config": configId, "review.move": move },
-      });
-    }
-  });
-}
-
 /**
  * A review email that did not go: one report and one error line, named by
  * the event and the email's key. The route adds no address and none of the
@@ -673,38 +644,33 @@ export async function configurationReviewRoutes(
     // own time tells the second sending from the first.
     const baseFeUrl = frontendUrl ?? `${request.protocol}://${request.hostname}`;
     if (body.data.notifyTeam) {
-    // Taken as they stand now: the notices below may run after the answer.
-    const submitted = snapshot;
-    const submittedTime = submittedAt;
-    await noticesAfterMove(request.log, "submit", config.id, async () => {
-      const ctx = await loadReviewEmailContext(db, config, request.user);
-      // The dashboard has never had a `/dashboard/reviews/:id` route — that URL
-      // fell through to the router's catch-all, so every "Open Review" button in
-      // every submission email led nowhere. `?view=` is the dashboard's real
-      // view vocabulary (DashboardPage reads it from the query string) and
-      // `config=` selects the submission to open.
-      const reviewUrl = `${baseFeUrl}/dashboard?view=reviews&config=${config.id}`;
-      for (const recipient of ctx.reviewers) {
-        // Whoever submitted it is not told of their own submission: a venue
-        // admin or manager sending a layout in is now on this list too.
-        if (recipient.id === ctx.actor.id) continue;
-        fireEmail(
-          db,
-          request.log,
-          recipient.email,
-          `config-submitted:${submitted.id}:${String(submittedTime.getTime())}:${recipient.id}`,
-          configSubmitted({
-            eventName: config.name,
-            venueName: ctx.venueName,
-            spaceName: ctx.spaceName,
-            snapshotVersion: submitted.version,
-            submittedByName: ctx.actor.displayName,
-            reviewUrl,
-          }),
-        );
-      }
+    const ctx = await loadReviewEmailContext(db, config, request.user);
+    // The dashboard has never had a `/dashboard/reviews/:id` route — that URL
+    // fell through to the router's catch-all, so every "Open Review" button in
+    // every submission email led nowhere. `?view=` is the dashboard's real
+    // view vocabulary (DashboardPage reads it from the query string) and
+    // `config=` selects the submission to open.
+    const reviewUrl = `${baseFeUrl}/dashboard?view=reviews&config=${config.id}`;
+    for (const recipient of ctx.reviewers) {
+      // Whoever submitted it is not told of their own submission: a venue
+      // admin or manager sending a layout in is now on this list too.
+      if (recipient.id === ctx.actor.id) continue;
+      fireEmail(
+        db,
+        request.log,
+        recipient.email,
+        `config-submitted:${snapshot.id}:${String(submittedAt.getTime())}:${recipient.id}`,
+        configSubmitted({
+          eventName: config.name,
+          venueName: ctx.venueName,
+          spaceName: ctx.spaceName,
+          snapshotVersion: snapshot.version,
+          submittedByName: ctx.actor.displayName,
+          reviewUrl,
+        }),
+      );
+    }
 
-    });
     }
     return { data: { created, snapshot, reviewStatus: "submitted" as const,
       notificationPolicy: body.data.notifyTeam ? "team_requested" : "suppressed_demo" } };
@@ -842,70 +808,65 @@ export async function configurationReviewRoutes(
     // emails are intentionally distinct: planner's CTA is planner / sheet
     // preview; hallkeeper's CTA is the day-of sheet.
     const baseFeUrl = frontendUrl ?? `${request.protocol}://${request.hostname}`;
-    // Taken as it stands now: the notices below may run after the answer.
-    const decided = approved;
-    await noticesAfterMove(request.log, "approve", config.id, async () => {
-      const ctx = await loadReviewEmailContext(db, config, request.user);
-      const hallkeeperUrl = `${baseFeUrl}/hallkeeper/${config.id}`;
-      const editorUrl = `${baseFeUrl}/plan/${config.id}`;
-      const approvedAtIso = decided.approvedAt ?? new Date().toISOString();
+    const ctx = await loadReviewEmailContext(db, config, request.user);
+    const hallkeeperUrl = `${baseFeUrl}/hallkeeper/${config.id}`;
+    const editorUrl = `${baseFeUrl}/plan/${config.id}`;
+    const approvedAtIso = approved.approvedAt ?? new Date().toISOString();
 
-      // Emit a typed `approval.recorded` event AFTER the audit history
-      // row is appended + the email context is resolved. Subscribers
-      // (registered during `buildServer`) handle their own concerns:
-      // analytics, webhooks, Slack pings, future integrations.
-      // Emitting is non-blocking; hot path stays snappy.
-      emitEvent(request.log, "approval.recorded", {
-        configId: config.id,
-        snapshotId: decided.id,
-        version: decided.version,
-        sourceHash: decided.sourceHash,
-        approval: {
-          version: decided.version,
-          approvedAt: approvedAtIso,
-          approverName: ctx.actor.displayName,
-        },
-        payload: decided.payload,
-      });
-
-      if (body.data.notifyTeam && ctx.planner !== null) {
-        fireEmail(
-          db,
-          request.log,
-          ctx.planner.email,
-          `config-approved:${decided.id}:${ctx.planner.id}`,
-          configApproved({
-            eventName: config.name,
-            venueName: ctx.venueName,
-            spaceName: ctx.spaceName,
-            snapshotVersion: decided.version,
-            approvedByName: ctx.actor.displayName,
-            approvedAt: approvedAtIso,
-            hallkeeperUrl,
-            editorUrl,
-            note: trimmedNote,
-          }),
-        );
-      }
-
-      for (const hk of body.data.notifyTeam ? ctx.hallkeepers : []) {
-        fireEmail(
-          db,
-          request.log,
-          hk.email,
-          `hallkeeper-notified:${decided.id}:${hk.id}`,
-          hallkeeperNotified({
-            eventName: config.name,
-            venueName: ctx.venueName,
-            spaceName: ctx.spaceName,
-            snapshotVersion: decided.version,
-            eventDate: ctx.eventDate,
-            hallkeeperUrl,
-          }),
-        );
-      }
-
+    // Emit a typed `approval.recorded` event AFTER the audit history
+    // row is appended + the email context is resolved. Subscribers
+    // (registered during `buildServer`) handle their own concerns:
+    // analytics, webhooks, Slack pings, future integrations.
+    // Emitting is non-blocking; hot path stays snappy.
+    emitEvent(request.log, "approval.recorded", {
+      configId: config.id,
+      snapshotId: approved.id,
+      version: approved.version,
+      sourceHash: approved.sourceHash,
+      approval: {
+        version: approved.version,
+        approvedAt: approvedAtIso,
+        approverName: ctx.actor.displayName,
+      },
+      payload: approved.payload,
     });
+
+    if (body.data.notifyTeam && ctx.planner !== null) {
+      fireEmail(
+        db,
+        request.log,
+        ctx.planner.email,
+        `config-approved:${approved.id}:${ctx.planner.id}`,
+        configApproved({
+          eventName: config.name,
+          venueName: ctx.venueName,
+          spaceName: ctx.spaceName,
+          snapshotVersion: approved.version,
+          approvedByName: ctx.actor.displayName,
+          approvedAt: approvedAtIso,
+          hallkeeperUrl,
+          editorUrl,
+          note: trimmedNote,
+        }),
+      );
+    }
+
+    for (const hk of body.data.notifyTeam ? ctx.hallkeepers : []) {
+      fireEmail(
+        db,
+        request.log,
+        hk.email,
+        `hallkeeper-notified:${approved.id}:${hk.id}`,
+        hallkeeperNotified({
+          eventName: config.name,
+          venueName: ctx.venueName,
+          spaceName: ctx.spaceName,
+          snapshotVersion: approved.version,
+          eventDate: ctx.eventDate,
+          hallkeeperUrl,
+        }),
+      );
+    }
 
     return { data: { reviewStatus: "approved" as const, snapshot: approved,
       notificationPolicy: body.data.notifyTeam ? "team_requested" : "suppressed_demo" } };
@@ -961,29 +922,26 @@ export async function configurationReviewRoutes(
     // decision: a layout sent back unchanged keeps its version, and the
     // venue's next answer on it is a new email, not a repeat of this one.
     const baseFeUrl = frontendUrl ?? `${request.protocol}://${request.hostname}`;
-    await noticesAfterMove(request.log, "reject", config.id, async () => {
-      const ctx = await loadReviewEmailContext(db, config, request.user);
-      const latest = await getLatestSnapshot(db, config.id);
-      const snapshotVersion = latest?.version ?? 1;
-      if (ctx.planner !== null) {
-        fireEmail(
-          db,
-          request.log,
-          ctx.planner.email,
-          `config-rejected:${moved.historyId}:${ctx.planner.id}`,
-          configRejected({
-            eventName: config.name,
-            venueName: ctx.venueName,
-            spaceName: ctx.spaceName,
-            snapshotVersion,
-            rejectedByName: ctx.actor.displayName,
-            editorUrl: `${baseFeUrl}/plan/${config.id}`,
-            note: body.data.note,
-          }),
-        );
-      }
-
-    });
+    const ctx = await loadReviewEmailContext(db, config, request.user);
+    const latest = await getLatestSnapshot(db, config.id);
+    const snapshotVersion = latest?.version ?? 1;
+    if (ctx.planner !== null) {
+      fireEmail(
+        db,
+        request.log,
+        ctx.planner.email,
+        `config-rejected:${moved.historyId}:${ctx.planner.id}`,
+        configRejected({
+          eventName: config.name,
+          venueName: ctx.venueName,
+          spaceName: ctx.spaceName,
+          snapshotVersion,
+          rejectedByName: ctx.actor.displayName,
+          editorUrl: `${baseFeUrl}/plan/${config.id}`,
+          note: body.data.note,
+        }),
+      );
+    }
 
     return { data: { reviewStatus: "rejected" as const } };
   });
@@ -1037,29 +995,26 @@ export async function configurationReviewRoutes(
     // Notify planner with the list of requested changes, keyed by this
     // decision as the rejection's email is.
     const baseFeUrl = frontendUrl ?? `${request.protocol}://${request.hostname}`;
-    await noticesAfterMove(request.log, "request-changes", config.id, async () => {
-      const ctx = await loadReviewEmailContext(db, config, request.user);
-      const latest = await getLatestSnapshot(db, config.id);
-      const snapshotVersion = latest?.version ?? 1;
-      if (ctx.planner !== null) {
-        fireEmail(
-          db,
-          request.log,
-          ctx.planner.email,
-          `config-changes-requested:${moved.historyId}:${ctx.planner.id}`,
-          configChangesRequested({
-            eventName: config.name,
-            venueName: ctx.venueName,
-            spaceName: ctx.spaceName,
-            snapshotVersion,
-            requestedByName: ctx.actor.displayName,
-            editorUrl: `${baseFeUrl}/plan/${config.id}`,
-            note: body.data.note,
-          }),
-        );
-      }
-
-    });
+    const ctx = await loadReviewEmailContext(db, config, request.user);
+    const latest = await getLatestSnapshot(db, config.id);
+    const snapshotVersion = latest?.version ?? 1;
+    if (ctx.planner !== null) {
+      fireEmail(
+        db,
+        request.log,
+        ctx.planner.email,
+        `config-changes-requested:${moved.historyId}:${ctx.planner.id}`,
+        configChangesRequested({
+          eventName: config.name,
+          venueName: ctx.venueName,
+          spaceName: ctx.spaceName,
+          snapshotVersion,
+          requestedByName: ctx.actor.displayName,
+          editorUrl: `${baseFeUrl}/plan/${config.id}`,
+          note: body.data.note,
+        }),
+      );
+    }
 
     return { data: { reviewStatus: "changes_requested" as const } };
   });
