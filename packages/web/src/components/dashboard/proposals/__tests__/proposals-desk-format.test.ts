@@ -500,15 +500,20 @@ describe("the contract and the deposit, and what keeps a proposal accepted", () 
     expect(dueStillStanding({ deposit: null, contract: "unsigned" }, 3, { due: "unpaid", read: 2 }, null)).toEqual({ deposit: null, contract: "unsigned" });
   });
 
-  it("keeps the contract's reason until the section shows a signature on the very version refused", () => {
+  it("keeps the contract's reason while the section shows only versions older than the one refused", () => {
     const due = { deposit: null, contract: "unsigned" } as const;
-    const refused = "9d1c0b2a-3e4f-4a5b-8c6d-7e8f9a0b1c2d";
-    // The latest version cannot be shown (its stored document unreadable), an earlier one signed: still unsigned.
-    expect(dueStillStanding(due, 3, null, { due: null, read: 3, signed: ["0e2d1c3b-4f5a-4b6c-9d7e-8f9a0b1c2d3e"] }, refused)).toEqual(due);
-    expect(dueStillStanding(due, 3, null, { due: null, read: 3, signed: [] }, refused)).toEqual(due);
-    // The version refused, now signed: the reason goes.
-    expect(dueStillStanding(due, 3, null, { due: null, read: 3, signed: [refused] }, refused)).toEqual({ deposit: null, contract: null });
+    // Version 2 refused, but it cannot be shown (its stored document unreadable): version 1, signed, shows as the latest.
+    expect(dueStillStanding(due, 3, null, { due: null, read: 3, latest: 1 }, 2)).toEqual(due);
+    // No version shown at all.
+    expect(dueStillStanding(due, 3, null, { due: null, read: 3, latest: null }, 2)).toEqual(due);
     // A newer version prepared and unsigned: the reason stands.
-    expect(dueStillStanding(due, 3, null, { due: "unsigned", read: 3, signed: [] }, refused)).toEqual(due);
+    expect(dueStillStanding(due, 3, null, { due: "unsigned", read: 3, latest: 3 }, 2)).toEqual(due);
+  });
+
+  it("takes the contract's reason away once the section shows the version refused, or a newer one, signed", () => {
+    const due = { deposit: null, contract: "unsigned" } as const;
+    expect(dueStillStanding(due, 3, null, { due: null, read: 3, latest: 2 }, 2)).toEqual({ deposit: null, contract: null });
+    // Version 1 refused; version 2 prepared since and signed by the client: nothing is owed.
+    expect(dueStillStanding(due, 3, null, { due: null, read: 3, latest: 2 }, 1)).toEqual({ deposit: null, contract: null });
   });
 });

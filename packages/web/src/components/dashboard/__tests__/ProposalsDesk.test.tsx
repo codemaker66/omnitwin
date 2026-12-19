@@ -5578,6 +5578,28 @@ describe("an accepted proposal is not archived while a deposit or a signature is
       expect(panel.queryByTestId("archive-unsigned")).toBeNull();
     });
 
+    it("takes the reason and the way past away when a newer version is signed since the refusal", async () => {
+      existing = [proposal(ACCEPTED)];
+      const first = UNSIGNED.versions[0];
+      const signedSecond = {
+        ...first, id: REPLACED, version: 2,
+        signature: { signerName: "The client", signerEmail: "", signedAt: NOW, documentHash: "c".repeat(64), consentStatement: "I agree.", userAgent: null, shareTokenPrefix: null },
+      };
+      mocks.getProposalContract.mockResolvedValue(UNSIGNED);
+      mocks.transitionProposal.mockImplementation(() => {
+        // Version 2 prepared and signed meanwhile: the read the refusal asks for finds it.
+        mocks.getProposalContract.mockResolvedValue({ ...UNSIGNED, versions: [signedSecond, first] });
+        return Promise.reject(refusal({ deposit: null, contract: "unsigned", contractVersionId: VERSION, contractVersion: 1 }));
+      });
+      render(<ProposalsDesk />);
+      const panel = within(await openProposal());
+      expect(await panel.findByTestId("contract-panel")).toBeDefined();
+      fireEvent.click(panel.getByTestId("archive-button"));
+      expect(await panel.findByText("That did not go through. The proposal is as it was.")).toBeDefined();
+      expect(panel.queryByTestId("archive-due")).toBeNull();
+      expect(panel.queryByTestId("archive-unsigned")).toBeNull();
+    });
+
     it("offers it once the deposit is withdrawn and the signature alone is left", async () => {
       existing = [proposal(ACCEPTED)];
       mocks.getProposalDeposit.mockResolvedValue({ availability: "test", requests: [REQUESTED] });

@@ -539,7 +539,7 @@ function PersonalDesk({ proposalId = null, onProposalShown, onOpenDeal, person }
           message: error instanceof RefusedHere ? error.message : taken ? TAKEN_CHANGED_WORDS : moved ? MOVED_WORDS[where] : FAILURE_WORDS[where],
           ...(composer === undefined ? {} : { composer }), moved,
           ...(due === null ? {} : { due }),
-          ...(unsigned === null ? {} : { unsignedVersion: unsigned.id }),
+          ...(unsigned === null ? {} : { unsignedVersion: unsigned.id, unsignedNumber: unsigned.version }),
           ...(preparedSince === null ? {} : { preparedSince }),
         });
         if (due !== null) setReads((current) => ({ ...current, records: current.records + 1 }));
