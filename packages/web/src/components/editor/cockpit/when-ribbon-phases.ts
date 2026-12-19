@@ -1,12 +1,17 @@
 import {
+  BOOKING_CHANGED_SINCE_SEEN,
+  BookingChangedSinceSeenSchema,
   EventPhaseMoveRefusalSchema,
+  type BookingChangedSinceSeen,
+  type BookingSeen,
+  type BookingState,
   type EventPhase,
   type EventPhaseMove,
   type EventPhaseMoveBooking,
   type EventPhaseMoveChange,
 } from "@omnitwin/types";
 import { ApiError } from "../../../api/client.js";
-import { moveBooking } from "../../../api/diary.js";
+import { updateBookingAsSeen } from "../../../api/diary.js";
 import { moveEventPhases } from "../../../api/events.js";
 import { COMMAND_ACK_TIMEOUT_MS } from "../../../pages/diary/lib/live-protocol.js";
 import type { RibbonPhaseInput, RibbonPhaseWrite } from "./when-ribbon-model.js";
@@ -216,10 +221,62 @@ export function saveRibbonMove(eventId: string, move: EventPhaseMove, boundMs: n
   return withinBound((signal) => sendRibbonMove(eventId, move, signal), boundMs, () => ({ kind: "unanswered" }));
 }
 
-/** How the booking's own write ended: moved; refused (nothing moved); or no
- *  answer in time, a lost connection or a server error (it may have moved). */
+/**
+ * What the person saw of the booking a write is about, as the Diary's own
+ * writes say it (BookingSeen): where the bar showed it (its hours and room),
+ * the event it is on, and its standing, where this planner knows it (null
+ * while a confirmation of its own has gone untold). The Diary judges the write
+ * against it under the booking's lock and refuses the whole write, changing
+ * nothing, when someone has changed one of these since
+ * (BOOKING_CHANGED_SINCE_SEEN): a move, an Undo or a confirmation from the
+ * ribbon never goes over a colleague's change. The standing, room and event are
+ * named as what the write assumed, beside the hours a move changes; a
+ * confirmation names all five, as the Diary's own steps do.
+ */
+export function ribbonSeen(
+  shown: { readonly startMs: number; readonly endMs: number },
+  spaceId: string,
+  eventId: string,
+  state: BookingState | null,
+): BookingSeen {
+  const place = {
+    spaceId,
+    eventId,
+    startsAt: new Date(shown.startMs).toISOString(),
+    endsAt: new Date(shown.endMs).toISOString(),
+  };
+  return state === null ? place : { state, ...place };
+}
+
+/** The Diary's refusal of a write made on a booking someone has changed since
+ *  it was read here: what it says changed and the booking as it stands, or
+ *  null where it says only its code (a refusal replayed from the Diary's record
+ *  of a command whose first answer was lost). Null for any other failure. */
+export function refusedAsChanged(error: unknown): { readonly told: BookingChangedSinceSeen | null } | null {
+  if (!(error instanceof ApiError) || error.code !== BOOKING_CHANGED_SINCE_SEEN) return null;
+  const told = BookingChangedSinceSeenSchema.safeParse(error.details);
+  return { told: told.success ? told.data : null };
+}
+
+/** What changed, by the refusal's own account, for the sentence that says so:
+ *  the booking's room, its hours, its confirmation, or something else (or it
+ *  did not say). A change of room is told first: the plan's room no longer
+ *  holds the booking at all. */
+export function ribbonChange(told: BookingChangedSinceSeen | null): "moved" | "room" | "confirmed" | "changed" {
+  if (told === null) return "changed";
+  if (told.fields.includes("spaceId")) return "room";
+  if (told.fields.includes("startsAt") || told.fields.includes("endsAt")) return "moved";
+  if (told.fields.includes("state") && told.booking.state === "ink") return "confirmed";
+  return "changed";
+}
+
+/** How the booking's own write ended: moved; refused because someone changed
+ *  the booking since this planner read it (nothing moved, nothing of theirs
+ *  replaced); refused otherwise (nothing moved); or no answer in time, a lost
+ *  connection or a server error (it may have moved). */
 export type BookingMoveOutcome =
   | { readonly kind: "moved" }
+  | { readonly kind: "changed"; readonly told: BookingChangedSinceSeen | null }
   | { readonly kind: "refused"; readonly code: string }
   | { readonly kind: "unanswered" };
 
@@ -232,20 +289,27 @@ export function bookingMoveLimitMs(restTimeoutMs: number): number {
 
 /** The office's own booking write, sent as the Diary sends it: on the live
  *  channel when one is open (which waits for its ack, then sends the same
- *  command by REST), or by REST. The bound belongs to a request that has been
- *  sent: a REST request is aborted `restTimeoutMs` after it set out, and the
- *  channel's wait is the channel's own. The whole is waited for at most
+ *  command by REST), or by REST, saying what the person saw (`seen`,
+ *  ribbonSeen); an API from before that word is sent the move again without it
+ *  (updateBookingAsSeen). The bound belongs to a request that has been sent: a
+ *  REST request is aborted `restTimeoutMs` after it set out, and the channel's
+ *  wait is the channel's own. The whole is waited for at most
  *  `bookingMoveLimitMs`; past that (a channel that never settles) it counts as
  *  unanswered, and nothing is aborted by it. */
 export function sendBookingMove(
   bookingId: string,
   span: { readonly startsAt: string; readonly endsAt: string },
   restTimeoutMs: number,
+  seen: BookingSeen,
 ): Promise<BookingMoveOutcome> {
-  return withinBound(() => moveBooking(bookingId, { startsAt: span.startsAt, endsAt: span.endsAt }, { restTimeoutMs }).then(
+  return withinBound(() => updateBookingAsSeen(bookingId, { startsAt: span.startsAt, endsAt: span.endsAt, seen }, { restTimeoutMs }).then(
     (): BookingMoveOutcome => ({ kind: "moved" }),
-    (error: unknown): BookingMoveOutcome => (error instanceof ApiError && error.status >= 400 && error.status < 500
-      ? { kind: "refused", code: error.code }
-      : { kind: "unanswered" }),
+    (error: unknown): BookingMoveOutcome => {
+      const changed = refusedAsChanged(error);
+      if (changed !== null) return { kind: "changed", told: changed.told };
+      return error instanceof ApiError && error.status >= 400 && error.status < 500
+        ? { kind: "refused", code: error.code }
+        : { kind: "unanswered" };
+    },
   ), bookingMoveLimitMs(restTimeoutMs), (): BookingMoveOutcome => ({ kind: "unanswered" }));
 }

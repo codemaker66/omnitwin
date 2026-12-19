@@ -155,17 +155,22 @@ function toSlot(
   };
 }
 
-/** One calendar response + the plan's eventId → the ribbon's whole world,
- *  or null when no active booking carries that eventId (the honest
- *  "not in the Diary yet" state). The bar keeps the booking it shows: the
- *  booking `keep` names while it is live on this event, else the event's first
- *  live booking. */
-export function buildRibbonDay(response: CalendarResponse, eventId: string, keep: string | null = null): RibbonDay | null {
+/** One calendar response + the plan's eventId and room → the ribbon's whole
+ *  world, or null when no active booking of that event stands in that room
+ *  (the honest "not in the Diary yet" state, or "booked in another room" when
+ *  eventBookedInOtherRoom says so). A plan is laid out in one room, and the
+ *  bar is that room's booking only: an event's booking in another room, even
+ *  one that starts first, is never on it, so a move made on one room's plan
+ *  never lands on another room's booking. The bar keeps the booking it shows:
+ *  the booking `keep` names while it is live on this event in this room, else
+ *  the event's first live booking in this room. */
+export function buildRibbonDay(response: CalendarResponse, eventId: string, roomId: string, keep: string | null = null): RibbonDay | null {
   const bookingsInResponse = response.entries.filter(isBookingEntry);
   const phases = response.entries.filter(isPhaseEntry);
 
   const live = bookingsInResponse.filter((entry) => entry.eventId === eventId && entry.status === "active");
-  const selfEntry = live.find((entry) => entry.id === keep) ?? live[0];
+  const here = live.filter((entry) => entry.spaceId === roomId);
+  const selfEntry = here.find((entry) => entry.id === keep) ?? here[0];
   if (selfEntry === undefined) return null;
 
   const self = toSlot(selfEntry, phases);
@@ -234,6 +239,14 @@ export function buildRibbonDay(response: CalendarResponse, eventId: string, keep
     buffers,
     guidelinesAvailable,
   };
+}
+
+/** Whether the event holds a live booking in a room other than the plan's:
+ *  with none in the plan's own room, the ribbon then says the event is booked
+ *  in another room rather than that it is not in the Diary. */
+export function eventBookedInOtherRoom(response: CalendarResponse, eventId: string, roomId: string): boolean {
+  return response.entries.some((entry) => isBookingEntry(entry)
+    && entry.eventId === eventId && entry.status === "active" && entry.spaceId !== roomId);
 }
 
 // --- the drag reducer ------------------------------------------------------
