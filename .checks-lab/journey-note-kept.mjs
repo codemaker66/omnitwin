@@ -8,8 +8,13 @@ const { DEVICES } = await import("./planner-lib.mjs").catch(() => import("./qol-
 DEVICES["phone-390"] = { ...DEVICES.phone, viewport: { width: 390, height: 844 } };
 const NOTE = "One guest uses a wheelchair: leave the seat nearest the door free, and keep the aisle clear.";
 const CHAIR = "Chiavari gold, ivory pads";
-// The room's middle row, clear of every door, so that no notice about a door stands in the frames.
-const tables = () => roundsOfTen(8, PLAN).filter((one) => Number(one.metadata.groupId.split("-").pop()) >= 4);
+// The room's middle row, clear of every door, so that no notice about a door stands in the frames. The tables are the
+// plain round table under a white cloth: the catalogue's table that comes with its cloth has no chair style field.
+const PLAIN_ROUND = "a1ef4d89-7786-5878-bee1-87b3fac28200";
+const tables = () => roundsOfTen(8, PLAN).filter((one) => Number(one.metadata.groupId.split("-").pop()) >= 4)
+  .map((one, index) => (index % 11 === 0 ? { ...one, assetDefinitionId: PLAIN_ROUND, metadata: { ...one.metadata, clothed: true, clothStyle: "white" } } : one));
+// The record of what staff change, sent after each change.
+const answers = { [`POST /configurations/${PLAN}/actions`]: { json: { data: { accepted: 1, duplicates: 0 } } } };
 
 /** What the fields hold, and what the stand-in has been sent for the table the words were typed on. */
 async function read(shot, section) {
@@ -56,7 +61,7 @@ function mustHoldTheWords(session, held) {
 
 await photograph(async (session) => {
   const objects = tables();
-  await session.open({ name: "note-1366x641", as: "staff", viewport: [1366, 641], objects }, async (shot) => {
+  await session.open({ name: "note-1366x641", as: "staff", viewport: [1366, 641], objects, answers }, async (shot) => {
     const { page } = shot;
     const [first, second] = objects.filter((one) => one.assetDefinitionId === objects[0].assetDefinitionId).map((one) => one.id);
     const choose = (id) => page.locator(`.reference-tree-item[data-furniture-id="${id}"]`).click();
@@ -79,7 +84,7 @@ await photograph(async (session) => {
     await fields(shot, "note-1366x641-3-chosen-again", panel, section, { foldedAgain });
   });
 
-  await session.open({ name: "note-390x844", as: "staff", device: "phone-390", objects }, async (shot) => {
+  await session.open({ name: "note-390x844", as: "staff", device: "phone-390", objects, answers }, async (shot) => {
     const { page } = shot;
     const panel = page.getByTestId("mobile-object-sheet");
     const section = panel.getByRole("region", { name: "Dressing and note for the hallkeeper" });
@@ -87,20 +92,21 @@ await photograph(async (session) => {
     const open = () => page.evaluate(() => {
       const found = [];
       for (let y = 20; y < innerHeight; y += 36) for (let x = 15; x < innerWidth; x += 36) if (document.elementFromPoint(x, y)?.tagName === "CANVAS") found.push({ x, y });
-      return found.sort((a, b) => Math.hypot(a.x - innerWidth / 2, a.y - innerHeight / 2) - Math.hypot(b.x - innerWidth / 2, b.y - innerHeight / 2));
+      return found.sort((a, b) => Math.hypot(a.x - innerWidth / 2, a.y - innerHeight * 0.63) - Math.hypot(b.x - innerWidth / 2, b.y - innerHeight * 0.63));
     });
     const tapped = [];
     /** Taps about the room until `wanted` is true of the table that is then chosen. */
     const find = async (wanted) => {
       const tried = new Set();
-      for (let taps = 1; taps <= 150; taps += 1) {
+      for (let taps = 1; taps <= 60; taps += 1) {
         const at = (await open()).find((one) => !tried.has(`${one.x},${one.y}`));
         if (at === undefined) break;
         tried.add(`${at.x},${at.y}`);
         await page.touchscreen.tap(at.x, at.y);
         tapped.push(at);
-        await page.waitForTimeout(900);
-        if (!(await panel.isVisible())) continue;
+        // The card of a chosen table, or a second and a half with none.
+        await page.waitForTimeout(500);
+        if (!(await panel.waitFor({ state: "visible", timeout: 1000 }).then(() => true, () => false))) continue;
         const folded = await unfold(panel);
         if ((await section.getByLabel("Chair style").count()) > 0 && await wanted()) return { at, taps, folded };
       }
