@@ -128,7 +128,7 @@ for (const name of CASES) {
       // The same with that table chosen, when the bar carries the table's card: the table is looked for with a few taps on the floor by the door.
       const size = page.viewportSize();
       const chosen = page.getByTestId("mobile-object-sheet");
-      for (const [x, y] of [[0.5, 0.56], [0.5, 0.53], [0.45, 0.56], [0.55, 0.56], [0.4, 0.55], [0.6, 0.55], [0.5, 0.6], [0.35, 0.57], [0.65, 0.57], [0.5, 0.5], [0.5, 0.46], [0.45, 0.5], [0.55, 0.5], [0.4, 0.48], [0.6, 0.48], [0.5, 0.42], [0.3, 0.52], [0.7, 0.52]]) {
+      for (const [x, y] of [[0.5, 0.56], [0.5, 0.53], [0.45, 0.56], [0.55, 0.56], [0.4, 0.55], [0.6, 0.55], [0.5, 0.6], [0.35, 0.57], [0.65, 0.57], [0.5, 0.5], [0.5, 0.46], [0.45, 0.5], [0.55, 0.5], [0.4, 0.48], [0.6, 0.48], [0.5, 0.42], [0.3, 0.52], [0.7, 0.52], [0.39, 0.33], [0.37, 0.35], [0.41, 0.32], [0.39, 0.37], [0.35, 0.34], [0.43, 0.35], [0.33, 0.37], [0.45, 0.31]]) {
         // Only the room is tapped: a tap on the notice's own button would move the table away.
         if (!(await page.evaluate(([px, py]) => document.elementFromPoint(px, py)?.tagName === "CANVAS", [Math.round(size.width * x), Math.round(size.height * y)]))) continue;
         await page.touchscreen.tap(Math.round(size.width * x), Math.round(size.height * y));

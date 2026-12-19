@@ -114,6 +114,21 @@
   "from": "{finger ? \"Tap a clear spot in the hall, or hold and drag to choose one.\" : \"Tap a clear spot in the hall.\"}",
   "to": "{\"Tap a clear spot in the hall.\"}"
  },
+ "tablet-finger-told-of-the-brush": {
+  "file": "packages/web/src/components/editor/VerticalToolbox.tsx",
+  "from": " && q.length === 0 && !isTouch && (",
+  "to": " && q.length === 0 && !(isTouch && isNarrow) && ("
+ },
+ "tablet-finger-promised-rows": {
+  "file": "packages/web/src/components/editor/VerticalToolbox.tsx",
+  "from": "{isTouch ? \"Chairs\" : \"Rows\"}",
+  "to": "{isTouch && isNarrow ? \"Chairs\" : \"Rows\"}"
+ },
+ "tablet-finger-told-to-drag-chairs": {
+  "file": "packages/web/src/components/editor/VerticalToolbox.tsx",
+  "from": "{isTouch\n                ? \"Tap a piece, then tap the floor to set it down.\"",
+  "to": "{isTouch && isNarrow\n                ? \"Tap a piece, then tap the floor to set it down.\""
+ },
  "foot-keeps-a-gap": {
   "file": "packages/web/src/components/editor/VerticalToolbox.tsx",
   "from": "  flexDirection: \"column\",\n  // No gap here:",

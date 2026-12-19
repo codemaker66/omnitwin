@@ -791,7 +791,9 @@ test.describe("Small phone canvas placement", () => {
 
     /** Where the camera draws a point of the room, if that is on the canvas with nothing over it. */
     function drawnAt(page: Page, x: number, y: number, z: number): Promise<{ x: number; y: number } | null> {
-      return page.evaluate((world) => {
+      return page.evaluate(async (world) => {
+        // Two frames on: the camera's own numbers change only as the room is drawn.
+        await new Promise<void>((drawn) => { requestAnimationFrame(() => { requestAnimationFrame(() => { drawn(); }); }); });
         const runtime = window.__venPerf;
         if (runtime === undefined) return null;
         const bounds = runtime.gl.domElement.getBoundingClientRect();
@@ -801,7 +803,7 @@ test.describe("Small phone canvas placement", () => {
       }, { x, y, z });
     }
 
-    test("the notice of a table before a door stands whole above that table's card, and its button moves the table clear", async ({ page }, testInfo) => {
+    test("the notice of a table before a door stands whole above that table's card, and its button moves the table clear", async ({ page }) => {
       // As a visitor to the product meets the hall: its capture is refused, and the drawn hall is on screen sooner.
       await page.addInitScript((key) => { window.localStorage.setItem(key, "off"); }, E2E_SPLAT_REFUSAL_KEY);
       await openAsVisitor(page, undefined, { objects: [TABLE_BEFORE_THE_FIRE_EXIT] });
@@ -810,11 +812,12 @@ test.describe("Small phone canvas placement", () => {
       await expect(page.getByTestId("door-clear-notice-line")).toHaveText("Table 1 is in front of the fire exit.");
 
       // The table is chosen as a finger chooses it, with a tap where the camera draws the middle of its top, once
-      // the arrival's curtain has gone and the camera has come to rest.
+      // the arrival's curtain has gone and the camera has come to rest: the same place twice, a quarter of a second apart.
       await waitForCurtainGone(page);
       let tableTop = await drawnAt(page, -9.6, TABLE_TOP_M, -3.235);
       await expect.poll(async () => {
         const was = tableTop;
+        await page.waitForTimeout(250);
         tableTop = await drawnAt(page, -9.6, TABLE_TOP_M, -3.235);
         return was !== null && tableTop !== null && Math.hypot(tableTop.x - was.x, tableTop.y - was.y) < 1;
       }, { message: "the table before the fire exit is in view with nothing over it, and the camera is at rest" }).toBe(true);
@@ -822,23 +825,33 @@ test.describe("Small phone canvas placement", () => {
       await page.touchscreen.tap(tableTop.x, tableTop.y);
       const tablesCard = page.getByTestId("mobile-object-sheet");
       await expect(tablesCard).toBeVisible();
-      // A phone is told how a finger moves the table, which makes this card a line taller than a mouse is shown.
-      await expect(tablesCard).toContainText("To move: hold for a moment, then drag.");
 
       const stands = await notice.evaluate(async (card) => {
         await Promise.allSettled(card.getAnimations().map((animation) => animation.finished));
         const box = card.getBoundingClientRect();
-        const across = [0.04, 0.27, 0.5, 0.73, 0.96].map((share) => document.elementFromPoint(box.left + box.width * share, box.top + box.height / 2));
-        const under = document.querySelector("[data-testid=mobile-object-sheet]")?.getBoundingClientRect();
+        // Fifteen points: five across, near its top, through its middle and near its foot.
+        const points = [0.15, 0.5, 0.85].flatMap((down) => [0.04, 0.27, 0.5, 0.73, 0.96].map((across) => (
+          document.elementFromPoint(box.left + box.width * across, box.top + box.height * down)
+        )));
+        const sheet = document.querySelector("[data-testid=mobile-object-sheet]");
+        const under = sheet?.getBoundingClientRect();
+        const bar = sheet?.nextElementSibling?.getBoundingClientRect();
         return {
           box: { left: box.left, top: box.top, right: box.right, bottom: box.bottom },
-          nothingOverIt: across.every((one) => one !== null && (one === card || card.contains(one))),
+          nothingOverIt: points.every((one) => one !== null && (one === card || card.contains(one))),
           insideTheWindow: box.left >= 0 && box.top >= 0 && box.right <= innerWidth && box.bottom <= innerHeight,
           aboveTheTablesCard: under !== undefined && box.bottom <= under.top,
+          stepToTheCard: under === undefined ? null : under.top - box.bottom,
+          stepToTheBar: under === undefined || bar === undefined ? null : bar.top - under.bottom,
         };
       });
-      await testInfo.attach("small-phone-door-notice", { body: await page.screenshot(), contentType: "image/png" });
+      // No frame is attached: one of the hall can take seconds on a busy runner, and a failure brings its own.
       expect(stands, JSON.stringify(stands)).toMatchObject({ nothingOverIt: true, insideTheWindow: true, aboveTheTablesCard: true });
+      // It stands one step of the column above that card: the distance the card keeps from the bar.
+      if (stands.stepToTheCard === null || stands.stepToTheBar === null) throw new Error("The chosen table's card has no bar under it");
+      expect(Math.abs(stands.stepToTheCard - stands.stepToTheBar), JSON.stringify(stands)).toBeLessThan(1);
+      // That card is the taller one a phone is shown: it says how a finger moves the table, which a mouse is not told.
+      await expect(tablesCard).toContainText("To move: hold for a moment, then drag.");
 
       // Its one button is under a finger and does what it says: the table slides clear, and the notice goes.
       await page.getByTestId("door-clear-notice-move").tap();
@@ -850,17 +863,14 @@ test.describe("Small phone canvas placement", () => {
       await add.tap();
       const list = page.getByRole("region", { name: "Furniture catalogue" });
       await expect(list).toBeVisible();
-      // What the list says to a finger: what a tap sets down, and nothing of the brush, which a finger cannot paint.
-      const cards = page.getByTestId("catalogue-workflow-cards");
-      await expect(cards.getByText("Chairs", { exact: true })).toBeVisible();
-      await expect(cards.getByText("one per tap", { exact: true })).toBeVisible();
-      await expect(page.getByTestId("chair-brush-hint")).toHaveCount(0);
       // The list has slid in, and its rows have settled, before a finger lands on one.
       await list.evaluate(async (panel) => { await Promise.allSettled(panel.getAnimations({ subtree: true }).map((animation) => animation.finished)); });
 
       /** Brings `target` to the middle of the list's window. Where its centre then is, how far the list has gone, and how much of the list lies above it. */
-      const landOn = (target: Locator): Promise<{ x: number; y: number; scrolled: number; listAbove: number } | null> => target.evaluate((node) => {
+      const landOn = (target: Locator): Promise<{ x: number; y: number; scrolled: number; listAbove: number } | null> => target.evaluate(async (node) => {
         node.scrollIntoView({ block: "center" });
+        // Two frames on: the browser's own input code learns where the list now is, and what may pan there, as it draws.
+        await new Promise<void>((drawn) => { requestAnimationFrame(() => { requestAnimationFrame(() => { drawn(); }); }); });
         const panel = node.closest("[data-testid=furniture-panel]");
         const scroller = panel === null ? undefined : [panel, ...Array.from(panel.querySelectorAll("*"))].find((one) => /auto|scroll/u.test(getComputedStyle(one).overflowY) && one.scrollHeight > one.clientHeight + 1);
         if (panel === null || scroller === undefined) return null;
@@ -889,10 +899,10 @@ test.describe("Small phone canvas placement", () => {
         await page.waitForTimeout(60);
         await finger("touchEnd", 0);
       };
-      /** How far the list went from `before`: read once it has gone further than a wobble, or after six seconds, and then at rest. */
+      /** How far the list went from `before`: read once it has gone further than a wobble, or after three seconds, and then at rest. */
       const wentBy = async (before: number): Promise<number> => {
         let now = await scrolledTo();
-        for (let waited = 0; waited < 6_000 && now - before <= 60; waited += 200) {
+        for (let waited = 0; waited < 3_000 && now - before <= 60; waited += 200) {
           await page.waitForTimeout(200);
           now = await scrolledTo();
         }
@@ -909,6 +919,16 @@ test.describe("Small phone canvas placement", () => {
       if (row === null) throw new Error("No furniture row is under a finger in the list's window");
       // The whole of the finger's way up lies over the list.
       expect(row.listAbove).toBeGreaterThan(TRAVEL + 8);
+      // Whether a piece is picked up at any moment of the swipe: the browser's own scroll would put it back at once,
+      // and a look afterwards would find nothing.
+      const watch = await page.evaluateHandle(() => {
+        const seen = { pickedUp: false };
+        const dragging = "omni-catalogue-dragging";
+        new MutationObserver((changes) => {
+          if (document.body.classList.contains(dragging) || changes.some((change) => (change.oldValue ?? "").includes(dragging))) seen.pickedUp = true;
+        }).observe(document.body, { attributes: true, attributeFilter: ["class"], attributeOldValue: true });
+        return seen;
+      });
       await swipeUpFrom(row);
       const went = await wentBy(row.scrolled);
       await testInfo.attach("small-phone-list-swipe", { body: JSON.stringify({ from: row, fingerWentUpPx: TRAVEL, listWentPx: went }), contentType: "application/json" });
@@ -924,11 +944,18 @@ test.describe("Small phone canvas placement", () => {
           : `The browser scrolled the furniture list from nowhere (${String(went)} px from a row, ${String(control)} px from a section's name): it did not take the swipe, so this run says nothing of the rows`);
       }
 
-      // The finger picked nothing up: no piece is being dragged or is in hand, and the list is still open.
+      // The finger picked nothing up, at any moment of the swipe or after it: no piece is being dragged or is in hand,
+      // and the list is still open.
+      expect(await watch.evaluate((seen) => seen.pickedUp), "a piece was picked up during the swipe").toBe(false);
       expect(await page.evaluate(() => document.body.classList.contains("omni-catalogue-dragging"))).toBe(false);
       await expect(page.getByTestId("catalogue-drag-preview")).toHaveCount(0);
       await expect(page.getByTestId("mobile-planner-sheet")).toHaveCount(0);
       await expect(list).toBeVisible();
+      // And what the list says to a finger: what a tap sets down, and nothing of the brush, which a finger cannot paint.
+      const cards = page.getByTestId("catalogue-workflow-cards");
+      await expect(cards.getByText("Chairs", { exact: true })).toBeVisible();
+      await expect(cards.getByText("one per tap", { exact: true })).toBeVisible();
+      await expect(page.getByTestId("chair-brush-hint")).toHaveCount(0);
     });
   });
 });

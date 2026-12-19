@@ -11,6 +11,18 @@
   "to": ".door-clear-notice.is-mobile {\n",
   "grep": "the notice of a table before a door"
  },
+ "door-card-keeps-no-distance": {
+  "file": "packages/web/src/components/editor/DoorClearNotice.css",
+  "from": ".door-clear-notice.is-mobile > .door-clear-notice__card {\n  margin-bottom: 10px;\n}\n",
+  "to": "",
+  "grep": "the notice of a table before a door"
+ },
+ "finger-up-picks-it-up-in-a-browser": {
+  "file": "packages/web/src/components/editor/VerticalToolbox.tsx",
+  "from": " && (!scrollsTheList || across > along)) {",
+  "to": ") {",
+  "grep": "the furniture list scrolls under a finger"
+ },
  "row-stops-the-scroll-in-a-browser": {
   "file": "packages/web/src/components/editor/VerticalToolbox.tsx",
   "from": "  touchAction: \"pan-y\",\n",

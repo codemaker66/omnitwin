@@ -134,6 +134,16 @@ describe("the furniture list under a finger", () => {
     expect(screen.getByTestId("furniture-panel").textContent).not.toMatch(/drag/iu);
   });
 
+  it("says the same on a tablet, whose screen is wide and whose pointer is a finger's", () => {
+    media.narrow = false;
+    const row = openList();
+    expect(screen.queryByTestId("chair-brush-hint")).toBeNull();
+    expect(screen.getByTestId("catalogue-workflow-cards").textContent).toBe("Chairsone per tapTablesrounds + rowsDresscloth + plates");
+    expect(screen.getByText("Tap a piece, then tap the floor to set it down.")).toBeTruthy();
+    fireEvent.click(row);
+    expect(screen.getByTestId("mobile-planner-sheet").textContent).toBe("Tap to place 6ft Round TableTap a clear spot in the hall, or hold and drag to choose one.");
+  });
+
   it("keeps the brush's words for a mouse in a narrow window, which can paint it, and tells it of no hold", () => {
     media.coarse = false;
     const row = openList();

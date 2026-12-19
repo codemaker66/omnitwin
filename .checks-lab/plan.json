@@ -38,6 +38,11 @@
      "name": "web-typecheck",
      "dir": ".",
      "run": "pnpm --filter @omnitwin/web typecheck"
+    },
+    {
+     "name": "inventory",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/web exec playwright test --list --update-snapshots=none --reporter=json > \"$LAB_OUT/inventory.json\" && sha256sum \"$LAB_OUT/inventory.json\" && wc -c \"$LAB_OUT/inventory.json\""
     }
    ],
    "faults": {
@@ -67,6 +72,9 @@
      "mouse-loses-its-rows",
      "mouse-told-to-hold-and-drag",
      "finger-not-told-it-can-hold",
+     "tablet-finger-told-of-the-brush",
+     "tablet-finger-promised-rows",
+     "tablet-finger-told-to-drag-chairs",
      "foot-keeps-a-gap",
      "hold-not-said",
      "hold-said-to-a-mouse",
@@ -94,6 +102,11 @@
      "name": "phone-cases-busy",
      "dir": "packages/web",
      "run": "for n in 1 2 3; do node -e \"for(;;);\" & done; CI=1 E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/editor-mobile-shell.spec.ts -g \"as a phone\" --repeat-each=5 --retries=0 --reporter=list 2>&1 | tee \"$LAB_OUT/phone-cases-busy.txt\"; status=${PIPESTATUS[0]}; kill $(jobs -p) 2>/dev/null; exit $status"
+    },
+    {
+     "name": "older-cases-busy",
+     "dir": "packages/web",
+     "run": "for n in 1 2 3; do node -e \"for(;;);\" & done; CI=1 E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/editor-mobile-shell.spec.ts -g \"a signed-out visitor|the tap that opens the seats question|a table set down after the seats question|a visitor who asks for reduced motion\" --retries=0 --reporter=list 2>&1 | tee \"$LAB_OUT/older-cases-busy.txt\"; kill $(jobs -p) 2>/dev/null; exit 0"
     }
    ]
   },
@@ -134,6 +147,18 @@
      "dir": ".",
      "expect": "fail",
      "run": "node .checks-lab/plant.mjs door-card-keeps-its-laptop-place || exit 0; cd packages/web; CI=1 E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/editor-mobile-shell.spec.ts -g \"the notice of a table before a door\" --retries=0 --reporter=list 2>&1 | tee \"$LAB_OUT/fault-door-card-keeps-its-laptop-place.txt\"; status=${PIPESTATUS[0]}; cd ../..; git checkout --quiet -- packages; exit $status"
+    },
+    {
+     "name": "fault-door-card-keeps-no-distance",
+     "dir": ".",
+     "expect": "fail",
+     "run": "node .checks-lab/plant.mjs door-card-keeps-no-distance || exit 0; cd packages/web; CI=1 E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/editor-mobile-shell.spec.ts -g \"the notice of a table before a door\" --retries=0 --reporter=list 2>&1 | tee \"$LAB_OUT/fault-door-card-keeps-no-distance.txt\"; status=${PIPESTATUS[0]}; cd ../..; git checkout --quiet -- packages; exit $status"
+    },
+    {
+     "name": "fault-finger-up-picks-it-up-in-a-browser",
+     "dir": ".",
+     "expect": "fail",
+     "run": "node .checks-lab/plant.mjs finger-up-picks-it-up-in-a-browser || exit 0; cd packages/web; CI=1 E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/editor-mobile-shell.spec.ts -g \"the furniture list scrolls under a finger\" --retries=0 --reporter=list 2>&1 | tee \"$LAB_OUT/fault-finger-up-picks-it-up-in-a-browser.txt\"; status=${PIPESTATUS[0]}; cd ../..; git checkout --quiet -- packages; exit $status"
     },
     {
      "name": "fault-row-stops-the-scroll-in-a-browser",
