@@ -52,6 +52,7 @@ beforeEach(() => {
   mocks.identity.isLoaded = true;
   mocks.identity.isSignedIn = true;
   mocks.identity.user.id = "clerk_elaine";
+  mocks.identity.user.primaryEmailAddress.emailAddress = "elaine@example.test";
   mocks.identity.user.primaryEmailAddress.verification.status = "verified";
   useAuthStore.getState().logout();
   useAuthStore.setState({ accessRetry: 0 });
@@ -126,6 +127,112 @@ describe("authoritative account access", () => {
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Send request" })); await Promise.resolve(); });
     expect((await screen.findByText(/did not send/)).textContent).toContain("Please try again");
     expect(screen.getByRole("button", { name: "Send request" })).toBeDefined();
+  });
+
+  it("keeps a note typed for an access request through a check, a refusal and a retry", async () => {
+    mocks.getCurrentAuthUser.mockRejectedValueOnce(new ApiError(403, "Invitation required", "INVITATION_REQUIRED"));
+    render(<Flow />);
+    await screen.findByRole("heading", { name: "Venue access pending" });
+    fireEvent.click(screen.getByRole("button", { name: "Request access" }));
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: "I run the Saturday ceilidh." } });
+
+    // Checked again, and refused again.
+    const recheck = deferred<AuthSessionUser>();
+    mocks.getCurrentAuthUser.mockReturnValueOnce(recheck.promise);
+    fireEvent.click(screen.getByRole("button", { name: "Check my access" }));
+    expect(screen.getByRole("status").textContent).toContain("Checking access");
+    // Nothing to type into while the answer is awaited.
+    expect(screen.queryByRole("textbox")).toBeNull();
+    await act(async () => {
+      recheck.reject(new ApiError(403, "Invitation required", "INVITATION_REQUIRED"));
+      await recheck.promise.catch(() => undefined);
+    });
+    await screen.findByRole("heading", { name: "Venue access pending" });
+    expect(screen.getByRole<HTMLTextAreaElement>("textbox").value).toBe("I run the Saturday ceilidh.");
+
+    // The service cannot be reached; then a retry is refused once more.
+    mocks.getCurrentAuthUser.mockRejectedValueOnce(new ApiError(503, "Unavailable", "SERVER_ERROR"));
+    fireEvent.click(screen.getByRole("button", { name: "Check my access" }));
+    await screen.findByRole("heading", { name: "Connection unavailable" });
+    expect(screen.queryByRole("textbox")).toBeNull();
+    mocks.getCurrentAuthUser.mockRejectedValueOnce(new ApiError(403, "Invitation required", "INVITATION_REQUIRED"));
+    fireEvent.click(screen.getByRole("button", { name: "Check my access" }));
+    await screen.findByRole("heading", { name: "Venue access pending" });
+    expect(screen.getByRole<HTMLTextAreaElement>("textbox").value).toBe("I run the Saturday ceilidh.");
+
+    // And it is that note which is sent.
+    mocks.submitGuestEnquiry.mockResolvedValueOnce({ id: "enq-1" });
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Send request" })); await Promise.resolve(); });
+    expect(mocks.submitGuestEnquiry).toHaveBeenCalledWith(expect.objectContaining({
+      message: "Venue access request from elaine@example.test. I run the Saturday ceilidh.",
+    }));
+  });
+
+  it("keeps the receipt of a request already sent through a check, so it is not offered a second time", async () => {
+    mocks.getCurrentAuthUser.mockRejectedValueOnce(new ApiError(403, "Invitation required", "INVITATION_REQUIRED"));
+    mocks.submitGuestEnquiry.mockResolvedValueOnce({ id: "enq-1" });
+    render(<Flow />);
+    await screen.findByRole("heading", { name: "Venue access pending" });
+    fireEvent.click(screen.getByRole("button", { name: "Request access" }));
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Send request" })); await Promise.resolve(); });
+    await screen.findByText(/Request sent/);
+
+    const recheck = deferred<AuthSessionUser>();
+    mocks.getCurrentAuthUser.mockReturnValueOnce(recheck.promise);
+    fireEvent.click(screen.getByRole("button", { name: "Check my access" }));
+    expect(screen.getByRole("status").textContent).toContain("Checking access");
+    await act(async () => {
+      recheck.reject(new ApiError(403, "Invitation required", "INVITATION_REQUIRED"));
+      await recheck.promise.catch(() => undefined);
+    });
+    await screen.findByRole("heading", { name: "Venue access pending" });
+    expect(screen.getByText(/Request sent/)).toBeDefined();
+    expect(screen.queryByRole("button", { name: "Request access" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Send request" })).toBeNull();
+    expect(mocks.submitGuestEnquiry).toHaveBeenCalledOnce();
+  });
+
+  it("shows the receipt of a request that was still on its way when access was checked", async () => {
+    mocks.getCurrentAuthUser.mockRejectedValueOnce(new ApiError(403, "Invitation required", "INVITATION_REQUIRED"));
+    const sending = deferred<unknown>();
+    mocks.submitGuestEnquiry.mockReturnValueOnce(sending.promise);
+    render(<Flow />);
+    await screen.findByRole("heading", { name: "Venue access pending" });
+    fireEvent.click(screen.getByRole("button", { name: "Request access" }));
+    fireEvent.click(screen.getByRole("button", { name: "Send request" }));
+
+    const recheck = deferred<AuthSessionUser>();
+    mocks.getCurrentAuthUser.mockReturnValueOnce(recheck.promise);
+    fireEvent.click(screen.getByRole("button", { name: "Check my access" }));
+    expect(screen.getByRole("status").textContent).toContain("Checking access");
+    await act(async () => { sending.resolve({ id: "enq-1" }); await sending.promise; });
+    await act(async () => {
+      recheck.reject(new ApiError(403, "Invitation required", "INVITATION_REQUIRED"));
+      await recheck.promise.catch(() => undefined);
+    });
+    await screen.findByRole("heading", { name: "Venue access pending" });
+    expect(screen.getByText(/Request sent/)).toBeDefined();
+    expect(screen.queryByRole("button", { name: "Request access" })).toBeNull();
+    expect(mocks.submitGuestEnquiry).toHaveBeenCalledOnce();
+  });
+
+  it("gives the next person to sign in on this page a fresh request form", async () => {
+    mocks.getCurrentAuthUser.mockRejectedValue(new ApiError(403, "Invitation required", "INVITATION_REQUIRED"));
+    const view = render(<Flow />);
+    await screen.findByRole("heading", { name: "Venue access pending" });
+    fireEvent.click(screen.getByRole("button", { name: "Request access" }));
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: "I run the Saturday ceilidh." } });
+
+    mocks.identity.user.id = "clerk_finlay";
+    mocks.identity.user.primaryEmailAddress.emailAddress = "finlay@example.test";
+    view.rerender(<Flow />);
+    await screen.findByText("finlay@example.test");
+    await screen.findByRole("heading", { name: "Venue access pending" });
+    // Nothing of the last person's: the form is closed, and empty once opened.
+    expect(screen.queryByRole("textbox")).toBeNull();
+    expect(screen.queryByDisplayValue("I run the Saturday ceilidh.")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Request access" }));
+    expect(screen.getByRole<HTMLTextAreaElement>("textbox").value).toBe("");
   });
 
   it("opens account settings for an unverified email and waits for API access after verification", async () => {

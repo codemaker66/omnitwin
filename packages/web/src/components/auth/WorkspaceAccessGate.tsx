@@ -78,7 +78,7 @@ function RequestAccessForm({ email }: { readonly email: string }): React.ReactEl
 
 /** Keep a signed-in account out of operational pages until access is resolved. */
 export function WorkspaceAccessGate({ children }: { readonly children: ReactNode }): React.ReactElement {
-  const { accessStatus, accessEmail, error, retryAccess } = useAuthStore();
+  const { accessStatus, accessEmail, accessIdentity, error, retryAccess } = useAuthStore();
   const { signOut, openUserProfile } = useClerk();
   const { isLoaded, isSignedIn, user } = useUser();
   const [signingOut, setSigningOut] = useState(false);
@@ -146,9 +146,16 @@ export function WorkspaceAccessGate({ children }: { readonly children: ReactNode
                 ? "Ask your Venviewer contact to grant this email venue access."
                 : error}</p>
               {pending && <p>Invited? Sign in with your invitation email.</p>}
-              {pending && accessEmail !== null && accessEmail !== "" && <RequestAccessForm email={accessEmail} />}
             </>}
           </>
+        )}
+        {/* The request form belongs to the sign-in being refused. It stays in the page, out of sight, while
+            access is checked again or cannot be confirmed, so a note typed and the receipt of a request sent
+            are still there when the answer comes back. Another sign-in gets a form of its own. */}
+        {accessEmail !== null && accessEmail !== "" && (
+          <div hidden={!(pending && !needsVerification)}>
+            <RequestAccessForm key={`${accessIdentity ?? ""} ${accessEmail}`} email={accessEmail} />
+          </div>
         )}
         <div className="workspace-access__actions">
           {!checking && needsVerification && <button type="button" onClick={handleOpenProfile} disabled={signingOut}>Open account settings</button>}
