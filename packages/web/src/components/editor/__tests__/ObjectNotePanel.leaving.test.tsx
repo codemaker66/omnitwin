@@ -5,6 +5,9 @@ import { EditorBridge, __resetEditorBridgeMountCountForTests, placedItemToEditor
 import { createPlacedItem, type PlacedItem } from "../../../lib/placement.js";
 import { getCatalogueItemBySlug } from "../../../lib/catalogue.js";
 import { plannerDraftKeyFor } from "../../../lib/anonymous-planner-draft.js";
+import { canRedo } from "../../../lib/editor-history.js";
+import { usePlannerToolKeys } from "../../../lib/planner-keymap.js";
+import { useAuthStore, type AuthUser } from "../../../stores/auth-store.js";
 import { editorToBatch, useEditorStore, type EditorObject } from "../../../stores/editor-store.js";
 import { useCockpitStore } from "../../../stores/cockpit-store.js";
 import { useSelectionStore } from "../../../stores/selection-store.js";
@@ -32,10 +35,21 @@ vi.mock("../../../api/configurations.js", async (importOriginal) => ({
 vi.mock("../../../api/action-log.js", () => ({
   postActionBatch: vi.fn(() => Promise.resolve({ accepted: 0, duplicates: 0 })),
 }));
+vi.mock("../../../api/spaces.js", async (importOriginal) => ({
+  ...await importOriginal<typeof import("../../../api/spaces.js")>(),
+  getSpace: vi.fn(async () => Promise.reject(new Error("no space in tests"))),
+}));
 
 const configApi = await import("../../../api/configurations.js");
 
 const LAYOUT_ID = "7a1c0e52-3f4b-4d2a-9c61-0b5e8d2f4a10";
+/** A table the server already holds, so its work can be kept on this device and restored. */
+const KEPT_TABLE_ID = "7a1c0e52-3f4b-4d2a-9c61-0b5e8d2f4c01";
+const TOP_TABLE_GROUP = "group-top-table";
+const PLANNER: AuthUser = {
+  id: "user-planner", email: "planner@example.test", role: "planner", platformRole: "none",
+  venueId: "7a1c0e52-3f4b-4d2a-9c61-0b5e8d2f4b12", name: "Test planner",
+};
 
 function catalogueId(slug: string): string {
   const item = getCatalogueItemBySlug(slug);
@@ -52,6 +66,17 @@ function DockFixture(): React.ReactElement {
 /** The planner as EditorPage mounts it: the bridge first, the panel after it. */
 function Planner(): React.ReactElement {
   return <><EditorBridge /><DockFixture /></>;
+}
+
+/** The planner's keys, as the planner page mounts them. */
+function PlannerKeys(): null {
+  usePlannerToolKeys();
+  return null;
+}
+
+/** A key pressed with focus on `target`. */
+function press(target: EventTarget, init: KeyboardEventInit): void {
+  act(() => { target.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...init })); });
 }
 
 function pieceOf(id: string): EditorObject | undefined {
@@ -180,9 +205,12 @@ afterEach(() => {
   vi.restoreAllMocks();
   window.dispatchEvent(new Event("online"));
   vi.mocked(configApi.authBatchSave).mockReset();
+  vi.mocked(configApi.getConfig).mockReset();
   useLayoutTimelinePreviewStore.getState().clear();
   useSelectionStore.getState().clearSelection();
   useEditorStore.getState().reset();
+  useAuthStore.getState().setUser(null);
+  window.localStorage.clear();
 });
 
 describe("words in a dressing field when the person moves on without clicking out", () => {
@@ -298,7 +326,7 @@ describe("words in a field when the tab is hidden or closed", () => {
     expect(save.keepalive).toBe(true);
   });
 
-  it("asks for the save itself as the tab closes, so the words go whichever page-leave listener runs first", async () => {
+  it("asks for the save itself as the tab closes, so the words go when the planner's own page-leave save has nothing to send", async () => {
     // The panel alone, with no planner bridge listening: only the panel's own ask can send them.
     const { container } = render(<DockFixture />);
     fireEvent.change(noteField(container), { target: { value: "Gluten-free starter" } });
@@ -382,5 +410,128 @@ describe("words in a field when the tab is hidden or closed", () => {
     expect(pieceOf(firstTable.id)?.chairStyle).toBe("House banquet");
     expect(pieceOf(firstTable.id)?.centerpiece).toBe("Candelabra");
     expect(pieceOf(firstTable.id)?.notes).toBe("Top table");
+  });
+});
+
+/** Two tables set as one top table (one group), both selected, the first dressed: the panel is on the first. */
+function groupedTopTable(): void {
+  const grouped = useEditorStore.getState().objects.map((object) => ({
+    ...object,
+    groupId: TOP_TABLE_GROUP,
+    ...(object.id === firstTable.id ? { chairStyle: "Chiavari gold", centerpiece: "Low florals" } : {}),
+  }));
+  useEditorStore.setState({ objects: grouped, baseObjects: grouped });
+  useSelectionStore.getState().selectMultiple([firstTable.id, secondTable.id]);
+}
+
+/** A colleague's save is adopted: it dresses the first table and writes a note on the second, so the note, and the
+ *  panel with it, moves to the second table in the same step. */
+function colleagueSaves(first: { readonly chairStyle: string; readonly centerpiece: string }): void {
+  const state = useEditorStore.getState();
+  const theirs = state.baseObjects.map((object) => (object.id === firstTable.id
+    ? { ...object, ...first }
+    : object.id === secondTable.id ? { ...object, notes: "Speeches from here" } : object));
+  act(() => {
+    expect(state.adoptServerConfiguration(serverCopy(2, theirs.map((object) => wireOf(object.id, object)))).status).toBe("adopted");
+  });
+}
+
+describe("words the person did not change are never written back as the panel leaves a table", () => {
+  it("takes a chair style away on Undo after Esc closed the panel on it, with the table chosen again", () => {
+    const { container } = render(<><PlannerKeys /><DockFixture /></>);
+    const field = chairField(container);
+    act(() => { field.focus(); });
+    fireEvent.change(field, { target: { value: "Silver chiavari" } });
+
+    // Esc in the field steps the selection back: the panel closes and the words are kept.
+    press(field, { key: "Escape", code: "Escape" });
+    expect(container.querySelector("input")).toBeNull();
+    expect(pieceOf(firstTable.id)?.chairStyle).toBe("Silver chiavari");
+
+    act(() => { useSelectionStore.getState().select(firstTable.id); });
+    expect(chairField(container).value).toBe("Silver chiavari");
+    press(document.body, { key: "z", code: "KeyZ", ctrlKey: true });
+    expect(pieceOf(firstTable.id)?.chairStyle).toBeNull();
+    expect(canRedo(useEditorStore.getState().history)).toBe(true);
+    expect(useEditorStore.getState().history.past).toHaveLength(0);
+  });
+
+  it("takes a chair style away on Undo, and brings it back on Redo, after another table was chosen while it was being typed", () => {
+    const { container } = render(<DockFixture />);
+    fireEvent.change(chairField(container), { target: { value: "Silver chiavari" } });
+    act(() => { useSelectionStore.getState().select(secondTable.id); });
+    expect(pieceOf(firstTable.id)?.chairStyle).toBe("Silver chiavari");
+
+    // The step was written with the second table selected, so Undo and Redo each choose it again.
+    act(() => { useSelectionStore.getState().select(firstTable.id); });
+    act(() => { useEditorStore.getState().undo(); });
+    expect(pieceOf(firstTable.id)?.chairStyle).toBeNull();
+    expect(canRedo(useEditorStore.getState().history)).toBe(true);
+
+    act(() => { useSelectionStore.getState().select(firstTable.id); });
+    expect(chairField(container).value).toBe("");
+    act(() => { useEditorStore.getState().redo(); });
+    expect(pieceOf(firstTable.id)?.chairStyle).toBe("Silver chiavari");
+    expect(useEditorStore.getState().history.past).toHaveLength(1);
+  });
+
+  it("takes the dressing of work restored on this device back on Undo, with a restored table chosen and nothing typed", async () => {
+    useAuthStore.getState().setUser(PLANNER);
+    const table = placedItemToEditor(createPlacedItem(catalogueId("round-table-6ft"), 0, 0, 0, null, 0, KEPT_TABLE_ID), undefined);
+    const saved = serverCopy(2, [wireOf(KEPT_TABLE_ID, table)]);
+    // The table was dressed and the tab closed before the save: this device kept the work.
+    useEditorStore.setState({
+      objects: [table], baseObjects: [table], isDirty: false, isOnline: true,
+      configId: LAYOUT_ID, configRevision: 2, isPublicPreview: false, spaceId: saved.spaceId, venueId: saved.venueId,
+    });
+    useEditorStore.getState().setObjectDressing(KEPT_TABLE_ID, { chairStyle: "Gold ballroom", centerpiece: "Candelabra" });
+    expect(useEditorStore.getState().keptOnDevice).toBe(true);
+    useEditorStore.getState().reset();
+
+    // The layout opens again and restores that work as one undo step back to the saved layout.
+    vi.mocked(configApi.getConfig).mockResolvedValue(saved);
+    await act(async () => { await useEditorStore.getState().loadConfiguration(LAYOUT_ID, true); });
+    expect(useEditorStore.getState().restoredFromDevice).not.toBeNull();
+    useSelectionStore.getState().select(KEPT_TABLE_ID);
+    const { container } = render(<DockFixture />);
+    expect(chairField(container).value).toBe("Gold ballroom");
+
+    act(() => { useEditorStore.getState().undo(); });
+    expect(pieceOf(KEPT_TABLE_ID)?.chairStyle).toBeNull();
+    expect(pieceOf(KEPT_TABLE_ID)?.centerpiece).toBeNull();
+    expect(canRedo(useEditorStore.getState().history)).toBe(true);
+  });
+
+  it("leaves a colleague's newer chair style and centrepiece when their save also moves the panel to another table of the group", () => {
+    groupedTopTable();
+    const { container } = render(<Planner />);
+    expect(chairField(container).value).toBe("Chiavari gold");
+
+    colleagueSaves({ chairStyle: "House banquet", centerpiece: "Candelabra" });
+    expect(pieceOf(firstTable.id)?.chairStyle).toBe("House banquet");
+    expect(pieceOf(firstTable.id)?.centerpiece).toBe("Candelabra");
+    expect(useEditorStore.getState().isDirty).toBe(false);
+    expect(chairField(container).value).toBe("");
+  });
+
+  it("writes nothing when the words being typed are what a colleague's save has just put there as the panel moves", () => {
+    groupedTopTable();
+    const { container } = render(<DockFixture />);
+    fireEvent.change(chairField(container), { target: { value: "House banquet" } });
+
+    colleagueSaves({ chairStyle: "House banquet", centerpiece: "Low florals" });
+    expect(pieceOf(firstTable.id)?.chairStyle).toBe("House banquet");
+    expect(useEditorStore.getState().isDirty).toBe(false);
+  });
+
+  it("still writes the words being typed when a colleague's save moves the panel to another table of the group", () => {
+    groupedTopTable();
+    const { container } = render(<DockFixture />);
+    fireEvent.change(chairField(container), { target: { value: "Gold ballroom" } });
+
+    // As on blur: words being typed are the person's own and are written, over the newer saved words.
+    colleagueSaves({ chairStyle: "House banquet", centerpiece: "Low florals" });
+    expect(pieceOf(firstTable.id)?.chairStyle).toBe("Gold ballroom");
+    expect(useEditorStore.getState().isDirty).toBe(true);
   });
 });

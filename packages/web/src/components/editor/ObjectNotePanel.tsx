@@ -31,8 +31,10 @@ import type { EditorObject } from "../../stores/editor-store.js";
 // type, 400 ms after the last keystroke, and at once on blur, on a change of
 // selection, on unmount, as the page goes out of sight or away, and as the
 // browser steps back or forward. The dressing's chair style and centrepiece
-// are written on blur and on each of those same ways out. Words written as
-// the page goes travel in the save that goes with it.
+// are written on blur and on each of those same ways out, when the person has
+// changed them. Words written as the page goes travel in the save that goes
+// with it, which outlives the page only when the layout's save is small
+// enough (api/client.ts, KEEPALIVE_BODY_LIMIT_BYTES), as for all unsaved work.
 //
 // With several pieces selected the note belongs to the table of the
 // selection's unit, never to whichever id came first (often a chair); with
@@ -80,10 +82,14 @@ const rowLabelStyle: React.CSSProperties = {
  * Words still in a field go into the layout as the page goes out of sight or
  * away, and as the browser steps back or forward. The planner's page-leave
  * save (EditorBridge, watchPlannerPageLeave) reads the layout as the page
- * goes, and it began listening first: these listeners capture, so they run
- * before it and its one request carries the words. Words written as the page
- * goes ask for that save here as well, so they go whichever listener runs
- * first. A step through history leaves the save to the layout's own leaving
+ * goes, and it began listening first. These listeners capture, so they run
+ * before it: for visibilitychange always (the bridge hears it at the
+ * document), for pagehide where the engine runs capturing listeners first at
+ * the window, as the DOM standard now asks. Its one request then carries the
+ * words. Words written as the page goes ask for that save here as well, which
+ * sends them when the planner's save has nothing of its own to send; a save
+ * already on its way is waited for, and a closing page may not see it end.
+ * A step through history leaves the save to the layout's own leaving
  * (saveBeforeLayoutChange, or the bridge's as the planner unmounts).
  */
 function useWordsKeptAsThePageGoes(write: () => void): void {
@@ -111,7 +117,9 @@ function useWordsKeptAsThePageGoes(write: () => void): void {
 }
 
 /** Words just written as the page goes are sent with it, as the planner's
- *  page-leave save sends unsaved work: a request that outlives the page.
+ *  page-leave save sends unsaved work: a keepalive request, which outlives the
+ *  page only when the layout's save is small enough (api/client.ts); a larger
+ *  one goes while the page stays, and not after.
  *  Offline it could only fail: the words wait on this device with the rest of
  *  the layout's unsaved work, as the planner's own page-leave save leaves it. */
 function saveAsThePageGoes(): void {
@@ -172,20 +180,24 @@ function DressingSection({ objectId }: { readonly objectId: string }): React.Rea
     setCenterpieceDraft(drafts.current.centerpiece);
   }, [objectId, savedChairStyle, savedCenterpiece]);
 
-  // The words in the fields go to the piece they were typed for wherever they
-  // differ from what it holds: on blur, and on every other way out (another
-  // piece chosen, the panel closing or unmounting, the page going). A draft
-  // the person has not changed follows the saved words, so nothing is
-  // written back over them.
+  // The words the person changed in a field go to the piece they were typed
+  // for: on blur, and on every other way out (another piece chosen, the panel
+  // closing or unmounting, the page going). A field is written only when its
+  // words differ from those it was seeded with, never because the layout
+  // moved: an undo, a redo or a colleague's save can change the saved words in
+  // the same step that takes the panel off the piece, before the seeding above
+  // has run, and the words the field still shows are then the older ones. A
+  // field the piece already matches is not written.
   const writeDrafts = useCallback((): void => {
     const at = seeded.current;
+    if (at === null) return;
     const editor = useEditorStore.getState();
-    const piece = at === null ? undefined : editor.objects.find((object) => object.id === at.objectId);
+    const piece = editor.objects.find((object) => object.id === at.objectId);
     if (piece === undefined) return;
     const { chair, centerpiece } = drafts.current;
     const patch: { chairStyle?: string; centerpiece?: string } = {};
-    if (chair.trim() !== (piece.chairStyle ?? "")) patch.chairStyle = chair;
-    if (centerpiece.trim() !== (piece.centerpiece ?? "")) patch.centerpiece = centerpiece;
+    if (chair.trim() !== at.chair.trim() && chair.trim() !== (piece.chairStyle ?? "")) patch.chairStyle = chair;
+    if (centerpiece.trim() !== at.centerpiece.trim() && centerpiece.trim() !== (piece.centerpiece ?? "")) patch.centerpiece = centerpiece;
     if (patch.chairStyle !== undefined || patch.centerpiece !== undefined) editor.setObjectDressing(piece.id, patch);
   }, []);
   // Another piece chosen, or the fields gone with the panel: this piece's

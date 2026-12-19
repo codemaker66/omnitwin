@@ -15,6 +15,18 @@
           "expect": "fail"
         },
         {
+          "name": "new-cases-on-the-reviewed-head",
+          "tests": "new.txt",
+          "pkg": "web",
+          "old": {
+            "commit": "8a897dad9313fa84370f755977de5ef9e824a1e3",
+            "paths": [
+              "packages/web/src/components/editor/ObjectNotePanel.tsx"
+            ]
+          },
+          "expect": "fail"
+        },
+        {
           "name": "new-cases",
           "tests": "new.txt",
           "pkg": "web"
@@ -71,7 +83,11 @@
           "writes-whatever-it-holds",
           "asks-for-work-not-its-own",
           "sends-while-offline",
-          "writes-to-the-piece-now-chosen"
+          "writes-to-the-piece-now-chosen",
+          "chair-measured-against-the-layout",
+          "centrepiece-measured-against-the-layout",
+          "writes-what-the-layout-already-holds",
+          "refuses-when-the-layout-moved"
         ],
         "pkg": "web"
       }

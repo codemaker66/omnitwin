@@ -51,7 +51,7 @@
   },
   "writes-whatever-it-holds": {
     "file": "packages/web/src/components/editor/ObjectNotePanel.tsx",
-    "from": "    if (chair.trim() !== (piece.chairStyle ?? \"\")) patch.chairStyle = chair;",
+    "from": "    if (chair.trim() !== at.chair.trim() && chair.trim() !== (piece.chairStyle ?? \"\")) patch.chairStyle = chair;",
     "to": "    patch.chairStyle = chair;"
   },
   "asks-for-work-not-its-own": {
@@ -66,7 +66,27 @@
   },
   "writes-to-the-piece-now-chosen": {
     "file": "packages/web/src/components/editor/ObjectNotePanel.tsx",
-    "from": "    const piece = at === null ? undefined : editor.objects.find((object) => object.id === at.objectId);",
+    "from": "    const piece = editor.objects.find((object) => object.id === at.objectId);",
     "to": "    const piece = editor.objects.find((object) => object.id === useSelectionStore.getState().selectedIds.values().next().value);"
+  },
+  "chair-measured-against-the-layout": {
+    "file": "packages/web/src/components/editor/ObjectNotePanel.tsx",
+    "from": "    if (chair.trim() !== at.chair.trim() && chair.trim() !== (piece.chairStyle ?? \"\")) patch.chairStyle = chair;",
+    "to": "    if (chair.trim() !== (piece.chairStyle ?? \"\")) patch.chairStyle = chair;"
+  },
+  "centrepiece-measured-against-the-layout": {
+    "file": "packages/web/src/components/editor/ObjectNotePanel.tsx",
+    "from": "    if (centerpiece.trim() !== at.centerpiece.trim() && centerpiece.trim() !== (piece.centerpiece ?? \"\")) patch.centerpiece = centerpiece;",
+    "to": "    if (centerpiece.trim() !== (piece.centerpiece ?? \"\")) patch.centerpiece = centerpiece;"
+  },
+  "writes-what-the-layout-already-holds": {
+    "file": "packages/web/src/components/editor/ObjectNotePanel.tsx",
+    "from": "    if (chair.trim() !== at.chair.trim() && chair.trim() !== (piece.chairStyle ?? \"\")) patch.chairStyle = chair;",
+    "to": "    if (chair.trim() !== at.chair.trim()) patch.chairStyle = chair;"
+  },
+  "refuses-when-the-layout-moved": {
+    "file": "packages/web/src/components/editor/ObjectNotePanel.tsx",
+    "from": "    if (chair.trim() !== at.chair.trim() && chair.trim() !== (piece.chairStyle ?? \"\")) patch.chairStyle = chair;",
+    "to": "    if (chair.trim() !== at.chair.trim() && (piece.chairStyle ?? \"\") === at.chair.trim()) patch.chairStyle = chair;"
   }
 }
