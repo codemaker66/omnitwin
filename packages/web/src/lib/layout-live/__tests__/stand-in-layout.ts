@@ -16,7 +16,8 @@ import type { LayoutLiveClient, LiveSocket } from "../live-client.js";
 // API does, under an id of its own; rounds as the database's columns do, names
 // who made the revision a refused save met, announces every commit to the
 // room, relays the room's live drawing, and can lose any answer: before the
-// commit, or after it.
+// commit, or after it. As the API does, it can refuse a signed-in person the
+// room in silence: their socket stays open and hears nothing.
 // ---------------------------------------------------------------------------
 
 export const CONFIG = "00000000-0000-4000-8000-00000000c0f1";
@@ -173,6 +174,8 @@ export class StandInServer {
   readFails: (person: string) => boolean = () => false;
   /** How much longer this person's saves take to reach the store, on a slower link. */
   slowerBy: (person: string) => number = () => 0;
+  /** Whether the live room admits this person; one it does not (a client on their own layout) is told nothing at all. */
+  admits: (person: string) => boolean = () => true;
   readonly guest: boolean;
   /** Whether it stores a new piece under the identity sent with it; an API from before identities ignores them. */
   knowsIdentities: boolean;
@@ -418,6 +421,7 @@ export class StandInServer {
   hear(socket: StandInSocket, data: string): void {
     const frame = JSON.parse(data) as { readonly type?: string; readonly ops?: unknown; readonly revision?: number; readonly ids?: unknown };
     if (frame.type === "auth") {
+      if (!this.admits(socket.person.userId)) return;
       this.#connections += 1;
       socket.connectionId = `c-${String(this.#connections)}`;
       socket.joinedAtMs = Date.now();
