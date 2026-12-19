@@ -61,6 +61,7 @@ import {
 } from "../../lib/dietary-memory.js";
 import { RememberDietaryNote } from "./RememberDietaryNote.js";
 import { EventDetailsCloseQuestion } from "./EventDetailsCloseQuestion.js";
+import { EventDetailsLeavingGuard } from "./EventDetailsLeavingGuard.js";
 import { GOLD, BORDER, CARD_BG, INPUT_BG, TEXT_MUT, TEXT_SEC } from "../../constants/ui-palette.js";
 
 // ---------------------------------------------------------------------------
@@ -87,6 +88,8 @@ interface CloseAsked {
   /** Asking whether to save first, or waiting for a save's answer. */
   readonly how: "asking" | "saving";
   readonly draft: EventInstructions;
+  /** Asked because the person is leaving the planner (EventDetailsLeavingGuard), not closing the sheet. */
+  readonly leaving: boolean;
 }
 
 export interface EventDetailsPanelProps {
@@ -244,7 +247,7 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
   // So does another layout's sheet taking this one's place. (The "remember"
   // box is not part of the draft: setRememberTicked calls the close off.)
   const closing = closeAsked !== null && closeAsked.draft === state ? closeAsked.how : null;
-  const askToClose = (how: CloseAsked["how"]): void => { if (state !== null) setCloseAsked({ how, draft: state }); };
+  const askToClose = (how: CloseAsked["how"], leaving = false): void => { if (state !== null) setCloseAsked({ how, draft: state, leaving }); };
 
   const allergyNote = state?.dietary?.otherAllergies ?? "";
 
@@ -314,7 +317,9 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
     return () => { window.removeEventListener("beforeunload", ask); };
   }, [open, unsaved, onlyFilledIn]);
 
-  if (!open || timelinePreviewActive) return null;
+  // Back, a back gesture or a link while something is unsaved asks the same question, about leaving. With the sheet
+  // closed there is nothing to ask about, and a move held meanwhile goes on.
+  if (!open || timelinePreviewActive) return <EventDetailsLeavingGuard unsaved={false} asking={false} onAsk={nothingToAsk} />;
 
   // After the layout is saved: remember its allergy note, or remove the
   // remembered one, as the box says. A failure here says what was not done,
@@ -700,8 +705,9 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
   const saveBlocked = computeSaveBlocked({ saving, loading, configId, state });
   // Only this layout's failure: another layout's is not this one's to show.
   const failedLoad = loadError !== null && loadError.configId === configId ? loadError : null;
+  const waitingWords = closeAsked?.leaving === true ? LEAVING_ONCE_SAVED : CLOSING_ONCE_SAVED;
 
-  return (
+  const sheet = (
     <div
       role="dialog"
       aria-modal="true"
@@ -969,7 +975,7 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
           padding: 18, borderTop: `1px solid ${BORDER}`, borderRadius: "0 0 12px 12px", background: "#17171a",
         }}>
           {/* In the page before it has anything to say: a region that arrives already holding its words is not reliably announced. */}
-          <p className="vv-sr-only" role="status">{closing === "saving" ? CLOSING_ONCE_SAVED : ""}</p>
+          <p className="vv-sr-only" role="status">{closing === "saving" ? waitingWords : ""}</p>
           {error !== null && (
             <div role="alert" style={{ fontSize: 12, color: "#ef4444", background: "rgba(239,68,68,0.1)", padding: 10, borderRadius: 6 }}>
               {error}
@@ -979,7 +985,8 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
             <EventDetailsCloseQuestion
               firstAnswerRef={firstAnswerRef}
               blockedBy={state !== null && contactHasNoName(state.dayOfContact) ? CONTACT_NEEDS_A_NAME : null}
-              onSave={() => { askToClose("saving"); void handleSave(); }}
+              leaving={closeAsked?.leaving === true}
+              onSave={() => { askToClose("saving", closeAsked?.leaving === true); void handleSave(); }}
               onDiscard={() => { setCloseAsked(null); onClose(); }}
               onKeep={() => { setCloseAsked(null); }}
             />
@@ -987,7 +994,7 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
               <div style={{ fontSize: 11, color: TEXT_SEC }} aria-hidden={closing === "saving"}>
                 {closing === "saving"
-                  ? CLOSING_ONCE_SAVED
+                  ? waitingWords
                   : unsaved
                     ? "Unsaved changes"
                     : savedAt !== null ? `Saved at ${savedAt.toLocaleTimeString()}` : "No unsaved changes"}
@@ -1024,10 +1031,22 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
       </div>
     </div>
   );
+  return (
+    <EventDetailsLeavingGuard
+      unsaved={unsaved && !onlyFilledIn}
+      asking={closing !== null}
+      onAsk={() => { askToClose(saving ? "saving" : "asking", true); }}
+    >
+      {sheet}
+    </EventDetailsLeavingGuard>
+  );
 }
+
+function nothingToAsk(): void { /* the sheet is closed */ }
 
 const CONTACT_NEEDS_A_NAME = "The day-of contact needs a name before this can be saved.";
 const CLOSING_ONCE_SAVED = "Closing once this is saved.";
+const LEAVING_ONCE_SAVED = "Leaving once this is saved.";
 
 /** How long a save is waited for before the sheet says it has had no answer. */
 const SAVE_ANSWER_MS = 15_000;
