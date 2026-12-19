@@ -1,6 +1,6 @@
 # T-817: the planner's quality-of-life pass, proven by evidence
 
-- Status: in-progress. One fix is live (T-823) and two are in review (T-837, T-856). What is left is under Open.
+- Status: in-progress. Five fixes are live (T-823, T-881, T-837, T-856, T-887). What is left is under Open.
 - Impact: 3. Effort: 10 days. Dependencies: none.
 - Source: the founder's request of 8 December 2026 for a quality-of-life review of the whole planner, judged by evidence, and fixed in small pull requests.
 
@@ -19,8 +19,10 @@ A review of every job a visitor, a client, a member of staff and a hallkeeper do
 ## Fixes
 
 - T-823, done ([#562](https://github.com/codemaker66/omnitwin/pull/562)): the press that sets a dining table down no longer answers the seats question it opens. Live, and checked on the live site on 10 December 2026. [Its record](T-823-seats-question-touch.md).
-- T-837, in review ([#569](https://github.com/codemaker66/omnitwin/pull/569)): a plan that will not open now says why, and its screen offers to try again, to sign in, or to start a new plan. Its record arrives with that pull request.
-- T-856, in review ([#572](https://github.com/codemaker66/omnitwin/pull/572)): a table moved in the 2D plan saves without waiting for another change. [Its record](T-856-2d-move-saves.md).
+- T-881, done ([#636](https://github.com/codemaker66/omnitwin/pull/636)): closing Event details no longer throws away what was typed. Live, and checked on the live site on 19 December 2026. [Its record](T-881-event-details-keeps-typing.md).
+- T-837, done ([#569](https://github.com/codemaker66/omnitwin/pull/569)): a plan that will not open now says why, and its screen offers to try again, to sign in, or to start a new plan. Live, and checked on the live site on 19 December 2026. [Its record](T-837-plan-will-not-open.md).
+- T-856, done ([#572](https://github.com/codemaker66/omnitwin/pull/572)): a table moved in the 2D plan saves without waiting for another change. Live, and checked on the live site on 19 December 2026. [Its record](T-856-2d-move-saves.md).
+- T-887, done ([#663](https://github.com/codemaker66/omnitwin/pull/663)): on a phone, what the planner says stands above the bottom bar, and the furniture list scrolls under a finger. Live, and checked on the live site on 19 December 2026. [Its record](T-887-phone-notices-above-the-bar.md).
 
 ## Open
 
