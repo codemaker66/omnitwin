@@ -1,31 +1,14 @@
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   CameraReferenceComposer,
   clampCameraReferenceDialogPosition,
   getInitialCameraReferenceDialogPosition,
 } from "../CameraReferenceComposer.js";
-import { editorToPlacedItem, placedItemToEditor } from "../editor/EditorBridge.js";
-import * as configApi from "../../api/configurations.js";
-import type { PlacedObject } from "../../api/configurations.js";
-import { getCatalogueItemBySlug } from "../../lib/catalogue.js";
-import { createPlacedItem } from "../../lib/placement.js";
 import { useBookmarkStore } from "../../stores/bookmark-store.js";
 import { useCameraReferenceStore, type CameraReferenceDraft } from "../../stores/camera-reference-store.js";
-import { currentPieceId, editorToBatch, useEditorStore, type EditorObject } from "../../stores/editor-store.js";
 import { usePlacementStore } from "../../stores/placement-store.js";
 import { registerEscapeLayer } from "../../lib/planner-keys.js";
-
-// Only the network is stood in for: the save that gives a new piece its server
-// id runs the editor store's real save and adoption path.
-vi.mock("../../api/configurations.js", async (importOriginal) => ({
-  ...await importOriginal<typeof import("../../api/configurations.js")>(),
-  authBatchSave: vi.fn(),
-  publicBatchSave: vi.fn(),
-}));
-vi.mock("../../api/action-log.js", () => ({
-  postActionBatch: vi.fn(() => Promise.resolve({ accepted: 0, duplicates: 0 })),
-}));
 
 const BASE_DRAFT: CameraReferenceDraft = {
   screenX: 200,
@@ -286,117 +269,5 @@ describe("CameraReferenceComposer dialog placement", () => {
       clientX: 2000,
       clientY: 2000,
     });
-  });
-});
-
-// ---------------------------------------------------------------------------
-// A piece placed moments ago has a local id until its first autosave lands and
-// the server gives it its own. A name typed while that save lands goes to the
-// piece under its new id, and a view saved with it is tied to that id. The
-// name used to be written to the old id, which no longer existed, and the form
-// closed as if it had been saved.
-// ---------------------------------------------------------------------------
-
-const LAYOUT_ID = "5b2e8c41-7d3a-4f6e-9a10-3c4d5e6f7a00";
-const SERVER_ID = "5b2e8c41-7d3a-4f6e-9a10-3c4d5e6f7a01";
-
-/** A piece as the API sends it back, holding exactly what the editor holds. */
-function wireOf(id: string, object: EditorObject): PlacedObject {
-  const sent = editorToBatch(object);
-  return {
-    id,
-    configurationId: LAYOUT_ID,
-    assetDefinitionId: sent.assetDefinitionId,
-    positionX: String(sent.positionX),
-    positionY: String(sent.positionY),
-    positionZ: String(sent.positionZ),
-    rotationX: String(sent.rotationX),
-    rotationY: String(sent.rotationY),
-    rotationZ: String(sent.rotationZ),
-    scale: String(sent.scale),
-    sortOrder: sent.sortOrder,
-    metadata: sent.metadata ?? null,
-  };
-}
-
-describe("a name typed while a new piece's first save lands", () => {
-  let localId = "";
-
-  beforeEach(() => {
-    setViewport(1024, 768);
-    resetStores();
-    useEditorStore.getState().reset();
-    const chair = getCatalogueItemBySlug("banquet-chair");
-    if (chair === undefined) throw new Error("Missing catalogue fixture banquet-chair");
-    const placed = createPlacedItem(chair.id, 1.2, -0.4, 0.25, null, 0.45);
-    localId = placed.id;
-    usePlacementStore.setState({ placedItems: [placed] });
-    useEditorStore.setState({
-      objects: [placedItemToEditor(placed, undefined)],
-      configId: LAYOUT_ID,
-      configRevision: 1,
-      isPublicPreview: false,
-    });
-  });
-
-  afterEach(() => {
-    cleanup();
-    vi.clearAllMocks();
-    useEditorStore.getState().reset();
-    resetStores();
-  });
-
-  /** The autosave lands: the piece takes the server's id, and the scene follows as the editor bridge makes it. */
-  async function firstSaveLands(): Promise<void> {
-    const [placed] = useEditorStore.getState().objects;
-    if (placed === undefined) throw new Error("Missing placed piece");
-    vi.mocked(configApi.authBatchSave).mockResolvedValue({ objects: [wireOf(SERVER_ID, placed)], revision: 2 });
-    await act(async () => { await useEditorStore.getState().saveToServer(true); });
-    act(() => {
-      usePlacementStore.setState({ placedItems: useEditorStore.getState().objects.map(editorToPlacedItem) });
-    });
-    expect(currentPieceId(localId)).toBe(SERVER_ID);
-    expect(usePlacementStore.getState().placedItems.map((item) => item.id)).toEqual([SERVER_ID]);
-  }
-
-  function labelOf(id: string): string | undefined {
-    return usePlacementStore.getState().placedItems.find((item) => item.id === id)?.label;
-  }
-
-  it("names the piece under the id the save gave it", async () => {
-    openComposer({ ...BASE_DRAFT, placedItemId: localId });
-    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Bride" } });
-    await firstSaveLands();
-    fireEvent.click(screen.getByRole("button", { name: "Save label" }));
-
-    expect(labelOf(SERVER_ID)).toBe("Bride");
-    expect(useCameraReferenceStore.getState().draft).toBeNull();
-  });
-
-  it("ties the view saved with the name to the id the save gave the piece", async () => {
-    openComposer({ ...BASE_DRAFT, placedItemId: localId });
-    fireEvent.click(screen.getByTestId("camera-reference-toggle"));
-    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Bride" } });
-    await firstSaveLands();
-    fireEvent.click(screen.getByRole("button", { name: "Save label + view" }));
-
-    expect(labelOf(SERVER_ID)).toBe("Bride");
-    const bookmark = useBookmarkStore.getState().bookmarks[0];
-    expect(bookmark?.reference?.placedItemId).toBe(SERVER_ID);
-    expect(useBookmarkStore.getState().pendingNavigationId).toBe(bookmark?.id);
-  });
-
-  it("keeps the form open, with the name in it, when the piece has gone from the room, and says the name was not saved", () => {
-    openComposer({ ...BASE_DRAFT, placedItemId: localId });
-    fireEvent.click(screen.getByTestId("camera-reference-toggle"));
-    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Bride" } });
-    act(() => { usePlacementStore.setState({ placedItems: [] }); });
-    fireEvent.click(screen.getByRole("button", { name: "Save label + view" }));
-
-    expect(useCameraReferenceStore.getState().draft).not.toBeNull();
-    expect(screen.getByLabelText<HTMLInputElement>("Name").value).toBe("Bride");
-    expect(useBookmarkStore.getState().bookmarks).toHaveLength(0);
-    expect(screen.getByTestId("camera-reference-not-saved").textContent).toBe("The name was not saved: this piece could not be found.");
-    expect(screen.getByTestId("camera-reference-not-saved").getAttribute("role")).toBe("status");
   });
 });

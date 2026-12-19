@@ -27,7 +27,6 @@ import { useCatalogueStore } from "../../stores/catalogue-store.js";
 import { useCockpitStore } from "../../stores/cockpit-store.js";
 import { useEditorStore } from "../../stores/editor-store.js";
 import { useMarkupStore } from "../../stores/markup-store.js";
-import { drawingKeptWords } from "../../lib/drawing-kept-words.js";
 import { usePlacementStore } from "../../stores/placement-store.js";
 import { useSelectionStore } from "../../stores/selection-store.js";
 import {
@@ -147,7 +146,6 @@ export const PlannerCommandDeck = memo(function PlannerCommandDeck({ compact = f
   const markupActive = useMarkupStore((s) => s.active);
   const markupStrokeCount = useMarkupStore((s) => s.strokes.length);
   const hasClearedDrawing = useMarkupStore((s) => s.clearedStrokes !== null);
-  const drawingKeptOnDevice = useMarkupStore((s) => s.keptOnDevice);
   const activeReferenceId = useBookmarkStore((s) => s.activeReferenceId);
   const selectedIds = useSelectionStore((s) => s.selectedIds);
   const allPlacedItems = usePlacementStore((s) => s.placedItems);
@@ -217,9 +215,7 @@ export const PlannerCommandDeck = memo(function PlannerCommandDeck({ compact = f
       return {
         copy: {
           title: "Draw planning notes on the floor",
-          // Only what the device does (the Draw tools panel says the same, where the
-          // planner page shows it: there this compact deck hides its copy).
-          detail: drawingKeptWords(drawingKeptOnDevice),
+          detail: "Drawings stay in this layout.",
           metric: `${markupStrokeCount.toLocaleString("en-GB")} stroke${markupStrokeCount === 1 ? "" : "s"}`,
         },
         actions: [
@@ -461,7 +457,6 @@ export const PlannerCommandDeck = memo(function PlannerCommandDeck({ compact = f
     chairCount,
     drawerOpen,
     diningTableCount,
-    drawingKeptOnDevice,
     history,
     hasClearedDrawing,
     markupActive,
