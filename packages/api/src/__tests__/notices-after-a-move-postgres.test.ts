@@ -90,7 +90,7 @@ describe.skipIf(target === undefined)("a move's notices while every database con
   let pool: Pool;
   let server: FastifyInstance;
   /** Set the moment the move's COMMIT is sent on the API's pool: from then on no connection is lent. */
-  const commit = { sent: false };
+  const commit = { sent: false, atWriteOutsideATransaction: false };
 
   beforeAll(async () => {
     if (target === undefined) throw new Error("Explicit test database required");
@@ -121,6 +121,7 @@ describe.skipIf(target === undefined)("a move's notices while every database con
   beforeEach(() => {
     email.mockReset();
     commit.sent = false;
+    commit.atWriteOutsideATransaction = false;
   });
 
   afterAll(async () => {
@@ -170,7 +171,15 @@ describe.skipIf(target === undefined)("a move's notices while every database con
       Reflect.set(client, "query", (...args: unknown[]): unknown => {
         const first = args[0];
         const text: unknown = typeof first === "string" ? first : typeof first === "object" && first !== null ? Reflect.get(first, "text") : undefined;
-        if (typeof text === "string" && /^\s*commit\b/iu.test(text)) commit.sent = true;
+        if (typeof text === "string") {
+          if (/^\s*begin\b/iu.test(text)) Reflect.set(client, "inTransaction", true);
+          else if (/^\s*(?:commit|rollback)\b/iu.test(text)) Reflect.set(client, "inTransaction", false);
+          if (/^\s*commit\b/iu.test(text)) commit.sent = true;
+          // A write sent on its own commits by itself, with no COMMIT to see: for a case that asks, it counts as one.
+          if (commit.atWriteOutsideATransaction && Reflect.get(client, "inTransaction") !== true && /^\s*(?:insert|update|delete)\b/iu.test(text)) {
+            commit.sent = true;
+          }
+        }
         const answer: unknown = Reflect.apply(query, client, args);
         return answer;
       });
@@ -424,7 +433,10 @@ describe.skipIf(target === undefined)("a move's notices while every database con
   it("a message sent while every connection is in use is answered 201 and announced once; its retry is a replay, never announced again", async () => {
     const f = await fixture();
     const threadId = randomUUID();
-    await drizzle(fixturePool, { schema }).insert(schema.threads).values({ id: threadId, venueId: f.venueId, audience: "staff-private", subject: "person" });
+    // A staff thread about a person names that person (the threads_subject_ref rule).
+    await drizzle(fixturePool, { schema }).insert(schema.threads).values({
+      id: threadId, venueId: f.venueId, audience: "staff-private", subject: "person", subjectUserId: f.users.staff,
+    });
     const idempotencyKey = randomUUID();
     const send = (): Promise<LightMyRequestResponse> => server.inject({
       method: "POST", url: `/threads/${threadId}/messages`, payload: { body: "TEST ONLY message", idempotencyKey }, headers: { authorization: namedAdmin(f) },
@@ -443,6 +455,8 @@ describe.skipIf(target === undefined)("a move's notices while every database con
 
   it("a person added to the rota while every connection is in use is answered 201, and is added once", async () => {
     const f = await fixture();
+    // Written outside a transaction, the person would be committed by the insert alone: lending stops there.
+    commit.atWriteOutsideATransaction = true;
     await storedWhileEveryConnectionIsInUse(() => server.inject({
       method: "POST", url: `/venues/${f.venueId}/rota/people`, headers: { authorization: token(f, "admin") },
       payload: {
