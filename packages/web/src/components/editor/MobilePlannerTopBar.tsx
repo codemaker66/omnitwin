@@ -10,7 +10,7 @@ import {
 import { NOTE_HELD_CODE, pieceNamedForRefusedSave, refusedOverHeldNote } from "../../lib/guest-plan-notes.js";
 import { GuestEnquiryModal } from "./GuestEnquiryModal.js";
 import { VisitorPlanPdfSheet } from "./VisitorPlanPdfSheet.js";
-import { useSendPress } from "./use-send-press.js";
+import { IN_THE_PLANNER, useSendPress } from "./use-send-press.js";
 import { useLayoutTimelinePreviewStore } from "../../stores/layout-timeline-preview-store.js";
 import { isLayoutTimelineMutationLocked } from "../../lib/layout-timeline-preview-lock.js";
 import { useOnlineStatus } from "../../hooks/use-online-status.js";
@@ -193,7 +193,7 @@ export function MobilePlannerTopBar({
   const online = useOnlineStatus();
   const [showEnquiry, setShowEnquiry] = useState(false);
   const [showPlanPdf, setShowPlanPdf] = useState(false);
-  const { preparing: sending, stoppedBy, press } = useSendPress(() => { setShowEnquiry(true); });
+  const { preparing: sending, stoppedBy, press } = useSendPress(() => { setShowEnquiry(true); }, IN_THE_PLANNER);
 
   // A save refused over a note this browser is not shown (409 NOTE_HELD) is
   // not offered for retry: the same save meets the same refusal. This bar has
