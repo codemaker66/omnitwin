@@ -70,7 +70,9 @@ jobs:
       # The same disposable service, port and database name as the CI job
       # "Test (database gates)", so the PostgreSQL suites run unchanged.
       platform-postgres:
-        image: postgres:16
+        # The same image as postgres:16, pinned by its content digest and read from a
+        # public mirror, so that one registry's refusal does not stop a measurement.
+        image: mirror.gcr.io/library/postgres:16@sha256:a58e0deb74f7f4e9241cabc21dc18b9ba9d1e6d311fe099edbfd52fc8692c811
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres
