@@ -390,22 +390,11 @@ export function EventBriefReader({ venueId, spaceId, roomName, onFill }: EventBr
       <Quote className="ea-reader__mark" aria-hidden="true" strokeWidth={0.6} />
 
       {step.kind === "gone" ? (
-        <>
-          <p className="ea-reader__quiet-note" data-testid="brief-reader-gone">
-            {step.outOfCredit === true
-              ? "Reading briefs is unavailable just now and returns on its own. Fill in the request form below by hand; your description is unchanged."
-              : "Reading briefs is not available now. The request form below works as before."}
-          </p>
-          {/* The person's own words stay on the page to read and copy into
-              the form below; nothing will read them now, so they are not
-              offered for reading. */}
-          {description.length > 0 && (
-            <label className="ea-reader__field">
-              <span>Describe the event</span>
-              <textarea value={description} readOnly rows={4} data-testid="brief-reader-kept" />
-            </label>
-          )}
-        </>
+        <p className="ea-reader__quiet-note" data-testid="brief-reader-gone">
+          {step.outOfCredit === true
+            ? "Reading briefs is unavailable just now and returns on its own. Fill in the request form below by hand; your description is unchanged."
+            : "Reading briefs is not available now. The request form below works as before."}
+        </p>
       ) : (
         <>
           <div className="ea-reader__intro">

@@ -33,6 +33,10 @@ export const RIBBON_COPY = {
   undo: "Undo",
   slotTaken: "That slot was just confirmed by someone else — the ribbon has been refreshed.",
   moveFailed: "The Diary could not record that change. The booking keeps its previous time.",
+  /** The same failure's first sentence alone, where the second is not known
+   *  to be true: the booking has left the Diary, a read has landed since, or
+   *  the bar was held while no read had shown where the booking is. */
+  moveNotRecorded: "The Diary could not record that change.",
 
   dragHint: "Drag to move · pull an end to resize · Shift for minute steps",
   keyboardHint:
@@ -82,9 +86,25 @@ export const RIBBON_COPY = {
   handleClearDown: "Clear-down",
   handleEnd: "Ends",
   handleSaved: "Phases saved.",
+  /** A save that stored a marker the person did not move, at the time drawn
+   *  for it: "Phases saved, with Live at 20:00." (a first Doors move writes
+   *  the guests' arrival to Live as drawn). */
+  handleSavedWith: (markers: readonly string[]): string => `Phases saved, with ${markers.join(" and ")}.`,
+  /** Live moved where Doors is only drawn: nothing is sent, and the line
+   *  offers to set Doors at the time shown, with the Live asked for. */
+  doorsFirst: "Set Doors first. Live ends the guests' arrival, which starts at Doors.",
+  doorsSetAt: (time: string): string => `Set Doors at ${time}`,
+  doorsLeave: "Leave it",
+  /** A question spoken with its choices, as the screen reader hears it when
+   *  the question opens: "… Set Doors at 19:30, or Leave it." */
+  askAloud: (question: string, yes: string, no: string): string => `${question} ${yes}, or ${no}.`,
   handleFailed: "The phases could not be saved. The markers show the saved times.",
+  /** The same failure's first sentence alone, where the second would not be
+   *  true: the saved times are not known yet, or the move was not saved. */
+  handleNotSaved: "The phases could not be saved.",
   priceLine: (amount: string): string => `${amount} · the venue's current rate for this window`,
-  priceNoSlot: "The venue's price sheet has no slot for this window. Ask the office for a price.",
+  /** What to do comes first: where the foot is short, the note gives way from its end. */
+  priceNoSlot: "Ask the office for a price: the venue's price sheet has no slot for this window.",
   priceSameDayOnly: "A price is shown for same-day windows only.",
   tickOn: "Tick on snap: on",
   tickOff: "Tick on snap: off",
