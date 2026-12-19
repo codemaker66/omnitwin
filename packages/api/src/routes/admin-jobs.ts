@@ -1,10 +1,13 @@
 import { randomUUID } from "node:crypto";
-import type { FastifyInstance, FastifyReply } from "fastify";
+import type { FastifyBaseLogger, FastifyInstance, FastifyReply } from "fastify";
 import { z } from "zod";
-import { CloseStuckJobSchema, type JobState, type SelfTestResult, type StuckJobAction, type StuckWork } from "@omnitwin/types";
+import {
+  CloseStuckJobSchema, RetryStuckJobSchema, type JobState, type SelfTestResult, type StuckJobAction, type StuckWork,
+} from "@omnitwin/types";
 import type { Database } from "../db/client.js";
 import { authenticate, authorizePlatformAdmin } from "../middleware/auth.js";
-import type { JobRegistry } from "../services/jobs/kinds.js";
+import { serverCodeOf } from "../services/jobs/failure-text.js";
+import { ManualRetryRefused, withoutEmailAddresses, type JobRegistry } from "../services/jobs/kinds.js";
 import { selfTestJob } from "../services/jobs/kinds/selftest.js";
 import { abandonDeadJob, enqueueJob, JobRetryPreparationError, listStuckWork, readJobState, retryDeadJob } from "../services/jobs/store.js";
 import { installedJobWorker, pokeJobWorker } from "../services/jobs/wake.js";
@@ -13,10 +16,16 @@ import { installedJobWorker, pokeJobWorker } from "../services/jobs/wake.js";
 // Stuck work (T-702): the platform administrator's view of the job list.
 //
 // GET  /admin/jobs/stuck        the newest dead jobs (at most STUCK_JOBS_LIMIT), the counts, the worker
-// POST /admin/jobs/:id/retry    Try again: a dead job back on the list, due now
+// POST /admin/jobs/:id/retry    Try again: a dead job back on the list, due now;
+//                               the body says what the person confirmed
 // POST /admin/jobs/:id/close    Close: a dead job put down, with a note
 // POST /admin/jobs/selftest     one harmless job, to see the list carry work;
 //                               the answer says what became of it
+//
+// Try again and Close are each bounded and recorded (`retryDeadJob`,
+// `abandonDeadJob`): a job something else holds is a 409 JOB_BUSY in moments,
+// with a warn line of ids and codes, and the change carries an audit row
+// naming who made it.
 //
 // Every route is for platform administrators only. A response carries the
 // fields of `StuckJobSchema` and nothing else: never a job's payload, and no
@@ -65,6 +74,41 @@ const KIND_UNREADABLE = {
   code: "JOB_KIND_UNREADABLE",
 } as const;
 
+const JOB_BUSY = {
+  error: "Something else is changing this job. Try again in a moment.",
+  code: "JOB_BUSY",
+} as const;
+
+/** The server's codes for a lock wait it refused (55P03) and a statement it ended (57014): the job was busy. */
+const BUSY_CODES: ReadonlySet<string> = new Set(["55P03", "57014"]);
+
+/**
+ * The busy code Try again or Close failed with, or `null` when it failed otherwise: something held the job (or a
+ * row its kind's preparation changes) for longer than the action's bound, or a statement ran past it. The
+ * server's own code, on the action's own statement or carried by the kind's failed preparation.
+ */
+function busyCode(error: unknown): string | null {
+  const code = error instanceof JobRetryPreparationError ? error.serverCode : serverCodeOf(error);
+  return code !== null && BUSY_CODES.has(code) ? code : null;
+}
+
+/**
+ * The warn line written before each 409 JOB_BUSY, so the refusal leaves a trace that says which code it was and
+ * whether it came from the kind's preparation. Ids and codes only: never the error's text, the note or a payload.
+ */
+function logBusy(
+  log: FastifyBaseLogger,
+  jobId: string,
+  action: "retry" | "close",
+  code: string,
+  error: unknown,
+): void {
+  const fields = error instanceof JobRetryPreparationError
+    ? { jobId, action, code, preparation: true, kind: error.kind, venueId: error.venueId }
+    : { jobId, action, code, preparation: false };
+  log.warn(fields, "Try again or Close was refused: the job was busy");
+}
+
 function invalid(reply: FastifyReply, error: z.ZodError, what: string): FastifyReply {
   return reply.status(400).send({ error: what, code: "VALIDATION_ERROR", details: error.issues });
 }
@@ -79,7 +123,7 @@ export async function adminJobsRoutes(
 
   server.get("/stuck", { preHandler }, async (): Promise<{ data: StuckWork }> => {
     const listed = await listStuckWork(db);
-    // The same two shapes as GET /health/worker: its status, or "off" when no worker runs here.
+    // The worker's whole status, or "off" when no worker runs here (GET /health/worker tells the public less).
     const worker = installedJobWorker()?.status() ?? { worker: "off" as const };
     // This server's clock, the one the worker's lastPassAt is on: the page counts "last ran" from it.
     return { data: { ...listed, worker, serverNowMs: Date.now() } };
@@ -111,14 +155,31 @@ export async function adminJobsRoutes(
   server.post("/:id/retry", { preHandler }, async (request, reply) => {
     const params = JobIdParams.safeParse(request.params);
     if (!params.success) return invalid(reply, params.error, "Invalid job id");
+    // The page may post no body: that is the same as `{}`, nothing confirmed.
+    const body = RetryStuckJobSchema.safeParse(request.body ?? {});
+    if (!body.success) return invalid(reply, body.error, "Invalid body");
     let outcome: Awaited<ReturnType<typeof retryDeadJob>>;
     try {
-      outcome = await retryDeadJob(db, registry, params.data.id, request.user.id);
+      outcome = await retryDeadJob(db, registry, params.data.id, request.user.id, {
+        confirmedSecondSend: body.data.confirmedSecondSend ?? false,
+      });
     } catch (error) {
-      // Only the kind's own preparation is answered here (the job stays dead,
-      // its row rolled back with it). Any other error, the database's
-      // included, keeps the server's normal error path. What is logged is the
-      // kind, the job and its venue and text that went through jobErrorText.
+      // Answered here, the job dead and its row rolled back with it: the
+      // kind's own refusal, in its own words with any address replaced; the
+      // job held by something else, or a statement run past the bound (a
+      // warn line of ids and codes says which); and the kind's own
+      // preparation failing. Any other error, the database's included, keeps
+      // the server's normal error path. What is logged for a failed
+      // preparation is the kind, the job and its venue and text that went
+      // through handlerFailureText.
+      if (error instanceof ManualRetryRefused) {
+        return reply.status(409).send({ error: withoutEmailAddresses(error.message), code: error.code });
+      }
+      const busy = busyCode(error);
+      if (busy !== null) {
+        logBusy(request.log, params.data.id, "retry", busy, error);
+        return reply.status(409).send(JOB_BUSY);
+      }
       if (!(error instanceof JobRetryPreparationError)) throw error;
       request.log.error(
         { kind: error.kind, jobId: error.jobId, venueId: error.venueId, reason: error.message },
@@ -139,7 +200,17 @@ export async function adminJobsRoutes(
     if (!params.success) return invalid(reply, params.error, "Invalid job id");
     const body = CloseStuckJobSchema.safeParse(request.body ?? {});
     if (!body.success) return invalid(reply, body.error, "Invalid body");
-    const closed = await abandonDeadJob(db, params.data.id, request.user.id, body.data.note);
+    let closed: Awaited<ReturnType<typeof abandonDeadJob>>;
+    try {
+      closed = await abandonDeadJob(db, params.data.id, request.user.id, body.data.note);
+    } catch (error) {
+      // Only the job held by something else (or a statement run past the bound) is answered here, after its warn
+      // line; any other error keeps the normal path.
+      const busy = busyCode(error);
+      if (busy === null) throw error;
+      logBusy(request.log, params.data.id, "close", busy, error);
+      return reply.status(409).send(JOB_BUSY);
+    }
     if (closed === "not-found") return reply.status(404).send(NOT_FOUND);
     if (closed !== "closed") return reply.status(409).send(notStuck(closed.notDead));
     const data: StuckJobAction = { id: params.data.id };

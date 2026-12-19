@@ -508,8 +508,9 @@ export async function buildServer(env: Env = validateEnv(), options: BuildServer
 
   // --- The job list's worker, from memory (T-702) ---
   // GET /health/worker: 200 { worker: "off" } while JOBS_WORKER is off; with
-  // it on, the worker's status, 503 when it has a fault, has overslept its
-  // wake or is stuck in a handler. Never touches the database.
+  // it on, { worker: "on", started, well }, with 503 when it has a fault, has
+  // overslept its wake or is stuck in a handler. Nothing else is public: the
+  // full status is in Stuck work. Never touches the database.
   registerJobWorkerHealth(server);
 
   // Inject DB into auth middleware for Clerk user lookups

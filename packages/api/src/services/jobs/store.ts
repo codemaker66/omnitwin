@@ -2,8 +2,12 @@ import { JobStateSchema, STUCK_JOBS_LIMIT, type JobState, type StuckWork } from 
 import { and, eq, sql, type SQL } from "drizzle-orm";
 import { z, ZodError } from "zod";
 import type { Database } from "../../db/client.js";
-import { jobs } from "../../db/schema.js";
-import { jobErrorText, type JobExecutor, type JobKind, type JobRegistry, type JobTransaction } from "./kinds.js";
+import { generalAuditLog, jobs } from "../../db/schema.js";
+import { handlerFailureText, serverCodeOf } from "./failure-text.js";
+import {
+  jobErrorText, ManualRetryRefused, withoutEmailAddresses,
+  type JobExecutor, type JobKind, type JobRegistry, type JobTransaction, type ManualRetryAsk,
+} from "./kinds.js";
 
 // ---------------------------------------------------------------------------
 // The job list (T-702): writing a job.
@@ -573,10 +577,40 @@ export async function planNextWake(
 // that reaches the row second waits for the first, re-reads the row, finds it
 // no longer dead and changes nothing. None of these read or return a payload
 // except to hand it to the kind's own preparation.
+//
+// Each runs in a transaction the server bounds (`inBoundedTransaction`, at
+// `MANUAL_ACTION_LIMIT_MS`), so a row another transaction holds is a refusal
+// (55P03) within half that, not a request left hanging; and each that changed
+// the job writes one `general_audit_log` row, in that same transaction, naming
+// who did it.
 // ---------------------------------------------------------------------------
+
+/**
+ * The bound on Try again's and Close's transaction: a statement is ended after this, a wait for a lock after
+ * half of it.
+ */
+export const MANUAL_ACTION_LIMIT_MS = 10_000;
 
 /** What `retryDeadJob` records as the resolution. */
 const TRIED_AGAIN = "Tried again";
+
+/** The person's own action on a stuck job, recorded where it was made. Kinds and ids only: no note, no payload. */
+async function recordManualAction(
+  tx: JobTransaction,
+  action: "job.retried" | "job.closed",
+  job: { readonly id: string; readonly kind: string; readonly venueId: string | null },
+  byUserId: string,
+): Promise<void> {
+  const summary = action === "job.retried" ? `Tried a stuck job again (${job.kind})` : `Closed a stuck job (${job.kind})`;
+  await tx.insert(generalAuditLog).values({
+    actorUserId: byUserId,
+    action,
+    targetType: "job",
+    targetId: job.id,
+    summary,
+    metadata: { kind: job.kind, venueId: job.venueId },
+  });
+}
 
 const stuckRow = z.object({
   id: z.string(),
@@ -598,6 +632,7 @@ const stuckCountsRow = z.object({
 });
 
 const retriedRow = z.object({ kind: z.string(), venue_id: z.string().nullable(), payload: z.unknown() });
+const closedRow = z.object({ kind: z.string(), venue_id: z.string().nullable() });
 const classifiedRow = z.object({ state: JobStateSchema, readable: z.boolean() });
 
 function isoFromMs(ms: number): string {
@@ -682,11 +717,15 @@ export type RetryOutcome = "retried" | "not-found" | "unreadable" | NotDead;
 
 /**
  * A kind's own preparation for Try again failed. It names the kind, the job
- * and its venue, and carries the cause's text as `jobErrorText` gives it (no
- * query parameters, no address), never the cause itself: whatever the
+ * and its venue, and carries the cause's text as `handlerFailureText` gives it
+ * (a server code, fixed words, or the error's own text with no query
+ * parameters and no address), never the cause itself: whatever the
  * preparation threw (a database error, a ZodError from the kind's own parse of
  * a stored payload) is one error to the caller, who logs these fields only.
- * Thrown inside the retry's transaction, so the row goes back to dead.
+ * `serverCode` is the server's SQLSTATE in the cause's chain, read before the
+ * cause was turned into text, so the caller can tell a lock it was refused
+ * (55P03) or a statement the server ended (57014) from a failure. Thrown inside
+ * the retry's transaction, so the row goes back to dead.
  */
 export class JobRetryPreparationError extends Error {
   constructor(
@@ -694,18 +733,25 @@ export class JobRetryPreparationError extends Error {
     readonly jobId: string,
     readonly venueId: string | null,
     text: string,
+    readonly serverCode: string | null,
   ) {
     super(text);
     this.name = "JobRetryPreparationError";
   }
 }
 
+/** What Try again is told when no one confirmed anything. */
+const NOTHING_CONFIRMED: ManualRetryAsk = { confirmedSecondSend: false };
+
 /**
- * Dead back to queued, due now, tries and lost claims reset, and who did it.
- * Runs the kind's `onManualRetry` (when it has one) in the same transaction as
- * the UPDATE, and only when this call's UPDATE changed the row: if the
- * preparation throws, the transaction rolls back, the job stays dead and a
- * `JobRetryPreparationError` is thrown.
+ * Dead back to queued, due now, tries and lost claims reset, and who did it,
+ * with an audit row of the same, all in one transaction the server bounds
+ * (`MANUAL_ACTION_LIMIT_MS`). Runs the kind's `onManualRetry` (when it has
+ * one) in that transaction, after the UPDATE, and only when this call's UPDATE
+ * changed the row, giving it what the person confirmed (`asked`; nothing, by
+ * default). If the preparation throws, the transaction rolls back, the job
+ * stays dead, no audit row is written, and the kind's `ManualRetryRefused` is
+ * thrown as it is; anything else it threw as a `JobRetryPreparationError`.
  *
  * `"not-found"`: no job has this id. `{ notDead }`: the job is not dead, and
  * the state it is in (`NotDead`). `"unreadable"`: it is dead, but no server
@@ -713,8 +759,14 @@ export class JobRetryPreparationError extends Error {
  * from Stuck work and no one would ever take it; it stays dead, to be closed
  * with a note.
  */
-export async function retryDeadJob(db: Database, registry: JobRegistry, id: string, byUserId: string): Promise<RetryOutcome> {
-  return db.transaction(async (tx) => {
+export async function retryDeadJob(
+  db: Database,
+  registry: JobRegistry,
+  id: string,
+  byUserId: string,
+  asked: ManualRetryAsk = NOTHING_CONFIRMED,
+): Promise<RetryOutcome> {
+  return inBoundedTransaction(db, MANUAL_ACTION_LIMIT_MS, async (tx): Promise<RetryOutcome> => {
     const moved = await tx.execute(sql`
       UPDATE jobs AS j SET state = 'queued', run_at = now(), attempts = 0, lost_claims = 0, finished_at = NULL,
         resolved_by = ${byUserId}::uuid, resolved_at = now(), resolution = ${TRIED_AGAIN}::text, updated_at = now()
@@ -724,11 +776,16 @@ export async function retryDeadJob(db: Database, registry: JobRegistry, id: stri
     if (movedRaw !== undefined) {
       const row = retriedRow.parse(movedRaw);
       try {
-        await registry.get(row.kind)?.onManualRetry?.(tx, row.payload);
+        await registry.get(row.kind)?.onManualRetry?.(tx, row.payload, asked);
       } catch (cause) {
-        // Only the preparation is wrapped: the UPDATE's and the SELECT's own failures keep the normal path.
-        throw new JobRetryPreparationError(row.kind, id, row.venue_id, jobErrorText(cause));
+        // The kind's own refusal reaches the person in its own words.
+        if (cause instanceof ManualRetryRefused) throw cause;
+        // Only the preparation is wrapped: the UPDATE's and the SELECT's own failures keep the normal path. The
+        // code is read before the cause is turned into text, so a lock the preparation was refused stays a 409.
+        const serverCode = serverCodeOf(cause);
+        throw new JobRetryPreparationError(row.kind, id, row.venue_id, handlerFailureText(cause), serverCode);
       }
+      await recordManualAction(tx, "job.retried", { id, kind: row.kind, venueId: row.venue_id }, byUserId);
       return "retried";
     }
     // Nothing changed: say why, with the state the job is in. Another person's
@@ -744,11 +801,13 @@ export async function retryDeadJob(db: Database, registry: JobRegistry, id: stri
 }
 
 /**
- * Dead to abandoned, with who, when and the note. `{ notDead }` with the
- * state the job is in if it exists and was not dead (`NotDead`),
- * `"not-found"` if no job has this id. Works for any kind, readable or not.
- * The note is the caller's, already trimmed and checked
- * (`CloseStuckJobSchema`).
+ * Dead to abandoned, with who, when and the note, and an audit row of the
+ * same, in one transaction the server bounds (`MANUAL_ACTION_LIMIT_MS`).
+ * `{ notDead }` with the state the job is in if it exists and was not dead
+ * (`NotDead`), `"not-found"` if no job has this id; neither writes an audit
+ * row. Works for any kind, readable or not. The note is the caller's, already
+ * trimmed and checked (`CloseStuckJobSchema`); it is stored with any email
+ * address typed into it replaced, and is not copied into the audit row.
  */
 export async function abandonDeadJob(
   db: Database,
@@ -756,16 +815,23 @@ export async function abandonDeadJob(
   byUserId: string,
   note: string,
 ): Promise<"closed" | "not-found" | NotDead> {
-  const result = await db.execute(sql`
-    UPDATE jobs SET state = 'abandoned', resolved_by = ${byUserId}::uuid, resolved_at = now(),
-      resolution = ${note}::text, updated_at = now()
-    WHERE id = ${id}::uuid AND state = 'dead'
-    RETURNING id`);
-  if (result.rows.length === 1) return "closed";
-  // Nothing changed: one read says whether the job is there at all, and in what state.
-  const found = await db.execute(sql`SELECT state FROM jobs WHERE id = ${id}::uuid`);
-  const [foundRaw] = found.rows;
-  return foundRaw === undefined ? "not-found" : { notDead: stateRow.parse(foundRaw).state };
+  return inBoundedTransaction(db, MANUAL_ACTION_LIMIT_MS, async (tx): Promise<"closed" | "not-found" | NotDead> => {
+    const result = await tx.execute(sql`
+      UPDATE jobs SET state = 'abandoned', resolved_by = ${byUserId}::uuid, resolved_at = now(),
+        resolution = ${withoutEmailAddresses(note)}::text, updated_at = now()
+      WHERE id = ${id}::uuid AND state = 'dead'
+      RETURNING kind, venue_id`);
+    const [closedRaw] = result.rows;
+    if (closedRaw !== undefined) {
+      const row = closedRow.parse(closedRaw);
+      await recordManualAction(tx, "job.closed", { id, kind: row.kind, venueId: row.venue_id }, byUserId);
+      return "closed";
+    }
+    // Nothing changed: one read says whether the job is there at all, and in what state.
+    const found = await tx.execute(sql`SELECT state FROM jobs WHERE id = ${id}::uuid`);
+    const [foundRaw] = found.rows;
+    return foundRaw === undefined ? "not-found" : { notDead: stateRow.parse(foundRaw).state };
+  });
 }
 
 const stateRow = z.object({ state: JobStateSchema });

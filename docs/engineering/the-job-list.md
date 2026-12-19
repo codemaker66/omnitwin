@@ -52,8 +52,18 @@ server's clock.
    ```
 
    Optional: `maxAttempts` (default 6, at most 20), `reads` (default `[version]`) and
-   `onManualRetry(tx, payload)`, which runs inside Try again's transaction.
-   `defineJobKind` throws for a name, version, limit or attempt count outside these.
+   `onManualRetry(tx, payload, asked)`, which runs inside Try again's transaction, after
+   the job is back on the list. `asked` is what the request says the person who pressed
+   Try again confirmed: `{ confirmedSecondSend }`, true when they were told the work may
+   already have happened once and went on. The server does not verify it, and the kind
+   decides again at the press. The function may refuse by throwing
+   `ManualRetryRefused(code, message)`: the transaction rolls back, the job stays dead,
+   and the route answers 409 with that code and those words, which reach the
+   administrator's browser with any email address replaced and otherwise as written, so
+   they must hold no name or payload.
+   Any other error it throws leaves the job dead too, with a fixed answer (see Read
+   Stuck work). `defineJobKind` throws for a name, version, limit or attempt count
+   outside these.
 
 2. Add it to the array in `buildJobKinds` (`services/jobs/runtime.ts`), the one place a
    kind is added. Two kinds with one name throw when the registry is built. A kind
@@ -129,7 +139,14 @@ not carry the job's version.
   check, which counts claims run out for over an hour.
 - **Throw:** a failed try (see Retries). `PermanentJobError` makes the job `dead` at
   once. `RetryJobIn(seconds, message)` asks for its own wait instead of the usual one;
-  the worker holds it between 1 second and 7 days, and the try still counts.
+  the worker holds it between 1 second and 7 days, and the try still counts. What the
+  list stores in `last_error`, logs and alerts for a thrown error is
+  `handlerFailureText` (`services/jobs/failure-text.ts`). When a handler's own
+  statement failed it is never the statement, which can hold a guest's words as its
+  values: it is "A statement of the handler's failed (SQLSTATE <code>)." when the
+  server's code is anywhere in the error's cause chain, and otherwise, for a failed
+  statement that came back with no code, "A statement of the handler's failed without
+  a code from the server.". Any other error's text goes through `jobErrorText`.
 - **Pass `ctx.signal` to every outside call.** It is aborted when the kind's limit
   passes. On a stop it is aborted only if the handler is still running when the stop's
   allowance (18 seconds) runs out, and no limit is over 15 seconds, so a handler cannot
@@ -371,8 +388,9 @@ is not taken for a SQLSTATE: only a code on the server's own error, which carrie
 severity, is), and the error's own text through `jobErrorText` for any other failure.
 When the worker stopped waiting before any answer came, the text is the worker's own:
 "<call> passed its time limit of N ms.". That text goes to the
-`job.worker-fault` alert and to the error log line; `/health/worker` and Stuck work show
-only which part failed (`database` or `loop`), never the text.
+`job.worker-fault` alert and to the error log line; Stuck work shows only which part
+failed (`database` or `loop`), never the text, and `/health/worker` shows only whether the
+worker is well.
 
 A pass that fails sets a fault (`database` or `loop`), raises one alert for the outage,
 and tries again after 60 seconds; the first pass that completes clears the fault and
@@ -438,13 +456,30 @@ and the note box is named for its job ("Note for email.send, Test Hall").
 
 - **Try again** puts a dead job back on the list, due now, with its tries and lost
   claims reset, and records who did it. It runs the kind's `onManualRetry` in the same
-  transaction; if that throws, the job stays dead. Use it once the cause is fixed: a job
-  that fails again walks the whole retry ladder again.
+  transaction, giving it what the person confirmed; if that throws, the job stays dead
+  and nothing is written. Use it once the cause is fixed: a job that fails again walks
+  the whole retry ladder again.
 - **Close with a note** puts the job down as `abandoned` with a note of 1 to 500
   characters. The form says "Closing stops this job for good. It will not run again.
   Your note is kept with it.", and its button is "Close the job". It works for any
   kind. Use it when the work is no longer wanted, or when the kind cannot be read.
-  Abandoned jobs are deleted by the daily job 90 days after they were closed.
+  Abandoned jobs are deleted by the daily job 90 days after they were closed. The
+  note arrives trimmed of white space at either end, 1 to 500 characters, and is
+  stored with any email address in it replaced by "[email address]"; nothing else in
+  it is changed.
+- **Both are bounded and recorded.** Each runs in one transaction the server bounds
+  (`inBoundedTransaction`, at `MANUAL_ACTION_LIMIT_MS` in `store.ts`, 10 seconds): a
+  statement is ended after 10 seconds, a wait for a lock after 5, and a transaction
+  left idle for 10, each by the server. A job something else holds, or a row the
+  kind's `onManualRetry` waits on, therefore answers 409 `JOB_BUSY` when the lock wait
+  is refused (SQLSTATE 55P03) or the statement ended (57014), instead of leaving the
+  request hanging. When an action changed the job, the same transaction writes one
+  `general_audit_log` row, so the row exists exactly when the change does: `action` is
+  `job.retried` or `job.closed`, `actor_user_id` is the administrator, `target_type` is
+  `job` and `target_id` the job's id; the summary says "Tried a stuck job again
+  (<kind>)" or "Closed a stuck job (<kind>)", and `metadata` holds the kind and the
+  venue's id. The Close note is not copied there. An action that changed nothing (a job
+  not dead, not found, unreadable) or that its kind refused writes no row.
 - **Run the self-test** writes one `jobs.selftest` job and says what became of it.
   When a worker runs in the server that took the request, the route waits for the job,
   at most 5 seconds of waiting: it reads the job's state after each of six gaps (100,
@@ -481,28 +516,32 @@ are for platform administrators only, and none returns a job's payload.
 | Route | Does |
 | --- | --- |
 | `GET /admin/jobs/stuck` | the dead jobs, the counts, the worker's status and the server's clock (`serverNowMs`) |
-| `POST /admin/jobs/:id/retry` | Try again |
+| `POST /admin/jobs/:id/retry` | Try again; the body is optional (none is the same as `{}`) and has one member, `{ "confirmedSecondSend": true }`, what the request says the person confirmed (not verified by the server), which the kind's `onManualRetry` is given |
 | `POST /admin/jobs/:id/close` | Close; body `{ "note": "…" }` |
 | `POST /admin/jobs/selftest` | one `jobs.selftest` job; answers `{ data: { id, state } }` |
 
 | Refusal | When | Words |
 | --- | --- | --- |
-| 400 `VALIDATION_ERROR` | a malformed id or note | "Invalid job id" or "Invalid body" |
+| 400 `VALIDATION_ERROR` | a malformed id; a Close note that is missing, empty, over 500 characters or holds a null character; a Try again body with any member but `confirmedSecondSend`, or one that is not true or false | "Invalid job id" or "Invalid body" |
 | 404 `JOB_NOT_FOUND` | no such job | "There is no such job." |
 | 409 `JOB_NOT_STUCK` | the job is queued or running: someone put it back first; or it went dead again in the moment between the refused change and the read that says why (the next press works) | "This job is already back on the list." |
 | 409 `JOB_NOT_STUCK` | the job is done: it was put back and has run | "This job has already run." |
 | 409 `JOB_NOT_STUCK` | the job is abandoned: someone closed it | "Someone has already closed this job." |
 | 409 `JOB_KIND_UNREADABLE` | Try again, and no server of this release reads the job's kind and version | "This server can no longer run this kind of job. Close it with a note." |
-| 500 `JOB_RETRY_PREPARATION_FAILED` | the kind's `onManualRetry` threw | "This job could not be made ready for another try. It is still stuck." |
+| 409 `JOB_BUSY` | Try again or Close, and the server refused a lock wait (SQLSTATE 55P03), because something else holds the job or a row the kind's `onManualRetry` changes, or ended a statement that ran past the limit (57014), which can be a slow statement of the kind's own preparation with nothing holding the row (see above). The person sees the same words for both. The job is unchanged, and pressing again may work. Before the answer the route logs one warn line, "Try again or Close was refused: the job was busy", with ids and codes only: `jobId`, `action` (`retry` or `close`), `code`, and `preparation`, true when the code came from the kind's preparation, with its `kind` and `venueId` | "Something else is changing this job. Try again in a moment." |
+| 409, the kind's own code | Try again, and the kind's `onManualRetry` refused with `ManualRetryRefused`; the job stays dead | the kind's own words, with any email address replaced by "[email address]" |
+| 500 `JOB_RETRY_PREPARATION_FAILED` | the kind's `onManualRetry` threw any other error (not a lock or statement ended, which is `JOB_BUSY`) | "This job could not be made ready for another try. It is still stuck." |
 
 ## Read `/health/worker`
 
 `GET /health/worker` answers from the worker's memory and never touches the database,
 so a probe does not wake a scale-to-zero database. With no worker installed it answers
-200 `{ "worker": "off" }`. Otherwise the body is the worker's status: `started`,
-`lastPassAt`, `nextWakeAt` (epoch ms), `currentJob` (`id`, `kind`, `since`),
-`abandonedHandlers` (handlers the worker has stopped waiting for since this server
-started), `fault` and `passRunning`. The status is 503 when:
+200 `{ "worker": "off" }`. Otherwise the body is three facts and no more:
+`{ "worker": "on", "started": <boolean>, "well": <boolean> }`, where `well` is true
+exactly when the answer is 200. The route is public, so the worker's whole status (`lastPassAt`,
+`nextWakeAt` in epoch ms, `currentJob` with its `id`, `kind` and `since`,
+`abandonedHandlers`, `fault` and `passRunning`) is not in it: a platform administrator
+reads that on Stuck work. The answer is 503 when:
 
 - `fault` is `database` or `loop`;
 - the next wake passed more than 2 minutes ago and no pass is running, which means the
@@ -526,6 +565,13 @@ fault or recovery alert names which part failed (`database` or `loop`); `job.lis
 carries no tags, and its text says what is stuck. Any text passes through `jobErrorText`.
 With `SENTRY_DSN` set they go to Sentry; without it they go to the log. The daily job
 checks in each day, and Sentry alerts if a day passes without one.
+
+Sentry groups by the alert's fingerprint (`alerts.ts`). `job.dead` is grouped by the
+job's kind: dead jobs of one kind are one issue, so one cause that stops many jobs
+raises one issue, and each event keeps its own job's id as a tag. `job.claim-lost` is
+grouped by the job, so each job's lost claim is its own issue. Whoever sets the alert
+rule must know this: a rule that notifies only on a new issue tells a person of the
+first dead job of a kind and no later one.
 
 With `SENTRY_DSN` set, each job's run, and each pass's own work (putting claims back,
 the claims, `afterPass`, the plan, a fault), runs in a Sentry isolation scope of its own
@@ -566,12 +612,14 @@ Each step that reads or changes production needs the owner's approval. In this o
    before the worker is switched on anywhere that matters: run a self-test through it;
    end, from a second session, the session of a transaction that a pooled client holds
    (`pg_terminate_backend`), and see the process live, the transaction reject and the
-   next call run on a new connection; and leave a bounded transaction idle past its
-   limit and see the server end it the same way.
+   next call run on a new connection; leave a bounded transaction idle past its limit
+   and see the server end it the same way; and hold a dead job's row from a second
+   session (`SELECT … FOR UPDATE` in an open transaction), press Try again and Close on
+   Stuck work, and see each answer 409 `JOB_BUSY` in about 5 seconds.
 2. With the switch still off, on the deployment that applied the migration:
    `/health/ready` answers, `/health/worker` answers 200 `{ "worker": "off" }`, and one
    read-only run of the invariant check (see The invariant) prints all four counts as 0.
-3. Set `JOBS_WORKER=on`. `/health/worker` then shows `started: true` and no `fault`; Run
+3. Set `JOBS_WORKER=on`. `/health/worker` then shows `started: true` and `well: true`; Run
    the self-test on Stuck work says "The self-test ran."; after the next 03:00 UTC the
    daily job has run once and checked in to the Sentry monitor `job-list-daily`. None of
    these raises or reads an alert in Sentry (a check-in is not an alert).
@@ -616,6 +664,11 @@ migration).
   source, not run, and it is not known whether Neon's proxy passes the server's own
   message on before it closes the connection. The pooled rehearsal (Switch the worker
   on, step 1) runs it.
+- `JOB_BUSY` on production's driver. Try again and Close answer 409 only when the
+  driver's error carries the server's code with its severity (`serverCodeOf`); without
+  the severity, a held row would answer 500. That the Neon driver passes both was read
+  in the driver's source, not run against production's pooled connection. The pooled
+  rehearsal (Switch the worker on, step 1) holds a dead job's row to prove it.
 - Stuck work in a browser: the stage-1 walk (28 November, at 6039f3e9; run again on the
   merged head, 6 and 7 December) read the browser's
   accessibility tree;
@@ -631,24 +684,17 @@ migration).
 The next stage moves email onto the list. These hold for this stage, and are to be
 settled before email relies on them:
 
-- **A burst of dead jobs.** Each dead job is its own Sentry issue (`job.dead` is grouped
-  by the job's id), with no cap, so one cause that kills many jobs raises as many
-  issues. Cap them or group them.
 - **A handler's own error text** reaches the alert, the log and `last_error`.
   `jobErrorText` removes query parameters and email addresses, not a name or an amount,
-  so a handler must not put one in an error's message. A handler's own failed statement
-  is still recorded as Drizzle's "Failed query:" with the statement's text (its
-  parameters removed): give handlers the worker's rule, the server's code or fixed
-  words, before one runs a statement of its own.
+  so a handler must not put one in an error's message.
 - **Try again on a job that sends email.** Before an email kind is on the list, Try
   again on its row names who is emailed and what is sent, and asks for confirmation when
   it would email a guest.
-- **Who pressed Try again or Close.** The only record is the job's own `resolved_by`,
-  `resolved_at` and `resolution`: the next action overwrites it, and the daily tidy
-  deletes it with the row after 90 days. It needs an audit record of its own. The Close
-  note is stored as typed: it needs scrubbing, and a place in erasure.
-- **`/health/worker` is public**, and its body is the worker's status, the running job's
-  id and kind included. Reduce what it shows the public.
+- **The Close note's place in erasure.** The note is stored on the job's own
+  `resolution`, and the daily tidy deletes it with the row after 90 days; the people
+  erasure code (`people-erasure.ts`, `people-retention.ts`) does not touch `jobs`. The
+  scrubbing is a pattern that replaces email addresses only: a name or other words
+  typed into a note stay.
 - **A repeating kind with no next run** raises its alert once in a server's life, and
   the daily check cannot see a run that was never written. Before a second repeating
   kind lands: clear that once-only mark when the kind gets a run again, or count the
@@ -656,11 +702,6 @@ settled before email relies on them:
 - **Suites that build their own tables** (`__tests__/fixtures/public-enquiry-postgres.sql`
   and `onboarding-postgres.sql`) have no `jobs` table. Once a route they cover writes a
   job, they fail, and only in CI.
-- **Try again's own transaction is not bounded on the server.** `retryDeadJob` runs on the
-  API's pool with no statement, lock or idle limit, and a kind's `onManualRetry` runs
-  inside it. No kind has one today. Before one does, run it through
-  `inBoundedTransaction` (a held row then ends as an error the route can answer), or
-  a stalled send's row could hold Try again, and every Close behind it, with no limit.
 - **A row held past its claim** is not a failed try and raises one fault alert, then only
   the warning at each recheck (see Return, under What a handler gets). A handler that
   awaits outside work inside its `completeIn` transaction, against rule 4, is where this

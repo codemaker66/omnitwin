@@ -32,7 +32,7 @@ export const StuckJobSchema = z.object({
   gaveUpAt: z.iso.datetime(),
 });
 
-/** What one server's worker reports about itself (GET /health/worker, and Stuck work). */
+/** What one server's worker reports about itself (Stuck work; the public GET /health/worker says less). */
 export const JobWorkerStatusSchema = z.object({
   started: z.boolean(),
   /** Epoch ms of the last pass that finished. */
@@ -44,6 +44,15 @@ export const JobWorkerStatusSchema = z.object({
   /** A pass is running, or has been asked for and begins at once. */
   passRunning: z.boolean(),
 });
+
+/**
+ * What GET /health/worker tells anyone: whether a worker runs here, whether it has started, and whether it is
+ * well (the route answers 200). Nothing of what it is doing: no job id, kind, fault or time.
+ */
+export const PublicWorkerHealthSchema = z.union([
+  z.object({ worker: z.literal("off") }).strict(),
+  z.object({ worker: z.literal("on"), started: z.boolean(), well: z.boolean() }).strict(),
+]);
 
 export const StuckWorkSchema = z.object({
   /** The newest STUCK_JOBS_LIMIT dead jobs, newest first. */
@@ -69,6 +78,12 @@ export const CloseStuckJobSchema = z.object({
   note: z.string().trim().min(1).max(500).refine((note) => !note.includes("\u0000"), "The note holds a character that cannot be stored"),
 });
 
+/**
+ * What the person who pressed Try again had been shown and confirmed. A kind can refuse Try again until they
+ * have: an email, for instance, until they confirm it may arrive twice. No body is the same as `{}`.
+ */
+export const RetryStuckJobSchema = z.object({ confirmedSecondSend: z.boolean().optional() }).strict();
+
 /** The answer to Try again and Close: the job's id. */
 export const StuckJobActionSchema = z.object({ id: z.uuid() });
 
@@ -79,6 +94,8 @@ export type JobState = z.infer<typeof JobStateSchema>;
 export type SelfTestResult = z.infer<typeof SelfTestResultSchema>;
 export type StuckJob = z.infer<typeof StuckJobSchema>;
 export type JobWorkerStatus = z.infer<typeof JobWorkerStatusSchema>;
+export type PublicWorkerHealth = z.infer<typeof PublicWorkerHealthSchema>;
 export type StuckWork = z.infer<typeof StuckWorkSchema>;
 export type CloseStuckJob = z.infer<typeof CloseStuckJobSchema>;
+export type RetryStuckJob = z.infer<typeof RetryStuckJobSchema>;
 export type StuckJobAction = z.infer<typeof StuckJobActionSchema>;
