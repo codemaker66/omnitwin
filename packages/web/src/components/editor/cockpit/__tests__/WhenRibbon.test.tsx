@@ -4166,8 +4166,11 @@ describe("WhenRibbon phase markers on an event the product made", () => {
       act(() => { leave.focus(); });
       fireEvent.keyDown(leave, { key: "m", code: "KeyM" });
       expect(ran).toBe(1);
-      // Back on the page, Escape puts Live back as it did before the line held keys, and the focus stays on the page.
-      act(() => { leave.blur(); });
+      // A press in the room takes the keyboard back to the page: the button loses the focus, and the ribbon lets go of it
+      // once that blur has passed, as a browser runs it before any later key. Escape then puts Live back as it did before
+      // the line held keys, and the focus stays on the page.
+      fireEvent.pointerDown(document.body);
+      await act(async () => { leave.blur(); await Promise.resolve(); });
       fireEvent.keyDown(document.body, { key: "Escape", code: "Escape" });
       expect(doorsLine()).toBeNull();
       expect(legend()).toContain("Live 20:00");
