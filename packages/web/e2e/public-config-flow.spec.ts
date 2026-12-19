@@ -73,6 +73,10 @@ interface SendWordsStanding {
   /** What the words lie over that a person presses or reads, by name: nothing should be. */
   readonly liesOver: readonly string[];
   readonly overTheButton: boolean;
+  /** The view switch stands a gap above the words: it stepped up by their height and no more. */
+  readonly switchJustAbove: boolean;
+  /** The Send button's own box, in whole pixels. */
+  readonly send: { readonly x: number; readonly y: number; readonly width: number; readonly height: number } | null;
   readonly pressed: { readonly send: boolean; readonly switches: boolean; readonly retry: boolean; readonly cardKey: boolean };
   readonly rise: string;
 }
@@ -601,14 +605,18 @@ placedObjectsTest.describe("Editor with placed objects", () => {
   // width, and the switch above steps up for them. Under the button is the foot of the window, which is shared: the
   // planner's own notice of the failed save stands there, and so does the schedule card of a visitor who came by an
   // event link. Words kept under the button met both at this width. No component case has a layout to show any of
-  // it, so it is held here: nothing is drawn over the words, they lie over nothing a person presses or reads, and
-  // every control beside them still takes a press, with the schedule card folded and then open.
+  // it, so it is held here: nothing is drawn over the words, they lie over nothing a person presses or reads, the
+  // button has not moved, the switch stands just above them, and every control beside them still takes a press, with
+  // the schedule card folded and then open. A second press is then held open: nothing moves while it is tried.
   placedObjectsTest("a layout that could not be sent says why over the Send button, clear of the view switch, the save notice and the schedule card", async ({ page }) => {
     await page.setViewportSize({ width: 1100, height: 700 });
-    let saves: "refused" | "taken" = "refused";
-    await page.route(`${API}/public/configurations/${CONFIG_ID}/objects/batch`, (route) => {
-      if (saves === "refused") { void route.fulfill({ status: 503, json: { error: "The server could not save the layout.", code: "SERVICE_UNAVAILABLE" } }); return; }
-      void route.fulfill({ json: { data: { objects: [MOCK_OBJECT], revision: 2 } } });
+    let saves: "refused" | "held" | "taken" = "refused";
+    let letTheSaveAnswer: () => void = () => undefined;
+    const heldBack = new Promise<void>((answer) => { letTheSaveAnswer = answer; });
+    await page.route(`${API}/public/configurations/${CONFIG_ID}/objects/batch`, async (route) => {
+      if (saves === "refused") { await route.fulfill({ status: 503, json: { error: "The server could not save the layout.", code: "SERVICE_UNAVAILABLE" } }); return; }
+      if (saves === "held") await heldBack;
+      await route.fulfill({ json: { data: { objects: [MOCK_OBJECT], revision: 2 } } });
     });
     await page.route(`${API}/public/configurations/${CONFIG_ID}/thumbnail`, (route) => { void route.fulfill({ json: { data: MOCK_CONFIG_WITH_OBJECTS } }); });
     await openPlacedLayout(page, "?eventId=e2e-event-001");
@@ -630,6 +638,7 @@ placedObjectsTest.describe("Editor with placed objects", () => {
     const send = panel.getByRole("button", { name: "Send to Events Team" });
     const said = panel.getByRole("alert");
     await expect(said).toHaveText("");
+    const sendWas = await send.boundingBox();
     await send.click();
     await expect(said).toHaveText("Not sent: your latest changes did not save. Send again to try once more.");
     await expect(page.getByTestId("guest-enquiry-form")).toHaveCount(0);
@@ -642,11 +651,12 @@ placedObjectsTest.describe("Editor with placed objects", () => {
     /** Where the words stand, what is on the screen across them, what they lie over, and what beside them still takes a press. */
     const standing = (): Promise<SendWordsStanding> => said.evaluate((words) => {
       const box = words.getBoundingClientRect();
-      // Fifteen points: five across, on three lines down the words.
-      const points = [0.2, 0.5, 0.8].flatMap((down) => [0.1, 0.3, 0.5, 0.7, 0.9].map((across) => ({ x: box.left + box.width * across, y: box.top + box.height * down })));
+      // Fifteen points: on three lines down the words, at both edges (2 px in), the quarters and the middle.
+      const across = [box.left + 2, box.left + box.width * 0.25, box.left + box.width * 0.5, box.left + box.width * 0.75, box.right - 2];
+      const points = [0.2, 0.5, 0.8].flatMap((down) => across.map((x) => ({ x, y: box.top + box.height * down })));
       const named = (one: Element): string => one.getAttribute("data-testid") ?? one.getAttribute("aria-label") ?? `${one.tagName.toLowerCase()}.${(one.getAttribute("class") ?? "").slice(0, 40)}`;
       const drawnOver = points.map(({ x, y }) => document.elementFromPoint(x, y)).filter((one) => one === null || (one !== words && !words.contains(one))).map((one) => (one === null ? "nothing" : named(one)));
-      const read = "button, a[href], input, select, textarea, summary, [role='status'], [role='alert'], [role='group'], [role='contentinfo'], .reference-inspector-dock, .lens-panel, .cockpit-panel, .cockpit-truth";
+      const read = "button, a[href], input, select, textarea, summary, [role='status'], [role='alert'], [role='group'], [role='contentinfo'], .reference-inspector-dock, .lens-panel, .cockpit-panel, .cockpit-truth, .reference-layer-controls";
       const liesOver = points.flatMap(({ x, y }) => {
         const stack = document.elementsFromPoint(x, y);
         return stack.slice(stack.findIndex((one) => one === words || words.contains(one)) + 1);
@@ -662,11 +672,15 @@ placedObjectsTest.describe("Editor with placed objects", () => {
       const status = [...document.querySelectorAll("[role='status']")].find((one) => (one.textContent ?? "").includes("Couldn't save")) ?? null;
       const cardKey = document.querySelector("footer[aria-label='Your event schedule'] button[aria-expanded]");
       const sendBox = button?.getBoundingClientRect() ?? null;
+      const switchFoot = switches.length === 0 ? null : Math.max(...switches.map((one) => one.getBoundingClientRect().bottom));
       return {
         insideTheWindow: box.left >= 0 && box.top >= 0 && box.right <= innerWidth && box.bottom <= innerHeight,
         drawnOver: [...new Set(drawnOver)],
         liesOver: [...new Set(liesOver)],
         overTheButton: sendBox !== null && box.bottom <= sendBox.top && Math.abs(box.left - sendBox.left) <= 1 && Math.abs(box.right - sendBox.right) <= 1,
+        // The switch has stepped up by the words' height and no more: it stands a gap above them.
+        switchJustAbove: switchFoot !== null && box.top - switchFoot > 0 && box.top - switchFoot <= 16,
+        send: sendBox === null ? null : { x: Math.round(sendBox.x), y: Math.round(sendBox.y), width: Math.round(sendBox.width), height: Math.round(sendBox.height) },
         pressed: {
           send: takesAPress(button),
           switches: switches.length === 2 && switches.every(takesAPress),
@@ -676,12 +690,14 @@ placedObjectsTest.describe("Editor with placed objects", () => {
         rise: document.documentElement.style.getPropertyValue("--send-words-rise"),
       };
     });
-    const whole: Omit<SendWordsStanding, "rise"> = { insideTheWindow: true, drawnOver: [], liesOver: [], overTheButton: true, pressed: { send: true, switches: true, retry: true, cardKey: true } };
+    const whole = { insideTheWindow: true, drawnOver: [], liesOver: [], overTheButton: true, switchJustAbove: true, pressed: { send: true, switches: true, retry: true, cardKey: true } };
+    if (sendWas === null) throw new Error("The Send button has no box");
+    const whereSendWas = { x: Math.round(sendWas.x), y: Math.round(sendWas.y), width: Math.round(sendWas.width), height: Math.round(sendWas.height) };
 
-    // The schedule card folded, as it opens on a desk.
+    // The schedule card folded, as it opens on a desk. The button is where it was pressed.
     await expect(card.getByRole("button", { name: "Show event schedule" })).toBeVisible();
     const folded = await standing();
-    expect(folded).toEqual({ ...whole, rise: expect.stringMatching(/^\d+px$/u) });
+    expect(folded).toEqual({ ...whole, send: whereSendWas, rise: expect.stringMatching(/^\d+px$/u) });
     await expectClearPairs([[said, viewMode], [said, notice], [said, card]], 6);
     await expectClear(viewMode, inspector, 4);
 
@@ -689,13 +705,24 @@ placedObjectsTest.describe("Editor with placed objects", () => {
     await card.getByRole("button", { name: "Show event schedule" }).click();
     await expect(card.getByRole("button", { name: "Hide event schedule" })).toBeVisible();
     const open = await standing();
-    expect(open).toEqual({ ...whole, rise: folded.rise });
+    expect(open).toEqual({ ...whole, send: { ...whereSendWas, y: open.send?.y }, rise: folded.rise });
     await expectClearPairs([[said, viewMode], [said, card]], 6);
     await expectClear(viewMode, inspector, 4);
 
-    // Once the save gets through, the press sends: the form opens, the words go, and the switch steps back down.
-    saves = "taken";
+    // Sent again, as the words ask, with the save's answer held back. The words go with the press; the room made
+    // for them does not, so the switch and the button stay where they are while it is tried.
+    const switchWas = await viewMode.boundingBox();
+    saves = "held";
     await send.click();
+    await expect(send).toHaveAttribute("aria-busy", "true");
+    await expect(said).toHaveText("");
+    expect(await page.evaluate(() => document.documentElement.style.getPropertyValue("--send-words-rise"))).toBe(folded.rise);
+    expect(await viewMode.boundingBox()).toEqual(switchWas);
+    expect(Math.round((await send.boundingBox())?.y ?? -1)).toBe(open.send?.y);
+
+    // Once the save gets through, the press sends: the form opens, and the switch steps back down.
+    saves = "taken";
+    letTheSaveAnswer();
     await expect(page.getByTestId("guest-enquiry-form")).toBeVisible({ timeout: 8_000 });
     await expect(said).toHaveText("");
     expect(await page.evaluate(() => document.documentElement.style.getPropertyValue("--send-words-rise"))).toBe("");

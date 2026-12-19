@@ -87,26 +87,33 @@ const SEND_WORDS_RISE = "--send-words-rise";
 /**
  * What Send says in the desk's corner. One region, there from the start: a notice put into the page already holding
  * its words is not reliably read out.
+ *
+ * `holding`: a press is under way. The words go at a press, and the room made for them is kept until its answer.
+ * The sentence for a failed save says to send again, and without this that very press would drop the switch and the
+ * panel by the words' height and lift them again a moment later.
  */
-function SaidOverTheButton({ words }: { readonly words: string | null }): React.ReactElement {
+function SaidOverTheButton({ words, holding }: { readonly words: string | null; readonly holding: boolean }): React.ReactElement {
   const said = useRef<HTMLParagraphElement>(null);
   // Told before the paint, as the planner's other measured heights are: the switch is never seen under the words.
   useLayoutEffect(() => {
     const node = said.current;
-    if (words === null || node === null) return undefined;
     const root = document.documentElement;
+    if (words === null || node === null) {
+      if (!holding) root.style.removeProperty(SEND_WORDS_RISE);
+      return undefined;
+    }
+    // Their height as laid out: a folded column is drawn a little smaller, and that is not the room they take.
     const tell = (): void => {
-      root.style.setProperty(SEND_WORDS_RISE, `${String(Math.ceil(node.getBoundingClientRect().height) + 2 * WORDS_GAP)}px`);
+      root.style.setProperty(SEND_WORDS_RISE, `${String(node.offsetHeight + 2 * WORDS_GAP)}px`);
     };
     tell();
     // The words wrap again when the window changes the column's width.
     const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(tell);
     observer?.observe(node);
-    return () => {
-      observer?.disconnect();
-      root.style.removeProperty(SEND_WORDS_RISE);
-    };
-  }, [words]);
+    return () => { observer?.disconnect(); };
+  }, [words, holding]);
+  // The room goes with the panel, whatever it was holding.
+  useLayoutEffect(() => () => { document.documentElement.style.removeProperty(SEND_WORDS_RISE); }, []);
   return <p ref={said} role="alert" className={words === null ? "vv-sr-only" : undefined}
     style={words === null ? undefined : { ...stoppedStyle, ...overTheButton }}>{words}</p>;
 }
@@ -146,7 +153,7 @@ export function SaveSendPanel({
   </button>;
   return (
     <>
-      {embedded ? <div className="reference-handoff-action" data-testid="save-send-panel"><SaidOverTheButton words={stoppedBy} />{sendButton}</div> : <FloatingWidgetFrame
+      {embedded ? <div className="reference-handoff-action" data-testid="save-send-panel"><SaidOverTheButton words={stoppedBy} holding={flushing} />{sendButton}</div> : <FloatingWidgetFrame
         id="save-send-panel"
         title="Client handoff"
         compactLabel="Send"

@@ -74,12 +74,56 @@ describe("SaveSendPanel", () => {
     expect(column.indexOf(said)).toBeGreaterThanOrEqual(0);
     expect(column.indexOf(said)).toBeLessThan(column.indexOf(button));
     expect(said.style.position).toBe("");
-    expect(rise()).toMatch(/^\d+px$/u);
+    // The words' height and a gap on each side of them. This page has no layout, so the height is nought.
+    expect(rise()).toBe("16px");
 
     // Sent at the next press: the words go, and so does the room made for them.
     mocks.prepare.mockResolvedValueOnce(true);
     await act(async () => { fireEvent.click(button); await Promise.resolve(); });
     expect(screen.getByRole("alert").textContent).toBe("");
+    expect(rise()).toBe("");
+  });
+
+  // The sentence for a failed save says to send again. That press takes the words away, and were the room to go with
+  // them the switch and the panel above would drop and, a moment later, rise again under the pointer.
+  it("keeps the room while the next press is under way, and lets it go only with an answer that needs none", async () => {
+    const rise = (): string => document.documentElement.style.getPropertyValue("--send-words-rise");
+    const settled = (): Promise<void> => new Promise((done) => { setTimeout(done, 0); });
+    mocks.prepare.mockImplementationOnce(() => {
+      useEditorStore.setState({ saveError: "Request failed (HTTP 503)." });
+      return Promise.resolve(false);
+    });
+    render(<SaveSendPanel embedded />);
+    const button = screen.getByRole("button", { name: "Send to Events Team" });
+    await act(async () => { fireEvent.click(button); await settled(); });
+    expect(rise()).toBe("16px");
+
+    // Sent again, and the save's answer is held back: the words have gone with the press, and the room has not.
+    let answer: (ready: boolean) => void = () => undefined;
+    mocks.prepare.mockImplementationOnce(() => new Promise<boolean>((resolve) => { answer = resolve; }));
+    await act(async () => { fireEvent.click(button); await settled(); });
+    expect(button.getAttribute("aria-busy")).toBe("true");
+    expect(screen.getByRole("alert").textContent).toBe("");
+    expect(rise()).toBe("16px");
+
+    // It failed again: the same words in the same room.
+    await act(async () => { answer(false); await settled(); });
+    expect(screen.getByRole("alert").textContent).toBe("Not sent: your latest changes did not save. Send again to try once more.");
+    expect(rise()).toBe("16px");
+
+    // And once it goes through, the form opens and the room is given back.
+    mocks.prepare.mockResolvedValueOnce(true);
+    await act(async () => { fireEvent.click(button); await settled(); });
+    expect(screen.getByTestId("enquiry-ready")).toBeTruthy();
+    expect(rise()).toBe("");
+  });
+
+  it("asks for no room on a first press that is still under way", async () => {
+    const rise = (): string => document.documentElement.style.getPropertyValue("--send-words-rise");
+    mocks.prepare.mockImplementationOnce(() => new Promise<boolean>(() => undefined));
+    render(<SaveSendPanel embedded />);
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Send to Events Team" })); await Promise.resolve(); });
+    expect(screen.getByRole("button", { name: "Send to Events Team" }).getAttribute("aria-busy")).toBe("true");
     expect(rise()).toBe("");
   });
 
@@ -91,7 +135,7 @@ describe("SaveSendPanel", () => {
     });
     const { unmount } = render(<SaveSendPanel embedded />);
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Send to Events Team" })); await Promise.resolve(); });
-    expect(rise()).toMatch(/^\d+px$/u);
+    expect(rise()).toBe("16px");
     unmount();
     expect(rise()).toBe("");
   });

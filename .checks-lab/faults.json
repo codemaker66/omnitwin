@@ -156,18 +156,38 @@
  },
  "desk-words-after-the-button": {
   "file": "packages/web/src/components/editor/SaveSendPanel.tsx",
-  "from": "<SaidOverTheButton words={stoppedBy} />{sendButton}</div>",
-  "to": "{sendButton}<SaidOverTheButton words={stoppedBy} /></div>"
+  "from": "<SaidOverTheButton words={stoppedBy} holding={flushing} />{sendButton}</div>",
+  "to": "{sendButton}<SaidOverTheButton words={stoppedBy} holding={flushing} /></div>"
  },
  "stylesheet-never-told": {
   "file": "packages/web/src/components/editor/SaveSendPanel.tsx",
-  "from": "      root.style.setProperty(SEND_WORDS_RISE, `${String(Math.ceil(node.getBoundingClientRect().height) + 2 * WORDS_GAP)}px`);\n",
+  "from": "      root.style.setProperty(SEND_WORDS_RISE, `${String(node.offsetHeight + 2 * WORDS_GAP)}px`);\n",
   "to": ""
  },
  "room-kept-after-the-words-go": {
   "file": "packages/web/src/components/editor/SaveSendPanel.tsx",
-  "from": "      observer?.disconnect();\n      root.style.removeProperty(SEND_WORDS_RISE);\n",
-  "to": "      observer?.disconnect();\n"
+  "from": "      if (!holding) root.style.removeProperty(SEND_WORDS_RISE);\n",
+  "to": ""
+ },
+ "room-let-go-while-trying-again": {
+  "file": "packages/web/src/components/editor/SaveSendPanel.tsx",
+  "from": "      if (!holding) root.style.removeProperty(SEND_WORDS_RISE);\n",
+  "to": "      root.style.removeProperty(SEND_WORDS_RISE);\n"
+ },
+ "room-not-held-by-the-panel": {
+  "file": "packages/web/src/components/editor/SaveSendPanel.tsx",
+  "from": "<SaidOverTheButton words={stoppedBy} holding={flushing} />",
+  "to": "<SaidOverTheButton words={stoppedBy} holding={false} />"
+ },
+ "room-kept-when-the-panel-leaves": {
+  "file": "packages/web/src/components/editor/SaveSendPanel.tsx",
+  "from": "  useLayoutEffect(() => () => { document.documentElement.style.removeProperty(SEND_WORDS_RISE); }, []);\n",
+  "to": ""
+ },
+ "room-without-its-gaps": {
+  "file": "packages/web/src/components/editor/SaveSendPanel.tsx",
+  "from": "node.offsetHeight + 2 * WORDS_GAP",
+  "to": "node.offsetHeight"
  },
  "stylesheet-told-another-name": {
   "file": "packages/web/src/components/editor/SaveSendPanel.tsx",

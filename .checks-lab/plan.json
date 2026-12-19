@@ -94,6 +94,18 @@
      "dir": ".",
      "expect": "fail",
      "run": "node .checks-lab/plant.mjs the-panel-left-where-it-was-in-a-browser || exit 0; cd packages/web; E2E_CAPTURE_CACHE_DIR=/tmp/venviewer-e2e-captures-v1 CI=1 E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/public-config-flow.spec.ts -g \"a layout that could not be sent says why over the Send button\" --retries=0 --reporter=list 2>&1 | tee \"$LAB_OUT/fault-the-panel-left-where-it-was-in-a-browser.txt\"; status=${PIPESTATUS[0]}; cp -r test-results \"$LAB_OUT/fault-the-panel-left-where-it-was-in-a-browser\" 2>/dev/null; cd ../..; git checkout --quiet -- packages; exit $status"
+    },
+    {
+     "name": "fault-room-let-go-while-trying-again-in-a-browser",
+     "dir": ".",
+     "expect": "fail",
+     "run": "node .checks-lab/plant.mjs room-let-go-while-trying-again-in-a-browser || exit 0; cd packages/web; E2E_CAPTURE_CACHE_DIR=/tmp/venviewer-e2e-captures-v1 CI=1 E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/public-config-flow.spec.ts -g \"a layout that could not be sent says why over the Send button\" --retries=0 --reporter=list 2>&1 | tee \"$LAB_OUT/fault-room-let-go-while-trying-again-in-a-browser.txt\"; status=${PIPESTATUS[0]}; cp -r test-results \"$LAB_OUT/fault-room-let-go-while-trying-again-in-a-browser\" 2>/dev/null; cd ../..; git checkout --quiet -- packages; exit $status"
+    },
+    {
+     "name": "fault-twice-the-room",
+     "dir": ".",
+     "expect": "fail",
+     "run": "node .checks-lab/plant.mjs twice-the-room || exit 0; cd packages/web; E2E_CAPTURE_CACHE_DIR=/tmp/venviewer-e2e-captures-v1 CI=1 E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/public-config-flow.spec.ts -g \"a layout that could not be sent says why over the Send button\" --retries=0 --reporter=list 2>&1 | tee \"$LAB_OUT/fault-twice-the-room.txt\"; status=${PIPESTATUS[0]}; cp -r test-results \"$LAB_OUT/fault-twice-the-room\" 2>/dev/null; cd ../..; git checkout --quiet -- packages; exit $status"
     }
    ]
   },
@@ -184,6 +196,10 @@
      "desk-words-after-the-button",
      "stylesheet-never-told",
      "room-kept-after-the-words-go",
+     "room-let-go-while-trying-again",
+     "room-not-held-by-the-panel",
+     "room-kept-when-the-panel-leaves",
+     "room-without-its-gaps",
      "stylesheet-told-another-name",
      "stylesheet-does-not-listen",
      "the-switch-left-where-it-was",

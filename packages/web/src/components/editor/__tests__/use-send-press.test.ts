@@ -29,7 +29,7 @@ const SAYS = {
   preview: "Not sent: leave the preview first, then send again.",
   offlineKept: "Not sent: you are offline. Your changes are kept on this device. Send again when you are back online.",
   offlineNotKept: "Not sent: you are offline. Keep this page open, and send again when you are back online.",
-  clash: "Not sent: this layout was changed in another tab. Reload it to see that version, then send again.",
+  clash: "Not sent: this layout was changed in another tab. Reload the page to see that version, then send again.",
   locked: "Not sent: this layout is locked while the venue reviews it.",
   failed: "Not sent: your latest changes did not save. Send again to try once more.",
   threw: "Not sent: something went wrong on this page. Send again to try once more.",

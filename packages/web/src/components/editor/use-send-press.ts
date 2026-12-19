@@ -67,8 +67,10 @@ function wordsFor(stop: SendStop, state: Store): string {
         ? "Not sent: you are offline. Your changes are kept on this device. Send again when you are back online."
         : "Not sent: you are offline. Keep this page open, and send again when you are back online.";
     // The planner's own words for a clash. It cannot know whose change it was: a guest's own other tab is the likeliest.
+    // Reloading the page is the one way to that version every place has: the desk and the phone offer a Reload of their
+    // own beside this, and the heads-up chrome offers a guest none.
     case "clash":
-      return "Not sent: this layout was changed in another tab. Reload it to see that version, then send again.";
+      return "Not sent: this layout was changed in another tab. Reload the page to see that version, then send again.";
     // Every save surface says this refusal in the API's own words and offers no retry: the same save meets it again.
     case "held-note":
       return `Not sent. ${state.saveError ?? "A note on this layout is keeping it from being saved."}`;

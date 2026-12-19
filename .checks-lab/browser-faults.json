@@ -6,18 +6,18 @@
  },
  "words-after-the-button-in-a-browser": {
   "file": "packages/web/src/components/editor/SaveSendPanel.tsx",
-  "from": "<SaidOverTheButton words={stoppedBy} />{sendButton}</div>",
-  "to": "{sendButton}<SaidOverTheButton words={stoppedBy} /></div>"
+  "from": "<SaidOverTheButton words={stoppedBy} holding={flushing} />{sendButton}</div>",
+  "to": "{sendButton}<SaidOverTheButton words={stoppedBy} holding={flushing} /></div>"
  },
  "stylesheet-never-told-in-a-browser": {
   "file": "packages/web/src/components/editor/SaveSendPanel.tsx",
-  "from": "      root.style.setProperty(SEND_WORDS_RISE, `${String(Math.ceil(node.getBoundingClientRect().height) + 2 * WORDS_GAP)}px`);\n",
+  "from": "      root.style.setProperty(SEND_WORDS_RISE, `${String(node.offsetHeight + 2 * WORDS_GAP)}px`);\n",
   "to": ""
  },
  "room-kept-after-the-words-go-in-a-browser": {
   "file": "packages/web/src/components/editor/SaveSendPanel.tsx",
-  "from": "      observer?.disconnect();\n      root.style.removeProperty(SEND_WORDS_RISE);\n",
-  "to": "      observer?.disconnect();\n"
+  "from": "      if (!holding) root.style.removeProperty(SEND_WORDS_RISE);\n",
+  "to": ""
  },
  "stylesheet-does-not-listen-in-a-browser": {
   "file": "packages/web/src/components/editor/cockpit/ReferenceViewer.css",
@@ -33,5 +33,15 @@
   "file": "packages/web/src/components/editor/cockpit/ReferenceViewer.css",
   "from": ".reference-view-switch,\n.reference-inspector-dock, .reference-viewer > .cockpit-panel, .reference-viewer > .lens-panel, .reference-viewer > .cockpit-truth { margin-bottom: var(--send-words-rise, 0px); }\n",
   "to": ".reference-view-switch { margin-bottom: var(--send-words-rise, 0px); }\n"
+ },
+ "room-let-go-while-trying-again-in-a-browser": {
+  "file": "packages/web/src/components/editor/SaveSendPanel.tsx",
+  "from": "      if (!holding) root.style.removeProperty(SEND_WORDS_RISE);\n",
+  "to": "      root.style.removeProperty(SEND_WORDS_RISE);\n"
+ },
+ "twice-the-room": {
+  "file": "packages/web/src/components/editor/SaveSendPanel.tsx",
+  "from": "node.offsetHeight + 2 * WORDS_GAP",
+  "to": "2 * node.offsetHeight + 2 * WORDS_GAP"
  }
 }
