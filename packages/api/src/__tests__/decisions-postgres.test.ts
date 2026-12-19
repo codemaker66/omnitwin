@@ -5,8 +5,9 @@ import { Pool } from "pg";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { eq } from "drizzle-orm";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { DecisionSchema, DecisionWithHistorySchema, type Decision } from "@omnitwin/types";
+import { ConnectionWaitRefusal } from "../db/connection-wait.js";
 import * as schema from "../db/schema.js";
 import { calendarRoutes } from "../routes/calendar.js";
 import { decisionRoutes } from "../routes/decisions.js";
@@ -32,6 +33,13 @@ import { defaultEventPhaseRows, insertBoundBookings } from "../services/event-bi
 //
 // Never loads .env or DATABASE_URL: the explicit disposable platform database only.
 // ---------------------------------------------------------------------------
+
+// What a decision reports beside its answer, recorded instead of sent.
+const reported = vi.hoisted(() => vi.fn<(error: unknown, tags: Readonly<Record<string, string>>) => void>());
+vi.mock("../observability/sentry.js", async (importOriginal) => ({
+  ...await importOriginal<typeof import("../observability/sentry.js")>(),
+  captureBackgroundError: reported,
+}));
 
 process.env["NODE_ENV"] = "test";
 const target = process.env["VENVIEWER_PLATFORM_TEST_DATABASE_URL"];
@@ -306,6 +314,47 @@ describe.skipIf(target === undefined)("prepared decisions on migrated PostgreSQL
     // Recovery: the same decision, decided again, executes once.
     expect(await decideDecision(db, v.admin, decision.id, choose(decision, "move"), NOW)).toMatchObject({ ok: true, value: { status: "executed" } });
     expect(await commands(id)).toBe(1);
+  });
+
+  /**
+   * A failed step whose history then cannot be written either: from the step's failure on, the database refuses
+   * every read and write with `failure`. What arrives is the step's own error, and nothing changed.
+   */
+  async function failedStepWhoseHistoryFails(failure: Error): Promise<void> {
+    const v = await venue();
+    const id = await ink(v, "Crawford wedding", at(14), at(18));
+    const decision = await prepared(v, id, at(15), at(19));
+    const failing = { now: false };
+    const flaky = new Proxy(db, {
+      get(target, prop, receiver) {
+        if (failing.now && (prop === "select" || prop === "insert")) {
+          return () => { throw failure; };
+        }
+        const value: unknown = Reflect.get(target, prop, receiver);
+        return typeof value === "function" ? (...args: unknown[]): unknown => Reflect.apply(value, target, args) : value;
+      },
+    });
+    reported.mockClear();
+    await expect(decideDecision(flaky, v.admin, decision.id, choose(decision, "move"), NOW, {
+      afterMutation: () => {
+        failing.now = true;
+        return Promise.reject(new Error("the receipt write is lost"));
+      },
+    })).rejects.toThrow("the receipt write is lost");
+    expect((await booking(id)).startsAt.toISOString()).toBe(at(14).toISOString());
+    expect(await commands(id)).toBe(0);
+    expect(await history(v, decision.id)).toEqual(["prepared"]);
+  }
+
+  it("keeps the step's own error when its history cannot be written either, and reports that history's failure once", async () => {
+    const failure = new Error("the history table is out of reach");
+    await failedStepWhoseHistoryFails(failure);
+    expect(reported.mock.calls.map(([error, tags]) => [error, tags["decision.event"]])).toEqual([[failure, "decision.history_write_failed"]]);
+  });
+
+  it("keeps the step's own error when its history finds no connection either, and reports nothing for the refusal", async () => {
+    await failedStepWhoseHistoryFails(new ConnectionWaitRefusal("DB_POOL_FULL", 10_000));
+    expect(reported).not.toHaveBeenCalled();
   });
 
   it("records a decline, a withdrawal, and a booking that left the Diary, each changing nothing, and answers a retry as the first time", async () => {
