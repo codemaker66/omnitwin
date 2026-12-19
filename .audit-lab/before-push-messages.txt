@@ -1,0 +1,247 @@
+The When ribbon stores Doors only where a person set it, and asks for it (T-798)
+
+A booking typed as the doors, 18:00 to 23:00, shows Doors on the ribbon an
+hour after its start until someone sets it. Moving only Live saved the
+guests' arrival from that drawn hour, and once saved nothing could tell it
+from a chosen one: the client's schedule listed it, and the hallkeeper's
+sheet would print guests in at 19:00 while they stood at the door at 18:00.
+
+Now a save writes the arrival from a start only a person set: Doors moved in
+the same save, Doors set from the ribbon's new line, or the start the
+event's arrival already holds. Moving Live where Doors is only drawn (the
+default hour, a saved Setup's end, a saved start cut to the booking's) sends
+nothing. One line says what is missing, "Set Doors first. Live ends the
+guests' arrival, which starts at Doors.", with "Set Doors at 19:30" and
+"Leave it". The first stores one arrival, from the Doors shown to the Live
+asked for; "Leave it" and Escape put Live back; moving Doors answers it. The
+line goes with the markers it kept when the booking, its room or its day
+changes, or when a read brings other phases. A save names only Live now as
+stored where nobody moved it. On an event with no arrival phase at all, Live
+alone no longer makes one: setting Doors does.
+
+The rule lives in the planner (planRibbonPhases), so the plan harness holds
+it over every generated evening: whenever the arrival is written with Doors
+unmoved, it starts where the event already held it, and Live alone still
+saves where it does; with Doors set at the time shown it always saves. The
+ribbon's cases cover the keys, the pointer, Escape, a typed time, a late
+read, a colleague's move, a confirmation holding the lock and the ribbon
+closing.
+
+
+A tap on a When ribbon marker or bar moves nothing (T-798)
+
+On a phone or tablet a tap on a marker or on the bar often comes with a
+pointer move of no travel. Any such move snapped a marker or the booking off
+the quarter hour onto it, and the release saved that time: a Doors saved at
+19:37 became 19:30, and a booking at 18:37 moved to 18:30, though nobody
+dragged anything.
+
+Now the pointer must travel past the planner's own drag threshold (5 px,
+lib/selection.ts, the distance a click becomes a drag in the room) before a
+marker or the bar moves. Within it the marker and the booking stand where
+they stood, also when a drag comes back there, and a release there saves
+nothing; a nudge from the keys still waiting for Enter stays as it was. Past
+it, the travel counts from where the pointer was pressed, so a drag starts
+at the marker and the bar follows the pointer from its first pixel. The
+keyboard is unchanged.
+
+Cases: taps of 0, 1 and 2 px on an off-quarter marker and on an off-quarter
+booking write nothing; a tap while a nudge waits saves nothing; a 20 px drag
+of Doors lands half an hour away and the bar follows 3 px and 6 px of travel.
+
+
+An arrival its booking has left behind is not timed from a drawn Doors either (T-798)
+
+When the office moves a booking's start past its saved arrival (booking 15:00
+to 23:00 with the arrival at 18:00, its start then moved to 18:30), the
+arrival lies outside the booking and the ribbon draws Doors on its default,
+19:30. Moving Live alone there would have stored 19:30 as the time the guests
+come in, ninety minutes after they came. The rule that stores the arrival
+only from a start a person set already refuses it; the ribbon asks for Doors
+with the same line, and its control sets the arrival at the Doors shown, in
+this booking's room.
+
+Cases: the planner refuses Live alone on an arrival left wholly before the
+booking, naming the default Doors; on the ribbon, Live alone on that evening
+sends nothing, the line offers "Set Doors at 19:30", and the control saves one
+arrival from 19:30 to the Live asked for.
+
+
+Merge the hallkeeper sheet's doors change (#648, a19e7eb02) into the When ribbon branch
+
+#648 lands first. Its ribbon test and two of its notes speak of the ribbon
+as the default branch has it; they are brought up to this branch in the
+commits that follow.
+
+
+The sheet's doors test speaks to this ribbon, and the notes say it no longer stores Doors nobody set (T-798)
+
+The hallkeeper sheet reads Guests in from the start of the event's arrival
+and trusts it as a time a person set. Its test of the two together walked the
+ribbon as the default branch has it (a plain click saving a Setup, phases
+with no room, a planner given no booking), which this ribbon no longer is, so
+it is written again against this ribbon's planner and a stand-in that writes
+a move as the route does. After every save the sheet's reader is asked for
+the doors: a plain click saves nothing; once the start is pulled to 15:00,
+any marker let go leaves the sheet the Doors a person moved, or none; Live
+alone on an arrival with no time yet, or one its booking has left behind
+(15:00 to 23:00 with the arrival at 18:00, the start moved to 18:30), stores
+nothing, so the sheet keeps the booking's start rather than 19:00 or 19:30;
+an arrival the booking still holds at Doors is kept; and over 1,600
+generated evenings of one to four gestures the sheet's doors are always the
+booking's start or a time a person set.
+
+The decisions note and the reader's own comment said a ribbon saving the
+Doors it drew prints that default as the doors. They now say the ribbon
+writes the arrival only from a start a person set, and asks for Doors where
+it only draws it.
+
+
+The When ribbon's questions and sentences are never cut off, and an answer from the keys stays on Live (T-798)
+
+On a laptop the ribbon's foot ran past its right edge, which clips: with a
+price showing, the line that asks for Doors lost both its buttons at 1280,
+1366 and 1536 px, and the questions "Move it" and "Confirm it" and the
+sentence "The phases could not be saved." were cut the same way. The foot
+drew the disclosure, the legend and the price first, on one row that never
+wrapped. Now the questions come first, then the sentence, then the
+disclosure, the legend and the price, and the foot wraps rather than run
+past the edge; a question or sentence wraps within itself, and the legend
+and the price may shorten.
+
+While the line that asks for Doors stood, every sentence was hidden, newer
+ones too: a typed time that could not be read, or a confirmation that did
+not go through, said nothing. Now the line clears the older sentence when it
+opens, and whatever is said after it shows beside it.
+
+Answered from the keys ("Set Doors at ...", "Leave it", or Escape on either),
+the line handed the keys to the bar, where the next arrow and Enter move the
+booking itself. They now go back to Live's marker; answered with the pointer,
+the arrows stay the room's, as before.
+
+Cases: the line, the question about a confirmed booking's move and an error
+sentence each come first in the foot; with the line open, an unreadable
+typed time shows its hint and a failed confirmation its sentence; answered
+each way from the keys, the next ArrowLeft moves Live and the bar stays.
+
+
+Merge master a9e57be6a into the When ribbon branch
+
+Master now holds the hallkeeper sheet's doors change (#648) as it landed.
+Its three files that this branch also changed are master's text with this
+branch's additions: the sheet's doors test as written again for this ribbon,
+and the two notes on the doors that now say the ribbon writes the arrival
+only from a start a person set. Master's versions of all three equal #648's
+head, which this branch had already merged, so nothing of either is lost.
+
+
+An answer to the Doors line from the keys hands the keys to Live's marker, however the planner last heard a key (T-798)
+
+"Set Doors at ..." and "Leave it" chose where the focus goes by the
+planner's record of the last input. A marker's own keys stop at the marker
+and never reach that record, so after Live was moved and let go from its
+keys, a button pressed by a key that the record did not hear (an assistive
+tool, or a press the planner's listener never saw) left the focus on
+nothing, and the next arrow went to the page. The click now says itself how
+it was pressed: a click a key gives counts no presses of a pointer. From
+the keys, the focus goes to Live's marker; from a mouse, a finger or a pen,
+the arrows stay the room's, as before.
+
+Cases: answered from the keys by "Set Doors at 19:30" or "Leave it" (a click
+with no pointer press, after keys the planner never heard), or by Escape on
+"Leave it", the focus is on Live's marker and ArrowLeft moves Live while the
+bar stays; answered with the pointer, the focus goes neither to Live's
+marker nor to the bar.
+
+
+A When ribbon question opens above the strip, so the bar and markers stay under the pointer that let them go (T-798)
+
+What a person meets: after dragging Live, the bar or Clear-down and letting go, the line that asks for Doors, the
+question about moving a confirmed booking, "Confirm it" and every sentence (an Undo with it) now open on a line of
+their own at the top of the ribbon, above its heading. The strip, the bar and the markers stay exactly where they
+were, so no button of a question ever comes to lie under the pointer, and no second press can land on "Set Doors
+at", "Move it" or "Confirm it" by accident. The foot is back to one row, as tall as before: the disclosure gives way
+first, then the legend and the price, shortened, with their words in full on hover and to a screen reader, and the
+buttons stay whole.
+
+The cause: the planner holds the ribbon's box by its bottom above 1200 px, and the questions were the foot's first,
+wrapping line, so a question that opened pushed the strip up by a line, under a pointer still resting where it let
+go of a marker or the bar. A question longer than one row moved it even from a line of its own in the foot. Now the
+line sits at the box's free edge: the top where the box hangs from its bottom, and the foot where the planner hangs
+it from its top. The open box also takes its whole width, so the strip's scale no longer follows what the foot
+holds (a price being worked out, a button coming or going). An answer from the keys is also told by a press that
+names no kind of pointer, as a screen reader's in Firefox does, before the planner's record of the last input.
+
+The case: the line stands first in the ribbon, before its heading, for the Doors line, the question about a
+confirmed booking and an error sentence, and the foot keeps its own; with nothing to say there is no line; a press
+that names no pointer hands the keys to Live's marker, one that names a mouse does not.
+
+
+On a laptop the When ribbon's foot keeps the marker times whole, and the price's amount (T-798)
+
+What a person meets: dragging or nudging Clear-down on a 1280 or 1366 px laptop with a price showing, the legend
+under the strip now shows Doors, Live and Clear-down whole, where it was shortened before Clear-down's time; the
+price keeps its amount. Where the venue's sheet has no slot for the window, the note now says first what to do:
+"Ask the office for a price", then why.
+
+The cause: the foot is one row, and once the disclosure had given way, the legend and the price gave way together.
+Now what gives way does so in turn: the disclosure first, then the price down to its amount (the note down to its
+first words), then the work in hand ("Saving phases…", "Working out the price…"), and the legend's end last. The
+buttons never give way, and the foot stays one row, 20 px high.
+
+The case: the lab's Chromium step reads the legend and the price as shown, at four widths, for a confirmed and a
+provisional booking, at rest, while phases are saved and while a price is worked out.
+
+
+After an answer with the mouse, a second press on the When ribbon's line does nothing (T-798)
+
+What a person meets: answering the ribbon's line with the mouse ("Leave it", "Set Doors at …", "Move it", "Confirm
+it", "Not yet" or Undo), a quick second press, as a double click gives, no longer closes the ribbon or, on a window
+1200 px wide or less, lands on the room behind it. And a line that has just opened takes no press of the mouse for
+half a second, so a pointer resting where it appears cannot answer it unread; the keys answer at once.
+
+The cause: an answer emptied the line and the box closed up under the pointer, bringing the "Booking time" row down
+there (at 1200 px or less, the room). Now, as a tab strip keeps its tabs' place after one is closed, the line keeps
+its box, empty, until the pointer has left it and half a second has passed since the answer, whichever is later; a
+press on it does nothing, and a question or sentence that opens meanwhile takes the place. An answer from the keys,
+or a press that names no kind of pointer, closes it at once. Some lines open later than the press that asked for
+them (after the bar settles, a kept Enter, or an answer from the Diary), which is why a new line waits half a second
+for the mouse.
+
+The case: a mouse's press in a line's first half second does nothing, on the Doors line and on an Undo that opens
+when the Diary answers; after an answer with the mouse the line keeps its place while the pointer stays and a press
+there does nothing; it goes half a second after the answer once the pointer has left, not before; a question that
+opens meanwhile takes the place; the keys close it at once.
+
+
+After a tap, the When ribbon's line gives up its place in half a second, and a line waits for the mouse only on new words (T-798)
+
+What a person meets: on a touch screen, or a laptop that has one, the empty line an answer leaves goes half a second
+after a tap, where it could stay until a mouse passed over it and left. And the half second in which a line takes no
+press of the mouse starts only when the line says something new: the same sentence set again by a read, or a price
+arriving below, no longer swallows a press she was making.
+
+The cause: the line took a press as proof that the pointer rested on it, but a finger or a pen that lifts has already
+left before its tap's click arrives, so no leave came after. Now whether the pointer is on the line is what its own
+enter and leave last said, and only a mouse that has just pressed there counts as resting on it. The half second was
+started by any change of the line's state, not of its words.
+
+The case: a tap, given in the order a browser gives it, keeps the place half a second and then lets it go; a mouse's
+press keeps it while the pointer stays.
+
+
+While a phase save is out, the When ribbon's foot always shows that it is saving (T-798)
+
+What a person meets: on a laptop with a provisional booking and a price showing, moving a marker and letting it go
+now always shows "Saving phases…" under the strip, its mark and first letters, while the markers wait on the save.
+From 1201 to about 1320 px it was not drawn at all, and a slow save looked like the marker snapping back.
+
+The cause: the working line had no floor, so it gave way wholly before the legend's end. It now keeps its mark and
+first letters. The row cannot then hold Doors, Live and Clear-down, the price's amount and the working line
+together, so while a provisional booking's phases are being saved, its price gives way wholly, up to about 1400 px;
+it comes back when the save is done.
+
+The case: the lab's Chromium step waits for each working line as an element, reads that it shows its first letter,
+and reads the price's amount whole in every state but that one, at four widths for both bookings.
+
+
