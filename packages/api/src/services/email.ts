@@ -2,6 +2,7 @@ import { and, eq, sql } from "drizzle-orm";
 import { Resend } from "resend";
 import { emailSends } from "../db/schema.js";
 import type { Database } from "../db/client.js";
+import { keptUntilClosed, unattended } from "../db/connection-wait.js";
 import { scrubErrorMessage } from "../observability/redact.js";
 import { captureBackgroundError } from "../observability/sentry.js";
 
@@ -512,11 +513,15 @@ async function recordFailure(
 // shipping business (customer emails, hallkeeper notifications) this is
 // acceptable: the API's 200 means "the transition is recorded", not "the
 // email has landed in the inbox".
+//
+// Nobody waits for it, so its waits for a database connection take the
+// pool's own limit, not the request's (db/connection-wait.ts): a busy minute
+// delays the email instead of dropping it, and a closing pool waits for it.
 // ---------------------------------------------------------------------------
 
 export function sendEmailAsync(payload: EmailPayload, options: SendOptions): void {
-  setImmediate(() => {
-    sendEmail(payload, options).catch((err: unknown) => {
+  unattended(() => setImmediate(() => {
+    void keptUntilClosed(sendEmail(payload, options).catch((err: unknown) => {
       // sendEmail answers false for every failure it logs, so one that
       // rejects is one it did not (the dev-mode record, a throwing logger).
       // It is reported to error monitoring and logged here, never left as a
@@ -533,6 +538,6 @@ export function sendEmailAsync(payload: EmailPayload, options: SendOptions): voi
       } catch {
         // Nothing left to log with.
       }
-    });
-  });
+    }));
+  }));
 }
