@@ -520,8 +520,10 @@ async function recordFailure(
 // ---------------------------------------------------------------------------
 
 export function sendEmailAsync(payload: EmailPayload, options: SendOptions): void {
-  unattended(() => setImmediate(() => {
-    void keptUntilClosed(sendEmail(payload, options).catch((err: unknown) => {
+  // Kept at once, before its next tick: a pool that closes in between still
+  // waits for it, where one registered in the next tick could be cut off.
+  void keptUntilClosed(unattended(() => new Promise<void>((resolve) => { setImmediate(resolve); })
+    .then(() => sendEmail(payload, options)).catch((err: unknown) => {
       // sendEmail answers false for every failure it logs, so one that
       // rejects is one it did not (the dev-mode record, a throwing logger).
       // It is reported to error monitoring and logged here, never left as a
@@ -538,6 +540,5 @@ export function sendEmailAsync(payload: EmailPayload, options: SendOptions): voi
       } catch {
         // Nothing left to log with.
       }
-    }));
-  }));
+    })));
 }

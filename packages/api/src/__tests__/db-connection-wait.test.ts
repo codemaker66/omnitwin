@@ -8,6 +8,7 @@ import {
   connectionBudgetMs,
   ConnectionWaitRefusal,
   connectionWaitRefusalIn,
+  keptUntilClosed,
   limitConnectionWait,
   logConnectionWait,
   PERSON_CONNECTION_WAIT_MS,
@@ -264,6 +265,49 @@ describe("the limit on a pool", () => {
     await work;
     await closing;
     expect(order).toEqual(["the work beside a request finished", "the pool ended"]);
+  }, 10_000);
+
+  it("a closing pool waits for work that starts while it waits, not only the work in hand when it began", async () => {
+    const connection = createDbConnection(silentUrl, { onConnectionWait: () => undefined });
+    const order: string[] = [];
+    let letLaterFinish: () => void = () => undefined;
+    const laterMayFinish = new Promise<void>((resolve) => { letLaterFinish = resolve; });
+    // Work beside a request that, once running, sets off work nobody waits for, as a notice sends an e-mail.
+    void besideTheRequest(async () => {
+      await new Promise<void>((resolve) => { setTimeout(resolve, 50); });
+      void keptUntilClosed(laterMayFinish.then(() => { order.push("the later work finished"); }));
+    });
+    const closing = connection.close().then(() => { order.push("the pool ended"); });
+    await new Promise<void>((resolve) => { setTimeout(resolve, 300); });
+    expect(order).toEqual([]);
+    letLaterFinish();
+    await closing;
+    expect(order).toEqual(["the later work finished", "the pool ended"]);
+  }, 10_000);
+
+  it("a closing pool waits for an e-mail handed on just before it closes", async () => {
+    const connection = createDbConnection(silentUrl, { onConnectionWait: () => undefined });
+    const order: string[] = [];
+    let letRecordFinish: () => void = () => undefined;
+    const recordMayFinish = new Promise<void>((resolve) => { letRecordFinish = resolve; });
+    // The e-mail's record waits until let go; with no provider key it is then marked as not sent for real.
+    const db = {
+      insert: () => ({ values: () => recordMayFinish.then(() => { order.push("the e-mail recorded"); }) }),
+      update: () => ({ set: () => ({ where: () => Promise.resolve() }) }),
+    };
+    const key = process.env["RESEND_API_KEY"];
+    delete process.env["RESEND_API_KEY"];
+    try {
+      sendEmailAsync({ to: "", subject: "A notice", html: "<p>A notice</p>" }, { db: db as never, idempotencyKey: "connection-wait:email-at-close" });
+      const closing = connection.close().then(() => { order.push("the pool ended"); });
+      await new Promise<void>((resolve) => { setTimeout(resolve, 200); });
+      expect(order).toEqual([]);
+      letRecordFinish();
+      await closing;
+      expect(order).toEqual(["the e-mail recorded", "the pool ended"]);
+    } finally {
+      if (key !== undefined) process.env["RESEND_API_KEY"] = key;
+    }
   }, 10_000);
 
   it("an e-mail sent from a request, and a push it sets off, wait for their connections as unattended work does, not as the person's request", async () => {
