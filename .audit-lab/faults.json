@@ -254,8 +254,8 @@
     "edits": [
       {
         "file": "packages/web/src/components/dashboard/proposals/proposals-desk-format.ts",
-        "from": "if (contractNow === null && due.contract === \"unsigned\" && unsignedVersion !== undefined && !(contract?.signed ?? []).includes(unsignedVersion)) {",
-        "to": "if (contractNow === null && due.contract === \"unsigned\" && unsignedVersion === \"\") {"
+        "from": "if (contractNow === null && due.contract === \"unsigned\" && refusedVersion !== undefined && (contract?.latest ?? 0) < refusedVersion) {",
+        "to": "if (contractNow === null && due.contract === \"unsigned\" && refusedVersion === -1) {"
       }
     ]
   },
@@ -266,6 +266,16 @@
         "file": "packages/api/src/routes/contracts.ts",
         "from": "        if (now?.id !== latest.id) return \"changed\" as const;\n",
         "to": ""
+      }
+    ]
+  },
+  "a-newer-signed-version-keeps-the-reason": {
+    "what": "a contract version newer than the one refused, signed since, still leaves the contract's reason and the way past on the desk, though nothing is due",
+    "edits": [
+      {
+        "file": "packages/web/src/components/dashboard/proposals/proposals-desk-format.ts",
+        "from": "if (contractNow === null && due.contract === \"unsigned\" && refusedVersion !== undefined && (contract?.latest ?? 0) < refusedVersion) {",
+        "to": "if (contractNow === null && due.contract === \"unsigned\" && refusedVersion !== undefined && (contract?.latest ?? 0) !== refusedVersion) {"
       }
     ]
   }
