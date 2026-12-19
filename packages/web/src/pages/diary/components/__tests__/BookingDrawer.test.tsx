@@ -2120,3 +2120,124 @@ describe("BookingDrawer — keeps what was typed: a next step waits for changes 
     expect(screen.queryByText(/are not saved yet/u)).toBeNull();
   });
 });
+
+// ---------------------------------------------------------------------------
+// While a save or a step is on its way the form is held. What is typed then
+// is not in what was sent, and a landing closes the drawer over it. A failure
+// gives the form back as it was sent, with focus where it was.
+// ---------------------------------------------------------------------------
+
+describe("BookingDrawer — keeps what was typed: the form is held while a save or a step is on its way", () => {
+  const OWNER = "00000000-0000-4000-8000-0000000000aa";
+  const guild = booking({ kind: "hold", state: "hold", rank: 1, title: "Guild dinner", notes: "Doors at 18:00",
+    decisionAt: "2026-09-30T11:00:00.000Z" });
+  const offline = (): ApiError => new ApiError(0, "Network error — check your connection", "NETWORK_ERROR");
+
+  afterEach(() => {
+    transitionBookingMock.mockReset();
+    updateBookingMock.mockReset();
+    createBookingMock.mockReset();
+  });
+  /** The form's fields, all inside the one fieldset that holds them. */
+  const fields = (): HTMLFieldSetElement => {
+    const found = document.querySelector<HTMLFieldSetElement>("fieldset.diary-form-fields");
+    if (found === null) throw new Error("the form has no fieldset");
+    return found;
+  };
+
+  it("holds every field while a save is on its way, and gives the draft back as it was sent when the save fails", async () => {
+    let fail: (reason: unknown) => void = () => undefined;
+    updateBookingMock
+      .mockReturnValueOnce(new Promise((_resolve, reject) => { fail = reject; }))
+      .mockResolvedValueOnce({ title: "Guild dinner" });
+    const { onSaved } = renderEdit(guild);
+    const notes = screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Notes" });
+    expect(fields().disabled).toBe(false);
+    fireEvent.change(notes, { target: { value: "Doors at 18:00\nCake by the south door" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+
+    // On its way: the room, the title, the hold's details and the note take
+    // no typing, being inside the held form.
+    expect(fields().disabled).toBe(true);
+    for (const field of [notes, screen.getByRole("combobox", { name: "Room" }), screen.getByRole("textbox", { name: "Title" }),
+      screen.getByLabelText("Next action"), screen.getByLabelText("Joint 1st")]) {
+      expect(field.closest("fieldset.diary-form-fields")).toBe(fields());
+    }
+
+    fail(offline());
+    expect((await screen.findByRole("alert")).textContent).toBe("Network error — check your connection");
+    // Not saved: the draft is as it was sent, and can be written in again.
+    expect(fields().disabled).toBe(false);
+    expect(notes.value).toBe("Doors at 18:00\nCake by the south door");
+    fireEvent.change(notes, { target: { value: "Doors at 18:00\nCake by the south door\nPiper at 18:45" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => { expect(onSaved.mock.calls[0]?.[0]).toBe("Saved Guild dinner."); });
+    expect(updateBookingMock.mock.calls[1]).toEqual([BOOKING_ID, {
+      notes: "Doors at 18:00\nCake by the south door\nPiper at 18:45", seen: { notes: "Doors at 18:00" },
+    }]);
+  });
+
+  it("holds the form while a step is on its way", async () => {
+    let land: (answer: unknown) => void = () => undefined;
+    transitionBookingMock.mockReturnValueOnce(new Promise((resolve) => { land = resolve; }));
+    const { onSaved } = renderEdit(guild);
+    fireEvent.click(screen.getByRole("button", { name: "Confirm it" }));
+    expect(fields().disabled).toBe(true);
+    land({ booking: { title: "Guild dinner" }, promotedToFirst: [] });
+    await waitFor(() => { expect(onSaved).toHaveBeenCalledTimes(1); });
+  });
+
+  it("holds a new booking's form while it is being added, and gives it back when that fails", async () => {
+    let fail: (reason: unknown) => void = () => undefined;
+    createBookingMock.mockReturnValueOnce(new Promise((_resolve, reject) => { fail = reject; }));
+    render(
+      <BookingDrawer mode={{ kind: "create", spaceId: GRAND_HALL, dayStartMs: Date.parse("2026-09-17T23:00:00.000Z"), ownerUserId: OWNER }}
+        rooms={ROOMS} venueId={VENUE} role="staff" onClose={vi.fn<() => void>()} onSaved={vi.fn<(message: string) => void>()} />,
+    );
+    fireEvent.change(screen.getByRole("combobox", { name: "Commitment" }), { target: { value: "prospect" } });
+    fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Fraser wedding" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add to the diary" }));
+    expect(fields().disabled).toBe(true);
+    fail(offline());
+    await screen.findByRole("alert");
+    expect(fields().disabled).toBe(false);
+    expect(screen.getByLabelText<HTMLInputElement>("Title").value).toBe("Fraser wedding");
+  });
+
+  it("gives focus back to the field it was in when the wait ends with the drawer still open", async () => {
+    let fail: (reason: unknown) => void = () => undefined;
+    updateBookingMock.mockReturnValueOnce(new Promise((_resolve, reject) => { fail = reject; }));
+    renderEdit(guild);
+    const notes = screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Notes" });
+    notes.focus();
+    fireEvent.change(notes, { target: { value: "Doors at 18:30" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    expect(document.activeElement).toBe(notes);
+    // A browser takes focus from a field once it is held.
+    notes.blur();
+    expect(document.activeElement).toBe(document.body);
+    fail(offline());
+    await screen.findByRole("alert");
+    expect(document.activeElement).toBe(notes);
+  });
+
+  it("leaves focus where the person has put it since, outside the drawer", async () => {
+    let fail: (reason: unknown) => void = () => undefined;
+    updateBookingMock.mockReturnValueOnce(new Promise((_resolve, reject) => { fail = reject; }));
+    renderEdit(guild);
+    const elsewhere = document.createElement("button");
+    document.body.append(elsewhere);
+    try {
+      const notes = screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Notes" });
+      notes.focus();
+      fireEvent.change(notes, { target: { value: "Doors at 18:30" } });
+      fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+      elsewhere.focus();
+      fail(offline());
+      await screen.findByRole("alert");
+      expect(document.activeElement).toBe(elsewhere);
+    } finally {
+      elsewhere.remove();
+    }
+  });
+});

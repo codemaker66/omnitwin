@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useId, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ChangeEvent, KeyboardEvent as ReactKeyboardEvent, ReactElement } from "react";
 import {
   BOOKING_LOST_REASONS,
@@ -383,6 +383,24 @@ export function BookingDrawer(props: BookingDrawerProps): ReactElement {
   // said afresh on each press.
   const [stepWait, setStepWait] = useState<{ readonly over: DrawerForm; readonly press: number } | null>(null);
   const [busy, setBusy] = useState(false);
+  // While a save or a step is on its way the form is held, and a browser
+  // takes focus from a field that is held. What had focus when the wait
+  // began gets it back when the wait ends with the drawer still open, unless
+  // focus has since been put somewhere else (a refusal's own line, the board).
+  const drawerRef = useRef<HTMLElement | null>(null);
+  const focusBeforeWaitRef = useRef<HTMLElement | null>(null);
+  useLayoutEffect(() => {
+    if (busy) {
+      const active = document.activeElement;
+      focusBeforeWaitRef.current = active instanceof HTMLElement && drawerRef.current?.contains(active) === true ? active : null;
+      return;
+    }
+    const before = focusBeforeWaitRef.current;
+    focusBeforeWaitRef.current = null;
+    if (before === null || !before.isConnected) return;
+    const active = document.activeElement;
+    if (active === null || active === document.body || active === before) before.focus();
+  }, [busy]);
   // The create this form last sent, as asked, and its command id: kept while
   // its outcome is unknown, so Save again on the same booking is the same
   // command (hallkeeper-web-8).
@@ -1008,6 +1026,7 @@ export function BookingDrawer(props: BookingDrawerProps): ReactElement {
 
   return (
     <aside
+      ref={drawerRef}
       className="diary-drawer"
       role="dialog"
       aria-label={drawerTitle(mode, form.kind)}
@@ -1254,7 +1273,9 @@ export function BookingDrawer(props: BookingDrawerProps): ReactElement {
           submit();
         }}
       >
-        <fieldset className="diary-form-fields" disabled={!canWriteDiary}>
+        {/* Held while a save or a step is on its way: what is typed then is
+            not in what was sent, and a landing closes the drawer over it. */}
+        <fieldset className="diary-form-fields" disabled={!canWriteDiary || busy}>
         {/* From an enquiry: hold its date, as always, or book it a viewing
             (migration 0100). One choice, above everything it changes. */}
         {mode.kind === "convert" ? (
