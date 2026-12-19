@@ -225,24 +225,6 @@ describe("event-day offline queue", () => {
     expect(pending.map((op) => op.kind)).toEqual(["issue_create", "issue_create"]);
   });
 
-  // A tablet can go back to a page from before issues carried their own id
-  // (the web rolled back alone). That page reads a queued issue with a strict
-  // schema, and keeps one with a field more unsent for good: the id waits
-  // beside what is sent.
-  it("keeps an issue's own id beside what is sent, and a report without one as it was", async () => {
-    const q = queue();
-    const report = { title: "Lift unavailable", detail: "Use the north stair.", severity: "urgent" as const };
-    const ISSUE = "00000000-0000-4000-8000-00000000d001";
-    await q.enqueueIssueCreate("event-1", { ...report, id: ISSUE }, "issue-a");
-    await q.enqueueIssueCreate("event-1", report, "issue-b");
-
-    const rows = await q.list();
-    expect(rows.find((op) => op.queueKey === "issue:issue-a")).toEqual(expect.objectContaining({ input: report, issueId: ISSUE }));
-    const without = rows.find((op) => op.queueKey === "issue:issue-b");
-    expect(without).toEqual(expect.objectContaining({ input: report }));
-    expect(without).not.toHaveProperty("issueId");
-  });
-
   it("acks queued operations by stable queue key", async () => {
     const q = queue();
     await q.enqueueTaskStatus("task-1", { status: "done", idempotencyKey: "a" });

@@ -71,14 +71,7 @@ export type QueuedEventDayOp =
     readonly kind: "issue_create";
     readonly queueKey: string;
     readonly eventId: string;
-    /** What is sent, in the shape every version of the page sends: never
-     *  with the issue's own id, which a page from before issues carried one
-     *  refuses (its schema is strict), keeping the row unsent for good. */
-    readonly input: Omit<CreateEventDayIssueInput, "id">;
-    /** The id the issue was logged under on the device, sent with it by a
-     *  page that knows it (EventDayOpsPage, sendIssue). Rows queued before
-     *  issues carried one have none. */
-    readonly issueId?: string;
+    readonly input: CreateEventDayIssueInput;
     readonly queuedAt: string;
   } & Partial<QueueAuthor>)
   | {
@@ -240,23 +233,18 @@ export function createEventDayQueue(handle: CacheHandle<QueuedEventDayOp>) {
       });
     },
 
-    /** An issue, kept with the id it was logged under beside what is sent
-     *  (issueId): a tablet may go back to a page from before issues carried
-     *  an id, and that page must still be able to send it. */
     async enqueueIssueCreate(
       eventId: string,
-      report: CreateEventDayIssueInput,
+      input: CreateEventDayIssueInput,
       clientOperationId = makeClientOperationId("issue"),
       author: QueueAuthor | null = null,
     ): Promise<void> {
       const key = issueKey(clientOperationId);
-      const { id: issueId, ...input } = report;
       await handle.put(key, {
         kind: "issue_create",
         queueKey: key,
         eventId,
         input,
-        ...(issueId === undefined ? {} : { issueId }),
         queuedAt: new Date().toISOString(),
         ...authorFields(author),
       });
