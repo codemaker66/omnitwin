@@ -1,7 +1,7 @@
 import { distanceToEdge, placementInFloor, placementsOutsideFloor, pointInPolygon, positionUnchanged, type FloorPlanPoint } from "@omnitwin/types";
 import { toRealWorld } from "../constants/scale.js";
 import { getCatalogueItem } from "./catalogue.js";
-import { wallFootprint } from "./placement.js";
+import { computeRotatedFootprint } from "./placement.js";
 import { resolveRoomGeometry, type SpaceLike } from "../data/room-geometries.js";
 import {
   NO_PIER_RUNS,
@@ -138,7 +138,7 @@ export function saveKeeps(edge: RoomEdge, x: number, z: number): boolean {
 export function edgeFootprint(piece: EdgePiece): { readonly halfW: number; readonly halfD: number } {
   const item = getCatalogueItem(piece.catalogueItemId);
   if (item === undefined || isTableDressingApplicatorSlug(item.slug)) return { halfW: 0, halfD: 0 };
-  return wallFootprint(item, piece.rotationY, piece.scale);
+  return computeRotatedFootprint(item, piece.rotationY, piece.scale);
 }
 
 /** How far a footprint reaches through the room's walls: 0 when it stands wholly on the floor. */

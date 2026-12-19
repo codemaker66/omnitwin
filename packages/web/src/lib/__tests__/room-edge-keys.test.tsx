@@ -282,12 +282,19 @@ describe("a door's \"Move it clear\"", () => {
     const maxZ = !alongX && slide.dz > 0 ? edge : 5.25;
     const outline = [{ x: minX, y: minZ }, { x: maxX, y: minZ }, { x: maxX, y: maxZ }, { x: minX, y: maxZ }];
     useEditorStore.setState({ space: { ...HALL.space, floorPlanOutline: outline } });
+    const before = usePlacementStore.getState().placedItems;
+    let writes = 0;
+    const stopListening = usePlacementStore.subscribe(() => { writes += 1; });
     expect(moveDoorBlockersClear()).toBe(0);
+    stopListening();
+    // A move that clears no door is no move: the layout is not written at all, so the chair keeps its numbers to the
+    // last bit and no step is left for undo, nor a change for the next save.
+    expect(writes).toBe(0);
+    expect(usePlacementStore.getState().placedItems).toBe(before);
     const [stood] = usePlacementStore.getState().placedItems;
     if (stood === undefined) throw new Error("The chair is gone");
-    // Where a save keeps it, and where it stood: a move that clears no door is no move.
+    expect(stood).toBe(chair);
     expect(placementsOutsideFloor([{ positionX: stood.x, positionZ: stood.z }], outline)).toEqual([]);
-    expect([stood.x, stood.z]).toEqual([expect.closeTo(8.8, 9), expect.closeTo(4.8, 9)]);
     expect(usePlacementNoticeStore.getState().notice?.text).toBe("The room's walls stop a piece short of clearing the end door.");
   });
 });
@@ -319,26 +326,5 @@ describe("a piece turned beside a wall", () => {
       if (!isWithinRoomBounds(x, z, trestle, stood.rotationY, hall.walls, stood.scale)) through.push(`${String(degrees)} degrees at ${stood.x.toFixed(4)}`);
     }
     expect(through).toEqual([]);
-  });
-
-  it("holds a 6 ft round flush at the wall however it is turned: a disc is the same at every angle", () => {
-    const hall = HALL;
-    openRoom(hall);
-    const round = getCatalogueItemBySlug("round-table-6ft");
-    if (round === undefined) throw new Error("Missing the round");
-    for (const degrees of [0, 15, 45, 60]) {
-      useSelectionStore.getState().clearSelection();
-      const piece = createPlacedItem(round.id, -5, 0, (degrees * Math.PI) / 180);
-      usePlacementStore.setState({ placedItems: [piece], snapEnabled: false });
-      useSelectionStore.getState().select(piece.id);
-      for (let press = 0; press < 4; press += 1) nudgeSelection({ x: -1, z: 0 }, 2.5);
-      const [stood] = usePlacementStore.getState().placedItems;
-      if (stood === undefined) throw new Error("The round is gone");
-      // Its edge a millimetre off the west wall (the hand's clearance), not the 0.38 m a turned square stood off.
-      const gap = stood.x - round.width / 2 + 21.135 / 2;
-      expect({ degrees, gap }).toEqual({ degrees, gap: expect.closeTo(0.001, 5) });
-      // And the red mark agrees: it stands in the room.
-      expect(isWithinRoomBounds(stood.x, stood.z, round, stood.rotationY, hall.walls, stood.scale)).toBe(true);
-    }
   });
 });

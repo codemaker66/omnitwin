@@ -3,7 +3,8 @@ import { GRID_SPACING_M } from "./placement.js";
 import { asOneUndoStep } from "./planner-keymap.js";
 import { doorNameList, keptClearLine, type DoorClearSpace } from "./door-clear-spaces.js";
 import { doorBlockers, doorSlideForPieces, doorsBlockedByAny, type DoorRoom } from "./keep-doors-clear.js";
-import { usePlacementStore } from "../stores/placement-store.js";
+import { currentRoomEdge, usePlacementStore } from "../stores/placement-store.js";
+import { keepInRoom } from "./room-edge.js";
 import { useRoomDimensionsStore } from "../stores/room-dimensions-store.js";
 import { postPlacementNotice } from "../stores/placement-notice-store.js";
 import { announceDoorSlide, useDoorClearSpaceStore } from "../stores/door-clear-space-store.js";
@@ -58,22 +59,24 @@ export function moveDoorBlockersClear(): number {
       });
       if (slide.kind !== "slide") continue;
       // Held to the room's edge as a person's own move is (lib/room-edge): the slide is planned in the room's
-      // rectangle, and a room with a floor of its own may end short of it.
-      const move = placement.moveItemsInRoom(ids, toRenderSpace(slide.dx), toRenderSpace(slide.dz));
+      // rectangle, and a room with a floor of its own may end short of it. Judged first, and made only if it
+      // clears a door: a slide not made leaves the pieces exactly as they stood, with nothing written.
+      const move = keepInRoom(currentRoomEdge(), pieces, toRenderSpace(slide.dx), toRenderSpace(slide.dz));
       if (move === null || (move.dx === 0 && move.dz === 0)) {
         if (move !== null && move.held) for (const door of slide.doors) heldShort.add(door);
         continue;
       }
-      // A door is kept clear only where its own check no longer finds the piece in it.
-      const stillIn = new Set(doorsBlockedByAny(usePlacementStore.getState().placedItems.filter((piece) => ids.has(piece.id)), slide.doors));
+      // A door is kept clear only where its own check no longer finds the piece in it, where the move leaves it.
+      const landed = pieces.map((piece) => ({ ...piece, x: piece.x + move.dx, z: piece.z + move.dz }));
+      const stillIn = new Set(doorsBlockedByAny(landed, slide.doors));
       const cleared = slide.doors.filter((door) => !stillIn.has(door));
       if (cleared.length === 0) {
         // Held short of every door it was to clear: the piece stays where it stood, and the line says why.
-        usePlacementStore.getState().moveItemsByDelta(ids, -move.dx, -move.dz);
         for (const door of slide.doors) heldShort.add(door);
         continue;
       }
       const { dx, dz } = move;
+      placement.moveItemsByDelta(ids, dx, dz);
       announceDoorSlide({ ids: blocker.ids, dx, dz });
       for (const door of cleared) kept.add(door);
       for (const door of stillIn) heldShort.add(door);

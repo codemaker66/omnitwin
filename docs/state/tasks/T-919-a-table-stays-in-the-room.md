@@ -29,9 +29,7 @@
   draws, and the piece slides along them while the hand goes on. The millimetre is the save's: a save stores a
   position to the millimetre and its answer comes back rounded, and a piece stopped exactly on the wall's line, turned
   so its footprint was no round number, came back up to half a millimetre through it and was marked red (82 of 178
-  turns of a trestle at the Grand Hall's end wall). A round piece (a round table, a poseur: what the catalogue makes
-  round) does not turn at the walls, in the hand and in the red mark alike: a disc is the same at every angle, and
-  its turned square had stood a 6 ft round turned 45 degrees 0.38 m off a wall. Letting go, the 1 m grid takes the piece only
+  turns of a trestle at the Grand Hall's end wall). Letting go, the 1 m grid takes the piece only
   where that keeps it in the room (both ways, else one way, else neither): on master the grid could push a table
   flush against a wall half a metre through it, which is how the run's table came to stand at exactly -11.000.
 - **A piece already outside** (a layout stored before its room's outline changed) follows the hand until it is back
@@ -43,7 +41,8 @@
   the number it now has, and the line says so, for example "Stopped at the room's wall: X is −9.652 m." Refused, the field shows
   the number it still has.
 - **"Move it clear" counts a door kept clear only where the door's own check no longer finds the piece in it.** A
-  slide the room's walls stop while the piece is still in front of the door is not made, and the line says why: "The
+  slide the room's walls stop while the piece is still in front of the door is judged before it is made and is not
+  made, leaving the layout untouched, and the line says why: "The
   room's walls stop a piece short of clearing the end door."
 - **A turn that would swing a piece out of the room is not made** (a table turned with its chairs beside a wall),
   with "Not turned: a piece would stand outside the room's walls." A piece turned where it stands keeps its centre.
@@ -67,13 +66,9 @@ its last landed save left it is never refused).
 For the eye, the hand also keeps a footprint on the floor the planner draws, a millimetre inside it
 (`HAND_CLEARANCE`): the room store's floor (`useRoomDimensionsStore`), tested as `isWithinRoomBounds` tests it, so a
 piece stopped at a wall is never marked as through it, also once its save's rounded answer comes back. Both take a
-piece's footprint from `wallFootprint` (`lib/placement.ts`): its turned box, except that a round piece's does not
-turn. The other judges that read `computeRotatedFootprint` are unchanged: the overlaps and the ghost's truth
-(`placementBody`), the platform and wall snaps, the surface height, `checkCollision`, the automatic layouts
-(`auto-fill`, `seat-shortfall`, `table-group`), the chair brush, the door spaces (`keep-doors-clear`,
-`DoorClearSpaceLayer`), the edits (`placement-edit`), the alignment guides (`snap-guide`), the violation skin and the
-just-placed check in the placement store; so a ghost or a wall snap still judges a turned round by its turned
-square. A test holds every room the planner opens to drawing its floor inside its stored outline. The planner's floor stands inside the stored outline (the Grand Hall's walls are drawn at the
+piece's footprint as every other judge of the planner does, and as the API's layout validator does: its turned box
+(`computeRotatedFootprint`). A test holds every room the planner opens to drawing its floor inside its stored
+outline. The planner's floor stands inside the stored outline (the Grand Hall's walls are drawn at the
 scan's 21.135 m, its row stores 21.14 m), so a piece whose footprint stands on the floor always saves. A piece
 already through a wall when a move begins may move along it or out of it, never deeper.
 
@@ -157,7 +152,7 @@ Nothing yet. The cases and the lab are written; they have not been run.
 - `lib/__tests__/room-edge-keys.test.tsx`: generated arrow nudges in all four Trades Hall rooms; typed positions, a
   second one past the wall the piece already stands against, and one refused; a turn that would swing a chair out;
   a door's "Move it clear" the walls stop short, and its line; a trestle turned 1 to 89 degrees nudged to a wall and
-  rounded as a save stores it; a 6 ft round turned 0, 15, 45 and 60 degrees at a wall.
+  rounded as a save stores it.
 - `__tests__/blueprint-room-edge.test.tsx`: a table dragged in the 2D plan past the west wall stops against it and
   slides along it.
 - `__tests__/save-error-toast-outside-room.test.tsx`: over generated layouts the banner names exactly the pieces the
@@ -182,9 +177,15 @@ Nothing yet. The cases and the lab are written; they have not been run.
   the next move of the pointer; the held point's screen offset adds little (a 1.5 m dolly with the pointer still
   moved a lectern 1.50 m held either way). The canvas's place on the page is read at the press, in every version
   since before this change, so a resize during a drag reads the pointer against the old place until the next press.
-- A ghost from the catalogue, a paste and the wall snap still judge a turned round by its turned square; a piece the
-  wall snap sets exactly flush can still come back half a millimetre through the wall after its save. Only the hand
-  stops a millimetre inside.
+- A round table turned with its chairs stops short of a wall by what its turned square needs (up to 0.38 m for a 6 ft
+  round turned 45 degrees), as the planner's red mark and the API's layout validator both judge it; judging rounds as
+  discs in every judge is a change of its own.
+- A piece the wall snap sets exactly flush can still come back half a millimetre through the wall after its save:
+  only the hand stops a millimetre inside.
+- A carry of a piece already outside, cut off by the room timeline's preview taking hold, says "Set back where it
+  was." while the preview's lock refuses the move back.
+- "Move it clear" made part of the way, where the walls stop a slide after it has cleared a door, can leave the piece
+  overlapping another, marked as any overlap is.
 - Not done, by the owner's direction of 19 December 2026 (a newer planner is to replace these screens):
   - the banner names a table's chairs one by one ("Table 3, a chair at Table 3, ...") and does not cap a long list;
   - Show selects the piece and does not bring it into view: a piece behind a wall stays out of sight;
