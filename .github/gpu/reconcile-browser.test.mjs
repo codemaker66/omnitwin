@@ -1845,7 +1845,7 @@ test('the phone notices admission adds three ordinary cases to the mobile shell 
   assert.equal(baseline.cases.length, BROWSER_POLICY.total);
 });
 
-const refusedStorageCase = 'd2f56d7d370f0ba02e91-3c9be28a616d13bf022a';
+const refusedStorageCase = 'd2f56d7d370f0ba02e91-fb2aedfcfa8e83bc9c9d';
 test('the refused-storage admission adds one ordinary case to the editor spec', () => {
   const admission = baseline.inventoryAdmissions[68];
   assert.equal(admission.date, '2026-12-19');
@@ -1858,7 +1858,7 @@ test('the refused-storage admission adds one ordinary case to the editor spec', 
   const row = baseline.cases.find((entry) => entry.id === refusedStorageCase);
   assert.equal(row?.file, 'editor.spec.ts');
   assert.equal(row?.title, 'a browser that refuses the site its storage opens the layout, and a drawing stays through the 2D plan and back');
-  assert.deepEqual(row?.suitePath, ['editor.spec.ts', 'Public Editor']);
+  assert.deepEqual(row?.suitePath, ['editor.spec.ts', 'A browser that refuses the site its storage']);
   assert.equal(row?.project, 'chromium');
   assert.equal(row?.expectedStatus, 'passed');
   // One case more in a spec that was in the baseline already: its other cases keep their identities.
