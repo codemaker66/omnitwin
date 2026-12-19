@@ -153,6 +153,9 @@ body:has(.reference-event-details) .reference-view-switch { width: 108px; right:
 body:has(.reference-viewer > .cockpit-bottom:not(.is-collapsed)) .reference-view-switch { bottom: 352px; }
 body:has(.reference-viewer > .cockpit-bottom:not(.is-collapsed)) .reference-handoff-action { bottom: 316px; }
 body:has(.reference-viewer > .cockpit-bottom:not(.is-collapsed)) .reference-event-details { bottom: 352px !important; }
+/* What Send says stands over its button, and SaveSendPanel tells its height: the switch and the panel above step up by it. */
+.reference-view-switch,
+.reference-inspector-dock, .reference-viewer > .cockpit-panel, .reference-viewer > .lens-panel, .reference-viewer > .cockpit-truth { margin-bottom: var(--send-words-rise, 0px); }
 .reference-viewer input, .reference-viewer textarea { user-select: text; }
 .reference-viewer button:focus-visible, .reference-viewer a:focus-visible, .reference-viewer summary:focus-visible { outline: var(--vv-focus-ring); outline-offset: var(--vv-focus-ring-offset); }
 @media (max-width: 1200px) {
