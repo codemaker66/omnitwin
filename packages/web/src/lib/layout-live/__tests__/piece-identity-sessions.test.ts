@@ -72,6 +72,12 @@ import {
 // ---------------------------------------------------------------------------
 
 const SESSIONS = Number(process.env["LAB_SESSIONS"] ?? "40");
+/** How many odd sessions are told whole in the notes, in order. */
+const STORIES = Number(process.env["LAB_STORIES"] ?? "40");
+/** Only these sessions, when named ("589 own ground,1101 one grid"), each told whole whatever its ending. */
+const ONLY: readonly { readonly seed: number; readonly ground: Ground }[] = (process.env["LAB_SEEDS"] ?? "").split(",")
+  .map((named) => named.trim()).filter((named) => named.length > 0)
+  .map((named) => ({ seed: Number(named.split(" ")[0]), ground: (named.slice(named.indexOf(" ") + 1) === "own ground" ? "own ground" : "one grid") as Ground }));
 /**
  * Sessions that once ended wrong, run every time: two people each brought the same removed table back, one with Undo
  * and one with "Keep mine", and two stood (417); a save named by id and by identity a table taken away and brought back
@@ -203,6 +209,12 @@ class ActsJudge {
   /** Saves sent and not yet answered, as they were sent. */
   readonly #out = new Set<{ readonly person: number; readonly carried: Carried }>();
   #stored: Map<string, Seen[]>;
+  /** Each person's acts a save of theirs stored, by table: its revision, whether its answer reached them, and when. */
+  readonly #storedActs: Map<string, { readonly revision: number; readonly heard: boolean; readonly atMs: number }>[];
+  /** The tables whose acts each person gave up with "Show their version", until they act on them again. */
+  readonly #givenUp: Set<string>[];
+  /** When each person's page last reloaded. */
+  readonly #reloadedAt: number[];
 
   constructor(server: StandInServer, people: readonly { readonly userId: string; readonly name: string }[], say: (line: string) => void) {
     this.#server = server;
@@ -210,6 +222,9 @@ class ActsJudge {
     this.#say = say;
     this.#unsent = people.map(() => new Map<string, Unsent>());
     this.#keepsAll = people.map(() => false);
+    this.#storedActs = people.map(() => new Map());
+    this.#givenUp = people.map(() => new Set<string>());
+    this.#reloadedAt = people.map(() => -1);
     this.#stored = storedByName(server.rows);
     const commits = server.commits;
     const push = commits.push.bind(commits);
@@ -254,9 +269,15 @@ class ActsJudge {
       if (sameStates(was, now)) continue;
       const seen = now[0] ?? null;
       changed.push([name, seen]);
-      this.#note(person, name, seen);
+      const act = this.#note(person, name, seen);
+      this.#say(`judge: ${this.#people[person]?.name ?? ""}'s act leaves ${name} ${seen === null ? "gone" : seenKey(seen)}${act ? "" : " (as stored: no act)"}`);
     }
     return changed;
+  }
+
+  /** The person's page reloads: what it sends after is told apart from what it sent before. */
+  reloads(person: number): void {
+    this.#reloadedAt[person] = Date.now();
   }
 
   /** "Keep mine": the chooser's next save is their act on every table. */
@@ -266,6 +287,7 @@ class ActsJudge {
 
   /** "Show their version": the chooser's acts not yet stored are given up. */
   givesUp(person: number): void {
+    for (const name of this.#unsent[person]?.keys() ?? []) this.#givenUp[person]?.add(name);
     this.#unsent[person]?.clear();
     this.#keepsAll[person] = false;
   }
@@ -274,13 +296,31 @@ class ActsJudge {
    * An act leaving the table as stored is no act, unless a save of the person's still out carries an act on it (that
    * save may yet store it, and this act then undoes it).
    */
-  #note(person: number, name: string, seen: Seen | null): void {
+  #note(person: number, name: string, seen: Seen | null): boolean {
     const unsent = this.#unsent[person];
-    if (unsent === undefined) return;
+    if (unsent === undefined) return false;
+    this.#givenUp[person]?.delete(name);
     const stored = single(this.#stored.get(name));
     const carriedOut = [...this.#out].some((out) => out.person === person && out.carried.unsent.has(name));
-    if (stored !== undefined && sameSeen(seen, stored) && !carriedOut) unsent.delete(name);
-    else unsent.set(name, { seen, atMs: Date.now() });
+    if (stored !== undefined && sameSeen(seen, stored) && !carriedOut) {
+      unsent.delete(name);
+      return false;
+    }
+    unsent.set(name, { seen, atMs: Date.now() });
+    return true;
+  }
+
+  /**
+   * What a change no act of the saver's explains repeats, for sorting by cause (never to excuse one): an act they gave
+   * up with the other version, an act a save of theirs stored already (its answer lost or heard, and whether the page
+   * reloaded since), or nothing of theirs at all.
+   */
+  #repeats(person: number, name: string): string {
+    if (this.#givenUp[person]?.has(name) === true) return "given up";
+    const stored = this.#storedActs[person]?.get(name);
+    if (stored === undefined) return "never acted on";
+    if ((this.#reloadedAt[person] ?? -1) > stored.atMs) return "stored, then reloaded";
+    return stored.heard ? "stored, answered" : "stored, answer lost";
   }
 
   #judge(commit: Commit): void {
@@ -290,21 +330,26 @@ class ActsJudge {
     this.#stored = after;
     const carried = this.#carried.get(`${String(person)}|${String(commit.revision - 1)}`);
     const who = this.#people[person]?.name ?? commit.by;
+    const changes: string[] = [];
     for (const name of new Set([...before.keys(), ...after.keys()])) {
       const was = before.get(name) ?? [];
       const now = after.get(name) ?? [];
       if (sameStates(was, now)) continue;
-      if (carried !== undefined && (carried.keepsAll || carried.unsent.has(name))) continue;
       const what = now.length === 0 ? "took away" : was.length === 0 ? "placed" : now.length > was.length ? "placed again" : "changed";
-      this.unexplained.push(`${what} ${name} by ${who}`);
-      this.#say(`judge: ${who}'s save ${what} ${name}, which no act of theirs not yet stored did`);
+      changes.push(`${what} ${name}`);
+      if (carried !== undefined && (carried.keepsAll || carried.unsent.has(name))) continue;
+      const repeats = this.#repeats(person, name);
+      this.unexplained.push(`${what} ${name} by ${who} (${repeats})`);
+      this.#say(`judge: ${who}'s save ${what} ${name}, which no act of theirs not yet stored did (${repeats})`);
     }
+    this.#say(`judge: revision ${String(commit.revision)} by ${who}${commit.heard ? "" : ", its answer lost"}: ${changes.join(", ") || "no change"}`);
     if (carried === undefined || person < 0) return;
     const unsent = this.#unsent[person];
     for (const [name, act] of carried.unsent) {
       const later = unsent?.get(name);
       if (later === act) {
         unsent?.delete(name);
+        this.#storedActs[person]?.set(name, { revision: commit.revision, heard: commit.heard, atMs: Date.now() });
         continue;
       }
       // An act made while this save was out, which leaves the table as this save stored it, is no act.
@@ -501,6 +546,7 @@ async function session(seed: number, ground: Ground): Promise<{ readonly outcome
     // The stand-in refuses a read only while the person's link is down: any other reason is the planner's own fault.
     if (desk.state.error !== PLANNED_READ_FAILURE) console.error(`the layout could not be loaded: ${desk.state.error ?? "no reason given"}`);
     say(`${desk.person.name}'s page could not load the layout, and is reloaded again`);
+    judge.reloads(person);
     reopening.add(person);
     void desk.reopen().finally(() => { reopening.delete(person); });
   };
@@ -566,6 +612,7 @@ async function session(seed: number, ground: Ground): Promise<{ readonly outcome
       } else if (!reloaded && !down.has(desk.person.userId)) {
         reloaded = true;
         say(`${name}'s page reloads`);
+        judge.reloads(person);
         reopening.add(person);
         void desk.reopen().finally(() => { reopening.delete(person); });
       }
@@ -701,7 +748,7 @@ describe(`two people on one layout while answers are lost, on ${VARIANT}`, () =>
     const outcomes: Outcome[] = [];
     const stories: string[] = [];
     const besides: string[] = [];
-    const runs = [
+    const runs = ONLY.length > 0 ? ONLY : [
       ...Array.from({ length: SESSIONS }, (_, index) => index + 1)
         .flatMap((seed) => (["own ground", "one grid"] as const).map((ground) => ({ seed, ground }))),
       ...ONCE_WRONG.filter(({ seed }) => seed > SESSIONS),
@@ -711,8 +758,8 @@ describe(`two people on one layout while answers are lost, on ${VARIANT}`, () =>
       const { outcome, story } = await session(seed, ground);
       outcomes.push(outcome);
       const told = `${JSON.stringify(outcome)}\n${story.join("\n")}`;
-      if (outcome.unexplained.length + outcome.own.length + outcome.nobodys.length + outcome.strays + outcome.namedTwice > 0) {
-        if (stories.length < 40) stories.push(told);
+      if (ONLY.length > 0 || outcome.unexplained.length + outcome.own.length + outcome.nobodys.length + outcome.strays + outcome.namedTwice > 0) {
+        if (stories.length < STORIES) stories.push(told);
       } else if (outcome.neverSaved.length + outcome.changedWhileAsked.length > 0 && besides.length < 10) besides.push(told);
     }
     const count = (found: (outcome: Outcome) => boolean): { count: number; firstSeeds: string[] } => {
@@ -733,6 +780,8 @@ describe(`two people on one layout while answers are lost, on ${VARIANT}`, () =>
       storingUnheard: count((one) => one.storedUnheard > 0).count,
       refusedAnIdentity: count((one) => one.refusedIdentities > 0).count,
       sessionsWithAnUnexplainedSave: count((one) => one.unexplained.length > 0), unexplainedByKind: kinds((one) => one.unexplained),
+      unexplainedByRepeat: Object.fromEntries([...outcomes.flatMap((one) => one.unexplained.map((line) => line.replace(/ t\d+ by \S+/u, "")))
+        .reduce((tally, line) => tally.set(line, (tally.get(line) ?? 0) + 1), new Map<string, number>())]),
       sessionsNamingARowTwice: count((one) => one.namedTwice > 0),
       sessionsFailingOwnTables: count((one) => one.own.length > 0),
       sessionsWithAStray: count((one) => one.strays > 0),
@@ -1034,6 +1083,7 @@ describe("a colleague away with kept work keeps their version with a table the o
       const roomFirst = random() < 0.5;
       if (roomFirst) server.restoreRoom(colleague.userId);
       say("the colleague is back, and reloads");
+      judge.reloads(1);
       const reopening = there.reopen();
       at += 600;
       await until(startMs, at);
