@@ -325,6 +325,11 @@ export const BOARD_COPY = {
     /** A live hold's decision moved on (roadmap N3's Extend). */
     extendTo: (day: string): string => `Extend to ${day}`,
     extended: (title: string, day: string): string => `${title} now decides by ${day}.`,
+    /** A next step pressed while the form holds changes nobody saved. A step
+     *  that lands closes the drawer, and the changes with it, so it waits and
+     *  names the fields, as their labels say them. */
+    stepWaits: (fields: readonly string[]): string =>
+      `Your changes to ${listNames(fields)} are not saved yet, so this step was not taken. Save or discard them first.`,
     planTitle: "Floor plan",
     planOpen: "Open the plan",
     /** Interest only has no event yet: making it provisional or confirmed

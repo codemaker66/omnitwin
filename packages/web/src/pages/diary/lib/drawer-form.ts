@@ -513,6 +513,33 @@ export function fieldShown(field: DrawerField, kind: BookingKind): boolean {
   }
 }
 
+/** The edit form's fields, in the order the form reads. The owner is not
+ *  among them: the summary names them, and the form never changes them. */
+const EDIT_FORM_FIELDS = [
+  "spaceId",
+  "title",
+  "eventType",
+  "startsAt",
+  "endsAt",
+  "rank",
+  "jointFlag",
+  "decisionAt",
+  "nextAction",
+  "nextActionDueAt",
+  "notes",
+] as const satisfies readonly DrawerField[];
+export type EditFormField = (typeof EDIT_FORM_FIELDS)[number];
+
+/** The fields the edit form shows that no longer read as the booking has
+ *  them, in the form's order: what a save has still to send, and what closing
+ *  the drawer would lose. By the form's one rule, a field left as it was
+ *  filled is unchanged; a change counts whether or not a save would take it
+ *  as it stands, since it is the person's writing either way. */
+export function unsavedFields(form: DrawerForm, shown: CalendarBookingEntry): readonly EditFormField[] {
+  const filled = initialDrawerForm({ kind: "edit", booking: shown });
+  return EDIT_FORM_FIELDS.filter((field) => fieldShown(field, form.kind) && !sameFormValue(form[field], filled[field]));
+}
+
 /** A value as a form's field holds it. */
 type FormValue = string | boolean;
 

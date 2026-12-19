@@ -69,11 +69,13 @@ import {
   seenForChange,
   seenForSave,
   standingSeen,
+  unsavedFields,
   withConvertKind,
   type ConvertKind,
   type DrawerField,
   type DrawerForm,
   type DrawerMode,
+  type EditFormField,
   type FieldErrors,
   type HideableField,
   type NoteChoice,
@@ -159,6 +161,11 @@ type NotSavedLine =
 function notSavedWords(line: NotSavedLine, nowMs: number): string {
   if (line.field === "reason") return BOARD_COPY.seen.notSavedDetail(BOARD_COPY.seen.reason, line.written);
   return BOARD_COPY.seen.notSavedDetail(BOARD_COPY.drawer.fields[line.field], writtenWords(line.field, line.written, nowMs));
+}
+
+/** A field of the edit form, as its label names it. */
+function fieldLabel(field: EditFormField): string {
+  return field === "spaceId" ? BOARD_COPY.drawer.fields.room : BOARD_COPY.drawer.fields[field];
 }
 
 /** What the person wrote in a field, as a "Not saved" line says it. */
@@ -370,6 +377,11 @@ export function BookingDrawer(props: BookingDrawerProps): ReactElement {
     if (stepRefusalFocus === 0) return;
     stepRefusalRef.current?.focus();
   }, [stepRefusalFocus]);
+  // A next step pressed while the form held changes nobody saved: the form it
+  // was pressed over, and which press it was. Its line shows only while the
+  // form is still that one, so any change to the form withdraws it, and it is
+  // said afresh on each press.
+  const [stepWait, setStepWait] = useState<{ readonly over: DrawerForm; readonly press: number } | null>(null);
   const [busy, setBusy] = useState(false);
   // The create this form last sent, as asked, and its command id: kept while
   // its outcome is unknown, so Save again on the same booking is the same
@@ -629,6 +641,17 @@ export function BookingDrawer(props: BookingDrawerProps): ReactElement {
     return true;
   }
 
+  /** No step is taken while the form holds changes nobody saved. A step that
+   *  lands closes the drawer, and the changes with it; a booking that has
+   *  ended takes no change afterwards, and a confirmed one none of a hold's
+   *  details. The step says which fields, and the person saves or discards
+   *  them first. */
+  function waitsForUnsavedChanges(): boolean {
+    if (mode.kind !== "edit" || unsavedFields(form, mode.booking).length === 0) return false;
+    setStepWait((previous) => ({ over: form, press: (previous?.press ?? 0) + 1 }));
+    return true;
+  }
+
   function submit(): void {
     if (!canWriteDiary) return;
     if (waitsForNoteChoice()) return;
@@ -732,6 +755,7 @@ export function BookingDrawer(props: BookingDrawerProps): ReactElement {
   function runTransition(toState: BookingState): void {
     if (mode.kind !== "edit") return;
     if (waitsForNoteChoice()) return;
+    if (waitsForUnsavedChanges()) return;
     if (toState === "hold" && mode.booking.kind === "prospect") {
       const place = ladderPlace?.(mode.booking.spaceId, Date.parse(mode.booking.startsAt), Date.parse(mode.booking.endsAt));
       setSubmitError(null);
@@ -772,6 +796,7 @@ export function BookingDrawer(props: BookingDrawerProps): ReactElement {
   function extendDecision(): void {
     if (mode.kind !== "edit" || extendTo === null) return;
     if (waitsForNoteChoice()) return;
+    if (waitsForUnsavedChanges()) return;
     const day = formatInlineDay(extendTo, nowMs);
     setStepError(null);
     setBusy(true);
@@ -805,6 +830,7 @@ export function BookingDrawer(props: BookingDrawerProps): ReactElement {
   function confirmPromotion(): void {
     if (mode.kind !== "edit" || promotion === null) return;
     if (waitsForNoteChoice()) return;
+    if (waitsForUnsavedChanges()) return;
     const result = promotionPayload(promotion);
     if (!result.ok) {
       setPromotionErrors(result.fieldErrors);
@@ -864,6 +890,7 @@ export function BookingDrawer(props: BookingDrawerProps): ReactElement {
   function confirmEnding(): void {
     if (mode.kind !== "edit" || ending === null) return;
     if (waitsForNoteChoice()) return;
+    if (waitsForUnsavedChanges()) return;
     const toState = ending;
     const trimmed = endingNote.trim();
     const note = trimmed.length === 0 ? undefined : trimmed;
@@ -957,6 +984,16 @@ export function BookingDrawer(props: BookingDrawerProps): ReactElement {
       <p className="diary-drawer-error" role="alert">{stepError}</p>
       {notSavedLines}
     </div>
+  );
+
+  // A step that waits for unsaved changes says so where the step is: under the
+  // next step's buttons, or in the question it was pressed in. Worked out from
+  // the form as it is, so it never names a field that is no longer changed.
+  const waitsOver = stepWait !== null && stepWait.over === form && mode.kind === "edit" ? unsavedFields(form, mode.booking) : [];
+  const stepWaitLine = stepWait === null || waitsOver.length === 0 ? null : (
+    <p key={stepWait.press} className="diary-drawer-error" role="alert">
+      {BOARD_COPY.drawer.stepWaits(waitsOver.map(fieldLabel))}
+    </p>
   );
 
   function fieldError(key: string): ReactElement | null {
@@ -1112,6 +1149,7 @@ export function BookingDrawer(props: BookingDrawerProps): ReactElement {
               </button>
             </div>
             {promotionErrors["form"] !== undefined ? <p className="diary-drawer-error" role="alert">{promotionErrors["form"]}</p> : null}
+            {stepWaitLine}
           </div>
         </div>
       ) : transitions.length > 0 && ending !== null && mode.kind === "edit" ? (
@@ -1166,6 +1204,7 @@ export function BookingDrawer(props: BookingDrawerProps): ReactElement {
               </button>
             </div>
             {endingError !== null ? <p className="diary-drawer-error" role="alert">{endingError}</p> : null}
+            {stepWaitLine}
           </div>
         </div>
       ) : transitions.length > 0 ? (
@@ -1197,6 +1236,7 @@ export function BookingDrawer(props: BookingDrawerProps): ReactElement {
             ))}
           </div>
           {stepRefusal}
+          {stepWaitLine}
         </div>
       ) : null}
       {/* A step refused over a booking ended elsewhere leaves it no next step
