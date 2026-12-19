@@ -1,33 +1,24 @@
 #!/usr/bin/env bash
-# Waiting for a connection, with the Neon driver over a WebSocket against the job's PostgreSQL: the same client suite,
-# the refused-BEGIN suite and model beside it unchanged, and the model of every order of a login, a holder letting go, a
-# limit passing, an episode's quiet time passing and the pool closing, with callers whose request's time has run out
-# (behind a full pool, and with room), on both pools and both builds. Then each rule taken out alone.
-# Clean: every step without a fault exits 0; every step with one exits 1, on the line named in the message.
+# The generated sessions on this head, under the judge that keeps its own record and lets the later act stand.
+# Twenty thousand (10,000 seeds on two grounds and the seven once wrong), every odd one printed by seed, ground and
+# kinds; thirty-two chosen sessions told whole; three thousand of the kept-work order; two thousand of a table held
+# while the other takes it away; then the kept-work order with this round's identity rule taken out (it fails).
+# This run is the one the odd-seeds key is made from: every odd session is then played again on master's planner
+# (the same turns on the same named tables, fates and ids taken), and the key lists only sessions master shows too.
 set -u
 . .audit-lab/lib.sh
-. .audit-lab/shared.sh
-lab_step client-database - . bash .audit-lab/client-db.sh
-lab_note "the change: every step exits 0"
-lab_step neon-suite - packages/api npx vitest run --reporter=verbose "$NEON_SUITE"
-lab_step model - packages/api npx vitest run --reporter=verbose "$MODEL"
-lab_step refused-begin-neon-suite - packages/api npx vitest run --reporter=verbose "$BEGIN_NEON"
-lab_step refused-begin-model - packages/api npx vitest run --reporter=verbose "$BEGIN_MODEL"
-lab_note "each rule taken out alone: every step exits 1"
-lab_step neon-suite-limit-never-passes limit-never-passes packages/api npx vitest run --reporter=verbose "$NEON_SUITE" -t "ten connections held: one request"
-lab_step neon-suite-late-connection-kept late-connection-kept packages/api npx vitest run --reporter=verbose "$NEON_SUITE" -t "ten connections held: one request"
-lab_step neon-suite-each-wait-takes-a-fresh-limit each-wait-takes-a-fresh-limit packages/api npx vitest run --reporter=verbose "$NEON_SUITE" -t "waits for a connection five times"
-lab_step neon-suite-budget-begins-before-the-body budget-begins-before-the-body packages/api npx vitest run --reporter=verbose "$NEON_SUITE" -t "body takes longer to arrive"
-lab_step neon-suite-health-checks-queue-each health-checks-queue-each packages/api npx vitest run --reporter=verbose "$NEON_SUITE" -t "a health check while ten"
-lab_step neon-suite-health-select-kept-open health-select-kept-open packages/api npx vitest run --reporter=verbose "$NEON_SUITE" -t "a health check whose SELECT 1"
-lab_step neon-suite-health-checks-queue-again-after-a-refusal health-checks-queue-again-after-a-refusal packages/api npx vitest run --reporter=verbose "$NEON_SUITE" -t "asked every half second"
-lab_step neon-suite-health-statement-given-no-floor health-statement-given-no-floor packages/api npx vitest run --reporter=verbose "$NEON_SUITE" -t "comes only at the end of its wait"
-lab_step neon-suite-health-answer-at-once-always-pool-full health-answer-at-once-always-pool-full packages/api npx vitest run --reporter=verbose "$NEON_SUITE" -t "being made to a database that never answers"
-lab_step model-late-connection-kept late-connection-kept packages/api npx vitest run --reporter=verbose "$MODEL"
-lab_step model-refused-caller-answered-again refused-caller-answered-again packages/api npx vitest run --reporter=verbose "$MODEL"
-lab_step model-late-connection-released-twice late-connection-released-twice packages/api npx vitest run --reporter=verbose "$MODEL" -t "pg, drizzle's module build"
-lab_step model-episode-never-ends episode-never-ends packages/api npx vitest run --reporter=verbose "$MODEL"
-lab_step model-spent-budget-still-queues spent-budget-still-queues packages/api npx vitest run --reporter=verbose "$MODEL"
-lab_step model-spent-budget-refused-with-room spent-budget-refused-with-room packages/api npx vitest run --reporter=verbose "$MODEL"
-lab_note "the checkout is back: exits 0"
-lab_step model-after-the-faults - packages/api npx vitest run "$MODEL"
+MASTER=e2ff4b4a68cc3e7fe152ffec45f3ed8a40b5d942
+WEB=packages/web/src
+PLANNER_ON_MASTER="$WEB/stores/editor-store.ts $WEB/lib/saved-layout-content.ts $WEB/lib/anonymous-planner-draft.ts $WEB/api/configurations.ts $WEB/lib/layout-live/live-document.ts $WEB/lib/layout-live/live-client.ts"
+SESSIONS=src/lib/layout-live/__tests__/piece-identity-sessions.test.ts
+TOLD="4874 own ground,29 own ground,2629 one grid,589 own ground,1101 one grid,269 own ground,360 one grid,491 one grid,502 own ground,538 one grid,74 own ground,838 one grid,927 one grid,1036 own ground,1498 own ground,191 one grid,2580 one grid,2740 own ground,2992 own ground,2847 one grid,5124 one grid,5352 one grid,6899 one grid,7466 one grid,2711 own ground,3328 own ground,6433 one grid,6749 own ground,1211 one grid,1717 one grid,2502 one grid,5187 own ground"
+mkdir -p "$LAB_OUT/notes"
+lab_step sessions-on-this-head-odd-seeds - packages/web env LAB_VARIANT=this-head LAB_SESSIONS=10000 LAB_STORIES=100 LAB_RECORD=1 LAB_HELD_SESSIONS=1 LAB_KEPT_SESSIONS=1 bash -c 'timeout 700 npx vitest run --reporter=verbose "$0" -t "answers are lost" > "$LAB_OUT/notes/wide-run-this-head.txt" 2>&1; tail -n 40 "$LAB_OUT/notes/wide-run-this-head.txt"; node ../../.audit-lab/odd-seeds.mjs "$LAB_OUT/notes/identity-sessions-this-head.jsonl" "$LAB_OUT/notes/wide-run-this-head.txt"' "$SESSIONS"
+lab_step chosen-sessions-told - packages/web env LAB_VARIANT=chosen-this-head LAB_SEEDS="$TOLD" LAB_STORIES=100 LAB_HELD_SESSIONS=1 LAB_KEPT_SESSIONS=1 timeout 200 npx vitest run --reporter=verbose "$SESSIONS" -t "answers are lost"
+lab_step kept-sessions-on-this-head - packages/web env LAB_VARIANT=kept-this-head LAB_SESSIONS=1 LAB_HELD_SESSIONS=1 LAB_KEPT_SESSIONS=3000 timeout 500 npx vitest run --reporter=verbose "$SESSIONS" -t "kept work"
+lab_step held-sessions-on-this-head - packages/web env LAB_VARIANT=held LAB_SESSIONS=1 LAB_HELD_SESSIONS=2000 LAB_KEPT_SESSIONS=1 timeout 400 npx vitest run --reporter=verbose "$SESSIONS" -t "holding a table"
+lab_note "the kept-work order with an identity read for a piece the page no longer has: the step below fails"
+lab_step kept-sessions-identity-read-for-a-gone-piece an-identity-read-for-a-piece-the-page-no-longer-has packages/web env LAB_VARIANT=kept-rule-out LAB_SESSIONS=1 LAB_HELD_SESSIONS=1 LAB_KEPT_SESSIONS=500 timeout 250 npx vitest run --reporter=verbose "$SESSIONS" -t "kept work"
+lab_note "every odd session of this head played again on master's planner (the same turns, fates and ids taken), set beside it: read, not passed"
+lab_old "$MASTER" $PLANNER_ON_MASTER
+lab_step odd-sessions-played-on-master - packages/web env LAB_VARIANT=master-replay LAB_REPLAY="$LAB_OUT/notes/identity-scripts-this-head.jsonl" LAB_STORIES=1000 LAB_HELD_SESSIONS=1 LAB_KEPT_SESSIONS=1 bash -c 'timeout 300 npx vitest run --reporter=verbose "$0" -t "answers are lost" > "$LAB_OUT/notes/replay-master.txt" 2>&1; tail -n 5 "$LAB_OUT/notes/replay-master.txt"; node ../../.audit-lab/same-on-master.mjs "$LAB_OUT/notes/identity-sessions-this-head.jsonl" "$LAB_OUT/notes/identity-sessions-master-replay.jsonl"' "$SESSIONS"
