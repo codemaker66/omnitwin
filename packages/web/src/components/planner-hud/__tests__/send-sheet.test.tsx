@@ -141,19 +141,25 @@ describe("the Send sheet", () => {
     expect(form.parentElement).toBe(document.body);
   });
 
-  it("asks for nothing when the save says no, or fails", async () => {
+  it("asks for nothing when the save says no, or fails, and says why in the sheet", async () => {
     const refused = pendingSave();
     const sheet = openSend();
+    expect(within(sheet).getByRole("alert").textContent).toBe("");
     fireEvent.click(within(sheet).getByRole("button", { name: "Continue" }));
+    act(() => { useEditorStore.setState({ saveError: "Request failed (HTTP 503)." }); });
     await refused.settle(false);
+    expect(within(sheet).getByRole("alert").textContent).toBe("Not sent: your latest changes did not save. Send again to try once more.");
     expect(screen.queryByTestId("enquiry-form")).toBeNull();
     expect(within(sheet).getByRole("button", { name: "Continue" })).toBeTruthy();
 
     const failed = pendingSave();
     fireEvent.click(within(sheet).getByRole("button", { name: "Continue" }));
+    expect(within(sheet).getByRole("alert").textContent).toBe("");
     await failed.fail();
     await waitFor(() => { expect(within(sheet).getByRole("button", { name: "Continue" })).toBeTruthy(); });
     expect(screen.queryByTestId("enquiry-form")).toBeNull();
+    expect(within(sheet).getByRole("alert").textContent).toBe("Not sent: your latest changes did not save. Send again to try once more.");
+    act(() => { useEditorStore.setState({ saveError: null }); });
   });
 
   it("asks for nothing when another layout has been opened while the first was saving", async () => {
