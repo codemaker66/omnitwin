@@ -272,6 +272,21 @@ interface EditorState {
   readonly isLoading: boolean;
   readonly error: string | null;
   /**
+   * The read that failed, beside `error`: which layout it was for, and whether
+   * it was made as someone signed in. Null when no read has failed, or when it
+   * was the making of a new plan that did. `error` outlives the address its
+   * read was for, so a page says a plan would not open only for this one (T-837).
+   */
+  readonly failedRead: { readonly configId: string; readonly signedIn: boolean } | null;
+  /**
+   * The open layout's own reload that failed, and whether it was made as
+   * someone signed in. Apart from `failedRead`, which names only the newest
+   * read to fail: another plan's read failing since must not make this layout
+   * pass for read. It stands until this layout is read again, or another
+   * takes its place.
+   */
+  readonly failedReload: { readonly configId: string; readonly signedIn: boolean } | null;
+  /**
    * Save-path error. Separated from `error` (which is load-path) because a
    * failed save must NOT swap the editor out to an error screen — that
    * unmounts the Canvas, loses the WebGL context, and drops whatever the
@@ -910,6 +925,8 @@ const INITIAL_STATE: EditorState = {
   lastSavedAt: null,
   isLoading: false,
   error: null,
+  failedRead: null,
+  failedReload: null,
   saveError: null,
   saveErrorCode: null,
   noteClearsRefused: [],
@@ -1243,7 +1260,8 @@ export const useEditorStore = create<EditorStore>()(withSaveFacts((set, get) => 
     const request = ++configurationLoadRequest;
     // Taken by every load, so a handoff never outlives the load it was for.
     const handedOff = publicConfigurationHandoff.take(configId);
-    set({ isLoading: true, error: null });
+    // The open layout's failed reload stands through another plan's read: only its own read begins it afresh.
+    set({ isLoading: true, error: null, failedRead: null, ...(get().configId === configId ? { failedReload: null } : {}) });
     // Another layout is opening in this page (QoL D-X3): the open one's
     // unsaved work goes first, beside the read, for up to 2 s. Its autosave
     // would otherwise wake to find this layout loaded and clean.
@@ -1381,6 +1399,7 @@ export const useEditorStore = create<EditorStore>()(withSaveFacts((set, get) => 
         reviewStatus: config.reviewStatus ?? null,
         reviewLockRefused: false,
         // QoL D-01: restored work is one undo step back to the server's copy.
+        failedReload: null,
         history: restoredDraft === null ? emptyHistory<EditorObject>() : restoreStep(restoreBase, restoredDraft.objects),
         restoredFromDevice: restoredDraft === null ? null : {
           changes: changedBetween(restoreBase, restoredDraft.objects).size,
@@ -1422,7 +1441,8 @@ export const useEditorStore = create<EditorStore>()(withSaveFacts((set, get) => 
     } catch (err) {
       if (request !== configurationLoadRequest) return;
       const message = err instanceof Error ? err.message : "Failed to load configuration";
-      set({ isLoading: false, error: message });
+      const failed = { configId, signedIn: isAuthenticated === true };
+      set({ isLoading: false, error: message, failedRead: failed, ...(get().configId === configId ? { failedReload: failed } : {}) });
     }
   },
 
@@ -1446,7 +1466,7 @@ export const useEditorStore = create<EditorStore>()(withSaveFacts((set, get) => 
 
   createPublicConfig: async (spaceId, shouldOpen) => {
     const request = ++configurationLoadRequest;
-    set({ isLoading: true, error: null });
+    set({ isLoading: true, error: null, failedRead: null });
     try {
       const config = await configApi.createPublicConfig(spaceId);
       // The server created this draft even if navigation superseded the request.
@@ -1470,6 +1490,8 @@ export const useEditorStore = create<EditorStore>()(withSaveFacts((set, get) => 
       healedCopies.clear();
       conflictServerCopy = null;
       set({
+        // A new plan takes the place of whatever was open, a layout whose reload failed included.
+        failedReload: null,
         configId: config.id,
         configName: config.name,
         isTemplate: config.isTemplate === true,
@@ -1657,13 +1679,43 @@ export const useEditorStore = create<EditorStore>()(withSaveFacts((set, get) => 
   saveToServer: (isAuthenticated, transport) => saveDocument(isAuthenticated, false, transport),
 
   reloadAfterConflict: async (isAuthenticated) => {
-    const configId = get().configId;
+    const before = get();
+    const configId = before.configId;
     if (configId === null) return;
     // The person chose the server's version: this device's copy of their
     // work would otherwise be restored over it by the load below.
     discardPlannerDraft(configId, draftOwner());
     conflictServerCopy = null;
-    set({ saveError: null, saveErrorCode: null, saveConflict: null });
+    if (before.isSaving) {
+      // A save still in flight (Keep mine, pressed a moment before) finishes
+      // with the document it sent: nothing is changed under it.
+      set({ saveError: null, saveErrorCode: null, saveConflict: null });
+    } else {
+      // Their unsaved work goes with that choice, now and not when the read
+      // lands. Left unsaved in the page meanwhile, it was sent once more as
+      // the planner gave way to the loading screen, and a read that failed
+      // left it to be sent again, to the plan that could not be read, by
+      // whatever next settled this layout's work, and noted as kept on a
+      // device whose copy is gone (T-837). So the document is the confirmed
+      // one again, with nothing unsaved and nothing to step back to. Others in
+      // the live room may hold the newer version, so this older document is
+      // not sent to them as a change: a plain set, as the load's own is. A
+      // drag still in progress ends, the gestures are sealed into the action
+      // log as the load's boundary seals them, and the timeline starts again.
+      // The note about another layout's work is not this one's to put away.
+      activeHistoryGesture = null;
+      actionEmitter.flush(before.history);
+      set({
+        saveError: null,
+        saveErrorCode: null,
+        saveConflict: null,
+        objects: before.baseObjects,
+        isDirty: false,
+        history: emptyHistory<EditorObject>(),
+        leftBehind: before.leftBehind,
+      });
+      actionEmitter.reset();
+    }
     await get().loadConfiguration(configId, isAuthenticated);
   },
 

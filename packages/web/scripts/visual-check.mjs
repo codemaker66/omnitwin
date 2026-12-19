@@ -238,18 +238,18 @@ try {
 
   await page.goto(PLAN_URL, { waitUntil: "domcontentloaded", timeout: 60000 });
   // The cockpit nav rail (lens buttons) appears once a layout loads. If the config
-  // isn't in this DB, fall back to "Start a fresh planner draft".
+  // isn't in this DB, fall back to the failure screen's "Start a new plan".
   const navRail = page.locator("button[aria-pressed]").first();
   try {
     await navRail.waitFor({ timeout: 12000 });
   } catch {
-    report.steps.push("config not found — starting a fresh draft");
-    const fresh = page.getByRole("button", { name: /fresh planner draft/i });
+    report.steps.push("config not found — starting a new plan");
+    const fresh = page.getByRole("button", { name: "Start a new plan", exact: true });
     if (await fresh.count()) {
       await fresh.first().click();
       await navRail.waitFor({ timeout: 60000 });
     } else {
-      throw new Error("no nav rail and no fresh-draft button");
+      throw new Error("no nav rail and no start-a-new-plan button");
     }
   }
   report.steps.push("cockpit loaded");
