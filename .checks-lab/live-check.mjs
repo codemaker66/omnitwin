@@ -42,14 +42,19 @@ const browser = await chromium.launch(process.env.QOL_SOFTWARE === "1"
   ? { headless: true, args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"] }
   : { channel: "chrome", headless: true, args: ["--enable-unsafe-webgpu", "--ignore-gpu-blocklist", "--enable-gpu-rasterization"] });
 
-/** A fresh visitor's browser at a laptop's window, with every write but the stand-in's own refused. `seed`: the pieces the stand-in draft opens with. */
-async function visitor(name, seed = []) {
-  const run = { refused: [], answered: [], relayed: [], batches: [], reads: [], errors: [], standIn: null };
+/**
+ * A fresh visitor's browser at a laptop's window, with every write but the stand-in's own refused. `dress` changes the
+ * stand-in once the planner has made it, before the planner is opened on it again: the pieces it holds, or whose it is.
+ */
+async function visitor(name, dress = () => undefined) {
+  const run = { blocked: [], refusedWrites: [], answered: [], relayed: [], batches: [], reads: [], errors: [], standIn: null, writesSeen: 0, dress };
   report.runs[name] = run;
   const context = await browser.newContext({ viewport: { width: 1366, height: 641 }, deviceScaleFactor: 1 });
   // The "What are you planning?" question is another change's; it is told to keep quiet so the room is reachable.
-  await context.addInitScript(() => { localStorage.setItem("venviewer.planner.eventKind", JSON.stringify({ version: 1, entries: [], quiet: true })); });
+  // The hall's first-opening replay of a layout is another change's too: off, so a layout opens as placed.
+  await context.addInitScript(() => { localStorage.setItem("venviewer.planner.eventKind", JSON.stringify({ version: 1, entries: [], quiet: true })); localStorage.setItem("venviewer.assembly", "off"); });
   const STAND_IN_ID = `live-check-${name}`;
+  run.id = STAND_IN_ID;
   let nextRow = 1;
   const fixed = (value, places) => Number(value).toFixed(places);
   const row = (object, id) => ({
@@ -58,12 +63,14 @@ async function visitor(name, seed = []) {
     rotationX: fixed(object.rotationX, 5), rotationY: fixed(object.rotationY, 5), rotationZ: fixed(object.rotationZ, 5),
     scale: fixed(object.scale, 3), sortOrder: object.sortOrder, metadata: object.metadata ?? null,
   });
-  await context.routeWebSocket(() => true, (ws) => { run.refused.push(`WS ${new URL(ws.url()).hostname}`); ws.close(); });
+  run.row = row;
+  await context.routeWebSocket(() => true, (ws) => { run.blocked.push(`WS ${new URL(ws.url()).hostname}`); ws.close(); });
   await context.route(() => true, async (route) => {
     const request = route.request();
     const url = new URL(request.url());
-    if (/sentry|vercel-insights|_vercel\/(insights|speed)/u.test(url.href)) { run.refused.push(`${request.method()} ${url.hostname}`); return route.abort(); }
+    if (/sentry|vercel-insights|_vercel\/(insights|speed)/u.test(url.href)) { run.blocked.push(`${request.method()} ${url.hostname}`); return route.abort(); }
     if (!isApi(url)) return route.continue();
+    if (request.method() !== "GET" && request.method() !== "OPTIONS") run.writesSeen += 1;
     if (request.method() === "OPTIONS") {
       const asked = request.headers();
       return route.fulfill({ status: 204, headers: {
@@ -74,8 +81,7 @@ async function visitor(name, seed = []) {
     }
     if (request.method() === "POST" && url.pathname === "/public/configurations") {
       const body = request.postDataJSON() ?? {};
-      run.standIn = { id: STAND_IN_ID, spaceId: body.spaceId ?? "", venueId: TRADES_HALL, userId: null, name: body.name ?? "New Layout", isPublicPreview: true, revision: 1,
-        objects: seed.map((object, index) => row({ ...object, sortOrder: index }, `live-check-seed-${String(index + 1).padStart(4, "0")}`)) };
+      run.standIn = { id: STAND_IN_ID, spaceId: body.spaceId ?? "", venueId: TRADES_HALL, userId: null, name: body.name ?? "New Layout", isPublicPreview: true, revision: 1, objects: [] };
       run.answered.push(`POST ${url.pathname}`);
       return route.fulfill({ status: 201, json: { data: run.standIn } });
     }
@@ -96,7 +102,7 @@ async function visitor(name, seed = []) {
       }
       return route.fulfill({ json: { data: run.standIn } });
     }
-    if (request.method() !== "GET") { run.refused.push(`${request.method()} ${url.pathname}`); return route.fulfill({ status: 409, json: { error: "read-only live check" } }); }
+    if (request.method() !== "GET") { run.refusedWrites.push(`${request.method()} ${url.pathname}`); return route.fulfill({ status: 409, json: { error: "read-only live check" } }); }
     run.reads.push(url.pathname);
     if (served === null) return route.continue();
     // The control's reads: fetched from the live API as the live site asks for them, and handed to the local page.
@@ -118,9 +124,8 @@ async function visitor(name, seed = []) {
   return { run, context, page };
 }
 
-/** The planner open on the stand-in draft, with the arrival's curtain gone. */
-async function openThePlanner(page, run) {
-  await page.goto(`${ORIGIN}/plan`, { waitUntil: "domcontentloaded", timeout: 60000 });
+/** Waits for the planner's shell and for the arrival's curtain to go. */
+async function plannerReady(page) {
   await page.getByTestId("cockpit-shell").waitFor({ state: "visible", timeout: 90000 });
   const skip = page.locator("[data-testid=event-kind-skip]");
   if (await skip.isVisible().catch(() => false)) await skip.click();
@@ -130,6 +135,20 @@ async function openThePlanner(page, run) {
     await page.waitForTimeout(250);
   }
   await page.waitForTimeout(1500);
+}
+
+/**
+ * The planner open on the stand-in draft, with the arrival's curtain gone. The planner asks for a new draft as it
+ * opens, which the stand-in answers. A draft just made opens empty whatever the answer holds, so the stand-in is then
+ * dressed (run.dress) and the planner is opened on it again by its address, which reads it.
+ */
+async function openThePlanner(page, run) {
+  await page.goto(`${ORIGIN}/plan`, { waitUntil: "domcontentloaded", timeout: 60000 });
+  await plannerReady(page);
+  if (run.standIn !== null && run.dress(run.standIn, run) !== undefined) {
+    await page.goto(`${ORIGIN}/plan/${run.id}`, { waitUntil: "domcontentloaded", timeout: 60000 });
+    await plannerReady(page);
+  }
   report.entryScript ??= await page.evaluate(() => [...document.querySelectorAll("script[src]")].map((s) => s.getAttribute("src") ?? "").find((src) => src.includes("/assets/index-")) ?? null);
   check(`the planner opened on ${served === null ? "the live site" : "the local build"} on a stand-in draft`, run.standIn !== null, `entry ${String(report.entryScript)}`);
 }
@@ -175,14 +194,17 @@ if (ONLY.includes("t837")) {
     check("the run completed", false, String(error?.message ?? error).slice(0, 300));
     await shot(page, "t837-failure");
   }
-  check("nothing but the stand-in's own draft was written", run.refused.filter((line) => !line.startsWith("WS ") && !/sentry|vercel/u.test(line)).length === 0, run.refused.slice(0, 6).join(" | "));
+  // By the router above no write can reach the live service: each is answered by the stand-in or refused here. This counts them.
+  check("no write reached the live service: each one the page tried was answered by the stand-in or refused in the browser", run.writesSeen === run.answered.length + run.refusedWrites.length, `tried ${String(run.writesSeen)}: answered ${run.answered.join(", ") || "none"}; refused ${run.refusedWrites.join(", ") || "none"}`);
   await context.close();
 }
 
 // T-881: closing Event details with something typed.
 if (ONLY.includes("t881")) {
   section = "T-881";
-  const { run, context, page } = await visitor("t881");
+  // The sheet is offered only on a layout that is someone's own, and this check signs nobody in: once the planner has
+  // made its draft, the stand-in is answered as an owner's saved layout. The sheet and its closing are the site's own.
+  const { run, context, page } = await visitor("t881", (standIn) => { standIn.isPublicPreview = false; standIn.userId = "live-check-owner"; return standIn; });
   const WORDS = "Piper at the door from six";
   try {
     await openThePlanner(page, run);
@@ -231,14 +253,18 @@ if (ONLY.includes("t881")) {
     check("the run completed", false, String(error?.message ?? error).slice(0, 300));
     await shot(page, "t881-failure");
   }
-  check("nothing but the stand-in's own draft was written", run.refused.filter((line) => !line.startsWith("WS ") && !/sentry|vercel/u.test(line)).length === 0, run.refused.slice(0, 6).join(" | "));
+  // By the router above no write can reach the live service: each is answered by the stand-in or refused here. This counts them.
+  check("no write reached the live service: each one the page tried was answered by the stand-in or refused in the browser", run.writesSeen === run.answered.length + run.refusedWrites.length, `tried ${String(run.writesSeen)}: answered ${run.answered.join(", ") || "none"}; refused ${run.refusedWrites.join(", ") || "none"}`);
   await context.close();
 }
 
 // T-856: a table moved in the 2D plan.
 if (ONLY.includes("t856")) {
   section = "T-856";
-  const { run, context, page } = await visitor("t856", [{ assetDefinitionId: ROUND_TABLE, positionX: 0, positionY: 0, positionZ: 0, rotationX: 0, rotationY: 0, rotationZ: 0, scale: 1, metadata: null }]);
+  const { run, context, page } = await visitor("t856", (standIn, own) => {
+    standIn.objects = [own.row({ assetDefinitionId: ROUND_TABLE, positionX: 0, positionY: 0, positionZ: 0, rotationX: 0, rotationY: 0, rotationZ: 0, scale: 1, sortOrder: 0, metadata: null }, "live-check-seed-0001")];
+    return standIn;
+  });
   try {
     await openThePlanner(page, run);
     await page.getByRole("button", { name: "2D", exact: true }).click();
@@ -271,7 +297,8 @@ if (ONLY.includes("t856")) {
     check("the run completed", false, String(error?.message ?? error).slice(0, 300));
     await shot(page, "t856-failure");
   }
-  check("nothing but the stand-in's own draft was written", run.refused.filter((line) => !line.startsWith("WS ") && !/sentry|vercel/u.test(line)).length === 0, run.refused.slice(0, 6).join(" | "));
+  // By the router above no write can reach the live service: each is answered by the stand-in or refused here. This counts them.
+  check("no write reached the live service: each one the page tried was answered by the stand-in or refused in the browser", run.writesSeen === run.answered.length + run.refusedWrites.length, `tried ${String(run.writesSeen)}: answered ${run.answered.join(", ") || "none"}; refused ${run.refusedWrites.join(", ") || "none"}`);
   await context.close();
 }
 
