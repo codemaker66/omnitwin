@@ -9,7 +9,7 @@ import { editorToBatch, useEditorStore, type EditorObject } from "../../../store
 import { useCockpitStore } from "../../../stores/cockpit-store.js";
 import { useSelectionStore } from "../../../stores/selection-store.js";
 import { useLayoutTimelinePreviewStore } from "../../../stores/layout-timeline-preview-store.js";
-import type { Configuration, PlacedObject } from "../../../api/configurations.js";
+import type { BatchObjectInput, Configuration, PlacedObject } from "../../../api/configurations.js";
 
 // ---------------------------------------------------------------------------
 // Words still in a note or dressing field when the person leaves it some way
@@ -127,7 +127,7 @@ function serverCopy(revision: number, objects: readonly PlacedObject[]): Configu
 
 interface SentSave {
   /** What the save sent of the first table. */
-  readonly firstTable: Record<string, unknown> | null | undefined;
+  readonly firstTable: BatchObjectInput["metadata"];
   /** Whether it was sent to outlive the page. */
   readonly keepalive: boolean;
 }
