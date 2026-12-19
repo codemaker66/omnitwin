@@ -251,10 +251,13 @@
 /* The foot is one row as tall as its buttons, at rest and while a question
    stands, so nothing in it moves the strip. Where the row is too short, what
    gives way does so in turn: the disclosure first, then the price down to its
-   amount (the no-slot note down to its first words), then the work in hand,
-   and the legend's end last, so the marker times a person is setting stay
-   whole on a laptop. The buttons never give way. The working mark, taller
-   than the row, overhangs it. */
+   amount (the no-slot note down to its first words), then the work in hand
+   down to its mark and first letters, and the legend's end last, so the
+   marker times a person is setting stay whole on a laptop. While a save is
+   out beside "Confirm this time", the row cannot hold the times, the amount
+   and the working line together, and the price gives way wholly: the working
+   line is the only sign the change is being saved. The buttons never give
+   way. The working mark, taller than the row, overhangs it. */
 .when-ribbon__foot {
   display: flex;
   align-items: center;
@@ -266,7 +269,8 @@
 .when-ribbon__foot > .when-ribbon__toggle { flex: none; }
 .when-ribbon__foot > .when-ribbon__disclosure { flex: 0 1000000000 auto; }
 .when-ribbon__foot > .when-ribbon__price { flex: 0 1000000 auto; min-width: 3.75rem; }
-.when-ribbon__foot > .vv-activity-status { flex: 0 1000 auto; min-width: 0; overflow: hidden; }
+.when-ribbon__foot > .vv-activity-status { flex: 0 1000 auto; min-width: 3.75rem; overflow: hidden; }
+.when-ribbon__foot > .vv-activity-status ~ .when-ribbon__price:has(~ .when-ribbon__button) { min-width: 0; }
 .when-ribbon__foot > .when-ribbon__legend { flex: 0 1 auto; }
 .when-ribbon__foot .vv-activity-status__label {
   white-space: nowrap;
