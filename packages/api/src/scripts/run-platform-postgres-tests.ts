@@ -24,6 +24,8 @@ export const PLATFORM_POSTGRES_TEST_FILES = [
   "src/__tests__/booking-mutations-postgres.test.ts",
   // A Diary move reaches its event: dates, phases, sheet times and retention (release audit batch A).
   "src/__tests__/diary-move-reaches-event-postgres.test.ts",
+  // A When ribbon marker move is saved whole or not at all: a colleague's save or a Diary move in between refuses it.
+  "src/__tests__/event-phase-moves-postgres.test.ts",
   "src/__tests__/hold-promotion-postgres.test.ts",
   // The bind (migration 0090): zero holds or inks without an event.
   "src/__tests__/booking-event-bind-postgres.test.ts",
