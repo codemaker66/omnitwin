@@ -198,6 +198,8 @@ function sameStates(one: readonly Seen[], other: readonly Seen[]): boolean {
 interface Unsent {
   readonly seen: Seen | null;
   readonly atMs: number;
+  /** When the first of the acts on this table that no save has stored yet was made (a put-back's Undo, say). */
+  readonly firstAtMs: number;
 }
 
 /** What one save carried as it was sent: its person's acts not yet stored, and when they chose "Keep mine" (-1: not). */
@@ -221,6 +223,9 @@ class ActsJudge {
   readonly olderActs: string[] = [];
   /** When the act each table stands by in the stored layout was made; none after a save no act explains. */
   readonly #storedActAt = new Map<string, number>();
+  /** Tables ever stored, and each table stored again after it was taken away: when that put-back was made and stored. */
+  readonly #everStored = new Set<string>();
+  readonly #putBack = new Map<string, { readonly actAt: number; readonly storedAt: number }>();
   readonly #server: StandInServer;
   readonly #people: readonly { readonly userId: string; readonly name: string }[];
   readonly #say: (line: string) => void;
@@ -328,7 +333,7 @@ class ActsJudge {
       unsent.delete(name);
       return false;
     }
-    unsent.set(name, { seen, atMs: Date.now() });
+    unsent.set(name, { seen, atMs: Date.now(), firstAtMs: unsent.get(name)?.firstAtMs ?? Date.now() });
     return true;
   }
 
@@ -350,6 +355,7 @@ class ActsJudge {
     const before = this.#stored;
     const after = storedByName(commit.rows);
     this.#stored = after;
+    for (const name of before.keys()) this.#everStored.add(name);
     const carried = this.#carried.get(`${String(person)}|${String(commit.revision - 1)}`);
     const who = this.#people[person]?.name ?? commit.by;
     const changes: string[] = [];
@@ -363,8 +369,14 @@ class ActsJudge {
       // every table): two people's acts on one table meet in the product's merge, which takes the later save.
       if (carried !== undefined && (carried.keepsAllAt >= 0 || carried.unsent.has(name))) {
         const by = Math.max(carried.unsent.get(name)?.atMs ?? -1, carried.keepsAllAt);
+        if (what === "placed" && this.#everStored.has(name)) {
+          this.#putBack.set(name, { actAt: carried.unsent.get(name)?.firstAtMs ?? by, storedAt: Date.now() });
+        }
         if (by < (this.#storedActAt.get(name) ?? -1)) {
-          this.olderActs.push(`${what} ${name} by ${who}`);
+          const putBack = what === "took away" ? this.#putBack.get(name) : undefined;
+          const shape = putBack === undefined ? "" : by < putBack.actAt ? " (after a put-back)"
+            : by < putBack.storedAt ? " (after a put-back it had not seen)" : "";
+          this.olderActs.push(`${what} ${name} by ${who}${shape}`);
           this.#say(`judge: ${who}'s save ${what} ${name} by an act older than the one it stood by (the merge takes the later save)`);
         }
         this.#storedActAt.set(name, Math.max(by, this.#storedActAt.get(name) ?? -1));
@@ -952,6 +964,8 @@ describe(`two people on one layout while answers are lost, on ${VARIANT}`, () =>
       refusedAnIdentity: count((one) => one.refusedIdentities > 0).count,
       sessionsWithAnUnexplainedSave: count((one) => one.unexplained.length > 0), unexplainedByKind: kinds((one) => one.unexplained),
       sessionsWithAnOlderActSaved: count((one) => one.olderActs.length > 0), olderActsByKind: kinds((one) => one.olderActs),
+      sessionsTakingAwayAPutBack: count((one) => one.olderActs.some((line) => line.endsWith("(after a put-back)"))).count,
+      sessionsTakingAwayAnUnseenPutBack: count((one) => one.olderActs.some((line) => line.endsWith("(after a put-back it had not seen)"))).count,
       unexplainedByRepeat: Object.fromEntries([...outcomes.flatMap((one) => one.unexplained.map((line) => line.replace(/ t\d+ by \S+/u, "")))
         .reduce((tally, line) => tally.set(line, (tally.get(line) ?? 0) + 1), new Map<string, number>())]),
       sessionsNamingARowTwice: count((one) => one.namedTwice > 0),
