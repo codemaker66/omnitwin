@@ -25,12 +25,12 @@ import {
 //
 // First rule, for every save stored: each table it places, takes away or
 // changes is one its person had an act on that no save had stored yet when the
-// save was sent, made later than the act the table stood by in the stored
-// layout (or the save is "Keep mine", chosen later than that act). The later
-// act stands: a step back and forward over an act already stored is older than
-// a colleague's change stored since, and an act already stored explains no
-// later save. A table changed by a save that no later act of its person's
-// explains is wrong, whoever agrees with the ending afterwards.
+// save was sent, or the save is "Keep mine". Acts are netted against the
+// person's own reference for the table (how they had it before their first act
+// on it not yet stored, then the act a save of theirs stored): a step back of an
+// act not yet sent, or back and forward over one that was stored, is no act;
+// an act already stored explains no later save. A table changed by a save no
+// act of its person's explains is wrong, whoever agrees with the ending.
 //
 // Second rule, at the end: a table is where the last person who touched it
 // left it, once, or gone because someone took it away. A table only one person
@@ -97,7 +97,7 @@ const ONCE_WRONG: readonly { readonly seed: number; readonly ground: Ground }[] 
 ];
 /**
  * Sessions known to end oddly for a cause older than this change, each by seed and ground with its exact story: every
- * save no later act of its person's explains, every failing table one person alone touched, and every table ending
+ * save no act of its person's explains, every failing table one person alone touched, and every table ending
  * as nobody left it. Such a session does not fail the run while it ends exactly so; any other line in it, a table
  * stored twice, a row named twice, a page left unsettled, or any other session, still fails it.
  */
@@ -214,8 +214,11 @@ class ActsJudge {
   readonly #say: (line: string) => void;
   readonly #unsent: Map<string, Unsent>[];
   readonly #keepsAllAt: number[];
-  /** When the act each table stands by in the stored layout was made (a save no act explains: when it was stored). */
-  readonly #storedActAt = new Map<string, number>();
+  /**
+   * Each person's own reference for each table: how it stood on their screen before their first act on it not yet
+   * stored, and after a save of theirs stores their act, that act. An act that leaves the table there is no act.
+   */
+  readonly #reference: Map<string, Seen | null>[];
   readonly #carried = new Map<string, Carried>();
   #stored: Map<string, Seen[]>;
   /** Each person's acts a save of theirs stored, by table: its revision, whether its answer reached them, and when. */
@@ -231,6 +234,7 @@ class ActsJudge {
     this.#say = say;
     this.#unsent = people.map(() => new Map<string, Unsent>());
     this.#keepsAllAt = people.map(() => -1);
+    this.#reference = people.map(() => new Map<string, Seen | null>());
     this.#storedActs = people.map(() => new Map());
     this.#givenUp = people.map(() => new Set<string>());
     this.#reloadedAt = people.map(() => -1);
@@ -272,8 +276,8 @@ class ActsJudge {
       if (sameStates(was, now)) continue;
       const seen = now[0] ?? null;
       changed.push([name, seen]);
-      this.#note(person, name, seen);
-      this.#say(`judge: ${this.#people[person]?.name ?? ""}'s act leaves ${name} ${seen === null ? "gone" : seenKey(seen)}`);
+      const act = this.#note(person, name, was[0] ?? null, seen);
+      this.#say(`judge: ${this.#people[person]?.name ?? ""}'s act leaves ${name} ${seen === null ? "gone" : seenKey(seen)}${act ? "" : " (as they had it: no act)"}`);
     }
     return changed;
   }
@@ -290,15 +294,30 @@ class ActsJudge {
 
   /** "Show their version": the chooser's acts not yet stored are given up. */
   givesUp(person: number): void {
-    for (const name of this.#unsent[person]?.keys() ?? []) this.#givenUp[person]?.add(name);
+    for (const name of this.#unsent[person]?.keys() ?? []) {
+      this.#givenUp[person]?.add(name);
+      this.#reference[person]?.delete(name);
+    }
     this.#unsent[person]?.clear();
     this.#keepsAllAt[person] = -1;
   }
 
-  /** The person's latest act on a table, kept until a save of theirs stores it. */
-  #note(person: number, name: string, seen: Seen | null): void {
+  /**
+   * The person's act on a table, kept until a save of theirs stores it, unless it leaves the table as their own
+   * reference has it: a step back of an act not yet sent, or back and forward over one a save of theirs stored.
+   */
+  #note(person: number, name: string, before: Seen | null, seen: Seen | null): boolean {
     this.#givenUp[person]?.delete(name);
-    this.#unsent[person]?.set(name, { seen, atMs: Date.now() });
+    const reference = this.#reference[person];
+    const unsent = this.#unsent[person];
+    if (reference === undefined || unsent === undefined) return false;
+    if (!reference.has(name)) reference.set(name, before);
+    if (sameSeen(seen, reference.get(name) ?? null)) {
+      unsent.delete(name);
+      return false;
+    }
+    unsent.set(name, { seen, atMs: Date.now() });
+    return true;
   }
 
   /**
@@ -306,8 +325,7 @@ class ActsJudge {
    * up with the other version, an act a save of theirs stored already (its answer lost or heard, and whether the page
    * reloaded since), or nothing of theirs at all.
    */
-  #repeats(person: number, name: string, carried: Carried | undefined): string {
-    if (carried?.unsent.has(name) === true) return "an act older than the change it overrides";
+  #repeats(person: number, name: string): string {
     if (this.#givenUp[person]?.has(name) === true) return "given up";
     const stored = this.#storedActs[person]?.get(name);
     if (stored === undefined) return "never acted on";
@@ -329,26 +347,21 @@ class ActsJudge {
       if (sameStates(was, now)) continue;
       const what = now.length === 0 ? "took away" : was.length === 0 ? "placed" : now.length > was.length ? "placed again" : "changed";
       changes.push(`${what} ${name}`);
-      // Explained by an act of the saver's not yet stored that is later than the act the table stood by: the later act
-      // stands. "Keep mine" is an act on every table when it was chosen.
-      const standing = this.#storedActAt.get(name) ?? -1;
-      const act = carried?.unsent.get(name)?.atMs ?? -1;
-      const keep = carried?.keepsAllAt ?? -1;
-      const by = Math.max(act, keep);
-      if (by > standing) {
-        this.#storedActAt.set(name, by);
-        continue;
-      }
-      this.#storedActAt.set(name, Date.now());
-      const repeats = this.#repeats(person, name, carried);
+      // Explained by an act of the saver's that no save had stored when this one was sent, or by "Keep mine" (an act on
+      // every table): two people's acts on one table meet in the product's merge, which takes the later save.
+      if (carried !== undefined && (carried.keepsAllAt >= 0 || carried.unsent.has(name))) continue;
+      const repeats = this.#repeats(person, name);
       this.unexplained.push(`${what} ${name} by ${who} (${repeats})`);
-      this.#say(`judge: ${who}'s save ${what} ${name}, which no later act of theirs not yet stored did (${repeats})`);
+      this.#say(`judge: ${who}'s save ${what} ${name}, which no act of theirs not yet stored did (${repeats})`);
     }
     this.#say(`judge: revision ${String(commit.revision)} by ${who}${commit.heard ? "" : ", its answer lost"}: ${changes.join(", ") || "no change"}`);
     if (carried === undefined || person < 0) return;
     const unsent = this.#unsent[person];
     for (const [name, act] of carried.unsent) {
-      if (unsent === undefined || unsent.get(name) !== act) continue;
+      // The person's reference is now the act this save stored; a later act that leaves the table so is no act.
+      this.#reference[person]?.set(name, act.seen);
+      const later = unsent?.get(name);
+      if (unsent === undefined || later === undefined || (later !== act && !sameSeen(later.seen, act.seen))) continue;
       unsent.delete(name);
       this.#storedActs[person]?.set(name, { revision: commit.revision, heard: commit.heard, atMs: Date.now() });
     }
@@ -763,6 +776,7 @@ describe(`two people on one layout while answers are lost, on ${VARIANT}`, () =>
       const known = KNOWN_OLDER.get(`${String(outcome.seed)}|${outcome.ground}`);
       const story = storyOf(outcome);
       return known !== undefined && outcome.strays + outcome.namedTwice === 0 && !outcome.unsettled
+        && !outcome.own.some((line) => line.startsWith("twice"))
         && known.story.length === story.length && [...known.story].sort().every((line, index) => line === story[index]);
     };
     const judged = outcomes.filter((outcome) => !knownOlder(outcome));
