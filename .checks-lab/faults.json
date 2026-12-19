@@ -1,0 +1,18 @@
+{
+ "write-unguarded": { "file": "packages/api/src/routes/configurations.ts", "from": "merging === null ? undefined : sql`${storedInstructions} is not distinct from ${seen}`,", "to": "undefined," },
+ "base-taken-as-stored": { "file": "packages/api/src/routes/configurations.ts", "from": "const merge = mergeInstructions(merging.base, merging.mine, settledInstructions(stored));", "to": "const merge = mergeInstructions(settledInstructions(stored), merging.mine, settledInstructions(stored));" },
+ "no-merge-again": { "file": "packages/api/src/routes/configurations.ts", "from": "const INSTRUCTIONS_SAVE_ATTEMPTS = 4;", "to": "const INSTRUCTIONS_SAVE_ATTEMPTS = 1;" },
+ "merge-again-on-old-read": { "file": "packages/api/src/routes/configurations.ts", "from": "      seen = now.instructions;", "to": "      void now;" },
+ "old-page-accepted": { "file": "packages/api/src/routes/configurations.ts", "from": "if (sentInstructions !== undefined && instructionsBase === undefined) return reply.status(428).send(INSTRUCTIONS_BASE_REQUIRED_BODY);", "to": "void INSTRUCTIONS_BASE_REQUIRED_BODY;" },
+ "collision-dropped": { "file": "packages/api/src/lib/event-instructions-merge.ts", "from": "  collisions.push(path);", "to": "  void path;" },
+ "older-record-raw": { "file": "packages/api/src/lib/event-instructions-merge.ts", "from": "return parsed.success ? settle(parsed.data) : emptyEventInstructions();", "to": "return parsed.success ? (value as EventInstructions) : emptyEventInstructions();" },
+ "blocks-not-merged-inside": { "file": "packages/api/src/lib/event-instructions-merge.ts", "from": "if (isRecord(base) && isRecord(mine) && isRecord(current)) {", "to": "if (false) {" },
+ "overwrite-copy-is-stored": { "file": "packages/api/src/lib/event-instructions-merge.ts", "from": "for (const path of collisions) overwrite = withValueAt(overwrite, path, valueAt(now, path));", "to": "overwrite = now;" },
+ "base-not-sent": { "file": "packages/web/src/components/editor/EventDetailsPanel.tsx", "from": "limit.signal, { instructionsBase: before }));", "to": "limit.signal));" },
+ "collision-shown-as-failure": { "file": "packages/web/src/components/editor/EventDetailsPanel.tsx", "from": "const collided = instructionsConflictOf(err);", "to": "const collided = null;" },
+ "overwrite-copy-unused": { "file": "packages/web/src/components/editor/EventDetailsPanel.tsx", "from": "serverStateRef.current = conflict.baseToOverwrite;", "to": "void conflict.baseToOverwrite;" },
+ "close-ignores-collision": { "file": "packages/web/src/components/editor/EventDetailsPanel.tsx", "from": "const refused = error !== null || conflict !== null;", "to": "const refused = error !== null;" },
+ "remember-trusts-any-save": { "file": "packages/web/src/components/editor/EventDetailsPanel.tsx", "from": "noteWritten = savedNote === undefined || savedNote === sheetNote;", "to": "noteWritten = true;" },
+ "collision-notice-stays": { "file": "packages/web/src/components/editor/EventDetailsPanel.tsx", "from": "if (stillThisSheet()) setConflict(null);", "to": "void stillThisSheet;" },
+ "collision-code-misread": { "file": "packages/web/src/lib/event-details-conflict.ts", "from": "error.code !== \"INSTRUCTIONS_CHANGED\"", "to": "error.code !== \"REVISION_CONFLICT\"" }
+}
