@@ -824,6 +824,22 @@ describe("DayBoardPage", () => {
     }
   });
 
+  it("only names a running-order activity on the desk, including in the accessible name", async () => {
+    atMidday();
+    const eventId = "00000000-0000-4000-8000-0000000000e1";
+    getCalendarMock.mockResolvedValue(calendarFixture([
+      { ...liveBooking(), eventId },
+      { entryType: "phase", id: "00000000-0000-4000-8000-0000000000f1", eventId, spaceId: GRAND_HALL,
+        eventName: "Chamber dinner", name: "Private toast", sortOrder: 1,
+        startsAt: new Date(Date.now() + 7 * 60_000).toISOString(), endsAt: new Date(Date.now() + 17 * 60_000).toISOString() },
+    ]));
+    const { container } = render(<MemoryRouter initialEntries={["/hallkeeper/today?register=wall"]}><DayBoardPage /></MemoryRouter>);
+    await screen.findByRole("group", { name: /Phase in 7 min/u });
+    expect(container.innerHTML).not.toContain("Private toast");
+    fireEvent.click(screen.getByRole("button", { name: "Office view" }));
+    expect(await screen.findByRole("button", { name: /Private toast in 7 min/u })).toBeTruthy();
+  });
+
   it("wears the wall register on ?register=wall, without the app shell or the day controls", async () => {
     getCalendarMock.mockResolvedValue(calendarFixture([liveBooking()]));
     const { container } = render(<MemoryRouter initialEntries={["/hallkeeper/today?register=wall"]}><DayBoardPage /></MemoryRouter>);

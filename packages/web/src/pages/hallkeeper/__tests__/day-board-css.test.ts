@@ -160,7 +160,7 @@ describe("the Day Board's stylesheet", () => {
     expect(operational.filter((name) => hidden.has(name))).toEqual([]);
     // What paper does hide is the screen's own furniture.
     expect([...hidden].sort()).toEqual([
-      "dayboard-announcer", "dayboard-bar", "dayboard-days", "dayboard-detail-frame", "dayboard-legend", "dayboard-next",
+      "dayboard-announcer", "dayboard-bar", "dayboard-days", "dayboard-detail-frame", "dayboard-duty", "dayboard-legend", "dayboard-next",
       "dayboard-panel", "dayboard-plane", "dayboard-print", "dayboard-rail", "dayboard-ring", "dayboard-room-field",
       "dayboard-room-photo", "dayboard-scale", "dayboard-status", "dayboard-tools", "dayboard-wall-foot",
     ]);

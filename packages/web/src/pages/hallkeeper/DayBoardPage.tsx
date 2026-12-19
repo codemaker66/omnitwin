@@ -31,6 +31,7 @@ import { LeftTheDay, LeftTheDayList, leftWords } from "./DayBoardChanges.js";
 import { anyTurnRound, crewBySlot, crewOnPanel, turnRoundFrom, unstaffedTurnRounds, UNSTAFFED_HORIZON_MS } from "./lib/turn-round-crew.js";
 import { useRotaDay } from "./lib/use-rota-day.js";
 import { arrivalNotices, arrivalParts } from "./lib/supplier-notices.js";
+import { boardSignals } from "./lib/day-board-signals.js";
 import { useSupplierArrivals } from "./lib/use-supplier-arrivals.js";
 import { SUPPLIER_ARRIVAL_STAY_MS, buildingTickDays, type CalendarPhaseEntry } from "@omnitwin/types";
 import { buildingDay } from "./lib/building-day.js";
@@ -486,9 +487,6 @@ export function DayBoardPage({ slotRequests }: DayBoardPageProps = {}): ReactEle
       : deriveDayBoard(data, nowMs, timeZone, requestsApi.requests, observationsApi.observations, dayBoundaryHour)),
     [data, nowMs, timeZone, requestsApi.requests, observationsApi.observations, dayBoundaryHour],
   );
-  const nextBoundaryMs = board?.nextBoundaryMs ?? null;
-  useEffect(() => { setBoundaryMs(nextBoundaryMs); }, [nextBoundaryMs]);
-
   const lanes = board?.lanes ?? NO_LANES;
   // What changed since the floor last looked, on the day's events: read by
   // everyone who reads the board, acknowledged from the slot by the floor.
@@ -721,6 +719,13 @@ export function DayBoardPage({ slotRequests }: DayBoardPageProps = {}): ReactEle
   // Only from a read that stands: a failed one names nobody as late.
   const supplierArrivals = suppliers.arrivals;
   const suppliersRead = suppliers.status === "ready";
+  const readyCrew = rota.status === "ready" ? crew : undefined;
+  const readySuppliers = suppliersRead ? suppliers.byBooking : undefined;
+  const signals = useMemo(() => browsingToday && !frozen
+    ? boardSignals(lanes, nowMs, changedBySlot, wall ? null : { crew: readyCrew, suppliers: readySuppliers })
+    : null, [browsingToday, frozen, lanes, nowMs, changedBySlot, wall, readyCrew, readySuppliers]);
+  const nextBoundaryMs = Math.min(board?.nextBoundaryMs ?? Infinity, signals?.next ?? Infinity);
+  useEffect(() => { setBoundaryMs(Number.isFinite(nextBoundaryMs) ? nextBoundaryMs : null); }, [nextBoundaryMs]);
   const arrivals = useMemo(() => {
     if (!browsingToday || !suppliersRead) return undefined;
     const onBoard = new Set(lanes.flatMap((lane) => lane.slots.map((slot) => slot.bookingId)));
@@ -986,6 +991,7 @@ export function DayBoardPage({ slotRequests }: DayBoardPageProps = {}): ReactEle
           wall={wall}
           frozen={frozen}
           changed={changedBySlot}
+          signals={signals?.byBooking}
           crew={crew}
         >
           {!beside && selected !== null && selected.room.id === day.room.id ? detail : null}
