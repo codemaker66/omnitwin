@@ -710,7 +710,7 @@ placedObjectsTest.describe("Editor with placed objects", () => {
     await expectClear(viewMode, inspector, 4);
 
     // Sent again, as the words ask, with the save's answer held back. The words go with the press; the room made
-    // for them does not, so the switch and the button stay where they are while it is tried.
+    // for them does not, so the switch stays where it is, and the button keeps its foot, while it is tried.
     const switchWas = await viewMode.boundingBox();
     saves = "held";
     await send.click();
@@ -718,7 +718,10 @@ placedObjectsTest.describe("Editor with placed objects", () => {
     await expect(said).toHaveText("");
     expect(await page.evaluate(() => document.documentElement.style.getPropertyValue("--send-words-rise"))).toBe(folded.rise);
     expect(await viewMode.boundingBox()).toEqual(switchWas);
-    expect(Math.round((await send.boundingBox())?.y ?? -1)).toBe(open.send?.y);
+    // The button keeps its foot. It is a little taller while it shows that it is working, and grows upward.
+    const sendNow = await send.boundingBox();
+    if (sendNow === null || open.send === null) throw new Error("The Send button has no box");
+    expect(Math.abs(sendNow.y + sendNow.height - (open.send.y + open.send.height))).toBeLessThanOrEqual(1.5);
 
     // Once the save gets through, the press sends: the form opens, and the switch steps back down.
     saves = "taken";
