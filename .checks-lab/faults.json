@@ -1,0 +1,32 @@
+{
+  "start-sets-rebase": {
+    "file": "packages/web/src/lib/layout-live/live-client.ts",
+    "from": "  start(): void {",
+    "to": "  start(): void {\n    setEditorConflictPolicy(\"rebase\");"
+  },
+  "hello-skips-rebase": {
+    "file": "packages/web/src/lib/layout-live/live-client.ts",
+    "from": "        setEditorConflictPolicy(\"rebase\");",
+    "to": "        // planted: admission leaves the policy as it was"
+  },
+  "revoke-keeps-rebase": {
+    "file": "packages/web/src/lib/layout-live/live-client.ts",
+    "from": "        setEditorConflictPolicy(\"report\");",
+    "to": "        // planted: revocation leaves the policy as it was"
+  },
+  "drop-reports": {
+    "file": "packages/web/src/lib/layout-live/live-client.ts",
+    "from": "    this.#connectionId = null;",
+    "to": "    this.#connectionId = null;\n    setEditorConflictPolicy(\"report\");"
+  },
+  "stop-keeps-rebase": {
+    "file": "packages/web/src/lib/layout-live/live-client.ts",
+    "from": "    useLayoutLiveStore.getState().resetLive();",
+    "to": "    useLayoutLiveStore.getState().resetLive();\n    setEditorConflictPolicy(\"rebase\");"
+  },
+  "sign-in-admits": {
+    "file": "packages/web/src/lib/layout-live/live-client.ts",
+    "from": "        socket.send(JSON.stringify({ type: \"auth\", token }));",
+    "to": "        socket.send(JSON.stringify({ type: \"auth\", token }));\n        setEditorConflictPolicy(\"rebase\");"
+  }
+}

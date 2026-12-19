@@ -37,6 +37,11 @@ import {
 // frame. The server answers `live.hello` only for the layout's owner and the
 // venue floor; anyone else stays "connecting" and sees nothing new.
 //
+// The room's rebase of a conflicting save is for the people it admits: from
+// `live.hello` until `live.revoked` or stop(), a dropped connection included.
+// Anyone the room never admitted is shown the conflict, as in any planner,
+// and nothing of a colleague's newer version is replaced.
+//
 //   local edit  → diffed into whole-object ops, coalesced to ≤20 frames/s
 //   peer's op   → the remote overlay (drawn, never saved); an object this
 //                 person changed is YIELDED when a later write lands on it
@@ -160,7 +165,6 @@ export class LayoutLiveClient {
   }
 
   start(): void {
-    setEditorConflictPolicy("rebase");
     useLayoutLiveStore.setState({ status: "connecting", connectionId: null, participants: [], overlay: EMPTY_OVERLAY, notice: null });
     this.#sweepTimer = setInterval(() => { this.#sweepOverlay(); }, OVERLAY_SWEEP_MS);
     let lastSpace = useEditorStore.getState().space;
@@ -259,6 +263,9 @@ export class LayoutLiveClient {
         this.#hadHello = true;
         this.#attempt = 0;
         this.#connectionId = frame.connectionId;
+        // Admitted: a save that meets a newer version now rebases onto it and
+        // saves again, and goes on doing so while a dropped connection returns.
+        setEditorConflictPolicy("rebase");
         useLayoutLiveStore.setState({
           status: "live",
           connectionId: frame.connectionId,
@@ -280,8 +287,10 @@ export class LayoutLiveClient {
         return;
       case "live.revoked":
         // Access ended (role, venue or the layout changed). The socket stays
-        // for autosave; nothing live is shown or sent on it again.
+        // for autosave; nothing live is shown or sent on it again, and a
+        // conflicting save is shown again rather than rebased.
         this.#leaveRoom();
+        setEditorConflictPolicy("report");
         useLayoutLiveStore.setState({ status: "off" });
         return;
       case "live.ops":
