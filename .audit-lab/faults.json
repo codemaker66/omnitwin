@@ -1,221 +1,396 @@
 {
-  "grabbed-on-the-floor": {
-    "what": "the drag measures the pointer on the floor again, not at the height the piece was grabbed",
+  "deal-seen-judgement-skipped": {
+    "what": "a deal change that says what was seen is never refused, whatever a colleague saved",
     "edits": [
       {
-        "file": "packages/web/src/components/SelectionSystem.tsx",
-        "from": "      const grabHit = screenToFloor(clientX + hold.shiftX, clientY + hold.shiftY, cachedRect, camera, raycaster, hold.height);",
-        "to": "      const grabHit = screenToFloor(clientX, clientY, cachedRect, camera, raycaster);"
+        "file": "packages/api/src/routes/opportunities.ts",
+        "from": "if (fields.length > 0) return { kind: \"changed_since_seen\"",
+        "to": "if (fields.length < 0) return { kind: \"changed_since_seen\""
       }
     ]
   },
-  "hand-passes-the-wall": {
-    "what": "the drag moves the pieces wherever the hand goes, through the room's walls",
+  "deal-row-not-locked-for-judgement": {
+    "what": "what a deal change saw is judged on a read that does not wait for a colleague's write",
     "edits": [
       {
-        "file": "packages/web/src/components/SelectionSystem.tsx",
-        "from": "      const move = placement.moveItemsInRoom(allMovingIds, frame.dx, frame.dz);\n      if (move === null) placement.moveItemsByDelta(allMovingIds, frame.dx, frame.dz);",
-        "to": "      placement.moveItemsByDelta(allMovingIds, frame.dx, frame.dz);\n      const move = { dx: frame.dx, dz: frame.dz, held: false };\n      if (move.dx !== move.dx) placement.moveItemsByDelta(allMovingIds, 0, 0);"
+        "file": "packages/api/src/routes/opportunities.ts",
+        "from": "          .limit(1)\n          .for(\"no key update\");\n        if (locked === undefined) return { kind: \"not_found\" };",
+        "to": "          .limit(1);\n        if (locked === undefined) return { kind: \"not_found\" };"
       }
     ]
   },
-  "grid-snaps-through-the-wall": {
-    "what": "letting go, the grid takes the pieces whether or not that keeps them in the room",
+  "deal-what-is-set-not-accepted": {
+    "what": "a deal change is refused even where the colleague saved the very value it sets",
     "edits": [
       {
-        "file": "packages/web/src/components/SelectionSystem.tsx",
-        "from": "          const fits = (dx: number, dz: number): boolean => keepInRoom(edge, moving, dx, dz)?.held === false;",
-        "to": "          const fits = (_dx: number, _dz: number): boolean => true;"
+        "file": "packages/types/src/commercial-spine.ts",
+        "from": "    return set === undefined || !sameOpportunityValue(field, now, set);",
+        "to": "    return true;"
       }
     ]
   },
-  "let-go-outside-stays-outside": {
-    "what": "a piece taken up outside the room and let go, or cut off, still outside stays there",
+  "deal-due-compared-as-text": {
+    "what": "a due moment is compared as text, so the same instant written otherwise reads as changed",
     "edits": [
       {
-        "file": "packages/web/src/components/SelectionSystem.tsx",
-        "from": "      if (saveKeepsAll(currentRoomEdge(), moving)) return false;",
-        "to": "      if (moving.length > 0 || saveKeepsAll(currentRoomEdge(), moving)) return false;"
+        "file": "packages/types/src/commercial-spine.ts",
+        "from": "if (field === \"nextActionDueAt\" && typeof left === \"string\"",
+        "to": "if (false && field === \"nextActionDueAt\" && typeof left === \"string\""
       }
     ]
   },
-  "nudge-passes-the-wall": {
-    "what": "the arrow keys move the selection through the room's walls",
+  "deal-seen-fields-not-matched": {
+    "what": "a deal change may say it saw fields other than those it changes",
     "edits": [
       {
-        "file": "packages/web/src/lib/planner-keymap.ts",
-        "from": "    nudged.move = usePlacementStore.getState().moveItemsInRoom(moving, toRenderSpace(direction.x * metres), toRenderSpace(direction.z * metres));",
-        "to": "    usePlacementStore.getState().moveItemsByDelta(moving, toRenderSpace(direction.x * metres), toRenderSpace(direction.z * metres));"
+        "file": "packages/types/src/commercial-spine.ts",
+        "from": "  if (said.length !== changed.length || said.some((field, index) => field !== changed[index])) {",
+        "to": "  if (false) {"
       }
     ]
   },
-  "turn-swings-a-chair-out": {
-    "what": "a turn of a table with its chairs is made even when it swings a chair out of the room",
+  "deal-editor-sends-every-field": {
+    "what": "the next-step editor sends the date the person left alone",
     "edits": [
       {
-        "file": "packages/web/src/lib/planner-keymap.ts",
-        "from": "  if (leavesRoom) {",
-        "to": "  if (leavesRoom && Number.isNaN(delta)) {"
+        "file": "packages/web/src/components/dashboard/pipeline/DealPanel.tsx",
+        "from": "      ...(textChanged ? { nextAction: words } : {}),\n      ...(dayChanged ? { nextActionDueAt: dueAt } : {}),",
+        "to": "      nextAction: words,\n      nextActionDueAt: dueAt,"
       }
     ]
   },
-  "typed-position-passes-the-wall": {
-    "what": "a position typed in the inspector is taken as typed, past the room's walls",
+  "deal-editor-seen-follows-the-panel": {
+    "what": "the next-step editor says it saw whatever the panel last read, not what it opened on",
     "edits": [
       {
-        "file": "packages/web/src/components/editor/cockpit/SelectedFurnitureInspector.tsx",
-        "from": "moved.move = usePlacementStore.getState().moveItemsInRoom(ids, ",
-        "to": "usePlacementStore.getState().moveItemsByDelta(ids, "
+        "file": "packages/web/src/components/dashboard/pipeline/DealPanel.tsx",
+        "from": "      ...(textChanged ? { nextAction: base.nextAction } : {}),",
+        "to": "      ...(textChanged ? { nextAction: deal.nextAction } : {}),"
       }
     ]
   },
-  "page-judges-a-millimetre-off": {
-    "what": "the page judges a save's pieces a tenth of a millimetre per metre off the API's outline",
+  "deal-refusal-closes-the-editor": {
+    "what": "a refused next step puts the editor away with the words typed",
     "edits": [
       {
-        "file": "packages/web/src/lib/room-edge.ts",
-        "from": "  const placements = objects.map((object) => ({ positionX: toRealWorld(object.positionX), positionZ: toRealWorld(object.positionZ) }));",
-        "to": "  const placements = objects.map((object) => ({ positionX: toRealWorld(object.positionX) * 1.0001, positionZ: toRealWorld(object.positionZ) * 1.0001 }));"
+        "file": "packages/web/src/components/dashboard/pipeline/DealPanel.tsx",
+        "from": "    void onSaveNext(change, seenOf).then((outcome) => {\n      if (outcome.kind === \"saved\") closeEditor();",
+        "to": "    void onSaveNext(change, seenOf).then((outcome) => {\n      if (outcome.kind !== \"failed\") closeEditor();"
       }
     ]
   },
-  "banner-names-no-piece": {
-    "what": "a save refused for a piece outside the room says why, and not which piece",
+  "deal-refusal-read-as-a-failure": {
+    "what": "a refusal for a colleague's change is said as a plain failure, with nothing shown beside",
     "edits": [
       {
-        "file": "packages/web/src/lib/outside-room-refusal.ts",
-        "from": "  if (pieces.length === 0) return null;",
-        "to": "  if (pieces.length >= 0) return null;"
+        "file": "packages/web/src/api/crm.ts",
+        "from": "  if (!(caught instanceof ApiError) || caught.code !== OPPORTUNITY_CHANGED_SINCE_SEEN) return null;",
+        "to": "  if (caught !== undefined) return null;"
       }
     ]
   },
-  "full-stop-twice": {
-    "what": "the banner ends the API's own sentence with a second full stop",
+  "deal-value-base-not-moved-to-what-was-shown": {
+    "what": "after a refusal the value editor still says it saw the figure it opened on",
     "edits": [
       {
-        "file": "packages/web/src/lib/outside-room-refusal.ts",
-        "from": "  return /[.!?]$/.test(trimmed) ? trimmed : `${trimmed}.`;",
-        "to": "  return `${trimmed}.`;"
+        "file": "packages/web/src/components/dashboard/pipeline/DealPanel.tsx",
+        "from": "      setBase(outcome.standing.estimatedValueMinor);\n",
+        "to": ""
       }
     ]
   },
-  "grab-plane-unbounded": {
-    "what": "a piece is held at the height it was grabbed however near the camera's own height, or above it",
+  "deal-closed-elsewhere-drops-the-words": {
+    "what": "a deal closed elsewhere puts the next-step editor away with the words typed",
     "edits": [
       {
-        "file": "packages/web/src/lib/furniture-drag.ts",
-        "from": "  return Math.min(Math.max(0, grabY), Math.max(0, HOLD_SHARE_OF_CAMERA_HEIGHT * cameraY));",
-        "to": "  return Math.max(0, grabY);"
+        "file": "packages/web/src/components/dashboard/pipeline/DealPanel.tsx",
+        "from": "    if (!typed) {\n      setEditing(false);",
+        "to": "    if (true) {\n      setEditing(false);"
       }
     ]
   },
-  "plan-drag-passes-the-wall": {
-    "what": "a drag in the 2D plan moves a table wherever the pointer goes, through the room's walls",
+  "competitor-change-writes-every-field-from-an-unlocked-read": {
+    "what": "a competitor change writes every address from a read taken before a colleague's write",
     "edits": [
       {
-        "file": "packages/web/src/pages/BlueprintPage.tsx",
-        "from": "    const edge = spaceRoomEdge(space, tradesHallVenue);",
-        "to": "    const edge = Number.isNaN(0) ? spaceRoomEdge(space, tradesHallVenue) : null;"
+        "file": "packages/api/src/services/competitor-watch-data.ts",
+        "from": "        .limit(1)\n        .for(\"no key update\");\n      if (current === undefined) return NOT_IN_SET;\n      const website",
+        "to": "        .limit(1);\n      if (current === undefined) return NOT_IN_SET;\n      const website"
+      },
+      {
+        "file": "packages/api/src/services/competitor-watch-data.ts",
+        "from": "        ...(change.website === undefined ? {} : { website }),\n        ...(change.pricePageUrl === undefined ? {} : { pricePageUrl }),",
+        "to": "        website,\n        pricePageUrl,"
       }
     ]
   },
-  "door-move-passes-the-wall": {
-    "what": "\"Move it clear\" takes a piece as far as the door's slide asks, out of the room",
+  "competitor-row-not-locked-for-judgement": {
+    "what": "what a competitor change saw is judged on a read that does not wait for a colleague's write",
     "edits": [
       {
-        "file": "packages/web/src/lib/door-clear-actions.ts",
-        "from": "      const move = keepInRoom(currentRoomEdge(), pieces, toRenderSpace(slide.dx), toRenderSpace(slide.dz));",
-        "to": "      const move = { dx: toRenderSpace(slide.dx), dz: toRenderSpace(slide.dz), held: false };"
+        "file": "packages/api/src/services/competitor-watch-data.ts",
+        "from": "        .limit(1)\n        .for(\"no key update\");\n      if (current === undefined) return NOT_IN_SET;\n      const website",
+        "to": "        .limit(1);\n      if (current === undefined) return NOT_IN_SET;\n      const website"
       }
     ]
   },
-  "held-point-behind-the-eye": {
-    "what": "a piece is held by the point below the one grabbed even where that point stands beside or behind the eye",
+  "competitor-seen-judgement-skipped": {
+    "what": "a competitor change that says what was seen is never refused",
     "edits": [
       {
-        "file": "packages/web/src/components/SelectionSystem.tsx",
-        "from": "      if (!(heldDepth >= HELD_POINT_MIN_DEPTH_SHARE * grabDepth) || !(grabDepth > 0)) return exact;",
-        "to": "      if (Number.isNaN(heldDepth) && HELD_POINT_MIN_DEPTH_SHARE > 1 && grabDepth < 0) return exact;"
+        "file": "packages/api/src/services/competitor-watch-data.ts",
+        "from": "        if (fields.length > 0) {\n          return {",
+        "to": "        if (fields.length < 0) {\n          return {"
       }
     ]
   },
-  "press-off-the-floor-drops-the-hold": {
-    "what": "a mouse or pen press whose ray never comes down to the floor leaves the piece held on the floor, with no grab and no origin",
+  "competitor-what-is-set-not-accepted": {
+    "what": "a competitor change is refused even where the colleague saved the very value it sets",
     "edits": [
       {
-        "file": "packages/web/src/components/SelectionSystem.tsx",
-        "from": "        if (grabPos !== null && item !== undefined) {",
-        "to": "        if (floorPos !== null && grabPos !== null && item !== undefined) {"
+        "file": "packages/types/src/competitor-watch.ts",
+        "from": "    return set === undefined || now !== set;",
+        "to": "    return true;"
       }
     ]
   },
-  "cut-off-drag-leaves-it-outside": {
-    "what": "a carry cut off (Esc, the window losing focus, the pointer cancelled) leaves a piece taken up outside at a new place outside",
+  "competitor-form-sends-every-field": {
+    "what": "the competitor form sends every field from its old copy",
     "edits": [
       {
-        "file": "packages/web/src/components/SelectionSystem.tsx",
-        "from": "      if (setBackIfOutside()) invalidateRef.current();",
-        "to": "      if (Number.isNaN(0) && setBackIfOutside()) invalidateRef.current();"
+        "file": "packages/web/src/components/dashboard/pricing/CompetitorPanels.tsx",
+        "from": "    const changed = SEEN_FIELDS.filter((field) => typed[field] !== base[field]);",
+        "to": "    const changed = [...SEEN_FIELDS];"
       }
     ]
   },
-  "typed-field-keeps-the-typed-number": {
-    "what": "a typed X or Z the piece did not take stays in the field",
+  "competitor-form-keeps-the-old-page": {
+    "what": "after a refusal the form keeps its old copy of a field the person left alone",
     "edits": [
       {
-        "file": "packages/web/src/components/editor/cockpit/SelectedFurnitureInspector.tsx",
-        "from": "        // afresh (its key); one the piece did not take (stopped at a wall, refused) leaves this, the value it has.\n        event.currentTarget.value = String(value);",
-        "to": "        // afresh (its key); one the piece did not take (stopped at a wall, refused) leaves this, the value it has.\n        if (Number.isNaN(value)) event.currentTarget.value = String(value);"
+        "file": "packages/web/src/components/dashboard/pricing/CompetitorPanels.tsx",
+        "from": "        pricePageUrl: changed.includes(\"pricePageUrl\") ? now.pricePageUrl : outcome.standing.pricePageUrl ?? \"\",",
+        "to": "        pricePageUrl: now.pricePageUrl,"
       }
     ]
   },
-  "typed-change-unsaid": {
-    "what": "a typed X or Z stopped at the wall changes the number without a word",
+  "competitor-bridge-never-resends": {
+    "what": "a change refused by an API from before for the new word is never sent again without it",
     "edits": [
       {
-        "file": "packages/web/src/components/editor/cockpit/SelectedFurnitureInspector.tsx",
-        "from": "    if (Math.abs(stands - metres) > 0.0005) postPlacementNotice(stoppedAtWallLine(axis, stands));",
-        "to": "    if (Math.abs(stands - metres) > 1e9) postPlacementNotice(stoppedAtWallLine(axis, stands));"
+        "file": "packages/web/src/api/competitor-watch.ts",
+        "from": "    if (body.seen === undefined || !refusedSeenAsUnknownField(caught)) throw caught;",
+        "to": "    throw caught;"
       }
     ]
   },
-  "door-held-short-counts-as-clear": {
-    "what": "\"Move it clear\" counts a door as kept clear though the walls stopped the piece still in front of it",
+  "archived-won-not-counted": {
+    "what": "a deal archived after it was won is not known as won",
     "edits": [
       {
-        "file": "packages/web/src/lib/door-clear-actions.ts",
-        "from": "      const cleared = slide.doors.filter((door) => !stillIn.has(door));",
-        "to": "      const cleared = slide.doors.filter((door) => door === door || !stillIn.has(door));"
+        "file": "packages/api/src/services/commercial-pipeline.ts",
+        "from": "${outerColumn(opportunities.stage)} = 'archived' AND (",
+        "to": "${outerColumn(opportunities.stage)} = 'nothing' AND ("
       }
     ]
   },
-  "hand-stops-on-the-wall-line": {
-    "what": "the hand stops a piece exactly on the wall's line, where the save's rounded answer can put it through",
+  "archived-deal-counted-for-any-move-out-of-won": {
+    "what": "an archived deal counts as won for any move out of won, not the one that archived it",
     "edits": [
       {
-        "file": "packages/web/src/lib/room-edge.ts",
-        "from": "export const HAND_CLEARANCE = 0.001;",
-        "to": "export const HAND_CLEARANCE = 0;"
+        "file": "packages/api/src/services/commercial-pipeline.ts",
+        "from": "AND ${sql.identifier(opportunityStatusHistory.toStage.name)} = 'archived'",
+        "to": "AND ${sql.identifier(opportunityStatusHistory.fromStage.name)} = 'won'"
       }
     ]
   },
-  "banner-says-outside-after-it-is-back": {
-    "what": "once every piece is back inside, the banner still gives the refusal's words that something stands outside",
+  "won-figure-reads-only-the-stage": {
+    "what": "the client's won figure reads only the stage, dropping a won deal once archived",
     "edits": [
       {
-        "file": "packages/web/src/pages/EditorPage.tsx",
-        "from": "  const backInside = outsideRoom && space !== null && space.floorPlanOutline.length >= 3 && piecesOutside.length === 0;",
-        "to": "  const backInside = outsideRoom && space === null && piecesOutside.length === 0;"
+        "file": "packages/web/src/components/dashboard/clients/clients-desk-format.ts",
+        "from": "    if (deal.won ?? deal.stage === \"won\") wonByCurrency.set",
+        "to": "    if (deal.stage === \"won\") wonByCurrency.set"
       }
     ]
   },
-  "drawn-floor-wider-than-stored": {
-    "what": "the Grand Hall is drawn a centimetre past the outline its saves are judged on",
+  "decisions-open-while-the-version-loads": {
+    "what": "Approve, Ask for changes and Reject are open while the version shown is not known",
     "edits": [
       {
-        "file": "packages/web/src/data/room-geometries.ts",
-        "from": "const GRAND_HALL_HW = 10.5675; // half the x extent = 21.135 m / 2",
-        "to": "const GRAND_HALL_HW = 10.58; // half the x extent = 21.135 m / 2"
+        "file": "packages/web/src/components/dashboard/reviews/ReviewPanel.tsx",
+        "from": "  const decisionHeld = busy || planUnknown;",
+        "to": "  const decisionHeld = busy;"
+      }
+    ]
+  },
+  "retry-not-offered-beside-the-decisions": {
+    "what": "a version that could not be read is not said, nor its retry offered, where the decisions wait",
+    "edits": [
+      {
+        "file": "packages/web/src/components/dashboard/reviews/ReviewPanel.tsx",
+        "from": "{planHold !== false && (can(\"approved\") || can(\"changes_requested\") || can(\"rejected\")) ? planHold : (",
+        "to": "{false ? planHold : ("
+      }
+    ]
+  },
+  "no-stored-version-held-too": {
+    "what": "a layout with no stored version has its decisions held as well",
+    "edits": [
+      {
+        "file": "packages/web/src/components/dashboard/reviews/ReviewPanel.tsx",
+        "from": "  const planUnknown = props.snapshot.status === \"loading\" || props.snapshot.status === \"error\";",
+        "to": "  const planUnknown = props.snapshot.status === \"loading\" || props.snapshot.status === \"error\" || props.snapshot.status === \"none\";"
+      }
+    ]
+  },
+  "unshown-plan-held-as-unread": {
+    "what": "a version read whose plan cannot be drawn is treated as not read, holding every decision for ever",
+    "edits": [
+      {
+        "file": "packages/web/src/components/dashboard/ReviewsView.tsx",
+        "from": "          ? { status: \"unshown\", id: envelope.id, version: envelope.version }",
+        "to": "          ? { status: \"error\" }"
+      }
+    ]
+  },
+  "allow-check-not-locked": {
+    "what": "the weekly check is judged on a read that does not wait for a colleague's change of address",
+    "edits": [
+      {
+        "file": "packages/api/src/services/competitor-watch-data.ts",
+        "from": "      .limit(1)\n      .for(\"no key update\");\n    if (current === undefined) return NOT_IN_SET;\n    // The terms and robots.txt",
+        "to": "      .limit(1);\n    if (current === undefined) return NOT_IN_SET;\n    // The terms and robots.txt"
+      }
+    ]
+  },
+  "refusal-sentence-outlives-the-editor": {
+    "what": "a refusal's sentence stays after the value editor is cancelled, with nothing beside it",
+    "edits": [
+      {
+        "file": "packages/web/src/components/dashboard/pipeline/DealPanel.tsx",
+        "from": "    setElsewhere(null);\n    onDismissFailure(\"value\");\n",
+        "to": "    setElsewhere(null);\n"
+      }
+    ]
+  },
+  "refusal-shown-on-the-deal-now-open": {
+    "what": "a refusal that lands after the person moved to another deal is said on that deal",
+    "edits": [
+      {
+        "file": "packages/web/src/components/dashboard/PipelineDesk.tsx",
+        "from": "      if (openIdRef.current !== id) {\n        // It stays until it is dismissed",
+        "to": "      if (false) {\n        // It stays until it is dismissed"
+      }
+    ]
+  },
+  "deal-moved-on-notice-dropped": {
+    "what": "a deal save refused or failed after the person moved on is said nowhere",
+    "edits": [
+      {
+        "file": "packages/web/src/components/dashboard/PipelineDesk.tsx",
+        "from": "        addToast(changed === null ? failedAwayWords(title, away) : refusedAwayWords(title, away), \"error\", { stay: true });\n",
+        "to": ""
+      }
+    ]
+  },
+  "deal-spinner-cleared-by-a-save-left-behind": {
+    "what": "a save left behind on another deal clears the spinner of a save made since",
+    "edits": [
+      {
+        "file": "packages/web/src/components/dashboard/PipelineDesk.tsx",
+        "from": "      if (saveRef.current === mine) setSaving(null);\n    }\n  };\n\n  const onSaveValue",
+        "to": "      setSaving(null);\n    }\n  };\n\n  const onSaveValue"
+      }
+    ]
+  },
+  "deal-no-details-fallback-finds-no-fields": {
+    "what": "a deal refusal with no details is judged as changing no field, so nothing is shown beside the words",
+    "edits": [
+      {
+        "file": "packages/web/src/api/crm.ts",
+        "from": "  return { fields: opportunityFieldsChangedSinceSeen(opportunity, seen, setting), opportunity };",
+        "to": "  return { fields: [], opportunity };"
+      }
+    ]
+  },
+  "competitor-no-details-fallback-finds-no-fields": {
+    "what": "a competitor refusal with no details is judged as changing no field, so nothing is shown beside the words",
+    "edits": [
+      {
+        "file": "packages/web/src/components/dashboard/pricing/PricingDesk.tsx",
+        "from": "      const fields = refused.fields.length > 0 ? refused.fields : competitorFieldsChangedSinceSeen(standing, body.seen ?? {}, {});",
+        "to": "      const fields = refused.fields;"
+      }
+    ]
+  },
+  "allow-seen-comparison-dropped": {
+    "what": "the weekly check is allowed for whatever site stands, not the one the person read the terms of",
+    "edits": [
+      {
+        "file": "packages/api/src/services/competitor-watch-data.ts",
+        "from": "    if (seen !== undefined) {\n      const fields = competitorFieldsChangedSinceSeen(",
+        "to": "    if (false) {\n      const fields = competitorFieldsChangedSinceSeen("
+      }
+    ]
+  },
+  "check-ticks-kept-for-a-new-site": {
+    "what": "the ticks given for one site stay ticked when the panel shows another",
+    "edits": [
+      {
+        "file": "packages/web/src/components/dashboard/pricing/CompetitorPanels.tsx",
+        "from": "      <PageCheckSection key={`${competitor.website ?? \"\"}\\n${competitor.pricePageUrl ?? \"\"}`} competitor={competitor}",
+        "to": "      <PageCheckSection competitor={competitor}"
+      }
+    ]
+  },
+  "allow-bridge-never-resends": {
+    "what": "an allow refused by an API from before for the new word is never sent again without it",
+    "edits": [
+      {
+        "file": "packages/web/src/api/competitor-watch.ts",
+        "from": "    if (!refusedSeenAsUnknownField(caught)) throw caught;\n    return allow(",
+        "to": "    throw caught;\n    return allow("
+      }
+    ]
+  },
+  "away-notice-does-not-stay": {
+    "what": "the notice that a deal save did not land goes by itself after a few seconds",
+    "edits": [
+      {
+        "file": "packages/web/src/components/dashboard/PipelineDesk.tsx",
+        "from": "refusedAwayWords(title, away), \"error\", { stay: true });",
+        "to": "refusedAwayWords(title, away), \"error\");"
+      }
+    ]
+  },
+  "stay-option-ignored-by-the-notices": {
+    "what": "a notice asked to stay is given a clock like any other",
+    "edits": [
+      {
+        "file": "packages/web/src/stores/toast-store.ts",
+        "from": "      if (!held && !stays) startClock(id);",
+        "to": "      if (!held) startClock(id);"
+      }
+    ]
+  },
+  "desk-left-keeps-the-open-deal": {
+    "what": "a save answered after the person left the desk is said to the desk that has gone",
+    "edits": [
+      {
+        "file": "packages/web/src/components/dashboard/PipelineDesk.tsx",
+        "from": "  useEffect(() => () => { openIdRef.current = null; }, []);\n",
+        "to": ""
+      }
+    ]
+  },
+  "away-notice-without-the-words": {
+    "what": "the notice that a deal save did not land does not say what was typed",
+    "edits": [
+      {
+        "file": "packages/web/src/components/dashboard/changed-elsewhere.ts",
+        "from": "  return `the ${change.what} ${change.typed}`;",
+        "to": "  return `the ${change.what}`;"
       }
     ]
   }
