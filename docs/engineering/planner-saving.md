@@ -116,6 +116,13 @@ frozen as it hides). Nothing then guesses which stored piece is whose:
   row holds a colleague's (they kept their version with it): it arrives as
   theirs, and no save of the person's takes it away. A later step back that
   returns the piece lands on that row, never a second one beside it.
+- A removal an unanswered save carried goes again only where the page can
+  tell that save did not land. A save lands only on the revision it was sent
+  against, so a copy one revision on that still holds the row is someone
+  else's save: the removal stands. Two or more revisions on, the row may be
+  back because someone put it back after the removal landed (Undo sends it
+  under its own id): the table stays and the person gives the removal up, as
+  work comes back rather than goes.
 - A copy is always read before anything is sent on its revision, so no piece
   goes by its row's id and by its identity both, and a colleague's change to a
   piece the person has not touched since it was sent stays.

@@ -265,6 +265,8 @@ export interface OwnPieces {
   readonly objects: readonly EditorObject[];
   readonly base: readonly EditorObject[];
   readonly changed: boolean;
+  /** Rows a save that may have landed took away, which the copy holds again: the person gives those removals up. */
+  readonly givenUp: ReadonlySet<string>;
 }
 
 /**
@@ -325,6 +327,7 @@ export function ownPiecesIn(
   saves: readonly UnheardSave[],
   madeHere: (identity: string) => boolean,
   broughtBackHere: (identity: string) => boolean = () => false,
+  copyRevision?: number,
 ): OwnPieces {
   const rows = new Map(copy.map((row) => [row.id, row]));
   const confirmed = new Set(held.baseObjects.map((piece) => piece.id));
@@ -383,9 +386,21 @@ export function ownPiecesIn(
       return (sentStates.get(piece.id) ?? []).some((sent) => sameSavedPiece(sent, row)) ? row : piece;
     });
   }
-  const changed = renames.size > 0 || base.length !== held.baseObjects.length
+  // A row one of these saves took away, which this copy holds again. Each save is conditional on the revision it was
+  // sent against: one revision on, the copy is either that save (it would not hold the row) or someone else's, so
+  // this save never landed and its removal stands, to go again. Two or more revisions on, whether it landed and the
+  // row was put back since, or it never landed, cannot be told: the table stays and the person gives the removal up,
+  // for work comes back rather than goes.
+  const comingBack = landed !== null || copyRevision === undefined ? [] : [...mayBeGone].flatMap((id) => {
+    const row = rows.get(id);
+    if (row === undefined || row.noteHeld === true || now.has(id)) return [];
+    return saves.some((save) => save.removed.has(id) && copyRevision < save.revision + 2) ? [] : [row];
+  });
+  const givenUp = new Set(comingBack.map((row) => row.id));
+  if (givenUp.size > 0) base = [...base.filter((piece) => !givenUp.has(piece.id)), ...comingBack];
+  const changed = renames.size > 0 || givenUp.size > 0 || base.length !== held.baseObjects.length
     || base.some((piece, index) => piece !== held.baseObjects[index]);
   return changed
-    ? { renames, objects, base, changed }
-    : { renames, objects: held.objects, base: held.baseObjects, changed };
+    ? { renames, objects: [...objects, ...comingBack], base, changed, givenUp }
+    : { renames, objects: held.objects, base: held.baseObjects, changed, givenUp };
 }

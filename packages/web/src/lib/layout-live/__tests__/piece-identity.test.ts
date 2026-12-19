@@ -470,6 +470,95 @@ describe("a table a colleague keeps, which the person had put back with Undo and
   });
 });
 
+describe("a table the person took away, the save's answer lost, that a newer copy still holds", () => {
+  const THERE = { userId: COLLEAGUE, name: "Planner There" };
+  let colleaguePage: PlannerModules | null = null;
+  let colleague: Planner | null = null;
+
+  beforeAll(async () => { colleaguePage = await loadPlannerPage(); }, 180_000);
+
+  afterEach(() => {
+    colleague?.close();
+    colleague = null;
+  });
+
+  /** Both pages open; the person's and the colleague's saves end as given, then answered; the person's room then drops. */
+  async function personAway(
+    server: StandInServer, mine: readonly SaveFate[], theirs: readonly SaveFate[] = [],
+  ): Promise<{ readonly here: Planner; readonly there: Planner }> {
+    const here = await open(server);
+    const myFates = [...mine];
+    const theirFates = [...theirs];
+    server.fate = (person) => (person === COLLEAGUE ? theirFates.shift() : myFates.shift()) ?? "answered";
+    const page = colleaguePage;
+    if (page === null) throw new Error("the colleague's page did not load");
+    const there = new Planner(page, THERE, server);
+    colleague = there;
+    there.open();
+    await until(startMs, 300);
+    server.dropRoom(ME.userId);
+    return { here, there };
+  }
+
+  /** The person comes back to the room and everything settles. */
+  async function back(here: Planner, there: Planner, server: StandInServer, atMs: number): Promise<void> {
+    server.restoreRoom(ME.userId);
+    await until(startMs, atMs + 30_000);
+    expectSettled(here, server);
+    expectSettled(there, server);
+  }
+
+  it("stays when the colleague put it back with Undo under its own id after the removal was stored unheard", async () => {
+    const server = new StandInServer();
+    // The colleague takes the table away; that save never arrives, so the page keeps the step that took it away.
+    const { here, there } = await personAway(server, ["dropped-after-commit"], ["dropped-before-commit"]);
+    there.takeAway(SECOND);
+    // The person, away, takes it away too: that removal is stored and its answer lost.
+    await until(startMs, 4_000);
+    here.takeAway(SECOND);
+    await until(startMs, 9_000);
+    expect(server.storedAt(2)).toEqual([]);
+    // The colleague takes in that copy and puts the table back with Undo: it is stored again under its own id.
+    there.state.undo();
+    await until(startMs, 15_000);
+    expect(server.storedAt(2).map((row) => row.id)).toEqual([SECOND]);
+    await back(here, there, server, 15_000);
+    expect(server.storedAt(2).map((row) => row.id)).toEqual([SECOND]);
+    expect({ here: here.piecesAt(2).map((piece) => piece.id), there: there.piecesAt(2).map((piece) => piece.id) })
+      .toEqual({ here: [SECOND], there: [SECOND] });
+    expect(server.commits.filter((commit) => commit.by === ME.userId && commit.removed.includes(SECOND))).toHaveLength(1);
+  });
+
+  it("is taken away again when one other save is all that came since: that save was not the person's", async () => {
+    const server = new StandInServer();
+    const { here, there } = await personAway(server, ["dropped-before-commit"]);
+    here.takeAway(SECOND);
+    await until(startMs, 5_000);
+    there.move(THIRD, 5);
+    await until(startMs, 10_000);
+    expect({ revision: server.revision, second: server.storedAt(2).length }).toEqual({ revision: START_REVISION + 1, second: 1 });
+    await back(here, there, server, 10_000);
+    expect({ stored: server.storedAt(2), here: here.piecesAt(2), there: there.piecesAt(2) }).toEqual({ stored: [], here: [], there: [] });
+    expect(depthsAt(server, 3)).toEqual([5]);
+  });
+
+  it("stays on the person's page when two or more saves came since: whether the removal landed cannot be told", async () => {
+    const server = new StandInServer();
+    const { here, there } = await personAway(server, ["dropped-before-commit"]);
+    here.takeAway(SECOND);
+    await until(startMs, 5_000);
+    there.move(THIRD, 5);
+    await until(startMs, 10_000);
+    there.move(FIRST, 4);
+    await until(startMs, 15_000);
+    expect({ revision: server.revision, second: server.storedAt(2).length }).toEqual({ revision: START_REVISION + 2, second: 1 });
+    await back(here, there, server, 15_000);
+    expect({ stored: server.storedAt(2).length, here: here.piecesAt(2).length, there: there.piecesAt(2).length })
+      .toEqual({ stored: 1, here: 1, there: 1 });
+    expect({ first: depthsAt(server, 1), third: depthsAt(server, 3) }).toEqual({ first: [4], third: [5] });
+  });
+});
+
 describe("a table taken away and put back with Undo while a colleague is moving it", () => {
   const THERE = { userId: COLLEAGUE, name: "Planner There" };
   let colleaguePage: PlannerModules | null = null;

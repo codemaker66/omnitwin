@@ -3070,13 +3070,14 @@ function takeOwnPieces(revision: number, copy: readonly EditorObject[]): void {
   if (s.configId !== null) identitiesReplaced(replacedIn(copy, identities(), s.configId));
   const saves = unheardSaves().heldAt(configurationSession, s.configId, s.configRevision);
   const own = ownPiecesIn(copy, s, identities(), saves, (identity) => pieceIdentities.minted.has(identity),
-    (identity) => pieceIdentities.broughtBack.has(identity));
+    (identity) => pieceIdentities.broughtBack.has(identity), revision);
   if (!own.changed) return;
   followRenames(own.renames, revision);
   useEditorStore.setState({
     objects: own.objects,
     baseObjects: own.base,
-    history: remapHistoryIds(s.history, own.renames),
+    // A removal given up stands back as the copy holds it: no step may take it away, or return it, again.
+    history: forgetHistoryIds(remapHistoryIds(s.history, own.renames), own.givenUp),
     selectedObjectId: s.selectedObjectId === null ? null : own.renames.get(s.selectedObjectId) ?? s.selectedObjectId,
   });
 }
