@@ -1,7 +1,7 @@
 # Browser release verification
 
-The reviewed browser inventory has 462 cases. Eight hosted CPU shards execute
-457 cases; the five Twin performance cases execute on the existing RTX 4090
+The reviewed browser inventory has 465 cases. Eight hosted CPU shards execute
+460 cases; the five Twin performance cases execute on the existing RTX 4090
 through WSL D3D12. The final hosted job reconciles every case against the
 reviewed inventory, including the original skips and expected failures.
 
@@ -313,6 +313,16 @@ decoded over its guest's monogram, while Covers holds no name or picture, and
 deleting the list removes its record and every portrait of the plan from the
 device (`guest-list-portraits.spec.ts`); this changes the inventory from 461
 to 462 and the CPU partition from 456 to 457.
+
+On 19 December 2026 three ordinary cases are admitted to the phone planner's
+spec, placed after the guest seating admission (T-887). A tap that can set
+nothing down says why above the bottom bar and the card it carries, where it
+can be read. As a phone's own browser answers, with touch and a coarse
+pointer, the notice of a table in front of a door stands whole above that
+table's card with its button under a finger, and the furniture list scrolls
+under a finger that lands on a row, with nothing picked up
+(`editor-mobile-shell.spec.ts`); this changes the inventory from 462 to
+465 and the CPU partition from 457 to 460.
 
 The 30 September admission follows Blake's replacement of the Craft quiz with
 The Amissing Book (T-641). The old quiz's 26 threshold, questionnaire and result
