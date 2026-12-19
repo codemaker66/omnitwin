@@ -316,8 +316,11 @@ export function OpsLensPanel(): ReactElement {
               aria-busy={compiling || eventReading}
               data-testid="ops-compile"
             >
-              {(compiling || eventReading) && <ActivityIndicator size={18} />}
-              {compiling ? "Compiling…" : eventReading ? "Loading event…" : pack !== null ? "Recompile handoff pack" : "Compile ops handoff pack"}
+              {compiling
+                ? <><ActivityIndicator size={18} />Compiling…</>
+                : eventReading
+                  ? <><ActivityIndicator size={18} />Loading event…</>
+                  : pack !== null ? "Recompile handoff pack" : "Compile ops handoff pack"}
             </button>
           </div>
         )}
