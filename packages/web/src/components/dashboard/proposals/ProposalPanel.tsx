@@ -13,7 +13,7 @@ import { commentAuthor } from "../../proposal/proposal-document-format.js";
 import { eventDateParts, eventLead, eventWeekday, venueMoment } from "../enquiries/enquiry-desk-format.js";
 import {
   EMPTY_LINE, aiWordsWatch, checkIsFor, lineHasWords, composerLayoutLine, composerStartWords, draftChanges, draftDiffers, draftFromVersion, droppedChanges, dueSentences,
-  dueStillStanding, historyMoments, preparedSinceWords, layoutChoice, layoutFact, linkOpenedSentence, linkVersionWords, notCarriedWords, putAsideWords, recordsShown, savedLayoutWords,
+  dueStillStanding, historyMoments, latestVersionWords, layoutChoice, layoutFact, linkOpenedSentence, linkVersionWords, notCarriedWords, putAsideWords, recordsShown, savedLayoutWords,
   type ComposerDraft, type KeptVersion, type LayoutChoice, type QuoteLineDraft, type SectionDue, type TakenCheck,
 } from "./proposals-desk-format.js";
 import { ProposalChip } from "./ProposalsStages.js";
@@ -202,8 +202,8 @@ export function ProposalPanel(props: ProposalPanelProps): ReactElement {
   const onDepositDue = useCallback((due: DepositDue | null, read: number): void => {
     setDepositRead((current) => current?.due === due && current.read === read ? current : { due, read });
   }, []);
-  const onContractDue = useCallback((due: "unsigned" | null, read: number): void => {
-    setContractRead((current) => current?.due === due && current.read === read ? current : { due, read });
+  const onContractDue = useCallback((due: "unsigned" | null, read: number, signed: readonly string[]): void => {
+    setContractRead((current) => current?.due === due && current.read === read && current.signed?.join() === signed.join() ? current : { due, read, signed });
   }, []);
 
   // Words written in a composer the proposal then moves on from (a version
@@ -461,7 +461,7 @@ function NextStep({ proposal, shareUrl, working, failure, onMakeLink, onTransiti
   const canLink = LINKABLE.includes(proposal.status) && proposal.currentVersion >= 1;
   const busy = working !== null || templateWork;
   // The reasons a refusal gave that still stand, or null when none is left to say.
-  const standingDue = failure?.where === "step" && failure.due !== undefined ? dueStillStanding(failure.due, recordsRead, depositRead, contractRead) : null;
+  const standingDue = failure?.where === "step" && failure.due !== undefined ? dueStillStanding(failure.due, recordsRead, depositRead, contractRead, failure.unsignedVersion) : null;
   const standing = standingDue !== null && dueSentences(standingDue).length > 0 ? standingDue : null;
   // Refused for the signature alone (a deposit due has no way past): the
   // version to name in archiving without it. The control stays while it works.
@@ -603,7 +603,7 @@ function NextStep({ proposal, shareUrl, working, failure, onMakeLink, onTransiti
         <>
           <div role="alert" data-testid="archive-due">
             {unsignedVersion !== null && failure?.preparedSince !== undefined && (
-              <p className="enq-confirm__error" data-testid="contract-prepared-since">{preparedSinceWords(failure.preparedSince)}</p>
+              <p className="enq-confirm__error" data-testid="contract-now-latest">{latestVersionWords(failure.preparedSince)}</p>
             )}
             {dueSentences(standing).map((sentence) => <p key={sentence} className="enq-confirm__error">{sentence}</p>)}
           </div>

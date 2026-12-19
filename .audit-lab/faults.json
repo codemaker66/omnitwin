@@ -238,5 +238,35 @@
         "to": "return who === who ? archivedUnsignedNote(version) : `${who} archived it with contract version ${String(version)} unsigned.`;"
       }
     ]
+  },
+  "a-different-reading-clears-the-money-reason": {
+    "what": "after a refusal, any different reading of the deposit clears its reason and a reading where none was given adds none, so the desk offers the way past while a bank payment is on its way or a deposit was asked for since",
+    "edits": [
+      {
+        "file": "packages/web/src/components/dashboard/proposals/proposals-desk-format.ts",
+        "from": "const depositNow = deposit !== null && deposit.read >= since ? deposit.due : due.deposit;",
+        "to": "const depositNow = due.deposit !== null && deposit !== null && deposit.read >= since && deposit.due !== due.deposit ? null : due.deposit;"
+      }
+    ]
+  },
+  "an-unreadable-version-taken-as-signed": {
+    "what": "a contract section that cannot show the latest version takes the contract's reason away, so the desk offers nothing while the API says unsigned",
+    "edits": [
+      {
+        "file": "packages/web/src/components/dashboard/proposals/proposals-desk-format.ts",
+        "from": "if (contractNow === null && due.contract === \"unsigned\" && unsignedVersion !== undefined && !(contract?.signed ?? []).includes(unsignedVersion)) {",
+        "to": "if (contractNow === null && due.contract === \"unsigned\" && unsignedVersion === \"\") {"
+      }
+    ]
+  },
+  "a-signature-on-a-replaced-version": {
+    "what": "the client's signature is not checked against the latest version once the proposal is held, so it lands on a version replaced a moment before and the client is told they signed",
+    "edits": [
+      {
+        "file": "packages/api/src/routes/contracts.ts",
+        "from": "        if (now?.id !== latest.id) return \"changed\" as const;\n",
+        "to": ""
+      }
+    ]
   }
 }

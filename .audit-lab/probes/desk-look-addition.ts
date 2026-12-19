@@ -66,10 +66,10 @@ test.describe("a look for the owner: archiving without the signature", () => {
       await page.screenshot({ path: `${LOOK_STILLS}/a-refusal-${label}.png` });
 
       await anyway.click();
-      await expect(panel.getByTestId("contract-prepared-since")).toHaveText("Contract version 2 was prepared meanwhile.");
+      await expect(panel.getByTestId("contract-now-latest")).toHaveText("Contract version 2 is now the latest.");
       await expect(anyway).toHaveText("Archive without the signature");
       await why.scrollIntoViewIfNeeded();
-      await page.screenshot({ path: `${LOOK_STILLS}/b-prepared-meanwhile-${label}.png` });
+      await page.screenshot({ path: `${LOOK_STILLS}/b-now-latest-${label}.png` });
 
       await anyway.click();
       await expect(panel.getByText("Archived", { exact: true }).first()).toBeVisible();
