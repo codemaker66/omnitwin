@@ -65,7 +65,7 @@ Take goals in the order below unless a goal says it runs in parallel. Never take
 - Run checks appropriate to the changed behavior and dependencies before committing. Documentation-only work needs consistency/link/diff checks; application work needs applicable tests, types, lint, builds and rendered-flow evidence. Stage coherent work with explicit pathspecs and inspect the staged diff.
 - Measure before claiming. Use the applicable current harness, declared scene/workload and device matrix; byte arrival, displayed pixels, frame rate and visual acceptance are different evidence. Inspect actual browser capabilities instead of inheriting old tool-failure assumptions. Never edit source during its verification run.
 - Money: read the latest GOAL amendments and the active programme's named budget, owner and stop conditions before spending. Other tasks' allowances do not transfer automatically.
-- Secrets only in C:\Users\blake\deploy-secrets and packages/api/.env, never printed. Bulk output under D:\claude\<goal>\, never C:.
+- Secrets only in the local secrets folder (outside the repository) and packages/api/.env, never printed. Bulk output in a per-goal folder outside the repository, on the large data drive, never the system drive.
 - [AGENTS.md](../AGENTS.md) is the canonical instruction file; CLAUDE.md imports it. Use its evidence, autonomy and quality rules together with the current shipping contract. Removed personas, integrity rulebooks and handoff rituals are historical material.
 - Write to Blake short and plain: the answer first, detail only when it changes what he does next.
 
@@ -99,3 +99,4 @@ Codex's EXECUTION.md is the ownership board: on 2026-09-04 it claimed goal 00's 
 | 08 The Foundry | ready for F1 when the R2 upload completes | pod EXITED; upload in flight |
 | 09 The venue's mind | blocked on 06 | — |
 | 10 The platform | ready for P1 (CI truthful) after Monday | — |
+| 23 [The house behind the room](23-the-house-behind-the-room.md) | in progress (T-924) | Run started 19 December 2026: the December review's findings fixed or closed, and the twenty everyday jobs of a venue office built behind the Studio planner. The goal file keeps its own slice board. |

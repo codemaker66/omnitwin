@@ -5,7 +5,7 @@ signs, certifies, publishes, or grants runtime geometry authority.
 
 ## Verified source and pose evidence
 
-- Immutable stage: `F:\VenviewerCaptureStaging\trades-hall-2026-07-10`.
+- Immutable stage: `VenviewerCaptureStaging\trades-hall-2026-07-10` on the capture drive.
 - Stage plan SHA-256:
   `d9a75df3ffaf2706d97f454cbfae9a5c47ce0719c83af7f56da391ce0def3729`.
 - Stage manifest SHA-256:
@@ -15,7 +15,7 @@ signs, certifies, publishes, or grants runtime geometry authority.
   The complete staged file was re-read and the digest matched before pose
   extraction.
 - Pose evidence directory:
-  `F:\VenviewerReconstructionWork\trades-hall-2026-07-10\staged-e57-poses`.
+  `VenviewerReconstructionWork\trades-hall-2026-07-10\staged-e57-poses` on the capture drive.
 - Extractor: pye57 0.4.19, header-only; 149 data3D poses in E57 Z-up metres.
 - Canonical pose payload SHA-256:
   `fe3b9000eda4737af038e01e811e57bffa7fae07290a938c1ef75875c9df82e3`.
@@ -37,7 +37,7 @@ all 144 diffuse textures were bound, and source/import/GLB-roundtrip bounds
 agreed within `4.654e-7 m` (gate `1e-5 m`).
 
 - Candidate directory:
-  `F:\VenviewerReconstructionWork\trades-hall-2026-07-10\matterpak-glb-reference`.
+  `VenviewerReconstructionWork\trades-hall-2026-07-10\matterpak-glb-reference` on the capture drive.
 - GLB size: 141,636,656 bytes.
 - GLB SHA-256:
   `dd7fcbd3800a6c1af18bd9121433d31ec89f9efd477acfe3a00ce31652d082f2`.
@@ -71,7 +71,7 @@ working artifacts, but capacity alone is not authority to launch the roughly
   source/output overlap, optionally verifies the full source hash, emits
   provenance and comparison evidence, and atomically publishes only to a new
   working directory.
-- `extract_equirect_v2.py` no longer defaults to `F:\E57`. It requires a
+- `extract_equirect_v2.py` no longer defaults to the `E57` folder on the capture drive. It requires a
   verified stage, a disjoint output, and regenerated lidar truth panos whose
   strict manifest cites the exact staged E57 digest. Old derived panos and
   old basis reports fail provenance checks.
@@ -106,4 +106,4 @@ Before a full E57 room-shell job:
 
 For future equirect work, first implement a deterministic staged-E57 lidar
 truth-pano generator that emits `venviewer.lidar-truth-panos.v1`; the old
-`F:\E57\panoramas` directory is not accepted as evidence.
+`panoramas` directory in the `E57` folder on the capture drive is not accepted as evidence.

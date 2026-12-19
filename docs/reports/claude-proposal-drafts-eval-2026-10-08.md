@@ -64,5 +64,5 @@ it on for Claude needs `AI_ASSISTANT_PROVIDER=anthropic`, a model and a key,
 and the privacy notice should name Anthropic as a processor of the enquiry
 text sent.
 
-Raw results (drafts, grades, usage): `D:\claude\claude-startups\eval-2026-10-08`,
+Raw results (drafts, grades, usage): the `eval-2026-10-08` folder,
 `-v2` and `-v3` on the build machine, outside Git.

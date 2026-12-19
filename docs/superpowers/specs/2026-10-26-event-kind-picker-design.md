@@ -6,14 +6,13 @@ the release lead's review of 072bf704: when it asks, the claimed draft's write, 
 
 ## Why
 
-Blake, 26 Oct 2026, verbatim:
-
-> "For weddings, the chevari, for business events the pink chair. I'm wondering if when the user first opens the
-> planner if it asks them what kind of event it's for with big panels like team fight tactics/Netflix if it's
-> wedding, corporate, or something else — I want the ease of use and funness to be real but not have the user spend
-> any more time than they need and this could speed it up for them. But for users that like to take their time we
-> should make everything as fun as full of quality of life things that make every design choice highly appreciated for
-> being super levels of ultimate polish."
+Blake, 26 Oct 2026, said that for weddings the chair is the Chiavari and for business events the
+pink chair. He wondered whether the planner, when the user first opens it, could ask what kind of
+event it is for, with big panels like Teamfight Tactics or Netflix: wedding, corporate or something
+else. He wanted the ease of use and the fun to be real without the user spending any more time than
+they need, and this could speed it up for them. For users who like to take their time, everything
+should be as fun and as full of quality-of-life touches as possible, so that every design choice is
+highly appreciated for being polished to the very highest level.
 
 One tap tells the planner what the room is for, so that its first answers are already right: the chair a new seat
 gets, the shape Lay out starts with, and the words on the empty floor. The moment should feel like a game asking what

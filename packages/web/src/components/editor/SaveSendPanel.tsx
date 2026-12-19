@@ -1,9 +1,9 @@
-import { useEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { ActivityIndicator } from "../shared/Activity.js";
-import { captureEditorSession, isCurrentEditorSession, useEditorStore } from "../../stores/editor-store.js";
+import { useEditorStore } from "../../stores/editor-store.js";
 import { GuestEnquiryModal } from "./GuestEnquiryModal.js";
 import { useIsCoarsePointer, useIsNarrowViewport } from "../../hooks/use-media-query.js";
-import { prepareLayoutForGuestEnquiry } from "./send-layout-flow.js";
+import { IN_THE_PLANNER, useSendPress } from "./use-send-press.js";
 import { FloatingWidgetFrame, type FloatingWidgetPlacement } from "../shared/FloatingWidgetFrame.js";
 import { useCockpitStore } from "../../stores/cockpit-store.js";
 import { useLayoutTimelinePreviewStore } from "../../stores/layout-timeline-preview-store.js";
@@ -61,6 +61,63 @@ const sendBtn: React.CSSProperties = {
   boxShadow: "0 2px 12px rgba(201, 138, 91,0.2)",
 };
 
+const stoppedStyle: React.CSSProperties = {
+  boxSizing: "border-box",
+  padding: "8px 12px",
+  border: "1px solid rgba(201, 138, 91,0.5)",
+  borderRadius: 8,
+  background: "rgba(20,19,17,0.95)",
+  color: "#f5f0e8",
+  fontSize: 12.5,
+  lineHeight: 1.4,
+};
+/** Between the words and the button under them, and the switch over them, in px. */
+const WORDS_GAP = 8;
+/**
+ * In the desk's fixed corner the words stand over the button, at its width, and the button stays where it was
+ * pressed. Under it is the foot of the window, which is not Send's to take: the planner's own notices stand there
+ * (a failed save's, with its Retry), and so does the schedule card of a visitor who came by an event link.
+ */
+const overTheButton: React.CSSProperties = { margin: `${String(WORDS_GAP)}px 0` };
+/** In the floating panel the words go under the button, at the panel's width, and never set it: a long sentence would widen the panel and move its button. */
+const underNoWider: React.CSSProperties = { margin: `${String(WORDS_GAP)}px 0 0`, width: 0, minWidth: "100%" };
+/** The room the words take over the desk's button: the switch and the panel above it step up by this much (cockpit/ReferenceViewer.css). */
+const SEND_WORDS_RISE = "--send-words-rise";
+
+/**
+ * What Send says in the desk's corner. One region, there from the start: a notice put into the page already holding
+ * its words is not reliably read out.
+ *
+ * `holding`: a press is under way. The words go at a press, and the room made for them is kept until its answer.
+ * The sentence for a failed save says to send again, and without this that very press would drop the switch and the
+ * panel by the words' height and lift them again a moment later.
+ */
+function SaidOverTheButton({ words, holding }: { readonly words: string | null; readonly holding: boolean }): React.ReactElement {
+  const said = useRef<HTMLParagraphElement>(null);
+  // Told before the paint, as the planner's other measured heights are: the switch is never seen under the words.
+  useLayoutEffect(() => {
+    const node = said.current;
+    const root = document.documentElement;
+    if (words === null || node === null) {
+      if (!holding) root.style.removeProperty(SEND_WORDS_RISE);
+      return undefined;
+    }
+    // Their height as laid out: a folded column is drawn a little smaller, and that is not the room they take.
+    const tell = (): void => {
+      root.style.setProperty(SEND_WORDS_RISE, `${String(node.offsetHeight + 2 * WORDS_GAP)}px`);
+    };
+    tell();
+    // The words wrap again when the window changes the column's width.
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(tell);
+    observer?.observe(node);
+    return () => { observer?.disconnect(); };
+  }, [words, holding]);
+  // The room goes with the panel, whatever it was holding.
+  useLayoutEffect(() => () => { document.documentElement.style.removeProperty(SEND_WORDS_RISE); }, []);
+  return <p ref={said} role="alert" className={words === null ? "vv-sr-only" : undefined}
+    style={words === null ? undefined : { ...stoppedStyle, ...overTheButton }}>{words}</p>;
+}
+
 export function SaveSendPanel({
   avoidRightDock = false,
   embedded = false,
@@ -73,15 +130,7 @@ export function SaveSendPanel({
   const cameraInteractionActive = useCockpitStore((state) => state.cameraInteractionActive);
   const timelinePreviewActive = useLayoutTimelinePreviewStore((state) => state.mode !== "inactive");
   const [showEnquiry, setShowEnquiry] = useState(false);
-  const [flushing, setFlushing] = useState(false);
-  const mountedRef = useRef(true);
-
-  useEffect(() => {
-    mountedRef.current = true;
-    return () => {
-      mountedRef.current = false;
-    };
-  }, []);
+  const { preparing: flushing, stoppedBy, press } = useSendPress(() => { setShowEnquiry(true); }, IN_THE_PLANNER);
 
   if (!hasObjects || configId === null) return null;
   // The guest enquiry (POST /public/enquiries) accepts only a guest's draft. A
@@ -92,25 +141,10 @@ export function SaveSendPanel({
   if (isNarrow || isTouch) return null;
 
   const handleSend = (): void => {
-    if (timelinePreviewActive) return;
-    const session = captureEditorSession();
-    setFlushing(true);
-    void prepareLayoutForGuestEnquiry(configId)
-      .then((readyToSend) => {
-        if (!mountedRef.current) return;
-        setFlushing(false);
-        if (readyToSend && isCurrentEditorSession(session)) {
-          setShowEnquiry(true);
-        }
-      })
-      .catch(() => {
-        if (mountedRef.current) {
-          setFlushing(false);
-        }
-      });
+    if (!timelinePreviewActive) press(configId);
   };
 
-  const sendAction = <button type="button" aria-label="Send to Events Team"
+  const sendButton = <button type="button" aria-label="Send to Events Team"
     style={{ ...sendBtn, opacity: flushing || timelinePreviewActive ? 0.6 : 1 }}
     onClick={handleSend} disabled={flushing || timelinePreviewActive} aria-busy={flushing}
     title={timelinePreviewActive ? "Exit the room timeline preview before sending this saved plan." : undefined}>
@@ -119,7 +153,7 @@ export function SaveSendPanel({
   </button>;
   return (
     <>
-      {embedded ? <div className="reference-handoff-action" data-testid="save-send-panel">{sendAction}</div> : <FloatingWidgetFrame
+      {embedded ? <div className="reference-handoff-action" data-testid="save-send-panel"><SaidOverTheButton words={stoppedBy} holding={flushing} />{sendButton}</div> : <FloatingWidgetFrame
         id="save-send-panel"
         title="Client handoff"
         compactLabel="Send"
@@ -133,7 +167,10 @@ export function SaveSendPanel({
         storageScope={avoidRightDock ? "cockpit" : "planner"}
         autoCompact={cameraInteractionActive}
       >
-        {sendAction}
+        {sendButton}
+        {/* One region, there from the start: a notice put into the page already holding its words is not reliably read out. */}
+        <p role="alert" className={stoppedBy === null ? "vv-sr-only" : undefined}
+          style={stoppedBy === null ? undefined : { ...stoppedStyle, ...underNoWider }}>{stoppedBy}</p>
       </FloatingWidgetFrame>}
 
       {showEnquiry && (

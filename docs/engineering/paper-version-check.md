@@ -3,7 +3,7 @@
 Every printed hallkeeper sheet states in words which version it is and when it
 was printed, and carries a QR code that opens a no-sign-in page answering one
 question: is this copy current? This is fix-first item 16 of the October 2026
-upgrade brief (`D:/claude/dream-platform-20261016/redteam/final__judge.json`,
+upgrade brief (`final__judge.json`,
 `adjudicate__living-record.json`).
 
 ## What the paper says
@@ -41,6 +41,13 @@ version or fingerprint, deleted layout, damaged approval) gets the same
 cannot be used to enumerate sheets. "Current" uses the same rule the sheet is
 served by: the layout is approved and its newest approved snapshot carries the
 layout's own approval time.
+
+"Current" is about the layout, not the hours. Approval freezes the layout, and
+the sheet's times (Setup from, Ready by, Guests in) are read from the Diary
+booking and the event's phases at every read (`resolveTiming` in
+`services/hallkeeper-sheet-v2-data.ts`), so a printed copy can be current and
+still carry hours the Diary has since moved. Nothing on the check, the sheet or
+the reviews desk says that the hours have moved since a copy was printed.
 
 The page (`packages/web/src/pages/SheetCheckPage.tsx`) says the answer in one
 sentence with the next step ("Ask the duty manager for v9 before setting up").

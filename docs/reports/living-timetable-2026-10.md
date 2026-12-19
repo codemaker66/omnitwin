@@ -26,13 +26,13 @@ hand-back in PR #127). Email escalation is on (RESEND_API_KEY and EMAIL_FROM are
 
 | Clause | State | Evidence |
 |---|---|---|
-| A client proposes "Grand Hall, 12 to 4" from the planner; the office inks it; the price updates with the window | built and browser-verified locally (S6, #98) | docs/sessions/2026-10-16.md; D:/claude/pricing-window-check/evidence |
+| A client proposes "Grand Hall, 12 to 4" from the planner; the office inks it; the price updates with the window | built and browser-verified locally (S6, #98) | docs/sessions/2026-10-16.md; the local pricing-window-check evidence |
 | The Day Board shows the slot green an hour before setup, amber half an hour before doors, red while live, on the corrected time | built (S3, S5); phase timings from the venue's buffers | DayBoardPage tests; the visual harness; D9 corrected clock |
 | The client asks for ten more chairs and the copper ring is on the slot on the wall and on a phone within a second | **measured on a live local stack, not on production**: ring painted 358 ms after send (137 ms after the API answered); run 5: 211 ms / 138 ms | docs/sessions/2026-10-10.md 12:35 |
 | Two hallkeepers tap accept and exactly one owns it | measured in the same run: one accept in the history, the loser's card names the owner | same |
 | The client sees "Elaine has this" and then the outcome | measured: the client saw the owner on its first poll (13 ms) | same |
 | A staff-private note never reaches the client; a revoked link is closed at once | measured: the note absent from the client's snapshot, the thread read 403; after the plan is deleted the next poll and request are 403 | same |
-| The wall display survives the night | built (S8): the day rolls at the venue's boundary hour, the screen holds a wake lock, the board drifts one pixel a minute, the socket re-authenticates; a 26-hour simulated clock in a unit test | board-day, use-wake-lock, burn-in-drift and useDiaryLive tests; D:/claude/s8-check; **a real night on a real tablet not yet run** |
+| The wall display survives the night | built (S8): the day rolls at the venue's boundary hour, the screen holds a wake lock, the board drifts one pixel a minute, the socket re-authenticates; a 26-hour simulated clock in a unit test | board-day, use-wake-lock, burn-in-drift and useDiaryLive tests; the local s8-check evidence folder; **a real night on a real tablet not yet run** |
 | A disconnected phone's acknowledgement reconciles on reconnect | built (S5's offline queue with ordered drain) | API observation tests; web queue tests |
 | Nothing any message did changed a time, a layout or stock | by construction: requests and messages mutate no event, time, layout or stock (D4, Forbidden) | route tests; requests-postgres |
 | The frame and latency numbers in D12 are met and labelled emulated or measured | /hallkeeper/today draws under the governor on this PC's RTX 4090 (emulated phone); **no phone or iPad measurement yet** (HUMAN.md 3) | project memory; goal 19 D12 |
@@ -82,4 +82,4 @@ documents one).
   2026-10-18-goal19-s8-kiosk-hardening.md.
 - Operations: docs/operations/push-alerts.md, docs/operations/hallkeeper-wall-display.md,
   docs/operations/people-matrix.md.
-- Evidence on this PC: D:/claude/s7-check, D:/claude/s8-check, D:/claude/pricing-window-check.
+- Evidence on this PC: the s7-check, s8-check and pricing-window-check folders.
