@@ -102,7 +102,8 @@ describe.skipIf(target === undefined)("a move's notices while every database con
         const first = args[0];
         const text: unknown = typeof first === "string" ? first : typeof first === "object" && first !== null ? Reflect.get(first, "text") : undefined;
         if (typeof text === "string" && /^\s*commit\b/iu.test(text)) commit.sent = true;
-        return Reflect.apply(query, client, args);
+        const answer: unknown = Reflect.apply(query, client, args);
+        return answer;
       });
     });
     server = Fastify({ logger: false, connectionTimeout: SOCKET_MS });
@@ -296,8 +297,10 @@ describe.skipIf(target === undefined)("a move's notices while every database con
 
   it("an invitation made while every connection is in use is answered 201 with its inviter's name, and is not told its email went", async () => {
     const f = await fixture();
+    // An address of this run's own: an invitation still open for the same address at another venue would be refused.
+    const email = `colleague-${randomUUID()}@example.test`;
     const { response, answeredMs } = await whileEveryConnectionIsInUse(() => server.inject({
-      method: "POST", url: `/venues/${f.venueId}/team/invitations`, payload: { email: "colleague@example.test", role: "staff" },
+      method: "POST", url: `/venues/${f.venueId}/team/invitations`, payload: { email, role: "staff" },
       headers: { authorization: token(f, "admin") },
     }));
     const answer = response.statusCode === 201
@@ -308,7 +311,7 @@ describe.skipIf(target === undefined)("a move's notices while every database con
       withinTheBudget: answeredMs < BUDGET_MS + 1_500 })
       .toEqual({ status: 201, invitedByName: "Admin", emailDelivery: isEmailDeliveryConfigured() ? "not_sent" : "not_configured", withinTheBudget: true });
     const open = await drizzle(fixturePool, { schema }).select({ status: schema.userInvitations.status }).from(schema.userInvitations)
-      .where(and(eq(schema.userInvitations.venueId, f.venueId), eq(schema.userInvitations.email, "colleague@example.test")));
+      .where(and(eq(schema.userInvitations.venueId, f.venueId), eq(schema.userInvitations.email, email)));
     expect(open.map((row) => row.status)).toEqual(["pending"]);
   }, 60_000);
 
