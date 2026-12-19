@@ -319,6 +319,12 @@ export const BOARD_COPY = {
     saved: (title: string): string => `Saved ${title}.`,
     converted: (title: string): string => `Held a provisional date for ${title}.`,
     viewingBooked: (title: string): string => `Booked a viewing: ${title}.`,
+    /** A viewing asked for that the enquiry already has in that room at that
+     *  start, with another end, host, title or note. Nothing is booked or
+     *  changed, and the drawer stays open with what was typed. `when`: the
+     *  viewing that stands, as the summary says a booking's day and hours. */
+    viewingExists: (when: string | null): string =>
+      `This enquiry already has a viewing in this room starting then${when === null ? "" : ` (${when})`}, so nothing was booked and nothing written here was saved. To change that viewing, open it on the board.`,
     transitioned: (title: string, action: string): string => `${action}: ${title}.`,
     /** The booking's next step, under its facts (roadmap N3). */
     transitionsTitle: "Next step",

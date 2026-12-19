@@ -20,6 +20,7 @@ import {
   createBooking,
   transitionBooking,
   updateBookingAsSeen,
+  viewingAlreadyBooked,
 } from "../../../api/diary.js";
 import { BOARD_COPY } from "../board-copy.js";
 import { ActivityStatus } from "../../../components/shared/Activity.js";
@@ -212,7 +213,7 @@ function savedValueWords(
 
 /** When a booking stands, for its facts: "Sat 19 Sept · 14:00–23:30", or
  *  both ends' days when it runs past midnight. */
-function bookingWhen(booking: CalendarBookingEntry, nowMs: number): string {
+function bookingWhen(booking: Pick<CalendarBookingEntry, "startsAt" | "endsAt">, nowMs: number): string {
   const startMs = Date.parse(booking.startsAt);
   const sameDay = msToWallInput(startMs).slice(0, 10) === msToWallInput(Date.parse(booking.endsAt)).slice(0, 10);
   return sameDay ? `${formatInlineDay(startMs, nowMs)} · ${bookingTimeLabel(booking)}` : bookingTimeLabel(booking);
@@ -712,7 +713,13 @@ export function BookingDrawer(props: BookingDrawerProps): ReactElement {
         .then((booking) => {
           onSaved(BOARD_COPY.drawer.viewingBooked(booking.title));
         })
-        .catch(failure)
+        .catch((caught: unknown) => {
+          // The enquiry already has a viewing in that room at that start, and
+          // this one differs: nothing was booked, what was typed stays.
+          const already = viewingAlreadyBooked(caught);
+          if (already === null) failure(caught);
+          else setSubmitError(BOARD_COPY.drawer.viewingExists(already.stands === null ? null : bookingWhen(already.stands, nowMs)));
+        })
         .finally(() => {
           setBusy(false);
         });

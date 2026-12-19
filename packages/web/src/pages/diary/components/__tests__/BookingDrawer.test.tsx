@@ -2241,3 +2241,72 @@ describe("BookingDrawer — keeps what was typed: the form is held while a save 
     }
   });
 });
+
+// ---------------------------------------------------------------------------
+// An enquiry holds one live viewing for a room and start. Asked for again
+// with a different end, host, title or note, the API refuses it with the
+// viewing that stands: the drawer says nothing was booked, and stays open
+// with what was typed.
+// ---------------------------------------------------------------------------
+
+describe("BookingDrawer — keeps what was typed: a viewing already booked is not reported booked again", () => {
+  const OWNER = "00000000-0000-4000-8000-0000000000aa";
+  const ENQUIRY_ID = "00000000-0000-4000-8000-0000000000e9";
+  // Wednesday 16 September 2026, 09:00 BST.
+  const NOW = Date.parse("2026-09-16T08:00:00.000Z");
+  /** The viewing the enquiry already has: the Saloon, Friday 18 September, 17:00 to 17:30. */
+  const stands: Booking = {
+    id: BOOKING_ID, venueId: VENUE, spaceId: SALOON, eventId: null, kind: "viewing", status: "active", state: "viewing",
+    title: "Elaine Fraser — Wedding", eventType: null, startsAt: "2026-09-18T16:00:00.000Z", endsAt: "2026-09-18T16:30:00.000Z",
+    rank: null, jointFlag: false, decisionAt: null, ownerUserId: OWNER, nextAction: null, nextActionDueAt: null, seriesId: null,
+    notes: null, createdBy: OWNER, enquiryId: ENQUIRY_ID, createdAt: "2026-09-15T09:00:00.000Z", updatedAt: "2026-09-15T09:00:00.000Z",
+  };
+  const refused = (details?: unknown): ApiError => new ApiError(409,
+    "This enquiry already has a viewing in that room at that start, with a different end, host, title or notes. Nothing was booked or changed.",
+    "VIEWING_EXISTS", details);
+
+  afterEach(() => {
+    bookViewingMock.mockReset();
+  });
+  function renderViewing(): SavedSpy {
+    const onSaved = vi.fn<(message: string) => void>();
+    render(
+      <BookingDrawer
+        mode={{
+          kind: "convert",
+          enquiry: { id: ENQUIRY_ID, spaceId: SALOON, roomChosen: true, name: "Elaine Fraser", eventType: "wedding", preferredDate: "2026-09-18" },
+          ownerUserId: OWNER,
+        }}
+        rooms={ROOMS} venueId={VENUE} role="staff" nowMs={NOW} onClose={vi.fn<() => void>()} onSaved={onSaved} />,
+    );
+    fireEvent.click(screen.getByRole("radio", { name: "Book a viewing" }));
+    return onSaved;
+  }
+
+  it("says the viewing that stands, books nothing, and keeps the end and the note that were typed", async () => {
+    bookViewingMock.mockRejectedValueOnce(refused({ booking: stands }));
+    const onSaved = renderViewing();
+    const notes = screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Notes" });
+    fireEvent.change(notes, { target: { value: "Show the gallery first" } });
+    fireEvent.click(screen.getByRole("button", { name: "Book the viewing" }));
+
+    expect((await screen.findByRole("alert")).textContent).toBe(
+      "This enquiry already has a viewing in this room starting then (Fri 18 Sept · 17:00–17:30), so nothing was booked and nothing written here was saved. To change that viewing, open it on the board.",
+    );
+    expect(onSaved).not.toHaveBeenCalled();
+    expect(bookViewingMock).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("dialog", { name: "Book a viewing for this enquiry" })).toBeTruthy();
+    expect(notes.value).toBe("Show the gallery first");
+    expect(screen.getByLabelText<HTMLInputElement>("Ends").value).toBe("2026-09-18T18:00");
+  });
+
+  it("says so without its times when the answer does not carry the viewing", async () => {
+    bookViewingMock.mockRejectedValueOnce(refused());
+    const onSaved = renderViewing();
+    fireEvent.click(screen.getByRole("button", { name: "Book the viewing" }));
+    expect((await screen.findByRole("alert")).textContent).toBe(
+      "This enquiry already has a viewing in this room starting then, so nothing was booked and nothing written here was saved. To change that viewing, open it on the board.",
+    );
+    expect(onSaved).not.toHaveBeenCalled();
+  });
+});

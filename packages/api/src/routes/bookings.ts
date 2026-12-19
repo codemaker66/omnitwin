@@ -474,7 +474,9 @@ export async function bookingRoutes(
   // conflict engine says when it overlaps a confirmed booking or another
   // viewing. Show-rounds per booking, a funnel measure, counts these. The same
   // viewing asked for twice (a double press, a retry) is booked once: the
-  // second answer is the first viewing (bookings_viewing_once).
+  // second answer is the first viewing (bookings_viewing_once). One asked for
+  // again with another end, host, title or note is not the same viewing: it
+  // is refused with the viewing that stands, which keeps its own.
   server.post("/viewings", { preHandler: [authenticate] }, async (request, reply) => {
     const parsed = BookViewingSchema.safeParse(request.body);
     if (!parsed.success) return validationError(reply, parsed.error.issues);
@@ -530,6 +532,8 @@ export async function bookingRoutes(
     if (!(await ownerWorksAtVenue(db, ownerUserId, enquiry.venueId))) {
       return reply.status(OWNER_VENUE_MISMATCH.status).send({ error: OWNER_VENUE_MISMATCH.error, code: OWNER_VENUE_MISMATCH.code });
     }
+    const title = input.title ?? enquiryTitleName(enquiry).slice(0, MAX_BOOKING_TITLE_LENGTH);
+    const notes = input.notes ?? null;
 
     try {
       // The room as it stands now, held until the viewing is written, so a
@@ -545,14 +549,14 @@ export async function bookingRoutes(
             spaceId,
             kind: VIEWING_BOOKING_KIND,
             status: "active",
-            title: input.title ?? enquiryTitleName(enquiry).slice(0, MAX_BOOKING_TITLE_LENGTH),
+            title,
             eventType: null,
             startsAt: new Date(input.startsAt),
             endsAt: new Date(input.endsAt),
             rank: null,
             jointFlag: false,
             ownerUserId,
-            notes: input.notes ?? null,
+            notes,
             createdBy: request.user.id,
             enquiryId: enquiry.id,
           })
@@ -578,7 +582,22 @@ export async function bookingRoutes(
           eq(bookings.status, "active"),
           isNull(bookings.deletedAt),
         )).limit(1);
-        if (booked !== undefined) return reply.status(200).send({ data: serializeBooking(booked) });
+        if (booked !== undefined) {
+          // Answered as booked only when it is what this request would have
+          // written: the viewing that stands keeps its own end, host, title
+          // and note, so "booked" over a different one would say they were
+          // saved when they were not.
+          const same = booked.endsAt.getTime() === new Date(input.endsAt).getTime()
+            && booked.ownerUserId === ownerUserId
+            && booked.title === title
+            && booked.notes === notes;
+          if (same) return reply.status(200).send({ data: serializeBooking(booked) });
+          return reply.status(409).send({
+            error: "This enquiry already has a viewing in that room at that start, with a different end, host, title or note. Nothing was booked or changed.",
+            code: "VIEWING_EXISTS",
+            details: { booking: serializeBooking(booked) },
+          });
+        }
       }
       if (code === PG_CHECK_VIOLATION) {
         return reply.status(400).send({ error: "Booking violates a database integrity rule", code: "BOOKING_INTEGRITY_VIOLATION" });
