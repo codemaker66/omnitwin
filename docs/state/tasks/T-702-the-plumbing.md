@@ -1,0 +1,45 @@
+# T-702: the plumbing: a list in the database of jobs and sends still to do
+
+- Status: in-progress. Stage 1, the job list, merged on 7 December 2026 (#437) and is live with its worker switched off. The plan for email through the list merged on 9 December 2026 (#565). Its first pull request, which readies the list for email, is in review (19 December 2026). Stages 2 to 4 are not started.
+- Impact: 5. Effort: TBD. Dependencies: T-665.
+- Source: the owner's decision of 13 November 2026 to build the plumbing, and the owner's approval of its design the same day. The task's row in `docs/state/tasks.md` holds its history up to 9 December 2026; nothing new is added there.
+
+## Where things are
+
+- The design: [the plumbing](../../superpowers/specs/2026-11-13-the-plumbing-design.md).
+- How the list works, for whoever adds a kind or is on call: [the job list](../../engineering/the-job-list.md).
+- The plan for email: [email through the list](../../superpowers/plans/2026-12-09-email-through-the-list.md), eighteen tasks in six pull requests.
+
+## Email through the list, pull request by pull request
+
+| Pull request | Tasks of the plan | State on 19 December 2026 |
+|---|---|---|
+| 1. What the list owes first | 1 to 4 | Built, each task reviewed, then the whole branch; in review |
+| 2. Today's path gives the provider the key | 5, 6 | Not started |
+| 3. The provider by a plain request, and the rehearsal's script | 7 | Not started |
+| 4. The outbox and the kind | 8 to 13 | Not started |
+| 5. Senders move | 14, 15 | Not started |
+| 6. The invitation, the boundary, the notes | 16, 17 | Not started |
+
+Task 18 is the owner's: the rehearsal against the provider, the worker, the alert rule, then the email switch. Each step that reads or changes production needs the owner's yes at that moment.
+
+## Sending an email from other work, before the list sends
+
+Decided on 19 December 2026, because other tasks now need to send email from the product.
+
+- New code does not call `queueEmail` until the list sends in production. A send written to the list while the worker is off waits, and nobody is told.
+- New code calls the plan's two doors, `withEmailOutbox` and `handOverEmail` (Task 10). Until the switch is set they take today's path, so a send through them is what a send is today: tried a few times within seconds, and lost if the server stops between the commit and the send. When the switch is set, the same calls write the send with the work that causes it, with no change to the caller.
+- So the doors' today's-path half is built as a small pull request of its own, ahead of pull request 2. The list's half follows in pull request 4.
+- Work that cannot accept today's guarantees for a send (one that must not be lost, or must not go twice) waits for the list, or shows the person the outcome, as the team invitation does.
+
+## Decisions since the plan merged
+
+- 10 December 2026, in pull request 1: the public `/health/worker` body does not say when the worker last finished a pass, which the design's section 5.7 names; and a handler's statement that failed with no code from the server has words of its own. Both are in the plan as decisions 18 and 19.
+- 10 December 2026: each pull request corrects the sentences of the engineering note that its own change makes false. That is not left to the plan's last task.
+- 19 December 2026: master changed on 9 December (#559, T-798) what a stored enquiry and a plan review do when their email cannot be prepared, or the venue's name cannot be read. That overlaps Tasks 14 and 15 of the plan, which were read against an older master. Both are read again against master before they are built.
+
+## Not yet proved
+
+- The worker has not run in production. The engineering note's steps to switch it on are the owner's.
+- `JOB_BUSY`, the answer when something else holds a stuck job, rests on production's database driver passing the server's code with its severity. That was read in the driver's source, not run against production's pooled connection. The note's switch-on steps include the check.
+- That a refused first try does not use up the provider's key. The provider's documentation says so; the owner's rehearsal confirms it before the email switch.
