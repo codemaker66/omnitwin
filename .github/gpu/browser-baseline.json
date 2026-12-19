@@ -1057,17 +1057,47 @@
     },
     {
       "date": "2026-12-16",
-      "reason": "A browser that refuses the site its storage, as one set to block site data does, opened every layout to the error screen, and a drawing on the floor was lost when the 3D view left the page (T-901). One case holds both in a browser: with both of the site's storages refused, a layout opens with the room drawn, a stroke is drawn, the 2D plan is opened and closed, the Draw tools' Undo still has the stroke, and the Draw tools say the drawing is kept in this tab until it closes.",
-      "sourceCommit": "6ae92b641d2fcdefc4b8c58e9eacf887b1464a10",
-      "sourceFile": "packages/web/e2e/editor.spec.ts",
-      "sourceFileGitBlobSha256": "05e023d413cc6c5bea4adedefe6efc58c5ac4fc62595f6e92fba640c951a3fb2",
+      "reason": "A layout's gangway review goes to the venue with the layout, and is worked out from the room's own size and doors, so a layout whose room is not known is not sent for approval (T-856). One case holds that refusal in a browser: the room's read fails, the review panel says that the room could not be loaded and to reload the page, the submit endpoint is not called, and the button stays.",
+      "sourceCommit": "dc0f874e0d655a60405a8a059a360354d3d078ee",
+      "sourceFile": "packages/web/e2e/planner-submit.spec.ts",
+      "sourceFileGitBlobSha256": "815ad51180f77733290ca55468bb2a583ca7e2e57c7d5c1b09b8411b98869663",
       "inventoryCommand": "pnpm --filter @omnitwin/web exec playwright test --list --update-snapshots=none --reporter=json",
-      "inventorySha256": "8bbc663393a83af7cde977e716f4276514e517ffdfd2bc1486cd016c754cafb8",
+      "inventorySha256": "21bb9b18bf70db9f149117894f41373e7b97a06125b6127ef0cf07faac6613e8",
       "caseIds": [
-        "d2f56d7d370f0ba02e91-3c9be28a616d13bf022a"
+        "0f4d6526277b5a781f19-83c473162ec66a06abdf"
       ],
       "expectedStatus": "passed",
-      "limits": "This is reviewed inventory admission, not execution evidence. This case was absent from sourceRunId, sourceReports and the earlier admissions. It refuses storage by making the page's own storage getters throw against a stand-in API on the test's own machine, so it proves that the planner opens and keeps one stroke through the 2D plan and back there; it does not prove a full storage, which unit cases hold, nor every browser's own refusal, nor the other shells that keep drawings; every current case still requires execution in the hosted browser gate. The listing is the one the lab made at this candidate; its bytes carry the checkout's absolute paths and the listing's start time, so a re-listing reproduces this identity, not this hash."
+      "limits": "This is reviewed inventory admission, not execution evidence. This case was absent from sourceRunId, sourceReports and the earlier admissions. It runs against a stand-in API on the test's own machine with the room's read aborted, so it proves what the panel says and that nothing is sent when that read fails; it does not prove the other sentence, said while a room is still loading, which a case on the page itself holds, nor what a real server's failures look like; every current case still requires execution in the hosted browser gate. The listing bytes carry the checkout's absolute paths and the listing's start time, so a re-listing reproduces this identity, not this hash."
+    },
+    {
+      "date": "2026-12-17",
+      "reason": "Named guest seating and portraits on the guest list, in a browser: twelve pasted guests are seated at the room's 12-seat round table; twelve portrait files are matched to guests by file name, and a thirteenth file that names no guest is left unmatched, never guessed; the table's ring then shows twelve portraits kept on the device (each re-encoded to WebP or JPEG of at most 40 KB in IndexedDB), and switches to Names (a first name and an initial shows) and to the ivory card; a round table stops at 12 seats while a long table goes to 13 of 24; one click swaps two guests' seats and the swap survives a reload; the private Host & VIP guide draws its twelve portraits on screen and in print media, each decoded over its guest's monogram, while Covers holds no guest name and no picture; and deleting the list removes its record from the list store and every portrait of the plan from the portrait store. No request but the plan's own read leaves the page. Re-admitted on 14 December 2026, when the case gained its print and list-store checks, and on 15 and 17 December 2026 at the next free index, after the planner mobile-shell (T-876), arrival-curtain (T-866), shard warm-up (T-876) and unknown-room (T-856) admissions.",
+      "sourceCommit": "ce713c0f80ad0cf4f57b5aa4f8100923d5191f2a",
+      "sourceFile": "packages/web/e2e/guest-list-portraits.spec.ts",
+      "sourceFileGitBlobSha256": "36b639a98ac25f6812aff81bb86f48f052005048637b558b8105b72c1820d066",
+      "inventoryCommand": "pnpm --filter @omnitwin/web exec playwright test --list --project=chromium --update-snapshots=none --reporter=json",
+      "inventorySha256": "fbe1dab753fbc375699bb4914d24c6a12c4a90d56b54a0e221fb851ea5f25a3f",
+      "caseIds": [
+        "d93e3c383c6d89c7f27e-7e89bd1713825fe84d61"
+      ],
+      "expectedStatus": "passed",
+      "limits": "This is reviewed inventory admission, not execution evidence. This case was absent from sourceRunId, sourceReports and the earlier admissions. It answers the plan read by a route mock and records every other off-origin request (house pattern), and its portraits are synthetic PNGs the test draws, so it proves the guest list's seating, portrait storage, print-media drawing and erasure in hosted Chromium (not a printer's output), not a real photograph's decode on a phone, nor what the production error reporter would send. The listing bytes carry the checkout's absolute paths and the listing's start time, so a re-listing reproduces this identity, not this hash."
+    },
+    {
+      "date": "2026-12-19",
+      "reason": "On a phone or a tablet the line that says why a tap set nothing down was drawn behind the bottom bar, the notice of a table in front of a door was covered by that table's own card once it was chosen, and the furniture list did not scroll under a finger that landed on a row (T-887). Three cases hold where these now stand, in a browser. A table is set down and the next is tapped onto the same spot: the line that answers is asked what is drawn over it, whether it is inside the window, and whether it stands one step of the column above the card of the piece in hand. Two run as a phone's own browser answers, at 320 by 568 with touch and a coarse pointer: a table in front of the fire exit is chosen with a tap, its notice is asked what is drawn over it at fifteen points, whether it is inside the window and one step above that table's card, and its button is pressed and the notice goes; and a finger lands on a row of the furniture list and goes up the screen by touch events given to the browser's own input code, the list scrolls, and no piece is picked up at any moment of it.",
+      "sourceCommit": "968ef409c838795f8a394422e84cd4ae90ae13ab",
+      "sourceFile": "packages/web/e2e/editor-mobile-shell.spec.ts",
+      "sourceFileGitBlobSha256": "88310fbd62201f7641b5ae91394063795156c5a7f93dc8abb12738375d4d6bb7",
+      "inventoryCommand": "pnpm --filter @omnitwin/web exec playwright test --list --update-snapshots=none --reporter=json",
+      "inventorySha256": "65ab8962bdd477bcd3f0dc7748c6372db674cc46a070e698f2b9f50510871de4",
+      "caseIds": [
+        "0566ce7e918d6e1cf20c-3f59a7f3cba851fcbd93",
+        "0566ce7e918d6e1cf20c-6a77b51bb020126cb71f",
+        "0566ce7e918d6e1cf20c-b7466a1ce42d592aaec8"
+      ],
+      "expectedStatus": "passed",
+      "limits": "This is reviewed inventory admission, not execution evidence. These cases were absent from sourceRunId, sourceReports and the earlier admissions. They run at one phone size against a stand-in API, the list's case in a plain room, so they prove where the notices stand and that the list scrolls there; they do not prove the same on a tablet, nor with a timeline open at the foot of the screen, where the column still reaches under the top bar, nor what a real finger, Safari or a pen does; every current case still requires execution in the hosted browser gate. The listing was made by the gate's own command at sourceCommit on a hosted runner; its bytes carry the checkout's absolute paths and the listing's start time, so a re-listing reproduces this identity, not this hash."
     }
   ],
   "cases": [
@@ -5981,12 +6011,58 @@
       "expectedStatus": "passed"
     },
     {
-      "id": "d2f56d7d370f0ba02e91-3c9be28a616d13bf022a",
-      "file": "editor.spec.ts",
-      "title": "a browser that refuses the site its storage opens the layout, and a drawing stays through the 2D plan and back",
+      "id": "0f4d6526277b5a781f19-83c473162ec66a06abdf",
+      "file": "planner-submit.spec.ts",
+      "title": "a layout whose room could not be loaded is not sent, and the panel says to reload",
       "suitePath": [
-        "editor.spec.ts",
-        "Public Editor"
+        "planner-submit.spec.ts",
+        "Planner submit for review"
+      ],
+      "project": "chromium",
+      "expectedStatus": "passed"
+    },
+    {
+      "id": "d93e3c383c6d89c7f27e-7e89bd1713825fe84d61",
+      "file": "guest-list-portraits.spec.ts",
+      "title": "bulk-matches 12 portraits on a 12-seat round table, enforces round cap, swaps seats, prints host guide, and erases cleanly with zero egress",
+      "suitePath": [
+        "guest-list-portraits.spec.ts",
+        "named guest seating rings and local portraits"
+      ],
+      "project": "chromium",
+      "expectedStatus": "passed"
+    },
+    {
+      "id": "0566ce7e918d6e1cf20c-b7466a1ce42d592aaec8",
+      "file": "editor-mobile-shell.spec.ts",
+      "title": "a tap that can set nothing down says why above the bar and its card, where it can be read",
+      "suitePath": [
+        "editor-mobile-shell.spec.ts",
+        "Small phone canvas placement"
+      ],
+      "project": "chromium",
+      "expectedStatus": "passed"
+    },
+    {
+      "id": "0566ce7e918d6e1cf20c-6a77b51bb020126cb71f",
+      "file": "editor-mobile-shell.spec.ts",
+      "title": "the notice of a table before a door stands whole above that table's card, and its button moves the table clear",
+      "suitePath": [
+        "editor-mobile-shell.spec.ts",
+        "Small phone canvas placement",
+        "as a phone's own browser answers"
+      ],
+      "project": "chromium",
+      "expectedStatus": "passed"
+    },
+    {
+      "id": "0566ce7e918d6e1cf20c-3f59a7f3cba851fcbd93",
+      "file": "editor-mobile-shell.spec.ts",
+      "title": "the furniture list scrolls under a finger that lands on a row, and the finger picks nothing up",
+      "suitePath": [
+        "editor-mobile-shell.spec.ts",
+        "Small phone canvas placement",
+        "as a phone's own browser answers"
       ],
       "project": "chromium",
       "expectedStatus": "passed"

@@ -6,22 +6,20 @@ is the local `replacement-map-20261017` folder (outside the repo).
 
 ## 1. What Blake asked for, and why
 
-Blake, 17 October 2026:
+Blake, 17 October 2026, said that Venviewer is to replace Salesforce, Cvent and every other
+event or venue management system: everything they use Salesforce, Cvent and other
+companies for will be provided in a much more useful, easier and next-generation way, and all the pain
+points and the things they wish those companies provided will be solved and be in the
+offerings.
 
-> "we are to replace salesforce and cvent and every other event/venue management system … everything they
-> use salesforce for and cvent and other companies we will provide in a much more useful and easy way in a
-> next-gen capability way, and also all pain points and things they wish those companies provided, we will
-> solve and have in our offerings."
+On how it must feel, he said it is never to be daunting to a user and is always immensely
+satisfying and easy: the user should feel they are getting a lot done, and actually get a
+lot done. Even when they work on the systems 10 hours a day, 5 days a week, they are never
+fatigued, disheartened or daunted by what they see on screen; it is always a visual
+pleasure, the same way some games can have their players play all day every day.
 
-and, on how it must feel:
-
-> "never daunting to a user, always immensely satisying an easy. we want the user to feel like they are
-> getting a lot done, and also actually get a lot done … even when they work on our systems 10 hours a day 5
-> days a week they are never fatigued or disinheartened or daunted by what they see on screen -- it is always
-> a visual pleasure, the same way some games can have their players play all day every day."
-
-On 18 October he chose, from offered options, **"Everything, both sides"** for scope and **"Map first, then
-build"** for the first step.
+On 18 October he chose, from offered options, everything on both sides for scope and to
+map first, then build for the first step.
 
 What that means in practice: Venviewer becomes the one system a venue, its clients, their guests and its
 suppliers use for everything from the first enquiry to the thank-you after the event. On the venue side it

@@ -26,6 +26,9 @@
   Placeholders (`C:/path/to/...`) and the system's own folders pass. It names the file and the line and never prints the
   path.
 - `node .github/scripts/public-lines.mjs --before-push` asks the same of what has not been pushed.
+- The production route pass writes its report and screenshots to the folder its workflow names
+  (`PRODUCTION_ROUTE_PASS_DIR`), else to the repository's ignored `artifacts/` folder, so the production receipt
+  workflow no longer names a folder on one computer.
 
 ## Open
 
