@@ -324,14 +324,12 @@ under a finger that lands on a row, with nothing picked up
 (`editor-mobile-shell.spec.ts`); this changes the inventory from 462 to
 465 and the CPU partition from 457 to 460.
 
-On 19 December 2026 one ordinary case is admitted to the visitor's Send spec,
-placed after the phone notices admission (T-884). A layout that could not be
-sent says why over the Send button, with nothing drawn over the sentence, the
-sentence lying over nothing a person presses or reads, and the view switch,
-the save notice's Retry and the schedule card's key still taking a press, the
-card folded and open (`public-config-flow.spec.ts`); this changes the
-inventory from 465 to 466 and the CPU partition from 460 to
-461.
+On 19 December 2026 one ordinary case is admitted to the planner's editor
+spec, placed after the phone notices admission (T-901). A browser that
+refuses the site its storage opens a layout with the room drawn, and a stroke
+drawn on its floor is still there after the 2D plan and back; the case has a
+describe of its own and opens the planner once (`editor.spec.ts`); this
+changes the inventory from 465 to 466 and the CPU partition from 460 to 461.
 
 The 30 September admission follows Blake's replacement of the Craft quiz with
 The Amissing Book (T-641). The old quiz's 26 threshold, questionnaire and result
