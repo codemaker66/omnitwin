@@ -4,7 +4,6 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { PublicProposal, PublicProposalPayload } from "../src/api/proposals.js";
 import type { SupplierAcknowledgement, SupplierSafePackView } from "../src/api/supplier-coordination.js";
-import { controlContractInPage } from "../src/test/in-page-controls.js";
 import {
   collectAccessibilityAudit,
   expectAccessibilityAuditClean,
@@ -197,8 +196,99 @@ async function recordAccessibilityState(
 }
 
 async function recordControlAudit(page: Page, name: string, path: string): Promise<void> {
-  const contract = await page.evaluate(controlContractInPage);
-  const result: ControlAuditResult = { name, path, ...contract };
+  const result = await page.evaluate(({ auditName, auditPath }) => {
+    interface BrowserControlIssue {
+      readonly selector: string;
+      readonly label: string;
+      readonly reason: string;
+    }
+
+    function isVisible(element: Element): boolean {
+      const rect = element.getBoundingClientRect();
+      const style = window.getComputedStyle(element);
+      return rect.width > 0 && rect.height > 0 && style.display !== "none" && style.visibility !== "hidden";
+    }
+
+    function labelText(element: Element): string {
+      const ariaLabel = element.getAttribute("aria-label");
+      if (ariaLabel !== null && ariaLabel.trim().length > 0) return ariaLabel.trim();
+
+      const labelledBy = element.getAttribute("aria-labelledby");
+      if (labelledBy !== null) {
+        const text = labelledBy
+          .split(/\s+/u)
+          .map((id) => document.getElementById(id)?.textContent?.trim() ?? "")
+          .filter((part) => part.length > 0)
+          .join(" ");
+        if (text.length > 0) return text;
+      }
+
+      if (element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement || element instanceof HTMLSelectElement) {
+        if (element.labels !== null && element.labels.length > 0) {
+          const label = Array.from(element.labels)
+            .map((entry) => entry.textContent?.trim() ?? "")
+            .filter((part) => part.length > 0)
+            .join(" ");
+          if (label.length > 0) return label;
+        }
+        if ("placeholder" in element && element.placeholder.trim().length > 0) {
+          return element.placeholder.trim();
+        }
+      }
+
+      const title = element.getAttribute("title");
+      if (title !== null && title.trim().length > 0) return title.trim();
+
+      return element.textContent?.replace(/\s+/gu, " ").trim() ?? "";
+    }
+
+    function selectorFor(element: Element): string {
+      const testId = element.getAttribute("data-testid");
+      if (testId !== null) return `[data-testid="${testId}"]`;
+      const ariaLabel = element.getAttribute("aria-label");
+      if (ariaLabel !== null) return `${element.tagName.toLowerCase()}[aria-label="${ariaLabel}"]`;
+      const id = element.getAttribute("id");
+      if (id !== null) return `#${id}`;
+      return element.tagName.toLowerCase();
+    }
+
+    const controls = Array.from(document.querySelectorAll<HTMLElement>(
+      "button, a[href], input:not([type='hidden']), select, textarea, [role='button'], [role='tab'], [role='switch'], [role='checkbox'], [role='menuitem']",
+    )).filter(isVisible);
+
+    const issues: BrowserControlIssue[] = [];
+    for (const control of controls) {
+      const label = labelText(control);
+      const selector = selectorFor(control);
+      const rect = control.getBoundingClientRect();
+      const disabled = control instanceof HTMLButtonElement ||
+        control instanceof HTMLInputElement ||
+        control instanceof HTMLTextAreaElement ||
+        control instanceof HTMLSelectElement
+        ? control.disabled
+        : control.getAttribute("aria-disabled") === "true";
+
+      if (!disabled && label.length === 0) {
+        issues.push({ selector, label, reason: "visible enabled control has no accessible or visible name" });
+      }
+      if (control instanceof HTMLAnchorElement) {
+        const href = control.getAttribute("href");
+        if (!disabled && (href === null || href.trim().length === 0 || href.trim() === "#")) {
+          issues.push({ selector, label, reason: "visible link has no concrete destination" });
+        }
+      }
+      if (!disabled && (rect.width < 32 || rect.height < 28)) {
+        issues.push({ selector, label, reason: `visible enabled control is very small (${String(Math.round(rect.width))}x${String(Math.round(rect.height))})` });
+      }
+    }
+
+    return {
+      name: auditName,
+      path: auditPath,
+      visibleControlCount: controls.length,
+      issues,
+    };
+  }, { auditName: name, auditPath: path });
 
   controlResults.push(result);
   expect(result.issues, `${name}: visible control contract issues`).toEqual([]);

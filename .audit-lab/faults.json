@@ -1,51 +1,41 @@
 {
-  "notices-kept-after-sign-out": {
-    "what": "a person's notices, staying ones included, are still there for the next person after sign-out",
+  "an-identity-read-for-a-piece-the-page-no-longer-has": {
+    "what": "a copy is read for every identity the page keeps, its piece in the document or not: a row brought back and taken away again before any save, then kept by a colleague, is taken for the person's own and deleted by their next save",
     "edits": [
       {
-        "file": "packages/web/src/stores/auth-store.ts",
-        "from": "  if (state.accessStatus === \"signed_out\") {\n    if (confirmedPersonId !== null) forgetNotices();",
-        "to": "  if (state.accessStatus === \"signed_out\") {\n    if (false) forgetNotices();"
+        "file": "packages/web/src/lib/unheard-save.ts",
+        "from": "  const speaksFor = (localId: string, identity: string): boolean =>\n    inDocument.has(localId) || madeHere(identity) || sentStates.has(identity);\n",
+        "to": "  const speaksFor = (_localId: string, _identity: string): boolean => true;\n"
       }
     ]
   },
-  "notices-cleared-on-any-empty-sign-in": {
-    "what": "an access check that fails for the same person empties their notices",
+  "a-step-back-beside-the-colleagues-row": {
+    "what": "a step back that returns a piece whose identity stands as a row again leaves it beside that row: two tables on the person's screen, and a save naming the row twice",
     "edits": [
       {
-        "file": "packages/web/src/stores/auth-store.ts",
-        "from": "  if (state.accessStatus === \"signed_out\") {\n",
-        "to": "  if (state.user === null) {\n"
+        "file": "packages/web/src/stores/editor-store.ts",
+        "from": "  const was = new Set(before.map((object) => object.id));\n  const ids = identities();\n  for (const object of step.objects) {\n    if (was.has(object.id) || !EDITOR_HISTORY_IDS.isLocalId(object.id)) continue;\n    const identity = ids.get(object.id);\n    const row = identity === undefined ? undefined : [identity, ...replacementsOf(identity, configId)].find((id) => standing.has(id));\n    if (row !== undefined) onto.set(object.id, row);\n  }\n",
+        "to": "  void before;\n"
       }
     ]
   },
-  "dismiss-names-the-same-for-all": {
-    "what": "every Dismiss button has the same name, whichever notice it takes away",
+  "a-removal-sent-again-over-a-table-put-back": {
+    "what": "a removal an unanswered save carried always goes again, whatever the newer copy's revision: a colleague's put-back after the removal landed is taken away again",
     "edits": [
       {
-        "file": "packages/web/src/components/shared/ToastContainer.tsx",
-        "from": "              aria-label={`Dismiss notification: ${noticeName(t.message)}`}",
-        "to": "              aria-label=\"Dismiss notification\""
+        "file": "packages/web/src/lib/unheard-save.ts",
+        "from": "    return saves.some((save) => save.removed.has(id) && copyRevision < save.revision + 2) ? [] : [row];\n",
+        "to": "    return [];\n"
       }
     ]
   },
-  "dismiss-name-is-the-whole-notice": {
-    "what": "each Dismiss button is named with the whole notice, however long",
+  "a-removal-given-up-one-revision-on": {
+    "what": "a removal an unanswered save carried is given up as soon as any one save comes after it, though one revision on the page can tell it did not land",
     "edits": [
       {
-        "file": "packages/web/src/components/shared/ToastContainer.tsx",
-        "from": "aria-label={`Dismiss notification: ${noticeName(t.message)}`}",
-        "to": "aria-label={`Dismiss notification: ${t.message}`}"
-      }
-    ]
-  },
-  "notice-stack-unbounded": {
-    "what": "a pile of notices runs past the bottom of the screen, with no scroll",
-    "edits": [
-      {
-        "file": "packages/web/src/components/shared/ToastContainer.css",
-        "from": "  max-height: calc(100vh - 32px);\n  max-height: calc(100dvh - 32px);\n  overflow-y: auto;\n",
-        "to": ""
+        "file": "packages/web/src/lib/unheard-save.ts",
+        "from": "    return saves.some((save) => save.removed.has(id) && copyRevision < save.revision + 2) ? [] : [row];\n",
+        "to": "    return saves.some((save) => save.removed.has(id) && copyRevision < save.revision + 1) ? [] : [row];\n"
       }
     ]
   }
