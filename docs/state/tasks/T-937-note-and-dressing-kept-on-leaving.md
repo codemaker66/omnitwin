@@ -17,12 +17,17 @@
   on every way out: another piece chosen, the panel closing or unmounting, the planner left inside the app, the
   browser stepping back or forward, and the tab hidden or closed (`visibilitychange` and `pagehide`). No pause has
   to run out first.
+- A phase preview takes the fields off the screen and the layout takes no words while it is open. Words typed just
+  before it are held in the panel, the chair style and centrepiece now as the note already was, and go into the layout
+  when it ends. A preview can open over a field being typed in: the next day's timeline is asked for, and opens as a
+  preview when it arrives.
 - As the page goes, words written then are sent in the save that goes with it, the planner's keepalive request,
   which outlives the page when the layout's save is small enough. The panel's listeners capture, so they run before
   the planner's own page-leave save (for `pagehide`, in engines that run capturing listeners first at the window, as
   the DOM standard asks) and its one request carries them with the rest of the unsaved work. The panel also asks for
   that save itself after writing, which sends the words when the planner's save has nothing of its own to send.
-  Offline no request is sent; the words stay in the layout's unsaved work on the device.
+  When a save is already on its way as the page goes, the words are not in it: they wait for it to settle and go in
+  the next. Offline no request is sent; the words stay in the layout's unsaved work on the device.
 - Nothing new is shown on screen, and the API is unchanged.
 
 ## Decisions
@@ -36,11 +41,17 @@
   takes the panel off the table (an undo, a redo, work restored on this device being undone, or a colleague's save
   that moves the note to another table of the same group), and the field then still shows the older words: they are
   not written back. Words the person typed are written, as on blur.
+- A chair style or centrepiece follows its table when a save gives the table a new id, as the note does: a table placed
+  in this session can be given its id by the save while the words are held, or as the panel closes. Words being typed
+  at that moment are written then and stay in the field, so they can take two undo steps.
 
 ## Open
 
-- While a phase preview is open the store refuses every write, so a note typed before the preview and still in its
-  pause is written when the preview ends; if the tab closes during the preview it is not kept.
+- While a phase preview is open the store refuses every write. Words typed before it and not yet in the layout (a note
+  still in its pause, a chair style or centrepiece still in its field) wait in the panel for the preview to end: if the
+  tab closes, or another layout is opened, during the preview, they are not kept.
+- A save already on its way as the page closes holds back the words typed just before closing: a page that is gone
+  before that save settles never sends them, and they are in this device's copy only, where the device keeps one.
 - A save as the page closes is kept alive past the page only up to the browser's keepalive size
   (`KEEPALIVE_BODY_LIMIT_BYTES`; measured at about 140 pieces in a layout of round tables of ten). A larger layout's
   save goes while the page stays and not after: words typed just before closing are then in this device's copy, where
