@@ -433,3 +433,24 @@ describe("PlannerCommandDeck", () => {
     expect(undo.disabled).toBe(false);
   });
 });
+
+// The deck says only what the device does with the drawing: kept on this
+// device, or, where its storage is refused or full, held in this tab alone.
+describe("the deck's words for the drawing", () => {
+  beforeEach(resetPlannerStores);
+  afterEach(() => {
+    cleanup();
+    useMarkupStore.setState({ keptOnDevice: true });
+    resetPlannerStores();
+  });
+
+  it("says the drawing is kept on this device only while the device keeps it", () => {
+    useMarkupStore.setState({ active: true, keptOnDevice: true });
+    render(<PlannerCommandDeck />);
+    expect(screen.getByText("Drawings for this layout are kept on this device.")).toBeDefined();
+
+    act(() => { useMarkupStore.setState({ keptOnDevice: false }); });
+    expect(screen.getByText("Drawings for this layout are kept in this tab until it closes.")).toBeDefined();
+    expect(screen.queryByText("Drawings for this layout are kept on this device.")).toBeNull();
+  });
+});
