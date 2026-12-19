@@ -15,11 +15,11 @@
           "expect": "fail"
         },
         {
-          "name": "new-cases-on-the-reviewed-head",
+          "name": "new-cases-on-the-last-reviewed-head",
           "tests": "new.txt",
           "pkg": "web",
           "old": {
-            "commit": "8a897dad9313fa84370f755977de5ef9e824a1e3",
+            "commit": "30289b212997c3a1982d0bfe22f665ca3ad8e678",
             "paths": [
               "packages/web/src/components/editor/ObjectNotePanel.tsx"
             ]
@@ -34,7 +34,7 @@
         {
           "name": "lint",
           "dir": "packages/web",
-          "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/components/editor/ObjectNotePanel.tsx src/components/editor/__tests__/ObjectNotePanel.leaving.test.tsx"
+          "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/components/editor/ObjectNotePanel.tsx src/components/editor/__tests__/ObjectNotePanel.leaving.test.tsx src/components/editor/__tests__/ObjectNotePanel.test.tsx"
         }
       ]
     },
@@ -87,7 +87,12 @@
           "chair-measured-against-the-layout",
           "centrepiece-measured-against-the-layout",
           "writes-what-the-layout-already-holds",
-          "refuses-when-the-layout-moved"
+          "refuses-when-the-layout-moved",
+          "refused-dressing-not-held",
+          "held-dressing-not-written-as-the-preview-ends",
+          "held-dressing-let-go-when-refused-again",
+          "preview-refusal-not-heeded",
+          "dressing-does-not-follow-a-renamed-piece"
         ],
         "pkg": "web"
       }

@@ -51,8 +51,8 @@
   },
   "writes-whatever-it-holds": {
     "file": "packages/web/src/components/editor/ObjectNotePanel.tsx",
-    "from": "    if (chair.trim() !== at.chair.trim() && chair.trim() !== (piece.chairStyle ?? \"\")) patch.chairStyle = chair;",
-    "to": "    patch.chairStyle = chair;"
+    "from": "  if (!chairChanged && !centerpieceChanged) return true;\n  if (isLayoutTimelineMutationLocked()) return false;\n  const piece = pieceTypedFor(id);\n  if (piece === undefined) return true;\n  const patch: { chairStyle?: string; centerpiece?: string } = {};\n  if (chairChanged && chair !== (piece.chairStyle ?? \"\")) patch.chairStyle = chair;",
+    "to": "  if (isLayoutTimelineMutationLocked()) return false;\n  const piece = pieceTypedFor(id);\n  if (piece === undefined) return true;\n  const patch: { chairStyle?: string; centerpiece?: string } = {};\n  patch.chairStyle = chair;"
   },
   "asks-for-work-not-its-own": {
     "file": "packages/web/src/components/editor/ObjectNotePanel.tsx",
@@ -66,27 +66,52 @@
   },
   "writes-to-the-piece-now-chosen": {
     "file": "packages/web/src/components/editor/ObjectNotePanel.tsx",
-    "from": "    const piece = editor.objects.find((object) => object.id === at.objectId);",
-    "to": "    const piece = editor.objects.find((object) => object.id === useSelectionStore.getState().selectedIds.values().next().value);"
+    "from": "  const piece = pieceTypedFor(id);\n",
+    "to": "  const piece = pieceTypedFor(useSelectionStore.getState().selectedIds.values().next().value ?? \"\");\n"
   },
   "chair-measured-against-the-layout": {
     "file": "packages/web/src/components/editor/ObjectNotePanel.tsx",
-    "from": "    if (chair.trim() !== at.chair.trim() && chair.trim() !== (piece.chairStyle ?? \"\")) patch.chairStyle = chair;",
-    "to": "    if (chair.trim() !== (piece.chairStyle ?? \"\")) patch.chairStyle = chair;"
+    "from": "  const chairChanged = chair !== seeded.chair.trim();",
+    "to": "  const chairChanged = true;"
   },
   "centrepiece-measured-against-the-layout": {
     "file": "packages/web/src/components/editor/ObjectNotePanel.tsx",
-    "from": "    if (centerpiece.trim() !== at.centerpiece.trim() && centerpiece.trim() !== (piece.centerpiece ?? \"\")) patch.centerpiece = centerpiece;",
-    "to": "    if (centerpiece.trim() !== (piece.centerpiece ?? \"\")) patch.centerpiece = centerpiece;"
+    "from": "  const centerpieceChanged = centerpiece !== seeded.centerpiece.trim();",
+    "to": "  const centerpieceChanged = true;"
   },
   "writes-what-the-layout-already-holds": {
     "file": "packages/web/src/components/editor/ObjectNotePanel.tsx",
-    "from": "    if (chair.trim() !== at.chair.trim() && chair.trim() !== (piece.chairStyle ?? \"\")) patch.chairStyle = chair;",
-    "to": "    if (chair.trim() !== at.chair.trim()) patch.chairStyle = chair;"
+    "from": "  if (chairChanged && chair !== (piece.chairStyle ?? \"\")) patch.chairStyle = chair;",
+    "to": "  if (chairChanged) patch.chairStyle = chair;"
   },
   "refuses-when-the-layout-moved": {
     "file": "packages/web/src/components/editor/ObjectNotePanel.tsx",
-    "from": "    if (chair.trim() !== at.chair.trim() && chair.trim() !== (piece.chairStyle ?? \"\")) patch.chairStyle = chair;",
-    "to": "    if (chair.trim() !== at.chair.trim() && (piece.chairStyle ?? \"\") === at.chair.trim()) patch.chairStyle = chair;"
+    "from": "  if (chairChanged && chair !== (piece.chairStyle ?? \"\")) patch.chairStyle = chair;",
+    "to": "  if (chairChanged && (piece.chairStyle ?? \"\") === seeded.chair.trim()) patch.chairStyle = chair;"
+  },
+  "refused-dressing-not-held": {
+    "file": "packages/web/src/components/editor/ObjectNotePanel.tsx",
+    "from": "    if (!writeDressing(words)) heldDressing.current = words;",
+    "to": "    writeDressing(words);"
+  },
+  "held-dressing-not-written-as-the-preview-ends": {
+    "file": "packages/web/src/components/editor/ObjectNotePanel.tsx",
+    "from": "    if (heldDressing.current !== null && writeDressing(heldDressing.current)) heldDressing.current = null;",
+    "to": ""
+  },
+  "held-dressing-let-go-when-refused-again": {
+    "file": "packages/web/src/components/editor/ObjectNotePanel.tsx",
+    "from": "    if (heldDressing.current !== null && writeDressing(heldDressing.current)) heldDressing.current = null;",
+    "to": "    if (heldDressing.current !== null) { writeDressing(heldDressing.current); heldDressing.current = null; }"
+  },
+  "preview-refusal-not-heeded": {
+    "file": "packages/web/src/components/editor/ObjectNotePanel.tsx",
+    "from": "  if (!chairChanged && !centerpieceChanged) return true;\n  if (isLayoutTimelineMutationLocked()) return false;\n",
+    "to": "  if (!chairChanged && !centerpieceChanged) return true;\n"
+  },
+  "dressing-does-not-follow-a-renamed-piece": {
+    "file": "packages/web/src/components/editor/ObjectNotePanel.tsx",
+    "from": "  const piece = pieceTypedFor(id);\n",
+    "to": "  const piece = useEditorStore.getState().objects.find((object) => object.id === id);\n"
   }
 }

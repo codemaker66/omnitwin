@@ -1,1 +1,2 @@
 src/components/editor/__tests__/ObjectNotePanel.leaving.test.tsx
+src/components/editor/__tests__/ObjectNotePanel.test.tsx

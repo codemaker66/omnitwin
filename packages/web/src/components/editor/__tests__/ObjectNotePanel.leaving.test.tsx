@@ -23,7 +23,9 @@ import type { BatchObjectInput, Configuration, PlacedObject } from "../../../api
 // and the hallkeeper set the room without them. Each of those ways out now
 // writes them into the layout, through the editor store's own actions, and
 // the save is asked for; as the page goes, the save that goes with it carries
-// them. Only the network is stood in for: the saves are the store's own.
+// them, or the next one when a save is already on its way. A phase preview
+// takes no words: those typed just before it are written when it ends. Only
+// the network is stood in for: the saves are the store's own.
 // ---------------------------------------------------------------------------
 
 vi.mock("../../../api/configurations.js", async (importOriginal) => ({
@@ -45,6 +47,9 @@ const configApi = await import("../../../api/configurations.js");
 const LAYOUT_ID = "7a1c0e52-3f4b-4d2a-9c61-0b5e8d2f4a10";
 /** A table the server already holds, so its work can be kept on this device and restored. */
 const KEPT_TABLE_ID = "7a1c0e52-3f4b-4d2a-9c61-0b5e8d2f4c01";
+/** The ids a save gives the two tables, which were placed in this session. */
+const SAVED_FIRST = "7a1c0e52-3f4b-4d2a-9c61-0b5e8d2f4c11";
+const SAVED_SECOND = "7a1c0e52-3f4b-4d2a-9c61-0b5e8d2f4c12";
 const TOP_TABLE_GROUP = "group-top-table";
 const PLANNER: AuthUser = {
   id: "user-planner", email: "planner@example.test", role: "planner", platformRole: "none",
@@ -172,6 +177,20 @@ function theOneSave(): SentSave {
   const [only] = saves;
   if (only === undefined) throw new Error("No save was sent");
   return only;
+}
+
+/** A save of the two new tables goes out and stays on its way until `land` is called: it then
+ *  lands as it was sent, and the tables go on under the ids it gives them. */
+async function saveOnItsWay(): Promise<{ readonly land: () => void }> {
+  let answer: (saved: Awaited<ReturnType<typeof configApi.authBatchSave>>) => void = () => undefined;
+  vi.mocked(configApi.authBatchSave).mockReturnValueOnce(new Promise((resolve) => { answer = resolve; }));
+  act(() => { useEditorStore.setState({ isDirty: true }); });
+  const [first, second] = useEditorStore.getState().objects;
+  if (first === undefined || second === undefined) throw new Error("Missing tables");
+  act(() => { void useEditorStore.getState().saveToServer(true); });
+  await settle();
+  expect(savesSent()).toHaveLength(1);
+  return { land: () => { answer({ revision: 2, objects: [wireOf(SAVED_FIRST, first), wireOf(SAVED_SECOND, second)] }); } };
 }
 
 let firstTable: PlacedItem;
@@ -364,6 +383,26 @@ describe("words in a field when the tab is hidden or closed", () => {
     }
   });
 
+  it("sends the words after a save already on its way as the tab closes, not in it: they are in the layout until then", async () => {
+    const { container } = render(<Planner />);
+    const save = await saveOnItsWay();
+    fireEvent.change(noteField(container), { target: { value: "Top table" } });
+
+    pageHides();
+    await settle();
+    expect(pieceOf(firstTable.id)?.notes).toBe("Top table");
+    expect(useEditorStore.getState().isDirty).toBe(true);
+    expect(savesSent()).toHaveLength(1);
+    expect(savesSent()[0]?.firstTable).not.toMatchObject({ notes: "Top table" });
+
+    // The page stayed long enough for that save to settle: the words go in the next.
+    save.land();
+    await settle();
+    expect(savesSent()).toHaveLength(2);
+    expect(savesSent()[1]?.firstTable).toMatchObject({ notes: "Top table" });
+    expect(savesSent()[1]?.keepalive).toBe(true);
+  });
+
   it("keeps the note in the layout but sends no request as the tab closes offline, where it could only fail", async () => {
     vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
     const { container } = render(<Planner />);
@@ -435,6 +474,55 @@ function colleagueSaves(first: { readonly chairStyle: string; readonly centerpie
     expect(state.adoptServerConfiguration(serverCopy(2, theirs.map((object) => wireOf(object.id, object)))).status).toBe("adopted");
   });
 }
+
+describe("dressing words being typed as a phase preview opens over the panel", () => {
+  it("are written to their own table when the preview ends, though a save renamed it and another table was chosen meanwhile", async () => {
+    const { container } = render(<DockFixture />);
+    const save = await saveOnItsWay();
+    fireEvent.change(chairField(container), { target: { value: "Gold ballroom" } });
+
+    act(() => { useLayoutTimelinePreviewStore.getState().showPending("Reading phase"); });
+    save.land();
+    await settle();
+    act(() => { useSelectionStore.getState().select(SAVED_SECOND); });
+    expect(pieceOf(SAVED_FIRST)?.chairStyle).toBeNull();
+
+    act(() => { useLayoutTimelinePreviewStore.getState().clear(); });
+    expect(pieceOf(SAVED_FIRST)?.chairStyle).toBe("Gold ballroom");
+    expect(pieceOf(SAVED_SECOND)?.chairStyle).toBeNull();
+    expect(chairField(container).value).toBe("");
+  });
+
+  it("leave a colleague's newer centrepiece, adopted during the preview, as it is", () => {
+    const dressed = useEditorStore.getState().objects.map((object) => (object.id === firstTable.id ? { ...object, chairStyle: "Chiavari gold", centerpiece: "Low florals" } : object));
+    useEditorStore.setState({ objects: dressed, baseObjects: dressed });
+    const { container } = render(<DockFixture />);
+    fireEvent.change(chairField(container), { target: { value: "Gold ballroom" } });
+
+    act(() => { useLayoutTimelinePreviewStore.getState().showPending("Reading phase"); });
+    colleagueSaves({ chairStyle: "House banquet", centerpiece: "Candelabra" });
+    act(() => { useLayoutTimelinePreviewStore.getState().clear(); });
+    expect(pieceOf(firstTable.id)?.chairStyle).toBe("Gold ballroom");
+    expect(pieceOf(firstTable.id)?.centerpiece).toBe("Candelabra");
+    expect(centrepieceField(container).value).toBe("Candelabra");
+  });
+});
+
+describe("a new table given its id by a save in the same moment as the panel closes", () => {
+  it("takes the chair style being typed under its new id", async () => {
+    const { container } = render(<DockFixture />);
+    const save = await saveOnItsWay();
+    fireEvent.change(chairField(container), { target: { value: "Silver chiavari" } });
+
+    await act(async () => {
+      save.land();
+      for (let tick = 0; tick < 20; tick += 1) await Promise.resolve();
+      useSelectionStore.getState().clearSelection();
+    });
+    expect(container.querySelector("input")).toBeNull();
+    expect(pieceOf(SAVED_FIRST)?.chairStyle).toBe("Silver chiavari");
+  });
+});
 
 describe("words the person did not change are never written back as the panel leaves a table", () => {
   it("takes a chair style away on Undo after Esc closed the panel on it, with the table chosen again", () => {
