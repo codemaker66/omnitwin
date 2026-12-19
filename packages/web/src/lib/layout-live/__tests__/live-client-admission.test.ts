@@ -87,7 +87,17 @@ const CONFLICT = { expectedRevision: 2, currentRevision: 3, message: "changed", 
 let client: LayoutLiveClient | null = null;
 const sockets: ScriptedSocket[] = [];
 
-function startClient(): LayoutLiveClient {
+/** The room's own resync on joining finds the revision this page holds. */
+const READS_HELD_REVISION = (): Promise<Configuration> => Promise.resolve(serverConfig(2, [wire(T1, 1), wire(T2, 2), wire(T3, 3)]));
+
+/** A read of the layout that the test answers when it chooses. */
+function heldRead(): { read: () => Promise<Configuration>; answer: (config: Configuration) => void } {
+  let answer: (config: Configuration) => void = () => undefined;
+  const pending = new Promise<Configuration>((resolve) => { answer = resolve; });
+  return { read: () => pending, answer: (config) => { answer(config); } };
+}
+
+function startClient(fetchConfig: () => Promise<Configuration> = READS_HELD_REVISION): LayoutLiveClient {
   const started = new LayoutLiveClient({
     configId: CONFIG,
     url: "ws://test/ws/configurations/x",
@@ -97,8 +107,7 @@ function startClient(): LayoutLiveClient {
       return socket;
     },
     getToken: () => Promise.resolve("token"),
-    // The room's own resync on joining finds the revision this page holds.
-    fetchConfig: () => Promise.resolve(serverConfig(2, [wire(T1, 1), wire(T2, 2), wire(T3, 3)])),
+    fetchConfig,
     now: () => Date.now(),
   });
   client = started;
@@ -113,8 +122,8 @@ function lastSocket(): ScriptedSocket {
 }
 
 /** Signed in on the layout's socket; the server has not said whether it admits this person. */
-async function signedIn(): Promise<ScriptedSocket> {
-  startClient();
+async function signedIn(fetchConfig?: () => Promise<Configuration>): Promise<ScriptedSocket> {
+  startClient(fetchConfig);
   const socket = lastSocket();
   socket.open();
   await vi.advanceTimersByTimeAsync(0);
@@ -124,8 +133,8 @@ async function signedIn(): Promise<ScriptedSocket> {
 }
 
 /** Signed in and admitted to the live room. */
-async function admitted(): Promise<ScriptedSocket> {
-  const socket = await signedIn();
+async function admitted(fetchConfig?: () => Promise<Configuration>): Promise<ScriptedSocket> {
+  const socket = await signedIn(fetchConfig);
   socket.receive({ type: "live.hello", connectionId: "c-me", participants: [ME], seq: 0 });
   await vi.advanceTimersByTimeAsync(0);
   expect(useLayoutLiveStore.getState().status).toBe("live");
@@ -146,6 +155,24 @@ function scriptConflict(theirs: readonly PlacedObject[]): void {
       objects: objects.map((object) => wire(object.id ?? T3, object.positionX)),
       revision: 4,
     }));
+  vi.mocked(configApi.getConfig).mockResolvedValue(serverConfig(3, theirs));
+  useEditorStore.getState().updateObject(T1, { positionX: 10 });
+}
+
+/**
+ * The server as it stands once a colleague has committed revision 3
+ * (`theirs`): a save against an older revision is refused with a revision
+ * conflict, a save against revision 3 is accepted. This person then moves T1
+ * from 1 to 10.
+ */
+function scriptServerAtRevision3(theirs: readonly PlacedObject[]): void {
+  const conflictError = new Error("409");
+  vi.mocked(conflictApi.parseRevisionConflict).mockImplementation((err) => (err === conflictError ? CONFLICT : null));
+  vi.mocked(configApi.authBatchSave).mockImplementation((_configId, objects, expectedRevision) => (
+    expectedRevision < 3
+      ? Promise.reject(conflictError)
+      : Promise.resolve({ objects: objects.map((object) => wire(object.id ?? T3, object.positionX)), revision: 4 })
+  ));
   vi.mocked(configApi.getConfig).mockResolvedValue(serverConfig(3, theirs));
   useEditorStore.getState().updateObject(T1, { positionX: 10 });
 }
@@ -229,6 +256,22 @@ describe("a page the live room never admitted", () => {
     expect(useEditorStore.getState().saveConflict).toMatchObject({ currentRevision: 3 });
     expect(positions(useEditorStore.getState().objects)).toEqual(["1@10", "2@2", "3@3"]);
   });
+
+  it("merges nothing it reads, even if the room's news of a newer version reaches it", async () => {
+    const colleagues = [wire(T1, 8), wire(T2, 2), wire(T3, 3)];
+    const socket = await signedIn(() => Promise.resolve(serverConfig(3, colleagues)));
+    scriptServerAtRevision3(colleagues);
+    // Today's server tells only the room's members; the page holds to that itself.
+    socket.receive({ type: "layout.changed", revision: 3, actorUserId: "u-colleague" });
+    await vi.advanceTimersByTimeAsync(0);
+
+    const saved = await useEditorStore.getState().saveToServer(true);
+
+    expect(savesSent()).toEqual([{ revision: 2, at: ["1@10", "2@2", "3@3"] }]);
+    expect(saved).toBe(false);
+    expect(useEditorStore.getState().saveConflict).toMatchObject({ currentRevision: 3 });
+    expect(positions(useEditorStore.getState().objects)).toEqual(["1@10", "2@2", "3@3"]);
+  });
 });
 
 describe("a page the live room admitted", () => {
@@ -276,6 +319,64 @@ describe("a page the live room admitted", () => {
     expect(savesSent()).toEqual([{ revision: 2, at: ["1@10", "2@2", "3@3"] }]);
     expect(saved).toBe(false);
     expect(useEditorStore.getState().saveConflict).toMatchObject({ currentRevision: 3 });
+  });
+
+  it("still merges a read that lands while its dropped connection reconnects", async () => {
+    const resync = heldRead();
+    const socket = await admitted(resync.read);
+    useEditorStore.getState().updateObject(T1, { positionX: 10 });
+    socket.close();
+    expect(useLayoutLiveStore.getState().status).toBe("reconnecting");
+
+    resync.answer(serverConfig(3, theirs));
+    await vi.advanceTimersByTimeAsync(0);
+
+    const state = useEditorStore.getState();
+    expect(positions(state.objects)).toEqual(["1@10", "2@20", "3@3"]);
+    expect(state).toMatchObject({ configRevision: 3, isDirty: true });
+  });
+
+  it("does not merge a read that lands after the room revoked its access", async () => {
+    const colleagues = [wire(T1, 8), wire(T2, 2), wire(T3, 3)];
+    const resync = heldRead();
+    const socket = await admitted(resync.read);
+    scriptServerAtRevision3(colleagues);
+    socket.receive({ type: "live.revoked" });
+    // The resync the room asked for on joining comes back only now, carrying
+    // the colleague's revision 3.
+    resync.answer(serverConfig(3, colleagues));
+    await vi.advanceTimersByTimeAsync(0);
+
+    const saved = await useEditorStore.getState().saveToServer(true);
+
+    expect(savesSent()).toEqual([{ revision: 2, at: ["1@10", "2@2", "3@3"] }]);
+    expect(saved).toBe(false);
+    expect(useEditorStore.getState().saveConflict).toMatchObject({ currentRevision: 3 });
+    expect(positions(useEditorStore.getState().objects)).toEqual(["1@10", "2@2", "3@3"]);
+  });
+
+  it("rebases again once the room admits it anew after revoking it", async () => {
+    const socket = await admitted();
+    socket.receive({ type: "live.revoked" });
+    socket.close();
+    await vi.advanceTimersByTimeAsync(1_000);
+    const again = lastSocket();
+    expect(again).not.toBe(socket);
+    again.open();
+    await vi.advanceTimersByTimeAsync(0);
+    again.receive({ type: "authenticated" });
+    again.receive({ type: "live.hello", connectionId: "c-me-2", participants: [{ ...ME, connectionId: "c-me-2" }], seq: 0 });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(useLayoutLiveStore.getState().status).toBe("live");
+    scriptConflict(theirs);
+
+    const saved = await useEditorStore.getState().saveToServer(true);
+
+    expect(savesSent()).toEqual([
+      { revision: 2, at: ["1@10", "2@2", "3@3"] },
+      { revision: 3, at: ["1@10", "2@20", "3@3"] },
+    ]);
+    expect(saved).toBe(true);
   });
 
   it("shows a conflicting save again once the page has closed the room", async () => {

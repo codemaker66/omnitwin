@@ -81,7 +81,10 @@ Code: `packages/web/src/lib/layout-live/` (pure core and the socket client),
    its changed objects and takes everything else from the server
    (`rebaseOntoServer`). An object this person changed that someone else deleted is
    dropped with a notice, not resurrected (the batch cannot update a deleted row).
-   While live, a 409 does the same and retries once instead of asking for a reload.
+   While the room admits the page (from `live.hello` until `live.revoked` or the page
+   closes the room, a dropped connection included), a 409 does the same and retries
+   once instead of asking for a reload. A page the room never admitted, or has
+   revoked, merges nothing it reads and is shown the conflict, as any planner is.
 6. **Pace.** A gesture's first change is sent at once; the frames after it are
    coalesced to one per 50 ms. While someone else is in the layout the autosave
    debounce drops from 3 s to 400 ms, so the room converges on the server's truth

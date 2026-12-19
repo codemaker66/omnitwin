@@ -11,6 +11,7 @@ import {
   setEditorConflictPolicy,
   setEditorLiveHooks,
   useEditorStore,
+  type AdoptOutcome,
   type EditorObject,
 } from "../../stores/editor-store.js";
 import { useLayoutLiveStore } from "../../stores/layout-live-store.js";
@@ -40,7 +41,8 @@ import {
 // The room's rebase of a conflicting save is for the people it admits: from
 // `live.hello` until `live.revoked` or stop(), a dropped connection included.
 // Anyone the room never admitted is shown the conflict, as in any planner,
-// and nothing of a colleague's newer version is replaced.
+// and nothing of a colleague's newer version is replaced. The same holds for
+// the room's own reads: only an admitted page merges what it reads.
 //
 //   local edit  → diffed into whole-object ops, coalesced to ≤20 frames/s
 //   peer's op   → the remote overlay (drawn, never saved); an object this
@@ -141,6 +143,8 @@ export class LayoutLiveClient {
   #socket: LiveSocket | null = null;
   #connectionId: string | null = null;
   #hadHello = false;
+  /** From `live.hello` until `live.revoked`, a dropped connection included. */
+  #admitted = false;
   #attempt = 0;
   #stopped = false;
   #reconnectTimer: ReturnType<typeof setTimeout> | null = null;
@@ -265,6 +269,7 @@ export class LayoutLiveClient {
         this.#connectionId = frame.connectionId;
         // Admitted: a save that meets a newer version now rebases onto it and
         // saves again, and goes on doing so while a dropped connection returns.
+        this.#admitted = true;
         setEditorConflictPolicy("rebase");
         useLayoutLiveStore.setState({
           status: "live",
@@ -290,6 +295,7 @@ export class LayoutLiveClient {
         // for autosave; nothing live is shown or sent on it again, and a
         // conflicting save is shown again rather than rebased.
         this.#leaveRoom();
+        this.#admitted = false;
         setEditorConflictPolicy("report");
         useLayoutLiveStore.setState({ status: "off" });
         return;
@@ -467,7 +473,12 @@ export class LayoutLiveClient {
     try {
       const config = await this.#options.fetchConfig(this.#options.configId);
       if (this.#stopped) return;
-      const outcome = useEditorStore.getState().adoptServerConfiguration(config);
+      // A read that lands after the room revoked this page (or that a room
+      // it never joined asked for) is not merged: a rebase there would put
+      // this page's copy over a colleague's newer one, unseen.
+      const outcome: AdoptOutcome = this.#admitted
+        ? useEditorStore.getState().adoptServerConfiguration(config)
+        : { status: "ignored" };
       if (outcome.status === "busy") {
         busy = true;
       } else if (outcome.status === "adopted" || outcome.status === "rebased") {

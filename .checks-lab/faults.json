@@ -28,5 +28,30 @@
     "file": "packages/web/src/lib/layout-live/live-client.ts",
     "from": "        socket.send(JSON.stringify({ type: \"auth\", token }));",
     "to": "        socket.send(JSON.stringify({ type: \"auth\", token }));\n        setEditorConflictPolicy(\"rebase\");"
+  },
+  "rebase-only-first-hello": {
+    "file": "packages/web/src/lib/layout-live/live-client.ts",
+    "from": "        setEditorConflictPolicy(\"rebase\");",
+    "to": "        if (Reflect.get(this, \"rebasedOnce\") !== true) { Reflect.set(this, \"rebasedOnce\", true); setEditorConflictPolicy(\"rebase\"); }"
+  },
+  "merge-without-admission": {
+    "file": "packages/web/src/lib/layout-live/live-client.ts",
+    "from": "      const outcome: AdoptOutcome = this.#admitted",
+    "to": "      const outcome: AdoptOutcome = true"
+  },
+  "revoke-stays-admitted": {
+    "file": "packages/web/src/lib/layout-live/live-client.ts",
+    "from": "        this.#admitted = false;",
+    "to": "        // planted: revocation leaves the page admitted"
+  },
+  "drop-unadmits": {
+    "file": "packages/web/src/lib/layout-live/live-client.ts",
+    "from": "    this.#connectionId = null;",
+    "to": "    this.#connectionId = null;\n    this.#admitted = false;"
+  },
+  "sign-in-admits-merge": {
+    "file": "packages/web/src/lib/layout-live/live-client.ts",
+    "from": "        socket.send(JSON.stringify({ type: \"auth\", token }));",
+    "to": "        socket.send(JSON.stringify({ type: \"auth\", token }));\n        this.#admitted = true;"
   }
 }

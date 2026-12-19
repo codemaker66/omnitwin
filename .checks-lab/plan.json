@@ -7,5 +7,5 @@
   "2": { "steps": [ { "name": "importers", "tests": "importers.txt", "pkg": "web", "workers": 4 } ] },
   "3": { "steps": [ { "name": "typecheck", "dir": "packages/web", "run": "node ./node_modules/typescript/bin/tsc --noEmit -p tsconfig.json" } ] },
   "4": { "steps": [ { "name": "under-load", "tests": "new.txt", "pkg": "web", "times": 10, "busy": 3 } ],
-         "faults": { "against": "new.txt", "pkg": "web", "names": ["start-sets-rebase", "hello-skips-rebase", "revoke-keeps-rebase", "drop-reports", "stop-keeps-rebase", "sign-in-admits"] } }
+         "faults": { "against": "new.txt", "pkg": "web", "names": ["start-sets-rebase", "hello-skips-rebase", "revoke-keeps-rebase", "drop-reports", "stop-keeps-rebase", "sign-in-admits", "rebase-only-first-hello", "merge-without-admission", "revoke-stays-admitted", "drop-unadmits", "sign-in-admits-merge"] } }
 } }
