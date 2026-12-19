@@ -189,6 +189,13 @@ describe("rebaseOntoServer — object-level, never field-level", () => {
     expect(objects.map((o) => o.id)).toEqual([T1]);
   });
 
+  it("keeps what I changed over a colleague's live change even where it ended back on the base, and only that", () => {
+    const local = [object(T1, 1), object(T2, 2), object(T3, 3)];
+    const server = [object(T1, 7), object(T2, 8), object(T3, 3)];
+    const { objects } = rebaseOntoServer({ server, base, local, yielded: new Set(), changedOverColleague: new Set([T1]) });
+    expect(objects.map((o) => `${o.id}@${String(o.positionX)}`)).toEqual([`${T1}@1`, `${T2}@8`, `${T3}@3`]);
+  });
+
   it("reports an object I changed that someone else deleted, instead of resurrecting it", () => {
     const local = [object(T1, 99), object(T2, 2), object(T3, 3)];
     const server = [object(T2, 2), object(T3, 3)];
