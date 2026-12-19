@@ -30,6 +30,8 @@ lab_step fault-doors-line-leaves-the-keys-on-live doors-line-leaves-the-keys-on-
 lab_step fault-doors-line-spoken-without-its-choices doors-line-spoken-without-its-choices packages/web npx vitest run $CASES -t "one line says what is missing"
 lab_step fault-questions-hear-a-held-key questions-hear-a-held-key packages/web npx vitest run $CASES -t "bar.s question takes them"
 lab_step fault-escape-passes-the-question-by escape-passes-the-question-by packages/web npx vitest run $CASES -t "bar.s question takes them"
+CLIENT=$D/WhenRibbon.client.test.tsx
+lab_step fault-proposal-takes-the-keys-on-propose proposal-takes-the-keys-on-propose packages/web npx vitest run $CLIENT -t "question about a proposal takes them"
 lab_step fault-question-holds-the-keys-from-anywhere question-holds-the-keys-from-anywhere packages/web npx vitest run $CASES -t "leaves the planner its keys"
 lab_step fault-marker-tap-threshold-too-small marker-tap-threshold-too-small packages/web npx vitest run $CASES -t "px of travel on a marker off the quarter hour"
 # Exits 0, 2 passed: the pointer's answers keep the arrows the room's under the last-input rule too.
