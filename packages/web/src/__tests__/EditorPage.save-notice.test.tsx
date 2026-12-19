@@ -9,6 +9,9 @@ import { plannerChairSlug } from "../lib/furniture-defaults.js";
 import { PLANNER_CHROME_STORAGE_KEY } from "../lib/planner-chrome-flag.js";
 import { EditorPage } from "../pages/EditorPage.js";
 import { useEditorStore, type EditorObject } from "../stores/editor-store.js";
+import { usePlacementNoticeStore } from "../stores/placement-notice-store.js";
+import { usePlacementStore } from "../stores/placement-store.js";
+import { createTableGroup } from "../lib/table-group.js";
 import { serveNotesAsTheApiDoes, type PlanOnServer } from "../test/guest-plan-api.js";
 
 // ---------------------------------------------------------------------------
@@ -95,6 +98,25 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   useEditorStore.getState().reset();
+});
+
+it("listens for removals in today's planner: one made through the store is said, as a receipt", async () => {
+  useEditorStore.setState({ isDirty: false, objects: [], baseObjects: [] });
+  render(
+    <MemoryRouter initialEntries={["/plan/cfg-1"]}>
+      <Routes><Route path="/plan/:code" element={<EditorPage />} /></Routes>
+    </MemoryRouter>,
+  );
+  await waitFor(() => { expect(screen.getByTestId("planner-cockpit")).toBeTruthy(); });
+  try {
+    act(() => {
+      usePlacementStore.setState({ placedItems: createTableGroup(ROUND, 0, 0, 0, 10) });
+      usePlacementStore.getState().removeItems(new Set(usePlacementStore.getState().placedItems.map((piece) => piece.id)));
+    });
+    expect(usePlacementNoticeStore.getState().notice).toMatchObject({ text: "Removed 1 round table and 10 chairs", undo: true });
+  } finally {
+    usePlacementNoticeStore.getState().dismiss();
+  }
 });
 
 describe("the page's notice of a save refused over a held note", () => {
