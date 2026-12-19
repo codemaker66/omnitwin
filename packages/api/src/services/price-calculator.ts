@@ -2,7 +2,14 @@
 // Price calculator — pure functions, no DB access
 // ---------------------------------------------------------------------------
 
-import { standingRates, type PricingType, type LineItem, type Modifier } from "@omnitwin/types";
+import {
+  SUPPORTED_CURRENCIES,
+  standingRates,
+  type PricingType,
+  type LineItem,
+  type Modifier,
+  type OtherCurrencyRate,
+} from "@omnitwin/types";
 import {
   poundsToMinor,
   minorToMajor,
@@ -11,7 +18,7 @@ import {
   sumMinor,
   type Minor,
 } from "./money.js";
-export type { PricingType, LineItem, Modifier };
+export type { PricingType, LineItem, Modifier, OtherCurrencyRate };
 
 /** A pricing rule as received from DB (parsed). */
 export interface PricingRuleInput {
@@ -45,13 +52,24 @@ export interface PriceCalculationInput {
   readonly guestCount: number;
 }
 
+/**
+ * The one currency an estimate is worked in and labelled with: the product
+ * prices in pounds, as the proposal's price list does. A sum is only ever of
+ * amounts in this currency, so its label is true of every part of it.
+ */
+export const ESTIMATE_CURRENCY: string = SUPPORTED_CURRENCIES[0];
+
 /** Full price calculation result. */
 export interface PriceResult {
   readonly lineItems: readonly LineItem[];
   readonly subtotal: number;
   readonly modifiers: readonly Modifier[];
   readonly total: number;
+  /** Always ESTIMATE_CURRENCY: every line, the subtotal and the total. */
   readonly currency: string;
+  /** The rates that hold for the booking and are not in the figure, because
+   *  they are held in another currency and unlike currencies are not added. */
+  readonly otherCurrencyRates: readonly OtherCurrencyRate[];
 }
 
 // ---------------------------------------------------------------------------
@@ -199,13 +217,22 @@ export function calculatePrice(input: PriceCalculationInput): PriceResult {
   // numbers would. The single major-unit conversion happens at the boundary.
   const itemMinors: Minor[] = [];
   const modifierMap = new Map<string, number>();
-  const currency = rules[0]?.currency ?? "GBP";
+  const otherCurrencyRates: OtherCurrencyRate[] = [];
 
   const inScope = rules.filter((rule) => isRuleValidForDate(rule, eventDate) && isRuleForSpace(rule, spaceId));
   // A rate for particular dates takes the place of the everyday rate for the
   // same room, time and way of charging on those dates (@omnitwin/types
   // standingRates), so a dated rate is charged instead of, not as well as.
   for (const rule of standingRates(applicableRules(inScope, startTime, endTime))) {
+    // A rate in another currency is left out whole, its day and month
+    // adjustments with it, and named. It is judged here, after the windows
+    // and the dated rates, so a dated rate still takes the everyday rate's
+    // place as it does on the proposal's price list, which then offers
+    // neither in pounds.
+    if (rule.currency !== ESTIMATE_CURRENCY) {
+      otherCurrencyRates.push({ ruleName: rule.name, currency: rule.currency });
+      continue;
+    }
 
     let amountMinor: Minor = 0;
     let description = "";
@@ -289,6 +316,7 @@ export function calculatePrice(input: PriceCalculationInput): PriceResult {
     subtotal: minorToMajor(subtotalMinor),
     modifiers,
     total: minorToMajor(totalMinor),
-    currency,
+    currency: ESTIMATE_CURRENCY,
+    otherCurrencyRates,
   };
 }

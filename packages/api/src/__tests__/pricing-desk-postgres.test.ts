@@ -4,7 +4,7 @@ import { Pool } from "pg";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { getTableConfig, type PgTable } from "drizzle-orm/pg-core";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { PricingAdviceSchema, type PricingAdvice } from "@omnitwin/types";
+import { PriceEstimateResponseSchema, PricingAdviceSchema, type PricingAdvice } from "@omnitwin/types";
 import * as schema from "../db/schema.js";
 import { pricingDeskRoutes } from "../routes/pricing-desk.js";
 import { pricingRuleRoutes } from "../routes/pricing-rules.js";
@@ -34,6 +34,7 @@ if (testUrl !== undefined) {
 const VENUE = "47474747-4747-4747-8747-474747474747";
 const OTHER_VENUE = "47474747-4747-4747-8747-474747474999";
 const HALL = "48484848-4848-4848-8848-484848484801";
+const SALOON = "48484848-4848-4848-8848-484848484802";
 const OTHER_ROOM = "48484848-4848-4848-8848-484848484899";
 const EVENING = "49494949-4949-4949-8949-494949494901";
 const PAUSED = "49494949-4949-4949-8949-494949494902";
@@ -281,6 +282,31 @@ describe.skipIf(testUrl === undefined)("the Pricing desk on isolated PostgreSQL"
         expect(read.body).not.toContain("3150");
       }
     }
+  });
+
+  // No screen sends a currency, so a rate held in another one can only have
+  // been written straight through the API. The estimate stays a pound figure.
+  it("gives an estimate in pounds on a price list that holds a rate in another currency: that rate is never added, and is named", async () => {
+    await pool.query("INSERT INTO spaces (id, venue_id, name, slug, sort_order) VALUES ($1, $2, 'Saloon', 'saloon', 1)", [SALOON, VENUE]);
+    const euroRate = `INSERT INTO pricing_rules (venue_id, space_id, name, type, amount, currency, is_active, created_at)
+      VALUES ($1, $2, $3, $4, $5, 'EUR', true, $6)`;
+    // Another room's rate, and the venue's oldest: it does not name the currency.
+    await pool.query(euroRate, [VENUE, SALOON, "Saloon hire", "flat_rate", "900.00", new Date("2020-01-01T09:00:00Z")]);
+    // A venue-wide price a head, which holds for an evening in the Grand Hall.
+    await pool.query(euroRate, [VENUE, null, "Dinner", "per_head", "50.00", new Date("2020-01-02T09:00:00Z")]);
+
+    const res = await server.inject({
+      method: "POST", url: `/venues/${VENUE}/pricing/estimate`, headers: asSales,
+      payload: { spaceId: HALL, eventDate: dates.next, startTime: "19:00", endTime: "23:00", guestCount: 120 },
+    });
+    expect(res.statusCode).toBe(200);
+    const estimate = PriceEstimateResponseSchema.safeParse(res.json<{ data: unknown }>().data);
+    if (!estimate.success) throw new Error(estimate.error.message);
+    expect(estimate.data).toEqual({
+      lineItems: [{ ruleName: "Grand Hall — Evening", description: "Flat rate", amount: 2800 }],
+      subtotal: 2800, modifiers: [], total: 2800, currency: "GBP",
+      otherCurrencyRates: [{ ruleName: "Dinner", currency: "EUR" }],
+    });
   });
 
   it("refuses a saved rate whose dates would run backwards", async () => {

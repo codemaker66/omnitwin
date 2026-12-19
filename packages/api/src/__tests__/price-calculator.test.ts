@@ -1,4 +1,5 @@
 import { describe, it, expect } from "vitest";
+import { PriceEstimateResponseSchema } from "@omnitwin/types";
 import {
   applicableRules,
   calculatePrice,
@@ -420,6 +421,95 @@ describe("calculatePrice — windows", () => {
     expect(windowHolds(evening, "19:00", "00:30")).toBe(false);
     expect(windowHolds(evening, "19:00", "19:00")).toBe(false);
     expect(applicableRules(grandHall, "19:00", "23:00").map((rule) => rule.amount)).toEqual([1500]);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// One currency. An estimate is a pound figure, as the proposal's price list
+// is: a rate held in another currency is never added to it and never names
+// it, whatever the order the rates arrive in. The estimate says which rates
+// it left out.
+// ---------------------------------------------------------------------------
+
+describe("calculatePrice — one currency", () => {
+  const OTHER_ROOM = "s2";
+  const saturday = "2026-10-24";
+  const price = (rules: PricingRuleInput[], guestCount = 10) => calculatePrice({
+    rules, spaceId: SPACE_ID, eventDate: saturday, startTime: "19:00", endTime: "23:00", guestCount,
+  });
+  const bothOrders = (rules: PricingRuleInput[]) => [price(rules), price([...rules].reverse())];
+
+  it("takes its currency from no other room's rate, in either order", () => {
+    const otherRoomsEuroRate = makeRule({ name: "Saloon hire", type: "flat_rate", amount: 900, currency: "EUR", spaceId: OTHER_ROOM });
+    const hire = makeRule({ name: "Hall hire", type: "flat_rate", amount: 500, spaceId: SPACE_ID });
+    for (const result of bothOrders([otherRoomsEuroRate, hire])) {
+      expect(result.currency).toBe("GBP");
+      expect(result.total).toBe(500);
+      // Another room's rate was never this room's to charge, so it is not "left out".
+      expect(result.otherCurrencyRates).toEqual([]);
+    }
+  });
+
+  it("never adds a rate in another currency to a pound figure, in either order, and names it", () => {
+    const hire = makeRule({ name: "Hall hire", type: "flat_rate", amount: 100, spaceId: SPACE_ID });
+    const euroDinner = makeRule({ name: "Dinner", type: "per_head", amount: 50, currency: "EUR", spaceId: SPACE_ID });
+    for (const result of bothOrders([hire, euroDinner])) {
+      expect(result.currency).toBe("GBP");
+      expect(result.lineItems).toEqual([{ ruleName: "Hall hire", description: "Flat rate", amount: 100 }]);
+      expect(result.subtotal).toBe(100);
+      expect(result.total).toBe(100);
+      expect(result.otherCurrencyRates).toEqual([{ ruleName: "Dinner", currency: "EUR" }]);
+    }
+  });
+
+  it("takes no day or month uplift from a rate it does not charge", () => {
+    const hire = makeRule({ name: "Hall hire", type: "flat_rate", amount: 100, spaceId: SPACE_ID });
+    const euroDinner = makeRule({
+      name: "Dinner", type: "per_head", amount: 50, currency: "EUR", spaceId: SPACE_ID,
+      dayOfWeekModifiers: { saturday: 1.5 }, seasonalModifiers: { october: 2 },
+    });
+    for (const result of bothOrders([hire, euroDinner])) {
+      expect(result.modifiers).toEqual([]);
+      expect(result.total).toBe(100);
+    }
+  });
+
+  it("is a pound figure of nothing when every rate that holds is in another currency", () => {
+    const euroHire = makeRule({ name: "Hall hire", type: "flat_rate", amount: 100, currency: "EUR", spaceId: SPACE_ID });
+    const result = price([euroHire]);
+    expect(result).toEqual({
+      lineItems: [], subtotal: 0, modifiers: [], total: 0, currency: "GBP",
+      otherCurrencyRates: [{ ruleName: "Hall hire", currency: "EUR" }],
+    });
+  });
+
+  it("lets a dated rate in another currency still take the everyday rate's place, as the price list does, and charges neither", () => {
+    const everyday = makeRule({
+      name: "Hall — Evening", type: "flat_rate", amount: 1500, spaceId: SPACE_ID, appliesFrom: "19:00", appliesUntil: "00:30",
+    });
+    const euroDated = makeRule({
+      name: "Hall — Evening (24 Oct)", type: "flat_rate", amount: 1800, currency: "EUR", spaceId: SPACE_ID,
+      appliesFrom: "19:00", appliesUntil: "00:30", validFrom: saturday, validTo: saturday,
+    });
+    for (const result of bothOrders([everyday, euroDated])) {
+      expect(result.lineItems).toEqual([]);
+      expect(result.total).toBe(0);
+      expect(result.otherCurrencyRates).toEqual([{ ruleName: "Hall — Evening (24 Oct)", currency: "EUR" }]);
+    }
+  });
+
+  it("says nothing was left out when every rate is in pounds", () => {
+    const hire = makeRule({ name: "Hall hire", type: "flat_rate", amount: 100, spaceId: SPACE_ID });
+    expect(price([hire]).otherCurrencyRates).toEqual([]);
+    expect(price([]).currency).toBe("GBP");
+  });
+
+  it("answers the shared estimate contract, whose figures are in pounds only, with nothing lost in the reading", () => {
+    const hire = makeRule({ name: "Hall hire", type: "flat_rate", amount: 100, spaceId: SPACE_ID });
+    const euroDinner = makeRule({ name: "Dinner", type: "per_head", amount: 50, currency: "EUR", spaceId: SPACE_ID });
+    for (const result of bothOrders([euroDinner, hire])) {
+      expect(PriceEstimateResponseSchema.parse(result)).toEqual(result);
+    }
   });
 });
 

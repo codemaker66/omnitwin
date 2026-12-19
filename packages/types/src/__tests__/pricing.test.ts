@@ -516,6 +516,27 @@ describe("PriceEstimateResponseSchema", () => {
   it("rejects unsupported currency", () => {
     expect(PriceEstimateResponseSchema.safeParse({ ...validEstimateResponse, currency: "USD" }).success).toBe(false);
   });
+
+  it("keeps the rates an estimate left out for being held in another currency", () => {
+    const leftOut = [{ ruleName: "Dinner", currency: "EUR" }];
+    const result = PriceEstimateResponseSchema.safeParse({ ...validEstimateResponse, otherCurrencyRates: leftOut });
+    expect(result.success).toBe(true);
+    if (result.success) expect(result.data.otherCurrencyRates).toEqual(leftOut);
+  });
+
+  it("refuses a left-out rate with no name, or with a currency that is not a three-letter code", () => {
+    const withLeftOut = (entry: unknown) => PriceEstimateResponseSchema.safeParse({ ...validEstimateResponse, otherCurrencyRates: [entry] }).success;
+    expect(withLeftOut({ ruleName: "", currency: "EUR" })).toBe(false);
+    expect(withLeftOut({ ruleName: "Dinner", currency: "EURO" })).toBe(false);
+    expect(withLeftOut({ ruleName: "Dinner", currency: "EU" })).toBe(false);
+    expect(withLeftOut({ ruleName: "Dinner" })).toBe(false);
+  });
+
+  it("still reads an estimate that names no left-out rates", () => {
+    const result = PriceEstimateResponseSchema.safeParse(validEstimateResponse);
+    expect(result.success).toBe(true);
+    if (result.success) expect(result.data.otherCurrencyRates).toBeUndefined();
+  });
 });
 
 // ---------------------------------------------------------------------------

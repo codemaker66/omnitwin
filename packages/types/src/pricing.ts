@@ -136,12 +136,25 @@ export const ModifierSchema = z.object({
 
 export type Modifier = z.infer<typeof ModifierSchema>;
 
+/** A rate that holds for the booking and is not in the figure, because it is
+ *  held in another currency: unlike currencies are never added together. */
+export const OtherCurrencyRateSchema = z.object({
+  ruleName: z.string().min(1),
+  currency: z.string().length(3),
+});
+
+export type OtherCurrencyRate = z.infer<typeof OtherCurrencyRateSchema>;
+
 export const PriceEstimateResponseSchema = z.object({
   lineItems: z.array(LineItemSchema),
   subtotal: z.number().nonnegative(),
   modifiers: z.array(ModifierSchema),
   total: z.number().nonnegative(),
+  /** The one currency of every line, the subtotal and the total. */
   currency: CurrencySchema,
+  /** The rates left out of the figure for being held in another currency.
+   *  An answer from before this field was sent has none. */
+  otherCurrencyRates: z.array(OtherCurrencyRateSchema).optional(),
 });
 
 export type PriceEstimateResponse = z.infer<typeof PriceEstimateResponseSchema>;
