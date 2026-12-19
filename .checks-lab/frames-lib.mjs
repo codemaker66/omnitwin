@@ -27,11 +27,11 @@ export const PEOPLE = {
   visitor: null,
 };
 
-/** The instant a London calendar day begins. */
-function londonMidnight(date) {
-  const utc = Date.parse(`${date}T00:00:00.000Z`);
-  const hour = Number(new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/London", hour: "2-digit", hourCycle: "h23" }).format(utc));
-  return new Date(utc - hour * 3600_000).toISOString();
+/** The instant it is `hour` o'clock in London on that date. */
+function londonTime(date, hour) {
+  const guess = Date.parse(`${date}T${String(hour).padStart(2, "0")}:00:00.000Z`);
+  const shown = Number(new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/London", hour: "2-digit", hourCycle: "h23" }).format(guess));
+  return new Date(guess - (shown - hour) * 3600_000).toISOString();
 }
 const addDays = (date, days) => new Date(Date.parse(`${date}T12:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
 
@@ -103,8 +103,10 @@ class StandIn extends FakeApi {
       const days = query.scope === "week" ? 7 : 1;
       const weekday = query.scope === undefined ? 0 : (new Date(`${query.anchorDate}T12:00:00Z`).getUTCDay() + 6) % 7;
       const first = query.scope === undefined ? null : query.scope === "week" ? addDays(query.anchorDate, -weekday) : query.anchorDate;
-      const from = first === null ? query.from : londonMidnight(first);
-      const to = first === null ? query.to : londonMidnight(addDays(first, days));
+      // The house's day runs from 04:00 to 04:00, its week from midnight on Monday; the page refuses any other bounds.
+      const opens = query.scope === "day" ? 4 : 0;
+      const from = first === null ? query.from : londonTime(first, opens);
+      const to = first === null ? query.to : londonTime(addDays(first, days), opens);
       return reply(200, { data: { venueId: query.venueId, spaceId: query.spaceId, timeZone: "Europe/London", from, to, frames: [],
         range: { scope: query.scope ?? "custom", anchorDate: query.anchorDate ?? null, from, to } } });
     }
@@ -140,6 +142,40 @@ const CUT_OFF = (root) => {
   return found;
 };
 
+/** Words anywhere in the window that something else is drawn over: at five points along each line of text, what is on top? */
+const COVERED = () => {
+  const found = new Map();
+  const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
+    const words = node.textContent.trim().replace(/\s+/gu, " ");
+    const owner = node.parentElement;
+    if (words === "" || owner.closest(".vv-sr-only, script, style") !== null || !owner.checkVisibility({ opacityProperty: true, visibilityProperty: true })) continue;
+    // Only where the words can show at all: inside every box above them that clips.
+    let [left, top, right, bottom] = [0, 0, innerWidth, innerHeight];
+    for (let up = owner; up !== null; up = up.parentElement) {
+      const style = getComputedStyle(up);
+      if (style.overflowX === "visible" && style.overflowY === "visible") continue;
+      const b = up.getBoundingClientRect();
+      [left, top, right, bottom] = [Math.max(left, b.left), Math.max(top, b.top), Math.min(right, b.right), Math.min(bottom, b.bottom)];
+    }
+    const range = document.createRange();
+    range.selectNodeContents(node);
+    for (const line of range.getClientRects()) {
+      if (line.width < 4 || line.height < 4) continue;
+      for (const share of [0, 0.25, 0.5, 0.75, 1]) {
+        const x = line.left + 2 + (line.width - 4) * share;
+        const y = line.top + line.height / 2;
+        if (x <= left || x >= right || y <= top || y >= bottom) continue;
+        const over = document.elementFromPoint(x, y);
+        if (over === null || over.contains(owner) || owner.contains(over)) continue;
+        const by = over.getAttribute("aria-label") ?? (over.textContent.trim().replace(/\s+/gu, " ").slice(0, 40) || over.className.toString().slice(0, 40) || over.tagName.toLowerCase());
+        found.set(`${words.slice(0, 80)} | ${by}`, { words: words.slice(0, 80), by });
+      }
+    }
+  }
+  return [...found.values()];
+};
+
 class Shot {
   constructor(run, api, session) { this.run = run; this.page = run.page; this.api = api; this.session = session; }
 
@@ -148,14 +184,15 @@ class Shot {
     const still = await this.run.settle(500, 20000);
     const file = `${this.session.label}-${name}.png`;
     await this.page.screenshot({ path: join(this.session.out, file), animations: "disabled", timeout: 60000 });
-    const frame = { file, still, ...facts };
+    const frame = { file, still, ...facts, covered: await this.page.evaluate(COVERED) };
     if (panel !== null) {
       await panel.screenshot({ path: join(this.session.out, file.replace(/\.png$/u, "-panel.png")), animations: "disabled", timeout: 60000 });
       const box = await panel.boundingBox();
       Object.assign(frame, { panelWidth: Math.round(box.width), panelHeight: Math.round(box.height), cutOff: await panel.evaluate(CUT_OFF) });
     }
     this.session.frames.push(frame);
-    this.session.say(`  ${file}: ${JSON.stringify({ ...frame, file: undefined })}`);
+    this.session.say(`  ${file}: ${JSON.stringify({ ...facts, still, panelWidth: frame.panelWidth, cutOff: frame.cutOff })}`);
+    for (const one of frame.covered) this.session.say(`    covered: "${one.words}" by "${one.by}"`);
   }
 }
 

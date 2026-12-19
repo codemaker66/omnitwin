@@ -11,6 +11,7 @@ await photograph(async (session) => {
       const panel = page.getByTestId("costs-lens-panel");
       const margin = panel.getByTestId("cost-margin");
       const total = panel.getByTestId("cost-total");
+      await page.getByText("No room phases this day").first().waitFor({ state: "visible", timeout: 20000 });
       await margin.waitFor({ state: "visible", timeout: 20000 });
       for (const percent of ["30", "100"]) {
         await margin.click();
