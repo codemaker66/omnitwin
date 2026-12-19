@@ -7,7 +7,10 @@ import {
   VALID_BOOKING_TRANSITIONS,
   occasionLabel,
   type BookViewingInput,
+  type Booking,
   type BookingKind,
+  type BookingSeen,
+  type BookingSeenField,
   type BookingState,
   type CalendarBookingEntry,
   type ConvertEnquiryInput,
@@ -321,52 +324,459 @@ export function formToUpdatePayload(
   if (Object.keys(times.errors).length > 0) return { ok: false, fieldErrors: times.errors };
 
   const patch: Record<string, unknown> = {};
+  // What the form was filled with: a field is changed when it no longer reads
+  // as it was filled. A time is the minute its field shows, so one stored
+  // with seconds, or in the hour the clocks go back, is not sent untouched.
+  const filled = initialDrawerForm({ kind: "edit", booking: original });
+  const timeChanged = (field: "startsAt" | "endsAt" | "decisionAt" | "nextActionDueAt"): boolean =>
+    times.values[field] !== undefined && !sameFormValue(form[field], filled[field]);
+  // What the form does not show is not sent: the hold's details show only for
+  // a hold, the event type for anything but a viewing.
+  const shows = (field: DrawerField): boolean => fieldShown(field, form.kind);
   // A booking may change room without being dragged (T-619) — the same
   // cross-lane move the board makes, as a field. The server re-checks that
   // the room belongs to the venue and re-runs the exclusion constraint, so
   // this grants nothing the drag did not already have.
   if (form.spaceId !== original.spaceId) patch["spaceId"] = form.spaceId;
-  if (form.title !== original.title) patch["title"] = form.title;
+  // As the API stores it, trimmed.
+  if (form.title.trim() !== original.title.trim()) patch["title"] = form.title;
   const eventType = emptyToUndefined(form.eventType);
-  if ((eventType ?? null) !== original.eventType) patch["eventType"] = eventType ?? null;
-  if (times.values["startsAt"] !== undefined && times.values["startsAt"] !== original.startsAt) {
-    patch["startsAt"] = times.values["startsAt"];
-  }
-  if (times.values["endsAt"] !== undefined && times.values["endsAt"] !== original.endsAt) {
-    patch["endsAt"] = times.values["endsAt"];
-  }
+  if (shows("eventType") && (eventType ?? null) !== original.eventType) patch["eventType"] = eventType ?? null;
+  if (timeChanged("startsAt")) patch["startsAt"] = times.values["startsAt"];
+  if (timeChanged("endsAt")) patch["endsAt"] = times.values["endsAt"];
   const rank = emptyToUndefined(form.rank);
-  if (rank !== undefined && Number(rank) !== original.rank) {
+  if (shows("rank") && rank !== undefined && Number(rank) !== original.rank) {
     patch["rank"] = Number(rank);
   }
-  if (form.jointFlag !== original.jointFlag) patch["jointFlag"] = form.jointFlag;
-  if (
-    times.values["decisionAt"] !== undefined &&
-    times.values["decisionAt"] !== original.decisionAt
-  ) {
-    patch["decisionAt"] = times.values["decisionAt"];
-  }
+  if (shows("jointFlag") && form.jointFlag !== original.jointFlag) patch["jointFlag"] = form.jointFlag;
+  if (shows("decisionAt") && timeChanged("decisionAt")) patch["decisionAt"] = times.values["decisionAt"];
   const owner = emptyToUndefined(form.ownerUserId);
   if (owner !== undefined && owner !== original.ownerUserId) patch["ownerUserId"] = owner;
   const nextAction = emptyToUndefined(form.nextAction);
-  if (nextAction !== undefined && nextAction !== original.nextAction) {
+  if (shows("nextAction") && nextAction !== undefined && nextAction !== original.nextAction) {
     patch["nextAction"] = nextAction;
   }
-  if (
-    times.values["nextActionDueAt"] !== undefined &&
-    times.values["nextActionDueAt"] !== original.nextActionDueAt
-  ) {
-    patch["nextActionDueAt"] = times.values["nextActionDueAt"];
-  }
+  if (shows("nextActionDueAt") && timeChanged("nextActionDueAt")) patch["nextActionDueAt"] = times.values["nextActionDueAt"];
   // Notes are nullable on the wire, so clearing the box sends `null` (erase
   // the note), not `undefined` (leave it alone). An older server may omit
-  // the field entirely; that reads as "no note", the same as null.
+  // the field entirely; that reads as "no note", the same as null. Both sides
+  // are compared trimmed, so a note stored with spaces around it is not sent
+  // when nobody touched it.
   const notes = emptyToUndefined(form.notes) ?? null;
-  if (notes !== (original.notes ?? null)) patch["notes"] = notes;
+  if (notes !== (emptyToUndefined(original.notes ?? "") ?? null)) patch["notes"] = notes;
 
   const parsed = UpdateBookingSchema.safeParse(patch);
   if (!parsed.success) return { ok: false, fieldErrors: issuesToFieldErrors(parsed.error.issues) };
   return { ok: true, payload: parsed.data, changed: Object.keys(patch).length > 0 };
+}
+
+// ---------------------------------------------------------------------------
+// What the person saw (the owner's decision of 5 December 2026: "Show both
+// notes, let them choose"). A change says what each of its fields showed in
+// the drawer; refused because someone else has changed one since, the drawer
+// takes the booking as it stands, keeps the person's draft, and shows what
+// was saved beside it.
+// ---------------------------------------------------------------------------
+
+/** An entry's fields as the API judges them: a note missing from an older
+ *  server's entry reads as no note, as the form reads it. */
+export function shownFields(entry: CalendarBookingEntry): Pick<Booking, BookingSeenField> {
+  return {
+    state: entry.state,
+    spaceId: entry.spaceId,
+    eventId: entry.eventId,
+    title: entry.title,
+    eventType: entry.eventType,
+    startsAt: entry.startsAt,
+    endsAt: entry.endsAt,
+    rank: entry.rank,
+    jointFlag: entry.jointFlag,
+    decisionAt: entry.decisionAt,
+    ownerUserId: entry.ownerUserId,
+    nextAction: entry.nextAction,
+    nextActionDueAt: entry.nextActionDueAt,
+    seriesId: entry.seriesId,
+    notes: entry.notes ?? null,
+  };
+}
+
+/** What the drawer showed of exactly the fields a change makes. */
+export function seenForChange(change: UpdateBookingInput, shown: CalendarBookingEntry): BookingSeen {
+  const was = shownFields(shown);
+  const seen: BookingSeen = {};
+  if (change.spaceId !== undefined) seen.spaceId = was.spaceId;
+  if (change.eventId !== undefined) seen.eventId = was.eventId;
+  if (change.title !== undefined) seen.title = was.title;
+  if (change.eventType !== undefined) seen.eventType = was.eventType;
+  if (change.startsAt !== undefined) seen.startsAt = was.startsAt;
+  if (change.endsAt !== undefined) seen.endsAt = was.endsAt;
+  if (change.rank !== undefined) seen.rank = was.rank;
+  if (change.jointFlag !== undefined) seen.jointFlag = was.jointFlag;
+  if (change.decisionAt !== undefined) seen.decisionAt = was.decisionAt;
+  if (change.ownerUserId !== undefined) seen.ownerUserId = was.ownerUserId;
+  if (change.nextAction !== undefined) seen.nextAction = was.nextAction;
+  if (change.nextActionDueAt !== undefined) seen.nextActionDueAt = was.nextActionDueAt;
+  if (change.seriesId !== undefined) seen.seriesId = was.seriesId;
+  if (change.notes !== undefined) seen.notes = was.notes;
+  return seen;
+}
+
+/** The standing, room, event and hours a step that ends or changes a booking
+ *  is pressed on. */
+export function standingSeen(shown: CalendarBookingEntry): BookingSeen {
+  return { state: shown.state, spaceId: shown.spaceId, eventId: shown.eventId, startsAt: shown.startsAt, endsAt: shown.endsAt };
+}
+
+/** The details only a hold's form shows. */
+const HOLD_DETAIL_FIELDS = ["rank", "jointFlag", "decisionAt", "nextAction", "nextActionDueAt"] as const satisfies readonly (keyof UpdateBookingInput)[];
+
+/** What a save from the edit form says it saw: each field it changes, and,
+ *  when it changes a hold's details, that the booking was a hold. Confirmed
+ *  elsewhere since, it is refused, and the details are said rather than
+ *  written where no form shows them. A hold moved elsewhere since still takes
+ *  them: two people changing two different fields both save. */
+export function seenForSave(change: UpdateBookingInput, shown: CalendarBookingEntry): BookingSeen {
+  const seen = seenForChange(change, shown);
+  return HOLD_DETAIL_FIELDS.some((field) => change[field] !== undefined) ? { ...seen, state: shown.state } : seen;
+}
+
+/** The hold details a step to provisional sends: each one the person changed
+ *  from what the question was filled with, and each one the booking it was
+ *  filled from had none of (a suggested option, a detail written in). A detail
+ *  left as the booking showed it is not sent, so whatever it holds when the
+ *  step lands stands, a colleague's newer words included. */
+export function changedHoldDetails(
+  hold: TransitionHoldInput,
+  form: PromotionForm,
+  filled: PromotionForm,
+  filledFrom: CalendarBookingEntry,
+): TransitionHoldInput {
+  const leftAsShown = (field: PromotionField, had: string | number | null): boolean =>
+    had !== null && sameFormValue(form[field], filled[field]);
+  const changed: TransitionHoldInput = { ...hold };
+  if (leftAsShown("decisionAt", filledFrom.decisionAt)) delete changed.decisionAt;
+  if (leftAsShown("nextAction", filledFrom.nextAction)) delete changed.nextAction;
+  if (leftAsShown("nextActionDueAt", filledFrom.nextActionDueAt)) delete changed.nextActionDueAt;
+  if (leftAsShown("rank", filledFrom.rank)) delete changed.rank;
+  return changed;
+}
+
+/** A step to provisional: its standing, and what the drawer showed of each
+ *  hold detail it gives. */
+export function promotionSeen(hold: TransitionHoldInput, shown: CalendarBookingEntry): BookingSeen {
+  const was = shownFields(shown);
+  const seen = standingSeen(shown);
+  if (hold.decisionAt !== undefined) seen.decisionAt = was.decisionAt;
+  if (hold.ownerUserId !== undefined) seen.ownerUserId = was.ownerUserId;
+  if (hold.nextAction !== undefined) seen.nextAction = was.nextAction;
+  if (hold.nextActionDueAt !== undefined) seen.nextActionDueAt = was.nextActionDueAt;
+  if (hold.rank !== undefined) seen.rank = was.rank;
+  if (hold.jointFlag !== undefined) seen.jointFlag = was.jointFlag;
+  return seen;
+}
+
+/** The drawer's fields a person can change, which a change from elsewhere can meet. */
+export type DrawerField = Exclude<keyof DrawerForm, "kind">;
+const STRING_DRAWER_FIELDS = [
+  "spaceId",
+  "title",
+  "eventType",
+  "startsAt",
+  "endsAt",
+  "rank",
+  "decisionAt",
+  "ownerUserId",
+  "nextAction",
+  "nextActionDueAt",
+  "notes",
+] as const satisfies readonly DrawerField[];
+type StringDrawerField = (typeof STRING_DRAWER_FIELDS)[number];
+
+/** Whether the edit drawer shows a field for a booking of this kind: a hold's
+ *  details only for a hold, the event type for anything but a viewing, and
+ *  the owner never (the summary names them). What it does not show it never
+ *  sends, nor says was changed elsewhere. */
+export function fieldShown(field: DrawerField, kind: BookingKind): boolean {
+  switch (field) {
+    case "rank":
+    case "jointFlag":
+    case "decisionAt":
+    case "nextAction":
+    case "nextActionDueAt":
+      return kind === "hold";
+    case "eventType":
+      return kind !== "viewing";
+    case "ownerUserId":
+      return false;
+    default:
+      return true;
+  }
+}
+
+/** A value as a form's field holds it. */
+type FormValue = string | boolean;
+
+/** Whether two values of one field read the same, as a save reads them:
+ *  words without the spaces around them, anything else exactly. A time is
+ *  the minute its field shows, so one stored with seconds, or in the hour the
+ *  clocks go back, reads as it was filled. */
+export function sameFormValue(left: FormValue, right: FormValue): boolean {
+  return typeof left === "string" && typeof right === "string" ? left.trim() === right.trim() : left === right;
+}
+
+/** What becomes of one field of a form when the booking it was filled from
+ *  turns out to have a newer copy. The one rule for every form the drawer
+ *  fills from a booking (the edit form and the question that makes interest
+ *  only provisional): a field the person left as it was filled takes the
+ *  newer value, so their next save cannot put the old one back; a field they
+ *  changed keeps their draft, and is contested where the newer copy changed
+ *  it too, to something else, which the drawer then shows beside the draft. */
+export function fieldOnNewerCopy(draft: FormValue, filled: FormValue, newer: FormValue): "takes-newer" | "keeps-draft" | "contested" {
+  if (sameFormValue(draft, filled)) return "takes-newer";
+  return !sameFormValue(filled, newer) && !sameFormValue(draft, newer) ? "contested" : "keeps-draft";
+}
+
+/** Of the fields already shown beside the draft (a note waiting for a choice
+ *  among them), those that stay there against a newer copy: each one whose
+ *  draft still differs from what the form was filled with and from the newer
+ *  value. A refusal that brings nothing new for such a field never takes away
+ *  what the person was shown, nor the choice still to be made; it goes only
+ *  once the draft and the newer value agree. */
+function stillBeside<Field extends string>(
+  beside: readonly Field[],
+  draft: Readonly<Record<Field, FormValue>>,
+  filled: Readonly<Record<Field, FormValue>>,
+  newer: Readonly<Record<Field, FormValue>>,
+): Field[] {
+  return beside.filter((field) => !sameFormValue(draft[field], filled[field]) && !sameFormValue(draft[field], newer[field]));
+}
+
+/** The edit form against a newer copy of its booking, by that rule. A field
+ *  the form no longer shows (a hold's details on a booking confirmed
+ *  elsewhere) keeps the draft, is never sent and is never contested. A field
+ *  already shown beside the draft (`beside`) stays contested while it still
+ *  differs; `carried` names those that stay only for that. */
+export function rebaseDrawerForm(
+  form: DrawerForm,
+  was: CalendarBookingEntry,
+  now: CalendarBookingEntry,
+  beside: readonly DrawerField[] = [],
+): { readonly form: DrawerForm; readonly contested: readonly DrawerField[]; readonly carried: readonly DrawerField[] } {
+  const filled = initialDrawerForm({ kind: "edit", booking: was });
+  const newer = initialDrawerForm({ kind: "edit", booking: now });
+  const taken: Partial<Record<StringDrawerField, string>> = {};
+  const contested: DrawerField[] = [];
+  for (const field of STRING_DRAWER_FIELDS) {
+    const outcome = fieldOnNewerCopy(form[field], filled[field], newer[field]);
+    if (outcome === "takes-newer") taken[field] = newer[field];
+    else if (outcome === "contested" && fieldShown(field, newer.kind)) contested.push(field);
+  }
+  const joint = fieldOnNewerCopy(form.jointFlag, filled.jointFlag, newer.jointFlag);
+  if (joint === "contested" && fieldShown("jointFlag", newer.kind)) contested.push("jointFlag");
+  const carried = stillBeside<DrawerField>(beside, form, filled, newer).filter((field) => !contested.includes(field) && fieldShown(field, newer.kind));
+  // What the booking is cannot be changed here: it is what it is now.
+  return {
+    form: { ...form, ...taken, jointFlag: joint === "takes-newer" ? newer.jointFlag : form.jointFlag, kind: newer.kind },
+    contested: [...contested, ...carried],
+    carried,
+  };
+}
+
+/** The question's fields, which the edit form has too. */
+export const PROMOTION_FIELDS = ["rank", "decisionAt", "nextAction", "nextActionDueAt"] as const;
+export type PromotionField = (typeof PROMOTION_FIELDS)[number];
+
+/** The question that makes interest only provisional, against a newer copy
+ *  of its booking, by the same rule: `filled` is what it was filled with,
+ *  `newer` what it would be filled with now from `now`. An option the board
+ *  only suggests (the booking has none) was saved nowhere, so it is never
+ *  said to have been changed elsewhere. A detail already shown beside the
+ *  draft (`beside`) stays there while it still differs. */
+export function rebasePromotionForm(
+  form: PromotionForm,
+  filled: PromotionForm,
+  newer: PromotionForm,
+  now: CalendarBookingEntry,
+  beside: readonly PromotionField[] = [],
+): { readonly form: PromotionForm; readonly contested: readonly PromotionField[] } {
+  const taken: Partial<Record<PromotionField, string>> = {};
+  const contested: PromotionField[] = [];
+  for (const field of PROMOTION_FIELDS) {
+    const outcome = fieldOnNewerCopy(form[field], filled[field], newer[field]);
+    if (outcome === "takes-newer") taken[field] = newer[field];
+    else if (outcome === "contested" && (field !== "rank" || now.rank !== null)) contested.push(field);
+  }
+  const carried = stillBeside<PromotionField>(beside, form, filled, newer).filter((field) => !contested.includes(field) && (field !== "rank" || now.rank !== null));
+  return { form: { ...form, ...taken }, contested: [...contested, ...carried] };
+}
+
+/** The fields some bookings' forms do not show. */
+const HIDEABLE_FIELDS = ["eventType", "rank", "jointFlag", "decisionAt", "nextAction", "nextActionDueAt"] as const satisfies readonly DrawerField[];
+export type HideableField = (typeof HIDEABLE_FIELDS)[number];
+
+/** The details a person changed (or carried down from the question) that the
+ *  form no longer shows, the booking being what it is now (confirmed or ended
+ *  elsewhere): they are never sent, so the drawer says each one. */
+export function draftsNoLongerShown(draft: DrawerForm, was: CalendarBookingEntry, nowKind: BookingKind): readonly HideableField[] {
+  const filled = initialDrawerForm({ kind: "edit", booking: was });
+  return HIDEABLE_FIELDS.filter((field) => !fieldShown(field, nowKind) && !sameFormValue(draft[field], filled[field]));
+}
+
+/** The details the person changed in the question, carried into the edit
+ *  form as their draft when the step no longer applies (made provisional
+ *  elsewhere): nobody's own words are thrown away. */
+export function promotionDraft(form: PromotionForm, filled: PromotionForm): Partial<Record<PromotionField, string>> {
+  const draft: Partial<Record<PromotionField, string>> = {};
+  for (const field of PROMOTION_FIELDS) {
+    if (!sameFormValue(form[field], filled[field])) draft[field] = form[field];
+  }
+  return draft;
+}
+
+/** "Keep both" for a note: theirs, then each line of mine that is in neither
+ *  theirs nor the note mine began as, in its order. A line mine took from the
+ *  note it began as, and someone else has since taken out, stays out; every
+ *  line either of them wrote stays in. */
+export function combinedNote(theirs: string, mine: string, began: string): string {
+  const known = new Set([...theirs.split("\n"), ...began.split("\n")].map((line) => line.trim()));
+  const added = mine.split("\n").filter((line) => line.trim() !== "" && !known.has(line.trim()));
+  return [theirs.trimEnd(), ...added].filter((part) => part.trim() !== "").join("\n");
+}
+
+// ---------------------------------------------------------------------------
+// The note when someone else changed it too (the owner's decision of 5
+// December 2026: "Show both notes, let them choose"). What the box holds, the
+// two versions shown beside it (Theirs as the booking has it, Mine the
+// person's own, and the note Mine began as) and the choice pressed, through
+// each thing that can happen: typing, one of the three, and a refusal. The
+// promise: nothing the person wrote is lost whichever is pressed; no press
+// and no refusal puts someone else's line in Mine; with both shown and none
+// chosen, Save waits.
+// ---------------------------------------------------------------------------
+
+/** The two versions of a note shown side by side, and the note Mine began as. */
+export interface NoteVersions {
+  readonly theirs: string;
+  readonly mine: string;
+  readonly began: string;
+}
+
+/** One of the three. */
+export type NoteChoice = "theirs" | "mine" | "both";
+
+/** The note box, what is shown beside it, and what was pressed. With both
+ *  versions shown and no choice, or Keep mine, the box is Mine. */
+export interface NoteState {
+  readonly box: string;
+  readonly versions: NoteVersions | null;
+  readonly choice: NoteChoice | null;
+}
+
+/** Writing in the box. It is not a choice; it changes Mine only while the box
+ *  is Mine (nothing pressed yet, or Keep mine), never after Keep theirs or
+ *  Keep both, when the box holds someone else's words too. */
+export function noteTyped(state: NoteState, box: string): NoteState {
+  const boxIsMine = state.choice === null || state.choice === "mine";
+  return { ...state, box, versions: state.versions !== null && boxIsMine ? { ...state.versions, mine: box } : state.versions };
+}
+
+/** Mine, with every line written in the box since that is in neither Theirs
+ *  nor Mine: nothing written is lost. Once one of the three is pressed, a
+ *  line of the note Mine began as is in the box only because Theirs has it
+ *  or the person wrote it there again, so it counts as written unless Theirs
+ *  or Mine has it. */
+function mineWithWhatWasWritten(versions: NoteVersions, box: string): string {
+  return combinedNote(versions.mine, box, versions.theirs);
+}
+
+/** One of the three pressed. Both versions stay shown, whichever it is. */
+export function noteChosen(state: NoteState, choice: NoteChoice): NoteState {
+  const versions = state.versions;
+  if (versions === null) return state;
+  const mine = mineWithWhatWasWritten(versions, state.box);
+  const box = choice === "theirs" ? versions.theirs : choice === "mine" ? mine : combinedNote(versions.theirs, mine, versions.began);
+  return { box, versions: { ...versions, mine }, choice };
+}
+
+/** With both versions shown and none chosen, Save and every step wait for
+ *  one: a save or a step that lands closes the drawer, and the note with it. */
+export function noteSaveWaits(state: Pick<NoteState, "versions" | "choice">): boolean {
+  return state.versions !== null && state.choice === null;
+}
+
+/**
+ * A change refused because someone else changed the booking since: its note
+ * was `shown` here and is `now`. With no versions shown yet, the one rule of
+ * the form: left as shown, the box takes the newer note; changed here and
+ * there, both are shown and the box is Mine. With versions already shown,
+ * Mine stays the person's own (with what was written since), begun where it
+ * began, beside Theirs as it is now, until the two agree. Nothing new for the
+ * note keeps the choice and the box: nobody presses twice for nothing. A
+ * newer Theirs asks again, whatever was pressed, with Mine in the box: the
+ * box never holds someone else's words while nothing is pressed.
+ */
+export function noteRefused(state: NoteState, shown: string, now: string): NoteState {
+  const versions = state.versions;
+  if (versions === null) {
+    const outcome = fieldOnNewerCopy(state.box, shown, now);
+    if (outcome === "takes-newer") return { box: now, versions: null, choice: null };
+    if (outcome === "contested") return { box: state.box, versions: { theirs: now, mine: state.box, began: shown }, choice: null };
+    return { box: state.box, versions: null, choice: null };
+  }
+  const mine = mineWithWhatWasWritten(versions, state.box);
+  // The person's own and the booking's agree: nothing is left to choose.
+  if (sameFormValue(mine, now)) return { box: now, versions: null, choice: null };
+  const next: NoteVersions = { theirs: now, mine, began: versions.began };
+  if (sameFormValue(now, versions.theirs)) return { box: state.box, versions: next, choice: state.choice };
+  return { box: mine, versions: next, choice: null };
+}
+
+/** The calendar entry for a booking as the API now gives it: every field the
+ *  booking has, and the board's own words for its owner and event kept only
+ *  while they still name the same person and event. */
+export function entryAsItStands(was: CalendarBookingEntry, now: Booking): CalendarBookingEntry {
+  const sameOwner = now.ownerUserId === was.ownerUserId;
+  const sameEvent = now.eventId === was.eventId;
+  return {
+    ...was,
+    spaceId: now.spaceId,
+    kind: now.kind,
+    status: now.status,
+    state: now.state,
+    title: now.title,
+    eventType: now.eventType,
+    startsAt: now.startsAt,
+    endsAt: now.endsAt,
+    rank: now.rank,
+    jointFlag: now.jointFlag,
+    decisionAt: now.decisionAt,
+    ownerUserId: now.ownerUserId,
+    nextAction: now.nextAction,
+    nextActionDueAt: now.nextActionDueAt,
+    eventId: now.eventId,
+    seriesId: now.seriesId,
+    notes: now.notes,
+    ownerName: sameOwner ? was.ownerName : undefined,
+    eventName: sameEvent ? was.eventName : undefined,
+    clientName: sameEvent ? was.clientName : undefined,
+    guestCount: sameEvent ? was.guestCount : undefined,
+  };
+}
+
+/** An entry with the board's words for its owner and event, from the board's
+ *  own newer read of the same booking, where the entry has none and that read
+ *  names the same person and event. */
+export function namedFromBoard(entry: CalendarBookingEntry, board: CalendarBookingEntry | undefined): CalendarBookingEntry {
+  if (board?.id !== entry.id) return entry;
+  const sameOwner = board.ownerUserId === entry.ownerUserId;
+  const sameEvent = board.eventId === entry.eventId;
+  return {
+    ...entry,
+    ownerName: entry.ownerName === undefined && sameOwner ? board.ownerName : entry.ownerName,
+    eventName: entry.eventName === undefined && sameEvent ? board.eventName : entry.eventName,
+    clientName: entry.clientName === undefined && sameEvent ? board.clientName : entry.clientName,
+    guestCount: entry.guestCount === undefined && sameEvent ? board.guestCount : entry.guestCount,
+  };
 }
 
 export function formToConvertPayload(

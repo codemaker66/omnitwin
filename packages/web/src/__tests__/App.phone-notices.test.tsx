@@ -53,6 +53,9 @@ describe.each([
     expect([...(bar.parentElement?.children ?? [])]).toEqual([line, door, bar]);
     // Beside the bar and not inside it: the bar is hidden whole when the planner's chrome is cleared away.
     expect(bar.contains(line)).toBe(false);
+    // The column keeps no gap of its own. Each notice keeps its distance from what stands under it (its stylesheet),
+    // so one that is mounted and says nothing takes no room: a gap here stood twice round the door's empty notice.
+    expect(bar.parentElement?.style.gap).toBe("");
   });
 });
 

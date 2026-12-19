@@ -28,7 +28,7 @@ execution block above; it is not the active goal prompt.
 
 ### Historical /goal block (superseded)
 
-Protect Monday 7 September's demo for Elaine. Complete and measure the T-581 planner coarse-first ladder on its isolated branch with exactly one renderer host; do not push the planner on Saturday. Run packages/web/scripts/demo-smoke.mjs against production Saturday, Sunday and Monday at 08:00 BST and notify Blake only on failure. Support Blake's signed-in rehearsal per docs/plan/12 §4, logging every break as a task row and following the latest GOAL.md V0 constraints. Observe the production freeze: no push to master from Saturday 18:00 until Monday 18:00, no railway up, no Diary or production-data change, no deployment of a rebuilt surface.
+Protect Monday 7 September's demo for the venue admin. Complete and measure the T-581 planner coarse-first ladder on its isolated branch with exactly one renderer host; do not push the planner on Saturday. Run packages/web/scripts/demo-smoke.mjs against production Saturday, Sunday and Monday at 08:00 BST and notify Blake only on failure. Support Blake's signed-in rehearsal per docs/plan/12 §4, logging every break as a task row and following the latest GOAL.md V0 constraints. Observe the production freeze: no push to master from Saturday 18:00 until Monday 18:00, no railway up, no Diary or production-data change, no deployment of a rebuilt surface.
 
 ## Outcome, in Blake's words
 
@@ -74,7 +74,7 @@ Any rebuilt surface before Monday. The Diary. Production data. A push after 18:0
 
 ## Human inputs
 
-HUMAN.md item 1 (the Saturday slot; Elaine's device for the demo).
+HUMAN.md item 1 (the Saturday slot; the venue admin's device for the demo).
 
 ## Unlocks
 

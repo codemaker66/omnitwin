@@ -71,8 +71,53 @@
  },
  "phone-told-to-drag": {
   "file": "packages/web/src/components/editor/VerticalToolbox.tsx",
-  "from": "{mobileChrome\n                ? \"Tap a piece, then tap the floor to set it down.\"\n                : ",
+  "from": "{isTouch\n                ? \"Tap a piece, then tap the floor to set it down.\"\n                : ",
   "to": "{"
+ },
+ "narrow-mouse-told-to-tap": {
+  "file": "packages/web/src/components/editor/VerticalToolbox.tsx",
+  "from": "{isTouch\n                ? \"Tap a piece, then tap the floor to set it down.\"",
+  "to": "{mobileChrome\n                ? \"Tap a piece, then tap the floor to set it down.\""
+ },
+ "finger-told-of-the-brush": {
+  "file": "packages/web/src/components/editor/VerticalToolbox.tsx",
+  "from": " && q.length === 0 && !isTouch && (",
+  "to": " && q.length === 0 && ("
+ },
+ "narrow-mouse-loses-the-brush": {
+  "file": "packages/web/src/components/editor/VerticalToolbox.tsx",
+  "from": " && q.length === 0 && !isTouch && (",
+  "to": " && q.length === 0 && !mobileChrome && ("
+ },
+ "finger-promised-rows": {
+  "file": "packages/web/src/components/editor/VerticalToolbox.tsx",
+  "from": "{isTouch ? \"Chairs\" : \"Rows\"}",
+  "to": "{\"Rows\"}"
+ },
+ "finger-told-to-drag-a-chair": {
+  "file": "packages/web/src/components/editor/VerticalToolbox.tsx",
+  "from": "{isTouch ? \"one per tap\" : \"drag chair\"}",
+  "to": "{\"drag chair\"}"
+ },
+ "mouse-loses-its-rows": {
+  "file": "packages/web/src/components/editor/VerticalToolbox.tsx",
+  "from": "{isTouch ? \"Chairs\" : \"Rows\"}",
+  "to": "{\"Chairs\"}"
+ },
+ "mouse-told-to-hold-and-drag": {
+  "file": "packages/web/src/components/editor/VerticalToolbox.tsx",
+  "from": "{finger ? \"Tap a clear spot in the hall, or hold and drag to choose one.\" : \"Tap a clear spot in the hall.\"}",
+  "to": "{\"Tap a clear spot in the hall, or hold and drag to choose one.\"}"
+ },
+ "finger-not-told-it-can-hold": {
+  "file": "packages/web/src/components/editor/VerticalToolbox.tsx",
+  "from": "{finger ? \"Tap a clear spot in the hall, or hold and drag to choose one.\" : \"Tap a clear spot in the hall.\"}",
+  "to": "{\"Tap a clear spot in the hall.\"}"
+ },
+ "foot-keeps-a-gap": {
+  "file": "packages/web/src/components/editor/VerticalToolbox.tsx",
+  "from": "  flexDirection: \"column\",\n  // No gap here:",
+  "to": "  flexDirection: \"column\",\n  gap: 10,\n  // No gap here:"
  },
  "hold-not-said": {
   "file": "packages/web/src/components/editor/VerticalToolbox.tsx",

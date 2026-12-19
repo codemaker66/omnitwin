@@ -28,14 +28,27 @@ structural, electrical, egress or occupancy question with "within", "fits",
 | Count labels | `lib/count-label.ts` (`countLabel`) | One helper for a number before a noun: "1 issue", "1 seat", "1,200 guests". |
 | Lighting rig | `stores/lighting-rig-store.ts` | Starts empty, so no fixture nobody added feeds Costs, Power or Rigging. |
 | Costs | `CostsLensPanel.tsx`, `stores/cost-store.ts` | Clients and visitors see "Ask us for a quote" with the plan's numbers in the drafted question, and no price. Staff keep the example scenario, marked as example rates. |
-| Egress codes | `lib/egress.ts` (reference only), `types/src/solver/compliance.ts` | England's Approved Document B, the US NFPA 101 and an unverified BS 9999 table are not quoted on any planner surface; the solver's violation text names its own planning setting. No planner surface imports `lib/egress.ts`. |
+| Tape measure (M) | `components/MeasurementTool.tsx`, `lib/measurement.ts` | Shows and speaks the length ("0.90m") and nothing else: no threshold, and the line, its ends and its label look the same at any length (the line in the T tape's dimension colour). It used to turn red under 1.05 m and say "narrower than the 1.05 m an exit route needs", England's figure; escape widths here are the venue's fire risk assessment's. |
+| Egress codes | `lib/egress.ts` (reference only), `types/src/solver/compliance.ts` | England's Approved Document B, the US NFPA 101 and an unverified BS 9999 table are not quoted on any planner surface; the solver's aisle and travel-distance messages name their planning setting, and its fire exit message does not (see Open). No planner surface imports `lib/egress.ts`. |
 
 ## Guards
 
 - `src/__tests__/public-claim-guard.test.ts`, "banned safety verdicts on planner
   surfaces": scans the planner's components and the libraries that write their
-  words for a verdict word near a safety subject, a Pass/Within/Fits chip, or a
-  foreign code citation, and fails if any planner surface imports `lib/egress.ts`.
+  words for a verdict word near a safety subject, a Pass/Within/Fits chip, a
+  foreign code citation, or a width, gap, aisle, gangway or way out said to meet,
+  pass, suffice for, be clear for or fall short of a need or a minimum ("meets fire
+  exit clearance", "Gangway too narrow", "Fire exit: clear"), while the tested
+  instructions and pointers to the fire risk assessment pass; and it fails if
+  any planner surface imports `lib/egress.ts`. The word patterns are a net with
+  known misses, not a proof: "Escape route: 0.85 m (min 1.05 m)", "Exit route
+  width is fine" or "Aisle too tight — fails fire code" pass it, and an
+  instruction such as "Leave adequate clearance around the stage" would be
+  refused. What the tape shows is held by its rendered case. The tape and its
+  library are among the files the guard reads, and a case fails if either
+  leaves its roots. A verdict it finds and leaves for the owner is listed by
+  file, words and how many times they appear (`OWNERS_TO_RULE`): one more is
+  refused as a new verdict, and a case fails if the count changes.
 - `components/editor/cockpit/__tests__/banned-verdicts.test.tsx`: renders the
   Rigging, Power, Lighting, Evidence, Guests, Costs, Flow and AV lenses and the
   layout summary for a visitor, a client and staff, on an empty floor, under and
@@ -55,3 +68,8 @@ structural, electrical, egress or occupancy question with "within", "fits",
 - Outside the planner: the Event Architect page shows "Pass" statuses and a
   bottleneck percentage, and the Trades Hall visual page shows a bottleneck
   score.
+- The shared layout solver (`types/src/solver/`, called by neither the web nor
+  the API) keeps furniture 1.05 m from a fire exit by default (England's figure)
+  and words a breach "below minimum clearance 1.1m" (the figure to one decimal
+  place), where its aisle and travel-distance checks name their planning
+  setting. The claim guard leaves those words for the owner to rule on.

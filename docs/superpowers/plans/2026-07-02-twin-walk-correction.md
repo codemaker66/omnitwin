@@ -1,10 +1,10 @@
 # Twin Walk Correction — Street View Parity + Photographic Panoramas
 
 **Status:** ACTIVE — supersedes the walk portions of Phase 1/2 until closed.
-**Verdict being corrected (Blake, 2026-07-02):** "horribly broken … meant to be
-like traditional Matterport / Google Street View: click to go forward, clean
-photographic 360s you can turn the camera around in. The E57 panoramas are
-pure lidar (blackened windows). Not usable."
+**Verdict being corrected (Blake, 2026-07-02):** the walk was horribly broken; it was
+meant to be like traditional Matterport / Google Street View: click to go forward, clean
+photographic 360s the camera can be turned around in. The E57 panoramas are
+pure lidar (blackened windows). Not usable.
 
 ## Root causes (owned)
 

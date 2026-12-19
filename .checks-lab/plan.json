@@ -7,7 +7,7 @@
      "tests": "own.txt",
      "workers": 4,
      "old": {
-      "commit": "c8a95a8365eafcede08b982274ac6ec3a4fe959e",
+      "commit": "7edffc10fa66231c46c81e278fe04415fcef1215",
       "paths": [
        "packages/web/src/App.tsx",
        "packages/web/src/components/editor/DoorClearNotice.css",
@@ -59,6 +59,15 @@
      "cancel-keeps-the-piece-in-hand",
      "mouse-only-sideways",
      "phone-told-to-drag",
+     "narrow-mouse-told-to-tap",
+     "finger-told-of-the-brush",
+     "narrow-mouse-loses-the-brush",
+     "finger-promised-rows",
+     "finger-told-to-drag-a-chair",
+     "mouse-loses-its-rows",
+     "mouse-told-to-hold-and-drag",
+     "finger-not-told-it-can-hold",
+     "foot-keeps-a-gap",
      "hold-not-said",
      "hold-said-to-a-mouse",
      "laptop-loses-the-door-notice"
@@ -71,6 +80,20 @@
      "name": "wide",
      "tests": "wide.txt",
      "workers": 4
+    },
+    {
+     "name": "browser",
+     "run": "bash .checks-lab/install-browser.sh"
+    },
+    {
+     "name": "phone-cases-quiet",
+     "dir": "packages/web",
+     "run": "CI=1 E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/editor-mobile-shell.spec.ts -g \"as a phone\" --repeat-each=5 --retries=0 --reporter=list 2>&1 | tee \"$LAB_OUT/phone-cases-quiet.txt\"; status=${PIPESTATUS[0]}; exit $status"
+    },
+    {
+     "name": "phone-cases-busy",
+     "dir": "packages/web",
+     "run": "for n in 1 2 3; do node -e \"for(;;);\" & done; CI=1 E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/editor-mobile-shell.spec.ts -g \"as a phone\" --repeat-each=5 --retries=0 --reporter=list 2>&1 | tee \"$LAB_OUT/phone-cases-busy.txt\"; status=${PIPESTATUS[0]}; kill $(jobs -p) 2>/dev/null; exit $status"
     }
    ]
   },
@@ -83,13 +106,13 @@
     {
      "name": "spec-after",
      "dir": "packages/web",
-     "run": "CI=1 pnpm exec playwright test e2e/editor-mobile-shell.spec.ts  --retries=0 --reporter=line && echo passed; status=$?; cp -r test-results \"$LAB_OUT/spec-after\" 2>/dev/null; exit $status"
+     "run": "CI=1 E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/editor-mobile-shell.spec.ts  --retries=0 --reporter=list 2>&1 | tee \"$LAB_OUT/spec-after.txt\"; status=${PIPESTATUS[0]}; cp -r test-results \"$LAB_OUT/spec-after\" 2>/dev/null; exit $status"
     },
     {
      "name": "spec-before",
      "dir": "packages/web",
      "old": {
-      "commit": "c8a95a8365eafcede08b982274ac6ec3a4fe959e",
+      "commit": "7edffc10fa66231c46c81e278fe04415fcef1215",
       "paths": [
        "packages/web/src/App.tsx",
        "packages/web/src/components/editor/DoorClearNotice.css",
@@ -97,8 +120,38 @@
        "packages/web/src/components/editor/VerticalToolbox.tsx"
       ]
      },
-     "run": "CI=1 pnpm exec playwright test e2e/editor-mobile-shell.spec.ts -g \"a tap that can set nothing down\" --retries=0 --reporter=line && echo passed; status=$?; cp -r test-results \"$LAB_OUT/spec-before\" 2>/dev/null; exit $status",
+     "run": "CI=1 E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/editor-mobile-shell.spec.ts -g \"a tap that can set nothing down|the notice of a table before a door|the furniture list scrolls under a finger\" --retries=0 --reporter=list 2>&1 | tee \"$LAB_OUT/spec-before.txt\"; cp -r test-results \"$LAB_OUT/spec-before\" 2>/dev/null; grep -q -E \"^ +3 failed\" \"$LAB_OUT/spec-before.txt\" && exit 1; echo \"NOT ALL OF THEM FAILED\"; exit 0",
      "expect": "fail"
+    },
+    {
+     "name": "fault-door-card-keeps-its-shift",
+     "dir": ".",
+     "expect": "fail",
+     "run": "node .checks-lab/plant.mjs door-card-keeps-its-shift || exit 0; cd packages/web; CI=1 E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/editor-mobile-shell.spec.ts -g \"the notice of a table before a door\" --retries=0 --reporter=list 2>&1 | tee \"$LAB_OUT/fault-door-card-keeps-its-shift.txt\"; status=${PIPESTATUS[0]}; cd ../..; git checkout --quiet -- packages; exit $status"
+    },
+    {
+     "name": "fault-door-card-keeps-its-laptop-place",
+     "dir": ".",
+     "expect": "fail",
+     "run": "node .checks-lab/plant.mjs door-card-keeps-its-laptop-place || exit 0; cd packages/web; CI=1 E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/editor-mobile-shell.spec.ts -g \"the notice of a table before a door\" --retries=0 --reporter=list 2>&1 | tee \"$LAB_OUT/fault-door-card-keeps-its-laptop-place.txt\"; status=${PIPESTATUS[0]}; cd ../..; git checkout --quiet -- packages; exit $status"
+    },
+    {
+     "name": "fault-row-stops-the-scroll-in-a-browser",
+     "dir": ".",
+     "expect": "fail",
+     "run": "node .checks-lab/plant.mjs row-stops-the-scroll-in-a-browser || exit 0; cd packages/web; CI=1 E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/editor-mobile-shell.spec.ts -g \"the furniture list scrolls under a finger\" --retries=0 --reporter=list 2>&1 | tee \"$LAB_OUT/fault-row-stops-the-scroll-in-a-browser.txt\"; status=${PIPESTATUS[0]}; cd ../..; git checkout --quiet -- packages; exit $status"
+    },
+    {
+     "name": "fault-line-two-steps-above-the-card",
+     "dir": ".",
+     "expect": "fail",
+     "run": "node .checks-lab/plant.mjs line-two-steps-above-the-card || exit 0; cd packages/web; CI=1 E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/editor-mobile-shell.spec.ts -g \"a tap that can set nothing down\" --retries=0 --reporter=list 2>&1 | tee \"$LAB_OUT/fault-line-two-steps-above-the-card.txt\"; status=${PIPESTATUS[0]}; cd ../..; git checkout --quiet -- packages; exit $status"
+    },
+    {
+     "name": "fault-line-keeps-no-distance",
+     "dir": ".",
+     "expect": "fail",
+     "run": "node .checks-lab/plant.mjs line-keeps-no-distance || exit 0; cd packages/web; CI=1 E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/editor-mobile-shell.spec.ts -g \"a tap that can set nothing down\" --retries=0 --reporter=list 2>&1 | tee \"$LAB_OUT/fault-line-keeps-no-distance.txt\"; status=${PIPESTATUS[0]}; cd ../..; git checkout --quiet -- packages; exit $status"
     }
    ]
   },
@@ -114,15 +167,15 @@
     },
     {
      "name": "journeys-after",
-     "run": "QOL_SOFTWARE=1 node .checks-lab/phone-notices.mjs --build \"$RUNNER_TEMP/builds/after\" --device phone --label after-phone --out \"$LAB_OUT/phone-notices\" ; QOL_SOFTWARE=1 node .checks-lab/phone-list.mjs --build \"$RUNNER_TEMP/builds/after\" --device phone --label after-phone --out \"$LAB_OUT/phone-list\" ; QOL_SOFTWARE=1 node .checks-lab/phone-notices.mjs --build \"$RUNNER_TEMP/builds/after\" --device phone-320 --label after-phone-320 --out \"$LAB_OUT/phone-notices\" ; QOL_SOFTWARE=1 node .checks-lab/phone-list.mjs --build \"$RUNNER_TEMP/builds/after\" --device phone-320 --label after-phone-320 --out \"$LAB_OUT/phone-list\" ; QOL_SOFTWARE=1 node .checks-lab/phone-notices.mjs --build \"$RUNNER_TEMP/builds/after\" --device tablet --label after-tablet --out \"$LAB_OUT/phone-notices\" ; QOL_SOFTWARE=1 node .checks-lab/phone-list.mjs --build \"$RUNNER_TEMP/builds/after\" --device tablet --label after-tablet --out \"$LAB_OUT/phone-list\""
+     "run": "QOL_SOFTWARE=1 node .checks-lab/phone-notices.mjs --build \"$RUNNER_TEMP/builds/after\" --device phone --label after-phone --out \"$LAB_OUT/phone-notices\" ; QOL_SOFTWARE=1 node .checks-lab/phone-list.mjs --build \"$RUNNER_TEMP/builds/after\" --device phone --label after-phone --out \"$LAB_OUT/phone-list\" ; QOL_SOFTWARE=1 node .checks-lab/phone-notices.mjs --build \"$RUNNER_TEMP/builds/after\" --device phone-320 --label after-phone-320 --out \"$LAB_OUT/phone-notices\" ; QOL_SOFTWARE=1 node .checks-lab/phone-list.mjs --build \"$RUNNER_TEMP/builds/after\" --device phone-320 --label after-phone-320 --out \"$LAB_OUT/phone-list\" ; QOL_SOFTWARE=1 node .checks-lab/phone-notices.mjs --build \"$RUNNER_TEMP/builds/after\" --device phone-375 --label after-phone-375 --out \"$LAB_OUT/phone-notices\" ; QOL_SOFTWARE=1 node .checks-lab/phone-list.mjs --build \"$RUNNER_TEMP/builds/after\" --device phone-375 --label after-phone-375 --out \"$LAB_OUT/phone-list\" ; QOL_SOFTWARE=1 node .checks-lab/phone-notices.mjs --build \"$RUNNER_TEMP/builds/after\" --device phone-land --label after-phone-land --out \"$LAB_OUT/phone-notices\" ; QOL_SOFTWARE=1 node .checks-lab/phone-list.mjs --build \"$RUNNER_TEMP/builds/after\" --device phone-land --label after-phone-land --out \"$LAB_OUT/phone-list\" ; QOL_SOFTWARE=1 node .checks-lab/phone-notices.mjs --build \"$RUNNER_TEMP/builds/after\" --device tablet --label after-tablet --out \"$LAB_OUT/phone-notices\" ; QOL_SOFTWARE=1 node .checks-lab/phone-list.mjs --build \"$RUNNER_TEMP/builds/after\" --device tablet --label after-tablet --out \"$LAB_OUT/phone-list\""
     },
     {
      "name": "build-before",
-     "run": "bash .checks-lab/build.sh c8a95a8365eafcede08b982274ac6ec3a4fe959e \"$RUNNER_TEMP/builds/before\""
+     "run": "bash .checks-lab/build.sh 7edffc10fa66231c46c81e278fe04415fcef1215 \"$RUNNER_TEMP/builds/before\""
     },
     {
      "name": "journeys-before",
-     "run": "QOL_SOFTWARE=1 node .checks-lab/phone-notices.mjs --build \"$RUNNER_TEMP/builds/before\" --device phone --label before-phone --out \"$LAB_OUT/phone-notices\" ; QOL_SOFTWARE=1 node .checks-lab/phone-list.mjs --build \"$RUNNER_TEMP/builds/before\" --device phone --label before-phone --out \"$LAB_OUT/phone-list\" ; QOL_SOFTWARE=1 node .checks-lab/phone-notices.mjs --build \"$RUNNER_TEMP/builds/before\" --device phone-320 --label before-phone-320 --out \"$LAB_OUT/phone-notices\" ; QOL_SOFTWARE=1 node .checks-lab/phone-list.mjs --build \"$RUNNER_TEMP/builds/before\" --device phone-320 --label before-phone-320 --out \"$LAB_OUT/phone-list\" ; QOL_SOFTWARE=1 node .checks-lab/phone-notices.mjs --build \"$RUNNER_TEMP/builds/before\" --device tablet --label before-tablet --out \"$LAB_OUT/phone-notices\" ; QOL_SOFTWARE=1 node .checks-lab/phone-list.mjs --build \"$RUNNER_TEMP/builds/before\" --device tablet --label before-tablet --out \"$LAB_OUT/phone-list\"",
+     "run": "QOL_SOFTWARE=1 node .checks-lab/phone-notices.mjs --build \"$RUNNER_TEMP/builds/before\" --device phone --label before-phone --out \"$LAB_OUT/phone-notices\" ; QOL_SOFTWARE=1 node .checks-lab/phone-list.mjs --build \"$RUNNER_TEMP/builds/before\" --device phone --label before-phone --out \"$LAB_OUT/phone-list\" ; QOL_SOFTWARE=1 node .checks-lab/phone-notices.mjs --build \"$RUNNER_TEMP/builds/before\" --device phone-320 --label before-phone-320 --out \"$LAB_OUT/phone-notices\" ; QOL_SOFTWARE=1 node .checks-lab/phone-list.mjs --build \"$RUNNER_TEMP/builds/before\" --device phone-320 --label before-phone-320 --out \"$LAB_OUT/phone-list\" ; QOL_SOFTWARE=1 node .checks-lab/phone-notices.mjs --build \"$RUNNER_TEMP/builds/before\" --device phone-375 --label before-phone-375 --out \"$LAB_OUT/phone-notices\" ; QOL_SOFTWARE=1 node .checks-lab/phone-list.mjs --build \"$RUNNER_TEMP/builds/before\" --device phone-375 --label before-phone-375 --out \"$LAB_OUT/phone-list\" ; QOL_SOFTWARE=1 node .checks-lab/phone-notices.mjs --build \"$RUNNER_TEMP/builds/before\" --device phone-land --label before-phone-land --out \"$LAB_OUT/phone-notices\" ; QOL_SOFTWARE=1 node .checks-lab/phone-list.mjs --build \"$RUNNER_TEMP/builds/before\" --device phone-land --label before-phone-land --out \"$LAB_OUT/phone-list\" ; QOL_SOFTWARE=1 node .checks-lab/phone-notices.mjs --build \"$RUNNER_TEMP/builds/before\" --device tablet --label before-tablet --out \"$LAB_OUT/phone-notices\" ; QOL_SOFTWARE=1 node .checks-lab/phone-list.mjs --build \"$RUNNER_TEMP/builds/before\" --device tablet --label before-tablet --out \"$LAB_OUT/phone-list\"",
      "expect": "fail"
     }
    ]

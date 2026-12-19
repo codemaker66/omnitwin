@@ -53,6 +53,29 @@ for (const name of CASES) {
       coversTheBar: meets(".mobile-planner-dock button"), coversTheCard: meets("[data-testid=mobile-planner-sheet], [data-testid=mobile-object-sheet]"), meetsTheTopBar: meets("[data-testid=mobile-planner-topbar]"),
     };
   });
+  // The stand-in has no sign-in, so no real timeline: only the height one takes at the foot of the screen is put there.
+  // Staff's room timeline on a phone is 96 px folded and min(386px, 54dvh) open, and it opens by default.
+  const TIMELINES = { folded: "96px", open: "min(386px, 54dvh)" };
+  const setTimeline = (height) => page.evaluate((value) => {
+    const shell = document.querySelector(".cockpit-shell");
+    if (shell === null) return false;
+    if (value === null) shell.style.removeProperty("--client-event-dock-height"); else shell.style.setProperty("--client-event-dock-height", value);
+    return true;
+  }, height);
+  const topBarEnds = async () => { const bar = await page.getByTestId("mobile-planner-topbar").boundingBox(); return bar === null ? null : Math.round(bar.y + bar.height); };
+  /** The notice measured with each timeline height at the foot of the page, then with none again. */
+  const withATimeline = async (testId, label, more = async () => ({})) => {
+    const found = {};
+    for (const [state, height] of Object.entries(TIMELINES)) {
+      if (!(await setTimeline(height))) { found[state] = { note: "no shell" }; continue; }
+      await page.waitForTimeout(300);
+      found[state] = await page.getByTestId(testId).count() === 0 ? { gone: true } : { ...(await measure(testId)), ...(await more()), topBarEnds: await topBarEnds() };
+      if (state === "open") await shot(label);
+    }
+    await setTimeline(null);
+    await page.waitForTimeout(300);
+    return found;
+  };
   try {
     const [round] = roundsOfTen(1, ID);
     // The fire exit, in the fireplace end, is the door a touch screen's first view shows: at z -3.24 (hall-spec), its clear space 1.5 m into the room.
@@ -91,6 +114,7 @@ for (const name of CASES) {
       await page.getByTestId("placement-notice").first().waitFor({ state: "attached", timeout: 5000 });
       await page.waitForTimeout(400);
       row.notice = await measure("placement-notice");
+      row.withATimeline = await withATimeline("placement-notice", "timeline");
     } else {
       await page.getByTestId("door-clear-notice").first().waitFor({ state: "attached", timeout: 8000 });
       await page.waitForTimeout(600);
@@ -99,23 +123,14 @@ for (const name of CASES) {
       const pressable = () => move.evaluate((node) => { const b = node.getBoundingClientRect(); const on = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2); return on !== null && (on === node || node.contains(on)); });
       row.canBePressed = await pressable();
       await shot("notice");
-      // The stand-in has no sign-in, so no real timeline: only the height one takes at the foot of the screen is put there (54dvh, its open height).
-      const withATimelineOpen = async (label) => {
-        const set = await page.evaluate(() => { const shell = document.querySelector(".cockpit-shell"); if (shell === null) return false; shell.style.setProperty("--client-event-dock-height", "54dvh"); return true; });
-        if (!set) return { note: "no shell" };
-        await page.waitForTimeout(500);
-        const bar = await page.getByTestId("mobile-planner-topbar").boundingBox();
-        const found = { ...(await measure("door-clear-notice")), canBePressed: await pressable(), topBarEnds: bar === null ? null : Math.round(bar.y + bar.height) };
-        await shot(label);
-        await page.evaluate(() => { document.querySelector(".cockpit-shell")?.style.removeProperty("--client-event-dock-height"); });
-        await page.waitForTimeout(500);
-        return found;
-      };
-      row.withATimeline = await withATimelineOpen("timeline");
+      const canBePressed = async () => ({ canBePressed: await pressable() });
+      row.withATimeline = await withATimeline("door-clear-notice", "timeline", canBePressed);
       // The same with that table chosen, when the bar carries the table's card: the table is looked for with a few taps on the floor by the door.
       const size = page.viewportSize();
       const chosen = page.getByTestId("mobile-object-sheet");
-      for (const [x, y] of [[0.5, 0.56], [0.5, 0.53], [0.45, 0.56], [0.55, 0.56], [0.4, 0.55], [0.6, 0.55], [0.5, 0.6], [0.35, 0.57], [0.65, 0.57]]) {
+      for (const [x, y] of [[0.5, 0.56], [0.5, 0.53], [0.45, 0.56], [0.55, 0.56], [0.4, 0.55], [0.6, 0.55], [0.5, 0.6], [0.35, 0.57], [0.65, 0.57], [0.5, 0.5], [0.5, 0.46], [0.45, 0.5], [0.55, 0.5], [0.4, 0.48], [0.6, 0.48], [0.5, 0.42], [0.3, 0.52], [0.7, 0.52]]) {
+        // Only the room is tapped: a tap on the notice's own button would move the table away.
+        if (!(await page.evaluate(([px, py]) => document.elementFromPoint(px, py)?.tagName === "CANVAS", [Math.round(size.width * x), Math.round(size.height * y)]))) continue;
         await page.touchscreen.tap(Math.round(size.width * x), Math.round(size.height * y));
         if (await chosen.waitFor({ state: "visible", timeout: 900 }).then(() => true, () => false)) { row.chosenAt = [x, y]; break; }
       }
@@ -123,7 +138,7 @@ for (const name of CASES) {
         await page.waitForTimeout(700);
         row.whileChosen = { ...(await measure("door-clear-notice")), canBePressed: await pressable() };
         await shot("chosen");
-        row.whileChosenWithATimeline = await withATimelineOpen("chosen-timeline");
+        row.whileChosenWithATimeline = await withATimeline("door-clear-notice", "chosen-timeline", canBePressed);
       }
     }
     if (name === "refused-tap") await shot("notice");

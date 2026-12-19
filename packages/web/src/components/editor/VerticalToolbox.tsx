@@ -1359,7 +1359,9 @@ const mobileFootStyle: React.CSSProperties = {
   zIndex: 64,
   display: "flex",
   flexDirection: "column",
-  gap: 10,
+  // No gap here: each notice keeps its own distance from what stands under it
+  // (its stylesheet), and none while it says nothing. A gap would be kept on
+  // both sides of a notice that is mounted and empty.
   pointerEvents: "none",
 };
 
@@ -1510,6 +1512,8 @@ function MobilePlannerDock({
   onRotateSelected,
   onDeleteSelected,
 }: MobilePlannerDockProps): React.ReactElement {
+  // What a sentence says of a gesture follows the pointer, not the width of the window: a mouse in a narrow window has no hold.
+  const finger = useIsCoarsePointer();
   const lensRail = useLensRail();
   const shownLens = useShownLens();
   const moreButtonRef = useRef<HTMLButtonElement>(null);
@@ -1549,7 +1553,7 @@ function MobilePlannerDock({
         <div data-testid="mobile-planner-sheet" style={mobileSheetStyle}>
           <div style={mobileSheetTitleStyle}>Tap to place {placingName ?? "item"}</div>
           <div style={mobileSheetDetailStyle}>
-            Tap a clear spot in the hall, or hold and drag to choose one.
+            {finger ? "Tap a clear spot in the hall, or hold and drag to choose one." : "Tap a clear spot in the hall."}
           </div>
         </div>
       ) : null}
@@ -1955,10 +1959,13 @@ export function VerticalToolbox({ compactDesktop = false, phoneNotices }: Vertic
       window.removeEventListener("pointercancel", onPointerCancel);
       clearDragChrome();
       catalogueDragCleanupRef.current = null;
-      // A click this release brings with it has been swallowed by the time this
-      // runs. Most bring none, since a drag ends somewhere else, and the mark
-      // left standing would swallow the next one, meant for a piece. A drag
-      // begun since has a mark of its own, which is not this one's to clear.
+      // A mouse's release over the list brings its click at once, and by the
+      // time this runs the mark has swallowed it. Most releases bring none,
+      // since a drag ends somewhere else, and a mark left standing would
+      // swallow the next click, meant for a piece. A finger's click may come
+      // after this, so a wobble that began a drag can still take its piece by
+      // its tap: the same piece, so nothing is lost. A drag begun since has a
+      // mark of its own, which is not this one's to clear.
       window.setTimeout(() => {
         if (suppressNextAssetClickRef.current === thisDrag) suppressNextAssetClickRef.current = null;
       }, 0);
@@ -2304,7 +2311,7 @@ export function VerticalToolbox({ compactDesktop = false, phoneNotices }: Vertic
               Build the room
             </div>
             <div style={{ marginTop: 8, color: "rgba(255,246,224,0.58)", fontSize: 12, lineHeight: 1.45 }}>
-              {mobileChrome
+              {isTouch
                 ? "Tap a piece, then tap the floor to set it down."
                 : "Drag chairs into rows or blocks. Drop cloths and place settings straight onto selected tables."}
             </div>
@@ -2317,9 +2324,11 @@ export function VerticalToolbox({ compactDesktop = false, phoneNotices }: Vertic
               onClick={() => { handleCatalogueCategoryJump("chair"); }}
             >
               <Armchair size={18} />
+              {/* A row is painted by a press held across the floor, and a finger there looks round the room
+                  (lib/touch-arbiter). Under a finger the card says what a tap sets down, and promises no row. */}
               <span>
-                <span style={{ display: "block", fontSize: 11, fontWeight: 700 }}>Rows</span>
-                <span style={{ display: "block", marginTop: 2, fontSize: 11, color: "rgba(255,255,255,0.48)" }}>drag chair</span>
+                <span style={{ display: "block", fontSize: 11, fontWeight: 700 }}>{isTouch ? "Chairs" : "Rows"}</span>
+                <span style={{ display: "block", marginTop: 2, fontSize: 11, color: "rgba(255,255,255,0.48)" }}>{isTouch ? "one per tap" : "drag chair"}</span>
               </span>
             </button>
             <button
@@ -2421,7 +2430,8 @@ export function VerticalToolbox({ compactDesktop = false, phoneNotices }: Vertic
                   <span>{categoryLabel(cat)} <span style={{ fontSize: 11, fontWeight: 400, color: "rgba(255,255,255,0.3)" }}>{items.length}</span></span>
                   <span style={{ fontSize: 14 }}>{collapsed ? "+" : "\u2212"}</span>
                 </div>
-                {cat === "chair" && !collapsed && q.length === 0 && (
+                {/* The brush is a press held across the floor, which a finger does not have there: it is not told of it. */}
+                {cat === "chair" && !collapsed && q.length === 0 && !isTouch && (
                   <div
                     data-testid="chair-brush-hint"
                     style={{

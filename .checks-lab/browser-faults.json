@@ -1,0 +1,32 @@
+{
+ "door-card-keeps-its-shift": {
+  "file": "packages/web/src/components/editor/DoorClearNotice.css",
+  "from": "  max-width: min(520px, 100%);\n  transform: none;\n}\n\n/* The card keeps its own distance",
+  "to": "  max-width: min(520px, 100%);\n}\n\n/* The card keeps its own distance",
+  "grep": "the notice of a table before a door"
+ },
+ "door-card-keeps-its-laptop-place": {
+  "file": "packages/web/src/components/editor/DoorClearNotice.css",
+  "from": ".door-clear-notice.is-mobile {\n  position: static;\n",
+  "to": ".door-clear-notice.is-mobile {\n",
+  "grep": "the notice of a table before a door"
+ },
+ "row-stops-the-scroll-in-a-browser": {
+  "file": "packages/web/src/components/editor/VerticalToolbox.tsx",
+  "from": "  touchAction: \"pan-y\",\n",
+  "to": "  touchAction: \"none\",\n",
+  "grep": "the furniture list scrolls under a finger"
+ },
+ "line-two-steps-above-the-card": {
+  "file": "packages/web/src/components/editor/VerticalToolbox.tsx",
+  "from": "  flexDirection: \"column\",\n  // No gap here:",
+  "to": "  flexDirection: \"column\",\n  gap: 10,\n  // No gap here:",
+  "grep": "a tap that can set nothing down"
+ },
+ "line-keeps-no-distance": {
+  "file": "packages/web/src/components/editor/PlacementNotice.css",
+  "from": ".mobile-planner-foot > .placement-notice.is-mobile > .placement-notice__line {\n  margin-bottom: 10px;\n}\n",
+  "to": "",
+  "grep": "a tap that can set nothing down"
+ }
+}

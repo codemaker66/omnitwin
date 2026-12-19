@@ -5,6 +5,7 @@ import {
   GUESTS_MAX,
   TABLES_MAX,
   SEATS_MIN,
+  ROUND_SEATS_MAX,
   SEATS_MAX,
   emptyGuestList,
   repairGuestList,
@@ -21,6 +22,9 @@ import {
   removeTable,
   seatEveryone,
   moveGuest,
+  swapSeats,
+  setGuestPhoto,
+  setTableShape,
   summary,
 } from "../seating.js";
 
@@ -314,8 +318,19 @@ describe("setTableSeats", () => {
     expect(smaller.guests[8]).toMatchObject({ tableId: null, seat: null });
     expect(smaller.guests[7]).toMatchObject({ tableId: first, seat: 8 });
     expectInvariant(smaller);
-    expect(setTableSeats(seated, first, 99).tables[0]?.seats).toBe(SEATS_MAX);
+    // A table from the tables form has no stored shape: with 10 seats the ring draws it round, so it takes 12 at most.
+    expect(setTableSeats(seated, first, 99).tables[0]?.seats).toBe(ROUND_SEATS_MAX);
+    expect(setTableSeats(setTableShape(seated, first, "rectangular"), first, 99).tables[0]?.seats).toBe(SEATS_MAX);
     expect(setTableSeats(seated, first, -3).tables[0]?.seats).toBe(SEATS_MIN);
+  });
+
+  it("caps a table with no stored shape at the shape the ring draws: round up to 12 seats, long beyond", () => {
+    const shapeless = setTables(listOf(people(2)), 2, 10, tableIds(2));
+    const [round, long] = [shapeless.tables[0]?.id ?? "", shapeless.tables[1]?.id ?? ""];
+    expect(shapeless.tables[0]?.shape).toBeUndefined();
+    expect(setTableSeats(shapeless, round, 16).tables[0]?.seats).toBe(ROUND_SEATS_MAX);
+    // Made long first, the same table takes the 16.
+    expect(setTableSeats(setTableShape(shapeless, long, "rectangular"), long, 16).tables[1]?.seats).toBe(16);
   });
 
   it("changes nothing for guests when the seats grow", () => {
@@ -682,5 +697,53 @@ describe("no function carries a guest's name in a refusal", () => {
     for (const r of results) {
       expect(JSON.stringify(r)).not.toContain("Secret");
     }
+  });
+});
+
+describe("swapSeats, setGuestPhoto and setTableShape", () => {
+  it("swaps two seated guests atomically and swaps an unseated guest into an occupied seat", () => {
+    const base = seatEveryone(setTables(listOf(people(3)), 1, 2, tableIds(1)));
+    const swapped = swapSeats(base, uuid(1000), uuid(1001));
+    expect(swapped.guests[0]).toMatchObject({ tableId: uuid(5000), seat: 2 });
+    expect(swapped.guests[1]).toMatchObject({ tableId: uuid(5000), seat: 1 });
+    expectInvariant(swapped);
+
+    const replaced = swapSeats(swapped, uuid(1002), uuid(1000));
+    expect(replaced.guests[2]).toMatchObject({ tableId: uuid(5000), seat: 2 });
+    expect(replaced.guests[0]).toMatchObject({ tableId: null, seat: null });
+    expectInvariant(replaced);
+  });
+
+  it("attaches and clears a guest portrait id and updates table shape while marking changedSincePrint", () => {
+    const base = { ...setTables(listOf(people(1)), 1, 8, tableIds(1)), changedSincePrint: false };
+    const photoId = uuid(9001);
+    const withPhoto = setGuestPhoto(base, uuid(1000), photoId);
+    expect(withPhoto.guests[0]?.photoId).toBe(photoId);
+    expect(withPhoto.changedSincePrint).toBe(true);
+
+    const cleared = setGuestPhoto({ ...withPhoto, changedSincePrint: false }, uuid(1000), null);
+    expect(cleared.guests[0]?.photoId).toBeUndefined();
+    expect(cleared.changedSincePrint).toBe(true);
+
+    const shaped = setTableShape({ ...cleared, changedSincePrint: false }, uuid(5000), "top-table");
+    expect(shaped.tables[0]?.shape).toBe("top-table");
+    expect(shaped.changedSincePrint).toBe(true);
+  });
+
+  it("caps round tables at 12 seats while allowing long and one-sided tables up to 24", () => {
+    const round = setTableShape(setTables(listOf(people(16)), 1, 10, tableIds(1)), uuid(5000), "round");
+    expect(setTableSeats(round, uuid(5000), 12).tables[0]?.seats).toBe(12);
+    expect(setTableSeats(round, uuid(5000), 18).tables[0]?.seats).toBe(ROUND_SEATS_MAX);
+
+    const rect = setTableSeats(setTableShape(round, uuid(5000), "rectangular"), uuid(5000), 16);
+    expect(rect.tables[0]?.seats).toBe(16);
+
+    const seated16 = seatEveryone(rect);
+    expect(summary(seated16)).toMatchObject({ seated: 16, toSeat: 0 });
+
+    const backToRound = setTableShape(seated16, uuid(5000), "round");
+    expect(backToRound.tables[0]).toMatchObject({ shape: "round", seats: ROUND_SEATS_MAX });
+    expect(summary(backToRound)).toMatchObject({ seated: 12, toSeat: 4 });
+    expectInvariant(backToRound);
   });
 });

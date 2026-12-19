@@ -29,6 +29,12 @@
   transform: none;
 }
 
+/* The card keeps its own distance from the bar or the card under it; the region, mounted while it says
+   nothing, takes no room in the column. */
+.door-clear-notice.is-mobile > .door-clear-notice__card {
+  margin-bottom: 10px;
+}
+
 /* The new chrome: in the zone above the dock, which places it on every width. */
 .door-clear-notice.is-zoned {
   position: static;
