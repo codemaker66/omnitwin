@@ -55,3 +55,17 @@ nothing ("Not yet" for a confirmation, "Leave it" for a client's proposal and fo
 The case: the client's question from the keys puts the focus on "Leave it", and its click sends no proposal.
 
 
+The When ribbon's case for keys left to the room lets the blur pass before its Escape, as a browser does (T-798)
+
+What a person meets: nothing changes in the ribbon. The case that checks a question opened with the mouse leaves the
+room its keys stepped from "Leave it" back to the page and pressed Escape in the same moment, before the ribbon had
+let go of the button it had just left; so the ribbon took the Escape for the keyboard's and gave the focus to the bar.
+
+The cause: the ribbon forgets a button the focus has left once that blur has passed, which a browser always runs
+before any later key. The case now takes the keyboard back with a press on the page and lets the blur pass, then
+presses Escape: Live goes back and the focus stays on the page, as the lab's browser step holds with real presses.
+
+The case: still fails with the question holding the keys from anywhere, and with the marker draft's Escape taken
+away.
+
+

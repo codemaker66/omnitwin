@@ -536,3 +536,32 @@ test("the bar's question from the keys takes them on \"Move it\": Escape leaves 
   await expect(question).toBeHidden();
   await expect.poll(() => page.evaluate(() => (window as unknown as { ribbonStage: { bookingMoves: number } }).ribbonStage.bookingMoves)).toBe(1);
 });
+
+// The line that asks for Doors opened with the mouse, with real key and mouse events: while the keyboard is in the room,
+// the planner's own key (M on the stage) runs and Escape does what it does for the room, putting Live back and leaving
+// the focus on the page; while the keyboard is on "Leave it", the planner's key waits.
+test("the line that asks for Doors, opened with the mouse, leaves the planner its keys and its Escape while the keyboard is in the room", async ({ page }) => {
+  test.setTimeout(150_000);
+  await openStage(page, 1366, "ink");
+  const strip = await boxOf(page.getByTestId("when-ribbon-strip"));
+  await dragBy(page, page.getByTestId("when-ribbon-grip-live"), strip.width / 48);
+  const line = page.getByTestId("when-ribbon-doors");
+  await expect(line).toBeVisible();
+  const plannerKeys = (): Promise<number> => page.evaluate(() => (window as unknown as { ribbonStage: { plannerKeys: number } }).ribbonStage.plannerKeys);
+  // A press in the room, then the planner's key: it runs.
+  await page.mouse.click(10, 300);
+  await page.keyboard.press("m");
+  expect(await plannerKeys()).toBe(1);
+  // The keyboard on "Leave it": the line holds it, and the planner's key waits.
+  await line.getByRole("button", { name: "Leave it" }).focus();
+  await page.keyboard.press("m");
+  expect(await plannerKeys()).toBe(1);
+  // A press in the room, then Escape: Live goes back, the line goes, and the focus stays on the page.
+  await page.mouse.click(10, 300);
+  await page.keyboard.press("Escape");
+  await expect(line).toBeHidden();
+  await expect(page.getByTestId("when-ribbon-legend")).toContainText("Live 20:00");
+  expect(await page.evaluate(() => document.activeElement === document.body)).toBe(true);
+  await page.keyboard.press("m");
+  expect(await plannerKeys()).toBe(2);
+});

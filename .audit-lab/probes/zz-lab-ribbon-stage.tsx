@@ -5,7 +5,7 @@
 // window.ribbonStage.refuseSaves makes the next phase saves refused; priceDelayMs (or ?priceDelay=) holds each price
 // that long, and saveDelayMs each phase save, so the work on them can be seen. A move of the booking is stored, and its
 // phases move with it, as the API does; a confirmation is stored. Behind the ribbon a stand-in for the room counts the
-// presses that reach it (window.ribbonStage.roomPresses).
+// presses that reach it (window.ribbonStage.roomPresses), and one planner key, M, counts its runs (plannerKeys).
 import { createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { MemoryRouter } from "react-router-dom";
@@ -23,6 +23,7 @@ import "./components/editor/cockpit/PlannerCockpit.css";
 import "./components/editor/cockpit/ReferenceViewer.css";
 import { WhenRibbon } from "./components/editor/cockpit/WhenRibbon.js";
 import { useAuthStore } from "./stores/auth-store.js";
+import { registerKeyBindings } from "./lib/planner-keys.js";
 import { apiDefaultPhases } from "./components/editor/cockpit/__tests__/event-phase-fixtures.js";
 
 const VENUE = "00000000-0000-4000-8000-000000000001";
@@ -36,7 +37,9 @@ const START = "2027-03-10T18:30:00.000Z";
 const END = "2027-03-10T23:30:00.000Z";
 const MADE = "2027-01-01T09:00:00.000Z";
 
-const stage = { refuseSaves: false, saves: 0, priceDelayMs: Number(ASKED.get("priceDelay") ?? "0"), saveDelayMs: 0, bookingMoves: 0, confirmations: 0, roomPresses: 0 };
+const stage = { refuseSaves: false, saves: 0, priceDelayMs: Number(ASKED.get("priceDelay") ?? "0"), saveDelayMs: 0, bookingMoves: 0, confirmations: 0, roomPresses: 0, plannerKeys: 0 };
+// One of the planner's own keys, as the planner binds them: M counts in plannerKeys each time it runs.
+registerKeyBindings([{ keys: [{ code: "KeyM" }], run: () => { stage.plannerKeys += 1; } }]);
 (window as unknown as { ribbonStage: typeof stage }).ribbonStage = stage;
 
 let phases: EventPhase[] = apiDefaultPhases(EVENT);
