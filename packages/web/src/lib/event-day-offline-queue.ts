@@ -171,7 +171,21 @@ function queueCache(): CacheHandle<QueuedEventDayOp> {
   return cachedHandle;
 }
 
+/** What the queue says when the device cannot keep work for later: the
+ *  browser has no IndexedDB, so the queue would live in the page's memory and
+ *  go with the page. The board then says the change could not be saved on
+ *  this device; it never says it is saved there. */
+export const DEVICE_KEEPS_NOTHING = "This device has no storage that outlasts the page, so nothing can wait here to be sent.";
+
 export function createEventDayQueue(handle: CacheHandle<QueuedEventDayOp>) {
+  /** A task status or an issue is accepted only where it will still be there
+   *  after the page has gone: the board tells the person it is saved on this
+   *  device. (A fact about a room and a step on a request are the Day
+   *  Board's, and say what they say there.) */
+  function refuseUnlessKept(): void {
+    if (!handle.durable) throw new Error(DEVICE_KEEPS_NOTHING);
+  }
+
   async function list(): Promise<readonly QueuedEventDayOp[]> {
     const rows = await handle.list();
     return rows
@@ -222,6 +236,7 @@ export function createEventDayQueue(handle: CacheHandle<QueuedEventDayOp>) {
       author: QueueAuthor | null = null,
       pressedAt?: string,
     ): Promise<void> {
+      refuseUnlessKept();
       const key = taskKey(opsTaskId);
       const idempotencyKey = input.idempotencyKey ?? makeClientOperationId("task");
       await handle.upsert(key, (replaced): QueuedEventDayOp => {
@@ -249,6 +264,7 @@ export function createEventDayQueue(handle: CacheHandle<QueuedEventDayOp>) {
       clientOperationId = makeClientOperationId("issue"),
       author: QueueAuthor | null = null,
     ): Promise<void> {
+      refuseUnlessKept();
       const key = issueKey(clientOperationId);
       const { id: issueId, ...input } = report;
       await handle.put(key, {

@@ -89,13 +89,22 @@ function queueCache(): CacheHandle<QueuedProgressOp> {
   return cachedHandle;
 }
 
-/** Enqueue a failed progress toggle for later replay. */
+/** What a queue says when the device cannot keep work for later: the
+ *  browser has no IndexedDB, so the queue would live in the page's memory and
+ *  go with the page. The sheet then says the tick could not be saved; it
+ *  never says the tick waits. */
+export const DEVICE_KEEPS_NOTHING = "This device has no storage that outlasts the page, so nothing can wait here to be sent.";
+
+/** Enqueue a progress toggle for later replay. Settles once the device has
+ *  kept it (the store's write has committed); rejects when it has not, or
+ *  when the device cannot keep work at all. */
 export async function enqueueProgress(
   configId: string,
   rowKey: string,
   desiredChecked: boolean,
   eventId: string | null = null,
 ): Promise<void> {
+  if (!queueCache().durable) throw new Error(DEVICE_KEEPS_NOTHING);
   await queueCache().put(keyFor(configId, rowKey, eventId), {
     configId,
     eventId,

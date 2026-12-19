@@ -10,6 +10,10 @@ import {
   type QueuedProgressOp,
 } from "../../lib/progress-sync-queue.js";
 
+// A tap that cannot reach the server is queued only where the device keeps
+// it; happy-dom has no IndexedDB, so the page is given a stand-in that does.
+vi.mock("../../lib/idb-cache.js", async (importOriginal) =>
+  (await import("../../test/device-store.js")).withDeviceStores(await importOriginal()));
 vi.mock("../../api/client.js", () => ({ getAuthToken: vi.fn().mockResolvedValue(null) }));
 vi.mock("../../components/hallkeeper/HallkeeperStatusBanner.js", () => ({
   HallkeeperStatusBanner: () => null,

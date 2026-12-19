@@ -16,13 +16,16 @@ import {
 // The hallkeeper sheet's ticks, through its real offline queue.
 //
 // Nothing of the queue is mocked here: a tap that cannot reach the server is
-// written to the queue the sheet ships with (in memory under happy-dom, which
-// has no IndexedDB), and the "server" below keeps one set of ticked rows per
+// written to the queue the sheet ships with, on a stand-in device that keeps
+// what it is given (test/device-store; happy-dom has no IndexedDB, and the
+// queue refuses a device that cannot keep a tick), and the "server" below keeps one set of ticked rows per
 // sheet, as the API's idempotent set-state PATCH does. What is asserted is
 // what the venue would see: which writes reached the server, in which order,
 // and what the server holds at the end.
 // ---------------------------------------------------------------------------
 
+vi.mock("../../lib/idb-cache.js", async (importOriginal) =>
+  (await import("../../test/device-store.js")).withDeviceStores(await importOriginal()));
 vi.mock("../../api/client.js", () => ({ getAuthToken: vi.fn().mockResolvedValue(null) }));
 vi.mock("../../components/hallkeeper/HallkeeperStatusBanner.js", () => ({ HallkeeperStatusBanner: () => null }));
 vi.mock("../../components/hallkeeper/useHallkeeperContext.js", () => ({
